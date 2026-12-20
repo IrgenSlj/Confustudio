@@ -1,0 +1,304 @@
+//! Gestures: the kernel's output moved onto the controls and the view.
+
+use super::*;
+
+impl App {
+    /// Moves the controls and the view as the kernel says. Returns whether
+    /// anything changed.
+    pub(super) fn grip(&mut self, out: Vec<Out>, now_ms: f64) -> bool {
+        let mut changed = false;
+        for record in out {
+            match record {
+                Out::Begin { hold, owner, at } if self.views.owns(owner) => {
+                    let at = pos2(at.x, at.y) / self.scale;
+                    changed |= self.finger(
+                        Finger::Down {
+                            hold: hold.0,
+                            owner,
+                            at,
+                        },
+                        now_ms,
+                    );
+                }
+                Out::Begin { hold, owner, at } => {
+                    if let Some(&(.., track, from)) = self.strip_zones.iter().find(|k| k.0 == owner)
+                    {
+                        let at = pos2(at.x, at.y) / self.scale;
+                        self.strip.down(hold.0, track, from, at, now_ms);
+                        continue;
+                    }
+                    let Some(control) = self.controls.iter().find(|c| c.owner == owner) else {
+                        continue;
+                    };
+                    let control = control.clone();
+                    let from = control.target.travel(self.session.project());
+                    let Some(target) = control.target.to(from).target() else {
+                        continue;
+                    };
+                    // The finger holds its control from the moment it
+                    // lands; one someone else holds stays theirs.
+                    let gesture = self.next_gesture();
+                    if self
+                        .session
+                        .grab(Actor::User, gesture, target, now_ms)
+                        .is_ok()
+                    {
+                        self.grips.push(Grip {
+                            hold,
+                            gesture,
+                            control,
+                            from,
+                            start: at,
+                            across: None,
+                        });
+                    }
+                }
+                Out::Drive { hold, at } => {
+                    if let Some(g) = self.grips.iter_mut().find(|g| g.hold == hold) {
+                        g.from = g.control.target.travel(self.session.project());
+                        g.start = at;
+                    }
+                }
+                // A held key plays on: bent, softer or harder.
+                Out::Move { hold, at } if self.sounding.has(hold.0) => {
+                    let at = pos2(at.x, at.y) / self.scale;
+                    let mut shapes = Vec::new();
+                    self.sounding.bend(hold.0, [at.x, at.y], &mut shapes);
+                    self.out.shapes(&shapes);
+                }
+                Out::Move { hold, at } if self.views.has(hold.0) => {
+                    let at = pos2(at.x, at.y) / self.scale;
+                    changed |= self.finger(Finger::Move { hold: hold.0, at }, now_ms);
+                }
+                Out::Move { hold, at } if self.strip.has(hold.0) => {
+                    changed |= self.strip.moved(hold.0, pos2(at.x, at.y) / self.scale);
+                }
+                Out::Move { hold, at } => {
+                    if let Some(swipe) = self.swipe(hold, at) {
+                        changed |= core::mem::replace(&mut self.views.wheel.swipe, swipe) != swipe;
+                        continue;
+                    }
+                    if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
+                        let to = g.control.travel(g.from, g.start, at);
+                        changed |= self
+                            .session
+                            .update(Actor::User, g.gesture, g.control.target.to(to), now_ms)
+                            .unwrap_or(false);
+                    }
+                }
+                // A key lets go: latched under Hold; called off, never.
+                Out::End { hold } | Out::Cancel { hold } if self.sounding.has(hold.0) => {
+                    let latch = matches!(record, Out::End { .. }) && self.modes.hold;
+                    let mut live = Vec::new();
+                    self.sounding.lift(hold.0, latch, &mut live);
+                    self.out.notes(&live);
+                    changed = true;
+                }
+                Out::End { hold } if self.views.has(hold.0) => {
+                    changed |= self.finger(Finger::Up { hold: hold.0 }, now_ms);
+                }
+                Out::End { hold } if self.strip.has(hold.0) => {
+                    let shift = self.ctx.input(|i| i.modifiers.shift);
+                    let ask = self.strip.up(hold.0, now_ms, shift);
+                    changed |= self.strip_ask(ask, now_ms);
+                }
+                Out::Cancel { hold } if self.strip.has(hold.0) => {
+                    changed |= self.strip.cancel(hold.0);
+                }
+                Out::Cancel { hold } if self.views.has(hold.0) => {
+                    changed |= self.finger(Finger::Cancel { hold: hold.0 }, now_ms);
+                }
+                Out::End { hold } => {
+                    if let Some(g) = self.release(hold) {
+                        if g.across == Some(true) {
+                            // A swipe past its reach turns the bank; the
+                            // sound stays as it was.
+                            let swipe = core::mem::take(&mut self.views.wheel.swipe);
+                            self.session.cancel(Actor::User, g.gesture).ok();
+                            if swipe.abs() > SWIPE {
+                                self.turn_bank(if swipe < 0.0 { 1 } else { -1 });
+                            }
+                            changed = true;
+                        } else {
+                            self.session.end(Actor::User, g.gesture);
+                        }
+                    }
+                }
+                Out::Cancel { hold } => {
+                    if let Some(g) = self.release(hold) {
+                        changed |= core::mem::take(&mut self.views.wheel.swipe) != 0.0;
+                        changed |= self.session.cancel(Actor::User, g.gesture).unwrap_or(false);
+                    }
+                }
+                Out::View { pan, zoom, about } => {
+                    // Scaled about where the fingers were, then moved with
+                    // them: the same view as pan-then-scale, but a pan
+                    // that starts a pinch at fit, where nothing pans, is
+                    // not lost.
+                    let mut stage = self.stage;
+                    let pan = vec2(pan.x, pan.y);
+                    let was = pos2(about.x, about.y) - pan;
+                    stage.zoom_at(stage.zoom() * zoom, was, self.window);
+                    stage.pan_by(pan, self.window);
+                    changed |= self.view(stage);
+                }
+            }
+        }
+        changed
+    }
+
+    /// Does what a finger on the track strip asks: select, mute at the
+    /// next bar or at once, or move a track in one undo step. Returns
+    /// whether anything changed.
+    fn strip_ask(&mut self, ask: Option<strip::Ask>, now_ms: f64) -> bool {
+        match ask {
+            None => false,
+            Some(strip::Ask::Select(track)) => self.session.select(Select::Track(track)),
+            Some(strip::Ask::Mute { track, now }) => self.mute(&[track], false, now, now_ms),
+            Some(strip::Ask::Move { track, to }) => {
+                let Action::Edit(command) = strip::move_to(track, to) else {
+                    return false;
+                };
+                (self.session)
+                    .apply(Actor::User, None, command, now_ms)
+                    .unwrap_or(false)
+            }
+        }
+    }
+
+    /// Brings the page's `events` to points at the scale of the frame they
+    /// landed on, and takes the wheel turns that move the device: with
+    /// Ctrl or the command key they zoom it about the pointer, and
+    /// zoomed in, plain ones pan it.
+    pub(super) fn land(&mut self, events: &mut Vec<Event>) {
+        let (s, window) = (self.scale, self.window);
+        let mut stage = self.stage;
+        events.retain_mut(|event| {
+            match event {
+                Event::PointerMoved(at) => {
+                    self.pointer = *at;
+                    *at = *at / s;
+                }
+                Event::PointerButton { pos, .. } | Event::Touch { pos, .. } => *pos = *pos / s,
+                Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } => {
+                    // A line is a step's worth, so a notch steps a control.
+                    let px = *delta
+                        * match unit {
+                            MouseWheelUnit::Point => 1.0,
+                            MouseWheelUnit::Line => wheel::STEP,
+                            MouseWheelUnit::Page => window.y,
+                        };
+                    if modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
+                        let zoom = stage.zoom() * (px.y * WHEEL_ZOOM).exp();
+                        stage.zoom_at(zoom, self.pointer, window);
+                        return false;
+                    }
+                    // The views take it in the page's pixels, whatever the
+                    // device's scale; what they leave pans the device (see
+                    // `frame`).
+                    *unit = MouseWheelUnit::Point;
+                    *delta = px;
+                }
+                _ => {}
+            }
+            true
+        });
+        self.view(stage);
+    }
+
+    /// Moves the device to `stage`; whether it moved.
+    pub(super) fn view(&mut self, stage: Stage) -> bool {
+        let moved = stage != self.stage;
+        self.stage = stage;
+        moved
+    }
+
+    /// Does what a finger on the pads asks. Returns whether anything
+    /// changed.
+    fn finger(&mut self, finger: Finger, now_ms: f64) -> bool {
+        let mut actions = Vec::new();
+        (self.views).finger(&cx!(self, now_ms), (finger, now_ms), &mut actions);
+        self.run(actions, now_ms)
+    }
+
+    /// Where a sideways drag on a screen slider carries the sliders, in
+    /// points, or `None` while the finger slides it, or has not yet gone
+    /// [`SLOP`] either way. Once it shows its way, it keeps it.
+    fn swipe(&mut self, hold: Hold, at: Point) -> Option<f32> {
+        let scale = self.scale;
+        let g = self
+            .grips
+            .iter_mut()
+            .find(|g| g.hold == hold && g.control.swipes)?;
+        let d = vec2(at.x - g.start.x, at.y - g.start.y) / scale;
+        if g.across.is_none() {
+            if d.x.abs().max(d.y.abs()) < SLOP {
+                // Not yet a slide: the value waits where it was.
+                return Some(0.0);
+            }
+            let across = d.x.abs() > d.y.abs();
+            g.across = Some(across);
+            if !across {
+                // The slide starts from here, so the value does not jump.
+                g.start.y += SLOP * scale * d.y.signum();
+            }
+        }
+        (g.across == Some(true)).then_some(d.x)
+    }
+
+    /// Turns the screen's slider wheel `by` banks, round it.
+    fn turn_bank(&mut self, by: i32) -> bool {
+        let project = self.session.project();
+        let Some(track) =
+            (self.session.selection().track()).and_then(|seq| banks::track(project, seq))
+        else {
+            return false;
+        };
+        let mixer = self.views.area == Area::Mixer;
+        let held =
+            (self.views.seq.held.filter(|_| !mixer)).and_then(|step| Held::of(&self.session, step));
+        let all = banks::of(project, track, mixer, held);
+        let Some(to) = banks::turned(&all, self.views.wheel.bank, by) else {
+            return false;
+        };
+        core::mem::replace(&mut self.views.wheel.bank, to) != to
+    }
+
+    fn release(&mut self, hold: Hold) -> Option<Grip> {
+        let at = self.grips.iter().position(|g| g.hold == hold)?;
+        Some(self.grips.remove(at))
+    }
+
+    /// A step of the wheel's turn on control `id`: it goes on the turn's
+    /// gesture while the wheel stays on the control and keeps turning, or
+    /// else begins a new one. Returns whether the song changed.
+    pub(super) fn turn(&mut self, id: u64, command: Command, now_ms: f64) -> bool {
+        let gesture = match self.turning {
+            Some((on, gesture, at)) if on == id && now_ms - at < wheel::REST_MS => gesture,
+            _ => {
+                self.rest();
+                self.next_gesture()
+            }
+        };
+        self.turning = Some((id, gesture, now_ms));
+        (self.session.update(Actor::User, gesture, command, now_ms)).unwrap_or(false)
+    }
+
+    /// Ends the wheel's turn, if one is under way: its steps are one undo
+    /// step, and its control is free for fingers and keys.
+    pub(super) fn rest(&mut self) {
+        if let Some((_, gesture, _)) = self.turning.take() {
+            self.session.end(Actor::User, gesture);
+        }
+    }
+
+    pub(super) fn next_gesture(&mut self) -> u64 {
+        self.gesture += 1;
+        self.gesture
+    }
+}

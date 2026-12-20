@@ -1,0 +1,674 @@
+//! The reader: a JSON value with its path, for errors that say where.
+
+use super::*;
+
+/// A JSON value with the path that led to it, for errors that say where.
+/// Migrations read older saves with it, so their errors name paths too.
+#[derive(Clone)]
+pub struct Reader<'a> {
+    /// The value read.
+    pub value: &'a Value,
+    path: String,
+    /// Where a strict read records each value it reaches.
+    seen: Option<&'a RefCell<Vec<usize>>>,
+}
+
+/// A value's identity within its document.
+fn address(value: &Value) -> usize {
+    core::ptr::from_ref(value).addr()
+}
+
+/// The path to the first object key under `value` whose value no reader
+/// reached, innermost segment first.
+fn unread(value: &Value, seen: &[usize]) -> Option<Vec<String>> {
+    let mut path = match value {
+        Value::Object(fields) => fields.iter().find_map(|(key, v)| {
+            if seen.binary_search(&address(v)).is_err() {
+                return Some((vec![], key.clone()));
+            }
+            unread(v, seen).map(|path| (path, key.clone()))
+        }),
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, v)| unread(v, seen).map(|path| (path, i.to_string()))),
+        _ => None,
+    }?;
+    path.0.push(path.1);
+    Some(path.0)
+}
+
+impl<'a> Reader<'a> {
+    /// A boolean.
+    pub fn boolean(&self) -> Result<bool, ProjectError> {
+        match self.value {
+            Value::Bool(b) => Ok(*b),
+            _ => Err(self.error("expected a boolean")),
+        }
+    }
+
+    /// The document root.
+    pub fn root(value: &'a Value) -> Self {
+        Self {
+            value,
+            path: String::new(),
+            seen: None,
+        }
+    }
+
+    /// Reads `value` with `read`, then refuses it if it holds a key that
+    /// `read` never looked at: a strict read accepts nothing it would
+    /// silently drop, at any depth. A duplicate key never gets this far;
+    /// the parser refuses it.
+    pub fn strict<T>(
+        value: &Value,
+        read: impl FnOnce(&Reader<'_>) -> Result<T, ProjectError>,
+    ) -> Result<T, ProjectError> {
+        let seen = RefCell::new(Vec::new());
+        let out = read(&Reader {
+            value,
+            path: String::new(),
+            seen: Some(&seen),
+        })?;
+        let mut seen = seen.into_inner();
+        seen.sort_unstable();
+        match unread(value, &seen) {
+            None => Ok(out),
+            Some(mut path) => {
+                path.reverse();
+                Err(schema(path.join("."), "unexpected key"))
+            }
+        }
+    }
+
+    pub(crate) fn child(&self, key: &str, value: &'a Value) -> Self {
+        if let Some(seen) = self.seen {
+            seen.borrow_mut().push(address(value));
+        }
+        let path = if self.path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{}.{key}", self.path)
+        };
+        Self {
+            value,
+            path,
+            seen: self.seen,
+        }
+    }
+
+    /// This value as it is, everything under it counted as read.
+    pub fn keep(&self) -> Value {
+        fn mark(value: &Value, seen: &mut Vec<usize>) {
+            seen.push(address(value));
+            match value {
+                Value::Object(fields) => fields.iter().for_each(|(_, v)| mark(v, seen)),
+                Value::Array(items) => items.iter().for_each(|v| mark(v, seen)),
+                _ => {}
+            }
+        }
+        if let Some(seen) = self.seen {
+            mark(self.value, &mut seen.borrow_mut());
+        }
+        self.value.clone()
+    }
+
+    /// A schema error at this path.
+    pub fn error(&self, message: &str) -> ProjectError {
+        let path = if self.path.is_empty() {
+            "(root)".to_owned()
+        } else {
+            self.path.clone()
+        };
+        schema(path, message)
+    }
+
+    /// The value at this path lies outside its range.
+    pub fn out_of_range(&self, message: &str) -> ProjectError {
+        ProjectError::OutOfRange {
+            path: self.path.clone(),
+            message: message.into(),
+        }
+    }
+
+    /// A required field of an object.
+    pub fn field(&self, key: &str) -> Result<Self, ProjectError> {
+        match self.value {
+            Value::Object(_) => self
+                .value
+                .get(key)
+                .map(|v| self.child(key, v))
+                .ok_or_else(|| self.error(&format!("missing `{key}`"))),
+            _ => Err(self.error("expected an object")),
+        }
+    }
+
+    /// An optional field of an object; `null` reads as absent.
+    pub fn optional(&self, key: &str) -> Option<Self> {
+        self.value
+            .get(key)
+            .map(|v| self.child(key, v))
+            .filter(|r| !matches!(r.value, Value::Null))
+    }
+
+    /// This value, unless it is `null`.
+    pub fn non_null(&self) -> Option<Self> {
+        (!matches!(self.value, Value::Null)).then(|| self.clone())
+    }
+
+    /// The items of an array.
+    pub fn items(&self) -> Result<Vec<Self>, ProjectError> {
+        let items = self
+            .value
+            .as_array()
+            .ok_or_else(|| self.error("expected an array"))?;
+        Ok(items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| self.child(&i.to_string(), v))
+            .collect())
+    }
+
+    /// A number.
+    pub fn number(&self) -> Result<f64, ProjectError> {
+        self.value
+            .as_f64()
+            .ok_or_else(|| self.error("expected a number"))
+    }
+
+    /// A number within `min..=max`.
+    pub fn number_in(&self, min: f64, max: f64) -> Result<f64, ProjectError> {
+        let n = self.number()?;
+        if (min..=max).contains(&n) {
+            Ok(n)
+        } else {
+            Err(self.error(&format!("{n} outside {min}..={max}")))
+        }
+    }
+
+    /// A whole number of semitones, `-127..=127`.
+    pub fn semitones(&self) -> Result<i32, ProjectError> {
+        let n = self.number()?;
+        if n.fract() == 0.0 && (-127.0..=127.0).contains(&n) {
+            Ok(n as i32)
+        } else {
+            Err(self.error(&format!("{n} is not a whole semitone in -127..=127")))
+        }
+    }
+
+    /// A whole number within `min..=max`.
+    pub fn integer_in(&self, min: u32, max: u32) -> Result<u32, ProjectError> {
+        let n = self.number()?;
+        if n.fract() == 0.0 && n >= f64::from(min) && n <= f64::from(max) {
+            Ok(n as u32)
+        } else {
+            Err(self.error(&format!("{n} is not an integer in {min}..={max}")))
+        }
+    }
+
+    /// An index below `len`.
+    pub fn index(&self, len: usize) -> Result<u32, ProjectError> {
+        let max = u32::try_from(len).unwrap_or(u32::MAX).saturating_sub(1);
+        self.integer_in(0, max)
+    }
+
+    /// A string.
+    pub fn string(&self) -> Result<&'a str, ProjectError> {
+        self.value
+            .as_str()
+            .ok_or_else(|| self.error("expected a string"))
+    }
+
+    /// A sample reference.
+    pub fn sample_ref(&self) -> Result<SampleRef, ProjectError> {
+        Ok(SampleRef {
+            hash: self.field("hash")?.string()?.to_owned(),
+            name: self.field("name")?.string()?.to_owned(),
+            bytes: self.field("bytes")?.integer_in(0, u32::MAX)? as usize,
+        })
+    }
+
+    /// A block ID.
+    pub fn block_id(&self) -> Result<BlockId, ProjectError> {
+        self.integer_in(0, u32::MAX)
+    }
+
+    /// A routing block.
+    pub fn block(&self) -> Result<Block, ProjectError> {
+        let module = self.field("module")?;
+        let desc =
+            registered(module.string()?).ok_or_else(|| module.error("unknown module type"))?;
+        self.block_of(desc.id)
+    }
+
+    /// An insert in a stored song: a module this build doesn't know becomes
+    /// a [`MISSING`] stand-in that remembers it.
+    fn insert(&self, missing: &RefCell<BTreeMap<BlockId, String>>) -> Result<Block, ProjectError> {
+        let module = self.field("module")?;
+        let id = module.string()?;
+        if registered(id).is_some() {
+            return self.block();
+        }
+        if id == MISSING.id || id.is_empty() {
+            return Err(module.error("unknown module type"));
+        }
+        let block = self.block_of(MISSING.id)?;
+        missing.borrow_mut().insert(block.id, id.to_owned());
+        Ok(block)
+    }
+
+    fn block_of(&self, module: &'static str) -> Result<Block, ProjectError> {
+        let mut block = Block::new(self.field("id")?.block_id()?, module);
+        if let Some(bypass) = self.optional("bypass") {
+            block.bypass = bypass.boolean()?;
+        }
+        if let Some(trails) = self.optional("trails") {
+            block.trails = trails.boolean()?;
+        }
+        block.key = self.optional("key").map(|k| k.block_id()).transpose()?;
+        Ok(block)
+    }
+
+    pub(super) fn topology(&self) -> Result<Topology, ProjectError> {
+        let missing = RefCell::new(BTreeMap::new());
+        let effects = |r: Self| {
+            r.items()?
+                .iter()
+                .map(|e| e.insert(&missing))
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let returns = self
+            .field("returns")?
+            .items()?
+            .iter()
+            .map(|r| {
+                Ok(Return {
+                    send: r.field("send")?.index(crate::topology::MAX_RETURNS)? as usize,
+                    effects: effects(r.field("effects")?)?,
+                })
+            })
+            .collect::<Result<_, ProjectError>>()?;
+        let voices = self
+            .field("voices")?
+            .items()?
+            .iter()
+            .map(|v| v.voice_with(|e| e.insert(&missing)))
+            .collect::<Result<_, _>>()?;
+        Ok(Topology {
+            voices,
+            mixer: self.field("mixer")?.block_id()?,
+            returns,
+            bus: self.field("bus")?.block_id()?,
+            limiter: self.field("limiter")?.block_id()?,
+            master: effects(self.field("master")?)?,
+            groups: match self.optional("groups") {
+                None => Vec::new(),
+                Some(groups) => groups
+                    .items()?
+                    .iter()
+                    .map(|g| {
+                        Ok(Group {
+                            strip: g.field("strip")?.block()?,
+                            name: g.field("name")?.string()?.to_owned(),
+                            effects: effects(g.field("effects")?)?,
+                        })
+                    })
+                    .collect::<Result<_, ProjectError>>()?,
+            },
+            missing: missing.into_inner(),
+        })
+    }
+
+    pub(super) fn track(&self, topology: &Topology) -> Result<Track, ProjectError> {
+        let r = self;
+        let instrument = r.field("instrument")?;
+        let target = instrument.block_id()?;
+        let target_type = topology
+            .voice(target)
+            .ok_or_else(|| instrument.error("unknown instrument block"))?
+            .instrument
+            .module;
+        let mut track = r.empty_track()?;
+        track.target_type = target_type;
+        if let Some(lfos) = r.optional("lfos") {
+            track.lfos = automation::read_lfos(&lfos)?;
+            automation::check_lfos(&track.lfos, track.target_descriptor())
+                .map_err(|m| lfos.error(&m))?;
+        }
+        if let Some(colour) = r.optional("colour") {
+            let named = colour.string()?;
+            check_colour(named).map_err(|m| colour.error(&m))?;
+            track.colour = Some(named.to_owned());
+        }
+        if let Some(channel) = r.optional("midiChannel") {
+            track.midi_channel = Some(channel.midi_channel()?);
+        }
+        if let Some(input) = r.optional("input") {
+            let read = input.input()?;
+            read.check().map_err(|m| input.error(&m))?;
+            track.input = Some(read);
+        }
+        Ok(track)
+    }
+
+    /// A claimed MIDI channel.
+    pub fn midi_channel(&self) -> Result<u8, ProjectError> {
+        Ok(self.integer_in(1, u32::from(MIDI_CHANNELS))? as u8)
+    }
+
+    /// A track's audio input: `[n]` or `[left, right]`. A pair of one
+    /// input is refused where the song is checked ([`Input::check`]).
+    pub fn input(&self) -> Result<Input, ProjectError> {
+        let n = |r: &Reader<'_>| Ok(r.integer_in(1, u32::from(INPUTS))? as u8);
+        match self.items()?.as_slice() {
+            [mono] => Ok(Input::Mono(n(mono)?)),
+            [left, right] => Ok(Input::Stereo(n(left)?, n(right)?)),
+            _ => Err(self.error("expected one input or two")),
+        }
+    }
+
+    /// A track as a command brings it: no LFOs, no colour.
+    pub fn empty_track(&self) -> Result<Track, ProjectError> {
+        Ok(Track::empty(
+            self.field("id")?.block_id()?,
+            self.field("name")?.string()?.to_owned(),
+            self.field("instrument")?.block_id()?,
+            self.track_kind()?,
+        ))
+    }
+
+    /// A track kind.
+    pub fn track_kind(&self) -> Result<TrackKind, ProjectError> {
+        Ok(match self.field("kind")?.string()? {
+            "drum" => TrackKind::Drum {
+                note: self.field("note")?.integer_in(0, 127)?,
+            },
+            "melodic" => TrackKind::Melodic {
+                root: self.field("root")?.number_in(-8.0, 8.0)?,
+                rows: {
+                    let rows: Vec<f64> = self
+                        .field("rows")?
+                        .items()?
+                        .iter()
+                        .map(|x| x.number_in(-128.0, 128.0))
+                        .collect::<Result<_, _>>()?;
+                    if rows.is_empty() {
+                        return Err(self.field("rows")?.error("needs at least one row"));
+                    }
+                    rows
+                },
+                gate: self
+                    .field("gate")?
+                    .number_in(NOTE_LENGTH.0, NOTE_LENGTH.1)?,
+            },
+            _ => return Err(self.field("kind")?.error("expected drum or melodic")),
+        })
+    }
+
+    /// 1 to [`STEPS`] steps, `null` for empty, each checked against
+    /// `track` when given. All `null` allocates nothing.
+    pub fn steps(&self, track: Option<&Track>) -> Result<Steps, ProjectError> {
+        let items = self.items()?;
+        if items.is_empty() || items.len() > STEPS {
+            return Err(self.error(&format!("expected 1 to {STEPS} steps")));
+        }
+        let mut steps = Steps::default();
+        for (i, reader) in items.iter().enumerate() {
+            if let Some(reader) = reader.non_null() {
+                let step = reader.step()?;
+                if let Some(track) = track {
+                    Project::check_step(track, &step).map_err(|m| reader.error(&m))?;
+                }
+                steps[i] = Some(step);
+            }
+        }
+        Ok(steps)
+    }
+
+    /// A display name of 1 to `max` characters.
+    pub fn name(&self, max: usize) -> Result<String, ProjectError> {
+        let name = self.string()?;
+        check_name(name, max).map_err(|m| self.error(&m))?;
+        Ok(name.to_owned())
+    }
+
+    /// One track's sequence: its steps checked against `track`, its lanes
+    /// against the track's instrument.
+    pub fn sequence(&self, track: &Track) -> Result<Sequence, ProjectError> {
+        let lanes = match self.optional("lanes") {
+            None => Vec::new(),
+            Some(r) => {
+                let lanes = automation::read_lanes(&r)?;
+                automation::check_lanes(&lanes, track.target_descriptor())
+                    .map_err(|m| r.error(&m))?;
+                lanes
+            }
+        };
+        Ok(Sequence {
+            length: self.field("length")?.integer_in(1, STEPS as u32)?,
+            steps: self.field("steps")?.steps(Some(track))?,
+            lanes,
+        })
+    }
+
+    /// The pattern bank: 1 to [`MAX_PATTERNS`] patterns with unique IDs,
+    /// each holding a sequence for every one of `tracks` (a track the save
+    /// leaves out plays the default).
+    pub(super) fn patterns(&self, tracks: &[Track]) -> Result<Vec<Pattern>, ProjectError> {
+        let items = self.items()?;
+        if items.is_empty() || items.len() > MAX_PATTERNS {
+            return Err(self.error(&format!("expected 1 to {MAX_PATTERNS} patterns")));
+        }
+        let mut patterns: Vec<Pattern> = Vec::with_capacity(items.len());
+        for p in &items {
+            let id = p.field("id")?;
+            let pattern_id = PatternId(id.index(MAX_PATTERNS)?);
+            if patterns.iter().any(|other| other.id == pattern_id) {
+                return Err(id.error("duplicate pattern ID"));
+            }
+            let mut sequences = BTreeMap::new();
+            for entry in p.field("tracks")?.items()? {
+                let key = entry.field("track")?;
+                let seq = key.block_id()?;
+                let track = tracks
+                    .iter()
+                    .find(|t| t.seq == seq)
+                    .ok_or_else(|| key.error("unknown track"))?;
+                if sequences
+                    .last_key_value()
+                    .is_some_and(|(&last, _)| last >= seq)
+                {
+                    return Err(key.error("tracks must be unique and in ascending ID order"));
+                }
+                sequences.insert(seq, entry.sequence(track)?);
+            }
+            for track in tracks {
+                sequences.entry(track.seq).or_default();
+            }
+            patterns.push(Pattern {
+                id: pattern_id,
+                name: p.field("name")?.name(PATTERN_NAME)?,
+                tracks: sequences,
+            });
+        }
+        Ok(patterns)
+    }
+
+    /// Song rows, each naming one of `patterns`.
+    pub fn rows(&self, patterns: Option<&[Pattern]>) -> Result<Vec<Row>, ProjectError> {
+        let items = self.items()?;
+        if items.len() > SONG_ROWS {
+            return Err(self.error(&format!("more than {SONG_ROWS} rows")));
+        }
+        items
+            .iter()
+            .map(|row| {
+                let pattern = row.field("pattern")?;
+                let id = PatternId(pattern.index(MAX_PATTERNS)?);
+                if patterns.is_some_and(|all| all.iter().all(|p| p.id != id)) {
+                    return Err(pattern.error("unknown pattern"));
+                }
+                Ok(Row {
+                    pattern: id,
+                    bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The songs: 1 to [`MAX_SONGS`] with unique IDs.
+    pub(super) fn songs(&self, patterns: &[Pattern]) -> Result<Vec<Song>, ProjectError> {
+        let items = self.items()?;
+        if items.is_empty() || items.len() > MAX_SONGS {
+            return Err(self.error(&format!("expected 1 to {MAX_SONGS} songs")));
+        }
+        let mut songs: Vec<Song> = Vec::with_capacity(items.len());
+        for s in &items {
+            let id = s.field("id")?;
+            let song_id = SongId(id.index(MAX_SONGS)?);
+            if songs.iter().any(|other| other.id == song_id) {
+                return Err(id.error("duplicate song ID"));
+            }
+            songs.push(Song {
+                id: song_id,
+                name: s.field("name")?.name(SONG_NAME)?,
+                tempo: s.field("tempo")?.tempo()?,
+                swing: s.field("swing")?.number_in(0.0, 1.0)?,
+                rows: s.field("rows")?.rows(Some(patterns))?,
+            });
+        }
+        Ok(songs)
+    }
+
+    /// A tempo within [`TEMPO_RANGE`].
+    pub fn tempo(&self) -> Result<f64, ProjectError> {
+        self.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)
+    }
+
+    /// Exactly one bar of steps, `null` for empty, each checked against
+    /// `track` when given.
+    pub fn bar(&self, track: Option<&Track>) -> Result<[Option<Step>; BAR_STEPS], ProjectError> {
+        let steps = self.items()?;
+        if steps.len() != BAR_STEPS {
+            return Err(self.error(&format!("expected {BAR_STEPS} steps")));
+        }
+        let mut bar = [const { None }; BAR_STEPS];
+        for (slot, reader) in bar.iter_mut().zip(&steps) {
+            if let Some(reader) = reader.non_null() {
+                let step = reader.step()?;
+                if let Some(track) = track {
+                    Project::check_step(track, &step).map_err(|m| reader.error(&m))?;
+                }
+                *slot = Some(step);
+            }
+        }
+        Ok(bar)
+    }
+
+    /// A voice chain.
+    pub fn voice(&self) -> Result<Voice, ProjectError> {
+        self.voice_with(Self::block)
+    }
+
+    fn voice_with(
+        &self,
+        effect: impl Fn(&Self) -> Result<Block, ProjectError>,
+    ) -> Result<Voice, ProjectError> {
+        Ok(Voice {
+            channel: self
+                .field("channel")?
+                .index(confu_modules::mixer::CHANNELS)? as usize,
+            instrument: {
+                let instrument = self.field("instrument")?;
+                let block = instrument.block()?;
+                if block.bypass {
+                    return Err(instrument.error("only inserts can be bypassed"));
+                }
+                block
+            },
+            effects: self
+                .field("effects")?
+                .items()?
+                .iter()
+                .map(effect)
+                .collect::<Result<_, _>>()?,
+            group: self.optional("group").map(|g| g.block_id()).transpose()?,
+        })
+    }
+
+    /// A step.
+    pub fn step(&self) -> Result<Step, ProjectError> {
+        let locks = self.field("locks")?;
+        let fields = locks
+            .value
+            .as_object()
+            .ok_or_else(|| locks.error("expected an object"))?;
+        Ok(Step {
+            velocity: self.field("velocity")?.number()?,
+            accent: match self.optional("accent") {
+                None => false,
+                Some(reader) => match reader.value {
+                    Value::Bool(value) => *value,
+                    _ => return Err(reader.error("expected a boolean")),
+                },
+            },
+            note: self.optional("note").map(|r| r.semitones()).transpose()?,
+            chance: self.field("chance")?.number()?,
+            condition: self.field("condition")?.integer_in(0, 99)?,
+            ratchet: self.field("ratchet")?.integer_in(0, 99)?,
+            micro: self.field("micro")?.number()?,
+            length: self.optional("length").map(|r| r.number()).transpose()?,
+            chord: match self.optional("chord") {
+                None => Vec::new(),
+                Some(r) => r
+                    .items()?
+                    .iter()
+                    .map(Reader::semitones)
+                    .collect::<Result<_, _>>()?,
+            },
+            locks: fields
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))
+                .collect::<Result<_, ProjectError>>()?,
+        })
+    }
+
+    /// A scene of `song`.
+    pub fn scene(&self, project: &Project) -> Result<Scene, ProjectError> {
+        Ok(Scene {
+            params: self
+                .field("params")?
+                .params(|block, id, value| project.check_stored_param(block, id, value))?,
+        })
+    }
+
+    /// A param map, `block ID → param ID → value`, each value passed
+    /// through `check`. Empty inner maps are dropped.
+    pub fn params(
+        &self,
+        check: impl Fn(BlockId, &str, f64) -> Result<(), String>,
+    ) -> Result<BTreeMap<BlockId, BTreeMap<String, f64>>, ProjectError> {
+        let slots = self
+            .value
+            .as_object()
+            .ok_or_else(|| self.error("expected an object"))?;
+        let mut out = BTreeMap::new();
+        for (key, inner) in slots {
+            let r = self.child(key, inner);
+            let block: BlockId = key.parse().map_err(|_| r.error("keys must be block IDs"))?;
+            let fields = inner
+                .as_object()
+                .ok_or_else(|| r.error("expected an object"))?;
+            let mut map = BTreeMap::new();
+            for (id, v) in fields {
+                let value = r.child(id, v).number()?;
+                check(block, id, value).map_err(|m| r.error(&m))?;
+                map.insert(id.clone(), value);
+            }
+            if !map.is_empty() && (key != &block.to_string() || out.insert(block, map).is_some()) {
+                return Err(r.error("expected a unique, canonical block ID"));
+            }
+        }
+        Ok(out)
+    }
+}

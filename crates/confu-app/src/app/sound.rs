@@ -1,0 +1,252 @@
+//! Sound and the transport: playing, auditioning, muting, tempo and the playhead.
+
+use super::*;
+
+impl App {
+    /// What the `key`th key plays on the focused track: its note, or its
+    /// chord, on the instrument the engine plays the track's MIDI on, and
+    /// what the dot display says of it.
+    fn played(&self, key: usize) -> Option<(Sound, String)> {
+        let track = Focus::of(&self.session)?.track;
+        let semis = self.modes.semitone(key);
+        let notes = if self.modes.chords {
+            play::chord(track, semis)
+        } else {
+            vec![semis]
+        };
+        let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
+        let sound = Sound {
+            slot: u16::try_from(route.slot).ok()?,
+            pitches: play::pitches(track, &notes)?,
+        };
+        let said = if self.modes.chords {
+            Text::ChordSaid
+        } else {
+            Text::NoteSaid
+        };
+        Some((sound, said.with(play::name(track, semis)?)))
+    }
+
+    /// Plays the `key`th key: held by `finger`, or for a tap's length.
+    /// Returns whether it played.
+    pub(super) fn strike(
+        &mut self,
+        finger: Option<(u64, [f32; 2])>,
+        key: usize,
+        now_ms: f64,
+    ) -> bool {
+        let Some((sound, said)) = self.played(key) else {
+            return false;
+        };
+        let velocity = self.modes.played() as f32;
+        let mut live = Vec::new();
+        match finger {
+            Some(finger) => (self.sounding).press(finger, key, sound, velocity, &mut live),
+            None => (self.sounding).tap(key, sound, velocity, now_ms, &mut live),
+        }
+        self.out.notes(&live);
+        self.speaker.say(&said, now_ms);
+        true
+    }
+
+    /// What an audition plays: the focused track's instrument, a drum
+    /// track's voice, else the note of its first picked step or its root.
+    fn auditioned(&self) -> Option<Sound> {
+        let focus = Focus::of(&self.session)?;
+        let track = focus.track;
+        let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
+        let pitches = match track.voice() {
+            Some(voice) => vec![voice as f32],
+            None => {
+                let picked = self.session.selection().picks().iter().next();
+                let note = picked.and_then(|step| focus.step(step)?.note);
+                play::pitches(track, &[note.unwrap_or(0)])?
+            }
+        };
+        Some(Sound {
+            slot: u16::try_from(route.slot).ok()?,
+            pitches,
+        })
+    }
+
+    /// Plays the focused track for a tap's length. Returns whether it
+    /// played.
+    pub(super) fn audition(&mut self, now_ms: f64) -> bool {
+        let Some(sound) = self.auditioned() else {
+            return false;
+        };
+        let mut live = Vec::new();
+        self.sounding.audition(sound, now_ms, &mut live);
+        self.out.notes(&live);
+        true
+    }
+
+    /// Brings the keys to `now_ms`: taps end on time, and another track
+    /// turns Hold off. Returns whether a key let go.
+    pub(super) fn sound(&mut self, now_ms: f64) -> bool {
+        let mut live = Vec::new();
+        let track = self.session.selection().track();
+        if core::mem::replace(&mut self.moded, track) != track && self.modes.hold {
+            self.modes.hold = false;
+            self.sounding.unlatch(&mut live);
+        }
+        let due = self.sounding.due().is_some_and(|t| t <= now_ms);
+        self.sounding.tick(now_ms, self.modes.hold, &mut live);
+        self.out.notes(&live);
+        due || !live.is_empty()
+    }
+
+    /// Sets the focused track's length, or every track's, and says so.
+    pub(super) fn length(
+        &mut self,
+        length: u32,
+        every: bool,
+        turn: Option<u64>,
+        now_ms: f64,
+    ) -> bool {
+        let edit = bar::lengths(&self.session, length, every);
+        let changed = edit.is_some_and(|edit| match turn {
+            Some(id) => self.turn(id, edit, now_ms),
+            None => (self.session.apply(Actor::User, None, edit, now_ms)).unwrap_or(false),
+        });
+        if changed {
+            let said = if every {
+                Text::AllLengths
+            } else {
+                Text::LengthSaid
+            };
+            self.speaker.say(&said.with(length), now_ms);
+        }
+        changed
+    }
+
+    /// Mutes `tracks`, or solos them, or lets them play (see
+    /// [`confu_session::Mutes`]): at the next bar while the music plays,
+    /// unless `now`. Says it for one track.
+    pub(super) fn mute(&mut self, tracks: &[BlockId], solo: bool, now: bool, now_ms: f64) -> bool {
+        if tracks.is_empty() {
+            return false;
+        }
+        if solo {
+            self.session.solo(tracks);
+        } else {
+            self.session.mute(tracks);
+        }
+        let tick = if now { None } else { self.next_bar(now_ms) };
+        self.silence(tick);
+        let project = self.session.project();
+        if let [seq] = *tracks
+            && let Some(track) = project.tracks().iter().find(|t| t.seq == seq)
+        {
+            let mutes = self.session.mutes();
+            let said = match (solo, mutes.soloed(seq), mutes.muted(seq)) {
+                (true, true, _) => Text::SoloSaid,
+                (false, _, true) => Text::MuteSaid,
+                _ => Text::OnSaid,
+            };
+            self.speaker.say(&said.with(&track.name), now_ms);
+        }
+        true
+    }
+
+    /// Tells the engine which sequencers are silent, from `tick` when
+    /// given, else at once.
+    pub(super) fn silence(&mut self, tick: Option<f64>) {
+        let mutes = self.session.mutes();
+        let silent = (self.session.project().tracks().iter())
+            .map(|t| t.seq)
+            .filter(|&seq| mutes.silenced(seq))
+            .collect();
+        self.link.silence(&silent, tick, &mut self.out);
+    }
+
+    /// Where the engine's playhead is at `now_ms` while it plays: its last
+    /// status brought forward at the song's tempo.
+    pub(super) fn playhead(&self, now_ms: f64) -> Option<f64> {
+        let (status, at) = self
+            .engine
+            .filter(|&(s, at)| s.flags & PLAYING != 0 && now_ms - at < STALE_MS)?;
+        Some(status.ticks + (now_ms - at).max(0.0) / 60_000.0 * self.tempo() * PPQ)
+    }
+
+    /// Where the next bar starts on the engine's transport while it plays.
+    fn next_bar(&self, now_ms: f64) -> Option<f64> {
+        let ticks = self.playhead(now_ms)?;
+        Some(((ticks / BAR_TICKS).floor() + 1.0) * BAR_TICKS)
+    }
+
+    /// The song's tempo, as the engine plays it.
+    pub(super) fn tempo(&self) -> f64 {
+        let project = self.session.project();
+        (project.song(self.session.cue().song)).map_or(DEFAULT_TEMPO, |s| s.tempo)
+    }
+
+    /// Copies into the device's clipboard, not the system's: the key on
+    /// the device leaves what the person copied elsewhere alone. Says
+    /// what it copied.
+    pub(super) fn copy(&mut self, now_ms: f64) -> bool {
+        if self.session.copy().is_none() {
+            return false;
+        }
+        let said = match self.session.clip() {
+            Some(Clip::Steps(steps)) if steps.len() == 1 => Text::StepCopied.name().to_owned(),
+            Some(Clip::Steps(steps)) => Text::StepsCopied.with(steps.len()),
+            _ => Text::BarCopied.with(self.session.selection().bar() + 1),
+        };
+        self.speaker.say(&said, now_ms);
+        true
+    }
+
+    /// Takes `settings` and, when they changed, keeps their text for the
+    /// page.
+    pub(super) fn set(&mut self, settings: Settings) -> bool {
+        let changed = self.settings != settings;
+        if changed {
+            self.kept = Some(settings.write());
+            let recoloured = settings.colours != self.settings.colours;
+            self.settings = settings;
+            if recoloured {
+                self.theme(&self.tokens.theme.clone());
+            }
+        }
+        changed
+    }
+
+    /// Brings the device home at `now_ms`: fitted, the focus let go and a
+    /// greeting said, dealt from the stopped or the playing deck. The song
+    /// and the sound stay as they are.
+    pub(super) fn home(&mut self, now_ms: f64) -> bool {
+        self.view(self.stage.refit());
+        self.views.area = Area::default();
+        self.views.panels = Panels::default();
+        let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
+        self.speaker.say(text.name(), now_ms);
+        self.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+        true
+    }
+
+    /// Whether the music rolls: counting in or playing.
+    fn rolls(&self) -> bool {
+        matches!(
+            self.session.transport().state(),
+            State::CountingIn | State::Playing
+        )
+    }
+
+    /// Brings the dot display to `now_ms`: it says the tempo when the
+    /// music starts or stops, wherever that came from, and the idle lines
+    /// while it rests.
+    pub(super) fn listen(&mut self, now_ms: f64) {
+        let rolling = self.rolls();
+        if rolling != self.rolling {
+            self.rolling = rolling;
+            let say = if rolling { Text::PlayAt } else { Text::StopAt };
+            self.speaker.say(&say.with(self.tempo().round()), now_ms);
+        }
+        self.speaker.tick(now_ms, !rolling);
+    }
+}

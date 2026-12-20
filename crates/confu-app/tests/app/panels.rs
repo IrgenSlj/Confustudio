@@ -1,0 +1,342 @@
+//! Tests of the layout: glyphs, side tabs, drawers and panels.
+
+use super::*;
+
+/// The first pad of each beat says so. While the music plays, only the
+/// dot display moves of itself; with motion reduced, not even that: the
+/// tempo holds still, no ring of light sets out, and the gear jumps.
+#[test]
+fn beats_stand_out_and_only_the_dot_display_moves() {
+    let mut d = Driver::new();
+    let beat = |d: &Driver, n: usize| {
+        let said = d.node(&Text::Pad.with(n)).description()?.to_owned();
+        let beat = Text::PadBeat.with("");
+        (said.split(", ")).find_map(|s| s.strip_prefix(&beat).map(str::to_owned))
+    };
+    let beats: Vec<(usize, String)> = (1..=16)
+        .filter_map(|n| beat(&d, n).map(|b| (n, b)))
+        .collect();
+    let bar = [(1, "1.1"), (5, "1.2"), (9, "1.3"), (13, "1.4")].map(|(n, b)| (n, b.to_owned()));
+    assert_eq!(beats, bar);
+    let session = d.app.session();
+    let tempo = (session.project().song(session.cue().song))
+        .expect("a song")
+        .tempo;
+    let play = Text::PlayAt.with(tempo.round());
+    // Frames that ask for the next at once, from the pointer coming over
+    // the gear until a third of a second on.
+    let gear = d.centre(Text::ShowSettings.name());
+    let sliding = |d: &mut Driver| {
+        d.moved(gear);
+        let mut busy = usize::from(d.again == Some(0.0));
+        for _ in 0..20 {
+            d.frame(Vec::new());
+            busy += usize::from(d.again == Some(0.0));
+        }
+        d.moved(pos2(1.0, 1.0));
+        d.idle(500.0);
+        busy
+    };
+    let column = 1000.0 / speaker::SPEED;
+    d.hear(0);
+    d.tap(Text::Play.name());
+    assert_eq!(d.said(), Some(play.clone()));
+    assert!(d.again.is_some_and(|ms| ms <= column), "a column at a time");
+    d.hear(d.sixteenth() / 2);
+    assert_eq!(d.app.pulses(), 1, "the downbeat's kick rings");
+    d.later(6000.0);
+    // A frame for the engine's figure going stale, then rest.
+    assert_eq!(d.said(), Some(String::new()), "gone by");
+    assert!(
+        d.again.is_some_and(|ms| ms > 10_000.0),
+        "and the frames rest till the Band"
+    );
+    let frames = (0.16 * 60.0) as usize;
+    assert!(sliding(&mut d) >= frames, "the gear slides out");
+    // With motion reduced.
+    d.app.motion(true, d.time * 1000.0);
+    d.app.transport(Input::Stop);
+    d.frame(Vec::new());
+    d.tap(Text::Play.name());
+    assert_eq!(d.said(), Some(play.clone()));
+    // A frame for Play turning Pause, then nothing until the hold ends.
+    d.frame(Vec::new());
+    let held = speaker::MESSAGE_HOLD_MS - 100.0;
+    assert!(
+        d.again.is_some_and(|ms| ms > held),
+        "held still: {:?}",
+        d.again
+    );
+    let pulses = d.app.pulses();
+    for _ in 0..4 {
+        d.hear(d.sixteenth() * 4);
+    }
+    assert_eq!(d.app.pulses(), pulses, "no ring for a bar of kicks");
+    assert_eq!(d.status(), Some(play), "still reads out");
+    d.later(speaker::MESSAGE_HOLD_MS);
+    assert_eq!(d.said(), Some(String::new()));
+    assert!(
+        d.again.is_some_and(|ms| ms > 10_000.0),
+        "rests till the Band"
+    );
+    // The frames the pointer's coming over takes, without a slide.
+    assert!(sliding(&mut d) <= 2, "the gear jumps out");
+}
+
+#[test]
+fn the_instrument_key_is_icon_only_and_the_fx_key_matches_the_tabs_on_every_layout() {
+    for window in [vec2(390.0, 640.0), vec2(1440.0, 900.0)] {
+        let d = Driver::sized(window);
+        let sound = d.node(Text::InstrumentKey.name());
+        assert_eq!(sound.role(), Role::Button);
+        assert_eq!(sound.value(), None, "an icon, no words");
+        let fx = d.node(Text::Fx.name());
+        assert_eq!(fx.role(), Role::Button);
+        let fx = fx.bounds().expect("bounds");
+        let mixer = d.node(Text::ShowMixer.name()).bounds().expect("bounds");
+        assert!(
+            (fx.height() - mixer.height()).abs() < 1.0,
+            "{fx:?} {mixer:?}"
+        );
+        assert!(fx.y0 > mixer.y1, "the last of the side keys");
+        // It ends with the middle: beside the pads, over the tracks.
+        let pads = d.pads().into_iter().map(|p| p / d.scale());
+        let (right, low) = pads.fold((0.0, 0.0), |(x, y), p| (p.x.max(x), p.y.max(y)));
+        assert!(fx.x0 > f64::from(right) && fx.y1 > f64::from(low), "{fx:?}");
+        let track = d.node(&d.app.session().project().tracks()[0].name);
+        assert!(fx.y1 < track.bounds().expect("bounds").y0, "{fx:?}");
+    }
+}
+
+/// Play, Stop and Record set their glyphs as tall as the instrument key's
+/// on every layout, as the first version's image boxes were, and arming
+/// turns Record's glyph red at full strength; disarming takes it back.
+#[test]
+fn the_transport_glyphs_match_the_instrument_key_and_record_turns_red() {
+    let icons = Icons::built_in().expect("icons");
+    for window in [vec2(390.0, 640.0), vec2(1440.0, 900.0)] {
+        let mut d = Driver::sized(window);
+        // The box each glyph is set in, in pixels, from the part of it
+        // the art inks.
+        let set = |d: &Driver, text: Text, icon: &Icon| {
+            let (drawn, _) = d.ink(text.name());
+            drawn.height() * icon.view.height() / icon.inked().height() * d.scale()
+        };
+        let keyboard = set(&d, Text::InstrumentKey, &icons.keys);
+        assert!(keyboard > 8.0, "{keyboard}");
+        for (text, icon) in [
+            (Text::Play, &icons.play),
+            (Text::Stop, &icons.stop),
+            (Text::Record, &icons.record),
+        ] {
+            let glyph = set(&d, text, icon);
+            assert!(
+                (glyph - keyboard).abs() < 2.0,
+                "{}: {glyph} against {keyboard}",
+                text.name()
+            );
+        }
+        let red = |c: Color32| u16::from(c.r()) > 2 * u16::from(c.g().max(c.b()).max(24));
+        let glyph = |d: &Driver| {
+            let (drawn, colours) = d.ink(Text::Record.name());
+            let ink = *colours.last().expect("a glyph");
+            (drawn, ink)
+        };
+        let record = Text::Record.name();
+        assert!(!red(glyph(&d).1), "red before it is armed");
+        let idle = glyph(&d).0;
+        d.tap(record);
+        d.frame(Vec::new());
+        let (drawn, ink) = glyph(&d);
+        assert!(red(ink) && ink.a() == 255, "{ink:?}");
+        assert!(
+            (drawn.height() - idle.height()).abs() < 0.5,
+            "{drawn:?} {idle:?}"
+        );
+        d.tap(record);
+        d.frame(Vec::new());
+        assert!(!red(glyph(&d).1), "red once disarmed");
+    }
+}
+
+#[test]
+fn the_side_tabs_bring_up_their_views() {
+    let mut d = Driver::new();
+    let mixer = Text::ShowMixer.name();
+    assert!(!d.on(mixer) && d.on(Text::ShowSequencer.name()));
+    d.tap(mixer);
+    assert!(d.on(mixer) && d.shows(&d.level(0)));
+    d.tap(Text::ShowSequencer.name());
+    assert!(!d.on(mixer) && !d.shows(&d.level(0)));
+}
+
+/// D4 on a wide window: the instrument key and the FX key open their side
+/// panels, both at once, out beside a device that never moves. The key
+/// shuts its panel again, or the panel's X, which hands the focus back to
+/// the key; Escape shuts both, and none of it is an undo step.
+#[test]
+fn portrait_drawers_open_at_native_size_without_moving_the_device() {
+    let window = vec2(390.0, 640.0);
+    let mut d = Driver::sized(window);
+    let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());
+    let (sound, fx) = (Text::InstrumentKey.name(), Text::Fx.name());
+    let device = |d: &Driver| [d.centre(Text::Play.name()), d.centre(fx)];
+    let still = device(&d);
+    // In pixels, as the page measures.
+    let bounds = |d: &Driver, name| {
+        let b = d.node(name).bounds().expect("bounds");
+        let k = f64::from(d.scale());
+        (b.x0 * k, b.x1 * k)
+    };
+
+    d.tap(sound);
+    d.frame(Vec::new());
+    let drawer = Text::InstrumentDrawer.name();
+    assert_eq!(d.node(drawer).role(), Role::Dialog);
+    let (left, right) = bounds(&d, instrument);
+    assert!(left.abs() < 0.5, "from the window's left: {left}");
+    assert!(
+        right - left > 300.0,
+        "at the window's own size: {}",
+        right - left
+    );
+    // The drawer holds the fingers under it: a pad there stays dark.
+    let under = d.pads().into_iter().find(|p| f64::from(p.x) < right - 8.0);
+    d.tap_at(under.expect("a pad under the drawer"));
+    d.frame(Vec::new());
+    assert!(!d.can_undo() && d.shows(drawer), "the device is held still");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(drawer) && !d.shows(instrument), "Escape shuts it");
+    assert_eq!(d.focused().as_deref(), Some(sound), "the focus goes back");
+
+    d.tap(fx);
+    d.frame(Vec::new());
+    assert_eq!(d.node(Text::EffectsDrawer.name()).role(), Role::Dialog);
+    let (_, right) = bounds(&d, rack);
+    let (key, _) = bounds(&d, fx);
+    assert!(
+        right <= key + 0.5,
+        "short of the side keys: {right} > {key}"
+    );
+    d.key("KeyI", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(
+        d.shows(instrument) && !d.shows(rack),
+        "one drawer at a time"
+    );
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(rack) && !d.shows(instrument));
+    // The veil over the rest shuts the drawer: above the side keys.
+    d.tap_at(pos2(window.x - 6.0, 6.0));
+    d.frame(Vec::new());
+    assert!(!d.shows(rack) && !d.on(fx), "a tap on the veil shuts it");
+    assert_eq!(d.focused().as_deref(), Some(fx));
+    assert!(!d.can_undo(), "no undo step");
+    assert_eq!(device(&d), still, "the device never moves");
+}
+
+#[test]
+fn phone_gear_tabs_stay_in_reach_beside_an_open_drawer() {
+    let mut d = Driver::sized(vec2(412.0, 915.0));
+    let (drawer, mixer) = (Text::InstrumentDrawer.name(), Text::ShowMixer.name());
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    assert!(d.shows(drawer) && !d.on(mixer));
+    d.tap(mixer);
+    d.frame(Vec::new());
+    assert!(d.on(mixer), "the tab answers above the veil");
+    assert!(!d.shows(drawer), "and the drawer shuts");
+    assert!(!d.can_undo(), "no undo step");
+}
+
+#[test]
+fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let (instrument, rack) = (Text::InstrumentPanel.name(), Text::EffectsRack.name());
+    let (sound, fx) = (Text::InstrumentKey.name(), Text::Fx.name());
+    let device = |d: &Driver| [d.centre(Text::Play.name()), d.centre(fx)];
+    let still = device(&d);
+    assert!(!d.shows(instrument) && !d.shows(rack), "shut at start");
+    assert!(!d.on(sound) && !d.on(fx));
+
+    d.tap(sound);
+    d.tap(fx);
+    d.frame(Vec::new());
+    assert!(d.on(sound) && d.on(fx), "both keys read pressed");
+    for name in [instrument, rack] {
+        assert_eq!(d.node(name).role(), Role::Region, "{name}");
+    }
+    assert_eq!(device(&d), still, "the device never moves");
+    let bounds = |d: &Driver, name| d.node(name).bounds().expect("bounds");
+    let (left, right) = (bounds(&d, instrument), bounds(&d, rack));
+    let play = d.node(Text::Play.name()).bounds().expect("bounds");
+    let key = bounds(&d, fx);
+    assert!(left.x1 < play.x0, "the instrument at the left: {left:?}");
+    assert!(right.x0 > key.x1, "the rack past the side keys: {right:?}");
+    let project = d.app.session().project();
+    let track = &project.tracks()[0];
+    let voice = project.topology().voice(track.target).expect("a voice");
+    let machine = descriptor(voice.instrument.module)
+        .expect("registered")
+        .name;
+    assert!(d.shows(machine), "the panel names the track's machine");
+    for pedal in &voice.effects {
+        let name = descriptor(pedal.module).expect("registered").name;
+        assert!(d.shows(name), "the rack lists {name}");
+    }
+
+    d.tap(sound);
+    d.frame(Vec::new());
+    assert!(
+        !d.shows(instrument) && d.shows(rack),
+        "the key shuts its own"
+    );
+    assert!(!d.on(sound) && d.on(fx));
+
+    d.tap(Text::CloseEffects.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(rack) && !d.on(fx), "the X shuts the rack");
+    assert_eq!(
+        d.focused().as_deref(),
+        Some(fx),
+        "the focus goes back to FX"
+    );
+
+    d.key("KeyI", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(instrument), "I opens the instrument");
+    d.tap(Text::ClosePanel.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(instrument), "Close panel shuts it");
+    assert_eq!(d.focused().as_deref(), Some(sound));
+
+    d.key("KeyI", Modifiers::NONE);
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(instrument) && d.shows(rack), "I and T open both");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(instrument) && !d.shows(rack), "Escape shuts both");
+    assert!(!d.can_undo(), "opening and shutting is no undo step");
+    assert_eq!(device(&d), still);
+
+    // Zoomed in, the panel lies over the device and takes the fingers
+    // under it: a tap there lights no pad.
+    d.key("KeyI", Modifiers::NONE);
+    let under = (0..6).find_map(|_| {
+        d.key("Equal", Modifiers::COMMAND);
+        d.frame(Vec::new());
+        let b = bounds(&d, instrument);
+        let inside = |p: &Pos2| {
+            let p = *p / d.scale();
+            (b.x0..b.x1).contains(&f64::from(p.x)) && (b.y0..b.y1).contains(&f64::from(p.y))
+        };
+        d.pads().into_iter().find(inside)
+    });
+    d.tap_at(under.expect("a pad under the panel"));
+    d.frame(Vec::new());
+    assert!(!d.can_undo(), "the pad under the panel stays dark");
+    assert!(d.shows(instrument));
+}

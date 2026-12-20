@@ -1,0 +1,351 @@
+//! Tests of zoom, pan and the bar: pinch, wheel, fit and the transport keys.
+
+use super::*;
+
+/// D4: the device fits the window. The zoom keys move in and out about
+/// its centre; Fit, the fit key and CONFU bring it back. The view is no
+/// edit.
+#[test]
+fn pattern_d4_the_device_zooms_and_comes_back_to_fit() {
+    let mut d = Driver::new();
+    let song = d.app.session().project().clone();
+    let fitted = d.scale();
+    let fit = Text::Fit.name();
+    assert!(!d.shows(fit), "no Fit at fit");
+    let play = d.centre(Text::Play.name());
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert!((d.scale() / fitted - 1.25).abs() < 1e-4, "{}", d.scale());
+    let centre = (d.window / 2.0).to_pos2();
+    let moved = d.centre(Text::Play.name()) - centre;
+    assert!(
+        (moved - (play - centre) * 1.25).length() < 0.5,
+        "about the centre"
+    );
+    assert!(d.shows(fit));
+    d.key("Minus", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert!((d.scale() - fitted).abs() < 1e-4);
+    assert!(!d.shows(fit));
+    for back in [0, 1, 2] {
+        d.key("Equal", Modifiers::COMMAND);
+        d.key("Equal", Modifiers::COMMAND);
+        d.frame(Vec::new());
+        assert!(d.scale() > fitted * 1.5);
+        match back {
+            0 => d.tap(fit),
+            1 => d.key("Digit0", Modifiers::COMMAND),
+            _ => {
+                // The wordmark is above the window: a plain wheel no
+                // control takes brings the device's top down to it, drawn
+                // from the next frame.
+                d.frame(vec![Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: vec2(0.0, 1000.0),
+                    phase: TouchPhase::Move,
+                    source: MouseWheelSource::Unknown,
+                    modifiers: Modifiers::NONE,
+                }]);
+                d.frame(Vec::new());
+                assert!(d.centre(Text::Confu.name()).y > 0.0);
+                d.tap(Text::Confu.name());
+            }
+        }
+        d.frame(Vec::new());
+        assert!((d.scale() - fitted).abs() < 1e-4, "back {back}");
+        assert!((d.centre(Text::Play.name()) - play).length() < 0.01);
+        assert!(!d.shows(fit));
+    }
+    assert_eq!(*d.app.session().project(), song);
+    assert!(!d.can_undo(), "a view is no edit");
+}
+
+/// D4: zoomed in, a drag on the bench pans and a double tap there fits,
+/// and fitted, zooms in; a drag that starts on a key leaves the view
+/// alone, a key's double tap is the key's, and a drag is no tap.
+#[test]
+fn pattern_d4_the_bench_pans_and_a_double_tap_fits_or_zooms_in() {
+    let mut d = Driver::new();
+    let fitted = d.scale();
+    d.key("Equal", Modifiers::COMMAND);
+    let play = d.centre(Text::Play.name());
+    // Left of the device, which reaches past the window's top and bottom.
+    let bench = pos2(40.0, d.window.y / 2.0);
+    d.down(bench);
+    for k in 1..=5 {
+        d.moved(bench + vec2(0.0, 10.0 * k as f32));
+    }
+    d.up(bench + vec2(0.0, 50.0));
+    d.frame(Vec::new());
+    let panned = d.centre(Text::Play.name());
+    assert!(
+        (panned - play - vec2(0.0, 50.0)).length() < 0.5,
+        "{panned:?} from {play:?}"
+    );
+    let undo = d.centre(Text::Undo.name());
+    assert!(undo.y > 0.0, "on screen");
+    d.down(undo);
+    d.moved(undo + vec2(30.0, 30.0));
+    d.up(undo + vec2(30.0, 30.0));
+    d.frame(Vec::new());
+    assert!(
+        (d.centre(Text::Play.name()) - panned).length() < 0.01,
+        "a key holds its finger"
+    );
+    d.down(bench);
+    d.moved(bench + vec2(0.0, 20.0));
+    d.up(bench + vec2(0.0, 20.0));
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "a drag then a tap is no double tap");
+    d.idle(400.0);
+    d.tap_at(bench);
+    d.idle(400.0);
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "taps apart are no double tap");
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!((d.scale() - fitted).abs() < 1e-4, "a double tap fits");
+    d.idle(400.0);
+    let undo = d.centre(Text::Undo.name());
+    d.tap_at(undo);
+    d.tap_at(undo);
+    d.frame(Vec::new());
+    assert!(
+        (d.scale() - fitted).abs() < 1e-4,
+        "a key's double tap is the key's"
+    );
+    d.idle(400.0);
+    d.tap_at(bench);
+    d.tap_at(bench);
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "a double tap on bare space zooms in");
+}
+
+/// The set's bar: a deck's cross asks to be pressed again before it
+/// takes the deck away, and a finger elsewhere takes the question back;
+/// a double tap never confirms. The plus drops the kinds of deck to add.
+#[test]
+fn the_bar_asks_before_it_takes_a_deck_away() {
+    let mut d = Driver::new();
+    // The bar's area lays itself out unseen on its first frame.
+    d.frame(Vec::new());
+    let (remove, confirm) = ("Remove PL-1 ·2", "Confirm delete: PL-1 ·2");
+    d.tap(remove);
+    d.frame(Vec::new());
+    assert!(d.shows(confirm), "the cross asks");
+    d.tap("GB-1 ·1");
+    d.frame(Vec::new());
+    assert!(
+        d.shows(remove),
+        "a finger elsewhere takes the question back"
+    );
+    d.tap(remove);
+    d.frame(Vec::new());
+    d.tap(confirm);
+    d.frame(Vec::new());
+    assert!(d.shows("PL-1 ·2"), "a double tap does not confirm");
+    d.idle(400.0);
+    d.tap(confirm);
+    d.frame(Vec::new());
+    assert!(
+        !d.shows("PL-1 ·2") && !d.shows(remove),
+        "the deck is gone, and the last cross"
+    );
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PL-1");
+    d.frame(Vec::new());
+    assert!(
+        d.shows("PL-1 ·2") && !d.shows("+ GB-1"),
+        "PL-1 is added and the plus closes"
+    );
+}
+
+/// Over a mixer narrower than the bar, the row scrolls under a sideways
+/// drag, and the drag picks no tab.
+#[test]
+fn the_bar_scrolls_over_a_narrow_mixer() {
+    let mut d = Driver::new();
+    d.frame(Vec::new());
+    // One deck left: the mixer has one channel.
+    d.tap("Remove PL-1 ·2");
+    d.frame(Vec::new());
+    d.idle(400.0);
+    d.tap("Confirm delete: PL-1 ·2");
+    d.frame(Vec::new());
+    d.tap("MX-1");
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.on("MX-1"), "the mixer is on the bench");
+    let before = d.centre("MX-1").x;
+    d.drag("MX-1", -120.0);
+    d.frame(Vec::new());
+    assert!(
+        d.centre("MX-1").x < before - 60.0,
+        "the row follows the drag"
+    );
+    assert!(d.on("MX-1"), "a drag picks no tab");
+    // Back to the row's start, where GB-1's tab is in view again.
+    d.drag("MX-1", 400.0);
+    d.frame(Vec::new());
+    d.tap("GB-1 ·1");
+    d.frame(Vec::new());
+    assert!(d.on("GB-1 ·1"), "a tap still picks one");
+}
+
+/// A pan moves a board-drawn face without building it again; a zoom
+/// builds it once more.
+#[test]
+fn a_pan_moves_a_face_without_building_it_again() {
+    use confu_app::product::{give, painted};
+    assert!(give(
+        "pl1",
+        include_str!("../../../../assets/boards/pl1.json")
+    ));
+    let controls = include_str!("../../../../assets/boards/pl1-controls.json");
+    assert!(give("pl1-controls", controls));
+    let mut d = Driver::new();
+    // The bar's area lays itself out unseen on its first frame.
+    d.frame(Vec::new());
+    d.tap("PL-1 ·2");
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    let built = painted();
+    assert!(built > 0, "PL-1's face is drawn");
+    // Left of the device, which reaches past the window's top and bottom.
+    let bench = pos2(40.0, d.window.y / 2.0);
+    d.down(bench);
+    for k in 1..=5 {
+        d.moved(bench + vec2(0.0, 10.0 * k as f32));
+    }
+    d.up(bench + vec2(0.0, 50.0));
+    d.frame(Vec::new());
+    assert_eq!(painted(), built, "a pan moves the face");
+    d.key("Equal", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(painted(), built + 1, "a zoom paints it afresh");
+}
+
+/// D4: two fingers on the bench pinch the device about them, the point
+/// between them staying put; Ctrl and the wheel zoom about the pointer.
+#[test]
+fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
+    let mut d = Driver::in_mixer();
+    let fitted = d.scale();
+    // On the mixer's plain lower half, about the device's middle: the
+    // pads take every finger. Each step zooms half the fit again, past
+    // the few zooms where the device still fits across and keeps its side
+    // keys in view, which would hold it still.
+    let (a, b) = (pos2(512.0, 550.0), pos2(512.0, 650.0));
+    let pin = d.centre(Text::Play.name());
+    d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
+    for k in 1..=4 {
+        let spread = 25.0 * k as f32;
+        d.fingers(&[
+            (10, Phase::Move, a - vec2(0.0, spread)),
+            (11, Phase::Move, b + vec2(0.0, spread)),
+        ]);
+    }
+    d.fingers(&[
+        (10, Phase::Up, a - vec2(0.0, 100.0)),
+        (11, Phase::Up, b + vec2(0.0, 100.0)),
+    ]);
+    d.frame(Vec::new());
+    let zoom = d.scale() / fitted;
+    assert!((zoom - 300.0 / 100.0).abs() < 1e-3, "{zoom}");
+    let about = pos2(512.0, 600.0);
+    let moved = d.centre(Text::Play.name()) - about;
+    assert!(
+        (moved - (pin - about) * zoom).length() < 1.0,
+        "about the fingers"
+    );
+
+    // Off centre, though not so far that the device's edge would leave
+    // more bench than the margin.
+    let mut d = Driver::new();
+    let at = pos2(600.0, 300.0);
+    let pin = d.centre(Text::Play.name());
+    let wheel = |dy| Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::COMMAND,
+    };
+    d.frame(vec![Event::PointerMoved(at), wheel(100.0)]);
+    let zoom = d.scale() / fitted;
+    assert!((zoom - 1.0_f32.exp()).abs() < 1e-3, "{zoom}");
+    let moved = d.centre(Text::Play.name()) - at;
+    assert!(
+        (moved - (pin - at) * zoom).length() < 1.0,
+        "about the pointer"
+    );
+    d.frame(vec![wheel(-400.0)]);
+    assert!((d.scale() - fitted).abs() < 1e-4, "out past fit is fit");
+}
+
+/// D4: a narrow window keeps a band below the device for Zoom in, which
+/// moves in by half; Zoom in goes once the closest zoom is reached.
+#[test]
+fn pattern_d4_a_narrow_window_has_a_zoom_key() {
+    let mut d = Driver::sized(vec2(600.0, 900.0));
+    // A key's first frame only measures it.
+    d.frame(Vec::new());
+    let fitted = d.scale();
+    let zoom_in = Text::ZoomIn.name();
+    let key = d.centre(zoom_in);
+    assert!(key.y > d.window.y - 52.0, "{key:?} in the band");
+    let device = d.centre(Text::Confu.name());
+    assert!(device.y < key.y);
+    d.tap(zoom_in);
+    d.frame(Vec::new());
+    assert!((d.scale() / fitted - 1.5).abs() < 1e-4);
+    while d.shows(zoom_in) {
+        d.tap(zoom_in);
+        d.frame(Vec::new());
+    }
+    assert!(
+        (d.scale() / fitted - 4.0).abs() < 1e-4,
+        "{}",
+        d.scale() / fitted
+    );
+    assert!(!Driver::new().shows(zoom_in), "a wide window has the room");
+}
+
+/// D4: the transport keys stand down the screen's left, Play over Stop,
+/// each a thumb target; the tempo sits under the screen. Play sounds on
+/// the press and reads Pause while the song plays.
+#[test]
+fn pattern_d4_the_transport_keys_stand_down_the_screen() {
+    let mut d = Driver::new();
+    let bounds = |d: &Driver, label: &str| d.node(label).bounds().expect("bounds");
+    let play = bounds(&d, Text::Play.name());
+    let stop = bounds(&d, Text::Stop.name());
+    assert!(play.height() >= 56.0 && play.width() >= 100.0, "{play:?}");
+    let same = |a: f64, b: f64| (a - b).abs() < 0.01;
+    assert!(
+        same(play.x0, stop.x0) && same(play.width(), stop.width()),
+        "one column"
+    );
+    assert!(same(play.height(), stop.height()), "one size");
+    assert!(stop.y0 > play.y1, "Play over Stop");
+    assert!(bounds(&d, Text::Tempo.name()).y0 > stop.y1 + stop.height() * 2.0);
+    assert!(
+        bounds(&d, Text::Confu.name()).y1 < play.y0,
+        "the wordmark heads it"
+    );
+    let at = d.centre(Text::Play.name());
+    d.down(at);
+    assert!(d.playing(), "on the press");
+    d.up(at);
+    let named = |d: &Driver, label: &str| {
+        d.nodes
+            .iter()
+            .any(|(_, n)| d.name(n).as_deref() == Some(label))
+    };
+    assert!(named(&d, Text::Pause.name()) && !named(&d, Text::Play.name()));
+    d.tap(Text::Stop.name());
+    assert!(!d.playing());
+}

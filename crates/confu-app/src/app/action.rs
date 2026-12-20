@@ -1,0 +1,144 @@
+//! What a view asks of the session.
+
+use super::*;
+
+/// What a view asks of the session.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Change the set, or the device of it on the bench.
+    Set(Change),
+    /// A song edit: one undo step.
+    Edit(Command),
+    /// A press on a control in this frame, with its new value if it moved
+    /// one. Each press is a gesture (D2): one undo step, holding its target
+    /// while it lasts; it ends on the first frame that no longer reports it.
+    Gesture {
+        /// The press, the same in every frame it lasts.
+        id: u64,
+        /// Its value this frame, if it changed.
+        command: Option<Command>,
+    },
+    /// A step of a view's stroke `key`: the steps of one stroke are one
+    /// gesture (D2), and one undo step, until the view ends it.
+    Stroke {
+        /// The stroke, the same at every step; the view chooses it.
+        key: u64,
+        /// Its edit this step.
+        command: Command,
+    },
+    /// The stroke `key` ended: what it changed is one undo step.
+    StrokeEnd(u64),
+    /// The stroke `key` was called off: what it changed comes back.
+    StrokeCancel(u64),
+    /// Say this on the dot display.
+    Say(String),
+    /// Play the `key`th key, from the top left, while `finger` holds it.
+    Strike {
+        /// The kernel's finger.
+        finger: u64,
+        /// The key.
+        key: usize,
+        /// Where the finger came down.
+        at: Pos2,
+    },
+    /// A step of the wheel on control `id`: the steps of one turn, none
+    /// more than [`wheel::REST_MS`] apart, are one undo step.
+    Turn {
+        /// The control.
+        id: u64,
+        /// Its value this step.
+        command: Command,
+    },
+    /// A transport key.
+    Transport(Input),
+    /// Undo the newest step.
+    Undo,
+    /// Redo the newest undone step.
+    Redo,
+    /// Bring the device home: views back to where they start, a greeting
+    /// on show. Never the sound.
+    Home,
+    /// Switch between the studio and stage looks.
+    Look,
+    /// Switch the window to full screen and back.
+    Full,
+    /// Close the status card: off in the settings, what the page told let
+    /// go.
+    Dismiss,
+    /// Zoom the device by this much about the window's centre.
+    Zoom(f32),
+    /// Show the whole device.
+    Fit,
+    /// Show this view in the middle.
+    Area(Area),
+    /// Open these side panels and shut the rest: no undo step.
+    Panels(Panels),
+    /// Open the instrument panel at the machine picker, to add a track.
+    Pick,
+    /// Open the instrument panel and press this action of its track.
+    Press(Press),
+    /// Move the step cursor by this many steps, round the track's ends,
+    /// turning the bar with it; on no pad yet, only show it.
+    Cursor(isize),
+    /// Turn the screen's slider wheel to this bank: no undo step.
+    Bank(BankId),
+    /// Change what the person works on.
+    Select(Select),
+    /// Cue a song, a pattern and song mode: no undo step, never saved.
+    Cue(Cue),
+    /// Set the focused track's length, or every track's.
+    Length {
+        /// Steps.
+        length: u32,
+        /// Every track's, not only the focused one's.
+        every: bool,
+        /// The wheel's turn on this control, if it is one.
+        turn: Option<u64>,
+    },
+    /// Copy the picked steps, or else the shown bar of every track, into
+    /// the device's own clipboard.
+    Copy,
+    /// Paste the device's last copy where the selection points.
+    Paste,
+    /// Empty the picked steps, or else the pattern of every track.
+    Clear,
+    /// A function key beside the pads.
+    Function(Function),
+    /// Play the `n`th key, from the top left, for a tap's length: a key
+    /// pressed from the keyboard or an assistive tool.
+    Tap(usize),
+    /// Play the focused track for a tap's length, as a tap on the dot
+    /// display does.
+    Audition,
+    /// Open a sheet over the device, or close the one open.
+    Sheet(Option<Sheet>),
+    /// Give a command one key, taken from whatever command had it.
+    Bind(keys::Command, keys::Combo),
+    /// Change the device's settings.
+    Settings(Settings),
+    /// Show the screensaver now, with the keyboard.
+    Preview,
+    /// Wake the screen from the screensaver: on a track, if a tap landed
+    /// on its member, with a ring going out from where it landed.
+    Wake {
+        /// The tapped member's track, by its sequencer.
+        track: Option<BlockId>,
+        /// Where the tap landed, in points.
+        at: Option<Pos2>,
+    },
+    /// Mute the tracks, by their sequencers, or let them play: at the next
+    /// bar while the music plays, unless `now`.
+    Mute {
+        /// The tracks.
+        tracks: Vec<BlockId>,
+        /// At once.
+        now: bool,
+    },
+    /// Solo the tracks, or take them out of the solo, as [`Action::Mute`].
+    Solo {
+        /// The tracks.
+        tracks: Vec<BlockId>,
+        /// At once.
+        now: bool,
+    },
+}
