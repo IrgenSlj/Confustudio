@@ -3,26 +3,58 @@
 //! its hand-off painted it.
 //!
 //! `cargo run -p confu-widgets --example board-merge -- STUDIO STAGE OUT`
+//!
+//! An export that holds both looks in one file comes with its tokens and
+//! its control sheet; `CONTROL`s keep the items of those controls alone:
+//!
+//! `… -- PAINT SHEET TOKENS OUT OUT-SHEET [CONTROL…]`
+
+mod export;
 
 use confu_json::Value;
-use confu_widgets::board::{hex, look};
+use confu_widgets::board::{Board, hex, look};
 use confu_widgets::tokens::{Rgba, STAGE, STUDIO, Tokens};
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [studio, stage, out] = &args[..] else {
-        return Err("usage: board-merge STUDIO STAGE OUT".into());
-    };
-    let read = |path: &str| -> Result<Value, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-        let mut root = confu_json::parse(&text).map_err(|e| format!("{path}: {e}"))?;
-        // The merged list holds both looks.
-        if let Value::Object(fields) = &mut root {
-            fields.retain(|(k, _)| k != "theme");
+    match &args[..] {
+        [studio, stage, out] => {
+            let look = |path: &str| -> Result<Value, String> {
+                let mut root = json(path)?;
+                // The merged list holds both looks.
+                if let Value::Object(fields) = &mut root {
+                    fields.retain(|(k, _)| k != "theme");
+                }
+                Ok(root)
+            };
+            merge(&look(studio)?, &look(stage)?, out)
         }
-        Ok(root)
-    };
-    let (a, b) = (read(studio)?, read(stage)?);
+        [paint, sheet, tokens, out, out_sheet, keep @ ..] => {
+            let css = export::Css::read(&read(tokens)?)?;
+            let paint = json(paint)?;
+            let look = |n| export::paint(&paint, &css, n, keep);
+            merge(&look(0)?, &look(1)?, out)?;
+            let sheet = export::controls(&json(sheet)?, &css, keep)?.canonical()? + "\n";
+            std::fs::write(out_sheet, &sheet).map_err(|e| format!("{out_sheet}: {e}"))?;
+            println!("{out_sheet}: {} bytes", sheet.len());
+            Ok(())
+        }
+        _ => Err("usage: board-merge STUDIO STAGE OUT\n       \
+             board-merge PAINT SHEET TOKENS OUT OUT-SHEET [CONTROL…]"
+            .into()),
+    }
+}
+
+fn read(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
+}
+
+fn json(path: &str) -> Result<Value, String> {
+    confu_json::parse(&read(path)?).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Writes the looks `a`, studio, and `b`, stage, to `out` as one list.
+fn merge(a: &Value, b: &Value, out: &str) -> Result<(), String> {
     let tokens = |theme| Tokens::built_in(theme).map_err(|e| format!("{e:?}"));
     let looks = [tokens(STUDIO)?, tokens(STAGE)?];
     let hex = |c: Rgba| {
@@ -33,14 +65,14 @@ fn main() -> Result<(), String> {
     let names: Vec<(&str, [String; 2])> = Tokens::colour_names()
         .filter_map(|n| Some((n, [hex(looks[0].colour(n)?), hex(looks[1].colour(n)?)])))
         .collect();
-    let merger = Merger { names };
-    let merged = merger.root(&a, &b)?;
+    let merged = Merger { names }.root(a, b)?;
     let text = write(&merged)?;
-    for (tokens, want) in looks.iter().zip([&a, &b]) {
+    for (tokens, want) in looks.iter().zip([a, b]) {
         let got = look(&text, tokens).map_err(|e| format!("{e:?}"))?;
         if got.canonical()? != want.canonical()? {
             return Err(format!("the {} look does not read back", tokens.theme));
         }
+        Board::parse(&text, tokens).map_err(|e| format!("{}: {e:?}", tokens.theme))?;
     }
     let (pairs, literals) = (text.matches("pair(").count(), literals(&text));
     std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
