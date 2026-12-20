@@ -9,7 +9,7 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 
-use super::{Act, Grip, Live, State};
+use super::{Act, Console, Grip, Live};
 
 #[derive(Clone, Copy)]
 pub(super) enum Binding {
@@ -96,12 +96,12 @@ impl Control {
         })
     }
 
-    fn show(&self, ui: &Ui, tokens: &Tokens, state: &mut State) {
+    fn show(&self, ui: &Ui, tokens: &Tokens, (slot, state): (usize, &mut Console)) {
         let rect = self.rect.translate(state.corner);
         if !ui.is_rect_visible(rect) {
             return;
         }
-        let id = self.id.with(state.shown);
+        let id = self.id.with(slot);
         let Some(binding) = self.binding else {
             ui.interact(rect, id, Sense::hover());
             ui.ctx().accesskit_node_builder(id, |node| {
@@ -135,8 +135,7 @@ impl Control {
         }
     }
 
-    fn operate(&self, ui: &Ui, r: &Response, state: &mut State, binding: Binding) {
-        let slot = state.shown;
+    fn operate(&self, ui: &Ui, r: &Response, state: &mut Console, binding: Binding) {
         match binding {
             Binding::Lamp(i) => {
                 let focused = r.has_focus();
@@ -162,7 +161,7 @@ impl Control {
                     ui.ctx().request_repaint();
                 }
                 let down = state.lamp_down(i);
-                let current = state.states[slot][i];
+                let current = state.values[i];
                 ui.ctx().accesskit_node_builder(r.id, |node| {
                     node.set_label(self.label.as_ref());
                     node.add_action(Action::Click);
@@ -188,23 +187,23 @@ impl Control {
                 let travel = state.live.slides[i].travel;
                 let max = f32::from(travel.stops.saturating_sub(1)).max(1.0);
                 let orient = |t| if self.upward { 1.0 - t } else { t };
-                let at = orient(state.places[slot][i]) * max;
+                let at = orient(state.places[i]) * max;
                 if let Some(to) = change(ui, r, at, max, travel.stops > 1, 0.05) {
                     state.yield_grip(
                         |grip| matches!(grip, Grip::Slide { slide, .. } if *slide == i),
                     );
-                    state.places[slot][i] = travel.settle(orient(to / max));
+                    state.places[i] = travel.settle(orient(to / max));
                 }
-                let value = orient(state.places[slot][i]) * max;
+                let value = orient(state.places[i]) * max;
                 let spoken = self.positions.get(value.round() as usize).map(|p| p.name());
                 self.range(ui, r, value, max, travel.stops > 1, spoken);
             }
             Binding::Knob(i) => {
-                if let Some(to) = change(ui, r, state.turns[slot][i], 1.0, false, 0.05) {
+                if let Some(to) = change(ui, r, state.turns[i], 1.0, false, 0.05) {
                     state.yield_grip(|grip| matches!(grip, Grip::Knob { knob, .. } if *knob == i));
-                    state.turns[slot][i] = state.live.knobs[i].settle(to);
+                    state.turns[i] = state.live.knobs[i].settle(to);
                 }
-                self.range(ui, r, state.turns[slot][i], 1.0, false, None);
+                self.range(ui, r, state.turns[i], 1.0, false, None);
             }
             Binding::Jog => {
                 let at = state.spin.angle.to_degrees().round().rem_euclid(360.0);
@@ -260,9 +259,9 @@ impl Control {
 }
 
 /// Registers focus and access actions in the same order as the control sheet.
-pub(super) fn show(ui: &Ui, tokens: &Tokens, live: &Live, state: &mut State) {
+pub(super) fn show(ui: &Ui, tokens: &Tokens, live: &Live, (slot, state): (usize, &mut Console)) {
     for control in &live.controls {
-        control.show(ui, tokens, state);
+        control.show(ui, tokens, (slot, state));
     }
 }
 
@@ -442,7 +441,7 @@ mod tests {
                 let ctx = Context::default();
                 ctx.enable_accesskit();
                 crate::app::dress(&ctx, &tokens, true);
-                let mut state = State::default();
+                let mut state = super::super::State::default();
                 let corner = vec2(12.0, 24.0);
                 let mut frame = |corner| {
                     let raw = RawInput {

@@ -13,7 +13,7 @@ const FADER: Travel = Travel {
 
 /// A state showing lamps that do `acts`, each in its start state, and
 /// one fader, its zones' owners counted from 0.
-fn shown(acts: &[Act]) -> State {
+fn shown(acts: &[Act]) -> Console {
     let lamps: Vec<Lamp> = (acts.iter())
         .map(|&act| Lamp {
             control: 0,
@@ -29,13 +29,12 @@ fn shown(acts: &[Act]) -> State {
         cap: Vec::new(),
         socket: Vec::new(),
     };
-    let mut state = State {
-        shown: 1,
+    let mut state = Console {
         zones: (0..=lamps.len() as u64).collect(),
-        ..State::default()
+        ..Console::default()
     };
-    state.states[1] = vec![1; lamps.len()];
-    state.places[1] = vec![0.0];
+    state.values = vec![1; lamps.len()];
+    state.places = vec![0.0];
     state.live = Arc::new(Live {
         lamps,
         slides: vec![fader],
@@ -58,10 +57,10 @@ fn a_key_lit_in_a_row_puts_the_others_out() {
     let mut state = shown(&[light(Some(1), false); 3]);
     state.press(0);
     state.press(1);
-    assert_eq!(state.states[1], [1, 2, 1]);
+    assert_eq!(state.values, [1, 2, 1]);
     // Pressed again it goes out, and the row stays dark.
     state.press(1);
-    assert_eq!(state.states[1], [1, 1, 1]);
+    assert_eq!(state.values, [1, 1, 1]);
 }
 
 #[test]
@@ -82,9 +81,9 @@ fn a_radio_key_stays_lit_and_a_cancel_puts_the_row_back() {
         owner: 1,
         at: Pos2::ZERO,
     });
-    assert_eq!(state.states[1], [1, 2, 1]);
+    assert_eq!(state.values, [1, 2, 1]);
     state.touch(Finger::Cancel { hold: 2 });
-    assert_eq!(state.states[1], [2, 1, 1]);
+    assert_eq!(state.values, [2, 1, 1]);
 }
 
 #[test]
@@ -100,7 +99,7 @@ fn a_fader_follows_its_newest_finger_without_a_jump() {
         hold: 1,
         at: at(530.0),
     });
-    assert!((state.places[1][0] - 0.3).abs() < 1e-6);
+    assert!((state.places[0] - 0.3).abs() < 1e-6);
     // A second finger takes it where it stands; the first lets go.
     state.touch(Finger::Down {
         hold: 2,
@@ -115,9 +114,9 @@ fn a_fader_follows_its_newest_finger_without_a_jump() {
         hold: 2,
         at: at(10.0),
     });
-    assert!((state.places[1][0] - 0.4).abs() < 1e-6);
+    assert!((state.places[0] - 0.4).abs() < 1e-6);
     state.touch(Finger::Cancel { hold: 2 });
-    assert!((state.places[1][0] - 0.3).abs() < 1e-6);
+    assert!((state.places[0] - 0.3).abs() < 1e-6);
 }
 
 #[test]
@@ -272,14 +271,13 @@ mod knobs {
 
     #[test]
     fn a_knob_turns_with_a_finger_up_and_a_bipolar_one_falls_into_its_centre() {
-        let mut state = State {
-            shown: 1,
+        let mut state = Console {
             zones: vec![0, 1],
-            ..State::default()
+            ..Console::default()
         };
         let trim = knob(&find(Product::Mx1(4), "ch1_trim"));
         let eq = knob(&find(Product::Mx1(4), "ch1_eq_hi"));
-        state.turns[1] = vec![trim.start, eq.start];
+        state.turns = vec![trim.start, eq.start];
         state.live = Arc::new(Live {
             knobs: vec![trim, eq],
             ..Live::default()
@@ -294,9 +292,9 @@ mod knobs {
             hold: 1,
             at: at(100.0 - TURN / 10.0),
         });
-        assert!((state.turns[1][0] - 0.65).abs() < 1e-4);
+        assert!((state.turns[0] - 0.65).abs() < 1e-4);
         state.touch(Finger::Cancel { hold: 1 });
-        assert!((state.turns[1][0] - 0.55).abs() < 0.01);
+        assert!((state.turns[0] - 0.55).abs() < 0.01);
         state.touch(Finger::Down {
             hold: 2,
             owner: 1,
@@ -306,13 +304,13 @@ mod knobs {
             hold: 2,
             at: at(100.0 + TURN),
         });
-        assert_eq!(state.turns[1][1], 0.0);
+        assert_eq!(state.turns[1], 0.0);
         assert_eq!(state.live.knobs[1].lit(0.0), 0..=10);
         state.touch(Finger::Move {
             hold: 2,
             at: at(103.0),
         });
-        assert_eq!(state.turns[1][1], 0.5);
+        assert_eq!(state.turns[1], 0.5);
         state.touch(Finger::Up { hold: 2 });
         assert!(state.held.is_empty());
     }

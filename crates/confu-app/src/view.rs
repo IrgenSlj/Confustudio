@@ -11,7 +11,7 @@ use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
 use confu_song::{BlockId, Command, Project, TEMPO_RANGE};
 use confu_surface::Policy;
-use confu_widgets::dots::{Led, Panel};
+use confu_widgets::dots::{Grille, Led, Panel};
 use confu_widgets::paint;
 use confu_widgets::print::Dotted;
 use confu_widgets::strings::Text;
@@ -37,6 +37,7 @@ use crate::product::{self, Product, Set};
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
+use crate::setup::Setup;
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
 use crate::strip::Strip;
@@ -151,6 +152,9 @@ pub struct Middle<'a> {
 pub struct Bench {
     /// The device, in points.
     pub device: Rect,
+    pub(crate) room: Rect,
+    pub(crate) setup: Option<Setup>,
+    pub(crate) switch: bool,
     /// Pixels a point: the bench keys keep their size in pixels.
     pub scale: f32,
     /// How far the device stands taller than its design, in points: from
@@ -184,6 +188,8 @@ pub struct Glass<'a> {
 pub struct Voice<'a> {
     /// The grille, drilled once a density.
     pub panel: &'a mut Panel,
+    pub(crate) neighbour: &'a mut Option<Panel>,
+    pub(crate) spoken: bool,
     /// The dot columns going by, and the hole the first stands over.
     pub dots: Option<(&'a [u8], i64)>,
     /// The message a status reads out.
@@ -202,107 +208,121 @@ pub fn show(
     tokens: &Tokens,
     icons: &Icons,
     bench: Bench,
-    (voice, glass, middle, keys): (Voice<'_>, Glass<'_>, Middle<'_>, &mut Strip),
+    (mut voice, glass, middle, keys): (Voice<'_>, Glass<'_>, Middle<'_>, &mut Strip),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.fill(colour(c.surface)))
         .show(ui, |ui| {
-            let chassis = Chassis::of(bench.device);
             // The room's printed grid, placed from the device's corner.
             let room = Dotted {
                 pitch: tokens.sizes.room_dot_pitch,
                 size: tokens.sizes.room_dot_size,
             };
             let all = (ui.max_rect(), CornerRadius::ZERO);
-            room.paint(ui.painter(), all, c.room_dot, chassis.device.min);
-            let row = egui::Layout::left_to_right(egui::Align::Center);
-            let head = chassis.head;
-            let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
-            if bench.product != Product::Gb1 {
-                shell(ui.painter(), &chassis, tokens);
-                // Painted once a zoom from the origin, and moved here.
-                let corner = bench.device.min.to_vec2();
-                let faces = &mut middle.views.faces;
-                paint::moved(ui, TSTransform::from_translation(corner), |ui| {
-                    let at = (bench.scale, bench.grown);
-                    let live = product::face(ui, tokens, at, bench.product);
-                    crate::faces::show(ui, tokens, (bench.set.slot(), corner), live, faces, asks);
+            room.paint(ui.painter(), all, c.room_dot, bench.room.min);
+            middle.views.faces.begin();
+            let selected = bench.set.slot();
+            let mut draw = |ui: &mut Ui, bench: Bench, slot| {
+                let chassis = Chassis::of(bench.device);
+                let row = egui::Layout::left_to_right(egui::Align::Center);
+                let head = chassis.head;
+                let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
+                if bench.product != Product::Gb1 {
+                    shell(ui.painter(), &chassis, tokens);
+                    // Painted once a zoom from the origin, and moved here.
+                    let corner = bench.device.min.to_vec2();
+                    let faces = &mut middle.views.faces;
+                    paint::moved(ui, TSTransform::from_translation(corner), |ui| {
+                        let at = (bench.scale, bench.grown);
+                        let live = product::face(ui, tokens, at, bench.product);
+                        crate::faces::show(ui, tokens, (slot, corner), live, faces, asks);
+                    });
+                } else {
+                    body(ui, &chassis, tokens);
+                }
+                band(ui, head, row, |ui| {
+                    wordmark(ui, tokens, &mut asks.actions);
                 });
-            } else {
-                body(ui, &chassis, tokens);
-            }
-            band(ui, head, row, |ui| {
-                wordmark(ui, tokens, &mut asks.actions);
-            });
-            if chassis.grille_cols(voice.panel.grille().pitch).is_some() {
-                speaker(ui, &chassis, tokens, bench, voice, &mut asks.actions);
-            }
-            if bench.product != Product::Gb1 {
+                speaker(ui, &chassis, tokens, bench, &mut voice, &mut asks.actions);
+                if bench.product != Product::Gb1 {
+                    gear(ui, chassis.device, tokens, &mut asks.actions);
+                    return;
+                }
+                let open = middle.views.panels;
+                // The tiles stay in reach under the screensaver: ready to play.
+                let tiles = (session, open);
+                let instrument = transport(ui, &chassis, tiles, tokens, icons, &mut asks.actions);
+                let (saver, now, still) = (&mut *glass.saver.0, glass.saver.1, glass.saver.2);
+                if saver.shows() {
+                    let playing = (glass.engine).is_some_and(|s| s.flags & status::PLAYING != 0);
+                    let at = (saver, now, still);
+                    let band = (session, tokens);
+                    saver::show(ui, chassis.glass(), band, at, playing, &mut asks.actions);
+                } else {
+                    let place = (glass.engine, glass.settings);
+                    screen::show(
+                        ui,
+                        chassis.glass(),
+                        session,
+                        place,
+                        tokens,
+                        &mut asks.actions,
+                    );
+                    let mixer = middle.views.area == Area::Mixer;
+                    let held = middle.views.seq.held.filter(|_| !mixer);
+                    let state = (middle.views.wheel, mixer, held);
+                    let wheel = screen::wheel(chassis.glass());
+                    crate::sliders::show(ui, wheel, session, state, tokens, asks);
+                    let card = (glass.engine.as_ref(), glass.notes, glass.settings.status);
+                    let display = screen::display(chassis.glass());
+                    crate::card::show(ui, display, card, tokens, &mut asks.actions);
+                    saver.ripple(ui, now, still);
+                }
+                band(ui, chassis.under, row, |ui| {
+                    tempo(ui, session, &mut asks.actions);
+                });
+                (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
+                let look = (session, tokens, icons);
+                crate::strip::show(ui, (chassis.strip, bench.scale), look, &mut *keys, asks);
+                let mut side = |ui: &mut Ui| {
+                    let state = (middle.views.area, open);
+                    crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
+                };
+                // Above a drawer's veil, so the tabs stay in reach.
+                let fx = if crate::panel::drawn(ui.ctx(), open, bench.scale) {
+                    egui::Area::new(egui::Id::unique("side keys"))
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(chassis.device.right_top())
+                        .constrain(false)
+                        .show(ui.ctx(), side)
+                        .inner
+                } else {
+                    side(ui)
+                };
                 gear(ui, chassis.device, tokens, &mut asks.actions);
-                return;
-            }
-            let open = middle.views.panels;
-            // The tiles stay in reach under the screensaver: ready to play.
-            let tiles = (session, open);
-            let instrument = transport(ui, &chassis, tiles, tokens, icons, &mut asks.actions);
-            let (saver, now, still) = glass.saver;
-            if saver.shows() {
-                let playing = (glass.engine).is_some_and(|s| s.flags & status::PLAYING != 0);
-                let at = (saver, now, still);
-                let band = (session, tokens);
-                saver::show(ui, chassis.glass(), band, at, playing, &mut asks.actions);
-            } else {
-                let place = (glass.engine, glass.settings);
-                screen::show(
-                    ui,
-                    chassis.glass(),
-                    session,
-                    place,
-                    tokens,
-                    &mut asks.actions,
-                );
-                let mixer = middle.views.area == Area::Mixer;
-                let held = middle.views.seq.held.filter(|_| !mixer);
-                let state = (middle.views.wheel, mixer, held);
-                let wheel = screen::wheel(chassis.glass());
-                crate::sliders::show(ui, wheel, session, state, tokens, asks);
-                let card = (glass.engine.as_ref(), glass.notes, glass.settings.status);
-                let display = screen::display(chassis.glass());
-                crate::card::show(ui, display, card, tokens, &mut asks.actions);
-                saver.ripple(ui, now, still);
-            }
-            band(ui, chassis.under, row, |ui| {
-                tempo(ui, session, &mut asks.actions);
-            });
-            (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
-            let look = (session, tokens, icons);
-            crate::strip::show(ui, (chassis.strip, bench.scale), look, keys, asks);
-            let mut side = |ui: &mut Ui| {
-                let state = (middle.views.area, open);
-                crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
+                let keys = (&icons.close, [instrument, fx]);
+                let at = (chassis.device, bench.scale);
+                crate::panel::show(ui, (&mut *middle.views, &middle.cx), at, keys, asks);
             };
-            // Above a drawer's veil, so the tabs stay in reach.
-            let fx = if crate::panel::drawn(ui.ctx(), open, bench.scale) {
-                egui::Area::new(egui::Id::unique("side keys"))
-                    .order(egui::Order::Foreground)
-                    .fixed_pos(chassis.device.right_top())
-                    .constrain(false)
-                    .show(ui.ctx(), side)
-                    .inner
+            if let Some(setup) = bench.setup {
+                let picked = bench::draw_setup(ui, bench, setup, draw);
+                asks.actions.extend(picked);
             } else {
-                side(ui)
-            };
-            gear(ui, chassis.device, tokens, &mut asks.actions);
-            let keys = (&icons.close, [instrument, fx]);
-            let at = (chassis.device, bench.scale);
-            crate::panel::show(ui, (middle.views, &middle.cx), at, keys, asks);
+                draw(ui, bench, selected);
+            }
+            middle.views.faces.end();
         });
     // After the device, so the keyboard reaches the set's bar last.
-    let at = (bench.device, bench.scale);
-    asks.actions
-        .extend(product::bar(ui, tokens, at, &bench.set));
+    let at = (bench.room, bench.scale);
+    asks.actions.extend(product::bar(
+        ui,
+        tokens,
+        at,
+        &bench.set,
+        bench.setup.is_some(),
+    ));
     bench_keys(ui, tokens, bench, asks);
 }
 
@@ -361,7 +381,13 @@ pub(crate) fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOn
 /// Fit and Zoom in, at the bench's corner below the device, at their own
 /// size in pixels whatever the zoom.
 fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
+    let view = if bench.setup.is_some() {
+        Text::SetupView
+    } else {
+        Text::ConsoleView
+    };
     let keys = [
+        (bench.switch, view, Action::SwitchBench),
         (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),
         (bench.fit, Text::Fit, Action::Fit),
     ];
@@ -464,10 +490,23 @@ fn speaker(
     chassis: &Chassis,
     tokens: &Tokens,
     bench: Bench,
-    voice: Voice<'_>,
+    voice: &mut Voice<'_>,
     actions: &mut Vec<Action>,
 ) {
-    let grille = voice.panel.grille();
+    let wide = voice.panel.grille();
+    let Some(cols) = chassis.grille_cols(wide.pitch) else {
+        return;
+    };
+    let grille = Grille { cols, ..wide };
+    let panel = if cols == wide.cols {
+        &mut *voice.panel
+    } else {
+        let panel = voice.neighbour.get_or_insert_with(|| Panel::new(grille));
+        if panel.grille() != grille {
+            *panel = Panel::new(grille);
+        }
+        panel
+    };
     let (housing, insert) = chassis.speaker(grille.size());
     let look = &tokens.speaker;
     let painter = ui.painter();
@@ -483,7 +522,7 @@ fn speaker(
     let about = insert.center().to_vec2();
     let swell = TSTransform::new(about * (1.0 - voice.swell), voice.swell);
     paint::moved(ui, swell, |ui| {
-        voice.panel.paint(
+        panel.paint(
             ui.painter(),
             insert.min,
             GRILLE_CORNERS,
@@ -501,12 +540,14 @@ fn speaker(
     });
     // A live region there from the first frame, so each message is news.
     let id = ui.make_persistent_id("dot display");
-    let status = ui.interact(insert, id.with("status"), Sense::hover());
-    ui.ctx().accesskit_node_builder(status.id, |node| {
-        node.set_role(accesskit::Role::Status);
-        node.set_live(accesskit::Live::Polite);
-        node.set_value(voice.status.unwrap_or_default());
-    });
+    if !core::mem::replace(&mut voice.spoken, true) {
+        let status = ui.interact(insert, id.with("status"), Sense::hover());
+        ui.ctx().accesskit_node_builder(status.id, |node| {
+            node.set_role(accesskit::Role::Status);
+            node.set_live(accesskit::Live::Polite);
+            node.set_value(voice.status.unwrap_or_default());
+        });
+    }
     // A press that moves is a slide, never also a tap.
     let r = ui.interact(housing, id, Sense::click_and_drag());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::DotDisplay.name()));
@@ -537,6 +578,7 @@ fn speaker(
 
 mod transport;
 use transport::{tempo, transport};
+mod bench;
 
 /// A horizontal fader for `param` that fingers move through the gesture
 /// kernel, each from where the fader stands, never jumping to the touch;

@@ -148,7 +148,12 @@ impl Set {
     /// states: a PL-1 deck's own place, or the mixer's for its width.
     /// None for GB-1, which keeps its own.
     pub fn slot(&self) -> Option<usize> {
-        match self.decks().get(usize::from(self.on)) {
+        self.slot_at(self.on)
+    }
+
+    /// Where the controls of the deck or mixer in tab `at` keep their states.
+    pub(crate) fn slot_at(&self, at: u8) -> Option<usize> {
+        match self.decks().get(usize::from(at)) {
             Some(Deck {
                 product: Product::Pl1,
                 id,
@@ -196,12 +201,31 @@ impl Set {
 /// another deck stays; the mixer's; then a plus a third as wide while
 /// there is room, which drops the kinds of deck to add. Black, and red for the one on the
 /// bench. A cross asks to be pressed again before it takes its deck away.
-pub fn bar(ui: &Ui, tokens: &Tokens, (device, scale): (Rect, f32), set: &Set) -> Option<Action> {
+pub fn bar(
+    ui: &Ui,
+    tokens: &Tokens,
+    (mut device, scale): (Rect, f32),
+    set: &Set,
+    setup: bool,
+) -> Option<Action> {
     let s = &tokens.sizes;
     let point = 1.0 / scale;
     let zoom = device.width() / set.product().size().x;
-    let tall = (SIDE_WIDTH * zoom).min((TOP - s.space_2) * point);
-    let wide = DEVICE.x * zoom;
+    let tall = if setup {
+        let screen = ui.max_rect();
+        device.min.x = screen.left() + s.space_2 * point;
+        device.max.x = screen.right() - s.space_2 * point;
+        let tall = (TOP - s.space_2) * point;
+        device.min.y = device.top().max(screen.top() + tall);
+        tall
+    } else {
+        (SIDE_WIDTH * zoom).min((TOP - s.space_2) * point)
+    };
+    let wide = if setup {
+        device.width()
+    } else {
+        DEVICE.x * zoom
+    };
     let spare = (wide - device.width()).max(0.0);
     let tabs = tabs(set);
     let id = Id::unique("set bar");

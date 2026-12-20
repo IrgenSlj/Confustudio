@@ -91,6 +91,7 @@ mod action;
 mod apply;
 mod fonts;
 mod gesture;
+mod scene;
 mod sound;
 
 pub use action::Action;
@@ -155,6 +156,7 @@ pub struct App {
     /// it deals coming home, stopped and playing.
     speaker: Speaker,
     panel: Panel,
+    neighbour_panel: Option<Panel>,
     greetings: [Deck; 2],
     /// The kicks' hits the engine last reported, which ring the grille.
     kicks: Kicks,
@@ -270,6 +272,7 @@ impl App {
             gesture: 0,
             speaker: Speaker::new(font, grille.cols),
             panel: Panel::new(grille),
+            neighbour_panel: None,
             greetings: [Deck::new(&speaker::STOPPED), Deck::new(&speaker::PLAYING)],
             kicks: Kicks::default(),
             saver: Saver::default(),
@@ -360,30 +363,24 @@ impl App {
             self.rest();
         }
         self.stir(&input.events, now_ms);
-        // The device in points, scaled into the window.
-        let scale = self.stage.scale(self.window);
+        let bench = self.bench();
+        let scale = bench.scale;
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
         let root = input.viewports.entry(ViewportId::ROOT).or_default();
         root.native_pixels_per_point = Some(root.native_pixels_per_point.unwrap_or(1.0) * scale);
-        // A drawer's veil covers the zoom keys too.
-        let narrow = stage::narrow(self.window);
-        let bare = !(narrow && self.views.panels.any());
-        let bench = Bench {
-            device: self.stage.device(self.window) / scale,
-            scale,
-            grown: self.stage.height(self.window) - self.set.product().size().y,
-            fit: bare && self.stage.zoom() > 1.0,
-            zoom_in: bare && narrow && self.stage.zoom() < stage::MAX_ZOOM,
-            product: self.set.product(),
-            set: self.set,
-        };
         // Every product's speaker fills the head beside the wordmark, if
         // it has one.
         let grille = self.panel.grille();
         if let Some(cols) = Chassis::of(bench.device).grille_cols(grille.pitch)
             && cols != grille.cols
         {
-            self.panel = Panel::new(Grille { cols, ..grille });
+            let grille = Grille { cols, ..grille };
+            let panel = self
+                .neighbour_panel
+                .take()
+                .filter(|panel| panel.grille() == grille)
+                .unwrap_or_else(|| Panel::new(grille));
+            self.neighbour_panel = Some(std::mem::replace(&mut self.panel, panel));
             self.speaker.fit(cols, now_ms);
         }
         // A resting finger still holds its control, and its pad.
@@ -519,6 +516,8 @@ impl App {
             }
             let voice = Voice {
                 panel: &mut self.panel,
+                neighbour: &mut self.neighbour_panel,
+                spoken: false,
                 dots,
                 status,
                 ring: self.speaker.ring(now_ms),
@@ -846,7 +845,7 @@ impl App {
                     let mut stage = self.stage.refit();
                     if self.stage.fitted() {
                         let at = pos2(touch.at.x, touch.at.y);
-                        stage.zoom_at(view::ZOOM_IN, at, self.window);
+                        self.zoom_bench(&mut stage, view::ZOOM_IN, at);
                     }
                     if self.view(stage) {
                         self.ctx.request_repaint();

@@ -10,7 +10,7 @@
 //! The scale goes into the points egui lays out in, not into a transform of
 //! finished shapes, so text and lines are drawn crisp at every zoom.
 
-use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use egui::{Pos2, Rangef, Rect, Vec2, pos2, vec2};
 
 /// The device's design size, in its own points.
 pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
@@ -53,6 +53,7 @@ pub struct Stage {
     size: Vec2,
     /// How much taller it grows to fill a tall window, in its points.
     reach: f32,
+    setup: bool,
 }
 
 impl Default for Stage {
@@ -73,12 +74,29 @@ impl Stage {
             pan: Vec2::ZERO,
             size,
             reach,
+            setup: false,
         }
+    }
+
+    /// Fits a whole setup using the same clock-independent view as a device.
+    pub(crate) fn setup(size: Vec2, reach: f32) -> Self {
+        Self {
+            setup: true,
+            ..Self::fit(size, reach)
+        }
+    }
+
+    pub(crate) fn is_setup(self) -> bool {
+        self.setup
     }
 
     /// This device, whole and centred again.
     pub const fn refit(&self) -> Self {
-        Self::fit(self.size, self.reach)
+        Self {
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            ..*self
+        }
     }
 
     /// The device's height in `window`, in its points: its design height,
@@ -122,7 +140,8 @@ impl Stage {
         let scale = self.scale(window);
         let frame = self.frame(window);
         let size = frame * scale;
-        let pan = self.pan.clamp(-limit(size, window), limit(size, window));
+        let limit = self.pan_limit(size, window);
+        let pan = self.pan.clamp(-limit, limit);
         let device = vec2(self.size.x, frame.y) * scale;
         Rect::from_min_size(self.rest(scale, window) + pan, device)
     }
@@ -151,15 +170,43 @@ impl Stage {
         let size = frame * fit * zoom;
         let pan = at - point * fit * zoom - self.rest(fit * zoom, window);
         self.zoom = zoom;
-        self.pan = pan.clamp(-limit(size, window), limit(size, window));
+        let limit = self.pan_limit(size, window);
+        self.pan = pan.clamp(-limit, limit);
     }
 
     /// Move the view by `by` window pixels while zoomed in.
     pub fn pan_by(&mut self, by: Vec2, window: Vec2) {
         if self.zoom > 1.0 {
             let size = self.frame(window) * self.scale(window);
-            self.pan = (self.pan + by).clamp(-limit(size, window), limit(size, window));
+            let limit = self.pan_limit(size, window);
+            self.pan = (self.pan + by).clamp(-limit, limit);
         }
+    }
+
+    /// Fills the window horizontally with the selected console and its neighbours.
+    pub(crate) fn zoom_to(&mut self, span: Rangef, window: Vec2) {
+        let at = (window / 2.0).to_pos2();
+        let zoom = window.x / span.span() / self.scale(window);
+        self.zoom_at(zoom * self.zoom, at, window);
+        self.scroll_to(span.center(), window);
+    }
+
+    /// Brings a point on the setup to the window's centre without changing scale.
+    pub(crate) fn scroll_to(&mut self, x: f32, window: Vec2) {
+        let scale = self.scale(window);
+        self.pan_by(
+            vec2(window.x / 2.0 - self.device(window).left() - x * scale, 0.0),
+            window,
+        );
+    }
+
+    fn pan_limit(&self, size: Vec2, window: Vec2) -> Vec2 {
+        let mut limit = limit(size, window);
+        if self.setup {
+            // End consoles can sit at the centre, with empty bench on one side.
+            limit.x = size.x / 2.0;
+        }
+        limit
     }
 }
 

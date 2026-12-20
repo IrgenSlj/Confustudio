@@ -614,6 +614,9 @@ strings! {
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";
+    ConsoleView: "Console", "Switch to the whole setup.";
+    SetupView: "Setup", "Switch to one console.";
+    ShowConsole: "Show {}";
     ZoomIn: "Zoom in", "Move in on the device. Drag a plain area to look around.";
     ZoomOut: "Zoom out";
     Fit: "Fit", "Show the whole device.";

@@ -349,3 +349,77 @@ fn pattern_d4_the_transport_keys_stand_down_the_screen() {
     d.tap(Text::Stop.name());
     assert!(!d.playing());
 }
+
+#[test]
+fn studio_views_scroll_live_faces_at_the_same_scale() {
+    use confu_app::product::painted;
+
+    let mut d = Driver::sized(vec2(1000.0, 900.0));
+    d.frame(Vec::new());
+    d.tap("MX-1");
+    d.frame(Vec::new());
+    d.tap("Console");
+    d.frame(Vec::new());
+    assert!(d.shows("Setup") && d.shows(Text::Play.name()));
+    assert!(d.shows("Channel 1 fader") && d.shows("Jog weight"));
+    let overview = d.scale();
+    d.tap(Text::ZoomIn.name());
+    d.frame(Vec::new());
+    let close = d.scale();
+    assert!(close > overview);
+    let at = d.centre("Channel 1 fader");
+    let value = d.node("Channel 1 fader").numeric_value().unwrap();
+    let dy = if value > 0.5 { 25.0 } else { -25.0 };
+    d.drag_by("Channel 1 fader", vec2(0.0, dy));
+    let adjusted = d.node("Channel 1 fader").numeric_value().unwrap();
+    assert!(
+        (adjusted - value).abs() > 0.03,
+        "the finger moved the fader"
+    );
+    assert_eq!(d.centre("Channel 1 fader"), at, "the stage stayed put");
+
+    let count = painted();
+    d.tap("PL-1 ·2");
+    d.frame(Vec::new());
+    assert_eq!(d.scale(), close);
+    d.focus_on("Jog weight");
+    assert_eq!(d.focused().as_deref(), Some("Jog weight"));
+    d.tap("MX-1");
+    d.frame(Vec::new());
+    assert_eq!(d.node("Channel 1 fader").numeric_value(), Some(adjusted));
+    assert_eq!(painted(), count, "bar scroll reuses the warmed faces");
+
+    d.tap(Text::Fit.name());
+    d.frame(Vec::new());
+    assert_eq!(d.scale(), overview);
+    assert!(d.shows("Jog weight") && d.shows("Channel 1 fader"));
+    d.tap("Setup");
+    d.frame(Vec::new());
+    assert!(d.shows("Console") && d.shows("Channel 1 fader"));
+    assert!(!d.shows("Jog weight"));
+}
+
+#[test]
+fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
+    let mut d = Driver::sized(vec2(1200.0, 900.0));
+    d.frame(Vec::new());
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ GB-1");
+    d.frame(Vec::new());
+    assert!(d.on("GB-1 ·3"));
+    d.tap("Console");
+    d.frame(Vec::new());
+
+    let play_on_third = d.centre(Text::Play.name());
+    d.tap("Show GB-1 ·1");
+    d.frame(Vec::new());
+    assert!(d.on("GB-1 ·1"));
+    assert!(d.centre(Text::Play.name()).x < play_on_third.x);
+    d.tap(Text::Play.name());
+    assert!(d.playing());
+    d.tap("GB-1 ·3");
+    d.frame(Vec::new());
+    assert_eq!(d.centre(Text::Pause.name()), play_on_third);
+    assert!(d.playing());
+}

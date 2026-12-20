@@ -1,12 +1,12 @@
 //! Finger ownership and the live face values it changes.
 
-use super::{Act, Grip, Held, State, TURN, wheel};
+use super::{Act, Console, Grip, Held, State, TURN, wheel};
 use crate::app::Action;
 use crate::mode::{Cx, Finger, Mode};
 use crate::view::Asks;
 use egui::{Rect, Ui};
 
-impl State {
+impl Console {
     /// An adjustment takes the control from a previous finger.
     pub(super) fn yield_grip(&mut self, same: impl Fn(&Grip) -> bool) {
         for held in &mut self.held {
@@ -24,18 +24,18 @@ impl State {
                 .any(|h| matches!(h.grip, Grip::Lamp { lamp, .. } if lamp == i))
     }
 
-    /// A deck left the set: its slot starts again at rest when next shown.
-    pub fn forget(&mut self, slot: usize) {
-        self.states[slot].clear();
-        self.places[slot].clear();
-        self.turns[slot].clear();
+    pub(super) fn hide(&mut self) {
+        for held in self.held.drain(..) {
+            self.spin.free(held.hold);
+        }
+        self.zones.clear();
     }
 
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     pub(super) fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
         let lamps = &self.live.lamps;
-        let values = &mut self.states[self.shown];
+        let values = &mut self.values;
         let mut before = vec![(lamp, values[lamp])];
         match lamps[lamp].act {
             Act::Key { .. } => {}
@@ -88,7 +88,7 @@ impl State {
                     if r > jog.edge {
                         Grip::Let
                     } else {
-                        let vinyl = self.live.on(self.live.vinyl, &self.states[self.shown]);
+                        let vinyl = self.live.on(self.live.vinyl, &self.values);
                         let touch = if r < jog.top && vinyl {
                             wheel::Touch::Hold
                         } else {
@@ -103,7 +103,7 @@ impl State {
                     self.yield_grip(
                         |grip| matches!(grip, Grip::Knob { knob: k, .. } if *k == knob),
                     );
-                    let from = self.turns[self.shown][knob];
+                    let from = self.turns[knob];
                     Grip::Knob {
                         knob,
                         at: at.y,
@@ -118,7 +118,7 @@ impl State {
                     let Some(s) = self.live.slides.get(slide) else {
                         return;
                     };
-                    let from = self.places[self.shown][slide];
+                    let from = self.places[slide];
                     let at = at[s.travel.axis];
                     Grip::Slide { slide, at, from }
                 };
@@ -136,7 +136,7 @@ impl State {
                     } => {
                         let t = &self.live.slides[slide].travel;
                         let to = t.settle(from + (at[t.axis] - landed) / t.span);
-                        self.places[self.shown][slide] = to;
+                        self.places[slide] = to;
                     }
                     Grip::Knob {
                         knob,
@@ -144,7 +144,7 @@ impl State {
                         from,
                     } => {
                         let k = &self.live.knobs[knob];
-                        self.turns[self.shown][knob] = k.settle(from + (landed - at.y) / TURN);
+                        self.turns[knob] = k.settle(from + (landed - at.y) / TURN);
                     }
                     Grip::Jog => {
                         if let Some(jog) = &self.live.jog {
@@ -165,11 +165,11 @@ impl State {
                 match self.held.remove(h).grip {
                     Grip::Lamp { before, .. } => {
                         for (i, v) in before {
-                            self.states[self.shown][i] = v;
+                            self.values[i] = v;
                         }
                     }
-                    Grip::Slide { slide, from, .. } => self.places[self.shown][slide] = from,
-                    Grip::Knob { knob, from, .. } => self.turns[self.shown][knob] = from,
+                    Grip::Slide { slide, from, .. } => self.places[slide] = from,
+                    Grip::Knob { knob, from, .. } => self.turns[knob] = from,
                     Grip::Jog => self.spin.free(hold),
                     Grip::Let => {}
                 }
@@ -179,35 +179,46 @@ impl State {
 }
 
 impl Mode for State {
-    /// Drawn over its product's face by [`show`].
+    /// Drawn over each product's face by `faces::show`.
     fn show(&mut self, _cx: &Cx, _ui: &mut Ui, _rect: Rect, _asks: &mut Asks) {}
 
     fn owns(&self, owner: u64) -> bool {
-        self.zones.contains(&owner)
+        self.slots.iter().any(|face| face.zones.contains(&owner))
     }
 
     fn has(&self, hold: u64) -> bool {
-        self.held.iter().any(|h| h.hold == hold)
+        self.slots
+            .iter()
+            .any(|face| face.held.iter().any(|h| h.hold == hold))
     }
 
     fn finger(&mut self, _cx: &Cx, (finger, _): (Finger, f64), _out: &mut Vec<Action>) {
-        // From the face's own origin, where its controls stand.
+        let takes = |face: &&mut Console| match finger {
+            Finger::Down { owner, .. } => face.zones.contains(&owner),
+            Finger::Move { hold, .. } | Finger::Up { hold } | Finger::Cancel { hold } => {
+                face.held.iter().any(|h| h.hold == hold)
+            }
+        };
+        let Some(face) = self.slots.iter_mut().find(takes) else {
+            return;
+        };
+        // From that face's own origin, where its controls stand.
         let finger = match finger {
             Finger::Down { hold, owner, at } => Finger::Down {
                 hold,
                 owner,
-                at: at - self.corner,
+                at: at - face.corner,
             },
             Finger::Move { hold, at } => Finger::Move {
                 hold,
-                at: at - self.corner,
+                at: at - face.corner,
             },
             other => other,
         };
-        self.touch(finger);
+        face.touch(finger);
     }
 
     fn idle(&self) -> bool {
-        self.held.is_empty()
+        self.slots.iter().all(|face| face.held.is_empty())
     }
 }

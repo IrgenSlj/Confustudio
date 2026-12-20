@@ -452,7 +452,22 @@ async function set(page) {
   await holds(page, 'PL-1 ·3', false, 'the cross takes the deck away');
   await press(page, 'GB-1 ·1');
   await holds(page, 'Kick Tune', true, 'GB-1 comes back');
-  return 'PL-1, MX-1 with three channels and two, and GB-1 again';
+  await press(page, 'Console');
+  await holds(page, 'Setup', true, 'the view key reports Setup');
+  await holds(page, 'Jog weight', true, 'the deck is available in Setup');
+  await holds(page, 'Channel 1 fader', true, 'the mixer is available in Setup');
+  await press(page, 'MX-1');
+  await press(page, 'Zoom in');
+  await holds(page, 'Fit', true, 'the whole Setup fits again on request');
+  await press(page, 'PL-1 ·2');
+  await holds(page, 'Jog weight', true, 'the tab scrolls to the deck');
+  await press(page, 'Fit');
+  await holds(page, 'Kick Tune', true, 'Fit brings the groovebox back into view');
+  await press(page, 'Setup');
+  await holds(page, 'Channel 1 fader', false, 'Console shows the selected deck');
+  await press(page, 'GB-1 ·1');
+  await holds(page, 'Kick Tune', true, 'the groovebox returns in Console');
+  return 'PL-1, MX-1 with three channels and two, GB-1, and Setup zoom and scroll';
 }
 
 /** Operates the actual face through the native controls in the page mirror. */
@@ -563,7 +578,7 @@ try {
         await page.key('Escape', 'Escape');
         await page.until(`document.activeElement === document.getElementById('ui')`, 'Escape gives the canvas the keys');
       }));
-    await journey('the set\'s bar shows each face, and adds and takes away a deck', () => set(page));
+    await journey('the set\'s bar adds, takes away and scrolls between faces', () => set(page));
     await journey('studio.semantic: mirror keys and ranges operate independent faces', () =>
       faceControls(page).finally(async () => {
         await press(page, 'GB-1 ·1');

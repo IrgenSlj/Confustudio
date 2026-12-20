@@ -292,36 +292,12 @@ impl App {
             }
             Action::Zoom(by) => {
                 let mut stage = self.stage;
-                let centre = (self.window / 2.0).to_pos2();
-                stage.zoom_at(stage.zoom() * by, centre, self.window);
+                self.zoom_bench(&mut stage, by, (self.window / 2.0).to_pos2());
                 self.view(stage)
             }
             Action::Fit => self.view(self.stage.refit()),
-            Action::Set(change) => {
-                let gone = match change {
-                    Change::Remove(at) => {
-                        let mut shown = self.set;
-                        shown.change(Change::Show(at));
-                        shown
-                            .slot()
-                            .filter(|&s| s < usize::from(crate::product::DECKS))
-                    }
-                    _ => None,
-                };
-                let before = self.set.product();
-                if !self.set.change(change) {
-                    return false;
-                }
-                // A PL-1 taken away leaves its place to the next one, fresh.
-                if let Some(slot) = gone {
-                    self.views.faces.forget(slot);
-                }
-                let product = self.set.product();
-                if product == before {
-                    return true;
-                }
-                self.view(Stage::fit(product.size(), product.reach()))
-            }
+            Action::SwitchBench => self.switch_bench(),
+            Action::Set(change) => self.change_set(change),
             Action::Area(area) => {
                 // A view picked on a narrow window shows: the drawer shuts.
                 let shut = stage::narrow(self.window) && self.views.panels.any();

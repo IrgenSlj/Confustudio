@@ -36,6 +36,7 @@ mod saver;
 mod screen;
 mod seq;
 pub mod settings;
+mod setup;
 mod sheet;
 mod side;
 mod sliders;

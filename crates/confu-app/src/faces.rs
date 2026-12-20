@@ -723,35 +723,51 @@ enum Grip {
     Let,
 }
 
-/// The board-drawn faces' controls: where they stand and the fingers on
-/// them.
+/// The board-drawn faces on the bench, with an independent state and fingers
+/// for every deck and mixer width.
 #[derive(Default)]
 pub struct State {
-    /// Each slot's lamps' states, set on first showing.
-    states: [Vec<u8>; SLOTS],
-    /// Each slot's slides' places, set on first showing.
-    places: [Vec<f32>; SLOTS],
-    /// Each slot's knobs' places, set on first showing.
-    turns: [Vec<f32>; SLOTS],
-    /// The slot shown last frame.
-    shown: usize,
-    /// Its controls, as last drawn.
+    slots: [Console; SLOTS],
+    drawn: [bool; SLOTS],
+}
+
+impl State {
+    /// A deck left the set: its slot starts at rest when next shown.
+    pub fn forget(&mut self, slot: usize) {
+        self.slots[slot] = Console::default();
+    }
+
+    /// Starts a pass in which the view marks every face it draws.
+    pub(crate) fn begin(&mut self) {
+        self.drawn.fill(false);
+    }
+
+    /// Releases the zones of faces that left the view.
+    pub(crate) fn end(&mut self) {
+        for (face, drawn) in self.slots.iter_mut().zip(self.drawn) {
+            if !drawn {
+                face.hide();
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Console {
+    values: Vec<u8>,
+    places: Vec<f32>,
+    turns: Vec<f32>,
     live: Arc<Live>,
-    /// Each control's zone, lamps, slides then knobs, by owner.
+    /// A zone for each control, lamps, slides, knobs, then the wheel.
     zones: Vec<u64>,
-    /// The fingers on them.
     held: Vec<Held>,
     /// Momentary keys activated by keyboard or assistive technology this frame.
     tapped: Vec<usize>,
-    /// PL-1's wheel as it turns.
     spin: wheel::Spin,
-    /// Where the face's corner stands: its controls are drawn and found
-    /// from there.
+    /// Where the controls stand, for fingers sent in screen points.
     corner: Vec2,
 }
 
-/// Where controls keep their states: a place for each PL-1 deck, then
-/// one for each width of the mixer (see [`Set::slot`](crate::product::Set::slot)).
 const SLOTS: usize = 2 * crate::product::DECKS as usize;
 
 /// Draws the controls in `slot` over their face as they stand, its corner
@@ -769,31 +785,24 @@ pub fn show(
     let Some(slot) = slot else {
         return;
     };
+    state.drawn[slot] = true;
+    let state = &mut state.slots[slot];
     state.corner = corner;
-    if slot != state.shown {
-        // Another device: fingers on the old one go.
-        state.held.clear();
-        state.spin = wheel::Spin::default();
-        state.shown = slot;
-    }
     state.live = Arc::clone(&live);
-    let values = &mut state.states[slot];
-    if values.len() != live.lamps.len() {
-        *values = live.lamps.iter().map(|l| l.start).collect();
+    if state.values.len() != live.lamps.len() {
+        state.values = live.lamps.iter().map(|l| l.start).collect();
     }
-    let places = &mut state.places[slot];
-    if places.len() != live.slides.len() {
-        *places = live.slides.iter().map(|s| s.travel.start).collect();
+    if state.places.len() != live.slides.len() {
+        state.places = live.slides.iter().map(|s| s.travel.start).collect();
     }
-    let turns = &mut state.turns[slot];
-    if turns.len() != live.knobs.len() {
-        *turns = live.knobs.iter().map(|k| k.start).collect();
+    if state.turns.len() != live.knobs.len() {
+        state.turns = live.knobs.iter().map(|k| k.start).collect();
     }
     state.tapped.clear();
-    semantic::show(ui, tokens, &live, state);
-    let values = &state.states[slot];
-    let places = &state.places[slot];
-    let turns = &state.turns[slot];
+    semantic::show(ui, tokens, &live, (slot, state));
+    let values = &state.values;
+    let places = &state.places;
+    let turns = &state.turns;
     let painter = ui.painter();
     fn moved(shapes: &[Shape], by: Vec2) -> impl Iterator<Item = Shape> + '_ {
         shapes.iter().cloned().map(move |mut s| {
@@ -860,7 +869,7 @@ pub fn show(
         .chain(live.jog.as_ref().map(|j| j.rect));
     state.zones.clear();
     for (i, rect) in rects.enumerate() {
-        let owner = Id::unique(("face control", i)).value();
+        let owner = Id::unique(("face control", slot, i)).value();
         state.zones.push(owner);
         asks.zones.push((owner, rect.translate(corner)));
     }
