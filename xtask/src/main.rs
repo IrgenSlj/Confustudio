@@ -28,7 +28,9 @@ const HELP: &str = "\
 cargo xtask <task>
 
   status [MILESTONE]     ledger progress, next rows, blocked questions
-  check [--fast]         everything CI runs (--fast: format, layers, ledger, guards, build)
+  check [--fast | --strict]
+                         everything CI runs (--fast: format, layers, ledger, guards,
+                         build; --strict: lints, mutants and loom fail, not advise)
   ledger pass <id>...    run the rows' checks (each once) and mark them passing
   ledger verify [debug | release | phone] [--since REV]
                          rerun the check of every passing row (release: the rows
@@ -59,8 +61,9 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["status"] => ledger::status(None),
         ["status", milestone] => ledger::status(Some(milestone)),
-        ["check"] => check::all(false),
-        ["check", "--fast"] => check::all(true),
+        ["check"] => check::all(false, false),
+        ["check", "--fast"] => check::all(true, false),
+        ["check", "--strict"] => check::all(false, true),
         ["ledger", "pass", ids @ ..] if !ids.is_empty() => ledger::pass(ids),
         ["ledger", "verify", rest @ ..] => ledger::verify_cli(rest),
         ["ledger", "fmt"] => ledger::normalize(),

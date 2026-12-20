@@ -41,6 +41,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 
+# Dev and test builds keep line tables only: backtraces still name file and
+# line, and builds are smaller and faster than with full debug info.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = true

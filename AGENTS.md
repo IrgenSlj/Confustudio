@@ -25,6 +25,7 @@ intentional differences and retirement of the legacy baseline.
 ```bash
 cargo xtask status                # milestone, rows ready next, parked questions
 cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
+cargo xtask check --strict        # lints, mutants and loom fail (nightly)
 cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
 cargo xtask ledger pass <id>...   # run each distinct check once for these rows
 cargo xtask ledger verify [debug|release|phone] [--since REV]  # rerun passing rows' checks
@@ -115,10 +116,22 @@ leads; their word beats these rules and any tool default.
 
 - **Work.** One step at a time, each with a done-when test that passes before the step counts.
   Commit to `main` and push each green step, then go on: read CI once when the next step starts,
-  never wait on it. No versions, tags or releases unless the owner asks.
-  Work on through the plan alone; stop when a talk with the owner would serve better than a guess.
+  never wait on it. No versions, tags or releases unless the owner asks. Work on through the plan
+  alone; stop when a talk with the owner would serve better than a guess.
 - **Context.** Compact or clear between steps, with the next step as the hand-off; split a step
-  that outgrows that. Read by address (search, then the range); keep reads and output small.
+  that outgrows that. Read by address (search, then the range). Keep output small: quiet checks
+  (`-q`), counts before lists, several reads in one command.
+- **Files.** A hand-written file stays under 1,000 lines and 40 KB (about 10k tokens), so an agent
+  reads it whole in one go. Split one that has grown past that, by responsibility, when you next
+  change it; data and generated files are exempt.
+- **Tests.** Tests are the contract. A new test fails before its fix. A test you did not write
+  changes only when the task says so, and the report names it. A golden-file update shows its
+  diff.
+- **CI.** Until a product ships, a red run means broken: format, build or tests failed. Lints,
+  supply-chain checks and slow suites (mutation, model checking, browsers, phones, release builds)
+  run as advice or nightly; fix what they find when you next touch that code.
+- **Speed.** Measure before you tune; the numbers before and after go in the commit. Edit and
+  test one crate; the full check runs once per step.
 - **Effort.** High. One level up only to retry a verified failure, best after a compaction or
   clear: a change mid-session voids the prompt cache.
 - **Thinking.** Research before a choice that is costly to reverse, reusing local notes first. A

@@ -759,7 +759,9 @@ its budget (a histogram that sets B10's timer errors apart), xruns and
 dropped frames. Counts only rise; a debug panel and telemetry show the
 change between reads.
 
-**G4 One command.** `cargo xtask check` is the gate CI runs; CI adds
+**G4 One command.** `cargo xtask check` is the gate CI runs; until the
+product ships, clippy, the mutants record and loom only advise, and the
+nightly `--strict` run makes them fail. CI adds
 `cargo deny`, the web tests and `ledger verify`. A push's CI stays under
 ten minutes: `verify` runs the rows' cargo tests in one invocation per
 package set and still fails a row whose filter ran no test, and a parallel

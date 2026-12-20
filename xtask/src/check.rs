@@ -42,9 +42,13 @@ const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Runs the checks; `fast` skips clippy and the test suite.
-pub fn all(fast: bool) -> Result {
+/// Runs the checks; `fast` skips clippy and the test suite. Lints, the
+/// mutants record and loom are advice unless `strict`: until the product
+/// ships, only format, build, tests and guards block a push (the nightly run
+/// is strict).
+pub fn all(fast: bool, strict: bool) -> Result {
     let root = root();
+    let mut advice = Vec::new();
     step("format", || {
         run(&root, "cargo", &["fmt", "--all", "--check"])
     })?;
@@ -58,7 +62,7 @@ pub fn all(fast: bool) -> Result {
     step("wall clock", no_wall_clock)?;
     step("deterministic DSP", deterministic_dsp)?;
     step("real-time crates", realtime::check)?;
-    step("mutants", mutants::check)?;
+    note(&mut advice, strict, step("mutants", mutants::check))?;
     step("portable core", portable)?;
     if fast {
         step("build", || {
@@ -69,7 +73,7 @@ pub fn all(fast: bool) -> Result {
             )
         })?;
     } else {
-        step("clippy", || {
+        let clippy = step("clippy", || {
             run(
                 &root,
                 "cargo",
@@ -83,19 +87,42 @@ pub fn all(fast: bool) -> Result {
                     "warnings",
                 ],
             )
-        })?;
+        });
+        note(&mut advice, strict, clippy)?;
         step("tests", || {
-            run(&root, "cargo", &["test", "--workspace", "--locked"])
+            run(&root, "cargo", &["test", "--workspace", "--locked", "-q"])
         })?;
-        step("loom", loom)?;
+        note(&mut advice, strict, step("loom", loom))?;
         step("test count", test_count)?;
+    }
+    for line in &advice {
+        println!("check: advice: {line}");
     }
     println!("check: green");
     Ok(())
 }
 
+/// Keeps a failed advice stage as a note unless `strict`.
+fn note(advice: &mut Vec<String>, strict: bool, result: Result) -> Result {
+    match result {
+        Err(e) if !strict => {
+            advice.push(e);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+/// Runs one stage. A stage that takes a second or more prints its time, so a
+/// slow check shows where the time goes.
 fn step(name: &str, f: impl FnOnce() -> Result) -> Result {
-    f().map_err(|e| format!("{name}: {e}"))
+    let start = std::time::Instant::now();
+    let result = f().map_err(|e| format!("{name}: {e}"));
+    let secs = start.elapsed().as_secs_f64();
+    if secs >= 1.0 {
+        println!("check: {name} {secs:.1} s");
+    }
+    result
 }
 
 struct Metadata {
