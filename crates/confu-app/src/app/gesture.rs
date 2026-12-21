@@ -78,8 +78,8 @@ impl App {
                     changed |= self.strip.moved(hold.0, pos2(at.x, at.y) / self.scale);
                 }
                 Out::Move { hold, at } => {
-                    if let Some(swipe) = self.swipe(hold, at) {
-                        changed |= core::mem::replace(&mut self.views.wheel.swipe, swipe) != swipe;
+                    if let Some(swiped) = self.swipe(hold, at) {
+                        changed |= swiped;
                         continue;
                     }
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
@@ -113,18 +113,25 @@ impl App {
                     changed |= self.finger(Finger::Cancel { hold: hold.0 }, now_ms);
                 }
                 Out::End { hold } => {
-                    if let Some(g) = self.release(hold) {
-                        if g.across == Some(true) {
-                            // A swipe past its reach turns the bank; the
-                            // sound stays as it was.
+                    let Some(g) = self.release(hold) else {
+                        continue;
+                    };
+                    // After a swipe the sound stays as it was.
+                    match g.control.swipes.filter(|_| g.across == Some(true)) {
+                        None => {
+                            self.session.end(Actor::User, g.gesture);
+                        }
+                        Some(Swipe::Rail) => {
+                            self.session.cancel(Actor::User, g.gesture).ok();
+                        }
+                        Some(Swipe::Banks) => {
+                            // Past its reach it turns the bank.
                             let swipe = core::mem::take(&mut self.views.wheel.swipe);
                             self.session.cancel(Actor::User, g.gesture).ok();
                             if swipe.abs() > SWIPE {
                                 self.turn_bank(if swipe < 0.0 { 1 } else { -1 });
                             }
                             changed = true;
-                        } else {
-                            self.session.end(Actor::User, g.gesture);
                         }
                     }
                 }
@@ -230,20 +237,19 @@ impl App {
         self.run(actions, now_ms)
     }
 
-    /// Where a sideways drag on a screen slider carries the sliders, in
-    /// points, or `None` while the finger slides it, or has not yet gone
-    /// [`SLOP`] either way. Once it shows its way, it keeps it.
-    fn swipe(&mut self, hold: Hold, at: Point) -> Option<f32> {
+    /// Takes the move of a finger on a control that swipes, unless the
+    /// finger goes up or down and so moves the value: the screen's sliders
+    /// or the rail follow it. Until it has gone [`SLOP`] either way
+    /// nothing moves; once it shows its way, it keeps it. Returns whether
+    /// anything changed, or `None` where the value moves.
+    fn swipe(&mut self, hold: Hold, at: Point) -> Option<bool> {
         let scale = self.scale;
-        let g = self
-            .grips
-            .iter_mut()
-            .find(|g| g.hold == hold && g.control.swipes)?;
+        let g = self.grips.iter_mut().find(|g| g.hold == hold)?;
+        let swipes = g.control.swipes?;
         let d = vec2(at.x - g.start.x, at.y - g.start.y) / scale;
         if g.across.is_none() {
             if d.x.abs().max(d.y.abs()) < SLOP {
-                // Not yet a slide: the value waits where it was.
-                return Some(0.0);
+                return Some(false);
             }
             let across = d.x.abs() > d.y.abs();
             g.across = Some(across);
@@ -252,7 +258,22 @@ impl App {
                 g.start.y += SLOP * scale * d.y.signum();
             }
         }
-        (g.across == Some(true)).then_some(d.x)
+        if g.across == Some(false) {
+            return None;
+        }
+        Some(match swipes {
+            Swipe::Banks => core::mem::replace(&mut self.views.wheel.swipe, d.x) != d.x,
+            Swipe::Rail => {
+                g.start.x = at.x;
+                self.slide(-d.x)
+            }
+        })
+    }
+
+    /// Slides the rail of track keys `by` points on; whether it moved.
+    pub(super) fn slide(&mut self, by: f32) -> bool {
+        let was = self.strip.scroll();
+        self.strip.slide(by) != was
     }
 
     /// Turns the screen's slider wheel `by` banks, round it.

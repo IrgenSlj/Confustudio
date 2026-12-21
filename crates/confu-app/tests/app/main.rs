@@ -255,9 +255,21 @@ impl Driver {
         tracks.iter().position(|t| t.name == name).expect("a track")
     }
 
+    /// The mixer strip that track `n` plays through: tracks that share a
+    /// channel share one, the kit's.
+    fn strip(&self, n: usize) -> &str {
+        let tracks = self.app.session().project().tracks();
+        let shared = tracks.iter().filter(|t| t.target == tracks[n].target);
+        if shared.count() > 1 {
+            Text::Kit.name()
+        } else {
+            &tracks[n].name
+        }
+    }
+
     /// The label of track `n`'s fader.
     fn level(&self, n: usize) -> String {
-        Text::Level.with(&self.app.session().project().tracks()[n].name)
+        Text::Level.with(self.strip(n))
     }
 
     /// A key pressed and let go where `code` sits, with `modifiers`.
@@ -632,6 +644,7 @@ mod home;
 mod keyboard;
 mod keys;
 mod link;
+mod mixer;
 mod pads;
 mod panels;
 mod piano;

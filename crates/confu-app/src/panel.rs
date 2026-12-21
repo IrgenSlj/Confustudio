@@ -617,7 +617,7 @@ impl Roll {
         let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
         let most = (tall - rect.height() / u).max(0.0);
         let range = (self.scroll * u, most * u);
-        let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point());
+        let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point(), true);
         if board.drag_started() {
             self.held = self.scroll;
         }

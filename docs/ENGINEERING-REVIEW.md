@@ -13,9 +13,8 @@ Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
 [The ledger](../rewrite/ledger.json) owns the scope and order;
 [state](../rewrite/state.json) owns the unanswered questions.
 
-1. **Unblock first.** Five open rows hold 28 others (`status`, "held").
-   Take a holder when it is ready: `mixer.mixer-shows-ten-whole-strips-keyboard`
-   alone frees nine.
+1. **Unblock first.** `status` lists under "held" the open rows that hold
+   the most others. Take one when it is ready.
 2. **Then batches, one per step.** A batch is the ready rows that share
    one test file or fixture, about six at most: mixer and effects, then
    perform, audio host, roll and automation, then scenes, MIDI, render,
@@ -24,9 +23,10 @@ Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
    one commit and one push.
 3. **Measure the step.** Note the gate's time and the rows passed in the
    commit. Split a batch whose gate fails twice.
-4. **After the batches,** fold the test files per crate
-   (`confu-render` has 21; each is its own binary to link), then rewrite
-   the row `check` commands that name them.
+
+The mixer's strips are in. Next in it: channel meters, then the returns'
+and the master's keys, groups, and the 30 ms opening. Its open looks are
+the owner's to choose.
 
 Slice long-sample waveform analysis so progress reaches the interface
 during the scan (`perf.wave-analysis-sliced`). The home-screen icon,
@@ -35,7 +35,7 @@ remain owner decisions.
 
 ## Where time goes
 
-Measured 2026-12-21: 227 rows pass, 128 are open (70 in M6).
+Measured 2026-12-21: 230 rows pass, 125 are open (67 in M6).
 
 - **Deploy.** Only CI (the gate and the JS tests) gates `/next`. The
   Ledger, Release and Phone workflows run beside it as advice on a push.

@@ -17,7 +17,7 @@ use crate::app::Action;
 use crate::control::{Control, Param, Target};
 use crate::order;
 use crate::pedal::{Cap, decal, font, ring, screw, turn, under};
-use crate::view::{Asks, Sideways, pressed, steer};
+use crate::view::{Asks, pressed, steer};
 
 mod preview;
 
@@ -764,7 +764,7 @@ fn fader(
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_value(target.reads(project, value));
     });
-    steer(ui, &r, target, f64::from(travel), Sideways::Upright, asks);
+    steer(ui, &r, target, f64::from(travel), None, asks);
     if r.has_focus() {
         let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
         ui.painter().rect_stroke(
@@ -780,7 +780,7 @@ fn fader(
         policy: confu_surface::Policy::Newest,
         per_point: [0.0, -1.0 / f64::from(reach)],
         target,
-        swipes: false,
+        swipes: None,
     });
 }
 

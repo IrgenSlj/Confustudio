@@ -2,8 +2,8 @@
 //! both looks agree, `var(--name)` where both take a design token, and
 //! `pair(#studio,#stage)` where they part and no token fits. A list of
 //! shadows that is a token's is written `"var(--shadow-…)"`, in a control
-//! sheet's states as in the paint list. An item whose
-//! looks differ in shape, not only in colour, carries the stage look's
+//! sheet's states as in the paint list, alone or among other layers. An
+//! item whose looks differ in shape, not only in colour, carries the stage look's
 //! fields under `stage`: each replaces the item's own, and `null` takes
 //! one away.
 
@@ -165,6 +165,14 @@ mod tests {
             let read = crate::board::layers(item.get("shadows"), 1.0).unwrap();
             assert_eq!(read, tokens.shadows.well);
         }
+        let among = r##"{"items":[{"shadows":[{"blur":9,"color":"#ffffff"},
+            "var(--shadow-press)"]}]}"##;
+        let tokens = Tokens::built_in(STUDIO).unwrap();
+        let root = look(among, &tokens).unwrap();
+        let item = &root.get("items").unwrap().as_array().unwrap()[0];
+        let read = crate::board::layers(item.get("shadows"), 1.0).unwrap();
+        assert_eq!(read[0].blur, 9.0);
+        assert_eq!(read[1..], tokens.shadows.press);
         let part = r#"{"items":[{"fill":"var(--shadow-well) 1px"}]}"#;
         assert!(look(part, &Tokens::built_in(STUDIO).unwrap()).is_err());
     }

@@ -17,7 +17,7 @@ use egui::{
 
 use crate::app::Action;
 use crate::control::{Control, Param, Target};
-use crate::view::{Asks, Sideways, pressed, steer};
+use crate::view::{Asks, pressed, steer};
 
 /// A pedal's width, in the rack's units.
 pub const WIDTH: f32 = 283.0;
@@ -54,9 +54,9 @@ const SWITCH_X: f32 = 111.5;
 const SWITCH: f32 = 60.0;
 const LED: f32 = 17.5;
 /// How far a finger goes to turn a knob through its whole travel.
-const TURN: f32 = 240.0;
+pub(crate) const TURN: f32 = 240.0;
 /// A knob's sweep either side of straight up, in radians.
-const SWEEP: f32 = 2.356;
+pub(crate) const SWEEP: f32 = 2.356;
 
 /// A pedal's face, in the rack's units from its top left.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -585,7 +585,7 @@ pub(crate) fn turn(
             node.set_description(Text::StepLocked.name());
         }
     });
-    steer(ui, &r, target, f64::from(travel), Sideways::Upright, asks);
+    steer(ui, &r, target, f64::from(travel), None, asks);
     ring(ui, &r, tokens);
     asks.controls.push(Control {
         owner: r.id.value(),
@@ -593,7 +593,7 @@ pub(crate) fn turn(
         policy: confu_surface::Policy::Newest,
         per_point: [0.0, -1.0 / f64::from(TURN * u)],
         target,
-        swipes: false,
+        swipes: None,
     });
 }
 

@@ -318,6 +318,14 @@ strings! {
     Level: "{} level", "How loud this channel plays.";
     Mute: "Mute", "Silence this channel.";
     MuteOf: "{} mute";
+    Solo: "Solo", "Hear only this channel and the others soloed.";
+    SoloOf: "{} solo";
+    Pan: "Pan", "Where this channel sits, left to right.";
+    PanOf: "{} pan";
+    Kit: "Kit";
+    ReturnShort: "RTN {}";
+    Master: "Master";
+    MasterShort: "LR";
 
     // The track strip.
     TrackKey: "Track key", "Tap to select the track, double tap to mute it, hold it to drag it to another place. Slide the row for more tracks. [More](#tracks)";

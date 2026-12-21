@@ -36,6 +36,15 @@ pub(crate) fn steps(ui: &Ui, r: &Response) -> i32 {
     turn(ui, r, |d| if sideways(d) { -d.x } else { d.y })
 }
 
+/// As [`steps`], but only up and down: a sideways swipe stays for the
+/// rail that the control under `r` stands on.
+pub(crate) fn upright(ui: &Ui, r: &Response) -> i32 {
+    if !r.contains_pointer() {
+        return 0;
+    }
+    take(ui, r.id, |d| (!sideways(d)).then_some(d.y))
+}
+
 /// Steps the wheel moves a list under `r` this frame: on as the page
 /// scrolls on, down or right.
 pub(crate) fn pages(ui: &Ui, r: &Response) -> i32 {
@@ -44,17 +53,23 @@ pub(crate) fn pages(ui: &Ui, r: &Response) -> i32 {
 
 /// Points the wheel slides a rail under `r` this frame, from `scroll` in
 /// `0..=reach` points: on as the page scrolls on, as far as the glide
-/// goes on the screen, the device drawn at `scale` pixels a point. A
-/// notch that would push the rail past either end is left for what lies
-/// under it.
-pub(crate) fn slide(ui: &Ui, r: &Response, (scroll, reach): (f32, f32), scale: f32) -> f32 {
+/// goes on the screen, the device drawn at `scale` pixels a point. Only a
+/// sideways swipe does or, with `any`, one either way. A notch that would
+/// push the rail past either end is left for what lies under it.
+pub(crate) fn slide(
+    ui: &Ui,
+    r: &Response,
+    (scroll, reach): (f32, f32),
+    scale: f32,
+    any: bool,
+) -> f32 {
     if !r.contains_pointer() || reach <= 0.0 {
         return 0.0;
     }
     ui.input_mut(|i| {
         let mut to = scroll;
         i.events.retain(|event| {
-            let Some(d) = wheel(event) else {
+            let Some(d) = wheel(event).filter(|&d| any || sideways(d)) else {
                 return true;
             };
             let along = if sideways(d) { d.x } else { d.y };
@@ -274,7 +289,7 @@ mod tests {
         let mut s = Screen::new();
         let over = A.center();
         let slid = |range: (f32, f32), scale: f32| {
-            move |ui: &Ui, [a, _]: [Response; 2]| slide(ui, &a, range, scale)
+            move |ui: &Ui, [a, _]: [Response; 2]| slide(ui, &a, range, scale, true)
         };
         let (by, left) = s.frame(over, vec2(0.0, -30.0), slid((0.0, 100.0), 1.0));
         assert_eq!((by, left), (30.0, Vec2::ZERO), "down slides it on");

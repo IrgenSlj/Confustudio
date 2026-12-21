@@ -33,7 +33,7 @@ use crate::banks::{self, BankId};
 use crate::bar;
 use crate::card::Notes;
 use crate::chassis::Chassis;
-use crate::control::{Control, Held};
+use crate::control::{Control, Held, Swipe};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
 use crate::look;
@@ -55,8 +55,8 @@ use crate::wheel;
 
 /// Two bench taps closer than this fit the device.
 pub(crate) const DOUBLE_TAP_MS: f64 = 300.0;
-/// Points a finger on a screen slider goes before it shows its way: up
-/// or down slides it, across turns the banks.
+/// Points a finger on a control that swipes goes before it shows its way:
+/// up or down slides the control, across swipes.
 const SLOP: f32 = 8.0;
 /// Points a sideways drag on a screen slider goes to turn the bank.
 const SWIPE: f32 = 36.0;
@@ -227,8 +227,8 @@ struct Grip {
     from: f64,
     /// …and where that finger was.
     start: Point,
-    /// Which way a slider that swipes goes, once the finger has shown it:
-    /// across turns the banks.
+    /// Which way the finger goes on a control that swipes, once it has
+    /// shown it: across moves what the swipe does.
     across: Option<bool>,
 }
 

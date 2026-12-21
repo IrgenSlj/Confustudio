@@ -22,9 +22,9 @@ use egui::{
 
 use crate::app::Action;
 use crate::banks::{self, Bank, BankId};
-use crate::control::{Control, Held, Param, Target};
+use crate::control::{Control, Held, Param, Swipe, Target};
 use crate::seq::light;
-use crate::view::{Asks, Sideways, pressed, steer};
+use crate::view::{Asks, pressed, steer};
 
 /// The carousel's height, a finger's reach, and the gap above its line.
 const WHEEL: f32 = 48.0;
@@ -210,7 +210,7 @@ fn sliders(
                 node.set_description(Text::StepLocked.name());
             }
         });
-        steer(ui, &r, param, travel, Sideways::Upright, asks);
+        steer(ui, &r, param, travel, Some(Swipe::Banks), asks);
         paint(ui, (surface, &r), (travel, param.bipolar()), ink, tokens);
         let track = surface.shrink(INSET);
         asks.controls.push(Control {
@@ -219,7 +219,7 @@ fn sliders(
             policy: Policy::Newest,
             per_point: [0.0, -1.0 / f64::from(track.height().max(1.0))],
             target: param,
-            swipes: true,
+            swipes: Some(Swipe::Banks),
         });
     }
 }

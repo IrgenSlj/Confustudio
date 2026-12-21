@@ -285,13 +285,13 @@ fn perf_resize_keeps_face() {
 /// between them staying put; Ctrl and the wheel zoom about the pointer.
 #[test]
 fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
-    let mut d = Driver::in_mixer();
+    let mut d = Driver::new();
     let fitted = d.scale();
-    // On the mixer's plain lower half, about the device's middle: the
-    // pads take every finger. Each step zooms half the fit again, past
-    // the few zooms where the device still fits across and keeps its side
-    // keys in view, which would hold it still.
-    let (a, b) = (pos2(512.0, 550.0), pos2(512.0, 650.0));
+    // On the plain part above the middle, whatever the middle shows, one
+    // finger above the other: a wide window holds the device still across
+    // for the first zooms. Each step zooms half the fit again, past the
+    // few where it keeps its side keys in view.
+    let (a, b) = (pos2(512.0, 250.0), pos2(512.0, 350.0));
     let pin = d.centre(Text::Play.name());
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
     for k in 1..=4 {
@@ -308,7 +308,7 @@ fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     d.frame(Vec::new());
     let zoom = d.scale() / fitted;
     assert!((zoom - 300.0 / 100.0).abs() < 1e-3, "{zoom}");
-    let about = pos2(512.0, 600.0);
+    let about = pos2(512.0, 300.0);
     let moved = d.centre(Text::Play.name()) - about;
     assert!(
         (moved - (pin - about) * zoom).length() < 1.0,

@@ -744,21 +744,23 @@ fn length(text: &str, size: f32) -> Option<f32> {
     text.trim_end_matches("px").parse().ok()
 }
 
+/// A list of shadows, the first on top; a token's own list may stand in it.
 fn layers(list: Option<&Value>, scale: f32) -> Option<Vec<Layer>> {
-    let Some(list) = list else {
-        return Some(Vec::new());
-    };
-    (list.as_array()?.iter())
-        .map(|s| {
-            Some(Layer {
-                inset: matches!(s.get("inset"), Some(Value::Bool(true))),
-                offset: [number(s, "x") * scale, number(s, "y") * scale],
-                blur: number(s, "blur") * scale,
-                spread: number(s, "spread") * scale,
-                colour: Rgba::css(s.get("color")?.as_str()?)?,
-            })
-        })
-        .collect()
+    let mut all = Vec::new();
+    for s in list.map_or(Some(&[][..]), Value::as_array)? {
+        if s.as_array().is_some() {
+            all.extend(layers(Some(s), scale)?);
+            continue;
+        }
+        all.push(Layer {
+            inset: matches!(s.get("inset"), Some(Value::Bool(true))),
+            offset: [number(s, "x") * scale, number(s, "y") * scale],
+            blur: number(s, "blur") * scale,
+            spread: number(s, "spread") * scale,
+            colour: Rgba::css(s.get("color")?.as_str()?)?,
+        });
+    }
+    Some(all)
 }
 
 /// A fill over a box of `size`, its lengths in points `scale` times the

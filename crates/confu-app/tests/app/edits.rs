@@ -155,8 +155,7 @@ fn edits_and_saves_a_real_song_through_the_designed_controls() {
     assert_eq!(d.app.tokens().theme, STAGE);
     d.key("KeyW", Modifiers::NONE);
     d.frame(Vec::new());
-    let name = d.app.session().project().tracks()[0].name.clone();
-    assert!(d.shows(&format!("{name} mute")), "the mixer shows");
+    assert!(d.shows(&d.level(0)), "the mixer shows");
     assert_eq!(d.app.session().project().to_json(), saved, "no edit lost");
 }
 

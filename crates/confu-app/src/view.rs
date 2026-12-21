@@ -1,16 +1,14 @@
 //! The views. They read the session each frame and return actions; they
 //! never write the song. The device sits on the bench at the stage's
 //! scale, its chassis drawn as the sheets draw it: the wordmark in the
-//! head, the transport keys down the screen, the tempo under it, and
-//! plain strips, one a track, in the middle until their faces land.
+//! head, the transport keys down the screen, the tempo under it, and in
+//! the middle the pads, the mixer or the songs.
 
 use core::time::Duration;
 
 use confu_engine::status::{self, Status};
-use confu_sdk::{Curve, FADER_OFF_DB, Unit};
 use confu_session::{Input, Session, State};
-use confu_song::{BlockId, Command, Project, TEMPO_RANGE};
-use confu_surface::Policy;
+use confu_song::{BlockId, Command, TEMPO_RANGE};
 use confu_widgets::dots::{Grille, Led, Panel};
 use confu_widgets::paint;
 use confu_widgets::print::Dotted;
@@ -30,7 +28,8 @@ use crate::app::Action;
 use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS};
-use crate::control::{Control, Param, Target};
+use crate::control::{Control, Swipe, Target};
+use crate::mixer;
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
 use crate::product::{self, Product, Set};
@@ -286,9 +285,13 @@ pub fn show(
                 band(ui, chassis.under, row, |ui| {
                     tempo(ui, session, &mut asks.actions);
                 });
+                // The mixer's strips and the track keys move as one.
+                let above = (middle.views.area == Area::Mixer)
+                    .then(|| (chassis.middle, mixer::pinned(session.project())));
+                crate::strip::lay(ui, (chassis.strip, bench.scale), session, keys, above);
+                middle.views.mixer.scroll = keys.scroll();
                 (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
-                let look = (session, tokens, icons);
-                crate::strip::show(ui, (chassis.strip, bench.scale), look, &mut *keys, asks);
+                crate::strip::show(ui, (session, tokens, icons), keys, asks);
                 crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
                     let state = (middle.views.area, open);
@@ -588,83 +591,19 @@ mod transport;
 use transport::{tempo, transport};
 mod bench;
 
-/// A horizontal fader for `param` that fingers move through the gesture
-/// kernel, each from where the fader stands, never jumping to the touch;
-/// egui only gives it focus. Arrow keys, the wheel and assistive actions
-/// step it.
-pub(crate) fn fader(
-    ui: &mut Ui,
-    project: &Project,
-    param: Param,
-    label: String,
-    tokens: &Tokens,
-    asks: &mut Asks,
-) {
-    let size = vec2(ui.spacing().slider_width, ui.spacing().interact_size.y);
-    let (rect, r) = ui.allocate_exact_size(size, Sense::focusable_noninteractive());
-    let value = param.value(project);
-    let travel = param.travel(project);
-
-    r.widget_info(|| WidgetInfo::slider(true, value, &label));
-    steer(ui, &r, Target::Param(param), travel, Sideways::Across, asks);
-
-    // The thumb's centre runs between the ends, inset by its radius.
-    let radius = rect.height() / 2.0;
-    let length = rect.width() - 2.0 * radius;
-    if ui.is_rect_visible(rect) {
-        // A slot in the well, lit up to the thumb; the thumb is a key cap,
-        // ringed in the focus colour while the keys move it.
-        let (c, s) = (&tokens.colours, &tokens.sizes);
-        let rail = Rect::from_min_max(
-            pos2(rect.left() + radius, rect.center().y - s.stroke),
-            pos2(rect.right() - radius, rect.center().y + s.stroke),
-        );
-        let x = rail.left() + travel as f32 * length;
-        let painter = ui.painter();
-        painter.rect_filled(rail, s.stroke, colour(c.well));
-        let fill = Rect::from_min_max(rail.min, pos2(x, rail.max.y));
-        painter.rect_filled(fill, s.stroke, colour(c.on));
-        let ring = if r.has_focus() {
-            Stroke::new(s.stroke_bold, colour(c.focus))
-        } else {
-            Stroke::new(s.stroke, colour(c.edge))
-        };
-        let thumb = Pos2::new(x, rect.center().y);
-        painter.circle(thumb, radius * 0.75, colour(c.raised), ring);
-    }
-    ui.monospace(readout(param, value));
-    let target = Target::Param(param);
-    asks.controls.push(Control {
-        owner: r.id.value(),
-        rect,
-        policy: Policy::Newest,
-        per_point: [1.0 / f64::from(length), 0.0],
-        target,
-        swipes: false,
-    });
-}
-
 /// Steps a page key moves a slider.
 const PAGE: i32 = 10;
 
-/// Which arrow keys move a slider, and so which the focus keeps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Sideways {
-    /// Right raises, left lowers.
-    Across,
-    /// Up raises, down lowers.
-    Upright,
-}
-
 /// Moves `param` as the keys, the wheel and assistive actions ask of the
-/// slider `r`, from `travel`, and says its range and actions to a
-/// screen reader.
+/// upright slider `r`, from `travel`, and says its range and actions to a
+/// screen reader. Where a swipe moves the rail, a sideways wheel is left
+/// for it.
 pub(crate) fn steer(
     ui: &Ui,
     r: &Response,
     param: Target,
     travel: f64,
-    way: Sideways,
+    swipes: Option<Swipe>,
     asks: &mut Asks,
 ) {
     let (min, max) = param.range();
@@ -672,16 +611,14 @@ pub(crate) fn steer(
     if r.has_focus() {
         // The slider's own arrows step it rather than move the focus.
         let filter = EventFilter {
-            horizontal_arrows: way == Sideways::Across,
-            vertical_arrows: way == Sideways::Upright,
+            vertical_arrows: true,
             ..EventFilter::default()
         };
         ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
-        let (up, down) = match way {
-            Sideways::Across => (Key::ArrowRight, Key::ArrowLeft),
-            Sideways::Upright => (Key::ArrowUp, Key::ArrowDown),
+        let arrows = |i: &egui::InputState| {
+            count(i.num_presses(Key::ArrowUp), i.num_presses(Key::ArrowDown))
         };
-        steps += ui.input(|i| count(i.num_presses(up), i.num_presses(down)));
+        steps += ui.input(arrows);
         // The page keys take ten steps.
         let pages = ui.input(|i| count(i.num_presses(Key::PageUp), i.num_presses(Key::PageDown)));
         steps += pages.saturating_mul(PAGE);
@@ -720,7 +657,10 @@ pub(crate) fn steer(
     if steps != 0 {
         asks.actions.push(Action::Edit(param.to(at(steps))));
     }
-    let turned = wheel::steps(ui, r);
+    let turned = match swipes {
+        Some(Swipe::Rail) => wheel::upright(ui, r),
+        _ => wheel::steps(ui, r),
+    };
     if turned != 0 {
         asks.actions.push(Action::Turn {
             id: r.id.value(),
@@ -747,19 +687,6 @@ pub(crate) fn steer(
 /// Presses up less presses down.
 pub(crate) fn count(up: usize, down: usize) -> i32 {
     i32::try_from(up).unwrap_or(i32::MAX) - i32::try_from(down).unwrap_or(i32::MAX)
-}
-
-/// A value as a fixed-width figure, so the row never shifts under a finger.
-fn readout(param: Param, value: f64) -> String {
-    let d = param.descriptor;
-    match d.unit {
-        Unit::Db if d.curve == Curve::Fader && value <= f64::from(FADER_OFF_DB) => {
-            format!("{:>8}", "off")
-        }
-        Unit::Db => format!("{value:>+5.1} dB"),
-        Unit::Percent => format!("{:>5.0} %", value * 100.0),
-        _ => format!("{value:>8.2}"),
-    }
 }
 
 /// What a control's response asks: while pressed, its gesture, one undo

@@ -43,9 +43,9 @@ fn a_tap_quicker_than_a_frame_still_acts_once() {
 #[test]
 fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
     let mut d = Driver::in_mixer();
-    let label = format!("{} level", d.app.session().project().tracks()[0].name);
+    let label = d.level(0);
     let before = d.mixer("ch1_gain");
-    d.drag(&label, -120.0);
+    d.drag_by(&label, vec2(0.0, 120.0));
     let after = d.mixer("ch1_gain");
     assert!(
         after < before - 1.0,
@@ -66,16 +66,16 @@ fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
 #[test]
 fn a_drag_that_rests_midway_is_still_one_step() {
     let mut d = Driver::in_mixer();
-    let label = format!("{} level", d.app.session().project().tracks()[0].name);
+    let label = d.level(0);
     let before = d.mixer("ch1_gain");
     let from = d.centre(&label);
     d.down(from);
-    d.moved(from + vec2(-40.0, 0.0));
+    d.moved(from + vec2(0.0, 40.0));
     for _ in 0..180 {
         d.frame(Vec::new());
     }
-    d.moved(from + vec2(-80.0, 0.0));
-    d.up(from + vec2(-80.0, 0.0));
+    d.moved(from + vec2(0.0, 80.0));
+    d.up(from + vec2(0.0, 80.0));
     assert!(d.mixer("ch1_gain") < before - 1.0);
     d.tap("Undo");
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
@@ -84,10 +84,9 @@ fn a_drag_that_rests_midway_is_still_one_step() {
 #[test]
 fn mute_and_tempo_reach_the_engine() {
     let mut d = Driver::in_mixer();
-    let name = d.app.session().project().tracks()[0].name.clone();
-    assert_eq!(d.mixer("ch1_mute"), 0.0);
-    d.tap(&format!("{name} mute"));
-    assert_eq!(d.mixer("ch1_mute"), 1.0);
+    assert!(!d.silent(0));
+    d.tap(&Text::MuteOf.with(d.strip(0)));
+    assert!(d.silent(0));
     let tempo = d.engine.tempo();
     d.drag("Tempo", 40.0);
     assert!(d.engine.tempo() > tempo, "{tempo} → {}", d.engine.tempo());

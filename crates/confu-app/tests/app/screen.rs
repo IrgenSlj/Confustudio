@@ -164,12 +164,10 @@ fn tapping_a_band_member_wakes_the_screen_on_its_track() {
 #[test]
 fn the_dot_display_slides_through_the_history_and_a_tap_plays_the_track() {
     let mut d = Driver::in_mixer();
-    let names: Vec<String> = (d.app.session().project().tracks()[..3].iter())
-        .map(|t| t.name.clone())
-        .collect();
     let mut songs = vec![d.app.session().project().clone()];
-    for name in &names {
-        d.tap(&format!("{name} mute"));
+    for name in ["Kick", "Bass", "Lead"] {
+        let level = d.level(d.track(name));
+        d.drag_by(&level, vec2(0.0, 40.0));
         songs.push(d.app.session().project().clone());
     }
     let display = Text::DotDisplay.name();

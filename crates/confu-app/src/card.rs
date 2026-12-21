@@ -205,7 +205,7 @@ fn scroll(ui: &Ui, view: Rect, reach: f32, said: &str) -> f32 {
     let (was, held) = ui
         .data(|d| d.get_temp::<(f32, f32)>(id))
         .unwrap_or_default();
-    let rolled = wheel::slide(ui, &board, (was, reach), ui.ctx().pixels_per_point());
+    let rolled = wheel::slide(ui, &board, (was, reach), ui.ctx().pixels_per_point(), true);
     let held = if board.drag_started() { was } else { held };
     let now = match board.total_drag_delta().filter(|_| board.dragged()) {
         Some(gone) => held - gone.y,

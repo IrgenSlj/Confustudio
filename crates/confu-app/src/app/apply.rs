@@ -428,6 +428,7 @@ impl App {
                 self.set(settings);
                 true
             }
+            Action::Slide(by) => self.slide(by),
             Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
             Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             Action::Edit(_)

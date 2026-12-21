@@ -495,7 +495,7 @@ pub(crate) fn word(
 
 /// Paints `job` centred in `rect`: the spacing after its last letter
 /// does not count.
-fn centred(painter: &Painter, rect: Rect, job: LayoutJob, ink: Color32) {
+pub(crate) fn centred(painter: &Painter, rect: Rect, job: LayoutJob, ink: Color32) {
     let trail = job
         .sections
         .first()

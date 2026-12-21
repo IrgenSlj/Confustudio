@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The wheel steps a fader, up or right raising it; a drag in the middle
-/// of a turn takes the fader over as its own undo step.
+/// The wheel steps a fader, up raising it; a drag in the middle of a turn
+/// takes the fader over as its own undo step.
 #[test]
 fn the_wheel_steps_a_fader_and_a_drag_takes_over() {
     let mut d = Driver::in_mixer();
@@ -13,14 +13,14 @@ fn the_wheel_steps_a_fader_and_a_drag_takes_over() {
     d.wheel(at, vec2(0.0, -40.0));
     let down = d.mixer("ch1_gain");
     assert!(down < before, "{before} → {down}");
-    d.wheel(at, vec2(-80.0, 0.0));
-    let right = d.mixer("ch1_gain");
-    assert!(right > before, "{before} → {right}");
+    d.wheel(at, vec2(0.0, 80.0));
+    let up = d.mixer("ch1_gain");
+    assert!(up > before, "{before} → {up}");
 
-    d.drag(&label, -120.0);
+    d.drag_by(&label, vec2(0.0, 120.0));
     assert!(d.mixer("ch1_gain") < down - 1.0, "the drag moved it");
     d.key("KeyZ", Modifiers::COMMAND);
-    assert_eq!(d.mixer("ch1_gain").to_bits(), right.to_bits(), "the drag");
+    assert_eq!(d.mixer("ch1_gain").to_bits(), up.to_bits(), "the drag");
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits(), "the turn");
 }
@@ -39,14 +39,14 @@ fn pattern_d2_a_second_finger_takes_over_a_fader_in_one_step() {
 
     let before = d.mixer("ch1_gain");
     d.fingers(&[(10, Phase::Down, at)]);
-    d.fingers(&[(10, Phase::Move, at + vec2(-40.0, 0.0))]);
+    d.fingers(&[(10, Phase::Move, at + vec2(0.0, 40.0))]);
     let first = d.mixer("ch1_gain");
     assert!(first < before - 1.0, "{before} → {first}");
-    d.fingers(&[(11, Phase::Down, at + vec2(30.0, 0.0))]);
+    d.fingers(&[(11, Phase::Down, at + vec2(0.0, -30.0))]);
     assert_eq!(d.mixer("ch1_gain").to_bits(), first.to_bits(), "no jump");
     d.fingers(&[
-        (10, Phase::Move, at + vec2(-90.0, 0.0)),
-        (11, Phase::Move, at + vec2(50.0, 0.0)),
+        (10, Phase::Move, at + vec2(0.0, 90.0)),
+        (11, Phase::Move, at + vec2(0.0, -50.0)),
     ]);
     let second = d.mixer("ch1_gain");
     assert!(
@@ -55,7 +55,7 @@ fn pattern_d2_a_second_finger_takes_over_a_fader_in_one_step() {
     );
     d.fingers(&[
         (11, Phase::Up, at),
-        (10, Phase::Move, at + vec2(-120.0, 0.0)),
+        (10, Phase::Move, at + vec2(0.0, 120.0)),
     ]);
     assert_eq!(
         d.mixer("ch1_gain").to_bits(),
@@ -77,10 +77,10 @@ fn pattern_d2_two_faders_move_at_once() {
     let before = (d.mixer("ch1_gain"), d.mixer("ch2_gain"));
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
     for k in 1..=4 {
-        let dx = 10.0 * k as f32;
+        let dy = 10.0 * k as f32;
         d.fingers(&[
-            (10, Phase::Move, a + vec2(-dx, 0.0)),
-            (11, Phase::Move, b + vec2(dx, 0.0)),
+            (10, Phase::Move, a + vec2(0.0, dy)),
+            (11, Phase::Move, b + vec2(0.0, -dy)),
         ]);
     }
     d.fingers(&[(10, Phase::Up, a), (11, Phase::Up, b)]);
@@ -100,7 +100,7 @@ fn pattern_d2_a_cancelled_finger_puts_the_fader_back() {
     let before = d.mixer("ch1_gain");
     d.fingers(&[
         (10, Phase::Down, at),
-        (10, Phase::Move, at + vec2(-60.0, 0.0)),
+        (10, Phase::Move, at + vec2(0.0, 60.0)),
     ]);
     assert!(d.mixer("ch1_gain") < before - 1.0);
     d.fingers(&[(10, Phase::Cancel, at)]);
@@ -108,10 +108,10 @@ fn pattern_d2_a_cancelled_finger_puts_the_fader_back() {
     assert!(!d.can_undo());
 
     d.down(at);
-    d.moved(at + vec2(-60.0, 0.0));
+    d.moved(at + vec2(0.0, 60.0));
     d.frame(vec![Event::WindowFocused(false)]);
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
-    d.moved(at + vec2(-90.0, 0.0));
+    d.moved(at + vec2(0.0, 90.0));
     d.up(at);
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits(), "spent");
     assert!(!d.can_undo());
@@ -180,7 +180,7 @@ fn pattern_d3_keys_play_and_undo() {
     d.key("Space", Modifiers::NONE);
     assert!(!d.playing(), "and pauses");
     let kick = d.track("Kick");
-    d.drag(&d.level(kick), 30.0);
+    d.drag_by(&d.level(kick), vec2(0.0, -30.0));
     let moved = d.mixer("ch1_gain");
     d.key("KeyZ", Modifiers::COMMAND);
     assert!(

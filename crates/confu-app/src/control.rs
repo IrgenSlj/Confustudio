@@ -30,9 +30,17 @@ pub struct Control {
     pub per_point: [f64; 2],
     /// What its travel moves.
     pub target: Target,
-    /// A sideways drag turns the screen's slider banks instead, and
-    /// leaves the value alone.
-    pub swipes: bool,
+    /// What a sideways drag moves instead, leaving the value alone.
+    pub swipes: Option<Swipe>,
+}
+
+/// What a sideways drag on an upright control moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swipe {
+    /// The screen's banks of sliders.
+    Banks,
+    /// The rail that the mixer's strips and the track keys stand on.
+    Rail,
 }
 
 impl Control {
