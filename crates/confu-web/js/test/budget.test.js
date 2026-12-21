@@ -20,17 +20,15 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it. Measured 2026-12-12: 1,621,923, of
- * which the interface module is 1,353,000 (the platform plan's cost of
- * egui, its text crates built for size, and four font subsets) and the
- * engine 246,000; 1,667,309 by 2026-12-16. Raised with room for M6's
- * screens and the art's tiny sizes; 1,878,637 by 2026-12-17 with the
- * board painter and the PL-1 and MX-1 controls, their faces fetched at idle and
- * so outside it. The merged build measures 1,887,446 on a laptop and the
- * CI build some 13,000 more; against the build before it, the interface
- * start, the first note and the song's mean load are unchanged. Set back
- * to what it measures in pattern.F4.performance-pass. */
-const FIRST_LOAD_BYTES = 1_950_000;
+/** Gzip, as a static host serves it. Measured 2026-12-21, with the ten-strip
+ * mixer: 1,977,367 in CI (1,949,605 before it), of which the interface
+ * module is about 1,670,000 and the engine 256,000. Half of the interface
+ * is egui and its text shaping. The interface start, the first note and the
+ * song's mean load stayed within the range of the six runs before. PL-1's
+ * and MX-1's faces are fetched at idle, outside this. The limit leaves room
+ * for M6's screens; pattern.F4.performance-pass sets it back to what the
+ * whole app measures. */
+const FIRST_LOAD_BYTES = 2_250_000;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font
  * atlas. Measured 2026-12-12: 44 ms on a laptop. */
