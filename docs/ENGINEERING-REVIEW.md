@@ -10,63 +10,52 @@ edits across live playback, automation, export and recovery.
 ## Next session
 
 Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
-This review records the plan at `c58ce51`. Follow live status when it moves
-on. [The ledger](../rewrite/ledger.json) owns the scope and order.
-[State](../rewrite/state.json) owns the unanswered questions.
+[The ledger](../rewrite/ledger.json) owns the scope and order;
+[state](../rewrite/state.json) owns the unanswered questions.
 
-The browser blend shares the native two-source graph and adds the prepared
-WAV import and split monitor. Its browser journey checks the outgoing
-song, incoming deck and mixer together. The native blend test checks
-capture at the program tap. Keep those proofs with the respective signal
-paths as the set grows.
+1. **Unblock first.** Five open rows hold 28 others (`status`, "held").
+   Take a holder when it is ready: `mixer.mixer-shows-ten-whole-strips-keyboard`
+   alone frees nine.
+2. **Then batches, one per step.** A batch is the ready rows that share
+   one test file or fixture, about six at most: mixer and effects, then
+   perform, audio host, roll and automation, then scenes, MIDI, render,
+   saving, the PL-1 decks. Within a step, run the focused crate tests
+   while editing, `ledger pass` on the batch's ids, then one full gate,
+   one commit and one push.
+3. **Measure the step.** Note the gate's time and the rows passed in the
+   commit. Split a batch whose gate fails twice.
+4. **After the batches,** fold the test files per crate
+   (`confu-render` has 21; each is its own binary to link), then rewrite
+   the row `check` commands that name them.
 
-The GB-1 Acid scenarios cover the live arrangement swap and step locks
-independently. The swap test checks the first block at the running playhead.
-The face test checks cutoff and waveform locks, reload and Accent Note.
-The Piano scenario checks audition with the transport stopped and saves a
-step's pedal position separately from the base sound. The lower-left GB-1
-tab switches the track pads between selection and playing each track's
-root or drum voice. Its test checks two fingers and a release across a mode
-change. The landscape drawer test checks PolyPragmon’s Release fader
-at tablet width. The browser journey uses a touch swipe and closes the
-dialog by touch. The synth face test scrolls through every section on both
-instruments and checks that End edits Bend and Undo restores it.
-PolyPragmon draws both chorus delays from its DSP model. The resize test
-counts board builds across compact, intermediate and full-height MX-1
-layouts and moves a fader after resizing. Next, slice long-sample waveform
-analysis so progress can reach the interface during the scan.
-
-Run the focused crate tests while editing. For a browser assertion change,
-rerun the journey script against the assembled site. Rebuild when its
-production inputs change. Use `ledger pass` for the final evidence and one
-full gate for the green step. The home-screen icon, scale and chord choices,
-and the oldest test machine's steady load remain owner decisions.
+Slice long-sample waveform analysis so progress reaches the interface
+during the scan (`perf.wave-analysis-sliced`). The home-screen icon,
+scale and chord choices, and the oldest test machine's steady load
+remain owner decisions.
 
 ## Where time goes
 
-The ledger review combined 24 open rows into 11. It kept the 216 passing
-rows intact and left 138 open across M5–M10. One local full gate took
-8 minutes 11 seconds. Timing varies with the machine and build cache. The best
-immediate saving is to avoid paying for a full suite, commit, push and
-context reload for every variant of one behaviour.
+Measured 2026-12-21: 227 rows pass, 128 are open (70 in M6).
 
-- **Share fixtures.** One parameterised pedal test should identify which
-  of three faces lost which binding. One simulated press can time both
-  the frame and the engine queue, with each budget failing independently.
-  Keep separate cases for mobile layouts, gestures and undo.
-- **Separate risks.** A passing meter display cannot establish loudness
-  accuracy. A passing mixer interface cannot establish phase alignment.
-  Keep conformance signals, audio comparisons and device journeys
-  independently diagnosable. A failing case keeps the row open.
-- **Keep the feedback loop short.** Run the focused check on each edit.
-  Use multi-ID `ledger pass` for one coherent step, then the full gate.
-  The command groups identical checks and can save partial success.
-  Review the diff before committing. CI already batches compatible tests
-  and checks that filters actually ran. Preserve nightly coverage.
-- **Measure progress by what plays.** In a handoff give the last green
-  commit, the test or journey that now works, any measured regression and
-  the first remaining risk. Recompute the queue from status. Avoid a
-  second backlog or a running diary.
+- **Deploy.** Only CI (the gate and the JS tests) gates `/next`. The
+  Ledger, Release and Phone workflows run beside it as advice on a push.
+- **Release rows** build in the `ledger` profile, without link-time
+  optimisation: 436 s to 229 s locally for the same 76 rows, every CPU
+  budget still met.
+- **Each package set builds its own engine.** `confu-render`'s
+  dev-dependency turns on `heap-guard`, so a test run that leaves
+  `confu-render` out builds `confu-engine` again. Locally this costs
+  about 5 s after an engine edit; leave it.
+- **Commits are cheap; gates are not.** A commit and push take seconds and
+  CI runs while the next step starts. What one step costs is the local full
+  gate and the context reload, so a step should carry a batch, not one row.
+  A larger step risks a late failure that is harder to find.
+- **Keep risks separate.** A passing meter display cannot establish
+  loudness accuracy; a passing mixer interface cannot establish phase
+  alignment. Merge rows into one test file, never into one assertion.
+- **Measure progress by what plays.** A handoff gives the last green
+  commit, what now works, any measured regression and the first remaining
+  risk.
 
 ## What should decide quality
 
