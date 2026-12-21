@@ -1,26 +1,27 @@
 //! Determinism (B8): every patch renders the same bits at any block size, at
 //! every rate, from the start and after a locate.
 
-mod support;
-
 use confu_engine::{Engine, Patch};
 
 const PATCHES: &[(&str, &str)] = &[
     (
         "acid-circuit",
-        include_str!("../../../examples/acid-circuit.json"),
+        include_str!("../../../../examples/acid-circuit.json"),
     ),
-    ("acid", include_str!("../../../examples/acid.json")),
-    ("beat", include_str!("../../../examples/beat.json")),
-    ("chords", include_str!("../../../examples/chords.json")),
-    ("mono", include_str!("../../../examples/mono.json")),
+    ("acid", include_str!("../../../../examples/acid.json")),
+    ("beat", include_str!("../../../../examples/beat.json")),
+    ("chords", include_str!("../../../../examples/chords.json")),
+    ("mono", include_str!("../../../../examples/mono.json")),
     (
         "piano-coupled",
-        include_str!("../../../examples/piano-coupled.json"),
+        include_str!("../../../../examples/piano-coupled.json"),
     ),
-    ("piano", include_str!("../../../examples/piano.json")),
-    ("poly-arp", include_str!("../../../examples/poly-arp.json")),
-    ("poly", include_str!("../../../examples/poly.json")),
+    ("piano", include_str!("../../../../examples/piano.json")),
+    (
+        "poly-arp",
+        include_str!("../../../../examples/poly-arp.json"),
+    ),
+    ("poly", include_str!("../../../../examples/poly.json")),
 ];
 
 /// (prepared block, host block): primes, the usual sizes, one host block

@@ -4,6 +4,7 @@
 //! The support allocator fails any test whose `Engine::process` or
 //! `Engine::install` touches the heap.
 
+#[path = "render/support.rs"]
 mod support;
 
 use std::sync::atomic::{AtomicBool, Ordering};

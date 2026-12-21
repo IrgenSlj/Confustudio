@@ -4,14 +4,12 @@
 //! counting is switched on. Other tests in this binary run on other threads
 //! and are not counted.
 
-mod support;
-
+use crate::support::heap_calls_in as allocations_in;
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_sdk::{
     Block, Event, EventKind, EventQueue, Family, Module, ModuleDescriptor, ModuleFactory,
     ModuleKind, PrepareContext, ProcessContext, Transport,
 };
-use support::heap_calls_in as allocations_in;
 
 #[test]
 fn the_counter_catches_allocations() {
@@ -119,7 +117,7 @@ fn a_full_song_renders_without_allocating() {
     assert!(peak < 1e-6, "a tail rang on after the cut: {peak}");
 }
 
-const BEAT: &str = include_str!("../../../examples/beat.json");
+const BEAT: &str = include_str!("../../../../examples/beat.json");
 
 /// Two bars in song mode, one per pattern, so the cutoff follows one lane
 /// and then switches to the other.
@@ -171,7 +169,7 @@ fn every_module_processes_and_resets_without_allocating() {
         });
         let params: Vec<f32> = descriptor.params.iter().map(|p| p.default).collect();
         module.reset(&params);
-        support::bind_test_sample(module.as_mut());
+        crate::support::bind_test_sample(module.as_mut());
 
         let mut outputs_storage: Vec<Vec<f32>> = descriptor
             .outputs

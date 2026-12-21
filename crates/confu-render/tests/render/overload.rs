@@ -2,21 +2,19 @@
 //! every time, without touching the heap; at the full step it is the
 //! engine that renders.
 
-mod support;
-
 use std::f64::consts::TAU;
 
+use crate::support::heap_calls_in;
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch, Step};
 use confu_sdk::ModuleFactory;
-use support::heap_calls_in;
 
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 128;
 
 fn song() -> Engine {
     let patch = Patch::from_json(
-        include_str!("../../../examples/beat.json"),
+        include_str!("../../../../examples/beat.json"),
         &confu_modules::MODULES,
     )
     .unwrap();

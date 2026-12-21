@@ -66,9 +66,9 @@ several ways to isolate it. Use the smallest relevant one while editing.
 
 | Risk | Existing evidence | What to check on the change |
 | --- | --- | --- |
-| Harshness or aliasing | [DSP measurements](../crates/confu-render/tests/dsp_metrics.rs) and [metric limits](../crates/confu-render/tests/golden.rs) | Compare the affected frequencies, drive settings and level-matched sound. Keep the existing 0.05 dB test tolerance. Tighten the baseline only for a demonstrated improvement. |
-| Timing changes after a seek | [Block-size matrix](../crates/confu-render/tests/determinism.rs) | Compare the same input and location across host and prepared block sizes. Check the first differing frame. |
-| Dropouts while editing | [Real-time guards](../crates/confu-render/tests/realtime.rs) and [edit budget](../crates/confu-app/tests/budget.rs) | Separate the cost of preparing an edit from installing it and processing audio. Measure on the stress song in release mode. |
+| Harshness or aliasing | [DSP measurements](../crates/confu-render/tests/render/dsp_metrics.rs) and [metric limits](../crates/confu-render/tests/render/golden.rs) | Compare the affected frequencies, drive settings and level-matched sound. Keep the existing 0.05 dB test tolerance. Tighten the baseline only for a demonstrated improvement. |
+| Timing changes after a seek | [Block-size matrix](../crates/confu-render/tests/render/determinism.rs) | Compare the same input and location across host and prepared block sizes. Check the first differing frame. |
+| Dropouts while editing | [Real-time guards](../crates/confu-render/tests/render/realtime.rs) and [edit budget](../crates/confu-app/tests/budget.rs) | Separate the cost of preparing an edit from installing it and processing audio. Measure on the stress song in release mode. |
 | A control feels late | [Platform budgets](PLATFORM.md) and [touch tests](TOUCH.md#tests) | Trace one press through frame draw, queue arrival and output. Record steady load separately from peaks and missed deadlines. |
 
 The edit budget uses a provisional slowdown factor of eight. Get the

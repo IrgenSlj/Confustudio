@@ -7,6 +7,7 @@
 //! they exist to catch order-of-magnitude regressions (a lost early-out, an
 //! accidental per-sample `pow`). A phone is roughly 3–5× slower.
 
+#[path = "render/support.rs"]
 mod support;
 
 use std::time::Instant;

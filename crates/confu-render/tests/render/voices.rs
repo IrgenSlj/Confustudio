@@ -1,11 +1,9 @@
 //! B7: every polyphonic instrument takes a burst of notes far past its
 //! voices without touching the heap, and reports its voices.
 
-mod support;
-
+use crate::support::heap_calls_in;
 use confu_engine::{Engine, Patch};
 use confu_sdk::ModuleFactory;
-use support::heap_calls_in;
 
 const BLOCK: usize = 128;
 

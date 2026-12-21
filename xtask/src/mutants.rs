@@ -49,36 +49,33 @@ const CORE: &[&str] = &[
     "crates/confu-engine/src/transport.rs",
 ];
 
+/// What cargo builds, then the tests to run: all when empty.
+type Suite = (&'static [&'static str], &'static [&'static str]);
+
 /// Test suites, cheapest first: the engine's own tests, the renders that
 /// test the engine's behaviour and the oracle, then every render and song
 /// test.
-const SUITES: &[&[&str]] = &[
-    &["-p", "confu-engine", "--lib", "--tests"],
-    &[
-        "-p",
-        "confu-render",
-        "--test",
-        "engine",
-        "--test",
-        "bypass",
-        "--test",
-        "midi_out",
-        "--test",
-        "stage",
-        "--test",
-        "tempo",
-        "--test",
-        "latency",
-        "--test",
-        "overload",
-        "--test",
-        "realtime",
-        "--test",
-        "silence",
-        "--test",
-        "golden",
-    ],
-    &["-p", "confu-render", "-p", "confu-song", "--lib", "--tests"],
+const SUITES: &[Suite] = &[
+    (&["-p", "confu-engine", "--lib", "--tests"], &[]),
+    (
+        &["-p", "confu-render", "--test", "render", "--test", "stage"],
+        &[
+            "engine::",
+            "bypass::",
+            "midi_out::",
+            "pattern_b2_",
+            "tempo::",
+            "latency::",
+            "overload::",
+            "realtime::",
+            "silence::",
+            "golden::",
+        ],
+    ),
+    (
+        &["-p", "confu-render", "-p", "confu-song", "--lib", "--tests"],
+        &[],
+    ),
 ];
 
 /// Tests that time the machine: workers running side by side make them
@@ -746,7 +743,7 @@ impl Tree {
         outcome
     }
 
-    fn build(&self, suite: &[&str]) -> std::result::Result<(), String> {
+    fn build(&self, suite: &Suite) -> std::result::Result<(), String> {
         match self.cargo(&self.args("build", suite), Duration::from_secs(1800)) {
             Run::Passed => Ok(()),
             Run::Failed(log) => Err(log),
@@ -756,13 +753,14 @@ impl Tree {
 
     /// `cargo test` arguments: `build` compiles the suite's tests only,
     /// `test` runs them, doctests and timed tests left out.
-    fn args(&self, phase: &str, suite: &[&str]) -> Vec<String> {
+    fn args(&self, phase: &str, (built, tests): &Suite) -> Vec<String> {
         let mut args: Vec<String> = ["test", "--locked", "-q"].map(String::from).to_vec();
-        args.extend(suite.iter().map(|s| (*s).to_string()));
+        args.extend(built.iter().map(|s| (*s).to_string()));
         if phase == "build" {
             args.push("--no-run".into());
         } else {
             args.push("--".into());
+            args.extend(tests.iter().map(|t| (*t).to_string()));
             for t in TIMED {
                 args.extend(["--skip".into(), (*t).to_string()]);
             }

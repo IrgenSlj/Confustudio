@@ -1,4 +1,4 @@
-//! Shared by every render test binary. Each one gets the heap-guarded
+//! Shared by the render test binaries. Each one gets the heap-guarded
 //! allocator, so any test that runs the engine fails if `Engine::process` or
 //! `protocol::apply` allocates or frees (B1).
 

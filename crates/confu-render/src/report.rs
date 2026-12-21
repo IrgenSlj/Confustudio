@@ -5,7 +5,7 @@
 //! The golden test fails if any metric gets worse than its stored value.
 //! Every metric is defined so that **lower is better**.
 //!
-//! The helpers here are also used by the spec tests in `tests/dsp_metrics.rs`.
+//! The helpers here are also used by the spec tests in `tests/render/dsp_metrics.rs`.
 
 use confu_dsp::noise::PinkNoise;
 use confu_dsp::osc::{Oscillator, Waveform};

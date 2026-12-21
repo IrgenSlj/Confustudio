@@ -3,10 +3,8 @@
 //! after a stop, not when the instrument leaves the graph, not when the
 //! host falls behind.
 
-mod support;
-
+use crate::support::heap_calls_in;
 use confu_engine::{Engine, MidiEvent, Patch};
-use support::heap_calls_in;
 
 const SR: f32 = 48_000.0;
 /// One sixteenth at 120 BPM.

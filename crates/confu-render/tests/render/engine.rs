@@ -1,13 +1,11 @@
 //! Engine acceptance: sample-accurate timing at any block size, determinism,
 //! cycles, and the final limiter's true-peak ceiling.
 
-mod support;
-
 use confu_engine::{Engine, Patch};
 use confu_render::render_engine;
 
 const SR: f32 = 48_000.0;
-const BEAT: &str = include_str!("../../../examples/beat.json");
+const BEAT: &str = include_str!("../../../../examples/beat.json");
 
 /// At 187.5 BPM one frame is exactly 1/16 tick, so positions are exact.
 const EXACT_TEMPO: f64 = 187.5;
@@ -287,7 +285,7 @@ fn a_scheduled_param_change_lands_on_its_exact_sample_for_any_block_size() {
 #[test]
 fn immediate_params_supersede_pending_changes_and_latest_request_wins_at_a_tick() {
     let patch = Patch::from_json(
-        include_str!("../../../examples/beat.json"),
+        include_str!("../../../../examples/beat.json"),
         &confu_modules::MODULES,
     )
     .unwrap();

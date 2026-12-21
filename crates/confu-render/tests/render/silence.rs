@@ -5,7 +5,7 @@
 //! outputs must stay identical to the bit. Blocks sit off the 16-frame grid
 //! the modules retune on.
 
-mod support;
+use crate::support;
 
 use confu_engine::{Activity, Engine, Patch};
 use confu_sdk::{
@@ -257,7 +257,7 @@ fn pattern_b11_skipping_a_resting_module_is_exact() {
 #[test]
 fn pattern_b11_idle_slots_sleep_in_a_song() {
     let patch = Patch::from_json(
-        include_str!("../../../examples/beat.json"),
+        include_str!("../../../../examples/beat.json"),
         &confu_modules::MODULES,
     )
     .unwrap();

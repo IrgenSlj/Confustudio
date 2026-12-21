@@ -2,8 +2,6 @@
 //! plays exactly once on the frame its tick falls on, and synced delays
 //! bend smoothly instead of clicking.
 
-mod support;
-
 use std::sync::{Arc, Mutex};
 
 use confu_engine::repeat::Pattern;

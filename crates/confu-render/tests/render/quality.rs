@@ -1,7 +1,7 @@
 //! Every registered module must pass the generic quality bar and render
 //! deterministically. New modules are covered automatically.
 
-mod support;
+use crate::support;
 
 use confu_render::{measure, quality, render_module};
 use confu_sdk::PrepareContext;

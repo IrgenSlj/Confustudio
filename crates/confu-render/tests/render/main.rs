@@ -1,0 +1,23 @@
+//! The render tests, one binary for a quick link. Tests that time the
+//! machine stay apart: `cpu` and `stage`.
+
+mod bypass;
+mod determinism;
+mod dsp_metrics;
+mod engine;
+mod golden;
+mod hostile;
+mod latency;
+mod midi_out;
+mod mx1_core;
+mod overload;
+mod piano;
+mod pitch;
+mod quality;
+mod quality_dynamic;
+mod realtime;
+mod silence;
+mod support;
+mod tempo;
+mod voices;
+mod zipper;

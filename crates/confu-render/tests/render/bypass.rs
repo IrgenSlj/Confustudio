@@ -3,8 +3,6 @@
 //! click-free crossfade, tails that ring out and then stop costing CPU, and
 //! renders that are bit-identical at any host block size.
 
-mod support;
-
 use confu_dsp::oversample::LATENCY_4X;
 use confu_engine::{BypassMode, Engine, Patch};
 
