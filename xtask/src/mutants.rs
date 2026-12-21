@@ -26,7 +26,7 @@ use crate::json::{self, Fields, Value};
 use crate::realtime::{code_only, without_tests};
 use crate::{Result, output, root, sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -670,6 +670,21 @@ fn bodies(header: &str, inside: &str) -> &'static [&'static str] {
     }
 }
 
+/// Deletes every file under `dir` that is not in `kept`.
+fn prune(dir: &Path, kept: &BTreeSet<PathBuf>) -> Result<()> {
+    let failed = |e: std::io::Error| format!("{}: {e}", dir.display());
+    for entry in std::fs::read_dir(dir).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let path = entry.path();
+        if entry.file_type().map_err(failed)?.is_dir() {
+            prune(&path, kept)?;
+        } else if !kept.contains(&path) {
+            std::fs::remove_file(&path).map_err(failed)?;
+        }
+    }
+    Ok(())
+}
+
 /// A worker's copy of the tree, its target directory and suite timeouts.
 struct Tree {
     dir: PathBuf,
@@ -685,6 +700,7 @@ impl Tree {
         let dir = base.join(format!("tree-{index}"));
         let target = base.join(format!("target-{index}"));
         let listed = output(&root(), "git", &["ls-files", "-z"])?;
+        let mut kept = BTreeSet::new();
         for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
             let path = std::str::from_utf8(path).map_err(|e| e.to_string())?;
             let from = root().join(path);
@@ -692,12 +708,15 @@ impl Tree {
                 continue;
             }
             let to = dir.join(path);
+            kept.insert(to.clone());
             let bytes = std::fs::read(&from).map_err(|e| format!("{path}: {e}"))?;
             if std::fs::read(&to).ok().as_deref() != Some(&bytes[..]) {
                 std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
                 std::fs::write(&to, &bytes).map_err(|e| format!("{}: {e}", to.display()))?;
             }
         }
+        // A file that has moved would build beside its old self.
+        prune(&dir, &kept)?;
         let mut tree = Self {
             dir,
             target,
@@ -871,6 +890,20 @@ mod tests {
                 "tests/mutants/record.json: a.rs `f 0` is not in the core"
             ]
         );
+    }
+
+    #[test]
+    fn a_copy_drops_the_files_that_left_the_tree() {
+        let dir = root().join(format!("target/mutants-prune-{}", std::process::id()));
+        let [now, before] = ["tests/app/main.rs", "tests/app.rs"].map(|f| dir.join(f));
+        std::fs::create_dir_all(now.parent().unwrap()).unwrap();
+        for file in [&now, &before] {
+            std::fs::write(file, "").unwrap();
+        }
+        prune(&dir, &BTreeSet::from([now.clone()])).unwrap();
+        let left = (now.is_file(), before.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, (true, false));
     }
 
     #[test]
