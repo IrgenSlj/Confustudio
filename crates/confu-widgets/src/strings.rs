@@ -147,6 +147,7 @@ strings! {
 
     // The side panels.
     InstrumentPanel: "Instrument";
+    AuditionTrack: "Audition track {}";
     EffectsRack: "Effects rack";
     InstrumentDrawer: "Instrument drawer";
     EffectsDrawer: "Effects drawer";

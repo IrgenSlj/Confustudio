@@ -632,6 +632,7 @@ mod home;
 mod keyboard;
 mod pads;
 mod panels;
+mod piano;
 mod screen;
 mod settings;
 mod sliders;

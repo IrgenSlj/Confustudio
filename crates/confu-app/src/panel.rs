@@ -257,7 +257,7 @@ pub fn show(
                 };
                 ui.set_min_size(rect.size());
                 body(ui, rect, cx.tokens);
-                if head(ui, (rect, k), (kind, shut), (close, cx)) {
+                if head(ui, (rect, k), (side, kind, shut), (close, cx), asks) {
                     asks.actions.push(Action::Panels(side.shut(open)));
                     refocus = Some(key);
                 }
@@ -300,8 +300,9 @@ fn body(ui: &Ui, rect: Rect, tokens: &Tokens) {
 fn head(
     ui: &mut Ui,
     (rect, k): (Rect, f32),
-    (kind, shut): (Text, Text),
+    (side, kind, shut): (Side, Text, Text),
     (close, cx): (&Icon, &Cx<'_>),
+    asks: &mut Asks,
 ) -> bool {
     let tokens = cx.tokens;
     let (c, s) = (&tokens.colours, &tokens.sizes);
@@ -323,11 +324,45 @@ fn head(
             egui::FontId::proportional(style.size),
             ink,
         );
-        job.wrap.max_width = (key.left() - head.left()) / 2.0;
+        let width = (key.left() - head.left()) / 2.0;
+        let left = if matches!(side, Side::Instrument) {
+            let cap = Rect::from_min_size(
+                pos2(head.left(), head.center().y - s.touch_min / 2.0),
+                vec2(width, s.touch_min),
+            );
+            let r = ui.interact(cap, ui.make_persistent_id("audition track"), Sense::click());
+            r.widget_info(|| {
+                WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    Text::AuditionTrack.with(&focus.track.name),
+                )
+            });
+            let face = cap.shrink2(vec2(0.0, s.space_2));
+            let edge = if r.has_focus() {
+                Stroke::new(s.stroke_bold, colour(c.focus_led))
+            } else {
+                Stroke::new(s.stroke, colour(c.edge))
+            };
+            painter.rect(
+                face,
+                s.radius_round,
+                colour(c.raised),
+                edge,
+                StrokeKind::Inside,
+            );
+            if r.clicked() {
+                asks.actions.push(Action::Audition);
+            }
+            cap.left() + s.space_2
+        } else {
+            head.left()
+        };
+        job.wrap.max_width = head.left() + width - left - s.space_2;
         job.wrap.max_rows = 1;
         let galley = painter.layout_job(job);
         painter.galley(
-            pos2(head.left(), head.center().y - galley.size().y / 2.0),
+            pos2(left, head.center().y - galley.size().y / 2.0),
             galley,
             ink,
         );

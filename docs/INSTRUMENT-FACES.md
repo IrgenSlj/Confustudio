@@ -1,7 +1,8 @@
 # GB-1 instrument faces
 
 Selecting an instrument shows its controls in the left rack. On touch layouts,
-**Sound** opens that rack, with presets, audition and transport within reach.
+**Sound** opens that rack. Tap the track name at the top to hear its sound
+with the transport stopped.
 Sections stack vertically in the narrow panel and scroll at their normal
 control size. The faces share the pedal rack's enclosure, inset plates, screws
 and Confu name decals.
