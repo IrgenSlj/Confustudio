@@ -7,6 +7,7 @@
 
 use std::ops::RangeInclusive;
 
+use confu_modules::mixer::{EQ_RANGE_DB, EqSettings};
 use confu_sdk::{ParamDescriptor, Unit};
 use confu_widgets::board::{Board, Faces};
 use confu_widgets::paint;
@@ -58,6 +59,16 @@ const HELD: f32 = 0.97;
 /// The fader's cap, and the slot's end past the cap's middle.
 const CAP: Vec2 = vec2(48.0, 30.0);
 const END: f32 = 15.0;
+/// The name screen's line, across and down: 0 dB of a channel's EQ, in the
+/// middle of what the number leaves (the sheet's is 5.5 points higher). How
+/// far the curve goes up from it for the most a band gives, and its points.
+const ZERO: [f32; 3] = [12.0, 62.0, 49.0];
+const CURVE: f32 = 13.0;
+const POINTS: usize = 51;
+/// What the curve is worked out for: the sound's rate, and the lowest and
+/// highest notes heard.
+const RATE: f32 = 48_000.0;
+const HEARD: [f32; 2] = [20.0, 20_000.0];
 /// The fader's ticks, and the lights beside it.
 const TICKS: usize = 9;
 const LIGHTS: usize = 13;
@@ -241,19 +252,62 @@ pub fn dark(painter: &Painter, rect: Rect, tokens: &Tokens) {
     painter.hline(across, rect.top() + 0.5, light);
 }
 
-/// The name screen: a strip's number, and its name under a line.
-pub fn screen(painter: &Painter, sheet: &Sheet, (number, name): (&str, &str), tokens: &Tokens) {
+/// What a name screen shows under a strip's number.
+pub enum Under<'a> {
+    /// The line alone.
+    Nothing,
+    /// The line and words below it.
+    Words(&'a str),
+    /// The channel's EQ: the line is 0 dB.
+    Eq(EqSettings),
+}
+
+/// The curve of a channel's EQ across its screen, lows to highs, or `None`
+/// where it is flat. A cut runs on down, out of the screen.
+fn curve(sheet: &Sheet, eq: EqSettings) -> Option<Vec<Pos2>> {
+    let along = |i: usize| i as f32 / (POINTS - 1) as f32;
+    let [low, high] = HEARD;
+    let heard = (0..POINTS).map(|i| low * (high / low).powf(along(i)));
+    let levels: Vec<f32> = eq.response_curve(heard, RATE).collect();
+    if levels.iter().all(|&db| db == 0.0) {
+        return None;
+    }
+    let [from, to, zero] = ZERO;
+    let at = |(i, db): (usize, f32)| {
+        let up = db.min(EQ_RANGE_DB) / EQ_RANGE_DB * CURVE;
+        sheet.at + vec2(from + (to - from) * along(i), zero - up)
+    };
+    Some(levels.into_iter().enumerate().map(at).collect())
+}
+
+/// The name screen: a strip's number, and what is under it.
+pub fn screen(
+    painter: &Painter,
+    sheet: &Sheet,
+    (number, under): (&str, Under<'_>),
+    tokens: &Tokens,
+) {
     let c = &tokens.colours;
     let rect = sheet.screen();
     paint::rounded_box(painter, rect, SCREEN, c.screen, &[inside(2.0, BLACK)]);
     let led = colour(c.led);
     let job = word(number, FontFamily::Monospace, 15.0, 0.0, led);
     centred(painter, sheet.part(4.0, 16.0, 66.0, 15.0), job, led);
-    let line = sheet.part(12.0, 43.0, 50.0, 1.0);
-    painter.rect_filled(line, 0.0, led.gamma_multiply(0.55));
-    if name.is_empty() {
-        return;
+    let curve = match under {
+        Under::Eq(eq) => curve(sheet, eq),
+        _ => None,
+    };
+    let [from, to, zero] = ZERO;
+    let line = sheet.part(from, zero - 0.5, to - from, 1.0);
+    let dim = if curve.is_some() { 0.35 } else { 0.55 };
+    painter.rect_filled(line, 0.0, led.gamma_multiply(dim));
+    if let Some(curve) = curve {
+        let glass = painter.with_clip_rect(painter.clip_rect().intersect(rect.shrink(2.0)));
+        glass.add(Shape::line(curve, Stroke::new(2.0, led)));
     }
+    let Under::Words(name) = under else {
+        return;
+    };
     let label = &tokens.styles.label_11;
     let sans = FontFamily::Proportional;
     let mut job = word(&name.to_uppercase(), sans, label.size, label.tracking, led);
@@ -448,6 +502,36 @@ mod tests {
         assert_eq!(at(-0.12), 9..=10);
         assert_eq!(at(0.2), 10..=12);
         assert_eq!((at(-1.0), at(1.0)), (0..=10, 10..=20));
+    }
+
+    /// The curve lies along the drawn line where the EQ does nothing, goes
+    /// up a band's most and no more, and out of the screen with a filter.
+    #[test]
+    fn the_name_screen_draws_the_eq() {
+        let sheet = Sheet::of(Rect::from_min_size(Pos2::ZERO, vec2(74.0, 533.0)));
+        let flat = EqSettings::FLAT;
+        assert_eq!(curve(&sheet, flat), None);
+        let ends = |eq| {
+            let curve = curve(&sheet, eq).expect("a curve");
+            let (first, last) = (curve[0], curve[POINTS - 1]);
+            assert_eq!((curve.len(), first.x, last.x), (POINTS, 12.0, 62.0));
+            [first.y, last.y]
+        };
+        let [low, high] = ends(EqSettings { low: 15.0, ..flat });
+        assert!((low - 36.0).abs() < 0.1 && (high - 49.0).abs() < 0.1);
+        let both = EqSettings {
+            low: 15.0,
+            mid: 15.0,
+            mid_freq: 100.0,
+            ..flat
+        };
+        let top = curve(&sheet, both).expect("a curve");
+        assert!(top.iter().all(|p| p.y >= 36.0), "clear of the number");
+        let [low, high] = ends(EqSettings {
+            filter: -1.0,
+            ..flat
+        });
+        assert!((low - 49.0).abs() < 0.5 && high > sheet.screen().bottom());
     }
 
     /// The red mark stands where the level reads 0 dB, on a return too,

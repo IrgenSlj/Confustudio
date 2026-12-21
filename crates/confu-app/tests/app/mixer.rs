@@ -34,11 +34,11 @@ fn channel(d: &Driver, name: &str, what: &str) -> f32 {
     d.mixer(&format!("ch{}_{what}", voice.channel + 1))
 }
 
-/// The labels of the ten strips' faders as the heaviest demo opens.
-fn ten(d: &Driver) -> Vec<String> {
+/// The labels of the nine strips' faders as the heaviest demo opens.
+fn nine(d: &Driver) -> Vec<String> {
     let master = Text::Level.with(Text::Master.name());
     let returns = ["A", "B"].map(|r| Text::Level.with(Text::SlReturn.with(r)));
-    (0..7)
+    (0..6)
         .map(|n| d.level(n))
         .chain(returns)
         .chain([master])
@@ -50,27 +50,28 @@ fn silent(d: &Driver, name: &str) -> bool {
     d.silent(d.track(name))
 }
 
-/// D1, D2: ten whole strips stand side by side, seven channels each above
+/// D1, D2: nine whole strips stand side by side, six channels each above
 /// its track's key, then the returns and the master, on a tablet and on a
 /// phone. Tab goes on to the last channel, which slides in whole, its key
 /// with it.
 #[test]
-fn ten_whole_strips_show_and_the_keyboard_reaches_the_rest() {
+fn nine_whole_strips_show_and_the_keyboard_reaches_the_rest() {
     for window in [TABLET, PHONE] {
         let mut d = heavy(window);
-        let strips = ten(&d);
-        let mut left = 0.0;
+        let strips = nine(&d);
+        let mut last: Option<Rect> = None;
         for (n, label) in strips.iter().enumerate() {
             let at = place(&d, label);
-            assert!(at.left() >= left - 0.1, "{label} stands clear: {at}");
+            let gap = last.map_or(0.0, |last| at.left() - last.right());
+            assert!(gap.abs() < 0.1, "{label} is next to the last: {gap}");
             assert!(at.width() >= 23.0 && at.height() > 150.0, "{label}: {at}");
             assert!(at.right() <= window.x && at.bottom() <= window.y, "{at}");
-            if n < 7 {
+            if n < 6 {
                 let name = d.app.session().project().tracks()[n].name.clone();
                 let key = place(&d, &name).center().x;
                 assert!((at.center().x - key).abs() < 0.5, "{name} over its key");
             }
-            left = at.right();
+            last = Some(at);
         }
         let whole = place(&d, &strips[0]).width();
 
@@ -83,7 +84,7 @@ fn ten_whole_strips_show_and_the_keyboard_reaches_the_rest() {
         }
         assert_eq!(d.focused().as_deref(), Some(&*last), "Tab reaches it");
         d.frame(Vec::new());
-        let (at, fixed) = (place(&d, &last), place(&d, &strips[7]));
+        let (at, fixed) = (place(&d, &last), place(&d, &strips[6]));
         assert!((at.width() - whole).abs() < 0.1, "whole: {at}");
         assert!(at.right() <= fixed.left() + 0.1, "clear of the returns");
         let key = place(&d, "Synth 7").center().x;
@@ -222,7 +223,7 @@ fn tracks_on_one_channel_share_a_strip() {
 
     let edit = Command::Topology(confu_song::TopologyEdit::MoveTrack {
         track: tracks[1].seq,
-        index: tracks.len() - 1,
+        index: kit.len(),
     });
     let mut song = d.app.session().project().clone();
     edit.apply(&mut song).expect("a move");
@@ -240,17 +241,17 @@ fn tracks_on_one_channel_share_a_strip() {
 fn every_mixer_control_takes_a_finger() {
     let d = heavy(TABLET);
     let least = Tokens::built_in(STUDIO).expect("tokens").sizes.touch_min;
-    let faders = ten(&d);
-    let edge = place(&d, &faders[7]).left();
+    let faders = nine(&d);
+    let edge = place(&d, &faders[6]).left();
     let name = place(&d, &Text::SelectTrack.with("Kick"));
-    let middle = Rect::from_min_max(name.min, place(&d, &faders[9]).max).expand(0.1);
+    let middle = Rect::from_min_max(name.min, place(&d, &faders[8]).max).expand(0.1);
     let mut seen: Vec<(String, Rect)> = Vec::new();
     for (_, node) in &d.nodes {
         let Some(name) = d.name(node).filter(|_| node.supports_action(Action::Focus)) else {
             continue;
         };
         let at = place(&d, &name);
-        let scrolled = (7..12).any(|n| name.contains(d.strip(n)));
+        let scrolled = (6..12).any(|n| name.contains(d.strip(n)));
         if !middle.contains_rect(at) || scrolled && at.left() >= edge - 0.1 {
             continue;
         }
@@ -264,7 +265,7 @@ fn every_mixer_control_takes_a_finger() {
         }
         seen.push((name, at));
     }
-    assert_eq!(seen.len(), 7 * 5 + 3, "controls");
+    assert_eq!(seen.len(), 6 * 5 + 3, "controls");
 }
 
 /// D1: a phone and a tablet show the whole device, the mixer's faders long

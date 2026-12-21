@@ -251,9 +251,10 @@ filter. Faders set levels; knobs shape the sound.
 | Sends A to H | Feed the [returns](#returns), after the fader. |
 | Output | The main mix or a [group](#groups). |
 
-The mixer shows ten strips at a time and holds sixteen. Every change, mute
-and solo included, glides, so nothing clicks. A strip with everything at
-zero passes the sound untouched.
+The mixer shows nine strips at a time and holds sixteen. The screen above a
+strip shows its number and the curve of its EQ and filter, a flat line when
+both are neutral. Every change, mute and solo included, glides, so nothing
+clicks. A strip with everything at zero passes the sound untouched.
 
 ### Meters
 

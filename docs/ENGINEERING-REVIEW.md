@@ -37,8 +37,9 @@ remain owner decisions.
 
 Measured 2026-12-21: 230 rows pass, 125 are open (67 in M6).
 
-- **Deploy.** Only CI (the gate and the JS tests) gates `/next`. The
-  Ledger, Release and Phone workflows run beside it as advice on a push.
+- **Deploy.** Only CI (the gate and the JS tests) gates `/next`. Ledger and
+  Release run beside it on a push, Phone and Miri at night
+  ([Checks](../CONTRIBUTING.md#checks)).
 - **Release rows** build in the `ledger` profile, without link-time
   optimisation: 436 s to 229 s locally for the same 76 rows, every CPU
   budget still met.

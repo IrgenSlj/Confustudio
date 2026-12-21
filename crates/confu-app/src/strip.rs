@@ -21,7 +21,7 @@ use confu_song::BlockId;
 use egui::{Pos2, Rect, pos2, vec2};
 
 /// Keys the rail shows at once: the mixer's strips line up with them.
-pub const VISIBLE: usize = 10;
+pub const VISIBLE: usize = 9;
 /// Around and between the keys: a panel's inset is its children's gap.
 pub const SPACE: f32 = 8.0;
 /// A press resting this long lifts its key.
@@ -423,18 +423,18 @@ mod tests {
     }
 
     #[test]
-    fn ten_keys_fill_the_rail_inset_by_their_gap() {
+    fn nine_keys_fill_the_rail_inset_by_their_gap() {
         let rail = rail();
         assert_eq!(rail.view, rail.well.shrink(SPACE));
         let first = rail.key(0, 0.0);
-        let tenth = rail.key(VISIBLE - 1, 0.0);
+        let last = rail.key(VISIBLE - 1, 0.0);
         assert_eq!(first.left(), rail.view.left());
-        assert!((tenth.right() - rail.view.right()).abs() < 1e-3);
+        assert!((last.right() - rail.view.right()).abs() < 1e-3);
         assert!((rail.key(1, 0.0).left() - first.right() - SPACE).abs() < 1e-4);
         assert_eq!(first.height(), 92.0 - 2.0 * SPACE);
-        // Ten keys never scroll; sixteen scroll six keys' worth.
+        // Nine keys never scroll; sixteen scroll seven keys' worth.
         assert_eq!(rail.reach(VISIBLE), 0.0);
-        assert!((rail.reach(16) - 6.0 * rail.pitch()).abs() < 1e-3);
+        assert!((rail.reach(16) - 7.0 * rail.pitch()).abs() < 1e-3);
     }
 
     #[test]
@@ -460,9 +460,9 @@ mod tests {
         let first = rail.key(VISIBLE - 3, 0.0).left();
         assert!((rail.key(11, reach).right() - (first - SPACE)).abs() < 1e-3);
         assert!((rail.reveal(11, 0.0) - reach).abs() < 1e-3);
-        assert_eq!(rail.reveal(6, 0.0), 0.0, "shown already");
-        // Seven tracks fill the rest: nothing to scroll to.
-        assert_eq!(rail.reach(8), 0.0);
+        assert_eq!(rail.reveal(5, 0.0), 0.0, "shown already");
+        // Six tracks fill the rest: nothing to scroll to.
+        assert_eq!(rail.reach(7), 0.0);
         // Pinning places brings the current track out from under them.
         let mut strip = strip(13);
         assert_eq!(strip.fit(self::rail(), 13, Some((5, 8))), 0.0);

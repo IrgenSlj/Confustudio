@@ -47,13 +47,17 @@ The workflows:
 
 - **CI** runs the gate and the web host's JS tests (`cargo xtask web test`).
   Only CI gates the deploy to `/next`.
-- **Ledger**, **Release** and **Phone** run beside it and rerun passing
-  rows' checks (`cargo xtask ledger verify debug|release|phone`), the
-  oracle diffs and browser journeys included. Release also runs
-  `cargo deny check` and builds in the `ledger` profile (release without
-  link-time optimisation). On a push they reach only the rows the change
-  touches (`--since`) and only advise; nightly and hand-started runs cover
-  every row.
+- **Ledger**, **Release** and **Phone** rerun passing rows' checks
+  (`cargo xtask ledger verify debug|release|phone`), the oracle diffs and
+  browser journeys included. Release also runs `cargo deny check` and
+  builds in the `ledger` profile (release without link-time optimisation).
+  Ledger and Release also run on a push, for the rows the change touches
+  (`--since`); nightly and hand-started runs cover every row. A failure
+  shows red and never holds back a deploy.
+- **nightly** runs Miri, an interpreter that finds undefined behaviour,
+  over the crates with unsafe code.
+- **repeat**, started by hand, runs every test and journey many times to
+  find the flaky ones.
 
 The journeys run the browser that `CONFU_BROWSER` names, with any extra
 flags in `CONFU_BROWSER_FLAGS`; CI takes both from repository variables.

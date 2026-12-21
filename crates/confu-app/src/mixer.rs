@@ -1,4 +1,4 @@
-//! The mixer in the middle (D1, D2): ten strips on the track keys' rail,
+//! The mixer in the middle (D1, D2): nine strips on the track keys' rail,
 //! each above its track's key, with the returns and the master fixed over
 //! the last places.
 //!
@@ -14,6 +14,7 @@ mod draw;
 
 use core::ops::Range;
 
+use confu_modules::mixer::EqSettings;
 use confu_session::Select;
 use confu_song::{BlockId, Project, Slot, Track};
 use confu_surface::Policy;
@@ -26,7 +27,7 @@ use crate::mode::{Cx, Finger, Mode};
 use crate::strip::{Rail, SLOP, SPACE, VISIBLE};
 use crate::view::{self, Asks};
 use crate::{keys, pedal};
-use draw::Parts;
+use draw::{Parts, Under};
 
 /// Where a strip's controls part, in points from its top: a finger takes
 /// each over the strip's whole width, whatever is drawn there. The last,
@@ -247,10 +248,9 @@ impl Desk<'_> {
         let sheet = draw::Sheet::of(rect);
         match &strip.kind {
             Kind::Channel(channel, number, tracks) => {
-                let shared = Text::Kit.name();
                 let name = match tracks[..] {
                     [track] => track.name.as_str(),
-                    _ => shared,
+                    _ => Text::Kit.name(),
                 };
                 let current = self.current(tracks);
                 let light = (current.or(tracks.first().copied()))
@@ -258,8 +258,9 @@ impl Desk<'_> {
                 let ring = light.filter(|_| current.is_some());
                 if seen {
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
-                    let words = (&*format!("{number:02}"), name);
-                    draw::screen(ui.painter(), &sheet, words, self.cx.tokens);
+                    let under = Under::Eq(eq(project, *channel));
+                    let number = format!("{number:02}");
+                    draw::screen(ui.painter(), &sheet, (&number, under), self.cx.tokens);
                 }
                 self.select(ui, (strip, rect), (name, tracks), asks);
                 let param =
@@ -279,7 +280,7 @@ impl Desk<'_> {
                     let ring = self.current(tracks).map(|_| light);
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
                     let with = format!("{} {with:02}", Text::Kit.name());
-                    let words = (&*format!("{number:02}"), &*with);
+                    let words = (&*format!("{number:02}"), Under::Words(&with));
                     draw::screen(ui.painter(), &sheet, words, self.cx.tokens);
                 }
                 self.select(ui, (strip, rect), (&track.name, &[track]), asks);
@@ -288,7 +289,7 @@ impl Desk<'_> {
                 let letter = char::from(b'A' + *send as u8).to_string();
                 draw::body(ui.painter(), rect, None, look.0);
                 let short = Text::ReturnShort.with(&letter);
-                draw::screen(ui.painter(), &sheet, (&short, ""), look.0);
+                draw::screen(ui.painter(), &sheet, (&short, Under::Nothing), look.0);
                 let id = format!("return_{}", letter.to_lowercase());
                 if let Some(level) = param(project, project.topology().bus, &id) {
                     let name = Text::SlReturn.with(&letter);
@@ -297,7 +298,8 @@ impl Desk<'_> {
             }
             Kind::Master => {
                 draw::dark(ui.painter(), rect, look.0);
-                draw::screen(ui.painter(), &sheet, (Text::MasterShort.name(), ""), look.0);
+                let words = (Text::MasterShort.name(), Under::Nothing);
+                draw::screen(ui.painter(), &sheet, words, look.0);
                 if let Some(gain) = param(project, project.topology().bus, "gain") {
                     self.fader(ui, (strip, rect), (gain, Text::Master.name()), asks);
                 }
@@ -560,6 +562,25 @@ impl Desk<'_> {
 /// The param `id` of `block`, if the song has it.
 fn param(project: &Project, block: BlockId, id: &str) -> Option<Param> {
     Param::of(project, block, id)
+}
+
+/// The EQ and the filter of the mixer's `channel`, as the song has them.
+fn eq(project: &Project, channel: usize) -> EqSettings {
+    let read = |what, flat: f32| {
+        let param = param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1));
+        param.map_or(flat, |p| p.value(project) as f32)
+    };
+    let flat = EqSettings::FLAT;
+    EqSettings {
+        low: read("eq_low", flat.low),
+        mid: read("eq_mid", flat.mid),
+        mid_freq: read("eq_mid_freq", flat.mid_freq),
+        high: read("eq_high", flat.high),
+        low_freq: read("eq_low_freq", flat.low_freq),
+        mid_q: read("eq_mid_q", flat.mid_q),
+        high_freq: read("eq_high_freq", flat.high_freq),
+        filter: read("filter", flat.filter),
+    }
 }
 
 /// Where a finger takes what lies between `from` and `to` down the strip

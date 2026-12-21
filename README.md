@@ -64,7 +64,7 @@ The named instruments use playable faces in the left Instrument rack.
   - **BadDog**, an overdrive;
   - **BatCat**, a distortion;
   - **Marsattacks**, a tape or bucket-brigade echo.
-- **Mixer:** a 16-channel console, ten strips in view, with EQ, pan,
+- **Mixer:** a 16-channel console, nine strips in view, with EQ, pan,
   level meters (peak hold, a latching clip light, a −18 dB reference
   mark), and mutes and solos quantized to the bar. It also has:
   - up to eight return channels, each with any pedal;
