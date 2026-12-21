@@ -228,6 +228,59 @@ fn a_pan_moves_a_face_without_building_it_again() {
     assert_eq!(painted(), built + 1, "a zoom paints it afresh");
 }
 
+#[test]
+fn perf_resize_keeps_face() {
+    use confu_app::product::painted;
+
+    let mut d = Driver::sized(vec2(1024.0, 780.0));
+    d.frame(Vec::new());
+    d.tap("MX-1");
+    d.frame(Vec::new());
+    let built = painted();
+    assert!(d.shows("Channel 1 fader"));
+    let before = d.centre("Channel 1 fader");
+    for height in 781..=800 {
+        d.window.y = height as f32;
+        d.frame(Vec::new());
+    }
+    let compact_builds = painted() - built;
+    assert!(d.centre("Channel 1 fader").distance(before) > 2.0);
+
+    d.window = vec2(414.0, 694.0);
+    d.frame(Vec::new());
+    let stretched = painted();
+    let stretched_builds = stretched - built - compact_builds;
+    for height in 695..=704 {
+        d.window.y = height as f32;
+        d.frame(Vec::new());
+    }
+    let steady_stretched_builds = painted() - stretched;
+
+    let before_tall = painted();
+    d.window = vec2(414.0, 2000.0);
+    d.frame(Vec::new());
+    let tall_builds = painted() - before_tall;
+    assert!(d.shows("Channel 1 fader"));
+    for height in 2001..=2020 {
+        d.window.y = height as f32;
+        d.frame(Vec::new());
+    }
+    assert_eq!(
+        (
+            compact_builds,
+            stretched_builds,
+            steady_stretched_builds,
+            tall_builds,
+            painted() - before_tall - tall_builds,
+        ),
+        (0, 1, 0, 1, 0),
+        "face builds in compact, crossing to stretched, in stretched, crossing to tall, and in tall"
+    );
+    let value = d.node("Channel 1 fader").numeric_value().unwrap();
+    d.drag_by("Channel 1 fader", vec2(0.0, 15.0));
+    assert!(d.node("Channel 1 fader").numeric_value().unwrap() < value);
+}
+
 /// D4: two fingers on the bench pinch the device about them, the point
 /// between them staying put; Ctrl and the wheel zoom about the pointer.
 #[test]

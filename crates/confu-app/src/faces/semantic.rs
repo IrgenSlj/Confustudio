@@ -19,6 +19,7 @@ pub(super) enum Binding {
     Jog,
 }
 
+#[derive(Clone)]
 pub(super) struct Control {
     id: Id,
     label: Box<str>,

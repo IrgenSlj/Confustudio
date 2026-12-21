@@ -31,8 +31,10 @@ change. The landscape drawer test checks PolyPragmon’s Release fader
 at tablet width. The browser journey uses a touch swipe and closes the
 dialog by touch. The synth face test scrolls through every section on both
 instruments and checks that End edits Bend and Undo restores it.
-PolyPragmon draws both chorus delays from its DSP model. Next, measure
-face rebuilds within one layout and across a layout change.
+PolyPragmon draws both chorus delays from its DSP model. The resize test
+counts board builds across compact, intermediate and full-height MX-1
+layouts and moves a fader after resizing. Next, slice long-sample waveform
+analysis so progress can reach the interface during the scan.
 
 Run the focused crate tests while editing. For a browser assertion change,
 rerun the journey script against the assembled site. Rebuild when its

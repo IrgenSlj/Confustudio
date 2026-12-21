@@ -103,6 +103,9 @@ opt-level = "s"
 # download versus level 3, with median frames within 0.006 ms.
 [profile.web.package.egui]
 opt-level = 2
+# Also saves 1.8 KB of the first download with the board resize cache.
+[profile.web.package.epaint]
+opt-level = 2
 
 # The app's layout and control bridge delegates text shaping and drawing.
 [profile.web.package.confu-app]

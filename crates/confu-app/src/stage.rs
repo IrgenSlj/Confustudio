@@ -39,6 +39,8 @@ const RESERVE: f32 = 68.0;
 /// The bench ZOOM IN takes at the window's right, with its margin, in
 /// window pixels: a device that leaves this beside it needs no band.
 const KEYS: f32 = 128.0;
+/// Four equal growth steps between the design height and full reach.
+const GROWTH_STEPS: f32 = 4.0;
 
 /// Whether `window` is narrow: too tall or too small to set the side gear
 /// beside the device, so it opens in drawers and the zoom keys show.
@@ -102,12 +104,10 @@ impl Stage {
     }
 
     /// The device's height in `window`, in its points: its design height,
-    /// grown by up to its reach where the window is taller than it, so a
-    /// tall screen shows more device, not more bench. The zoom leaves it.
+    /// grown to the tallest layout that fits at full width. Zoom leaves it.
     pub fn height(&self, window: Vec2) -> f32 {
         let room = room(window).max(Vec2::splat(1.0));
-        let tall = room.y / room.x * self.across();
-        tall.max(self.size.y).min(self.size.y + self.reach)
+        layout_height(self.size.y, self.reach, room.y / room.x * self.across())
     }
 
     /// The width the scale fits, in points: the widest product's and what
@@ -229,8 +229,11 @@ fn below(window: Vec2) -> f32 {
     }
     let room = window - vec2(2.0 * EDGE, TOP + EDGE);
     let across = DEVICE.x + OUTBOARD + TRACK_TAB;
-    let tall =
-        (room.y / room.x.max(1.0) * across).clamp(DEVICE.y, DEVICE.y + crate::chassis::REACH);
+    let tall = layout_height(
+        DEVICE.y,
+        crate::chassis::REACH,
+        room.y / room.x.max(1.0) * across,
+    );
     let frame = vec2(across, tall) * (room.x / across).min(room.y / tall);
     let left = ((window.x - frame.x + (OUTBOARD - TRACK_TAB) * frame.x / across) / 2.0)
         .min(window.x - EDGE - frame.x);
@@ -239,6 +242,14 @@ fn below(window: Vec2) -> f32 {
     } else {
         RESERVE
     }
+}
+
+fn layout_height(design: f32, reach: f32, room: f32) -> f32 {
+    if reach == 0.0 || room <= design {
+        return design;
+    }
+    let part = ((room - design) / reach).min(1.0);
+    design + reach * ((part * GROWTH_STEPS).floor() / GROWTH_STEPS)
 }
 
 /// The scale at which a `frame`, the widest device with what stands out,
@@ -360,9 +371,10 @@ mod tests {
             assert!((DEVICE.y..=DEVICE.y + REACH).contains(&tall));
             let wide = DEVICE.x + OUTBOARD + TRACK_TAB;
             assert!((outer.width() / outer.height() - wide / tall).abs() < 1e-4);
-            if tall > DEVICE.y && tall < DEVICE.y + REACH {
-                let fills = outer.size() - room;
-                assert!(fills.abs().max_elem() < 0.01, "grown to fill {window:?}");
+            let available = room.y / room.x * wide;
+            if (DEVICE.y..DEVICE.y + REACH).contains(&available) {
+                assert!(tall <= available + 0.01, "tallest full-width layout");
+                assert!(available - tall <= REACH / GROWTH_STEPS + 0.01);
             }
         }
     }

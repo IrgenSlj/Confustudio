@@ -43,7 +43,10 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
    module and applied by `confu_widgets::stretch` (GB-1's chassis and
    every board alike). Every zone grows by the same part of its reach,
    and every column of the face adds up to the same reach, so the set
-   stands one height.
+   stands one height. The stage takes the tallest layout that fits at full
+   width, in four equal steps from design height to full reach. Within a
+   layout the board geometry is reused and its words follow the screen's
+   pixel density.
 4. **Shared parts for its sound.** Modules named by what they do, never
    by product: `confu.deck`, `confu.clubmixer`, the `fx` pedals, the
    strip. A product is a graph of them, and the set compiles every product

@@ -158,6 +158,8 @@ pub struct Bench {
     pub(crate) switch: bool,
     /// Pixels a point: the bench keys keep their size in pixels.
     pub scale: f32,
+    /// Explicit zoom, independent of the window's fit scale.
+    pub(crate) zoom: f32,
     /// How far the device stands taller than its design, in points: from
     /// the stage, so a pan's rounding never reads as a new height.
     pub grown: f32,
@@ -232,11 +234,11 @@ pub fn show(
                 let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
                 if bench.product != Product::Gb1 {
                     shell(ui.painter(), &chassis, tokens);
-                    // Painted once a zoom from the origin, and moved here.
+                    // Reuse the board at its layout and zoom, and move it here.
                     let corner = bench.device.min.to_vec2();
                     let faces = &mut middle.views.faces;
                     paint::moved(ui, TSTransform::from_translation(corner), |ui| {
-                        let at = (bench.scale, bench.grown);
+                        let at = (bench.zoom, bench.grown);
                         let live = product::face(ui, tokens, at, bench.product);
                         crate::faces::show(ui, tokens, (slot, corner), live, faces, asks);
                     });

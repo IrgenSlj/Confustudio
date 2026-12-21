@@ -27,6 +27,7 @@ impl App {
             setup,
             drawer_layout,
             scale,
+            zoom: self.stage.zoom(),
             grown: self.stage.height(self.window) - product.size().y,
             fit: bare && !self.stage.fitted(),
             zoom_in: bare

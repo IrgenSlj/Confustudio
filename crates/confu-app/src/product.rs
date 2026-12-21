@@ -599,7 +599,7 @@ pub fn give(name: &str, text: &str) -> bool {
     true
 }
 
-/// The faces painted so far: once a product, look and zoom.
+/// The full face builds so far, excluding font updates.
 pub fn painted() -> u64 {
     DELIVERY.with_borrow(|delivery| delivery.painted)
 }
@@ -664,11 +664,13 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
         .and_then(Result::ok)
 }
 
-/// A face painted once for a zoom, from the origin, and the ramps it reads.
+/// A face painted from the origin, and the ramps it reads.
 #[derive(Clone)]
 struct Painted {
-    /// The look, the scale and how far the device grew.
+    /// The look, explicit zoom and how far the device grew.
     key: (bool, f32, f32),
+    /// The density at which the labels were rasterized.
+    density: f32,
     /// How full the font atlas stood once its words were laid out: less
     /// now, and the atlas was cleared, its words pointing into nothing.
     fill: f32,
@@ -679,13 +681,13 @@ struct Painted {
     _atlas: TextureHandle,
 }
 
-/// The face of a board-drawn product at `scale` pixels a point, from the
+/// The face of a board-drawn product at `zoom` past fit, from the
 /// origin, to be moved where its device stands: its board past the
 /// chassis, which GB-1's own code draws, less the controls a finger
 /// works, which it hands back to draw as they stand. Grown `grown` points
-/// taller as its zones say. Painted once a product, zoom and height: a
-/// pan moves it.
-pub fn face(ui: &Ui, tokens: &Tokens, (scale, grown): (f32, f32), product: Product) -> Arc<Live> {
+/// taller as its zones say. Resizing within a layout can change label
+/// density without rebuilding the board geometry or its hit areas.
+pub fn face(ui: &Ui, tokens: &Tokens, (zoom, grown): (f32, f32), product: Product) -> Arc<Live> {
     let stage = tokens.theme == STAGE;
     let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, stage));
     let board = match face {
@@ -715,13 +717,29 @@ pub fn face(ui: &Ui, tokens: &Tokens, (scale, grown): (f32, f32), product: Produ
             return Arc::default();
         }
     };
-    let key = (stage, scale, grown);
+    let key = (stage, zoom, grown);
     let id = Id::unique(("board face", product));
+    let density = ui.ctx().pixels_per_point();
     let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
         .data(|d| d.get_temp::<Painted>(id))
-        .filter(|p| p.key == key && Arc::ptr_eq(&p.board, &board) && p.fill <= fill());
-    let painted = kept.unwrap_or_else(|| {
+        .filter(|p| p.key == key && Arc::ptr_eq(&p.board, &board));
+    let painted = if let Some(mut painted) = kept {
+        // The font atlas may roll over while the board's ramps and meshes
+        // are still valid. Re-lay only its words, even at the same density.
+        if painted.density != density || painted.fill > fill() {
+            ui.ctx().fonts_mut(|fonts| {
+                for shape in Arc::make_mut(&mut painted.shapes) {
+                    faces::relabel(shape, fonts);
+                }
+                Arc::make_mut(&mut painted.live).relabel(fonts);
+            });
+            painted.density = density;
+            painted.fill = fill();
+            ui.data_mut(|d| d.insert_temp(id, painted.clone()));
+        }
+        painted
+    } else {
         let ctx = ui.ctx();
         let zones = crate::zones::of(product);
         let tall = board.grown(&Stretch::new(&zones, grown));
@@ -731,13 +749,16 @@ pub fn face(ui: &Ui, tokens: &Tokens, (scale, grown): (f32, f32), product: Produ
             mono: FontFamily::Monospace,
             display: FontFamily::Name(crate::view::DISPLAY.into()),
         };
-        let at = (Pos2::ZERO, scale, &atlas);
+        // Feathering is expressed in design points at the explicit zoom,
+        // so resize history cannot change the geometry of a cached face.
+        let at = (Pos2::ZERO, zoom, &atlas);
         let live = faces::live(ctx, &tall, &faces, at);
         let shapes = tall.shapes(ctx, &faces, at, |i, p| {
             p.item >= CHASSIS && p.state == 0 && !live.hides(i, p)
         });
         let painted = Painted {
             key,
+            density,
             fill: fill(),
             shapes: Arc::new(shapes),
             live: Arc::new(live),
@@ -747,7 +768,7 @@ pub fn face(ui: &Ui, tokens: &Tokens, (scale, grown): (f32, f32), product: Produ
         ui.data_mut(|d| d.insert_temp(id, painted.clone()));
         DELIVERY.with_borrow_mut(|delivery| delivery.painted += 1);
         painted
-    });
+    };
     ui.painter().extend(painted.shapes.iter().cloned());
     painted.live
 }

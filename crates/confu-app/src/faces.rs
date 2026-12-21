@@ -52,7 +52,7 @@ const WEIGHT: &str = "jog_weight";
 
 /// The controls a finger works on a board-drawn face, painted for one
 /// place and zoom.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Live {
     lamps: Vec<Lamp>,
     slides: Vec<Slide>,
@@ -72,6 +72,7 @@ pub struct Live {
 }
 
 /// The wheel as drawn live, in app points.
+#[derive(Clone)]
 struct Jog {
     rect: Rect,
     centre: Pos2,
@@ -93,6 +94,28 @@ impl Live {
             || self.turned.binary_search(&i).is_ok()
     }
 
+    pub(crate) fn relabel(&mut self, fonts: &mut egui::epaint::text::FontsView<'_>) {
+        let lamps = self
+            .lamps
+            .iter_mut()
+            .flat_map(|lamp| &mut lamp.looks)
+            .flat_map(|(_, base, cap)| base.iter_mut().chain(cap));
+        let slides = self
+            .slides
+            .iter_mut()
+            .flat_map(|slide| slide.cap.iter_mut().chain(&mut slide.socket));
+        let knobs = self.knobs.iter_mut().flat_map(|knob| {
+            knob.pointer
+                .iter_mut()
+                .chain(knob.dots.iter_mut().flatten())
+                .chain(knob.off.iter_mut().flatten())
+        });
+        let jog = self.jog.iter_mut().flat_map(|jog| &mut jog.ring);
+        for shape in lamps.chain(slides).chain(knobs).chain(jog) {
+            relabel(shape, fonts);
+        }
+    }
+
     /// Whether `lamp`, a switch, is on in `states`.
     fn on(&self, lamp: Option<usize>, states: &[u8]) -> bool {
         lamp.is_some_and(
@@ -101,7 +124,17 @@ impl Live {
     }
 }
 
+pub(crate) fn relabel(shape: &mut Shape, fonts: &mut egui::epaint::text::FontsView<'_>) {
+    if let Shape::Text(text) = shape {
+        let galley = fonts.layout_job((*text.galley.job).clone());
+        let turn = Rot2::from_angle(text.angle);
+        text.pos += turn * ((text.galley.size() - galley.size()) / 2.0);
+        text.galley = galley;
+    }
+}
+
 /// A control that lights.
+#[derive(Clone)]
 struct Lamp {
     /// Its place in the board's controls.
     control: u16,
@@ -171,6 +204,7 @@ impl Travel {
 }
 
 /// A control whose cap slides along a rail.
+#[derive(Clone)]
 struct Slide {
     /// Where a finger takes it, in points.
     rect: Rect,
@@ -184,6 +218,7 @@ struct Slide {
 
 /// A control that turns, its ring of dots lit from its first dot or, if
 /// it is `bipolar`, from its top dot to where it points.
+#[derive(Clone)]
 struct Knob {
     /// Where a finger takes it, in points.
     rect: Rect,

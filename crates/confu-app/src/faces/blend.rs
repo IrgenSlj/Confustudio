@@ -2,7 +2,7 @@
 
 use super::{Act, Console, State};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Bindings {
     pub cue_key: Option<usize>,
     pub channel_cue: [Option<usize>; 2],
