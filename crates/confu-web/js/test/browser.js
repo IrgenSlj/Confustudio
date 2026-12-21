@@ -647,6 +647,55 @@ async function loadOver(page) {
 const profile = webkit ? null : mkdtempSync(join(tmpdir(), 'confu-journeys-'));
 const server = await serve(normalize(site));
 const url = `http://127.0.0.1:${server.address().port}/`;
+/** A tablet-sized primary touch pointer can scroll and close the instrument dialog. */
+async function landscapeDrawer(page, url) {
+  await page.send('Emulation.setDeviceMetricsOverride', {
+    width: 1180, height: 820, deviceScaleFactor: 2, mobile: false,
+  });
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await page.go(url);
+  const control = (label) => `document.querySelector('#mirror [aria-label="${label}"]')`;
+  const box = (el) => `${el}?.getBoundingClientRect().toJSON()`;
+  const tap = async (el) => {
+    const r = await page.eval(box(el));
+    if (!r || r.left < 0 || r.right > 1180 || r.top < 0 || r.bottom > 820) {
+      throw new Error('touch target does not fit: ' + JSON.stringify(r));
+    }
+    const touchPoints = [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }];
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await page.until("matchMedia('(pointer: coarse)').matches && innerWidth === 1180 && innerHeight === 820", 'tablet input and viewport');
+  await page.until(`${control('Play')}`, 'GB-1 opens');
+  await page.key('Insert', 'Insert');
+  const poly = control('PolyPragmon');
+  await page.until(`${poly}`, 'PolyPragmon picker tile');
+  await press(page, 'PolyPragmon');
+  const drawer = `document.querySelector('#mirror [role=dialog][aria-label="Instrument drawer"]')`;
+  await page.until(`${drawer}?.contains(${control('Audition track Poly')})`, 'instrument dialog holds the new instrument');
+  const touch = (type, x, y) => page.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+  });
+  // Swipe at the edge of the face, clear of the controls.
+  for (let swipe = 0; swipe < 4; swipe++) {
+    await touch('touchStart', 331, 745);
+    for (let y = 665; y >= 105; y -= 80) await touch('touchMove', 331, y);
+    await touch('touchEnd', 331, 105);
+    await page.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    const r = await page.eval(box(control('Release')));
+    if (r?.width >= 44 && r.height >= 185 && r.top >= 56 && r.bottom <= 820) break;
+  }
+  const release = box(control('Release'));
+  await page.until(`(() => {
+    const r = ${release};
+    return r?.width >= 44 && r.height >= 185 && r.top >= 56 && r.bottom <= 820;
+  })()`, 'Release fits and measures at least 44 by 185 CSS pixels');
+  const r = await page.eval(release);
+  await tap(control('Close panel'));
+  await page.until(`!${drawer}`, 'touch closes the drawer');
+  return `${r.width} × ${r.height} CSS pixels at device pixel ratio 2`;
+}
+
 let browser;
 let page;
 try {
@@ -701,6 +750,9 @@ try {
       return `before the reload: ${dropouts} dropouts, ${late} late events`;
     });
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
+    if (!webkit) {
+      await journey('instruments.landscape-touch: Release stays touch sized', () => landscapeDrawer(page, url));
+    }
   }
   await page.kept();
   if (page.errors.length) {

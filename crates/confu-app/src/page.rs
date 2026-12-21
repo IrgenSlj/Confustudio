@@ -203,6 +203,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Status(status) => app.status(*status, seconds * 1000.0),
             Host::Work(ms) => app.work(ms),
             Host::Motion(reduced) => app.motion(reduced, seconds * 1000.0),
+            Host::Coarse(coarse) => app.coarse_pointer(coarse),
             Host::Touch(touch) => app.touch(touch, seconds * 1000.0),
             Host::Act(id, action, value) => input.events.extend(ui.mirror.event(id, action, value)),
             Host::Reader(on) => app.reader(on),

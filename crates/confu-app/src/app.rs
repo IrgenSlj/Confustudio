@@ -178,6 +178,7 @@ pub struct App {
     set: Set,
     /// The window and the pointer in the page's pixels.
     window: Vec2,
+    coarse_pointer: bool,
     pointer: Pos2,
     /// The last finger to land alone on the bench: when, where, and which,
     /// while it still might be a tap.
@@ -288,6 +289,7 @@ impl App {
             stage: Stage::FIT,
             set: Set::default(),
             window: Vec2::ZERO,
+            coarse_pointer: false,
             pointer: Pos2::ZERO,
             tapped: None,
             scale: 1.0,
@@ -348,6 +350,10 @@ impl App {
         self.hold(now_ms);
         if let Some(screen) = input.screen_rect {
             self.window = screen.size();
+        }
+        // The layout can change while both bench panels are open.
+        if self.views.panels.instrument && self.drawer_layout() {
+            self.views.panels.effects = false;
         }
         self.land(&mut input.events);
         // A press, a key or a rest ends the wheel's turn: what comes next
@@ -915,10 +921,10 @@ impl App {
     }
 
     /// Opens these side panels and shuts the rest; whether that changed.
-    /// A narrow window has room for one drawer: the newest.
+    /// A drawer layout shows the most recently opened panel.
     fn open(&mut self, mut open: Panels) -> bool {
         let was = self.views.panels;
-        if open.instrument && open.effects && stage::narrow(self.window) {
+        if open.instrument && open.effects && self.drawer_layout() {
             open.instrument = !was.instrument;
             open.effects = was.instrument;
         }

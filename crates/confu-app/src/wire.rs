@@ -78,6 +78,8 @@ pub mod input {
     /// A press sounded this long after it, for the stats: `ms: f32`, then
     /// `whole: u32`, 0 where the browser hides its output latency.
     pub const PRESS: u16 = 16;
+    /// Whether the primary pointer is coarse: `coarse: u32`.
+    pub const COARSE: u16 = 17;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -220,6 +222,8 @@ pub enum Host {
     Work(f32),
     /// Less motion asked for, or not, for [`crate::App::motion`].
     Motion(bool),
+    /// Primary pointer precision, for [`crate::App::coarse_pointer`].
+    Coarse(bool),
     /// A finger, a pen, or the mouse with its main button down, for
     /// [`crate::App::touch`].
     Touch(Touch),
@@ -361,6 +365,7 @@ impl Page {
             input::STATUS => host.push(Host::Status(Box::new(Status::decode(f.rest())?))),
             input::WORK => host.push(Host::Work(f.f32()?)),
             input::MOTION => host.push(Host::Motion(f.u32()? != 0)),
+            input::COARSE => host.push(Host::Coarse(f.u32()? != 0)),
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
             input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),

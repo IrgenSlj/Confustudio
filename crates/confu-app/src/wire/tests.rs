@@ -174,6 +174,7 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
         .push(input::TRANSPORT, &input::STOP.to_le_bytes())
         .push(input::WORK, &1.5f32.to_le_bytes())
         .push(input::MOTION, &1_u32.to_le_bytes())
+        .push(input::COARSE, &1_u32.to_le_bytes())
         .push(input::READER, &1_u32.to_le_bytes())
         .push(
             input::NOTE,
@@ -203,6 +204,7 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             Host::Transport(Input::Stop),
             Host::Work(1.5),
             Host::Motion(true),
+            Host::Coarse(true),
             Host::Reader(true),
             Host::Note(2, "MIDI: Keys.".to_owned()),
             Host::Press(38.5, false),

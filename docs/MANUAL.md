@@ -134,6 +134,8 @@ do: idle, it suggests a first move, and playing, a next one.
 - **The mouse wheel** moves the fader, box or number under the pointer a
   step a notch, up or right to raise it; a turn of the wheel is one undo
   step. Over the track keys it slides them along.
+- **Side controls on touch screens** open in a full-size drawer in portrait
+  and landscape. Swipe a blank part of the face to scroll it.
 - **Zoom** with two fingers, or Ctrl and the mouse wheel. Double tap to
   fit the device on the screen.
 - **Pan**, zoomed in, by dragging a plain area of the device, or with the

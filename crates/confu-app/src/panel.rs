@@ -4,7 +4,7 @@
 //! Open or shut is device state with no undo step; a panel owns the
 //! fingers under it, and what it holds is a mode.
 //!
-//! A narrow window has no bench beside the device: there a panel is a
+//! On narrow windows and with a coarse primary pointer, a panel is a
 //! drawer at the window's own size, full height from the window's left
 //! or up to the side keys, one at a time. A veil over the rest holds the
 //! device still until a tap on it or Escape shuts the drawer.
@@ -33,8 +33,8 @@ use crate::picker::{self, Picker};
 use crate::plain;
 use crate::presets;
 use crate::seq::Focus;
-use crate::stage::{self, OUTBOARD};
-use crate::view::{Asks, tip};
+use crate::stage::OUTBOARD;
+use crate::view::{Asks, Bench, tip};
 use crate::wheel;
 
 /// A panel's width, in device points.
@@ -185,19 +185,12 @@ fn veil(ui: &Ui, screen: Rect, (key, refocus): (Id, &mut Option<Id>), asks: &mut
     asks.over.push(screen);
 }
 
-/// Whether `open` shows as a drawer: on a narrow window, at `scale`
-/// pixels a point. Above its veil only the side keys answer.
-pub fn drawn(ctx: &egui::Context, open: Panels, scale: f32) -> bool {
-    open.any() && stage::narrow(ctx.content_rect().size() * scale)
-}
-
-/// Draws the open panels over the device, or on a narrow window, at
-/// `scale` pixels a point, the drawer. `keys` are the keys that open
-/// them, which take the focus back when a panel shuts.
+/// Draws panels on the bench or as a drawer sized in window pixels.
+/// `keys` take the focus back when a panel shuts.
 pub fn show(
     ui: &Ui,
     (views, cx): (&mut Views, &Cx<'_>),
-    (device, scale): (Rect, f32),
+    bench: Bench,
     (close, keys): (&Icon, [Id; 2]),
     asks: &mut Asks,
 ) {
@@ -210,9 +203,12 @@ pub fn show(
         return;
     }
     let screen = ui.ctx().content_rect();
-    let narrow = drawn(ui.ctx(), open, scale);
-    let k = if narrow { 1.0 / scale } else { 1.0 };
-    let tokens = narrow.then(|| cx.tokens.scaled(k));
+    let k = if bench.drawer_layout {
+        1.0 / bench.scale
+    } else {
+        1.0
+    };
+    let tokens = bench.drawer_layout.then(|| cx.tokens.scaled(k));
     let cx = &Cx {
         tokens: tokens.as_ref().unwrap_or(cx.tokens),
         held: views
@@ -231,11 +227,14 @@ pub fn show(
         if !shown {
             continue;
         }
-        let (rect, order) = if narrow {
+        let (rect, order) = if bench.drawer_layout {
             veil(ui, screen, (key, &mut refocus), asks);
-            (drawer(side, device, screen, k), egui::Order::Foreground)
+            (
+                drawer(side, bench.device, screen, k),
+                egui::Order::Foreground,
+            )
         } else {
-            (place(side, device, screen), egui::Order::Middle)
+            (place(side, bench.device, screen), egui::Order::Middle)
         };
         let [region, kind, shut] = side.words();
         egui::Area::new(Id::unique(("side panel", region)))
@@ -244,7 +243,7 @@ pub fn show(
             .constrain(false)
             .show(ui.ctx(), |ui| {
                 let role = egui::accesskit::Role::Region;
-                let ui = &mut if narrow {
+                let ui = &mut if bench.drawer_layout {
                     let dialog = (egui::accesskit::Role::Dialog, side.drawer());
                     node(
                         &mut node(ui, rect, region, dialog),

@@ -27,7 +27,9 @@ The Piano scenario checks audition with the transport stopped and saves a
 step's pedal position separately from the base sound. The lower-left GB-1
 tab switches the track pads between selection and playing each track's
 root or drum voice. Its test checks two fingers and a release across a mode
-change. Next, check instrument control sizes in landscape touch layouts.
+change. The landscape drawer test checks PolyPragmon’s Release fader
+at tablet width. The browser journey uses a touch swipe and closes the
+dialog by touch. Next, cover the section controls and Bend on both synths.
 
 Run the focused crate tests while editing. For a browser assertion change,
 rerun the journey script against the assembled site. Rebuild when its

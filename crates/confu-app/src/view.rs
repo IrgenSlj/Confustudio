@@ -154,6 +154,7 @@ pub struct Bench {
     pub device: Rect,
     pub(crate) room: Rect,
     pub(crate) setup: Option<Setup>,
+    pub(crate) drawer_layout: bool,
     pub(crate) switch: bool,
     /// Pixels a point: the bench keys keep their size in pixels.
     pub scale: f32,
@@ -292,7 +293,7 @@ pub fn show(
                     crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
                 };
                 // Above a drawer's veil, so the tabs stay in reach.
-                let fx = if crate::panel::drawn(ui.ctx(), open, bench.scale) {
+                let fx = if bench.drawer_layout && open.any() {
                     egui::Area::new(egui::Id::unique("side keys"))
                         .order(egui::Order::Foreground)
                         .fixed_pos(chassis.device.right_top())
@@ -304,8 +305,7 @@ pub fn show(
                 };
                 gear(ui, chassis.device, tokens, &mut asks.actions);
                 let keys = (&icons.close, [instrument, fx]);
-                let at = (chassis.device, bench.scale);
-                crate::panel::show(ui, (&mut *middle.views, &middle.cx), at, keys, asks);
+                crate::panel::show(ui, (&mut *middle.views, &middle.cx), bench, keys, asks);
             };
             if let Some(setup) = bench.setup {
                 let picked = bench::draw_setup(ui, bench, setup, draw);

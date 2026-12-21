@@ -303,8 +303,8 @@ impl App {
             }
             Action::Set(change) => self.change_set(change),
             Action::Area(area) => {
-                // A view picked on a narrow window shows: the drawer shuts.
-                let shut = stage::narrow(self.window) && self.views.panels.any();
+                // A view picked from a drawer layout shuts the drawer.
+                let shut = self.drawer_layout() && self.views.panels.any();
                 if shut {
                     self.views.panels = Panels::default();
                 }

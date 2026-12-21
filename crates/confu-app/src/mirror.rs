@@ -44,6 +44,8 @@ pub mod kind {
     pub const TEXT: u32 = 9;
     /// The status line, for the page's one live region.
     pub const STATUS: u32 = 10;
+    /// A named dialog that contains controls.
+    pub const DIALOG: u32 = 11;
 }
 
 /// Flags a node carries.
@@ -314,6 +316,7 @@ fn kind_of(node: &Node, named: bool) -> Option<u32> {
         Role::RadioButton => kind::RADIO,
         Role::Tab => kind::TAB,
         Role::TabList => kind::TABS,
+        Role::Dialog => kind::DIALOG,
         Role::Slider | Role::SpinButton | Role::ScrollBar => kind::RANGE,
         Role::Meter | Role::ProgressIndicator => kind::METER,
         Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::ComboBox => {

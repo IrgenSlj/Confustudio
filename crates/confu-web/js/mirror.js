@@ -13,7 +13,7 @@
 /** Record kinds, app to page. */
 export const MIRROR = { NODE: 13, GONE: 14, FOCUS: 15 };
 /** What a node is (`mirror::kind`). */
-export const KIND = { GROUP: 0, BUTTON: 1, CHECK: 2, RADIO: 3, TAB: 4, TABS: 5, RANGE: 6, METER: 7, FIELD: 8, TEXT: 9, STATUS: 10 };
+export const KIND = { GROUP: 0, BUTTON: 1, CHECK: 2, RADIO: 3, TAB: 4, TABS: 5, RANGE: 6, METER: 7, FIELD: 8, TEXT: 9, STATUS: 10, DIALOG: 11 };
 /** Its flags (`mirror::flag`). */
 export const FLAG = { FOCUSABLE: 1, DISABLED: 2, TOGGLES: 4, ON: 8, SELECTED: 16 };
 /** What the page asks of a node (`mirror::act`). */
@@ -25,6 +25,7 @@ export const GATHER_MS = 150;
 /** The element and role each kind is shown as. */
 const SHAPE = {
   [KIND.GROUP]: ['div', 'group'],
+  [KIND.DIALOG]: ['div', 'dialog'],
   [KIND.BUTTON]: ['button'],
   [KIND.CHECK]: ['button', 'checkbox'],
   [KIND.RADIO]: ['button', 'radio'],
@@ -169,7 +170,7 @@ export class Mirror {
   /** Sets what the element says and where it lies. */
   dress(el, n) {
     const [x, y, w, h] = n.rect;
-    const group = n.kind === KIND.GROUP || n.kind === KIND.TABS;
+    const group = n.kind === KIND.GROUP || n.kind === KIND.TABS || n.kind === KIND.DIALOG;
     // A group holds its controls without boxing them: they lie where
     // they show, over the canvas.
     // Switched on, a touch on a control reaches its element; the space

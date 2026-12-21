@@ -5,16 +5,27 @@ use crate::setup::Setup;
 use super::*;
 
 impl App {
+    /// Sets whether the primary pointer needs touch-sized controls.
+    pub fn coarse_pointer(&mut self, coarse: bool) {
+        self.coarse_pointer = coarse;
+    }
+
+    pub(super) fn drawer_layout(&self) -> bool {
+        self.coarse_pointer || stage::narrow(self.window)
+    }
+
     pub(super) fn bench(&self) -> Bench {
         let scale = self.stage.scale(self.window);
         let room = self.stage.device(self.window) / scale;
         let product = self.set.product();
         let setup = self.stage.is_setup().then(|| Setup::new(self.set));
-        let bare = !(stage::narrow(self.window) && self.views.panels.any());
+        let drawer_layout = self.drawer_layout();
+        let bare = !(drawer_layout && self.views.panels.any());
         Bench {
             device: setup.map_or(room, |s| s.picked(self.set.on()).rect(room)),
             room,
             setup,
+            drawer_layout,
             scale,
             grown: self.stage.height(self.window) - product.size().y,
             fit: bare && !self.stage.fitted(),

@@ -6,7 +6,7 @@
 import { Mirror } from './mirror.js';
 import { stopwatch } from './stopwatch.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
@@ -758,15 +758,15 @@ export class Interface {
     } catch {
       observer.observe(c);
     }
-    // The system's ask for less motion, now and whenever it changes.
-    const less = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (less) {
-      const motion = () => {
-        this.records.push(IN.MOTION, 4, (v, at) => v.setUint32(at, less.matches ? 1 : 0, true));
+    for (const [query, kind] of [['(prefers-reduced-motion: reduce)', IN.MOTION], ['(pointer: coarse)', IN.COARSE]]) {
+      const media = globalThis.matchMedia?.(query);
+      if (!media) continue;
+      const send = () => {
+        this.records.push(kind, 4, (v, at) => v.setUint32(at, media.matches ? 1 : 0, true));
         this.request();
       };
-      motion();
-      less.addEventListener('change', motion);
+      send();
+      media.addEventListener('change', send);
     }
   }
 }

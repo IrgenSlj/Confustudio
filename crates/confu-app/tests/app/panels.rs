@@ -238,6 +238,49 @@ fn portrait_drawers_open_at_native_size_without_moving_the_device() {
 }
 
 #[test]
+fn landscape_touch_viewport_keeps_instrument_controls() {
+    let window = vec2(1180.0, 820.0);
+    let mut d = Driver::sized(window);
+    d.app.coarse_pointer(true);
+    d.key("Insert", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap("PolyPragmon");
+    d.frame(Vec::new());
+    let drawer = Text::InstrumentDrawer.name();
+    assert_eq!(d.node(drawer).role(), Role::Dialog);
+    assert!(d.shows("Audition track Poly"));
+
+    d.wheel(pos2(285.0, 710.0), vec2(0.0, -1800.0));
+    d.frame(Vec::new());
+    let release = d.node("Release").bounds().expect("Release bounds");
+    let scale = f64::from(d.scale());
+    let width = (release.x1 - release.x0) * scale;
+    let height = (release.y1 - release.y0) * scale;
+    assert!(
+        width >= 44.0 && height >= 185.0,
+        "{width} × {height} CSS pixels"
+    );
+    assert!(release.y0 * scale >= 56.0 && release.y1 * scale <= f64::from(window.y));
+
+    let close = Text::ClosePanel.name();
+    assert!(Rect::from_min_size(Pos2::ZERO, window).contains(d.centre(close)));
+    d.tap(close);
+    d.frame(Vec::new());
+    assert!(!d.shows(drawer));
+
+    // The same viewport can switch back to two bench panels with a mouse.
+    d.app.coarse_pointer(false);
+    d.tap(Text::InstrumentKey.name());
+    d.tap(Text::Fx.name());
+    d.frame(Vec::new());
+    assert!(d.shows(Text::InstrumentPanel.name()) && d.shows(Text::EffectsRack.name()));
+    assert!(!d.shows(drawer));
+    d.app.coarse_pointer(true);
+    d.frame(Vec::new());
+    assert!(d.shows(drawer) && !d.shows(Text::EffectsRack.name()));
+}
+
+#[test]
 fn phone_gear_tabs_stay_in_reach_beside_an_open_drawer() {
     let mut d = Driver::sized(vec2(412.0, 915.0));
     let (drawer, mixer) = (Text::InstrumentDrawer.name(), Text::ShowMixer.name());
