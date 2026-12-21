@@ -47,30 +47,6 @@ jobs:
           CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
           CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}
 
-  # In parallel: the journeys in the engine every phone browser uses,
-  # which only a macOS runner has.
-  phone:
-    runs-on: macos-latest
-    # Phones and release builds advise on a push (the shared CI rule).
-    continue-on-error: ${{ github.event_name == 'push' }}
-    env:
-      # The WebDriver of macOS's own browser.
-      CONFU_DRIVER: ${{ vars.CONFU_DRIVER }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - name: Install the pinned toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-      - name: Let the browser's driver control it
-        run: sudo "$CONFU_DRIVER" --enable
-      - name: Rerun the checks of passing ledger rows in the phone engine
-        run: cargo xtask ledger verify phone $SINCE
-
   # In parallel: the dependency graph, and the rows built in release.
   release:
     runs-on: ubuntu-latest

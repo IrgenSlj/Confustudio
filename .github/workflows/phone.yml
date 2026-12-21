@@ -1,0 +1,44 @@
+name: Phone
+
+# The journeys in the engine every phone browser uses, which only a macOS
+# runner has. Their own workflow, so the deploy (pages.yml, which waits on
+# CI) never queues behind a macOS runner. Advice on a push (the shared CI rule).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  SINCE: ${{ github.event_name == 'push' && format('--since {0}', github.event.before) || '' }}
+
+jobs:
+  phone:
+    runs-on: macos-latest
+    # Phones and release builds advise on a push (the shared CI rule).
+    continue-on-error: ${{ github.event_name == 'push' }}
+    env:
+      # The WebDriver of macOS's own browser.
+      CONFU_DRIVER: ${{ vars.CONFU_DRIVER }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Let the browser's driver control it
+        run: sudo "$CONFU_DRIVER" --enable
+      - name: Rerun the checks of passing ledger rows in the phone engine
+        run: cargo xtask ledger verify phone $SINCE
