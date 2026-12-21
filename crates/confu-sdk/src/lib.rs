@@ -184,8 +184,16 @@ pub trait Module: Send {
         1.0
     }
 
-    /// Post-fader level of one of the module's own channels (a mixer strip,
-    /// a return or a group) over the last `process`: `[peak_left,
+    /// Has [`Module::channel_meter`] measure each channel before its fader,
+    /// pan and mute (`on`) or after them, as a new module does. A module
+    /// without channels ignores it.
+    fn meter_before_fader(&mut self, on: bool) {
+        let _ = on;
+    }
+
+    /// Level of one of the module's own channels (a mixer strip, a return
+    /// or a group) over the last `process`, after its fader unless
+    /// [`Module::meter_before_fader`] says before: `[peak_left,
     /// peak_right, energy]`, where energy is the mean of `(l² + r²) / 2`.
     /// `None` when the module has no such channel. The engine calls it after
     /// each `process`; must not allocate.

@@ -30,6 +30,7 @@ impl App {
         let track = self.session.selection().track();
         self.link.select(track, &mut self.out);
         self.link.click(self.settings.click, &mut self.out);
+        self.link.prefader(self.settings.prefader, &mut self.out);
         let now = (self.session.rev(), self.session.cue());
         let controls = self.views.faces.blend_controls();
         if self.synced != Some(now) {

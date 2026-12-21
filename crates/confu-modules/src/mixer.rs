@@ -802,8 +802,10 @@ pub struct Mixer {
     sample_rate: f32,
     /// Mono-origin stereo channels, one bit per channel.
     origin: u32,
-    /// Post-fader `[peak_l, peak_r, energy]` per channel for the last block.
+    /// `[peak_l, peak_r, energy]` per channel for the last block.
     meters: [[f32; 3]; CHANNELS],
+    /// The meters measure before the faders.
+    prefader: bool,
 }
 
 impl Default for Mixer {
@@ -857,6 +859,7 @@ impl Mixer {
             sample_rate: 48_000.0,
             origin: 0,
             meters: [[0.0; 3]; CHANNELS],
+            prefader: false,
         };
         m.prepare(&PrepareContext {
             sample_rate: 48_000.0,

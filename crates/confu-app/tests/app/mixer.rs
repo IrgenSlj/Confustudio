@@ -348,6 +348,53 @@ fn the_lights_show_each_channels_level() {
     assert!(*d.app.session().project() == song && !d.can_undo());
 }
 
+/// A switch in Settings has the lights show each channel before its fader,
+/// so one that is down still shows what it holds; the switch is kept.
+#[test]
+fn a_setting_shows_the_levels_before_the_faders() {
+    let mut d = Driver::in_mixer();
+    d.frame(Vec::new());
+    let c = Tokens::built_in(STUDIO).expect("tokens").colours;
+    let green = confu_widgets::style::colour(c.track_drums_led);
+    let kit = d.level(0);
+    let lit = |d: &mut Driver| {
+        d.hear(4096);
+        lights(d, &kit).iter().filter(|&&at| at == green).count()
+    };
+    d.assist(
+        &kit,
+        Action::SetValue,
+        Some(ActionData::NumericValue(-60.0)),
+    );
+    // The gain glides down before the song starts.
+    d.hear(4096);
+    d.tap(Text::Play.name());
+    assert_eq!(lit(&mut d), 0, "down, after its fader");
+
+    let song = d.app.session().project().clone();
+    let before = Text::PreFader.name();
+    d.tap(Text::ShowSettings.name());
+    d.frame(Vec::new());
+    assert!(!d.on(before), "after the fader at first");
+    d.tap(before);
+    assert!(d.on(before));
+    d.tap(Text::Close.name());
+    d.frame(Vec::new());
+    assert!(lit(&mut d) > 4, "down, before its fader");
+    assert!(*d.app.session().project() == song, "no edit");
+
+    let mut next = Driver::in_mixer();
+    next.app.settings(d.kept.last().expect("kept"));
+    next.assist(
+        &kit,
+        Action::SetValue,
+        Some(ActionData::NumericValue(-60.0)),
+    );
+    next.tap(Text::Play.name());
+    next.hear(4096);
+    assert!(lit(&mut next) > 4, "the next visit");
+}
+
 /// A clip light stays on after the sound: a tap on the master's screen puts
 /// every one out, and so does play.
 #[test]

@@ -196,6 +196,8 @@ pub struct Engine {
     samples: Vec<(Key, Arc<Sample>)>,
     /// Runtime click and count-in, beside the program.
     metronome: metronome::Metronome,
+    /// Channels report their level before the fader (runtime only).
+    prefader: bool,
     /// The notes note repeat played, newest last (see [`Engine::repeat_hits`]).
     repeat_log: Box<[RepeatHit; REPEAT_LOG]>,
     /// Hits ever logged; the newest is at `(repeat_logged - 1) % REPEAT_LOG`.
@@ -271,6 +273,7 @@ impl Engine {
             trips: 0,
             samples: Vec::new(),
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
+            prefader: false,
             repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
             repeat_logged: 0,
             midi: midi::MidiQueue::new(),
@@ -651,6 +654,15 @@ impl Engine {
         self.slot_mut(slot)
             .map(|s| core::mem::take(&mut s.peak))
             .unwrap_or_default()
+    }
+
+    /// Has every channel report its level before its fader, pan and mute
+    /// (`on`) or after them (runtime only, never in a song).
+    pub fn set_prefader(&mut self, on: bool) {
+        self.prefader = on;
+        for slot in self.slots.iter_mut().flatten() {
+            slot.module.meter_before_fader(on);
+        }
     }
 
     /// The peak of every module's own channels (mixer strips, returns,

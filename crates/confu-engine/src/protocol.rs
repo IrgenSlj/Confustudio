@@ -25,6 +25,7 @@
 //! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 0` |
 //! | 16   | `NoteExpr`  | `u16 slot, u8 expr, u8 0, f32 pitch, f32 value`  |
 //! | 17   | `Silence`   | —                                                |
+//! | 18   | `PreFader`  | `u16 on, u16 0`                                  |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -95,6 +96,12 @@ pub enum Op<'a> {
     /// Click every beat while playing (runtime only).
     Click {
         /// `true` to click.
+        on: bool,
+    },
+    /// Report every channel's level before its fader, not after it
+    /// ([`Engine::set_prefader`]).
+    PreFader {
+        /// `true` for before.
         on: bool,
     },
     /// Click `beats` beats, then start the transport ([`Engine::count_in`]).
@@ -170,7 +177,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::SILENCE;
+pub const VERSION: u16 = code::PRE_FADER;
 
 /// Record type codes.
 pub mod code {
@@ -208,6 +215,8 @@ pub mod code {
     pub const NOTE_EXPR: u16 = 16;
     /// `Silence`.
     pub const SILENCE: u16 = 17;
+    /// `PreFader`.
+    pub const PRE_FADER: u16 = 18;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -291,6 +300,9 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     mode: u16_at(p, 2),
                 },
                 (code::CLICK, 4) => Op::Click {
+                    on: u16_at(p, 0) != 0,
+                },
+                (code::PRE_FADER, 4) => Op::PreFader {
                     on: u16_at(p, 0) != 0,
                 },
                 (code::COUNT_IN, 4) => Op::CountIn {
@@ -377,6 +389,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 }
             }
             Op::Click { on } => engine.set_click(on),
+            Op::PreFader { on } => engine.set_prefader(on),
             Op::CountIn { beats } => engine.count_in(beats.into()),
             Op::Repeat {
                 slot,
@@ -485,6 +498,14 @@ impl Encoder {
     /// Appends a `Click`.
     pub fn click(&mut self, on: bool) -> &mut Self {
         self.header(code::CLICK, 4);
+        self.bytes.extend_from_slice(&u16::from(on).to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
+        self
+    }
+
+    /// Appends a `PreFader`.
+    pub fn prefader(&mut self, on: bool) -> &mut Self {
+        self.header(code::PRE_FADER, 4);
         self.bytes.extend_from_slice(&u16::from(on).to_le_bytes());
         self.bytes.extend_from_slice(&[0, 0]);
         self
@@ -621,10 +642,12 @@ mod tests {
             .midi_input(2, true, Some(9))
             .midi_input(0, false, None)
             .note_expr(4, 0.25, Expr::Gain, 1.5)
-            .silence();
+            .silence()
+            .prefader(true);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 20);
+        assert_eq!(ops.len(), 21);
         assert_eq!(ops[19], Op::Silence);
+        assert_eq!(ops[20], Op::PreFader { on: true });
         assert_eq!(
             ops[18],
             Op::NoteExpr {

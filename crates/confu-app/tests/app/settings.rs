@@ -312,7 +312,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.frame(Vec::new());
     assert!(d.shows(Text::StatusOnScreen.name()), "U opens");
     let mut met = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..9 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
@@ -323,6 +323,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
             "Close",
             "Status on screen",
             "Screen reader",
+            "Meters before the fader",
             "Theme: Studio",
             "Motion: As system",
             "Colours",

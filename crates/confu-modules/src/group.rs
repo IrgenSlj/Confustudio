@@ -243,8 +243,10 @@ fn targets(p: &[f32]) -> [f32; 3 + SENDS] {
 #[derive(Debug)]
 pub struct Group {
     gains: [OnePole; 3 + SENDS],
-    /// After the fader, over the last `process` (see `channel_meter`).
+    /// Over the last `process` (see `channel_meter`).
     meter: [f32; 3],
+    /// The meter measures before the fader.
+    prefader: bool,
 }
 
 impl Default for Group {
@@ -259,6 +261,7 @@ impl Group {
         let mut g = Self {
             gains: [OnePole::new(0.0); 3 + SENDS],
             meter: [0.0; 3],
+            prefader: false,
         };
         g.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -290,6 +293,10 @@ impl Module for Group {
         self.meter == [0.0; 3] && self.gains.iter().all(OnePole::settled)
     }
 
+    fn meter_before_fader(&mut self, on: bool) {
+        self.prefader = on;
+    }
+
     fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
         (channel == 0).then_some(self.meter)
     }
@@ -318,7 +325,11 @@ impl Module for Group {
                 let (x, y) = (inp[0][i], inp[1][i]);
                 l[i] = x * gl.tick();
                 r[i] = y * gr.tick();
-                meter.measure(l[i], r[i]);
+                if self.prefader {
+                    meter.measure(x, y);
+                } else {
+                    meter.measure(l[i], r[i]);
+                }
                 gain[j] = g.tick();
                 source[j] = (x + y) * 0.5;
             }

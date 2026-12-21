@@ -858,3 +858,78 @@ fn a_group_reports_the_level_it_puts_out() {
     assert_eq!(group.peak, r);
     assert!(channel.peak > group.peak, "each after its own fader");
 }
+
+#[test]
+fn before_the_fader_a_level_ignores_fader_pan_and_mute() {
+    use confu_engine::status::Levels;
+    // A kick on a channel that is down, panned and muted, into a group and
+    // a return that are down too; and the same with every fader at rest.
+    let patch = |strip: &str, group: &str, ret: f32| {
+        Patch::from_json(
+            &format!(
+                r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+                {{"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5]]}},
+                {{"slot": 1, "type": "confu.drums"}},
+                {{"slot": 2, "type": "confu.mixer", "params": {strip}}},
+                {{"slot": 3, "type": "confu.group", "params": {group}}},
+                {{"slot": 4, "type": "confu.master", "params": {{"return_a": {ret}}}}}
+            ],
+            "cables": [
+                {{"from": [0, "events"], "to": [1, "events"]}},
+                {{"from": [1, "out"], "to": [2, "ch1"]}},
+                {{"from": [1, "out"], "to": [3, "l"]}},
+                {{"from": [1, "out"], "to": [3, "r"]}},
+                {{"from": [1, "out"], "to": [4, "return_a_l"]}},
+                {{"from": [1, "out"], "to": [4, "return_a_r"]}}
+            ],
+            "output": [4, "l", "r"]}}"#
+            ),
+            &confu_modules::MODULES,
+        )
+        .unwrap()
+    };
+    let low = patch(
+        r#"{"ch1_gain": -40, "ch1_pan": 0.7, "ch1_mute": 1}"#,
+        r#"{"gain": -40, "pan": -0.7, "mute": 1}"#,
+        0.01,
+    );
+    let heard = |e: &mut Engine| {
+        let mut levels = Levels::default();
+        e.seek(0.0);
+        e.play();
+        render_sliced(e, 40 * 128, 128);
+        e.take_levels(&mut levels);
+        let [kick, _] = e.take_peak(1);
+        let peaks: Vec<_> = levels
+            .as_slice()
+            .iter()
+            .map(|at| (at.slot, at.peak))
+            .collect();
+        (kick, peaks)
+    };
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &low);
+    let (kick, after) = heard(&mut e);
+    assert!(kick > 0.1);
+    assert_eq!(after.len(), 1, "two are muted: {after:?}");
+    assert!(
+        (after[0].1 - kick * 0.01).abs() < 1e-4,
+        "the return is down"
+    );
+
+    e.stop();
+    e.reset();
+    e.set_prefader(true);
+    let (kick, before) = heard(&mut e);
+    assert_eq!(before, [(2, kick), (3, kick), (4, kick)]);
+
+    // A song loaded later is measured the same way.
+    e.load(&patch("{}", "{}", 1.0));
+    let (kick, before) = heard(&mut e);
+    assert_eq!(before, [(2, kick), (3, kick), (4, kick)]);
+    e.stop();
+    e.reset();
+    e.set_prefader(false);
+    let (_, after) = heard(&mut e);
+    assert_eq!(after.len(), 3);
+    assert_ne!(after[0], before[0], "after the fader again");
+}

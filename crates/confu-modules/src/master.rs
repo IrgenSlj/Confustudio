@@ -10,7 +10,7 @@ use confu_sdk::{
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
-use crate::mixer::SENDS;
+use crate::mixer::{Measure, SENDS};
 
 /// Frames per inner chunk.
 const CHUNK: usize = 64;
@@ -180,6 +180,8 @@ pub struct Master {
     smoothers: [Smoother; 1 + SENDS],
     /// Post-level `[peak_l, peak_r, energy]` per return for the last block.
     meters: [[f32; 3]; SENDS],
+    /// The meters measure before the returns' levels.
+    prefader: bool,
 }
 
 impl Default for Master {
@@ -194,6 +196,7 @@ impl Master {
         Self {
             smoothers: PARAMS.map(|p| Smoother::new(p.smoothing, p.default, 48_000.0)),
             meters: [[0.0; 3]; SENDS],
+            prefader: false,
         }
     }
 }
@@ -241,12 +244,15 @@ impl Module for Master {
                 let meter = &mut meters[k];
                 for i in start..end {
                     let level = s.tick();
-                    let (l, r) = (level * inp[port][i], level * inp[port + 1][i]);
+                    let (x, y) = (inp[port][i], inp[port + 1][i]);
+                    let (l, r) = (level * x, level * y);
                     out_l[i] += l;
                     out_r[i] += r;
-                    meter[0] = meter[0].max(l.abs());
-                    meter[1] = meter[1].max(r.abs());
-                    meter[2] += (l * l + r * r) * 0.5;
+                    if self.prefader {
+                        meter.measure(x, y);
+                    } else {
+                        meter.measure(l, r);
+                    }
                 }
             }
             for i in start..end {
@@ -260,6 +266,10 @@ impl Module for Master {
         for meter in meters.iter_mut() {
             meter[2] *= inv_n;
         }
+    }
+
+    fn meter_before_fader(&mut self, on: bool) {
+        self.prefader = on;
     }
 
     fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {

@@ -156,6 +156,8 @@ pub struct Link {
     selected: Option<Option<BlockId>>,
     /// Whether the engine was told to click; `None` when it was not.
     clicking: Option<bool>,
+    /// Whether it was told to meter before the faders; `None` when it was not.
+    prefader: Option<bool>,
 }
 
 impl Default for Link {
@@ -168,6 +170,7 @@ impl Default for Link {
             told: Told::Stopped(Some(0.0)),
             selected: None,
             clicking: None,
+            prefader: None,
         }
     }
 }
@@ -336,16 +339,28 @@ impl Link {
         }
     }
 
+    /// Tells the engine where the channels' levels are measured; sends only
+    /// a change.
+    pub fn prefader(&mut self, on: bool, out: &mut Outbox) {
+        if self.prefader != Some(on) {
+            out.records(|e| {
+                e.prefader(on);
+            });
+            self.prefader = Some(on);
+        }
+    }
+
     /// Forgets what the engine was told beside the song, so the next
     /// frame tells it again.
     fn forget(&mut self) {
         self.selected = None;
         self.clicking = None;
+        self.prefader = None;
     }
 
     /// The song as a new engine starts from it, as patch JSON: as last
-    /// sent, the mutes with it. The selection and the click follow in the next
-    /// records.
+    /// sent, the mutes with it. The selection, the click and the metering
+    /// follow in the next records.
     pub fn fresh(&mut self) -> Option<String> {
         self.forget();
         let held = self.held.as_ref()?;

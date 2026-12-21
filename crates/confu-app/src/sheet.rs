@@ -112,7 +112,7 @@ pub fn show(
     // A row a finger's height for the title with Close, then the body.
     let row = px(s.touch_min);
     let (title, body) = match sheet {
-        Sheet::Settings => (Text::ShowSettings, 7.0 * row + 6.0 * gap),
+        Sheet::Settings => (Text::ShowSettings, 8.0 * row + 7.0 * gap),
         Sheet::Colours { .. } => {
             let tile = tile(width - 2.0 * gap, point);
             let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil();
@@ -182,7 +182,18 @@ pub fn show(
                             ..device.settings.clone()
                         }));
                     }
-                    let theme = second.translate(vec2(0.0, row + gap));
+                    let prefader = device.settings.prefader;
+                    let third = second.translate(vec2(0.0, row + gap));
+                    if keys
+                        .key(ui, third, Text::PreFader, Some(prefader))
+                        .clicked()
+                    {
+                        actions.push(Action::Settings(Settings {
+                            prefader: !prefader,
+                            ..device.settings.clone()
+                        }));
+                    }
+                    let theme = third.translate(vec2(0.0, row + gap));
                     let stage = tokens.theme == STAGE;
                     let named = if stage {
                         Text::ThemeStage

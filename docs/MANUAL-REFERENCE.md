@@ -258,15 +258,18 @@ clicks. A strip with everything at zero passes the sound untouched.
 
 ### Meters
 
-Each strip has a meter that shows its true level after the fader. Keep the
+Each strip has lights that show its true level after the fader. Keep the
 loud parts out of the red.
 
 <!-- more -->
 
 - The track colour runs up to −6 dBFS, then a warning colour takes over.
-- The red clip light stays lit after a clip, so you cannot miss one.
+- The red clip light stays lit after a clip, so you cannot miss one. Tap
+  the master's screen or press Play to put it out.
 - A notch marks −18 dBFS, a comfortable average level for a track.
 - Peaks hold for a moment, so you can read them.
+- **Meters before the fader**, in Settings, shows each strip's level before
+  its fader instead.
 - Above the master fader, a dot shows mono compatibility: if it warns, the
   mix may lose parts on a single speaker.
 
@@ -371,6 +374,8 @@ this manual.
   such as late events or underruns. **Eases off** says whether the engine
   is playing fewer voices or a draft sound to keep up. Amber marks
   trouble.
+- **Meters before the fader**: the mixer's [lights](#meters) show each
+  channel's level before its fader, not after it.
 - **Knob caps**: swap the look of the knobs.
 - **Screen reader**: a screen reader always reads every control, and Tab
   walks them. Switch this on to explore them by touch too; a screen

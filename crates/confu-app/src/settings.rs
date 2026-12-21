@@ -24,6 +24,8 @@ pub struct Settings {
     pub status: bool,
     /// Whether the metronome clicks every beat while playing.
     pub click: bool,
+    /// Whether the mixer's lights show each channel before its fader.
+    pub prefader: bool,
     /// Which key runs which command.
     pub keys: Keymap,
     /// Whether a screen reader's touch reaches the web mirror (D6).
@@ -44,6 +46,7 @@ impl Default for Settings {
         Self {
             status: true,
             click: false,
+            prefader: false,
             keys: Keymap::defaults(),
             reader: false,
             orders: BTreeMap::new(),
@@ -66,6 +69,9 @@ impl Settings {
         }
         if let Some(&Value::Bool(click)) = value.get("click") {
             settings.click = click;
+        }
+        if let Some(&Value::Bool(prefader)) = value.get("prefader") {
+            settings.prefader = prefader;
         }
         if let Some(&Value::Bool(reader)) = value.get("reader") {
             settings.reader = reader;
@@ -119,12 +125,16 @@ impl Settings {
     }
 
     /// The text that keeps them. The keys are kept only where they
-    /// differ from the defaults, the screen reader only when on.
+    /// differ from the defaults, the metering before the faders and the
+    /// screen reader only when on.
     pub fn write(&self) -> String {
         let mut text = format!(
             "{{\"version\":{VERSION},\"status\":{},\"click\":{}",
             self.status, self.click
         );
+        if self.prefader {
+            text.push_str(",\"prefader\":true");
+        }
         if self.reader {
             text.push_str(",\"reader\":true");
         }
@@ -192,6 +202,11 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(Settings::read(&reader.write()), reader);
+        let before = Settings {
+            prefader: true,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::read(&before.write()), before);
         let mut moved = Settings::default();
         let order = ["source", "amp", "filter"].map(str::to_owned).to_vec();
         moved.orders.insert("confu.synth".to_owned(), order);

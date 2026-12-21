@@ -225,6 +225,7 @@ impl Engine {
             let Some(slot) = self.slots[i].as_mut() else {
                 continue;
             };
+            slot.module.meter_before_fader(self.prefader);
             if let Some((_, sample)) = slot
                 .module
                 .sample_key()

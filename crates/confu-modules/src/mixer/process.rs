@@ -76,6 +76,7 @@ impl Module for Mixer {
         }
         let rate = self.sample_rate;
         let origin = self.origin;
+        let prefader = self.prefader;
         self.meters = [[0.0; 3]; CHANNELS];
         let inv_n = 1.0 / n.max(1) as f32;
         for (ch, (strip, eq)) in self.strips.iter_mut().zip(&mut self.eqs).enumerate() {
@@ -149,6 +150,9 @@ impl Module for Mixer {
                     let input = &ctx.inputs[ch][start..end];
                     for ((i, &x), s) in (start..end).zip(input).zip(&mut send) {
                         let mut x = if flat { x } else { eq.tick(0, x) };
+                        if prefader {
+                            meter.measure(x, x);
+                        }
                         let [gl, gr, ..] = strip.gains.each_mut().map(OnePole::tick);
                         if switching.is_some() {
                             x *= fade(i);
@@ -156,7 +160,9 @@ impl Module for Mixer {
                         let (l, r) = (x * gl, x * gr);
                         dl[i] += l;
                         dr[i] += r;
-                        meter.measure(l, r);
+                        if !prefader {
+                            meter.measure(l, r);
+                        }
                         *s = x;
                     }
                 } else {
@@ -167,6 +173,9 @@ impl Module for Mixer {
                         if !flat {
                             left = eq.tick(0, left);
                             right = eq.tick(1, right);
+                        }
+                        if prefader {
+                            meter.measure(left, right);
                         }
                         let [ml, mr, sl, sr, fl, fr] = strip.gains.each_mut().map(OnePole::tick);
                         let (gl, gr) = if folded {
@@ -190,7 +199,9 @@ impl Module for Mixer {
                         let (l, r) = (left * gl, right * gr);
                         dl[i] += l;
                         dr[i] += r;
-                        meter.measure(l, r);
+                        if !prefader {
+                            meter.measure(l, r);
+                        }
                         *s = (left + right) * 0.5;
                     }
                 }
@@ -222,6 +233,10 @@ impl Module for Mixer {
         }
     }
 
+    fn meter_before_fader(&mut self, on: bool) {
+        self.prefader = on;
+    }
+
     fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
         self.meters.get(channel).copied()
     }
@@ -241,7 +256,7 @@ impl Module for Mixer {
     }
 }
 
-/// Accumulates one post-fader stereo sample into `[peak_l, peak_r, energy]`.
+/// Accumulates one stereo sample into `[peak_l, peak_r, energy]`.
 pub(crate) trait Measure {
     fn measure(&mut self, l: f32, r: f32);
 }
