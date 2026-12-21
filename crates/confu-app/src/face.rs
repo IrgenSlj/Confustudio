@@ -531,7 +531,7 @@ pub fn show(
     ui: &mut Ui,
     (at, u, clip): (egui::Pos2, f32, Rect),
     (project, block, face): (&Project, &Block, &Face),
-    order: &[String],
+    (order, held): (&[String], Option<crate::control::Held>),
     tokens: &Tokens,
     asks: &mut Asks,
 ) -> Option<Vec<String>> {
@@ -658,9 +658,10 @@ pub fn show(
         }
         crate::sliders::node(ui, frame.intersect(clip), name, (Role::Group, name));
         for item in section.items {
-            let Some(param) = Param::of(project, block.id, item.param) else {
+            let Some(mut param) = Param::of(project, block.id, item.param) else {
                 continue;
             };
+            param.lock = held;
             let at = Rect::from_min_size(
                 place(item.at[0], item.at[1]) + vec2(0.0, shift),
                 vec2(item.size[0], item.size[1]) * u,

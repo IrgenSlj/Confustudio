@@ -69,3 +69,103 @@ fn seq_initializes_newly_added_sequencer_inside_live() {
     assert_eq!((acid.pattern, acid.step), (first.pattern, first.step));
     assert!(acid.step > 0, "Acid joins the arrangement in progress");
 }
+
+#[test]
+fn instruments_acid_saves_base_sound_separate_sequence() {
+    let window = vec2(1600.0, 1100.0);
+    let mut d = Driver::sized(window);
+    add_acid(&mut d);
+
+    let cutoff = descriptor("confu.acid")
+        .unwrap()
+        .params
+        .iter()
+        .find(|param| param.id == "cutoff")
+        .unwrap();
+    let value = |d: &Driver, label| d.node(label).numeric_value();
+    let set = |d: &mut Driver, label, value| {
+        d.assist(
+            label,
+            Action::SetValue,
+            Some(ActionData::NumericValue(value)),
+        );
+        d.frame(Vec::new());
+    };
+    let choose = |d: &mut Driver, label: &str| {
+        d.assist(label, Action::Click, None);
+        d.frame(Vec::new());
+    };
+    let pick = |d: &mut Driver| {
+        let at = d.pad(0);
+        d.fingers(&[(1, Phase::Down, at)]);
+        d.idle(400.0);
+        d.fingers(&[(1, Phase::Up, at)]);
+        d.frame(Vec::new());
+        assert_eq!(d.picks(), [0]);
+    };
+    let sound = |d: &Driver, param| {
+        let project = d.app.session().project();
+        let track = &project.tracks()[d.track("Acid")];
+        project.param(track.target, param)
+    };
+    let low = f64::from(cutoff.min);
+    let high = f64::from(cutoff.max);
+    let locked = Text::StepLockOf.with("Cutoff");
+    assert!(d.on("Voicing: Circuit"));
+    choose(&mut d, "Voicing: Original");
+    set(&mut d, "Cutoff", high);
+    assert_eq!(sound(&d, "cutoff"), Some(high));
+
+    d.tap_at(d.pad(0));
+    d.frame(Vec::new());
+    pick(&mut d);
+    assert_eq!(value(&d, &locked), Some(high));
+    set(&mut d, &locked, low);
+    assert_eq!(sound(&d, "cutoff"), Some(high));
+    assert_eq!(d.step_at(0).unwrap().locks, [("cutoff".into(), low)]);
+    assert_eq!(value(&d, &locked), Some(low));
+    assert_eq!(d.node(&locked).description(), Some(Text::StepLocked.name()));
+    choose(&mut d, Text::Done.name());
+    assert_eq!(value(&d, "Cutoff"), Some(high));
+
+    let project = Project::from_json(&d.app.session().project().to_json()).unwrap();
+    let mut d = Driver::with(project, window);
+    d.focus_track("Acid");
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    assert!(d.on("Voicing: Original"));
+    assert_eq!(value(&d, "Cutoff"), Some(high));
+    pick(&mut d);
+    assert_eq!(value(&d, &locked), Some(low));
+    let remove = Text::RemoveStepLock.name();
+    d.tap(remove);
+    d.frame(Vec::new());
+    choose(&mut d, &Text::RemoveStepLockOf.with("Cutoff"));
+    assert_eq!(value(&d, &locked), Some(high));
+    assert!(d.step_at(0).unwrap().locks.is_empty());
+    assert_eq!(sound(&d, "cutoff"), Some(high));
+
+    assert!(d.on("Waveform: Saw"));
+    choose(&mut d, "Waveform: Square");
+    assert!(d.on("Waveform: Square"));
+    assert_eq!(d.step_at(0).unwrap().locks, [("waveform".into(), 1.0)]);
+    d.tap(remove);
+    d.frame(Vec::new());
+    choose(&mut d, &Text::RemoveStepLockOf.with("Waveform"));
+    assert!(d.on("Waveform: Saw"));
+
+    choose(&mut d, Text::Done.name());
+    let scroll = d.centre("Cutoff") + vec2(70.0, 0.0);
+    d.wheel(scroll, vec2(0.0, -690.0));
+    d.frame(Vec::new());
+    assert!(!d.on("Accent Note"));
+    choose(&mut d, "Accent Note");
+    assert!(d.on("Accent Note"));
+    assert_eq!(sound(&d, "accented"), Some(1.0));
+    pick(&mut d);
+    assert!(!d.on("Accent Note"));
+    choose(&mut d, "Accent Note");
+    assert!(d.step_at(0).unwrap().accent);
+    assert!(d.step_at(0).unwrap().locks.is_empty());
+    assert_eq!(sound(&d, "accented"), Some(1.0));
+}

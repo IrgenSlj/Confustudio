@@ -572,9 +572,18 @@ pub(crate) fn turn(
     }
     let id = Id::unique(("pedal knob", param.block, name));
     let r = ui.interact(shown, id, Sense::drag() | Sense::focusable_noninteractive());
-    r.widget_info(|| WidgetInfo::slider(true, value, name));
+    r.widget_info(|| {
+        if param.lock.is_some() {
+            WidgetInfo::slider(true, value, Text::StepLockOf.with(name))
+        } else {
+            WidgetInfo::slider(true, value, name)
+        }
+    });
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_value(target.reads(project, value));
+        if target.locked(project).is_some() {
+            node.set_description(Text::StepLocked.name());
+        }
     });
     steer(ui, &r, target, f64::from(travel), Sideways::Upright, asks);
     ring(ui, &r, tokens);

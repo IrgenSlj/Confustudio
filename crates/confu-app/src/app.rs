@@ -78,6 +78,7 @@ macro_rules! cx {
             modes: &$app.modes,
             sounding: &$app.sounding,
             settings: &$app.settings,
+            held: None,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
                 .map(|(status, _)| status),

@@ -4,7 +4,7 @@
 
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
 use confu_session::Session;
-use confu_song::{BlockId, Command, PatternId, Project, StepEdit, Track};
+use confu_song::{ACCENT_PARAM, BlockId, Command, PatternId, Project, StepEdit, Track};
 use confu_surface::{Point, Policy, Zone};
 use egui::Rect;
 
@@ -298,6 +298,9 @@ impl Param {
         let sequence = project.sequence(held.track, held.pattern)?;
         let step = sequence.steps.get(held.step)?.as_ref()?;
         let id = self.descriptor.id;
+        if id == ACCENT_PARAM {
+            return Some(f64::from(step.accent));
+        }
         step.locks.iter().find(|(k, _)| k == id).map(|&(_, v)| v)
     }
 
@@ -325,7 +328,11 @@ impl Param {
                 track: held.track,
                 pattern: held.pattern,
                 step: held.step,
-                edit: StepEdit::Lock(id, value),
+                edit: if id == ACCENT_PARAM {
+                    StepEdit::Accent(value.is_some_and(|v| v >= 0.5))
+                } else {
+                    StepEdit::Lock(id, value)
+                },
             },
             None => Command::SetParam {
                 block: self.block,

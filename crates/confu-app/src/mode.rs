@@ -58,6 +58,8 @@ pub struct Cx<'a> {
     pub engine: Option<&'a Status>,
     /// The device's settings.
     pub settings: &'a Settings,
+    /// The playing step selected for editing on the instrument panel.
+    pub held: Option<crate::control::Held>,
 }
 
 impl Cx<'_> {
@@ -297,6 +299,7 @@ pub(crate) mod tests {
                 sounding: &self.sounding,
                 engine: None,
                 settings: &self.settings,
+                held: None,
             };
             let mut asks = Asks::default();
             let input = RawInput {

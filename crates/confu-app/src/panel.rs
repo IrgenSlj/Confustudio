@@ -9,7 +9,8 @@
 //! or up to the side keys, one at a time. A veil over the rest holds the
 //! device still until a tap on it or Escape shuts the drawer.
 
-use confu_song::{BlockId, Chain, descriptor};
+use confu_session::Select;
+use confu_song::{Block, BlockId, Chain, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -23,8 +24,9 @@ use crate::actions::{self, Actions, Press};
 use crate::app::Action;
 use crate::bar::word;
 use crate::board::{self, Board};
+use crate::control::{Held, Param};
 use crate::face;
-use crate::mode::{Cx, Mode, Views};
+use crate::mode::{Area, Cx, Mode, Views};
 use crate::order;
 use crate::pedal;
 use crate::picker::{self, Picker};
@@ -213,6 +215,11 @@ pub fn show(
     let tokens = narrow.then(|| cx.tokens.scaled(k));
     let cx = &Cx {
         tokens: tokens.as_ref().unwrap_or(cx.tokens),
+        held: views
+            .seq
+            .held
+            .filter(|_| views.area == Area::Sequencer)
+            .and_then(|step| Held::of(cx.session, step)),
         ..*cx
     };
     let mut refocus = None;
@@ -371,6 +378,8 @@ pub struct Instrument {
     picker: Picker,
     /// The sound presets.
     presets: presets::Bar,
+    /// The selected step whose removable locks are shown.
+    remove_lock: Option<Held>,
 }
 
 impl Instrument {
@@ -463,17 +472,98 @@ impl Mode for Instrument {
             }
             return;
         };
+        self.remove_lock = self.remove_lock.filter(|&step| Some(step) == cx.held);
+        let well = cx.held.map_or(well, |held| {
+            step_controls(ui, well, (cx, block, held), &mut self.remove_lock, asks)
+        });
         let u = well.width() / face::WIDTH;
         let scroll = self.roll.roll(ui, well, face.height + RACK_PAD, u);
         let at = pos2(well.left(), well.top() - scroll * u);
         let order = cx.settings.order(block.module);
         let look = (project, block, face);
-        if let Some(order) = face::show(ui, (at, u, well), look, order, cx.tokens, asks) {
+        if let Some(order) = face::show(ui, (at, u, well), look, (order, cx.held), cx.tokens, asks)
+        {
             let mut settings = cx.settings.clone();
             settings.orders.insert(block.module.to_owned(), order);
             asks.actions.push(Action::Settings(settings));
         }
     }
+}
+
+/// Keeps the step-edit actions visible while its instrument face scrolls.
+fn step_controls(
+    ui: &mut Ui,
+    well: Rect,
+    (cx, block, held): (&Cx<'_>, &Block, Held),
+    remove_lock: &mut Option<Held>,
+    asks: &mut Asks,
+) -> Rect {
+    let tokens = cx.tokens;
+    let s = &tokens.sizes;
+    let project = cx.session.project();
+    let done = Rect::from_min_size(
+        pos2(well.right() - 2.0 * s.touch_min, well.top()),
+        vec2(2.0 * s.touch_min, s.touch_min),
+    );
+    if crate::view::pressed(
+        ui,
+        &actions::key(
+            ui,
+            done,
+            ("step edit done", Text::Done.name()),
+            (true, false),
+            tokens,
+        ),
+    ) {
+        asks.actions.push(Action::Select(Select::Unpick));
+        *remove_lock = None;
+    }
+    let menu = Rect::from_min_max(well.min, pos2(done.left() - s.space_2, done.bottom()));
+    let step = project
+        .sequence(held.track, held.pattern)
+        .and_then(|sequence| sequence.steps[held.step].as_ref());
+    let enabled = step.is_some_and(|step| !step.locks.is_empty());
+    let open = *remove_lock == Some(held);
+    let key = actions::key(
+        ui,
+        menu,
+        ("step locks", Text::RemoveStepLock.name()),
+        (enabled, false),
+        tokens,
+    );
+    if enabled && crate::view::pressed(ui, &key) {
+        *remove_lock = (!open).then_some(held);
+    }
+    let mut bottom = done.bottom();
+    if *remove_lock == Some(held) {
+        let width = (well.width() - s.space_2) / 2.0;
+        let locked = step.into_iter().flat_map(|step| &step.locks);
+        for (index, (id, _)) in locked.enumerate() {
+            let Some(param) = Param::of(project, block.id, id) else {
+                continue;
+            };
+            let x = well.left() + (index % 2) as f32 * (width + s.space_2);
+            let y = done.bottom() + (index / 2) as f32 * s.touch_min;
+            let choice = Rect::from_min_size(pos2(x, y), vec2(width, s.touch_min));
+            bottom = choice.bottom();
+            let name = param.descriptor.name;
+            let key = actions::key(ui, choice, (id, name), (true, false), tokens);
+            key.widget_info(|| {
+                WidgetInfo::labeled(egui::Role::Button, true, Text::RemoveStepLockOf.with(name))
+            });
+            if crate::view::pressed(ui, &key) {
+                asks.actions.push(Action::Edit(
+                    Param {
+                        lock: Some(held),
+                        ..param
+                    }
+                    .unset(),
+                ));
+                *remove_lock = None;
+            }
+        }
+    }
+    Rect::from_min_max(pos2(well.left(), bottom + s.space_3), well.max)
 }
 
 /// How far a panel's content is scrolled, by the wheel or a finger on it.

@@ -24,7 +24,14 @@ impl Mode for One {
         let face = face(block.module).expect("a face");
         let order = cx.settings.order(block.module);
         let look = (project, block, face);
-        if let Some(order) = show(ui, (rect.min, 1.0, rect), look, order, cx.tokens, asks) {
+        if let Some(order) = show(
+            ui,
+            (rect.min, 1.0, rect),
+            look,
+            (order, None),
+            cx.tokens,
+            asks,
+        ) {
             let mut settings = cx.settings.clone();
             settings.orders.insert(block.module.to_owned(), order);
             asks.actions.push(Action::Settings(settings));

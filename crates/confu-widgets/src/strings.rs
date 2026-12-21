@@ -74,6 +74,8 @@ strings! {
     SlLocked: "{}·L";
     StepLockOf: "{}, step lock";
     StepLocked: "Locked on this step";
+    RemoveStepLock: "Remove a step lock";
+    RemoveStepLockOf: "Remove {} lock";
     BankPerform: "Perform";
     BankVoice: "Voice";
     BankLevel: "Level";

@@ -20,12 +20,11 @@ song, incoming deck and mixer together. The native blend test checks
 capture at the program tap. Keep those proofs with the respective signal
 paths as the set grows.
 
-The next ready GB-1 work covers live sequencer insertion and instrument
-faces. Start with the live Acid insertion and its sequencer state. Reuse
-that fixture for the Acid base sound and step lock when the two rows share
-a change and can revert together. Keep the insertion and sound assertions
-independent. Reuse the touch and viewport fixture for Piano and landscape
-controls wherever they exercise the same behaviour.
+The GB-1 Acid scenarios cover the live arrangement swap and step locks
+independently. The swap test checks the first block at the running playhead.
+The face test checks cutoff and waveform locks, reload and Accent Note.
+Next, reuse the touch and viewport fixture for Piano and landscape controls
+wherever they exercise the same behaviour.
 
 Run the focused crate tests while editing. For a browser assertion change,
 rerun the journey script against the assembled site. Rebuild when its
