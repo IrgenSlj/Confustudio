@@ -1,0 +1,47 @@
+name: nightly
+
+# Runs the tests that reach our `unsafe` code under Miri, a Rust interpreter
+# that finds undefined behaviour: bad pointers, broken aliasing, data races.
+# The only place a nightly toolchain is used. Red here means: a bug to fix
+# when you next touch that code. Only CI must be green.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned, so Miri changes only when we say so. Bump the date by hand when a
+  # newer Miri is wanted.
+  NIGHTLY: nightly-2026-12-21
+  # The chip Miri plays. On the runner's own, the maths library uses processor
+  # instructions, which an interpreter cannot run; on this one it is plain Rust.
+  CHIP: riscv64gc-unknown-linux-gnu
+  # The property tests ask for the current folder, where they save failures.
+  MIRIFLAGS: -Zmiri-disable-isolation
+  # Random cases a property test tries: 256 would take a quarter of an hour.
+  PROPTEST_CASES: 32
+
+jobs:
+  miri:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned nightly with Miri
+        run: rustup toolchain install "$NIGHTLY" --profile minimal --component miri --component rust-src
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build Miri's standard library
+        run: cargo "+$NIGHTLY" miri setup --target "$CHIP"
+      - name: The lock-free queues
+        run: cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-rt
+      - name: The engine behind the worklet's calls
+        run: cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-web

@@ -63,8 +63,13 @@ static ALLOCATOR: Counting = Counting;
 
 const RATE: f32 = 48_000.0;
 const BLOCK: u32 = 128;
-/// 1.6 seconds: the beat's every module sounds.
-const BLOCKS: usize = 600;
+/// 1.6 seconds: the beat's every module sounds. Under Miri, which takes
+/// seconds for each block, enough for one of every call and record.
+const BLOCKS: usize = if cfg!(miri) { 24 } else { 600 };
+const TURN: usize = BLOCKS / 3;
+/// These blocks run late, so the engine sheds work and recovers.
+const LATE: core::ops::Range<usize> = BLOCKS * 5 / 12..BLOCKS * 2 / 3;
+const STOP: usize = BLOCKS * 5 / 6;
 /// The worklet reports 30 times a second.
 const STATUS_EVERY: usize = 12;
 /// Sequencers, drums, two synths, the mixer, delay, reverb and master.
@@ -125,13 +130,11 @@ fn the_callback_never_allocates_or_frees() {
     for block in 0..BLOCKS {
         let edits: &[u8] = match block {
             0 => &play,
-            200 => &turn,
-            500 => &stop,
+            TURN => &turn,
+            STOP => &stop,
             _ => &[],
         };
-        // The middle blocks run late, so the engine sheds work and recovers.
-        let late = (250..400).contains(&block);
-        let seconds = period * if late { 1.5 } else { 0.2 };
+        let seconds = period * if LATE.contains(&block) { 1.5 } else { 0.2 };
         // SAFETY: a live engine; its input held the patch, longer than any edit.
         let peak = unsafe { callback(web, edits, block % STATUS_EVERY == 0, seconds) };
         loudest = loudest.max(peak);
