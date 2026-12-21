@@ -78,7 +78,14 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("registry", &["confu_modules", "confu_sdk", "confu_graph"]),
     (
         "dsp",
-        &["confu_dsp", "confu_engine", "confu_rt", "confu_web", "libm"],
+        &[
+            "confu_dsp",
+            "confu_engine",
+            "confu_rt",
+            "confu_web",
+            "confu_take",
+            "libm",
+        ],
     ),
     (
         "std",
