@@ -192,10 +192,15 @@ fn build(record: bool) -> Result<PathBuf> {
         "mirror.js",
         "stopwatch.js",
     ] {
-        copy(
-            &root.join("crates/confu-web/js").join(file),
-            &site.join(file),
-        )?;
+        let from = root.join("crates/confu-web/js").join(file);
+        let to = site.join(file);
+        if file.ends_with(".js") {
+            let source =
+                std::fs::read_to_string(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+            write(&to, served_script(&source).as_bytes())?;
+        } else {
+            copy(&from, &to)?;
+        }
     }
     let song = site.join("song.json");
     write(&song, &output(&root, "cargo", &cli_args(&["song"]))?)?;
@@ -359,6 +364,23 @@ fn write(path: &Path, bytes: &[u8]) -> Result {
     std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Keep source line numbers while omitting the introductory implementation
+/// notes from the shipped script. The rest of the script is copied verbatim.
+fn served_script(source: &str) -> String {
+    let header = source
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with("//"));
+    let (bytes, lines) = header.fold((0, 0), |(bytes, lines), line| {
+        (
+            bytes + line.len(),
+            lines + usize::from(line.ends_with('\n')),
+        )
+    });
+    let mut served = "\n".repeat(lines);
+    served.push_str(&source[bytes..]);
+    served
+}
+
 /// Fails when `m` grew past its record by more than [`SIZE_GROWTH`];
 /// `record` writes the size instead.
 fn size(root: &Path, m: &Wasm, len: usize, record: bool) -> Result {
@@ -417,6 +439,16 @@ mod tests {
     use super::*;
     use crate::wasm::IMPORT_SECTION;
     use crate::wasm::tests::{exports, module, section};
+
+    #[test]
+    fn served_scripts_keep_executable_source_and_line_numbers() {
+        let body = "\nexport const message = `line 1\n// line 2`;\n";
+        assert_eq!(
+            served_script(&format!("// Intro\n// Notes\n{body}")),
+            format!("\n\n{body}")
+        );
+        assert_eq!(served_script(body), body);
+    }
 
     #[test]
     fn the_audit_passes_the_worklets_exports_and_the_linkers() {

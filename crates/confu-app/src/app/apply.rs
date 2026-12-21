@@ -370,6 +370,11 @@ impl App {
                 self.strike(Some((finger, [at.x, at.y])), key, now_ms)
             }
             Action::Audition => self.audition(now_ms),
+            Action::TrackPadMode => {
+                self.strip.toggle_play();
+                true
+            }
+            Action::TapTrack(track) => self.play_track(track, 0, None, now_ms),
             Action::Sheet(open) => {
                 let changed = core::mem::replace(&mut self.sheet, open) != open;
                 if changed && open == Some(Sheet::Stats) {

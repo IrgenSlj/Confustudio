@@ -189,6 +189,7 @@ pub struct Lifted {
 #[derive(Debug, Default)]
 pub struct Strip {
     presses: Vec<Press>,
+    play: bool,
     /// The last tap: its track and when it let go.
     tapped: Option<(BlockId, f64)>,
     /// How far the rail is scrolled, in points.
@@ -202,6 +203,18 @@ pub struct Strip {
 }
 
 impl Strip {
+    /// Whether a track key plays its default note.
+    pub fn playing(&self) -> bool {
+        self.play
+    }
+
+    /// Changes mode and sets aside any select or reorder in progress.
+    pub fn toggle_play(&mut self) {
+        self.play = !self.play;
+        self.presses.clear();
+        self.tapped = None;
+    }
+
     /// The kernel's `hold` landed on the key of `track`, the `from`th, at
     /// `at`, at `now_ms`.
     pub fn down(&mut self, hold: u64, track: BlockId, from: usize, at: Pos2, now_ms: f64) {
@@ -479,7 +492,7 @@ pub fn show(
             Some(l) => key.translate(vec2(rail.aside(index, l.from, l.to), 0.0)),
             None => key,
         };
-        let focused = control(ui, rect, &face, tracks, asks);
+        let focused = control(ui, rect, &face, (tracks, strip.play), asks);
         if face.lifted {
             on_top = Some((rect, face, focused));
             continue;
@@ -537,15 +550,28 @@ pub(crate) fn id(seq: BlockId) -> Id {
 }
 
 /// The key as a control for keys and assistive tools, read as a button
-/// named by its track, pressed when current. Focused, the arrows select
-/// the track beside it and take the focus there; Enter or Space selects
-/// it. Returns whether it has the focus.
-fn control(ui: &Ui, rect: Rect, face: &Face<'_>, tracks: &[Track], asks: &mut Asks) -> bool {
+/// named by its track. Arrows move focus. In Select they also select the
+/// track. Enter or Space selects or plays it according to the tab.
+fn control(
+    ui: &Ui,
+    rect: Rect,
+    face: &Face<'_>,
+    (tracks, play): (&[Track], bool),
+    asks: &mut Asks,
+) -> bool {
     let seq = face.track.seq;
     let r = ui.interact(rect, id(seq), Sense::focusable_noninteractive());
-    let r = view::tip(r, Text::TrackKey);
+    let r = if play {
+        r
+    } else {
+        view::tip(r, Text::TrackKey)
+    };
     let name = &face.track.name;
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, face.current, name));
+    r.widget_info(|| {
+        let mut info = WidgetInfo::labeled(egui::Role::Button, true, name);
+        info.selected = (!play).then_some(face.current);
+        info
+    });
     ui.ctx().accesskit_node_builder(r.id, |node| {
         if face.off {
             node.set_description(Text::Muted.name());
@@ -569,11 +595,17 @@ fn control(ui: &Ui, rect: Rect, face: &Face<'_>, tracks: &[Track], asks: &mut As
         (0, 0)
     };
     if clicks + presses > 0 {
-        asks.actions.push(Action::Select(Select::Track(seq)));
+        asks.actions.push(if play {
+            Action::TapTrack(seq)
+        } else {
+            Action::Select(Select::Track(seq))
+        });
     }
     let beside = usize::try_from(face.index as i64 + step).ok();
     if let Some(next) = beside.and_then(|i| tracks.get(i)).filter(|_| step != 0) {
-        asks.actions.push(Action::Select(Select::Track(next.seq)));
+        if !play {
+            asks.actions.push(Action::Select(Select::Track(next.seq)));
+        }
         ui.memory_mut(|m| m.request_focus(id(next.seq)));
     }
     focused

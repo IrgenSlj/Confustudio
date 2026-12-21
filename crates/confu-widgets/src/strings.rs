@@ -321,6 +321,7 @@ strings! {
 
     // The track strip.
     TrackKey: "Track key", "Tap to select the track, double tap to mute it, hold it to drag it to another place. Slide the row for more tracks. [More](#tracks)";
+    PlayTrackPads: "Track pad play mode";
     Muted: "Muted";
 
     // The sequencer's pads.

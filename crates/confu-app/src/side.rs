@@ -16,7 +16,7 @@ use egui::epaint::{CornerRadius, StrokeKind, TextShape};
 use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 use crate::app::Action;
-use crate::chassis::{Chassis, SIDE};
+use crate::chassis::{Chassis, SIDE, SIDE_WIDTH};
 use crate::mode::Area;
 use crate::panel::Panels;
 use crate::view::{pressed, tip};
@@ -61,7 +61,7 @@ pub fn show(
 ) -> egui::Id {
     let keys = chassis.side();
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
-        if tab(ui, rect, (text, view), view == Some(area), tokens)
+        if tab(ui, rect, text, (view.is_some(), view == Some(area)), tokens)
             && let Some(view) = view
         {
             actions.push(Action::Area(view));
@@ -77,17 +77,29 @@ pub fn show(
     r.id
 }
 
+/// The play/select tab to the left of the track pads.
+pub fn track_pads(
+    ui: &Ui,
+    chassis: &Chassis,
+    play: bool,
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) {
+    let right = chassis.device.left();
+    let rect = Rect::from_min_max(
+        egui::pos2(right - SIDE_WIDTH, chassis.strip.top()),
+        egui::pos2(right, chassis.strip.bottom()),
+    );
+    if tab(ui, rect, Text::PlayTrackPads, (true, play), tokens) {
+        actions.push(Action::TrackPadMode);
+    }
+}
+
 /// A view's tab, its name down the tab; greyed with no view. Says
 /// whether it was pressed.
-fn tab(
-    ui: &Ui,
-    rect: Rect,
-    (text, view): (Text, Option<Area>),
-    lit: bool,
-    tokens: &Tokens,
-) -> bool {
+fn tab(ui: &Ui, rect: Rect, text: Text, (enabled, lit): (bool, bool), tokens: &Tokens) -> bool {
     let c = &tokens.colours;
-    let sense = if view.is_some() {
+    let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
@@ -97,29 +109,49 @@ fn tab(
         egui::Id::unique(("side key", text)),
         sense,
     );
-    let enabled = view.is_some();
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, lit, text.name()));
     let r = tip(r, text);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let face = match view {
+        let left = text == Text::PlayTrackPads;
+        let corners = if left {
+            CornerRadius {
+                nw: CORNERS.ne,
+                sw: CORNERS.se,
+                ne: 0,
+                se: 0,
+            }
+        } else {
+            CORNERS
+        };
+        let face = match text {
             _ if lit => c.key_bar,
-            Some(Area::Project) => c.project_tab,
+            Text::ShowProject => c.project_tab,
             _ => c.tab,
         };
-        paint_face(painter, (rect, CORNERS), face, tokens);
+        paint_face(painter, (rect, corners), face, tokens);
         if lit {
-            let line = Rect::from_min_size(rect.min, vec2(LINE, rect.height()));
+            let x = if left {
+                rect.right() - LINE
+            } else {
+                rect.left()
+            };
+            let line = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(LINE, rect.height()));
             painter.rect_filled(line, 0, colour(c.accent));
         }
         let ink = colour(ink(face, tokens)).gamma_multiply(if enabled { 1.0 } else { GREYED });
-        let galley = painter.layout_job(name(text.name().to_uppercase(), NAME, ink));
+        let title = match text {
+            Text::PlayTrackPads if lit => "PLAY".into(),
+            Text::PlayTrackPads => "SELECT".into(),
+            _ => text.name().to_uppercase(),
+        };
+        let galley = painter.layout_job(name(title, NAME, ink));
         // A quarter turn clockwise about its top left: it reads downwards.
         // The spacing after the last letter does not count.
         let size = galley.size() - vec2(TRACKING * NAME, 0.0);
         let at = rect.center() + vec2(size.y, -size.x) / 2.0;
         painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
-        ring(ui, &r, (rect, CORNERS), tokens);
+        ring(ui, &r, (rect, corners), tokens);
     }
     pressed(ui, &r)
 }

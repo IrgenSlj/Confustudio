@@ -23,8 +23,12 @@ impl App {
                 Out::Begin { hold, owner, at } => {
                     if let Some(&(.., track, from)) = self.strip_zones.iter().find(|k| k.0 == owner)
                     {
-                        let at = pos2(at.x, at.y) / self.scale;
-                        self.strip.down(hold.0, track, from, at, now_ms);
+                        if self.strip.playing() {
+                            changed |= self.play_track(track, 0, Some(hold.0), now_ms);
+                        } else {
+                            let at = pos2(at.x, at.y) / self.scale;
+                            self.strip.down(hold.0, track, from, at, now_ms);
+                        }
                         continue;
                     }
                     let Some(control) = self.controls.iter().find(|c| c.owner == owner) else {

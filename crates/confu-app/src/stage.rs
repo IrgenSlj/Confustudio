@@ -17,6 +17,8 @@ pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
 /// How far its parts stand out past its right edge: the side keys, and
 /// the settings gear with the room it slides out into under a pointer.
 pub const OUTBOARD: f32 = 46.0;
+/// The track pad mode tab on the left.
+const TRACK_TAB: f32 = crate::chassis::SIDE_WIDTH;
 /// The bench kept above the device for the set's bar, in window
 /// pixels.
 pub const TOP: f32 = 44.0;
@@ -111,12 +113,12 @@ impl Stage {
     /// The width the scale fits, in points: the widest product's and what
     /// stands out past it, so the view never jumps between products.
     fn across(&self) -> f32 {
-        self.size.x.max(DEVICE.x) + OUTBOARD
+        self.size.x.max(DEVICE.x) + OUTBOARD + TRACK_TAB
     }
 
     /// The device and what stands out from it: what centres and pans.
     fn frame(&self, window: Vec2) -> Vec2 {
-        vec2(self.size.x + OUTBOARD, self.height(window))
+        vec2(self.size.x + OUTBOARD + TRACK_TAB, self.height(window))
     }
 
     /// Whether the whole device is in view at rest.
@@ -151,9 +153,10 @@ impl Stage {
     /// takes its place and the set's bar never moves.
     fn rest(&self, scale: f32, window: Vec2) -> Pos2 {
         let out = OUTBOARD * scale;
+        let left = TRACK_TAB * scale;
         let widest = vec2(self.across(), self.height(window)) * scale;
-        let at = placed(widest, out, window);
-        at + vec2((widest.x - out - self.size.x * scale) / 2.0, 0.0)
+        let at = placed(widest, out - left, window);
+        at + vec2((widest.x - out + left - self.size.x * scale) / 2.0, 0.0)
     }
 
     /// Zoom to `zoom` past fit, keeping the device point under `at` still.
@@ -225,12 +228,12 @@ fn below(window: Vec2) -> f32 {
         return EDGE;
     }
     let room = window - vec2(2.0 * EDGE, TOP + EDGE);
-    let across = DEVICE.x + OUTBOARD;
+    let across = DEVICE.x + OUTBOARD + TRACK_TAB;
     let tall =
         (room.y / room.x.max(1.0) * across).clamp(DEVICE.y, DEVICE.y + crate::chassis::REACH);
     let frame = vec2(across, tall) * (room.x / across).min(room.y / tall);
-    let left =
-        ((window.x - frame.x + OUTBOARD * frame.x / across) / 2.0).min(window.x - EDGE - frame.x);
+    let left = ((window.x - frame.x + (OUTBOARD - TRACK_TAB) * frame.x / across) / 2.0)
+        .min(window.x - EDGE - frame.x);
     if window.x - left - frame.x >= KEYS {
         EDGE
     } else {
@@ -245,8 +248,8 @@ fn fit(frame: Vec2, window: Vec2) -> f32 {
     (room.x / frame.x).min(room.y / frame.y)
 }
 
-/// Where a `frame` of the device and the `out` that stands out past its
-/// right edge rests, unpanned: the device centred in the window, then
+/// Where a `frame` rests, unpanned, with `out` the right extension less
+/// the left extension. The device is centred in the window, then
 /// moved just enough to keep the bar, the side keys and the zoom keys'
 /// band on screen. Past the room it centres there, to pan.
 fn placed(frame: Vec2, out: f32, window: Vec2) -> Pos2 {
@@ -306,10 +309,14 @@ mod tests {
         }
     }
 
-    /// The device and what stands out past its right edge.
+    /// The device and what stands out past its sides.
     fn frame(device: Rect) -> Rect {
         let outboard = OUTBOARD * device.width() / DEVICE.x;
-        Rect::from_min_max(device.min, device.max + vec2(outboard, 0.0))
+        let left = TRACK_TAB * device.width() / DEVICE.x;
+        Rect::from_min_max(
+            device.min - vec2(left, 0.0),
+            device.max + vec2(outboard, 0.0),
+        )
     }
 
     /// At rest the device is as big as fits with what stands out kept on
@@ -351,7 +358,7 @@ mod tests {
             assert!(touches, "as big as fits");
             let tall = Stage::FIT.height(window);
             assert!((DEVICE.y..=DEVICE.y + REACH).contains(&tall));
-            let wide = DEVICE.x + OUTBOARD;
+            let wide = DEVICE.x + OUTBOARD + TRACK_TAB;
             assert!((outer.width() / outer.height() - wide / tall).abs() < 1e-4);
             if tall > DEVICE.y && tall < DEVICE.y + REACH {
                 let fills = outer.size() - room;

@@ -286,6 +286,7 @@ pub fn show(
                 (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
                 let look = (session, tokens, icons);
                 crate::strip::show(ui, (chassis.strip, bench.scale), look, &mut *keys, asks);
+                crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
                     let state = (middle.views.area, open);
                     crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)

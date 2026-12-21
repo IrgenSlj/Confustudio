@@ -114,6 +114,10 @@ pub enum Action {
     /// Play the focused track for a tap's length, as a tap on the dot
     /// display does.
     Audition,
+    /// Switch the track strip between selection and performance.
+    TrackPadMode,
+    /// Play this track's default note for a tap's length.
+    TapTrack(BlockId),
     /// Open a sheet over the device, or close the one open.
     Sheet(Option<Sheet>),
     /// Give a command one key, taken from whatever command had it.

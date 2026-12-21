@@ -636,6 +636,7 @@ mod piano;
 mod screen;
 mod settings;
 mod sliders;
+mod track_play;
 mod tracks;
 mod transport;
 mod zoom;

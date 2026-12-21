@@ -49,19 +49,18 @@ impl App {
         true
     }
 
-    /// What an audition plays: the focused track's instrument, a drum
-    /// track's voice, else the note of its first picked step or its root.
-    fn auditioned(&self) -> Option<Sound> {
-        let focus = Focus::of(&self.session)?;
-        let track = focus.track;
+    /// A track's MIDI route, with the drum voice or a note from its root.
+    fn track_sound(&self, seq: BlockId, semis: i32) -> Option<Sound> {
+        let track = self
+            .session
+            .project()
+            .tracks()
+            .iter()
+            .find(|t| t.seq == seq)?;
         let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
         let pitches = match track.voice() {
             Some(voice) => vec![voice as f32],
-            None => {
-                let picked = self.session.selection().picks().iter().next();
-                let note = picked.and_then(|step| focus.step(step)?.note);
-                play::pitches(track, &[note.unwrap_or(0)])?
-            }
+            None => play::pitches(track, &[semis])?,
         };
         Some(Sound {
             slot: u16::try_from(route.slot).ok()?,
@@ -72,11 +71,31 @@ impl App {
     /// Plays the focused track for a tap's length. Returns whether it
     /// played.
     pub(super) fn audition(&mut self, now_ms: f64) -> bool {
-        let Some(sound) = self.auditioned() else {
+        let Some(focus) = Focus::of(&self.session) else {
+            return false;
+        };
+        let picked = self.session.selection().picks().iter().next();
+        let note = picked.and_then(|step| focus.step(step)?.note);
+        self.play_track(focus.track.seq, note.unwrap_or(0), None, now_ms)
+    }
+
+    /// Plays a track's note while a finger holds it, or for a tap.
+    pub(super) fn play_track(
+        &mut self,
+        seq: BlockId,
+        semis: i32,
+        finger: Option<u64>,
+        now_ms: f64,
+    ) -> bool {
+        let Some(sound) = self.track_sound(seq, semis) else {
             return false;
         };
         let mut live = Vec::new();
-        self.sounding.audition(sound, now_ms, &mut live);
+        if let Some(finger) = finger {
+            self.sounding.press_track(finger, sound, &mut live);
+        } else {
+            self.sounding.audition(sound, now_ms, &mut live);
+        }
         self.out.notes(&live);
         true
     }

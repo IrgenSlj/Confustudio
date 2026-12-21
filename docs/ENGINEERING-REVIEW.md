@@ -24,8 +24,10 @@ The GB-1 Acid scenarios cover the live arrangement swap and step locks
 independently. The swap test checks the first block at the running playhead.
 The face test checks cutoff and waveform locks, reload and Accent Note.
 The Piano scenario checks audition with the transport stopped and saves a
-step's pedal position separately from the base sound. Next, check that a
-landscape touch viewport keeps instrument controls at their normal size.
+step's pedal position separately from the base sound. The lower-left GB-1
+tab switches the track pads between selection and playing each track's
+root or drum voice. Its test checks two fingers and a release across a mode
+change. Next, check instrument control sizes in landscape touch layouts.
 
 Run the focused crate tests while editing. For a browser assertion change,
 rerun the journey script against the assembled site. Rebuild when its

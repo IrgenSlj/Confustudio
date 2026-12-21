@@ -324,7 +324,11 @@ impl Sounding {
     /// `finger`, holding a key, moved to `at`: its notes bend with the
     /// rise and play harder to the right.
     pub fn bend(&self, finger: u64, at: [f32; 2], out: &mut Vec<Shape>) {
-        let Some(p) = self.presses.iter().find(|p| p.by == By::Finger(finger)) else {
+        let Some(p) = self
+            .presses
+            .iter()
+            .find(|p| p.by == By::Finger(finger) && p.pad.is_some())
+        else {
             return;
         };
         let (across, rise) = (at[0] - p.origin[0], p.origin[1] - at[1]);
@@ -361,6 +365,11 @@ impl Sounding {
         self.start(By::Tap { until }, None, sound, PLAYED as f32, out);
     }
 
+    /// Holds a track pad's default note until its finger lifts.
+    pub fn press_track(&mut self, finger: u64, sound: Sound, out: &mut Vec<Live>) {
+        self.start(By::Finger(finger), None, sound, PLAYED as f32, out);
+    }
+
     fn start(
         &mut self,
         by: By,
@@ -389,7 +398,7 @@ impl Sounding {
     pub fn lift(&mut self, finger: u64, hold: bool, out: &mut Vec<Live>) {
         if let Some(at) = self.presses.iter().position(|p| p.by == By::Finger(finger)) {
             let press = self.presses.remove(at);
-            self.end(press.sound, hold, out);
+            self.end(press.sound, hold && press.pad.is_some(), out);
         }
     }
 
