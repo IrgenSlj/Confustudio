@@ -9,10 +9,6 @@
     {
       "row": "roll.scale-feeds-pads",
       "question": "Scale and chord pads: which chord sets, voicings and progression tools should the pads offer from the song's key, and how should the roll's selector drive them? (When the ROLL slice starts.)"
-    },
-    {
-      "row": "device.floor-calibrates-ci",
-      "question": "On the 2019 Surface: open /next, play the demo 10 s without touching, then read the status line's 'Load N%' (the steady figure, not the peak). What is N?"
     }
   ]
 }

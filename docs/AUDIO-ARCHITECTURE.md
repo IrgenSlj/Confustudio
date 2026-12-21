@@ -272,3 +272,8 @@ The floor device is the slowest one the owner tests on, a 2019 Surface
 2023 on; an older one gets one plain sentence saying what it lacks. CI's CPU
 budgets are scaled by the floor device's measured speed against CI's,
 so CI fails before the floor device would drop out.
+On `/next` (2026-12-21) the floor device reads, with the demo playing:
+steady load 25–45%, peak 75%, press to sound 69 ms; stopped: load 10%,
+peak 50%, press to sound 60 ms. The Mac reads 11% playing, so the floor
+runs the engine about 4× slower (45 ÷ 11), the upper steady figure
+chosen so CI fails first.
