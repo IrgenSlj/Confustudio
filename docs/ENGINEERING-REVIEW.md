@@ -14,35 +14,24 @@ This review records the plan at `c58ce51`. Follow live status when it moves
 on. [The ledger](../rewrite/ledger.json) owns the scope and order.
 [State](../rewrite/state.json) owns the unanswered questions.
 
-**If `studio.semantic` is still first, start there.** PL-1 and MX-1
-already draw and respond to fingers. A player using the page's accessible
-controls must be able to operate the same state.
+The browser blend shares the native two-source graph and adds the prepared
+WAV import and split monitor. Its browser journey checks the outgoing
+song, incoming deck and mixer together. The native blend test checks
+capture at the program tap. Keep those proofs with the respective signal
+paths as the set grows.
 
-1. Trace the controls in [faces.rs](../crates/confu-app/src/faces.rs)
-   through the existing [Rust mirror](../crates/confu-app/src/mirror.rs)
-   and [page mirror](../crates/confu-web/js/mirror.js). Use roles, names
-   from the strings table and values from the face. Keep each deck's
-   identity stable when the player changes views.
-2. Test the inventory of controls on both products. In a browser journey,
-   press a deck key, set a mixer fader and change jog weight. Check the
-   actual control values, isolation between decks and one action per
-   press. A still frame should send no changes.
-3. Reuse the existing face and mirror tests below while developing.
-   Add the new journey as proof. Then take the next ready row. For
-   `studio.views`, test zoom, scroll, hit positions and focus together.
-   Count face rebuilds during scroll. Split the work if the input and
-   layout changes need independent reverts.
+The next ready GB-1 work covers live sequencer insertion and instrument
+faces. Start with the live Acid insertion and its sequencer state. Reuse
+that fixture for the Acid base sound and step lock when the two rows share
+a change and can revert together. Keep the insertion and sound assertions
+independent. Reuse the touch and viewport fixture for Piano and landscape
+controls wherever they exercise the same behaviour.
 
-```bash
-cargo test --release -p confu-app --lib faces
-cargo xtask web test pattern.D6
-cargo xtask web browser
-```
-
-At review time M5 was waiting for the oldest test machine's steady load.
-The home-screen icon and scale and chord choices were also parked.
-Keep moving on ready work. Only the owner can supply those decisions and
-the real device reading.
+Run the focused crate tests while editing. For a browser assertion change,
+rerun the journey script against the assembled site. Rebuild when its
+production inputs change. Use `ledger pass` for the final evidence and one
+full gate for the green step. The home-screen icon, scale and chord choices,
+and the oldest test machine's steady load remain owner decisions.
 
 ## Where time goes
 

@@ -99,6 +99,14 @@ opt-level = "s"
 [profile.web.package.confu-control]
 opt-level = "s"
 
+# The app's layout and control bridge delegates text shaping and drawing.
+[profile.web.package.confu-app]
+opt-level = 2
+
+# The worklet bridge stages payloads and delegates rendering to the engine.
+[profile.web.package.confu-web]
+opt-level = "s"
+
 # The DSP tests render minutes of audio, so test builds are optimised.
 # Results keep their bits: Rust never reassociates or fuses float math.
 [profile.test]

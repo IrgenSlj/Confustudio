@@ -9,6 +9,15 @@ impl Engine {
         self.render_outputs([left, right], None, None);
     }
 
+    /// Renders program and monitor cue from the same clock, without
+    /// copying the capture bus. Returns false and leaves the cue buffers
+    /// untouched when the graph has no cue bus.
+    pub fn process_with_cue(&mut self, program: [&mut [f32]; 2], cue: [&mut [f32]; 2]) -> bool {
+        let has_cue = self.cue.is_some();
+        self.render_outputs(program, has_cue.then_some(cue), None);
+        has_cue
+    }
+
     /// Renders program, headphones and capture from the same engine frames.
     /// All six slices must have matching lengths. A patch without cue
     /// produces silence there, and capture defaults to stereo program.

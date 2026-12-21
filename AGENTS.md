@@ -30,7 +30,7 @@ cargo test -p confu-engine NAME   # one crate, one test (test builds are optimis
 cargo xtask ledger pass <id>...   # run each distinct check once for these rows
 cargo xtask ledger verify [debug|release|phone] [--since REV]  # rerun passing rows' checks
 cargo xtask ledger fmt            # rewrite the ledger one row per line
-cargo xtask web                   # build both WASM modules into target/site/next
+cargo xtask web                   # build the browser WASM modules into target/site/next
 cargo xtask web test [ROW]        # the browser host's JS tests
 cargo xtask web browser [phone]   # the journeys in CONFU_BROWSER, or the phone engine (macOS)
 cargo xtask art                   # face art in its shipped sizes, target/art/compare.html
@@ -61,7 +61,8 @@ changes, and read `gh run list` after each push.
 - In the browser, `confu-web` is the engine in the AudioWorklet and
   `confu-app` (egui, with `confu-widgets` and `confu-surface`) is the
   interface plus the session, each one import-free WASM module with a
-  size budget. The JS glue lives in `crates/confu-web/js/`.
+  size budget. A separate import-free module decodes WAV on demand.
+  The JS glue lives in `crates/confu-web/js/`.
 - Each Cargo.toml states its layer (0–7), which `xtask/src/layers.rs`
   enforces; layers 0–5 must also build for wasm32. An approved external
   crate needs a reasoned entry in

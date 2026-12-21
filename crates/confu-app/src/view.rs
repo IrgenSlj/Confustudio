@@ -387,6 +387,11 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
         Text::ConsoleView
     };
     let keys = [
+        (
+            bench.setup.is_some() && bench.set.blend_slots().is_some(),
+            Text::LoadTake,
+            Action::ChooseTake,
+        ),
         (bench.switch, view, Action::SwitchBench),
         (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),
         (bench.fit, Text::Fit, Action::Fit),

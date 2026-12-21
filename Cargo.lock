@@ -333,6 +333,7 @@ dependencies = [
 name = "confu-web"
 version = "0.1.0"
 dependencies = [
+ "confu-assets",
  "confu-engine",
  "confu-modules",
  "confu-rt",

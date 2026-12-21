@@ -5,6 +5,8 @@ use super::*;
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    /// Choose a prepared take for the incoming deck.
+    ChooseTake,
     /// Change the set, or the device of it on the bench.
     Set(Change),
     /// A song edit: one undo step.

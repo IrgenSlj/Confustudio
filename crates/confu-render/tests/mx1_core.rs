@@ -110,6 +110,36 @@ fn mx1_core_stepped_curves_and_pre_fader_cue_reach_separate_outputs() {
 }
 
 #[test]
+fn mx1_core_headphones_blend_stereo_cue_and_master_without_changing_program() {
+    let master_l = [0.125; FRAMES];
+    let master_r = [-0.25; FRAMES];
+    let cue_l = [0.375; FRAMES];
+    let cue_r = [0.5; FRAMES];
+    let input = [&master_l[..], &master_r, &cue_l, &cue_r];
+    for mix in [0.0, 0.5, 1.0] {
+        let result = render(
+            input,
+            &[
+                ("ch2_cue", 1.0),
+                ("ch2_fader", 0.0),
+                ("phones_mixing", mix),
+                ("phones_level", 0.5),
+            ],
+        );
+        for (program, phones, master, cue) in [
+            ("l", "phones_l", master_l[0], cue_l[0]),
+            ("r", "phones_r", master_r[0], cue_r[0]),
+        ] {
+            close(
+                output(&result, phones)[FRAMES - 1],
+                0.5 * (cue * (1.0 - mix) + master * mix),
+            );
+            close(output(&result, program)[FRAMES - 1], master);
+        }
+    }
+}
+
+#[test]
 fn mx1_core_talk_over_ducks_only_music_and_master_attenuation_spares_booth() {
     let music = [0.2; FRAMES];
     let mic = [0.4; FRAMES];

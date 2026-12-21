@@ -28,12 +28,14 @@ pub(super) struct Control {
     value: Box<str>,
     positions: &'static [Text],
     upward: bool,
+    headphone_mix: bool,
 }
 
 impl Control {
     pub(super) fn new(name: &str, binding: Binding, rect: Rect) -> Option<Self> {
         let mut control = Self::named(name, rect)?;
         control.binding = Some(binding);
+        control.headphone_mix = name == "phones_mixing";
         control.upward = name == "tempo" || name.ends_with("_fader");
         control.positions = match name {
             "direction" => &[Text::SlipReverse, Text::Forward, Text::Reverse],
@@ -93,6 +95,7 @@ impl Control {
             value: "".into(),
             positions: &[],
             upward: false,
+            headphone_mix: false,
         })
     }
 
@@ -203,7 +206,16 @@ impl Control {
                     state.yield_grip(|grip| matches!(grip, Grip::Knob { knob, .. } if *knob == i));
                     state.turns[i] = state.live.knobs[i].settle(to);
                 }
-                self.range(ui, r, state.turns[i], 1.0, false, None);
+                let value = state.turns[i];
+                let spoken = self.headphone_mix.then(|| {
+                    let master = (100.0 * value).round() as u32;
+                    format!(
+                        "{}, {}",
+                        Text::PhonesCuePercent.with(100 - master),
+                        Text::PhonesMasterPercent.with(master)
+                    )
+                });
+                self.range(ui, r, value, 1.0, false, spoken.as_deref());
             }
             Binding::Jog => {
                 let at = state.spin.angle.to_degrees().round().rem_euclid(360.0);

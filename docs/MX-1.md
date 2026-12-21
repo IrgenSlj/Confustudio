@@ -82,7 +82,10 @@ monotony and the cut width.
 - **Phones** take the master before the limiter, so cue and master line
   up with no delay line. MONO SPLIT puts the cue on the left and the
   master on the right: the same [split cue](PLATFORM.md#dj-cue) the
-  pocket DJ uses. A soft clip guards the phones level.
+  pocket DJ uses. In Stereo, Headphone Mix runs from cue through an
+  equal-gain balance to master. The mix knob has no effect in Mono Split.
+  Level and its soft clip apply in both modes. The browser sends this
+  phones bus to its stereo device during the prepared blend.
 
 ## Outputs
 

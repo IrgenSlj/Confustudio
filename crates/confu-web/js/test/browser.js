@@ -50,6 +50,13 @@ if (globalThis.AudioNode) {
     if (to instanceof AudioDestinationNode) {
       globalThis.__ear = new AnalyserNode(this.context, { fftSize: 2048 });
       connect.call(this, globalThis.__ear);
+      const split = new ChannelSplitterNode(this.context, { numberOfOutputs: 2 });
+      connect.call(this, split);
+      globalThis.__ears = [0, 1].map((side) => {
+        const ear = new AnalyserNode(this.context, { fftSize: 2048 });
+        connect.call(split, ear, side);
+        return ear;
+      });
     }
     return made;
   };
@@ -525,6 +532,106 @@ async function faceControls(page) {
   })`);
 }
 
+/** Loads a distinct prepared tone while GB-1 plays, then listens to each
+ * actual browser output independently. */
+async function blend(page) {
+  const tone = 3000;
+  const levels = `__ears.map((ear) => {
+    const samples = new Float32Array(ear.fftSize);
+    ear.getFloatTimeDomainData(samples);
+    let sine = 0, cosine = 0, peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const phase = i * 2 * Math.PI * ${tone} / ear.context.sampleRate;
+      sine += samples[i] * Math.sin(phase);
+      cosine += samples[i] * Math.cos(phase);
+      peak = Math.max(peak, Math.abs(samples[i]));
+    }
+    return { tone: 2 * Math.hypot(sine, cosine) / samples.length, peak };
+  })`;
+  await press(page, 'Console');
+  await holds(page, 'Load take', true, 'the fitted Setup can load a take');
+  await holds(page, 'Play or pause deck', true, 'Setup shows the incoming deck');
+  await page.eval(`document.getElementById('take').addEventListener('click', (event) => {
+    event.preventDefault();
+    globalThis.__chooseTake = true;
+  }, { once: true })`);
+  await press(page, 'Load take');
+  await page.until('globalThis.__chooseTake', 'Load take opens the prepared take chooser');
+  if (await page.eval(`performance.getEntriesByName(location.origin + '/confu_take.wasm').length`)) {
+    throw new Error('the take importer loaded before a take was chosen');
+  }
+  await holds(page, 'Channel 2 fader', true, 'Setup shows the incoming strip');
+  await holds(page, 'Kick Tune', true, 'Setup still shows the outgoing song');
+  await page.eval(`(() => {
+    const input = document.getElementById('take');
+    const rate = 48000;
+    const frames = 8 * rate;
+    const bytes = new Uint8Array(44 + 2 * frames);
+    const v = new DataView(bytes.buffer);
+    for (const [at, text] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
+      bytes.set(new TextEncoder().encode(text), at);
+    }
+    v.setUint32(4, bytes.length - 8, true);
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true);
+    v.setUint32(28, 2 * rate, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    v.setUint32(40, 2 * frames, true);
+    for (let i = 0; i < frames; i++) {
+      v.setInt16(44 + 2 * i, 16000 * Math.sin(i * 2 * Math.PI * ${tone} / rate), true);
+    }
+    const files = new DataTransfer();
+    files.items.add(new File([bytes], 'incoming.wav', { type: 'audio/wav' }));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change'));
+  })()`);
+  await page.until(`document.getElementById('told').textContent === 'PL-1 loaded incoming.wav.'`, 'the take is resident');
+  const range = `document.querySelector('#mirror [aria-label="Channel 2 fader"]')`;
+  await page.until(`${range}.valueAsNumber === 0`, 'the incoming fader starts closed');
+  await press(page, 'Play or pause deck');
+  await page.until(`(() => {
+    const [left, right] = ${levels};
+    return left.tone > 0.3 && right.tone < 0.05 && right.peak > ${SOUND} && ${PLAYING};
+  })()`, 'the closed deck reaches only the cue ear while GB-1 plays');
+  const setRange = (name, value) => page.eval(`(() => {
+    const control = document.querySelector('#mirror [aria-label="${name}"]');
+    control.value = ${value};
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const listens = (lo, hi) => `(${levels}).every((ear) => ear.tone > ${lo} && ear.tone < ${hi})`;
+  await setRange('Headphone mix', 0);
+  await setRange('Headphone mode', 1);
+  await page.until(listens(0.3, 0.41), 'full cue reaches both ears in Stereo');
+  await setRange('Headphone mix', 0.5);
+  await page.until(listens(0.13, 0.24), 'the centre gives cue half gain in both ears');
+  await page.until(`document.querySelector('[aria-label="Headphone mix"]')?.getAttribute('aria-valuetext') === '50% cue, 50% master'`,
+    'the Headphone Mix reports both proportions');
+  await setRange('Headphone mix', 1);
+  await page.until(`(${levels}).every((ear) => ear.tone < 0.05 && ear.peak > ${SOUND})`, 'full master excludes the closed deck in both ears');
+  await setRange('Headphone mode', 0);
+  await page.until(`(() => {
+    const [left, right] = ${levels};
+    return left.tone > 0.3 && right.tone < 0.05;
+  })()`, 'Mono Split overrides the mix balance');
+  await setRange('Headphone level', 0);
+  await page.until(`(${levels}).every((ear) => ear.peak < ${SILENCE}) && ${PLAYING}`, 'headphone level silences both ears without stopping GB-1');
+  await setRange('Headphone level', 0.75);
+  await press(page, 'Deck cue');
+  await page.until(`(${levels})[0].peak < ${SILENCE}`, 'cue parks the deck');
+  await press(page, 'Play or pause deck');
+  await setRange('Channel 2 fader', 1);
+  await page.until(`(${levels})[1].tone > 0.2 && ${PLAYING}`, 'the fader mixes PL-1 into the outgoing program');
+  await press(page, 'Channel 2 cue');
+  await page.until(`(() => {
+    const [left, right] = ${levels};
+    return left.peak < ${SILENCE} && right.tone > 0.2;
+  })()`, 'channel cue cuts only the monitor ear');
+  return 'Stereo cue, midpoint and master, independent level, split cue, and a live blend';
+}
+
 async function stop(page) {
   await page.key('Space', ' ');
   await page.until(STOPPED, 'Space stops');
@@ -593,6 +700,7 @@ try {
       await boot(page, url);
       return `before the reload: ${dropouts} dropouts, ${late} late events`;
     });
+    await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
   }
   await page.kept();
   if (page.errors.length) {

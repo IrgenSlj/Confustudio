@@ -6,6 +6,9 @@ use confu_graph::{Endpoint, Module, Patch};
 
 use crate::{Cue, Project, SampleRef, compile};
 
+/// The deck data address for a frame seek.
+pub const DECK_SEEK: u32 = confu_modules::deck::SEEK as u32;
+
 /// The mixer and deck have identities outside the groovebox's document.
 pub struct Blend {
     /// One graph and one engine clock.
@@ -21,21 +24,42 @@ impl Blend {
     /// The deck's playhead carries only while it has the same asset.
     pub fn carry(&self, next: &Self) -> Vec<(u32, u32)> {
         let mut carry = self.patch.carry(&next.patch);
-        carry.push((self.mixer, next.mixer));
-        if self.asset() == next.asset() {
-            carry.push((self.deck, next.deck));
-        }
-        carry.sort_unstable_by_key(|&(_, slot)| slot);
+        Self::carry_slots(
+            &self.patch,
+            &next.patch,
+            self.slots(),
+            next.slots(),
+            &mut carry,
+        );
         carry
     }
 
-    fn asset(&self) -> Option<&(u32, Vec<f64>)> {
-        self.patch
-            .modules
-            .iter()
-            .find(|module| module.slot == self.deck)?
-            .data
-            .first()
+    /// The deck and mixer slots, in that order.
+    pub fn slots(&self) -> [u32; 2] {
+        [self.deck, self.mixer]
+    }
+
+    /// Adds the two live set modules to a carry determined by song blocks.
+    pub fn carry_slots(
+        old: &Patch,
+        next: &Patch,
+        [old_deck, old_mixer]: [u32; 2],
+        [deck, mixer]: [u32; 2],
+        carry: &mut Vec<(u32, u32)>,
+    ) {
+        fn asset(patch: &Patch, deck: u32) -> Option<&(u32, Vec<f64>)> {
+            patch
+                .modules
+                .iter()
+                .find(|module| module.slot == deck)?
+                .data
+                .first()
+        }
+        carry.push((old_mixer, mixer));
+        if asset(old, old_deck) == asset(next, deck) {
+            carry.push((old_deck, deck));
+        }
+        carry.sort_unstable_by_key(|&(_, slot)| slot);
     }
 }
 

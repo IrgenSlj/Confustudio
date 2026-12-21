@@ -10,7 +10,14 @@ repository.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[bin]]
+name = "confu_take"
+path = "src/bin/confu_take.rs"
+test = false
+bench = false
+
 [dependencies]
+confu-assets.workspace = true
 confu-engine.workspace = true
 confu-modules.workspace = true
 confu-rt.workspace = true

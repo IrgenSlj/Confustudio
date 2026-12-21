@@ -208,6 +208,17 @@ inserted effects also need the B5 summing and
 monitoring delay contract. Streaming PCM and analysis of unknown grids
 are separate tasks: CONFU takes carry their own grid once SHARE writes it.
 
+In the browser's Setup view, choose **Load take** with GB-1 on channel 1
+and PL-1 on channel 2. Open a prepared mono or stereo WAV within the
+resident PCM limit. PL-1 loads paused, with channel 2's fader closed and
+its cue enabled. Play the deck to hear it in the left ear and raise its
+fader to mix it into the program heard in the right ear. Switch Headphone
+Mode to Stereo to hear the Cue–Master blend in both ears. The mix knob
+runs from full cue through equal gain for both sources at the centre to
+full master. Headphone Level works in either mode. Deck Cue parks
+the take at its start. The take stays in the current visit and recovery
+reloads it if the audio processor fails.
+
 The engine can already run the first two-source set on resident PCM. To
 audition it with the factory groove, run
 `cargo run -p confu-cli -- audition-blend TAKE.wav OUT-DIR`. The first bar

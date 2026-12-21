@@ -161,6 +161,8 @@ pub mod output {
     pub const MIRROR_FOCUS: u16 = 15;
     /// The window switches to full screen, or back: no body.
     pub const FULL_SCREEN: u16 = 16;
+    /// Open the prepared take chooser.
+    pub const CHOOSE_TAKE: u16 = 17;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -534,7 +536,7 @@ impl<'a> Fields<'a> {
 /// Writes a frame, the engine's messages and the mirror's records as
 /// records into `out`. The frame's texture changes go with it: the page
 /// applies them.
-pub fn write(mut frame: Frame, messages: &[Message], mirror: &[u8], out: &mut Vec<u8>) {
+pub fn write(mut frame: Frame, messages: &[Message], page: &[u8], out: &mut Vec<u8>) {
     out.clear();
     // In id order, so a frame's bytes depend on nothing but the frame.
     let mut set: Vec<_> = frame.textures.set.iter().collect();
@@ -648,7 +650,7 @@ pub fn write(mut frame: Frame, messages: &[Message], mirror: &[u8], out: &mut Ve
     if frame.full {
         record(out, output::FULL_SCREEN, |_| {});
     }
-    out.extend_from_slice(mirror);
+    out.extend_from_slice(page);
     record(out, output::FRAME, |b| {
         b.extend_from_slice(&frame.pixels_per_point.to_le_bytes());
         let wait = frame.again.map_or(f32::INFINITY, |ms| ms as f32);

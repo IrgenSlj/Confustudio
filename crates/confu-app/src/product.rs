@@ -126,6 +126,18 @@ impl Set {
         &self.decks[..usize::from(self.len)]
     }
 
+    /// The two-source blend has GB-1 on strip one and PL-1 on strip two.
+    pub(crate) fn blend_slots(&self) -> Option<[usize; 2]> {
+        match self.decks() {
+            [outgoing, incoming]
+                if outgoing.product == Product::Gb1 && incoming.product == Product::Pl1 =>
+            {
+                Some([usize::from(incoming.id), usize::from(DECKS + 1)])
+            }
+            _ => None,
+        }
+    }
+
     /// The mixer, a channel for each deck.
     pub fn mixer(&self) -> Product {
         Product::Mx1(self.len)

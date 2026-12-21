@@ -152,7 +152,8 @@ dispatch until profiling says otherwise.
 | Hub | union | all | all |
 
 The [studio plan](PRODUCTS.md#plan) exercises program, cue and capture
-on one engine clock first. The browser blend uses split monitoring.
+on one engine clock first. The browser blend offers stereo cue–master
+monitoring and mono split.
 Independent device outputs and live inputs follow in M10. Each product
 owns its session format because the song's musical clock does not fit
 decks or a radio schedule.

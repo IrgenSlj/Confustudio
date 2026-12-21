@@ -106,6 +106,7 @@
     "process d33d9e80f38194df",
     "process_block adb10d12343154fb",
     "process_buses 5244ea703861ce93",
+    "process_with_cue ea3d810b72992f73",
     "render_outputs e532f705f5031ebc"
   ],
   "crates/confu-engine/src/readout.rs": [

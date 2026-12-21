@@ -28,6 +28,7 @@
 </main>
 <div id="said" class="unseen" aria-live="polite"></div>
 <button type="button" id="retry-faces" hidden>Retry preview faces</button>
+<input id="take" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
 <footer hidden>
   <span id="state"></span>
   <span id="told"></span>
@@ -61,6 +62,25 @@ const tell = (text) => {
 };
 let audio;
 let midi;
+
+const takeInput = $('take');
+let loadingTake = false;
+takeInput.addEventListener('change', async () => {
+  const file = takeInput.files[0];
+  takeInput.value = '';
+  if (!file || loadingTake) return;
+  loadingTake = true;
+  try {
+    const { decodeTake } = await import('./take.js');
+    const bytes = await decodeTake(file);
+    await audio.prepareTake(bytes, () => ui.selectTake(bytes));
+    tell(`PL-1 loaded ${file.name}.`);
+  } catch (error) {
+    tell(`PL-1 could not load the take. ${error.message}`);
+  } finally {
+    loadingTake = false;
+  }
+});
 
 const missing = {
   'output-select': 'choosing the output',
@@ -100,6 +120,10 @@ else try {
   if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
   const song = await response.text();
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, songMode, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
+  ui.ontake = () => {
+    if (!audio) tell('Wait for the audio engine to start.');
+    else if (!loadingTake) takeInput.click();
+  };
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
   for (const id of ['state', 'told', 'press', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);

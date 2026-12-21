@@ -251,6 +251,11 @@ export class Audio {
       if (m.type === 'loaded') load?.resolve();
       else load?.reject(new Refused(text(m.bytes)));
       this.caughtUp();
+    } else if (m.type === 'take-ready' && m.id === this.uploading?.id) {
+      const upload = this.uploading;
+      this.uploading = undefined;
+      if (m.bytes) upload.reject(new Refused(text(m.bytes)));
+      else upload.resolve();
     } else if (m.type === 'overflow') {
       this.behind = true;
     } else if (m.type === 'warning') {
@@ -365,6 +370,27 @@ export class Audio {
     });
   }
 
+  /** Keeps one selected take for recovery. The caller can switch its
+   * patch only once these pages are resident in the current processor. */
+  async prepareTake(bytes, select) {
+    if (this.rebuilding) await this.rebuilding;
+    const node = this.node;
+    await this.sendTake(bytes);
+    if (this.node !== node) throw new Error('The audio restarted. Try loading the take again.');
+    select();
+    this.take = bytes;
+  }
+
+  sendTake(bytes) {
+    if (!this.node || this.uploading) throw new Error('The engine is busy loading audio.');
+    const id = this.nextLoad++;
+    const copy = bytes.slice().buffer;
+    return new Promise((resolve, reject) => {
+      this.node.port.postMessage({ type: 'take', id, bytes: copy }, [copy]);
+      this.uploading = { id, resolve, reject };
+    });
+  }
+
   /** Replaces the processor on the same context (D8): loads the page's
    * whole state and puts the transport back. One rebuild runs at a time;
    * a second request joins it. */
@@ -385,11 +411,14 @@ export class Audio {
     this.stopWatching();
     if (this.node) retire(this.node);
     this.node = undefined;
+    this.uploading?.reject(new Error('The audio restarted. Try loading the take again.'));
+    this.uploading = undefined;
     // The page's state holds what the loads in flight would have made.
     const superseded = [...this.loads.values()];
     this.loads.clear();
     try {
       await this.boot();
+      if (this.take) await this.sendTake(this.take);
       if (this.state) await this.send(this.state());
     } catch (error) {
       for (const load of superseded) load.reject(error);
@@ -474,6 +503,8 @@ export class Audio {
   close() {
     this.stopWatching();
     this.output.close();
+    this.uploading?.reject(new Error('The audio closed during the take upload.'));
+    this.uploading = undefined;
     if (this.node) retire(this.node);
     this.node = undefined;
   }

@@ -17,6 +17,7 @@ use confu_widgets::tokens::Tokens;
 
 use crate::view::Asks;
 
+mod blend;
 mod input;
 mod semantic;
 mod wheel;
@@ -67,6 +68,7 @@ pub struct Live {
     /// The knob that sets how heavy the wheel is.
     weight: Option<usize>,
     controls: Vec<semantic::Control>,
+    blend: blend::Bindings,
 }
 
 /// The wheel as drawn live, in app points.
@@ -268,6 +270,9 @@ pub fn live(
             match &**name {
                 PLAY => live.play = Some(i),
                 VINYL => live.vinyl = Some(i),
+                "cue" => live.blend.cue_key = Some(i),
+                "ch1_cue" => live.blend.channel_cue[0] = Some(i),
+                "ch2_cue" => live.blend.channel_cue[1] = Some(i),
                 _ => {}
             }
             live.lamps.push(lamp);
@@ -292,6 +297,11 @@ pub fn live(
                 shapes
             });
             let i = live.slides.len();
+            match &**name {
+                "ch2_fader" => live.blend.fader = Some(i),
+                "phones_mono" => live.blend.mode = Some(i),
+                _ => {}
+            }
             live.slides.push(Slide {
                 rect: rig.rect,
                 travel: rig.travel,
@@ -314,13 +324,16 @@ pub fn live(
                     .collect()
             };
             let i = live.knobs.len();
-            if **name == *WEIGHT {
-                live.weight = Some(i);
+            match &**name {
+                WEIGHT => live.weight = Some(i),
+                "phones_mixing" => live.blend.mix = Some(i),
+                "phones_level" => live.blend.level = Some(i),
+                _ => {}
             }
             live.knobs.push(Knob {
                 rect: dial.rect,
                 centre: dial.centre,
-                bipolar: dial.bipolar,
+                bipolar: dial.bipolar || &**name == "phones_mixing",
                 start: dial.start,
                 pointer: paint(&|i, _| dial.pointer.contains(&i)),
                 dots: ring(dial.dot),
@@ -729,6 +742,7 @@ enum Grip {
 pub struct State {
     slots: [Console; SLOTS],
     drawn: [bool; SLOTS],
+    blend: Option<[usize; 2]>,
 }
 
 impl State {
@@ -764,6 +778,8 @@ struct Console {
     /// Momentary keys activated by keyboard or assistive technology this frame.
     tapped: Vec<usize>,
     spin: wheel::Spin,
+    blend_ready: bool,
+    seek: bool,
     /// Where the controls stand, for fingers sent in screen points.
     corner: Vec2,
 }
@@ -786,6 +802,7 @@ pub fn show(
         return;
     };
     state.drawn[slot] = true;
+    let blend = state.blend.filter(|slots| slots.contains(&slot));
     let state = &mut state.slots[slot];
     state.corner = corner;
     state.live = Arc::clone(&live);
@@ -797,6 +814,9 @@ pub fn show(
     }
     if state.turns.len() != live.knobs.len() {
         state.turns = live.knobs.iter().map(|k| k.start).collect();
+    }
+    if let Some([incoming, _]) = blend {
+        state.ready_for_blend(slot == incoming);
     }
     state.tapped.clear();
     semantic::show(ui, tokens, &live, (slot, state));

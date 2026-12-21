@@ -28,7 +28,8 @@
 //! built (B2): the worklet's clock is too coarse to time a budget, and one
 //! module is the smallest step there is.
 //!
-//! `confu_create`, `confu_input`, `confu_load` and `confu_stage` allocate.
+//! `confu_create`, `confu_input`, `confu_load`, `confu_stage` and `confu_take`
+//! can allocate.
 //! The memory `confu_create` reserves holds the loads of any demo; one
 //! beyond it grows the memory, which detaches every view on it: the
 //! worklet makes its views again after those calls. Nothing else
@@ -36,7 +37,10 @@
 
 #![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
 
+mod take;
+
 pub use confu_engine::status;
+pub use take::confu_take;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};
 use confu_engine::load::{Load, Overload, Timed, Timing};
@@ -56,6 +60,7 @@ pub const RESERVE_SECONDS: f32 = 256.0;
 /// One engine and the buffers it shares with the worklet.
 pub struct Web {
     engine: Engine,
+    take: take::Take,
     stager: Stager,
     /// The load being built.
     staging: Option<Staging>,
@@ -65,6 +70,7 @@ pub struct Web {
     sample_rate: f32,
     /// One block per output channel the hello names.
     outputs: Vec<Vec<f32>>,
+    monitor: [Vec<f32>; 2],
     /// Frames the last [`confu_process`] rendered and no
     /// [`confu_timed`] has timed yet.
     untimed: usize,
@@ -102,8 +108,10 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         trash,
         collector,
         engine,
+        take: take::Take::default(),
         sample_rate,
         outputs: vec![vec![0.0; block]; channels],
+        monitor: [vec![0.0; block], vec![0.0; block]],
         untimed: 0,
         timing: Timing::default(),
         overload: Overload::default(),
@@ -279,8 +287,8 @@ pub unsafe extern "C" fn confu_apply(web: *mut Web, len: u32) -> u32 {
 }
 
 /// Renders `frames`, at most the block size, into the output buffers and
-/// returns how many it rendered. The metronome's click joins the program
-/// pair, after the peak is read.
+/// returns how many it rendered. The program peak is measured before
+/// the headphones replace device output and the metronome click joins.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
@@ -295,9 +303,16 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     };
     let n = (frames as usize).min(left.len());
     let (left, right) = (&mut left[..n], &mut right[..n]);
-    web.engine.process(left, right);
+    let [phones_l, phones_r] = &mut web.monitor;
+    let monitoring = web
+        .engine
+        .process_with_cue([left, right], [&mut phones_l[..n], &mut phones_r[..n]]);
     for (peak, side) in web.peak.iter_mut().zip([&*left, &*right]) {
         *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
+    }
+    if monitoring {
+        left.copy_from_slice(&phones_l[..n]);
+        right.copy_from_slice(&phones_r[..n]);
     }
     // The click plays beside the music: heard, never metered.
     let click = web.engine.click_buffer();

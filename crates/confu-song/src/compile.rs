@@ -7,6 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{mixer, seq};
+use confu_sdk::ModuleFactory;
 
 pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, Route, bypass_code, has_trails};
 
@@ -133,7 +134,10 @@ fn modulation(
 
 /// The registry descriptor a compiled module was made from.
 pub fn module_descriptor(module: &Module) -> &'static confu_sdk::ModuleDescriptor {
-    descriptor(module.kind).expect("compiled patches only use registered modules")
+    confu_modules::MODULES
+        .descriptor(module.kind)
+        .or_else(|| descriptor(module.kind))
+        .expect("compiled patches only use registered modules")
 }
 
 /// Param an instrument exposes to receive step accents as a lock.

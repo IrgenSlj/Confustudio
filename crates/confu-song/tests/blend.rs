@@ -154,3 +154,35 @@ fn set_the_deck_sleeps_at_eof_and_wakes_for_a_cue() {
     assert!(render(&mut engine)[1][0].iter().any(|&x| x > 0.05));
     assert_ne!(engine.activity(slot), Some(Activity::Asleep));
 }
+
+#[test]
+fn studio_blend_monitor_reads_program_and_cue_on_the_capture_clock() {
+    let project = Project::factory();
+    let cue = Cue::first(&project);
+    let (take, _) = asset();
+    let mut blend = compile_blend(&project, cue, &take).unwrap();
+    blend.patch.cue = Some((blend.mixer, "phones_l", "phones_r"));
+    let patch = Patch::from_json(&blend.patch.to_json(), &MODULES).unwrap();
+    let engine = || {
+        let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+        assert!(engine.install_sample(parse_key(&take.hash).unwrap(), asset().1));
+        assert!(engine.set_param_by_id(blend.deck as usize, "play", 1.0));
+        assert!(engine.set_param_by_id(blend.mixer as usize, "phones_level", 1.0));
+        engine.play();
+        engine
+    };
+    let mut monitor = engine();
+    let mut capture = engine();
+    let [[mut l, mut r], [mut cl, mut cr]] = [[[0.0; FRAMES]; 2]; 2];
+    assert!(monitor.process_with_cue([&mut l, &mut r], [&mut cl, &mut cr]));
+    let [program, cue, recording] = render(&mut capture);
+    assert_eq!([l, r], program);
+    assert_eq!(recording, program);
+    assert_eq!([cl, cr], cue);
+    assert!(cl.iter().any(|&value| value > 0.1));
+
+    let mut plain = Engine::new(&MODULES, RATE as f32, 128);
+    assert!(!plain.process_with_cue([&mut l, &mut r], [&mut cl, &mut cr]));
+    assert_eq!([l, r], [[0.0; FRAMES]; 2]);
+    assert_eq!([cl, cr], cue);
+}

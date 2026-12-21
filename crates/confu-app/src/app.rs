@@ -12,7 +12,7 @@
 use confu_engine::status::{PLAYING, Status};
 use confu_sdk::PPQ;
 use confu_session::{Actor, Clip, Clock, Effect, Input, Select, Session, SessionError, State};
-use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind, compile};
+use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind};
 use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
@@ -89,6 +89,7 @@ const BAR_TICKS: f64 = 4.0 * PPQ;
 
 mod action;
 mod apply;
+mod blend;
 mod fonts;
 mod gesture;
 mod scene;
@@ -134,6 +135,8 @@ pub struct App {
     out: Outbox,
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue)>,
+    prepared: Option<confu_song::SampleRef>,
+    choose_take: bool,
     /// egui's presses under way as of the last frame, each with its
     /// gesture, and those this frame's views reported.
     pressing: Vec<(u64, u64)>,
@@ -261,6 +264,8 @@ impl App {
             link: Link::default(),
             out: Outbox::default(),
             synced: None,
+            prepared: None,
+            choose_take: false,
             pressing: Vec::new(),
             pressed: Vec::new(),
             strokes: Vec::new(),
@@ -927,23 +932,6 @@ impl App {
         let index = (0..PAGE).find(|&n| seq::id(n) == focused)?;
         let step = self.session.selection().bar() * PAGE + index;
         (step < focus.length()).then_some(step)
-    }
-
-    /// Brings the engine to the session's song when it has moved on.
-    fn sync(&mut self) {
-        let track = self.session.selection().track();
-        self.link.select(track, &mut self.out);
-        self.link.click(self.settings.click, &mut self.out);
-        let now = (self.session.rev(), self.session.cue());
-        if self.synced == Some(now) {
-            return;
-        }
-        // A track the edit took away takes its mute and solo with it, at
-        // once.
-        self.silence(None);
-        let project = self.session.project();
-        self.link.sync(compile(project, now.1), &mut self.out);
-        self.synced = Some(now);
     }
 }
 

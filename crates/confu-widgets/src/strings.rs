@@ -55,6 +55,7 @@ strings! {
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";
     Tempo: "Tempo", "Beats per minute. Drag it, or tap it and type.";
+    LoadTake: "Load take", "Open a prepared mono or stereo WAV on PL-1.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";
 
@@ -568,6 +569,8 @@ strings! {
     MicMode: "Microphone mode";
     PhonesMode: "Headphone mode";
     PhonesMix: "Headphone mix";
+    PhonesCuePercent: "{}% cue";
+    PhonesMasterPercent: "{}% master";
     PhonesLevel: "Headphone level";
     PhonesLarge: "6.3 mm headphone jack";
     PhonesSmall: "3.5 mm headphone jack";

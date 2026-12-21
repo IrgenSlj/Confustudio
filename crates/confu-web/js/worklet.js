@@ -6,6 +6,8 @@
 //   {type: 'edit', bytes, key?, ticket}   control records (one transaction)
 //   {type: 'load', bytes, id}             patch JSON as UTF-8, built a module
 //                                         a block; what follows it waits
+//   {type: 'take', bytes, id}             key and canonical PCM, staged
+//                                         beside the running edit queue
 //   {type: 'underrun', count}             the device played without audio
 //   {type: 'recycle', buffer}             a status buffer back to the pool
 //   {type: 'close'}                       the page is done with it: it
@@ -14,6 +16,7 @@
 //   {type: 'hello', bytes}                once, after boot (F5)
 //   {type: 'loaded', id}                  the load is in place
 //   {type: 'rejected', id, bytes}         its reason, as UTF-8
+//   {type: 'take-ready', id, bytes?}      resident, or a UTF-8 refusal
 //   {type: 'drained', ticket, at}         every edit up to it was applied;
 //                                         `at` is the context frame they
 //                                         sound from
@@ -32,6 +35,8 @@ const FADE_FRAMES = 64;
 /** Transactions and bytes applied per block; the rest waits a block. */
 const BLOCK_EDITS = 16;
 const BLOCK_BYTES = 12 * 1024;
+const TAKE_HEADER_BYTES = 48;
+const TAKE_PAGE_BYTES = 32 * 1024;
 /** The edit backlog the worklet holds before dropping edits. Previews
  * (edits with a key) stop short of it so commits and releases still fit.
  * Loads always queue: the host bounds them. */
@@ -117,6 +122,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
       // A processor runs until it says it is done, connected or not. Its
       // instance and memory go with it; one that trapped is not called.
       this.web = 0;
+    } else if (m.type === 'take') {
+      this.take = { id: m.id, bytes: new Uint8Array(m.bytes), at: 0 };
+      this.x.confu_input(this.web, TAKE_PAGE_BYTES);
+      this.views();
     } else if (m.type === 'edit' || m.type === 'load') {
       this.enqueue(m);
     } else if (m.type === 'underrun') {
@@ -208,6 +217,24 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
+  /** Pays for one page per callback while the previous take still plays. */
+  upload() {
+    const take = this.take;
+    if (!take) return;
+    const begin = take.at === 0;
+    const end = Math.min(take.at + (begin ? TAKE_HEADER_BYTES : TAKE_PAGE_BYTES), take.bytes.length);
+    const len = this.put(take.bytes.subarray(take.at, end));
+    const why = this.x.confu_take(this.web, len, Number(begin));
+    this.views();
+    if (why || len === 0) {
+      this.take = undefined;
+      const bytes = why ? this.bytes(this.x.confu_error(this.web), why) : undefined;
+      this.port.postMessage({ type: 'take-ready', id: take.id, bytes });
+    } else {
+      take.at = end;
+    }
+  }
+
   process(_inputs, outputs) {
     if (!this.web) return false;
     const start = now();
@@ -222,6 +249,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.report();
     for (let offset = 0; offset < frames; offset += this.block) {
       try {
+        if (!offset) this.upload();
         this.apply(offset);
         this.render(out, offset, Math.min(frames - offset, this.block));
       } catch (error) {

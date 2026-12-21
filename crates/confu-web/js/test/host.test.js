@@ -521,6 +521,35 @@ for (const playing of [false, true]) {
   });
 }
 
+test('studio.blend-controls: a processor replacement restores the selected take before loading the deck', async (t) => {
+  const { context, audio } = await start(t);
+  const frames = 16_384;
+  const bytes = new Uint8Array(48 + 4 * frames);
+  const view = new DataView(bytes.buffer);
+  bytes.fill(0x55, 0, 32);
+  bytes.set(new TextEncoder().encode('CFP1'), 32);
+  [48_000, 1, frames].forEach((value, i) => view.setUint32(36 + 4 * i, value, true));
+  for (let i = 0; i < frames; i++) view.setFloat32(48 + 4 * i, 0.25, true);
+  const deck = {
+    tempo: 120,
+    modules: [{ slot: 0, type: 'confu.deck', params: { play: 1 }, data: [[0, ...Array(16).fill(0x5555)]] }],
+    cables: [],
+    output: [0, 'l', 'r'],
+    assets: { ['55'.repeat(32)]: bytes.length - 32 },
+  };
+  const broken = bytes.slice(0, 48);
+  await assert.rejects(until(context, audio.prepareTake(broken, () => assert.fail('an incomplete take was selected'))),
+    /Incomplete sample/);
+  await until(context, audio.prepareTake(bytes, () => { audio.state = () => JSON.stringify(deck); }));
+  await until(context, audio.load(audio.state()));
+  await run(context, 0.03);
+  assert.equal(context.lastBlock[0].at(-1), 0.25);
+  trap(audio);
+  assert.equal(await until(context, rebuilt(audio)), 'the audio processor failed');
+  await run(context, 0.03);
+  assert.equal(context.lastBlock[0].at(-1), 0.25);
+});
+
 test('pattern.D8: an injected failure recovers within one second', async (t) => {
   const { context, audio } = await start(t);
   await play(context, audio);

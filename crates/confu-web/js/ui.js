@@ -12,7 +12,7 @@ export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 }
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
-  MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16,
+  MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -358,6 +358,15 @@ export class Module {
     return this.output(this.x.ui_frame(this.ui, records.length, seconds));
   }
 
+  selectTake(bytes) {
+    const reference = new Uint8Array(36);
+    reference.set(bytes.subarray(0, 32));
+    new DataView(reference.buffer).setUint32(32, bytes.length - 32, true);
+    this.input(reference);
+    const why = this.x.ui_select_take(this.ui, reference.length);
+    if (why) throw new Error(this.text(why));
+  }
+
   /** The song as the engine was last sent it, as patch JSON for a new
    * engine. */
   patch() {
@@ -544,6 +553,11 @@ export class Interface {
     this.request();
   }
 
+  selectTake(bytes) {
+    this.module.selectTake(bytes);
+    this.request();
+  }
+
   /** The song as patch JSON, for a new engine. */
   patch() {
     return this.module.patch();
@@ -588,6 +602,7 @@ export class Interface {
         case OUT.MIRROR_FOCUS: this.mirror?.record(kind, v, at, size); break;
         // The frame runs in the release's own handler, which lets the page
         // switch.
+        case OUT.CHOOSE_TAKE: this.ontake?.(); break;
         case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

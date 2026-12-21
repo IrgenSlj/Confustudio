@@ -297,6 +297,10 @@ impl App {
             }
             Action::Fit => self.view(self.stage.refit()),
             Action::SwitchBench => self.switch_bench(),
+            Action::ChooseTake => {
+                self.choose_take = true;
+                true
+            }
             Action::Set(change) => self.change_set(change),
             Action::Area(area) => {
                 // A view picked on a narrow window shows: the drawer shuts.

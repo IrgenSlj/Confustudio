@@ -38,8 +38,8 @@ pub struct Ui {
     output: Vec<u8>,
     host: Vec<Host>,
     mirror: Mirror,
-    /// The mirror's records for the frame being written.
-    mirrored: Vec<u8>,
+    /// Page actions and mirror updates for the frame being written.
+    page_records: Vec<u8>,
 }
 
 /// An interface with no song. Allocates.
@@ -52,7 +52,7 @@ pub extern "C" fn ui_create() -> *mut Ui {
         output: Vec::new(),
         host: Vec::new(),
         mirror: Mirror::default(),
-        mirrored: Vec::new(),
+        page_records: Vec::new(),
     }))
 }
 
@@ -211,19 +211,57 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         }
     }
     let mut frame = app.frame(input);
-    ui.mirrored.clear();
+    ui.page_records.clear();
     if let Some(update) = frame.platform.accesskit_update.take()
         && let Some(due) = ui.mirror.write(
             &update,
             seconds * 1000.0,
             ui.page.pixels(),
-            &mut ui.mirrored,
+            &mut ui.page_records,
         )
     {
         frame.again = Some(frame.again.map_or(due, |ms| ms.min(due)));
     }
-    wire::write(frame, &app.messages(), &ui.mirrored, &mut ui.output);
+    if app.chooses_take() {
+        wire::record(&mut ui.page_records, wire::output::CHOOSE_TAKE, |_| {});
+    }
+    wire::write(frame, &app.messages(), &ui.page_records, &mut ui.output);
     u32::try_from(ui.output.len()).unwrap_or(0)
+}
+
+/// Selects a resident take using its key and canonical byte length.
+/// Returns zero on success or the reason's length at `ui_output`.
+///
+/// # Safety
+/// `ui` comes from `ui_create` and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_select_take(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let result = (|| {
+        let bytes = ui
+            .input
+            .get(..len as usize)
+            .ok_or("Missing take reference.")?;
+        let (key, size) = bytes.split_at_checked(32).ok_or("Missing take key.")?;
+        let size: [u8; 4] = size.try_into().map_err(|_| "Missing take size.")?;
+        let take = confu_song::SampleRef {
+            hash: key.iter().map(|b| format!("{b:02x}")).collect(),
+            bytes: u32::from_le_bytes(size) as usize,
+            name: String::new(),
+        };
+        ui.app
+            .as_mut()
+            .ok_or("Open a song first.")?
+            .select_take(take)
+    })();
+    if let Err(why) = result {
+        ui.output = why.into_bytes();
+        return ui.output.len() as u32;
+    }
+    0
 }
 
 /// The output of the last [`ui_frame`], or why [`ui_open`] refused.

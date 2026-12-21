@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// A module the site serves: import-free, so its caller instantiates it
 /// with `{}`, and exporting exactly what that caller uses.
 struct Wasm {
-    package: &'static str,
+    file: &'static str,
     caller: &'static str,
     /// What the caller calls, plus the memory it reads.
     exports: &'static [&'static str],
@@ -17,21 +17,15 @@ struct Wasm {
     size: &'static str,
 }
 
-impl Wasm {
-    fn file(&self) -> String {
-        format!("{}.wasm", self.package.replace('-', "_"))
-    }
-}
-
 const ENGINE: Wasm = Wasm {
-    package: "confu-web",
+    file: "confu_web.wasm",
     caller: "the worklet",
     exports: ENGINE_EXPORTS,
     size: "crates/confu-web/wasm-size.txt",
 };
 
 const INTERFACE: Wasm = Wasm {
-    package: "confu-app",
+    file: "confu_app.wasm",
     caller: "the page",
     exports: &[
         "memory",
@@ -46,11 +40,19 @@ const INTERFACE: Wasm = Wasm {
         "ui_output",
         "ui_resync",
         "ui_patch",
+        "ui_select_take",
     ],
     size: "crates/confu-app/wasm-size.txt",
 };
 
-const MODULES: [&Wasm; 2] = [&ENGINE, &INTERFACE];
+const TAKE: Wasm = Wasm {
+    file: "confu_take.wasm",
+    caller: "the prepared take importer",
+    exports: &["memory", "take_input", "take_decode", "take_output"],
+    size: "crates/confu-web/take-wasm-size.txt",
+};
+
+const MODULES: [&Wasm; 3] = [&ENGINE, &INTERFACE, &TAKE];
 
 const ENGINE_EXPORTS: &[&str] = &[
     "memory",
@@ -59,6 +61,7 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_hello",
     "confu_input",
     "confu_load",
+    "confu_take",
     "confu_stage",
     "confu_error",
     "confu_apply",
@@ -99,15 +102,14 @@ fn weigh() -> Result {
     build(false)?;
     let fonts = crate::size::fonts(&root.join("assets/fonts"))?;
     for m in MODULES {
-        crate::size::report(&m.file(), &read(&built(&root, m))?, &fonts)?;
+        crate::size::report(m.file, &read(&built(&root, m))?, &fonts)?;
     }
     Ok(())
 }
 
 /// Where the linker leaves `m`, with its function names.
 fn built(root: &Path, m: &Wasm) -> PathBuf {
-    root.join("target/wasm32-unknown-unknown/web")
-        .join(m.file())
+    root.join("target/wasm32-unknown-unknown/web").join(m.file)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
@@ -146,11 +148,20 @@ const BOARDS: [&str; 6] = [
 fn build(record: bool) -> Result<PathBuf> {
     let root = root();
     let flags = link_flags();
-    let mut args = vec!["build", "--locked", "--config", &flags];
-    for m in MODULES {
-        args.extend(["-p", m.package]);
-    }
-    args.extend(["--target", "wasm32-unknown-unknown", "--profile", "web"]);
+    let args = [
+        "build",
+        "--locked",
+        "--config",
+        &flags,
+        "-p",
+        "confu-web",
+        "-p",
+        "confu-app",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--profile",
+        "web",
+    ];
     run(&root, "cargo", &args)?;
     let site = root.join("target/site/next");
     std::fs::create_dir_all(&site).map_err(|e| format!("{}: {e}", site.display()))?;
@@ -159,8 +170,8 @@ fn build(record: bool) -> Result<PathBuf> {
         let bytes = Module::parse(&built)?.served(&built);
         audit(m, &bytes)?;
         size(&root, m, bytes.len(), record)?;
-        write(&site.join(m.file()), &bytes)?;
-        println!("web: {} is {} bytes", m.file(), bytes.len());
+        write(&site.join(m.file), &bytes)?;
+        println!("web: {} is {} bytes", m.file, bytes.len());
     }
     // The board-drawn faces, which the page hands the interface once it runs.
     let boards = site.join("boards");
@@ -177,6 +188,7 @@ fn build(record: bool) -> Result<PathBuf> {
         "output.js",
         "worklet.js",
         "ui.js",
+        "take.js",
         "mirror.js",
         "stopwatch.js",
     ] {
@@ -364,7 +376,7 @@ fn size(root: &Path, m: &Wasm, len: usize, record: bool) -> Result {
         return Err(format!(
             "{} is {len} bytes, {:.1}% over the recorded {recorded}: \
              shrink it, or record the growth with `cargo xtask web --record`",
-            m.file(),
+            m.file,
             (len as f64 / recorded as f64 - 1.0) * 100.0
         ));
     }
@@ -378,9 +390,7 @@ fn audit(m: &Wasm, bytes: &[u8]) -> Result {
     if module.imports > 0 {
         return Err(format!(
             "{} imports {} items; {} instantiates it with nothing",
-            m.file(),
-            module.imports,
-            m.caller
+            m.file, module.imports, m.caller
         ));
     }
     let missing: Vec<_> = m
@@ -396,8 +406,7 @@ fn audit(m: &Wasm, bytes: &[u8]) -> Result {
     if !missing.is_empty() || !extra.is_empty() {
         return Err(format!(
             "{} exports differ from {}'s calls: missing {missing:?}, unexpected {extra:?}",
-            m.file(),
-            m.caller
+            m.file, m.caller
         ));
     }
     Ok(())

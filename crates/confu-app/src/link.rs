@@ -21,7 +21,10 @@ use std::collections::BTreeSet;
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
 use confu_sdk::Expr;
 use confu_session::Effect;
-use confu_song::{BlockId, EngineOp, Patch, carried_changes, changes, descriptor};
+use confu_song::blend::Blend;
+use confu_song::{
+    BlockId, EngineOp, Patch, carried_changes, changes, descriptor, module_descriptor,
+};
 
 use crate::play::{Live, Shape};
 
@@ -145,6 +148,7 @@ enum Told {
 #[derive(Debug)]
 pub struct Link {
     held: Option<Patch>,
+    blend: Option<[u32; 2]>,
     /// The sequencers the engine holds silent, by block.
     silent: BTreeSet<BlockId>,
     told: Told,
@@ -159,6 +163,7 @@ impl Default for Link {
     fn default() -> Self {
         Self {
             held: None,
+            blend: None,
             silent: BTreeSet::new(),
             told: Told::Stopped(Some(0.0)),
             selected: None,
@@ -172,18 +177,61 @@ impl Link {
     /// after it, a value change sends records, and a graph change a live
     /// patch and then the records that move the carried modules' values.
     pub fn sync(&mut self, next: Patch, out: &mut Outbox) {
+        self.sync_patch(next, None, out);
+    }
+
+    pub(crate) fn sync_blend(&mut self, blend: Blend, out: &mut Outbox) {
+        let slots = blend.slots();
+        self.sync_patch(blend.patch, Some(slots), out);
+    }
+
+    fn sync_patch(&mut self, next: Patch, blend: Option<[u32; 2]>, out: &mut Outbox) {
         // A sequencer the song lost has no mute to keep.
         self.silent.retain(|seq| next.slots.contains_key(seq));
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
             Some(held) if held.same_graph(&next) => out.ops(&changes(&held, &next)),
             Some(held) => {
-                let carry = held.carry(&next);
+                let mut carry = held.carry(&next);
+                if let (Some(old), Some(new)) = (self.blend, blend) {
+                    Blend::carry_slots(&held, &next, old, new, &mut carry);
+                }
                 out.load(self.performed(&next).to_live_value(&carry).to_string());
                 out.ops(&carried_changes(&held, &next, &carry));
             }
         }
         self.held = Some(next);
+        self.blend = blend;
+    }
+
+    pub(crate) fn blend_slots(&self) -> Option<[u32; 2]> {
+        self.blend
+    }
+
+    pub(crate) fn live_param(&mut self, slot: u32, id: &str, value: f64, out: &mut Outbox) {
+        let Some(patch) = &mut self.held else {
+            return;
+        };
+        let module = &mut patch.modules[slot as usize];
+        if module.params.get(id) != Some(&value) {
+            let index = module_descriptor(module)
+                .param_index(id)
+                .expect("a blend control missing from its module");
+            module.params.insert(id.to_owned(), value);
+            out.ops(&[EngineOp::Param {
+                slot,
+                index: index as u32,
+                value,
+            }]);
+        }
+    }
+
+    pub(crate) fn seek_deck(&self, out: &mut Outbox) {
+        if let Some([slot, _]) = self.blend {
+            out.records(|encoder| {
+                encoder.write_data(wire(slot), confu_song::blend::DECK_SEEK, &[0.0]);
+            });
+        }
     }
 
     /// Sends what the transport decided, with the engine's playhead at the
@@ -308,6 +356,7 @@ impl Link {
     /// for a new engine or a song opened.
     pub fn reset(&mut self) {
         self.held = None;
+        self.blend = None;
         self.forget();
     }
 
