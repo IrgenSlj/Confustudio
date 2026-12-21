@@ -1,0 +1,80 @@
+name: repeat
+
+# Runs the tests many times to find flaky tests: tests that fail in some runs
+# and pass in others. Started by hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many times to run the tests
+        default: "10"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The legacy-final tag, for the rows that read the old version.
+          fetch-depth: 0
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Run the tests many times
+        env:
+          RUNS: ${{ inputs.runs }}
+        # The log keeps every line: a test binary that crashes prints no
+        # FAILED line.
+        run: |
+          [[ "$RUNS" =~ ^[0-9]+$ ]] || { echo "runs must be a number"; exit 1; }
+          cargo test --workspace --locked --no-run -q
+          : > failed.txt
+          for i in $(seq "$RUNS"); do
+            cargo test --workspace --locked --no-fail-fast 2>&1 | tee /dev/stderr | grep -E '^test .* \.\.\. FAILED$' >> failed.txt || true
+          done
+          {
+            echo "Runs: $RUNS. Each line: how many runs failed, then the test."
+            echo "Fewer than $RUNS failures means the test is flaky."
+            echo '```'
+            sort failed.txt | uniq -c | sort -rn
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The legacy-final tag, for the rows that read the old version.
+          fetch-depth: 0
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Run the browser journeys many times
+        env:
+          RUNS: ${{ inputs.runs }}
+          CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
+          CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}
+        run: |
+          [[ "$RUNS" =~ ^[0-9]+$ ]] || { echo "runs must be a number"; exit 1; }
+          : > failed.txt
+          bad=0
+          for i in $(seq "$RUNS"); do
+            cargo xtask ledger verify debug > "run-$i.txt" 2>&1 || bad=$((bad + 1))
+            cat "run-$i.txt"
+            grep -E '^not ok - ' "run-$i.txt" | sed -E 's/^(not ok - [^:]*: [^:]*):.*/\1/' >> failed.txt || true
+          done
+          {
+            echo "Runs: $RUNS. Runs that failed: $bad. Each line: how many runs failed, then the journey."
+            echo '```'
+            sort failed.txt | uniq -c | sort -rn
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
