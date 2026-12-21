@@ -2,7 +2,8 @@ name: Release
 
 # The dependency graph, and the ledger rows built in release. Their own
 # workflow, so the deploy (pages.yml, which waits on CI) never waits on the
-# release builds. Advice on a push (the shared CI rule).
+# release builds. Red here means: fix it when you next touch that code.
+# Only CI must be green.
 
 on:
   push:
@@ -11,6 +12,9 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * *"
+
+permissions:
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -23,9 +27,8 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
-    continue-on-error: ${{ github.event_name == 'push' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The legacy-final tag: passing oracle rows rebuild the legacy CLI;
           # and the push's earlier commit.

@@ -3,8 +3,8 @@ name: Ledger
 # Reruns the checks of passing ledger rows built in debug: the browser
 # journeys and the row bookkeeping. Every Rust test already runs in CI
 # (`cargo xtask check`), so this has its own workflow and the deploy
-# (pages.yml, which waits on CI) never waits on it. Advice on a push
-# (the shared CI rule); the nightly run is strict.
+# (pages.yml, which waits on CI) never waits on it. Red here means: fix it
+# when you next touch that code. Only CI must be green.
 
 on:
   push:
@@ -14,6 +14,9 @@ on:
   # Nightly: every passing row, as a push reruns only those it reaches.
   schedule:
     - cron: "17 3 * * *"
+
+permissions:
+  contents: read
 
 concurrency:
   group: ledger-${{ github.ref }}
@@ -28,9 +31,8 @@ env:
 jobs:
   ledger:
     runs-on: ubuntu-latest
-    continue-on-error: ${{ github.event_name == 'push' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The push's earlier commit, to see what it changed.
           fetch-depth: 0

@@ -1,16 +1,17 @@
 name: Phone
 
 # The journeys in the engine every phone browser uses, which only a macOS
-# runner has. Their own workflow, so the deploy (pages.yml, which waits on
-# CI) never queues behind a macOS runner. Advice on a push (the shared CI rule).
+# runner has. Nightly and by hand, never on a push: macOS runners queue,
+# and a queue is not a failure. Red here means: fix it when you next touch
+# that code. Only CI must be green.
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * *"
+
+permissions:
+  contents: read
 
 concurrency:
   group: phone-${{ github.ref }}
@@ -18,18 +19,15 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  SINCE: ${{ github.event_name == 'push' && format('--since {0}', github.event.before) || '' }}
 
 jobs:
   phone:
     runs-on: macos-latest
-    # Phones and release builds advise on a push (the shared CI rule).
-    continue-on-error: ${{ github.event_name == 'push' }}
     env:
       # The WebDriver of macOS's own browser.
       CONFU_DRIVER: ${{ vars.CONFU_DRIVER }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Install the pinned toolchain (rust-toolchain.toml)
@@ -41,4 +39,4 @@ jobs:
       - name: Let the browser's driver control it
         run: sudo "$CONFU_DRIVER" --enable
       - name: Rerun the checks of passing ledger rows in the phone engine
-        run: cargo xtask ledger verify phone $SINCE
+        run: cargo xtask ledger verify phone
