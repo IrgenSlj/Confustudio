@@ -9,6 +9,14 @@ One module, four channels in its descriptor. The 1-, 2- and 3-channel
 faces drive the first channels and leave the rest unconnected, which
 rests and costs nothing; the 1-channel face also holds assign at THRU.
 
+Every strip takes a stereo pair. Its source can be the GB-1 master bus
+after master processing, a PL-1 stereo output, another graph source, or
+a stereo pair from the host's [logical inputs](PLATFORM.md#audio-and-midi-io).
+The set patch chooses the source. In the first blend, GB-1 feeds the
+mixer before final output protection, and the set limiter protects the
+combined program. The host input route is tracked in
+`audio-host.device-cue-and-inputs`.
+
 ## Channel (×4)
 
 ```
@@ -82,7 +90,8 @@ monotony and the cut width.
 | --- | --- |
 | master | program, after the limiter; also recorded |
 | booth | the booth feed, after its limiter |
-| cue | the phones mix |
+| cue | the stereo cue bus for the host, before headphone mixing and level |
+| phones | the monitor mix after stereo or mono-split routing and level |
 | send | the slot's send, for an external effect |
 
 ## The rack

@@ -1,7 +1,7 @@
 {
   "descriptors": {
-    "sha256": "8e0620d4bd93c44fe3b6dcbffbf074cf9098f9f56140a193de6540a4fee0782c",
-    "reason": "Adds the confu.clubmixer and confu.deck descriptors for the first blend. 2026-12-17: confu.seq version 8: the owner sets the bank to 64 patterns, so its pattern param spans max 63 in 64 steps where it spanned 128; no other descriptor changed. Before, version 7 (C11) widened it from 16 to 128"
+    "sha256": "379253fb19c85c2310f8c21c0b7dbf611e5f774cb89157dee4cbd7f450020bc5",
+    "reason": "MX-1 core extends confu.clubmixer to version 2 with channel isolator, filter and mute, fader laws, microphone, program, booth and headphone controls. Its existing parameter and port IDs and order are preserved. This follows the first blend descriptors for MX-1 and PL-1 and the 64-pattern bank on confu.seq version 8."
   },
   "render/beat@44100": {
     "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",

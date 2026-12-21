@@ -117,6 +117,32 @@ impl Coefs {
     }
 }
 
+/// The filter's low-pass corner at full left, and high-pass corner at full right.
+pub const FILTER_LOW_HZ: f32 = 80.0;
+/// See [`FILTER_LOW_HZ`].
+pub const FILTER_HIGH_HZ: f32 = 8_000.0;
+/// The filter's quality: a slight lift at the corner, like a DJ filter.
+pub const FILTER_Q: f32 = 1.0;
+/// Half-width of the filter knob's off zone around the centre, so a knob
+/// dragged back by hand switches the filter off.
+pub const FILTER_DEAD: f32 = 0.03;
+
+/// The DJ filter sweep: low-pass left, high-pass right, bypass at centre.
+pub fn sweep(position: f32, sample_rate: f32) -> Coefs {
+    let raw = position.clamp(-1.0, 1.0);
+    // The sweep starts at the edge of the off zone, so it is continuous.
+    let f = raw.signum() * ((raw.abs() - FILTER_DEAD).max(0.0) / (1.0 - FILTER_DEAD));
+    if f < 0.0 {
+        let hz = 20_000.0 * math::pow(FILTER_LOW_HZ / 20_000.0, -f);
+        Coefs::new(Shape::LowPass, hz, FILTER_Q, 0.0, sample_rate)
+    } else if f > 0.0 {
+        let hz = 20.0 * math::pow(FILTER_HIGH_HZ / 20.0, f);
+        Coefs::new(Shape::HighPass, hz, FILTER_Q, 0.0, sample_rate)
+    } else {
+        Coefs::FLAT
+    }
+}
+
 /// One band's filter state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Band {
