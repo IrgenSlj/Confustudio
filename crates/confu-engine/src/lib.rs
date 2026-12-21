@@ -105,6 +105,8 @@ struct Slot {
     host_events: Box<EventQueue>,
     /// Peak of the first two outputs since the meters were last read.
     peak: [f32; 2],
+    /// The module's own channels, those it meters ([`Module::channel_meter`]).
+    channels: Box<[Channel]>,
     /// Lanes and LFOs on this slot's params (see [`modulation`]).
     modulation: Vec<Live>,
     /// Tick of the last note-on this slot received, for note-retriggered LFOs.
@@ -128,6 +130,15 @@ struct Slot {
     activity: Activity,
     /// The overload step last applied to the module (`None`: not yet).
     step: Option<Step>,
+}
+
+/// How loud one of a module's own channels was.
+#[derive(Clone, Copy, Debug, Default)]
+struct Channel {
+    /// Its peak since the levels were last taken.
+    peak: f32,
+    /// How often one was taken at full scale ([`status::next_clip`]).
+    clips: u8,
 }
 
 /// What a slot did in the last block (B11).
@@ -640,6 +651,31 @@ impl Engine {
         self.slot_mut(slot)
             .map(|s| core::mem::take(&mut s.peak))
             .unwrap_or_default()
+    }
+
+    /// The peak of every module's own channels (mixer strips, returns,
+    /// groups) since the last call, then resets them. One that was silent
+    /// and has never clipped is left out, as are those past `out`'s room.
+    /// Does not allocate.
+    pub fn take_levels(&mut self, out: &mut status::Levels) {
+        out.clear();
+        for (slot, s) in self.slots.iter_mut().enumerate() {
+            let Some(s) = s else { continue };
+            for (channel, c) in s.channels.iter_mut().enumerate() {
+                let peak = core::mem::take(&mut c.peak);
+                if peak >= 1.0 {
+                    c.clips = status::next_clip(c.clips);
+                }
+                if peak > 0.0 || c.clips > 0 {
+                    out.push(status::Level {
+                        slot: slot as u16,
+                        channel: channel as u8,
+                        clips: c.clips,
+                        peak,
+                    });
+                }
+            }
+        }
     }
 
     /// Clears every module's state and jumps to current params unsmoothed

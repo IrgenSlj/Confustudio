@@ -19,7 +19,7 @@ const GAIN: usize = 0;
 const PAN: usize = 1;
 const MUTE: usize = 2;
 const SEND_A: usize = 3;
-use crate::mixer::SENDS;
+use crate::mixer::{Measure, SENDS};
 
 /// Frames per inner chunk: the fader gain and send source are staged here.
 const CHUNK: usize = 64;
@@ -243,6 +243,8 @@ fn targets(p: &[f32]) -> [f32; 3 + SENDS] {
 #[derive(Debug)]
 pub struct Group {
     gains: [OnePole; 3 + SENDS],
+    /// After the fader, over the last `process` (see `channel_meter`).
+    meter: [f32; 3],
 }
 
 impl Default for Group {
@@ -256,6 +258,7 @@ impl Group {
     pub fn new() -> Self {
         let mut g = Self {
             gains: [OnePole::new(0.0); 3 + SENDS],
+            meter: [0.0; 3],
         };
         g.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -284,7 +287,11 @@ impl Module for Group {
     }
 
     fn at_rest(&self) -> bool {
-        self.gains.iter().all(OnePole::settled)
+        self.meter == [0.0; 3] && self.gains.iter().all(OnePole::settled)
+    }
+
+    fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
+        (channel == 0).then_some(self.meter)
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
@@ -300,6 +307,7 @@ impl Module for Group {
         let [gl, gr, g] = fader else {
             unreachable!("three fader gains")
         };
+        let mut meter = [0.0; 3];
         let mut start = 0;
         while start < ctx.frames {
             let end = (start + CHUNK).min(ctx.frames);
@@ -310,6 +318,7 @@ impl Module for Group {
                 let (x, y) = (inp[0][i], inp[1][i]);
                 l[i] = x * gl.tick();
                 r[i] = y * gr.tick();
+                meter.measure(l[i], r[i]);
                 gain[j] = g.tick();
                 source[j] = (x + y) * 0.5;
             }
@@ -337,6 +346,8 @@ impl Module for Group {
             }
             start = end;
         }
+        meter[2] /= ctx.frames.max(1) as f32;
+        self.meter = meter;
     }
 }
 

@@ -43,5 +43,9 @@ jobs:
         run: cargo "+$NIGHTLY" miri setup --target "$CHIP"
       - name: The lock-free queues
         run: cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-rt
+      # One test is left out: it plays a hundred blocks, twelve minutes here,
+      # through calls the other tests make too.
       - name: The engine behind the worklet's calls
-        run: cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-web
+        run: >
+          cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-web --
+          --skip a_live_load_builds_only_its_new_modules

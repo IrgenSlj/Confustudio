@@ -876,6 +876,7 @@ pub fn channel_ports(channel: usize) -> Option<(&'static str, &'static str, &'st
 }
 
 mod process;
+pub(crate) use process::Measure;
 
 #[cfg(test)]
 mod tests;

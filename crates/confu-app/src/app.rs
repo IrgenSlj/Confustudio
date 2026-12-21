@@ -489,7 +489,7 @@ impl App {
         let rest = self.rests(now_ms, rolling);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         let fresh = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
-        let engine = fresh.filter(|_| self.settings.status);
+        let engine = fresh.filter(|_| self.settings.status || self.views.mixer.meters.sounds());
         if self.sheet == Some(Sheet::Stats) {
             self.stats.frame(now_ms);
         }
@@ -765,6 +765,7 @@ impl App {
             self.speaker.pulse(now_ms);
         }
         self.saver.heard(&self.session, &status, now_ms);
+        (self.views.mixer.meters).hear(self.session.project(), &status, now_ms);
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);
     }

@@ -11,6 +11,7 @@
 //! and solo keys are live, never an edit. Every finger is its own (TOUCH).
 
 mod draw;
+mod meters;
 
 use core::ops::Range;
 
@@ -19,6 +20,7 @@ use confu_session::Select;
 use confu_song::{BlockId, Project, Slot, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
+use confu_widgets::tokens::Rgba;
 use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 
 use crate::app::Action;
@@ -28,6 +30,7 @@ use crate::strip::{Rail, SLOP, SPACE, VISIBLE};
 use crate::view::{self, Asks};
 use crate::{keys, pedal};
 use draw::{Parts, Under};
+use meters::{Meters, Source};
 
 /// Where a strip's controls part, in points from its top: a finger takes
 /// each over the strip's whole width, whatever is drawn there. The last,
@@ -43,6 +46,8 @@ pub struct State {
     /// How far the rail of track keys is scrolled, in points: the strips
     /// go with it.
     pub scroll: f32,
+    /// What the strips' lights show.
+    pub meters: Meters,
     /// The keys and name screens last drawn, by their zones' owners, and
     /// what a tap on each asks for.
     zones: Vec<(u64, Vec<Action>)>,
@@ -145,6 +150,7 @@ impl Mode for State {
             scroll: Some(self.scroll),
             parts: &parts,
             presses: &self.presses,
+            meters: &self.meters,
             now: ui.input(|i| i.modifiers.shift),
             zones: Vec::new(),
         };
@@ -222,6 +228,7 @@ struct Desk<'a> {
     scroll: Option<f32>,
     parts: &'a Parts,
     presses: &'a [Press],
+    meters: &'a Meters,
     /// Whether a mute acts at once.
     now: bool,
     zones: Vec<(u64, Vec<Action>)>,
@@ -270,7 +277,9 @@ impl Desk<'_> {
                 }
                 self.silence(ui, (strip, rect), (*channel, name, tracks), asks);
                 if let Some(gain) = param("gain") {
-                    self.fader(ui, (strip, rect), (gain, name), asks);
+                    let from = Source::Channel(Slot::MIXER, *channel as u8);
+                    let lights = (from, light.unwrap_or(self.cx.tokens.colours.led));
+                    self.fader(ui, (strip, rect), (gain, name), lights, asks);
                 }
             }
             Kind::Apart(track, number, with) => {
@@ -291,17 +300,22 @@ impl Desk<'_> {
                 let short = Text::ReturnShort.with(&letter);
                 draw::screen(ui.painter(), &sheet, (&short, Under::Nothing), look.0);
                 let id = format!("return_{}", letter.to_lowercase());
-                if let Some(level) = param(project, project.topology().bus, &id) {
+                let bus = project.topology().bus;
+                if let Some(level) = param(project, bus, &id) {
                     let name = Text::SlReturn.with(&letter);
-                    self.fader(ui, (strip, rect), (level, &name), asks);
+                    let lights = (Source::Channel(bus, *send as u8), look.0.colours.led);
+                    self.fader(ui, (strip, rect), (level, &name), lights, asks);
                 }
             }
             Kind::Master => {
                 draw::dark(ui.painter(), rect, look.0);
                 let words = (Text::MasterShort.name(), Under::Nothing);
                 draw::screen(ui.painter(), &sheet, words, look.0);
+                self.clips(ui, (strip, rect), asks);
                 if let Some(gain) = param(project, project.topology().bus, "gain") {
-                    self.fader(ui, (strip, rect), (gain, Text::Master.name()), asks);
+                    let lights = (Source::Output, look.0.colours.led);
+                    let level = (gain, Text::Master.name());
+                    self.fader(ui, (strip, rect), level, lights, asks);
                 }
             }
         }
@@ -333,6 +347,22 @@ impl Desk<'_> {
             on: current.is_some(),
         };
         let does = vec![Action::Select(Select::Track(track.seq))];
+        let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);
+        if focused {
+            let screen = draw::Sheet::of(at.1).screen();
+            draw::ring(ui.painter(), screen, draw::SCREEN, self.cx.tokens);
+        }
+    }
+
+    /// The master's screen: a tap puts the clip lights out.
+    fn clips(&mut self, ui: &Ui, at: (&Strip<'_>, Rect), asks: &mut Asks) {
+        let key = Key {
+            id: Id::unique("mixer clips"),
+            name: Text::ClearClips.name().to_owned(),
+            tip: Some(Text::ClearClips),
+            on: self.meters.clipped(),
+        };
+        let does = vec![Action::ClearClips];
         let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);
         if focused {
             let screen = draw::Sheet::of(at.1).screen();
@@ -466,12 +496,14 @@ impl Desk<'_> {
         }
     }
 
-    /// The fader, its lights and its level.
+    /// The fader, its level, and its lights: what they listen to and their
+    /// colour.
     fn fader(
         &self,
         ui: &Ui,
         at: (&Strip<'_>, Rect),
         (param, name): (Param, &str),
+        (from, light): (Source, Rgba),
         asks: &mut Asks,
     ) {
         let project = self.cx.session.project();
@@ -487,6 +519,8 @@ impl Desk<'_> {
         let (tokens, painter) = (self.cx.tokens, ui.painter());
         let unity = draw::unity(param.descriptor);
         draw::slot(painter, &sheet, (unity, master), tokens);
+        let lights = self.meters.of(from, self.cx.engine.is_some());
+        draw::lights(painter, &sheet, (lights, light, master), tokens);
         let travel = param.travel(project) as f32;
         let held = r.is_pointer_button_down_on();
         let cap = draw::cap(ui, &sheet, (travel, master, held), self.parts);

@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (504 now)        |
+//! | 0      | `u16` length of the status in bytes (764 now)        |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -33,11 +33,21 @@
 //! | 488    | `f32` the longest callback so far, as a share of it  |
 //! | 492    | `u64` callbacks that took their whole budget or more |
 //! | 500    | `f32` the steady load: the render's mean over ~2 s   |
+//! | 504    | `u16` channels reported, at most [`LEVELS`]          |
+//! | 506    | `u8` clips of the output, as a channel's; `u8` zero  |
+//! | 508    | [`LEVELS`] × `u16` slot, `u8` channel, `u8` clips,   |
+//! |        | `f32` peak: how loud each mixer channel and return   |
+//! |        | was since the last report; the rest 0                |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
 //! everything the host does in one (edits, staging, collecting the output,
 //! the status), so the gap between the two is the host's own cost.
+//!
+//! A channel's peak is after its fader. One that has been silent since the
+//! last report and has never clipped is left out. Clips count reports that
+//! reached full scale, from 1 again after 255, as a page may skip a report:
+//! a count that changed is a new clip, and 0 is none since it was built.
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
@@ -45,11 +55,15 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = STEADY_AT + 4;
+pub const LEN: usize = LEVELS_AT + LEVELS * LEVEL_LEN;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
 pub const PLAYHEADS: usize = 64;
+
+/// Channels the status reports at most: sixteen of a mixer, its eight
+/// returns and four groups fit.
+pub const LEVELS: usize = 32;
 
 /// Where the playheads start, and the bytes of each.
 const HEADS_AT: usize = 100;
@@ -63,6 +77,12 @@ const CALLBACK_AT: usize = HITS_AT + PLAYHEADS * 2;
 
 /// Where the steady load is.
 const STEADY_AT: usize = CALLBACK_AT + 16;
+
+/// Where the count of levels, the output's clips and the levels are, and
+/// the bytes of each level.
+const COUNT_AT: usize = STEADY_AT + 4;
+const LEVELS_AT: usize = COUNT_AT + 4;
+const LEVEL_LEN: usize = 8;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -104,44 +124,73 @@ pub struct Playhead {
     pub hits: u16,
 }
 
-/// The sequencers' playheads, in slot order, as many as fit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Playheads {
-    len: usize,
-    heads: [Playhead; PLAYHEADS],
+/// How loud one channel of a module was: a mixer's strip, or a return.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Level {
+    /// The module's slot.
+    pub slot: u16,
+    /// The channel of the module (its `channel_meter`).
+    pub channel: u8,
+    /// The reports that reached full scale ([`next_clip`]).
+    pub clips: u8,
+    /// The larger side's peak after the fader, since the last report.
+    pub peak: f32,
 }
 
-impl Default for Playheads {
+/// The count of clips after one more: from 1 again after 255, so 0 is
+/// always none.
+#[must_use]
+pub fn next_clip(clips: u8) -> u8 {
+    clips.checked_add(1).unwrap_or(1)
+}
+
+/// The sequencers' playheads, in slot order, as many as fit.
+pub type Playheads = Few<Playhead, PLAYHEADS>;
+
+/// The channels' levels, in the order of slots, then channels, as many as
+/// fit.
+pub type Levels = Few<Level, LEVELS>;
+
+/// Up to `N` entries, kept in place: the audio thread fills it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Few<T, const N: usize> {
+    len: usize,
+    entries: [T; N],
+}
+
+impl<T: Copy + Default, const N: usize> Default for Few<T, N> {
     fn default() -> Self {
         Self {
             len: 0,
-            heads: [Playhead::default(); PLAYHEADS],
+            entries: [T::default(); N],
         }
     }
 }
 
-impl Playheads {
+impl<T: Copy, const N: usize> Few<T, N> {
     /// Forgets them all.
     pub fn clear(&mut self) {
         self.len = 0;
     }
 
-    /// Adds `head` after the others; `false` when there is no room.
-    pub fn push(&mut self, head: Playhead) -> bool {
-        let Some(at) = self.heads.get_mut(self.len) else {
+    /// Adds `entry` after the others; `false` when there is no room.
+    pub fn push(&mut self, entry: T) -> bool {
+        let Some(at) = self.entries.get_mut(self.len) else {
             return false;
         };
-        *at = head;
+        *at = entry;
         self.len += 1;
         true
     }
 
-    /// The playheads reported.
+    /// The entries reported.
     #[must_use]
-    pub fn as_slice(&self) -> &[Playhead] {
-        &self.heads[..self.len]
+    pub fn as_slice(&self) -> &[T] {
+        &self.entries[..self.len]
     }
+}
 
+impl Playheads {
     /// The playhead of the sequencer in `slot`, if it reported one.
     #[must_use]
     pub fn of(&self, slot: u16) -> Option<Playhead> {
@@ -181,6 +230,10 @@ pub struct Status {
     /// The steady load: the render's mean over about 2 s, which a spike
     /// barely moves.
     pub steady: f32,
+    /// The output's clips, counted as a channel's.
+    pub clips: u8,
+    /// How loud the mixer channels and the returns were.
+    pub levels: Levels,
 }
 
 impl Status {
@@ -228,6 +281,17 @@ impl Status {
         put(CALLBACK_AT + 4, &self.callback_worst.to_le_bytes());
         put(CALLBACK_AT + 8, &self.callback_over.to_le_bytes());
         put(STEADY_AT, &self.steady.to_le_bytes());
+        put(
+            COUNT_AT,
+            &(self.levels.as_slice().len() as u16).to_le_bytes(),
+        );
+        put(COUNT_AT + 2, &[self.clips]);
+        for (i, level) in self.levels.as_slice().iter().enumerate() {
+            let at = LEVELS_AT + i * LEVEL_LEN;
+            put(at, &level.slot.to_le_bytes());
+            put(at + 2, &[level.channel, level.clips]);
+            put(at + 4, &level.peak.to_le_bytes());
+        }
         b
     }
 
@@ -254,6 +318,17 @@ impl Status {
                 hits: u16::from_le_bytes([b[hits], b[hits + 1]]),
             });
         }
+        let mut levels = Levels::default();
+        let count = usize::from(u16::from_le_bytes([b[COUNT_AT], b[COUNT_AT + 1]]));
+        for i in 0..count.min(LEVELS) {
+            let at = LEVELS_AT + i * LEVEL_LEN;
+            levels.push(Level {
+                slot: u16::from_le_bytes([b[at], b[at + 1]]),
+                channel: b[at + 2],
+                clips: b[at + 3],
+                peak: f32_at(at + 4),
+            });
+        }
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -276,6 +351,8 @@ impl Status {
             callback_worst: f32_at(CALLBACK_AT + 4),
             callback_over: u64_at(CALLBACK_AT + 8),
             steady: f32_at(STEADY_AT),
+            clips: b[COUNT_AT + 2],
+            levels,
         })
     }
 }
@@ -308,7 +385,22 @@ mod tests {
             callback_worst: 1.5,
             callback_over: 10,
             steady: 0.25,
+            clips: 2,
+            levels: levels(&[(5, 3, 0, 0.5), (7, 1, 255, 1.5)]),
         }
+    }
+
+    fn levels(list: &[(u16, u8, u8, f32)]) -> Levels {
+        let mut levels = Levels::default();
+        for &(slot, channel, clips, peak) in list {
+            assert!(levels.push(Level {
+                slot,
+                channel,
+                clips,
+                peak,
+            }));
+        }
+        levels
     }
 
     fn heads(list: &[(u16, u8, u8, u16)]) -> Playheads {
@@ -371,6 +463,27 @@ mod tests {
         assert_eq!(Status::decode(&bytes), Some(status));
         heads.clear();
         assert!(heads.as_slice().is_empty());
+    }
+
+    #[test]
+    fn the_levels_keep_to_their_room_and_a_clip_is_never_none() {
+        let mut full = Levels::default();
+        for channel in 0..LEVELS as u8 {
+            assert!(full.push(Level {
+                channel,
+                ..Level::default()
+            }));
+        }
+        assert!(!full.push(Level::default()), "full");
+        let status = Status {
+            levels: full,
+            ..Status::default()
+        };
+        // A count past the room reads as many as fit.
+        let mut bytes = status.encode();
+        bytes[COUNT_AT] = 0xff;
+        assert_eq!(Status::decode(&bytes), Some(status));
+        assert_eq!([0, 1, 254, 255].map(next_clip), [1, 2, 255, 1]);
     }
 
     #[test]

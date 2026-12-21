@@ -324,6 +324,7 @@ strings! {
     PanOf: "{} pan";
     Kit: "Kit";
     ReturnShort: "RTN {}";
+    ClearClips: "Master output: clear the clip lights", "Clip lights stay on until you tap here or press play.";
     Master: "Master";
     MasterShort: "LR";
 

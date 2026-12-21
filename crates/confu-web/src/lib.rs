@@ -46,7 +46,7 @@ use confu_engine::counters::{HostCounters, LOAD_BINS};
 use confu_engine::load::{Load, Overload, Timed, Timing};
 use confu_engine::{Engine, Graph, Patch, Stager, Staging, hello, protocol};
 use confu_rt::trash::{self, Collector, Trash};
-use status::{Playheads, Status};
+use status::{Levels, Playheads, Status};
 
 /// The largest block a host may ask for.
 pub const MAX_BLOCK: u32 = 1 << 14;
@@ -88,6 +88,8 @@ pub struct Web {
     status: [u8; status::LEN],
     /// The largest output sample on each side since the last status.
     peak: [f32; 2],
+    /// Reports whose peak reached full scale ([`status::next_clip`]).
+    clips: u8,
 }
 
 /// An engine with no patch, for a device at `sample_rate` that asks for
@@ -123,6 +125,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         hello: [0; hello::LEN],
         status: [0; status::LEN],
         peak: [0.0; 2],
+        clips: 0,
     }))
 }
 
@@ -415,8 +418,8 @@ pub unsafe extern "C" fn confu_load_bins(web: *mut Web) -> *const u64 {
     unsafe { web.as_ref() }.map_or(core::ptr::null(), |web| web.host.load.bins().as_ptr())
 }
 
-/// The status now ([`status`]), [`status::LEN`] bytes; the output peak
-/// starts again from silence.
+/// The status now ([`status`]), [`status::LEN`] bytes; the output's and
+/// the channels' peaks start again from silence.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
@@ -426,6 +429,12 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
     let Some(web) = (unsafe { web.as_mut() }) else {
         return core::ptr::null();
     };
+    let mut levels = Levels::default();
+    web.engine.take_levels(&mut levels);
+    let peak = core::mem::take(&mut web.peak);
+    if peak[0].max(peak[1]) >= 1.0 {
+        web.clips = status::next_clip(web.clips);
+    }
     let e = &web.engine;
     let flags = if e.playing() { status::PLAYING } else { 0 }
         | if e.counting_in() {
@@ -441,7 +450,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         flags,
         counters: e.counters(),
         ticks: e.playhead(),
-        peak: core::mem::take(&mut web.peak),
+        peak,
         load: web.overload.load(),
         worst: host.load.worst(),
         xruns: host.xruns,
@@ -452,6 +461,8 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         callback_worst: host.callback.worst(),
         callback_over: host.callback.over(),
         steady: web.overload.steady(),
+        clips: web.clips,
+        levels,
     }
     .encode();
     web.status.as_ptr()

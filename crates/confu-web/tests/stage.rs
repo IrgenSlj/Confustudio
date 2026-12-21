@@ -170,3 +170,28 @@ fn the_click_is_heard_beside_the_music_and_never_metered() {
     let metered = f32::from_le_bytes(s[56..60].try_into().unwrap());
     assert_eq!(metered, 0.0, "the program is silent");
 }
+
+#[test]
+fn the_status_carries_the_channels_levels_and_starts_them_again() {
+    let host = Host::new();
+    assert_eq!(host.load(BEAT), 0);
+    host.stage();
+    host.play();
+    let read = || {
+        // SAFETY: a live engine; the status is `status::LEN` bytes.
+        let s =
+            unsafe { core::slice::from_raw_parts(confu_status(host.0), confu_web::status::LEN) };
+        confu_web::status::Status::decode(s).unwrap()
+    };
+    for _ in 0..4 {
+        host.block();
+    }
+    let kick = |s: &confu_web::status::Status| {
+        let mut all = s.levels.as_slice().iter();
+        all.find(|at| (at.slot, at.channel) == (8, 0))
+            .map(|at| at.peak)
+    };
+    let peak = kick(&read()).expect("the kick is on the mixer's first channel");
+    assert!(peak > 0.1, "it sounds: {peak}");
+    assert_eq!(kick(&read()), None, "no block since the last report");
+}

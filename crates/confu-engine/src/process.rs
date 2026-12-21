@@ -262,6 +262,7 @@ impl Engine {
                 connected_inputs,
                 events_out,
                 peak,
+                channels,
                 modulation,
                 note_tick,
                 stale_modulation,
@@ -400,6 +401,12 @@ impl Engine {
                         outputs: &mut out_refs[..n_out],
                     });
                     self.midi.take(module.as_mut(), piece.frame);
+                    // After each piece: a module's meters cover its last.
+                    for (c, channel) in channels.iter_mut().enumerate() {
+                        if let Some([l, r, _]) = module.channel_meter(c) {
+                            channel.peak = channel.peak.max(l).max(r);
+                        }
+                    }
                 }
                 events_out.shift_marked(start as u32);
                 if end >= n {

@@ -242,7 +242,7 @@ impl Module for Mixer {
 }
 
 /// Accumulates one post-fader stereo sample into `[peak_l, peak_r, energy]`.
-trait Measure {
+pub(crate) trait Measure {
     fn measure(&mut self, l: f32, r: f32);
 }
 

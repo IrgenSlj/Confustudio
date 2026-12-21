@@ -739,3 +739,122 @@ fn the_playheads_say_where_each_sequencer_is() {
     let slots: Vec<_> = heads.as_slice().iter().map(|h| h.slot).collect();
     assert_eq!(slots, [0, 2]);
 }
+
+/// The kick through a mixer's third channel at `gain` dB. An LFO on the
+/// second one cuts every block into pieces of 32 frames.
+fn kick_in_a_mixer(gain: f32) -> Patch {
+    Patch::from_json(
+        &format!(
+            r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+            {{"slot": 0, "type": "confu.seq", "data": [[1, 0, 1, 1, 0, 0.5]]}},
+            {{"slot": 1, "type": "confu.drums"}},
+            {{"slot": 2, "type": "confu.mixer", "params": {{"ch3_gain": {gain}}},
+             "modulation": [{{"param": "ch2_gain", "lfos": [{{"period": 960, "depth": 0.5, "shape": [[0, 0, 0], [0.5, 1, 0]]}}]}}]}}
+        ],
+        "cables": [
+            {{"from": [0, "events"], "to": [1, "events"]}},
+            {{"from": [1, "out"], "to": [2, "ch3"]}}
+        ],
+        "output": [2, "l"]}}"#
+        ),
+        &confu_modules::MODULES,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_channel_level_is_its_loudest_sample_since_the_last_report() {
+    use confu_engine::status::Levels;
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &kick_in_a_mixer(-6.0));
+    let mut levels = Levels::default();
+    e.play();
+    let mut heard = 0;
+    for _ in 0..60 {
+        // About a thirtieth of a second, as a host reports.
+        render_sliced(&mut e, 12 * 128, 128);
+        e.take_levels(&mut levels);
+        // The one channel playing is all the mixer puts out.
+        let [l, r] = e.take_peak(2);
+        let reported: Vec<_> = levels
+            .as_slice()
+            .iter()
+            .map(|at| (at.slot, at.channel, at.clips, at.peak))
+            .collect();
+        if l.max(r) == 0.0 {
+            assert_eq!(reported, [], "silence is left out");
+        } else {
+            assert_eq!(reported, [(2, 2, 0, l.max(r))]);
+            heard += 1;
+        }
+    }
+    assert!((10..60).contains(&heard), "the kick plays and rests");
+}
+
+#[test]
+fn a_channel_counts_the_reports_that_reached_full_scale() {
+    use confu_engine::status::Levels;
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &kick_in_a_mixer(12.0));
+    let mut levels = Levels::default();
+    e.play();
+    let mut clips = 0;
+    let mut last = 0.0;
+    for _ in 0..60 {
+        render_sliced(&mut e, 12 * 128, 128);
+        e.take_levels(&mut levels);
+        for at in levels.as_slice() {
+            clips += u8::from(at.peak >= 1.0);
+            assert_eq!((at.slot, at.channel, at.clips), (2, 2, clips));
+            last = at.peak;
+        }
+    }
+    assert!(clips > 1, "each loud report counts: {clips}");
+    // It keeps the count while silent, so a page that skips a report sees it.
+    e.stop();
+    render_sliced(&mut e, 4 * SR as usize, 128);
+    e.take_levels(&mut levels);
+    e.take_levels(&mut levels);
+    let kept: Vec<_> = levels
+        .as_slice()
+        .iter()
+        .map(|at| (at.clips, at.peak))
+        .collect();
+    assert_eq!(kept, [(clips, 0.0)], "after {last}");
+}
+
+#[test]
+fn a_group_reports_the_level_it_puts_out() {
+    use confu_engine::status::Levels;
+    let patch = Patch::from_json(
+        &format!(
+            r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+            {{"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5]]}},
+            {{"slot": 1, "type": "confu.drums"}},
+            {{"slot": 2, "type": "confu.mixer", "params": {{"ch1_bus": 1}}}},
+            {{"slot": 3, "type": "confu.group", "params": {{"gain": -9, "pan": 0.4}}}}
+        ],
+        "cables": [
+            {{"from": [0, "events"], "to": [1, "events"]}},
+            {{"from": [1, "out"], "to": [2, "ch1"]}},
+            {{"from": [2, "bus_a_l"], "to": [3, "l"]}},
+            {{"from": [2, "bus_a_r"], "to": [3, "r"]}}
+        ],
+        "output": [3, "l", "r"]}}"#
+        ),
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
+    e.play();
+    render_sliced(&mut e, 40 * 128, 128);
+    let mut levels = Levels::default();
+    e.take_levels(&mut levels);
+    let [channel, group] = levels.as_slice() else {
+        panic!("a channel and its group: {levels:?}");
+    };
+    assert_eq!((channel.slot, channel.channel), (2, 0));
+    assert_eq!((group.slot, group.channel), (3, 0));
+    let [l, r] = e.take_peak(3);
+    assert!(r > l, "it is balanced to the right");
+    assert_eq!(group.peak, r);
+    assert!(channel.peak > group.peak, "each after its own fader");
+}

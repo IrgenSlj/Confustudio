@@ -20,15 +20,13 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it. Measured 2026-12-21, with the ten-strip
- * mixer: 1,977,367 in CI (1,949,605 before it), of which the interface
- * module is about 1,670,000 and the engine 256,000. Half of the interface
- * is egui and its text shaping. The interface start, the first note and the
- * song's mean load stayed within the range of the six runs before. PL-1's
- * and MX-1's faces are fetched at idle, outside this. The limit leaves room
- * for M6's screens; pattern.F4.performance-pass sets it back to what the
- * whole app measures. */
-const FIRST_LOAD_BYTES = 2_250_000;
+/** Gzip, as a static host serves it. Measured 2026-12-21, with the nine-strip
+ * mixer: 1,978,889 in CI, of which the interface module is about 1,670,000
+ * and the engine 256,000. Half of the interface is egui and its text
+ * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
+ * limit sits just above today's figure, so the next growth shows: raise it
+ * knowingly, with what grew. */
+const FIRST_LOAD_BYTES = 2_000_000;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font
  * atlas. Measured 2026-12-12: 44 ms on a laptop. */

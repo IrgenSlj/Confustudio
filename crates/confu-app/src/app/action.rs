@@ -127,6 +127,8 @@ pub enum Action {
     /// Slide the rail of track keys, and the mixer's strips with it, this
     /// many points on.
     Slide(f32),
+    /// Put the mixer's clip lights out.
+    ClearClips,
     /// Show the screensaver now, with the keyboard.
     Preview,
     /// Wake the screen from the screensaver: on a track, if a tap landed

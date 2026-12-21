@@ -265,7 +265,7 @@ fn every_mixer_control_takes_a_finger() {
         }
         seen.push((name, at));
     }
-    assert_eq!(seen.len(), 6 * 5 + 3, "controls");
+    assert_eq!(seen.len(), 6 * 5 + 3 + 1, "controls");
 }
 
 /// D1: a phone and a tablet show the whole device, the mixer's faders long
@@ -288,4 +288,90 @@ fn the_mixer_and_the_pads_fit_a_phone_and_a_tablet() {
         assert!(down >= 44.0 && down / across > 0.6, "{across} by {down}");
         assert!(page.contains(pads[0]) && page.contains(pads[15]));
     }
+}
+
+/// The colours of the thirteen lights beside the fader named `label`, from
+/// the top: the clip light, then the level's.
+fn lights(d: &Driver, label: &str) -> Vec<Color32> {
+    let b = d.node(label).bounds().expect("bounds");
+    let (x, top) = ((b.x0 + b.x1) as f32 / 2.0 + 30.25, b.y0 as f32 + 8.25);
+    let long = (b.y1 - b.y0) as f32 - 39.0 - 16.0;
+    let vertices = |p: &egui::ClippedPrimitive| match &p.primitive {
+        egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.clone(),
+        _ => Vec::new(),
+    };
+    let painted: Vec<_> = d.painted.iter().flat_map(vertices).collect();
+    (0..13)
+        .map(|i| {
+            let light = pos2(x, top + long * i as f32 / 12.0);
+            // Its right half: the cap ends short of it.
+            let light = Rect::from_min_size(light - vec2(-2.0, 7.0), vec2(6.0, 14.0));
+            let near = |v: &&egui::epaint::Vertex| v.color.a() == 255 && light.contains(v.pos);
+            painted.iter().rfind(near).expect("a light").color
+        })
+        .collect()
+}
+
+/// Each strip lights up as it sounds, in its track's colour, the master in
+/// amber, and all go dark once the engine is no longer heard. No report is
+/// an edit.
+#[test]
+fn the_lights_show_each_channels_level() {
+    let mut d = Driver::in_mixer();
+    d.frame(Vec::new());
+    let c = Tokens::built_in(STUDIO).expect("tokens").colours;
+    let of = |rgb| confu_widgets::style::colour(rgb);
+    let master = Text::Level.with(Text::Master.name());
+    let on = |d: &Driver, label: &str, light| {
+        let all = lights(d, label);
+        all.iter().filter(|&&at| at == light).count()
+    };
+    let (kit, green, amber) = (d.level(0), of(c.track_drums_led), of(c.led));
+    assert_eq!((on(&d, &kit, green), on(&d, &master, amber)), (0, 0));
+    let socket = lights(&d, &kit)[12];
+    let odd: Vec<_> = lights(&d, &kit).iter().map(|&at| at != socket).collect();
+    assert_eq!(odd.iter().position(|&o| o), Some(7), "the one to mix at");
+    assert_eq!(odd.iter().filter(|&&o| o).count(), 1);
+    let song = d.app.session().project().clone();
+
+    d.tap(Text::Play.name());
+    d.hear(4096);
+    let (loud, out) = (on(&d, &kit, green), on(&d, &master, amber));
+    assert!(loud > 4 && out > 4, "{loud} and {out} lights");
+    let [bass, lead] = ["Bass", "Lead"].map(|name| d.level(d.track(name)));
+    assert!(on(&d, &bass, of(c.track_bass_led)) > 4, "in its own colour");
+    assert_eq!(on(&d, &lead, of(c.track_lead_led)), 0, "it waits");
+    let again = d.again.expect("a frame to put them out");
+    assert!(again <= 1000.0, "{again} ms");
+    d.later(1100.0);
+    assert_eq!((on(&d, &kit, green), on(&d, &master, amber)), (0, 0));
+    assert!(*d.app.session().project() == song && !d.can_undo());
+}
+
+/// A clip light stays on after the sound: a tap on the master's screen puts
+/// every one out, and so does play.
+#[test]
+fn a_clip_light_waits_for_a_tap_on_the_master_or_play() {
+    let mut d = heavy(TABLET);
+    let c = Tokens::built_in(STUDIO).expect("tokens").colours;
+    let red = confu_widgets::style::colour(c.led_red);
+    let master = Text::Level.with(Text::Master.name());
+    let clip = |d: &mut Driver, clips, flags| {
+        let status = Status {
+            flags,
+            clips,
+            ..Status::default()
+        };
+        d.app.status(status, d.time * 1000.0);
+        d.frame(Vec::new());
+        lights(d, &master)[0] == red
+    };
+    let playing = confu_engine::status::PLAYING;
+    assert!(!clip(&mut d, 0, 0));
+    assert!(clip(&mut d, 1, playing) && clip(&mut d, 1, 0), "it stays");
+    assert!(d.on(Text::ClearClips.name()));
+    d.tap(Text::ClearClips.name());
+    assert!(!clip(&mut d, 1, 0), "a tap clears it");
+    assert!(clip(&mut d, 2, 0));
+    assert!(!clip(&mut d, 2, playing), "play clears it");
 }

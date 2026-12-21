@@ -459,7 +459,9 @@ impl Slot {
             module.write_data(*offset, values);
         }
         let latency = module.latency_frames();
+        let channels = (0..).take_while(|&c| module.channel_meter(c).is_some());
         Slot {
+            channels: channels.map(|_| Channel::default()).collect(),
             module,
             params: m.params.clone(),
             locks: vec![None; m.params.len()],

@@ -19,6 +19,7 @@ use egui::epaint::{CornerRadius, Shape, StrokeKind};
 use egui::text::TextWrapping;
 use egui::{Context, FontFamily, Painter, Pos2, Rect, Stroke, TextureHandle, Ui, Vec2, pos2, vec2};
 
+use super::meters::{self, Lights};
 use crate::bar::{centred, word};
 use crate::pedal::SWEEP;
 use crate::seq::mix;
@@ -69,10 +70,11 @@ const POINTS: usize = 51;
 /// highest notes heard.
 const RATE: f32 = 48_000.0;
 const HEARD: [f32; 2] = [20.0, 20_000.0];
-/// The fader's ticks, and the lights beside it.
+/// The fader's ticks, and how wide a light beside it is.
 const TICKS: usize = 9;
-const LIGHTS: usize = 13;
 const LIGHT: f32 = 6.5;
+/// How far the unlit light to mix at goes from its socket to milk.
+const AIM: f32 = 0.45;
 
 const WHITE: Rgba = Rgba::hex(0xffff_ffff);
 const BLACK: Rgba = Rgba::hex(0x0000_00ff);
@@ -119,6 +121,13 @@ impl Sheet {
             self.at + vec2(33.5, 258.0),
             pos2(self.at.x + 40.5, self.foot - 39.0),
         )
+    }
+
+    /// Where the ticks and the lights start, from the strip's top, and
+    /// how far down they go.
+    fn scale(&self) -> (f32, f32) {
+        let slot = self.slot();
+        (slot.top() - self.at.y, slot.height() - 16.0)
     }
 
     /// How far the cap goes, in points.
@@ -404,8 +413,7 @@ pub fn key(
     centred(ui.painter(), face, job, ink);
 }
 
-/// The fader's slot, its ticks and the red one at `unity`, and the lights
-/// beside it.
+/// The fader's slot, its ticks and the red one at `unity`.
 pub fn slot(painter: &Painter, sheet: &Sheet, (unity, dark): (f32, bool), tokens: &Tokens) {
     let c = &tokens.colours;
     let slot = sheet.slot();
@@ -415,16 +423,12 @@ pub fn slot(painter: &Painter, sheet: &Sheet, (unity, dark): (f32, bool), tokens
         ..inside(0.0, BLACK)
     };
     paint::rounded_box(painter, slot, SCREEN, c.screen, &[deep]);
-    let (tick, off) = if dark {
-        (colour(c.grey_500), colour(c.ink_600))
+    let tick = if dark {
+        colour(c.grey_500)
     } else {
-        (
-            colour(c.ink_muted).gamma_multiply(0.6),
-            colour(c.led_socket),
-        )
+        colour(c.ink_muted).gamma_multiply(0.6)
     };
-    let top = slot.top() - sheet.at.y;
-    let long = slot.height() - 16.0;
+    let (top, long) = sheet.scale();
     for i in 0..TICKS {
         let y = top + 8.0 + long * i as f32 / (TICKS - 1) as f32;
         painter.rect_filled(sheet.part(9.0, y, 6.0, 1.39), 0.0, tick);
@@ -432,10 +436,33 @@ pub fn slot(painter: &Painter, sheet: &Sheet, (unity, dark): (f32, bool), tokens
     let zero = sheet.stop(unity) - sheet.at.y;
     let mark = sheet.part(7.0, zero - 1.25, 9.0, 2.5);
     painter.rect_filled(mark, 0.0, colour(c.red));
-    for i in 0..LIGHTS {
-        let y = top + 5.0 + long * i as f32 / (LIGHTS - 1) as f32;
+}
+
+/// The lights beside a fader, the clip's at the top: lit in `led`, or in
+/// the warning colour where the level runs out of room.
+pub fn lights(
+    painter: &Painter,
+    sheet: &Sheet,
+    (lights, led, dark): (Lights, Rgba, bool),
+    tokens: &Tokens,
+) {
+    let c = &tokens.colours;
+    let off = if dark { c.ink_600 } else { c.led_socket };
+    let (top, long) = sheet.scale();
+    for i in 0..=meters::LEVELS {
+        // From 1 at the foot.
+        let n = meters::LEVELS + 1 - i;
+        let look = match i {
+            0 if lights.clip => c.led_red,
+            0 => off,
+            _ if lights.on(n) && meters::warns(n) => c.orange_led,
+            _ if lights.on(n) => led,
+            _ if meters::aims(n) => mix(off, c.milk_50, AIM),
+            _ => off,
+        };
+        let y = top + 5.0 + long * i as f32 / meters::LEVELS as f32;
         let light = sheet.part(64.0, y, LIGHT, LIGHT);
-        painter.circle_filled(light.center(), LIGHT / 2.0, off);
+        painter.circle_filled(light.center(), LIGHT / 2.0, colour(look));
     }
 }
 

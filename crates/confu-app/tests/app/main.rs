@@ -471,9 +471,11 @@ impl Driver {
                 0
             },
             ticks: self.engine.position(),
+            peak: [peak; 2],
             ..Status::default()
         };
         self.engine.playheads(&mut status.playheads);
+        self.engine.take_levels(&mut status.levels);
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak
