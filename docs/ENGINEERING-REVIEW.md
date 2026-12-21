@@ -79,8 +79,8 @@ benchmark cannot establish the oldest device's audio headroom.
 
 ### M6 · Controls, mixing and performance
 
-**First blend.** Build on the [bus tests](../crates/confu-engine/tests/buses.rs)
-and [resident blend](../crates/confu-song/tests/blend.rs). They exercise a
+**First blend.** Build on the [bus tests](../crates/confu-engine/tests/engine/buses.rs)
+and [resident blend](../crates/confu-song/tests/song/blend.rs). They exercise a
 common frame clock, live cue removal and a closed incoming fader. Prove a
 flat MX-1 channel passes its input bit for bit. Check the gain curves,
 isolator, filter, talk over and phones. Then operate play, cue, fader and

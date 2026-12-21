@@ -5,7 +5,7 @@
 //! The saves never change. The patches carry what the engine has since
 //! grown (MIDI routes, the pattern bank's layout); after a deliberate change
 //! to the patch, rewrite them with
-//! `CONFU_BLESS=1 cargo test -p confu-legacy --test fixtures` and check the
+//! `CONFU_BLESS=1 cargo test -p confu-legacy --test legacy fixtures::` and check the
 //! diff touches nothing the first version played.
 
 use std::path::PathBuf;

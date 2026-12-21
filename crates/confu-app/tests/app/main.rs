@@ -630,6 +630,8 @@ mod edits;
 mod faders;
 mod home;
 mod keyboard;
+mod keys;
+mod link;
 mod pads;
 mod panels;
 mod piano;

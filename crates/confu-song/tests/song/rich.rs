@@ -3,7 +3,7 @@
 //! and a change to the saved shape shows here as a diff.
 //!
 //! After a deliberate format change, rewrite it with
-//! `CONFU_BLESS=1 cargo test -p confu-song --test rich`.
+//! `CONFU_BLESS=1 cargo test -p confu-song --test song rich::`.
 
 use confu_song::automation::{Breakpoint, Lane, Lfo, Retrigger};
 use confu_song::{Command, Input, PatternId, Project, Row, Scene, Slot, SongId, Step};

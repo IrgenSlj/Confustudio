@@ -23,8 +23,7 @@ use confu_song::{
     StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
 };
 
-mod common;
-use common::{compile, send};
+use crate::common::{compile, send};
 
 /// xorshift64*: tiny, deterministic, good enough to pick edits.
 struct Rng(u64);

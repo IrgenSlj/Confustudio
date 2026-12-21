@@ -7,9 +7,7 @@ use confu_song::{
     TopologyEdit, Track, TrackKind, Voice,
 };
 
-#[path = "../common/mod.rs"]
-mod common;
-use common::{compile, send};
+use crate::common::{compile, send};
 
 /// `track`'s steps in the first pattern.
 fn steps(project: &Project, track: BlockId) -> &Steps {
