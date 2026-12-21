@@ -50,6 +50,8 @@ Measured 2026-12-21: 227 rows pass, 128 are open (70 in M6).
   CI runs while the next step starts. What one step costs is the local full
   gate and the context reload, so a step should carry a batch, not one row.
   A larger step risks a late failure that is harder to find.
+- **Push once per step.** CI on `main` never cancels a run, so a second
+  push waits behind the first, up to one full CI run, before `/next` moves.
 - **Keep risks separate.** A passing meter display cannot establish
   loudness accuracy; a passing mixer interface cannot establish phase
   alignment. Merge rows into one test file, never into one assertion.
