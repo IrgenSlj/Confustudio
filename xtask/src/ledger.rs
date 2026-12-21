@@ -426,7 +426,7 @@ pub fn status(milestone: Option<&str>) -> Result {
     Ok(())
 }
 
-/// Runs the rows' checks (each distinct command once) and marks them passing.
+/// Runs the rows' checks and marks each one with passing evidence.
 pub fn pass(ids: &[&str]) -> Result {
     let mut rows = load()?;
     let mut by_check: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -437,21 +437,68 @@ pub fn pass(ids: &[&str]) -> Result {
             .ok_or_else(|| format!("no row `{id}`"))?;
         by_check.entry(rows[i].check.clone()).or_default().push(i);
     }
-    for (check, indexes) in by_check {
-        let args = runnable(&check).ok_or_else(|| {
+    let mut batches: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut alone = Vec::new();
+    for (check, indexes) in &by_check {
+        let args = runnable(check).ok_or_else(|| {
             format!(
                 "`{}` has no runnable check: write its test, then set check to the cargo command",
                 rows[indexes[0]].id
             )
         })?;
-        run_check(&args)?;
-        for i in indexes {
-            rows[i].passes = true;
-            println!("{} passes", rows[i].id);
+        if let Some(test) = TestCheck::parse(&args) {
+            // Same targets avoid running a filter against extra binaries.
+            let key = (test.batch(), test.targets.clone());
+            batches.entry(key).or_default().push((args, indexes, test));
+        } else {
+            alone.push((args, indexes));
         }
+    }
+    for batch in batches.into_values() {
+        if batch.len() > 1 {
+            let tests: Vec<_> = batch.iter().map(|(_, _, test)| test).collect();
+            let args = batch_args(&tests);
+            println!("cargo {}", args.join(" "));
+            let (ok, log) = capture(&args)?;
+            print!("{log}");
+            if ok {
+                let ran = results(&log);
+                let mut missing = Vec::new();
+                for (_, indexes, test) in &batch {
+                    if let Err(why) = test.judge(&ran) {
+                        missing.push(format!("{} ({why})", rows[indexes[0]].id));
+                    } else {
+                        mark_passes(&mut rows, indexes);
+                    }
+                }
+                save(&rows)?;
+                if !missing.is_empty() {
+                    return Err(format!("checks did not pass: {}", missing.join(", ")));
+                }
+                continue;
+            }
+            // An unsuccessful run can be incomplete. Replay the original
+            // checks to retain their individual results and diagnostics.
+        }
+        for (args, indexes, _) in batch {
+            run_check(&args)?;
+            mark_passes(&mut rows, indexes);
+            save(&rows)?;
+        }
+    }
+    for (args, indexes) in alone {
+        run_check(&args)?;
+        mark_passes(&mut rows, indexes);
         save(&rows)?;
     }
     Ok(())
+}
+
+fn mark_passes(rows: &mut [Row], indexes: &[usize]) {
+    for &i in indexes {
+        rows[i].passes = true;
+        println!("{} passes", rows[i].id);
+    }
 }
 
 /// Which passing rows `verify` reruns, so CI can run the slow release

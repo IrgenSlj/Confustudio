@@ -20,9 +20,10 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 4. Replace each finished row's `check` with the cargo command that proves all
    its cases. Keep the criteria visible in the behaviour and named tests.
    Run `cargo xtask ledger pass <id>...` with the finished IDs separated by
-   spaces. Identical commands run once. Share a command only if it tests
-   every listed row. Check the test names and the diff. Each successful
-   command saves its rows immediately, even if a later command fails.
+   spaces. Identical commands run once, and compatible test commands for
+   the same targets share a run. Every row still needs its own passing
+   test. Check the test names and the diff. Successful checks save their
+   rows even if a later check fails.
    Fix the failure and rerun before committing. Never edit `passes` by hand.
 5. Run the applicable checks below and `cargo xtask check` once for the
    whole step. Commit the green step to `main`, push, read `gh run list`

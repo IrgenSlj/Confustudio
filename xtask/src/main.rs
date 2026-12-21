@@ -31,7 +31,7 @@ cargo xtask <task>
   check [--fast | --strict]
                          everything CI runs (--fast: format, layers, ledger, guards,
                          build; --strict: lints, mutants and loom fail, not advise)
-  ledger pass <id>...    run the rows' checks (each once) and mark them passing
+  ledger pass <id>...    batch compatible checks and mark the proven rows passing
   ledger verify [debug | release | phone] [--since REV]
                          rerun the check of every passing row (release: the rows
                          built in release and the oracle; phone: the journeys in
