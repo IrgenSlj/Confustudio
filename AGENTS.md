@@ -6,10 +6,7 @@ How to work in this repository, for coding agents and people alike.
 
 This branch builds GB-1, PL-1 and MX-1 in Rust with egui. Start with
 `cargo xtask status`, read the [engineering handoff](docs/ENGINEERING-REVIEW.md#next-session)
-and follow [the loop](CONTRIBUTING.md#the-loop). Start at the first ready
-row. Take related ready rows together when they share one change and can
-ship and revert together. Keep each row's proof. Run the full gate once
-per green step.
+and follow [the loop](CONTRIBUTING.md#the-loop).
 
 See [Architecture](docs/ARCHITECTURE.md) for patterns, crates and
 milestones and [Platform](docs/PLATFORM.md) for products and I/O.
@@ -41,10 +38,10 @@ cargo deny check                  # advisories, licences, sources (deny.toml)
 cargo run -p confu-cli -- help    # render, measure, compile, serve, mcp, commands
 ```
 
-`check` runs neither `cargo deny`, the oracle nor `ledger verify`; CI
-does. Run `oracle diff all` before pushing a change to sound, descriptors
-or saved shape (including `factory-song`). Run `web test` when `crates/confu-web/js/`
-changes, and read `gh run list` after each push.
+`check` runs neither `cargo deny`, the oracle nor `ledger verify`; the
+workflows do ([Checks](CONTRIBUTING.md#checks)). Run `oracle diff all`
+before pushing a change to sound, descriptors or saved shape (including
+`factory-song`), and `web test` when `crates/confu-web/js/` changes.
 
 ## How the pieces connect
 
@@ -106,7 +103,6 @@ changes, and read `gh run list` after each push.
 - No secrets or private paths in CI logs.
 - `lab/` is gitignored and private: its contents never reach tracked files.
 - New features plug into an existing contract and cost nothing unused.
-- Measure, then change: prove each claim with a command.
 - No dead code or duplicate docs; keep builds and tests quick.
 
 ## Shared rules

@@ -41,13 +41,22 @@ A question only the owner can answer goes in `rewrite/state.json` under
 the manual, dependency and font licences, no ignored tests, a brand-name
 scan, clippy with warnings denied and the test suite. `--fast` skips clippy
 and tests. Clippy, the mutants record and loom only advise until the
-product ships; `--strict`, run nightly, makes them fail. CI also runs `cargo deny check` (`deny.toml`), the web host's
-JS tests (`cargo xtask web test`) and `cargo xtask ledger verify`, which
-reruns passing rows' checks, the oracle diffs and the browser journeys
-included: on a push only the rows its change reaches (`--since`), every
-row nightly and on a hand-started run. The journeys run the browser that `CONFU_BROWSER`
-names, with any extra flags in `CONFU_BROWSER_FLAGS`; CI takes both from
-repository variables.
+product ships; `--strict`, run nightly, makes them fail.
+
+The workflows:
+
+- **CI** runs the gate and the web host's JS tests (`cargo xtask web test`).
+  Only CI gates the deploy to `/next`.
+- **Ledger**, **Release** and **Phone** run beside it and rerun passing
+  rows' checks (`cargo xtask ledger verify debug|release|phone`), the
+  oracle diffs and browser journeys included. Release also runs
+  `cargo deny check` and builds in the `ledger` profile (release without
+  link-time optimisation). On a push they reach only the rows the change
+  touches (`--since`) and only advise; nightly and hand-started runs cover
+  every row.
+
+The journeys run the browser that `CONFU_BROWSER` names, with any extra
+flags in `CONFU_BROWSER_FLAGS`; CI takes both from repository variables.
 
 ## Rules
 
