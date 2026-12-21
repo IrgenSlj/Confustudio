@@ -578,7 +578,8 @@ Play a chord, switch **Chorus** to I or II, and lengthen **Attack** and
 - **Unison** stacks all six voices on one note, spread by Detune.
 - The **arpeggiator** follows the song's tempo and turns a chord step into
   a pattern.
-- **Chorus I** is gentle, **II** deeper, **I+II** both at once.
+- **Chorus I** is gentle, **II** deeper, **I+II** both at once. The screen
+  shows the left and right delay times over one modulation cycle.
 
 ### Piano
 

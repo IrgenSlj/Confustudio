@@ -640,7 +640,12 @@ pub fn filter_response_db(params: &[f32], env: f32, freq_hz: f32, sample_rate: f
 
 /// Chorus delay sweep over one LFO cycle. Off has zero delay and no cycle.
 pub fn chorus_delays(params: &[f32], left: &mut [f32], right: &mut [f32]) -> f64 {
-    let mode = ChorusMode::from_index(params[CHORUS]);
+    chorus_delay_sweep(params[CHORUS], left, right)
+}
+
+/// Both channels' delay in milliseconds over one cycle for a chorus setting.
+pub fn chorus_delay_sweep(setting: f32, left: &mut [f32], right: &mut [f32]) -> f64 {
+    let mode = ChorusMode::from_index(setting);
     let span = left.len().saturating_sub(1).max(1) as f32;
     for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
         [*l, *r] = mode.delays_at(i as f32 / span);

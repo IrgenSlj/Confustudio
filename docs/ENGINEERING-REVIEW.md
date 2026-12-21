@@ -29,7 +29,10 @@ tab switches the track pads between selection and playing each track's
 root or drum voice. Its test checks two fingers and a release across a mode
 change. The landscape drawer test checks PolyPragmon’s Release fader
 at tablet width. The browser journey uses a touch swipe and closes the
-dialog by touch. Next, cover the section controls and Bend on both synths.
+dialog by touch. The synth face test scrolls through every section on both
+instruments and checks that End edits Bend and Undo restores it.
+PolyPragmon draws both chorus delays from its DSP model. Next, measure
+face rebuilds within one layout and across a layout change.
 
 Run the focused crate tests while editing. For a browser assertion change,
 rerun the journey script against the assembled site. Rebuild when its

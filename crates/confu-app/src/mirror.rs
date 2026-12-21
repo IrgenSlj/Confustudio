@@ -46,6 +46,10 @@ pub mod kind {
     pub const STATUS: u32 = 10;
     /// A named dialog that contains controls.
     pub const DIALOG: u32 = 11;
+    /// A named section that contains controls.
+    pub const REGION: u32 = 12;
+    /// A named figure, such as a preview graph.
+    pub const FIGURE: u32 = 13;
 }
 
 /// Flags a node carries.
@@ -317,6 +321,8 @@ fn kind_of(node: &Node, named: bool) -> Option<u32> {
         Role::Tab => kind::TAB,
         Role::TabList => kind::TABS,
         Role::Dialog => kind::DIALOG,
+        Role::Region if named => kind::REGION,
+        Role::Figure if named => kind::FIGURE,
         Role::Slider | Role::SpinButton | Role::ScrollBar => kind::RANGE,
         Role::Meter | Role::ProgressIndicator => kind::METER,
         Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::ComboBox => {

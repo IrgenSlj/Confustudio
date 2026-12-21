@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 egui.workspace = true
 confu-engine.workspace = true
 confu-json.workspace = true
+confu-modules.workspace = true
 confu-sdk.workspace = true
 confu-session.workspace = true
 confu-song.workspace = true
@@ -22,7 +23,6 @@ confu-widgets.workspace = true
 
 [dev-dependencies]
 confu-legacy.workspace = true
-confu-modules.workspace = true
 
 [lints]
 workspace = true

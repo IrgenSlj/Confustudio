@@ -666,6 +666,52 @@ test('pattern.D6: a hidden button switches a screen reader\'s touch through the 
   assert.match(tune.style.cssText, /pointer-events:none/);
 });
 
+test('instruments.synth-sections-and-bend: section roles and Bend reach the browser mirror', (t) => {
+  const { ui, canvas, root } = page(t);
+  let time = 0;
+  const frame = () => ui.frame(time += 16);
+  const key = (el, name) => {
+    el.dispatch('keydown', { code: name, key: name, timeStamp: time });
+    el.dispatch('keyup', { code: name, key: name, timeStamp: time });
+    frame();
+  };
+  ui.records.push(IN.RESIZE, 12, (v, at) => {
+    v.setFloat32(at, 1180, true);
+    v.setFloat32(at + 4, 820, true);
+    v.setFloat32(at + 8, 2, true);
+  });
+  ui.records.push(IN.COARSE, 4, (v, at) => v.setUint32(at, 1, true));
+  frame();
+  canvas.focus();
+  key(canvas, 'Insert');
+  named(root, 'PolyPragmon').click();
+  frame();
+  const face = () => named(root, 'PolyPragmon');
+  const section = (name) => face().children.find((el) => (
+    el.getAttribute('role') === 'region' && el.getAttribute('aria-label') === name
+  ));
+  const scrollTo = (find) => {
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0 });
+    canvas.dispatch('pointermove', { clientX: 331, clientY: 730, pointerId: 1, pointerType: 'mouse', button: -1 });
+    for (let i = 0; i < 24 && !find(); i++) {
+      canvas.dispatch('wheel', { deltaMode: 0, deltaX: 0, deltaY: 360 });
+      frame();
+    }
+    const el = find();
+    assert.ok(el, 'the scrolled control appears in its section');
+    return el;
+  };
+  const chorus = scrollTo(() => section('Chorus')?.children.find((el) => el.tagName === 'FIGURE'));
+  assert.equal(chorus.getAttribute('aria-label'), 'Chorus delay preview');
+
+  const bend = scrollTo(() => section('Bender')?.children.find((el) => el.type === 'range' && el.getAttribute('aria-label') === 'Bend'));
+  assert.notEqual(bend.value, bend.max);
+  bend.focus();
+  frame();
+  key(bend, 'End');
+  assert.equal(bend.value, bend.max);
+});
+
 test('pattern.D6: what the device says is gathered, and a repeat is said again', () => {
   const region = { textContent: '' };
   let later;

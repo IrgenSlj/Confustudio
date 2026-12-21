@@ -4,8 +4,7 @@
 //! of its pages, top to bottom, with each param's control where it stood.
 //! Knobs turn with a finger drawn up or down, faders the same way; a
 //! switch has a key for each of its settings, and a lamp turns on and
-//! off. A section with a screen shows a plain plate until the screen is
-//! drawn, as each art slot does until its art is.
+//! off. The chorus screen plots its left and right delay over one cycle.
 
 use confu_song::{Block, Project, descriptor};
 use confu_widgets::strings::Text;
@@ -19,6 +18,8 @@ use crate::control::{Control, Param, Target};
 use crate::order;
 use crate::pedal::{Cap, decal, font, ring, screw, turn, under};
 use crate::view::{Asks, Sideways, pressed, steer};
+
+mod preview;
 
 /// A face's width, in its units.
 pub const WIDTH: f32 = 336.0;
@@ -570,7 +571,7 @@ pub fn show(
             tokens,
         );
     }
-    crate::sliders::node(
+    let ui = &mut crate::sliders::node(
         ui,
         rect.intersect(clip),
         module.name,
@@ -604,6 +605,7 @@ pub fn show(
         if !clip.intersects(frame) {
             continue;
         }
+        let ui = &mut crate::sliders::node(ui, frame.intersect(clip), name, (Role::Region, name));
         painter.rect(
             frame.shrink(RIM / 2.0 * u),
             round((RADIUS - RIM) * u),
@@ -655,8 +657,15 @@ pub fn show(
                 Stroke::new(2.0 * u, colour(c.screen_bezel)),
                 StrokeKind::Outside,
             );
+            if block.module == "confu.poly"
+                && name == "Chorus"
+                && clip.intersects(screen)
+                && let Some(mut param) = Param::of(project, block.id, "chorus")
+            {
+                param.lock = held;
+                preview::chorus(ui, screen, clip, u, param.value(project) as f32, tokens);
+            }
         }
-        crate::sliders::node(ui, frame.intersect(clip), name, (Role::Group, name));
         for item in section.items {
             let Some(mut param) = Param::of(project, block.id, item.param) else {
                 continue;

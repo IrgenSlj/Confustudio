@@ -13,7 +13,7 @@
 /** Record kinds, app to page. */
 export const MIRROR = { NODE: 13, GONE: 14, FOCUS: 15 };
 /** What a node is (`mirror::kind`). */
-export const KIND = { GROUP: 0, BUTTON: 1, CHECK: 2, RADIO: 3, TAB: 4, TABS: 5, RANGE: 6, METER: 7, FIELD: 8, TEXT: 9, STATUS: 10, DIALOG: 11 };
+export const KIND = { GROUP: 0, BUTTON: 1, CHECK: 2, RADIO: 3, TAB: 4, TABS: 5, RANGE: 6, METER: 7, FIELD: 8, TEXT: 9, STATUS: 10, DIALOG: 11, REGION: 12, FIGURE: 13 };
 /** Its flags (`mirror::flag`). */
 export const FLAG = { FOCUSABLE: 1, DISABLED: 2, TOGGLES: 4, ON: 8, SELECTED: 16 };
 /** What the page asks of a node (`mirror::act`). */
@@ -26,6 +26,8 @@ export const GATHER_MS = 150;
 const SHAPE = {
   [KIND.GROUP]: ['div', 'group'],
   [KIND.DIALOG]: ['div', 'dialog'],
+  [KIND.REGION]: ['div', 'region'],
+  [KIND.FIGURE]: ['figure'],
   [KIND.BUTTON]: ['button'],
   [KIND.CHECK]: ['button', 'checkbox'],
   [KIND.RADIO]: ['button', 'radio'],
@@ -170,13 +172,13 @@ export class Mirror {
   /** Sets what the element says and where it lies. */
   dress(el, n) {
     const [x, y, w, h] = n.rect;
-    const group = n.kind === KIND.GROUP || n.kind === KIND.TABS || n.kind === KIND.DIALOG;
+    const group = n.kind === KIND.GROUP || n.kind === KIND.TABS || n.kind === KIND.DIALOG || n.kind === KIND.REGION || n.kind === KIND.FIGURE;
     // A group holds its controls without boxing them: they lie where
     // they show, over the canvas.
     // Switched on, a touch on a control reaches its element; the space
     // between still reaches the canvas.
     const touch = this.reading ? 'auto' : 'none';
-    el.style.cssText = group ? 'position:static' : `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;margin:0;padding:0;pointer-events:${touch}`;
+    el.style.cssText = group ? 'position:static;margin:0' : `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;margin:0;padding:0;pointer-events:${touch}`;
     const set = (name, value) => (value === undefined ? el.removeAttribute(name) : el.setAttribute(name, value));
     const flag = (f) => (n.flags & f) !== 0;
     set('aria-label', n.name || undefined);

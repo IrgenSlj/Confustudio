@@ -84,7 +84,7 @@ fn pattern_d5_each_instrument_keeps_the_first_versions_controls() {
         for section in (want.get("sections").and_then(Value::as_array)).expect("sections") {
             let title = str_of(section, "name").expect("a section name");
             let box_ = sides(section.get("box").expect("a box"));
-            let got = drawn(find(&title, accesskit::Role::Group), origin);
+            let got = drawn(find(&title, accesskit::Role::Region), origin);
             let near = (got.iter().zip(box_)).all(|(g, w)| (g - w).abs() <= SLACK);
             assert!(near, "{name} {title}: drawn {got:?}, legacy {box_:?}");
             for control in (section.get("controls").and_then(Value::as_array)).expect("controls") {
@@ -125,7 +125,7 @@ fn instruments_synth_face_keeps_section_order_player() {
     let order = |h: &Harness| {
         let mut at: Vec<(f64, &str)> = (names.iter())
             .map(|&name| {
-                let b = (h.find(name, accesskit::Role::Group))
+                let b = (h.find(name, accesskit::Role::Region))
                     .and_then(|n| n.bounds())
                     .expect("drawn");
                 (b.y0, name)
@@ -167,7 +167,7 @@ fn instruments_synth_face_keeps_section_order_player() {
     let actions = h.frame_in(&mut One, TALL, vec![alt_up]);
     settle(&mut h, &actions);
     assert_eq!(order(&h), ["Filter", "Voice", "Accent", "Output"]);
-    let voice = centre(&h, "Voice", accesskit::Role::Group);
+    let voice = centre(&h, "Voice", accesskit::Role::Region);
     assert!(centre(&h, "Cutoff", accesskit::Role::Slider).y < voice.y.min(cutoff.y));
     // A drag drops a section on the one under the pointer.
     let from = centre(
@@ -176,7 +176,7 @@ fn instruments_synth_face_keeps_section_order_player() {
         accesskit::Role::Button,
     );
     let to = (h
-        .find("Voice", accesskit::Role::Group)
+        .find("Voice", accesskit::Role::Region)
         .and_then(|n| n.bounds()))
     .map(|b| b.y0 as f32 + 10.0)
     .expect("drawn");
@@ -209,7 +209,7 @@ fn instruments_synth_face_keeps_section_order_player() {
     .expect("drawn")
     .height();
     let last = (h
-        .find("Accent", accesskit::Role::Group)
+        .find("Accent", accesskit::Role::Region)
         .and_then(|n| n.bounds()))
     .expect("drawn");
     let face = face("confu.acid").expect("a face");
