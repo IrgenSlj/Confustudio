@@ -9,6 +9,7 @@ use egui::epaint::{Mesh, Vertex};
 use egui::{Color32, Pos2, Rect, TextureId, Vec2, pos2, vec2};
 
 use super::{Fill, Ramp, Ring};
+use crate::paint::deep;
 use crate::tokens::{Layer, Rgba};
 
 pub(crate) use crate::paint::BLUR;
@@ -81,6 +82,11 @@ impl Round {
             .radii
             .map(|r| if r > 0.0 { (r + d).max(0.0) } else { 0.0 });
         Self::new(self.rect.expand(d), radii)
+    }
+
+    /// How far `p` lies inside the box: negative outside.
+    fn depth(self, p: Pos2) -> f32 {
+        deep(self.rect, self.radii, p)
     }
 
     /// `p`, moved inside the box if it is out.
@@ -169,14 +175,14 @@ impl<'a> Rings<'a> {
     fn ring(
         &mut self,
         round: Round,
-        place: impl Fn(Pos2) -> Pos2,
+        place: impl Fn(usize, Pos2) -> Pos2,
         paint: impl Fn(Pos2) -> (Color32, Pos2),
     ) {
         self.points.clear();
         round.ring(self.shape, &mut self.points);
         let first = self.mesh.vertices.len() as u32;
-        for &p in &self.points {
-            let pos = place(p);
+        for (i, &p) in self.points.iter().enumerate() {
+            let pos = place(i, p);
             let (color, uv) = paint(pos);
             self.mesh.vertices.push(Vertex { pos, uv, color });
         }
@@ -296,11 +302,11 @@ pub(crate) fn fill(mesh: &mut Mesh, pen: Pen, round: Round, fill: &Fill, edge: f
         _ => (round.rect.center(), (arcs(round, pen.ppp, 1), [0, 0])),
     };
     let mut rings = Rings::new(mesh, shape);
-    rings.ring(round.grow(edge / 2.0), |p| p, fade);
+    rings.ring(round.grow(edge / 2.0), |_, p| p, fade);
     let inner = round.grow(-edge / 2.0);
     // A centre off the middle stays inside the inner ring.
     let centre = inner.inside(centre);
-    rings.ring(inner, |p| p, &colour);
+    rings.ring(inner, |_, p| p, &colour);
     match fill {
         Fill::Conic { .. } => rings.fan_each(centre),
         _ => rings.fan(centre, &colour),
@@ -319,8 +325,8 @@ pub(crate) fn shadow(mesh: &mut Mesh, pen: Pen, round: Round, layer: &Layer, alp
     let ink = premul(layer.colour, alpha * peak);
     let white = pen.atlas.white();
     let mut rings = Rings::new(mesh, (arcs(r, pen.ppp, 1), [0, 0]));
-    rings.ring(r.grow(w / 2.0), |p| p, |_| (Color32::TRANSPARENT, white));
-    rings.ring(r.grow(-w / 2.0), |p| p, |_| (ink, white));
+    rings.ring(r.grow(w / 2.0), |_, p| p, |_| (Color32::TRANSPARENT, white));
+    rings.ring(r.grow(-w / 2.0), |_, p| p, |_| (ink, white));
     rings.fan(r.rect.center(), |_| (ink, white));
 }
 
@@ -344,7 +350,8 @@ fn erf(x: f32) -> f32 {
 }
 
 /// A shadow inside `round`: the band between its outline and its outline
-/// moved by the offset and shrunk by the spread.
+/// moved by the offset and shrunk by the spread, half strength on that
+/// second line.
 pub(crate) fn inset(mesh: &mut Mesh, pen: Pen, round: Round, layer: &Layer, alpha: f32) {
     let hole = Round::new(
         round.rect.translate(vec2(layer.offset[0], layer.offset[1])),
@@ -352,20 +359,34 @@ pub(crate) fn inset(mesh: &mut Mesh, pen: Pen, round: Round, layer: &Layer, alph
     );
     let hole = hole.grow(-layer.spread);
     let w = (layer.blur * BLUR).max(pen.feather);
-    let ink = premul(layer.colour, alpha);
     let white = pen.atlas.white();
+    let ink = |p: Pos2| {
+        let cover = (0.5 - hole.depth(p) / w).clamp(0.0, 1.0);
+        (premul(layer.colour, alpha * cover), white)
+    };
     let f = pen.feather / 2.0;
     let within = round.grow(-f);
     let shape = (arcs(round, pen.ppp, 4), [0, 0]);
+    // Each point of the edge and the point where its shadow ends, or the
+    // edge again where that is outside; the shadow starts between the two.
+    let [mut edge, mut end] = [Vec::new(), Vec::new()];
+    within.ring(shape, &mut edge);
+    hole.grow(-w / 2.0).ring(shape, &mut end);
+    for (end, edge) in end.iter_mut().zip(&edge) {
+        if within.depth(*end) < f {
+            *end = *edge;
+        }
+    }
+    let start = |i: usize, p: Pos2| {
+        let way = end[i] - edge[i];
+        let t = (p - edge[i]).dot(way) / way.length_sq().max(f32::EPSILON);
+        edge[i] + way * t.clamp(0.0, 1.0)
+    };
     let mut rings = Rings::new(mesh, shape);
-    rings.ring(round.grow(f), |p| p, |_| (Color32::TRANSPARENT, white));
-    rings.ring(within, |p| p, |_| (ink, white));
-    rings.ring(hole.grow(w / 2.0), |p| within.inside(p), |_| (ink, white));
-    rings.ring(
-        hole.grow(-w / 2.0),
-        |p| within.inside(p),
-        |_| (Color32::TRANSPARENT, white),
-    );
+    rings.ring(round.grow(f), |_, p| p, |_| (Color32::TRANSPARENT, white));
+    rings.ring(within, |_, p| p, ink);
+    rings.ring(hole.grow(w / 2.0), start, ink);
+    rings.ring(within, |i, _| end[i], ink);
 }
 
 /// Round dots over `round`.
@@ -402,8 +423,8 @@ fn dots(
                 [radius; 4],
             );
             let mut rings = Rings::new(mesh, (3, [0, 0]));
-            rings.ring(dot.grow(f), |p| p, |_| (Color32::TRANSPARENT, white));
-            rings.ring(dot.grow(-f), |p| p, |_| (ink, white));
+            rings.ring(dot.grow(f), |_, p| p, |_| (Color32::TRANSPARENT, white));
+            rings.ring(dot.grow(-f), |_, p| p, |_| (ink, white));
             rings.fan(c, |_| (ink, white));
         }
     }
@@ -564,5 +585,93 @@ mod tests {
             "{p:?}"
         );
         assert_eq!(r.inside(pos2(10.0, 3.0)), pos2(10.0, 3.0));
+    }
+
+    /// How strongly a mesh drawn in white covers `at`.
+    fn cover(mesh: &Mesh, at: Pos2) -> f32 {
+        let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
+        let mut sum = 0.0;
+        for t in mesh.indices.chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize]);
+            let area = cross(b.pos - a.pos, c.pos - a.pos);
+            let u = cross(b.pos - at, c.pos - at) / area;
+            let v = cross(c.pos - at, a.pos - at) / area;
+            let w = 1.0 - u - v;
+            if area.abs() > 1e-4 && u >= 0.0 && v > 0.0 && w > 0.0 {
+                let alpha = |v: Vertex| f32::from(v.color.a()) / 255.0;
+                sum += u * alpha(a) + v * alpha(b) + w * alpha(c);
+            }
+        }
+        sum
+    }
+
+    const KEY: [f32; 4] = [8.0, 8.0, 16.0, 8.0];
+
+    fn inside(offset: [f32; 2], blur: f32) -> (Round, Mesh) {
+        let key = Rect::from_min_size(pos2(0.0, 0.0), vec2(66.0, 30.0));
+        let key = Round::new(key, KEY);
+        let layer = Layer {
+            inset: true,
+            offset,
+            blur,
+            spread: 0.0,
+            colour: Rgba::hex(0xffff_ffff),
+        };
+        let pen = Pen {
+            feather: 0.5,
+            ppp: 2.0,
+            atlas: Atlas {
+                id: TextureId::default(),
+                rows: 1,
+            },
+        };
+        let mut mesh = Mesh::default();
+        inset(&mut mesh, pen, key, &layer, 1.0);
+        (key, mesh)
+    }
+
+    /// A glow inside a key is half strength at the edge and fades as CSS
+    /// fades it, so a line drawn there still shows through.
+    #[test]
+    fn a_blurred_inset_is_half_strength_at_the_edge() {
+        let (_, mesh) = inside([0.0, 0.0], 12.0);
+        for depth in [1.0, 2.0, 4.0, 6.0, 9.0, 12.0] {
+            let want = crate::paint::inset_cover(depth, 12.0);
+            let got = cover(&mesh, pos2(depth, 14.3));
+            assert!((got - want).abs() < 0.04, "{depth} in: {got}, not {want}");
+        }
+    }
+
+    /// A key's lit top edge stays at the top: no point along its sides,
+    /// its foot or its lower corners takes the light.
+    #[test]
+    fn an_offset_inset_leaves_the_far_edges_alone() {
+        let (key, mesh) = inside([0.0, 2.0], 0.0);
+        assert!(cover(&mesh, pos2(33.2, 1.0)) > 0.99);
+        for v in mesh
+            .vertices
+            .iter()
+            .filter(|v| v.pos.y > key.rect.center().y)
+        {
+            assert_eq!(v.color.a(), 0, "{:?}", v.pos);
+        }
+    }
+
+    /// In one coat no spot is stronger than the shadow's strongest point:
+    /// slivers painted twice were white specks on a lit key's corners.
+    #[test]
+    fn no_spot_of_an_inset_is_painted_twice() {
+        for (offset, blur) in [([0.0, 0.0], 12.0), ([0.0, 2.0], 0.0), ([0.0, -2.0], 0.0)] {
+            let (_, mesh) = inside(offset, blur);
+            let inks = mesh.vertices.iter().map(|v| v.color.a());
+            let most = f32::from(inks.max().unwrap_or(0)) / 255.0;
+            for y in 0..150 {
+                for x in 0..330 {
+                    let at = pos2(x as f32 * 0.2 + 0.013, y as f32 * 0.2 + 0.017);
+                    let got = cover(&mesh, at);
+                    assert!(got < most + 1e-3, "{offset:?} {at:?}: {got}, not {most}");
+                }
+            }
+        }
     }
 }

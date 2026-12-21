@@ -532,14 +532,20 @@ pub fn gear(painter: &Painter, gear: &Gear, centre: Pos2, turn: f32, tokens: &To
 /// How far `at` lies inside `rect` rounded by `corners`: its distance to
 /// the nearest edge, negative outside.
 pub fn depth(rect: Rect, corners: CornerRadius, at: Pos2) -> f32 {
+    let radii = [corners.nw, corners.ne, corners.se, corners.sw].map(f32::from);
+    deep(rect, radii, at)
+}
+
+/// [`depth`], the radii clockwise from the top left.
+pub(crate) fn deep(rect: Rect, [nw, ne, se, sw]: [f32; 4], at: Pos2) -> f32 {
     let p = at - rect.center();
     let corner = match (p.x > 0.0, p.y > 0.0) {
-        (false, false) => corners.nw,
-        (true, false) => corners.ne,
-        (false, true) => corners.sw,
-        (true, true) => corners.se,
+        (false, false) => nw,
+        (true, false) => ne,
+        (false, true) => sw,
+        (true, true) => se,
     };
-    let r = f32::from(corner).min(rect.width().min(rect.height()) / 2.0);
+    let r = corner.min(rect.width().min(rect.height()) / 2.0);
     let q = p.abs() - rect.size() / 2.0 + Vec2::splat(r);
     r - q.x.max(q.y).min(0.0) - q.max(Vec2::ZERO).length()
 }
