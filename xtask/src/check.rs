@@ -90,7 +90,9 @@ pub fn all(fast: bool, strict: bool) -> Result {
         });
         note(&mut advice, strict, clippy)?;
         step("tests", || {
-            run(&root, "cargo", &["test", "--workspace", "--locked", "-q"])
+            // One failing suite does not hide the results of the rest.
+            let all = ["test", "--workspace", "--locked", "--no-fail-fast", "-q"];
+            run(&root, "cargo", &all)
         })?;
         note(&mut advice, strict, step("loom", loom))?;
         step("test count", test_count)?;
