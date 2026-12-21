@@ -52,6 +52,14 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# The ledger's release rows (`cargo xtask ledger verify release`): optimised
+# like release, but each crate is built once and linked without the
+# whole-program pass (numbers in the commit that added it).
+[profile.ledger]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+
 # The browser modules (`cargo xtask web`): release, with function names
 # for `cargo xtask web size`; the site's copies drop them.
 [profile.web]

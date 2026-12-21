@@ -159,7 +159,7 @@ fn core_ledger_verify_batches_checks() {
     );
     assert_eq!(
         batch_args(&[&golden, &latency]).join(" "),
-        "test --no-fail-fast --color never --release -p confu-render \
+        "test --no-fail-fast --color never --profile ledger -p confu-render \
          --test dsp_metrics --test golden --test latency --"
     );
     let lib = parse("test -p a --lib one").unwrap();

@@ -754,7 +754,9 @@ fn batch_args<'a>(checks: &[&TestCheck<'a>]) -> Vec<&'a str> {
     let first = checks[0];
     let mut args = vec!["test", "--no-fail-fast", "--color", "never"];
     if first.release {
-        args.push("--release");
+        // Optimised as the row asks, without the shipped build's
+        // whole-program link (Cargo.toml, `[profile.ledger]`).
+        args.extend(["--profile", "ledger"]);
     }
     for p in &first.packages {
         args.extend(["-p", p]);
