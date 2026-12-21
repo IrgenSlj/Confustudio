@@ -30,6 +30,7 @@ const MOUSE: u64 = 1;
 struct Driver {
     app: App,
     engine: Engine,
+    loaded: Option<Patch>,
     time: f64,
     nodes: Vec<(NodeId, Node)>,
     focus: Option<NodeId>,
@@ -74,6 +75,7 @@ impl Driver {
         let mut d = Self {
             app: App::new(project),
             engine: Engine::new(&confu_modules::MODULES, 48_000.0, 128),
+            loaded: None,
             time: 0.0,
             nodes: Vec::new(),
             focus: None,
@@ -123,9 +125,11 @@ impl Driver {
         self.kept.extend(frame.settings);
         for message in self.app.messages() {
             match message {
-                Message::Load(text) => self
-                    .engine
-                    .load(&Patch::from_json(&text, &confu_modules::MODULES).expect("a patch")),
+                Message::Load(text) => {
+                    let patch = Patch::from_json(&text, &confu_modules::MODULES).expect("a patch");
+                    self.engine.load(&patch);
+                    self.loaded = Some(patch);
+                }
                 Message::Records(bytes) => {
                     for op in protocol::decode(&bytes).flatten() {
                         match op {
@@ -621,6 +625,7 @@ fn names(d: &Driver) -> Vec<String> {
     tracks.iter().map(|t| t.name.clone()).collect()
 }
 
+mod acid;
 mod edits;
 mod faders;
 mod home;
