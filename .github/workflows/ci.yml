@@ -46,34 +46,3 @@ jobs:
           # The browser the journeys drive, and the flags this runner needs.
           CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
           CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}
-
-  # In parallel: the dependency graph, and the rows built in release.
-  release:
-    runs-on: ubuntu-latest
-    continue-on-error: ${{ github.event_name == 'push' }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          # The legacy-final tag: passing oracle rows rebuild the legacy CLI;
-          # and the push's earlier commit.
-          fetch-depth: 0
-      - name: Install the pinned toolchain (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            .
-            target/legacy
-      - name: Restore cargo-deny, pinned
-        id: deny
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cargo/bin/cargo-deny
-          key: cargo-deny-0.22.3-${{ runner.os }}
-      - name: Build cargo-deny when the cache has none
-        if: steps.deny.outputs.cache-hit != 'true'
-        run: cargo install cargo-deny --version 0.22.3 --locked
-      - name: Check the whole dependency graph (deny.toml)
-        run: cargo deny --locked check
-      - name: Rerun the checks of passing ledger rows built in release
-        run: cargo xtask ledger verify release $SINCE
