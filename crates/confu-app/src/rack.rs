@@ -6,7 +6,7 @@
 //! pedal, which is swapped, never removed: it goes when the return does.
 
 use confu_session::{Select, Session};
-use confu_song::{Block, Chain, Command, TopologyEdit, descriptor};
+use confu_song::{Block, Chain, Command, TopologyEdit};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::Role;
@@ -18,7 +18,7 @@ use crate::board::{self, Board};
 use crate::chains;
 use crate::mode::{Cx, Mode};
 use crate::panel::{INSET, INSIDE, Roll};
-use crate::pedal;
+use crate::pedal::{self, missing};
 use crate::seq::Focus;
 use crate::view::{Asks, pressed};
 
@@ -198,7 +198,7 @@ impl Mode for Effects {
             _ => None,
         };
         let tall: f32 = (effects.iter())
-            .map(|b| head + pedal::face(b.module).map_or(GAP, |f| f.height) + GAP)
+            .map(|b| head + pedal::face(b.module).map_or(missing::HEIGHT, |f| f.height) + GAP)
             .sum::<f32>()
             + empty
             + self.board.height(effects)
@@ -228,9 +228,8 @@ impl Mode for Effects {
                     top += face.height + GAP;
                 }
                 None => {
-                    let name = descriptor(block.module).map_or(block.module, |d| d.name);
-                    painter.text(at, Align2::LEFT_TOP, name, font.clone(), colour(c.ink));
-                    top += 2.0 * GAP;
+                    missing::show(ui, (at, u, rect), (topology, block), cx.tokens);
+                    top += missing::HEIGHT + GAP;
                 }
             }
         }

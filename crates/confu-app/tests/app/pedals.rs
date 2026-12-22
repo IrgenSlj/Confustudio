@@ -1,0 +1,262 @@
+//! Tests of single pedals on a track's board: their knobs, switches and
+//! screens, each through the app with the engine playing.
+
+use super::returns::{WIDE, press};
+use super::*;
+use confu_song::{Block, Chain, Command, TopologyEdit};
+
+/// The rack open on the track called `track`, with the pedal called
+/// `name` put last on its board.
+fn with_pedal(track: &str, name: &str) -> Driver {
+    on_board(Project::legacy_factory(), track, name)
+}
+
+/// The same on `song`.
+fn on_board(song: Project, track: &str, name: &str) -> Driver {
+    let mut d = Driver::with(song, WIDE);
+    d.focus_track(track);
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    press(&mut d, Text::AddEffect.name());
+    press(&mut d, name);
+    assert!(d.shows(&Text::RemoveSaid.with(name)), "{name} is on");
+    d
+}
+
+/// The pedals on the board of the track in focus.
+fn board(d: &Driver) -> Vec<Block> {
+    let session = d.app.session();
+    let topology = session.project().topology();
+    let track = session.selection().track().expect("a track in focus");
+    let track = (session.project().tracks().iter()).find(|t| t.seq == track);
+    let voice = topology.voice(track.expect("in the song").target);
+    let chain = Chain::Voice(voice.expect("a voice").instrument.id);
+    topology.chain(chain).expect("a board").to_vec()
+}
+
+/// `param` of the last pedal on the board.
+fn last(d: &Driver, param: &str) -> f64 {
+    let pedal = *board(d).last().expect("a pedal");
+    let module = descriptor(pedal.module).expect("registered");
+    let param = &module.params[module.param_index(param).expect("its setting")];
+    let project = d.app.session().project();
+    let stored = project.param(pedal.id, param.id);
+    stored.unwrap_or_else(|| project.parameter_default(pedal.id, param))
+}
+
+/// D1: one undo takes back one edit, whether on the board or in the song.
+#[test]
+fn the_board_and_the_song_undo_one_edit_at_a_time() {
+    let mut d = Driver::sized(WIDE);
+    d.focus_track("Bass");
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    let rows = |d: &Driver| {
+        let session = d.app.session();
+        let song = session.project().song(session.selection().song());
+        song.expect("a song").rows.clone()
+    };
+    let (bare, unarranged) = (board(&d), rows(&d));
+    press(&mut d, Text::AddEffect.name());
+    press(&mut d, "Delay");
+    let pedal = board(&d);
+    assert_eq!(pedal.len(), bare.len() + 1);
+
+    press(&mut d, Text::ShowProject.name());
+    press(&mut d, &Text::AddRow.with("A01"));
+    let arranged = rows(&d);
+    let n = arranged.len();
+    assert_eq!(n, unarranged.len() + 1);
+    press(&mut d, &Text::SongRow.with(format!("{n} A01, 1 bar")));
+    press(&mut d, Text::MoreBars.name());
+    assert_eq!(rows(&d)[n - 1].bars, 2);
+
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!((rows(&d), board(&d)), (arranged.clone(), pedal.clone()));
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!((rows(&d), board(&d)), (unarranged.clone(), pedal.clone()));
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!((rows(&d), board(&d)), (unarranged, bare));
+    for _ in 0..3 {
+        d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
+    }
+    assert_eq!(board(&d), pedal);
+    assert_eq!(rows(&d)[n - 1].bars, 2);
+}
+
+/// D1: a pedal this build doesn't know keeps its place and says so; the
+/// sound goes through, the song keeps its settings through other edits,
+/// and Remove takes it off.
+#[test]
+fn a_pedal_from_a_newer_version_keeps_its_place_and_passes_sound() {
+    // A song with a fuzz on the bass, whose fuzz a later version renamed.
+    let mut d = with_pedal("Bass", "Psychotonic");
+    let pedal = board(&d).last().expect("the fuzz").id.to_string();
+    d.drag_by("Fuzz", vec2(0.0, -40.0));
+    let plain = Project::legacy_factory();
+    let song = d.app.session().project().to_json();
+    assert!(!plain.to_json().contains("confu.fuzz"));
+    let song = song
+        .replace("confu.fuzz", "confu.wah")
+        .replace("\"fuzz\"", "\"sweep\"");
+    let song = Project::from_json(&song).expect("a song with a newer pedal opens");
+
+    let mut d = Driver::with(song, WIDE);
+    d.focus_track("Bass");
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    let name = "Missing pedal";
+    assert_eq!(d.node(name).role(), Role::Group);
+    assert!(d.shows(&Text::NewerPedal.with("confu.wah")), "it says why");
+    assert!(!d.shows(&Text::OnSaid.with(name)), "nothing to switch");
+
+    // It sounds as the song does without it.
+    let mut without = Driver::with(plain, WIDE);
+    let heard = |d: &mut Driver| -> Vec<f32> {
+        d.key("Space", Modifiers::NONE);
+        (0..16).map(|_| d.hear(6000)).collect()
+    };
+    let through = heard(&mut d);
+    assert!(through.iter().any(|&p| p > 0.01), "{through:?}");
+    assert_eq!(through, heard(&mut without));
+
+    let kept = |d: &Driver| {
+        let text = d.app.session().project().to_json();
+        let song = confu_json::parse(&text).expect("the song reads");
+        let params = song.get("params").and_then(|p| p.get(&pedal)).cloned();
+        (text.contains("\"confu.wah\""), params)
+    };
+    let before = kept(&d);
+    let sweep = before.1.as_ref().and_then(|p| p.get("sweep"));
+    assert!(before.0 && sweep.is_some(), "{before:?}");
+    press(&mut d, Text::AddEffect.name());
+    press(&mut d, "Delay");
+    assert_eq!(kept(&d), before, "another edit leaves it alone");
+    press(&mut d, &Text::RemoveSaid.with(name));
+    assert_eq!(kept(&d), (false, None));
+    assert!(!d.shows(name));
+}
+
+/// D1: a bypassed Delay is cut at once; with its trails on, its echoes
+/// ring out.
+#[test]
+fn a_time_pedal_cuts_when_bypassed_unless_its_trails_are_on() {
+    // No return rings on beside the pedal.
+    let mut song = Project::legacy_factory();
+    for send in 0..confu_song::MAX_RETURNS {
+        if song.topology().return_on(send).is_some() {
+            let close = Command::Topology(TopologyEdit::RemoveReturn(send));
+            close.apply(&mut song).expect("a return closes");
+        }
+    }
+    let left = |trails: bool| {
+        let mut d = on_board(song.clone(), "Bass", "Delay");
+        let toggle = Text::TrailsOf.with("Delay");
+        assert!(!d.on(&toggle), "off at first");
+        if trails {
+            press(&mut d, &toggle);
+        }
+        assert_eq!(d.on(&toggle), trails);
+        d.key("Space", Modifiers::NONE);
+        for _ in 0..16 {
+            d.hear(d.sixteenth());
+        }
+        d.key("Space", Modifiers::NONE);
+        press(&mut d, &Text::OnSaid.with("Delay"));
+        // The last notes let go.
+        for _ in 0..4 {
+            d.hear(d.sixteenth());
+        }
+        (0..8).fold(0.0_f32, |p, _| p.max(d.hear(d.sixteenth())))
+    };
+    let (cut, rung) = (left(false), left(true));
+    assert!(cut < 1e-3 && rung > 0.02, "cut {cut}, rung out {rung}");
+    let d = with_pedal("Bass", "BatCat");
+    assert!(
+        !d.shows(&Text::TrailsOf.with("BatCat")),
+        "no time, no trails"
+    );
+}
+
+/// D1: each pedal's four knobs stand in order over its foot, each on its
+/// own setting, and its blend beside the footswitch.
+#[test]
+fn a_pedals_four_knobs_and_its_blend_turn_their_settings() {
+    for (name, knobs) in [
+        (
+            "BananaMontana",
+            [
+                ("Mode", "mode"),
+                ("Drive", "drive"),
+                ("Tone", "tone"),
+                ("Output", "output"),
+            ],
+        ),
+        (
+            "Psychotonic",
+            [
+                ("Fuzz", "fuzz"),
+                ("Bias", "bias"),
+                ("Tone", "tone"),
+                ("Octave", "octave"),
+            ],
+        ),
+        (
+            "Ensemble",
+            [
+                ("Mode", "mode"),
+                ("Rate", "rate"),
+                ("Depth", "depth"),
+                ("Shimmer", "shimmer"),
+            ],
+        ),
+    ] {
+        let mut d = with_pedal("Bass", name);
+        let pedal = d.node(name).bounds().expect("bounds");
+        let on = |d: &Driver, label: &str| {
+            let find = |(_, n): &&(NodeId, Node)| {
+                n.role() == Role::Slider
+                    && d.name(n).as_deref() == Some(label)
+                    && n.bounds()
+                        .is_some_and(|b| b.y0 >= pedal.y0 && b.x0 >= pedal.x0)
+            };
+            let node = d.nodes.iter().find(find);
+            let node = node.unwrap_or_else(|| panic!("{name} has no {label}"));
+            node.1.bounds().expect("bounds")
+        };
+        let foot = d.node(&Text::OnSaid.with(name)).bounds().expect("bounds");
+        let mut left = pedal.x0;
+        for (label, param) in knobs.into_iter().chain([("Mix", "mix")]) {
+            let at = on(&d, label);
+            if param == "mix" {
+                assert!(at.x0 >= foot.x1 && at.y0 < foot.y1 && at.y1 > foot.y0);
+            } else {
+                assert!(at.x0 > left, "{name}: {label} in its order");
+                assert!(at.y1 <= foot.y0, "{name}: {label} over the foot");
+                left = at.x0;
+            }
+            let was = last(&d, param);
+            let others = |d: &Driver| -> Vec<f64> {
+                let all = knobs.iter().map(|k| k.1).chain(["mix"]);
+                all.filter(|p| *p != param).map(|p| last(d, p)).collect()
+            };
+            let rest = others(&d);
+            // Drawn up, or down from the top of its travel.
+            let from = pos2(
+                ((at.x0 + at.x1) / 2.0) as f32,
+                ((at.y0 + at.y1) / 2.0) as f32,
+            ) * d.scale();
+            for way in [-1.0, 1.0] {
+                if last(&d, param) == was {
+                    d.down(from);
+                    for k in 1..=8 {
+                        d.moved(from + vec2(0.0, way * 15.0 * k as f32));
+                    }
+                    d.up(from + vec2(0.0, way * 120.0));
+                }
+            }
+            assert!(last(&d, param) != was, "{name}: {label} turns {param}");
+            assert_eq!(others(&d), rest, "{name}: {label} turns nothing else");
+        }
+    }
+}

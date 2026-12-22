@@ -652,6 +652,7 @@ mod master;
 mod mixer;
 mod pads;
 mod panels;
+mod pedals;
 mod piano;
 mod rack;
 mod reach;

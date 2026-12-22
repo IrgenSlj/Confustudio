@@ -155,6 +155,7 @@ strings! {
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";
     NoEffects: "No effects yet";
+    NewerPedal: "Made with a newer version ({}). The sound passes through, and its settings stay saved with the song.";
     AddEffect: "Add effect";
     CloseEffectList: "Close effect list";
     RackTarget: "Pedalboard target";

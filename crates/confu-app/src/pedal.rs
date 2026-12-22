@@ -16,6 +16,7 @@ use egui::{
 };
 
 mod lamps;
+pub mod missing;
 
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
@@ -312,20 +313,7 @@ pub fn show(
     } else {
         (c.grey_400, tokens.pedal.paper, print_ink(tokens))
     };
-    let corners = egui::CornerRadius {
-        nw: round(RADIUS * u),
-        ne: round(RADIUS * u),
-        sw: round(RADIUS * u),
-        se: round(FILLET * u),
-    };
-    painter.rect_filled(rect, corners, colour(body));
-    let inner = egui::CornerRadius {
-        se: round((FILLET - RIM) * u),
-        ..egui::CornerRadius::same(round((RADIUS - RIM) * u))
-    };
-    let art = rect.shrink(RIM * u);
-    painter.rect_filled(art, inner, colour(print));
-    screws(&painter, rect, u, tokens);
+    plate(&painter, rect, u, (body, print), tokens);
     let ink = colour(ink);
     let kind = face.kind.name();
     for (words, top) in [(name, TITLE_Y[0]), (kind, TITLE_Y[1])] {
@@ -416,6 +404,22 @@ pub fn show(
         }
         ring(ui, &r, tokens);
     }
+}
+
+/// A pedal's enclosure in `body` with its printed face in `print`, screwed
+/// down at the corners.
+fn plate(painter: &Painter, rect: Rect, u: f32, (body, print): (Rgba, Rgba), tokens: &Tokens) {
+    let corners = egui::CornerRadius {
+        se: round(FILLET * u),
+        ..egui::CornerRadius::same(round(RADIUS * u))
+    };
+    painter.rect_filled(rect, corners, colour(body));
+    let inner = egui::CornerRadius {
+        se: round((FILLET - RIM) * u),
+        ..egui::CornerRadius::same(round((RADIUS - RIM) * u))
+    };
+    painter.rect_filled(rect.shrink(RIM * u), inner, colour(print));
+    screws(painter, rect, u, tokens);
 }
 
 /// The face's type.
