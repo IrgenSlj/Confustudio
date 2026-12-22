@@ -27,8 +27,6 @@ is one step:
 
 The batches to the switch:
 
-2. **Sound path**, what is left: the master's loudness, the output's
-   waveform and spectrum, live playing.
 3. **Fingers and clock:** move the remaining egui drags (`bar`, `order`,
    `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`,
    then the performance strip. The settings store (E4) and the time

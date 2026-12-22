@@ -5,7 +5,9 @@
 import { Output } from './output.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
-export const PROTOCOL = 20;
+export const PROTOCOL = 21;
+/** The longest a status waits for its sound, in milliseconds. */
+const HEARD_MS = 250;
 /** Edits in flight before the host stops sending and asks for a resync. */
 export const WINDOW = 64;
 /** Loads in flight before the host stops sending and asks for a resync. */
@@ -16,7 +18,7 @@ export const STALL_MS = 1000;
 const HELLO_LEN = 28;
 /** The status's length in this version: the page reads its counters and
  * timing, the interface the playheads and the levels. */
-const STATUS_LEN = 1108;
+const STATUS_LEN = 1436;
 
 /** The hello's fields (crates/confu-engine/src/hello.rs). */
 export function decodeHello(buffer) {
@@ -127,6 +129,8 @@ export class Refused extends Error {}
  * Events, each a property the page sets:
  * - `onstatus(status, at, bytes)`: about 30 a second; `at` is the context
  *   frame, and `bytes` the status as it came, for this call only.
+ * - `onheard(bytes)`: the same status as its sound leaves the device, for
+ *   what the page draws: a wireless speaker plays it well after `onstatus`.
  * - `onresync()`: edits or loads outran the engine, or came while a new
  *   processor started, and were dropped. The page sends its state again,
  *   as a live load and records, and releases what it holds.
@@ -177,9 +181,11 @@ export class Audio {
     this.suspending = false;
     this.cloneModules = true;
     this.presses = [];
+    /** Statuses whose sound has not left the device yet. */
+    this.unheard = [];
     /** The context frame less the engine's, from the last status. */
     this.offset = undefined;
-    this.onstatus = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = this.onpress = undefined;
+    this.onstatus = this.onheard = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = this.onpress = undefined;
     this.output = new Output(context, devices);
     this.output.onsettle = () => this.stateChanged();
     context.addEventListener?.('statechange', () => this.stateChanged());
@@ -238,6 +244,7 @@ export class Audio {
       if (this.status) this.offset = m.at - this.status.frames;
       try {
         this.onstatus?.(this.status, m.at, new Uint8Array(m.buffer));
+        if (this.onheard) this.hear(new Uint8Array(m.buffer.slice(0)), m.at);
       } finally {
         node.port.postMessage({ type: 'recycle', buffer: m.buffer }, [m.buffer]);
       }
@@ -323,6 +330,18 @@ export class Audio {
     const latency = (this.context.baseLatency ?? 0) + (this.context.outputLatency ?? 0);
     const at = t.contextTime + (timeStamp - t.performanceTime) / 1000 + latency;
     return Math.max(soonest, Math.round(at * rate) + block) - this.offset;
+  }
+
+  /** Hands `bytes` on as `frame` leaves the device, in the order they came;
+   * at once where the browser cannot say, and never later than HEARD_MS: a
+   * device clock that stands still must not freeze the screen. */
+  hear(bytes, frame) {
+    const playing = this.context.getOutputTimestamp?.().contextTime;
+    const late = (frame / this.context.sampleRate - playing) * 1000;
+    if (!(late > 0) && !this.unheard.length) return this.onheard(bytes);
+    this.unheard.push(bytes);
+    // Each wait hands on the oldest, so none overtakes another.
+    setTimeout(() => this.onheard?.(this.unheard.shift()), Math.min(late || 0, HEARD_MS));
   }
 
   /** When context frame `frame` leaves the device, on the clock of event

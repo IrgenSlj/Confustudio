@@ -407,6 +407,13 @@ mod tests {
     }
 
     #[test]
+    fn mixer_live_playing_only_what_passes_its_input_on_can_be_held_back() {
+        let fits = |id| Bypass::fits(confu_modules::create(id).unwrap().descriptor());
+        assert!(fits("confu.distortion"));
+        assert!(!fits("confu.synth"), "nothing goes in that comes out");
+    }
+
+    #[test]
     fn mixer_live_playing_a_held_pedal_waits_for_no_latency_and_no_footswitch() {
         let d = confu_modules::create("confu.distortion")
             .unwrap()

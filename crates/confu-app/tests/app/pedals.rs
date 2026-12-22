@@ -357,7 +357,6 @@ fn the_engine_measures_a_spectrum_only_for_the_eq_in_view() {
     let song = include_str!("../../../../examples/gb1-stress.confu-song.json");
     let song = confu_legacy::open(song).expect("the heaviest demo opens");
     let mut d = Driver::with(song, vec2(414.0, 715.0));
-    d.engine.prepare_watch();
     let slot = |d: &Driver, block| {
         confu_song::slot_of(d.app.session().project(), block).map(|slot| slot as usize)
     };

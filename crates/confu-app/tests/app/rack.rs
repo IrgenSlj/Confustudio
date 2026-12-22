@@ -56,7 +56,6 @@ fn the_masters_board_ends_on_a_limiter_nothing_removes() {
 #[test]
 fn the_master_shows_the_limiter_at_work_and_three_loudnesses() {
     let mut d = Driver::sized(WIDE);
-    d.engine.prepare_watch();
     d.key("Space", Modifiers::NONE);
     d.hear(4_800);
     assert_eq!(d.engine.loudness(), None, "nobody looks");

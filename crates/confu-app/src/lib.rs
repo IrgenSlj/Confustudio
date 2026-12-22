@@ -29,6 +29,7 @@ pub mod page;
 mod panel;
 mod pedal;
 mod picker;
+mod picture;
 mod plain;
 pub mod play;
 mod presets;

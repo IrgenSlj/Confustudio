@@ -446,6 +446,18 @@ fn mix(project: &Project, track: &Track) -> Vec<Slider> {
     all
 }
 
+/// The page of `track`'s sound that `touched` is a slider of.
+pub fn page(project: &Project, track: &Track, touched: &Target) -> Option<Page> {
+    let touched = touched.param()?;
+    [Page::Sound, Page::Filter, Page::Amp]
+        .into_iter()
+        .find(|&page| {
+            (sliders(project, track, page).iter())
+                .filter_map(|s| s.target.param())
+                .any(|p| p.block == touched.block && p.descriptor.id == touched.descriptor.id)
+        })
+}
+
 /// The track `seq` names.
 pub fn track(project: &Project, seq: BlockId) -> Option<&Track> {
     project.tracks().iter().find(|t| t.seq == seq)

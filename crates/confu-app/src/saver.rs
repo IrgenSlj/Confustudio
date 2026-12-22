@@ -214,7 +214,7 @@ impl Saver {
     }
 
     /// When the last hit of `seq` came.
-    fn hit(&self, seq: BlockId) -> f64 {
+    pub fn hit(&self, seq: BlockId) -> f64 {
         (self.hits.iter().find(|h| h.0 == seq)).map_or(f64::NEG_INFINITY, |h| h.2)
     }
 

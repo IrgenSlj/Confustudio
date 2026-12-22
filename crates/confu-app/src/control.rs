@@ -177,6 +177,15 @@ impl Target {
         }
     }
 
+    /// Its full name and its value, as the screen reads them.
+    pub fn says(&self, project: &Project) -> String {
+        let name = match self {
+            Target::Param(p) => p.descriptor.name,
+            Target::Step(f) => f.lock.held().name(),
+        };
+        format!("{name} {}", self.reads(project, self.value(project)))
+    }
+
     /// `value` as the screen reads it.
     pub fn reads(&self, project: &Project, value: f64) -> String {
         match self {

@@ -93,6 +93,7 @@ impl Driver {
             meter: None,
             painted: Vec::new(),
         };
+        d.engine.prepare_watch();
         // The first frame lays out; presses hit what it laid out.
         d.frame(Vec::new());
         d
@@ -310,7 +311,7 @@ impl Driver {
 
     /// Tabs to the control named `label`.
     fn focus_on(&mut self, label: &str) {
-        for _ in 0..80 {
+        for _ in 0..100 {
             let focused = (self.nodes.iter()).find(|(id, _)| Some(*id) == self.focus);
             if focused.is_some_and(|(_, n)| self.name(n).as_deref() == Some(label)) {
                 return;
@@ -486,6 +487,7 @@ impl Driver {
         self.engine.gains(&mut status.gains);
         status.bands = self.engine.bands();
         status.loudness = self.engine.loudness();
+        status.sight = self.engine.sight();
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak
@@ -663,6 +665,7 @@ mod pads;
 mod panels;
 mod pedals;
 mod piano;
+mod picture;
 mod rack;
 mod reach;
 mod returns;

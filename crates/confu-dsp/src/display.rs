@@ -56,6 +56,13 @@ impl Scope {
         self.samples[(self.end + HISTORY - self.len + index) & (HISTORY - 1)]
     }
 
+    /// The level of what it keeps, about a tenth of a second: 1 is a full
+    /// scale square wave.
+    pub fn rms(&self) -> f32 {
+        let sum: f32 = (0..self.len).map(|i| self.at(i) * self.at(i)).sum();
+        math::sqrt(sum / self.len.max(1) as f32)
+    }
+
     /// Two note cycles where possible, aligned to the newest rising zero
     /// crossing that has a complete window. Aperiodic material uses a 30 ms
     /// time base. Each column keeps both extrema of its sample interval.

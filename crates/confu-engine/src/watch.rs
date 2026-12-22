@@ -1,28 +1,56 @@
-//! What the interface measures: one module's sound, for the spectrum it
-//! draws behind it, and the program's loudness. An engine keeps nothing
+//! What the interface measures: one module's sound, for the spectrum its
+//! pedal draws behind it; another's, for the picture on the screen; and the
+//! program's loudness. An engine keeps nothing
 //! until its host makes room, and does nothing until the page asks.
 
-use confu_dsp::display::{FLOOR_DB, SPECTRUM_BANDS, Scope, Spectrum};
+use confu_dsp::display::{FLOOR_DB, SCOPE_COLUMNS, SPECTRUM_BANDS, Scope, Spectrum};
 use confu_dsp::loudness::Meter;
 
 use crate::Engine;
-use crate::status::{Bands, Loudness};
+use crate::status::{Bands, Loudness, Picture, Sight};
 
-pub(crate) struct Watch {
+/// One module listened to, and what it played last.
+struct Place {
     slot: Option<usize>,
     scope: Scope,
+}
+
+impl Place {
+    const fn new() -> Self {
+        Self {
+            slot: None,
+            scope: Scope::new(),
+        }
+    }
+
+    /// Listens to the module in `slot` from here on, or to none.
+    fn turn(&mut self, slot: Option<usize>) {
+        if self.slot != slot {
+            self.slot = slot;
+            self.scope.clear();
+        }
+    }
+}
+
+pub(crate) struct Watch {
+    pedal: Place,
+    screen: Place,
+    /// Whether the screen draws a spectrum, not a waveform.
+    bands: bool,
     spectrum: Spectrum,
     meter: Meter,
     measuring: bool,
 }
 
 impl Watch {
-    /// Keeps the block `slot` just played, if it is the one watched.
+    /// Keeps the block `slot` just played, if it is one watched.
     pub(crate) fn hear(&mut self, slot: usize, outputs: &[Vec<f32>], n: usize) {
-        if self.slot == Some(slot)
-            && let Some(out) = outputs.first()
-        {
-            self.scope.push(&out[..n]);
+        for place in [&mut self.pedal, &mut self.screen] {
+            if place.slot == Some(slot)
+                && let Some(out) = outputs.first()
+            {
+                place.scope.push(&out[..n]);
+            }
         }
     }
 
@@ -40,20 +68,22 @@ impl Watch {
         }
     }
 
-    /// Stays with its module where a switch moved it, or lets go.
-    pub(crate) fn follow(&mut self, to: impl FnOnce(usize) -> Option<usize>) {
-        self.slot = self.slot.and_then(to);
+    /// Stays with its modules where a switch moved them, or lets go.
+    pub(crate) fn follow(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        self.pedal.slot = self.pedal.slot.and_then(&to);
+        self.screen.slot = self.screen.slot.and_then(&to);
     }
 }
 
 impl Engine {
-    /// Makes room to watch a module ([`Engine::watch`]) and to measure the
-    /// loudness ([`Engine::measure`]). Allocates: a host with a screen
+    /// Makes room to watch modules ([`Engine::watch`], [`Engine::look`])
+    /// and to measure the loudness ([`Engine::measure`]). Allocates: a host with a screen
     /// calls it once, before it plays.
     pub fn prepare_watch(&mut self) {
         self.watch = Some(Box::new(Watch {
-            slot: None,
-            scope: Scope::new(),
+            pedal: Place::new(),
+            screen: Place::new(),
+            bands: false,
             spectrum: Spectrum::new(self.sample_rate),
             meter: Meter::new(f64::from(self.sample_rate)),
             measuring: false,
@@ -64,24 +94,59 @@ impl Engine {
     /// only, never in a song). Nothing without [`Engine::prepare_watch`].
     pub fn watch(&mut self, slot: Option<usize>) {
         let slot = slot.filter(|&slot| self.slot(slot).is_some());
-        if let Some(watch) = self.watch.as_mut().filter(|w| w.slot != slot) {
-            watch.slot = slot;
-            watch.scope.clear();
+        if let Some(watch) = &mut self.watch {
+            watch.pedal.turn(slot);
         }
+    }
+
+    /// Watches the first output of the module in `slot` for the screen, or
+    /// none, as a spectrum (`bands`) or a waveform. As [`Engine::watch`].
+    pub fn look(&mut self, slot: Option<usize>, bands: bool) {
+        let slot = slot.filter(|&slot| self.slot(slot).is_some());
+        if let Some(watch) = &mut self.watch {
+            watch.screen.turn(slot);
+            watch.bands = bands;
+        }
+    }
+
+    /// The slot of the module the screen shows.
+    pub fn looking(&self) -> Option<usize> {
+        self.watch.as_ref()?.screen.slot
+    }
+
+    /// What the screen draws of its module now; `None` when it shows none.
+    /// Does not allocate.
+    pub fn sight(&mut self) -> Option<Sight> {
+        let watch = self.watch.as_mut()?;
+        let (slot, scope) = (watch.screen.slot? as u16, &watch.screen.scope);
+        let picture = if watch.bands {
+            let mut db = [FLOOR_DB; SPECTRUM_BANDS];
+            watch.spectrum.bands(scope, &mut db);
+            Picture::bands(&db)
+        } else {
+            let mut columns = [0.0; SCOPE_COLUMNS * 2];
+            scope.columns(self.sample_rate, 0.0, &mut columns);
+            Picture::wave(&columns)
+        };
+        Some(Sight {
+            slot,
+            rms: scope.rms(),
+            picture,
+        })
     }
 
     /// The slot of the module it watches.
     pub fn watching(&self) -> Option<usize> {
-        self.watch.as_ref()?.slot
+        self.watch.as_ref()?.pedal.slot
     }
 
     /// How loud the watched module is now, band by band; `None` when none
     /// is. Does not allocate.
     pub fn bands(&mut self) -> Option<Bands> {
         let watch = self.watch.as_mut()?;
-        let slot = watch.slot? as u16;
+        let slot = watch.pedal.slot? as u16;
         let mut db = [FLOOR_DB; SPECTRUM_BANDS];
-        watch.spectrum.bands(&watch.scope, &mut db);
+        watch.spectrum.bands(&watch.pedal.scope, &mut db);
         Some(Bands::new(slot, &db))
     }
 

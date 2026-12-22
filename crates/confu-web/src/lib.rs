@@ -434,6 +434,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
     web.engine.take_levels(&mut levels);
     let bands = web.engine.bands();
     let loudness = web.engine.loudness();
+    let sight = web.engine.sight();
     let peak = core::mem::take(&mut web.peak);
     if peak[0].max(peak[1]) >= 1.0 {
         web.clips = status::next_clip(web.clips);
@@ -471,6 +472,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         gains,
         bands,
         loudness,
+        sight,
     }
     .encode();
     web.status.as_ptr()

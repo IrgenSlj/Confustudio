@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (1108 now)       |
+//! | 0      | `u16` length of the status in bytes (1436 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -49,6 +49,12 @@
 //! |        | measured; `u16` zero                                 |
 //! | 1096   | 3 × `f32` the program's loudness in LUFS: the last   |
 //! |        | 400 ms, the last 3 s, and since the transport began  |
+//! | 1108   | `u16` slot of the module the screen shows; `u16` its |
+//! |        | picture: 0 none, 1 a waveform, 2 a spectrum          |
+//! | 1112   | `f32` its RMS over about a tenth of a second         |
+//! | 1116   | the picture: [`SCOPE_COLUMNS`] × 2 × `i8`, each      |
+//! |        | column's lowest and highest sample in 127ths, or     |
+//! |        | [`SPECTRUM_BANDS`] × `u8` as at 1028; the rest 0     |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -62,14 +68,14 @@
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
-use confu_dsp::display::{FLOOR_DB, SPECTRUM_BANDS};
+use confu_dsp::display::{FLOOR_DB, SCOPE_COLUMNS, SPECTRUM_BANDS};
 pub use confu_dsp::loudness::SILENCE_LUFS;
 
 use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = LOUDNESS_AT + 16;
+pub const LEN: usize = SIGHT_AT + 8 + SCOPE_COLUMNS * 2;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -111,6 +117,9 @@ const BANDS_AT: usize = GAINS_AT + GAINS * GAIN_LEN;
 
 /// Where the program's loudness is, the count of its readings first.
 const LOUDNESS_AT: usize = BANDS_AT + 4 + SPECTRUM_BANDS;
+
+/// Where what the screen shows is: its slot, kind and RMS, then the picture.
+const SIGHT_AT: usize = LOUDNESS_AT + 16;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -260,15 +269,82 @@ impl Bands {
     /// The bands of the module in `slot`, from decibels.
     #[must_use]
     pub fn new(slot: u16, db: &[f32; SPECTRUM_BANDS]) -> Self {
-        // A cast to a byte stops at its ends.
-        let levels = db.map(|db| ((db - FLOOR_DB) * 2.0 + 0.5) as u8);
+        let levels = halves(db);
         Self { slot, levels }
     }
 
     /// Each band in decibels, the lowest first.
     pub fn db(&self) -> impl Iterator<Item = f32> + '_ {
-        (self.levels.iter()).map(|&level| FLOOR_DB + f32::from(level) / 2.0)
+        (self.levels.iter()).map(|&level| decibels(level))
     }
+}
+
+/// Decibels as half decibels over the floor.
+fn halves(db: &[f32; SPECTRUM_BANDS]) -> [u8; SPECTRUM_BANDS] {
+    // A cast to a byte stops at its ends.
+    db.map(|db| ((db - FLOOR_DB) * 2.0 + 0.5) as u8)
+}
+
+/// Half decibels over the floor as decibels.
+fn decibels(half: u8) -> f32 {
+    FLOOR_DB + f32::from(half) / 2.0
+}
+
+/// What the screen draws of a module.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "made where nothing allocates, one a status"
+)]
+pub enum Picture {
+    /// Its waveform: each column's lowest and highest sample, in 127ths.
+    Wave([i8; SCOPE_COLUMNS * 2]),
+    /// How loud it is, band by band, in half decibels over [`FLOOR_DB`].
+    Bands([u8; SPECTRUM_BANDS]),
+}
+
+impl Picture {
+    /// A waveform, from each column's lowest and highest sample.
+    #[must_use]
+    pub fn wave(columns: &[f32; SCOPE_COLUMNS * 2]) -> Self {
+        // A cast to a byte stops at its ends.
+        Self::Wave(columns.map(|x| (x.clamp(-1.0, 1.0) * 127.0) as i8))
+    }
+
+    /// A spectrum, from decibels.
+    #[must_use]
+    pub fn bands(db: &[f32; SPECTRUM_BANDS]) -> Self {
+        Self::Bands(halves(db))
+    }
+
+    /// Each column's lowest and highest sample; none of a spectrum.
+    pub fn columns(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        let wave: &[i8] = match self {
+            Self::Wave(wave) => wave,
+            Self::Bands(_) => &[],
+        };
+        (wave.chunks_exact(2)).map(|c| [f32::from(c[0]) / 127.0, f32::from(c[1]) / 127.0])
+    }
+
+    /// Each band in decibels, the lowest first; none of a waveform.
+    pub fn db(&self) -> impl Iterator<Item = f32> + '_ {
+        let bands: &[u8] = match self {
+            Self::Wave(_) => &[],
+            Self::Bands(bands) => bands,
+        };
+        bands.iter().map(|&half| decibels(half))
+    }
+}
+
+/// The module the screen shows, as it sounds now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sight {
+    /// Its slot.
+    pub slot: u16,
+    /// Its level over about a tenth of a second.
+    pub rms: f32,
+    /// What is drawn of it.
+    pub picture: Picture,
 }
 
 /// How loud the program is, in LUFS (EBU R 128); silence reads
@@ -325,6 +401,8 @@ pub struct Status {
     pub bands: Option<Bands>,
     /// The program's loudness, while the page has it measured.
     pub loudness: Option<Loudness>,
+    /// What the screen shows of a module, while the page has it watched.
+    pub sight: Option<Sight>,
 }
 
 impl Status {
@@ -401,6 +479,20 @@ impl Status {
                 put(LOUDNESS_AT + 4 + i * 4, &lufs.to_le_bytes());
             }
         }
+        if let Some(sight) = &self.sight {
+            put(SIGHT_AT, &sight.slot.to_le_bytes());
+            put(SIGHT_AT + 4, &sight.rms.to_le_bytes());
+            match &sight.picture {
+                Picture::Wave(wave) => {
+                    put(SIGHT_AT + 2, &1u16.to_le_bytes());
+                    put(SIGHT_AT + 8, &wave.map(|x| x as u8));
+                }
+                Picture::Bands(bands) => {
+                    put(SIGHT_AT + 2, &2u16.to_le_bytes());
+                    put(SIGHT_AT + 8, bands);
+                }
+            }
+        }
         b
     }
 
@@ -456,6 +548,20 @@ impl Status {
             short_term: f32_at(LOUDNESS_AT + 8),
             integrated: f32_at(LOUDNESS_AT + 12),
         });
+        let picture = match b[SIGHT_AT + 2] {
+            1 => Some(Picture::Wave(core::array::from_fn(|i| {
+                b[SIGHT_AT + 8 + i] as i8
+            }))),
+            2 => Some(Picture::Bands(core::array::from_fn(|i| {
+                b[SIGHT_AT + 8 + i]
+            }))),
+            _ => None,
+        };
+        let sight = picture.map(|picture| Sight {
+            slot: u16::from_le_bytes([b[SIGHT_AT], b[SIGHT_AT + 1]]),
+            rms: f32_at(SIGHT_AT + 4),
+            picture,
+        });
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -483,6 +589,7 @@ impl Status {
             gains,
             bands,
             loudness,
+            sight,
         })
     }
 }
@@ -527,6 +634,12 @@ mod tests {
                 momentary: -9.5,
                 short_term: -12.25,
                 integrated: -14.0,
+            }),
+            // A ramp, its lowest under its highest, out of range at the end.
+            sight: Some(Sight {
+                slot: 0x0506,
+                rms: 0.125,
+                picture: Picture::wave(&core::array::from_fn(|i| i as f32 / 300.0 - 0.5)),
             }),
         }
     }

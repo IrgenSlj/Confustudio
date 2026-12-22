@@ -285,6 +285,31 @@ test('audio-host.worklet-drives-real-playhead-output-meter: status 30 times a se
   assert.equal(reports.length, 4);
 });
 
+test('audio-host.shows-output-clock: a status is drawn as its sound leaves the device, in order', async (t) => {
+  const { context, audio } = await start(t);
+  const [made, heard] = [[], []];
+  audio.onstatus = (s) => made.push(s.frames);
+  audio.onheard = (bytes) => heard.push(decodeStatus(bytes.buffer).frames);
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // A speaker eighty milliseconds behind the engine.
+  let behind = 0.08;
+  context.getOutputTimestamp = () => ({ contextTime: context.currentTime - behind, performanceTime: 1 });
+  await run(context, 0.1);
+  assert.ok(made.length >= 2, `${made.length} made`);
+  assert.deepEqual(heard, [], 'nothing before its sound');
+  await wait(150);
+  assert.deepEqual(heard, made, 'then all of them, in order');
+  // One that stands still, minutes behind, holds nothing back for long.
+  behind = 60;
+  await run(context, 0.1);
+  await wait(320);
+  assert.deepEqual(heard, made);
+  // Where the browser cannot say, at once.
+  context.getOutputTimestamp = undefined;
+  await run(context, 0.1);
+  assert.deepEqual(heard, made);
+});
+
 test('edits and loads apply in the order sent', async (t) => {
   const { context, audio } = await start(t);
   await play(context, audio);

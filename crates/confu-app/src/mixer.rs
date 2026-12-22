@@ -12,7 +12,7 @@
 
 mod draw;
 mod fixed;
-mod meters;
+pub mod meters;
 mod pages;
 
 use core::ops::Range;
@@ -654,7 +654,7 @@ fn param(project: &Project, block: BlockId, id: &str) -> Option<Param> {
 }
 
 /// The EQ and the filter of the mixer's `channel`, as the song has them.
-fn eq(project: &Project, channel: usize) -> EqSettings {
+pub fn eq(project: &Project, channel: usize) -> EqSettings {
     let read = |what, flat: f32| {
         let param = param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1));
         param.map_or(flat, |p| p.value(project) as f32)

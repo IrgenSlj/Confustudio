@@ -462,4 +462,15 @@ fn the_watched_block_is_named_again_after_a_load_that_moves_it() {
     link.watch(None, &mut out);
     deliver(&mut engine, out.take());
     assert_eq!(engine.watching(), None);
+    // The screen's picture is told apart, a change at a time.
+    link.look(Some((ids[2], false)), &mut out);
+    deliver(&mut engine, out.take());
+    assert_eq!((engine.looking(), engine.watching()), (Some(was), None));
+    link.look(Some((ids[2], false)), &mut out);
+    assert!(out.is_empty(), "what holds is not sent again");
+    link.look(Some((ids[2], true)), &mut out);
+    assert!(!out.is_empty(), "a spectrum in place of the waveform is");
+    link.look(None, &mut out);
+    deliver(&mut engine, out.take());
+    assert_eq!(engine.looking(), None);
 }

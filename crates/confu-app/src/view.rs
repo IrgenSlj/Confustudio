@@ -141,6 +141,9 @@ pub struct Asks {
     pub wheel: Vec2,
     /// The block whose spectrum shows: the engine measures only that one.
     pub watch: Option<BlockId>,
+    /// The module the screen's picture is of, and whether it shows its
+    /// spectrum or its waveform.
+    pub look: Option<(BlockId, bool)>,
     /// The loudness shows, so the engine is to measure it.
     pub loudness: bool,
 }
@@ -191,6 +194,8 @@ pub struct Glass<'a> {
     /// The screensaver, the host's clock in milliseconds, and whether
     /// motion is reduced.
     pub saver: (&'a mut Saver, f64, bool),
+    /// What the last finger down on a control moves.
+    pub touched: Option<&'a crate::control::Target>,
 }
 
 /// What the dot display says this frame, and its grille's textures.
@@ -276,9 +281,28 @@ pub fn show(
                         let display = screen::display(chassis.glass());
                         screen::warn(ui, display, (target, session.project()), tokens);
                     } else {
-                        let place = (glass.engine, glass.settings);
+                        let place = (glass.engine, glass.settings, glass.touched);
                         let actions = &mut asks.actions;
                         screen::show(ui, chassis.glass(), session, place, tokens, actions);
+                        let foot = crate::card::rests(
+                            (glass.engine.is_some(), glass.notes, glass.settings.status),
+                            tokens,
+                        );
+                        let hit = |seq| now - saver.hit(seq);
+                        let scene = crate::picture::Scene {
+                            session,
+                            engine: glass.engine.as_ref(),
+                            area: middle.views.area,
+                            held: middle.views.seq.held.filter(|_| !mixer),
+                            bank: middle.views.wheel.bank,
+                            touched: glass.touched,
+                            hit: &hit,
+                            meters: &middle.views.mixer.meters,
+                            calm: still,
+                            tokens,
+                        };
+                        let body = screen::body(chassis.glass(), foot);
+                        crate::picture::show(ui, body, &scene, asks);
                     }
                     let held = middle.views.seq.held.filter(|_| !mixer);
                     let state = (middle.views.wheel, mixer, held);

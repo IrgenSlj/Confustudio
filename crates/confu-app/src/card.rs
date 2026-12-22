@@ -61,6 +61,17 @@ impl Notes {
     }
 }
 
+/// How much of the display's foot the card takes at rest: none while it
+/// does not show.
+pub fn rests((engine, notes, on): (bool, &Notes, bool), tokens: &Tokens) -> f32 {
+    let told = !notes.told().is_empty();
+    if !told && !(on && (engine || notes.0.iter().any(|l| !l.is_empty()))) {
+        return 0.0;
+    }
+    let line = tokens.styles.value_11.size * LEADING;
+    INSET + PAD * 2.0 + line * SHOWN
+}
+
 /// Draws the card on `display`: `engine` is the engine's fresh status,
 /// `on` whether the settings show the card.
 pub fn show(

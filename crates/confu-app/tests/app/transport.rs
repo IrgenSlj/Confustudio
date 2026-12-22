@@ -145,7 +145,7 @@ fn armed_record_counts_one_bar_before() {
 
 /// A driver on the factory song with an empty second pattern "Empty";
 /// with the first pattern's ID and the empty one's.
-fn two_patterns() -> (Driver, PatternId, PatternId) {
+pub fn two_patterns() -> (Driver, PatternId, PatternId) {
     let mut session = Session::new(Project::legacy_factory());
     let first = session.cue().pattern;
     let empty = session.project().fresh_pattern_id().expect("room for one");

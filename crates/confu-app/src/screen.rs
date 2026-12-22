@@ -3,13 +3,14 @@
 //! transport stands; the status line under it, with the tempo, the
 //! metronome's CLICK light and the transport's state; and while playing,
 //! the pattern the selected track plays, and the one cued while it has not
-//! switched yet. The details the first version folded away stay out: the
+//! switched yet, unless a finger holds a control: then its name and value.
+//! The pattern edited stands beside it. The details the first version folded away stay out: the
 //! CLICK light is always seen.
 
 use confu_engine::metronome::BEATS_PER_BAR;
 use confu_engine::status::{self, Status};
 use confu_sdk::PPQ;
-use confu_session::{Session, State};
+use confu_session::{Select, Session, State};
 use confu_song::{PatternId, Project, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -25,6 +26,7 @@ use std::sync::Arc;
 
 use crate::app::Action;
 use crate::clear::Target;
+use crate::control;
 use crate::seq::light;
 use crate::settings::Settings;
 use crate::view::tip;
@@ -49,6 +51,8 @@ const CLICK_OFF: f32 = 0.45;
 const GLYPH_GAP: f32 = 6.0;
 /// The head's glyph is set smaller than its figures.
 const HEAD_GLYPH: f32 = 0.7;
+/// How wide a key that turns to another pattern is.
+const TURN: f32 = 28.0;
 /// A glyph's size as a share of its type's.
 const GLYPH: f32 = 0.6;
 /// How far a recording glyph's red glow reaches, and how strong it starts.
@@ -121,12 +125,21 @@ pub fn wheel(glass: Rect) -> Rect {
     inner.with_min_x(display(glass).right() + PAD)
 }
 
+/// Where the picture sits: under the lines, `foot` points off the
+/// display's foot.
+pub fn body(glass: Rect, foot: f32) -> Rect {
+    let display = display(glass);
+    let lines = HEAD + 2.0 * (LINE_GAP + MID * LINE) + LINE_GAP * 2.0;
+    let room = display.with_min_y(display.top() + lines);
+    room.with_max_y((room.bottom() - foot - LINE_GAP).max(room.top()))
+}
+
 /// Draws the glass's content: `engine` is what the engine last said.
 pub fn show(
     ui: &Ui,
     glass: Rect,
     session: &Session,
-    (engine, settings): (Option<Status>, &Settings),
+    (engine, settings, touched): (Option<Status>, &Settings, Option<&control::Target>),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
@@ -141,15 +154,83 @@ pub fn show(
         vec2(display.width(), MID * LINE),
     );
     status(ui, line, session, phase, settings, tokens, actions);
-    if let Some(engine) = engine {
-        playback(
-            ui,
-            line.translate(vec2(0.0, line.height() + LINE_GAP)),
-            session,
-            &engine,
-            tokens,
-        );
+    let line = line.translate(vec2(0.0, line.height() + LINE_GAP));
+    let from = edited(ui, line, session, tokens, actions);
+    if let Some(touched) = touched {
+        // A finger's control takes the line while it is held.
+        let words = touched.says(session.project());
+        let row = line.with_max_x(from - PAD);
+        let r = ui.interact(row, ui.make_persistent_id("touched"), Sense::hover());
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.set_role(accesskit::Role::Label);
+            node.set_label(words.clone());
+        });
+        let ink = colour(tokens.colours.milk_100);
+        let galley = text(ui, &words.to_uppercase(), MID, ink);
+        let at = pos2(row.left(), row.center().y - galley.size().y / 2.0);
+        (ui.painter().with_clip_rect(row.expand2(vec2(0.0, 4.0)))).galley(at, galley, ink);
+    } else if let Some(engine) = engine {
+        playback(ui, line.with_max_x(from - PAD), session, &engine, tokens);
     }
+}
+
+/// The pattern edited, at the line's right end, between the keys that turn
+/// to the one before and the one after. Returns where it begins.
+fn edited(
+    ui: &Ui,
+    line: Rect,
+    session: &Session,
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) -> f32 {
+    let c = &tokens.colours;
+    let patterns = session.project().patterns();
+    let shown = session.selection().pattern();
+    let Some(at) = patterns.iter().position(|p| p.id == shown) else {
+        return line.right();
+    };
+    let ink = colour(c.led);
+    let name = text(ui, &patterns[at].name.to_uppercase(), MID, ink);
+    let key = |right: f32| line.with_min_x(right - TURN).with_max_x(right);
+    let next = key(line.right());
+    let words = pos2(
+        next.left() - name.size().x,
+        line.center().y - name.size().y / 2.0,
+    );
+    let before = key(words.x);
+    ui.painter().galley(words, name, ink);
+    for (rect, to, label) in [
+        (before, at.checked_sub(1), Text::PreviousPattern),
+        (next, Some(at + 1), Text::NextPattern),
+    ] {
+        let to = to.and_then(|to| patterns.get(to)).map(|p| p.id);
+        let sense = to.map_or(Sense::hover(), |_| Sense::click());
+        let hit = rect.expand2(vec2(0.0, (tokens.sizes.touch_min - rect.height()) / 2.0));
+        let r = ui.interact(hit, ui.make_persistent_id(label.name()), sense);
+        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, to.is_some(), label.name()));
+        if let Some(to) = to.filter(|_| r.clicked()) {
+            actions.push(Action::Select(Select::Pattern(to)));
+        }
+        let ink = ink.gamma_multiply(if to.is_some() { 1.0 } else { CLICK_OFF });
+        let arm = vec2(
+            if label == Text::NextPattern {
+                -4.0
+            } else {
+                4.0
+            },
+            4.5,
+        );
+        let tip = rect.center() - vec2(arm.x / 2.0, 0.0);
+        let ends = [tip + arm, tip, tip + vec2(arm.x, -arm.y)];
+        ui.painter()
+            .add(Shape::line(ends.to_vec(), Stroke::new(1.5, ink)));
+        if r.has_focus() {
+            let ring = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
+            let corner = CornerRadius::same(2);
+            (ui.painter()).rect_stroke(rect, corner, ring, StrokeKind::Outside);
+        }
+    }
+    before.left()
 }
 
 /// In place of the track, what the mixer's Delete key asks about: what

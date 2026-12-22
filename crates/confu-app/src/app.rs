@@ -527,6 +527,7 @@ impl App {
             asks.zones.clear();
             asks.keys = false;
             asks.watch = None;
+            asks.look = None;
             asks.loudness = false;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
@@ -559,6 +560,7 @@ impl App {
                         settings: &self.settings,
                         notes: &self.notes,
                         saver: (&mut self.saver, now_ms, self.still),
+                        touched: self.grips.last().map(|grip| &grip.control.target),
                     },
                     middle,
                     &mut self.strip,
@@ -604,6 +606,7 @@ impl App {
         }
         self.sync();
         self.link.watch(asks.watch, &mut self.out);
+        self.link.look(asks.look, &mut self.out);
         self.link.measure(asks.loudness, &mut self.out);
         // A resting finger still holds its gesture: frames keep coming
         // while one is down, so its lease never runs out under it.

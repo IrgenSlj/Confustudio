@@ -160,6 +160,9 @@ pub struct Link {
     prefader: Option<bool>,
     /// The slot it was told to watch; `None` when it was not told.
     watching: Option<Option<u16>>,
+    /// The slot the engine looks at for the screen, and whether as a
+    /// spectrum, `None` until it was told.
+    looking: Option<Option<(u16, bool)>>,
     /// The loudness has been on show, and the engine was told so.
     loudness: bool,
     measuring: bool,
@@ -177,6 +180,7 @@ impl Default for Link {
             clicking: None,
             prefader: None,
             watching: None,
+            looking: None,
             loudness: false,
             measuring: false,
         }
@@ -202,6 +206,7 @@ impl Link {
         // A load may move the module it watches.
         if !(self.held.as_ref()).is_some_and(|held| held.same_graph(&next)) {
             self.watching = None;
+            self.looking = None;
         }
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
@@ -375,6 +380,22 @@ impl Link {
         }
     }
 
+    /// Tells the engine what the screen's picture is of, and whether it is
+    /// the spectrum; sends only a change.
+    pub fn look(&mut self, at: Option<(BlockId, bool)>, out: &mut Outbox) {
+        let slots = self.held.as_ref().map(|patch| &patch.slots);
+        let slot = at.and_then(|(block, bands)| Some((wire(slots?.get(&block).copied()?), bands)));
+        if self.looking != Some(slot) {
+            out.records(|e| {
+                e.look(
+                    slot.map(|(slot, _)| slot),
+                    slot.is_some_and(|(_, bands)| bands),
+                );
+            });
+            self.looking = Some(slot);
+        }
+    }
+
     /// Tells the engine to measure the program's loudness once it `shows`.
     /// It goes on from there: the integrated reading is of the whole take,
     /// looked at or not.
@@ -395,6 +416,7 @@ impl Link {
         self.clicking = None;
         self.prefader = None;
         self.watching = None;
+        self.looking = None;
         self.measuring = false;
     }
 

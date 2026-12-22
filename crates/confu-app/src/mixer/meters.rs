@@ -121,6 +121,12 @@ impl Meters {
         self.meters.iter().any(|(_, meter)| meter.hold > 0.0)
     }
 
+    /// How loud `source` is now, as a gain.
+    pub fn peak(&self, source: Source) -> f32 {
+        let meter = self.meters.iter().find(|(s, _)| *s == source);
+        meter.map_or(0.0, |(_, meter)| meter.level)
+    }
+
     /// The lights of `source`. Those of an engine that no longer reports
     /// are out, but for the clip's.
     pub fn of(&self, source: Source, reports: bool) -> Lights {

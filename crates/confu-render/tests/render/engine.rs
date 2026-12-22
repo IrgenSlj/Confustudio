@@ -434,6 +434,7 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
     e.watch(Some(999));
     assert_eq!(e.watching(), None, "no such module");
     e.watch(Some(out));
+    e.look(Some(out), false);
 
     let heard = render_sliced(&mut e, 9_600, 128);
     assert_eq!(heard, render_sliced(&mut beat(128), 9_600, 128));
@@ -442,13 +443,32 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
     let bands = bands.expect("bands");
     assert_eq!(usize::from(bands.slot), out);
     assert!(bands.db().any(|db| db > -40.0), "{bands:?}");
+    let mut wave = None;
+    assert_eq!(heap_calls_in(|| wave = e.sight()), 0);
+    let wave = wave.expect("a waveform");
+    assert_eq!(usize::from(wave.slot), out);
+    let high = wave
+        .picture
+        .columns()
+        .fold(0.0_f32, |h, [_, high]| h.max(high));
+    assert!(
+        high > 0.05 && wave.rms > 0.01 && wave.rms < high,
+        "{wave:?}"
+    );
+    e.look(Some(out), true);
+    let sight = e.sight().expect("a spectrum");
+    assert!(
+        sight.picture.db().eq(bands.db()),
+        "of what it already heard"
+    );
 
     e.load(&relabelled(&patch, 3));
     assert_eq!(e.watching(), Some(out + 3));
+    assert_eq!(e.looking(), Some(out + 3));
     assert!(e.bands().unwrap().db().eq(bands.db()), "with all it heard");
     e.load(&patch);
     assert_eq!(e.watching(), None, "a fresh song starts unwatched");
-    assert!(e.bands().is_none());
+    assert!(e.bands().is_none() && e.sight().is_none());
 }
 
 /// The loudness is that of what the engine plays, by the meter the offline
