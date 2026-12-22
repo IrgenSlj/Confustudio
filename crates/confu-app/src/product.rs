@@ -66,12 +66,12 @@ impl Product {
         stretch::reach(&crate::zones::of(self))
     }
 
-    /// The name on the bar.
+    /// What people call it: its name on the bar.
     pub fn name(self) -> &'static str {
         match self {
-            Self::Gb1 => "GB-1",
-            Self::Pl1 => "PL-1",
-            Self::Mx1(_) => "MX-1",
+            Self::Gb1 => "GROOVER",
+            Self::Pl1 => "PLAYER",
+            Self::Mx1(_) => "MIXER",
         }
     }
 }
@@ -139,6 +139,23 @@ impl Set {
                 Some([usize::from(incoming.id), usize::from(DECKS + 1)])
             }
             _ => None,
+        }
+    }
+
+    /// What the deck or mixer in tab `at` is called: its product's name,
+    /// then its place among its own kind while the set has another, a
+    /// letter for a groover and a number for a player.
+    pub(crate) fn name_at(&self, at: u8) -> String {
+        let at = usize::from(at);
+        let Some(deck) = self.decks().get(at) else {
+            return self.mixer().name().to_owned();
+        };
+        let kin = |decks: &[Deck]| decks.iter().filter(|d| d.product == deck.product).count();
+        let (name, place) = (deck.product.name(), kin(&self.decks()[..at]));
+        match deck.product {
+            _ if kin(self.decks()) == 1 => name.to_owned(),
+            Product::Gb1 => format!("{name} {}", char::from(b'A' + place as u8)),
+            _ => format!("{name} {}", place + 1),
         }
     }
 
@@ -213,7 +230,7 @@ impl Set {
 /// scrolls under a sideways drag: then a tab acts on its release, so a
 /// drag never picks one. Each tab keeps its place over any product, the
 /// row centred on the device until a drag moves it. A tab for each deck,
-/// named for its product and channel, with a cross at its end while
+/// named as [`Set::name_at`] says, with a cross at its end while
 /// another deck stays; the mixer's; then a plus a third as wide while
 /// there is room, which drops the kinds of deck to add. Black, and red for the one on the
 /// bench. A cross asks to be pressed again before it takes its deck away.
@@ -386,6 +403,9 @@ impl Asking {
 /// One of the bar's tabs.
 #[derive(Debug, PartialEq, Eq)]
 struct Tab {
+    /// Its own key while its name and place may change: its deck's id,
+    /// [`DECKS`] for the mixer and one more for the plus.
+    key: u8,
     /// Its name, which a screen reader reads too.
     name: String,
     /// What a press asks for; none for the plus, which drops the kinds of
@@ -402,18 +422,21 @@ struct Tab {
 fn tabs(set: &Set) -> Vec<Tab> {
     let (on, channels) = (set.on(), set.decks().len() as u8);
     let decks = (0..).zip(set.decks()).map(|(at, deck)| Tab {
-        name: format!("{} ·{}", deck.product.name(), at + 1),
+        key: deck.id,
+        name: set.name_at(at),
         change: Some(Change::Show(at)),
         lit: at == on,
         cross: (channels > 1).then_some(deck.id),
     });
     let mixer = Tab {
-        name: Product::Mx1(1).name().to_owned(),
+        key: DECKS,
+        name: set.name_at(channels),
         change: Some(Change::Show(channels)),
         lit: on == channels,
         cross: None,
     };
     let add = (channels < DECKS).then(|| Tab {
+        key: DECKS + 1,
         name: Text::AddDeck.name().to_owned(),
         change: None,
         lit: false,
@@ -468,7 +491,7 @@ fn show_tab(
     let c = &tokens.colours;
     let r = ui.interact(
         reach(ui, rect, look),
-        Id::unique(("set tab", &tab.name)),
+        Id::unique(("set tab", tab.key)),
         Sense::click(),
     );
     r.widget_info(|| match tab.change {
@@ -491,7 +514,7 @@ fn show_tab(
     let cross = cross.map(|end| {
         let x = ui.interact(
             reach(ui, end, look),
-            Id::unique(("set cross", &tab.name)),
+            Id::unique(("set cross", tab.key)),
             Sense::click(),
         );
         x.widget_info(|| {
@@ -572,7 +595,8 @@ fn adding(ui: &Ui, rect: Rect, product: Product, look: (&Tokens, f32)) -> bool {
     let corners = CornerRadius::ZERO;
     side::paint_face(painter, (rect, corners), tokens.colours.key_bar, tokens);
     let ink = colour(side::ink(tokens.colours.key_bar, tokens));
-    label(painter, rect, product.name().to_owned(), (ink, point));
+    let words = rect.shrink2(vec2(tokens.sizes.space_1 * point, 0.0));
+    label(painter, words, product.name().to_owned(), (ink, point));
     side::ring(ui, &r, (rect, corners), tokens);
     pressed(ui, &r)
 }
@@ -846,16 +870,16 @@ mod tests {
     fn the_bar_has_a_tab_for_each_deck_the_mixer_and_a_plus_while_there_is_room() {
         let mut set = Set::default();
         let names = |set: &Set| tabs(set).into_iter().map(|t| t.name).collect::<Vec<_>>();
-        assert_eq!(names(&set), ["GB-1 ·1", "PL-1 ·2", "MX-1", "Add a deck"]);
+        assert_eq!(names(&set), ["GROOVER", "PLAYER", "MIXER", "Add a deck"]);
         let bar = tabs(&set);
         assert!(bar[0].lit && bar[..2].iter().all(|t| t.cross.is_some()));
         assert!(bar[2..].iter().all(|t| t.cross.is_none() && !t.lit));
         set.change(Change::Add(Product::Pl1));
         set.change(Change::Add(Product::Gb1));
         assert_eq!(
-            names(&set).last().map(String::as_str),
-            Some("MX-1"),
-            "no room"
+            names(&set),
+            ["GROOVER A", "PLAYER 1", "PLAYER 2", "GROOVER B", "MIXER"],
+            "two of a kind are told apart, and there is no room for a plus"
         );
         for _ in 0..3 {
             set.change(Change::Remove(0));

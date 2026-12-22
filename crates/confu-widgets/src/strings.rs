@@ -110,7 +110,7 @@ strings! {
     KeepTake: "Keep", "Records the next bars. It comes with recording.";
     SceneA: "Scene A", "Stores a scene to fade from. It comes with the scenes.";
     SceneB: "Scene B", "Stores a scene to fade to. It comes with the scenes.";
-    LoadTake: "Load take", "Open a prepared mono or stereo WAV on PL-1.";
+    LoadTake: "Load take", "Open a prepared mono or stereo WAV on the player.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";
 

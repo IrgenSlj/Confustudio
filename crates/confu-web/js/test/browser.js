@@ -435,9 +435,9 @@ async function set(page) {
   const FACES = `new Set(performance.getEntriesByType('resource').filter((r) => r.name.includes('/boards/') && (r.responseStatus ?? 200) === 200).map((r) => r.name)).size`;
   await page.until(`${FACES} === 6`, 'the six face files arrive', 10_000);
   for (const [keys, shows, gone] of [
-    [['PL-1 ·2'], 'PL-1 ·2', 'Kick Tune'],
-    [['MX-1'], 'MX-1', null],
-    [['Add a deck', '+ PL-1'], 'PL-1 ·3', 'Kick Tune'],
+    [['PLAYER'], 'PLAYER', 'Kick Tune'],
+    [['MIXER'], 'MIXER', null],
+    [['Add a deck', '+ PLAYER'], 'PLAYER 2', 'Kick Tune'],
   ]) {
     for (const [i, key] of keys.entries()) {
       if (i > 0) await holds(page, key, true, `"${keys[i - 1]}" offers "${key}"`);
@@ -453,26 +453,26 @@ async function set(page) {
     await page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
     if (!(await page.eval(PLAYING))) throw new Error('Space stopped the hidden groovebox');
   }
-  await press(page, 'Remove PL-1 ·3');
-  await holds(page, 'Confirm delete: PL-1 ·3', true, 'the cross asks first');
-  await press(page, 'Confirm delete: PL-1 ·3');
-  await holds(page, 'PL-1 ·3', false, 'the cross takes the deck away');
-  await press(page, 'GB-1 ·1');
+  await press(page, 'Remove PLAYER 2');
+  await holds(page, 'Confirm delete: PLAYER 2', true, 'the cross asks first');
+  await press(page, 'Confirm delete: PLAYER 2');
+  await holds(page, 'PLAYER 2', false, 'the cross takes the deck away');
+  await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'GB-1 comes back');
   await press(page, 'Console');
   await holds(page, 'Setup', true, 'the view key reports Setup');
   await holds(page, 'Jog weight', true, 'the deck is available in Setup');
   await holds(page, 'Channel 1 fader', true, 'the mixer is available in Setup');
-  await press(page, 'MX-1');
+  await press(page, 'MIXER');
   await press(page, 'Zoom in');
   await holds(page, 'Fit', true, 'the whole Setup fits again on request');
-  await press(page, 'PL-1 ·2');
+  await press(page, 'PLAYER');
   await holds(page, 'Jog weight', true, 'the tab scrolls to the deck');
   await press(page, 'Fit');
   await holds(page, 'Kick Tune', true, 'Fit brings the groovebox back into view');
   await press(page, 'Setup');
   await holds(page, 'Channel 1 fader', false, 'Console shows the selected deck');
-  await press(page, 'GB-1 ·1');
+  await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'the groovebox returns in Console');
   return 'PL-1, MX-1 with three channels and two, GB-1, and Setup zoom and scroll';
 }
@@ -492,7 +492,7 @@ async function faceControls(page) {
     range.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
 
-  await press(page, 'PL-1 ·2');
+  await press(page, 'PLAYER');
   await pressed(false);
   const start = await page.eval(`${weight}.getAttribute('aria-valuetext')`);
   await press(page, 'Play or pause deck');
@@ -503,24 +503,24 @@ async function faceControls(page) {
   await adjust(weight, 0.25);
   await value(weight, '25%');
 
-  await press(page, 'MX-1');
+  await press(page, 'MIXER');
   await holds(page, 'Channel 1 fader', true, 'the channel has a fader');
   await adjust(fader, 0.75);
   await value(fader, '75%');
   await press(page, 'Add a deck');
-  await holds(page, '+ PL-1', true, 'the bar offers a second PL-1');
-  await press(page, '+ PL-1');
+  await holds(page, '+ PLAYER', true, 'the bar offers a second PL-1');
+  await press(page, '+ PLAYER');
   await value(weight, start);
   await pressed(false);
   await adjust(weight, 0.875);
   await value(weight, '88%');
-  await press(page, 'PL-1 ·2');
+  await press(page, 'PLAYER 1');
   await value(weight, '25%');
-  await press(page, 'Remove PL-1 ·3');
-  await holds(page, 'Confirm delete: PL-1 ·3', true, 'the cross asks first');
-  await press(page, 'Confirm delete: PL-1 ·3');
-  await holds(page, 'PL-1 ·3', false, 'the second PL-1 has gone');
-  await press(page, 'MX-1');
+  await press(page, 'Remove PLAYER 2');
+  await holds(page, 'Confirm delete: PLAYER 2', true, 'the cross asks first');
+  await press(page, 'Confirm delete: PLAYER 2');
+  await holds(page, 'PLAYER 2', false, 'the second PL-1 has gone');
+  await press(page, 'MIXER');
   await value(fader, '75%');
   await page.eval(`new Promise((done, fail) => {
     const observer = new MutationObserver(() => {
@@ -737,7 +737,7 @@ try {
     await journey('the set\'s bar adds, takes away and scrolls between faces', () => set(page));
     await journey('studio.semantic: mirror keys and ranges operate independent faces', () =>
       faceControls(page).finally(async () => {
-        await press(page, 'GB-1 ·1');
+        await press(page, 'GROOVER');
         await holds(page, 'Kick Tune', true, 'GB-1 comes back');
         await page.eval(`document.getElementById('ui').focus(), new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
         await page.key('Escape', 'Escape');

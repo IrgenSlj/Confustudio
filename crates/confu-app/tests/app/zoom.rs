@@ -131,11 +131,11 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     let mut d = Driver::new();
     // The bar's area lays itself out unseen on its first frame.
     d.frame(Vec::new());
-    let (remove, confirm) = ("Remove PL-1 ·2", "Confirm delete: PL-1 ·2");
+    let (remove, confirm) = ("Remove PLAYER", "Confirm delete: PLAYER");
     d.tap(remove);
     d.frame(Vec::new());
     assert!(d.shows(confirm), "the cross asks");
-    d.tap("GB-1 ·1");
+    d.tap("GROOVER");
     d.frame(Vec::new());
     assert!(
         d.shows(remove),
@@ -145,20 +145,20 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     d.frame(Vec::new());
     d.tap(confirm);
     d.frame(Vec::new());
-    assert!(d.shows("PL-1 ·2"), "a double tap does not confirm");
+    assert!(d.shows("PLAYER"), "a double tap does not confirm");
     d.idle(400.0);
     d.tap(confirm);
     d.frame(Vec::new());
     assert!(
-        !d.shows("PL-1 ·2") && !d.shows(remove),
+        !d.shows("PLAYER") && !d.shows(remove),
         "the deck is gone, and the last cross"
     );
     d.tap("Add a deck");
     d.frame(Vec::new());
-    d.tap("+ PL-1");
+    d.tap("+ PLAYER");
     d.frame(Vec::new());
     assert!(
-        d.shows("PL-1 ·2") && !d.shows("+ GB-1"),
+        d.shows("PLAYER") && !d.shows("+ GROOVER"),
         "PL-1 is added and the plus closes"
     );
 }
@@ -170,29 +170,29 @@ fn the_bar_scrolls_over_a_narrow_mixer() {
     let mut d = Driver::new();
     d.frame(Vec::new());
     // One deck left: the mixer has one channel.
-    d.tap("Remove PL-1 ·2");
+    d.tap("Remove PLAYER");
     d.frame(Vec::new());
     d.idle(400.0);
-    d.tap("Confirm delete: PL-1 ·2");
+    d.tap("Confirm delete: PLAYER");
     d.frame(Vec::new());
-    d.tap("MX-1");
+    d.tap("MIXER");
     d.frame(Vec::new());
     d.frame(Vec::new());
-    assert!(d.on("MX-1"), "the mixer is on the bench");
-    let before = d.centre("MX-1").x;
-    d.drag("MX-1", -120.0);
+    assert!(d.on("MIXER"), "the mixer is on the bench");
+    let before = d.centre("MIXER").x;
+    d.drag("MIXER", -120.0);
     d.frame(Vec::new());
     assert!(
-        d.centre("MX-1").x < before - 60.0,
+        d.centre("MIXER").x < before - 60.0,
         "the row follows the drag"
     );
-    assert!(d.on("MX-1"), "a drag picks no tab");
+    assert!(d.on("MIXER"), "a drag picks no tab");
     // Back to the row's start, where GB-1's tab is in view again.
-    d.drag("MX-1", 400.0);
+    d.drag("MIXER", 400.0);
     d.frame(Vec::new());
-    d.tap("GB-1 ·1");
+    d.tap("GROOVER");
     d.frame(Vec::new());
-    assert!(d.on("GB-1 ·1"), "a tap still picks one");
+    assert!(d.on("GROOVER"), "a tap still picks one");
 }
 
 /// A pan moves a board-drawn face without building it again; a zoom
@@ -209,7 +209,7 @@ fn a_pan_moves_a_face_without_building_it_again() {
     let mut d = Driver::new();
     // The bar's area lays itself out unseen on its first frame.
     d.frame(Vec::new());
-    d.tap("PL-1 ·2");
+    d.tap("PLAYER");
     d.key("Equal", Modifiers::COMMAND);
     d.frame(Vec::new());
     let built = painted();
@@ -234,7 +234,7 @@ fn perf_resize_keeps_face() {
 
     let mut d = Driver::sized(vec2(1024.0, 780.0));
     d.frame(Vec::new());
-    d.tap("MX-1");
+    d.tap("MIXER");
     d.frame(Vec::new());
     let built = painted();
     assert!(d.shows("Channel 1 fader"));
@@ -409,7 +409,7 @@ fn studio_views_scroll_live_faces_at_the_same_scale() {
 
     let mut d = Driver::sized(vec2(1000.0, 900.0));
     d.frame(Vec::new());
-    d.tap("MX-1");
+    d.tap("MIXER");
     d.frame(Vec::new());
     d.tap("Console");
     d.frame(Vec::new());
@@ -432,12 +432,12 @@ fn studio_views_scroll_live_faces_at_the_same_scale() {
     assert_eq!(d.centre("Channel 1 fader"), at, "the stage stayed put");
 
     let count = painted();
-    d.tap("PL-1 ·2");
+    d.tap("PLAYER");
     d.frame(Vec::new());
     assert_eq!(d.scale(), close);
     d.focus_on("Jog weight");
     assert_eq!(d.focused().as_deref(), Some("Jog weight"));
-    d.tap("MX-1");
+    d.tap("MIXER");
     d.frame(Vec::new());
     assert_eq!(d.node("Channel 1 fader").numeric_value(), Some(adjusted));
     assert_eq!(painted(), count, "bar scroll reuses the warmed faces");
@@ -458,20 +458,20 @@ fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
     d.frame(Vec::new());
     d.tap("Add a deck");
     d.frame(Vec::new());
-    d.tap("+ GB-1");
+    d.tap("+ GROOVER");
     d.frame(Vec::new());
-    assert!(d.on("GB-1 ·3"));
+    assert!(d.on("GROOVER B"));
     d.tap("Console");
     d.frame(Vec::new());
 
     let play_on_third = d.centre(Text::Play.name());
-    d.tap("Show GB-1 ·1");
+    d.tap("Show GROOVER A");
     d.frame(Vec::new());
-    assert!(d.on("GB-1 ·1"));
+    assert!(d.on("GROOVER A"));
     assert!(d.centre(Text::Play.name()).x < play_on_third.x);
     d.tap(Text::Play.name());
     assert!(d.playing());
-    d.tap("GB-1 ·3");
+    d.tap("GROOVER B");
     d.frame(Vec::new());
     assert_eq!(d.centre(Text::Pause.name()), play_on_third);
     assert!(d.playing());

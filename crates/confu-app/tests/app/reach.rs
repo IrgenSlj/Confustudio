@@ -384,7 +384,7 @@ fn a_tap_that_rolls_is_still_a_tap() {
 #[test]
 fn the_wheel_turns_every_knob_and_slider() {
     let mut wrong = Vec::new();
-    for view in VIEWS.into_iter().chain(["PL-1", "MX-1"]) {
+    for view in VIEWS.into_iter().chain(["PLAYER", "MIXER"]) {
         let mut d = open(DESK, view, 0);
         let all = turning(&d);
         assert!(!all.is_empty(), "{view} has something to turn");
@@ -459,7 +459,7 @@ fn a_finger_on_a_key_scrolls_the_panel_it_is_in() {
 /// step a line.
 #[test]
 fn sixteen_pixels_of_glide_step_a_knob_or_a_fader() {
-    for view in ["mixer", "effects", "MX-1"] {
+    for view in ["mixer", "effects", "MIXER"] {
         let turned = |by: Vec2, unit| {
             let mut d = open(DESK, view, 0);
             let all = turning(&d);
@@ -487,8 +487,8 @@ fn a_phones_knob_turns_through_in_about_two_hundred_pixels() {
     for (window, view, name) in [
         (UPRIGHT, "effects", "Band 4 Dyn"),
         (UPRIGHT, "mixer", "pan"),
-        (UPRIGHT, "MX-1", "trim"),
-        (SIDEWAYS, "MX-1", "trim"),
+        (UPRIGHT, "MIXER", "trim"),
+        (SIDEWAYS, "MIXER", "trim"),
     ] {
         let mut d = open(window, view, 0);
         let all = turning(&d);

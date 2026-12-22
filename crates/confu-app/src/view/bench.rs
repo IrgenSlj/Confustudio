@@ -63,11 +63,7 @@ pub(super) fn draw_setup(
                 Id::unique(("groovebox seat", console.tab)),
                 Sense::click(),
             );
-            let name = Text::ShowConsole.with(format_args!(
-                "{} ·{}",
-                console.product.name(),
-                console.tab + 1
-            ));
+            let name = Text::ShowConsole.with(bench.set.name_at(console.tab));
             r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
             if r.clicked() {
                 picked = Some(Action::Set(Change::Show(console.tab)));

@@ -69,8 +69,10 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   switches the look; a hold switches full screen.
 - **The bench.** It opens on GB-1. The bar above the device is one flat
   stripe of square-cornered tabs with no gap, as tall as the side tabs
-  are wide, black and red when chosen: one for
-  each deck, one for MX-1, and a **+** a third as wide at the end. A tab puts its
+  are wide, black and red when chosen: one for each deck, one for MX-1,
+  and a **+** a third as wide at the end. They carry the names people use,
+  never the codes: GROOVER, PLAYER and MIXER. Two or more of a kind are
+  told apart in order, GROOVER A and B, PLAYER 1 and 2. A tab puts its
   product in view; a deck's **×** asks *Confirm delete* and takes it
   away on a second press; **+** offers a GB-1 or a PL-1. The tabs keep
   their size and place on every product: over a narrower mixer the row
