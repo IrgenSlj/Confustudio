@@ -21,6 +21,7 @@ pub mod ensemble;
 pub mod eq;
 pub mod fuzz;
 pub mod group;
+pub mod key;
 pub mod limiter;
 pub mod master;
 pub mod midi_out;

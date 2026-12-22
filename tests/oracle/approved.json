@@ -1,7 +1,7 @@
 {
   "descriptors": {
-    "sha256": "c01666b830fbcf7b45ec8598635f193c83d79368c7bb68fbd1c031b03c946170",
-    "reason": "confu.mixer version 11 appends six utilities to each channel (trim, polarity, low cut and its corner, width, mono below) and the song's pan law; every default is at rest and no render changed. Before it, MX-1 core extends confu.clubmixer to version 2 with channel isolator, filter and mute, fader laws, microphone, program, booth and headphone controls. Its existing parameter and port IDs and order are preserved. This follows the first blend descriptors for MX-1 and PL-1 and the 64-pattern bank on confu.seq version 8."
+    "sha256": "8f227e7ac47c151a23dd62dde2ee233639a32488b084ee5e1e66d542d092c1b0",
+    "reason": "confu.compressor version 2 and confu.ducker version 3 take a key on two more inputs, and the ducker's key has a high-pass and a level; no render changed. Before them, confu.mixer version 11 appends six utilities to each channel (trim, polarity, low cut and its corner, width, mono below) and the song's pan law; every default is at rest and no render changed. Before it, MX-1 core extends confu.clubmixer to version 2 with channel isolator, filter and mute, fader laws, microphone, program, booth and headphone controls. Its existing parameter and port IDs and order are preserved. This follows the first blend descriptors for MX-1 and PL-1 and the 64-pattern bank on confu.seq version 8."
   },
   "render/beat@44100": {
     "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",

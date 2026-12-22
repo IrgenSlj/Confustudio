@@ -11,13 +11,21 @@
 //! with a dot riding it. Stopped, the duck fades out and the signal passes
 //! bit-exact; so does Depth 0.
 //!
-//! Source Notes plays the same curve from each note of a key track (an
-//! event cable from that track's sequencer), over the Rate's length.
+//! Source Key plays the same curve, over the Rate's length, from each hit of
+//! the key ([`crate::key`]): each note of a track, or each time its sound,
+//! through the key's high-pass, rises to the key level. The sound has to
+//! fall well under that level before it counts as a new hit. A hit in the
+//! middle of a curve starts the next from where that one stands.
 
-use confu_dsp::{math, smooth::OnePole, smooth::Smoother};
+use crate::key;
+use confu_dsp::{
+    filter::{Svf, SvfMode},
+    math,
+    smooth::{OnePole, Smoother},
+};
 use confu_sdk::{
     Block, Curve, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page,
-    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    ParamDescriptor, PrepareContext, ProcessContext, Smoothing, Unit,
 };
 
 const DEPTH: usize = 0;
@@ -28,6 +36,8 @@ const RELEASE: usize = 4;
 const SHAPE: usize = 5;
 const MIX: usize = 6;
 const SOURCE: usize = 7;
+const KEY_HPF: usize = 8;
+const KEY_LEVEL: usize = 9;
 
 /// Period of each Rate position, in quarter notes.
 pub const RATES: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
@@ -41,6 +51,10 @@ pub fn period(params: &[f32]) -> f64 {
 const MIN_ATTACK_S: f32 = 0.001;
 /// How fast the duck fades in on Play and out on Stop.
 const ENGAGE_MS: f32 = 5.0;
+/// How fast the key's level falls after a peak, and how far under the key
+/// level it has to be, as a gain, before the next hit counts.
+const KEY_FALL_MS: f32 = 30.0;
+const KEY_REARM: f32 = 0.5;
 
 const fn param(
     id: &'static str,
@@ -64,7 +78,7 @@ const fn param(
     }
 }
 
-const PARAMS: [ParamDescriptor; 8] = [
+const PARAMS: [ParamDescriptor; 10] = [
     param(
         "depth",
         "Depth",
@@ -135,30 +149,37 @@ const PARAMS: [ParamDescriptor; 8] = [
         (0.0, 1.0, 0.0),
         Curve::Stepped(2),
         Smoothing::None,
-        &["Beat", "Notes"],
+        &["Beat", "Key"],
+    ),
+    param(
+        "key_hpf",
+        "Key HPF",
+        Unit::Hz,
+        (20.0, 1_000.0, 20.0),
+        Curve::Exponential,
+        Smoothing::None,
+        &[],
+    ),
+    param(
+        "key_level",
+        "Key Level",
+        Unit::Db,
+        (-60.0, 0.0, -24.0),
+        Curve::Linear,
+        Smoothing::None,
+        &[],
     ),
 ];
-
-const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
-    PortDescriptor {
-        id,
-        name,
-        kind: PortKind::Audio,
-        channels: 1,
-    }
-}
-
-const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 
 /// Descriptor for `confu.ducker`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.ducker",
     name: "RonaldDuck",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Effect,
     params: &PARAMS,
-    inputs: &PORTS,
-    outputs: &PORTS,
+    inputs: &key::INPUTS,
+    outputs: &key::OUTPUTS,
     block: Block {
         family: Family::Effect,
         input: Some(Notch::Sound),
@@ -174,6 +195,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Page {
                 name: "Curve",
                 params: &["attack", "hold", "release"],
+            },
+            Page {
+                name: "Key",
+                params: &["key_hpf", "key_level"],
             },
         ],
     },
@@ -250,6 +275,67 @@ impl Shape {
     }
 }
 
+/// Finds the hits in a key's sound.
+#[derive(Debug, Default)]
+struct Hits {
+    filters: [Svf; 2],
+    hz: f32,
+    /// The level's peaks, falling, and its factor a frame.
+    level: f32,
+    fall: f32,
+    /// A hit is under way until the level has fallen.
+    under_way: bool,
+}
+
+impl Hits {
+    fn prepare(&mut self, sample_rate: f32) {
+        self.fall = math::exp(-1.0 / (KEY_FALL_MS * 1e-3 * sample_rate));
+        self.hz = 0.0;
+    }
+
+    fn reset(&mut self) {
+        for f in &mut self.filters {
+            f.reset();
+        }
+        self.level = 0.0;
+        self.under_way = false;
+    }
+
+    fn tune(&mut self, hz: f32, sample_rate: f32) {
+        if hz != self.hz {
+            self.hz = hz;
+            for f in &mut self.filters {
+                f.set(hz, core::f32::consts::FRAC_1_SQRT_2, sample_rate);
+            }
+        }
+    }
+
+    /// Whether a hit starts at this frame of the key, by the level `at`.
+    fn tick(&mut self, frame: [f32; 2], at: f32) -> bool {
+        // The knob's lowest corner is off: the hit is the sound's own.
+        let filtered = self.hz > 20.5;
+        let mut now = 0.0f32;
+        for (x, f) in frame.into_iter().zip(&mut self.filters) {
+            let x = if filtered {
+                f.tick(x, SvfMode::Highpass)
+            } else {
+                x
+            };
+            now = now.max(math::abs(x));
+        }
+        self.level = now.max(self.level * self.fall);
+        if self.level < 1e-9 {
+            self.level = 0.0;
+        }
+        if self.under_way {
+            self.under_way = self.level >= at * KEY_REARM;
+            return false;
+        }
+        self.under_way = now >= at;
+        self.under_way
+    }
+}
+
 /// The ducker.
 #[derive(Debug)]
 pub struct Ducker {
@@ -258,9 +344,14 @@ pub struct Ducker {
     mix: Smoother,
     /// 1 while the transport plays, faded so Play and Stop never click.
     engaged: OnePole,
-    /// Notes source: frames since the last note of the key track, until the
-    /// curve has played out.
+    /// Key source: frames since the key's last hit, until the curve has
+    /// played out.
     since: Option<f64>,
+    /// Where the curve before stood at that hit, until this one is lower.
+    from: f32,
+    /// The curve's own gain, before the mix and the fade.
+    curve: f32,
+    hits: Hits,
     /// Gain at the end of the last block, for the display.
     gain: f32,
 }
@@ -281,7 +372,11 @@ impl Ducker {
             engaged: OnePole::new(0.0),
             gain: 1.0,
             since: None,
+            from: 1.0,
+            curve: 1.0,
+            hits: Hits::default(),
         };
+        d.hits.prepare(48_000.0);
         d.engaged.set_time(ENGAGE_MS, 48_000.0);
         d.reset(&PARAMS.map(|p| p.default));
         d
@@ -302,6 +397,7 @@ impl Module for Ducker {
         );
         self.mix = Smoother::new(PARAMS[MIX].smoothing, PARAMS[MIX].default, ctx.sample_rate);
         self.engaged.set_time(ENGAGE_MS, ctx.sample_rate);
+        self.hits.prepare(ctx.sample_rate);
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -310,6 +406,9 @@ impl Module for Ducker {
         self.engaged.reset(0.0);
         self.gain = 1.0;
         self.since = None;
+        self.from = 1.0;
+        self.curve = 1.0;
+        self.hits.reset();
     }
 
     fn display_gain(&self) -> f32 {
@@ -322,10 +421,13 @@ impl Module for Ducker {
         let period = period(p);
         let period_s = period / t.ticks_per_frame() / t.sample_rate;
         let period_frames = period_s * t.sample_rate;
-        let notes = p[SOURCE] >= 0.5;
-        if t.restarted || !notes {
+        let keyed = p[SOURCE] >= 0.5;
+        if t.restarted || !keyed {
             self.since = None;
         }
+        let key = key::sound(ctx).filter(|_| keyed);
+        self.hits.tune(p[KEY_HPF], self.sample_rate);
+        let key_level = math::db_to_gain(p[KEY_LEVEL]);
         let mut events = ctx.events.iter().peekable();
         let min_attack = MIN_ATTACK_S / period_s as f32;
         self.depth.set_target(p[DEPTH]);
@@ -341,15 +443,22 @@ impl Module for Ducker {
             let depth = self.depth.tick();
             let mix = self.mix.tick();
             let engaged = self.engaged.tick();
-            // Notes: each note of the key track restarts the curve.
+            // Each hit of the key restarts the curve.
+            let mut hit = key.is_some_and(|[l, r]| self.hits.tick([l[i], r[i]], key_level));
             while let Some(event) = events.next_if(|e| e.offset as usize <= i) {
-                if notes
-                    && matches!(event.kind, EventKind::NoteOn { velocity, .. } if velocity > 0.0)
-                {
-                    self.since = Some(0.0);
-                }
+                hit |= key.is_none()
+                    && keyed
+                    && matches!(event.kind, EventKind::NoteOn { velocity, .. } if velocity > 0.0);
             }
-            let phase = if notes {
+            if hit {
+                self.from = if self.since.is_some() {
+                    self.curve
+                } else {
+                    1.0
+                };
+                self.since = Some(0.0);
+            }
+            let phase = if keyed {
                 match self.since {
                     Some(frames) if frames < period_frames => {
                         self.since = Some(frames + 1.0);
@@ -365,10 +474,19 @@ impl Module for Ducker {
                 Some((tick - libm::floor(tick / period) * period) / period)
             };
             let gain = if engaged == 0.0 || depth == 0.0 || mix == 0.0 {
+                self.curve = 1.0;
                 1.0
             } else if let Some(phase) = phase {
                 let shape = Shape::new(depth, p[ATTACK], p[HOLD], p[RELEASE], p[SHAPE], min_attack);
-                1.0 - engaged * mix * (1.0 - shape.gain(phase as f32))
+                self.curve = shape.gain(phase as f32);
+                if keyed && self.from < 1.0 {
+                    if self.curve <= self.from {
+                        self.from = 1.0;
+                    } else {
+                        self.curve = self.from;
+                    }
+                }
+                1.0 - engaged * mix * (1.0 - self.curve)
             } else {
                 1.0
             };
@@ -380,149 +498,4 @@ impl Module for Ducker {
 }
 
 #[cfg(test)]
-mod tests {
-    extern crate std;
-    use std::vec;
-    use std::vec::Vec;
-
-    use super::*;
-    use confu_sdk::Transport;
-
-    const SR: f32 = 48_000.0;
-
-    fn defaults() -> [f32; 8] {
-        PARAMS.map(|p| p.default)
-    }
-
-    /// Renders `n` frames of a constant 0.5 in blocks of `block`.
-    fn run(params: &[f32], playing: bool, n: usize, block: usize) -> Vec<f32> {
-        run_with(params, playing, n, block, &[])
-    }
-
-    /// As [`run`], with key-track notes at these frames.
-    fn run_with(params: &[f32], playing: bool, n: usize, block: usize, hits: &[usize]) -> Vec<f32> {
-        let mut d = Ducker::new();
-        d.prepare(&PrepareContext {
-            sample_rate: SR,
-            max_block: block,
-        });
-        d.reset(params);
-        let input = vec![0.5f32; block];
-        let mut out = Vec::new();
-        let mut queue = confu_sdk::EventQueue::new();
-        let mut frame = 0;
-        while frame < n {
-            let (mut l, mut r) = (vec![0.0; block], vec![0.0; block]);
-            let transport = Transport {
-                playing,
-                tempo: 120.0,
-                sample_rate: SR as f64,
-                frame: frame as u64,
-                ..Transport::default()
-            };
-            let events: Vec<confu_sdk::Event> = hits
-                .iter()
-                .filter(|&&h| h >= frame && h < frame + block)
-                .map(|&h| {
-                    confu_sdk::Event::new(
-                        (h - frame) as u32,
-                        EventKind::NoteOn {
-                            id: confu_sdk::NoteId(0),
-                            pitch: 0.0,
-                            velocity: 1.0,
-                        },
-                    )
-                })
-                .collect();
-            d.process(&mut ProcessContext {
-                frames: block,
-                params,
-                events: &events,
-                events_out: &mut queue,
-                transport: &transport,
-                connected_inputs: 0b11,
-                inputs: &[&input, &input],
-                outputs: &mut [&mut l, &mut r],
-            });
-            out.extend_from_slice(&l);
-            frame += block;
-        }
-        out.truncate(n);
-        out
-    }
-
-    #[test]
-    fn stopped_or_flat_it_passes_bit_exact() {
-        let out = run(&defaults(), false, 4_800, 128);
-        assert!(out.iter().all(|&y| y == 0.5));
-        let mut p = defaults();
-        p[DEPTH] = 0.0;
-        let out = run(&p, true, 48_000, 128);
-        assert!(out.iter().all(|&y| y == 0.5));
-    }
-
-    #[test]
-    fn each_beat_ducks_to_the_floor_and_returns_to_unity() {
-        // 120 BPM, quarter notes: a period of 24000 frames.
-        let mut p = defaults();
-        p[DEPTH] = 0.75;
-        p[RELEASE] = 0.5;
-        let out = run(&p, true, 72_000, 128);
-        // Second beat: the bottom of the duck after the fade, unity after
-        // the release ends (attack 2% + hold 5% + release 50% = 57%).
-        let beat = 24_000;
-        let floor = out[beat + beat * 4 / 100];
-        assert!((floor - 0.5 * 0.25).abs() < 1e-4, "{floor}");
-        assert_eq!(out[beat + beat * 60 / 100], 0.5);
-        assert!(out[beat + beat * 30 / 100] < 0.5);
-    }
-
-    #[test]
-    fn the_render_is_the_same_at_any_block_size() {
-        let a = run(&defaults(), true, 50_000, 128);
-        let b = run(&defaults(), true, 50_000, 37);
-        assert_eq!(a, b);
-    }
-
-    #[test]
-    fn the_curve_knob_bends_the_release() {
-        let shape = |s| Shape::new(1.0, 0.0, 0.0, 1.0, s, 0.0).gain(0.25);
-        // A quarter of the way through: the snap is mostly back, the swell
-        // has barely moved, the straight line is a quarter back.
-        assert!(shape(1.0) > 0.6);
-        assert!((shape(0.0) - 0.25).abs() < 1e-6);
-        assert!(shape(-1.0) < 0.1);
-    }
-
-    #[test]
-    fn the_fade_down_never_clicks() {
-        let mut p = defaults();
-        p[DEPTH] = 1.0;
-        p[ATTACK] = 0.0;
-        p[RATE] = 0.0; // 1/16
-        let out = run(&p, true, 48_000, 64);
-        let steepest = out
-            .windows(2)
-            .fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
-        // A 1 ms smoothstep from 0.5 to 0: at most 1.5 * 0.5 / 48 per sample.
-        assert!(steepest < 0.02, "{steepest}");
-    }
-
-    #[test]
-    fn notes_restart_the_curve_and_it_rests_between_them() {
-        let mut p = defaults();
-        p[SOURCE] = 1.0;
-        p[DEPTH] = 1.0;
-        p[RATE] = 0.0; // 1/16 at 120 BPM: 6000 frames
-        let hits = [10_000, 30_000];
-        let out = run_with(&p, true, 40_000, 128, &hits);
-        // Unity before the first note and after its curve.
-        assert_eq!(out[9_000], 0.5);
-        assert_eq!(out[20_000], 0.5);
-        // Ducked right after each note.
-        assert!(out[10_000 + 300] < 0.05, "{}", out[10_300]);
-        assert!(out[30_000 + 300] < 0.05);
-        // The same at another block size.
-        assert_eq!(out, run_with(&p, true, 40_000, 53, &hits));
-    }
-}
+mod tests;
