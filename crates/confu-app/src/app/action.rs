@@ -79,6 +79,16 @@ pub enum Action {
     Panels(Panels),
     /// Open the instrument panel at the machine picker, to add a track.
     Pick,
+    /// Open the effects rack on the return on this send: at the pedal list
+    /// while it has no pedal, and as a new return while it is not open.
+    Return(usize),
+    /// Take the master in hand: the effects rack and the mixer's keys work
+    /// on it.
+    Master,
+    /// The mixer's Delete key, a press on its way.
+    Delete(crate::clear::Step),
+    /// Turn every channel of the mixer to its next page of controls.
+    Shift,
     /// Open the instrument panel and press this action of its track.
     Press(Press),
     /// Move the step cursor by this many steps, round the track's ends,

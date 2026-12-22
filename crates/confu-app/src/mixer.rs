@@ -11,12 +11,14 @@
 //! and solo keys are live, never an edit. Every finger is its own (TOUCH).
 
 mod draw;
+mod fixed;
 mod meters;
+mod pages;
 
 use core::ops::Range;
 
 use confu_modules::mixer::EqSettings;
-use confu_session::Select;
+use confu_session::{Select, Session};
 use confu_song::{BlockId, Project, Slot, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
@@ -28,9 +30,10 @@ use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
 use crate::strip::{Rail, SPACE, VISIBLE};
 use crate::view::{self, Asks};
-use crate::{keys, pedal};
-use draw::{Parts, Under};
+use crate::{chains, clear, keys, pedal};
+use draw::{Dial, Parts, Under};
 use meters::{Meters, Source};
+use pages::Page;
 
 /// Where a strip's controls part, in points from its top: a finger takes
 /// each over the strip's whole width, whatever is drawn there. The last,
@@ -48,11 +51,51 @@ pub struct State {
     pub scroll: f32,
     /// What the strips' lights show.
     pub meters: Meters,
+    /// The fader to take the focus, asked for once the strips are drawn:
+    /// egui lets go of a focus as it sees the click that asked for it.
+    pub focus: Option<Id>,
     /// The keys and name screens last drawn, by their zones' owners, and
     /// what a tap on each asks for.
     zones: Vec<(u64, Vec<Action>)>,
     presses: Vec<Press>,
     parts: Option<Parts>,
+    /// What every channel shows under its keys.
+    page: Page,
+    /// What was selected as Delete asked whether it should go: another
+    /// selection takes the question back.
+    asking: Option<Selected>,
+}
+
+/// The track and the block selected.
+type Selected = (Option<BlockId>, Option<BlockId>);
+
+impl State {
+    /// What Delete is asking about, if it is.
+    pub fn asked(&self, session: &Session) -> Option<clear::Target> {
+        self.asking.filter(|&was| was == selected(session))?;
+        clear::target(session)
+    }
+
+    /// Asks whether what is selected should go: whether anything can.
+    pub fn ask(&mut self, session: &Session) -> bool {
+        self.asking = clear::target(session).map(|_| selected(session));
+        self.asking.is_some()
+    }
+
+    /// Takes the question back: whether there was one.
+    pub fn unask(&mut self) -> bool {
+        self.asking.take().is_some()
+    }
+
+    /// Turns every channel to its next page.
+    pub fn turn(&mut self) {
+        self.page = self.page.next();
+    }
+}
+
+fn selected(session: &Session) -> Selected {
+    let selection = session.selection();
+    (selection.track(), selection.block())
 }
 
 /// A finger on a key or a name screen.
@@ -152,6 +195,8 @@ impl Mode for State {
             presses: &self.presses,
             meters: &self.meters,
             now: ui.input(|i| i.modifiers.shift),
+            page: self.page,
+            asked: self.asked(cx.session),
             zones: Vec::new(),
         };
         // The tracks' strips scroll under the fixed ones.
@@ -171,6 +216,9 @@ impl Mode for State {
         }
         self.zones = desk.zones;
         self.parts = Some(parts);
+        if let Some(fader) = self.focus.take() {
+            ui.memory_mut(|m| m.request_focus(fader));
+        }
     }
 
     fn owns(&self, owner: u64) -> bool {
@@ -231,6 +279,9 @@ struct Desk<'a> {
     meters: &'a Meters,
     /// Whether a mute acts at once.
     now: bool,
+    page: Page,
+    /// What Delete asks about.
+    asked: Option<clear::Target>,
     zones: Vec<(u64, Vec<Action>)>,
 }
 
@@ -239,8 +290,19 @@ struct Key {
     id: Id,
     name: String,
     tip: Option<Text>,
-    /// Whether it is on, or its strip the current track's.
-    on: bool,
+    /// Whether it is on, or its strip the current track's; `None` for one
+    /// that is never on.
+    on: Option<bool>,
+}
+
+/// A knob on a strip.
+struct Knob<'a> {
+    param: Param,
+    tip: Option<Text>,
+    /// What a screen reader calls it.
+    name: &'a str,
+    /// The word under it.
+    caption: &'a str,
 }
 
 impl Desk<'_> {
@@ -251,7 +313,6 @@ impl Desk<'_> {
             .union(rail.key(strip.places.end - 1, scroll));
         let seen = rect.expand(SPACE / 2.0).intersects(ui.clip_rect());
         let project = self.cx.session.project();
-        let look = (self.cx.tokens, self.parts);
         let sheet = draw::Sheet::of(rect);
         match &strip.kind {
             Kind::Channel(channel, number, tracks) => {
@@ -272,11 +333,20 @@ impl Desk<'_> {
                 self.select(ui, (strip, rect), (name, tracks), asks);
                 let param =
                     |what| param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1));
-                if let Some(pan) = param("pan") {
-                    self.pan(ui, (strip, rect), (pan, name), asks);
+                if let Some(param) = param("pan") {
+                    let pan = Knob {
+                        param,
+                        tip: Some(Text::Pan),
+                        name: &Text::PanOf.with(name),
+                        caption: Text::Pan.name(),
+                    };
+                    let place = (sheet.knob(false), (NAME, PAN));
+                    self.knob(ui, (strip, rect), place, pan, asks);
                 }
                 self.silence(ui, (strip, rect), (*channel, name, tracks), asks);
-                if let Some(gain) = param("gain") {
+                if self.page != Page::Fader {
+                    self.knobs(ui, (strip, rect), (*channel, name), asks);
+                } else if let Some(gain) = param("gain") {
                     let from = Source::Channel(Slot::MIXER, *channel as u8);
                     let lights = (from, light.unwrap_or(self.cx.tokens.colours.led));
                     self.fader(ui, (strip, rect), (gain, name), lights, asks);
@@ -294,30 +364,8 @@ impl Desk<'_> {
                 }
                 self.select(ui, (strip, rect), (&track.name, &[track]), asks);
             }
-            Kind::Return(send) => {
-                let letter = char::from(b'A' + *send as u8).to_string();
-                draw::body(ui.painter(), rect, None, look.0);
-                let short = Text::ReturnShort.with(&letter);
-                draw::screen(ui.painter(), &sheet, (&short, Under::Nothing), look.0);
-                let id = format!("return_{}", letter.to_lowercase());
-                let bus = project.topology().bus;
-                if let Some(level) = param(project, bus, &id) {
-                    let name = Text::SlReturn.with(&letter);
-                    let lights = (Source::Channel(bus, *send as u8), look.0.colours.led);
-                    self.fader(ui, (strip, rect), (level, &name), lights, asks);
-                }
-            }
-            Kind::Master => {
-                draw::dark(ui.painter(), rect, look.0);
-                let words = (Text::MasterShort.name(), Under::Nothing);
-                draw::screen(ui.painter(), &sheet, words, look.0);
-                self.clips(ui, (strip, rect), asks);
-                if let Some(gain) = param(project, project.topology().bus, "gain") {
-                    let lights = (Source::Output, look.0.colours.led);
-                    let level = (gain, Text::Master.name());
-                    self.fader(ui, (strip, rect), level, lights, asks);
-                }
-            }
+            Kind::Return(send) => self.back(ui, (strip, rect), *send, asks),
+            Kind::Master => self.main(ui, (strip, rect), asks),
         }
     }
 
@@ -344,25 +392,9 @@ impl Desk<'_> {
             id: Id::unique(("mixer name", tracks[0].seq)),
             name: Text::SelectTrack.with(name),
             tip: None,
-            on: current.is_some(),
+            on: Some(current.is_some()),
         };
         let does = vec![Action::Select(Select::Track(track.seq))];
-        let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);
-        if focused {
-            let screen = draw::Sheet::of(at.1).screen();
-            draw::ring(ui.painter(), screen, draw::SCREEN, self.cx.tokens);
-        }
-    }
-
-    /// The master's screen: a tap puts the clip lights out.
-    fn clips(&mut self, ui: &Ui, at: (&Strip<'_>, Rect), asks: &mut Asks) {
-        let key = Key {
-            id: Id::unique("mixer clips"),
-            name: Text::ClearClips.name().to_owned(),
-            tip: Some(Text::ClearClips),
-            on: self.meters.clipped(),
-        };
-        let does = vec![Action::ClearClips];
         let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);
         if focused {
             let screen = draw::Sheet::of(at.1).screen();
@@ -412,7 +444,7 @@ impl Desk<'_> {
                 id: Id::unique(("mixer key", solo, all[0])),
                 name: of.with(name),
                 tip: Some(tip),
-                on,
+                on: Some(on),
             };
             let (held, focused) = self.key(ui, at, span, key, does, asks);
             if ui.clip_rect().intersects(at.1) {
@@ -426,7 +458,7 @@ impl Desk<'_> {
 
     /// A key over the strip's `span`, which does `does` when a finger lets
     /// go of it, or when it is focused and pressed: whether a finger is on
-    /// it, and whether it is focused.
+    /// it, and whether it is focused. It is off with nothing to do.
     fn key(
         &mut self,
         ui: &Ui,
@@ -442,10 +474,16 @@ impl Desk<'_> {
             Some(text) => view::tip(r, text),
             None => r,
         };
-        r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, key.on, &key.name));
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.add_action(accesskit::Action::Click);
+        let (role, enabled) = (egui::Role::Button, !does.is_empty());
+        r.widget_info(|| match key.on {
+            Some(on) => WidgetInfo::selected(role, enabled, on, &key.name),
+            None => WidgetInfo::labeled(role, enabled, &key.name),
         });
+        if enabled {
+            ui.ctx().accesskit_node_builder(r.id, |node| {
+                node.add_action(accesskit::Action::Click);
+            });
+        }
         self.reveal(&r, strip, asks);
         let mut times =
             ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
@@ -464,34 +502,31 @@ impl Desk<'_> {
         (held, r.has_focus())
     }
 
-    /// The pan knob, its name and its value.
-    fn pan(&self, ui: &Ui, at: (&Strip<'_>, Rect), (param, name): (Param, &str), asks: &mut Asks) {
+    /// A knob where `dial` says, its caption and its value. A finger takes
+    /// it over the strip's `span`.
+    fn knob(
+        &self,
+        ui: &Ui,
+        at: (&Strip<'_>, Rect),
+        (dial, span): (Dial, (f32, f32)),
+        knob: Knob<'_>,
+        asks: &mut Asks,
+    ) {
         let project = self.cx.session.project();
-        let travel = param.travel(project);
+        let param = knob.param;
         let per_point = -1.0 / f64::from(pedal::TURN);
-        let name = Text::PanOf.with(name);
-        let level = (param, Text::Pan, &*name);
-        let r = self.slider(ui, at, (NAME, PAN), level, per_point, asks);
+        let r = self.slider(ui, at, span, (param, knob.tip, knob.name), per_point, asks);
         if !ui.clip_rect().intersects(at.1) {
             return;
         }
-        let sheet = draw::Sheet::of(at.1);
         let held = r.is_pointer_button_down_on();
-        draw::knob(
-            ui,
-            &sheet,
-            (travel as f32, held),
-            (self.cx.tokens, self.parts),
-        );
+        let turned = (param.travel(project) as f32, param.bipolar(), held);
+        draw::knob(ui, dial, turned, (self.cx.tokens, self.parts));
         let value = draw::minus(param.reads(param.value(project)));
-        draw::under(
-            ui.painter(),
-            &sheet,
-            (Text::Pan.name(), &value),
-            self.cx.tokens,
-        );
+        let words = (knob.caption, &*value);
+        draw::under(ui.painter(), dial, words, self.cx.tokens);
         if r.has_focus() {
-            let knob = sheet.knob();
+            let knob = dial.rect();
             draw::ring(ui.painter(), knob, draw::round(knob), self.cx.tokens);
         }
     }
@@ -510,7 +545,7 @@ impl Desk<'_> {
         let sheet = draw::Sheet::of(at.1);
         let per_point = -1.0 / f64::from(sheet.throw());
         let name = Text::Level.with(name);
-        let level = (param, Text::Level, &*name);
+        let level = (param, Some(Text::Level), &*name);
         let r = self.slider(ui, at, (SOLO, at.1.height()), level, per_point, asks);
         if !ui.clip_rect().intersects(at.1) {
             return;
@@ -542,16 +577,19 @@ impl Desk<'_> {
         ui: &Ui,
         (strip, rect): (&Strip<'_>, Rect),
         span: (f32, f32),
-        (param, tip, name): (Param, Text, &str),
+        (param, tip, name): (Param, Option<Text>, &str),
         per_point: f64,
         asks: &mut Asks,
     ) -> egui::Response {
         let project = self.cx.session.project();
         let target = Target::Param(param);
         let (tile, seen) = tile(ui, rect, span);
-        let id = Id::unique(("mixer slider", param.block, param.descriptor.id));
+        let id = slider_id(param.block, param.descriptor.id);
         let r = ui.interact(tile, id, Sense::drag() | Sense::focusable_noninteractive());
-        let r = view::tip(r, tip);
+        let r = match tip {
+            Some(text) => view::tip(r, text),
+            None => r,
+        };
         let value = target.value(project);
         r.widget_info(|| WidgetInfo::slider(true, value, name));
         ui.ctx().accesskit_node_builder(r.id, |node| {
@@ -592,6 +630,21 @@ impl Desk<'_> {
             asks.actions.push(Action::Slide(to - scroll));
         }
     }
+}
+
+/// A knob's or a fader's id: its param's.
+fn slider_id(block: BlockId, param: &str) -> Id {
+    Id::unique(("mixer slider", block, param))
+}
+
+/// The id of the level of the return on `send`, a param of the master's.
+fn level_id(send: usize) -> String {
+    format!("return_{}", chains::letter(send).to_ascii_lowercase())
+}
+
+/// The fader of the return on `send`.
+pub fn return_fader(project: &Project, send: usize) -> Id {
+    slider_id(project.topology().bus, &level_id(send))
 }
 
 /// The param `id` of `block`, if the song has it.

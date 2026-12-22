@@ -7,7 +7,8 @@
 //! one undo step; the groove plays on through every edit.
 
 use confu_sdk::Family;
-use confu_song::{Block, BlockId, Chain, Command, Project, TopologyEdit, descriptor};
+use confu_session::Select;
+use confu_song::{Block, Chain, Command, Project, TopologyEdit, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::Tokens;
@@ -17,6 +18,7 @@ use egui::epaint::StrokeKind;
 use egui::{Align2, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
+use crate::chains;
 use crate::pedal::{self, Face, font, ring};
 use crate::view::{Asks, pressed};
 
@@ -56,6 +58,11 @@ impl Board {
     /// Whether the picker is open.
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Opens the picker.
+    pub fn open(&mut self) {
+        self.open = true;
     }
 
     /// Shuts the picker.
@@ -153,16 +160,24 @@ impl Board {
                 (Role::Group, Text::AvailablePedals.name()),
             );
             if let Some(module) = chose {
-                if let Some(command) = add(project, chain, on, module) {
-                    asks.actions.push(Action::Edit(command));
+                match chain {
+                    Chain::Return(send) => {
+                        asks.actions.extend(fit_return(project, (send, on), module));
+                    }
+                    _ => {
+                        let added = add(project, chain, on, module);
+                        asks.actions.extend(added.map(Action::Edit));
+                    }
                 }
                 self.open = false;
             }
         }
         let key = Rect::from_min_size(place(0.0, top), vec2(pedal::WIDTH, ADD) * u);
-        let words = match self.open {
-            true => Text::CloseEffectList,
-            false => Text::AddEffect,
+        let words = match (self.open, chain) {
+            (true, _) => Text::CloseEffectList,
+            (false, Chain::Return(_)) if on.is_empty() => Text::ChoosePedal,
+            (false, Chain::Return(_)) => Text::SwapPedal,
+            (false, _) => Text::AddEffect,
         };
         if self.add_key(ui, (key, clip, u), words, (tokens, icons)) {
             self.open = !self.open;
@@ -334,35 +349,82 @@ fn rows(faces: &[&Face]) -> Vec<f32> {
         .collect()
 }
 
-/// Puts `module` at the end of `chain`, whose pedals are `on`: the EQ
-/// starts with its low and high cuts and two bells on, as the first
-/// version's did.
+/// Puts `module` at the end of `chain`, whose pedals are `on`.
 fn add(project: &Project, chain: Chain, on: &[Block], module: &'static str) -> Option<Command> {
-    let id: BlockId = project.fresh_ids().next()?;
-    let insert = Command::Topology(TopologyEdit::InsertBlock {
+    let block = Block::new(project.fresh_ids().next()?, module);
+    let index = on.len();
+    let insert = TopologyEdit::InsertBlock {
         chain,
-        index: on.len(),
-        block: Block::new(id, module),
-    });
-    if module != "confu.eq" {
-        return Some(insert);
-    }
-    let bands = [1, 3, 6, 8].map(|band| Command::SetParam {
-        block: id,
-        id: format!("b{band}_on"),
-        value: Some(1.0),
-    });
-    Some(Command::Batch([insert].into_iter().chain(bands).collect()))
+        index,
+        block,
+    };
+    let mut edits = vec![Command::Topology(insert)];
+    edits.extend(starting(&block));
+    Some(match edits.len() {
+        1 => edits.remove(0),
+        _ => Command::Batch(edits),
+    })
+}
+
+/// Puts `module` on the return on `send` in place of the pedal it is
+/// `on`, opening the return if it is not open, selects it and says so.
+fn fit_return(
+    project: &Project,
+    (send, on): (usize, &[Block]),
+    module: &'static str,
+) -> Vec<Action> {
+    let Some(id) = project.fresh_ids().next() else {
+        return Vec::new();
+    };
+    let block = Block::new(id, module);
+    let put = match project.topology().return_on(send) {
+        Some(_) => TopologyEdit::InsertBlock {
+            chain: Chain::Return(send),
+            index: 0,
+            block,
+        },
+        None => TopologyEdit::AddReturn { send, block },
+    };
+    let gone = on.iter().map(|old| TopologyEdit::RemoveBlock(old.id));
+    let mut edits: Vec<Command> = gone.chain([put]).map(Command::Topology).collect();
+    edits.extend(starting(&block));
+    let said = match on.is_empty() {
+        true => Text::ReturnOpened,
+        false => Text::ReturnNow,
+    };
+    let name = descriptor(module).map_or(module, |d| d.name);
+    vec![
+        Action::Edit(Command::Batch(edits)),
+        Action::Select(Select::Block(id)),
+        Action::Say(format!("{} {name}", said.with(chains::letter(send)))),
+    ]
+}
+
+/// The params a new pedal starts with past its defaults: the EQ has its
+/// low and high cuts and two bells on, as the first version's did.
+fn starting(block: &Block) -> Vec<Command> {
+    let bands: &[u8] = match block.module {
+        "confu.eq" => &[1, 3, 6, 8],
+        _ => &[],
+    };
+    (bands.iter())
+        .map(|band| Command::SetParam {
+            block: block.id,
+            id: format!("b{band}_on"),
+            value: Some(1.0),
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mode::tests::Harness;
-    use crate::panel::{Effects, INSIDE};
+    use crate::panel::INSIDE;
     use crate::pedal::tests::{SLACK, drawn, sides};
+    use crate::rack::Effects;
     use confu_json::Value;
-    use confu_session::{Actor, Select};
+    use confu_session::Actor;
     use egui::{Event, accesskit};
 
     /// The effects rack a pedal wide, tall enough for every card.

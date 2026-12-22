@@ -32,11 +32,14 @@ use crate::actions::Press;
 use crate::banks::{self, BankId};
 use crate::bar;
 use crate::card::Notes;
+use crate::chains;
 use crate::chassis::Chassis;
+use crate::clear::{Step, Target};
 use crate::control::{Control, Held, Sideways};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
 use crate::look;
+use crate::mixer;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
@@ -457,12 +460,12 @@ impl App {
             )
         };
         let picking = self.views.instrument.hold_escape() || self.views.effects.hold_escape();
-        if self.sheet.is_none()
-            && !typing
-            && !picking
-            && self.views.panels.any()
-            && input.events.iter().any(escape)
-        {
+        let mut escaped = input.events.iter().any(escape);
+        escaped &= self.sheet.is_none() && !typing && !picking;
+        let asked = self.views.mixer.asked(&self.session).is_some();
+        if escaped && asked {
+            asks.actions.push(Action::Delete(Step::Cancel));
+        } else if escaped && self.views.panels.any() {
             asks.actions.push(Action::Panels(Panels::default()));
             // The focus goes back to the key of the panel it was in.
             self.views.refocus = (self.views.keys).map(|[instrument, fx]| {
@@ -472,12 +475,7 @@ impl App {
                     fx
                 }
             });
-        } else if self.sheet.is_none()
-            && !typing
-            && !picking
-            && !self.session.selection().picks().is_empty()
-            && input.events.iter().any(escape)
-        {
+        } else if escaped && !self.session.selection().picks().is_empty() {
             // Then it lets go of the held step and the picks.
             asks.actions.push(Action::Select(Select::Unpick));
         }

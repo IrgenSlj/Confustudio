@@ -237,6 +237,7 @@ impl App {
     pub(super) fn home(&mut self, now_ms: f64) -> bool {
         self.view(self.stage.refit());
         self.views.area = Area::default();
+        self.views.mixer.unask();
         self.views.panels = Panels::default();
         let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
         self.speaker.say(text.name(), now_ms);

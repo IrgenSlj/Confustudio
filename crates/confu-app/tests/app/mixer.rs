@@ -37,7 +37,7 @@ fn channel(d: &Driver, name: &str, what: &str) -> f32 {
 /// The labels of the nine strips' faders as the heaviest demo opens.
 fn nine(d: &Driver) -> Vec<String> {
     let master = Text::Level.with(Text::Master.name());
-    let returns = ["A", "B"].map(|r| Text::Level.with(Text::SlReturn.with(r)));
+    let returns = ["Delay", "Reverb"].map(|r| Text::Level.with(Text::ReturnOf.with(r)));
     (0..6)
         .map(|n| d.level(n))
         .chain(returns)
@@ -271,7 +271,7 @@ fn every_mixer_control_takes_a_finger() {
         }
         seen.push((name, at));
     }
-    assert_eq!(seen.len(), 6 * 5 + 3 + 1, "controls");
+    assert_eq!(seen.len(), 6 * 5 + 2 * 4 + 5, "controls");
 }
 
 /// D1: a phone and a tablet show the whole device, the mixer's faders long

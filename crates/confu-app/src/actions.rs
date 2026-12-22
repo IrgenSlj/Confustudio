@@ -4,10 +4,10 @@
 //! gives a deleted track back as it was: its place, its steps in every
 //! pattern, its voice.
 
-use confu_song::{Command, Project, TRACK_NAME, TopologyEdit, Track};
+use confu_song::{Command, Project, TRACK_NAME, Track};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Rgba, Tokens};
 use egui::epaint::StrokeKind;
 use egui::text_edit::TextEditState;
 use egui::text_selection::CCursorRange;
@@ -183,18 +183,7 @@ impl Actions {
             return;
         }
         self.deleting = None;
-        let lane = Command::Topology(TopologyEdit::RemoveTrack(track.seq));
-        let shared =
-            (project.tracks().iter()).any(|t| t.seq != track.seq && t.target == track.target);
-        let voiced = project.topology().voice(track.target).is_some();
-        let command = if shared || !voiced {
-            lane
-        } else {
-            Command::Batch(vec![
-                lane,
-                Command::Topology(TopologyEdit::RemoveVoice(track.target)),
-            ])
-        };
+        let command = Command::Batch(crate::clear::remove(project, &[track]));
         asks.actions.push(Action::Edit(command));
     }
 }
@@ -213,31 +202,64 @@ pub fn key(
     (enabled, asking): (bool, bool),
     tokens: &Tokens,
 ) -> egui::Response {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let c = &tokens.colours;
     let r = ui.interact(rect, Id::unique(id), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, words));
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        let face = rect.shrink2(vec2(0.0, s.space_2));
-        let (fill, ink) = if asking {
-            (c.led_red, c.milk_50)
-        } else {
-            (c.raised, if enabled { c.ink } else { c.ink_muted })
-        };
-        let edge = Stroke::new(1.0, colour(c.edge));
-        painter.rect(face, s.radius_round, colour(fill), edge, StrokeKind::Inside);
-        let font = FontId::proportional(tokens.styles.ui_13.size);
-        painter.text(
-            face.center(),
-            Align2::CENTER_CENTER,
-            words,
-            font,
-            colour(ink),
-        );
-        if r.has_focus() {
-            let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
-            painter.rect_stroke(face.expand(2.0), s.radius_round, ring, StrokeKind::Outside);
-        }
-    }
+    let look = if asking {
+        (c.led_red, c.milk_50)
+    } else {
+        (c.raised, if enabled { c.ink } else { c.ink_muted })
+    };
+    pill(ui, (&r, words), look, (1.0, c.edge), tokens);
     r
+}
+
+/// One key of a row of which one is `on`, ringed. Its response.
+pub fn tab(
+    ui: &Ui,
+    rect: Rect,
+    (id, words): (Id, &str),
+    on: bool,
+    tokens: &Tokens,
+) -> egui::Response {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let r = ui.interact(rect, id, Sense::click());
+    r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, words));
+    let edge = if on {
+        (s.stroke_bold, c.focus)
+    } else {
+        (1.0, c.edge)
+    };
+    pill(ui, (&r, words), (c.raised, c.ink), edge, tokens);
+    r
+}
+
+/// A text key's face and words, and the ring while it has the focus.
+fn pill(
+    ui: &Ui,
+    (r, words): (&egui::Response, &str),
+    (fill, ink): (Rgba, Rgba),
+    (width, edge): (f32, Rgba),
+    tokens: &Tokens,
+) {
+    if !ui.is_rect_visible(r.rect) {
+        return;
+    }
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let painter = ui.painter();
+    let face = r.rect.shrink2(vec2(0.0, s.space_2));
+    let edge = Stroke::new(width, colour(edge));
+    painter.rect(face, s.radius_round, colour(fill), edge, StrokeKind::Inside);
+    let font = FontId::proportional(tokens.styles.ui_13.size);
+    painter.text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        words,
+        font,
+        colour(ink),
+    );
+    if r.has_focus() {
+        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
+        painter.rect_stroke(face.expand(2.0), s.radius_round, ring, StrokeKind::Outside);
+    }
 }

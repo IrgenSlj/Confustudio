@@ -10,11 +10,11 @@ use confu_engine::metronome::BEATS_PER_BAR;
 use confu_engine::status::{self, Status};
 use confu_sdk::PPQ;
 use confu_session::{Session, State};
-use confu_song::{PatternId, slot_of};
+use confu_song::{PatternId, Project, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
-use egui::accesskit;
+use egui::accesskit::{self, Role};
 use egui::epaint::{CornerRadius, Mesh, StrokeKind};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
@@ -24,6 +24,7 @@ use egui::{
 use std::sync::Arc;
 
 use crate::app::Action;
+use crate::clear::Target;
 use crate::seq::light;
 use crate::settings::Settings;
 use crate::view::tip;
@@ -148,6 +149,46 @@ pub fn show(
             &engine,
             tokens,
         );
+    }
+}
+
+/// In place of the track, what the mixer's Delete key asks about: what
+/// would go, and how it comes back.
+pub fn warn(ui: &mut Ui, display: Rect, (target, project): (Target, &Project), tokens: &Tokens) {
+    let c = &tokens.colours;
+    let (heading, hue) = match target {
+        Target::Mix => (Text::ResetAsked.name().to_owned(), c.acid_yellow),
+        target => (Text::DeleteAsked.with(target.name(project)), c.led_red),
+    };
+    let warning = target.warning(project);
+    let label = format!("{heading} {warning}");
+    let ui = crate::sliders::node(ui, display, "clearing", (Role::Alert, &label));
+    let painter = ui
+        .painter()
+        .with_clip_rect(display.intersect(ui.clip_rect()));
+    let line = Stroke::new(1.0, colour(hue));
+    painter.rect_stroke(display, 3.0, line, StrokeKind::Inside);
+    let room = display.shrink2(vec2(10.0, 8.0));
+    let lines = [
+        (heading.to_uppercase(), MID * 1.3, colour(hue)),
+        (warning, MID * 0.8, colour(c.led)),
+        (
+            Text::UndoLater.name().to_owned(),
+            MID * 0.8,
+            colour(c.led).gamma_multiply(0.8),
+        ),
+    ];
+    let set = lines.map(|(words, size, ink)| {
+        let font = FontId::new(size, FontFamily::Monospace);
+        (painter.layout(words, font, ink, room.width()), ink)
+    });
+    let gap = 8.0;
+    let tall: f32 = set.iter().map(|(g, _)| g.size().y).sum::<f32>() + 2.0 * gap;
+    let mut top = (room.center().y - tall / 2.0).max(room.top());
+    for (galley, ink) in set {
+        let high = galley.size().y;
+        painter.galley(pos2(room.left(), top), galley, ink);
+        top += high + gap;
     }
 }
 

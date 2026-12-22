@@ -231,6 +231,11 @@ impl Session {
         self.mutes.solo(tracks);
     }
 
+    /// Lets every track play: no mute and no solo is left.
+    pub fn unmute(&mut self) {
+        self.mutes.clear();
+    }
+
     /// Copies what the selection holds ([`Clip::copy`]) and returns it as
     /// JSON for the system clipboard.
     pub fn copy(&mut self) -> Option<String> {

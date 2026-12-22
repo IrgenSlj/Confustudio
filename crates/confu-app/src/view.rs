@@ -263,23 +263,25 @@ pub fn show(
                     let band = (session, tokens);
                     saver::show(ui, chassis.glass(), band, at, playing, &mut asks.actions);
                 } else {
-                    let place = (glass.engine, glass.settings);
-                    screen::show(
-                        ui,
-                        chassis.glass(),
-                        session,
-                        place,
-                        tokens,
-                        &mut asks.actions,
-                    );
                     let mixer = middle.views.area == Area::Mixer;
+                    let asked = middle.views.mixer.asked(session);
+                    if let Some(target) = asked {
+                        let display = screen::display(chassis.glass());
+                        screen::warn(ui, display, (target, session.project()), tokens);
+                    } else {
+                        let place = (glass.engine, glass.settings);
+                        let actions = &mut asks.actions;
+                        screen::show(ui, chassis.glass(), session, place, tokens, actions);
+                    }
                     let held = middle.views.seq.held.filter(|_| !mixer);
                     let state = (middle.views.wheel, mixer, held);
                     let wheel = screen::wheel(chassis.glass());
                     crate::sliders::show(ui, wheel, session, state, tokens, asks);
-                    let card = (glass.engine.as_ref(), glass.notes, glass.settings.status);
-                    let display = screen::display(chassis.glass());
-                    crate::card::show(ui, display, card, tokens, &mut asks.actions);
+                    if asked.is_none() {
+                        let card = (glass.engine.as_ref(), glass.notes, glass.settings.status);
+                        let display = screen::display(chassis.glass());
+                        crate::card::show(ui, display, card, tokens, &mut asks.actions);
+                    }
                     saver.ripple(ui, now, still);
                 }
                 band(ui, chassis.under, row, |ui| {

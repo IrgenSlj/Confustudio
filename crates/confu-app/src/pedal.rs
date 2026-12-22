@@ -751,8 +751,9 @@ pub(crate) mod tests {
         for module in ["confu.eq", "confu.compressor", "confu.echo", "confu.delay"] {
             insert(&mut h, module);
         }
-        let mut rack = crate::panel::Effects::default();
-        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(320.0, 1200.0));
+        let mut rack = crate::rack::Effects::default();
+        // The keys that turn the rack take the first sixty points.
+        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(320.0, 1260.0));
         let mut top = |h: &mut Harness, events: Vec<Event>| {
             h.frame_in(&mut rack, rect, events);
             // The third pedal: the first is clipped once the rack scrolls.

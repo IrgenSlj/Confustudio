@@ -109,7 +109,7 @@ pub struct Views {
     /// The instrument panel.
     pub instrument: panel::Instrument,
     /// The effects rack.
-    pub effects: panel::Effects,
+    pub effects: crate::rack::Effects,
     /// The board-drawn faces' controls.
     pub faces: crate::faces::State,
 }

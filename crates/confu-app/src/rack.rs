@@ -1,0 +1,229 @@
+//! The effects rack in the right side panel: the pedals of the chain in
+//! hand, in the order the sound goes through them, one under the other.
+//! The keys along its top turn it from the track to its group, a return
+//! or the master. A track's pedals each have a Remove key over them, and
+//! the Add effect key and its picker follow the last. A return holds one
+//! pedal, which is swapped, never removed: it goes when the return does.
+
+use confu_session::{Select, Session};
+use confu_song::{Chain, Command, TopologyEdit, descriptor};
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use egui::accesskit::Role;
+use egui::{Align2, FontId, Id, Rect, Ui, pos2, vec2};
+
+use crate::actions;
+use crate::app::Action;
+use crate::board::{self, Board};
+use crate::chains;
+use crate::mode::{Cx, Mode};
+use crate::panel::{INSET, INSIDE, Roll};
+use crate::pedal;
+use crate::seq::Focus;
+use crate::view::{Asks, pressed};
+
+/// A pedal's left in the inside, and the board above the first, between
+/// two and below the last, in rack units.
+const LEFT: f32 = 35.5 - INSET;
+const PAD: f32 = 16.0;
+const GAP: f32 = 40.0;
+/// The Close return key's width, in touch targets.
+const CLOSE: f32 = 2.5;
+
+/// The rack, and what it holds between frames. The wheel or a finger on
+/// the board between the pedals scrolls it.
+#[derive(Default)]
+pub struct Effects {
+    /// How far the rack is scrolled.
+    roll: Roll,
+    /// The Remove keys, the Add effect key and the picker.
+    board: Board,
+    /// The send whose return is being opened, until something else is
+    /// selected: a return with no pedal has nothing to select.
+    opening: Option<usize>,
+}
+
+impl Effects {
+    /// Whether Escape is the rack's own: it shuts the picker.
+    pub fn hold_escape(&self) -> bool {
+        self.board.is_open()
+    }
+
+    /// Turns the rack to the return on `send`: to its pedal, once that is
+    /// selected, or to the pedal list while it has none (`bare`).
+    pub fn open(&mut self, send: usize, bare: bool) {
+        *self = Self {
+            opening: bare.then_some(send),
+            ..Self::default()
+        };
+        if bare {
+            self.board.open();
+        }
+    }
+
+    /// Lets go of a return being opened: something was selected.
+    pub fn leave(&mut self) {
+        if self.opening.take().is_some() {
+            self.board.close();
+        }
+    }
+
+    /// The chain whose pedals show.
+    fn chain(&self, session: &Session) -> Option<Chain> {
+        match self.opening {
+            Some(send) => Some(Chain::Return(send)),
+            None => chains::current(session),
+        }
+    }
+
+    /// What that chain is called.
+    pub fn title(&self, session: &Session) -> Option<String> {
+        chains::title(session, self.chain(session)?)
+    }
+
+    /// The keys that turn the rack from one chain to another, in `row`:
+    /// the track's and the master's, and between them the return's in
+    /// hand and the track's group's.
+    fn tabs(&mut self, ui: &mut Ui, row: Rect, (cx, chain): (&Cx<'_>, Chain), asks: &mut Asks) {
+        let topology = cx.session.project().topology();
+        let track = Focus::of(cx.session).map(|focus| focus.track);
+        let mut tabs = Vec::new();
+        if let Some(track) = track {
+            let on = matches!(chain, Chain::Voice(_));
+            let words = Text::TargetTrack.name().to_owned();
+            tabs.push((words, on, Some(Select::Track(track.seq))));
+        }
+        if let Chain::Return(send) = chain {
+            tabs.push((Text::SlReturn.with(chains::letter(send)), true, None));
+        }
+        let group = match chain {
+            Chain::Group(strip) => Some(strip),
+            _ => (track.and_then(|track| topology.voice(track.target))).and_then(|v| v.group),
+        };
+        if let Some(strip) = group {
+            let on = chain == Chain::Group(strip);
+            let words = Text::TargetGroup.name().to_owned();
+            tabs.push((words, on, Some(Select::Block(strip))));
+        }
+        let words = Text::Master.name().to_owned();
+        let to = Some(Select::Block(topology.bus));
+        tabs.push((words, chain == Chain::Master, to));
+        let target = Text::RackTarget.name();
+        crate::sliders::node(ui, row, "rack target", (Role::RadioGroup, target));
+        let gap = cx.tokens.sizes.space_2;
+        let width = (row.width() + gap) / tabs.len() as f32 - gap;
+        for (n, (words, on, to)) in tabs.into_iter().enumerate() {
+            let left = row.left() + n as f32 * (width + gap);
+            let rect = Rect::from_min_size(pos2(left, row.top()), vec2(width, row.height()));
+            let id = Id::unique(("rack target", n));
+            if !pressed(ui, &actions::tab(ui, rect, (id, &words), on, cx.tokens)) {
+                continue;
+            }
+            self.board.close();
+            asks.actions.extend(to.map(Action::Select));
+        }
+    }
+
+    /// A return's own row: what it holds, and the key that closes it.
+    fn chip(&self, ui: &Ui, row: Rect, (cx, send): (&Cx<'_>, usize), asks: &mut Asks) {
+        let (tokens, topology) = (cx.tokens, cx.session.project().topology());
+        ui.painter().text(
+            row.left_center(),
+            Align2::LEFT_CENTER,
+            Text::OnePedal.name(),
+            FontId::proportional(tokens.styles.ui_13.size),
+            colour(tokens.colours.ink_muted),
+        );
+        let width = CLOSE * tokens.sizes.touch_min;
+        let key = Rect::from_min_max(pos2(row.right() - width, row.top()), row.max);
+        let words = ("close return", Text::CloseReturn.name());
+        if pressed(ui, &actions::key(ui, key, words, (true, false), tokens)) {
+            let close = Command::Topology(TopologyEdit::RemoveReturn(send));
+            let said = Text::ReturnClosed.with(chains::letter(send));
+            asks.actions.extend([
+                Action::Edit(close),
+                Action::Select(Select::Block(topology.bus)),
+                Action::Say(said),
+            ]);
+        }
+    }
+}
+
+impl Mode for Effects {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        let Some(chain) = self.chain(cx.session) else {
+            return;
+        };
+        if self.board.is_open() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.board.close();
+        }
+        let project = cx.session.project();
+        let topology = project.topology();
+        let (c, s) = (&cx.tokens.colours, &cx.tokens.sizes);
+        let row = Rect::from_min_size(
+            pos2(rect.left(), rect.top() + s.space_2),
+            vec2(rect.width(), s.touch_min),
+        );
+        self.tabs(ui, row, (cx, chain), asks);
+        let mut under = row.bottom();
+        if let Chain::Return(send) = chain
+            && topology.return_on(send).is_some()
+        {
+            self.chip(ui, row.translate(vec2(0.0, s.touch_min)), (cx, send), asks);
+            under += s.touch_min;
+        }
+        let rect = Rect::from_min_max(pos2(rect.left(), under + s.space_2), rect.max);
+        let u = rect.width() / INSIDE;
+        let effects = topology.chain(chain).unwrap_or_default();
+        // A return's pedal has no Remove key over it.
+        let head = match chain {
+            Chain::Return(_) => 0.0,
+            _ => board::HEAD,
+        };
+        let empty = match effects.is_empty() {
+            true => GAP,
+            false => 0.0,
+        };
+        let tall: f32 = (effects.iter())
+            .map(|b| head + pedal::face(b.module).map_or(GAP, |f| f.height) + GAP)
+            .sum::<f32>()
+            + empty
+            + self.board.height(effects)
+            + 2.0 * PAD;
+        let mut top = PAD - self.roll.roll(ui, rect, (tall, u), asks);
+        let painter = ui.painter_at(rect);
+        let font = FontId::proportional(cx.tokens.styles.ui_13.size);
+        let left = rect.left() + LEFT * u;
+        if effects.is_empty() {
+            let words = match chain {
+                Chain::Return(send) => Text::NoPedal.with(chains::letter(send)),
+                _ => Text::NoEffects.name().to_owned(),
+            };
+            let ink = colour(c.ink_muted);
+            let words = painter.layout(words, font.clone(), ink, pedal::WIDTH * u);
+            painter.galley(pos2(left, rect.top() + top * u), words, ink);
+            top += empty;
+        }
+        for block in effects {
+            top += head;
+            let at = pos2(left, rect.top() + top * u);
+            if !matches!(chain, Chain::Return(_)) {
+                self.board.remove(ui, (at, u, rect), block, cx.tokens, asks);
+            }
+            match pedal::face(block.module) {
+                Some(face) => {
+                    pedal::show(ui, (at, u, rect), (project, block, face), cx.tokens, asks);
+                    top += face.height + GAP;
+                }
+                None => {
+                    let name = descriptor(block.module).map_or(block.module, |d| d.name);
+                    painter.text(at, Align2::LEFT_TOP, name, font.clone(), colour(c.ink));
+                    top += 2.0 * GAP;
+                }
+            }
+        }
+        let at = pos2(left, rect.top() + top * u);
+        let look = (cx.tokens, cx.icons);
+        (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
+    }
+}

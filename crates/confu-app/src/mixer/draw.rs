@@ -56,6 +56,8 @@ const POINTER: [f32; 2] = [2.2, 19.0];
 const POINTER_WIDTH: f32 = 3.08;
 /// A held knob's size.
 const HELD: f32 = 0.97;
+/// The smallest type under a small knob.
+const LEAST_TYPE: f32 = 9.0;
 
 /// The fader's cap, and the slot's end past the cap's middle.
 const CAP: Vec2 = vec2(48.0, 30.0);
@@ -78,6 +80,20 @@ const AIM: f32 = 0.45;
 
 const WHITE: Rgba = Rgba::hex(0xffff_ffff);
 const BLACK: Rgba = Rgba::hex(0x0000_00ff);
+
+/// Where a knob stands, and its size against the sheet's.
+#[derive(Clone, Copy)]
+pub struct Dial {
+    pub centre: Pos2,
+    pub scale: f32,
+}
+
+impl Dial {
+    /// The knob itself.
+    pub fn rect(&self) -> Rect {
+        Rect::from_center_size(self.centre, Vec2::splat(2.0 * KNOB * self.scale))
+    }
+}
 
 /// Where a strip's parts lie: the sheet's places, from the strip's top
 /// and its middle.
@@ -105,9 +121,12 @@ impl Sheet {
         self.part(4.0, 5.0, 66.0, 63.0)
     }
 
-    /// The knob.
-    pub fn knob(&self) -> Rect {
-        self.part(37.0 - KNOB, 106.0 - KNOB, 2.0 * KNOB, 2.0 * KNOB)
+    /// The knob, or a return's `second`.
+    pub fn knob(&self, second: bool) -> Dial {
+        Dial {
+            centre: self.at + vec2(37.0, if second { 196.0 } else { 106.0 }),
+            scale: 1.0,
+        }
     }
 
     /// The mute key's face, or the solo key's.
@@ -329,9 +348,12 @@ pub fn screen(
     centred(painter, sheet.part(4.0, 45.0, 66.0, 22.0), job, led);
 }
 
-/// The lights on round a knob at `travel`: the middle one, and each one
-/// the pointer has reached.
-fn lit(travel: f32) -> RangeInclusive<usize> {
+/// The lights on round a knob at `travel`: the one it starts from, the
+/// middle where it goes `both` ways, and each one the pointer has reached.
+fn lit(travel: f32, both: bool) -> RangeInclusive<usize> {
+    if !both {
+        return 0..=(travel * (DOTS - 1) as f32 + 1e-3) as usize;
+    }
     let middle = DOTS / 2;
     let turned = (2.0 * travel - 1.0) * middle as f32;
     // A hair more, for a pan that reaches a dot exactly.
@@ -348,23 +370,24 @@ pub fn unity(level: &ParamDescriptor) -> f32 {
     level.to_normalized(if level.unit == Unit::Db { 0.0 } else { 1.0 })
 }
 
-/// The knob turned to `travel`, its lights on from the middle to there.
+/// The knob turned to `travel`, its lights on from the middle to there, or
+/// from the first where it does not go `both` ways.
 pub fn knob(
     ui: &Ui,
-    sheet: &Sheet,
-    (travel, held): (f32, bool),
+    dial: Dial,
+    (travel, both, held): (f32, bool, bool),
     (tokens, parts): (&Tokens, &Parts),
 ) {
-    let centre = sheet.knob().center();
+    let Dial { centre, scale } = dial;
     let way = |travel: f32| {
         let angle = SWEEP * (2.0 * travel - 1.0);
         vec2(angle.sin(), -angle.cos())
     };
-    for i in lit(travel) {
-        let at = centre + way(i as f32 / (DOTS - 1) as f32) * (KNOB + DOTS_OUT);
-        stand(ui, &parts.dot, at - Vec2::splat(DOT / 2.0), 1.0);
+    for i in lit(travel, both) {
+        let at = centre + way(i as f32 / (DOTS - 1) as f32) * (KNOB + DOTS_OUT) * scale;
+        stand(ui, &parts.dot, at - Vec2::splat(DOT / 2.0 * scale), scale);
     }
-    let size = if held { HELD } else { 1.0 };
+    let size = if held { HELD } else { 1.0 } * scale;
     let corner = centre - Vec2::splat(KNOB_BOX / 2.0 * size);
     stand(ui, &parts.knob[usize::from(held)], corner, size);
     let [from, end] = POINTER.map(|r| centre + way(travel) * r * size);
@@ -377,13 +400,18 @@ pub fn knob(
 }
 
 /// A knob's name and value under it.
-pub fn under(painter: &Painter, sheet: &Sheet, (name, value): (&str, &str), tokens: &Tokens) {
+pub fn under(painter: &Painter, dial: Dial, (name, value): (&str, &str), tokens: &Tokens) {
     let ink = colour(tokens.colours.ink);
+    let line = |y: f32, h: f32| {
+        let size = vec2(74.0, h) * dial.scale;
+        Rect::from_min_size(dial.centre + vec2(-37.0, y) * dial.scale, size)
+    };
+    let size = (10.5 * dial.scale).max(LEAST_TYPE);
     let sans = FontFamily::Proportional;
-    let name = word(&name.to_uppercase(), sans, 10.5, 0.07, ink);
-    centred(painter, sheet.part(0.0, 133.0, 74.0, 17.0), name, ink);
-    let value = word(value, FontFamily::Monospace, 10.5, 0.0, ink);
-    centred(painter, sheet.part(0.0, 149.0, 74.0, 13.0), value, ink);
+    let name = word(&name.to_uppercase(), sans, size, 0.07, ink);
+    centred(painter, line(27.0, 17.0), name, ink);
+    let value = word(value, FontFamily::Monospace, size, 0.0, ink);
+    centred(painter, line(43.0, 13.0), value, ink);
 }
 
 /// The mute or the solo key: raised, lit while it is on, and down under a
@@ -411,6 +439,114 @@ pub fn key(
     let sans = FontFamily::Proportional;
     let job = word(&name.to_uppercase(), sans, 12.5, 0.08, ink);
     centred(ui.painter(), face, job, ink);
+}
+
+/// A key on the master's strip.
+pub struct Face {
+    /// Its place, from the top.
+    place: usize,
+    word: Text,
+    /// A smaller word under it, on a key that takes the next place too.
+    pub under: Option<Text>,
+    fill: Rgba,
+    ink: Rgba,
+    /// Down, its word glowing.
+    pub lit: bool,
+}
+
+impl Face {
+    pub fn new(place: usize, word: Text, (fill, ink): (Rgba, Rgba)) -> Self {
+        Self {
+            place,
+            word,
+            under: None,
+            fill,
+            ink,
+            lit: false,
+        }
+    }
+}
+
+/// A key on the master's strip, faint while it is off; returns its place.
+pub fn plain(
+    painter: &Painter,
+    sheet: &Sheet,
+    face: &Face,
+    (enabled, held): (bool, bool),
+    tokens: &Tokens,
+) -> Rect {
+    let rows = [80.0, 132.0, 183.0];
+    let top = rows[face.place];
+    let last = rows[face.place + usize::from(face.under.is_some())];
+    let rect = sheet.part(3.0, top, 68.0, last + 42.0 - top);
+    let outside = |y: f32, blur: f32, spread: f32, alpha: f32| Layer {
+        inset: false,
+        offset: [0.0, y],
+        blur,
+        spread,
+        colour: faint(BLACK, alpha),
+    };
+    let shine = Layer {
+        offset: [0.0, 1.0],
+        ..inside(0.0, faint(WHITE, 0.251))
+    };
+    let raise = [
+        shine,
+        outside(3.0, 0.0, 0.0, 0.251),
+        outside(6.0, 8.0, -4.0, 0.376),
+    ];
+    let mut stands = if held || face.lit {
+        tokens.shadows.press.to_vec()
+    } else {
+        raise.to_vec()
+    };
+    if face.lit {
+        stands.push(Layer {
+            colour: face.ink,
+            ..outside(0.0, 10.0, -2.0, 1.0)
+        });
+    }
+    let slot = Rect::from_min_max(rect.min, rect.max + vec2(0.0, paint::hang(&raise)));
+    let down = paint::face_in(slot, &stands, &raise);
+    let mut painter = painter.clone();
+    if !enabled {
+        painter.multiply_opacity(0.4);
+    }
+    paint::rounded_box(&painter, down, KEY, face.fill, &stands);
+    let ink = colour(face.ink);
+    let write = |text: Text, size: f32, at: Rect| {
+        let mono = FontFamily::Monospace;
+        let job = word(&text.name().to_uppercase(), mono, size, 0.0, ink);
+        centred(&painter, at, job, ink);
+    };
+    match face.under {
+        Some(under) => {
+            let (upper, lower) = down.split_top_bottom_at_fraction(0.5);
+            write(face.word, 13.0, upper.with_min_y(upper.bottom() - 20.0));
+            write(under, LEAST_TYPE, lower.with_max_y(lower.top() + 16.0));
+        }
+        None => write(face.word, 11.5, down),
+    }
+    rect
+}
+
+/// Where a knob stands in a row `high` points from `top` down the strip:
+/// small enough for the row, with air between it and the next, and for
+/// `rect`'s width.
+pub fn small(rect: Rect, top: f32, high: f32) -> Dial {
+    // From a knob's lights down to the foot of its value.
+    const OVER: f32 = 32.0;
+    const FOOT: f32 = 56.0;
+    const AIR: f32 = 8.0;
+    let scale = (high / (OVER + FOOT + AIR))
+        .min(rect.width() / 74.0)
+        .min(1.0);
+    let spare = (high - (OVER + FOOT) * scale) / 2.0;
+    let y = rect.top() + top + spare + OVER * scale;
+    Dial {
+        centre: pos2(rect.center().x, y),
+        scale,
+    }
 }
 
 /// The fader's slot, its ticks and the red one at `unity`.
@@ -522,13 +658,21 @@ mod tests {
     /// The drawn pans: −0.08, 0.18, −0.12, 0.20, and both ends.
     #[test]
     fn a_pan_lights_each_dot_its_pointer_has_reached() {
-        let at = |pan: f32| lit(f32::midpoint(pan, 1.0));
+        let at = |pan: f32| lit(f32::midpoint(pan, 1.0), true);
         assert_eq!(at(0.0), 10..=10);
         assert_eq!(at(-0.08), 10..=10);
         assert_eq!(at(0.18), 10..=11);
         assert_eq!(at(-0.12), 9..=10);
         assert_eq!(at(0.2), 10..=12);
         assert_eq!((at(-1.0), at(1.0)), (0..=10, 10..=20));
+    }
+
+    /// The drawn returns: feedback at 40 %, size at 70 %, and both ends.
+    #[test]
+    fn a_return_lights_every_dot_up_to_its_pointer() {
+        let at = |travel| lit(travel, false);
+        assert_eq!((at(0.4), at(0.7)), (0..=8, 0..=14));
+        assert_eq!((at(0.0), at(1.0)), (0..=0, 0..=20));
     }
 
     /// The curve lies along the drawn line where the EQ does nothing, goes

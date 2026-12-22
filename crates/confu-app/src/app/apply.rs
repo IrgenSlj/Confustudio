@@ -128,15 +128,19 @@ impl App {
                         focus.step(step)?;
                         Action::Edit(focus.reset(step))
                     }
+                    None if self.views.area == Area::Mixer => {
+                        let asked = self.views.mixer.asked(&self.session);
+                        Action::Delete(asked.map_or(Step::Ask, |_| Step::Confirm))
+                    }
                     None => Action::Press(Press::Delete),
                 },
                 _ => return None,
             },
+            K::Master => Action::Master,
             // Their views are not built yet.
-            K::Show(keys::View::Roll | keys::View::Automation)
-            | K::Master
-            | K::Save
-            | K::Export => return None,
+            K::Show(keys::View::Roll | keys::View::Automation) | K::Save | K::Export => {
+                return None;
+            }
         })
     }
 
@@ -308,7 +312,8 @@ impl App {
                 if shut {
                     self.views.panels = Panels::default();
                 }
-                core::mem::replace(&mut self.views.area, area) != area || shut
+                let unasked = self.views.mixer.unask();
+                core::mem::replace(&mut self.views.area, area) != area || shut || unasked
             }
             Action::Bank(bank) => core::mem::replace(&mut self.views.wheel.bank, bank) != bank,
             Action::Panels(open) => self.open(open),
@@ -319,6 +324,19 @@ impl App {
                     ..self.views.panels
                 };
                 self.open(open);
+                true
+            }
+            Action::Return(send) => self.open_return(send, now_ms),
+            Action::Master => {
+                self.views.effects.leave();
+                let bus = self.session.project().topology().bus;
+                self.session.select(Select::Block(bus));
+                self.speaker.say(Text::Master.name(), now_ms);
+                true
+            }
+            Action::Delete(step) => self.delete(step, now_ms),
+            Action::Shift => {
+                self.views.mixer.turn();
                 true
             }
             Action::Press(press) => {
@@ -348,6 +366,7 @@ impl App {
             }
             Action::Cue(cue) => self.session.cue_to(cue),
             Action::Select(change) => {
+                self.views.effects.leave();
                 self.views.seq.pinned |= matches!(change, Select::Bar(_));
                 // On the device the pattern chosen is the one that
                 // plays; the engine starts it at loop end.
@@ -521,6 +540,77 @@ impl App {
         if let Some(said) = said {
             self.speaker.say(&said, now_ms);
         }
+        true
+    }
+
+    /// Turns the effects rack to the return on `send`: its pedal is
+    /// selected, or the pedal list opens while it has none. In the mixer
+    /// its fader takes the focus.
+    fn open_return(&mut self, send: usize, now_ms: f64) -> bool {
+        let project = self.session.project();
+        let pedal = (project.topology().return_on(send))
+            .and_then(|back| back.effects.first())
+            .map(|pedal| pedal.id);
+        let fader = pedal.map(|_| mixer::return_fader(project, send));
+        self.views.effects.open(send, pedal.is_none());
+        if let Some(pedal) = pedal {
+            self.session.select(Select::Block(pedal));
+            self.views.mixer.focus = fader.filter(|_| self.views.area == Area::Mixer);
+        }
+        let open = Panels {
+            effects: true,
+            ..self.views.panels
+        };
+        self.open(open);
+        let said = Text::SlReturn.with(chains::letter(send));
+        self.speaker.say(&said, now_ms);
+        true
+    }
+
+    /// The mixer's Delete key: it asks first, then takes away what was
+    /// asked about, or resets the mix, in one undo step.
+    fn delete(&mut self, step: Step, now_ms: f64) -> bool {
+        let target = match step {
+            Step::Ask => {
+                let asks = self.views.mixer.ask(&self.session);
+                if asks {
+                    self.speaker.say(Text::SlideLeftToUndo.name(), now_ms);
+                }
+                return asks;
+            }
+            Step::Cancel => return self.views.mixer.unask(),
+            Step::Confirm => self.views.mixer.asked(&self.session),
+        };
+        let Some(target) = target else {
+            return false;
+        };
+        self.views.mixer.unask();
+        let project = self.session.project();
+        let mutes = self.session.mutes();
+        let live = (project.tracks().iter()).any(|t| mutes.silenced(t.seq));
+        let (name, command) = (target.name(project), target.command(project));
+        let reset = target == Target::Mix;
+        if command.is_none() && !(reset && live) {
+            self.speaker.say(Text::MixFresh.name(), now_ms);
+            return true;
+        }
+        if let Some(command) = command
+            && let Outcome::Refused(e) = self.apply(Action::Edit(command), now_ms)
+        {
+            return self.refused(&e, now_ms);
+        }
+        if reset {
+            self.session.unmute();
+            self.silence(None);
+            self.speaker.say(Text::MixReset.name(), now_ms);
+            return true;
+        }
+        // The track in hand now, as after any other delete.
+        self.views.effects.leave();
+        if let Some(track) = self.session.selection().track() {
+            self.session.select(Select::Track(track));
+        }
+        self.speaker.say(&Text::DeletedSaid.with(name), now_ms);
         true
     }
 }

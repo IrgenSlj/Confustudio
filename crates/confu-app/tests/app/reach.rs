@@ -76,9 +76,10 @@ fn turning(d: &Driver) -> Vec<Turns> {
         })
         .filter(|t| page.contains(t.at.center()))
         .collect();
-    if let Some(first) = find(&all, "Return A level") {
+    if let Some(first) = find(&all, "Delay return level") {
         let edge = first.at.center().x - 37.0 * d.scale();
-        let stays = |t: &Turns| t.name.starts_with("Return") || t.name.starts_with("Master");
+        let fixed = ["Delay", "Reverb", "Master"];
+        let stays = |t: &Turns| fixed.iter().any(|name| t.name.starts_with(name));
         all.retain(|t| t.at.center().x < edge || stays(t));
     }
     all

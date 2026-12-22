@@ -10,7 +10,7 @@
 //! device still until a tap on it or Escape shuts the drawer.
 
 use confu_session::Select;
-use confu_song::{Block, BlockId, Chain, descriptor};
+use confu_song::{Block, BlockId, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -23,12 +23,11 @@ use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2,
 use crate::actions::{self, Actions, Press};
 use crate::app::Action;
 use crate::bar::word;
-use crate::board::{self, Board};
+use crate::chains;
 use crate::control::{Held, Param};
 use crate::face;
 use crate::mode::{Area, Cx, Mode, Views};
 use crate::order;
-use crate::pedal;
 use crate::picker::{self, Picker};
 use crate::plain;
 use crate::presets;
@@ -45,7 +44,11 @@ const GAP: f32 = 60.0;
 const MARGIN: f32 = 16.0;
 /// The header's height, and the inset of everything in the panel.
 const HEAD: f32 = 56.0;
-const INSET: f32 = 20.0;
+pub(crate) const INSET: f32 = 20.0;
+/// The inside's width: what a panel's content is measured by.
+pub(crate) const INSIDE: f32 = WIDTH - 2.0 * INSET;
+/// The board kept under a scrolled content's end.
+const END: f32 = 16.0;
 /// The close key's icon.
 const CROSS: f32 = 16.0;
 /// A drawer's width, in window pixels.
@@ -256,7 +259,18 @@ pub fn show(
                 };
                 ui.set_min_size(rect.size());
                 body(ui, rect, cx.tokens);
-                if head(ui, (rect, k), (side, kind, shut), (close, cx), asks) {
+                let title = match side {
+                    Side::Instrument => chains::track(cx.session),
+                    Side::Effects => views.effects.title(cx.session),
+                };
+                let head = head(
+                    ui,
+                    (rect, k),
+                    (side, title, kind, shut),
+                    (close, cx.tokens),
+                    asks,
+                );
+                if head {
                     asks.actions.push(Action::Panels(side.shut(open)));
                     refocus = Some(key);
                 }
@@ -294,16 +308,15 @@ fn body(ui: &Ui, rect: Rect, tokens: &Tokens) {
     }
 }
 
-/// The head: the focused track's name, what the panel holds, and the X.
+/// The head: whose the panel is, what it holds, and the X.
 /// Says whether the X was pressed.
 fn head(
     ui: &mut Ui,
     (rect, k): (Rect, f32),
-    (side, kind, shut): (Side, Text, Text),
-    (close, cx): (&Icon, &Cx<'_>),
+    (side, title, kind, shut): (Side, Option<String>, Text, Text),
+    (close, tokens): (&Icon, &Tokens),
     asks: &mut Asks,
 ) -> bool {
-    let tokens = cx.tokens;
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD * k));
     let head = head.shrink2(vec2(INSET * k, 0.0));
@@ -316,10 +329,10 @@ fn head(
     );
     let painter = ui.painter().clone();
     let ink = colour(c.ink);
-    if let Some(focus) = Focus::of(cx.session) {
+    if let Some(title) = title {
         let style = &tokens.styles.ui_16_bold;
         let mut job = LayoutJob::simple_singleline(
-            focus.track.name.clone(),
+            title.clone(),
             egui::FontId::proportional(style.size),
             ink,
         );
@@ -331,11 +344,7 @@ fn head(
             );
             let r = ui.interact(cap, ui.make_persistent_id("audition track"), Sense::click());
             r.widget_info(|| {
-                WidgetInfo::labeled(
-                    egui::Role::Button,
-                    true,
-                    Text::AuditionTrack.with(&focus.track.name),
-                )
+                WidgetInfo::labeled(egui::Role::Button, true, Text::AuditionTrack.with(&title))
             });
             let face = cap.shrink2(vec2(0.0, s.space_2));
             let edge = if r.has_focus() {
@@ -450,7 +459,7 @@ impl Mode for Instrument {
             let well = rect.shrink2(vec2(0.0, cx.tokens.sizes.space_3));
             let u = well.width() / picker::WIDTH;
             let tall = self.picker.height(project, track);
-            let scroll = self.roll.roll(ui, well, (tall + RACK_PAD, u), asks);
+            let scroll = self.roll.roll(ui, well, (tall + END, u), asks);
             let at = pos2(well.left(), well.top() - scroll * u);
             let look = (cx.tokens, cx.icons);
             self.picker
@@ -494,7 +503,7 @@ impl Mode for Instrument {
             let sections = order::ordered(plain::sections(project, focus.track), |s| s.id, order);
             let inside = well.shrink2(vec2(s.space_3, 0.0));
             let tall = plain::height(&sections, inside.width());
-            let scroll = self.roll.roll(ui, well, (tall + RACK_PAD, 1.0), asks);
+            let scroll = self.roll.roll(ui, well, (tall + END, 1.0), asks);
             let at = pos2(inside.left(), inside.top() + s.space_3 - scroll);
             let draw = (at, inside.width(), well);
             let machine = descriptor(block.module).map_or(block.module, |d| d.name);
@@ -511,7 +520,7 @@ impl Mode for Instrument {
             step_controls(ui, well, (cx, block, held), &mut self.remove_lock, asks)
         });
         let u = well.width() / face::WIDTH;
-        let scroll = self.roll.roll(ui, well, (face.height + RACK_PAD, u), asks);
+        let scroll = self.roll.roll(ui, well, (face.height + END, u), asks);
         let at = pos2(well.left(), well.top() - scroll * u);
         let order = cx.settings.order(block.module);
         let look = (project, block, face);
@@ -602,7 +611,7 @@ fn step_controls(
 
 /// How far a panel's content is scrolled, by the wheel or a finger on it.
 #[derive(Default)]
-struct Roll {
+pub(crate) struct Roll {
     /// How far it is scrolled, in its units.
     scroll: f32,
     /// Where it was scrolled when a finger took it: the finger moves it
@@ -613,7 +622,13 @@ struct Roll {
 impl Roll {
     /// Scrolls content `tall` units high, `u` points a unit, through
     /// `rect`; how far it is scrolled now.
-    fn roll(&mut self, ui: &Ui, rect: Rect, (tall, u): (f32, f32), asks: &mut Asks) -> f32 {
+    pub(crate) fn roll(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        (tall, u): (f32, f32),
+        asks: &mut Asks,
+    ) -> f32 {
         let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
         asks.over.push((board.layer_id, board.interact_rect));
         let most = (tall - rect.height() / u).max(0.0);
@@ -628,99 +643,5 @@ impl Roll {
         }
         .clamp(0.0, most);
         self.scroll
-    }
-}
-
-/// The focused track's pedals, in the order the sound goes through them,
-/// one under the other, each with its Remove key over it; under them the
-/// Add effect key and its picker. The wheel or a finger on the board
-/// between them scrolls the rack.
-#[derive(Default)]
-pub struct Effects {
-    /// How far the rack is scrolled.
-    roll: Roll,
-    /// The Remove keys, the Add effect key and the picker.
-    board: Board,
-}
-
-impl Effects {
-    /// Whether Escape is the rack's own: it shuts the picker.
-    pub fn hold_escape(&self) -> bool {
-        self.board.is_open()
-    }
-}
-
-/// The inside's width, in device points: what a rack unit is measured by.
-pub(crate) const INSIDE: f32 = WIDTH - 2.0 * INSET;
-/// A pedal's left in the inside, and the board above the first, between
-/// two and below the last, in rack units.
-const RACK_LEFT: f32 = 35.5 - INSET;
-const RACK_PAD: f32 = 16.0;
-const RACK_GAP: f32 = 40.0;
-
-impl Mode for Effects {
-    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
-        let Some(focus) = Focus::of(cx.session) else {
-            return;
-        };
-        let project = cx.session.project();
-        let topology = project.topology();
-        let Some(voice) = topology.voice(focus.track.target) else {
-            return;
-        };
-        if self.board.is_open() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.board.close();
-        }
-        let c = &cx.tokens.colours;
-        let u = rect.width() / INSIDE;
-        let effects = &voice.effects;
-        let empty = match effects.is_empty() {
-            true => RACK_GAP,
-            false => 0.0,
-        };
-        let tall: f32 = (effects.iter())
-            .map(|b| board::HEAD + pedal::face(b.module).map_or(RACK_GAP, |f| f.height) + RACK_GAP)
-            .sum::<f32>()
-            + empty
-            + self.board.height(effects)
-            + 2.0 * RACK_PAD;
-        let mut top = RACK_PAD - self.roll.roll(ui, rect, (tall, u), asks);
-        if effects.is_empty() {
-            let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
-            ui.painter_at(rect).text(
-                at,
-                egui::Align2::LEFT_TOP,
-                Text::NoEffects.name(),
-                egui::FontId::proportional(cx.tokens.styles.ui_13.size),
-                colour(c.ink_muted),
-            );
-            top += empty;
-        }
-        for block in effects {
-            top += board::HEAD;
-            let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
-            self.board.remove(ui, (at, u, rect), block, cx.tokens, asks);
-            match pedal::face(block.module) {
-                Some(face) => {
-                    pedal::show(ui, (at, u, rect), (project, block, face), cx.tokens, asks);
-                    top += face.height + RACK_GAP;
-                }
-                None => {
-                    let name = descriptor(block.module).map_or(block.module, |d| d.name);
-                    ui.painter_at(rect).text(
-                        at,
-                        egui::Align2::LEFT_TOP,
-                        name,
-                        egui::FontId::proportional(cx.tokens.styles.ui_13.size),
-                        colour(c.ink),
-                    );
-                    top += 2.0 * RACK_GAP;
-                }
-            }
-        }
-        let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
-        let chain = Chain::Voice(voice.instrument.id);
-        let look = (cx.tokens, cx.icons);
-        (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
     }
 }
