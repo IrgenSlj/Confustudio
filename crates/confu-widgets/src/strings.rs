@@ -427,6 +427,11 @@ strings! {
     ClearClips: "Master output: clear the clip lights", "Clip lights stay on until you tap here or press play.";
     Master: "Master";
     MasterShort: "LR";
+    MasterChip: "MST";
+    MainChip: "MAIN";
+    MasterKey: "Master key", "Tap to take the whole mix in hand. Tap again to show or hide the returns.";
+    ReturnsShown: "Returns open";
+    ReturnsHidden: "Returns hidden";
     Mix: "Mix";
     DeleteKey: "Delete";
     DeleteNamed: "Delete {}", "Delete what is selected. It asks first, and Undo brings it back.";

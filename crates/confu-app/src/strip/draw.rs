@@ -1,8 +1,10 @@
 //! How the track strip draws: its well, its keys and the key that adds a
 //! track, each also a control for keys and assistive tools.
 
+use std::sync::Arc;
+
 use confu_session::{Select, Session};
-use confu_song::{BlockId, Command, TopologyEdit, Track, TrackKind};
+use confu_song::{BlockId, Chain, Command, TopologyEdit, Track, TrackKind};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -12,12 +14,13 @@ use egui::accesskit;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    EventFilter, FontFamily, FontId, Id, Key, Modifiers, Painter, Rect, Sense, Stroke, Ui,
-    WidgetInfo, pos2, vec2,
+    Color32, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Painter, Rect, Sense,
+    Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 
-use super::{Rail, Strip};
+use super::{Key as Place, Rail, Strip, pinned};
 use crate::app::Action;
+use crate::chains;
 use crate::keys;
 use crate::seq::light;
 use crate::view::{self, Asks};
@@ -31,19 +34,19 @@ const WELL: CornerRadius = CornerRadius {
     se: 26,
 };
 /// A key's corners.
-const KEY: CornerRadius = CornerRadius {
+pub(super) const KEY: CornerRadius = CornerRadius {
     nw: 8,
     ne: 8,
     sw: 8,
     se: 14,
 };
 /// Inside a key: across and at the top, then at the bottom.
-const INSET: f32 = 9.0;
-const INSET_BOTTOM: f32 = 8.0;
+pub(super) const INSET: f32 = 9.0;
+pub(super) const INSET_BOTTOM: f32 = 8.0;
 /// The track's light: a bar across the key's top this far in from its
 /// sides and top, this tall, glowing this wide, wider on the current key.
-const STRIPE_IN: f32 = 6.0;
-const STRIPE: f32 = 8.0;
+pub(super) const STRIPE_IN: f32 = 6.0;
+pub(super) const STRIPE: f32 = 8.0;
 const STRIPE_CORNER: u8 = 4;
 const GLOW: f32 = 8.0;
 const GLOW_CURRENT: f32 = 12.0;
@@ -87,16 +90,16 @@ struct Face<'a> {
 /// Lays the rail in `band`, the device drawn at `scale` pixels a point,
 /// before anything on it draws: a newly current track comes into view and
 /// the wheel slides the rail. `mixer` is where the mixer shows, if it
-/// does, and the places it pins at the rail's end.
+/// does.
 pub fn lay(
     ui: &Ui,
     (band, scale): (Rect, f32),
     session: &Session,
     strip: &mut Strip,
-    mixer: Option<(Rect, usize)>,
+    mixer: Option<Rect>,
 ) {
     let rail = Rail {
-        pinned: mixer.map_or(0, |(_, pinned)| pinned),
+        pinned: pinned(session.project(), strip.open).len(),
         ..Rail::of(band)
     };
     let tracks = session.project().tracks();
@@ -118,7 +121,7 @@ pub fn lay(
         strip.slide(wheel::slide(ui, &r, range, scale, any));
     };
     wheel(rail.view, "track rail", true);
-    if let Some((rect, _)) = mixer {
+    if let Some(rect) = mixer {
         wheel(rect, "mixer rail", false);
     }
 }
@@ -143,12 +146,13 @@ pub fn show(
         &tokens.shadows.well,
     );
     let tracks = session.project().tracks();
-    let selected = session.selection().track();
-    let scroll = strip.scroll;
+    // The track gives way to a mix in hand: one key is pressed at a time.
+    let voice = matches!(chains::current(session), Some(Chain::Voice(_)));
+    let selected = session.selection().track().filter(|_| voice);
+    let (scroll, view) = (strip.scroll, rail.tracks());
     let lifted = strip.lifted();
     let mutes = session.mutes();
-    let shown = rail.view.expand(RING + FOCUS_GAP);
-    let painter = ui.painter().with_clip_rect(shown.intersect(ui.clip_rect()));
+    let painter = clip(ui, view);
     let mut on_top = None;
     for (index, track) in tracks.iter().enumerate() {
         let face = Face {
@@ -169,20 +173,21 @@ pub fn show(
             on_top = Some((rect, face, focused));
             continue;
         }
-        if rect.intersects(rail.view) {
+        if rect.intersects(view) {
             draw(&painter, rect, &face, focused, (tokens, icons));
             let owner = id(track.seq).value();
             asks.strip
-                .push((owner, rect.intersect(rail.view), track.seq, index));
+                .push((owner, rect.intersect(view), Place::Track(track.seq, index)));
         }
     }
     let add = rail.key(tracks.len(), scroll);
-    if lifted.is_none() && add.intersects(rail.view) {
-        adder(ui, (add, rail.view), &painter, (tokens, icons), asks);
+    if lifted.is_none() && add.intersects(view) {
+        adder(ui, (add, view), &painter, (tokens, icons), asks);
     }
     if let Some((rect, face, focused)) = on_top {
         draw(&painter, rect, &face, focused, (tokens, icons));
     }
+    pinned::show(ui, (session, tokens), (strip, rail), asks);
 }
 
 /// The key after the tracks: a press opens the machine picker.
@@ -295,7 +300,7 @@ pub fn move_to(track: BlockId, to: usize) -> Action {
 /// the name.
 fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&Tokens, &Icons)) {
     let (tokens, icons) = look;
-    let (c, s) = (&tokens.colours, &tokens.styles);
+    let c = &tokens.colours;
     let [_, led] = light(face.track, c);
     // The pads' own material, alike on every key: the current one is
     // pressed in, the others stand raised. A muted key keeps its body and
@@ -319,69 +324,28 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         painter.rect_stroke(rect, KEY, ring, StrokeKind::Outside);
     }
     if focused {
-        let wider = |r: u8| r + FOCUS_GAP as u8;
-        let around = CornerRadius {
-            nw: wider(KEY.nw),
-            ne: wider(KEY.ne),
-            sw: wider(KEY.sw),
-            se: wider(KEY.se),
-        };
-        let ring = Stroke::new(FOCUS, colour(c.focus));
-        painter.rect_stroke(slot.expand(FOCUS_GAP), around, ring, StrokeKind::Outside);
+        ring(painter, slot, tokens);
     }
     let inner = Rect::from_min_max(
         rect.min + vec2(INSET, INSET),
         rect.max - vec2(INSET, INSET_BOTTOM),
     );
-    let stripe = Rect::from_min_max(
-        rect.min + vec2(STRIPE_IN, STRIPE_IN),
-        pos2(rect.right() - STRIPE_IN, rect.top() + STRIPE_IN + STRIPE),
-    );
-    let (lamp, glow) = match (face.off, face.current) {
+    let light = match (face.off, face.current) {
         (true, _) => (c.grey_300, None),
-        (false, current) => (led, Some(if current { GLOW_CURRENT } else { GLOW })),
+        (false, current) => (led, Some(current)),
     };
-    let halo = glow.map(|blur| Layer {
-        inset: false,
-        offset: [0.0, 0.0],
-        blur,
-        spread: 0.0,
-        colour: Rgba {
-            a: (GLOW_ALPHA * 255.0) as u8,
-            ..led
-        },
-    });
-    let corners = CornerRadius::same(STRIPE_CORNER);
-    paint::rounded_box(painter, stripe, corners, lamp, halo.as_slice());
+    stripe(painter, rect, light);
     // The name sits on the bottom; the number and kind halfway between the
     // light and where a name of two lines would start, so every key's
     // number lines up.
-    let label = &s.label_11;
-    let line = label.size * label.leading;
-    let job = LayoutJob {
-        wrap: TextWrapping {
-            max_width: inner.width(),
-            max_rows: NAME_ROWS,
-            break_anywhere: false,
-            overflow_character: None,
-        },
-        ..LayoutJob::single_section(
-            face.track.name.to_uppercase(),
-            TextFormat {
-                font_id: FontId::new(label.size, FontFamily::Proportional),
-                extra_letter_spacing: label.tracking * label.size,
-                line_height: Some(line),
-                color: ink,
-                ..TextFormat::default()
-            },
-        )
-    };
-    let name = painter.layout_job(job);
-    let at = pos2(inner.left(), inner.bottom() - name.size().y);
-    painter.galley(at, name, ink);
-    let middle = (stripe.bottom() + inner.bottom() - NAME_ROWS as f32 * line) / 2.0;
-    let font = FontId::new(s.value_11.size, FontFamily::Monospace);
-    let number = painter.layout_no_wrap(format!("{:02}", face.index + 1), font, ink);
+    let foot = name(
+        painter,
+        inner,
+        &face.track.name.to_uppercase(),
+        (ink, tokens),
+    );
+    let middle = (rect.top() + STRIPE_IN + STRIPE + foot) / 2.0;
+    let number = number(painter, &format!("{:02}", face.index + 1), (ink, tokens));
     let at = pos2(inner.left(), middle - number.size().y / 2.0);
     let right = at.x + number.size().x;
     painter.galley(at, number, ink);
@@ -394,6 +358,90 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         vec2(KIND, KIND),
     );
     icon.paint(painter, kind, ink);
+}
+
+/// Paints the keys in `view`, with room for a ring round them.
+pub(super) fn clip(ui: &Ui, view: Rect) -> Painter {
+    let shown = view.expand(RING + FOCUS_GAP);
+    ui.painter().with_clip_rect(shown.intersect(ui.clip_rect()))
+}
+
+/// The ring round a focused key in `slot`.
+pub(super) fn ring(painter: &Painter, slot: Rect, tokens: &Tokens) {
+    let wider = |r: u8| r + FOCUS_GAP as u8;
+    let around = CornerRadius {
+        nw: wider(KEY.nw),
+        ne: wider(KEY.ne),
+        sw: wider(KEY.sw),
+        se: wider(KEY.se),
+    };
+    let ring = Stroke::new(FOCUS, colour(tokens.colours.focus));
+    painter.rect_stroke(slot.expand(FOCUS_GAP), around, ring, StrokeKind::Outside);
+}
+
+/// The light across a key's top; it glows unless it is out, wider on the
+/// current key.
+pub(super) fn stripe(painter: &Painter, rect: Rect, (lamp, current): (Rgba, Option<bool>)) {
+    let stripe = Rect::from_min_max(
+        rect.min + vec2(STRIPE_IN, STRIPE_IN),
+        pos2(rect.right() - STRIPE_IN, rect.top() + STRIPE_IN + STRIPE),
+    );
+    let halo = current.map(|current| Layer {
+        inset: false,
+        offset: [0.0, 0.0],
+        blur: if current { GLOW_CURRENT } else { GLOW },
+        spread: 0.0,
+        colour: Rgba {
+            a: (GLOW_ALPHA * 255.0) as u8,
+            ..lamp
+        },
+    });
+    let corners = CornerRadius::same(STRIPE_CORNER);
+    paint::rounded_box(painter, stripe, corners, lamp, halo.as_slice());
+}
+
+/// Writes `name` along the bottom of `inner`, and returns where a name of
+/// two lines would start.
+pub(super) fn name(
+    painter: &Painter,
+    inner: Rect,
+    name: &str,
+    (ink, tokens): (Color32, &Tokens),
+) -> f32 {
+    let label = &tokens.styles.label_11;
+    let line = label.size * label.leading;
+    let job = LayoutJob {
+        wrap: TextWrapping {
+            max_width: inner.width(),
+            max_rows: NAME_ROWS,
+            break_anywhere: false,
+            overflow_character: None,
+        },
+        ..LayoutJob::single_section(
+            name.to_owned(),
+            TextFormat {
+                font_id: FontId::new(label.size, FontFamily::Proportional),
+                extra_letter_spacing: label.tracking * label.size,
+                line_height: Some(line),
+                color: ink,
+                ..TextFormat::default()
+            },
+        )
+    };
+    let name = painter.layout_job(job);
+    let at = pos2(inner.left(), inner.bottom() - name.size().y);
+    painter.galley(at, name, ink);
+    inner.bottom() - NAME_ROWS as f32 * line
+}
+
+/// A key's number, laid out in the values' face.
+pub(super) fn number(
+    painter: &Painter,
+    number: &str,
+    (ink, tokens): (Color32, &Tokens),
+) -> Arc<Galley> {
+    let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
+    painter.layout_no_wrap(number.to_owned(), font, ink)
 }
 
 #[cfg(test)]

@@ -84,6 +84,9 @@ pub enum Action {
     /// Open the effects rack on the return on this send: at the pedal list
     /// while it has no pedal, and as a new return while it is not open.
     Return(usize),
+    /// A tap on the strip's key of the master or a return: it takes that
+    /// mix in hand, and the master's again shows or hides the returns.
+    MixKey(strip::Key),
     /// Take the master in hand: the effects rack and the mixer's keys work
     /// on it.
     Master,

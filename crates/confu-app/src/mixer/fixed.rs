@@ -28,14 +28,16 @@ impl Desk<'_> {
         let (tokens, project) = (self.cx.tokens, self.cx.session.project());
         let sheet = Sheet::of(at.1);
         let letter = chains::letter(send);
-        draw::body(ui.painter(), at.1, None, tokens);
+        let on = chains::current(self.cx.session) == Some(Chain::Return(send));
+        let ring = on.then_some(tokens.colours.led);
+        draw::body(ui.painter(), at.1, ring, tokens);
         let short = Text::ReturnShort.with(letter);
         draw::screen(ui.painter(), &sheet, (&short, Under::Nothing), tokens);
         let key = Key {
             id: Id::unique(("mixer return", send)),
             name: Text::OpenReturn.with(letter),
             tip: None,
-            on: Some(chains::current(self.cx.session) == Some(Chain::Return(send))),
+            on: Some(on),
         };
         let does = vec![Action::Return(send)];
         let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);
@@ -71,7 +73,9 @@ impl Desk<'_> {
     pub(super) fn main(&mut self, ui: &Ui, at: (&Strip<'_>, Rect), asks: &mut Asks) {
         let (tokens, project) = (self.cx.tokens, self.cx.session.project());
         let sheet = Sheet::of(at.1);
-        draw::dark(ui.painter(), at.1, tokens);
+        let on = chains::current(self.cx.session) == Some(Chain::Master);
+        let ring = on.then_some(tokens.colours.led);
+        draw::dark(ui.painter(), at.1, ring, tokens);
         let words = (Text::MasterShort.name(), Under::Nothing);
         draw::screen(ui.painter(), &sheet, words, tokens);
         self.screen(ui, at, asks);

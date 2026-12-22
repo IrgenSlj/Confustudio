@@ -7,11 +7,11 @@ use confu_song::Block;
 /// Room for the device with the rack open beside it.
 pub const WIDE: Vec2 = vec2(1440.0, 900.0);
 
-/// The mixer open in a window with room for the rack.
+/// The mixer open with its returns, in a window with room for the rack.
 pub fn desk() -> Driver {
     let mut d = Driver::sized(WIDE);
     d.key("KeyW", Modifiers::NONE);
-    d.frame(Vec::new());
+    d.open_returns();
     d
 }
 
@@ -221,7 +221,7 @@ fn a_reordered_kit_still_plays_through_and_returns_stay_on_the_mixer() {
     assert!(!d.shows(&fader("Delay")), "no returns outside the mixer");
 
     d.key("KeyW", Modifiers::NONE);
-    d.frame(Vec::new());
+    d.open_returns();
     press(&mut d, &Text::OpenReturn.with('A'));
     let level = |d: &Driver| {
         let project = d.app.session().project();

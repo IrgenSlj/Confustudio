@@ -8,14 +8,17 @@
 //! under it. A finger that slides before it rests scrolls the rail
 //! instead. Every finger is its own press (TOUCH).
 //!
-//! The mixer's strips stand on the same rail, each above its track's key,
-//! and scroll with it; the returns and the master keep the rail's last
-//! places, so the mixer scrolls a track clear of them.
+//! The master's key keeps the rail's last place and never scrolls: a tap
+//! takes the whole mix in hand, and another opens the returns before it,
+//! or folds them again. The tracks scroll clear of them. The mixer's
+//! strips stand on the same rail, each above its key, and go with it.
 
 mod draw;
+mod pinned;
 
 pub(crate) use draw::id;
 pub use draw::{lay, move_to, show};
+pub use pinned::pinned;
 
 use confu_song::BlockId;
 use egui::{Pos2, Rect, pos2, vec2};
@@ -38,6 +41,17 @@ const FAST: f32 = 0.84;
 /// throw it.
 const LATE_MS: f64 = 50.0;
 
+/// A key of the strip, as a finger lands on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// A track's, by its sequencer, and its place among the tracks.
+    Track(BlockId, usize),
+    /// A return's, by its send.
+    Return(usize),
+    /// The master's.
+    Master,
+}
+
 /// Where the strip's parts lie.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rail {
@@ -47,8 +61,8 @@ pub struct Rail {
     pub view: Rect,
     /// A key's width.
     pub width: f32,
-    /// The places at the end that something above the keys keeps: a track
-    /// scrolls clear of them.
+    /// The places at the end that the master and the open returns keep:
+    /// the tracks scroll clear of them.
     pub pinned: usize,
 }
 
@@ -79,18 +93,23 @@ impl Rail {
         )
     }
 
-    /// How far the rail scrolls with `count` keys, the add key the last:
-    /// the last track clears the pinned places, and the add key may stay
-    /// under the first of them.
+    /// What shows of the tracks' keys, before the pinned ones.
+    pub fn tracks(&self) -> Rect {
+        let end = self.view.right() - self.pinned as f32 * self.pitch();
+        self.view.with_max_x(end)
+    }
+
+    /// How far the rail scrolls with `count` keys, the add key the last,
+    /// for all to clear the pinned places.
     pub fn reach(&self, count: usize) -> f32 {
-        let places = count + self.pinned.saturating_sub(1);
+        let places = count + self.pinned;
         (places as f32 * self.pitch() - SPACE - self.view.width()).max(0.0)
     }
 
     /// The scroll from `scroll` that shows the `index`th key whole.
     pub fn reveal(&self, index: usize, scroll: f32) -> f32 {
         let key = self.key(index, scroll);
-        let end = self.view.right() - self.pinned as f32 * self.pitch();
+        let end = self.tracks().right();
         if key.left() < self.view.left() {
             scroll - (self.view.left() - key.left())
         } else if key.right() > end {
@@ -140,6 +159,8 @@ pub enum Ask {
         /// Its place after the move.
         to: usize,
     },
+    /// A tap on the master's key or a return's.
+    Mix(Key),
 }
 
 /// What a press is doing.
@@ -186,6 +207,10 @@ pub struct Lifted {
 #[derive(Debug, Default)]
 pub struct Strip {
     presses: Vec<Press>,
+    /// The fingers on the pinned keys, and where each landed, across.
+    taps: Vec<(u64, Key, f32)>,
+    /// Whether the returns show before the master.
+    pub open: bool,
     play: bool,
     /// The last tap: its track and when it let go.
     tapped: Option<(BlockId, f64)>,
@@ -210,6 +235,7 @@ impl Strip {
     pub fn toggle_play(&mut self) {
         self.play = !self.play;
         self.presses.clear();
+        self.taps.clear();
         self.tapped = None;
     }
 
@@ -228,9 +254,16 @@ impl Strip {
         });
     }
 
+    /// The kernel's `hold` landed on the pinned `key` at `at`.
+    pub fn pin(&mut self, hold: u64, key: Key, at: Pos2) {
+        self.taps.push((hold, key, at.x));
+    }
+
     /// `hold` moved to `at`; past `slop` points sideways it scrolls instead
     /// of resting. Returns whether the strip changed.
     pub fn moved(&mut self, hold: u64, at: Pos2, slop: f32) -> bool {
+        // A pinned key does not scroll: a slide is no tap.
+        (self.taps).retain(|&(h, _, from)| h != hold || (at.x - from).abs() <= slop);
         let reach = self.reach();
         let Some(p) = self.presses.iter_mut().find(|p| p.hold == hold) else {
             return false;
@@ -283,6 +316,9 @@ impl Strip {
 
     /// `hold` let go at `now_ms`, Shift held or not: what it asks for.
     pub fn up(&mut self, hold: u64, now_ms: f64, shift: bool) -> Option<Ask> {
+        if let Some(at) = self.taps.iter().position(|t| t.0 == hold) {
+            return Some(Ask::Mix(self.taps.remove(at).1));
+        }
         let at = self.presses.iter().position(|p| p.hold == hold)?;
         let lifted = self.lifted_by(&self.presses[at]);
         let p = self.presses.remove(at);
@@ -307,19 +343,20 @@ impl Strip {
     /// `hold` was called off: a lifted key goes back where it was.
     /// Returns whether it was a press here.
     pub fn cancel(&mut self, hold: u64) -> bool {
-        let before = self.presses.len();
+        let was = self.has(hold);
         self.presses.retain(|p| p.hold != hold);
-        self.presses.len() != before
+        self.taps.retain(|t| t.0 != hold);
+        was
     }
 
     /// Whether `hold` is a press here.
     pub fn has(&self, hold: u64) -> bool {
-        self.presses.iter().any(|p| p.hold == hold)
+        self.presses.iter().any(|p| p.hold == hold) || self.taps.iter().any(|t| t.0 == hold)
     }
 
     /// Whether no finger is on the strip.
     pub fn idle(&self) -> bool {
-        self.presses.is_empty()
+        self.presses.is_empty() && self.taps.is_empty()
     }
 
     /// The lifted key, if one is.
@@ -380,7 +417,8 @@ impl Strip {
 /// How fast a lifted key at `x` scrolls the rail, in points a
 /// millisecond: back near the start, on near the end.
 fn edge_speed(rail: Rail, x: f32) -> f32 {
-    let (start, end) = (rail.view.left() + EDGE, rail.view.right() - EDGE);
+    let view = rail.tracks();
+    let (start, end) = (view.left() + EDGE, view.right() - EDGE);
     let into = if x < start {
         x - start
     } else if x > end {
@@ -454,15 +492,15 @@ mod tests {
             pinned: 3,
             ..rail()
         };
-        // Twelve tracks and the add key: the last track's key ends where
-        // the first pinned place's gap begins.
+        // Twelve tracks and the add key, which ends where the first
+        // pinned place's gap begins.
         let reach = rail.reach(13);
         let first = rail.key(VISIBLE - 3, 0.0).left();
-        assert!((rail.key(11, reach).right() - (first - SPACE)).abs() < 1e-3);
-        assert!((rail.reveal(11, 0.0) - reach).abs() < 1e-3);
+        assert!((rail.key(12, reach).right() - (first - SPACE)).abs() < 1e-3);
+        assert!((rail.reveal(12, 0.0) - reach).abs() < 1e-3);
         assert_eq!(rail.reveal(5, 0.0), 0.0, "shown already");
-        // Six tracks fill the rest: nothing to scroll to.
-        assert_eq!(rail.reach(7), 0.0);
+        // Five tracks and the add key fill the rest: nothing to scroll to.
+        assert_eq!(rail.reach(6), 0.0);
         // Pinning places brings the current track out from under them.
         let mut strip = strip(13);
         assert_eq!(strip.fit(self::rail(), 13, Some((5, 8))), 0.0);
@@ -623,6 +661,20 @@ mod tests {
         assert_eq!(s.fit(rail, 16, Some((b, 0))), before);
         // Fewer tracks pull the scroll back.
         assert_eq!(s.fit(rail, 4, None), 0.0);
+    }
+
+    #[test]
+    fn a_pinned_key_asks_on_a_tap_and_not_after_a_slide() {
+        let mut s = strip(4);
+        s.pin(1, Key::Master, at(800.0));
+        assert!(s.has(1) && !s.idle());
+        s.moved(1, at(800.0 + SLOP), SLOP);
+        assert_eq!(s.up(1, 0.0, false), Some(Ask::Mix(Key::Master)));
+        s.pin(2, Key::Return(0), at(700.0));
+        s.moved(2, at(701.0 + SLOP), SLOP);
+        assert_eq!(s.up(2, 0.0, false), None);
+        s.pin(3, Key::Master, at(800.0));
+        assert!(s.cancel(3) && s.idle());
     }
 
     #[test]

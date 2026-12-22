@@ -1,6 +1,6 @@
 //! The mixer in the middle (D1, D2): nine strips on the track keys' rail,
-//! each above its track's key, with the returns and the master fixed over
-//! the last places.
+//! each above its track's key, with the master fixed over the last place
+//! and the returns, while they are open, before it.
 //!
 //! A strip is a mixer channel. Tracks that play one instrument share its
 //! channel, so they share one strip as wide as their keys: the kit. One
@@ -19,7 +19,7 @@ use core::ops::Range;
 
 use confu_modules::mixer::EqSettings;
 use confu_session::{Select, Session};
-use confu_song::{BlockId, Project, Slot, Track};
+use confu_song::{BlockId, Chain, Project, Slot, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::Rgba;
@@ -29,7 +29,7 @@ use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::Parts;
-use crate::strip::{Rail, SPACE, VISIBLE};
+use crate::strip::{Rail, SPACE, VISIBLE, pinned};
 use crate::view::{self, Asks};
 use crate::{chains, clear, keys, pedal};
 use draw::{Dial, Under};
@@ -50,6 +50,8 @@ pub struct State {
     /// How far the rail of track keys is scrolled, in points: the strips
     /// go with it.
     pub scroll: f32,
+    /// Whether the returns' strips show before the master's.
+    pub open: bool,
     /// What the strips' lights show.
     pub meters: Meters,
     /// The fader to take the focus, asked for once the strips are drawn:
@@ -110,12 +112,6 @@ struct Press {
     slid: bool,
 }
 
-/// How many places at the end of the rail the returns and the master
-/// keep: at least one stays for the tracks.
-pub fn pinned(project: &Project) -> usize {
-    (project.topology().returns.len() + 1).min(VISIBLE - 1)
-}
-
 /// A strip and the places it takes on the rail.
 struct Strip<'a> {
     kind: Kind<'a>,
@@ -161,19 +157,16 @@ fn channels(project: &Project) -> Vec<Strip<'_>> {
     strips
 }
 
-/// The strips fixed over the rail's last places: the returns in their
-/// sends' order, then the master.
-fn fixed(project: &Project) -> Vec<Strip<'_>> {
-    let count = pinned(project);
-    let mut sends: Vec<usize> = (project.topology().returns.iter())
-        .map(|r| r.send)
-        .collect();
-    sends.sort_unstable();
-    (sends.into_iter().take(count - 1).map(Kind::Return))
-        .chain([Kind::Master])
-        .zip(VISIBLE - count..)
-        .map(|(kind, at)| Strip {
-            kind,
+/// The strips fixed over the rail's last places, above their keys.
+fn fixed(project: &Project, open: bool) -> Vec<Strip<'_>> {
+    let chains = pinned(project, open);
+    let first = VISIBLE - chains.len();
+    (chains.into_iter().zip(first..))
+        .map(|(chain, at)| Strip {
+            kind: match chain {
+                Chain::Return(send) => Kind::Return(send),
+                _ => Kind::Master,
+            },
             places: at..at + 1,
         })
         .collect()
@@ -183,7 +176,7 @@ impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let project = cx.session.project();
         let rail = Rail {
-            pinned: pinned(project),
+            pinned: pinned(project, self.open).len(),
             ..Rail::of(rect)
         };
         let parts = Parts::kept(self.parts.take(), ui.ctx(), draw::LIST, cx.tokens);
@@ -212,7 +205,7 @@ impl Mode for State {
             desk.strip(&under, &strip, asks);
         }
         desk.scroll = None;
-        for strip in fixed(project) {
+        for strip in fixed(project, self.open) {
             desk.strip(ui, &strip, asks);
         }
         self.zones = desk.zones;
@@ -324,7 +317,7 @@ impl Desk<'_> {
                 let current = self.current(tracks);
                 let light = (current.or(tracks.first().copied()))
                     .map(|t| crate::seq::light(t, &self.cx.tokens.colours)[1]);
-                let ring = light.filter(|_| current.is_some());
+                let ring = light.filter(|_| self.held(tracks));
                 if seen {
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
                     let under = Under::Eq(eq(project, *channel));
@@ -357,7 +350,7 @@ impl Desk<'_> {
                 if seen {
                     let tracks = core::slice::from_ref(track);
                     let light = crate::seq::light(track, &self.cx.tokens.colours)[1];
-                    let ring = self.current(tracks).map(|_| light);
+                    let ring = self.held(tracks).then_some(light);
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
                     let with = format!("{} {with:02}", Text::Kit.name());
                     let words = (&*format!("{number:02}"), Under::Words(&with));
@@ -374,6 +367,12 @@ impl Desk<'_> {
     fn current<'t>(&self, tracks: &[&'t Track]) -> Option<&'t Track> {
         let current = self.cx.session.selection().track()?;
         tracks.iter().find(|t| t.seq == current).copied()
+    }
+
+    /// Whether one of `tracks` is in hand, and not a mix.
+    fn held(&self, tracks: &[&Track]) -> bool {
+        self.current(tracks).is_some()
+            && matches!(chains::current(self.cx.session), Some(Chain::Voice(_)))
     }
 
     /// The name screen: a tap selects the strip's track, its first where
@@ -393,7 +392,7 @@ impl Desk<'_> {
             id: Id::unique(("mixer name", tracks[0].seq)),
             name: Text::SelectTrack.with(name),
             tip: None,
-            on: Some(current.is_some()),
+            on: Some(self.held(tracks)),
         };
         let does = vec![Action::Select(Select::Track(track.seq))];
         let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);

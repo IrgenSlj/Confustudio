@@ -578,6 +578,19 @@ impl Driver {
         self.key(&digit, Modifiers::NONE);
     }
 
+    /// Shows the returns, by the master's key, and takes the track that was
+    /// in hand back.
+    fn open_returns(&mut self) {
+        let project = self.app.session().project();
+        let track = self.app.session().selection().track();
+        let track = project.tracks().iter().find(|t| Some(t.seq) == track);
+        let name = track.expect("a selected track").name.clone();
+        self.key("Digit0", Modifiers::NONE);
+        self.key("Digit0", Modifiers::NONE);
+        self.focus_track(&name);
+        self.frame(Vec::new());
+    }
+
     /// The notes sent the engine since the last call.
     fn sent(&mut self) -> Vec<(u16, bool, f32, f32)> {
         std::mem::take(&mut self.notes)
@@ -678,6 +691,7 @@ mod pedals;
 mod perform;
 mod piano;
 mod picture;
+mod pinned;
 mod rack;
 mod reach;
 mod returns;

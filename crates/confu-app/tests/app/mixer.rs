@@ -8,13 +8,13 @@ const TABLET: Vec2 = vec2(1180.0, 820.0);
 const PHONE: Vec2 = vec2(412.0, 915.0);
 
 /// The heaviest demo: twelve tracks, each on its own channel, and two
-/// returns.
+/// returns, which show.
 fn heavy(window: Vec2) -> Driver {
     let song = include_str!("../../../../examples/gb1-stress.confu-song.json");
     let song = confu_legacy::open(song).expect("the heaviest demo opens");
     let mut d = Driver::with(song, window);
     d.key("KeyW", Modifiers::NONE);
-    d.frame(Vec::new());
+    d.open_returns();
     d
 }
 
@@ -346,7 +346,7 @@ fn the_lights_show_each_channels_level() {
     assert!(loud > 4 && out > 4, "{loud} and {out} lights");
     let [bass, lead] = ["Bass", "Lead"].map(|name| d.level(d.track(name)));
     assert!(on(&d, &bass, of(c.track_bass_led)) > 4, "in its own colour");
-    assert_eq!(on(&d, &lead, of(c.track_lead_led)), 0, "it waits");
+    assert!(on(&d, &lead, of(c.track_lead_led)) > 4, "and the lead");
     let again = d.again.expect("a frame to put them out");
     assert!(again <= 1000.0, "{again} ms");
     d.later(1100.0);

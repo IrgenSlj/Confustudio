@@ -300,9 +300,10 @@ Add a return with **+ RTN**, then send tracks to it with their Send knobs.
 <!-- more -->
 
 Up to eight returns, A to H, each holding exactly one pedal. Turn the
-pedal's Dry down on a return, so only the effect comes back. Outside the
-mixer the returns fold behind MST; in the mixer, tap MST to show or hide
-them.
+pedal's Dry down on a return, so only the effect comes back. The
+returns fold behind **MST**, the black key at the right end of the track
+keys: with the master in hand, tap it or press **0** to show or hide their
+keys, and their strips in the mixer. Folded, they still sound.
 
 ### The master
 

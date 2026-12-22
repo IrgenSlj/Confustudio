@@ -22,13 +22,16 @@ impl App {
                     );
                 }
                 Out::Begin { hold, owner, at } => {
-                    if let Some(&(.., track, from)) = self.strip_zones.iter().find(|k| k.0 == owner)
-                    {
-                        if self.strip.playing() {
-                            changed |= self.play_track(track, 0, Some(hold.0), now_ms);
-                        } else {
-                            let at = pos2(at.x, at.y) / self.scale;
-                            self.strip.down(hold.0, track, from, at, now_ms);
+                    if let Some(&(.., key)) = self.strip_zones.iter().find(|k| k.0 == owner) {
+                        let at = pos2(at.x, at.y) / self.scale;
+                        match key {
+                            strip::Key::Track(track, _) if self.strip.playing() => {
+                                changed |= self.play_track(track, 0, Some(hold.0), now_ms);
+                            }
+                            strip::Key::Track(track, from) => {
+                                self.strip.down(hold.0, track, from, at, now_ms);
+                            }
+                            key => self.strip.pin(hold.0, key, at),
                         }
                         continue;
                     }
@@ -168,6 +171,7 @@ impl App {
         match ask {
             None => false,
             Some(strip::Ask::Select(track)) => self.session.select(Select::Track(track)),
+            Some(strip::Ask::Mix(key)) => self.mix_key(key, now_ms),
             Some(strip::Ask::Mute { track, now }) => self.mute(&[track], false, now, now_ms),
             Some(strip::Ask::Move { track, to }) => {
                 let Action::Edit(command) = strip::move_to(track, to) else {

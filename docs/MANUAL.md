@@ -23,8 +23,8 @@ Continue with [pedals, mixing, saving, settings and reference](MANUAL-REFERENCE.
 4. Tap the **HAT** key and slide a finger across the pads. Starting on a
    dark pad paints hats, and starting on a lit one erases them.
 5. Turn any knob while it plays. You hear the change as you turn.
-6. Tap the **LR** screen in the **MIXER**, or press **0**, to select the
-   whole mix. Then hold **REPEAT** under the screen: the beat you are in
+6. Tap the black **MST** key at the bottom right, or press **0**, to select
+   the whole mix. Then hold **REPEAT** under the screen: the beat you are in
    stutters in time. Let go and the song carries on.
 7. Made a mess? Slide a finger left along the dot display to undo, or
    press **Ctrl Z** (**⌘ Z** on a Mac). GB-1 remembers your last 200
@@ -112,8 +112,9 @@ From top to bottom:
 - **The main area** changes with the tabs **SEQ**, **MIXER**, **ROLL**,
   **AUTOMATION** and **PROJECT** on the device's right edge, under them
   the red **FX** key.
-- **The track keys**, along the bottom: one per track, then the returns and
-  **MST**, the master.
+- **The track keys**, along the bottom: one per track, and at the right end
+  the black **MST**, the master. Tap it to take the whole mix in hand; tap
+  it again to show or hide the returns.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
 - **Settings** sit behind the yellow gear on the side of the device.
@@ -182,7 +183,8 @@ selection in place. Tap the tab again for selection, mute and reorder.
 
 - **Add** a track with Shift N, **rename** it with F2 and **delete** it
   with Delete. Deleting is one undo away, like everything else.
-- **Numbers** 1 to 9 select tracks, 0 the master; the up and down arrows
+- **Numbers** 1 to 9 select tracks, 0 the master, and 0 again shows or
+  hides the returns; the up and down arrows
   step through them. Alt and the left and right arrows move the selected
   track, or the one whose key has the focus.
 - **Split a kit**: a drum track can give every drum its own strip, so the

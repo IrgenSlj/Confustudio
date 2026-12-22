@@ -183,8 +183,8 @@ pub fn well(painter: &Painter, rect: Rect, tokens: &Tokens) {
     paint::rounded_box(painter, rect, WELL, c.well, shadow);
 }
 
-/// A light strip's body, with the line `ring` outside it on the current
-/// track's.
+/// A light strip's body, with the line `ring` outside it while it is
+/// in hand.
 pub fn body(painter: &Painter, rect: Rect, ring: Option<Rgba>, tokens: &Tokens) {
     let c = &tokens.colours;
     let edge = inside(1.0, faint(BLACK, 0.063));
@@ -196,18 +196,27 @@ pub fn body(painter: &Painter, rect: Rect, ring: Option<Rgba>, tokens: &Tokens) 
         &[edge],
     );
     if let Some(light) = ring {
-        let stroke = Stroke::new(CURRENT, colour(light));
-        painter.rect_stroke(rect, STRIP, stroke, StrokeKind::Outside);
+        around(painter, rect, light);
     }
 }
 
-/// The master's dark body, its top edge caught by the light.
-pub fn dark(painter: &Painter, rect: Rect, tokens: &Tokens) {
+/// The line outside the strip in hand.
+fn around(painter: &Painter, rect: Rect, light: Rgba) {
+    let stroke = Stroke::new(CURRENT, colour(light));
+    painter.rect_stroke(rect, STRIP, stroke, StrokeKind::Outside);
+}
+
+/// The master's dark body, its top edge caught by the light, with the
+/// line `ring` outside it while it is in hand.
+pub fn dark(painter: &Painter, rect: Rect, ring: Option<Rgba>, tokens: &Tokens) {
     let edge = inside(1.0, faint(WHITE, 0.078));
     paint::rounded_box(painter, rect, STRIP, tokens.colours.strip_dark, &[edge]);
     let across = rect.x_range().shrink(f32::from(STRIP.nw));
     let light = Stroke::new(1.0, colour(faint(WHITE, 0.122)));
     painter.hline(across, rect.top() + 0.5, light);
+    if let Some(light) = ring {
+        around(painter, rect, light);
+    }
 }
 
 /// What a name screen shows under a strip's number.

@@ -136,7 +136,7 @@ impl App {
                 },
                 _ => return None,
             },
-            K::Master => Action::Master,
+            K::Master => Action::MixKey(strip::Key::Master),
             // Their views are not built yet.
             K::Show(keys::View::Roll | keys::View::Automation) | K::Save | K::Export => {
                 return None;
@@ -328,13 +328,8 @@ impl App {
                 true
             }
             Action::Return(send) => self.open_return(send, now_ms),
-            Action::Master => {
-                self.views.effects.leave();
-                let bus = self.session.project().topology().bus;
-                self.session.select(Select::Block(bus));
-                self.speaker.say(Text::Master.name(), now_ms);
-                true
-            }
+            Action::Master => self.take_master(now_ms),
+            Action::MixKey(key) => self.mix_key(key, now_ms),
             Action::Delete(step) => self.delete(step, now_ms),
             Action::Shift => {
                 self.views.mixer.turn();
@@ -544,10 +539,52 @@ impl App {
         true
     }
 
+    /// Takes the master in hand.
+    fn take_master(&mut self, now_ms: f64) -> bool {
+        self.views.effects.leave();
+        let bus = self.session.project().topology().bus;
+        self.session.select(Select::Block(bus));
+        self.speaker.say(Text::Master.name(), now_ms);
+        true
+    }
+
+    /// The strip's key of the master or a return: the first tap takes that
+    /// mix in hand, and another on the master's shows the returns before
+    /// it or hides them.
+    pub(super) fn mix_key(&mut self, key: strip::Key, now_ms: f64) -> bool {
+        let topology = self.session.project().topology();
+        if let strip::Key::Return(send) = key {
+            let pedal = (topology.return_on(send)).and_then(|back| back.effects.first());
+            let Some(pedal) = pedal.map(|pedal| pedal.id) else {
+                return false;
+            };
+            self.views.effects.leave();
+            self.session.select(Select::Block(pedal));
+            let said = Text::SlReturn.with(chains::letter(send));
+            self.speaker.say(&said, now_ms);
+            return true;
+        }
+        if chains::current(&self.session) != Some(confu_song::Chain::Master) {
+            return self.take_master(now_ms);
+        }
+        if topology.returns.is_empty() {
+            return false;
+        }
+        self.strip.open = !self.strip.open;
+        let said = if self.strip.open {
+            Text::ReturnsShown
+        } else {
+            Text::ReturnsHidden
+        };
+        self.speaker.say(said.name(), now_ms);
+        true
+    }
+
     /// Turns the effects rack to the return on `send`: its pedal is
     /// selected, or the pedal list opens while it has none. In the mixer
     /// its fader takes the focus.
     fn open_return(&mut self, send: usize, now_ms: f64) -> bool {
+        self.strip.open = true;
         let project = self.session.project();
         let pedal = (project.topology().return_on(send))
             .and_then(|back| back.effects.first())

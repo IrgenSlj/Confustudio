@@ -200,7 +200,7 @@ pub struct App {
     turning: Option<(u64, u64, f64)>,
     /// The track strip's fingers and scroll, and its keys as last drawn.
     strip: Strip,
-    strip_zones: Vec<(u64, Rect, BlockId, usize)>,
+    strip_zones: Vec<(u64, Rect, strip::Key)>,
     /// The function keys' modes; the keys sounding; and the track the
     /// modes last saw, as another turns Hold off.
     modes: Modes,

@@ -29,7 +29,6 @@ use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Dial, Sideways, Target};
-use crate::mixer;
 use crate::mode::{Area, Cx, Mode as _, Views};
 use crate::panel::Panels;
 use crate::product::{self, Product, Set};
@@ -133,7 +132,7 @@ pub struct Asks {
     pub keys: bool,
     /// The track keys fingers can land on: each one's owner, where it
     /// shows in points, its track and its place.
-    pub strip: Vec<(u64, Rect, BlockId, usize)>,
+    pub strip: Vec<(u64, Rect, crate::strip::Key)>,
     /// Other zones where every finger is its own: each one's owner, and
     /// where it lies in points.
     pub zones: Vec<(u64, Rect)>,
@@ -317,10 +316,10 @@ pub fn show(
                 }
                 (middle.views.perform).show(&middle.cx, ui, chassis.under, asks);
                 // The mixer's strips and the track keys move as one.
-                let above = (middle.views.area == Area::Mixer)
-                    .then(|| (chassis.middle, mixer::pinned(session.project())));
+                let above = (middle.views.area == Area::Mixer).then_some(chassis.middle);
                 crate::strip::lay(ui, (chassis.strip, bench.scale), session, keys, above);
                 middle.views.mixer.scroll = keys.scroll();
+                middle.views.mixer.open = keys.open;
                 (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
                 crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);

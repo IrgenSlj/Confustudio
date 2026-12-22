@@ -31,7 +31,10 @@ fn open(window: Vec2, view: &str, zooms: usize) -> Driver {
     let mut d = Driver::with(song, window);
     d.frame(Vec::new());
     match view {
-        "mixer" => d.key("KeyW", Modifiers::NONE),
+        "mixer" => {
+            d.key("KeyW", Modifiers::NONE);
+            d.open_returns();
+        }
         "instrument" => d.tap(Text::InstrumentKey.name()),
         "effects" => d.tap(Text::Fx.name()),
         "sequencer" => {}
