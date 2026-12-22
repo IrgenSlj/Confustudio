@@ -308,3 +308,78 @@ pub unsafe extern "C" fn ui_patch(ui: *mut Ui) -> u32 {
         .into_bytes();
     u32::try_from(ui.output.len()).unwrap_or(0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes `bytes` where the page would, and their length.
+    fn give(ui: *mut Ui, bytes: &[u8]) -> u32 {
+        let len = u32::try_from(bytes.len()).unwrap();
+        // SAFETY: a live interface, with room for `len` bytes.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), ui_input(ui, len), bytes.len()) };
+        len
+    }
+
+    /// The `len` bytes the page would read back.
+    fn taken(ui: *mut Ui, len: u32) -> Vec<u8> {
+        // SAFETY: a live interface that wrote `len` bytes.
+        unsafe { core::slice::from_raw_parts(ui_output(ui), len as usize) }.to_vec()
+    }
+
+    #[test]
+    fn a_page_without_an_interface_gets_nothing() {
+        let none = core::ptr::null_mut();
+        // SAFETY: every call takes null for no interface.
+        unsafe {
+            assert!(ui_input(none, 8).is_null());
+            assert!(ui_output(none).is_null());
+            ui_resync(none);
+            let calls = [ui_theme, ui_board, ui_settings, ui_select_take];
+            assert_eq!(calls.map(|call| call(none, 0)), [0; 4]);
+            assert_eq!(ui_open(none, 0, 0), 0);
+            assert_eq!(ui_frame(none, 0, 0.0), 0);
+            assert_eq!(ui_patch(none), 0);
+        }
+    }
+
+    /// Every call with nothing to read, before a song and after, and with
+    /// what the page sends.
+    #[test]
+    fn the_page_drives_an_interface_through_its_calls() {
+        let ui = ui_create();
+        // SAFETY: a live interface, used by this thread alone and freed once.
+        unsafe {
+            ui_resync(ui);
+            assert_eq!((ui_frame(ui, 0, 0.0), ui_patch(ui)), (0, 0));
+            assert_eq!((ui_theme(ui, 0), ui_board(ui, 0)), (0, 0));
+            assert_eq!(ui_settings(ui, 0), 0, "no song is open");
+            let why = ui_select_take(ui, 0);
+            assert_eq!(taken(ui, why), b"Missing take key.");
+            let why = ui_open(ui, 0, 0);
+            assert!(!taken(ui, why).is_empty(), "an empty song says why");
+            // More than the page wrote.
+            let why = ui_open(ui, 9, 0);
+            assert_eq!(taken(ui, why), b"the song is longer than the input");
+
+            let song = Project::legacy_factory().to_json();
+            assert_eq!(ui_open(ui, give(ui, song.as_bytes()), 0), 0);
+            assert_eq!(ui_theme(ui, 0), 0, "a theme has a name");
+            assert_eq!(ui_theme(ui, give(ui, b"stage")), 1);
+            assert_eq!(ui_settings(ui, give(ui, b"{}")), 1);
+            assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
+            let why = ui_select_take(ui, give(ui, &[0; 36]));
+            assert!(why > 0, "a take that no engine holds");
+            assert!(taken(ui, ui_patch(ui)).starts_with(b"{"));
+            ui_resync(ui);
+
+            let mut records = Vec::new();
+            let size = [320.0_f32, 200.0, 1.0].map(f32::to_le_bytes).concat();
+            wire::record(&mut records, wire::input::RESIZE, |b| b.extend(size));
+            let written = ui_frame(ui, give(ui, &records), 0.0);
+            assert!(written > 0 && written.is_multiple_of(4), "{written} bytes");
+            assert_eq!(taken(ui, written).len(), written as usize);
+            drop(Box::from_raw(ui));
+        }
+    }
+}
