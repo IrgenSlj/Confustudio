@@ -114,6 +114,10 @@ opt-level = 2
 # Also saves 1.8 KB of the first download with the board resize cache.
 [profile.web.package.epaint]
 opt-level = 2
+# And 1.7 KB more, frames as fast (2026-12-22). The app itself stays at 2:
+# at "s" it saves 31 KB and a frame takes three times as long.
+[profile.web.package.confu-widgets]
+opt-level = 2
 
 # The app's layout and control bridge delegates text shaping and drawing.
 [profile.web.package.confu-app]
