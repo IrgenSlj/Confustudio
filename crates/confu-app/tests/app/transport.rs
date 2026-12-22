@@ -51,13 +51,13 @@ fn a_fader_drag_reaches_the_engine_and_undoes_in_one_step() {
         after < before - 1.0,
         "the drag pulled the fader down: {before} → {after}"
     );
-    d.tap("Undo");
+    d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(
         d.mixer("ch1_gain").to_bits(),
         before.to_bits(),
         "one step undoes the whole drag"
     );
-    d.tap("Redo");
+    d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
     assert_eq!(d.mixer("ch1_gain").to_bits(), after.to_bits());
 }
 
@@ -77,7 +77,7 @@ fn a_drag_that_rests_midway_is_still_one_step() {
     d.moved(from + vec2(0.0, 80.0));
     d.up(from + vec2(0.0, 80.0));
     assert!(d.mixer("ch1_gain") < before - 1.0);
-    d.tap("Undo");
+    d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
 }
 
@@ -88,7 +88,7 @@ fn mute_and_tempo_reach_the_engine() {
     d.tap(&Text::MuteOf.with(d.strip(0)));
     assert!(d.silent(0));
     let tempo = d.engine.tempo();
-    d.drag("Tempo", 40.0);
+    d.drag_by("Tempo", vec2(0.0, -40.0));
     assert!(d.engine.tempo() > tempo, "{tempo} → {}", d.engine.tempo());
 }
 

@@ -9,25 +9,22 @@ use std::ops::RangeInclusive;
 
 use confu_modules::mixer::{EQ_RANGE_DB, EqSettings};
 use confu_sdk::{ParamDescriptor, Unit};
-use confu_widgets::board::{Board, Faces};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::{Layer, Rgba, STAGE, Tokens};
-use egui::emath::TSTransform;
+use confu_widgets::tokens::{Layer, Rgba, Tokens};
 use egui::epaint::{CornerRadius, Shape, StrokeKind};
 use egui::text::{LayoutJob, TextWrapping};
-use egui::{
-    Color32, Context, FontFamily, Painter, Pos2, Rect, Stroke, TextureHandle, Ui, Vec2, pos2, vec2,
-};
+use egui::{Color32, FontFamily, Painter, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::meters::{self, Lights};
 use crate::bar::{centred, word};
+use crate::parts::Parts;
 use crate::pedal::SWEEP;
 use crate::seq::mix;
 
 /// The sheet's paint list, less its plain parts.
-const LIST: &str = include_str!("../../../../assets/boards/gb1-mixer.json");
+pub const LIST: &str = include_str!("../../../../assets/boards/gb1-mixer.json");
 
 /// The corners of the well, of a strip and its keys, and of the screen.
 const WELL: CornerRadius = CornerRadius::same(10);
@@ -57,7 +54,7 @@ const DOT: f32 = 3.8;
 const POINTER: [f32; 2] = [2.2, 19.0];
 const POINTER_WIDTH: f32 = 3.08;
 /// A held knob's size.
-const HELD: f32 = 0.97;
+pub const HELD: f32 = 0.97;
 /// The smallest type under a small knob.
 const LEAST_TYPE: f32 = 9.0;
 
@@ -160,75 +157,6 @@ impl Sheet {
     fn stop(&self, travel: f32) -> f32 {
         self.slot().bottom() - END - travel * self.throw()
     }
-}
-
-/// The painted parts, laid out once from the origin, each to be moved
-/// where it stands: as it is, then as it is under a finger.
-pub struct Parts {
-    stage: bool,
-    board: Board,
-    /// Held while the shapes are drawn.
-    atlas: TextureHandle,
-    /// Pixels a point the shapes are feathered for, and how full the font
-    /// atlas stood once their words were laid out: less now, and it was
-    /// cleared.
-    density: f32,
-    fill: f32,
-    knob: [Vec<Shape>; 2],
-    dot: Vec<Shape>,
-    mute: [Vec<Shape>; 2],
-    solo: [Vec<Shape>; 2],
-    cap: [Vec<Shape>; 2],
-    master: [Vec<Shape>; 2],
-}
-
-impl Parts {
-    /// The parts in `tokens`' look: `was` while it still fits.
-    pub fn kept(was: Option<Self>, ctx: &Context, tokens: &Tokens) -> Self {
-        let stage = tokens.theme == STAGE;
-        let density = ctx.pixels_per_point();
-        let fill = || ctx.fonts(|f| f.font_atlas_fill_ratio());
-        let (board, atlas) = match was.filter(|p| p.stage == stage) {
-            Some(parts) if parts.density == density && parts.fill <= fill() => return parts,
-            Some(parts) => (parts.board, parts.atlas),
-            None => {
-                let board = Board::parse(LIST, tokens).expect("the built-in mixer parts read");
-                let atlas = board.atlas(ctx);
-                (board, atlas)
-            }
-        };
-        let faces = Faces {
-            sans: FontFamily::Proportional,
-            mono: FontFamily::Monospace,
-            display: FontFamily::Name(crate::view::DISPLAY.into()),
-        };
-        let part = |name: &str| {
-            let control = board.control(name);
-            let at = (Pos2::ZERO, density, &atlas);
-            board.shapes(ctx, &faces, at, |_, p| p.control == control)
-        };
-        let pair = |name: &str| [part(name), part(&format!("{name}-held"))];
-        Self {
-            stage,
-            density,
-            knob: pair("knob"),
-            dot: part("dot"),
-            mute: pair("mute"),
-            solo: pair("solo"),
-            cap: pair("cap"),
-            master: pair("master"),
-            fill: fill(),
-            board,
-            atlas,
-        }
-    }
-}
-
-/// Paints a part with its corner at `at`, `scale` its size.
-fn stand(ui: &Ui, part: &[Shape], at: Pos2, scale: f32) {
-    paint::moved(ui, TSTransform::new(at.to_vec2(), scale), |ui| {
-        ui.painter().extend(part.iter().cloned());
-    });
 }
 
 fn faint(rgb: Rgba, alpha: f32) -> Rgba {
@@ -352,7 +280,7 @@ pub fn screen(
 
 /// The lights on round a knob at `travel`: the one it starts from, the
 /// middle where it goes `both` ways, and each one the pointer has reached.
-fn lit(travel: f32, both: bool) -> RangeInclusive<usize> {
+pub fn lit(travel: f32, both: bool) -> RangeInclusive<usize> {
     if !both {
         return 0..=(travel * (DOTS - 1) as f32 + 1e-3) as usize;
     }
@@ -387,11 +315,11 @@ pub fn knob(
     };
     for i in lit(travel, both) {
         let at = centre + way(i as f32 / (DOTS - 1) as f32) * (KNOB + DOTS_OUT) * scale;
-        stand(ui, &parts.dot, at - Vec2::splat(DOT / 2.0 * scale), scale);
+        parts.stand(ui, "dot", at - Vec2::splat(DOT / 2.0 * scale), scale);
     }
     let size = if held { HELD } else { 1.0 } * scale;
     let corner = centre - Vec2::splat(KNOB_BOX / 2.0 * size);
-    stand(ui, &parts.knob[usize::from(held)], corner, size);
+    parts.stand(ui, if held { "knob-held" } else { "knob" }, corner, size);
     let [from, end] = POINTER.map(|r| centre + way(travel) * r * size);
     let (ink, width) = (colour(tokens.colours.milk_50), POINTER_WIDTH * size);
     let painter = ui.painter();
@@ -430,8 +358,13 @@ pub fn key(
     let stands = if held { press } else { raise };
     let face = paint::face_in(slot, stands, raise);
     if on {
-        let lit = if solo { &parts.solo } else { &parts.mute };
-        stand(ui, &lit[usize::from(held)], face.min, 1.0);
+        let lit = match (solo, held) {
+            (true, false) => "solo",
+            (true, true) => "solo-held",
+            (false, false) => "mute",
+            (false, true) => "mute-held",
+        };
+        parts.stand(ui, lit, face.min, 1.0);
         return;
     }
     let c = &tokens.colours;
@@ -614,8 +547,13 @@ pub fn cap(
 ) -> Rect {
     let centre = pos2(sheet.slot().center().x, sheet.stop(travel));
     let cap = Rect::from_center_size(centre, CAP);
-    let looks = if master { &parts.master } else { &parts.cap };
-    stand(ui, &looks[usize::from(held)], cap.min, 1.0);
+    let look = match (master, held) {
+        (true, false) => "master",
+        (true, true) => "master-held",
+        (false, false) => "cap",
+        (false, true) => "cap-held",
+    };
+    parts.stand(ui, look, cap.min, 1.0);
     cap
 }
 

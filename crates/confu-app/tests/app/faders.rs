@@ -63,7 +63,7 @@ fn pattern_d2_a_second_finger_takes_over_a_fader_in_one_step() {
         "the earlier finger stays idle until it lifts"
     );
     d.fingers(&[(10, Phase::Up, at)]);
-    d.tap("Undo");
+    d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.to_bits());
     assert!(!d.can_undo(), "one step");
 }
@@ -85,8 +85,8 @@ fn pattern_d2_two_faders_move_at_once() {
     }
     d.fingers(&[(10, Phase::Up, a), (11, Phase::Up, b)]);
     assert!(d.mixer("ch1_gain") < before.0 && d.mixer("ch2_gain") > before.1);
-    d.tap("Undo");
-    d.tap("Undo");
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.mixer("ch1_gain").to_bits(), before.0.to_bits());
     assert_eq!(d.mixer("ch2_gain").to_bits(), before.1.to_bits());
 }
@@ -215,7 +215,7 @@ fn pattern_d3_a_focused_control_keeps_its_keys() {
     assert_eq!(names(&d)[1], before[0]);
 
     let mut d = Driver::new();
-    d.tap("Tempo");
+    d.focus_on("Tempo");
     d.key("Space", Modifiers::NONE);
-    assert!(!d.playing(), "Space typed into the tempo stays there");
+    assert!(!d.playing(), "Space on the tempo is a tap on it");
 }

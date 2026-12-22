@@ -14,7 +14,9 @@
 //! the link last told the engine, so a press the engine never got still
 //! lands. The selected track, which MIDI on a channel no track claims
 //! plays (B6), and the metronome's click are told on change, and again to
-//! each new engine and after each resync.
+//! each new engine and after each resync. What the performance strip holds
+//! is told on change too, over the song's own values, which come back when
+//! it lets go; a resync lets go of it.
 
 use std::collections::BTreeSet;
 
@@ -26,6 +28,7 @@ use confu_song::{
     BlockId, EngineOp, Patch, carried_changes, changes, descriptor, module_descriptor,
 };
 
+use crate::perform::Performance;
 use crate::play::{Live, Shape};
 
 /// One message to the engine.
@@ -166,6 +169,11 @@ pub struct Link {
     /// The loudness has been on show, and the engine was told so.
     loudness: bool,
     measuring: bool,
+    /// What the strip holds, as last told; whether the song's values went
+    /// over its params since, and a load over its repeat.
+    live: Performance,
+    covered: bool,
+    renew: bool,
 }
 
 impl Default for Link {
@@ -183,6 +191,9 @@ impl Default for Link {
             looking: None,
             loudness: false,
             measuring: false,
+            live: Performance::default(),
+            covered: false,
+            renew: false,
         }
     }
 }
@@ -207,7 +218,9 @@ impl Link {
         if !(self.held.as_ref()).is_some_and(|held| held.same_graph(&next)) {
             self.watching = None;
             self.looking = None;
+            self.renew = true;
         }
+        self.covered = true;
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
             Some(held) if held.same_graph(&next) => out.ops(&changes(&held, &next)),
@@ -296,6 +309,7 @@ impl Link {
     /// where it is.
     pub fn resync(&mut self, out: &mut Outbox) {
         self.forget();
+        self.live.params.clear();
         let Some(held) = &self.held else { return };
         out.load(self.performed(held).to_live_value(&[]).to_string());
         out.records(|e| match self.told {
@@ -334,6 +348,59 @@ impl Link {
             }
         });
         self.silent.clone_from(seqs);
+    }
+
+    /// Brings the engine to what the performance strip holds: its params over
+    /// the song's values, which come back as it lets go, and its repeat.
+    /// Sends only what changes, and again what a sync went over.
+    pub fn perform(&mut self, next: Performance, out: &mut Outbox) {
+        let Some(patch) = &self.held else {
+            // The first load carries it.
+            self.live = next;
+            return;
+        };
+        let was = core::mem::replace(&mut self.live, next);
+        let next = &self.live;
+        let slot = |block| patch.slots.get(&block).copied();
+        // Where a param is, and the song's own value of it.
+        let param = |(block, id): (BlockId, &str)| {
+            let module = (patch.modules.iter()).find(|m| Some(m.slot) == slot(block))?;
+            let descriptor = module_descriptor(module);
+            let index = descriptor.param_index(id)?;
+            let rest = f64::from(descriptor.params[index].default);
+            let song = module.params.get(id).copied().unwrap_or(rest);
+            Some((wire(module.slot), wire(index as u32), song as f32))
+        };
+        out.records(|e| {
+            for &key in was.params.keys() {
+                if !next.params.contains_key(&key)
+                    && let Some((slot, index, song)) = param(key)
+                {
+                    e.set_param(slot, index, song);
+                }
+            }
+            for (&key, &value) in &next.params {
+                if (self.covered || was.params.get(&key) != Some(&value))
+                    && let Some((slot, index, _)) = param(key)
+                {
+                    e.set_param(slot, index, value);
+                }
+            }
+            let block = next.repeat.map(|r| r.block);
+            if let Some(old) = was.repeat.filter(|r| Some(r.block) != block)
+                && let Some(slot) = slot(old.block)
+            {
+                e.repeat(wire(slot), 0.0, 0);
+            }
+            if let Some(now) = next.repeat
+                && (self.renew || was.repeat != next.repeat)
+                && let Some(slot) = slot(now.block)
+            {
+                e.repeat(wire(slot), now.ticks, now.pattern);
+            }
+        });
+        self.covered = false;
+        self.renew = false;
     }
 
     /// Tells the engine the selected track; sends only a change.
@@ -418,6 +485,7 @@ impl Link {
         self.watching = None;
         self.looking = None;
         self.measuring = false;
+        self.renew = true;
     }
 
     /// The song as a new engine starts from it, as patch JSON: as last
@@ -442,13 +510,19 @@ impl Link {
         self.held.as_ref()
     }
 
-    /// `patch` with the silent sequencers muted.
+    /// `patch` with the silent sequencers muted and what the strip holds.
     fn performed(&self, patch: &Patch) -> Patch {
         let mut patch = patch.clone();
         for seq in &self.silent {
             let slot = patch.slots.get(seq).copied();
             if let Some(m) = patch.modules.iter_mut().find(|m| Some(m.slot) == slot) {
                 m.params.insert(MUTE.to_owned(), 1.0);
+            }
+        }
+        for (&(block, id), &value) in &self.live.params {
+            let slot = patch.slots.get(&block).copied();
+            if let Some(m) = patch.modules.iter_mut().find(|m| Some(m.slot) == slot) {
+                m.params.insert(id.to_owned(), f64::from(value));
             }
         }
         patch

@@ -87,7 +87,7 @@ fn holding_a_track_key_drags_the_track_in_one_undo_step() {
     let lifted = moved.remove(1);
     moved.insert(3, lifted);
     assert_eq!(names(&d), moved);
-    d.tap("Undo");
+    d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(names(&d), before, "one step");
 }
 

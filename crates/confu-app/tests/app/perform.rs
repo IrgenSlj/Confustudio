@@ -1,0 +1,335 @@
+//! The performance strip: what its parts hold reaches the engine while
+//! they are held, and never the song.
+
+use super::*;
+
+const REPEAT: &str = "Repeat 1/16";
+const STICK: &str = "Expression: Pitch and Vibrato";
+
+impl Driver {
+    /// Where the control named `label` lies, in the device's points.
+    fn place(&self, label: &str) -> Rect {
+        let b = self.node(label).bounds().expect("bounds");
+        Rect::from_min_max(
+            pos2(b.x0 as f32, b.y0 as f32),
+            pos2(b.x1 as f32, b.y1 as f32),
+        )
+    }
+
+    /// The engine's value of `param` on the first `kind` of module it holds.
+    fn heard(&self, kind: &str, param: &str) -> f32 {
+        let patch = self.loaded.as_ref().expect("a patch");
+        let module = (patch.modules.iter()).find(|m| m.descriptor.id == kind);
+        self.value(module.expect("the module").slot, param)
+    }
+
+    /// The engine's value of `param` on the module in `slot`.
+    fn value(&self, slot: usize, param: &str) -> f32 {
+        let patch = self.loaded.as_ref().expect("a patch");
+        let module = (patch.modules.iter()).find(|m| m.slot == slot);
+        let index = module.expect("a module").descriptor.param_index(param);
+        self.engine.params(slot).expect("the slot")[index.expect("the param")]
+    }
+
+    /// The engine's value of `param` on the focused track's instrument.
+    fn voiced(&self, param: &str) -> f32 {
+        let project = self.app.session().project();
+        let seq = self.app.session().selection().track();
+        let track = (project.tracks().iter()).find(|t| Some(t.seq) == seq);
+        let slot = confu_song::slot_of(project, track.expect("a track").target);
+        self.value(slot.expect("a slot") as usize, param)
+    }
+
+    /// `key` going down or up, and nothing else.
+    fn keyed(&mut self, key: Key, pressed: bool) {
+        self.frame(vec![Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+
+    /// The repeats sent the engine since the last call.
+    fn repeats(&mut self) -> Vec<(u16, f32, u16)> {
+        std::mem::take(&mut self.repeated)
+    }
+
+    fn tempo(&self) -> f64 {
+        let session = self.app.session();
+        let song = session.project().song(session.cue().song);
+        song.expect("the cued song").tempo
+    }
+}
+
+#[test]
+fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
+    for size in [vec2(1024.0, 1400.0), vec2(1024.0, 768.0)] {
+        let mut d = Driver::sized(size);
+        d.focus_track("Bass");
+        d.frame(Vec::new());
+        let at = |label: &str| d.place(label);
+        let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+        let (stick, tempo, swing) = (at(STICK), at("Tempo"), at("Swing"));
+        // The round parts share an axis, and so do the keys and the fader.
+        for round in [stick, tempo, swing] {
+            assert!(near(round.center().y, stick.center().y));
+            assert!(near(round.width(), 88.0) && near(round.height(), 88.0));
+        }
+        let fill = at("Fill");
+        let keys = [
+            REPEAT,
+            "Arp UP 1/16",
+            "Keep",
+            "Scene A",
+            "Crossfader",
+            "Scene B",
+        ];
+        let mut right = fill.right();
+        for label in keys {
+            let key = at(label);
+            assert!(near(key.left(), right), "{label} follows the one before");
+            assert!(near(key.center().y, fill.center().y) && near(key.height(), 56.0));
+            right = key.right();
+        }
+        assert!(fill.width() >= 44.0 && near(fill.width(), at("Keep").width()));
+        // The stick stands under the transport's keys.
+        assert!((stick.center().x - at("Record").center().x).abs() <= 1.5);
+        // The functions keep a column of their own beside the pads.
+        let pads = at("Step 4").right();
+        for function in ["Previous bar", "Hold notes", "Accent"] {
+            assert!(at(function).left() > pads);
+            assert!(at(function).top() > stick.bottom());
+        }
+    }
+}
+
+#[test]
+fn repeat_holds_the_master_while_playing_and_switches_the_track_stopped() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    // Stopped, a tap switches it for the notes played on the track.
+    d.tap(REPEAT);
+    assert!(d.on(REPEAT));
+    assert_eq!(d.status().as_deref(), Some("REPEAT 1/16"));
+    let on = d.repeats();
+    assert!(matches!(on[..], [(_, 240.0, 0)]), "{on:?}");
+    assert_eq!(d.heard("confu.punch", "repeat"), 0.0, "the master plays on");
+    // ARP turns it off and itself on, from its first style.
+    d.tap("Arp UP 1/16");
+    assert!(!d.on(REPEAT) && d.on("Arp UP 1/16"));
+    assert!(matches!(d.repeats()[..], [(_, 240.0, 1)]));
+    // Playing lets go of the track, and they hold the master.
+    d.key("Space", Modifiers::NONE);
+    assert!(d.playing() && !d.on("Arp UP 1/16"));
+    assert!(matches!(d.repeats()[..], [(_, 0.0, _)]));
+    let at = d.centre(REPEAT);
+    d.down(at);
+    assert!(d.on(REPEAT));
+    assert_eq!(d.heard("confu.punch", "repeat"), 1.0);
+    assert_eq!(d.heard("confu.punch", "repeat_div"), 1.0);
+    d.up(at);
+    assert!(!d.on(REPEAT));
+    assert_eq!(d.heard("confu.punch", "repeat"), 0.0);
+    assert!(!d.can_undo(), "the song never heard of it");
+}
+
+#[test]
+fn a_drag_steps_the_rate_and_the_style_without_switching() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    d.drag(REPEAT, 50.0);
+    assert!(!d.on("Repeat 1/32"), "a drag is no tap");
+    d.drag("Arp UP 1/16", 30.0);
+    assert!(!d.on("Arp DOWN 1/16"));
+    d.drag_by("Arp DOWN 1/16", vec2(0.0, -30.0));
+    d.node("Arp DOWN 1/16T");
+    // Held on the master, a drag changes the rate as it plays.
+    d.key("Space", Modifiers::NONE);
+    let at = d.centre("Repeat 1/32");
+    d.down(at);
+    assert_eq!(d.heard("confu.punch", "repeat_div"), 0.0);
+    d.moved(at + vec2(0.0, 30.0));
+    assert_eq!(d.heard("confu.punch", "repeat_div"), 4.0);
+    d.up(at + vec2(0.0, 30.0));
+    assert!(!d.on("Repeat 1/16T"));
+    assert_eq!(d.heard("confu.punch", "repeat"), 0.0);
+}
+
+#[test]
+fn a_drum_refuses_the_repeat_and_says_why() {
+    let mut d = Driver::new();
+    d.focus_track("Kick");
+    d.tap(REPEAT);
+    assert!(!d.on(REPEAT));
+    let why = "REPEAT AND ARP PLAY MELODIC TRACKS";
+    assert_eq!(d.status().as_deref(), Some(why));
+    assert!(d.repeats().is_empty());
+    // One on for a melodic track waits while a drum is selected.
+    d.focus_track("Bass");
+    d.tap(REPEAT);
+    d.focus_track("Kick");
+    assert!(!d.on(REPEAT));
+    d.focus_track("Bass");
+    assert!(d.on(REPEAT));
+    let ticks: Vec<f32> = d.repeats().iter().map(|r| r.1).collect();
+    assert_eq!(ticks, [240.0, 0.0, 240.0]);
+}
+
+#[test]
+fn fill_plays_while_it_is_held_by_a_finger_a_key_or_a_click() {
+    let mut d = Driver::new();
+    let at = d.centre("Fill");
+    d.fingers(&[(7, Phase::Down, at)]);
+    assert_eq!(d.heard("confu.seq", "fill"), 1.0);
+    // A key holds it too: the finger lifts and it stays.
+    d.keyed(Key::F, true);
+    d.fingers(&[(7, Phase::Up, at)]);
+    assert_eq!(d.heard("confu.seq", "fill"), 1.0);
+    d.keyed(Key::F, false);
+    assert_eq!(d.heard("confu.seq", "fill"), 0.0);
+    for held in [1.0, 0.0] {
+        d.assist("Fill", Action::Click, None);
+        assert_eq!(d.heard("confu.seq", "fill"), held);
+    }
+}
+
+#[test]
+fn the_stick_bends_a_voice_filters_for_a_drum_and_springs_back() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    d.frame(Vec::new());
+    let at = d.centre(STICK);
+    let reach = 44.0 * d.scale();
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Move, at - vec2(0.0, 2.0 * reach))]);
+    assert_eq!((d.voiced("bend"), d.voiced("vibrato")), (2.0, 0.0));
+    d.fingers(&[(7, Phase::Move, at - vec2(reach / 2.0, 0.0))]);
+    assert!((d.voiced("vibrato") - 0.5).abs() < 1e-3);
+    d.fingers(&[(7, Phase::Up, at)]);
+    assert_eq!((d.voiced("bend"), d.voiced("vibrato")), (0.0, 0.0));
+    d.focus_track("Kick");
+    d.frame(Vec::new());
+    let at = d.centre("Expression: Filter and Crush");
+    d.fingers(&[(7, Phase::Down, at + vec2(0.0, reach))]);
+    assert_eq!(d.heard("confu.punch", "filter"), -1.0);
+    d.fingers(&[(7, Phase::Cancel, at)]);
+    assert_eq!(d.heard("confu.punch", "filter"), 0.0);
+    assert!(!d.can_undo());
+}
+
+#[test]
+fn arrows_push_the_focused_stick() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    d.focus_on(STICK);
+    d.keyed(Key::ArrowUp, true);
+    assert_eq!(d.voiced("bend"), 2.0);
+    assert_eq!(d.focused().as_deref(), Some(STICK), "the focus stays");
+    d.keyed(Key::ArrowUp, false);
+    assert_eq!(d.voiced("bend"), 0.0);
+}
+
+#[test]
+fn a_resync_after_a_burst_of_edits_lets_go_of_what_is_held() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    d.key("Space", Modifiers::NONE);
+    d.keyed(Key::G, true);
+    assert!(d.on(REPEAT));
+    assert_eq!(d.heard("confu.punch", "repeat"), 1.0);
+    // Forty live edits go over the held repeat, and it holds on.
+    let at = d.centre("Tempo");
+    d.down(at);
+    for k in 0..40 {
+        d.moved(at - vec2(0.0, 12.0 + k as f32));
+    }
+    d.up(at - vec2(0.0, 51.0));
+    let tempo = d.tempo();
+    assert_eq!(d.heard("confu.punch", "repeat"), 1.0);
+    d.loads = 0;
+    d.app.resync();
+    d.frame(Vec::new());
+    assert_eq!(d.loads, 1, "one load for them all");
+    assert!(!d.on(REPEAT), "let go, though G is still down");
+    assert_eq!(d.heard("confu.punch", "repeat"), 0.0);
+    assert_eq!(d.engine.tempo(), tempo);
+    assert!(d.playing() && d.engine.playing());
+    // G let go and pressed again holds it again.
+    d.keyed(Key::G, false);
+    d.keyed(Key::G, true);
+    assert!(d.on(REPEAT));
+}
+
+#[test]
+fn losing_the_window_lets_go_of_what_is_held() {
+    let mut d = Driver::new();
+    d.keyed(Key::F, true);
+    assert_eq!(d.heard("confu.seq", "fill"), 1.0);
+    d.frame(vec![Event::WindowFocused(false)]);
+    assert_eq!(d.heard("confu.seq", "fill"), 0.0);
+}
+
+#[test]
+fn what_is_held_goes_on_through_a_new_graph() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.focus_track("Clap");
+    d.tap(Text::InstrumentKey.name());
+    for label in [Text::DeleteTrack, Text::ConfirmDelete] {
+        d.frame(Vec::new());
+        d.tap(label.name());
+    }
+    d.focus_track("Bass");
+    d.tap(REPEAT);
+    d.keyed(Key::F, true);
+    d.repeats();
+    // Undo brings the track back: a new graph under what is held.
+    let loads = d.loads;
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.loads, loads + 1);
+    assert_eq!(d.heard("confu.seq", "fill"), 1.0);
+    assert_eq!(d.repeats().len(), 1, "the new graph is told again");
+    d.keyed(Key::F, false);
+    assert_eq!(d.heard("confu.seq", "fill"), 0.0);
+}
+
+#[test]
+fn four_taps_set_the_tempo_and_a_stray_one_counts_for_nothing() {
+    let mut d = Driver::new();
+    let was = d.tempo();
+    let tap = |d: &mut Driver, ms: f64| {
+        // A tap takes two frames; the rest of the beat goes by after it.
+        d.tap("Tempo");
+        d.time += (ms - 2000.0 / 60.0) / 1000.0;
+    };
+    for _ in 0..3 {
+        tap(&mut d, 400.0);
+    }
+    assert_eq!(d.tempo(), was, "three are too few");
+    // One between two beats, then on in time.
+    tap(&mut d, 170.0);
+    tap(&mut d, 230.0);
+    tap(&mut d, 400.0);
+    assert_eq!(d.tempo(), 150.0);
+    assert_eq!(d.status().as_deref(), Some("TEMPO 150. GOT IT"));
+    assert_eq!(d.engine.tempo(), 150.0);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.tempo(), was, "one step back");
+}
+
+#[test]
+fn the_tempo_and_swing_knobs_turn_the_song() {
+    let mut d = Driver::new();
+    let was = d.tempo();
+    d.drag_by("Tempo", vec2(0.0, -60.0));
+    let up = d.tempo();
+    assert!(up > was && up.fract() == 0.0, "{up}");
+    d.drag_by("Swing", vec2(0.0, -60.0));
+    let session = d.app.session();
+    let swing = session.project().song(session.cue().song).unwrap().swing;
+    assert!(swing > 0.0);
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert!(!d.can_undo(), "a step each");
+}

@@ -68,6 +68,7 @@ impl App {
                 self.link.seek_deck(&mut self.out);
             }
         }
+        self.perform();
     }
 }
 

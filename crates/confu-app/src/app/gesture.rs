@@ -1,6 +1,7 @@
 //! Gestures: the kernel's output moved onto the controls and the view.
 
 use super::*;
+use crate::control::{Dial, Target};
 
 impl App {
     /// Moves the controls and the view as the kernel says. Returns whether
@@ -53,6 +54,7 @@ impl App {
                             control,
                             from,
                             start: at,
+                            since: now_ms,
                             across: None,
                         });
                     }
@@ -129,6 +131,10 @@ impl App {
                         changed = true;
                     } else {
                         self.session.end(Actor::User, g.gesture);
+                        let tempo = Target::Song(Dial::Tempo(self.session.cue().song));
+                        if g.across.is_none() && g.control.target == tempo {
+                            changed |= self.tap_tempo(g.since, now_ms);
+                        }
                     }
                 }
                 Out::Cancel { hold } => {
@@ -151,6 +157,7 @@ impl App {
                 }
             }
         }
+        self.perform();
         changed
     }
 

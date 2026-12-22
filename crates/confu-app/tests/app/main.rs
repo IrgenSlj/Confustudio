@@ -48,6 +48,9 @@ struct Driver {
     notes: Vec<(u16, bool, f32, f32)>,
     /// The held notes' shapes sent: slot, dimension, pitch, value.
     shapes: Vec<(u16, Expr, f32, f32)>,
+    /// The note repeats sent: slot, ticks, pattern; and the songs loaded.
+    repeated: Vec<(u16, f32, u16)>,
+    loads: usize,
     /// The selected tracks the engine was told, in order.
     selected: Vec<Option<u32>>,
     /// Hears what the engine plays, once a test sets it.
@@ -89,6 +92,8 @@ impl Driver {
             window,
             notes: Vec::new(),
             shapes: Vec::new(),
+            repeated: Vec::new(),
+            loads: 0,
             selected: Vec::new(),
             meter: None,
             painted: Vec::new(),
@@ -133,6 +138,7 @@ impl Driver {
                 Message::Load(text) => {
                     let patch = Patch::from_json(&text, &confu_modules::MODULES).expect("a patch");
                     self.engine.load(&patch);
+                    self.loads += 1;
                     self.loaded = Some(patch);
                 }
                 Message::Records(bytes) => {
@@ -151,6 +157,11 @@ impl Driver {
                                 pitch,
                                 value,
                             } => self.shapes.push((slot, expr, pitch, value)),
+                            protocol::Op::Repeat {
+                                slot,
+                                interval,
+                                pattern,
+                            } => self.repeated.push((slot, interval, pattern)),
                             _ => {}
                         }
                     }
@@ -664,6 +675,7 @@ mod mixer;
 mod pads;
 mod panels;
 mod pedals;
+mod perform;
 mod piano;
 mod picture;
 mod rack;

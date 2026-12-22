@@ -82,11 +82,11 @@ fn pattern_d4_the_bench_pans_and_a_double_tap_fits_or_zooms_in() {
         (panned - play - vec2(0.0, 50.0)).length() < 0.5,
         "{panned:?} from {play:?}"
     );
-    let undo = d.centre(Text::Undo.name());
-    assert!(undo.y > 0.0, "on screen");
-    d.down(undo);
-    d.moved(undo + vec2(30.0, 30.0));
-    d.up(undo + vec2(30.0, 30.0));
+    let key = d.centre(Text::Fill.name());
+    assert!(key.y > 0.0, "on screen");
+    d.down(key);
+    d.moved(key + vec2(30.0, 30.0));
+    d.up(key + vec2(30.0, 30.0));
     d.frame(Vec::new());
     assert!(
         (d.centre(Text::Play.name()) - panned).length() < 0.01,
@@ -108,9 +108,9 @@ fn pattern_d4_the_bench_pans_and_a_double_tap_fits_or_zooms_in() {
     d.frame(Vec::new());
     assert!((d.scale() - fitted).abs() < 1e-4, "a double tap fits");
     d.idle(400.0);
-    let undo = d.centre(Text::Undo.name());
-    d.tap_at(undo);
-    d.tap_at(undo);
+    let key = d.centre(Text::Fill.name());
+    d.tap_at(key);
+    d.tap_at(key);
     d.frame(Vec::new());
     assert!(
         (d.scale() - fitted).abs() < 1e-4,
@@ -287,28 +287,28 @@ fn perf_resize_keeps_face() {
 fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     let mut d = Driver::new();
     let fitted = d.scale();
-    // On the plain part above the middle, whatever the middle shows, one
-    // finger above the other: a wide window holds the device still across
-    // for the first zooms. Each step zooms half the fit again, past the
-    // few where it keeps its side keys in view.
-    let (a, b) = (pos2(512.0, 250.0), pos2(512.0, 350.0));
+    // On the plain part above the strip's keys, whatever the middle shows,
+    // one finger above the other: a wide window holds the device still
+    // across for the first zooms. Each step zooms half the fit again, past
+    // the few where it keeps its side keys in view.
+    let (a, b) = (pos2(512.0, 250.0), pos2(512.0, 330.0));
     let pin = d.centre(Text::Play.name());
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
     for k in 1..=4 {
-        let spread = 25.0 * k as f32;
+        let spread = 20.0 * k as f32;
         d.fingers(&[
             (10, Phase::Move, a - vec2(0.0, spread)),
             (11, Phase::Move, b + vec2(0.0, spread)),
         ]);
     }
     d.fingers(&[
-        (10, Phase::Up, a - vec2(0.0, 100.0)),
-        (11, Phase::Up, b + vec2(0.0, 100.0)),
+        (10, Phase::Up, a - vec2(0.0, 80.0)),
+        (11, Phase::Up, b + vec2(0.0, 80.0)),
     ]);
     d.frame(Vec::new());
     let zoom = d.scale() / fitted;
-    assert!((zoom - 300.0 / 100.0).abs() < 1e-3, "{zoom}");
-    let about = pos2(512.0, 300.0);
+    assert!((zoom - 240.0 / 80.0).abs() < 1e-3, "{zoom}");
+    let about = pos2(512.0, 290.0);
     let moved = d.centre(Text::Play.name()) - about;
     assert!(
         (moved - (pin - about) * zoom).length() < 1.0,

@@ -1,0 +1,219 @@
+//! How the performance strip draws, from its own paint list. Its places are
+//! the sheet's, in points from the band's corner.
+
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::Tokens;
+use egui::epaint::CornerRadius;
+use egui::{FontFamily, Pos2, Rect, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
+
+use super::{Key, Part};
+use crate::bar::{centred, word};
+use crate::mixer::draw::{HELD, lit, ring, round};
+use crate::parts::Parts;
+use crate::pedal::SWEEP;
+
+/// The strip's paint list.
+pub const LIST: &str = include_str!("../../../../assets/boards/gb1-strip.json");
+
+/// The stick's well, and its ball's reach from the middle and size.
+const WELL: f32 = 88.0;
+const BALL: f32 = 70.0;
+const REACH: f32 = 22.0;
+/// A knob's box, its lights: how many, how far out and how wide; and its
+/// pointer, from the middle, and how wide.
+const KNOB: f32 = 88.0;
+const DOTS: usize = 21;
+const DOTS_OUT: f32 = 41.0;
+const DOT: f32 = 5.19;
+const POINTER: [f32; 2] = [5.5, 25.3];
+const POINTER_WIDTH: f32 = 5.1;
+/// The keys' block: its top, its height, and each key's left and width.
+const BLOCK: [f32; 2] = [22.0, 56.0];
+const KEY: f32 = 83.25;
+/// The legends' middles, over and under the band.
+const OVER: f32 = 7.0;
+const UNDER: f32 = 99.0;
+/// What does nothing now shows this strong.
+const FAINT: f32 = 0.4;
+
+/// Where the strip's parts lie.
+#[derive(Clone, Copy)]
+pub struct Sheet(pub Pos2);
+
+impl Sheet {
+    fn part(self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_min_size(self.0 + vec2(x, y), vec2(w, h))
+    }
+
+    /// Where a finger takes `part`, and its corners.
+    pub fn place(self, part: Part) -> (Rect, CornerRadius) {
+        let [top, tall] = BLOCK;
+        let key = |x: f32, w: f32| self.part(x, top, w, tall);
+        let square = CornerRadius::ZERO;
+        match part {
+            Part::Stick => {
+                let well = self.part(17.0, 0.0, WELL, WELL);
+                (well, round(well))
+            }
+            Part::Tempo => {
+                let knob = self.part(138.0, 0.0, KNOB, KNOB);
+                (knob, round(knob))
+            }
+            Part::Swing => {
+                let knob = self.part(240.0, 0.0, KNOB, KNOB);
+                (knob, round(knob))
+            }
+            Part::Key(Key::Fill) => {
+                let corners = CornerRadius {
+                    nw: 10,
+                    sw: 10,
+                    ..square
+                };
+                (key(361.0, KEY), corners)
+            }
+            Part::Key(Key::Repeat) => (key(444.25, KEY), square),
+            Part::Key(Key::Arp) => (key(527.5, KEY), square),
+            Part::Keep => (key(610.75, KEY), square),
+            Part::SceneA => (key(694.0, 40.0), square),
+            Part::Fader => (key(734.0, 150.0), square),
+            Part::SceneB => {
+                let corners = CornerRadius {
+                    ne: 10,
+                    se: 22,
+                    ..square
+                };
+                (key(884.0, 40.0), corners)
+            }
+        }
+    }
+
+    /// The stick's push, up and right positive, within a circle of one,
+    /// for a finger at `at`.
+    pub fn push(self, at: Pos2) -> Vec2 {
+        let (well, _) = self.place(Part::Stick);
+        let push = (at - well.center()) / (WELL / 2.0);
+        vec2(push.x, -push.y) / push.length().max(1.0)
+    }
+}
+
+/// `ui`, or a fainter one where nothing can be done.
+fn shown(ui: &mut Ui, enabled: bool) -> Ui {
+    let mut ui = ui.new_child(UiBuilder::new());
+    if !enabled {
+        ui.multiply_opacity(FAINT);
+    }
+    ui
+}
+
+/// What never moves: the wells, the keys' block and the fader.
+pub fn base(ui: &Ui, sheet: Sheet, parts: &Parts) {
+    parts.stand(ui, "base", sheet.0, 1.0);
+}
+
+/// The stick at `push`.
+pub fn stick(ui: &mut Ui, sheet: Sheet, push: Vec2, enabled: bool, parts: &Parts) {
+    let (well, _) = sheet.place(Part::Stick);
+    let at = well.center() + vec2(push.x, -push.y) * REACH;
+    parts.stand(
+        &shown(ui, enabled),
+        "ball",
+        at - Vec2::splat(BALL / 2.0),
+        1.0,
+    );
+}
+
+/// The knob on `part`, turned to `travel`.
+pub fn knob(
+    ui: &Ui,
+    (sheet, part): (Sheet, Part),
+    (travel, held): (f32, bool),
+    (tokens, parts): (&Tokens, &Parts),
+) {
+    let centre = sheet.place(part).0.center();
+    let way = |travel: f32| {
+        let angle = SWEEP * (2.0 * travel - 1.0);
+        vec2(angle.sin(), -angle.cos())
+    };
+    let on = lit(travel, false);
+    for i in 0..DOTS {
+        let at = centre + way(i as f32 / (DOTS - 1) as f32) * DOTS_OUT;
+        let dot = if on.contains(&i) { "dot-on" } else { "dot" };
+        parts.stand(ui, dot, at - Vec2::splat(DOT / 2.0), 1.0);
+    }
+    let (cap, size) = if held {
+        ("knob-held", HELD)
+    } else {
+        ("knob", 1.0)
+    };
+    parts.stand(ui, cap, centre - Vec2::splat(KNOB / 2.0 * size), size);
+    let [from, end] = POINTER.map(|r| centre + way(travel) * r * size);
+    let (ink, width) = (colour(tokens.colours.knob_pointer), POINTER_WIDTH * size);
+    let painter = ui.painter();
+    painter.line_segment([from, end], Stroke::new(width, ink));
+    for tip in [from, end] {
+        painter.circle_filled(tip, width / 2.0, ink);
+    }
+}
+
+/// A key of the block: sunk while it is `down`, faint while it does
+/// nothing.
+pub fn key(
+    ui: &mut Ui,
+    (sheet, part): (Sheet, Part),
+    (down, enabled): (bool, bool),
+    (tokens, parts): (&Tokens, &Parts),
+) {
+    let (rect, _) = sheet.place(part);
+    if down {
+        let look = if part == Part::Key(Key::Fill) {
+            "down-first"
+        } else {
+            "down"
+        };
+        parts.stand(ui, look, rect.min, 1.0);
+    }
+    let (name, size) = match part {
+        Part::Key(Key::Fill) => (Text::Fill.name(), 14.0),
+        Part::Key(Key::Repeat) => ("Repeat", 14.0),
+        Part::Key(Key::Arp) => ("Arp", 14.0),
+        Part::Keep => (Text::KeepTake.name(), 14.0),
+        Part::SceneA => ("A", 15.0),
+        Part::SceneB => ("B", 15.0),
+        Part::Stick | Part::Tempo | Part::Swing | Part::Fader => return,
+    };
+    let ink = colour(tokens.colours.ink);
+    let job = word(
+        &name.to_uppercase(),
+        FontFamily::Proportional,
+        size,
+        0.04,
+        ink,
+    );
+    centred(shown(ui, enabled).painter(), rect, job, ink);
+}
+
+/// Where a legend stands by its control.
+#[derive(Clone, Copy)]
+pub enum Side {
+    Over,
+    Under,
+    Left,
+}
+
+/// The legend `name` on a `side` of `part`, lit.
+pub fn legend(ui: &Ui, (sheet, part): (Sheet, Part), side: Side, name: &str, parts: &Parts) {
+    let (rect, _) = sheet.place(part);
+    let at = match side {
+        Side::Over => pos2(rect.center().x, sheet.0.y + OVER),
+        Side::Under => pos2(rect.center().x, sheet.0.y + UNDER),
+        Side::Left => pos2(rect.left() - 11.0, rect.center().y),
+    };
+    parts.stand(ui, name, at, 1.0);
+}
+
+/// The focus ring round `part`.
+pub fn focus(ui: &Ui, (sheet, part): (Sheet, Part), tokens: &Tokens) {
+    let (rect, corners) = sheet.place(part);
+    ring(ui.painter(), rect, corners, tokens);
+}

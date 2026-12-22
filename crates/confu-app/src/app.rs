@@ -97,6 +97,7 @@ mod apply;
 mod blend;
 mod fonts;
 mod gesture;
+mod perform;
 mod scene;
 mod sound;
 mod touch;
@@ -233,6 +234,8 @@ struct Grip {
     from: [f64; 2],
     /// …and where that finger was.
     start: Point,
+    /// When the first finger landed.
+    since: f64,
     /// Which way the finger goes on a control that tells the two apart, once it has
     /// shown it: across moves what the swipe does.
     across: Option<bool>,
@@ -417,6 +420,7 @@ impl App {
         if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
             let mut out = Vec::new();
             self.surface.cancel_all(&mut out);
+            self.views.perform.release();
             self.grip(out, now_ms);
         }
         let mut asks = Asks {
@@ -448,6 +452,13 @@ impl App {
                 },
             );
         }
+        let takes = !typing && self.sheet.is_none() && self.set.product() == Product::Gb1;
+        (self.views.perform).keys(
+            &cx!(self, now_ms),
+            &mut input.events,
+            (focused, takes),
+            &mut asks.actions,
+        );
         let mut keyed = false;
         for command in self.settings.keys.commands(&mut input.events, focus) {
             keyed = true;
@@ -796,6 +807,7 @@ impl App {
     /// The engine lost its state (a rebuilt processor, a missed message):
     /// queues the whole song as a live load.
     pub fn resync(&mut self) {
+        self.views.perform.release();
         self.link.resync(&mut self.out);
     }
 

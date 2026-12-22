@@ -4,8 +4,11 @@
 
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
 use confu_session::Session;
-use confu_song::{ACCENT_PARAM, BlockId, Command, PatternId, Project, StepEdit, Track};
+use confu_song::{
+    ACCENT_PARAM, BlockId, Command, DEFAULT_TEMPO, PatternId, Project, SongId, StepEdit, Track,
+};
 use confu_surface::{Point, Policy};
+use confu_widgets::strings::Text;
 use egui::Rect;
 
 use crate::locks::{self, Lock};
@@ -99,13 +102,16 @@ impl Control {
     }
 }
 
-/// What a control moves: a block's param, or a held step's own value.
+/// What a control moves: a block's param, a held step's own value, or a
+/// song's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Target {
     /// A block's param.
     Param(Param),
     /// The held step's velocity, timing, chance and the rest.
     Step(Field),
+    /// A song's tempo or swing.
+    Song(Dial),
 }
 
 impl Target {
@@ -114,6 +120,7 @@ impl Target {
         match self {
             Target::Param(p) => p.value(project),
             Target::Step(f) => f64::from(f.value(project)),
+            Target::Song(d) => d.value(project),
         }
     }
 
@@ -121,7 +128,7 @@ impl Target {
     pub fn locked(&self, project: &Project) -> Option<f64> {
         match self {
             Target::Param(p) => p.locked(project),
-            Target::Step(_) => None,
+            Target::Step(_) | Target::Song(_) => None,
         }
     }
 
@@ -130,6 +137,7 @@ impl Target {
         match self {
             Target::Param(p) => p.travel(project),
             Target::Step(f) => f.travel(f.value(project)),
+            Target::Song(d) => d.travel(project),
         }
     }
 
@@ -138,6 +146,7 @@ impl Target {
         match self {
             Target::Param(p) => p.to(travel),
             Target::Step(f) => f.to(travel),
+            Target::Song(d) => d.to(travel),
         }
     }
 
@@ -147,6 +156,7 @@ impl Target {
         match self {
             Target::Param(p) => p.set(value.clamp(min, max)),
             Target::Step(f) => f.set(value.round().clamp(min, max) as i32),
+            Target::Song(d) => d.set(value),
         }
     }
 
@@ -155,6 +165,7 @@ impl Target {
         match self {
             Target::Param(p) => p.unset(),
             Target::Step(f) => f.set(f.lock.rest()),
+            Target::Song(d) => d.set(d.rest()),
         }
     }
 
@@ -163,6 +174,7 @@ impl Target {
         match self {
             Target::Param(p) => (f64::from(p.descriptor.min), f64::from(p.descriptor.max)),
             Target::Step(f) => (f64::from(f.range.0), f64::from(f.range.1)),
+            Target::Song(d) => d.range(),
         }
     }
 
@@ -174,6 +186,7 @@ impl Target {
                 _ => KEY_STEP,
             },
             Target::Step(f) => 1.0 / f64::from((f.range.1 - f.range.0).max(1)),
+            Target::Song(d) => d.step(),
         }
     }
 
@@ -182,6 +195,7 @@ impl Target {
         let name = match self {
             Target::Param(p) => p.descriptor.name,
             Target::Step(f) => f.lock.held().name(),
+            Target::Song(d) => d.name().name(),
         };
         format!("{name} {}", self.reads(project, self.value(project)))
     }
@@ -194,6 +208,7 @@ impl Target {
                 Some(track) => f.lock.shown(track, value.round() as i32).0,
                 None => String::new(),
             },
+            Target::Song(d) => d.reads(value),
         }
     }
 
@@ -202,6 +217,7 @@ impl Target {
         match self {
             Target::Param(p) => p.bipolar(),
             Target::Step(f) => f.range.0 < 0 && f.range.1 > 0,
+            Target::Song(_) => false,
         }
     }
 
@@ -209,7 +225,92 @@ impl Target {
     pub fn param(&self) -> Option<&Param> {
         match self {
             Target::Param(p) => Some(p),
-            Target::Step(_) => None,
+            Target::Step(_) | Target::Song(_) => None,
+        }
+    }
+}
+
+/// A knob on a song: its tempo, a whole beat a minute at a time, or its
+/// swing, a hundredth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dial {
+    /// The song's tempo.
+    Tempo(SongId),
+    /// The song's swing.
+    Swing(SongId),
+}
+
+/// The tempos the knob reaches: a song may be saved outside them.
+const TEMPOS: (f64, f64) = (40.0, 240.0);
+
+impl Dial {
+    /// What the interface calls it.
+    pub fn name(self) -> Text {
+        match self {
+            Dial::Tempo(_) => Text::Tempo,
+            Dial::Swing(_) => Text::Swing,
+        }
+    }
+
+    /// The edit that sets it to the nearest value it takes.
+    pub fn set(self, value: f64) -> Command {
+        let (min, max) = self.range();
+        match self {
+            Dial::Tempo(song) => Command::SetTempo {
+                song,
+                tempo: value.round().clamp(min, max),
+            },
+            Dial::Swing(song) => Command::SetSwing {
+                song,
+                swing: ((value * 100.0).round() / 100.0).clamp(min, max),
+            },
+        }
+    }
+
+    fn rest(self) -> f64 {
+        match self {
+            Dial::Tempo(_) => DEFAULT_TEMPO,
+            Dial::Swing(_) => 0.0,
+        }
+    }
+
+    fn value(self, project: &Project) -> f64 {
+        let (Dial::Tempo(song) | Dial::Swing(song)) = self;
+        project.song(song).map_or(self.rest(), |song| match self {
+            Dial::Tempo(_) => song.tempo,
+            Dial::Swing(_) => song.swing,
+        })
+    }
+
+    fn range(self) -> (f64, f64) {
+        match self {
+            Dial::Tempo(_) => TEMPOS,
+            Dial::Swing(_) => (0.0, 1.0),
+        }
+    }
+
+    fn step(self) -> f64 {
+        match self {
+            Dial::Tempo(_) => 1.0 / (TEMPOS.1 - TEMPOS.0),
+            Dial::Swing(_) => KEY_STEP,
+        }
+    }
+
+    fn travel(self, project: &Project) -> f64 {
+        let (min, max) = self.range();
+        ((self.value(project) - min) / (max - min)).clamp(0.0, 1.0)
+    }
+
+    fn to(self, travel: f64) -> Command {
+        let (min, max) = self.range();
+        self.set(min + travel * (max - min))
+    }
+
+    fn reads(self, value: f64) -> String {
+        match self {
+            // To a tenth, where the song has one.
+            Dial::Tempo(_) => format!("{} BPM", (value * 10.0).round() / 10.0),
+            Dial::Swing(_) => format!("{:.0}%", value * 100.0),
         }
     }
 }

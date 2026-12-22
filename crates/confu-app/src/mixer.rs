@@ -10,7 +10,7 @@
 //! and moves nothing else; a fader or a knob goes up and down. The mute
 //! and solo keys are live, never an edit. Every finger is its own (TOUCH).
 
-mod draw;
+pub mod draw;
 mod fixed;
 pub mod meters;
 mod pages;
@@ -28,10 +28,11 @@ use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
+use crate::parts::Parts;
 use crate::strip::{Rail, SPACE, VISIBLE};
 use crate::view::{self, Asks};
 use crate::{chains, clear, keys, pedal};
-use draw::{Dial, Parts, Under};
+use draw::{Dial, Under};
 use meters::{Meters, Source};
 use pages::Page;
 
@@ -185,7 +186,7 @@ impl Mode for State {
             pinned: pinned(project),
             ..Rail::of(rect)
         };
-        let parts = Parts::kept(self.parts.take(), ui.ctx(), cx.tokens);
+        let parts = Parts::kept(self.parts.take(), ui.ctx(), draw::LIST, cx.tokens);
         draw::well(ui.painter(), rect, cx.tokens);
         let mut desk = Desk {
             cx,

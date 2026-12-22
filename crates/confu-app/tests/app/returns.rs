@@ -41,10 +41,14 @@ pub fn fader(name: &str) -> String {
     Text::Level.with(Text::ReturnOf.with(name))
 }
 
-/// The rack's keys, and which one is on.
+/// The rack's keys from the left, and which one is on.
 fn tabs(d: &Driver) -> Vec<(String, bool)> {
-    (d.nodes.iter().map(|(_, n)| n))
+    let mut keys: Vec<_> = (d.nodes.iter().map(|(_, n)| n))
         .filter(|n| n.role() == Role::RadioButton)
+        .collect();
+    let left = |n: &Node| n.bounds().map_or(0.0, |b| b.x0);
+    keys.sort_by(|a, b| left(a).total_cmp(&left(b)));
+    (keys.into_iter())
         .filter_map(|n| Some((d.name(n)?, n.toggled() == Some(Toggled::True))))
         .collect()
 }

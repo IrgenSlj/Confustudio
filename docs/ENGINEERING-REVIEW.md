@@ -32,8 +32,6 @@ a test setup and end in something to play at `/next`.
 The batches to the switch:
 
 3. **Fingers and clock**, in slices:
-   - **The strip:** its layout and keys, REPEAT and ARP, tap tempo and the
-     burst of live edits. Its controls use `confu-surface` from the start.
    - **The clock:** time signature and track swing, one saved-shape change.
    - **Settings that last:** the settings store (E4), then the metronome
      and the tape stop, which keep their settings in it.

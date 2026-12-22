@@ -57,6 +57,8 @@ pub enum Action {
     Undo,
     /// Redo the newest undone step.
     Redo,
+    /// A tap on the tempo, now.
+    TapTempo,
     /// Bring the device home: views back to where they start, a greeting
     /// on show. Never the sound.
     Home,

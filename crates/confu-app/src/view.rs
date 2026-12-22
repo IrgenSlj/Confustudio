@@ -8,7 +8,7 @@ use core::time::Duration;
 
 use confu_engine::status::{self, Status};
 use confu_session::{Input, Session, State};
-use confu_song::{BlockId, Command, TEMPO_RANGE};
+use confu_song::BlockId;
 use confu_widgets::dots::{Grille, Led, Panel};
 use confu_widgets::paint;
 use confu_widgets::print::Dotted;
@@ -28,9 +28,9 @@ use crate::app::Action;
 use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS};
-use crate::control::{Control, Sideways, Target};
+use crate::control::{Control, Dial, Sideways, Target};
 use crate::mixer;
-use crate::mode::{Area, Cx, Views};
+use crate::mode::{Area, Cx, Mode as _, Views};
 use crate::panel::Panels;
 use crate::product::{self, Product, Set};
 use crate::saver::{self, Saver};
@@ -315,9 +315,7 @@ pub fn show(
                     }
                     saver.ripple(ui, now, still);
                 }
-                band(ui, chassis.under, row, |ui| {
-                    tempo(ui, session, &mut asks.actions);
-                });
+                (middle.views.perform).show(&middle.cx, ui, chassis.under, asks);
                 // The mixer's strips and the track keys move as one.
                 let above = (middle.views.area == Area::Mixer)
                     .then(|| (chassis.middle, mixer::pinned(session.project())));
@@ -591,6 +589,19 @@ fn speaker(
             node.set_value(voice.status.unwrap_or_default());
         });
     }
+    // Its slide's two ways, for assistive tools.
+    for (text, action) in [(Text::Undo, Action::Undo), (Text::Redo, Action::Redo)] {
+        let r = ui.interact(insert, id.with(text.name()), Sense::hover());
+        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, text.name()));
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.add_action(egui::accesskit::Action::Click);
+        });
+        let asked =
+            ui.input(|i| i.has_accesskit_action_request(r.id, egui::accesskit::Action::Click));
+        if asked {
+            actions.push(action);
+        }
+    }
     // A press that moves is a slide, never also a tap.
     let r = ui.interact(housing, id, Sense::click_and_drag());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::DotDisplay.name()));
@@ -620,7 +631,7 @@ fn speaker(
 }
 
 mod transport;
-use transport::{tempo, transport};
+use transport::transport;
 mod bench;
 
 /// Steps a page key moves a slider.
@@ -696,6 +707,8 @@ pub(crate) fn steer(
         asks.actions.push(Action::Edit(param.to(at(steps))));
     }
     let turned = match sideways {
+        // A tempo is set by the beat, so the wheel takes a line for each.
+        _ if matches!(param, Target::Song(Dial::Tempo(_))) => wheel::steps(ui, r),
         Sideways::Rests => wheel::upright(ui, r),
         _ => wheel::turns(ui, r),
     };
@@ -725,21 +738,6 @@ pub(crate) fn steer(
 /// Presses up less presses down.
 pub(crate) fn count(up: usize, down: usize) -> i32 {
     i32::try_from(up).unwrap_or(i32::MAX) - i32::try_from(down).unwrap_or(i32::MAX)
-}
-
-/// What a control's response asks: while pressed, its gesture, one undo
-/// step however long the drag; otherwise an edit when its value changed
-/// (a key, an assistive action).
-fn edit(r: &Response, command: impl FnOnce() -> Command) -> Option<Action> {
-    let command = r.changed().then(command);
-    if r.is_pointer_button_down_on() {
-        Some(Action::Gesture {
-            id: r.id.value(),
-            command,
-        })
-    } else {
-        command.map(Action::Edit)
-    }
 }
 
 /// Acts on the press, not the release, so a transport key sounds when the

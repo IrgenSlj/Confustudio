@@ -112,6 +112,8 @@ pub struct Views {
     pub effects: crate::rack::Effects,
     /// The board-drawn faces' controls.
     pub faces: crate::faces::State,
+    /// The performance strip over the pads.
+    pub perform: crate::perform::State,
 }
 
 impl Views {
@@ -124,7 +126,7 @@ impl Views {
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 6] {
+    fn each(&self) -> [&dyn Mode; 7] {
         [
             &self.seq,
             &self.mixer,
@@ -132,10 +134,11 @@ impl Views {
             &self.instrument,
             &self.effects,
             &self.faces,
+            &self.perform,
         ]
     }
 
-    fn all(&mut self) -> [&mut dyn Mode; 6] {
+    fn all(&mut self) -> [&mut dyn Mode; 7] {
         [
             &mut self.seq,
             &mut self.mixer,
@@ -143,6 +146,7 @@ impl Views {
             &mut self.instrument,
             &mut self.effects,
             &mut self.faces,
+            &mut self.perform,
         ]
     }
 

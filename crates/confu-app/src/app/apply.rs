@@ -176,7 +176,7 @@ impl App {
     /// hand holds a place it writes. Other refusals stay quiet: the view
     /// drew a state the song does not allow, and the next frame redraws
     /// it. Returns whether it said anything.
-    fn refused(&mut self, e: &SessionError, now_ms: f64) -> bool {
+    pub(super) fn refused(&mut self, e: &SessionError, now_ms: f64) -> bool {
         let SessionError::Held { holder } = e else {
             return false;
         };
@@ -262,6 +262,7 @@ impl App {
                 true
             }
             Action::Turn { id, command } => self.turn(id, command, now_ms),
+            Action::TapTempo => self.tap_tempo(now_ms, now_ms),
             Action::Transport(input) => {
                 let effects = self.session.transport_step(input);
                 let playhead = self.playhead(now_ms);

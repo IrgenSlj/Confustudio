@@ -81,7 +81,19 @@ strings! {
     Playback: "Playback";
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";
-    Tempo: "Tempo", "Beats per minute. Drag it, or tap it and type.";
+    // The performance strip: the stick, by what it moves, the knobs and the keys.
+    Performance: "Performance";
+    StickPitch: "Expression: Pitch and Vibrato", "Push it up or down to bend the pitch, sideways for vibrato. It springs back.";
+    StickFilter: "Expression: Filter and Crush", "Push it up or down to filter the master, sideways to crush it. It springs back.";
+    Tempo: "Tempo", "Beats per minute. Drag it up or down, or tap it four times or more in time.";
+    TempoTapped: "TEMPO {}. GOT IT";
+    Swing: "Swing", "How late every second step plays. Drag it up or down.";
+    RepeatAt: "Repeat {}", "Hold it to repeat the playing song. Stopped, tap it to repeat the notes you play. Drag it for the rate.";
+    ArpAt: "Arp {}", "As Repeat, one note at a time. Drag it up or down for the rate, sideways for the style.";
+    MelodicOnly: "REPEAT AND ARP PLAY MELODIC TRACKS";
+    KeepTake: "Keep", "Records the next bars. It comes with recording.";
+    SceneA: "Scene A", "Stores a scene to fade from. It comes with the scenes.";
+    SceneB: "Scene B", "Stores a scene to fade to. It comes with the scenes.";
     LoadTake: "Load take", "Open a prepared mono or stereo WAV on PL-1.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";
@@ -580,7 +592,7 @@ strings! {
     FirstShort: "1st";
     NotFirst: "Not first";
     NotFirstShort: "!1st";
-    Fill: "Fill";
+    Fill: "Fill", "Hold it to play the steps set to Fill.";
     FillShort: "Fill";
     NotFill: "Not fill";
     NotFillShort: "!Fill";
