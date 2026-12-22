@@ -590,12 +590,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_system_unzip_accepts_an_archive() {
-        use std::{fs, io, process, time};
+        use std::{fs, io, process};
 
-        let nanos = time::SystemTime::now()
-            .duration_since(time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let path = std::env::temp_dir().join(format!("confu-zip-{}-{nanos}.zip", process::id()));
+        let path = std::env::temp_dir().join(format!("confu-zip-{}.zip", process::id()));
         fs::write(&path, write(&THREE)).unwrap();
         let output = process::Command::new("unzip").arg("-t").arg(&path).output();
         fs::remove_file(&path).unwrap();

@@ -20,8 +20,8 @@ first to the last. Each has a sound menu for presets.
 ### Fabulous EQ
 
 Eight bands over a live spectrum. Drag the numbered points on the screen:
-sideways for frequency, up and down for gain. Cut what clashes before you
-boost what you like.
+sideways for frequency, up and down for gain. Tap an empty spot to add a
+bell there. Cut what clashes before you boost what you like.
 
 <!-- more -->
 
@@ -33,6 +33,9 @@ boost what you like.
 | 7 | High shelf |
 | 8 | High cut, 12, 24 or 48 dB per octave |
 
+- The numbered switches under the curve turn each band on or off, and so
+  does a double click on its point. The pedal's knobs turn the band you
+  touched last.
 - Gains go 24 dB either way, Q from 0.1 (wide) to 18 (needle-thin), and
   **Output** trims the result.
 - **Dynamic bands.** Bands 2 to 7 each have **Dyn** and **Thresh**. A
@@ -172,10 +175,13 @@ music. Put it on the bass or the pads, set **Rate** to 1/4 and turn
 <!-- more -->
 
 You draw its curve: a quick dip, a hold and a release back up, with
-**Curve** bending the release from a slow swell to a fast snap. The times
-follow the tempo, so the duck always breathes in time. **Source Beat**
-ducks on the grid; **Source Notes** ducks on the notes of a key track, such
-as the kick. Stopped, it lets the sound through.
+**Curve** bending the release from a slow swell to a fast snap. Drag the
+three points on its screen: the first sets how deep it dips and how long it
+holds, the second bends the release, the third sets its length. The times
+follow the tempo, so the duck always breathes in time, and a dot rides the
+curve as it plays. Tap **Trigger** to choose what sets it off: **Beat**
+ducks on the grid, a track's **notes** duck when that track plays, such as
+the kick. Stopped, it lets the sound through.
 
 ### FireFighter
 
