@@ -219,6 +219,7 @@ fn sliders(
             policy: Policy::Newest,
             per_point: [0.0, -1.0 / f64::from(track.height().max(1.0))],
             target: param,
+            also: None,
             sideways: Sideways::Banks,
             layer: r.layer_id,
         });

@@ -781,6 +781,51 @@ mod tests {
 
     /// A finger that lands holds its control before it moves; lifting it
     /// unmoved leaves no step.
+    /// A handle on a curve moves two of its block's params with one
+    /// finger: one step, and both are held while it does.
+    #[test]
+    fn a_gesture_may_hold_several_params_of_one_block() {
+        let mut session = Session::new(Project::factory());
+        let limiter = session.project().topology().limiter;
+        let mixer = session.project().topology().mixer;
+        let set = |block, id: &str, value| Command::SetParam {
+            block,
+            id: id.into(),
+            value: Some(value),
+        };
+        let was = session.project().clone();
+        let both = |a, b| {
+            Command::Batch(alloc::vec![
+                set(mixer, "ch1_gain", a),
+                set(mixer, "ch1_pan", b)
+            ])
+        };
+        for (a, b) in [(0.5, 0.4), (0.6, 0.3)] {
+            assert_eq!(session.update(Actor::User, 7, both(a, b), 0.0), Ok(true));
+        }
+        for (block, id, held) in [
+            (mixer, "ch1_pan", true),
+            (mixer, "ch2_pan", false),
+            (limiter, "ceiling", false),
+        ] {
+            let other = session.apply(Actor::Client(1), None, set(block, id, -0.5), 1.0);
+            assert_eq!(other.is_err(), held, "{id}");
+        }
+        session.end(Actor::User, 7);
+        assert_eq!(session.project().param(mixer, "ch1_gain"), Some(0.6));
+        let steps = (0..)
+            .take_while(|_| session.undo(Actor::User).unwrap())
+            .count();
+        assert_eq!(steps, 3, "one for the handle, and the client's two");
+        assert_eq!(*session.project(), was);
+        let apart = Command::Batch(alloc::vec![
+            set(mixer, "ch1_gain", 0.5),
+            set(limiter, "ceiling", 0.5)
+        ]);
+        let refused = session.update(Actor::User, 9, apart, 2.0);
+        assert_eq!(refused, Err(SessionError::Untargeted), "two blocks");
+    }
+
     #[test]
     fn a_grab_holds_before_the_first_value() {
         let mut s = Session::new(Project::factory());

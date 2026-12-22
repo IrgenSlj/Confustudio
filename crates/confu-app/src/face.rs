@@ -779,6 +779,7 @@ fn fader(
         policy: confu_surface::Policy::Newest,
         per_point: [0.0, -1.0 / f64::from(reach)],
         target,
+        also: None,
         sideways: Sideways::Turns,
         layer: r.layer_id,
     });

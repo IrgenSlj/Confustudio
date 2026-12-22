@@ -309,6 +309,24 @@ fn steps_target(commands: &[Command]) -> Option<Target> {
     Some(Target::Steps(track, pattern, steps))
 }
 
+/// The target of a batch that only sets params of one block.
+fn params_target(commands: &[Command]) -> Option<Target> {
+    let mut at = None;
+    let mut ids = Vec::with_capacity(commands.len());
+    for command in commands {
+        let Some(Target::Param(block, id)) = command.target() else {
+            return None;
+        };
+        if *at.get_or_insert(block) != block {
+            return None;
+        }
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Some(Target::Params(at?, ids))
+}
+
 /// What a command assigns to. Two commands with the same target overwrite
 /// each other, which is what lets a gesture hold it and keep its values
 /// as one undo step.
@@ -328,6 +346,8 @@ pub enum Target {
     TrackInput(BlockId),
     /// One param override.
     Param(u32, String),
+    /// Several param overrides of one block, set together (sorted).
+    Params(BlockId, Vec<String>),
     /// One step.
     Step(BlockId, PatternId, usize),
     /// Several steps of one sequence, edited together (sorted).
@@ -357,7 +377,14 @@ impl Target {
     /// and a sequence's length and lanes reach every step, so the parts of
     /// one sequence overlap by step.
     pub fn overlaps(&self, other: &Target) -> bool {
-        use Target::{Lanes, Length, Sequence, Step, Steps};
+        use Target::{Lanes, Length, Param, Params, Sequence, Step, Steps};
+        fn params(t: &Target) -> Option<(BlockId, &[String])> {
+            match t {
+                Param(block, id) => Some((*block, core::slice::from_ref(id))),
+                Params(block, ids) => Some((*block, ids)),
+                _ => None,
+            }
+        }
         fn steps(t: &Target) -> Option<(BlockId, PatternId, Option<&[usize]>)> {
             match t {
                 Step(track, pattern, step) => {
@@ -369,6 +396,9 @@ impl Target {
                 }
                 _ => None,
             }
+        }
+        if let (Some((block, a)), Some((of, b))) = (params(self), params(other)) {
+            return block == of && a.iter().any(|id| b.contains(id));
         }
         match (steps(self), steps(other)) {
             (Some((t, p, a)), Some((u, q, b))) => {
@@ -439,9 +469,12 @@ impl Command {
             Self::RenamePattern { pattern, .. } => Target::PatternName(*pattern),
             Self::RenameSong { song, .. } => Target::SongName(*song),
             Self::SetScene { index, .. } => Target::Scene(*index),
-            // A lock dragged across picked steps: one batch per move, all
-            // one gesture while they touch the same steps.
-            Self::Batch(commands) => return steps_target(commands),
+            // A lock dragged across picked steps, or a handle that moves two
+            // params: one batch per move, all one gesture while they touch
+            // the same places.
+            Self::Batch(commands) => {
+                return steps_target(commands).or_else(|| params_target(commands));
+            }
             Self::SetSample { .. }
             | Self::SetBar { .. }
             | Self::MoveNote { .. }

@@ -226,8 +226,8 @@ struct Grip {
     hold: Hold,
     gesture: u64,
     control: Control,
-    /// The control's travel when the driving finger took over…
-    from: f64,
+    /// The control's travels when the driving finger took over…
+    from: [f64; 2],
     /// …and where that finger was.
     start: Point,
     /// Which way the finger goes on a control that tells the two apart, once it has

@@ -606,6 +606,7 @@ impl Desk<'_> {
                 policy: Policy::Newest,
                 per_point: [0.0, per_point],
                 target,
+                also: None,
                 sideways: Sideways::Rests,
                 layer: r.layer_id,
             });

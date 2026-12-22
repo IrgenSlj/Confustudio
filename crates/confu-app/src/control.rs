@@ -30,10 +30,22 @@ pub struct Control {
     pub per_point: [f64; 2],
     /// What its travel moves.
     pub target: Target,
+    /// What else the finger moves: a handle on a curve goes both ways.
+    pub also: Option<Also>,
     /// What a finger going sideways on it does.
     pub sideways: Sideways,
     /// The layer it is drawn on.
     pub layer: egui::LayerId,
+}
+
+/// The second setting of a control that moves two, both of one block, so
+/// that one gesture holds them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Also {
+    /// Travel gained per point, as [`Control::per_point`].
+    pub per_point: [f64; 2],
+    /// What it moves.
+    pub target: Target,
 }
 
 /// What a finger going sideways on an upright control does.
@@ -54,16 +66,36 @@ impl Control {
     #[must_use]
     pub fn scaled(mut self, scale: f32) -> Self {
         self.rect = Rect::from_min_max(self.rect.min * scale, self.rect.max * scale);
-        self.per_point = self.per_point.map(|p| p / f64::from(scale));
+        let scaled = |by: [f64; 2]| by.map(|p| p / f64::from(scale));
+        self.per_point = scaled(self.per_point);
+        if let Some(also) = &mut self.also {
+            also.per_point = scaled(also.per_point);
+        }
         self
     }
 
-    /// Its travel once the finger that took over at `start`, with the
-    /// control at `from`, has moved to `at`.
-    pub fn travel(&self, from: f64, start: Point, at: Point) -> f64 {
-        let moved = f64::from(at.x - start.x) * self.per_point[0]
-            + f64::from(at.y - start.y) * self.per_point[1];
-        (from + moved).clamp(0.0, 1.0)
+    /// How far along its travels are in `project`.
+    pub fn from(&self, project: &Project) -> [f64; 2] {
+        let also = self.also.map_or(0.0, |also| also.target.travel(project));
+        [self.target.travel(project), also]
+    }
+
+    /// The edit that moves it to where it is once the finger that took over
+    /// at `start`, with its travels at `from`, has moved to `at`.
+    pub fn to(&self, from: [f64; 2], start: Point, at: Point) -> Command {
+        let moved = |per_point: [f64; 2], from: f64| {
+            let gone =
+                f64::from(at.x - start.x) * per_point[0] + f64::from(at.y - start.y) * per_point[1];
+            (from + gone).clamp(0.0, 1.0)
+        };
+        let first = self.target.to(moved(self.per_point, from[0]));
+        match &self.also {
+            Some(also) => {
+                let second = also.target.to(moved(also.per_point, from[1]));
+                Command::Batch(vec![first, second])
+            }
+            None => first,
+        }
     }
 }
 

@@ -35,8 +35,8 @@ impl App {
                         continue;
                     };
                     let control = control.clone();
-                    let from = control.target.travel(self.session.project());
-                    let Some(target) = control.target.to(from).target() else {
+                    let from = control.from(self.session.project());
+                    let Some(target) = control.to(from, at, at).target() else {
                         continue;
                     };
                     // The finger holds its control from the moment it
@@ -59,7 +59,7 @@ impl App {
                 }
                 Out::Drive { hold, at } => {
                     if let Some(g) = self.grips.iter_mut().find(|g| g.hold == hold) {
-                        g.from = g.control.target.travel(self.session.project());
+                        g.from = g.control.from(self.session.project());
                         g.start = at;
                     }
                 }
@@ -85,10 +85,10 @@ impl App {
                         continue;
                     }
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
-                        let to = g.control.travel(g.from, g.start, at);
+                        let to = g.control.to(g.from, g.start, at);
                         changed |= self
                             .session
-                            .update(Actor::User, g.gesture, g.control.target.to(to), now_ms)
+                            .update(Actor::User, g.gesture, to, now_ms)
                             .unwrap_or(false);
                     }
                 }
