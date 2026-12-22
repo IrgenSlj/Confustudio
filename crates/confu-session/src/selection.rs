@@ -32,7 +32,7 @@ impl Picks {
 /// One change to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Select {
-    /// Focus a track: its instrument shows, its picks clear.
+    /// Focus a track: its instrument shows. Another track's picks clear.
     Track(BlockId),
     /// Show a block's controls: an instrument, an insert or the master.
     Block(BlockId),
@@ -152,16 +152,16 @@ impl Selection {
         let steps = track.map_or(0, |track| length(project, track, self.pattern.id));
         match change {
             Select::Track(id) => {
-                if let Some((position, track)) = find(project, id)
-                    && self.track != Some(id)
-                {
-                    self.track = Some(id);
-                    self.position = position;
+                if let Some((position, track)) = find(project, id) {
                     self.block = Some(track.target);
-                    self.picks = Picks::default();
-                    self.bar = self
-                        .bar
-                        .min(bars(length(project, track, self.pattern.id)) - 1);
+                    if self.track != Some(id) {
+                        self.track = Some(id);
+                        self.position = position;
+                        self.picks = Picks::default();
+                        self.bar = self
+                            .bar
+                            .min(bars(length(project, track, self.pattern.id)) - 1);
+                    }
                 }
             }
             Select::Block(id) => {
@@ -441,6 +441,23 @@ mod tests {
         let target = session.project().tracks()[2].target;
         assert_eq!(s.block(), Some(target));
         assert!(s.picks().is_empty());
+    }
+
+    /// C9: choosing the focused track again shows its instrument, once
+    /// another block was chosen, and keeps its picks and its bar.
+    #[test]
+    fn pattern_c9_the_focused_track_brings_its_instrument_back() {
+        let mut session = Session::new(Project::factory());
+        let track = session.project().tracks()[0].clone();
+        let bus = session.project().topology().bus;
+        assert!(session.select(Select::Pick(3, true)));
+        assert!(session.select(Select::Block(bus)));
+        assert_eq!(session.selection().track(), Some(track.seq));
+        assert!(session.select(Select::Track(track.seq)));
+        let s = session.selection();
+        assert_eq!(s.block(), Some(track.target));
+        assert!(s.picks().contains(3), "the picks stay");
+        assert!(!session.select(Select::Track(track.seq)), "no change");
     }
 
     /// C11: a removed pattern gives way to its neighbour in the bank, and
