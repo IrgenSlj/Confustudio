@@ -20,10 +20,11 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
 use crate::app::{Action, DOUBLE_TAP_MS};
+use crate::chassis::PAD;
 use crate::faces::{self, Live};
 use crate::pull;
 use crate::side;
-use crate::stage::{DEVICE, TOP};
+use crate::stage::{DEVICE, TABS, TOP};
 use crate::view::pressed;
 
 /// One product, as the bench shows it.
@@ -40,9 +41,8 @@ pub enum Product {
 
 /// The mixer's most channels.
 pub const CHANNELS: u8 = 4;
-/// How tall the set's tabs stand over the device, and their names' type, in
-/// points.
-const TALL: f32 = 27.6;
+/// The set's tabs' names: as large as the side tabs', and never smaller
+/// than this many window pixels while they fit.
 const NAME: f32 = 11.0;
 /// One mixer channel's width, in points.
 const CHANNEL: f32 = 131.88;
@@ -206,9 +206,9 @@ impl Set {
 }
 
 /// The set's bar: one stripe of tabs on the device's top edge, square and
-/// side by side with no gap, as tall as the side tabs are wide (up to the
-/// margin above the device), each as wide as the others and together as
-/// wide as the widest product, so they keep their size between products.
+/// side by side with no gap, as tall as the side tabs are wide, each as
+/// wide as the others and together as wide as the widest product, so they
+/// keep their size between products.
 /// Over a narrower device the row shows as wide as the device and
 /// scrolls under a sideways drag: then a tab acts on its release, so a
 /// drag never picks one. Each tab keeps its place over any product, the
@@ -235,7 +235,7 @@ pub fn bar(
         device.min.y = device.top().max(screen.top() + tall);
         tall
     } else {
-        (TALL * zoom).min((TOP - s.space_2) * point)
+        TABS * zoom
     };
     let wide = if setup {
         device.width()
@@ -266,20 +266,23 @@ pub fn bar(
     let mut kept = Rect::NOTHING;
     let mut next = None;
     let mut picked = None;
+    let view = Rect::from_min_size(
+        pos2(device.left(), device.top() - tall),
+        vec2(device.width(), tall),
+    );
+    // An area takes clicks over its whole size from its corner: it starts
+    // where the fingers' reach does, or it would hang down over the head.
+    let taken = reach(ui, view, look);
     egui::Area::new(id)
         .order(Order::Foreground)
-        .fixed_pos(pos2(device.left(), device.top() - tall))
+        .fixed_pos(taken.min)
         .constrain(false)
         .show(ui.ctx(), |ui| {
-            let view = Rect::from_min_size(
-                pos2(device.left(), device.top() - tall),
-                vec2(device.width(), tall),
-            );
-            ui.expand_to_include_rect(reach(view, look));
+            ui.expand_to_include_rect(taken);
             ui.set_clip_rect(Rect::from_x_y_ranges(device.x_range(), Rangef::EVERYTHING));
             let scrolls = spare > 0.0;
             if scrolls {
-                let drag = ui.interact(reach(view, look), id.with("drag"), Sense::drag());
+                let drag = ui.interact(taken, id.with("drag"), Sense::drag());
                 if let Some(pull) = pull::of(ui, &drag) {
                     if pull.began {
                         ui.data_mut(|d| d.insert_temp(drag.id, offset));
@@ -305,7 +308,7 @@ pub fn bar(
                 {
                     let armed = asking.deleting(id);
                     if armed.is_some() {
-                        kept = reach(end, look);
+                        kept = reach(ui, end, look);
                     }
                     if x.clicked() {
                         let now = ui.input(|i| i.time);
@@ -324,7 +327,7 @@ pub fn bar(
                     }
                 }
                 if asking == Asking::Add && tab.change.is_none() {
-                    kept = reach(rect, look);
+                    kept = reach(ui, rect, look);
                     for (product, at) in [Product::Gb1, Product::Pl1]
                         .into_iter()
                         .zip(drop(rect, look))
@@ -436,11 +439,20 @@ fn split(row: Rect, tabs: &[Tab]) -> impl Iterator<Item = Rect> {
     })
 }
 
-/// Where a tab at `rect` takes a finger: up past its top, as tall as the
-/// least touch target.
-fn reach(mut rect: Rect, (tokens, point): (&Tokens, f32)) -> Rect {
-    rect.min.y = rect.min.y.min(rect.max.y - tokens.sizes.touch_min * point);
-    rect
+/// Where a tab at `rect` takes a finger: as tall as the least touch
+/// target, up past its top to the screen's edge, then down over the
+/// device's padding, never on the wordmark and the speaker below it.
+fn reach(ui: &Ui, rect: Rect, (tokens, point): (&Tokens, f32)) -> Rect {
+    let screen = ui.ctx().content_rect().top();
+    let more = (tokens.sizes.touch_min * point - rect.height()).max(0.0);
+    let up = more.min((rect.top() - screen).max(0.0));
+    let pad = rect.height() * PAD[0] / TABS;
+    let down = if rect.top() >= screen {
+        (more - up).min(pad)
+    } else {
+        0.0
+    };
+    Rect::from_min_max(rect.min - vec2(0.0, up), rect.max + vec2(0.0, down))
 }
 
 /// Draws `tab` at `rect`: says whether it was pressed, on its release
@@ -455,7 +467,7 @@ fn show_tab(
     let (tokens, point) = look;
     let c = &tokens.colours;
     let r = ui.interact(
-        reach(rect, look),
+        reach(ui, rect, look),
         Id::unique(("set tab", &tab.name)),
         Sense::click(),
     );
@@ -478,7 +490,7 @@ fn show_tab(
     let deleting = tab.cross.and_then(|id| asking.deleting(id)).is_some();
     let cross = cross.map(|end| {
         let x = ui.interact(
-            reach(end, look),
+            reach(ui, end, look),
             Id::unique(("set cross", &tab.name)),
             Sense::click(),
         );
@@ -526,7 +538,7 @@ fn show_tab(
 /// `words` in `ink`, centred in `rect` and as large as a tab's name while
 /// they fit.
 fn label(painter: &Painter, rect: Rect, words: String, (ink, point): (Color32, f32)) {
-    let mut size = NAME * point;
+    let mut size = (NAME * point).max(side::NAME);
     let mut galley = painter.layout_job(side::name(words.clone(), size, ink));
     let fits = (rect.width() / galley.size().x).min(rect.height() / galley.size().y);
     if fits < 1.0 {

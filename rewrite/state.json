@@ -1,14 +1,10 @@
 {
   "milestone": "M5",
-  "tests": 1428,
+  "tests": 1429,
   "blocked": [
     {
       "row": "studio.home-screen",
       "question": "The Home Screen icon comes from the owner's next design round (decided 2026-12-22). Is it back?"
-    },
-    {
-      "row": "roll.scale-feeds-pads",
-      "question": "Scale and chord pads: which chord sets, voicings and progression tools should the pads offer from the song's key, and how should the roll's selector drive them? (When the ROLL slice starts.)"
     }
   ]
 }

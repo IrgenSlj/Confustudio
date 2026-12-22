@@ -243,7 +243,9 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
                 }
                 d.thumb(Phase::Cancel, from);
                 d.idle(400.0);
-                if !still(&shown, &turning(&d)) {
+                // A key under the finger may have changed what is there.
+                let now = turning(&d);
+                if now.len() != shown.len() || !still(&shown, &now) {
                     d = open(window, view, 1);
                 }
             }

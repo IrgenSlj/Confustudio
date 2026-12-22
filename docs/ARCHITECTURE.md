@@ -324,10 +324,12 @@ drawn from the design hand-off by the board painter in
   under `boards/`, the page fetches them when idle and hands each in
   through `ui_board`; native builds include them.
 - The set's bar above the device (`product::bar`) is one flat stripe
-  of tabs, as tall as the side tabs are wide: it chooses what the bench shows (view
-  state, never song data), adds decks and takes them away after asking. The modules, the rack, the set clock and the
-  loop from GB-1's takes to PL-1 are in [Products](PRODUCTS.md), with
-  the recipe every product follows.
+  of tabs, as tall as the side tabs are wide: it chooses what the bench
+  shows (view state, never song data), adds decks and takes them away
+  after asking. The device and its tabs rest centred with 8 pixels of
+  bench around them. The modules, the rack, the set clock and the loop
+  from GB-1's takes to PL-1 are in [Products](PRODUCTS.md), with the
+  recipe every product follows.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is our own hidden DOM

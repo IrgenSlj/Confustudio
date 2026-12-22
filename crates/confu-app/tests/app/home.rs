@@ -49,6 +49,20 @@ fn the_wordmark_switches_the_look() {
     assert!(!d.can_undo(), "a look is no edit");
 }
 
+/// The set's bar takes a finger past its tabs, but never on the head: in
+/// any window the wordmark's upper third is the wordmark's.
+#[test]
+fn the_sets_bar_keeps_off_the_wordmark() {
+    for (x, y) in [(1440.0, 900.0), (844.0, 390.0), (390.0, 844.0)] {
+        let mut d = Driver::sized(vec2(x, y));
+        d.frame(Vec::new());
+        let word = d.node(Text::Studio.name()).bounds().expect("its place");
+        let up = (word.y1 - word.y0) as f32 / 6.0 * d.scale();
+        d.tap_at(d.centre(Text::Studio.name()) - vec2(0.0, up));
+        assert_eq!(d.app.tokens().theme, STAGE, "{x} by {y}");
+    }
+}
+
 /// CONFU brings the device home: the dot display says a greeting, which
 /// a status reads out while it goes by. Stopped, the greetings come from
 /// one deck, each once a round in a shuffled order; playing, from

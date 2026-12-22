@@ -39,7 +39,7 @@ const CORNERS: CornerRadius = CornerRadius {
     se: 12,
 };
 /// A tab's name: 14 points, its letters this much of that apart.
-const NAME: f32 = 14.0;
+pub(crate) const NAME: f32 = 14.0;
 pub(crate) const TRACKING: f32 = 0.08;
 /// A greyed tab's name.
 const GREYED: f32 = 0.4;

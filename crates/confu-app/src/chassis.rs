@@ -10,7 +10,7 @@ use crate::pads;
 use crate::stage::DEVICE;
 
 /// The chassis padding: top, sides, bottom, one outer margin.
-const PAD: [f32; 3] = [28.0; 3];
+pub(crate) const PAD: [f32; 3] = [28.0; 3];
 /// The bands' heights but the middle's, which takes what is left.
 const HEAD: f32 = 92.0;
 const SCREEN: f32 = 381.0;

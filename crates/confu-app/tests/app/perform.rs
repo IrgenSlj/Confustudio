@@ -263,7 +263,8 @@ fn perform_stick_routes_pushes_a_synth_a_drum_and_a_mix_and_springs_back() {
     d.focus_track("Kick");
     d.frame(Vec::new());
     let rest = d.values();
-    d.fingers(&[(7, Phase::Down, at + vec2(0.0, reach))]);
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Move, at + vec2(0.0, reach))]);
     assert_eq!(d.pushes(), [("kick_tune", -0.25)]);
     d.fingers(&[(7, Phase::Move, at + vec2(2.0 * reach, 0.0))]);
     assert_eq!(d.pushes(), [("kick_decay", 0.5)]);

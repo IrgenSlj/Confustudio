@@ -31,16 +31,21 @@ a test setup and end in something to play at `/next`.
 
 The batches to the switch:
 
-4. **Movement and scenes:** the one modulation model (A5), then lanes,
-   LFOs and the scenes on it. A pattern holds notes, a step lock changes
-   one step, a lane or LFO moves a knob during a pattern, a scene is a
-   whole mix to hold or fade to. The stick is a source in it: routes on a
-   track, two-axis effects on a group or the master.
-5. **Recording:** one recorder (A3) for notes, chords, CAPTURE, knobs and
-   what the strip holds. In order: the record key's table and its test,
-   notes, then held effects as lanes.
-6. **MIDI:** devices, input, the MIDI track, clock, learn, expression.
-7. **Roll:** variation, note editing and the scale pads.
+4. **One modulation model:** close A5 in the engine: live playing equals
+   the render, and a recorded path plays back within its tolerance. Five
+   rows wait on it, and none of the proof needs a screen.
+5. **Roll, scales and chords:** the roll's view and note lengths, then the
+   song's key and scale in the roll and on the pads, then the chord key.
+6. **Movement and scenes:** the stick's effects on a group or the master,
+   the lane and LFO, then the scenes. A pattern holds notes, a step lock
+   changes one step, a lane or LFO moves a knob during a pattern, a scene is
+   a whole mix to hold or fade to. The owner designs the Automation screen;
+   its edits and undo come first.
+7. **Recording and MIDI in:** one recorder (A3) for notes, chords, CAPTURE,
+   knobs and what the strip holds. In order: the record key's table and its
+   test, notes, then held effects as lanes, then MIDI devices and input.
+   MIDI out, clock, learn, expression and the variation page follow the
+   switch (M10).
 8. **Groups and the screen:** groups, HOME, the fault light and the band
    party. The document edits behind groups exist. Looks come from the
    first version and the last design handover; a missing screen is drafted
