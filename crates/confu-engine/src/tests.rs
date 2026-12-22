@@ -923,3 +923,18 @@ fn pattern_b5_read_ahead_a_press_records_where_the_player_heard_it() {
     );
     assert_eq!(engine.record_target(0, heard(96_000 - 12_001)), None);
 }
+
+#[test]
+fn a_report_at_full_scale_exactly_is_a_clip_and_one_just_under_is_not() {
+    let mut engine = Engine::new(&confu_modules::MODULES, 48_000.0, 128);
+    let json = r#"{"modules": [{"slot": 0, "type": "confu.mixer"}], "cables": []}"#;
+    engine.load(&Patch::from_json(json, &confu_modules::MODULES).unwrap());
+    let mut clips = |peak: f32| {
+        engine.slot_mut(0).unwrap().channels[0].peak = peak;
+        let mut levels = status::Levels::default();
+        engine.take_levels(&mut levels);
+        levels.as_slice()[0].clips
+    };
+    assert_eq!(clips(1.0_f32.next_down()), 0);
+    assert_eq!(clips(1.0), 1);
+}

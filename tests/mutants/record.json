@@ -52,11 +52,13 @@
     "set_midi_input 6c6a539e3e9c0751",
     "set_param cbb40b144cefc7d5",
     "set_param_by_id d88ca67d5e921cef",
+    "set_prefader c79850d8f266cfb8",
     "set_repeat 3bc439ece9d1e552",
     "set_sleeping a97d8ebf8cb1061e",
     "set_step 77f3ddb4ff63b6ae",
     "slot_span d19ec68af443e131",
     "steady e90bdf842ec671f1",
+    "take_levels d5f1fa038f17b600",
     "take_trip fc1ba3b630e54302",
     "write_data 6f77970b4d6aea3e"
   ],
@@ -104,7 +106,7 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block adb10d12343154fb",
+    "process_block b968235480a74ab9",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs e532f705f5031ebc"
