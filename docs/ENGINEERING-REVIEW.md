@@ -32,7 +32,8 @@ a test setup and end in something to play at `/next`.
 The batches to the switch:
 
 3. **Fingers and clock**, in slices:
-   - **The clock:** time signature and track swing, one saved-shape change.
+   - **The clock:** time signature, and swing for the song, a group or a
+     track by what is selected; one saved-shape change.
    - **Settings that last:** the settings store (E4), then the metronome
      and the tape stop, which keep their settings in it.
    - **One finger system:** move the remaining egui drags (`bar`, `order`,
@@ -41,8 +42,11 @@ The batches to the switch:
 4. **Movement and scenes:** the one modulation model (A5), then lanes,
    LFOs and the scenes on it. A pattern holds notes, a step lock changes
    one step, a lane or LFO moves a knob during a pattern, a scene is a
-   whole mix to hold or fade to.
-5. **Recording:** one recorder (A3) for notes, chords, CAPTURE and knobs.
+   whole mix to hold or fade to. The stick is a source in it: routes on a
+   track, two-axis effects on a group or the master.
+5. **Recording:** one recorder (A3) for notes, chords, CAPTURE, knobs and
+   what the strip holds. In order: steps that keep hits as played, the
+   record key's table and its test, notes, then held effects as lanes.
 6. **MIDI:** devices, input, the MIDI track, clock, learn, expression.
 7. **Roll:** variation, note editing and the scale pads.
 8. **Groups and the screen:** groups, HOME, the fault light and the band

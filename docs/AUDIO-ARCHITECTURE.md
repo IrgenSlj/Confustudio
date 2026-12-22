@@ -40,8 +40,11 @@
 
 **A3 Record what was heard.** Recording taps the event stream after repeat
 and arpeggiator; sequencer playback carries `dont_record`, so overdubs never
-double. At punch-out the session writes notes or steps as one undo step,
-quantized per the owner setting. An always-on ring of the last 4096 events
+double. The session writes notes as they are played, so the next loop
+sounds them, and a take is one undo step. Pads are quantized per the
+owner setting; notes a repeat or arpeggio made keep their own time. Those
+are already on the engine clock, so only presses are moved earlier by the
+program latency. An always-on ring of the last 4096 events
 lets CAPTURE keep what was played before record. Audio is recorded from B4
 taps.
 - Check: pads with repeat while recording → document notes equal the events
