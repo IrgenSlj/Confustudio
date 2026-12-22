@@ -111,7 +111,7 @@ pub const COMMANDS: &[Spec] = &[
             field(
                 "scale",
                 Type::Nullable(&Type::Def(&SCALE_DEF)),
-                "The key and scale; `null` follows the first melodic track.",
+                "The key and scale; `null` is chromatic on C.",
             ),
         ],
     ),

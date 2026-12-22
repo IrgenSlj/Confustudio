@@ -111,8 +111,8 @@ the device is a row of tabs: one brings up PL-1 or MX-1, **+** adds a
 deck and **×** takes one away after asking, up to
 four GB-1s and PL-1s, each on a channel of MX-1. Two views:
 - **Console.** One device fills the screen. Built.
-- **Setup.** The whole set side by side; the first zoom shows one console
-  with its neighbours half in view, and the bar scrolls between them. Next.
+- **Decks.** The whole set side by side; the first zoom shows a console as
+  large as it is alone, and a swipe goes along the row. Built.
 
 ![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks](./docs/images/set-ups.webp)
 

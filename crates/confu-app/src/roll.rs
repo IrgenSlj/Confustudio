@@ -16,7 +16,7 @@
 //! together are one undo step.
 
 use confu_session::{Select, Session};
-use confu_song::{BlockId, Command, PatternId, Scale, Step, Steps, Track, TrackKind};
+use confu_song::{BlockId, Command, PatternId, Scale, Shape, Step, Steps, Track, TrackKind};
 use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
 use crate::app::Action;
@@ -441,7 +441,8 @@ impl State {
             piano: self.octave() * 12 - root,
             shown: rows,
             scale: focus.scale,
-            lit: cx.modes.lit(focus.scale).is_some(),
+            // On every note the rows tell the white keys from the black.
+            lit: focus.scale.shape != Shape::Chromatic && cx.modes.lit(focus.scale).is_some(),
             folded,
         });
     }

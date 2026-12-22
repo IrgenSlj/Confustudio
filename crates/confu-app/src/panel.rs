@@ -14,7 +14,7 @@ use confu_song::{Block, BlockId, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Rgba, Tokens};
 use confu_widgets::vector::Icon;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
@@ -259,7 +259,7 @@ pub fn show(
                     node(ui, rect, region, (role, region))
                 };
                 ui.set_min_size(rect.size());
-                body(ui, rect, cx.tokens);
+                body(ui, rect, bench.body, cx.tokens);
                 let title = match side {
                     Side::Instrument => chains::track(cx.session),
                     Side::Effects => views.effects.title(cx.session),
@@ -292,11 +292,11 @@ pub fn show(
 }
 
 /// The enclosure: the body's face with its shadow and four screws.
-fn body(ui: &Ui, rect: Rect, tokens: &Tokens) {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+fn body(ui: &Ui, rect: Rect, fill: Rgba, tokens: &Tokens) {
+    let s = &tokens.sizes;
     let painter = ui.painter();
     let corners = CornerRadius::same(round(s.radius_edge));
-    paint::rounded_box(painter, rect, corners, c.body, &tokens.shadows.device);
+    paint::rounded_box(painter, rect, corners, fill, &tokens.shadows.device);
     let inset = s.space_3;
     let corners = [
         rect.left_top() + vec2(inset, inset),
@@ -305,7 +305,7 @@ fn body(ui: &Ui, rect: Rect, tokens: &Tokens) {
         rect.right_bottom() + vec2(-inset, -inset),
     ];
     for (n, at) in corners.into_iter().enumerate() {
-        paint::screw(painter, at, n as f32 * 0.7, tokens);
+        paint::screw(painter, at, n as f32 * 0.7, fill, tokens);
     }
 }
 

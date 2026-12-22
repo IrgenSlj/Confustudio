@@ -368,13 +368,13 @@ fn grow(rect: Rect, radius: CornerRadius, spread: f32) -> (Rect, CornerRadius) {
 const SCREW: f32 = 12.0;
 const SLOT: Vec2 = vec2(7.0, 2.0);
 
-/// A screw at `centre`, its slot cross turned `angle` degrees: the body
+/// A screw at `centre`, its slot cross turned `angle` degrees: `body`'s
 /// colour lit by the sheen from the upper left, set into the body.
-pub fn screw(painter: &Painter, centre: Pos2, angle: f32, tokens: &Tokens) {
+pub fn screw(painter: &Painter, centre: Pos2, angle: f32, body: Rgba, tokens: &Tokens) {
     let c = &tokens.colours;
     let rect = Rect::from_center_size(centre, Vec2::splat(SCREW));
     let round = CornerRadius::same(crate::style::round(SCREW / 2.0));
-    rounded_box(painter, rect, round, c.body, &tokens.shadows.screw);
+    rounded_box(painter, rect, round, body, &tokens.shadows.screw);
     let sheen = c.sheen;
     // radial-gradient(circle at 38% 32%, sheen, transparent 55%): its
     // farthest corner sets the size.

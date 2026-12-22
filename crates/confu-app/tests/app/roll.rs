@@ -3,7 +3,6 @@
 
 use super::*;
 use confu_sdk::Signature;
-use confu_song::{Scale, Shape};
 
 fn rect(d: &Driver, label: &str) -> Rect {
     let b = d.node(label).bounds().expect("bounds");
@@ -17,7 +16,7 @@ fn rect(d: &Driver, label: &str) -> Rect {
 /// The factory song with `steps` alone on a melodic track of `length`
 /// steps, its roll on show.
 fn roll(length: u32, steps: &[(usize, Step)], signature: Signature) -> Driver {
-    let mut session = Session::new(Project::legacy_factory());
+    let mut session = Session::new(in_a_minor(Project::legacy_factory()));
     let selection = session.selection();
     let track = session.project().tracks().iter();
     let mut track = track.filter(|t| matches!(t.kind, TrackKind::Melodic { .. }));
@@ -359,11 +358,7 @@ fn glowing(d: &Driver) -> Vec<String> {
 fn roll_scale_dials_set_the_song_and_every_melodic_tracks_pads_follow() {
     let mut d = common(&[(0, Step::on_note(0.8, 0))]);
     let before = scale(&d);
-    assert_eq!(
-        (before.key, before.shape),
-        (9, Shape::Minor),
-        "the bass's own"
-    );
+    assert_eq!((before.key, before.shape), (9, Shape::Minor), "the song's");
     // A push and a drag up turns the key two notes on, in one step.
     d.drag_by(Text::SongKey.name(), vec2(0.0, -28.0 * d.scale()));
     d.frame(Vec::new());
@@ -542,15 +537,15 @@ fn roll_scale_folds_the_pads_and_a_hold_puts_it_out() {
             .filter(|n| n.ends_with(|c: char| c.is_ascii_digit()))
             .collect()
     };
-    assert_eq!(glowing(&d).len(), 10, "ten of sixteen semitones");
+    assert_eq!(glowing(&d).len(), 9, "nine of sixteen semitones");
     d.tap(Text::FoldRows.name());
     d.frame(Vec::new());
-    // Sixteen notes of A minor from A1 at the bottom left, two octaves up.
+    // Sixteen notes of A minor from C3 at the bottom left, two octaves up.
     let mut all = keys(&d);
     all.sort();
-    let mut minor: Vec<String> = ["A1", "B1", "C2", "D2", "E2", "F2", "G2", "A2", "B2"]
+    let mut minor: Vec<String> = ["C3", "D3", "E3", "F3", "G3", "A3", "B3"]
         .into_iter()
-        .chain(["C3", "D3", "E3", "F3", "G3", "A3", "B3"])
+        .chain(["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5", "D5"])
         .map(str::to_owned)
         .collect();
     minor.sort();
@@ -564,7 +559,7 @@ fn roll_scale_folds_the_pads_and_a_hold_puts_it_out() {
     d.frame(Vec::new());
     d.up(fold);
     assert_eq!(d.said(), Some(Text::ScaleOffSaid.name().to_owned()));
-    assert!(keys(&d).contains(&"A#1".to_owned()));
+    assert!(keys(&d).contains(&"A#3".to_owned()));
     // A tap turns it on, the next folds, the next unfolds.
     for folded in [false, true, false] {
         d.tap(Text::FoldRows.name());

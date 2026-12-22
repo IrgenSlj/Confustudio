@@ -172,7 +172,8 @@ impl App {
                     let mut stage = self.stage;
                     let pan = vec2(pan.x, pan.y);
                     let was = pos2(about.x, about.y) - pan;
-                    stage.zoom_at(stage.zoom() * zoom, was, self.window);
+                    let spare = self.scroll.spare(now_ms / 1000.0);
+                    stage.pinch(zoom, spare, was, self.window);
                     stage.pan_by(pan, self.window);
                     changed |= self.view(stage);
                 }
@@ -205,8 +206,10 @@ impl App {
     /// Brings the page's `events` to points at the scale of the frame they
     /// landed on, and takes the wheel turns that move the device: with
     /// Ctrl or the command key they zoom it about the pointer, and
-    /// zoomed in, plain ones pan it.
-    pub(super) fn land(&mut self, events: &mut Vec<Event>) {
+    /// zoomed in, plain ones pan it. Zoomed in on several consoles, a
+    /// sideways swipe goes along them from its first move to its last,
+    /// whatever control passes under the pointer.
+    pub(super) fn land(&mut self, events: &mut Vec<Event>, now_s: f64) {
         let (s, window) = (self.scale, self.window);
         let mut stage = self.stage;
         events.retain_mut(|event| {
@@ -230,8 +233,12 @@ impl App {
                             MouseWheelUnit::Page => window.y,
                         };
                     if modifiers.ctrl || modifiers.command || modifiers.mac_cmd {
-                        let zoom = stage.zoom() * (px.y * WHEEL_ZOOM).exp();
-                        stage.zoom_at(zoom, self.pointer, window);
+                        let by = (px.y * WHEEL_ZOOM).exp();
+                        stage.pinch(by, self.scroll.spare(now_s), self.pointer, window);
+                        return false;
+                    }
+                    if stage.is_setup() && stage.zoom() > 1.0 && self.scroll.along(px, now_s) {
+                        stage.pan_by(px, window);
                         return false;
                     }
                     // The views take it in the page's pixels, whatever the

@@ -455,7 +455,7 @@ fn studio_views_scroll_live_faces_at_the_same_scale() {
     d.frame(Vec::new());
     d.tap("MIXER");
     d.frame(Vec::new());
-    d.tap("Setup");
+    d.tap("Decks");
     d.frame(Vec::new());
     assert!(d.shows("Console") && d.shows(Text::Play.name()));
     assert!(d.shows("Channel 1 fader") && d.shows("Jog weight"));
@@ -492,7 +492,7 @@ fn studio_views_scroll_live_faces_at_the_same_scale() {
     assert!(d.shows("Jog weight") && d.shows("Channel 1 fader"));
     d.tap("Console");
     d.frame(Vec::new());
-    assert!(d.shows("Setup") && d.shows("Channel 1 fader"));
+    assert!(d.shows("Decks") && d.shows("Channel 1 fader"));
     assert!(!d.shows("Jog weight"));
 }
 
@@ -505,7 +505,7 @@ fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
     d.tap("+ GROOVER");
     d.frame(Vec::new());
     assert!(d.on("GROOVER B"));
-    d.tap("Setup");
+    d.tap("Decks");
     d.frame(Vec::new());
 
     let play_on_third = d.centre(Text::Play.name());
@@ -526,7 +526,7 @@ fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
 /// goes back to the one that was on show.
 #[test]
 fn the_switch_key_expands_to_two_consoles_and_back() {
-    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    let mut d = Driver::sized(vec2(1800.0, 900.0));
     d.frame(Vec::new());
     d.tap("Add a deck");
     d.frame(Vec::new());
@@ -544,8 +544,9 @@ fn the_switch_key_expands_to_two_consoles_and_back() {
     d.frame(Vec::new());
     assert_eq!(jogs(&d), 2, "both players");
     assert!(d.on("PLAYER 1 + 2") && !d.shows(pair) && !d.shows("Switch to PLAYER 1"));
-    assert!(!d.shows("Channel 1 fader") && d.scale() < one);
-    assert!(d.shows("Setup"), "one kind of console still");
+    // Here both fit as large as one alone.
+    assert!(!d.shows("Channel 1 fader") && (d.scale() - one).abs() < 1e-4);
+    assert!(d.shows("Decks"), "one kind of console still");
     d.tap(back);
     d.frame(Vec::new());
     assert_eq!((jogs(&d), d.scale()), (1, one));
@@ -565,6 +566,31 @@ fn the_switch_key_expands_to_two_consoles_and_back() {
     d.tap("Confirm delete: PLAYER 2");
     d.frame(Vec::new());
     assert!(d.scale() == one && !d.shows(pair));
+}
+
+/// Two side by side leave no bench beside them for DECKS and ZOOM IN: they
+/// keep a band for them below, as one alone in a narrow window does.
+#[test]
+fn the_zoom_keys_cover_no_key_of_a_pair() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PLAYER");
+    d.frame(Vec::new());
+    d.tap(Text::ShowPair.name());
+    d.frame(Vec::new());
+    let edges = |d: &Driver, name: &str| {
+        let all = d
+            .nodes
+            .iter()
+            .filter(|(_, n)| d.name(n).as_deref() == Some(name));
+        let all = all.map(|(_, n)| n.bounds().expect("drawn"));
+        all.map(|b| (b.y0 as f32, b.y1 as f32))
+            .fold((f32::MAX, 0.0_f32), |a, b| (a.0.min(b.0), a.1.max(b.1)))
+    };
+    let (keys, cues) = (edges(&d, Text::ZoomIn.name()), edges(&d, "Hot cue H"));
+    assert!(keys.0 >= cues.1, "{keys:?} over {cues:?}");
 }
 
 /// From two groovers straight to two players, which stand closer: the
@@ -592,4 +618,193 @@ fn one_pair_after_another_fits_the_bench() {
     d.frame(Vec::new());
     assert!(d.on("PLAYER 1 + 2"));
     assert_eq!(d.scale(), players);
+}
+
+/// At the size a console has alone, several scroll along the row and never
+/// up and down, however the wheel or the fingers stray: a swipe keeps to
+/// the row over any control, and fingers that scroll hold the size. One
+/// zoom further in, they go both ways. The tapes are as large as over one
+/// console all along.
+#[test]
+fn the_decks_view_scrolls_along_the_row_and_never_up_and_down() {
+    let mut d = Driver::sized(vec2(490.0, 899.0));
+    d.frame(Vec::new());
+    let tape = |d: &Driver| {
+        let b = d.node("MIXER").bounds().expect("a tape");
+        (b.x1 - b.x0) as f32 * d.scale()
+    };
+    let (alone, paper) = (d.scale(), tape(&d));
+    d.tap("Decks");
+    d.frame(Vec::new());
+    assert!(d.scale() < alone);
+    assert!((tape(&d) - paper).abs() < 0.5, "{} not {paper}", tape(&d));
+    d.tap(Text::ZoomIn.name());
+    d.frame(Vec::new());
+    let held = |d: &Driver| (d.scale() - alone).abs() < 1e-4;
+    assert!(held(&d), "as large as alone");
+    assert!((tape(&d) - paper).abs() < 0.5, "{} not {paper}", tape(&d));
+
+    let play = |d: &Driver| d.centre(Text::Play.name());
+    let rest = play(&d);
+    let sound = d.app.session().project().clone();
+    // Over a knob, setting out sideways and ending in a slant.
+    let knob = d.centre("Tempo");
+    for by in [vec2(-20.0, 3.0), vec2(-9.0, -8.0), vec2(-2.0, -7.0)] {
+        d.wheel(knob, by);
+    }
+    d.frame(Vec::new());
+    let near = |at: Pos2, to: Pos2| (at - to).length() < 0.5;
+    assert!(near(play(&d), rest - vec2(31.0, 0.0)), "{:?}", play(&d));
+    assert_eq!(*d.app.session().project(), sound, "no knob turned");
+
+    // Two fingers on the bench under the console, never quite level.
+    let (a, b) = (pos2(60.0, 880.0), pos2(200.0, 880.0));
+    d.fingers(&[(1, Phase::Down, a), (2, Phase::Down, b)]);
+    for (x, stray) in [(8.0, 3.0), (20.0, -4.0), (31.0, 5.0)] {
+        d.fingers(&[
+            (1, Phase::Move, a + vec2(x, stray)),
+            (2, Phase::Move, b + vec2(x + stray, -9.0)),
+        ]);
+    }
+    d.fingers(&[(1, Phase::Up, a), (2, Phase::Up, b)]);
+    d.frame(Vec::new());
+    assert!(held(&d), "the fingers hold the size");
+    assert!((play(&d).y - rest.y).abs() < 0.01, "{:?}", play(&d));
+    assert!((play(&d).x - rest.x).abs() < 5.0, "and take the row along");
+
+    d.tap(Text::ZoomIn.name());
+    d.frame(Vec::new());
+    assert!(d.scale() > alone * 1.2);
+    let close = play(&d);
+    d.idle(300.0);
+    d.wheel(pos2(2.0, 2.0), vec2(10.0, -30.0));
+    d.frame(Vec::new());
+    assert!(near(play(&d), close + vec2(10.0, -30.0)), "both ways");
+}
+
+/// Two of a kind side by side wear two bodies, the groovebox drawn once and
+/// repeated among them.
+#[test]
+fn two_of_a_kind_side_by_side_wear_two_bodies() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    for kind in ["+ GROOVER", "+ PLAYER"] {
+        d.tap("Add a deck");
+        d.frame(Vec::new());
+        d.tap(kind);
+        d.frame(Vec::new());
+    }
+    // Where the second body's colour is painted, across, in pixels.
+    let second = Color32::from_rgb(0xf7, 0xe0, 0xb5);
+    let across = |d: &Driver| {
+        let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
+            _ => None,
+        });
+        let drawn = meshes.flatten().filter(|v| v.color == second);
+        let scale = d.scale();
+        drawn.fold(egui::Rangef::NOTHING, |r, v| {
+            let x = v.pos.x * scale;
+            egui::Rangef::new(r.min.min(x), r.max.max(x))
+        })
+    };
+    for kind in ["PLAYER 2", "GROOVER B"] {
+        if !d.on(kind) {
+            d.tap(kind);
+            d.frame(Vec::new());
+        }
+        assert!(across(&d).contains(700.0), "{kind} alone");
+        d.tap(Text::ShowPair.name());
+        d.frame(Vec::new());
+        let right = across(&d);
+        assert!(
+            right.min > 690.0 && right.span() > 500.0,
+            "{kind}: {right:?}"
+        );
+        d.tap(Text::Minimize.name());
+        d.frame(Vec::new());
+    }
+}
+
+/// Two of each deck take no tape from its place: not a switch to another
+/// console, nor to the other of a kind, nor two side by side.
+#[test]
+fn no_tape_moves_when_another_console_shows() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    for kind in ["+ GROOVER", "+ PLAYER"] {
+        d.tap("Add a deck");
+        d.frame(Vec::new());
+        d.tap(kind);
+        d.frame(Vec::new());
+    }
+    // Where each tape's grip is, by its kind.
+    let grips = |d: &Driver| {
+        ["GROOVER", "PLAYER", "MIXER"].map(|kind| {
+            let grip = Text::MoveTape.with(kind);
+            let names = d.nodes.iter().filter_map(|(_, n)| d.name(n));
+            let name = names.into_iter().find(|n| n.starts_with(&grip));
+            d.centre(&name.expect("its grip"))
+        })
+    };
+    let stay = |d: &Driver, at: [Pos2; 3], says: &str| {
+        for (was, now) in at.into_iter().zip(grips(d)) {
+            assert!((now - was).length() < 0.5, "{says}: {was} to {now}");
+        }
+    };
+    let at = grips(&d);
+    for to in [
+        "Switch to PLAYER 1",
+        "MIXER",
+        "GROOVER B",
+        "Switch to GROOVER A",
+    ] {
+        d.tap(to);
+        d.frame(Vec::new());
+        stay(&d, at, to);
+    }
+    d.tap(Text::ShowPair.name());
+    d.frame(Vec::new());
+    stay(&d, at, "two side by side");
+}
+
+/// On a phone the row is wider than the console: it is cropped at both
+/// sides, slides under a finger on a tape and holds there whichever console
+/// shows; the keyboard brings a tape into it.
+#[test]
+fn a_row_of_tapes_wider_than_the_console_slides_and_stays() {
+    let mut d = Driver::sized(vec2(390.0, 844.0));
+    d.frame(Vec::new());
+    let grip = Text::MoveTape.with("GROOVER");
+    let place = |d: &Driver| d.centre("PLAYER").x;
+    let ends = |d: &Driver| {
+        let end = |name: &str| d.node(name).bounds().expect("drawn");
+        let (left, right) = (end(&grip).x0 as f32, end("Add a deck").x1 as f32);
+        (left * d.scale(), right * d.scale())
+    };
+    let (left, right) = ends(&d);
+    assert!((left + right - d.window.x).abs() < 1.0, "{left} to {right}");
+    assert!(left < 0.0 && right > d.window.x, "{left} to {right}");
+
+    let (was, on) = (place(&d), d.centre("PLAYER"));
+    d.fingers(&[(1, Phase::Down, on)]);
+    for k in 1..=4 {
+        d.fingers(&[(1, Phase::Move, on - vec2(6.0 * k as f32, 0.0))]);
+    }
+    d.fingers(&[(1, Phase::Up, on - vec2(24.0, 0.0))]);
+    d.frame(Vec::new());
+    assert!(!d.on("PLAYER"), "a slide is no tap");
+    let slid = place(&d);
+    assert!((slid - was + 24.0).abs() < 1.0, "{was} to {slid}");
+    for console in ["PLAYER", "MIXER"] {
+        d.tap(console);
+        d.frame(Vec::new());
+        assert!(d.on(console));
+        assert!((place(&d) - slid).abs() < 0.5, "{console} moved the row");
+    }
+    d.focus_on(&grip);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    let (left, right) = ends(&d);
+    assert!(left > 0.0, "in whole: {left} to {right}");
 }

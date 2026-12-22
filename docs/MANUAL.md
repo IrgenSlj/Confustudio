@@ -112,8 +112,9 @@ From top to bottom:
 - **The main area** changes with the tabs **SEQ**, **ROLL**, **MIXER**,
   **AUTOMATION** and **PROJECT** on the device's right edge, under them
   the red **FX** key.
-- **The track keys**, along the bottom: one per track, and at the right end
-  the black **MST**, the master. Tap it to take the whole mix in hand; tap
+- **The track keys**, along the bottom: one per track, the one in hand in
+  its track's colour with a white light, and at the right end the black
+  **MST**, the master. Tap it to take the whole mix in hand; tap
   it again to show or hide the returns.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
@@ -245,8 +246,9 @@ the knobs under the screen edit its step:
   after; in Chromatic they move the keys an octave, two at most either way.
   **Hold** keeps played notes sounding until it goes off, or until you
   pick another track. **Chromatic** turns a melodic track's pads into keys
-  a semitone apart, the track's root bottom left: keys on the track's
-  scale glow, the key note brightest, with a dot. Hold a key and rock it up
+  a semitone apart, C3 bottom left. Every key glows until the song has a
+  [scale](#the-piano-roll), then only the keys on it; the key note is the
+  brightest. Hold a key and rock it up
   and down to bend the note, a tone at most either way, for a vibrato;
   slide sideways to play it softer or harder. **Chords** makes each key
   play a [chord](#chords); push and drag the key to pick which. **Accent** and **Vel 90** set how new steps and played
@@ -374,9 +376,9 @@ keyboard. **VELO** makes the stems' lane twice as tall, and small again. A
 tapped note shows its values in the bar above, in place of the length. Tap a
 note's name on the left to hear it before you place it.
 
-A song has one key and one scale, for every melodic track. Push and drag
-**KEY** and **SCALE** in the bar over the pads and the roll to choose them:
-major, minor and the other modes, harmonic and melodic minor, two
+A song has one key and one scale, for every melodic track. It starts
+chromatic: every note is on it. Push and drag **KEY** and **SCALE** in the
+bar over the pads and the roll to choose others: major, minor and the other modes, harmonic and melodic minor, two
 pentatonics or blues. Their notes light up in the roll, on the piano and on
 the pads in Chromatic, the key note the brightest. **FOLD** shows only the
 scale's notes: the roll's rows grow taller and keep any other note the

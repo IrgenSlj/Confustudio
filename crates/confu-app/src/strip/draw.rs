@@ -22,6 +22,7 @@ use super::{Key as Place, Rail, Strip, pinned};
 use crate::app::Action;
 use crate::chains;
 use crate::keys;
+use crate::look;
 use crate::seq::light;
 use crate::view::{self, Asks};
 use crate::wheel;
@@ -302,11 +303,14 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
     let (tokens, icons) = look;
     let c = &tokens.colours;
     let [_, led] = light(face.track, c);
-    // The pads' own material, alike on every key: the current one is
-    // pressed in, the others stand raised. A muted key keeps its body and
-    // shadow; its light goes out and its legend fades.
+    let own = led;
+    // The pads' own material, raised; the current key is pressed in and
+    // turned about: its body in the track's colour, its light white. A
+    // muted key keeps its body and shadow; its light goes out and its
+    // legend fades.
     let fade = if face.off { OFF } else { 1.0 };
-    let (fill, ink) = (c.pad, colour(c.pad_ink).gamma_multiply(fade));
+    let (fill, ink, led) = material(led, face.current, tokens);
+    let ink = colour(ink).gamma_multiply(fade);
     let raised = &tokens.shadows.raise;
     let stands = if face.current {
         &tokens.shadows.press
@@ -320,7 +324,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
     }
     paint::rounded_box(painter, rect, KEY, fill, &shadow);
     if face.lifted {
-        let ring = Stroke::new(RING, colour(led));
+        let ring = Stroke::new(RING, colour(own));
         painter.rect_stroke(rect, KEY, ring, StrokeKind::Outside);
     }
     if focused {
@@ -358,6 +362,18 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         vec2(KIND, KIND),
     );
     icon.paint(painter, kind, ink);
+}
+
+/// A key's body, legend and light, for a track or a return lit in `led`:
+/// in hand, the two colours change places.
+pub(super) fn material(led: Rgba, current: bool, tokens: &Tokens) -> (Rgba, Rgba, Rgba) {
+    let c = &tokens.colours;
+    if current {
+        let ink = tokens.palette[look::ink(&tokens.palette, led)];
+        (led, ink, c.milk_50)
+    } else {
+        (c.pad, c.pad_ink, led)
+    }
 }
 
 /// Paints the keys in `view`, with room for a ring round them.
@@ -488,5 +504,21 @@ mod tests {
             !inks.is_empty() && inks.iter().all(|&a| a < 255),
             "{inks:?}"
         );
+    }
+
+    /// The key in hand turns its colours about: its body wears the track's,
+    /// its light goes white, and its legend still reads.
+    #[test]
+    fn the_key_in_hand_swaps_its_body_and_its_light() {
+        for theme in ["studio", "stage"] {
+            let tokens = Tokens::built_in(theme).expect("a built-in theme");
+            let c = &tokens.colours;
+            for led in [c.track_drums_led, c.track_bass_led, c.track_lead_led, c.led] {
+                assert_eq!(material(led, false, &tokens), (c.pad, c.pad_ink, led));
+                let (body, ink, light) = material(led, true, &tokens);
+                assert_eq!((body, light), (led, c.milk_50));
+                assert!(ink.contrast(body) >= 4.5, "{theme}: {led:?}");
+            }
+        }
     }
 }

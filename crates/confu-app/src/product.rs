@@ -96,6 +96,8 @@ pub struct Deck {
     /// Its own place for its controls' states while it stays in the set,
     /// below [`DECKS`].
     pub id: u8,
+    /// Its colours, its own among its kind: see [`crate::look::body`].
+    pub skin: u8,
 }
 
 /// The devices of a set: up to [`DECKS`] decks in channel order, MX-1
@@ -130,7 +132,11 @@ pub enum Change {
 impl Default for Set {
     /// GB-1 on the first channel and PL-1 on the second, GB-1 shown.
     fn default() -> Self {
-        let deck = |product, id| Deck { product, id };
+        let deck = |product, id| Deck {
+            product,
+            id,
+            skin: 0,
+        };
         let free = deck(Product::Gb1, 0);
         Self {
             decks: [deck(Product::Gb1, 0), deck(Product::Pl1, 1), free, free],
@@ -177,6 +183,17 @@ impl Set {
         }
     }
 
+    /// The skin of the console in tab `at`: the mixer has the first.
+    pub(crate) fn skin_at(&self, at: u8) -> u8 {
+        (self.decks().get(usize::from(at))).map_or(0, |deck| deck.skin)
+    }
+
+    /// The number of the player whose controls stand in `slot`, from 1.
+    pub(crate) fn number_of(&self, slot: usize) -> usize {
+        let players = self.decks().iter().filter(|d| d.product == Product::Pl1);
+        1 + players.take_while(|d| usize::from(d.id) != slot).count()
+    }
+
     /// The tapes on the bar in order: each kind the set has, and the tab
     /// its tape brings up, the one on the bench or the last that was.
     pub(crate) fn tapes(&self) -> Vec<(Kind, u8)> {
@@ -200,9 +217,30 @@ impl Set {
     /// What the tape of the kind on the bench says while two of it show:
     /// GROOVER A + B.
     pub(crate) fn pair_name(&self) -> Option<String> {
-        let [first, second] = self.pair()?.map(|at| self.name_at(at as u8));
-        let (_, second) = second.rsplit_once(' ')?;
-        Some(format!("{first} + {second}"))
+        let [first, second] = self.pair()?;
+        Some(self.joined(first as u8, second as u8))
+    }
+
+    /// The names of the decks of a kind in tabs `first` and `second` as one.
+    fn joined(&self, first: u8, second: u8) -> String {
+        let (first, second) = (self.name_at(first), self.name_at(second));
+        let second = second.rsplit(' ').next().unwrap_or_default();
+        format!("{first} + {second}")
+    }
+
+    /// Every name the tape of `kind` can say: each of its consoles', and
+    /// each two's that can stand side by side.
+    fn names_of(&self, kind: Kind) -> Vec<String> {
+        if kind == Kind::Mixer {
+            return vec![self.mixer().name().to_owned()];
+        }
+        let of = |&at: &u8| Kind::of(self.decks[usize::from(at)].product) == kind;
+        let own: Vec<u8> = (0..self.len).filter(of).collect();
+        let pairs = own.windows(2).map(|two| self.joined(two[0], two[1]));
+        own.iter()
+            .map(|&at| self.name_at(at))
+            .chain(pairs)
+            .collect()
     }
 
     /// The decks of the kind on the bench, in the bar's order, and where
@@ -272,6 +310,7 @@ impl Set {
             Some(Deck {
                 product: Product::Pl1,
                 id,
+                ..
             }) => Some(usize::from(*id)),
             Some(_) => None,
             None => Some(usize::from(DECKS + self.len - 1)),
@@ -284,9 +323,13 @@ impl Set {
         match change {
             Change::Show(at) => self.on = at.min(self.len),
             Change::Add(product) if self.len < DECKS && product != self.mixer() => {
-                let taken = |id| self.decks().iter().any(|d| d.id == id);
-                let id = (0..DECKS).find(|&id| !taken(id)).unwrap_or(0);
-                self.decks[usize::from(self.len)] = Deck { product, id };
+                let free = |taken: &dyn Fn(&Deck, u8) -> bool| {
+                    let any = |n| self.decks().iter().any(|d| taken(d, n));
+                    (0..DECKS).find(|&n| !any(n)).unwrap_or(0)
+                };
+                let id = free(&|deck, id| deck.id == id);
+                let skin = free(&|deck, skin| deck.product == product && deck.skin == skin);
+                self.decks[usize::from(self.len)] = Deck { product, id, skin };
                 self.on = self.len;
                 self.len += 1;
             }
@@ -314,7 +357,7 @@ impl Set {
             }
             _ => {}
         }
-        if let Some(&Deck { product, id }) = self.decks().get(usize::from(self.on)) {
+        if let Some(&Deck { product, id, .. }) = self.decks().get(usize::from(self.on)) {
             self.last[Kind::of(product) as usize] = id;
         }
         *self != before
@@ -650,5 +693,25 @@ mod tests {
                 .windows(2)
                 .all(|w| w[0] != w[1])
         );
+    }
+
+    /// A deck added wears the first skin none of its kind has, and keeps it
+    /// while it stays, whatever leaves.
+    #[test]
+    fn each_deck_added_wears_a_skin_of_its_own_among_its_kind() {
+        let mut set = Set::default();
+        let skins = |set: &Set, kind| -> Vec<u8> {
+            let of = set.decks().iter().filter(|d| d.product == kind);
+            of.map(|d| d.skin).collect()
+        };
+        set.change(Change::Add(Product::Gb1));
+        set.change(Change::Add(Product::Pl1));
+        assert_eq!(skins(&set, Product::Gb1), [0, 1]);
+        assert_eq!(skins(&set, Product::Pl1), [0, 1]);
+        assert_eq!(set.skin_at(4), 0, "the mixer");
+        set.change(Change::Remove(0));
+        assert_eq!(skins(&set, Product::Gb1), [1], "it stays as it was");
+        set.change(Change::Add(Product::Gb1));
+        assert_eq!(skins(&set, Product::Gb1), [1, 0]);
     }
 }

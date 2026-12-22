@@ -17,8 +17,7 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::epaint::{CornerRadius, StrokeKind, TextShape};
 use egui::{
-    Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2,
-    vec2,
+    Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 
 use crate::app::Action;
@@ -63,15 +62,14 @@ const PLATE: f32 = 34.5;
 const WELL: f32 = 4.0;
 const KEY_INSET: Vec2 = vec2(1.75, 1.75);
 const EXPAND_GAP: f32 = 0.5;
-/// Their legends' sizes, and the gaps before the first deck and the next.
-const NAMES: f32 = 16.0;
-const NAMES_GAP: [f32; 2] = [18.5, 14.0];
-const MODES: f32 = 9.0;
-const MODES_GAP: f32 = 7.0;
-/// How strong the kind's name is, and a word that is off; a lit one's glow
-/// and how far it spreads.
-const KIND: f32 = 0.5;
-const OFF: f32 = 0.2;
+/// The part of a key's length its lit word has, the part of that a word
+/// fills, and the largest type for the key's width.
+const ON: f32 = 0.7;
+const FILL: f32 = 0.84;
+const TALLEST: f32 = 0.96;
+/// How strong a word that is off is; a lit one's glow and how far it
+/// spreads.
+const DIM: f32 = 0.45;
 const GLOW: f32 = 0.09;
 const GLOW_WIDE: f32 = 2.0;
 
@@ -108,19 +106,19 @@ pub fn track_pads(
     ui: &Ui,
     chassis: &Chassis,
     play: bool,
-    tokens: &Tokens,
+    (body, tokens): (Rgba, &Tokens),
     actions: &mut Vec<Action>,
 ) {
     let c = &tokens.colours;
     let name = Text::PlayTrackPads;
-    let well = plate(ui.painter(), chassis, chassis.strip, tokens);
+    let well = plate(ui.painter(), chassis, chassis.strip, (body, tokens));
     let r = key(ui, ("track pads", well), well, tokens);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, play, name.name()));
     let words = [
-        ("SELECT", (!play).then_some(c.milk_50), 0.0),
-        ("PLAY", play.then_some(c.green_led), MODES_GAP),
+        ("SELECT", (!play).then_some(c.milk_50)),
+        ("PLAY", play.then_some(c.green_led)),
     ];
-    upward(ui.painter(), inner(well), &words, MODES, tokens);
+    upward(ui.painter(), inner(well), &words, tokens);
     if pressed(ui, &r) {
         actions.push(Action::TrackPadMode);
     }
@@ -133,21 +131,20 @@ pub fn track_pads(
 pub fn switch(
     ui: &Ui,
     chassis: &Chassis,
-    set: &Set,
-    pair: bool,
-    tokens: &Tokens,
+    (set, pair): (&Set, bool),
+    (body, tokens): (Rgba, &Tokens),
     actions: &mut Vec<Action>,
 ) {
     let Some(to) = set.next_of_kind() else {
         return;
     };
     let c = &tokens.colours;
-    let well = plate(ui.painter(), chassis, chassis.screen, tokens);
+    let well = plate(ui.painter(), chassis, chassis.screen, (body, tokens));
     if pair {
         let r = key(ui, ("switch", well), well, tokens);
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::Minimize.name()));
-        let words = [("MINIMIZE", Some(c.milk_50), 0.0)];
-        upward(ui.painter(), inner(well), &words, NAMES, tokens);
+        let words = [("MINIMIZE", Some(c.milk_50))];
+        upward(ui.painter(), inner(well), &words, tokens);
         if pressed(ui, &tip(r, Text::Minimize)) {
             actions.push(Action::SwitchBench(Shows::Pair));
         }
@@ -163,18 +160,20 @@ pub fn switch(
         actions.push(Action::Set(Change::Show(to)));
     }
     let names = set.alike_names();
-    let kind = names[0].1.split(' ').next().unwrap_or_default();
-    let mut words = vec![(kind, None, 0.0)];
-    for (at, name) in &names {
-        let letter = name.rsplit(' ').next().unwrap_or_default();
-        let gap = NAMES_GAP[usize::from(words.len() > 1)];
-        words.push((letter, (*at == set.on()).then_some(c.milk_50), gap));
-    }
-    upward(ui.painter(), inner(long), &words, NAMES, tokens);
+    let words: Vec<_> = (names.iter())
+        .map(|(at, name)| {
+            let on = *at == set.on();
+            // Several that are off have room for their letters alone.
+            let short = !on && names.len() > 2;
+            let word = name.rsplit(' ').next().filter(|_| short).unwrap_or(name);
+            (word, on.then_some(c.milk_50))
+        })
+        .collect();
+    upward(ui.painter(), inner(long), &words, tokens);
     let name = Text::ShowPair;
     let r = key(ui, ("pair", top), top, tokens);
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name.name()));
-    let ink = Stroke::new(1.6, colour(c.milk_50).gamma_multiply(KIND));
+    let ink = Stroke::new(1.6, colour(c.milk_50).gamma_multiply(DIM));
     for by in [-4.0, 4.0] {
         let one = Rect::from_center_size(top.center() + vec2(by, 0.0), vec2(5.4, 11.8));
         (ui.painter()).rect_stroke(one, 1.2, ink, StrokeKind::Middle);
@@ -184,9 +183,14 @@ pub fn switch(
     }
 }
 
-/// The plate in the body's colour out past the device's left edge beside
+/// The plate in `body`'s colour out past the device's left edge beside
 /// `band`, as tall, and the well sunk in it: returns the well.
-fn plate(painter: &Painter, chassis: &Chassis, band: Rect, tokens: &Tokens) -> Rect {
+fn plate(
+    painter: &Painter,
+    chassis: &Chassis,
+    band: Rect,
+    (body, tokens): (Rgba, &Tokens),
+) -> Rect {
     let c = &tokens.colours;
     let right = chassis.device.left();
     let plate = Rect::from_x_y_ranges(right - PLATE..=right, band.y_range());
@@ -196,7 +200,7 @@ fn plate(painter: &Painter, chassis: &Chassis, band: Rect, tokens: &Tokens) -> R
         ne: 0,
         se: 0,
     };
-    paint::rounded_box(painter, plate, left(9), c.body, &tokens.shadows.raise);
+    paint::rounded_box(painter, plate, left(9), body, &tokens.shadows.raise);
     let mut well = plate.shrink(WELL);
     well.max.x = plate.max.x - 1.5;
     let round = CornerRadius::same(5);
@@ -224,34 +228,34 @@ fn key(ui: &Ui, (id, at): (&str, Rect), well: Rect, tokens: &Tokens) -> egui::Re
     r
 }
 
-/// `words` up the middle of `rect`, read from the foot: each in its light,
-/// glowing, or faint without one, `gap` points after the one before.
-fn upward(
-    painter: &Painter,
-    rect: Rect,
-    words: &[(&str, Option<Rgba>, f32)],
-    size: f32,
-    tokens: &Tokens,
-) {
-    let milk = colour(tokens.colours.milk_50);
-    let kind = words.len() > 2;
-    let laid: Vec<_> = (words.iter().enumerate())
-        .map(|(i, &(word, light, gap))| {
-            let faint = if kind && i == 0 { KIND } else { OFF };
-            let ink = light.map_or(milk.gamma_multiply(faint), colour);
+/// `words` up the key at `rect`, read from the foot, each as large as its
+/// part of the key takes: the one with a light, glowing, has [`ON`] of the
+/// key and the others, dimmed, share the rest.
+fn upward(painter: &Painter, rect: Rect, words: &[(&str, Option<Rgba>)], tokens: &Tokens) {
+    let dim = colour(tokens.colours.milk_50).gamma_multiply(DIM);
+    let mut foot = rect.bottom();
+    for &(word, light) in words {
+        let share = match words.len() {
+            1 => 1.0,
+            _ if light.is_some() => ON,
+            n => (1.0 - ON) / (n - 1) as f32,
+        };
+        let part = rect
+            .with_max_y(foot)
+            .with_min_y(foot - rect.height() * share);
+        foot = part.top();
+        let ink = light.map_or(dim, colour);
+        // The spacing after a word's last letter does not count.
+        let laid = |size: f32| {
             let galley = painter.layout_job(name(word.to_owned(), size, ink));
-            (galley, ink, light.is_some(), gap)
-        })
-        .collect();
-    // The spacing after a word's last letter does not count.
-    let long = |galley: &egui::Galley| galley.size().x - TRACKING * size;
-    let length: f32 = laid.iter().map(|(g, .., gap)| long(g) + gap).sum();
-    let mut y = rect.center().y + length / 2.0;
-    for (galley, ink, lit, gap) in laid {
-        y -= gap;
-        let at = pos2(rect.center().x - galley.size().y / 2.0, y);
-        y -= long(&galley);
-        if lit {
+            let long = galley.size().x - TRACKING * size;
+            (galley, long)
+        };
+        let widest = part.width() * TALLEST;
+        let size = widest * (part.height() * FILL / laid(widest).1).min(1.0);
+        let (galley, long) = laid(size);
+        let at = part.center() + vec2(-galley.size().y, long) / 2.0;
+        if light.is_some() {
             let glow = ink.gamma_multiply(GLOW);
             for turn in 0..8 {
                 let by = Vec2::angled(turn as f32 * FRAC_PI_4) * GLOW_WIDE;
@@ -418,5 +422,50 @@ mod tests {
         let [f, x] = letters(egui::pos2(900.0, 700.0));
         assert_eq!(f.x, x.x, "on one axis");
         assert!(x.y - f.y > LETTER / 2.0, "X below the middle of F");
+    }
+
+    /// The word that is on takes seven tenths of a key, whichever it is,
+    /// and stands larger than those that are off, each in its own part.
+    #[test]
+    fn the_word_that_is_on_takes_most_of_its_key() {
+        let tokens =
+            Tokens::built_in(confu_widgets::tokens::STUDIO).expect("the built-in tokens read");
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::app::fonts());
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .drop_without_applying_deltas();
+        let key = Rect::from_min_size(egui::pos2(100.0, 100.0), vec2(25.5, 120.0));
+        let lit = Some(tokens.colours.milk_50);
+        for on in [0, 1] {
+            let words = [
+                ("SELECT", lit.filter(|_| on == 0)),
+                ("PLAY", lit.filter(|_| on == 1)),
+            ];
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                upward(ui.painter(), key, &words, &tokens);
+            });
+            let shapes = core::mem::take(&mut output.shapes);
+            output.drop_without_applying_deltas();
+            let drawn = |word: &str| {
+                let last = shapes.iter().rev().find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == word => Some(t),
+                    _ => None,
+                });
+                last.expect("the word").visual_bounding_rect()
+            };
+            let (select, play) = (drawn("SELECT"), drawn("PLAY"));
+            assert!(key.contains_rect(select) && key.contains_rect(play));
+            let split = key.bottom() - key.height() * [ON, 1.0 - ON][on];
+            assert!(
+                select.top() > split && split > play.bottom(),
+                "each in its part"
+            );
+            let (large, small) = if on == 0 {
+                (select, play)
+            } else {
+                (play, select)
+            };
+            assert!(large.width() > 1.2 * small.width(), "{large:?} {small:?}");
+        }
     }
 }

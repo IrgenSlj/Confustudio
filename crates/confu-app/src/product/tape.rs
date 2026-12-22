@@ -19,8 +19,9 @@ use crate::chassis::PAD;
 use crate::order;
 use crate::pull::{self, State};
 use crate::side;
-use crate::stage::{TABS, TOP};
-use crate::view::{pressed, tip};
+use crate::stage::{DEVICE, Stage, TABS};
+use crate::view::{Asks, pressed, tip};
+use crate::wheel;
 
 /// A tape's height, the room it leaves above the console and between two,
 /// in points of a console at rest, as are the measures below.
@@ -46,12 +47,6 @@ const CROSS: [f32; 2] = [20.0, 18.0];
 const END: f32 = 14.5;
 /// The plus's width.
 const PLUS: f32 = 40.0;
-/// The torn ends: how many teeth, and how deep.
-const TEETH: usize = 4;
-const TOOTH: f32 = 2.6;
-/// The paper's ribs: how far apart, and how much of the milk they take.
-const RIB: f32 = 4.5;
-const RIB_LIGHT: f32 = 0.5;
 
 /// The set's bar: a tape for each kind of console the set has, centred on
 /// the console as a row, then a plus while there is room. A tape names the
@@ -59,51 +54,55 @@ const RIB_LIGHT: f32 = 0.5;
 /// band is red while that is on the bench. A grip at its left end takes it
 /// to another place in the row, and a cross at its right end takes its
 /// deck away while another stays, asking to be pressed again first. Over
-/// `pair`, two of a kind side by side, their tape names both.
+/// a pair (`setup`), two of a kind side by side, their tape names both.
+///
+/// The row is never wider than a console: past that it is cropped at both
+/// sides and slides under a finger or the wheel. Which console is on the
+/// bench never moves it.
 pub fn bar(
     ui: &Ui,
     tokens: &Tokens,
     (device, scale): (Rect, f32),
-    set: &Set,
-    setup: Option<bool>,
-) -> Option<Action> {
+    (set, setup): (&Set, Option<bool>),
+    asks: &mut Asks,
+) {
     let s = &tokens.sizes;
     let point = 1.0 / scale;
-    let screen = ui.max_rect();
-    // A console's points in the window's, and the middle of the row's foot.
-    let (unit, foot) = if setup.is_some() {
-        let unit = point * (TOP - s.space_2) / TABS;
+    // Not the room the bench took: that is as wide as all it shows.
+    let screen = ui.ctx().content_rect();
+    // A console's points in the window's, the middle of the row's foot, and
+    // the room above it: over several, all as over one alone at rest.
+    let (unit, foot, above) = if setup.is_some() {
+        let window = screen.size() / point;
+        let unit = point * Stage::FIT.scale(window);
         let y = device.top().max(screen.top() + TABS * unit);
-        (unit, pos2(screen.center().x, y))
+        let above = point * Stage::FIT.device(window).top();
+        (unit, pos2(screen.center().x, y), above)
     } else {
         let unit = device.width() / set.product().size().x;
-        (unit, device.center_top())
+        (unit, device.center_top(), device.top() - screen.top())
     };
     let tapes = tapes(set, setup == Some(true));
-    let widths: Vec<f32> = tapes.iter().map(|t| width(ui.painter(), t)).collect();
+    let widths: Vec<f32> = (tapes.iter())
+        .map(|t| width(ui.painter(), t, point))
+        .collect();
     let across = widths.iter().sum::<f32>() + GAP * (tapes.len() - 1) as f32;
-    // Larger on a phone, as far as the room above and beside goes.
+    // As wide as the widest console, whichever is on the bench.
+    let most = (DEVICE.x * unit).min(screen.width() - 2.0 * s.space_2 * point);
+    // Larger on a phone, as far as the room above goes.
     let least = (LEAST * point / (TALL * unit)).max(1.0);
-    let above = ((foot.y - screen.top()) / (TABS * unit)).max(1.0);
-    let beside = (screen.width() - 2.0 * s.space_2 * point) / (across * unit);
-    let unit = unit * least.min(above).min(beside);
-    let half = across * unit / 2.0 + s.space_2 * point;
+    let above = (above / (TABS * unit)).max(1.0);
+    let unit = unit * least.min(above);
+    let wide = (across * unit).min(most);
+    let half = wide / 2.0 + s.space_2 * point;
     let x = (foot.x).clamp(
         screen.left() + half,
         (screen.right() - half).max(screen.left() + half),
     );
     let row = Rect::from_min_size(
-        pos2(x - across * unit / 2.0, foot.y - (LIFT + TALL) * unit),
-        vec2(across, TALL) * unit,
+        pos2(x - wide / 2.0, foot.y - (LIFT + TALL) * unit),
+        vec2(wide, TALL * unit),
     );
-    let mut left = row.left();
-    let places: Vec<Rect> = (widths.iter())
-        .map(|w| {
-            let place = Rect::from_min_size(pos2(left, row.top()), vec2(w * unit, row.height()));
-            left = place.right() + GAP * unit;
-            place
-        })
-        .collect();
     let id = Id::unique("set bar");
     let look = Look {
         tokens,
@@ -125,8 +124,29 @@ pub fn bar(
         .constrain(false)
         .show(ui.ctx(), |ui| {
             ui.expand_to_include_rect(taken);
-            ui.set_clip_rect(Rect::EVERYTHING);
+            let past = across * unit - wide;
+            let slid = if past > 0.0 {
+                slid(ui, taken, past / unit, look, asks)
+            } else {
+                0.0
+            };
+            let mut left = row.left() - past / 2.0 - slid * unit;
+            let places: Vec<Rect> = (widths.iter())
+                .map(|w| {
+                    let size = vec2(w * unit, row.height());
+                    let place = Rect::from_min_size(pos2(left, row.top()), size);
+                    left = place.right() + GAP * unit;
+                    place
+                })
+                .collect();
+            // Cropped at the sides alone: a tape is stuck on aslant.
+            let crop = if past > 0.0 {
+                Rect::everything_right_of(row.left()).with_max_x(row.right())
+            } else {
+                Rect::EVERYTHING
+            };
             for (at, (tape, &rect)) in tapes.iter().zip(&places).enumerate() {
+                ui.set_clip_rect(crop);
                 let Some((kind, change)) = tape.shows else {
                     if plus(ui, rect, asking, look) {
                         next = Some(if asking == Asking::Add {
@@ -135,6 +155,7 @@ pub fn bar(
                             Asking::Add
                         });
                     }
+                    ui.set_clip_rect(Rect::EVERYTHING);
                     if asking == Asking::Add {
                         kept = look.reach(ui, rect);
                         for (product, at) in [Product::Gb1, Product::Pl1]
@@ -181,6 +202,9 @@ pub fn bar(
                     }
                 }
             }
+            if past > 0.0 {
+                bring(ui, (&tapes, &places), row, (past / unit, look));
+            }
         });
     // A question stands until it is answered or a finger lands elsewhere.
     let elsewhere = ui.input(|i| {
@@ -195,7 +219,69 @@ pub fn bar(
         asking
     });
     ui.data_mut(|d| d.insert_temp(id, next));
-    picked.map(Action::Set)
+    asks.actions.extend(picked.map(Action::Set));
+}
+
+/// How far on the row is from its middle, in its points, and where it was
+/// when a finger took it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Slide {
+    now: f32,
+    held: f32,
+}
+
+/// Where the row's [`Slide`] is kept, and the ground a finger slides.
+fn slide() -> Id {
+    Id::unique("set slide")
+}
+
+/// How far a row that is `past` points longer than its room is slid on from
+/// its middle: a finger on `room`, or on a tape in it, carries it, and the
+/// wheel slides it. Kept between frames and never saved.
+fn slid(ui: &Ui, room: Rect, past: f32, look: Look, asks: &mut Asks) -> f32 {
+    let board = ui.interact(room, slide(), Sense::DRAG);
+    (asks.over).push((board.layer_id, board.interact_rect, Some(board.id)));
+    let Slide { now: was, mut held } = ui.data(|d| d.get_temp(slide())).unwrap_or_default();
+    let half = past / 2.0;
+    let was = was.clamp(-half, half);
+    // From its start, as the wheel counts.
+    let range = ((was + half) * look.unit, past * look.unit);
+    let mut now = was + wheel::slide(ui, &board, range, 1.0 / look.point, true) / look.unit;
+    if let Some(pull) = pull::of(ui, &board) {
+        if pull.began {
+            held = was;
+        }
+        if pull.slides {
+            now = held - pull.gone.x / look.unit;
+        }
+    }
+    let now = now.clamp(-half, half);
+    ui.data_mut(|d| d.insert_temp(slide(), Slide { now, held }));
+    now
+}
+
+/// Slides the row, `past` points longer than its room `row`, until the tape
+/// the keyboard has just come to is in it whole.
+fn bring(ui: &Ui, (tapes, places): (&[Tape], &[Rect]), row: Rect, (past, look): (f32, Look)) {
+    let now = |id: Id| (ui.ctx().read_response(id)).is_some_and(|r| r.gained_focus());
+    let came = |tape: &Tape| match tape.shows {
+        Some((kind, _)) => ["tab", "grip", "cross"]
+            .iter()
+            .any(|name| now(part(name, kind))),
+        None => now(Id::unique("set plus")),
+    };
+    let Some(at) = tapes.iter().position(came) else {
+        return;
+    };
+    let place = places[at];
+    let by = (place.right() - row.right()).max(0.0) - (row.left() - place.left()).max(0.0);
+    if by != 0.0 {
+        ui.data_mut(|d| {
+            let slid: &mut Slide = d.get_temp_mut_or_default(slide());
+            slid.now = (slid.now + by / look.unit).clamp(-past / 2.0, past / 2.0);
+        });
+        ui.ctx().request_repaint();
+    }
 }
 
 /// What the bar asks before it acts.
@@ -262,6 +348,9 @@ struct Tape {
     /// Its kind and what a press asks for; none for the plus, which drops
     /// the kinds of deck to add.
     shows: Option<(Kind, Change)>,
+    /// Every name it can have: it is as wide as the longest, so showing
+    /// another console moves no tape.
+    names: Vec<String>,
     /// Whether its console is on the bench.
     lit: bool,
     /// The id and place of the deck its cross takes away.
@@ -280,6 +369,7 @@ fn tapes(set: &Set, pair: bool) -> Vec<Tape> {
             Tape {
                 name: both.unwrap_or_else(|| set.name_at(at)),
                 shows: Some((kind, Change::Show(at))),
+                names: set.names_of(kind),
                 lit,
                 cross: deck.map(|deck| (deck.id, at)),
             }
@@ -289,6 +379,7 @@ fn tapes(set: &Set, pair: bool) -> Vec<Tape> {
         tapes.push(Tape {
             name: Text::AddDeck.name().to_owned(),
             shows: None,
+            names: Vec::new(),
             lit: false,
             cross: None,
         });
@@ -296,15 +387,19 @@ fn tapes(set: &Set, pair: bool) -> Vec<Tape> {
     tapes
 }
 
-/// How wide `tape` is, in points of a console at rest.
-fn width(painter: &Painter, tape: &Tape) -> f32 {
+/// How wide `tape` is, in points of a console at rest, where a window
+/// pixel is `point` of the window's.
+fn width(painter: &Painter, tape: &Tape, point: f32) -> f32 {
     if tape.shows.is_none() {
         return PLUS;
     }
-    // Laid out large, so the width holds at every zoom.
-    const LARGE: f32 = 4.0;
-    let job = side::name(tape.name.clone(), NAME * LARGE, Color32::BLACK);
-    let name = painter.layout_job(job).size().x / LARGE - side::TRACKING * NAME;
+    // Laid out large, in window pixels, so the width holds at every zoom.
+    let large = 64.0 * point / NAME;
+    let wide = |name: &String| {
+        let job = side::name(name.clone(), NAME * large, Color32::BLACK);
+        painter.layout_job(job).size().x / large - side::TRACKING * NAME
+    };
+    let name = tape.names.iter().map(wide).fold(0.0, f32::max);
     let end = if tape.cross.is_some() {
         CROSS[0] + CROSS[1]
     } else {
@@ -313,24 +408,28 @@ fn width(painter: &Painter, tape: &Tape) -> f32 {
     WORDS + name + end
 }
 
-/// How far a tape is turned, in radians: stuck on by hand.
-fn tilt(kind: Option<Kind>) -> f32 {
-    match kind {
-        Some(Kind::Groover) => -0.0095,
-        Some(Kind::Player) => 0.008,
-        Some(Kind::Mixer) => -0.003,
-        None => 0.012,
-    }
-}
-
-/// A piece of paper tape at `rect`, turned by `tilt` about its middle.
+/// A piece of paper tape at `rect`, stuck on by hand: turned by `tilt`
+/// radians about its middle, and cut so that each end's top leans right of
+/// its foot by `cut` points.
 #[derive(Clone, Copy)]
 struct Paper {
     rect: Rect,
     tilt: f32,
+    cut: [f32; 2],
 }
 
 impl Paper {
+    /// The tape of `kind`, or the plus's, at `rect`.
+    fn of(kind: Option<Kind>, rect: Rect) -> Self {
+        let (tilt, cut) = match kind {
+            Some(Kind::Groover) => (-0.0095, [2.6, -1.4]),
+            Some(Kind::Player) => (0.008, [-1.6, 2.2]),
+            Some(Kind::Mixer) => (-0.003, [1.2, 2.8]),
+            None => (0.012, [-1.8, -2.4]),
+        };
+        Self { rect, tilt, cut }
+    }
+
     /// The point `x` along the tape and `y` below its middle line.
     fn at(self, x: f32, y: f32) -> Pos2 {
         let centre = self.rect.center();
@@ -339,8 +438,8 @@ impl Paper {
         centre + vec2(from.x - self.tilt * from.y, from.y + self.tilt * from.x)
     }
 
-    /// The paper: a shadow, a sheet lit from the top with torn ends, and
-    /// its ribs.
+    /// The paper: a shadow, and a plain sheet lit from the top, its ends
+    /// cut by hand.
     fn paint(self, painter: &Painter, look: Look) {
         let (c, unit) = (&look.tokens.colours, look.unit);
         let shadow = colour(Rgba::hex(0x39_37_36_4d));
@@ -349,45 +448,29 @@ impl Paper {
             .with_blur_width(4.0 * unit)
             .with_angle(self.tilt);
         painter.add(blurred);
-        let (wide, tall) = (self.rect.width(), self.rect.height());
-        let steps = 2 * TEETH;
-        let edge = |i: usize| {
-            let y = tall * (i as f32 / steps as f32 - 0.5);
-            let tooth = if i.is_multiple_of(2) {
-                0.0
-            } else {
-                TOOTH * unit
-            };
-            [self.at(tooth, y), self.at(wide - tooth, y)]
-        };
-        let shade = |i: usize| {
-            let down = i as f32 / steps as f32;
-            colour(c.milk_100).lerp_to_gamma(colour(c.milk_200), down)
-        };
+        let (wide, half) = (self.rect.width(), self.rect.height() / 2.0);
+        // The scissors' one bend is a little off the middle.
+        let [left, right] = self.cut.map(|slant| slant * unit);
+        let rows = [(-half, 0.5), (half * 0.2, 0.1), (half, -0.5)];
+        let edge = rows.map(|(y, lean)| {
+            let ends = [lean * left, wide + lean * right];
+            ends.map(|x| self.at(x, y))
+        });
         let mut sheet = Mesh::default();
-        for i in 0..=steps {
-            for at in edge(i) {
-                sheet.colored_vertex(at, shade(i));
+        for (ends, paper) in edge.iter().zip([c.milk_50, c.milk_50, c.milk_100]) {
+            for &at in ends {
+                sheet.colored_vertex(at, colour(paper));
             }
-            if i > 0 {
-                let n = 2 * i as u32;
-                sheet.add_triangle(n - 2, n - 1, n);
-                sheet.add_triangle(n - 1, n, n + 1);
-            }
+        }
+        for n in [0, 2] {
+            sheet.add_triangle(n, n + 1, n + 2);
+            sheet.add_triangle(n + 1, n + 2, n + 3);
         }
         painter.add(Shape::mesh(sheet));
         // A hairline in the paper's own colour smooths its edges.
-        let line = Stroke::new(look.point * 0.8, colour(c.milk_100));
-        let left = (0..=steps).map(|i| edge(i)[0]);
-        let right = (0..=steps).rev().map(|i| edge(i)[1]);
-        painter.add(PathShape::closed_line(left.chain(right).collect(), line));
-        let rib = Stroke::new(1.2 * unit, colour(c.milk_50).gamma_multiply(RIB_LIGHT));
-        let mut x = (TOOTH + 2.0) * unit;
-        while x < wide - (TOOTH + 1.0) * unit {
-            let y = tall / 2.0 - 0.8 * unit;
-            painter.line_segment([self.at(x, -y), self.at(x, y)], rib);
-            x += RIB * unit;
-        }
+        let line = Stroke::new(look.point * 0.8, colour(c.milk_50));
+        let around = (edge.iter().map(|e| e[0])).chain(edge.iter().rev().map(|e| e[1]));
+        painter.add(PathShape::closed_line(around.collect(), line));
     }
 
     /// `galley` with its left end `x` along the tape, on its middle line.
@@ -466,10 +549,7 @@ fn show(ui: &Ui, rect: Rect, tape: &Tape, (kind, asking): (Kind, Asking), look: 
         });
         (end, x)
     });
-    let paper = Paper {
-        rect,
-        tilt: tilt(Some(kind)),
-    };
+    let paper = Paper::of(Some(kind), rect);
     let painter = ui.painter();
     paper.paint(painter, look);
     let band = if tape.lit { c.red } else { c.grey_200 };
@@ -521,10 +601,7 @@ fn grip(
     let name = Text::MoveTape.with(&tape.name);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
     let r = tip(r, Text::MoveTape);
-    let paper = Paper {
-        rect,
-        tilt: tilt(Some(kind)),
-    };
+    let paper = Paper::of(Some(kind), rect);
     let pull = pull::of(ui, &r);
     let ink = colour(tokens.colours.ink_900);
     let strong = r.hovered() || pull.is_some();
@@ -566,10 +643,7 @@ fn plus(ui: &Ui, rect: Rect, asking: Asking, look: Look) -> bool {
     let r = ui.interact(look.reach(ui, rect), Id::unique("set plus"), Sense::click());
     let open = asking == Asking::Add;
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, open, Text::AddDeck.name()));
-    let paper = Paper {
-        rect,
-        tilt: tilt(None),
-    };
+    let paper = Paper::of(None, rect);
     let painter = ui.painter();
     paper.paint(painter, look);
     let line = Stroke::new(2.6 * look.unit, colour(look.tokens.colours.ink_900));
@@ -600,10 +674,7 @@ fn adding(ui: &Ui, slot: Rect, product: Product, look: Look) -> bool {
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
     let kind = Kind::of(product);
     let size = vec2(slot.width(), TALL * look.unit);
-    let paper = Paper {
-        rect: Rect::from_center_size(slot.center(), size),
-        tilt: tilt(Some(kind)),
-    };
+    let paper = Paper::of(Some(kind), Rect::from_center_size(slot.center(), size));
     let painter = ui.painter();
     paper.paint(painter, look);
     let at = paper.sized(BAND, Vec2::splat(ICON_SIZE), look);

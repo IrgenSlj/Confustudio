@@ -9,7 +9,7 @@ use confu_engine::status::{Gains, Status};
 use confu_engine::{Engine, Patch, protocol};
 use confu_sdk::Expr;
 use confu_session::{Actor, Input, Session, State};
-use confu_song::{Command, PatternId, Project, Slot, Step, TrackKind, descriptor};
+use confu_song::{Command, PatternId, Project, Scale, Shape, Slot, Step, TrackKind, descriptor};
 use confu_surface::{Phase, Point, Touch};
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -57,6 +57,17 @@ struct Driver {
     meter: Option<Box<Meter>>,
     /// The last frame's meshes, in paint order.
     painted: Vec<egui::ClippedPrimitive>,
+}
+
+/// `project` with its first song in A minor.
+fn in_a_minor(mut project: Project) -> Project {
+    let song = project.songs()[0].id;
+    let scale = Some(Scale {
+        key: 9,
+        shape: Shape::Minor,
+    });
+    (Command::SetScale { song, scale }.apply(&mut project)).expect("a song");
+    project
 }
 
 impl Driver {
@@ -677,6 +688,7 @@ fn names(d: &Driver) -> Vec<String> {
 }
 
 mod acid;
+mod deck;
 mod edits;
 mod faders;
 mod home;

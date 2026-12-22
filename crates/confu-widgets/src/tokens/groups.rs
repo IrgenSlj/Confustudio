@@ -286,6 +286,26 @@ groups! {
         core: Colour = "speaker-core",
     }
 
+    /// A player's screen: each band of a wave from its peak to the centre
+    /// line, the hot cues, and the veil over what has played.
+    Deck {
+        wave_low_0: Colour = "wave-low-0",
+        wave_low_1: Colour = "wave-low-1",
+        wave_low_2: Colour = "wave-low-2",
+        wave_mid_0: Colour = "wave-mid-0",
+        wave_mid_1: Colour = "wave-mid-1",
+        wave_mid_2: Colour = "wave-mid-2",
+        wave_high_0: Colour = "wave-high-0",
+        wave_high_1: Colour = "wave-high-1",
+        wave_high_2: Colour = "wave-high-2",
+        cue_a: Colour = "cue-a",
+        cue_b: Colour = "cue-b",
+        cue_c: Colour = "cue-c",
+        cue_d: Colour = "cue-d",
+        cue_e: Colour = "cue-e",
+        veil: Colour = "played-veil",
+    }
+
     /// The four faces by role.
     Faces {
         ui: Fonts = "font-ui",

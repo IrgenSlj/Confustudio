@@ -233,7 +233,7 @@ pub fn show(
 }
 
 /// What a screen reader hears at `rect`: `name` and its `value`.
-fn label(ui: &Ui, rect: Rect, name: Text, value: &str) {
+pub(crate) fn label(ui: &Ui, rect: Rect, name: Text, value: &str) {
     let r = ui.interact(rect, ui.make_persistent_id(name.name()), Sense::hover());
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_role(accesskit::Role::Label);

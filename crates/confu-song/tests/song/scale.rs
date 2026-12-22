@@ -52,10 +52,10 @@ fn roll_scale_shapes_spell_what_their_names_say() {
 }
 
 #[test]
-fn roll_scale_follows_the_first_melodic_track_until_it_is_set() {
+fn roll_scale_is_chromatic_on_c_until_it_is_set() {
     let mut project = Project::factory();
     let before = project.clone();
-    assert_eq!(project.scale(SONG), on(9, Shape::Minor), "the bass's");
+    assert_eq!(project.scale(SONG), on(0, Shape::Chromatic));
     assert!(!project.to_json().contains("scale"), "and saves nothing");
 
     let undo = set(Some(on(2, Shape::Dorian)))
@@ -65,11 +65,6 @@ fn roll_scale_follows_the_first_melodic_track_until_it_is_set() {
     assert_eq!(project.tracks(), before.tracks(), "no track, no note moves");
     undo.apply(&mut project).expect("its inverse");
     assert_eq!(project, before);
-
-    // Rows that spell no known scale read as chromatic.
-    let odd = project.to_json().replace("[0,2,3,5,7,8,10,12]", "[0,1]");
-    let odd = Project::from_json(&odd).expect("a song");
-    assert_eq!(odd.scale(SONG), on(9, Shape::Chromatic));
 }
 
 #[test]

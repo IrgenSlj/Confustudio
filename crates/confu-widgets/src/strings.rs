@@ -732,6 +732,11 @@ strings! {
     AddDeck: "Add a deck";
 
     // PL-1 and MX-1 faces.
+    DeckPage: "Deck page", "The track that plays, close up and whole. Tap it again for both decks.";
+    BrowsePage: "Browse page", "The tracks to load onto this deck.";
+    CuesPage: "Cues page", "The track's eight hot cues, and the keys that edit them.";
+    DeckScreen: "Deck screen";
+    ExampleTrack: "An example track: the deck does not play yet";
     DeckPlay: "Play or pause deck";
     DeckCue: "Deck cue";
     DeckSync: "Tempo sync";
@@ -834,7 +839,7 @@ strings! {
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";
     ConsoleView: "Console", "Go to the console in hand alone.";
-    SetupView: "Setup", "Go to the whole setup, side by side.";
+    DecksView: "Decks", "All the decks and the mixer, side by side.";
     ShowConsole: "Show {}";
     SwitchTo: "Switch to {}";
     ShowPair: "Show both consoles", "Two of a kind side by side.";

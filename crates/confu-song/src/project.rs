@@ -431,8 +431,7 @@ pub struct Song {
     pub grid: SwingGrid,
     /// Its time signature, for every row without its own.
     pub signature: Signature,
-    /// Its key and scale; `None` follows its first melodic track
-    /// ([`Project::scale`]).
+    /// Its key and scale; `None` is chromatic on C ([`Project::scale`]).
     pub scale: Option<Scale>,
     /// At most [`SONG_ROWS`]. Empty: the song loops the cued pattern.
     pub rows: Vec<Row>,

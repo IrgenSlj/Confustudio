@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use confu_widgets::strings::Text;
-use confu_widgets::tokens::{BUILT_IN, Colours, Error, PALETTE, Rgba, Tokens};
+use confu_widgets::tokens::{BUILT_IN, Colours, Error, PALETTE, Rgba, STAGE, Tokens};
 
 /// A group: the roles one pick recolours, and the inks on them.
 pub struct Group {
@@ -140,6 +140,25 @@ pub fn tokens(theme: &str, picks: &BTreeMap<String, String>) -> Result<Tokens, E
     Tokens::read(&[tokens, pedal, &skin], theme).map(|(tokens, _)| tokens)
 }
 
+/// The bodies a second, a third and a fourth console of a kind wear, one in
+/// the bright look and one in the dark, so that nobody takes one for another.
+const SKINS: [[&str; 2]; 3] = [
+    ["pal-cream", "pal-umber"],
+    ["pal-stage-pad", "pal-green-deep"],
+    ["pal-milk", "pal-ink-700"],
+];
+
+/// The body of a console in `skin`: the first is the look's own, which the
+/// player can recolour.
+pub fn body(skin: u8, tokens: &Tokens) -> Rgba {
+    let Some(names) = usize::from(skin).checked_sub(1).and_then(|n| SKINS.get(n)) else {
+        return tokens.colours.body;
+    };
+    let name = names[usize::from(tokens.theme == STAGE)];
+    let at = PALETTE.iter().position(|&p| p == name);
+    at.map_or(tokens.colours.body, |at| tokens.palette[at])
+}
+
 /// How much the device moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Motion {
@@ -180,6 +199,31 @@ impl Motion {
             Motion::System => Text::MotionSystem,
             Motion::Less => Text::MotionLess,
             Motion::Full => Text::MotionFull,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::product::DECKS;
+    use confu_widgets::tokens::STUDIO;
+
+    /// Four of a kind each have a body of their own in either look, and the
+    /// legends printed on it still read.
+    #[test]
+    fn every_console_of_a_kind_has_a_body_of_its_own() {
+        for theme in [STUDIO, STAGE] {
+            let tokens = Tokens::built_in(theme).expect("a built-in theme");
+            let bodies: Vec<_> = (0..DECKS).map(|skin| body(skin, &tokens)).collect();
+            for (at, one) in bodies.iter().enumerate() {
+                assert!(!bodies[..at].contains(one), "{theme}: {one:?} twice");
+                let c = &tokens.colours;
+                for ink in [c.ink, c.ink_muted, c.on_text, c.accent_text] {
+                    let reads = ink.contrast(*one);
+                    assert!(reads >= 4.5, "{theme}: {ink:?} {reads} on skin {at}");
+                }
+            }
         }
     }
 }

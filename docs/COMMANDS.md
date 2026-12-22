@@ -128,7 +128,7 @@ Set a song's key and scale: what the piano roll and the pads light on every melo
 | Field | Type | Meaning |
 |---|---|---|
 | `song` | integer in [0, 63] | The song, by ID. |
-| `scale` | [scale](#scale) or `null` | The key and scale; `null` follows the first melodic track. |
+| `scale` | [scale](#scale) or `null` | The key and scale; `null` is chromatic on C. |
 
 ## `setGroupSwing`
 

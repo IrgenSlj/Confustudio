@@ -455,7 +455,10 @@ mod tests {
     fn a_held_pad_drags_its_tune_up_and_velocity_across_quicker_the_further() {
         let p = factory();
         let [bass, kick, clap] = ["Bass", "Kick", "Clap"].map(|n| track(&p, n));
-        let scale = p.scale(p.songs()[0].id);
+        let scale = confu_song::Scale {
+            key: 9,
+            shape: confu_song::Shape::Minor,
+        };
         let note = step(&p, bass, 0);
         assert_eq!(
             dragged(&p, (bass, scale), &note, Axis::Across, 14.0),

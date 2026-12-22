@@ -2,15 +2,14 @@
 //! the piano roll and the pads light and what a chord is made of; it never
 //! changes a note that is written.
 //!
-//! A song that sets none follows its first melodic track, whose pad rows
-//! are the scale it was made with.
+//! A song that sets none is chromatic on C: every note is lit.
 
 use alloc::vec;
 
 use confu_json::Value;
 
 use crate::error::ProjectError;
-use crate::project::{Project, Reader, SongId, Track, TrackKind};
+use crate::project::{Project, Reader, SongId};
 use crate::write;
 
 /// The shape of a scale: its steps above the key.
@@ -137,23 +136,6 @@ impl Scale {
         self.degree(midi) == 0
     }
 
-    /// The scale `track`'s pad rows spell on its root: chromatic when they
-    /// spell none that is known. None for a drum track.
-    fn of(track: &Track) -> Option<Self> {
-        let TrackKind::Melodic { root, rows, .. } = &track.kind else {
-            return None;
-        };
-        let spelt = rows.iter().fold(0u32, |notes, row| {
-            notes | 1 << (libm::round(*row) as i32).rem_euclid(12)
-        });
-        let bits = |shape: &Shape| shape.notes().iter().fold(0u32, |b, n| b | 1 << n);
-        let shape = Shape::ALL.into_iter().find(|shape| bits(shape) == spelt);
-        Some(Self {
-            key: (libm::round(root * 12.0) as i32).rem_euclid(12) as u8,
-            shape: shape.unwrap_or_default(),
-        })
-    }
-
     /// As saved.
     pub fn to_value(self) -> Value {
         let at = Shape::ALL.iter().position(|&s| s == self.shape);
@@ -165,12 +147,9 @@ impl Scale {
 }
 
 impl Project {
-    /// The key and scale `song` is in: its own, else its first melodic
-    /// track's, else none.
+    /// The key and scale `song` is in: its own, else chromatic on C.
     pub fn scale(&self, song: SongId) -> Scale {
-        let own = self.song(song).and_then(|s| s.scale);
-        own.or_else(|| self.tracks().iter().find_map(Scale::of))
-            .unwrap_or_default()
+        self.song(song).and_then(|s| s.scale).unwrap_or_default()
     }
 }
 

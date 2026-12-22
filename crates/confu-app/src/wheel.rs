@@ -2,7 +2,8 @@
 //! or a stepped key, each line, or each [`GLIDE`] pixels of glide ([`STEP`]
 //! over a stepped key), is one of the control's own arrow steps: up and right raise, down and left lower.
 //! Over a rail, the wheel slides it sideways, and at either end goes on.
-//! What no control takes pans the device while it is zoomed in.
+//! What no control takes pans the device while it is zoomed in. Zoomed in
+//! on several consoles, a sideways swipe is never a control's: it scrolls.
 //!
 //! A control takes the wheel only while the pointer is over it, and takes
 //! it from the input, so nothing under it moves too. The wheel comes in
@@ -32,6 +33,41 @@ struct Rest {
     target: Id,
     travel: f32,
     at: f64,
+}
+
+/// How the wheel and a pinch move several consoles.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Scroll {
+    /// When the wheel last turned, and whether that swipe goes along the
+    /// consoles.
+    swipe: Option<(f64, bool)>,
+    /// When the view was last pinched, and how far that pinch has gone from
+    /// the zoom that holds it, as a part.
+    pinch: Option<(f64, f32)>,
+}
+
+impl Scroll {
+    /// Whether a wheel event of `by` pixels goes along the consoles: its
+    /// swipe does until the wheel rests, as it set out.
+    pub(crate) fn along(&mut self, by: Vec2, now_s: f64) -> bool {
+        let going = self
+            .swipe
+            .filter(|(at, _)| now_s - at <= SETTLE_S)
+            .map_or(sideways(by), |(_, along)| along);
+        self.swipe = Some((now_s, going));
+        going
+    }
+
+    /// How far the pinch in hand has gone, for [`Stage::pinch`]: one that
+    /// rested starts again.
+    ///
+    /// [`Stage::pinch`]: crate::stage::Stage::pinch
+    pub(crate) fn spare(&mut self, now_s: f64) -> &mut f32 {
+        let going = self.pinch.filter(|(at, _)| now_s - at <= SETTLE_S);
+        let (at, spare) = self.pinch.insert(going.unwrap_or((now_s, 1.0)));
+        *at = now_s;
+        spare
+    }
 }
 
 /// Steps the wheel turns the key under `r` this frame: up and right

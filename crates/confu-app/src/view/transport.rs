@@ -2,17 +2,18 @@
 
 use super::*;
 
-/// One transport key: its icon and name, its colours swapped when `on`.
-struct Button<'a> {
-    icon: &'a Icon,
-    text: Text,
-    on: bool,
-    tone: Tone,
+/// One of the screen's keys: its icon and name, its colours swapped when
+/// `on`.
+pub(crate) struct Button<'a> {
+    pub icon: &'a Icon,
+    pub text: Text,
+    pub on: bool,
+    pub tone: Tone,
 }
 
-/// A transport key's colours.
+/// A screen key's colours.
 #[derive(Clone, Copy, PartialEq)]
-enum Tone {
+pub(crate) enum Tone {
     /// Dark with a light icon.
     Glass,
     /// Its icon red while on: Record.
@@ -91,7 +92,7 @@ pub(super) fn transport(
 
 /// A transport key: a dark tile with a light icon, the two swapped while
 /// held or on, in its [`Tone`].
-fn transport_key(
+pub(crate) fn transport_key(
     ui: &mut Ui,
     rect: Rect,
     index: usize,
@@ -115,8 +116,24 @@ fn transport_key(
     if !ui.is_rect_visible(rect) {
         return r;
     }
+    let lit = on || r.is_pointer_button_down_on();
+    let painter = ui.painter();
+    let ink = tile(painter, rect, index, (tone, lit), tokens);
+    let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
+    let view = icon.view;
+    let size = vec2(tall * view.width() / view.height(), tall);
+    icon.paint(painter, Rect::from_center_size(rect.center(), size), ink);
+    if r.has_focus() {
+        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
+        painter.rect_stroke(rect.expand(3.0), corners(index), ring, StrokeKind::Outside);
+    }
+    r
+}
+
+/// The corners of the screen's key `index`: rounder at the column's ends.
+fn corners(index: usize) -> CornerRadius {
     let (end, rest) = (KEY_END, KEY_CORNER);
-    let corners = match index {
+    match index {
         0 => CornerRadius {
             nw: end,
             ne: end,
@@ -130,8 +147,19 @@ fn transport_key(
             se: end,
         },
         _ => CornerRadius::same(rest),
-    };
-    let lit = on || r.is_pointer_button_down_on();
+    }
+}
+
+/// The screen's key `index` bare, lit or not. Returns its icon's colour.
+pub(crate) fn tile(
+    painter: &egui::Painter,
+    rect: Rect,
+    index: usize,
+    (tone, lit): (Tone, bool),
+    tokens: &Tokens,
+) -> egui::Color32 {
+    let c = &tokens.colours;
+    let corners = corners(index);
     let (face, foot, edge, ink) = match (tone, lit) {
         (Tone::Red, _) => {
             let red = c.screen_key_fixed;
@@ -151,25 +179,17 @@ fn transport_key(
             (on, on, on, ink)
         }
     };
-    let painter = ui.painter();
     let round = colour(face).lerp_to_gamma(colour(foot), 0.5);
     painter.rect_filled(rect, corners, round);
-    shaded(painter, rect.shrink2(vec2(1.0, f32::from(end))), face, foot);
+    shaded(
+        painter,
+        rect.shrink2(vec2(1.0, f32::from(KEY_END))),
+        face,
+        foot,
+    );
     let line = Stroke::new(1.0, colour(edge));
     painter.rect_stroke(rect, corners, line, StrokeKind::Inside);
-    let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
-    let view = icon.view;
-    let size = vec2(tall * view.width() / view.height(), tall);
-    icon.paint(
-        painter,
-        Rect::from_center_size(rect.center(), size),
-        colour(ink),
-    );
-    if r.has_focus() {
-        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
-        painter.rect_stroke(rect.expand(3.0), corners, ring, StrokeKind::Outside);
-    }
-    r
+    colour(ink)
 }
 
 /// Fills `rect` from `top` down to `foot`.

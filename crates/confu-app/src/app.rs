@@ -189,6 +189,7 @@ pub struct App {
     tapped: Option<(f64, Point, u64)>,
     /// How far off egui sees a finger beside its control.
     nudge: touch::Nudge,
+    scroll: wheel::Scroll,
     /// Pixels a point in the last frame drawn: what its events and
     /// fingers landed on.
     scale: f32,
@@ -301,6 +302,7 @@ impl App {
             pointer: Pos2::ZERO,
             tapped: None,
             nudge: touch::Nudge::default(),
+            scroll: wheel::Scroll::default(),
             scale: 1.0,
             views: Views::default(),
             turning: None,
@@ -364,7 +366,7 @@ impl App {
         if self.views.panels.instrument && self.drawer_layout() {
             self.views.panels.effects = false;
         }
-        self.land(&mut input.events);
+        self.land(&mut input.events, input.time.unwrap_or_default());
         // A press, a key or a rest ends the wheel's turn: what comes next
         // is its own undo step, on a control the turn no longer holds.
         let pressed = (input.events.iter()).any(|e| {

@@ -27,8 +27,9 @@ fn the_velocity_keys_stamp_new_steps() {
     assert_eq!(step, d.plain(), "neither: the plain step");
 }
 
-/// S1: Chromatic turns a melodic track's pads into keys a semitone apart,
-/// the root's keys marked; a drum track's pads stay steps.
+/// S1: Chromatic turns a melodic track's pads into keys a semitone apart
+/// from C3, every one lit until the song has a scale; a drum track's pads
+/// stay steps.
 #[test]
 fn chromatic_makes_a_melodic_tracks_pads_keys() {
     let mut d = Driver::new();
@@ -40,14 +41,16 @@ fn chromatic_makes_a_melodic_tracks_pads_keys() {
     assert_eq!(d.said(), Some(Text::KeysSaid.name().to_owned()));
     let keys = d.keys();
     assert_eq!(keys.len(), 16);
-    // The lowest key bottom left, on the track's root: A1.
-    assert_eq!(d.key_at(pads[12]), Text::PlayNote.with("A1"));
-    assert_eq!(d.key_at(pads[13]), Text::PlayNote.with("A#1"));
-    assert_eq!(d.key_at(pads[8]), Text::PlayNote.with("C#2"));
-    let off = (d.nodes.iter().map(|(_, n)| n))
-        .filter(|n| n.description() == Some(Text::OffScale.name()))
-        .count();
-    assert_eq!(off, 16 - 10, "ten keys of the minor scale's sixteen");
+    // The lowest key bottom left.
+    assert_eq!(d.key_at(pads[12]), Text::PlayNote.with("C3"));
+    assert_eq!(d.key_at(pads[13]), Text::PlayNote.with("C#3"));
+    assert_eq!(d.key_at(pads[8]), Text::PlayNote.with("E3"));
+    let off = |d: &Driver| {
+        (d.nodes.iter().map(|(_, n)| n))
+            .filter(|n| n.description() == Some(Text::OffScale.name()))
+            .count()
+    };
+    assert_eq!(off(&d), 0, "every key is lit");
     assert_eq!(d.keys(), keys, "a frame on, still keys");
 
     d.focus_track("Kick");
@@ -57,6 +60,12 @@ fn chromatic_makes_a_melodic_tracks_pads_keys() {
     d.tap(Text::ChromaticPads.name());
     assert_eq!(d.said(), Some(Text::StepsSaid.name().to_owned()));
     assert!(d.keys().is_empty());
+
+    let mut d = Driver::with(in_a_minor(Project::legacy_factory()), d.window);
+    d.focus_track("Bass");
+    d.tap(Text::ChromaticPads.name());
+    d.frame(Vec::new());
+    assert_eq!(off(&d), 16 - 9, "nine of the sixteen from C3 are on it");
 }
 
 /// S1: in Chromatic the arrows move the keys an octave, two at most
@@ -69,22 +78,22 @@ fn the_arrows_move_the_keys_an_octave() {
     d.tap(Text::ChromaticPads.name());
     assert!(d.enabled(Text::OctaveUp.name()));
     d.tap(Text::OctaveUp.name());
-    assert_eq!(d.said(), Some(Text::OctaveSaid.with("A2")));
-    assert_eq!(d.key_at(low), Text::PlayNote.with("A2"));
+    assert_eq!(d.said(), Some(Text::OctaveSaid.with("C4")));
+    assert_eq!(d.key_at(low), Text::PlayNote.with("C4"));
     d.tap(Text::OctaveUp.name());
     assert!(!d.enabled(Text::OctaveUp.name()), "two up at most");
     for _ in 0..4 {
         d.tap(Text::OctaveDown.name());
     }
     assert!(!d.enabled(Text::OctaveDown.name()), "two down at most");
-    assert_eq!(d.key_at(low), Text::PlayNote.with("A-1"));
+    assert_eq!(d.key_at(low), Text::PlayNote.with("C1"));
     // The keyboard's own octave keys do the same.
     d.key("Equals", Modifiers::NONE);
     d.frame(Vec::new());
-    assert_eq!(d.key_at(low), Text::PlayNote.with("A0"));
+    assert_eq!(d.key_at(low), Text::PlayNote.with("C2"));
     d.key("Minus", Modifiers::NONE);
     d.frame(Vec::new());
-    assert_eq!(d.key_at(low), Text::PlayNote.with("A-1"));
+    assert_eq!(d.key_at(low), Text::PlayNote.with("C1"));
 }
 
 /// S1: a finger on a key sounds its note on the track's instrument and
@@ -101,8 +110,8 @@ fn a_key_plays_while_held_and_chords_play_three() {
     let on = d.sent();
     assert_eq!(on.len(), 1);
     let (slot, struck, pitch, velocity) = on[0];
-    assert!(struck && (pitch + 2.25).abs() < 1e-6 && (velocity - 0.8).abs() < 1e-6);
-    assert_eq!(d.said(), Some(Text::NoteSaid.with("A1")));
+    assert!(struck && (pitch + 1.0).abs() < 1e-6 && (velocity - 0.8).abs() < 1e-6);
+    assert_eq!(d.said(), Some(Text::NoteSaid.with("C3")));
     d.idle(300.0);
     assert!(d.sent().is_empty(), "held");
     d.fingers(&[(5, Phase::Up, low)]);
@@ -111,15 +120,15 @@ fn a_key_plays_while_held_and_chords_play_three() {
 
     d.tap(Text::Chords.name());
     assert_eq!(d.said(), Some(Text::ChordsOn.name().to_owned()));
-    assert_eq!(d.key_at(low), Text::PlayChord.with("A1"));
+    assert_eq!(d.key_at(low), Text::PlayChord.with("C3"));
     d.sent();
     d.fingers(&[(6, Phase::Down, low)]);
     let chord: Vec<f32> = d.sent().iter().map(|n| n.2).collect();
     let semis: Vec<i32> = chord
         .iter()
-        .map(|p| ((p + 2.25) * 12.0).round() as i32)
+        .map(|p| ((p + 1.0) * 12.0).round() as i32)
         .collect();
-    assert_eq!(semis, vec![0, 3, 7], "the minor triad");
+    assert_eq!(semis, vec![0, 4, 7], "C major's, with no scale chosen");
     d.fingers(&[(6, Phase::Cancel, low)]);
     assert_eq!(d.sent().len(), 3, "a cancel lets go");
 }
@@ -147,16 +156,16 @@ fn roll_chord_key_picks_the_chord_by_a_drag_and_a_tap_turns_it_on_and_off() {
         d.fingers(&[(6, Phase::Up, at)]);
         d.sent();
         on.iter()
-            .map(|n| ((n.2 + 2.25) * 12.0).round() as i32)
+            .map(|n| ((n.2 + 1.0) * 12.0).round() as i32)
             .collect()
     };
     // Turned one up from the triad, chords are on and play sevenths.
     d.drag_by(name, vec2(0.0, -17.0 * d.scale()));
     assert_eq!(d.said().as_deref(), Some(Text::ScaleSeventh.name()));
     assert!(d.on(name) && d.on(chromatic));
-    assert_eq!(d.key_at(low), Text::PlayChord.with("A1"));
-    assert_eq!(plays(&mut d, 12), [0, 3, 7, 10], "the minor seventh on A");
-    assert_eq!(plays(&mut d, 15), [3, 7, 10, 14], "the major one on C");
+    assert_eq!(d.key_at(low), Text::PlayChord.with("C3"));
+    assert_eq!(plays(&mut d, 12), [0, 4, 7, 11], "the major seventh on C");
+    assert_eq!(plays(&mut d, 14), [2, 5, 9, 12], "the minor one on D");
     assert_eq!(plays(&mut d, 13), [1, 8], "a power chord off the scale");
 
     // Further on, one chord whatever the key.
@@ -168,22 +177,22 @@ fn roll_chord_key_picks_the_chord_by_a_drag_and_a_tap_turns_it_on_and_off() {
     d.key("ArrowDown", Modifiers::NONE);
     d.key("ArrowDown", Modifiers::NONE);
     assert_eq!(d.said().as_deref(), Some(Text::ScaleTriad.name()));
-    assert_eq!(plays(&mut d, 12), [0, 3, 7]);
+    assert_eq!(plays(&mut d, 12), [0, 4, 7]);
 
     // A finger the system takes puts back what it turned.
     let at = d.centre(name);
     d.fingers(&[(1, Phase::Down, at)]);
     d.fingers(&[(1, Phase::Move, at - vec2(0.0, 90.0))]);
-    assert_ne!(plays(&mut d, 12), [0, 3, 7]);
+    assert_ne!(plays(&mut d, 12), [0, 4, 7]);
     d.fingers(&[(1, Phase::Cancel, at - vec2(0.0, 90.0))]);
     d.frame(Vec::new());
-    assert_eq!(plays(&mut d, 12), [0, 3, 7]);
+    assert_eq!(plays(&mut d, 12), [0, 4, 7]);
 
     d.tap(name);
     assert_eq!(d.said().as_deref(), Some(Text::ChordsOff.name()));
     assert_eq!(plays(&mut d, 12), [0]);
     d.tap(name);
-    assert_eq!(plays(&mut d, 12), [0, 3, 7], "the chord it had");
+    assert_eq!(plays(&mut d, 12), [0, 4, 7], "the chord it had");
     assert!(!d.can_undo(), "playing is no edit");
 }
 
@@ -246,7 +255,7 @@ fn hold_latches_keys_until_it_goes_off() {
     assert_eq!(d.sent().iter().filter(|n| !n.1).count(), 1);
 
     d.focus_track("Bass");
-    d.assist(&Text::PlayNote.with("A1"), Action::Click, None);
+    d.assist(&Text::PlayNote.with("C3"), Action::Click, None);
     assert_eq!(d.sent().iter().filter(|n| n.1).count(), 1);
     d.idle(400.0);
     assert_eq!(

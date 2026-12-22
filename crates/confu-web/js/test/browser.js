@@ -459,13 +459,13 @@ async function set(page) {
   await holds(page, 'PLAYER 2', false, 'the cross takes the deck away');
   await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'GB-1 comes back');
-  await press(page, 'Setup');
+  await press(page, 'Decks');
   await holds(page, 'Console', true, 'the view key leads back to Console');
-  await holds(page, 'Jog weight', true, 'the deck is available in Setup');
-  await holds(page, 'Channel 1 fader', true, 'the mixer is available in Setup');
+  await holds(page, 'Jog weight', true, 'the deck is available in Decks');
+  await holds(page, 'Channel 1 fader', true, 'the mixer is available in Decks');
   await press(page, 'MIXER');
   await press(page, 'Zoom in');
-  await holds(page, 'Fit', true, 'the whole Setup fits again on request');
+  await holds(page, 'Fit', true, 'the whole Decks view fits again on request');
   await press(page, 'PLAYER');
   await holds(page, 'Jog weight', true, 'the tab scrolls to the deck');
   await press(page, 'Fit');
@@ -474,7 +474,7 @@ async function set(page) {
   await holds(page, 'Channel 1 fader', false, 'Console shows the selected deck');
   await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'the groovebox returns in Console');
-  return 'PL-1, MX-1 with three channels and two, GB-1, and Setup zoom and scroll';
+  return 'PL-1, MX-1 with three channels and two, GB-1, and the Decks view\'s zoom and scroll';
 }
 
 /** Operates the actual face through the native controls in the page mirror. */
@@ -550,9 +550,9 @@ async function blend(page) {
     }
     return { tone: 2 * Math.hypot(sine, cosine) / samples.length, peak };
   })`;
-  await press(page, 'Setup');
-  await holds(page, 'Load take', true, 'the fitted Setup can load a take');
-  await holds(page, 'Play or pause deck', true, 'Setup shows the incoming deck');
+  await press(page, 'Decks');
+  await holds(page, 'Load take', true, 'the fitted Decks view can load a take');
+  await holds(page, 'Play or pause deck', true, 'Decks shows the incoming deck');
   await page.eval(`document.getElementById('take').addEventListener('click', (event) => {
     event.preventDefault();
     globalThis.__chooseTake = true;
@@ -562,8 +562,8 @@ async function blend(page) {
   if (await page.eval(`performance.getEntriesByName(location.origin + '/confu_take.wasm').length`)) {
     throw new Error('the take importer loaded before a take was chosen');
   }
-  await holds(page, 'Channel 2 fader', true, 'Setup shows the incoming strip');
-  await holds(page, 'Kick Tune', true, 'Setup still shows the outgoing song');
+  await holds(page, 'Channel 2 fader', true, 'Decks shows the incoming strip');
+  await holds(page, 'Kick Tune', true, 'Decks still shows the outgoing song');
   await page.eval(`(() => {
     const input = document.getElementById('take');
     const rate = 48000;

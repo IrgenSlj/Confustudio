@@ -209,13 +209,14 @@ fn face(
         words_on(painter, inner, words, (ink, tokens));
         return;
     };
-    paint::rounded_box(painter, rect, KEY, c.pad, stands);
-    draw::stripe(painter, rect, (c.led, Some(on)));
+    let (fill, ink, light) = draw::material(c.led, on, tokens);
+    paint::rounded_box(painter, rect, KEY, fill, stands);
+    draw::stripe(painter, rect, (light, Some(on)));
     let pedal = (project.topology().return_on(send)).and_then(|r| r.effects.first());
     let number = Text::ReturnShort.with(chains::letter(send));
     let under = inner.with_min_y(rect.top() + STRIPE_IN + STRIPE);
     let name = chains::name(send, pedal).to_uppercase();
-    words_on(painter, under, (&number, &name), (c.pad_ink, tokens));
+    words_on(painter, under, (&number, &name), (ink, tokens));
 }
 
 /// The key's two lines: what it is, and its name at the bottom.

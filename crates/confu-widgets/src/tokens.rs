@@ -477,7 +477,7 @@ fn split(text: &str, sep: char) -> impl Iterator<Item = &str> {
 
 mod groups;
 use groups::STYLES;
-pub use groups::{Colours, Faces, Motion, Pedal, Shadows, Sizes, Speaker, Styles};
+pub use groups::{Colours, Deck, Faces, Motion, Pedal, Shadows, Sizes, Speaker, Styles};
 
 /// The pairs that carry text, and the marks that must stand out.
 const TEXT: [(&str, &str); 20] = [
@@ -593,6 +593,8 @@ pub struct Tokens {
     pub pedal: Pedal,
     /// The speaker.
     pub speaker: Speaker,
+    /// A player's screen.
+    pub deck: Deck,
     /// The palette, as [`PALETTE`] names it.
     pub palette: [Rgba; 64],
     /// Type styles.
@@ -609,6 +611,7 @@ impl Tokens {
     pub fn colour(&self, name: &str) -> Option<Rgba> {
         (self.colours.colour(name))
             .or_else(|| self.speaker.colour(name))
+            .or_else(|| self.deck.colour(name))
             .or_else(|| self.pedal.colour(name))
             .or_else(|| self.shadows.colour(name))
             .or_else(|| self.sizes.colour(name))
@@ -650,6 +653,7 @@ impl Tokens {
         t.faces.scale(k);
         t.pedal.scale(k);
         t.speaker.scale(k);
+        t.deck.scale(k);
         t.styles.scale(k);
         t
     }
@@ -680,6 +684,7 @@ impl Tokens {
             faces: Faces::read(&values)?,
             pedal: Pedal::read(&values)?,
             speaker: Speaker::read(&values)?,
+            deck: Deck::read(&values)?,
             palette: values.palette()?,
             styles: Styles::read(&values)?,
         };
@@ -879,6 +884,7 @@ impl Values {
             Faces::NAMES,
             Pedal::NAMES,
             Speaker::NAMES,
+            Deck::NAMES,
             &PALETTE,
         ];
         let tokens = (self.tokens.iter())

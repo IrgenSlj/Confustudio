@@ -663,9 +663,12 @@ fn read(item: &Value, ramps: &mut Vec<Ramp>) -> Result<Vec<Look>, &'static str> 
         })
         .map_or(0.0, |b| b * scale);
     // A key's own legend centres on it; loose text sits in a box of its
-    // size unless it asks to centre.
+    // size unless it asks to centre, and a legend moved up or down alone
+    // starts where the design has it, beside its lamp.
     let cap = !fills.is_empty();
-    let key = cap || item.get("control").is_some();
+    let moved = item.get("transform").and_then(Value::as_str);
+    let beside = moved.is_some_and(|t| t.starts_with("translate(0,"));
+    let key = cap || (item.get("control").is_some() && !beside);
     if !fills.is_empty() || !shadows.is_empty() {
         looks.push(Look::Box(Boxed {
             rect,

@@ -29,6 +29,7 @@ use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS};
 use crate::control::{Control, Dial, Sideways, Target};
+use crate::look;
 use crate::mode::{Area, Cx, Mode as _, Views};
 use crate::panel::Panels;
 use crate::product::{self, Product, Set};
@@ -185,6 +186,8 @@ pub struct Bench {
     pub product: Product,
     /// The set it is one of.
     pub set: Set,
+    /// The device's body.
+    pub(crate) body: Rgba,
 }
 
 /// What the screen's glass shows: the engine's last fresh status, and
@@ -249,7 +252,7 @@ pub fn show(
                 let head = chassis.head;
                 let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
                 if bench.product != Product::Gb1 {
-                    shell(ui.painter(), &chassis, tokens);
+                    shell(ui.painter(), &chassis, bench.body, tokens);
                     // Reuse the board at its layout and zoom, and move it here.
                     let corner = bench.device.min.to_vec2();
                     let faces = &mut middle.views.faces;
@@ -258,8 +261,13 @@ pub fn show(
                         let live = product::face(ui, tokens, at, bench.product);
                         crate::faces::show(ui, tokens, (slot, corner), live, faces, asks);
                     });
+                    if let (Product::Pl1, Some(slot)) = (bench.product, slot) {
+                        rule(ui.painter(), &chassis);
+                        let number = bench.set.number_of(slot);
+                        crate::deck::show(ui, &chassis, (tokens, icons), (slot, number));
+                    }
                 } else {
-                    body(ui, &chassis, tokens);
+                    body(ui, &chassis, bench.body, tokens);
                 }
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
@@ -331,7 +339,8 @@ pub fn show(
                 middle.views.mixer.open = keys.open;
                 (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
-                crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
+                let plate = (bench.body, tokens);
+                crate::side::track_pads(ui, &chassis, keys.playing(), plate, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
                     let state = (middle.views.area, open);
                     crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
@@ -352,7 +361,7 @@ pub fn show(
                 crate::panel::show(ui, (&mut *middle.views, &middle.cx), bench, keys, asks);
             };
             if let Some(setup) = bench.setup {
-                let picked = bench::draw_setup(ui, bench, setup, draw);
+                let picked = bench::draw_setup(ui, bench, setup, tokens, draw);
                 asks.actions.extend(picked);
             } else {
                 draw(ui, bench, selected);
@@ -366,27 +375,25 @@ pub fn show(
             if let Some(device) = place {
                 let chassis = Chassis::of(device);
                 let (set, pair) = (&bench.set, bench.setup.is_some());
-                crate::side::switch(ui, &chassis, set, pair, tokens, &mut asks.actions);
+                let first = bench.setup.map_or(set.on(), |s| s.consoles()[0].tab);
+                let body = look::body(set.skin_at(first), tokens);
+                let actions = &mut asks.actions;
+                crate::side::switch(ui, &chassis, (set, pair), (body, tokens), actions);
             }
             middle.views.faces.end();
         });
     // After the device, so the keyboard reaches the set's bar last.
     let at = (bench.room, bench.scale);
-    asks.actions.extend(product::bar(
-        ui,
-        tokens,
-        at,
-        &bench.set,
-        bench.setup.map(|setup| setup.is_pair()),
-    ));
+    let setup = bench.setup.map(|setup| setup.is_pair());
+    product::bar(ui, tokens, at, (&bench.set, setup), asks);
     bench_keys(ui, tokens, bench, asks);
 }
 
 /// The chassis: the shell, the screen, the rule beside the transport.
-fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
+fn body(ui: &Ui, chassis: &Chassis, fill: Rgba, tokens: &Tokens) {
     let c = &tokens.colours;
     let painter = ui.painter();
-    shell(painter, chassis, tokens);
+    shell(painter, chassis, fill, tokens);
     let screen = CornerRadius::same(SCREEN_CORNER);
     paint::rounded_box(
         painter,
@@ -395,6 +402,11 @@ fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
         c.screen,
         &tokens.shadows.screen,
     );
+    rule(painter, chassis);
+}
+
+/// The rule beside the screen's keys.
+fn rule(painter: &egui::Painter, chassis: &Chassis) {
     let column = chassis.transport();
     painter.vline(
         column.right() - 0.5,
@@ -404,9 +416,8 @@ fn body(ui: &Ui, chassis: &Chassis, tokens: &Tokens) {
 }
 
 /// The body every product shares, with its shadow and its screws.
-fn shell(painter: &egui::Painter, chassis: &Chassis, tokens: &Tokens) {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
-    let edge = round(s.radius_edge);
+fn shell(painter: &egui::Painter, chassis: &Chassis, fill: Rgba, tokens: &Tokens) {
+    let edge = round(tokens.sizes.radius_edge);
     let corners = CornerRadius {
         nw: edge,
         ne: edge,
@@ -417,11 +428,11 @@ fn shell(painter: &egui::Painter, chassis: &Chassis, tokens: &Tokens) {
         painter,
         chassis.device,
         corners,
-        c.body,
+        fill,
         &tokens.shadows.device,
     );
     for (at, turn) in chassis.screws() {
-        paint::screw(painter, at, turn, tokens);
+        paint::screw(painter, at, turn, fill, tokens);
     }
 }
 
@@ -442,7 +453,7 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
     let view = if whole {
         Text::ConsoleView
     } else {
-        Text::SetupView
+        Text::DecksView
     };
     let keys = [
         (
@@ -648,6 +659,7 @@ fn speaker(
 
 mod transport;
 use transport::transport;
+pub(crate) use transport::{Button, Tone, tile, transport_key};
 mod bench;
 
 /// Steps a page key moves a slider.

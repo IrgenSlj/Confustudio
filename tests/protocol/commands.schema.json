@@ -345,7 +345,7 @@
           "maximum": 63
         },
         "scale": {
-          "description": "The key and scale; `null` follows the first melodic track.",
+          "description": "The key and scale; `null` is chromatic on C.",
           "anyOf": [
             {
               "$ref": "#/$defs/scale"

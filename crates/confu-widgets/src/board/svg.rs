@@ -1,8 +1,10 @@
 //! The inline SVG a paint list carries, as looks: circles filled flat or
 //! with gradients and drop shadows, circle pens and dashed arcs, lines,
-//! paths filled or stroked, groups placed by `use`, clipping to a circle,
-//! and text along an arc. Only what the hand-offs write is read.
+//! paths filled or stroked, groups placed and turned by `use`, boxes in
+//! them with four `data-radii`, lit from one side however they turn,
+//! clipping to a circle, and text along an arc. Only what the hand-offs write is read.
 
+use egui::emath::Rot2;
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 use super::{Art, Boxed, Curved, Fill, Look, Ramp, Ring, face, row};
@@ -100,6 +102,8 @@ struct Inherit<'a> {
     round: Option<bool>,
     /// A clip to a circle of this radius about the origin.
     clip: Option<f32>,
+    /// How far a `use` turned it about its origin, in radians.
+    turn: f32,
 }
 
 impl<'a> Inherit<'a> {
@@ -116,6 +120,7 @@ impl<'a> Inherit<'a> {
             clip: url(get(attrs, "clip-path"))
                 .and_then(|id| defs.clips.get(id).copied())
                 .or(self.clip),
+            turn: self.turn,
         }
     }
 }
@@ -412,11 +417,15 @@ impl<'a> Draw<'a, '_> {
                     let id = get(t.attrs, "href").and_then(|h| h.strip_prefix('#'));
                     if let Some(&(a, b)) = id.and_then(|id| self.defs.groups.get(id)) {
                         let by = vec2(num(t.attrs, "x", 0.0), num(t.attrs, "y", 0.0));
-                        let group = here.with(self.tags[a].attrs, self.defs);
+                        let group = Inherit {
+                            turn: here.turn + rotation(t.attrs),
+                            ..here.with(self.tags[a].attrs, self.defs)
+                        };
                         self.run(a + 1, b, map.moved(by), group);
                     }
                 }
                 "circle" if t.open => self.circle(t.attrs, map, here),
+                "rect" if t.open => self.rect(t.attrs, map, here),
                 "line" if t.open => self.line(t.attrs, map, here),
                 "path" if t.open && get(t.attrs, "id").is_none() => self.path(t.attrs, map, here),
                 "textPath" if t.open => self.text(i - 2, t, map),
@@ -456,22 +465,7 @@ impl<'a> Draw<'a, '_> {
         let radius = r * map.scale;
         let side = 2.0 * radius;
         if let Some(paint) = self.paint(attrs, inherit, "fill") {
-            let fill = match paint {
-                Paint::Flat(c) => Fill::Solid(c),
-                Paint::Gradient(Gradient::Radial { at, r, ramp }, a) => Fill::Radial {
-                    at: at * side,
-                    radii: Vec2::splat(r * side),
-                    ramp: row(self.ramps, faded(ramp, a)),
-                },
-                Paint::Gradient(Gradient::Linear { from, to, ramp }, a) => {
-                    let v = (to - from) * side;
-                    Fill::Linear {
-                        from: from * side,
-                        along: v / v.length_sq().max(1e-6),
-                        ramp: row(self.ramps, faded(ramp, a)),
-                    }
-                }
-            };
+            let fill = self.fill(paint, side, 0.0);
             let filter = url(get(attrs, "filter")).and_then(|id| self.defs.shadows.get(id));
             let shadows = filter.map(|l| Layer {
                 offset: l.offset.map(|o| o * map.scale),
@@ -506,6 +500,53 @@ impl<'a> Draw<'a, '_> {
                 glow,
             }));
         }
+    }
+
+    /// A paint as the fill of a square `side` wide that turns by `turn`,
+    /// its light staying where it is.
+    fn fill(&mut self, paint: Paint, side: f32, turn: f32) -> Fill {
+        let back = Rot2::from_angle(-turn);
+        let middle = Vec2::splat(0.5);
+        let still = |v: Vec2| middle + back * (v - middle);
+        match paint {
+            Paint::Flat(c) => Fill::Solid(c),
+            Paint::Gradient(Gradient::Radial { at, r, ramp }, a) => Fill::Radial {
+                at: still(at) * side,
+                radii: Vec2::splat(r * side),
+                ramp: row(self.ramps, faded(ramp, a)),
+            },
+            Paint::Gradient(Gradient::Linear { from, to, ramp }, a) => {
+                let v = back * (to - from) * side;
+                Fill::Linear {
+                    from: still(from) * side,
+                    along: v / v.length_sq().max(1e-6),
+                    ramp: row(self.ramps, faded(ramp, a)),
+                }
+            }
+        }
+    }
+
+    /// A square `width` wide about its group's origin, turned with it.
+    fn rect(&mut self, attrs: &str, map: Map, inherit: Inherit<'a>) {
+        let side = num(attrs, "width", 0.0) * map.scale;
+        let Some(paint) = self.paint(attrs, inherit, "fill") else {
+            return;
+        };
+        let mut radii = [0.0; 4];
+        let each = get(attrs, "data-radii").unwrap_or("").split(' ');
+        for (to, r) in radii.iter_mut().zip(each) {
+            *to = r.parse().unwrap_or(0.0) * map.scale;
+        }
+        let fills = vec![self.fill(paint, side, inherit.turn)];
+        self.looks.push(Look::Box(Boxed {
+            rect: Rect::from_center_size(map.at(Pos2::ZERO), Vec2::splat(side)),
+            turn: inherit.turn,
+            radii,
+            fills,
+            shadows: Vec::new(),
+            opacity: 1.0,
+            blur: 0.0,
+        }));
     }
 
     fn line(&mut self, attrs: &str, map: Map, inherit: Inherit<'a>) {
@@ -697,6 +738,26 @@ mod tests {
         let (c, r, mid) = arc("M 14.5 79 A 64.5 64.5 0 0 1 143.5 79").unwrap();
         assert!((c - pos2(79.0, 79.0)).length() < 1e-3 && r == 64.5);
         assert!((mid.sin() + 1.0).abs() < 1e-3, "{mid}");
+    }
+
+    #[test]
+    fn a_box_turns_with_its_use_and_its_light_does_not() {
+        let svg = r##"<svg width="80" height="40" viewBox="0 0 80 40"><defs><radialGradient id="l" cx="0.5" cy="0.25" r="0.75"><stop offset="0" stop-color="#ffffff"></stop><stop offset="1" stop-color="#000000"></stop></radialGradient><g id="h"><rect width="24" data-radii="4 4 10 4" fill="url(#l)"></rect></g></defs><use href="#h" x="20" y="20"></use><use href="#h" x="60" y="20" transform="rotate(90)"></use></svg>"##;
+        let bounds = Rect::from_min_size(Pos2::ZERO, vec2(80.0, 40.0));
+        let looks = read(svg, bounds, &mut Vec::new()).unwrap();
+        let light = |look: &Look| {
+            let Look::Box(b) = look else { unreachable!() };
+            let Fill::Radial { at, .. } = b.fills[0] else {
+                unreachable!()
+            };
+            assert_eq!(b.radii, [4.0, 4.0, 10.0, 4.0]);
+            let off = Rot2::from_angle(b.turn) * (at - b.rect.size() / 2.0);
+            (b.rect.center(), b.turn, off)
+        };
+        let ((a, still, from), (b, turned, to)) = (light(&looks[0]), light(&looks[1]));
+        assert_eq!((a, b), (pos2(20.0, 20.0), pos2(60.0, 20.0)));
+        assert_eq!((still, turned), (0.0, std::f32::consts::FRAC_PI_2));
+        assert!((from - to).length() < 1e-3 && from.y < -5.0, "{from} {to}");
     }
 
     #[test]

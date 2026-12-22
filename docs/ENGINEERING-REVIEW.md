@@ -29,10 +29,8 @@ a test setup and end in something to play at `/next`.
 4. **Plan near, not far.** Cut only the next batch into slices, when it
    starts. A slice whose gate fails twice is cut again.
 
-Before the next batch comes the owner's design handover for the screens
-already built: the shared frame, sequencer, piano roll, mixer and sound,
-and PL-1's as looks only. Shared parts change first, then one screen a
-push. Project and automation follow a talk with the owner.
+The owner designs the Project and Automation modes: rows that draw them
+wait for that, and what those rows need underneath goes ahead.
 
 The batches to the switch:
 

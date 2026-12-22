@@ -2,10 +2,10 @@
 //! keyboard the pads become in Chromatic. All of it the player's, none of
 //! it the song's.
 //!
-//! In Chromatic the sixteen pads are keys a semitone apart from the
-//! track's root plus the octave keys' offset, low notes at the bottom
-//! left. A key on the song's scale glows softly, its key note brighter;
-//! every key plays. With Chords a key plays the chord picked: the scale's
+//! In Chromatic the sixteen pads are keys a semitone apart from C3 plus
+//! the octave keys' offset, low notes at the bottom left, the same on every
+//! track. A key on the song's scale glows softly, its key note brighter;
+//! with no scale chosen all of them do. Every key plays. With Chords a key plays the chord picked: the scale's
 //! triad or seventh on it, a power chord off it, or one chord on every key.
 //! Each finger holds its own notes, and Hold keeps
 //! them sounding after it lifts, until Hold goes off.
@@ -14,13 +14,15 @@
 //! most either way, so a rocking finger sings a vibrato; left and right
 //! play it softer and harder.
 
-use confu_song::{Scale, Step, Track, TrackKind};
+use confu_song::{Scale, Shape as Of, Step, Track, TrackKind};
 use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
 
 use crate::locks::CHORDS;
 
-/// The keyboard's reach either way from the root, in semitones.
+/// The lowest key's MIDI note until the octave keys move it: C3.
+const LOWEST: i32 = 48;
+/// The keyboard's reach either way from there, in semitones.
 pub const REACH: i32 = 24;
 /// The level Vel 90 gives new steps and played notes.
 pub const FIXED: f64 = 0.9;
@@ -118,7 +120,7 @@ pub struct Modes {
     pub voicing: usize,
     /// Played notes sound until Hold goes off.
     pub hold: bool,
-    /// The keys' offset from the root in semitones: whole octaves within
+    /// The keys' offset from C3 in semitones: whole octaves within
     /// [`REACH`].
     pub base: i32,
     /// The velocity key on, if one is.
@@ -133,34 +135,31 @@ impl Modes {
         self.chromatic && matches!(track.kind, TrackKind::Melodic { .. })
     }
 
-    /// The semitone from the root the `pad`th key plays, counted from the
-    /// top left: rows of four rising from the bottom.
-    pub fn semitone(&self, pad: usize) -> i32 {
-        let (row, col) = ((pad / 4) as i32, (pad % 4) as i32);
-        self.base + (3 - row) * 4 + col
-    }
-
-    /// `scale`, if its notes are lit.
+    /// `scale`, if its notes are lit: every note always is.
     pub fn lit(&self, scale: Scale) -> Option<Scale> {
-        (self.guide != Guide::Off && scale.shape != confu_song::Shape::Chromatic).then_some(scale)
+        (self.guide != Guide::Off || scale.shape == Of::Chromatic).then_some(scale)
     }
 
     /// Whether only the notes of `scale` show.
     pub fn folded(&self, scale: Scale) -> bool {
-        self.guide == Guide::Folded && self.lit(scale).is_some()
+        self.guide == Guide::Folded && scale.shape != Of::Chromatic
     }
 
-    /// The semitone from the root the `pad`th key plays on `track`: folded,
-    /// the keys rise by the notes of `scale`.
+    /// The semitone from the root of `track` that the `pad`th key plays,
+    /// counted from the top left: rows of four rising from the bottom, by
+    /// semitones or, folded, by the notes of `scale`.
     pub fn key(&self, track: &Track, scale: Scale, pad: usize) -> i32 {
-        let plain = self.semitone(pad);
+        let (row, col) = (pad / 4, pad % 4);
+        let up = (3 - row) * 4 + col;
+        let low = LOWEST + self.base - midi(track, 0).unwrap_or(LOWEST);
+        let plain = low + up as i32;
         if !self.folded(scale) {
             return plain;
         }
         // Sixteen notes of the sparsest scale lie within four octaves.
-        (self.base..self.base + 48)
+        (low..low + 48)
             .filter(|&semis| on_scale(track, scale, semis))
-            .nth((plain - self.base) as usize)
+            .nth(up)
             .unwrap_or(plain)
     }
 
@@ -564,7 +563,7 @@ impl Sounding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use confu_song::{Project, Shape as Of};
+    use confu_song::Project;
 
     const A_MINOR: Scale = Scale {
         key: 9,
@@ -579,14 +578,18 @@ mod tests {
 
     #[test]
     fn the_keys_rise_from_the_bottom_left_and_move_by_octaves() {
-        let mut modes = Modes::default();
-        assert_eq!(modes.semitone(12), 0, "the bottom left is the root");
-        assert_eq!(modes.semitone(15), 3);
-        assert_eq!(modes.semitone(0), 12, "the top left an octave up");
-        assert_eq!(modes.semitone(3), 15);
+        let (mut modes, bass) = (Modes::default(), bass());
+        let note = |modes: &Modes, pad| {
+            let semis = modes.key(&bass, Scale::default(), pad);
+            name(&bass, semis).unwrap_or_default()
+        };
+        assert_eq!(note(&modes, 12), "C3", "the bottom left, on every track");
+        assert_eq!(note(&modes, 15), "D#3");
+        assert_eq!(note(&modes, 0), "C4", "the top left an octave up");
+        assert_eq!(note(&modes, 3), "D#4");
         assert!(modes.octave(true) && modes.octave(true));
         assert!(!modes.octave(true), "two octaves is the reach");
-        assert_eq!((modes.base, modes.semitone(12)), (24, 24));
+        assert_eq!((modes.base, &*note(&modes, 12)), (24, "C5"));
         for _ in 0..4 {
             modes.octave(false);
         }

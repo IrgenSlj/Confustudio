@@ -82,21 +82,28 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 - **The left edge.** Two plates stand out past the device's left, a black
   key in each. With two or more of a kind in the set, the one beside the
   screen, as tall, reads the kind and its letters or numbers upward, the
-  one on show lit; a press brings up the next. A small square key at its
+  one on show bright over 70% of the key and the other dim over the rest;
+  a press brings up the next. A small square key at its
   top shows two side by side, under one tape that names both, GROOVER
   A + B; then one key, MINIMIZE, goes back to the one that was on show. A
   whole setup shows no such key. On GB-1 the other, beside the track
-  keys, is SELECT / PLAY, the one that is on lit.
+  keys, is SELECT / PLAY, shared out the same way.
+- **Skins.** A second console of a kind takes the next letter or number and
+  the next skin, a body colour for the bright look and one for the dark
+  (`look::SKINS`), and keeps it while it stays in the set. The first of a
+  kind wears the look's own body, which the player can recolour.
 - **Views.** One key beside ZOOM IN and FIT, named for where it goes,
   switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.
-  - *Setup*: the whole set side by side at one scale, MX-1 in the middle
+  - *Decks*: the whole set side by side at one scale, MX-1 in the middle
     with a deck on each side, as on a DJ booth. It opens at full width;
-    one zoom in shows a console as large as it is alone. From there a
-    drag scrolls freely, so two consoles can share the screen, the bar's
-    keys go to one, and FIT shows the whole set again. Every face stays live, and a scroll moves the faces' shapes
-    rather than rebuilding them.
+    one zoom in shows a console as large as it is alone. There a drag or a
+    swipe scrolls along the row alone and stays where it was let go, so two
+    consoles can share the screen; one zoom further it goes both ways. The
+    bar's keys go to a console, and FIT shows the whole set again. Every
+    face stays live, and a scroll moves the faces' shapes rather than
+    rebuilding them.
   - Later: with four decks, the key at each player's left switches it
     between two decks in place, DECK 1/2 on the left and DECK 3/4 on the right;
     and the screen split between two or three devices where the device is
@@ -224,7 +231,7 @@ inserted effects also need the B5 summing and
 monitoring delay contract. Streaming PCM and analysis of unknown grids
 are separate tasks: CONFU takes carry their own grid once SHARE writes it.
 
-In the browser's Setup view, choose **Load take** with GB-1 on channel 1
+In the browser's Decks view, choose **Load take** with GB-1 on channel 1
 and PL-1 on channel 2. Open a prepared mono or stereo WAV within the
 resident PCM limit. PL-1 loads paused, with channel 2's fader closed and
 its cue enabled. Play the deck to hear it in the left ear and raise its

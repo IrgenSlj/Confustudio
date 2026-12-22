@@ -110,7 +110,7 @@ const RIB_EVERY: f32 = 3.0;
 
 /// How much of the LED a white key takes on the scale, and at its key
 /// note: a pad that plays notes, or the roll's piano.
-pub(crate) const SCALE_LIGHT: [f32; 2] = [0.14, 0.34];
+pub(crate) const SCALE_LIGHT: [f32; 2] = [0.32, 0.56];
 /// The note's name, its size and inset from the lower left.
 const KEY_NAME: f32 = 15.0;
 const NAME_INSET: Vec2 = vec2(10.0, 10.0);

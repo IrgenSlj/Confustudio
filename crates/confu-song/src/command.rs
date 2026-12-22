@@ -109,7 +109,7 @@ pub enum Command {
         /// Logical inputs.
         input: Option<Input>,
     },
-    /// A song's key and scale; `None` follows its first melodic track.
+    /// A song's key and scale; `None` is chromatic on C.
     SetScale {
         /// The song.
         song: SongId,

@@ -601,6 +601,12 @@ pub struct Icons {
     pub send: Icon,
     /// Import: an arrow into a tray.
     pub import: Icon,
+    /// The deck's page.
+    pub wave: Icon,
+    /// The tracks to load.
+    pub list: Icon,
+    /// The hot cues.
+    pub flag: Icon,
 }
 
 impl Icons {
@@ -620,6 +626,9 @@ impl Icons {
             midi: Icon::parse(include_str!("../../../assets/icons/midi.svg"))?,
             send: Icon::parse(include_str!("../../../assets/icons/return.svg"))?,
             import: Icon::parse(include_str!("../../../assets/icons/import.svg"))?,
+            wave: Icon::parse(include_str!("../../../assets/icons/wave.svg"))?,
+            list: Icon::parse(include_str!("../../../assets/icons/list.svg"))?,
+            flag: Icon::parse(include_str!("../../../assets/icons/flag.svg"))?,
         })
     }
 }
