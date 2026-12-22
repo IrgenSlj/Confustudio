@@ -140,7 +140,7 @@ fn phrase(b: usize, salt: f32) -> (Vec<f32>, Vec<Event>) {
 fn param_sets(d: &ModuleDescriptor) -> Vec<Vec<f32>> {
     let mut sets = vec![d.params.iter().map(|p| p.default).collect::<Vec<_>>()];
     let mut seed = 0x9e37_79b9_u32 ^ d.id.len() as u32;
-    for _ in 0..3 {
+    for _ in 1..SETS {
         sets.push(
             d.params
                 .iter()
@@ -189,55 +189,66 @@ fn settle(a: &mut Rig, b: &mut Rig, why: &str) {
     panic!("{} never rests again {why}", a.d.id);
 }
 
+/// Param sets a module is tried at.
+const SETS: usize = 4;
+
+/// Skips a module at rest at one of its param sets; the frames its tail
+/// rings, or `None` if it never rests.
+fn skips_exactly(d: &'static ModuleDescriptor, set: usize) -> Option<usize> {
+    let sets = param_sets(d);
+    let params = &sets[set];
+    let mut a = Rig::new(d, params);
+    let after = ring_out(&mut a)?;
+    // A second copy plays the same to the same point.
+    let mut b = Rig::new(d, params);
+    for k in 0..after {
+        let (input, events) = phrase(k, 0.0);
+        b.process(&input, &events);
+    }
+    assert_eq!(a.bits(), b.bits(), "{}: copies differ", d.id);
+    // A knob turns while it rests: it runs until it rests again.
+    let turned = &sets[(set + 1) % sets.len()];
+    a.params.clone_from(turned);
+    b.params.clone_from(turned);
+    settle(&mut a, &mut b, "after a knob turn");
+    let silence = [0.0; BLOCK];
+    for _ in 0..SKIPPED {
+        a.skip();
+        b.process(&silence, &[]);
+        assert!(
+            b.bits().iter().all(|&x| x == 0),
+            "{} (set {set}) wrote more than +0.0 at rest",
+            d.id
+        );
+        assert!(b.module.at_rest(), "{} (set {set}) woke on silence", d.id);
+    }
+    for k in 0..AFTER {
+        let (input, events) = phrase(k, 0.25);
+        a.process(&input, &events);
+        b.process(&input, &events);
+        assert_eq!(
+            a.bits(),
+            b.bits(),
+            "{} (set {set}) differs {k} blocks after waking",
+            d.id
+        );
+    }
+    Some((after - SOUNDING) * BLOCK)
+}
+
 #[test]
 fn pattern_b11_skipping_a_resting_module_is_exact() {
-    let mut resting = Vec::new();
-    for &d in confu_modules::REGISTRY {
-        let sets = param_sets(d);
-        for (set, params) in sets.iter().enumerate() {
-            let mut a = Rig::new(d, params);
-            let Some(after) = ring_out(&mut a) else {
-                continue;
-            };
-            if set == 0 {
-                resting.push((d.id, (after - SOUNDING) * BLOCK));
-            }
-            // A second copy plays the same to the same point.
-            let mut b = Rig::new(d, params);
-            for k in 0..after {
-                let (input, events) = phrase(k, 0.0);
-                b.process(&input, &events);
-            }
-            assert_eq!(a.bits(), b.bits(), "{}: copies differ", d.id);
-            // A knob turns while it rests: it runs until it rests again.
-            let turned = &sets[(set + 1) % sets.len()];
-            a.params.clone_from(turned);
-            b.params.clone_from(turned);
-            settle(&mut a, &mut b, "after a knob turn");
-            let silence = [0.0; BLOCK];
-            for _ in 0..SKIPPED {
-                a.skip();
-                b.process(&silence, &[]);
-                assert!(
-                    b.bits().iter().all(|&x| x == 0),
-                    "{} (set {set}) wrote more than +0.0 at rest",
-                    d.id
-                );
-                assert!(b.module.at_rest(), "{} (set {set}) woke on silence", d.id);
-            }
-            for k in 0..AFTER {
-                let (input, events) = phrase(k, 0.25);
-                a.process(&input, &events);
-                b.process(&input, &events);
-                assert_eq!(
-                    a.bits(),
-                    b.bits(),
-                    "{} (set {set}) differs {k} blocks after waking",
-                    d.id
-                );
-            }
-        }
-    }
+    let runs: Vec<_> = confu_modules::REGISTRY
+        .iter()
+        .flat_map(|&d| (0..SETS).map(move |set| (d, set)))
+        .collect();
+    let tails = support::on_every_core(&runs, |&(d, set)| skips_exactly(d, set));
+    let resting: Vec<_> = runs
+        .iter()
+        .zip(tails)
+        .filter(|((_, set), _)| *set == 0)
+        .filter_map(|((d, _), tail)| Some((d.id, tail?)))
+        .collect();
     for id in SLEEPERS {
         assert!(
             resting.iter().any(|(r, _)| r == id),

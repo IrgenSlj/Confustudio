@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::support::on_every_core;
 use confu_assets::Sample;
 use confu_dsp::math;
 use confu_sdk::{
@@ -124,62 +125,56 @@ fn continuous(d: &ModuleDescriptor) -> impl Iterator<Item = usize> + '_ {
         .map(|(i, _)| i)
 }
 
+/// Steps param `i` of `d` both ways on each pitch; a line for each step that
+/// sounds rougher than it may.
+fn rough_steps(d: &ModuleDescriptor, i: usize, sample: Arc<Sample>) -> Vec<String> {
+    let mut module = confu_modules::create(d.id).unwrap();
+    module.bind_sample(sample);
+    let defaults: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+    // Instruments play one note at a time on each of five keys: every drum
+    // voice, and a synth's low register.
+    let pitches: &[f32] = if d.kind == ModuleKind::Instrument {
+        &[0.0, 1.0 / 12.0, 2.0 / 12.0, 3.0 / 12.0, 4.0 / 12.0]
+    } else {
+        &[0.0]
+    };
+    let p = &d.params[i];
+    let with = |v: f32| {
+        let mut params = defaults.clone();
+        params[i] = v;
+        params
+    };
+    let mut failures = Vec::new();
+    for &pitch in pitches {
+        let mut rough = |params: &dyn Fn(usize) -> Vec<f32>| {
+            roughness(&render(module.as_mut(), pitch, params), d.outputs.len())
+        };
+        let held = rough(&|_| with(p.min)).max(rough(&|_| with(p.max)));
+        for (from, to) in [(p.min, p.max), (p.max, p.min)] {
+            let step = rough(&|f| with(if f < STEP { from } else { to }));
+            let sweep = rough(&|f| {
+                let t = (f + BLOCK).saturating_sub(STEP) as f32 / SWEEP as f32;
+                with(from + (to - from) * t.min(1.0))
+            });
+            if step > RATIO * sweep.max(held) + FLOOR {
+                failures.push(format!(
+                    "{} {} {from} -> {to} at pitch {pitch:.3}: step {step:.2e}, sweep {sweep:.2e}, held {held:.2e}",
+                    d.id, p.id
+                ));
+            }
+        }
+    }
+    failures
+}
+
 #[test]
 fn pattern_a4_a_step_change_stays_under_the_zipper_threshold() {
     let sample = sample();
-    let failures: Vec<String> = std::thread::scope(|scope| {
-        let runs: Vec<_> = confu_modules::REGISTRY
-            .iter()
-            .filter(|d| !d.outputs.is_empty())
-            .map(|&d| {
-                let sample = sample.clone();
-                scope.spawn(move || {
-                    let mut module = confu_modules::create(d.id).unwrap();
-                    module.bind_sample(sample);
-                    let defaults: Vec<f32> = d.params.iter().map(|p| p.default).collect();
-                    let mut failures = Vec::new();
-                    // Instruments play one note at a time on each of five
-                    // keys: every drum voice, and a synth's low register.
-                    let pitches: &[f32] = if d.kind == ModuleKind::Instrument {
-                        &[0.0, 1.0 / 12.0, 2.0 / 12.0, 3.0 / 12.0, 4.0 / 12.0]
-                    } else {
-                        &[0.0]
-                    };
-                    let steps = continuous(d).flat_map(|i| {
-                        let p = &d.params[i];
-                        pitches.iter().flat_map(move |&pitch| {
-                            [(i, pitch, p.min, p.max), (i, pitch, p.max, p.min)]
-                        })
-                    });
-                    let channels = d.outputs.len();
-                    for (i, pitch, from, to) in steps {
-                        let p = &d.params[i];
-                        let with = |v: f32| {
-                            let mut params = defaults.clone();
-                            params[i] = v;
-                            params
-                        };
-                        let mut rough = |params: &dyn Fn(usize) -> Vec<f32>| {
-                            roughness(&render(module.as_mut(), pitch, params), channels)
-                        };
-                        let step = rough(&|f| with(if f < STEP { from } else { to }));
-                        let sweep = rough(&|f| {
-                            let t = (f + BLOCK).saturating_sub(STEP) as f32 / SWEEP as f32;
-                            with(from + (to - from) * t.min(1.0))
-                        });
-                        let held = rough(&|_| with(from)).max(rough(&|_| with(to)));
-                        if step > RATIO * sweep.max(held) + FLOOR {
-                            failures.push(format!(
-                                "{} {} {from} -> {to} at pitch {pitch:.3}: step {step:.2e}, sweep {sweep:.2e}, held {held:.2e}",
-                                d.id, p.id
-                            ));
-                        }
-                    }
-                    failures
-                })
-            })
-            .collect();
-        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
-    });
+    let params: Vec<_> = confu_modules::REGISTRY
+        .iter()
+        .filter(|d| !d.outputs.is_empty())
+        .flat_map(|&d| continuous(d).map(move |i| (d, i)))
+        .collect();
+    let failures = on_every_core(&params, |&(d, i)| rough_steps(d, i, sample.clone())).concat();
     assert!(failures.is_empty(), "zipper:\n{}", failures.join("\n"));
 }

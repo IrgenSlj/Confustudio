@@ -8,6 +8,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confu_assets::Sample;
 use confu_sdk::Module;
@@ -89,4 +90,32 @@ pub fn bind_test_sample(module: &mut dyn Module) {
     }
     let sample = Sample::from_canonical(&asset).unwrap();
     module.bind_sample(Arc::new(sample));
+}
+
+/// Runs `f` on every item, spread over the cores, and returns the answers in
+/// the items' order. A test over a long list ends sooner for it.
+pub fn on_every_core<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        while let Some((k, item)) = {
+            let k = next.fetch_add(1, Ordering::Relaxed);
+            items.get(k).map(|item| (k, item))
+        } {
+            done.push((k, f(item)));
+        }
+        done
+    };
+    let cores = std::thread::available_parallelism().map_or(4, usize::from);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..cores.min(items.len()))
+            .map(|_| scope.spawn(work))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_by_key(|(k, _)| *k);
+    done.into_iter().map(|(_, answer)| answer).collect()
 }

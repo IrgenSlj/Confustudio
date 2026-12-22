@@ -12,6 +12,8 @@
 
 use std::sync::Arc;
 
+use crate::support::on_every_core;
+
 use confu_assets::Sample;
 use confu_dsp::noise;
 use confu_engine::{Engine, Patch};
@@ -214,60 +216,74 @@ fn safety_hostile_input_suite_silence_and_impulse_decay_cleanly() {
     });
 }
 
+/// Corner `k` of the ranges: all low, all high, then seeded mixes of the two.
+fn corner(d: &ModuleDescriptor, k: u64) -> Vec<f32> {
+    d.params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let high = match k {
+                0 => false,
+                1 => true,
+                _ => noise::counter(k, i as u64) & 1 == 1,
+            };
+            if high { p.max } else { p.min }
+        })
+        .collect()
+}
+
 #[test]
 fn safety_hostile_input_suite_param_corners_and_extreme_notes() {
-    each_module(|d, module| {
-        // All low, all high, then seeded mixes of the two.
-        let corners = (0..18u64).map(|k| {
-            d.params
-                .iter()
-                .enumerate()
-                .map(|(i, p)| {
-                    let high = match k {
-                        0 => false,
-                        1 => true,
-                        _ => noise::counter(k, i as u64) & 1 == 1,
-                    };
-                    if high { p.max } else { p.min }
-                })
-                .collect::<Vec<f32>>()
-        });
+    const CORNERS: u64 = 18;
+    let sample = sample();
+    let runs: Vec<_> = confu_modules::REGISTRY
+        .iter()
+        .flat_map(|&d| (0..CORNERS).map(move |k| (d, k)))
+        .collect();
+    let peaks = on_every_core(&runs, |&(d, k)| {
+        let mut module = confu_modules::create(d.id).unwrap();
+        module.bind_sample(sample.clone());
+        let params = corner(d, k);
         let mut worst = (0.0_f32, 0.0_f32);
-        for (k, params) in corners.enumerate() {
-            for rate in [44_100.0, 192_000.0] {
-                let what = format!("{} corner {k} @ {rate}", d.id);
-                // Half a second of noise and notes, then two of silence.
-                let drive = (rate * 0.5) as u64;
-                let notes = extremes(drive);
-                let input = |frame| {
-                    if frame < drive {
-                        noise_input(frame)
-                    } else {
-                        0.0
-                    }
-                };
-                let stimulus = Stimulus {
-                    input: &input,
-                    notes: &notes,
-                };
-                let frames = (rate * 2.5) as usize;
-                let out = render(module, &params, &stimulus, rate, 128, frames);
-                // Instability grows by itself. The last half second may hold
-                // a designed self-oscillation under the bound, but may not
-                // pass both the bound and what came before (a free-running
-                // source wobbles a little).
-                let split = (rate * 2.0) as usize * d.outputs.len();
-                let (driven, tail) = (peak(&out[..split], &what), peak(&out[split..], &what));
-                let limit = (1.05 * driven).max(bound(d));
-                assert!(tail <= limit, "{what}: tail grows from {driven} to {tail}");
-                worst = (worst.0.max(driven), worst.1.max(tail));
-            }
+        for rate in [44_100.0, 192_000.0] {
+            let what = format!("{} corner {k} @ {rate}", d.id);
+            // Half a second of noise and notes, then two of silence.
+            let drive = (rate * 0.5) as u64;
+            let notes = extremes(drive);
+            let input = |frame| {
+                if frame < drive {
+                    noise_input(frame)
+                } else {
+                    0.0
+                }
+            };
+            let stimulus = Stimulus {
+                input: &input,
+                notes: &notes,
+            };
+            let frames = (rate * 2.5) as usize;
+            let out = render(module.as_mut(), &params, &stimulus, rate, 128, frames);
+            // Instability grows by itself. The last half second may hold
+            // a designed self-oscillation under the bound, but may not
+            // pass both the bound and what came before (a free-running
+            // source wobbles a little).
+            let split = (rate * 2.0) as usize * d.outputs.len();
+            let (driven, tail) = (peak(&out[..split], &what), peak(&out[split..], &what));
+            let limit = (1.05 * driven).max(bound(d));
+            assert!(tail <= limit, "{what}: tail grows from {driven} to {tail}");
+            worst = (worst.0.max(driven), worst.1.max(tail));
         }
-        println!(
-            "{:<16} peak {:>12.2}  tail {:>12.2}",
-            d.id, worst.0, worst.1
-        );
+        worst
     });
+    for (d, peaks) in confu_modules::REGISTRY
+        .iter()
+        .zip(peaks.chunks(CORNERS as usize))
+    {
+        let (driven, tail) = peaks
+            .iter()
+            .fold((0.0_f32, 0.0_f32), |w, p| (w.0.max(p.0), w.1.max(p.1)));
+        println!("{:<16} peak {driven:>12.2}  tail {tail:>12.2}", d.id);
+    }
 }
 
 #[test]

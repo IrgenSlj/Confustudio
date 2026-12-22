@@ -1,6 +1,7 @@
 //! Determinism (B8): every patch renders the same bits at any block size, at
 //! every rate, from the start and after a locate.
 
+use crate::support::on_every_core;
 use confu_engine::{Engine, Patch};
 
 const PATCHES: &[(&str, &str)] = &[
@@ -62,23 +63,29 @@ fn render(text: &str, rate: f32, prepared: usize, host: usize, locate: Option<f6
 }
 
 fn matrix(locate: Option<f64>) {
-    for &(name, text) in PATCHES {
-        for &rate in RATES {
-            let reference = render(text, rate, 128, 128, locate);
-            assert!(
-                reference.iter().any(|&b| f32::from_bits(b) != 0.0),
-                "{name} @ {rate} is silent"
-            );
-            for &(prepared, host) in BLOCKS {
-                let other = render(text, rate, prepared, host, locate);
-                let first = reference.iter().zip(&other).position(|(a, b)| a != b);
-                assert_eq!(
-                    first, None,
-                    "{name} @ {rate} Hz, prepared {prepared}, host {host}, locate {locate:?}: \
-                     first differing sample (interleaved)"
-                );
-            }
-        }
+    let runs: Vec<_> = PATCHES
+        .iter()
+        .flat_map(|&patch| RATES.iter().map(move |&rate| (patch, rate)))
+        .collect();
+    on_every_core(&runs, |&((name, text), rate)| {
+        same_at_any_block_size(name, text, rate, locate);
+    });
+}
+
+fn same_at_any_block_size(name: &str, text: &str, rate: f32, locate: Option<f64>) {
+    let reference = render(text, rate, 128, 128, locate);
+    assert!(
+        reference.iter().any(|&b| f32::from_bits(b) != 0.0),
+        "{name} @ {rate} is silent"
+    );
+    for &(prepared, host) in BLOCKS {
+        let other = render(text, rate, prepared, host, locate);
+        let first = reference.iter().zip(&other).position(|(a, b)| a != b);
+        assert_eq!(
+            first, None,
+            "{name} @ {rate} Hz, prepared {prepared}, host {host}, locate {locate:?}: \
+             first differing sample (interleaved)"
+        );
     }
 }
 
