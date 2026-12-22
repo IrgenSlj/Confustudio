@@ -42,12 +42,6 @@
     "reason": "A pass as wide as the whole run has one run to merge and copies it unchanged, so the result is the same: the bound only saves that copy."
   },
   {
-    "file": "crates/confu-engine/src/modulation.rs",
-    "line": "if r >= m || r < 0.0 { 0.0 } else { r }",
-    "change": "< → <=",
-    "reason": "The two differ only at a remainder of zero, which returns zero either way: the remainder is never negative zero, since a difference of equal values rounds to positive zero."
-  },
-  {
     "file": "crates/confu-engine/src/bypass.rs",
     "line": "let fading = !(self.idle || self.transparent());",
     "change": "|| → &&",
@@ -64,5 +58,11 @@
     "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
     "change": "< → <=",
     "reason": "A press on the start frame records on the start either way."
+  },
+  {
+    "file": "crates/confu-sdk/src/curve.rs",
+    "line": "if r >= m || r < 0.0 { 0.0 } else { r }",
+    "change": "< → <=",
+    "reason": "The two differ only at a remainder of zero, which returns zero either way: the remainder is never negative zero, since a difference of equal values rounds to positive zero."
   }
 ]

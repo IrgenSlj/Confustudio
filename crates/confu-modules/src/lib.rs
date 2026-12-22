@@ -22,6 +22,7 @@ pub mod eq;
 pub mod fuzz;
 pub mod group;
 pub mod key;
+pub mod lfo;
 pub mod limiter;
 pub mod master;
 pub mod midi_out;
@@ -99,6 +100,7 @@ modules! {
     "midi_out" midi_out => midi_out::MidiOut::new();
     "clubmixer" clubmixer => clubmixer::ClubMixer::default();
     "deck" deck => deck::Deck::default();
+    "lfo" lfo => lfo::Lfo::default();
 }
 
 /// The first-party modules as a [`ModuleFactory`], for the engine.

@@ -1,5 +1,7 @@
 //! Real-time rendering of the engine’s outputs.
 
+use confu_sdk::CONTROL_GRID;
+
 use super::*;
 
 impl Engine {
@@ -229,6 +231,19 @@ impl Engine {
                     slot.later.push(e, events_in);
                 }
             }
+            // What the host plays there still waits: that slot runs later.
+            for &of in &slot.hears {
+                let played = self
+                    .slots
+                    .get(of)
+                    .and_then(Option::as_ref)
+                    .map(|s| s.host_events.as_slice());
+                for e in played.unwrap_or_default() {
+                    if matches!(e.kind, EventKind::NoteOn { .. }) {
+                        events_in.push(*e);
+                    }
+                }
+            }
             self.dropped_events += u64::from(slot.later.due(n, events_in));
             events_in.sort();
             slot.events_out.clear();
@@ -324,8 +339,8 @@ impl Engine {
                     // Evaluate on the absolute 32-sample grid only, never at
                     // a block's edge, so any block size renders the same.
                     let frame = transport.frame + start as u64;
-                    if frame.is_multiple_of(modulation::RATE) || *stale_modulation {
-                        let tick = modulation::tick_of(&transport, frame);
+                    if frame.is_multiple_of(CONTROL_GRID) || *stale_modulation {
+                        let tick = transport.position(frame);
                         // A note exactly at the evaluation resets phase
                         // immediately, before the module plays it.
                         if events
@@ -344,11 +359,15 @@ impl Engine {
                                 .seq
                                 .and_then(|s| self.slots.get(s)?.as_ref())
                                 .and_then(|s| s.module.loop_at(tick));
-                            live.evaluate(tick, *note_tick, bar, place);
+                            // A modulator ran before what it moves.
+                            live.evaluate(tick, *note_tick, bar, place, |s| {
+                                let slot = self.slots.get(s.slot).and_then(Option::as_ref);
+                                slot.map_or(0.0, |from| from.outputs[s.port][start])
+                            });
                         }
                         *stale_modulation = false;
                     }
-                    let to_grid = (modulation::RATE - frame % modulation::RATE) as usize;
+                    let to_grid = (CONTROL_GRID - frame % CONTROL_GRID) as usize;
                     end = end.min(start + to_grid);
                     for live in modulation.iter_mut() {
                         let k = live.spec.param;
@@ -380,8 +399,7 @@ impl Engine {
                 if let Some(offset) = last_note
                     && !modulation.is_empty()
                 {
-                    *note_tick =
-                        modulation::tick_of(&transport, transport.frame + u64::from(offset));
+                    *note_tick = transport.position(transport.frame + u64::from(offset));
                 }
                 events_out.mark();
                 let (n_in, n_out) = (inputs.len(), outputs.len());

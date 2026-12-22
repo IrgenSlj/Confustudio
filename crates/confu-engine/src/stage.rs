@@ -89,6 +89,7 @@ struct Wiring {
     sources: Vec<Vec<Source>>,
     connected_inputs: u64,
     event_sources: Vec<usize>,
+    hears: Vec<usize>,
     later: Later,
 }
 
@@ -189,6 +190,7 @@ impl Engine {
                 }
             }
             core::mem::swap(&mut slot.event_sources, &mut c.wiring.event_sources);
+            core::mem::swap(&mut slot.hears, &mut c.wiring.hears);
             c.wiring.later.follow(&slot.later);
             core::mem::swap(&mut slot.later, &mut c.wiring.later);
             slot.connected_inputs = c.wiring.connected_inputs;
@@ -258,6 +260,9 @@ impl Engine {
         }
         core::mem::swap(self.receive.routes(), &mut graph.routes);
         self.meter = graph.meter;
+        for slot in self.slots.iter_mut().flatten() {
+            slot.module.follow_meter(&self.meter);
+        }
         let moved = |slot: usize| {
             let to = graph.new_for_old.get(slot).copied().flatten();
             to.filter(|_| graph.live)
@@ -394,6 +399,12 @@ impl Stager {
                         wiring[to].event_sources.push(from);
                     }
                 }
+                Cable::Notes { of, to } => {
+                    if kinds.get(to).is_some_and(Option::is_some) {
+                        wiring[to].hears.push(of);
+                    }
+                }
+                Cable::Control { .. } => {}
             }
         }
 
@@ -513,6 +524,7 @@ impl Slot {
             sources: wiring.sources,
             connected_inputs: wiring.connected_inputs,
             event_sources: wiring.event_sources,
+            hears: wiring.hears,
             later: wiring.later,
             events_out: Box::default(),
             host_events: Box::default(),

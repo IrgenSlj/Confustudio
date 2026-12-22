@@ -112,6 +112,9 @@ impl Engine {
     /// playhead and the notes stay.
     pub fn set_meter(&mut self, meter: Meter) {
         self.meter = meter;
+        for slot in self.slots.iter_mut().flatten() {
+            slot.module.follow_meter(&self.meter);
+        }
     }
 
     fn anchor(&mut self, tick: f64) {

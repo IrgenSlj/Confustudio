@@ -47,16 +47,20 @@ const CORE: &[&str] = &[
     "crates/confu-engine/src/repeat.rs",
     "crates/confu-engine/src/readout.rs",
     "crates/confu-engine/src/transport.rs",
+    "crates/confu-sdk/src/curve.rs",
 ];
 
 /// What cargo builds, then the tests to run: all when empty.
 type Suite = (&'static [&'static str], &'static [&'static str]);
 
-/// Test suites, cheapest first: the engine's own tests, the renders that
-/// test the engine's behaviour and the oracle, then every render and song
-/// test.
+/// Test suites, cheapest first: the engine's own tests and the curves', the
+/// renders that test the engine's behaviour and the oracle, then every
+/// render and song test.
 const SUITES: &[Suite] = &[
-    (&["-p", "confu-engine", "--lib", "--tests"], &[]),
+    (
+        &["-p", "confu-engine", "-p", "confu-sdk", "--lib", "--tests"],
+        &[],
+    ),
     (
         &["-p", "confu-render", "--test", "render", "--test", "stage"],
         &[

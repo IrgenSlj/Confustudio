@@ -23,12 +23,15 @@
 //! - `data` is a list of writes, each `[offset, values...]`, passed to the
 //!   module's `write_data` (for `confu.seq`, offset is a step index).
 //! - The port name `events` connects event streams (sequencer → instrument);
-//!   every other port name must exist on the module's descriptor.
+//!   `notes`, at both ends, has the second slot hear the notes the host plays
+//!   into the first; every other port name must exist on the module's
+//!   descriptor.
 //! - Optional `modulation` on a module: `[{ "param": "cutoff", "seq": slot,
 //!   "lanes": [{ "pattern": 0..255, "points": [[step, normalized, tension],
 //!   ...] }, ...], "lfos": [{ "period": ticks, "depth": -1..1, "phase": 0..1,
 //!   "retrigger": "free" | "bar" | "note", "shape": [[phase, -1..1, tension],
-//!   ...] }] }]` (see [`crate::modulation`]). Lanes need `seq`, a slot that
+//!   ...] }], "sources": [{ "from": [slot, port], "amount": -1..1 }] }]` (see
+//!   [`crate::modulation`]). Lanes need `seq`, a slot that
 //!   sends this one events. It always comes from the new patch, carried or
 //!   not.
 //! - `output` names a slot and one or two output ports (one is copied to both
@@ -46,12 +49,14 @@
 //!   [`crate::receive`]). `track` is the host's name for the track, unique;
 //!   `channel` and `pitch` are optional.
 
-use confu_sdk::{MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, Signature};
+use confu_sdk::{MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, PortKind, Signature};
 
 use crate::BypassMode;
 use crate::bypass::Bypass;
 use crate::json::{self, Value};
-use crate::modulation::{Lane, Lfo, MAX_LFOS, MAX_POINTS, Modulation, Point, Retrigger};
+use crate::modulation::{
+    Lane, Lfo, MAX_LFOS, MAX_POINTS, MAX_SOURCES, Modulation, Point, Retrigger, Source,
+};
 use crate::receive::Route;
 
 mod prepared;
@@ -61,6 +66,8 @@ pub const MAX_SLOTS: usize = 256;
 
 /// Port name that carries events instead of audio.
 pub const EVENTS_PORT: &str = "events";
+/// The port name, at both ends, of a cable for the notes the host plays.
+pub const NOTES_PORT: &str = "notes";
 
 /// One module instance.
 #[derive(Clone, Debug)]
@@ -98,6 +105,35 @@ pub enum Cable {
         /// Receiving slot.
         to: usize,
     },
+    /// Notes the host plays into `of` (pads, MIDI in, note repeat) are heard
+    /// by `to` as well, in the same block: a modulator that restarts on an
+    /// instrument's notes, beside its sequencer's events.
+    Notes {
+        /// The slot played.
+        of: usize,
+        /// The slot that listens.
+        to: usize,
+    },
+    /// A param of `to` takes `from` as a source of its modulation. Drawn from
+    /// the modules' modulation, so every source runs before what it moves.
+    Control {
+        /// The modulator.
+        from: usize,
+        /// What it moves.
+        to: usize,
+    },
+}
+
+impl Cable {
+    /// The slot that has to run first, then the one that needs it.
+    pub(crate) fn order(self) -> (usize, usize) {
+        match self {
+            Self::Audio { from, to } => (from.0, to.0),
+            Self::Events { from, to } | Self::Control { from, to } => (from, to),
+            // The notes wait in `of` until it runs.
+            Self::Notes { of, to } => (to, of),
+        }
+    }
 }
 
 /// Which outputs become the engine's stereo output.
@@ -170,6 +206,16 @@ impl Patch {
             .get("modules")
             .and_then(Value::as_array)
             .ok_or("`modules` must be an array")?;
+        // A source names a port of a module that may come later.
+        let output = |slot: usize, port: &str| {
+            let at = |m: &&Value| slot_number(m.get("slot")) == Ok(slot);
+            let module = module_values.iter().find(at).and_then(|m| m.get("type"));
+            let descriptor = module
+                .and_then(Value::as_str)
+                .and_then(|kind| factory.descriptor(kind))
+                .ok_or_else(|| format!("no module in slot {slot}"))?;
+            output_port(descriptor, port)
+        };
         let mut modules = Vec::with_capacity(module_values.len().min(MAX_SLOTS));
         let mut indices = [None; MAX_SLOTS];
         for m in module_values {
@@ -178,7 +224,7 @@ impl Patch {
                 return Err(format!("slot {slot} used twice"));
             }
             indices[slot] = Some(modules.len());
-            modules.push(parse_module(m, slot, factory)?);
+            modules.push(parse_module(m, slot, factory, &output)?);
         }
         let find = |slot: usize| {
             indices[slot]
@@ -204,6 +250,11 @@ impl Patch {
                 }
                 Cable::Events {
                     from: from_slot,
+                    to: to_slot,
+                }
+            } else if from_port == NOTES_PORT && to_port == NOTES_PORT {
+                Cable::Notes {
+                    of: from_slot,
                     to: to_slot,
                 }
             } else {
@@ -310,6 +361,8 @@ impl Patch {
             });
         }
         check_sequencers(&modules, &cables)?;
+        cables.extend(control_cables(&modules));
+        check_control(&modules, &cables)?;
 
         Ok(Self {
             tempo,
@@ -389,6 +442,7 @@ fn parse_module(
     m: &Value,
     slot: usize,
     factory: &dyn ModuleFactory,
+    output: &dyn Fn(usize, &str) -> Result<usize, String>,
 ) -> Result<PatchModule, String> {
     let kind = m
         .get("type")
@@ -443,7 +497,7 @@ fn parse_module(
             .as_array()
             .ok_or_else(|| format!("slot {slot}: `modulation` must be an array"))?;
         for entry in entries {
-            let spec = parse_modulation(entry, descriptor)
+            let spec = parse_modulation(entry, descriptor, output)
                 .map_err(|e| format!("slot {slot}: modulation: {e}"))?;
             if modulation.iter().any(|other| other.param == spec.param) {
                 return Err(format!("slot {slot}: a param is modulated twice"));
@@ -511,6 +565,78 @@ fn check_sequencers(modules: &[PatchModule], cables: &[Cable]) -> Result<(), Str
     Ok(())
 }
 
+/// One cable for each pair of slots a source joins.
+pub(super) fn control_cables(modules: &[PatchModule]) -> Vec<Cable> {
+    let mut cables = Vec::new();
+    for m in modules {
+        for source in m.modulation.iter().flat_map(|spec| &spec.sources) {
+            let cable = Cable::Control {
+                from: source.slot,
+                to: m.slot,
+            };
+            if !cables.contains(&cable) {
+                cables.push(cable);
+            }
+        }
+    }
+    cables
+}
+
+/// Sources are control outputs, control outputs feed nothing else, and no
+/// loop runs through a modulator: it would have to run before itself.
+fn check_control(modules: &[PatchModule], cables: &[Cable]) -> Result<(), String> {
+    let output = |slot: usize, port: usize| {
+        let m = modules.iter().find(|m| m.slot == slot)?;
+        m.descriptor.outputs.get(port)
+    };
+    let control = |slot, port| output(slot, port).is_some_and(|p| p.kind == PortKind::Control);
+    for m in modules {
+        for s in m.modulation.iter().flat_map(|spec| &spec.sources) {
+            if !control(s.slot, s.port) {
+                return Err(format!(
+                    "slot {}: a source of its modulation is no control output of slot {}",
+                    m.slot, s.slot
+                ));
+            }
+        }
+    }
+    for cable in cables {
+        match *cable {
+            Cable::Audio { from, .. } if control(from.0, from.1) => {
+                return Err(format!(
+                    "slot {}: a control output carries no sound",
+                    from.0
+                ));
+            }
+            Cable::Notes { .. } | Cable::Control { .. } => {
+                let (first, then) = cable.order();
+                if reaches(cables, then, first) {
+                    return Err(format!("slots {first} and {then} modulate in a loop"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Whether running `from` has to come before running `to`, however far.
+fn reaches(cables: &[Cable], from: usize, to: usize) -> bool {
+    let mut seen = [false; MAX_SLOTS];
+    let mut next = vec![from];
+    while let Some(slot) = next.pop() {
+        if slot == to {
+            return true;
+        }
+        if core::mem::replace(&mut seen[slot], true) {
+            continue;
+        }
+        let after = cables.iter().map(|c| c.order());
+        next.extend(after.filter(|e| e.0 == slot).map(|e| e.1));
+    }
+    false
+}
+
 fn number(v: &Value, field: &str) -> Result<f64, String> {
     v.get(field)
         .and_then(Value::as_f64)
@@ -554,8 +680,16 @@ fn known(v: &Value, what: &str, keys: &[&str]) -> Result<(), String> {
     }
 }
 
-fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulation, String> {
-    known(v, "a modulation", &["param", "seq", "lanes", "lfos"])?;
+fn parse_modulation(
+    v: &Value,
+    descriptor: &ModuleDescriptor,
+    output: &dyn Fn(usize, &str) -> Result<usize, String>,
+) -> Result<Modulation, String> {
+    known(
+        v,
+        "a modulation",
+        &["param", "seq", "lanes", "lfos", "sources"],
+    )?;
     let id = v
         .get("param")
         .and_then(Value::as_str)
@@ -613,10 +747,27 @@ fn parse_modulation(v: &Value, descriptor: &ModuleDescriptor) -> Result<Modulati
             });
         }
     }
+    let mut sources = Vec::new();
+    if let Some(list) = v.get("sources") {
+        let list = list.as_array().ok_or("`sources` must be an array")?;
+        if list.len() > MAX_SOURCES {
+            return Err(format!("at most {MAX_SOURCES} sources"));
+        }
+        for source in list {
+            known(source, "a source", &["from", "amount"])?;
+            let (slot, port) = endpoint(source.get("from"))?;
+            sources.push(Source {
+                slot,
+                port: output(slot, port)?,
+                amount: number(source, "amount")? as f32,
+            });
+        }
+    }
     Ok(Modulation {
         param,
         seq,
         lanes,
         lfos,
+        sources,
     })
 }

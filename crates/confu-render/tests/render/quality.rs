@@ -4,7 +4,7 @@
 use crate::support;
 
 use confu_render::{measure, quality, render_module};
-use confu_sdk::PrepareContext;
+use confu_sdk::{ModuleDescriptor, ModuleKind, PrepareContext};
 
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 128;
@@ -24,7 +24,9 @@ fn render_defaults(id: &str, sample_rate: f32) -> Vec<f32> {
 
 #[test]
 fn every_module_meets_the_basic_quality_bar() {
-    for descriptor in confu_modules::REGISTRY {
+    // A modulator makes no sound to judge.
+    let sounds = |d: &&&ModuleDescriptor| d.kind != ModuleKind::Modulator;
+    for descriptor in confu_modules::REGISTRY.iter().filter(sounds) {
         for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
             let stats = measure::analyze(&render_defaults(descriptor.id, sample_rate));
             let failures = quality::basic(&stats);

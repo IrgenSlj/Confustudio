@@ -323,7 +323,9 @@ fn relabelled(patch: &Patch, by: usize) -> Patch {
                 from.0 += by;
                 to.0 += by;
             }
-            confu_engine::Cable::Events { from, to } => {
+            confu_engine::Cable::Events { from, to }
+            | confu_engine::Cable::Notes { of: from, to }
+            | confu_engine::Cable::Control { from, to } => {
                 *from += by;
                 *to += by;
             }

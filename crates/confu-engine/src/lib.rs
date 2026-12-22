@@ -105,6 +105,8 @@ struct Slot {
     connected_inputs: u64,
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
+    /// Slots whose notes from the host this slot hears too.
+    hears: Vec<usize>,
     /// Their events, held until the slot's sound is as late (B5).
     later: Later,
     events_out: Box<EventQueue>,
@@ -792,10 +794,7 @@ fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> boo
     let mut edges = Vec::with_capacity(cables.len());
     let mut indegree = vec![0_usize; len];
     for cable in cables {
-        let (src, dst) = match *cable {
-            Cable::Audio { from, to } => (from.0, to.0),
-            Cable::Events { from, to } => (from, to),
-        };
+        let (src, dst) = cable.order();
         if src != dst && occupied(src) && occupied(dst) {
             edges.push((dst, first_edge[src].replace(edges.len())));
             indegree[dst] += 1;

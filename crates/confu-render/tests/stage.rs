@@ -58,6 +58,14 @@ fn renumber(patch: &mut Patch, from: usize, to: usize) {
                 from: at(f),
                 to: at(t),
             },
+            Cable::Notes { of, to: t } => Cable::Notes {
+                of: at(of),
+                to: at(t),
+            },
+            Cable::Control { from: f, to: t } => Cable::Control {
+                from: at(f),
+                to: at(t),
+            },
         };
     }
 }
@@ -65,7 +73,9 @@ fn renumber(patch: &mut Patch, from: usize, to: usize) {
 fn touches(cable: &Cable, slot: usize) -> bool {
     match *cable {
         Cable::Audio { from, to } => from.0 == slot || to.0 == slot,
-        Cable::Events { from, to } => from == slot || to == slot,
+        Cable::Events { from, to }
+        | Cable::Notes { of: from, to }
+        | Cable::Control { from, to } => from == slot || to == slot,
     }
 }
 

@@ -55,6 +55,7 @@ impl PrepareContext {
     }
 }
 
+pub mod curve;
 mod events;
 mod meter;
 mod taps;
@@ -63,7 +64,7 @@ mod transport;
 pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
 pub use meter::{Bar, MAX_RUNS, Meter, Signature};
 pub use taps::{TapPoint, Taps};
-pub use transport::{PPQ, Transport};
+pub use transport::{CONTROL_GRID, PPQ, Transport};
 
 /// Everything a module sees during one `process` call.
 ///
@@ -186,6 +187,12 @@ pub trait Module: Send {
     /// Gain multiplier reported to the display. Unity means no gain reduction.
     fn display_gain(&self) -> f32 {
         1.0
+    }
+
+    /// The signatures the song plays through, whenever they may have
+    /// changed. A module that keeps bars reads them; any other ignores it.
+    fn follow_meter(&mut self, meter: &Meter) {
+        let _ = meter;
     }
 
     /// Has [`Module::channel_meter`] measure each channel before its fader,

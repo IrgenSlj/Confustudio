@@ -17,6 +17,11 @@ use confu_dsp::math;
 /// Ticks per quarter note.
 pub const PPQ: f64 = 960.0;
 
+/// Frames between evaluations of a control signal, on absolute engine
+/// frames, never from where a block begins: so any block size reads the
+/// same values (A5). Smoothers interpolate between them.
+pub const CONTROL_GRID: u64 = 32;
+
 /// The transport state for one block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transport {
@@ -86,6 +91,16 @@ impl Transport {
         } else {
             let k = self.ramp * self.rate();
             self.anchor_tick + self.tempo / self.ramp * math::exp_m1(k * n)
+        }
+    }
+
+    /// Where the song stands at an engine frame: the playhead while playing,
+    /// the parked position while stopped.
+    pub fn position(&self, frame: u64) -> f64 {
+        if self.playing {
+            self.tick_at(frame)
+        } else {
+            self.anchor_tick
         }
     }
 

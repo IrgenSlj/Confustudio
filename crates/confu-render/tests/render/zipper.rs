@@ -172,7 +172,8 @@ fn pattern_a4_a_step_change_stays_under_the_zipper_threshold() {
     let sample = sample();
     let params: Vec<_> = confu_modules::REGISTRY
         .iter()
-        .filter(|d| !d.outputs.is_empty())
+        // A modulator makes no sound; what it moves smooths its steps.
+        .filter(|d| !d.outputs.is_empty() && d.kind != ModuleKind::Modulator)
         .flat_map(|&d| continuous(d).map(move |i| (d, i)))
         .collect();
     let failures = on_every_core(&params, |&(d, i)| rough_steps(d, i, sample.clone())).concat();

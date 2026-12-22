@@ -149,6 +149,12 @@ impl Patch {
                     w.word(lane.pattern.into())?;
                     w.points(&lane.points)?;
                 }
+                w.word(modulation.sources.len())?;
+                for source in &modulation.sources {
+                    w.word(source.slot)?;
+                    w.word(source.port)?;
+                    w.float(source.amount);
+                }
                 w.word(modulation.lfos.len())?;
                 for lfo in &modulation.lfos {
                     w.double(lfo.period);
@@ -163,11 +169,15 @@ impl Patch {
                 }
             }
         }
-        w.word(self.cables.len())?;
+        let drawn = |c: &&Cable| matches!(c, Cable::Control { .. });
+        w.word(self.cables.len() - self.cables.iter().filter(drawn).count())?;
         for &cable in &self.cables {
             let (src, dst, out, input) = match cable {
                 Cable::Audio { from, to } => (from.0, to.0, from.1, to.1),
                 Cable::Events { from, to } => (from, to, NONE, NONE),
+                Cable::Notes { of, to } => (of, to, 0, NONE),
+                // Drawn again from the modulation.
+                Cable::Control { .. } => continue,
             };
             for field in [src, dst, out, input] {
                 w.word(field)?;
@@ -294,6 +304,14 @@ impl Patch {
                     })
                 })?;
                 let len = r.word()?;
+                let sources = r.list(len, MAX_SOURCES, 12, |r| {
+                    Ok(Source {
+                        slot: r.word()?,
+                        port: r.word()?,
+                        amount: r.float()?,
+                    })
+                })?;
+                let len = r.word()?;
                 let lfos = r.list(len, MAX_LFOS, 28, |r| {
                     let period = r.double()?;
                     let depth = r.float()?;
@@ -317,6 +335,7 @@ impl Patch {
                     seq,
                     lanes,
                     lfos,
+                    sources,
                 };
                 spec.check(descriptor).map_err(|_| BAD)?;
                 Ok(spec)
@@ -333,11 +352,13 @@ impl Patch {
 
         let descriptor = |slot: usize| descriptors.get(slot).copied().flatten().ok_or(BAD);
         let count = r.word()?;
-        let cables = r.list(count, usize::MAX, 16, |r| {
+        let mut cables = r.list(count, usize::MAX, 16, |r| {
             let (src, dst, out, input) = (r.word()?, r.word()?, r.word()?, r.word()?);
             let (source, destination) = (descriptor(src)?, descriptor(dst)?);
             if out == NONE && input == NONE {
                 Ok(Cable::Events { from: src, to: dst })
+            } else if out == 0 && input == NONE {
+                Ok(Cable::Notes { of: src, to: dst })
             } else if out < source.outputs.len() && input < destination.inputs.len() {
                 Ok(Cable::Audio {
                     from: (src, out),
@@ -407,6 +428,8 @@ impl Patch {
             return Err(BAD);
         }
         check_sequencers(&modules, &cables).map_err(|_| BAD)?;
+        cables.extend(control_cables(&modules));
+        check_control(&modules, &cables).map_err(|_| BAD)?;
         let count = r.word()?;
         if count != modules.len() {
             return Err(BAD);
@@ -598,6 +621,61 @@ mod tests {
             .swap(0, 1)));
         assert!(prepared_refuses(&|p| {
             p.modules[1].modulation[0].lanes[0].points[1].at = f64::NAN;
+        }));
+    }
+
+    #[test]
+    fn pattern_a5_prepared_sources_and_note_cables_are_checked_as_parsed_ones() {
+        let json = r#"{"modules": [
+            {"slot": 0, "type": "confu.osc", "modulation": [{"param": "level",
+                "sources": [{"from": [1, "out"], "amount": -0.5}]}]},
+            {"slot": 1, "type": "confu.lfo"}, {"slot": 2, "type": "confu.lfo"}],
+          "cables": [{"from": [0, "notes"], "to": [1, "notes"]}], "output": [0, "out"]}"#;
+        let patch = Patch::from_json(json, &MODULES).unwrap();
+        let bytes = patch.to_prepared(&MODULES).unwrap();
+        let decoded = Patch::from_prepared(&bytes, &MODULES).unwrap();
+        assert_eq!(decoded.order, [1, 0, 2]);
+        assert_eq!(decoded.patch.cables, patch.cables);
+        assert_eq!(
+            decoded.patch.modules[0].modulation,
+            patch.modules[0].modulation
+        );
+        let refuses = |change: &dyn Fn(&mut Patch)| {
+            let mut patch = patch.clone();
+            change(&mut patch);
+            Patch::from_prepared(&patch.to_prepared(&MODULES).unwrap(), &MODULES).is_err()
+        };
+        assert!(!refuses(&|_| ()));
+        type Edit = fn(&mut Source);
+        let edits: [Edit; 4] = [
+            |s| s.port = 1,
+            |s| s.slot = 0,
+            |s| s.slot = 9,
+            |s| s.amount = 1.5,
+        ];
+        for edit in edits {
+            assert!(refuses(&|p| edit(
+                &mut p.modules[0].modulation[0].sources[0]
+            )));
+        }
+        // The slot that plays the notes modulates the one that hears them.
+        assert!(refuses(&|p| {
+            p.modules[1].modulation = vec![Modulation {
+                sources: vec![Source {
+                    slot: 2,
+                    port: 0,
+                    amount: 1.0,
+                }],
+                ..p.modules[0].modulation[0].clone()
+            }];
+            p.modules[2].modulation = vec![Modulation {
+                sources: vec![Source {
+                    slot: 1,
+                    port: 0,
+                    amount: 1.0,
+                }],
+                ..p.modules[0].modulation[0].clone()
+            }];
         }));
     }
 }

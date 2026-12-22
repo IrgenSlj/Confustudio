@@ -8,36 +8,27 @@
 //!   switches, songs and rate changes. While the playing pattern has no lane
 //!   the param is left alone. A step lock on the same param wins while it
 //!   holds, as the more specific edit.
+//! - A **source** adds `amount × output` to the normalized value: a control
+//!   output of another slot, a modulator, which runs first in the same block.
 //! - An **LFO** adds `depth × shape(phase)` to the normalized value. Its
 //!   phase comes from ticks: free-running from the song start, restarted each
 //!   bar, or restarted by each note the slot receives.
 //!
-//! Values are re-evaluated every [`RATE`] samples on absolute engine frames
+//! Values are re-evaluated on the [`CONTROL_GRID`](confu_sdk::CONTROL_GRID)
 //! (and when a slot is loaded), then handed to the module as params, so its
 //! own smoothers interpolate between them. Evaluation points never depend on
-//! where blocks begin, so renders are identical at any block size. Only
-//! arithmetic, no transcendental math, so native and WASM agree bit for bit.
+//! where blocks begin, so renders are identical at any block size.
 
-use confu_sdk::{ModuleDescriptor, Transport};
+use confu_sdk::ModuleDescriptor;
+pub use confu_sdk::curve::Point;
+use confu_sdk::curve::{cycle_at, held_at, sorted, wrap};
 
-/// Samples between evaluations.
-pub const RATE: u64 = 32;
 /// Most breakpoints in a lane or an LFO shape.
 pub const MAX_POINTS: usize = 64;
 /// Most LFOs on one param.
 pub const MAX_LFOS: usize = 4;
-
-/// A breakpoint. `tension` bends the segment that starts here: 0 is a
-/// straight line, toward 1 it rises late, toward -1 it rises early.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Point {
-    /// Lane: steps from the loop's start. Shape: phase, `0..1`.
-    pub at: f64,
-    /// Lane: normalized value, `0..1`. Shape: `-1..1`.
-    pub value: f32,
-    /// `-1..1`.
-    pub tension: f32,
-}
+/// Most sources on one param.
+pub const MAX_SOURCES: usize = 8;
 
 /// What restarts an LFO's phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +66,17 @@ pub struct Lfo {
     pub shape: Vec<Point>,
 }
 
+/// A modulator's output, added to a param.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Source {
+    /// The slot whose output it is.
+    pub slot: usize,
+    /// The control output.
+    pub port: usize,
+    /// How much of the param's range a full output moves it, `-1..1`.
+    pub amount: f32,
+}
+
 /// Everything modulating one param of a slot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Modulation {
@@ -88,6 +90,8 @@ pub struct Modulation {
     pub lanes: Vec<Lane>,
     /// Add to the value.
     pub lfos: Vec<Lfo>,
+    /// Add to the value too.
+    pub sources: Vec<Source>,
 }
 
 impl Modulation {
@@ -98,15 +102,8 @@ impl Modulation {
             .get(self.param)
             .map(|p| p.id)
             .ok_or_else(|| format!("{} has no param {}", descriptor.id, self.param))?;
-        let sorted = |points: &[Point], end: f64, lo: f32| {
-            points.len() <= MAX_POINTS
-                && points.iter().all(|p| {
-                    p.at.is_finite()
-                        && (0.0..end).contains(&p.at)
-                        && (lo..=1.0).contains(&p.value)
-                        && (-1.0..=1.0).contains(&p.tension)
-                })
-                && points.windows(2).all(|w| w[0].at < w[1].at)
+        let valid = |points: &[Point], end: f64, lo: f32| {
+            (1..=MAX_POINTS).contains(&points.len()) && sorted(points, end, lo)
         };
         if !self.lanes.is_empty() && self.seq.is_none() {
             return Err(format!("lanes on `{name}` have no sequencer"));
@@ -117,8 +114,7 @@ impl Modulation {
             ));
         }
         for lane in &self.lanes {
-            let valid = !lane.points.is_empty() && sorted(&lane.points, f64::INFINITY, 0.0);
-            if !valid {
+            if !valid(&lane.points, f64::INFINITY, 0.0) {
                 return Err(format!("lane on `{name}` is malformed"));
             }
         }
@@ -126,83 +122,39 @@ impl Modulation {
             return Err(format!("`{name}` has more than {MAX_LFOS} LFOs"));
         }
         for lfo in &self.lfos {
+            let valid_shape = valid(&lfo.shape, 1.0, -1.0);
             let valid = lfo.period.is_finite()
                 && lfo.period > 0.0
                 && (-1.0..=1.0).contains(&lfo.depth)
                 && (0.0..1.0).contains(&lfo.phase)
-                && !lfo.shape.is_empty()
-                && sorted(&lfo.shape, 1.0, -1.0);
+                && valid_shape;
             if !valid {
                 return Err(format!("LFO on `{name}` is malformed"));
             }
         }
+        if self.sources.len() > MAX_SOURCES {
+            return Err(format!("`{name}` has more than {MAX_SOURCES} sources"));
+        }
+        let within = |s: &Source| (-1.0..=1.0).contains(&s.amount);
+        if !self.sources.iter().all(within) {
+            return Err(format!("a source of `{name}` is out of range"));
+        }
         Ok(())
     }
-}
-
-/// `x` modulo `m`, in `0..m`.
-fn wrap(x: f64, m: f64) -> f64 {
-    let r = x - (x / m).floor() * m;
-    if r >= m || r < 0.0 { 0.0 } else { r }
-}
-
-/// Schlick's bias: a tension curve from multiplies and one divide, so it is
-/// exact everywhere. `u` in `0..1`; tension 0 returns `u`.
-fn bend(u: f32, tension: f32) -> f32 {
-    if tension == 0.0 {
-        return u;
-    }
-    let b = (0.5 - 0.48 * tension).clamp(0.02, 0.98);
-    u / ((1.0 / b - 2.0) * (1.0 - u) + 1.0)
-}
-
-fn segment(from: Point, to_value: f32, u: f64) -> f32 {
-    let t = bend(u as f32, from.tension);
-    from.value + (to_value - from.value) * t
 }
 
 impl Lane {
     /// The lane's value `x` steps into its loop: holds the first value
     /// before the first point and the last value after the last one.
     pub fn at(&self, x: f64) -> f32 {
-        let points = &self.points;
-        let next = points.partition_point(|p| p.at <= x);
-        if next == 0 {
-            return points[0].value;
-        }
-        let from = points[next - 1];
-        match points.get(next) {
-            None => from.value,
-            Some(to) => segment(from, to.value, (x - from.at) / (to.at - from.at)),
-        }
+        held_at(&self.points, x)
     }
 }
 
 impl Lfo {
     /// The shape's value at phase `p` (`0..1`), wrapping last → first.
     pub fn shape_at(&self, p: f64) -> f32 {
-        let shape = &self.shape;
-        let next = shape.partition_point(|q| q.at <= p);
-        let (from, to, span_end) = if next == 0 {
-            // Before the first point: the wrap segment from the last point.
-            let last = shape[shape.len() - 1];
-            (
-                Point {
-                    at: last.at - 1.0,
-                    ..last
-                },
-                shape[0],
-                shape[0].at,
-            )
-        } else if next == shape.len() {
-            let first = shape[0];
-            (shape[next - 1], first, first.at + 1.0)
-        } else {
-            (shape[next - 1], shape[next], shape[next].at)
-        };
-        // Checked points are strictly sorted in `0..1`, so even the wrap
-        // segments are wider than zero.
-        segment(from, to.value, (p - from.at) / (span_end - from.at))
+        cycle_at(&self.shape, p)
     }
 
     /// Phase at `tick`, given the ticks of the last note the slot received
@@ -225,8 +177,8 @@ pub struct Live {
     /// Lane value from the last evaluation, if the playing pattern has a
     /// lane.
     lane: Option<f32>,
-    /// Sum of the LFOs from the last evaluation.
-    lfo: f32,
+    /// Sum of the LFOs and the sources from the last evaluation.
+    added: f32,
     /// The value the module saw last, for the display.
     pub shown: f32,
 }
@@ -237,51 +189,47 @@ impl Live {
         Self {
             spec,
             lane: None,
-            lfo: 0.0,
+            added: 0.0,
             shown: f32::NAN,
         }
     }
 
     /// Evaluates at `tick`; `note` is the tick of the slot's last note-on,
-    /// `bar` the bar's first, `place` the pattern the sequencer plays there and the steps since its
-    /// loop began.
-    pub fn evaluate(&mut self, tick: f64, note: f64, bar: f64, place: Option<(u8, f64)>) {
+    /// `bar` the bar's first, `place` the pattern the sequencer plays there
+    /// and the steps since its loop began, `output` what a source puts out
+    /// there.
+    pub fn evaluate(
+        &mut self,
+        tick: f64,
+        note: f64,
+        bar: f64,
+        place: Option<(u8, f64)>,
+        output: impl Fn(&Source) -> f32,
+    ) {
         let lanes = &self.spec.lanes;
         self.lane = place.and_then(|(pattern, x)| {
             let i = lanes.binary_search_by_key(&pattern, |l| l.pattern).ok()?;
             Some(lanes[i].at(x))
         });
-        self.lfo = self
-            .spec
-            .lfos
-            .iter()
-            .map(|lfo| lfo.depth * lfo.shape_at(lfo.phase_at(tick, note, bar)))
-            .sum();
+        let lfos = self.spec.lfos.iter();
+        let lfos = lfos.map(|lfo| lfo.depth * lfo.shape_at(lfo.phase_at(tick, note, bar)));
+        let sources = self.spec.sources.iter().map(|s| s.amount * output(s));
+        self.added = lfos.chain(sources).sum();
     }
 
     /// The value the module sees: `base` (the param, or the step lock when
-    /// `locked`) with the lane and LFOs applied. Unmodulated values pass
+    /// `locked`) with everything that modulates it applied. Unmodulated values pass
     /// through untouched, bit for bit.
     pub fn apply(&self, descriptor: &ModuleDescriptor, base: f32, locked: bool) -> f32 {
         let lane = if locked { None } else { self.lane };
-        if lane.is_none() && self.lfo == 0.0 {
+        if lane.is_none() && self.added == 0.0 {
             return base;
         }
         let Some(p) = descriptor.params.get(self.spec.param) else {
             return base;
         };
-        let normalized = lane.unwrap_or_else(|| p.to_normalized(base)) + self.lfo;
+        let normalized = lane.unwrap_or_else(|| p.to_normalized(base)) + self.added;
         p.clamp(p.from_normalized(normalized.clamp(0.0, 1.0)))
-    }
-}
-
-/// The tick a slot evaluates at: the playhead while playing, the parked
-/// position while stopped.
-pub fn tick_of(transport: &Transport, frame: u64) -> f64 {
-    if transport.playing {
-        transport.tick_at(frame)
-    } else {
-        transport.anchor_tick
     }
 }
 
@@ -291,21 +239,6 @@ mod tests {
 
     const fn point(at: f64, value: f32, tension: f32) -> Point {
         Point { at, value, tension }
-    }
-
-    #[test]
-    fn wrap_stays_below_its_modulus() {
-        // A tiny negative tick rounds up to the modulus itself.
-        for (x, m) in [
-            (-1e-300, 3840.0),
-            (-1e-17, 1.0),
-            (7680.0, 3840.0),
-            (-0.25, 1.0),
-        ] {
-            let r = wrap(x, m);
-            assert!((0.0..m).contains(&r), "{x} mod {m} = {r}");
-        }
-        assert_eq!(wrap(-0.25, 1.0), 0.75);
     }
 
     #[test]
@@ -342,11 +275,20 @@ mod tests {
             seq: Some(0),
             lanes: vec![lane(0), lane(u8::MAX)],
             lfos: vec![lfo(-1.0), lfo(1.0), lfo(0.0), lfo(1.0)],
+            sources: [-1.0, 1.0]
+                .repeat(MAX_SOURCES / 2)
+                .into_iter()
+                .map(|amount| Source {
+                    slot: 0,
+                    port: 0,
+                    amount,
+                })
+                .collect(),
         };
         assert_eq!(edge.lfos.len(), MAX_LFOS);
         assert_eq!(edge.check(descriptor), Ok(()));
         type Break = (&'static str, fn(&mut Modulation));
-        let past: [Break; 27] = [
+        let past: [Break; 30] = [
             ("param", |m| m.param += 1),
             ("lanes without a sequencer", |m| m.seq = None),
             ("two lanes on a pattern", |m| m.lanes[1].pattern = 0),
@@ -378,6 +320,9 @@ mod tests {
             ("shape above", |m| m.lfos[0].shape[63].value = 1.01),
             ("shape at a cycle", |m| m.lfos[0].shape[63].at = 1.0),
             ("shape out of order", |m| m.lfos[0].shape.swap(0, 1)),
+            ("a source too many", |m| m.sources.push(m.sources[0])),
+            ("amount below", |m| m.sources[0].amount = -1.01),
+            ("amount above", |m| m.sources[1].amount = 1.01),
             ("a shape point too many", |m| {
                 m.lfos[0].shape.push(point(0.999, 0.0, 0.0))
             }),
@@ -430,6 +375,7 @@ mod tests {
             seq: Some(0),
             lanes: vec![flat(2, 0.25), flat(9, 0.75), flat(200, 1.0)],
             lfos: Vec::new(),
+            sources: Vec::new(),
         });
         let base = p.from_normalized(0.5);
         for (place, want) in [
@@ -441,27 +387,13 @@ mod tests {
             (Some((255, 1.0)), None),
             (None, None),
         ] {
-            live.evaluate(0.0, 0.0, 0.0, place);
+            live.evaluate(0.0, 0.0, 0.0, place, |_| 0.0);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
             assert_eq!(live.apply(osc, base, false), want, "{place:?}");
         }
         // A lock wins over the lane.
-        live.evaluate(0.0, 0.0, 0.0, Some((2, 0.0)));
+        live.evaluate(0.0, 0.0, 0.0, Some((2, 0.0)), |_| 0.0);
         assert_eq!(live.apply(osc, base, true), base);
-    }
-
-    #[test]
-    fn tension_bends_without_moving_the_ends() {
-        for t in [-1.0, -0.5, 0.5, 1.0] {
-            assert_eq!(bend(0.0, t), 0.0);
-            assert!((bend(1.0, t) - 1.0).abs() < 1e-6);
-        }
-        assert!(bend(0.5, 0.8) < 0.5, "positive tension rises late");
-        assert!(bend(0.5, -0.8) > 0.5, "negative tension rises early");
-        // The bias curve passes through its bias at the midpoint.
-        for t in [-1.0, -0.25, 0.25, 1.0] {
-            assert!((bend(0.5, t) - (0.5 - 0.48 * t)).abs() < 1e-6, "{t}");
-        }
     }
 
     #[test]
@@ -484,6 +416,7 @@ mod tests {
                 retrigger: Retrigger::Free,
                 shape: vec![point(0.0, 0.5, 0.0)],
             }],
+            sources: Vec::new(),
         });
         // Unmodulated, a value that a trip through the normalized range
         // would move keeps every bit.
@@ -491,7 +424,7 @@ mod tests {
         assert_ne!(freq.from_normalized(freq.to_normalized(base)), base);
         assert_eq!(live.apply(osc, base, false), base);
         // A quarter of the range up from the middle.
-        live.evaluate(0.0, 0.0, 0.0, None);
+        live.evaluate(0.0, 0.0, 0.0, None, |_| 0.0);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false) - want).abs() < 1e-3 * want);
@@ -551,9 +484,10 @@ mod tests {
                 depth: 0.5,
                 ..lfo(Retrigger::Free)
             }],
+            sources: Vec::new(),
         });
-        live.evaluate(480.0, 0.0, 0.0, None);
-        assert_eq!(live.lfo, 0.25);
+        live.evaluate(480.0, 0.0, 0.0, None, |_| 0.0);
+        assert_eq!(live.added, 0.25);
         let note = lfo(Retrigger::Note);
         assert_eq!(
             note.phase_at(1000.0, 1000.0, 0.0),

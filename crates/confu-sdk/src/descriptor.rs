@@ -12,7 +12,9 @@ pub enum ModuleKind {
     Sequencer,
     /// Combines channels.
     Mixer,
-    /// Anything else: utilities, modulators.
+    /// Moves other modules' params: writes control outputs, no audio.
+    Modulator,
+    /// Anything else.
     Utility,
 }
 
@@ -24,6 +26,7 @@ impl ModuleKind {
             Self::Effect => "effect",
             Self::Sequencer => "sequencer",
             Self::Mixer => "mixer",
+            Self::Modulator => "modulator",
             Self::Utility => "utility",
         }
     }

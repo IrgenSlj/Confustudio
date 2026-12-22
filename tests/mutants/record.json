@@ -36,7 +36,7 @@
     "apply_step 32acf9be63b4ba87",
     "can_install_sample 8c4b61dd016dec8a",
     "deliver 105a6f27448cdb74",
-    "execution_order 7fdab3d6c316874b",
+    "execution_order 0464f0183a5dac86",
     "has_sample 5f0c1f1ee3f911ca",
     "hears_its_params 11badc96dbb0b3df",
     "install_sample d8d482fb7fd63564",
@@ -96,20 +96,15 @@
     "take 4bedf3a64c686745"
   ],
   "crates/confu-engine/src/modulation.rs": [
-    "apply 72f915169ac61a17",
-    "at 2a5ddb51ea1fa49d",
-    "bend bc3795fc48ab4c5b",
-    "check 9a3a6480b4b5c6ad",
-    "evaluate 4ea2d4840401ad17",
-    "phase_at 5ecc331ee172a0f7",
-    "segment 005361788465fff6",
-    "shape_at 5cb22b45505de7c8",
-    "wrap 746e055ca9e382e3"
+    "apply ea3dff96fe2ea70d",
+    "check 737ce1c3380117dc",
+    "evaluate 18e1197132f7e880",
+    "phase_at 5ecc331ee172a0f7"
   ],
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block c62e42ac9093cbe8",
+    "process_block ff5d2c07752a84f9",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs 6e031d3e2c3e170d"
@@ -150,8 +145,16 @@
     "seek b8efadea2813b07a",
     "set_click dc63be53529d6c55",
     "set_click_as 8f59a15f3281f60c",
-    "set_meter f2277767f4568591",
+    "set_meter 8445d60dbd625787",
     "set_tempo cb8bc6aba72e53ac",
     "stop 16c71b53f9096e34"
+  ],
+  "crates/confu-sdk/src/curve.rs": [
+    "bend bc3795fc48ab4c5b",
+    "cycle_at 367dc52e757985b7",
+    "held_at f62c2584d57ec43f",
+    "segment 005361788465fff6",
+    "sorted 47a69676dbeaf0bb",
+    "wrap 575765bc3e0e41b3"
   ]
 }
