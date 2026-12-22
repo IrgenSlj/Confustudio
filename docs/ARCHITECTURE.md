@@ -492,16 +492,16 @@ change between reads.
 
 **G4 One command.** `cargo xtask check` is the gate CI runs; until the
 product ships, clippy, the mutants record and loom only advise, and the
-nightly `--strict` run makes them fail. CI adds
-`cargo deny`, the web tests and `ledger verify`. A push's CI stays under
-ten minutes: `verify` runs the rows' cargo tests in one invocation per
-package set and still fails a row whose filter ran no test, and a parallel
-job runs `cargo deny` and the rows built in release. A push reruns only
-the rows whose line changed or whose check builds a crate the change
-reaches: a crate and those depending on it. A change outside the crates
-reruns them all, but for files no row reads (the docs other than the
-manual and the command reference, the agent notes, the state file). A
-nightly run reruns every row.
+nightly `--strict` run makes them fail. CI runs the gate's parts and the
+web tests side by side; a push's CI stays under ten minutes. Beside it,
+`cargo deny` and `ledger verify` rerun what the gate does not: on a push
+the browser journeys and the oracle, at night every row. `verify` runs the
+rows' cargo tests in one invocation per package set and still fails a row
+whose filter ran no test. A push reruns only the rows whose line changed or
+whose check builds a crate the change reaches: a crate and those depending
+on it. A change outside the crates reruns them all, but for files no row
+reads (the docs other than the manual and the command reference, the agent
+notes, the state file).
 
 **G5 Guards.**
 - Own, researched Rust implementations come first. A workspace member may

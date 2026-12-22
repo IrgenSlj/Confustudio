@@ -1,7 +1,9 @@
 name: Release
 
-# The dependency graph, and the ledger rows built in release. Their own
-# workflow, so the deploy (pages.yml, which waits on CI) never waits on the
+# The dependency graph, and the ledger rows built in release. CI runs the
+# same tests in debug, so a push runs only the oracle, which compares every
+# sound and saved shape with its approved hash; the CPU budgets and the other
+# optimised tests run at night. Their own workflow, so the deploy (pages.yml, which waits on CI) never waits on the
 # release builds. Red here means: fix it when you next touch that code.
 # Only CI must be green.
 
@@ -22,7 +24,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  SINCE: ${{ github.event_name == 'push' && format('--since {0}', github.event.before) || '' }}
+  ROWS: ${{ github.event_name == 'push' && format('oracle --since {0}', github.event.before) || 'release' }}
 
 jobs:
   release:
@@ -52,4 +54,4 @@ jobs:
       - name: Check the whole dependency graph (deny.toml)
         run: cargo deny --locked check
       - name: Rerun the checks of passing ledger rows built in release
-        run: cargo xtask ledger verify release $SINCE
+        run: cargo xtask ledger verify $ROWS

@@ -21,10 +21,16 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# The gate in parts, side by side, so the deploy (pages.yml, which waits on
+# CI) waits only for the slowest. The ledger's rows rerun in ledger.yml and
+# release.yml, which it never waits on.
 jobs:
-  # The debug build: the gate and the browser host. The ledger's rows rerun
-  # in ledger.yml, so the deploy (pages.yml, which waits on CI) never waits on them.
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, render, lints]
+    name: check (${{ matrix.part }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,10 +40,19 @@ jobs:
       - name: Install the pinned toolchain (rust-toolchain.toml)
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.part }}
+      # Lints, mutants and loom advise on a push; the nightly and manual runs are strict.
+      - run: cargo xtask check ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--strict' || '' }} --part ${{ matrix.part }}
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      # Lints, mutants and loom advise on a push; the nightly and manual runs are strict.
-      - run: cargo xtask check ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--strict' || '' }}
       - name: Run the browser host's tests on the engine built for it
         run: cargo xtask web test

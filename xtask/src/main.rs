@@ -28,14 +28,16 @@ const HELP: &str = "\
 cargo xtask <task>
 
   status [MILESTONE]     ledger progress, next rows, blocked questions
-  check [--fast | --strict]
-                         everything CI runs (--fast: format, layers, ledger, guards,
-                         build; --strict: lints, mutants and loom fail, not advise)
+  check [--fast | --strict] [--part tests | render | lints]
+                         the gate (--fast: format, layers, ledger, guards, build;
+                         --strict: lints, mutants and loom fail, not advise);
+                         --part: one of the three CI runs side by side
   ledger pass <id>...    batch compatible checks and mark the proven rows passing
-  ledger verify [debug | release | phone] [--since REV]
+  ledger verify [debug | release | browser | oracle | phone] [--since REV]
                          rerun the check of every passing row (release: the rows
                          built in release and the oracle; phone: the journeys in
-                         the phone engine, left out otherwise; debug: the others);
+                         the phone engine, left out otherwise; debug: the others;
+                         browser, oracle: only the journeys, only the oracle);
                          --since: only rows a change since REV can reach
   ledger fmt             rewrite the ledger one row per line
   milestone <Mn>         fail unless every row up to Mn passes; advance the state when it does
@@ -61,9 +63,15 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["status"] => ledger::status(None),
         ["status", milestone] => ledger::status(Some(milestone)),
-        ["check"] => check::all(false, false),
-        ["check", "--fast"] => check::all(true, false),
-        ["check", "--strict"] => check::all(false, true),
+        ["check"] => check::all(check::Part::All, false, false),
+        ["check", "--fast"] => check::all(check::Part::All, true, false),
+        ["check", "--strict"] => check::all(check::Part::All, false, true),
+        ["check", "--part", part] => {
+            check::Part::named(part).and_then(|part| check::all(part, false, false))
+        }
+        ["check", "--strict", "--part", part] => {
+            check::Part::named(part).and_then(|part| check::all(part, false, true))
+        }
         ["ledger", "pass", ids @ ..] if !ids.is_empty() => ledger::pass(ids),
         ["ledger", "verify", rest @ ..] => ledger::verify_cli(rest),
         ["ledger", "fmt"] => ledger::normalize(),

@@ -42,28 +42,75 @@ const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
     ),
 ];
 
+/// What one run covers. CI runs the three parts side by side; together they
+/// are the whole gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    All,
+    /// The guards over the source, and every test but the render crate's.
+    Tests,
+    /// The render crate's tests: most of the gate's test time.
+    Render,
+    /// Clippy, the portable build, the mutants record, loom, the test count.
+    Lints,
+}
+
+impl Part {
+    pub fn named(name: &str) -> Result<Self> {
+        match name {
+            "tests" => Ok(Self::Tests),
+            "render" => Ok(Self::Render),
+            "lints" => Ok(Self::Lints),
+            _ => Err(format!("no part `{name}`: tests, render or lints")),
+        }
+    }
+
+    /// The `cargo test` run of this part; the lints have none.
+    fn tests(self) -> Option<Vec<&'static str>> {
+        let which: &[&str] = match self {
+            Self::All => &["--workspace"],
+            Self::Tests => &["--workspace", "--exclude", RENDER],
+            Self::Render => &["-p", RENDER],
+            Self::Lints => return None,
+        };
+        // One failing suite does not hide the results of the rest.
+        let flags = ["--locked", "--no-fail-fast", "-q"];
+        Some([&["test"], which, &flags].concat())
+    }
+
+    fn covers(self, part: Self) -> bool {
+        self == Self::All || self == part
+    }
+}
+
+const RENDER: &str = "confu-render";
+
 /// Runs the checks; `fast` skips clippy and the test suite. Lints, the
 /// mutants record and loom are advice unless `strict`: until the product
 /// ships, only format, build, tests and guards block a push (the nightly run
 /// is strict).
-pub fn all(fast: bool, strict: bool) -> Result {
+pub fn all(part: Part, fast: bool, strict: bool) -> Result {
     let root = root();
     let mut advice = Vec::new();
-    step("format", || {
-        run(&root, "cargo", &["fmt", "--all", "--check"])
-    })?;
-    step("layers", layers::check)?;
-    step("ledger", ledger::validate)?;
-    step("manual", manual::check)?;
-    step("licences", licences)?;
-    step("fonts", fonts)?;
-    step("ignored tests", no_ignored_tests)?;
-    step("brands", brands)?;
-    step("wall clock", no_wall_clock)?;
-    step("deterministic DSP", deterministic_dsp)?;
-    step("real-time crates", realtime::check)?;
-    note(&mut advice, strict, step("mutants", mutants::check))?;
-    step("portable core", portable)?;
+    if part.covers(Part::Tests) {
+        step("format", || {
+            run(&root, "cargo", &["fmt", "--all", "--check"])
+        })?;
+        step("layers", layers::check)?;
+        step("ledger", ledger::validate)?;
+        step("manual", manual::check)?;
+        step("licences", licences)?;
+        step("fonts", fonts)?;
+        step("ignored tests", no_ignored_tests)?;
+        step("brands", brands)?;
+        step("wall clock", no_wall_clock)?;
+        step("deterministic DSP", deterministic_dsp)?;
+        step("real-time crates", realtime::check)?;
+    }
+    if part.covers(Part::Lints) {
+        note(&mut advice, strict, step("mutants", mutants::check))?;
+        step("portable core", portable)?;
+    }
     if fast {
         step("build", || {
             run(
@@ -73,35 +120,35 @@ pub fn all(fast: bool, strict: bool) -> Result {
             )
         })?;
     } else {
-        let clippy = step("clippy", || {
-            run(
-                &root,
-                "cargo",
-                &[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--locked",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-            )
-        });
-        note(&mut advice, strict, clippy)?;
-        step("tests", || {
-            // One failing suite does not hide the results of the rest.
-            let all = ["test", "--workspace", "--locked", "--no-fail-fast", "-q"];
-            run(&root, "cargo", &all)
-        })?;
-        note(&mut advice, strict, step("loom", loom))?;
-        step("test count", test_count)?;
+        if part.covers(Part::Lints) {
+            note(&mut advice, strict, step("clippy", clippy))?;
+        }
+        if let Some(tests) = part.tests() {
+            step("tests", || run(&root, "cargo", &tests))?;
+        }
+        if part.covers(Part::Lints) {
+            note(&mut advice, strict, step("loom", loom))?;
+            step("test count", test_count)?;
+        }
     }
     for line in &advice {
         println!("check: advice: {line}");
     }
     println!("check: green");
     Ok(())
+}
+
+fn clippy() -> Result {
+    let args = [
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--locked",
+        "--",
+        "-D",
+        "warnings",
+    ];
+    run(&root(), "cargo", &args)
 }
 
 /// Keeps a failed advice stage as a note unless `strict`.
@@ -427,4 +474,21 @@ fn test_count() -> Result {
         .filter(|l| l.ends_with(": test"))
         .count() as u64;
     ledger::ratchet_tests(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CI's parts leave no crate's tests out.
+    #[test]
+    fn the_parts_run_every_test_between_them() {
+        let run = |part: &str| Part::named(part).unwrap().tests();
+        let rest = run("tests").unwrap();
+        assert_eq!(rest[1..4], ["--workspace", "--exclude", RENDER]);
+        assert_eq!(run("render").unwrap()[1..3], ["-p", RENDER]);
+        assert_eq!(run("lints"), None);
+        assert_eq!(Part::All.tests().unwrap()[1], "--workspace");
+        assert!(Part::named("all").is_err());
+    }
 }

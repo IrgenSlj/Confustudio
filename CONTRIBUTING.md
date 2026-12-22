@@ -45,15 +45,17 @@ product ships; `--strict`, run nightly, makes them fail.
 
 The workflows:
 
-- **CI** runs the gate and the web host's JS tests (`cargo xtask web test`).
+- **CI** runs the gate in three parts (`--part tests`, `render`, `lints`)
+  and the web host's JS tests (`cargo xtask web test`), side by side.
   Only CI gates the deploy to `/next`.
 - **Ledger**, **Release** and **Phone** rerun passing rows' checks
   (`cargo xtask ledger verify debug|release|phone`), the oracle diffs and
   browser journeys included. Release also runs `cargo deny check` and
   builds in the `ledger` profile (release without link-time optimisation).
-  Ledger and Release also run on a push, for the rows the change touches
-  (`--since`); nightly and hand-started runs cover every row. A failure
-  shows red and never holds back a deploy.
+  On a push, Ledger runs only the browser journeys and Release only the
+  oracle, for what the change touches (`--since`): CI ran the rest.
+  Nightly and hand-started runs cover every row. A failure shows red and
+  never holds back a deploy.
 - **nightly** runs Miri, an interpreter that finds undefined behaviour,
   over the crates with unsafe code.
 - **repeat**, started by hand, runs every test and journey many times to

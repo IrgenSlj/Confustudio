@@ -27,9 +27,8 @@ is one step:
 
 The batches to the switch:
 
-2. **Sound path:** named taps (B4), channel utilities, sidechain key,
-   loudness, the output's waveform and spectrum, live playing. One change
-   to the engine's strip and one to the messages.
+2. **Sound path**, what is left: the master's loudness, the output's
+   waveform and spectrum, live playing.
 3. **Fingers and clock:** move the remaining egui drags (`bar`, `order`,
    `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`,
    then the performance strip. The settings store (E4) and the time
@@ -62,13 +61,14 @@ sound preset.
 
 ## Where time goes
 
-Measured 2026-12-22: 241 rows pass, 115 are open: 82 before the root
-switch (57 in M6), 33 after it. The full gate takes 191 s on the
-development Mac.
+`cargo xtask status` counts the rows.
 
-- **Deploy.** Only CI (the gate and the JS tests) gates `/next`. Ledger and
-  Release run beside it on a push, Phone and Miri at night
-  ([Checks](../CONTRIBUTING.md#checks)).
+- **Deploy.** Only CI gates `/next`: the gate's three parts and the JS
+  tests, side by side ([Checks](../CONTRIBUTING.md#checks)). In one job
+  they took 470 s on 2026-12-22, 126 s of it the render tests.
+- **Render tests** share their long lists out over the cores
+  (`support::on_every_core`). A new sweep over every module does the same,
+  or one slow module holds up the whole run.
 - **Release rows** build in the `ledger` profile, without link-time
   optimisation: 436 s to 229 s locally for the same 76 rows, every CPU
   budget still met.

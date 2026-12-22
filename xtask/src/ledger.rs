@@ -510,18 +510,24 @@ pub enum Part {
     All,
     Debug,
     Release,
+    /// Only the browser journeys: on a push, CI runs the rest of `Debug`.
+    Browser,
+    /// Only the oracle: on a push, CI runs the rest of `Release` in debug.
+    Oracle,
     Phone,
 }
 
 impl Part {
     fn takes(self, check: &str) -> bool {
-        let release = check.split_whitespace().any(|w| w == "--release")
-            || check.starts_with("cargo xtask oracle");
+        let oracle = check.starts_with("cargo xtask oracle");
+        let release = oracle || check.split_whitespace().any(|w| w == "--release");
         let phone = check == "cargo xtask web browser phone";
         match self {
             Part::All => !phone,
             Part::Debug => !release && !phone,
             Part::Release => release,
+            Part::Browser => check == "cargo xtask web browser",
+            Part::Oracle => oracle,
             Part::Phone => phone,
         }
     }
@@ -548,14 +554,20 @@ pub fn verify_cli(args: &[&str]) -> Result {
     let (part, rest) = match args.split_first() {
         Some((&"debug", rest)) => (Part::Debug, rest),
         Some((&"release", rest)) => (Part::Release, rest),
+        Some((&"browser", rest)) => (Part::Browser, rest),
+        Some((&"oracle", rest)) => (Part::Oracle, rest),
         Some((&"phone", rest)) => (Part::Phone, rest),
         _ => (Part::All, args),
     };
-    let scope = match rest {
-        [] => touched::Scope::All("no --since".into()),
-        ["--since", rev] => touched::since(rev)?,
-        _ => return Err("usage: ledger verify [debug | release | phone] [--since REV]".into()),
-    };
+    let scope =
+        match rest {
+            [] => touched::Scope::All("no --since".into()),
+            ["--since", rev] => touched::since(rev)?,
+            _ => return Err(
+                "usage: ledger verify [debug | release | browser | oracle | phone] [--since REV]"
+                    .into(),
+            ),
+        };
     verify(part, &scope, rev_rows(rest)?)
 }
 

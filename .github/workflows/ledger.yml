@@ -1,9 +1,9 @@
 name: Ledger
 
-# Reruns the checks of passing ledger rows built in debug: the browser
-# journeys and the row bookkeeping. Every Rust test already runs in CI
-# (`cargo xtask check`), so this has its own workflow and the deploy
-# (pages.yml, which waits on CI) never waits on it. Red here means: fix it
+# Reruns the checks of passing ledger rows built in debug. CI already runs
+# every one of their tests but the browser journeys, so a push runs only
+# those, and the nightly run also proves that each row's own check finds its
+# test. The deploy (pages.yml, which waits on CI) never waits on it. Red here means: fix it
 # when you next touch that code. Only CI must be green.
 
 on:
@@ -24,9 +24,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # A push reruns only the rows its change reaches; the nightly and
-  # hand-started runs, and pull requests, rerun every passing row.
-  SINCE: ${{ github.event_name == 'push' && format('--since {0}', github.event.before) || '' }}
+  # A push reruns only the journeys, and only when its change reaches them;
+  # the nightly and hand-started runs, and pull requests, rerun every row.
+  ROWS: ${{ github.event_name == 'push' && format('browser --since {0}', github.event.before) || 'debug' }}
 
 jobs:
   ledger:
@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 22
       - name: Rerun the checks of passing ledger rows built in debug
-        run: cargo xtask ledger verify debug $SINCE
+        run: cargo xtask ledger verify $ROWS
         env:
           # The browser the journeys drive, and the flags this runner needs.
           CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}

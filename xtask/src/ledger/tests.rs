@@ -141,6 +141,23 @@ fn ledger_verify_splits_release_rows_from_the_rest() {
     }
 }
 
+/// A push skips only what the gate and the web tests run.
+#[test]
+fn a_push_reruns_the_journeys_and_the_oracle_only() {
+    let journeys = "cargo xtask web browser";
+    let oracle = "cargo xtask oracle diff descriptors";
+    assert!(Part::Browser.takes(journeys) && Part::Debug.takes(journeys));
+    assert!(Part::Oracle.takes(oracle) && Part::Release.takes(oracle));
+    for check in [
+        "cargo test -p confu-app keys",
+        "cargo test --release -p confu-render",
+        "cargo xtask web test pattern.D6",
+        "cargo xtask web browser phone",
+    ] {
+        assert!(!Part::Browser.takes(check) && !Part::Oracle.takes(check));
+    }
+}
+
 #[test]
 fn core_ledger_verify_batches_checks() {
     let parse = |c: &'static str| {
