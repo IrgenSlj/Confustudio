@@ -7,7 +7,8 @@ use super::*;
 /// rounded dots. Each is its latin subset with the extended latin behind
 /// it, but Doto: its printable ASCII, Martian Mono behind. The Saira and
 /// Doto files are static instances of the variable subsets beside them
-/// (assets/fonts/licenses).
+/// (assets/fonts/licenses). Last come the signs those subsets lack, ∞ and
+/// →, from Saira at width 100.
 pub(super) fn fonts() -> FontDefinitions {
     let faces: [(&str, FontFamily, &'static [u8]); 7] = [
         (
@@ -58,11 +59,18 @@ pub(super) fn fonts() -> FontDefinitions {
             .or_default()
             .push(name.to_owned());
     }
-    (fonts
-        .families
-        .entry(FontFamily::Name(view::DISPLAY.into()))
-        .or_default())
-    .push("Martian Mono".to_owned());
+    let signs = include_bytes!("../../../../assets/fonts/Saira-Signs.ttf");
+    let signs = Arc::new(FontData::from_static(signs));
+    fonts.font_data.insert("Saira Signs".to_owned(), signs);
+    for (family, behind) in [
+        (FontFamily::Name(view::DISPLAY.into()), "Martian Mono"),
+        (FontFamily::Name(view::DISPLAY.into()), "Saira Signs"),
+        (FontFamily::Monospace, "Saira Signs"),
+        (FontFamily::Proportional, "Saira Signs"),
+    ] {
+        let faces = fonts.families.entry(family).or_default();
+        faces.push(behind.to_owned());
+    }
     fonts
 }
 
@@ -80,4 +88,32 @@ pub(crate) fn dress(ctx: &Context, tokens: &Tokens, still: bool) {
             (moving.animation_time, moving.scroll_animation)
         };
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A value, a name and a banner write signs that no keyboard has: each
+    /// has a shape in the faces that write it.
+    #[test]
+    fn every_sign_the_device_writes_has_a_shape() {
+        let ctx = Context::default();
+        ctx.set_fonts(fonts());
+        let words = Text::ALL.iter().flat_map(|t| t.name().chars());
+        let signs: std::collections::BTreeSet<char> = words.chain("−∞→×°·–‹›".chars()).collect();
+        let mut missing = Vec::new();
+        let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for family in [FontFamily::Monospace, FontFamily::Proportional] {
+                let font = egui::FontId::new(12.0, family);
+                for &sign in &signs {
+                    if !ui.fonts_mut(|f| f.has_glyph(&font, sign)) {
+                        missing.push((font.family.clone(), sign));
+                    }
+                }
+            }
+        });
+        drawn.textures_delta.clear();
+        assert_eq!(missing, []);
+    }
 }
