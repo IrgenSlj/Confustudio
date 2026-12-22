@@ -155,18 +155,6 @@ impl Patch {
                     w.word(source.port)?;
                     w.float(source.amount);
                 }
-                w.word(modulation.lfos.len())?;
-                for lfo in &modulation.lfos {
-                    w.double(lfo.period);
-                    w.float(lfo.depth);
-                    w.double(lfo.phase);
-                    w.word(match lfo.retrigger {
-                        Retrigger::Free => 0,
-                        Retrigger::Bar => 1,
-                        Retrigger::Note => 2,
-                    })?;
-                    w.points(&lfo.shape)?;
-                }
             }
         }
         let drawn = |c: &&Cable| matches!(c, Cable::Control { .. });
@@ -311,30 +299,10 @@ impl Patch {
                         amount: r.float()?,
                     })
                 })?;
-                let len = r.word()?;
-                let lfos = r.list(len, MAX_LFOS, 28, |r| {
-                    let period = r.double()?;
-                    let depth = r.float()?;
-                    let phase = r.double()?;
-                    let retrigger = match r.word()? {
-                        0 => Retrigger::Free,
-                        1 => Retrigger::Bar,
-                        2 => Retrigger::Note,
-                        _ => return Err(BAD),
-                    };
-                    Ok(Lfo {
-                        period,
-                        depth,
-                        phase,
-                        retrigger,
-                        shape: r.points()?,
-                    })
-                })?;
                 let spec = Modulation {
                     param,
                     seq,
                     lanes,
-                    lfos,
                     sources,
                 };
                 spec.check(descriptor).map_err(|_| BAD)?;

@@ -40,8 +40,10 @@
 {"type":"setLength","track":0,"pattern":2,"length":12}
 {"type":"setLanes","track":0,"pattern":2,"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}]}
 {"type":"setLanes","track":0,"pattern":2,"lanes":[]}
-{"type":"setLfos","track":0,"lfos":[{"param":"cutoff","rate":32,"depth":-0.5,"phase":0.25,"retrigger":"note","shape":[[0,1,0],[0.5,-1,0.5]]}]}
-{"type":"setLfos","track":0,"lfos":[]}
+{"type":"addModulator","modulator":{"id":40,"module":"confu.lfo","track":0,"shape":[[0,1,0],[0.5,-1,0.5]]}}
+{"type":"setShape","block":40,"shape":[[0,1,0]]}
+{"type":"setRoute","from":40,"output":"out","to":7,"param":"cutoff","amount":-0.5}
+{"type":"setRoute","from":40,"output":"out","to":7,"param":"cutoff","amount":null}
 {"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4},{"pattern":15,"bars":2}]}
 {"type":"setRows","song":0,"rows":[]}
 {"type":"addPattern","pattern":1,"name":"Break","copy":0,"at":1}

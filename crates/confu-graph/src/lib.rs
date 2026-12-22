@@ -76,7 +76,7 @@ pub struct Module {
     pub params: BTreeMap<String, f64>,
     /// Data writes, each `(offset, values)`.
     pub data: Vec<(u32, Vec<f64>)>,
-    /// Lanes and LFOs on this module's params, one entry per param.
+    /// What modulates this module's params, one entry per param.
     pub modulation: Vec<Modulation>,
     /// The footswitch, as the engine codes it: 0 on, 1 bypassed (cut),
     /// 2 bypassed with trails, 3 [`HELD`]. A bypassed insert stays wired;
@@ -131,23 +131,8 @@ pub struct Modulation {
     /// `(pattern, points)` in pattern order, `at` in steps from the
     /// pattern's loop start.
     pub lanes: Vec<(u8, Vec<[f64; 3]>)>,
-    /// LFOs added to the value.
-    pub lfos: Vec<Lfo>,
-}
-
-/// An LFO in ticks.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Lfo {
-    /// One cycle, in ticks.
-    pub period: f64,
-    /// Normalized amount.
-    pub depth: f64,
-    /// Start phase.
-    pub phase: f64,
-    /// `free`, `bar` or `note`.
-    pub retrigger: &'static str,
-    /// `[phase, value, tension]` points.
-    pub shape: Vec<[f64; 3]>,
+    /// Control outputs added to the value, each by an amount, `-1..=1`.
+    pub sources: Vec<(Endpoint, f64)>,
 }
 
 impl Patch {
@@ -370,17 +355,15 @@ fn modulation_value(list: &[Modulation]) -> Value {
                     });
                     fields.push(("lanes", Value::Array(lanes.collect())));
                 }
-                if !m.lfos.is_empty() {
-                    let lfos = m.lfos.iter().map(|lfo| {
+                if !m.sources.is_empty() {
+                    let sources = m.sources.iter().map(|&((slot, port), amount)| {
+                        let from = vec![n(slot), Value::from(port)];
                         object(vec![
-                            ("period", Value::Number(lfo.period)),
-                            ("depth", Value::Number(lfo.depth)),
-                            ("phase", Value::Number(lfo.phase)),
-                            ("retrigger", Value::from(lfo.retrigger)),
-                            ("shape", points(&lfo.shape)),
+                            ("from", Value::Array(from)),
+                            ("amount", Value::Number(amount)),
                         ])
                     });
-                    fields.push(("lfos", Value::Array(lfos.collect())));
+                    fields.push(("sources", Value::Array(sources.collect())));
                 }
                 object(fields)
             })

@@ -6,11 +6,11 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_modules::{mixer, seq};
+use confu_modules::{lfo, mixer, seq};
 use confu_sdk::{Meter, ModuleFactory, Signature};
 
 pub use confu_graph::{
-    Endpoint, HELD, Lfo, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
+    Endpoint, HELD, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
 };
 
 use crate::key::KeySource;
@@ -19,9 +19,6 @@ use crate::project::{
     descriptor,
 };
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
-
-/// Ticks per sequencer step at the default rate (sixteenths).
-const STEP_TICKS: f64 = confu_sdk::PPQ / 4.0;
 
 /// What the engine plays: a song's tempo, swing and rows, and the pattern
 /// it plays outside song mode. Transport state, never saved.
@@ -77,10 +74,10 @@ impl Cue {
     }
 }
 
-/// Each track's automation as modulation of its instrument, by slot: every
-/// pattern's lanes, which the track's sequencer picks and places, and the
-/// track's LFOs. A param automated by two tracks of a shared kit keeps the
-/// first track's.
+/// What modulates each slot's params: every pattern's lanes on a track's
+/// instrument, which the track's sequencer picks and places, and the routes.
+/// A param automated by two tracks of a shared kit keeps the first track's
+/// lanes.
 fn modulation(
     project: &Project,
     bank: &[&Pattern],
@@ -103,7 +100,7 @@ fn modulation(
                         param: param.to_owned(),
                         seq: None,
                         lanes: Vec::new(),
-                        lfos: Vec::new(),
+                        sources: Vec::new(),
                     });
                     mine.len() - 1
                 }
@@ -130,19 +127,24 @@ fn modulation(
                 }
             }
         }
-        for lfo in &t.lfos {
-            if let Some(i) = entry(entries, &mut mine, &lfo.param) {
-                let shape = lfo.shape.iter().map(|p| point(p, 1.0)).collect();
-                mine[i].lfos.push(Lfo {
-                    period: lfo.rate * STEP_TICKS,
-                    depth: lfo.depth,
-                    phase: lfo.phase,
-                    retrigger: lfo.retrigger.name(),
-                    shape,
-                });
-            }
-        }
         entries.extend(mine);
+    }
+    for route in &project.topology.routes {
+        // A missing pedal has no slot.
+        let Some(&slot) = slots.get(&route.to) else {
+            continue;
+        };
+        let entries = out.entry(slot).or_default();
+        let source = ((slots[&route.from], route.output), route.amount);
+        match entries.iter_mut().find(|m| m.param == route.param) {
+            Some(entry) => entry.sources.push(source),
+            None => entries.push(Modulation {
+                param: route.param.clone(),
+                seq: None,
+                lanes: Vec::new(),
+                sources: vec![source],
+            }),
+        }
     }
     out.retain(|_, entries| !entries.is_empty());
     out
@@ -331,7 +333,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             kind: block.module,
             params,
             data: project.samples.get(&block.id).map_or_else(
-                || key_data(project, &block),
+                || own_data(project, &block),
                 |sample| {
                     let key = confu_assets::parse_key(&sample.hash).expect("validated sample hash");
                     vec![(
@@ -361,6 +363,18 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         .iter()
         .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
         .collect();
+    for modulator in &routing.modulators {
+        let to = slots[&modulator.block.id];
+        let heard = (project.tracks.iter()).find(|t| t.seq == modulator.track);
+        let track = heard.expect("validated track");
+        cables.push(((slots[&track.seq], "events"), (to, "events")));
+        // A kit's lanes share their instrument, and what the pads play into
+        // it may be another lane's.
+        let lanes = project.tracks.iter().filter(|t| t.target == track.target);
+        if lanes.count() == 1 {
+            cables.push(((slots[&track.target], "notes"), (to, "notes")));
+        }
+    }
     let mix = slots[&routing.mixer];
     let bus = slots[&routing.bus];
     // Each live return: the ports its send feeds (none while bypassed) and
@@ -543,6 +557,17 @@ fn outputs(block: Block, slots: &BTreeMap<BlockId, u32>) -> (Endpoint, Option<En
         (slot, ports.next().expect("block has an audio output")),
         ports.next().map(|r| (slot, r)),
     )
+}
+
+/// The data a block takes from the song: a modulator's shape, a key's track.
+fn own_data(project: &Project, block: &Block) -> Vec<(u32, Vec<f64>)> {
+    match project.topology.modulator(block.id) {
+        Some(modulator) => {
+            let points = modulator.shape.iter().map(|p| [p.at, p.value, p.tension]);
+            vec![lfo::write_shape(points)]
+        }
+        None => key_data(project, block),
+    }
 }
 
 /// What a compressor is told of its key: the number of the track whose notes

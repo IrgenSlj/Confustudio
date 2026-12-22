@@ -28,12 +28,9 @@
 //!   descriptor.
 //! - Optional `modulation` on a module: `[{ "param": "cutoff", "seq": slot,
 //!   "lanes": [{ "pattern": 0..255, "points": [[step, normalized, tension],
-//!   ...] }, ...], "lfos": [{ "period": ticks, "depth": -1..1, "phase": 0..1,
-//!   "retrigger": "free" | "bar" | "note", "shape": [[phase, -1..1, tension],
-//!   ...] }], "sources": [{ "from": [slot, port], "amount": -1..1 }] }]` (see
-//!   [`crate::modulation`]). Lanes need `seq`, a slot that
-//!   sends this one events. It always comes from the new patch, carried or
-//!   not.
+//!   ...] }, ...], "sources": [{ "from": [slot, port], "amount": -1..1 }] }]`
+//!   (see [`crate::modulation`]). Lanes need `seq`, a slot that sends this
+//!   one events. It always comes from the new patch, carried or not.
 //! - `output` names a slot and one or two output ports (one is copied to both
 //!   channels). Optional `cue` and `record` use the same syntax. A missing
 //!   cue is silent and a missing record route follows program.
@@ -54,9 +51,7 @@ use confu_sdk::{MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, PortKind, Sign
 use crate::BypassMode;
 use crate::bypass::Bypass;
 use crate::json::{self, Value};
-use crate::modulation::{
-    Lane, Lfo, MAX_LFOS, MAX_POINTS, MAX_SOURCES, Modulation, Point, Retrigger, Source,
-};
+use crate::modulation::{Lane, MAX_POINTS, MAX_SOURCES, Modulation, Point, Source};
 use crate::receive::Route;
 
 mod prepared;
@@ -80,7 +75,7 @@ pub struct PatchModule {
     pub params: Vec<f32>,
     /// Data writes: `(offset, values)`.
     pub data: Vec<(usize, Vec<f32>)>,
-    /// Lanes and LFOs on this module's params, at most one entry per param.
+    /// What modulates this module's params, at most one entry per param.
     pub modulation: Vec<Modulation>,
     /// Footswitch of an insert (`"bypass": "cut" | "trails" | "held"`; absent: on).
     /// It always comes from the new patch, carried or not.
@@ -685,11 +680,7 @@ fn parse_modulation(
     descriptor: &ModuleDescriptor,
     output: &dyn Fn(usize, &str) -> Result<usize, String>,
 ) -> Result<Modulation, String> {
-    known(
-        v,
-        "a modulation",
-        &["param", "seq", "lanes", "lfos", "sources"],
-    )?;
+    known(v, "a modulation", &["param", "seq", "lanes", "sources"])?;
     let id = v
         .get("param")
         .and_then(Value::as_str)
@@ -720,33 +711,6 @@ fn parse_modulation(
             });
         }
     }
-    let mut lfos = Vec::new();
-    if let Some(list) = v.get("lfos") {
-        let list = list.as_array().ok_or("`lfos` must be an array")?;
-        if list.len() > MAX_LFOS {
-            return Err(format!("at most {MAX_LFOS} LFOs"));
-        }
-        for lfo in list {
-            known(
-                lfo,
-                "an LFO",
-                &["period", "depth", "phase", "retrigger", "shape"],
-            )?;
-            let retrigger = match lfo.get("retrigger").and_then(Value::as_str) {
-                None | Some("free") => Retrigger::Free,
-                Some("bar") => Retrigger::Bar,
-                Some("note") => Retrigger::Note,
-                Some(other) => return Err(format!("unknown retrigger `{other}`")),
-            };
-            lfos.push(Lfo {
-                period: number(lfo, "period")?,
-                depth: number(lfo, "depth")? as f32,
-                phase: lfo.get("phase").and_then(Value::as_f64).unwrap_or(0.0),
-                retrigger,
-                shape: points(lfo.get("shape"))?,
-            });
-        }
-    }
     let mut sources = Vec::new();
     if let Some(list) = v.get("sources") {
         let list = list.as_array().ok_or("`sources` must be an array")?;
@@ -767,7 +731,6 @@ fn parse_modulation(
         param,
         seq,
         lanes,
-        lfos,
         sources,
     })
 }

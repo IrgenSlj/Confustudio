@@ -2,7 +2,7 @@
 
 Generated from the command registry by `confu commands docs`: do not edit. [commands.schema.json](../tests/protocol/commands.schema.json) states the same rules as JSON Schema.
 
-A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 3.
+A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 4.
 
 - An optional field may be absent or `null`.
 - Ranges bound what a client sends. A song may hold values outside them, and undo and scene recall restore those.
@@ -38,7 +38,8 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setBar`](#setbar) | step | Replace a bar of a track in a pattern, or a part of one; the rest is kept. |
 | [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
 | [`setLanes`](#setlanes) | merge | Replace a track's automation lanes in a pattern. |
-| [`setLfos`](#setlfos) | merge | Replace a track's LFOs. |
+| [`setShape`](#setshape) | merge | Draw a modulator's wave. |
+| [`setRoute`](#setroute) | merge | Let a modulator move a param. |
 | [`setRows`](#setrows) | merge | Replace a song's rows. |
 | [`addPattern`](#addpattern) | step | Add a pattern to the bank: a copy of another, which then changes apart, or empty. |
 | [`removePattern`](#removepattern) | step | Remove a pattern and every song row that plays it; the bank keeps at least one. |
@@ -50,7 +51,8 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`moveSong`](#movesong) | step | Move a song among the songs. |
 | [`setScene`](#setscene) | merge | Replace a scene (capture, clear). |
 | [`insertBlock`](#insertblock) | structural | Insert an effect into a chain. |
-| [`removeBlock`](#removeblock) | structural | Remove an effect from its chain. |
+| [`removeBlock`](#removeblock) | structural | Remove an effect from its chain, or a modulator and its routes. |
+| [`addModulator`](#addmodulator) | structural | Add a modulator, such as an LFO. |
 | [`addReturn`](#addreturn) | structural | Add a return channel with its pedal. |
 | [`removeReturn`](#removereturn) | structural | Remove a return channel. |
 | [`setBypass`](#setbypass) | structural | Switch an effect off or on; it keeps its settings. |
@@ -273,14 +275,26 @@ Replace a track's automation lanes in a pattern. Undo: merge.
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
 | `lanes` | [lanes](#lanes) | The lanes. |
 
-## `setLfos`
+## `setShape`
 
-Replace a track's LFOs. Undo: merge.
+Draw a modulator's wave. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `track` | ID | The track, by ID. |
-| `lfos` | [lfos](#lfos) | The LFOs. |
+| `block` | ID | The modulator, by block ID. |
+| `shape` | [shape](#shape) | The wave. |
+
+## `setRoute`
+
+Let a modulator move a param. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `from` | ID | The modulator, by block ID. |
+| `output` | `"out"` | Its output. |
+| `to` | ID | The block it moves, by ID. |
+| `param` | param ID | The param it moves. |
+| `amount` | number in [-1, 1] or `null` | How much of the param's range a full output moves it; `null` removes the route. |
 
 ## `setRows`
 
@@ -386,11 +400,19 @@ Insert an effect into a chain. Undo: structural.
 
 ## `removeBlock`
 
-Remove an effect from its chain. Undo: structural.
+Remove an effect from its chain, or a modulator and its routes. Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `block` | ID | The block, by ID. |
+
+## `addModulator`
+
+Add a modulator, such as an LFO. Undo: structural.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `modulator` | [modulator](#modulator) | The modulator. |
 
 ## `addReturn`
 
@@ -723,11 +745,22 @@ Lanes drawn on the track's instrument params, for one pattern.
 
 Type: list: at most 4 × object.
 
-### lfos
+### shape
 
-LFOs on the track's instrument params; they run in every pattern.
+One cycle as breakpoints `[at, value, tension]`, ascending in `at`; tension bends the segment after it.
 
-Type: list: at most 2 × object.
+Type: list: 1 to 32 × tuple (number in [0, 1); number in [-1, 1]; number in [-1, 1]).
+
+### modulator
+
+A block that makes no sound: `setRoute` joins it to the params it moves.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | ID | Its block ID, unused in the song. |
+| `module` | `"confu.lfo"` | Its module. |
+| `track` | ID | The track whose notes it hears, by ID. |
+| `shape` | [shape](#shape) | Its wave. |
 
 ### params
 

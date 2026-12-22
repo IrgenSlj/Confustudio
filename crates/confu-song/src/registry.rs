@@ -16,7 +16,7 @@ use confu_json::Value;
 use confu_sdk::Family;
 
 use crate::ProjectError;
-use crate::automation::{LANES, LFOS, MAX_POINTS, RATE_RANGE};
+use crate::automation::{LANES, MAX_POINTS};
 use crate::pages::PAGE_STEPS;
 use crate::project::{
     CHORD_SPAN, CONDITIONS, HIT_LENGTH, HIT_TIME, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS,
@@ -35,7 +35,7 @@ pub use schema::{command_schema, schema};
 
 /// Raised when a command or field changes meaning or goes away; adding
 /// one does not.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Deepest nesting of batches: a batch at this depth is refused.
 pub const MAX_DEPTH: usize = 8;
@@ -219,10 +219,20 @@ pub enum Key {
     Param,
 }
 
+/// `doc` where the registry is printed. The browser only checks commands
+/// against it, so its download leaves the words out.
+const fn kept(doc: &'static str) -> &'static str {
+    if cfg!(target_family = "wasm") {
+        ""
+    } else {
+        doc
+    }
+}
+
 const fn field(name: &'static str, ty: Type, doc: &'static str) -> Field {
     Field {
         name,
-        doc,
+        doc: kept(doc),
         ty,
         required: true,
     }
@@ -231,7 +241,7 @@ const fn field(name: &'static str, ty: Type, doc: &'static str) -> Field {
 const fn optional(name: &'static str, ty: Type, doc: &'static str) -> Field {
     Field {
         name,
-        doc,
+        doc: kept(doc),
         ty,
         required: false,
     }
@@ -303,7 +313,7 @@ const CONDITION_DOC: &str = "Trig condition: 0 always, 1 fill, 2 not fill, 3 fir
 /// One step that plays.
 pub const STEP_DEF: Def = Def {
     name: "step",
-    doc: "One step that plays; `null` in its place is an empty step.",
+    doc: kept("One step that plays; `null` in its place is an empty step."),
     ty: Type::Object(&[
         field("velocity", UNIT, "How hard it plays."),
         field("chance", UNIT, "Chance it plays each time round."),
@@ -369,9 +379,11 @@ const STEP_OR_EMPTY: Type = Type::Nullable(&Type::Def(&STEP_DEF));
 /// What a pedal with a key follows.
 pub const KEY_DEF: Def = Def {
     name: "key",
-    doc: "What a ducker or a compressor follows: a track's notes, its sound before the mixer, or \
+    doc: kept(
+        "What a ducker or a compressor follows: a track's notes, its sound before the mixer, or \
           a return's sound. A return keys only the master's pedals and other returns, and nothing \
           follows itself.",
+    ),
     ty: Type::Either(&[
         &[field("notes", ID, "The track whose notes it follows.")],
         &[field("sound", ID, "The track whose sound it follows.")],
@@ -386,7 +398,7 @@ pub const KEY_DEF: Def = Def {
 /// An insert: an effect in a chain.
 pub const INSERT_DEF: Def = Def {
     name: "insert",
-    doc: "An effect in a chain.",
+    doc: kept("An effect in a chain."),
     ty: Type::Object(&[
         field("id", ID, "Its block ID, unused in the song."),
         field("module", Type::Module(Family::Effect), "Its module."),
@@ -411,7 +423,7 @@ pub const INSERT_DEF: Def = Def {
 /// The instrument that starts a voice.
 pub const INSTRUMENT_DEF: Def = Def {
     name: "instrument",
-    doc: "The instrument at the head of a voice.",
+    doc: kept("The instrument at the head of a voice."),
     ty: Type::Object(&[
         field("id", ID, "Its block ID, unused in the song."),
         field("module", Type::Module(Family::Sound), "Its module."),
@@ -421,7 +433,7 @@ pub const INSTRUMENT_DEF: Def = Def {
 /// A voice: a mixer channel and its chain.
 pub const VOICE_DEF: Def = Def {
     name: "voice",
-    doc: "A mixer channel with its instrument and inserts.",
+    doc: kept("A mixer channel with its instrument and inserts."),
     ty: Type::Object(&[
         field("channel", CHANNEL, "Mixer channel, from 0."),
         field("instrument", Type::Def(&INSTRUMENT_DEF), "The instrument."),
@@ -445,7 +457,7 @@ pub const VOICE_DEF: Def = Def {
 /// A sample file a sampler plays.
 pub const SAMPLE_DEF: Def = Def {
     name: "sample",
-    doc: "A sample file in the song's media, by content hash.",
+    doc: kept("A sample file in the song's media, by content hash."),
     ty: Type::Object(&[
         field("hash", Type::Hash, "SHA-256 of the canonical file."),
         field(
@@ -491,7 +503,7 @@ const GATE_FIELD: Field = field("gate", GATE, "How long notes hold.");
 /// What a track plays: one drum note or a melodic scale.
 pub const MACHINE_DEF: Def = Def {
     name: "machine",
-    doc: "What a track plays: one drum note, or notes on a scale.",
+    doc: kept("What a track plays: one drum note, or notes on a scale."),
     ty: Type::Either(&[&[DRUM, DRUM_NOTE], &[MELODIC, ROOT, ROWS, GATE_FIELD]]),
 };
 
@@ -509,7 +521,7 @@ const TRACK_INSTRUMENT: Field = field("instrument", ID, "The instrument it plays
 /// A new, empty track.
 pub const TRACK_DEF: Def = Def {
     name: "track",
-    doc: "A new track, with no steps yet.",
+    doc: kept("A new track, with no steps yet."),
     ty: Type::Either(&[
         &[
             DRUM,
@@ -533,7 +545,7 @@ pub const TRACK_DEF: Def = Def {
 /// Where a block sits.
 pub const CHAIN_DEF: Def = Def {
     name: "chain",
-    doc: "A chain of inserts.",
+    doc: kept("A chain of inserts."),
     ty: Type::Either(&[
         &[
             field("kind", Type::Literal("voice"), "A voice's inserts."),
@@ -558,7 +570,7 @@ pub const CHAIN_DEF: Def = Def {
 /// A sequence's automation lanes.
 pub const LANES_DEF: Def = Def {
     name: "lanes",
-    doc: "Lanes drawn on the track's instrument params, for one pattern.",
+    doc: kept("Lanes drawn on the track's instrument params, for one pattern."),
     ty: Type::List {
         item: &Type::Object(&[
             field("param", Type::Param, "The param, unique among lanes."),
@@ -582,49 +594,40 @@ pub const LANES_DEF: Def = Def {
     },
 };
 
-/// A track's LFOs.
-pub const LFOS_DEF: Def = Def {
-    name: "lfos",
-    doc: "LFOs on the track's instrument params; they run in every pattern.",
+/// One cycle of a modulator's wave.
+pub const SHAPE_DEF: Def = Def {
+    name: "shape",
+    doc: kept(
+        "One cycle as breakpoints `[at, value, tension]`, ascending in `at`; \
+          tension bends the segment after it.",
+    ),
     ty: Type::List {
-        item: &Type::Object(&[
-            field("param", Type::Param, "The param it moves."),
-            field(
-                "rate",
-                number(RATE_RANGE.0, RATE_RANGE.1, "steps"),
-                "One cycle.",
-            ),
-            field("depth", number(-1.0, 1.0, ""), "Normalized amount."),
-            optional("phase", below(0.0, 1.0, ""), "Start phase; absent is 0."),
-            optional(
-                "retrigger",
-                Type::Choice(&["free", "bar", "note"]),
-                "What restarts it: nothing (from the song's start), each bar \
-                 or each note; absent is free.",
-            ),
-            field(
-                "shape",
-                Type::List {
-                    item: &Type::Tuple(&[
-                        below(0.0, 1.0, ""),
-                        number(-1.0, 1.0, ""),
-                        number(-1.0, 1.0, ""),
-                    ]),
-                    min: 1,
-                    max: Some(MAX_POINTS),
-                },
-                "One cycle as breakpoints `[at, value, tension]`, ascending in `at`.",
-            ),
+        item: &Type::Tuple(&[
+            below(0.0, 1.0, ""),
+            number(-1.0, 1.0, ""),
+            number(-1.0, 1.0, ""),
         ]),
-        min: 0,
-        max: Some(LFOS),
+        min: 1,
+        max: Some(MAX_POINTS),
     },
+};
+
+/// A modulator.
+pub const MODULATOR_DEF: Def = Def {
+    name: "modulator",
+    doc: kept("A block that makes no sound: `setRoute` joins it to the params it moves."),
+    ty: Type::Object(&[
+        field("id", ID, "Its block ID, unused in the song."),
+        field("module", Type::Choice(&["confu.lfo"]), "Its module."),
+        field("track", ID, "The track whose notes it hears, by ID."),
+        field("shape", Type::Def(&SHAPE_DEF), "Its wave."),
+    ]),
 };
 
 /// Param values by block.
 pub const PARAMS_DEF: Def = Def {
     name: "params",
-    doc: "Param values: block ID → param ID → value in the param's range.",
+    doc: kept("Param values: block ID → param ID → value in the param's range."),
     ty: Type::Map {
         key: Key::Id,
         value: &Type::Map {
@@ -639,7 +642,7 @@ pub const PARAMS_DEF: Def = Def {
 /// One row of a song.
 pub const ROW_DEF: Def = Def {
     name: "row",
-    doc: "A row of a song: a pattern played for some bars.",
+    doc: kept("A row of a song: a pattern played for some bars."),
     ty: Type::Object(&[
         field("pattern", PATTERN, "The pattern, by ID."),
         field("bars", integer(1, MAX_BARS as i64, "bars"), "Length."),
@@ -658,7 +661,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 13] = [
+pub const DEFS: [&Def; 14] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -669,7 +672,8 @@ pub const DEFS: [&Def; 13] = [
     &CHAIN_DEF,
     &SAMPLE_DEF,
     &LANES_DEF,
-    &LFOS_DEF,
+    &SHAPE_DEF,
+    &MODULATOR_DEF,
     &PARAMS_DEF,
     &ROW_DEF,
 ];

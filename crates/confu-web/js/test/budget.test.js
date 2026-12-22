@@ -20,9 +20,9 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it, by CI's figure: 2,117,387 on 2026-12-22,
- * with the metronome's sheet and kept settings (2,111,328 before them).
- * Nearly half of the interface is egui and its text shaping. PL-1's and
+/** Gzip, as a static host serves it, by CI's figure: about 2,121,000 on
+ * 2026-12-22, with modulators in the song (2,117,387 before them). Nearly
+ * half of the interface is egui and its text shaping. PL-1's and
  * MX-1's faces are fetched at idle, outside this. The limit sits just above
  * today's figure, so the next growth shows: raise it knowingly, with what
  * grew. */

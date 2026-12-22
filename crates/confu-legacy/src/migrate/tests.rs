@@ -254,7 +254,10 @@ fn pattern_c11_a_v17_song_becomes_a_project() {
         let sequence = project.sequence(bass.seq, pattern.id).unwrap();
         assert_eq!(sequence.lanes.len(), 1, "{}", pattern.name);
     }
-    assert_eq!(bass.lfos.len(), 1);
+    let [wave] = &project.topology().modulators[..] else {
+        panic!("one LFO")
+    };
+    assert_eq!(wave.track, bass.seq);
     assert_eq!(crate::open(&project.to_json()), Ok(project));
 }
 

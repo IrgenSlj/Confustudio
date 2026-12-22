@@ -4,10 +4,11 @@
 
 use std::path::PathBuf;
 
+use confu_engine::{Engine, Patch};
 use confu_json::Value;
 use confu_song::{
-    Block, Chain, Command, KeySource, MIN_READER, Project, ProjectError, RETIRED, TopologyEdit,
-    VERSION,
+    Block, Chain, Command, Cue, KeySource, MIN_READER, Project, ProjectError, RETIRED,
+    TopologyEdit, VERSION, compile,
 };
 
 fn read(name: &str) -> String {
@@ -24,14 +25,11 @@ fn current() -> Project {
 
 /// The current save with another version and `minReader`.
 fn saved_as(version: u32, min_reader: u32) -> String {
-    let head = format!(r#"{{"version":{VERSION},"minReader":{MIN_READER},"#);
     let text = read("rich.json");
-    assert!(text.starts_with(&head), "a save starts with its versions");
-    text.replacen(
-        &head,
-        &format!(r#"{{"version":{version},"minReader":{min_reader},"#),
-        1,
-    )
+    let start = format!(r#"{{"version":{VERSION},"minReader":"#);
+    let rest = text.strip_prefix(&start).expect("a save starts so");
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    format!(r#"{{"version":{version},"minReader":{min_reader}{rest}"#)
 }
 
 #[test]
@@ -54,7 +52,14 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
 #[test]
 fn mixer_sidechain_key_a_v19_key_track_is_its_notes() {
     let v19 = confu_legacy::open(&read("v19.json")).unwrap();
-    let mut expected = current();
+    // The ducker has the ID the wave takes in the current save, so the wave
+    // took the next.
+    let mut text = read("rich.json");
+    for key in [r#""id":20,"#, r#""20":{"#, r#""from":20,"#] {
+        assert_eq!(text.matches(key).count(), 1, "{key}");
+        text = text.replace(key, &key.replace("20", "21"));
+    }
+    let mut expected = Project::from_json(&text).unwrap();
     let kick = expected.tracks()[0].seq;
     let insert = TopologyEdit::InsertBlock {
         chain: Chain::Master,
@@ -178,4 +183,28 @@ fn pattern_c5_retired_keys_are_never_written_and_never_read() {
             );
         }
     }
+}
+
+/// v22 made a track's LFOs modulators with routes. The same save plays the
+/// same samples as the last build that ran them inside the instrument.
+#[test]
+fn pattern_a5_a_v21_songs_lfo_sounds_as_it_did() {
+    let digest = |project: &Project| {
+        let patch = compile(project, Cue::first(project)).to_json();
+        let patch = Patch::from_json(&patch, &confu_modules::MODULES).unwrap();
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+        engine.play();
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        // Four bars at 97.5 BPM and a little more.
+        for _ in 0..3_750 {
+            engine.process(&mut l, &mut r);
+            for x in l.iter().chain(&r) {
+                hash = (hash ^ u64::from(x.to_bits())).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        hash
+    };
+    let project = confu_legacy::open(&read("v21.json")).unwrap();
+    assert_eq!(digest(&project), 0x750e_068c_7f83_38f7);
 }

@@ -330,8 +330,23 @@ impl<'a> Reader<'a> {
                     })
                     .collect::<Result<_, ProjectError>>()?,
             },
+            // Written only when there are some.
+            modulators: self.list("modulators", Self::modulator)?,
+            routes: self.list("routes", Self::route)?,
             missing: missing.into_inner(),
         })
+    }
+
+    /// The items of an optional array, each read by `item`; absent is none.
+    fn list<T>(
+        &self,
+        key: &str,
+        item: impl Fn(&Self) -> Result<T, ProjectError>,
+    ) -> Result<Vec<T>, ProjectError> {
+        match self.optional(key) {
+            None => Ok(Vec::new()),
+            Some(list) => list.items()?.iter().map(item).collect(),
+        }
     }
 
     pub(super) fn track(&self, topology: &Topology) -> Result<Track, ProjectError> {
@@ -345,11 +360,6 @@ impl<'a> Reader<'a> {
             .module;
         let mut track = r.empty_track()?;
         track.target_type = target_type;
-        if let Some(lfos) = r.optional("lfos") {
-            track.lfos = automation::read_lfos(&lfos)?;
-            automation::check_lfos(&track.lfos, track.target_descriptor())
-                .map_err(|m| lfos.error(&m))?;
-        }
         if let Some(colour) = r.optional("colour") {
             let named = colour.string()?;
             check_colour(named).map_err(|m| colour.error(&m))?;
@@ -394,7 +404,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A track as a command brings it: no LFOs, no colour.
+    /// A track as a command brings it: no colour.
     pub fn empty_track(&self) -> Result<Track, ProjectError> {
         Ok(Track::empty(
             self.field("id")?.block_id()?,

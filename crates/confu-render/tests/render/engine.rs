@@ -660,10 +660,8 @@ fn modulated_synth(modulation: bool) -> Patch {
     let modulation = if modulation {
         r#", "modulation": [
             {"param": "cutoff", "seq": 0, "lanes": [{"pattern": 0, "points": [[0, 0.2, 0], [8, 0.9, 0.6], [15, 0.4, -0.5]]}]},
-            {"param": "resonance", "lfos": [{"period": 480, "depth": 0.5, "phase": 0.25, "retrigger": "note",
-                "shape": [[0, -1, 0], [0.5, 1, 0.3]]}]},
-            {"param": "level", "lfos": [{"period": 1920, "depth": -0.3, "retrigger": "free",
-                "shape": [[0, 0, 0], [0.25, 1, 0], [0.75, -1, 0]]}]}
+            {"param": "resonance", "sources": [{"from": [2, "out"], "amount": 0.5}]},
+            {"param": "level", "sources": [{"from": [3, "out"], "amount": -0.3}]}
         ]"#
     } else {
         ""
@@ -671,9 +669,11 @@ fn modulated_synth(modulation: bool) -> Patch {
     Patch::from_json(&format!(
         r#"{{"tempo": {EXACT_TEMPO}, "modules": [
             {{"slot": 0, "type": "confu.seq", "data": [[0, 0, 1, 1, 0, 0.5], [4, 3, 1, 1, 0, 0.5], [8, 7, 1, 1, 0, 0.5], [12, 5, 1, 1, 0, 0.5]]}},
-            {{"slot": 1, "type": "confu.synth", "params": {{"cutoff": 800}}{modulation}}}
+            {{"slot": 1, "type": "confu.synth", "params": {{"cutoff": 800}}{modulation}}},
+            {{"slot": 2, "type": "confu.lfo", "params": {{"rate": 2, "phase": 0.25, "restart": 2}}, "data": [[0, 0, -1, 0, 0.5, 1, 0.3]]}},
+            {{"slot": 3, "type": "confu.lfo", "params": {{"rate": 8}}}}
         ],
-        "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+        "cables": [{{"from": [0, "events"], "to": [1, "events"]}}, {{"from": [0, "events"], "to": [2, "events"]}}],
         "output": [1, "out"]}}"#
     ), &confu_modules::MODULES)
     .unwrap()

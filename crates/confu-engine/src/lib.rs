@@ -116,10 +116,8 @@ struct Slot {
     peak: [f32; 2],
     /// The module's own channels, those it meters ([`Module::channel_meter`]).
     channels: Box<[Channel]>,
-    /// Lanes and LFOs on this slot's params (see [`modulation`]).
+    /// What modulates this slot's params (see [`modulation`]).
     modulation: Vec<Live>,
-    /// Tick of the last note-on this slot received, for note-retriggered LFOs.
-    note_tick: f64,
     /// Modulation changed: evaluate at the next piece, on the grid or not.
     stale_modulation: bool,
     /// Footswitch state of an insert (effects only).

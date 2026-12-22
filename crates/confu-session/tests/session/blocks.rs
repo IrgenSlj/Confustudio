@@ -693,7 +693,8 @@ fn pattern_c11_every_pattern_holds_every_track_and_a_removed_track_leaves_them_a
 
 #[test]
 fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
-    use confu_song::automation::{Breakpoint, Lane, Lfo, Retrigger};
+    use confu_song::automation::{Breakpoint, Lane};
+    use confu_song::modulators::Modulator;
     let mut project = Project::factory();
     let bass = project
         .tracks()
@@ -708,26 +709,29 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
             points: vec![point(0.0, 0.1, 0.0), point(8.0, 0.8, 0.5)],
         }]
     };
-    let lfos = |param: &str| {
-        vec![Lfo {
-            param: param.into(),
-            rate: 4.0,
-            depth: 0.3,
-            phase: 0.0,
-            retrigger: Retrigger::Note,
-            shape: vec![point(0.0, -1.0, 0.0), point(0.5, 1.0, 0.0)],
-        }]
+    let wave = project.fresh_ids().next().unwrap();
+    let modulator = Modulator {
+        block: Block::new(wave, "confu.lfo"),
+        track: bass,
+        shape: vec![point(0.0, -1.0, 0.0), point(0.5, 1.0, 0.0)],
+    };
+    let route = |param: &str| Command::SetRoute {
+        from: wave,
+        output: "out",
+        to: Slot::BASS,
+        param: param.into(),
+        amount: Some(0.3),
     };
     let set_lanes = |lanes| Command::SetLanes {
         track: bass,
         pattern: PatternId(0),
         lanes,
     };
-    let set_lfos = |lfos| Command::SetLfos { track: bass, lfos };
     let before = project.clone();
     let undo = Command::Batch(vec![
         set_lanes(lanes("cutoff")),
-        set_lfos(lfos("resonance")),
+        Command::Topology(TopologyEdit::AddModulator(modulator)),
+        route("resonance"),
     ])
     .apply(&mut project)
     .unwrap();
@@ -751,6 +755,8 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         Some(compiled.slots[&bass]),
         "placed by the track's sequencer"
     );
+    let from = (compiled.slots[&wave], "out");
+    assert_eq!(synth.modulation[1].sources, [(from, 0.3)]);
     let patch = Patch::from_json(&compiled.to_json(), &confu_modules::MODULES).unwrap();
     assert!(patch.modules.iter().any(|m| m.modulation.len() == 2));
     // A modulation change is a live edit (carry), not a param record.
@@ -760,7 +766,7 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
     assert_eq!(project, before);
     // A param the instrument lacks is refused.
     assert!(set_lanes(lanes("kick_tune")).apply(&mut project).is_err());
-    assert!(set_lfos(lfos("kick_tune")).apply(&mut project).is_err());
+    assert!(route("resonance").apply(&mut project).is_err(), "no wave");
     assert_eq!(project, before);
 }
 

@@ -36,7 +36,7 @@ const GROUP_NAME_FIELD: Field = field(
 const fn spec(name: &'static str, doc: &'static str, undo: Undo, fields: &'static [Field]) -> Spec {
     Spec {
         name,
-        doc,
+        doc: kept(doc),
         fields,
         undo,
     }
@@ -345,10 +345,30 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
-        "setLfos",
-        "Replace a track's LFOs.",
+        "setShape",
+        "Draw a modulator's wave.",
         Undo::Merge,
-        &[TRACK, field("lfos", Type::Def(&LFOS_DEF), "The LFOs.")],
+        &[
+            field("block", ID, "The modulator, by block ID."),
+            field("shape", Type::Def(&SHAPE_DEF), "The wave."),
+        ],
+    ),
+    spec(
+        "setRoute",
+        "Let a modulator move a param.",
+        Undo::Merge,
+        &[
+            field("from", ID, "The modulator, by block ID."),
+            field("output", Type::Choice(&["out"]), "Its output."),
+            field("to", ID, "The block it moves, by ID."),
+            field("param", Type::Param, "The param it moves."),
+            field(
+                "amount",
+                Type::Nullable(&number(-1.0, 1.0, "")),
+                "How much of the param's range a full output moves it; `null` \
+                 removes the route.",
+            ),
+        ],
     ),
     spec(
         "setRows",
@@ -454,9 +474,19 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "removeBlock",
-        "Remove an effect from its chain.",
+        "Remove an effect from its chain, or a modulator and its routes.",
         Undo::Structural,
         &[BLOCK],
+    ),
+    spec(
+        "addModulator",
+        "Add a modulator, such as an LFO.",
+        Undo::Structural,
+        &[field(
+            "modulator",
+            Type::Def(&MODULATOR_DEF),
+            "The modulator.",
+        )],
     ),
     spec(
         "addReturn",

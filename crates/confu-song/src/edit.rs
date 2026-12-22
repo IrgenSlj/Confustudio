@@ -6,8 +6,9 @@ use crate::project::{Project, Sequence, Track, TrackKind, registered};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::modulators::Modulator;
 use crate::topology::Return;
-use crate::{Block, BlockId, Chain, Group, KeySource, ProjectError, Voice};
+use crate::{Block, BlockId, Chain, Group, KeySource, ProjectError, Topology, Voice};
 
 /// Structural edits. Each is validated against the resulting routing before
 /// the document changes. Move destinations are indices after removal.
@@ -22,8 +23,11 @@ pub enum TopologyEdit {
         /// New block.
         block: Block,
     },
-    /// Remove an insert and its parameters and scene values.
+    /// Remove an insert or a modulator with its parameters, scene values and
+    /// routes.
     RemoveBlock(BlockId),
+    /// Add a modulator; nothing moves until it has a route.
+    AddModulator(Modulator),
     /// Switch an insert off or on. Off, the signal goes around it and its
     /// settings stay; the engine keeps running it, so switching back on is a
     /// rewire and its state (a delay's tail) carries over.
@@ -172,9 +176,16 @@ impl TopologyEdit {
                 block,
             } => insert(project, *chain, *index, *block)?,
             Self::RemoveBlock(id) => {
-                take(project, *id)?;
+                let modulators = &mut project.topology.modulators;
+                match modulators.iter().position(|m| m.block.id == *id) {
+                    Some(at) => drop(modulators.remove(at)),
+                    None => drop(take(project, *id)?),
+                }
                 forget_params(project, *id);
                 project.topology.missing.remove(id);
+            }
+            Self::AddModulator(modulator) => {
+                project.topology.modulators.push(modulator.clone());
             }
             Self::SetBypass { block, bypass } => {
                 let effect = project
@@ -227,7 +238,7 @@ impl TopologyEdit {
                     }
                     voice.instrument.module = module;
                     forget_params(project, *block);
-                    // Locks, lanes and LFOs address the old instrument's params.
+                    // Locks and lanes address the old instrument's params.
                     let mut played = Vec::new();
                     for track in project
                         .tracks
@@ -235,7 +246,6 @@ impl TopologyEdit {
                         .filter(|track| track.target == *block)
                     {
                         track.target_type = module;
-                        track.lfos.clear();
                         played.push(track.seq);
                     }
                     for sequence in project
@@ -328,6 +338,12 @@ impl TopologyEdit {
                 for pattern in &mut project.patterns {
                     pattern.tracks.remove(id);
                 }
+                let heard = |m: &mut Modulator| m.track == *id;
+                let gone: Vec<Modulator> =
+                    (project.topology.modulators.extract_if(.., heard)).collect();
+                for modulator in gone {
+                    forget_params(project, modulator.block.id);
+                }
             }
             Self::MoveTrack { track, index } => {
                 let track = take_track(project, *track)?;
@@ -388,6 +404,17 @@ impl TopologyEdit {
                 copy_params(project, shared, *instrument);
                 copy_channel(project, from_channel, *channel);
                 project.tracks[i].target = *instrument;
+                // What this track's own modulators moved, they still move.
+                let Topology {
+                    modulators, routes, ..
+                } = &mut project.topology;
+                let own = |id| (modulators.iter()).any(|m| m.block.id == id && m.track == *track);
+                for route in routes.iter_mut() {
+                    if route.to == shared && own(route.from) {
+                        route.to = *instrument;
+                    }
+                }
+                project.topology.sort_routes();
             }
             Self::GroupTracks {
                 tracks,
@@ -631,7 +658,9 @@ fn take(project: &mut Project, id: BlockId) -> Result<Block, ProjectError> {
     Err(invalid(format!("block {id} is not an insert")))
 }
 
+/// Forgets everything stored under a block that has gone or changed.
 fn forget_params(project: &mut Project, id: BlockId) {
+    project.topology.unroute(id);
     project.samples.remove(&id);
     project.params.remove(&id);
     for scene in &mut project.scenes {

@@ -153,7 +153,7 @@ or undone.
 **C11 Project, songs and patterns.** A project is one sound and the music
 played on it: songs are made of patterns, patterns of track sequences.
 - The sound is shared by the whole project: tracks (name, colour, kind,
-  instrument, LFOs), routing, params, samples and scenes. A pattern varies
+  instrument), routing, modulators, params, samples and scenes. A pattern varies
   it only through its steps' locks and its lanes; scenes are recalled by
   hand. No kit per pattern: one sound keeps every switch instant and lets
   any pattern follow any other.

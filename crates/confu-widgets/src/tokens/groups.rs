@@ -23,7 +23,7 @@ macro_rules! groups {
     )*) => {
         $(
             $(#[$doc])*
-            #[derive(Clone, Debug, PartialEq)]
+            #[derive(Clone, Debug, Default, PartialEq)]
             pub struct $group {
                 $(
                     #[doc = concat!("`--", $css, "`")]
@@ -34,8 +34,12 @@ macro_rules! groups {
             impl $group {
                 pub(super) const NAMES: &'static [&'static str] = &[$($css),*];
 
-                pub(super) fn read(values: &Values) -> Result<Self, Error> {
-                    Ok(Self { $($field: values.get::<$kind>($css)?,)* })
+                // Filled in place, a group has one way to be dropped, and a
+                // boxed error is one word: the many reads stay small.
+                pub(super) fn read(values: &Values) -> Result<Self, Box<Error>> {
+                    let mut group = Self::default();
+                    $(values.put::<$kind>($css, &mut group.$field)?;)*
+                    Ok(group)
                 }
 
                 pub(super) fn scale(&mut self, k: f32) {

@@ -88,7 +88,7 @@ pub(crate) fn voice(voice: &Voice, block: impl Fn(&Block) -> Value) -> Value {
 }
 
 /// What names a track and its machine, in saved order; the project adds
-/// LFOs and colour after it.
+/// colour after it.
 pub(crate) fn track_head(track: &Track) -> Vec<(&'static str, Value)> {
     let mut machine = machine(&track.kind).into_iter();
     let kind = machine.next().expect("a machine starts with its kind");

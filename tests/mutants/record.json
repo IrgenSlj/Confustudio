@@ -97,14 +97,13 @@
   ],
   "crates/confu-engine/src/modulation.rs": [
     "apply ea3dff96fe2ea70d",
-    "check 737ce1c3380117dc",
-    "evaluate 18e1197132f7e880",
-    "phase_at 5ecc331ee172a0f7"
+    "check 8ab164a56cc41436",
+    "evaluate 8ba57d6ad4a7d5c8"
   ],
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block ff5d2c07752a84f9",
+    "process_block 19130fe88f7e9242",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs 6e031d3e2c3e170d"

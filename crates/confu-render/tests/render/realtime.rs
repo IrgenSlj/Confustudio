@@ -132,11 +132,12 @@ fn modulation_evaluates_without_allocating() {
                 {"param": "cutoff", "seq": 0, "lanes": [
                     {"pattern": 0, "points": [[0, 0.1, 0], [8, 0.9, 0.5]]},
                     {"pattern": 1, "points": [[0, 0.7, 0], [12, 0.2, -0.5]]}],
-                 "lfos": [{"period": 960, "depth": 0.2, "retrigger": "note", "shape": [[0, -1, 0], [0.5, 1, 0]]}]}
+                 "sources": [{"from": [3, "out"], "amount": 0.2}]}
             ]},
-            {"slot": 2, "type": "confu.synth"}
+            {"slot": 2, "type": "confu.synth"},
+            {"slot": 3, "type": "confu.lfo", "params": {"rate": 4, "restart": 2}}
         ],
-        "cables": [{"from": [0, "events"], "to": [1, "events"]}],
+        "cables": [{"from": [0, "events"], "to": [1, "events"]}, {"from": [0, "events"], "to": [3, "events"]}],
         "output": [1, "out"]}"#, &confu_modules::MODULES)
     .unwrap();
     let mut engine =

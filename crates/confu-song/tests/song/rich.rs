@@ -5,8 +5,11 @@
 //! After a deliberate format change, rewrite it with
 //! `CONFU_BLESS=1 cargo test -p confu-song --test song rich::`.
 
-use confu_song::automation::{Breakpoint, Lane, Lfo, Retrigger};
-use confu_song::{Command, Input, PatternId, Project, Row, Scene, Slot, SongId, Step};
+use confu_song::automation::{Breakpoint, Lane};
+use confu_song::modulators::Modulator;
+use confu_song::{
+    Block, Command, Input, PatternId, Project, Row, Scene, Slot, SongId, Step, TopologyEdit,
+};
 
 const P1: PatternId = PatternId(0);
 const P2: PatternId = PatternId(1);
@@ -19,7 +22,17 @@ fn rich() -> Project {
         tracks.iter().find(|t| t.name == name).unwrap().seq
     };
     let (kick, bass, lead) = (track("Kick"), track("Bass"), track("Lead"));
+    let synth = (project.tracks().iter())
+        .find(|t| t.seq == lead)
+        .unwrap()
+        .target;
+    let wave = project.fresh_ids().next().unwrap();
     let point = |at, value, tension| Breakpoint { at, value, tension };
+    let set = |block, id: &str, value| Command::SetParam {
+        block,
+        id: id.into(),
+        value: Some(value),
+    };
     let mut scene = Scene::default();
     for (slot, id, value) in [(Slot::BASS, "cutoff", 2_400.0), (Slot::REVERB, "size", 1.0)] {
         scene
@@ -81,16 +94,20 @@ fn rich() -> Project {
                 points: vec![point(0.0, 0.2, 0.0), point(8.0, 0.8, -0.5)],
             }],
         },
-        Command::SetLfos {
+        Command::Topology(TopologyEdit::AddModulator(Modulator {
+            block: Block::new(wave, "confu.lfo"),
             track: lead,
-            lfos: vec![Lfo {
-                param: "cutoff".into(),
-                rate: 32.0,
-                depth: 0.3,
-                phase: 0.25,
-                retrigger: Retrigger::Bar,
-                shape: vec![point(0.0, 0.0, 0.0), point(0.5, 1.0, 0.3)],
-            }],
+            shape: vec![point(0.0, 0.0, 0.0), point(0.5, 1.0, 0.3)],
+        })),
+        set(wave, "rate", 32.0),
+        set(wave, "phase", 0.25),
+        set(wave, "restart", 1.0),
+        Command::SetRoute {
+            from: wave,
+            output: "out",
+            to: synth,
+            param: "cutoff".into(),
+            amount: Some(0.3),
         },
         Command::SetRows {
             song: SONG,

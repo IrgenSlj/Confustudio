@@ -1,5 +1,5 @@
-//! Parameter modulation: automation lanes and LFOs, evaluated against the
-//! transport's musical time.
+//! Parameter modulation: automation lanes, and the outputs of modulators,
+//! evaluated against the transport's musical time.
 //!
 //! - A **lane** is a breakpoint curve over one pattern's loop, in steps from
 //!   the loop's start: it sets the param's normalized value. The sequencer
@@ -10,9 +10,6 @@
 //!   holds, as the more specific edit.
 //! - A **source** adds `amount × output` to the normalized value: a control
 //!   output of another slot, a modulator, which runs first in the same block.
-//! - An **LFO** adds `depth × shape(phase)` to the normalized value. Its
-//!   phase comes from ticks: free-running from the song start, restarted each
-//!   bar, or restarted by each note the slot receives.
 //!
 //! Values are re-evaluated on the [`CONTROL_GRID`](confu_sdk::CONTROL_GRID)
 //! (and when a slot is loaded), then handed to the module as params, so its
@@ -21,25 +18,12 @@
 
 use confu_sdk::ModuleDescriptor;
 pub use confu_sdk::curve::Point;
-use confu_sdk::curve::{cycle_at, held_at, sorted, wrap};
+use confu_sdk::curve::{held_at, sorted};
 
-/// Most breakpoints in a lane or an LFO shape.
+/// Most breakpoints in a lane.
 pub const MAX_POINTS: usize = 64;
-/// Most LFOs on one param.
-pub const MAX_LFOS: usize = 4;
 /// Most sources on one param.
 pub const MAX_SOURCES: usize = 8;
-
-/// What restarts an LFO's phase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Retrigger {
-    /// Runs from the song's start.
-    Free,
-    /// Restarts on every bar line.
-    Bar,
-    /// Restarts on every note the slot receives.
-    Note,
-}
 
 /// A breakpoint lane over one pattern's loop.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,22 +32,6 @@ pub struct Lane {
     pub pattern: u8,
     /// Sorted by `at`, at or after the loop's start.
     pub points: Vec<Point>,
-}
-
-/// A low-frequency oscillator drawn as a cyclic shape.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Lfo {
-    /// One cycle, in ticks.
-    pub period: f64,
-    /// Normalized amount, `-1..1`.
-    pub depth: f32,
-    /// Start phase, `0..1`.
-    pub phase: f64,
-    /// What restarts the phase.
-    pub retrigger: Retrigger,
-    /// One cycle, sorted by `at` within `0..1`; wraps from the last point to
-    /// the first.
-    pub shape: Vec<Point>,
 }
 
 /// A modulator's output, added to a param.
@@ -89,8 +57,6 @@ pub struct Modulation {
     /// one each.
     pub lanes: Vec<Lane>,
     /// Add to the value.
-    pub lfos: Vec<Lfo>,
-    /// Add to the value too.
     pub sources: Vec<Source>,
 }
 
@@ -102,9 +68,6 @@ impl Modulation {
             .get(self.param)
             .map(|p| p.id)
             .ok_or_else(|| format!("{} has no param {}", descriptor.id, self.param))?;
-        let valid = |points: &[Point], end: f64, lo: f32| {
-            (1..=MAX_POINTS).contains(&points.len()) && sorted(points, end, lo)
-        };
         if !self.lanes.is_empty() && self.seq.is_none() {
             return Err(format!("lanes on `{name}` have no sequencer"));
         }
@@ -114,22 +77,9 @@ impl Modulation {
             ));
         }
         for lane in &self.lanes {
-            if !valid(&lane.points, f64::INFINITY, 0.0) {
+            let some = (1..=MAX_POINTS).contains(&lane.points.len());
+            if !some || !sorted(&lane.points, f64::INFINITY, 0.0) {
                 return Err(format!("lane on `{name}` is malformed"));
-            }
-        }
-        if self.lfos.len() > MAX_LFOS {
-            return Err(format!("`{name}` has more than {MAX_LFOS} LFOs"));
-        }
-        for lfo in &self.lfos {
-            let valid_shape = valid(&lfo.shape, 1.0, -1.0);
-            let valid = lfo.period.is_finite()
-                && lfo.period > 0.0
-                && (-1.0..=1.0).contains(&lfo.depth)
-                && (0.0..1.0).contains(&lfo.phase)
-                && valid_shape;
-            if !valid {
-                return Err(format!("LFO on `{name}` is malformed"));
             }
         }
         if self.sources.len() > MAX_SOURCES {
@@ -151,24 +101,6 @@ impl Lane {
     }
 }
 
-impl Lfo {
-    /// The shape's value at phase `p` (`0..1`), wrapping last → first.
-    pub fn shape_at(&self, p: f64) -> f32 {
-        cycle_at(&self.shape, p)
-    }
-
-    /// Phase at `tick`, given the ticks of the last note the slot received
-    /// and of the bar's start.
-    pub fn phase_at(&self, tick: f64, note: f64, bar: f64) -> f64 {
-        let origin = match self.retrigger {
-            Retrigger::Free => 0.0,
-            Retrigger::Bar => bar,
-            Retrigger::Note => note,
-        };
-        wrap((tick - origin) / self.period + self.phase, 1.0)
-    }
-}
-
 /// One modulated param in a running slot: the spec and its held values.
 #[derive(Clone, Debug)]
 pub struct Live {
@@ -177,7 +109,7 @@ pub struct Live {
     /// Lane value from the last evaluation, if the playing pattern has a
     /// lane.
     lane: Option<f32>,
-    /// Sum of the LFOs and the sources from the last evaluation.
+    /// Sum of the sources from the last evaluation.
     added: f32,
     /// The value the module saw last, for the display.
     pub shown: f32,
@@ -194,27 +126,16 @@ impl Live {
         }
     }
 
-    /// Evaluates at `tick`; `note` is the tick of the slot's last note-on,
-    /// `bar` the bar's first, `place` the pattern the sequencer plays there
-    /// and the steps since its loop began, `output` what a source puts out
-    /// there.
-    pub fn evaluate(
-        &mut self,
-        tick: f64,
-        note: f64,
-        bar: f64,
-        place: Option<(u8, f64)>,
-        output: impl Fn(&Source) -> f32,
-    ) {
+    /// Evaluates: `place` is the pattern the sequencer plays and the steps
+    /// since its loop began, `output` what a source puts out now.
+    pub fn evaluate(&mut self, place: Option<(u8, f64)>, output: impl Fn(&Source) -> f32) {
         let lanes = &self.spec.lanes;
         self.lane = place.and_then(|(pattern, x)| {
             let i = lanes.binary_search_by_key(&pattern, |l| l.pattern).ok()?;
             Some(lanes[i].at(x))
         });
-        let lfos = self.spec.lfos.iter();
-        let lfos = lfos.map(|lfo| lfo.depth * lfo.shape_at(lfo.phase_at(tick, note, bar)));
-        let sources = self.spec.sources.iter().map(|s| s.amount * output(s));
-        self.added = lfos.chain(sources).sum();
+        let sources = self.spec.sources.iter();
+        self.added = sources.map(|s| s.amount * output(s)).sum();
     }
 
     /// The value the module sees: `base` (the param, or the step lock when
@@ -259,13 +180,6 @@ mod tests {
                 })
                 .collect()
         };
-        let lfo = |depth: f32| Lfo {
-            period: 96.0,
-            depth,
-            phase: 0.0,
-            retrigger: Retrigger::Free,
-            shape: points(1.0, -1.0),
-        };
         let lane = |pattern| Lane {
             pattern,
             points: points(64.0, 0.0),
@@ -274,7 +188,6 @@ mod tests {
             param: descriptor.params.len() - 1,
             seq: Some(0),
             lanes: vec![lane(0), lane(u8::MAX)],
-            lfos: vec![lfo(-1.0), lfo(1.0), lfo(0.0), lfo(1.0)],
             sources: [-1.0, 1.0]
                 .repeat(MAX_SOURCES / 2)
                 .into_iter()
@@ -285,10 +198,9 @@ mod tests {
                 })
                 .collect(),
         };
-        assert_eq!(edge.lfos.len(), MAX_LFOS);
         assert_eq!(edge.check(descriptor), Ok(()));
         type Break = (&'static str, fn(&mut Modulation));
-        let past: [Break; 30] = [
+        let past: [Break; 17] = [
             ("param", |m| m.param += 1),
             ("lanes without a sequencer", |m| m.seq = None),
             ("two lanes on a pattern", |m| m.lanes[1].pattern = 0),
@@ -308,24 +220,9 @@ mod tests {
                 let points = &mut m.lanes[1].points;
                 points[1].at = points[0].at;
             }),
-            ("an LFO too many", |m| m.lfos.push(m.lfos[0].clone())),
-            ("period zero", |m| m.lfos[0].period = 0.0),
-            ("period infinite", |m| m.lfos[0].period = f64::INFINITY),
-            ("depth below", |m| m.lfos[0].depth = -1.01),
-            ("depth above", |m| m.lfos[1].depth = 1.01),
-            ("phase a cycle", |m| m.lfos[0].phase = 1.0),
-            ("phase below", |m| m.lfos[0].phase = -0.01),
-            ("no shape", |m| m.lfos[0].shape.clear()),
-            ("shape below", |m| m.lfos[0].shape[0].value = -1.01),
-            ("shape above", |m| m.lfos[0].shape[63].value = 1.01),
-            ("shape at a cycle", |m| m.lfos[0].shape[63].at = 1.0),
-            ("shape out of order", |m| m.lfos[0].shape.swap(0, 1)),
             ("a source too many", |m| m.sources.push(m.sources[0])),
             ("amount below", |m| m.sources[0].amount = -1.01),
             ("amount above", |m| m.sources[1].amount = 1.01),
-            ("a shape point too many", |m| {
-                m.lfos[0].shape.push(point(0.999, 0.0, 0.0))
-            }),
         ];
         for (name, break_it) in past {
             let mut m = edge.clone();
@@ -374,7 +271,6 @@ mod tests {
             param: level,
             seq: Some(0),
             lanes: vec![flat(2, 0.25), flat(9, 0.75), flat(200, 1.0)],
-            lfos: Vec::new(),
             sources: Vec::new(),
         });
         let base = p.from_normalized(0.5);
@@ -387,17 +283,17 @@ mod tests {
             (Some((255, 1.0)), None),
             (None, None),
         ] {
-            live.evaluate(0.0, 0.0, 0.0, place, |_| 0.0);
+            live.evaluate(place, |_| 0.0);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
             assert_eq!(live.apply(osc, base, false), want, "{place:?}");
         }
         // A lock wins over the lane.
-        live.evaluate(0.0, 0.0, 0.0, Some((2, 0.0)), |_| 0.0);
+        live.evaluate(Some((2, 0.0)), |_| 0.0);
         assert_eq!(live.apply(osc, base, true), base);
     }
 
     #[test]
-    fn lfos_add_to_the_value_and_nothing_else_touches_it() {
+    fn sources_add_to_the_value_and_nothing_else_touches_it() {
         use confu_sdk::ModuleFactory;
         let osc = confu_modules::MODULES
             .descriptors()
@@ -409,92 +305,24 @@ mod tests {
             param: 0,
             seq: None,
             lanes: Vec::new(),
-            lfos: vec![Lfo {
-                period: 3840.0,
-                depth: 0.5,
-                phase: 0.0,
-                retrigger: Retrigger::Free,
-                shape: vec![point(0.0, 0.5, 0.0)],
-            }],
-            sources: Vec::new(),
+            sources: [(2, 0.5), (3, -0.25)]
+                .map(|(slot, amount)| Source {
+                    slot,
+                    port: 0,
+                    amount,
+                })
+                .to_vec(),
         });
         // Unmodulated, a value that a trip through the normalized range
         // would move keeps every bit.
         let base = 317.162_87;
         assert_ne!(freq.from_normalized(freq.to_normalized(base)), base);
         assert_eq!(live.apply(osc, base, false), base);
-        // A quarter of the range up from the middle.
-        live.evaluate(0.0, 0.0, 0.0, None, |_| 0.0);
+        // Half of one full output less a quarter of the other: a quarter of
+        // the range up from the middle.
+        live.evaluate(None, |_| 1.0);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false) - want).abs() < 1e-3 * want);
-    }
-
-    #[test]
-    fn an_lfo_wraps_its_shape_and_follows_its_retrigger() {
-        // A triangle: 0 → 1 → 0 → -1 → 0 over one bar.
-        let lfo = |retrigger| Lfo {
-            period: 3840.0,
-            depth: 1.0,
-            phase: 0.0,
-            retrigger,
-            shape: vec![
-                point(0.0, 0.0, 0.0),
-                point(0.25, 1.0, 0.0),
-                point(0.75, -1.0, 0.0),
-            ],
-        };
-        let free = lfo(Retrigger::Free);
-        assert_eq!(free.shape_at(0.25), 1.0);
-        assert_eq!(free.shape_at(0.5), 0.0);
-        assert_eq!(
-            free.shape_at(0.875),
-            -0.5,
-            "wraps from the last point to the first"
-        );
-        assert_eq!(free.phase_at(960.0, 0.0, 0.0), 0.25);
-        // Before a first point past phase 0, the wrap segment runs on.
-        let late = Lfo {
-            shape: vec![point(0.25, 1.0, 0.0), point(0.75, -1.0, 0.0)],
-            ..lfo(Retrigger::Free)
-        };
-        assert_eq!(late.shape_at(0.0), 0.0);
-        assert_eq!(late.shape_at(0.125), 0.5);
-        // On a point the shape reads the point, not a rounded segment end.
-        let step = Lfo {
-            shape: vec![point(0.0, 0.15, 0.0), point(0.5, 0.7, 0.0)],
-            ..lfo(Retrigger::Free)
-        };
-        assert_eq!(step.shape_at(0.5), 0.7);
-        let ahead = Lfo {
-            phase: 0.25,
-            ..lfo(Retrigger::Free)
-        };
-        assert_eq!(
-            ahead.phase_at(0.0, 0.0, 0.0),
-            0.25,
-            "the phase offset leads"
-        );
-        // Depth scales the shape: half depth where the shape is at half.
-        let mut live = Live::new(Modulation {
-            param: 0,
-            seq: None,
-            lanes: Vec::new(),
-            lfos: vec![Lfo {
-                depth: 0.5,
-                ..lfo(Retrigger::Free)
-            }],
-            sources: Vec::new(),
-        });
-        live.evaluate(480.0, 0.0, 0.0, None, |_| 0.0);
-        assert_eq!(live.added, 0.25);
-        let note = lfo(Retrigger::Note);
-        assert_eq!(
-            note.phase_at(1000.0, 1000.0, 0.0),
-            0.0,
-            "a note restarts it"
-        );
-        let bar = lfo(Retrigger::Bar);
-        assert_eq!(bar.phase_at(3840.0 + 960.0, 0.0, 3840.0), 0.25);
     }
 }

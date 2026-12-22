@@ -30,6 +30,7 @@ mod full;
 mod key;
 mod layout;
 mod lights;
+pub mod modulators;
 mod morph;
 mod pages;
 mod project;
@@ -42,7 +43,7 @@ mod write;
 
 pub use command::{Command, StepEdit, Target};
 pub use compile::{
-    ACCENT_PARAM, Cue, Endpoint, HELD, Lfo, Modulation, Module, Patch, adds_latency, bypass_code,
+    ACCENT_PARAM, Cue, Endpoint, HELD, Modulation, Module, Patch, adds_latency, bypass_code,
     compile, compile_live, encode_hits, encode_step, has_trails, held_back, module_descriptor,
     row_offset, slot_of, step_offset,
 };

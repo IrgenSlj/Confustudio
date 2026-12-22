@@ -36,7 +36,7 @@ pub const TEXT_CONTRAST: f32 = 4.5;
 pub const MARK_CONTRAST: f32 = 3.0;
 
 /// A colour in sRGB with straight alpha, as the sheet writes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rgba {
     /// Red.
     pub r: u8,
@@ -96,7 +96,7 @@ pub struct Layer {
 }
 
 /// A cubic Bézier timing curve from (0, 0) to (1, 1), as CSS writes it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ease {
     /// The first control point.
     pub p1: [f32; 2],
@@ -201,6 +201,12 @@ pub struct Error {
     pub at: Option<Place>,
     /// What is wrong.
     pub problem: Problem,
+}
+
+impl From<Box<Error>> for Error {
+    fn from(error: Box<Error>) -> Self {
+        *error
+    }
 }
 
 impl fmt::Display for Error {
@@ -806,6 +812,13 @@ impl Values {
                 value,
             },
         })
+    }
+
+    /// Reads `token` into `out`.
+    #[inline(never)]
+    fn put<K: Kind>(&self, token: &str, out: &mut K::Out) -> Result<(), Box<Error>> {
+        *out = self.get::<K>(token)?;
+        Ok(())
     }
 
     fn style(&self, class: &str) -> Result<Text, Error> {

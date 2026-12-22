@@ -19,9 +19,11 @@
 use confu_engine::{Engine, Patch};
 use confu_sdk::Signature;
 use confu_session::{Actor, History, LEASE_MS, Session, SessionError};
+use confu_song::automation::Breakpoint;
+use confu_song::modulators::{Modulator, ROUTES};
 use confu_song::{
-    Command, EngineState, Hit, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId,
-    Step, StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
+    Block, Command, EngineState, Hit, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot,
+    SongId, Step, StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
 };
 
 use crate::common::{compile, send};
@@ -145,10 +147,67 @@ fn random_group_edit(r: &mut Rng, project: &Project) -> TopologyEdit {
     }
 }
 
-/// A valid edit, as a user might make, sometimes a graph edit (grouping).
+/// An edit to what moves the params: a wave added, drawn or removed, or a
+/// route set or cut. Routes go from a later wave to an earlier one, so none
+/// closes a loop.
+fn random_modulation(r: &mut Rng, project: &Project) -> Command {
+    let routing = project.topology();
+    let waves = &routing.modulators;
+    let shape = |r: &mut Rng| {
+        let point = |i: usize, value| Breakpoint {
+            at: i as f64 / 4.0,
+            value,
+            tension: 0.0,
+        };
+        (0..1 + r.below(4))
+            .map(|i| point(i, r.unit() * 2.0 - 1.0))
+            .collect()
+    };
+    if waves.is_empty() || (waves.len() < 3 && r.chance(0.3)) {
+        let track = &project.tracks()[r.below(project.tracks().len())];
+        return Command::Topology(TopologyEdit::AddModulator(Modulator {
+            block: Block::new(project.fresh_ids().next().unwrap(), "confu.lfo"),
+            track: track.seq,
+            shape: shape(r),
+        }));
+    }
+    let at = r.below(waves.len());
+    let from = waves[at].block.id;
+    if r.chance(0.1) {
+        return Command::Topology(TopologyEdit::RemoveBlock(from));
+    }
+    if r.chance(0.2) {
+        return Command::SetShape {
+            block: from,
+            shape: shape(r),
+        };
+    }
+    let (to, kind) = match at.checked_sub(1) {
+        Some(before) if r.chance(0.3) => (waves[before].block.id, "confu.lfo"),
+        _ => Slot::FIXED[r.below(Slot::FIXED.len())],
+    };
+    let mut modules = confu_modules::REGISTRY.iter();
+    let param = knob(r, modules.find(|d| d.id == kind).unwrap()).id;
+    let full = (routing.routes.iter())
+        .filter(|route| route.to == to && route.param == param)
+        .count()
+        >= ROUTES;
+    Command::SetRoute {
+        from,
+        output: "out",
+        to,
+        param: param.to_owned(),
+        amount: (!full && r.chance(0.8)).then(|| r.unit() * 2.0 - 1.0),
+    }
+}
+
+/// A valid edit, as a user might make, sometimes a graph edit (grouping or
+/// modulation).
 fn random_command(r: &mut Rng, project: &Project) -> Command {
     if r.chance(0.08) {
         Command::Topology(random_group_edit(r, project))
+    } else if r.chance(0.08) {
+        random_modulation(r, project)
     } else {
         random_edit(r, project)
     }

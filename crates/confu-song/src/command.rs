@@ -13,9 +13,10 @@ use alloc::vec::Vec;
 
 use confu_sdk::Signature;
 
-use crate::automation::{Lane, Lfo, check_lanes, check_lfos};
+use crate::automation::{Breakpoint, Lane, check_lanes};
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::ProjectError;
+use crate::modulators::{Route, check_shape};
 use crate::pages::PAGE_STEPS;
 use crate::project::{
     DEFAULT_TEMPO, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pattern, PatternId,
@@ -195,12 +196,26 @@ pub enum Command {
         /// The lanes.
         lanes: Vec<Lane>,
     },
-    /// A track's LFOs, whole; they run in every pattern.
-    SetLfos {
-        /// Stable track ID.
-        track: BlockId,
-        /// The LFOs.
-        lfos: Vec<Lfo>,
+    /// A modulator's shape, whole.
+    SetShape {
+        /// The modulator.
+        block: BlockId,
+        /// One cycle.
+        shape: Vec<Breakpoint>,
+    },
+    /// How much a modulator's output moves a param; `None` removes the
+    /// route.
+    SetRoute {
+        /// The modulator.
+        from: BlockId,
+        /// Its output.
+        output: &'static str,
+        /// The block it moves.
+        to: BlockId,
+        /// The param it moves.
+        param: String,
+        /// The amount, `-1..=1`.
+        amount: Option<f64>,
     },
     /// A song's rows, whole (a short list; edits replace it).
     SetRows {
@@ -398,8 +413,10 @@ pub enum Target {
     Length(BlockId, PatternId),
     /// A sequence's lanes.
     Lanes(BlockId, PatternId),
-    /// A track's LFOs.
-    Lfos(BlockId),
+    /// A modulator's shape.
+    Shape(BlockId),
+    /// A route: a modulator's output, and the param of a block it moves.
+    Route(BlockId, &'static str, BlockId, String),
     /// A song's rows.
     Rows(SongId),
     /// A pattern's name.
@@ -508,7 +525,14 @@ impl Command {
             Self::SetSteps { track, pattern, .. } => Target::Sequence(*track, *pattern),
             Self::SetLength { track, pattern, .. } => Target::Length(*track, *pattern),
             Self::SetLanes { track, pattern, .. } => Target::Lanes(*track, *pattern),
-            Self::SetLfos { track, .. } => Target::Lfos(*track),
+            Self::SetShape { block, .. } => Target::Shape(*block),
+            Self::SetRoute {
+                from,
+                output,
+                to,
+                param,
+                ..
+            } => Target::Route(*from, output, *to, param.clone()),
             Self::SetRows { song, .. } => Target::Rows(*song),
             Self::RenamePattern { pattern, .. } => Target::PatternName(*pattern),
             Self::RenameSong { song, .. } => Target::SongName(*song),

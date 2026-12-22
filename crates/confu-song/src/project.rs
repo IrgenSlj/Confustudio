@@ -17,10 +17,11 @@ use confu_json::Value;
 use confu_modules::seq;
 use confu_sdk::{ModuleDescriptor, ParamDescriptor, Signature};
 
-use crate::automation::{self, Lane, Lfo};
+use crate::automation::{self, Lane};
 use crate::error::ProjectError;
 use crate::key::KeySource;
 use crate::layout::Slot;
+use crate::modulators::{modulator_value, route_value};
 use crate::pages::PAGE_STEPS;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 use crate::write;
@@ -31,8 +32,9 @@ use crate::write;
 /// of songs and a pattern bank; v19 gives tracks a MIDI channel and an audio
 /// input and saves [`MIN_READER`]; v20 says what a pedal's key is; v21 lets
 /// a track and a group swing, and a song swing on eighths, and gives songs
-/// and rows their time signature; see `migrate`.
-pub const VERSION: u32 = 21;
+/// and rows their time signature; v22 makes a track's LFOs modulators with
+/// routes; see `migrate`.
+pub const VERSION: u32 = 22;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -46,6 +48,8 @@ const KEYED: u32 = 20;
 /// The format whose readers know every level of swing, its grid, time
 /// signatures and played hits.
 const CLOCKED: u32 = 21;
+/// The format whose readers know modulators and routes.
+const MODULATED: u32 = 22;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -892,6 +896,14 @@ pub fn topology_value(topology: &Topology) -> Value {
                     .collect(),
             ),
         ));
+    }
+    if !topology.modulators.is_empty() {
+        let list = topology.modulators.iter().map(modulator_value).collect();
+        fields.push(("modulators", Value::Array(list)));
+    }
+    if !topology.routes.is_empty() {
+        let list = topology.routes.iter().map(route_value).collect();
+        fields.push(("routes", Value::Array(list)));
     }
     write::object(fields)
 }

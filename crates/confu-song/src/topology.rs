@@ -13,6 +13,7 @@ use confu_sdk::{
 
 use crate::key::KeySource;
 use crate::layout::Slot;
+use crate::modulators::{Modulator, Route};
 use crate::project::{Track, descriptor};
 
 /// Stable document identity. The compiler assigns engine slots separately.
@@ -174,6 +175,10 @@ pub struct Topology {
     pub master: Vec<Block>,
     /// Groups, in bus order.
     pub groups: Vec<Group>,
+    /// Blocks that make no sound and move params.
+    pub modulators: Vec<Modulator>,
+    /// What the modulators move, sorted by [`Route::ends`].
+    pub routes: Vec<Route>,
     /// The original module ID of each [`MISSING`] insert.
     pub missing: BTreeMap<BlockId, String>,
 }
@@ -211,6 +216,8 @@ impl Topology {
             limiter: Slot::LIMITER,
             master: vec![Block::new(Slot::PUNCH, "confu.punch")],
             groups: Vec::new(),
+            modulators: Vec::new(),
+            routes: Vec::new(),
             missing: BTreeMap::new(),
         }
     }
@@ -308,7 +315,8 @@ impl Topology {
         self.voices.iter().find(|v| v.instrument.id == id)
     }
 
-    /// Every audio block, including mixer and returns.
+    /// Every block but the sequencers, including mixer, returns and
+    /// modulators.
     pub fn blocks(&self) -> impl Iterator<Item = Block> + '_ {
         self.voices
             .iter()
@@ -329,6 +337,7 @@ impl Topology {
             }))
             .chain(self.master.iter().copied())
             .chain([Block::new(self.limiter, "confu.limiter")])
+            .chain(self.modulators.iter().map(|m| m.block))
     }
 
     pub(crate) fn check(&self, tracks: &[Track]) -> Result<(), String> {
@@ -433,7 +442,13 @@ impl Topology {
                 ));
             }
         }
-        Ok(())
+        for modulator in &self.modulators {
+            if tracks.iter().all(|track| track.seq != modulator.track) {
+                let (id, track) = (modulator.block.id, modulator.track);
+                return Err(format!("modulator {id} hears missing track {track}"));
+            }
+        }
+        self.check_modulators()
     }
 }
 

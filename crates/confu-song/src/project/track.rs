@@ -15,9 +15,6 @@ pub struct Track {
     pub(crate) target_type: &'static str,
     /// Drum or melodic.
     pub kind: TrackKind,
-    /// LFOs on the instrument's params, at most [`automation::LFOS`]: they
-    /// run in every pattern.
-    pub lfos: Vec<Lfo>,
     /// The owner's colour for the track: a palette name from
     /// [`TRACK_COLOURS`] or `#rrggbb`. `None` takes the colour of the
     /// track's role (drums, bass or lead). Optional, so older songs read.
@@ -106,7 +103,6 @@ impl Track {
             target,
             kind,
             target_type: "confu.synth",
-            lfos: Vec::new(),
             colour: None,
             midi_channel: None,
             input: None,

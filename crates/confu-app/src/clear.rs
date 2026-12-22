@@ -145,7 +145,8 @@ fn reset(project: &Project) -> Vec<Command> {
         .collect();
     let mut commands = Vec::new();
     for block in topology.blocks() {
-        if (topology.voices.iter()).any(|voice| voice.instrument.id == block.id) {
+        let instrument = (topology.voices.iter()).any(|voice| voice.instrument.id == block.id);
+        if instrument || topology.modulator(block.id).is_some() {
             continue;
         }
         for param in project

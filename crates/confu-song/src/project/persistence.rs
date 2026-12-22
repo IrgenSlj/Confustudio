@@ -37,9 +37,6 @@ impl Project {
     pub fn to_value(&self) -> Value {
         let track = |t: &Track| {
             let mut f = write::track_head(t);
-            if !t.lfos.is_empty() {
-                f.push(("lfos", automation::lfos_value(&t.lfos)));
-            }
             if let Some(colour) = &t.colour {
                 f.push(("colour", Value::from(colour.as_str())));
             }
@@ -71,10 +68,14 @@ impl Project {
             || self.topology.groups.iter().any(|g| g.swing != 0.0)
             || self.songs.iter().any(own)
             || (self.tracks.iter()).any(|t| self.hits_of(t.seq) > 0);
-        let min_reader = match (clocked, keyed) {
-            (true, _) => CLOCKED,
-            (_, true) => KEYED,
-            _ => MIN_READER,
+        let min_reader = if !self.topology.modulators.is_empty() {
+            MODULATED
+        } else if clocked {
+            CLOCKED
+        } else if keyed {
+            KEYED
+        } else {
+            MIN_READER
         };
         let mut fields = vec![
             ("version", write::int(VERSION)),

@@ -437,16 +437,51 @@ impl Command {
                     lanes: core::mem::replace(&mut sequence.lanes, lanes),
                 })
             }
-            Self::SetLfos { track, lfos } => {
-                let t = project
-                    .tracks
-                    .iter_mut()
-                    .find(|t| t.seq == track)
-                    .ok_or_else(|| not_found(format!("no track {track}")))?;
-                check_lfos(&lfos, t.target_descriptor()).map_err(invalid)?;
-                Ok(Self::SetLfos {
-                    track,
-                    lfos: core::mem::replace(&mut t.lfos, lfos),
+            Self::SetShape { block, shape } => {
+                check_shape(&shape).map_err(invalid)?;
+                let modulator = (project.topology.modulators.iter_mut())
+                    .find(|m| m.block.id == block)
+                    .ok_or_else(|| not_found(format!("no modulator {block}")))?;
+                Ok(Self::SetShape {
+                    block,
+                    shape: core::mem::replace(&mut modulator.shape, shape),
+                })
+            }
+            Self::SetRoute {
+                from,
+                output,
+                to,
+                param,
+                amount,
+            } => {
+                let route = |amount| Route {
+                    from,
+                    output,
+                    to,
+                    param: param.clone(),
+                    amount,
+                };
+                let routes = &mut project.topology.routes;
+                let at = routes.binary_search_by(|r| r.ends().cmp(&route(0.0).ends()));
+                let was = at.ok().map(|at| routes.remove(at).amount);
+                if let Some(amount) = amount {
+                    let at = at.unwrap_or_else(|at| at);
+                    routes.insert(at, route(amount));
+                    if let Err(why) = project.topology.check_modulators() {
+                        let routes = &mut project.topology.routes;
+                        match was {
+                            Some(was) => routes[at].amount = was,
+                            None => drop(routes.remove(at)),
+                        }
+                        return Err(invalid(why));
+                    }
+                }
+                Ok(Self::SetRoute {
+                    from,
+                    output,
+                    to,
+                    param,
+                    amount: was,
                 })
             }
             Self::SetRows { song, rows } => {

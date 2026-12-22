@@ -14,8 +14,10 @@ fn patch(meter: &str) -> Result<Patch, String> {
         &format!(
             r#"{{"tempo": 120, "meter": {meter}, "modules": [
             {{"slot": 0, "type": "confu.osc", "params": {{"level": 0.5}},
-              "modulation": [{{"param": "level", "lfos": [{{"period": 7680, "depth": 0.5,
-                "retrigger": "bar", "shape": [[0, 1, 0], [0.99, -1, 0]]}}]}}]}}],
+              "modulation": [{{"param": "level",
+                "sources": [{{"from": [1, "out"], "amount": 0.5}}]}}]}},
+            {{"slot": 1, "type": "confu.lfo", "params": {{"rate": 32, "restart": 1}},
+              "data": [[0, 0, 1, 0, 0.99, -1, 0]]}}],
             "cables": [], "output": [0, "out"]}}"#
         ),
         &confu_modules::MODULES,

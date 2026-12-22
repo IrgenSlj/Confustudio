@@ -14,7 +14,8 @@ fn kick_in_a_mixer(gain: f32) -> Patch {
             {{"slot": 0, "type": "confu.seq", "data": [[1, 0, 1, 1, 0, 0.5]]}},
             {{"slot": 1, "type": "confu.drums"}},
             {{"slot": 2, "type": "confu.mixer", "params": {{"ch3_gain": {gain}}},
-             "modulation": [{{"param": "ch2_gain", "lfos": [{{"period": 960, "depth": 0.5, "shape": [[0, 0, 0], [0.5, 1, 0]]}}]}}]}}
+             "modulation": [{{"param": "ch2_gain", "sources": [{{"from": [3, "out"], "amount": 0.5}}]}}]}},
+            {{"slot": 3, "type": "confu.lfo", "params": {{"rate": 4}}}}
         ],
         "cables": [
             {{"from": [0, "events"], "to": [1, "events"]}},

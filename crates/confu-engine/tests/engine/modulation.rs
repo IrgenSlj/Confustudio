@@ -1,38 +1,7 @@
 //! Modulation on the engine's clock.
 
-use confu_engine::modulation::Live;
 use confu_engine::{Engine, Patch};
-
-#[test]
-fn a_note_between_evaluations_retriggers_from_its_own_tick() {
-    // At 187.5 BPM a frame is 1/16 tick. The seek puts step 4 (tick 960) at
-    // frame 13, between the evaluations at frames 0 and 32. The period does
-    // not divide 960, so a phase counted from anywhere else differs.
-    let patch = Patch::from_json(
-        r#"{"tempo": 187.5, "modules": [
-            {"slot": 0, "type": "confu.seq", "data": [[4, 0, 1, 1, 0, 0.5]]},
-            {"slot": 1, "type": "confu.osc", "params": {"level": 0.5},
-             "modulation": [{"param": "level", "lfos": [{"period": 100, "depth": 0.5,
-                "retrigger": "note", "shape": [[0, -1, 0], [0.5, 1, 0]]}]}]}],
-        "cables": [{"from": [0, "events"], "to": [1, "events"]}],
-        "output": [1, "out"]}"#,
-        &confu_modules::MODULES,
-    )
-    .unwrap();
-    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
-    engine.seek(960.0 - 13.0 / 16.0);
-    engine.play();
-    let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
-    engine.process(&mut l, &mut r);
-    let mut out = [[0.0; 2]; 1];
-    assert_eq!(engine.modulated(1, &mut out), 1);
-    let spec = patch.modules[1].modulation[0].clone();
-    let param = spec.param;
-    let mut live = Live::new(spec);
-    live.evaluate(960.0 + 19.0 / 16.0, 960.0, 0.0, None, |_| 0.0);
-    let expected = live.apply(engine.descriptor(1).unwrap(), 0.5, false);
-    assert_eq!(out[0], [param as f32, expected]);
-}
+use confu_sdk::curve::{Point, cycle_at, wrap};
 
 /// A sequencer into an oscillator whose level `modulation` moves, with the
 /// `extra` modules and cables beside them, at 187.5 BPM: 16 frames a tick.
@@ -82,37 +51,64 @@ fn level(engine: &Engine) -> f32 {
     out[0][1]
 }
 
+/// The level half a wave of `shape` leaves the oscillator at, `ticks` after
+/// the wave started a quarter in, `period` ticks a cycle.
+fn waved(shape: &[[f32; 3]], ticks: f64, period: f64) -> f32 {
+    let point = |&[at, value, tension]: &[f32; 3]| Point {
+        at: at.into(),
+        value,
+        tension,
+    };
+    let shape: Vec<Point> = shape.iter().map(point).collect();
+    let output = cycle_at(&shape, wrap(ticks / period + 0.25, 1.0));
+    let osc = confu_modules::REGISTRY.iter().find(|d| d.id == "confu.osc");
+    let level = osc
+        .unwrap()
+        .params
+        .iter()
+        .find(|p| p.id == "level")
+        .unwrap();
+    level.from_normalized((level.to_normalized(0.5) + 0.5 * output).clamp(0.0, 1.0))
+}
+
 #[test]
-fn pattern_a5_an_lfo_beside_a_module_moves_it_as_one_inside_did() {
+fn pattern_a5_an_lfo_starts_with_the_song_a_bar_or_a_note_at_any_block_size() {
     // A period that divides neither the bar nor the steps between notes.
-    let shape = "[0, -1, 0], [0.5, 1, 0.5], [0.75, 0.25, -0.25]";
-    for restart in [0, 1, 2] {
-        let name = ["free", "bar", "note"][restart];
-        let inside = patch(
-            &format!(
-                r#"{{"param": "level", "lfos": [{{"period": 1320, "depth": 0.5, "phase": 0.25,
-                    "retrigger": "{name}", "shape": [{shape}]}}]}}"#
-            ),
-            "",
-            "",
+    let shape = [[0.0, -1.0, 0.0], [0.5, 1.0, 0.5], [0.75, 0.25, -0.25]];
+    // The last evaluation is at tick 5998, in a bar of 2880 ticks from 5760;
+    // the last note was the second loop's step 4.
+    for (restart, from) in [(0, 0.0), (1, 5_760.0), (2, 4_800.0)] {
+        let data: Vec<String> = shape.iter().flatten().map(f32::to_string).collect();
+        let lfo = format!(
+            r#", {{"slot": 2, "type": "confu.lfo", "params": {{"rate": 5.5, "phase": 0.25,
+                "restart": {restart}}}, "data": [[0, {}]]}}"#,
+            data.join(", ")
         );
-        let beside = patch(
-            FROM_LFO,
-            &format!(
-                r#", {{"slot": 2, "type": "confu.lfo", "params": {{"rate": 5.5, "phase": 0.25,
-                    "restart": {restart}}},
-                    "data": [[0, 0, -1, 0, 0.5, 1, 0.5, 0.75, 0.25, -0.25]]}}"#
-            ),
-            NOTES,
-        );
-        let old = render(&mut start(&inside.unwrap()), 96_000, 128);
-        assert!(old.iter().any(|&x| x != 0.0));
-        let beside = beside.unwrap();
-        for block in [1, 31, 128, 512] {
-            let new = render(&mut start(&beside), 96_000, block);
-            assert!(old == new, "{name} in blocks of {block}");
+        let patch = patch(FROM_LFO, &lfo, NOTES).unwrap();
+        let mut engine = start(&patch);
+        let whole = render(&mut engine, 96_000, 512);
+        assert!((level(&engine) - waved(&shape, 5_998.0 - from, 1_320.0)).abs() < 1e-6);
+        for block in [1, 31, 128] {
+            let other = render(&mut start(&patch), 96_000, block);
+            assert!(whole == other, "restart {restart} in blocks of {block}");
         }
     }
+}
+
+#[test]
+fn a_note_between_evaluations_retriggers_from_its_own_tick() {
+    // The seek puts step 4 (tick 960) at frame 13, between the evaluations
+    // at frames 0 and 32. The period does not divide 960, so a phase counted
+    // from anywhere else differs.
+    let lfo = lfo(r#""rate": 0.4375, "phase": 0.25, "restart": 2"#);
+    let patch = patch(FROM_LFO, &lfo, NOTES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    engine.seek(960.0 - 13.0 / 16.0);
+    engine.play();
+    render(&mut engine, 64, 64);
+    let triangle = [[0.0, 0.0, 0.0], [0.25, 1.0, 0.0], [0.75, -1.0, 0.0]];
+    let expected = waved(&triangle, 19.0 / 16.0, 105.0);
+    assert!((level(&engine) - expected).abs() < 1e-6);
 }
 
 #[test]

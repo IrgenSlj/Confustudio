@@ -15,6 +15,8 @@ use confu_song::{
     Topology, TrackKind, VERSION, check_param_value, descriptor, topology_value,
 };
 
+use crate::lfos::v21_to_v22;
+
 /// The patterns a v17 track held.
 const V17_PATTERNS: usize = 16;
 
@@ -33,8 +35,11 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
+    if version == f64::from(V21) {
+        return v21_to_v22(value);
+    }
     if version == f64::from(V20) {
-        return Ok(v20_to_v21(value));
+        return v21_to_v22(&v20_to_v21(value));
     }
     let v19 = if version == f64::from(V19) {
         value.clone()
@@ -43,8 +48,11 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     } else {
         v18_to_v19(&v17_to_v18(&to_v17(value, version)?)?)
     };
-    Ok(v20_to_v21(&v19_to_v20(&v19)))
+    v21_to_v22(&v20_to_v21(&v19_to_v20(&v19)))
 }
+
+/// The last format with LFOs in its tracks.
+const V21: u32 = 21;
 
 /// The format that said what a pedal's key is.
 const V20: u32 = 20;

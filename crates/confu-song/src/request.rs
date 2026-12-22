@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use confu_json::Value;
 
 use crate::automation;
+use crate::modulators::modulator_value;
 use crate::project::{Reader, registered};
 use crate::registry;
 use crate::write::{self, id, int, object};
@@ -222,11 +223,27 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
                 ("lanes", automation::lanes_value(lanes)),
             ],
         ),
-        Command::SetLfos { track, lfos } => (
-            "setLfos",
+        Command::SetShape { block, shape } => (
+            "setShape",
             vec![
-                ("track", id(*track)),
-                ("lfos", automation::lfos_value(lfos)),
+                ("block", id(*block)),
+                ("shape", automation::points_value(shape)),
+            ],
+        ),
+        Command::SetRoute {
+            from,
+            output,
+            to,
+            param,
+            amount,
+        } => (
+            "setRoute",
+            vec![
+                ("from", id(*from)),
+                ("output", Value::from(*output)),
+                ("to", id(*to)),
+                ("param", Value::from(param.as_str())),
+                ("amount", amount.map_or(Value::Null, Value::Number)),
             ],
         ),
         Command::SetRows { song: s, rows } => (
@@ -367,6 +384,10 @@ fn topology_fields(edit: &TopologyEdit) -> (&'static str, Vec<(&'static str, Val
             ],
         ),
         TopologyEdit::RemoveBlock(b) => ("removeBlock", vec![("block", id(*b))]),
+        TopologyEdit::AddModulator(modulator) => (
+            "addModulator",
+            vec![("modulator", modulator_value(modulator))],
+        ),
         TopologyEdit::AddReturn { send, block: b } => {
             ("addReturn", vec![("send", at(*send)), ("block", block(b))])
         }
@@ -664,10 +685,24 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             pattern: pattern()?,
             lanes: automation::read_lanes(&r.field("lanes")?)?,
         }),
-        "setLfos" => Ok(Command::SetLfos {
-            track: track()?,
-            lfos: automation::read_lfos(&r.field("lfos")?)?,
+        "setShape" => Ok(Command::SetShape {
+            block: id("block")?,
+            shape: automation::read_points(r.field("shape")?)?,
         }),
+        "setRoute" => Ok(Command::SetRoute {
+            from: id("from")?,
+            output: r.control_output()?,
+            to: id("to")?,
+            param: r.field("param")?.string()?.to_owned(),
+            amount: r
+                .field("amount")?
+                .non_null()
+                .map(|v| v.number())
+                .transpose()?,
+        }),
+        "addModulator" => topology(TopologyEdit::AddModulator(
+            r.field("modulator")?.modulator()?,
+        )),
         "setRows" => Ok(Command::SetRows {
             song: song()?,
             rows: r.field("rows")?.rows(None)?,
@@ -821,171 +856,4 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use alloc::format;
-    use alloc::string::{String, ToString};
-    use alloc::vec::Vec;
-
-    use super::*;
-    use crate::error::ProjectError;
-
-    fn decode(text: &str) -> Result<Command, ProjectError> {
-        Command::from_value(&confu_json::parse(text).unwrap())
-    }
-
-    /// `value` with `stray: 1` added to the object at `path` (dotted keys
-    /// and array indices).
-    pub(crate) fn with_stray_key(mut value: Value, path: &str) -> Value {
-        let mut segments: Vec<&str> = path.split('.').collect();
-        let stray = segments.pop().unwrap();
-        let mut at = &mut value;
-        for segment in segments {
-            at = match at {
-                Value::Object(fields) => {
-                    &mut fields.iter_mut().find(|(k, _)| k == segment).unwrap().1
-                }
-                Value::Array(items) => &mut items[segment.parse::<usize>().unwrap()],
-                _ => panic!("no `{segment}` in {path}"),
-            };
-        }
-        let Value::Object(fields) = at else {
-            panic!("{path} is not in an object")
-        };
-        fields.push((stray.into(), Value::Number(1.0)));
-        value
-    }
-
-    /// C4: a command holding a key its decoder never reads is refused and
-    /// the error names that key, at any depth: a misspelt or misplaced
-    /// field is an error, never an edit that silently does less.
-    #[test]
-    fn pattern_c4_a_command_refuses_keys_no_decoder_reads() {
-        let step = r#""type":"editStep","track":0,"pattern":0,"step":0"#;
-        let cases: [(String, &str); 9] = [
-            (r#"{"type":"setTempo","song":0,"tempo":120}"#.into(), "ramp"),
-            (
-                format!(r#"{{{step},"edit":{{"velocity":0.5}}}}"#),
-                "edit.note",
-            ),
-            (
-                format!(r#"{{{step},"edit":{{"lock":"cutoff","value":0.5}}}}"#),
-                "edit.bar",
-            ),
-            (
-                r#"{"type":"insertBlock","index":0,"chain":{"kind":"master"},
-                    "block":{"id":40,"module":"confu.overdrive"}}"#
-                    .into(),
-                "chain.instrument",
-            ),
-            (
-                r#"{"type":"insertBlock","index":0,"chain":{"kind":"master"},
-                    "block":{"id":40,"module":"confu.overdrive"}}"#
-                    .into(),
-                "block.preset",
-            ),
-            (
-                r#"{"type":"batch","commands":[{"type":"setSwing","song":0,"swing":0.1},
-                    {"type":"batch","commands":[{"type":"setSwing","song":0,"swing":0}]}]}"#
-                    .into(),
-                "commands.1.commands.0.ramp",
-            ),
-            (
-                r#"{"type":"setLfos","track":0,"lfos":[{
-                    "param":"cutoff","rate":1,"depth":0.5,"shape":[[0,1,0]]}]}"#
-                    .into(),
-                "lfos.0.sync",
-            ),
-            (
-                r#"{"type":"setLanes","track":0,"pattern":0,"lanes":[{
-                    "param":"cutoff","points":[[0,1,0]]}]}"#
-                    .into(),
-                "lanes.0.shape",
-            ),
-            (
-                r#"{"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4}]}"#.into(),
-                "rows.0.lanes",
-            ),
-        ];
-        for (text, path) in cases {
-            let clean = confu_json::parse(&text).unwrap();
-            assert!(Command::from_value(&clean).is_ok(), "{text}");
-            assert_eq!(
-                Command::from_value(&with_stray_key(clean, path)),
-                Err(ProjectError::Schema {
-                    path: path.into(),
-                    message: "unexpected key".into()
-                }),
-            );
-        }
-    }
-
-    /// One command of every type and every step edit, each in the form the
-    /// writer gives: key order included. The fuzzers seed from them too.
-    pub(crate) fn samples() -> impl Iterator<Item = &'static str> {
-        include_str!("../../../tests/protocol/commands.jsonl").lines()
-    }
-
-    /// D1: the writer writes what the decoder reads. Each sample decodes,
-    /// and writes back to the same JSON, key order included.
-    #[test]
-    fn pattern_d1_every_command_round_trips() {
-        for text in samples() {
-            let value = confu_json::parse(text).unwrap();
-            let command = Command::from_value(&value).unwrap_or_else(|e| panic!("{text}: {e:?}"));
-            assert_eq!(command.to_value().to_string(), text);
-        }
-    }
-
-    /// The group step is a direction, not a distance.
-    #[test]
-    fn a_group_moves_one_place() {
-        for step in ["0", "2", "0.5", "-1.5"] {
-            assert!(
-                decode(&format!(
-                    r#"{{"type":"moveGroup","group":50,"step":{step}}}"#
-                ))
-                .is_err()
-            );
-        }
-    }
-
-    /// C4: `null` reads as an absent optional key, except where the
-    /// decoder takes it as a value: clearing a step length or a lock.
-    #[test]
-    fn pattern_c4_null_is_absent_unless_it_is_the_value() {
-        let edit = |edit: &str| {
-            decode(&format!(
-                r#"{{"type":"editStep","track":0,"pattern":0,"step":0,"edit":{edit}}}"#
-            ))
-            .map(|command| match command {
-                Command::EditStep { edit, .. } => edit,
-                other => panic!("{other:?}"),
-            })
-        };
-        assert_eq!(edit(r#"{"length":null}"#), Ok(StepEdit::Length(None)));
-        assert_eq!(edit(r#"{"length":2}"#), Ok(StepEdit::Length(Some(2.0))));
-        assert_eq!(
-            edit(r#"{"lock":"cutoff","value":null}"#),
-            Ok(StepEdit::Lock(String::from("cutoff"), None))
-        );
-        assert_eq!(edit(r#"{"reset":true}"#), Ok(StepEdit::Reset));
-        assert!(edit(r#"{"reset":false}"#).is_err());
-        assert!(edit("{}").is_err());
-        assert_eq!(
-            decode(r#"{"type":"setTrackColour","track":0,"colour":null}"#),
-            Ok(Command::SetTrackColour {
-                track: 0,
-                colour: None
-            })
-        );
-        assert_eq!(
-            decode(r#"{"type":"addPattern","pattern":1,"name":"B","copy":null,"at":1}"#),
-            Ok(Command::AddPattern {
-                pattern: PatternId(1),
-                name: String::from("B"),
-                copy: None,
-                at: 1
-            })
-        );
-    }
-}
+pub(crate) mod tests;

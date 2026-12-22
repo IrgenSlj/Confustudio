@@ -284,7 +284,6 @@ impl Engine {
                 peak,
                 channels,
                 modulation,
-                note_tick,
                 stale_modulation,
                 bypass,
                 guard,
@@ -341,18 +340,8 @@ impl Engine {
                     let frame = transport.frame + start as u64;
                     if frame.is_multiple_of(CONTROL_GRID) || *stale_modulation {
                         let tick = transport.position(frame);
-                        // A note exactly at the evaluation resets phase
-                        // immediately, before the module plays it.
-                        if events
-                            .iter()
-                            .take_while(|e| e.offset as usize == start)
-                            .any(|e| matches!(e.kind, EventKind::NoteOn { .. }))
-                        {
-                            *note_tick = tick;
-                        }
                         // The sequencer feeding the slot ran first (it is
                         // an event source), so it knows this block's steps.
-                        let bar = self.meter.bar_at(tick).start;
                         for live in modulation.iter_mut() {
                             let place = live
                                 .spec
@@ -360,7 +349,7 @@ impl Engine {
                                 .and_then(|s| self.slots.get(s)?.as_ref())
                                 .and_then(|s| s.module.loop_at(tick));
                             // A modulator ran before what it moves.
-                            live.evaluate(tick, *note_tick, bar, place, |s| {
+                            live.evaluate(place, |s| {
                                 let slot = self.slots.get(s.slot).and_then(Option::as_ref);
                                 slot.map_or(0.0, |from| from.outputs[s.port][start])
                             });
@@ -382,24 +371,13 @@ impl Engine {
                     .unwrap_or(events.len());
                 let (piece_events, remaining) = events.split_at(piece_len);
                 events = remaining;
-                let mut last_note = None;
                 for e in piece_events {
                     if !e.kind.is_param() {
                         module_events.push(Event {
                             offset: e.offset - start as u32,
                             ..*e
                         });
-                        if matches!(e.kind, EventKind::NoteOn { .. }) {
-                            last_note = Some(e.offset);
-                        }
                     }
-                }
-                // Remember an off-grid note for the next evaluation even
-                // when this piece ends the host block.
-                if let Some(offset) = last_note
-                    && !modulation.is_empty()
-                {
-                    *note_tick = transport.position(transport.frame + u64::from(offset));
                 }
                 events_out.mark();
                 let (n_in, n_out) = (inputs.len(), outputs.len());

@@ -100,6 +100,8 @@ opt-level = "s"
 opt-level = "s"
 [profile.web.package.confu-session]
 opt-level = "s"
+[profile.web.package.confu-graph]
+opt-level = "s"
 [profile.web.package.confu-json]
 opt-level = "s"
 [profile.web.package.confu-assets]

@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+mod lfos;
 mod migrate;
 
 pub use migrate::migrate;
