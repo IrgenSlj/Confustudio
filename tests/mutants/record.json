@@ -2,11 +2,14 @@
   "crates/confu-engine/src/bypass.rs": [
     "after 5528ddaed64e0674",
     "before 97be771e860c6737",
+    "fits e526989fbb71f5be",
     "gain d0ca6a61f0dd6962",
-    "new fb8d06dce29e996a",
+    "held_back afa638db7e2ec6f4",
+    "new ad9e31e459fea0c7",
+    "pairs 7356fffd26ab2eef",
     "pass c2bccf4e32c3d0bb",
     "runs 318baf744589a1ae",
-    "set b76995283bfb1816",
+    "set 3ca8eb3017ba76f0",
     "settle 17fc6be7da4119c5",
     "trail_position d2b222772952c3f9",
     "transparent cd33cef360df9dad",
@@ -109,7 +112,7 @@
     "process_block 713625f63c2149e9",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
-    "render_outputs e532f705f5031ebc"
+    "render_outputs 3a546f5ca864215e"
   ],
   "crates/confu-engine/src/readout.rs": [
     "emitted_note_on ee3ae5eaaa2e2aa8",
@@ -142,7 +145,7 @@
     "counting_in e44c0afed857bb71",
     "last_bar_offset f1b63a4cd578a671",
     "latency_ambiguous 6a85ca4e03e567a4",
-    "play 39b33f48069a3254",
+    "play 46739633cf721559",
     "playing 59d16c2d6ea18334",
     "seek b8efadea2813b07a",
     "set_click dc63be53529d6c55",
