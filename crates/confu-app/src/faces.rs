@@ -817,6 +817,8 @@ struct Console {
     seek: bool,
     /// Where the controls stand, for fingers sent in screen points.
     corner: Vec2,
+    /// As [`Asks::turn`]; none for [`TURN`].
+    turn: Option<f32>,
 }
 
 const SLOTS: usize = 2 * crate::product::DECKS as usize;
@@ -840,6 +842,7 @@ pub fn show(
     let blend = state.blend.filter(|slots| slots.contains(&slot));
     let state = &mut state.slots[slot];
     state.corner = corner;
+    state.turn = asks.turn;
     state.live = Arc::clone(&live);
     if state.values.len() != live.lamps.len() {
         state.values = live.lamps.iter().map(|l| l.start).collect();

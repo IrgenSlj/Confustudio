@@ -428,3 +428,64 @@ fn a_swipe_after_a_cancelled_finger_scrolls_the_panel() {
         assert!(moved < -10.0, "after {end:?} it moved {moved}");
     }
 }
+
+/// The owner's choice: 16 pixels of a trackpad's glide are a step of the
+/// knob or the fader under it. A mouse that counts in lines still goes a
+/// step a line.
+#[test]
+fn sixteen_pixels_of_glide_step_a_knob_or_a_fader() {
+    for view in ["mixer", "effects", "MX-1"] {
+        let turned = |by: Vec2, unit| {
+            let mut d = open(DESK, view, 0);
+            let all = turning(&d);
+            let t = all.iter().find(|t| t.travel > 0.2 && t.travel < 0.8);
+            let t = t.expect("one in its middle").clone();
+            d.wheel_in(t.at.center(), by, unit);
+            d.frame(Vec::new());
+            find(&turning(&d), &t.name).expect("still there").travel - t.travel
+        };
+        let line = turned(vec2(0.0, 1.0), MouseWheelUnit::Line);
+        let glide = |px| turned(vec2(0.0, px), MouseWheelUnit::Point);
+        assert!(line > 0.0, "{view}: a line steps it");
+        assert_eq!(glide(15.0), 0.0, "{view}: short of a step");
+        assert_eq!(glide(16.0), line, "{view}: a step");
+        assert!((glide(48.0) - 3.0 * line).abs() < 1e-3, "{view}: three");
+    }
+}
+
+/// The owner's choice: on a phone a thumb goes about 200 pixels to turn a
+/// knob from end to end, however large the device is drawn. The knobs here
+/// have even scales, so their values tell how far they turned.
+#[test]
+fn a_phones_knob_turns_through_in_about_two_hundred_pixels() {
+    let mut wrong = Vec::new();
+    for (window, view, name) in [
+        (UPRIGHT, "effects", "Band 4 Dyn"),
+        (UPRIGHT, "mixer", "pan"),
+        (UPRIGHT, "MX-1", "trim"),
+        (SIDEWAYS, "MX-1", "trim"),
+    ] {
+        let mut d = open(window, view, 0);
+        let all = turning(&d);
+        let t = all
+            .iter()
+            .find(|t| t.name.to_lowercase().contains(&name.to_lowercase()));
+        let Some(t) = t.cloned() else {
+            let names: Vec<_> = all.iter().map(|t| &t.name).collect();
+            panic!("{view} has no {name}: {names:?}");
+        };
+        let up = if t.travel > 0.5 { 1.0 } else { -1.0 };
+        let at = t.at.center();
+        d.thumb(Phase::Down, at);
+        for k in 1..=10 {
+            d.thumb(Phase::Move, at + vec2(0.0, up * 6.0 * k as f32));
+        }
+        let now = find(&turning(&d), &t.name).expect("still there");
+        d.thumb(Phase::Up, at + vec2(0.0, up * 60.0));
+        let whole = 60.0 / (now.travel - t.travel).abs();
+        if !(180.0..=240.0).contains(&whole) {
+            wrong.push(format!("{window:?} {view} {}: {whole:.0} px", t.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

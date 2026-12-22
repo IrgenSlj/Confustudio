@@ -323,7 +323,7 @@ fn change(ui: &Ui, r: &Response, value: f32, max: f32, discrete: bool, step: f32
         to
     });
     // The wheel over it takes the arrows' steps, with no press.
-    let to = match crate::wheel::steps(ui, r) {
+    let to = match crate::wheel::turns(ui, r) {
         0 => to,
         turned => settle(to + step * turned as f32),
     };

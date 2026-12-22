@@ -514,7 +514,7 @@ impl Desk<'_> {
     ) {
         let project = self.cx.session.project();
         let param = knob.param;
-        let per_point = -1.0 / f64::from(pedal::TURN);
+        let per_point = -1.0 / f64::from(asks.turn.unwrap_or(pedal::TURN));
         let r = self.slider(ui, at, span, (param, knob.tip, knob.name), per_point, asks);
         if !ui.clip_rect().intersects(at.1) {
             return;

@@ -197,7 +197,7 @@ impl Handle<'_> {
         if let Some(v) = set_to {
             asks.actions.push(Action::Edit(lead.target.set(v)));
         }
-        let turned = wheel::steps(ui, &r);
+        let turned = wheel::turns(ui, &r);
         if turned != 0 {
             let step = f64::from(turned) * lead.steps[0];
             asks.actions.push(Action::Turn {

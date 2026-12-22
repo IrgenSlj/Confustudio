@@ -118,6 +118,9 @@ const GEAR_SLIDE: f32 = 0.16;
 pub struct Asks {
     /// What they ask of the session.
     pub actions: Vec<Action>,
+    /// How far a finger turns a knob through on a phone, in points; none
+    /// elsewhere, where each knob has its own.
+    pub turn: Option<f32>,
     /// The controls fingers can land on.
     pub controls: Vec<Control>,
     /// What controls lie on over the device, a panel or its scrolled part,
@@ -668,7 +671,7 @@ pub(crate) fn steer(
     }
     let turned = match sideways {
         Sideways::Rests => wheel::upright(ui, r),
-        _ => wheel::steps(ui, r),
+        _ => wheel::turns(ui, r),
     };
     if turned != 0 {
         asks.actions.push(Action::Turn {

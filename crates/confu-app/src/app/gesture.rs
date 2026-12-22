@@ -194,7 +194,6 @@ impl App {
                     modifiers,
                     ..
                 } => {
-                    // A line is a step's worth, so a notch steps a control.
                     let px = *delta
                         * match unit {
                             MouseWheelUnit::Point => 1.0,
@@ -207,10 +206,12 @@ impl App {
                         return false;
                     }
                     // The views take it in the page's pixels, whatever the
-                    // device's scale; what they leave pans the device (see
-                    // `frame`).
-                    *unit = MouseWheelUnit::Point;
-                    *delta = px;
+                    // device's scale, or in a mouse's lines; what they leave
+                    // pans the device (see `frame`).
+                    if *unit == MouseWheelUnit::Page {
+                        *unit = MouseWheelUnit::Point;
+                        *delta = px;
+                    }
                 }
                 _ => {}
             }

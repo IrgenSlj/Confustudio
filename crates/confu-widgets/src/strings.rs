@@ -84,7 +84,7 @@ strings! {
     BankEnvelope: "Envelope";
     BankEqGain: "EQ gain";
     BankEqShape: "EQ shape";
-    BankSends: "Sends & pan";
+    BankSends: "Sends";
     BankStep: "Step";
     BankNote: "Note & condition";
     SlTune: "Tune";

@@ -60,6 +60,9 @@ use crate::wheel;
 pub(crate) const DOUBLE_TAP_MS: f64 = 300.0;
 /// Points a sideways drag on a screen slider goes to turn the bank.
 const SWIPE: f32 = 36.0;
+/// How far a thumb goes on a phone to turn a knob through, in pixels, at
+/// any scale and zoom.
+const THUMB_TURN: f32 = 200.0;
 /// How much a pixel of wheel with Ctrl or the command key zooms, as a
 /// power of e.
 const WHEEL_ZOOM: f32 = 0.01;
@@ -416,7 +419,10 @@ impl App {
             self.surface.cancel_all(&mut out);
             self.grip(out, now_ms);
         }
-        let mut asks = Asks::default();
+        let mut asks = Asks {
+            turn: stage::phone(self.window).then(|| THUMB_TURN / scale),
+            ..Asks::default()
+        };
         // Keys go by what had the keyboard as the frame began: a field
         // being typed in takes every key, a focused control its own, and
         // one the kernel moves Delete too.

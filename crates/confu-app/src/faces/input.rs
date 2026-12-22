@@ -148,7 +148,8 @@ impl Console {
                         from,
                     } => {
                         let k = &self.live.knobs[knob];
-                        self.turns[knob] = k.settle(from + (landed - at.y) / TURN);
+                        self.turns[knob] =
+                            k.settle(from + (landed - at.y) / self.turn.unwrap_or(TURN));
                     }
                     Grip::Jog => {
                         if let Some(jog) = &self.live.jog {

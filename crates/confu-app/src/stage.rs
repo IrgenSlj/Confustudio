@@ -32,6 +32,8 @@ const MARGIN: f32 = 16.0;
 pub const MAX_ZOOM: f32 = 4.0;
 /// One press of a zoom key.
 pub const STEP: f32 = 1.25;
+/// A window with a side shorter than this, in pixels, is a phone's.
+const PHONE: f32 = 500.0;
 /// A narrow window keeps this band of bench under the device for the zoom
 /// keys, so they never cover the keys along its bottom edge: a key's
 /// touch height, its gap below and the bench above, in window pixels.
@@ -41,6 +43,11 @@ const RESERVE: f32 = 68.0;
 const KEYS: f32 = 128.0;
 /// Four equal growth steps between the design height and full reach.
 const GROWTH_STEPS: f32 = 4.0;
+
+/// Whether `window` is a phone's, standing or on its side.
+pub fn phone(window: Vec2) -> bool {
+    window.min_elem() < PHONE
+}
 
 /// Whether `window` is narrow: too tall or too small to set the side gear
 /// beside the device, so it opens in drawers and the zoom keys show.

@@ -661,7 +661,7 @@ pub(crate) fn turn(
         owner: r.id.value(),
         rect: shown,
         policy: confu_surface::Policy::Newest,
-        per_point: [0.0, -1.0 / f64::from(TURN * u)],
+        per_point: [0.0, -1.0 / f64::from(asks.turn.unwrap_or(TURN * u))],
         target,
         also: None,
         sideways: Sideways::Turns,

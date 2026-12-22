@@ -1,6 +1,6 @@
-//! The mouse wheel and the trackpad over the device. Over a slider or a
-//! stepped key, each notch, or each [`STEP`] pixels of glide, is one of
-//! the control's own arrow steps: up and right raise, down and left lower.
+//! The mouse wheel and the trackpad over the device. Over a knob, a slider
+//! or a stepped key, each line, or each [`GLIDE`] pixels of glide ([`STEP`]
+//! over a stepped key), is one of the control's own arrow steps: up and right raise, down and left lower.
 //! Over a rail, the wheel slides it sideways, and at either end goes on.
 //! What no control takes pans the device while it is zoomed in.
 //!
@@ -9,10 +9,12 @@
 //! the page's pixels, a line a step's worth (see `App::land`): a step is
 //! as far on any screen and at any zoom, and a rail follows the glide.
 
-use egui::{Event, Id, InputState, Response, Ui, Vec2};
+use egui::{Event, Id, InputState, MouseWheelUnit, Response, Ui, Vec2};
 
-/// Pixels of wheel a step takes: a line's worth, so one notch is a step.
+/// Pixels of wheel a step of a key or a list takes: a line's worth.
 pub(crate) const STEP: f32 = 40.0;
+/// Pixels of glide a step of a knob or a slider takes.
+const GLIDE: f32 = 16.0;
 /// Pixels of wheel a bank of screen sliders takes.
 const BANK: f32 = 60.0;
 /// A part of a step is forgotten once the wheel rests this long, or moves
@@ -32,25 +34,35 @@ struct Rest {
     at: f64,
 }
 
-/// Steps the wheel turns the control under `r` this frame: up and right
+/// Steps the wheel turns the key under `r` this frame: up and right
 /// raise, down and left lower. A swipe goes by its longer side.
 pub(crate) fn steps(ui: &Ui, r: &Response) -> i32 {
-    turn(ui, r, |d| if sideways(d) { -d.x } else { d.y })
+    turn(ui, r, STEP, raises)
 }
 
-/// As [`steps`], but only up and down: a sideways swipe stays for the
+/// As [`steps`], for the knob or the slider under `r`.
+pub(crate) fn turns(ui: &Ui, r: &Response) -> i32 {
+    turn(ui, r, GLIDE, raises)
+}
+
+/// How far a swipe raises, by its longer side.
+fn raises(d: Vec2) -> f32 {
+    if sideways(d) { -d.x } else { d.y }
+}
+
+/// As [`turns`], but only up and down: a sideways swipe stays for the
 /// rail that the control under `r` stands on.
 pub(crate) fn upright(ui: &Ui, r: &Response) -> i32 {
     if !r.contains_pointer() {
         return 0;
     }
-    take(ui, r.id, |d| (!sideways(d)).then_some(d.y))
+    take(ui, r.id, GLIDE, |d| (!sideways(d)).then_some(d.y))
 }
 
 /// Steps the wheel moves a list under `r` this frame: on as the page
 /// scrolls on, down or right.
 pub(crate) fn pages(ui: &Ui, r: &Response) -> i32 {
-    turn(ui, r, |d| if sideways(d) { -d.x } else { -d.y })
+    turn(ui, r, STEP, |d| if sideways(d) { -d.x } else { -d.y })
 }
 
 /// Points the wheel slides a rail under `r` this frame, from `scroll` in
@@ -98,7 +110,7 @@ pub(crate) fn holds(ui: &Ui, r: &Response) -> bool {
     rest.is_some_and(|rest| rest.target == r.id && now - rest.at <= SETTLE_S)
 }
 
-/// Notes that the wheel is on `target`, `travel` into its next step.
+/// Notes that the wheel is on `target`, `travel` of a step into its next.
 fn rest(ui: &Ui, target: Id, travel: f32) {
     let at = ui.input(|i| i.time);
     let rest = Rest { target, travel, at };
@@ -114,12 +126,12 @@ pub(crate) fn left(i: &InputState) -> Vec2 {
 }
 
 /// Takes the wheel over `r` and turns it into steps, each `travel` of
-/// [`STEP`] pixels of it.
-fn turn(ui: &Ui, r: &Response, travel: impl Fn(Vec2) -> f32) -> i32 {
+/// `step` pixels of it.
+fn turn(ui: &Ui, r: &Response, step: f32, travel: impl Fn(Vec2) -> f32) -> i32 {
     if !r.contains_pointer() {
         return 0;
     }
-    take(ui, r.id, |d| Some(travel(d)))
+    take(ui, r.id, step, |d| Some(travel(d)))
 }
 
 /// Banks the wheel turns over `rect`, for `target`: a sideways swipe,
@@ -131,20 +143,26 @@ pub(crate) fn banks(ui: &Ui, (target, rect): (Id, egui::Rect), any: bool) -> i32
         return 0;
     }
     let on = |d: Vec2| if sideways(d) { -d.x } else { -d.y };
-    let scale = STEP / BANK;
-    take(ui, target, |d| (any || sideways(d)).then(|| on(d) * scale))
+    take(ui, target, BANK, |d| (any || sideways(d)).then(|| on(d)))
 }
 
 /// Takes the wheel events `travel` reads for `target` and turns them
-/// into steps, each [`STEP`] pixels of it; the rest stay.
-fn take(ui: &Ui, target: Id, travel: impl Fn(Vec2) -> Option<f32>) -> i32 {
+/// into steps, each `step` pixels of glide or a line of a mouse's; the
+/// rest stay.
+fn take(ui: &Ui, target: Id, step: f32, travel: impl Fn(Vec2) -> Option<f32>) -> i32 {
     let turned: f32 = ui.input_mut(|i| {
         let mut sum = 0.0;
         i.events.retain(|event| {
             let Some(along) = wheel(event).and_then(&travel) else {
                 return true;
             };
-            sum += along;
+            sum += match event {
+                Event::MouseWheel {
+                    unit: MouseWheelUnit::Line,
+                    ..
+                } => along / STEP,
+                _ => along / step,
+            };
             false
         });
         sum
@@ -158,14 +176,19 @@ fn take(ui: &Ui, target: Id, travel: impl Fn(Vec2) -> Option<f32>) -> i32 {
         .filter(|rest| rest.target == target && now - rest.at <= SETTLE_S)
         .map_or(0.0, |rest| rest.travel);
     let travel = kept + turned;
-    let steps = (travel / STEP).trunc();
-    rest(ui, target, travel - steps * STEP);
+    let steps = travel.trunc();
+    rest(ui, target, travel - steps);
     steps as i32
 }
 
-/// A plain wheel event's travel; Ctrl and the command key zoom.
+/// A plain wheel event's travel in pixels; Ctrl and the command key zoom.
 fn wheel(event: &Event) -> Option<Vec2> {
     match event {
+        Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta,
+            ..
+        } => Some(*delta * STEP),
         Event::MouseWheel { delta, .. } => Some(*delta),
         _ => None,
     }
@@ -180,8 +203,7 @@ fn sideways(d: Vec2) -> bool {
 mod tests {
     use super::*;
     use egui::{
-        Context, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, RawInput, Rect, Sense,
-        TouchPhase, pos2, vec2,
+        Context, Modifiers, MouseWheelSource, Pos2, RawInput, Rect, Sense, TouchPhase, pos2, vec2,
     };
 
     /// Two controls, one over the other.
