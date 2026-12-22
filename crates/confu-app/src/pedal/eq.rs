@@ -3,12 +3,12 @@
 //! there. The pedal's knobs turn the band last touched.
 
 use confu_modules::eq::{BANDS, DESCRIPTOR, KINDS, Kind, RANGE_DB, Response};
-use confu_song::{Block, Command};
+use confu_song::{Block, Command, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Rgba;
 use egui::accesskit::Role;
-use egui::{Id, PointerButton, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use super::key::Key;
 use super::screen::{self, COLUMNS, Handle, Way};
@@ -33,6 +33,10 @@ const HZ: [f64; 2] = [20.0, 20_000.0];
 const RULED: [f64; 3] = [100.0, 1_000.0, 10_000.0];
 /// The rate the curve is drawn for: only its last octave knows.
 const RATE: f32 = 48_000.0;
+/// The quietest the spectrum shows, in decibels, and how much of its band
+/// a bar fills.
+const QUIET: f32 = -72.0;
+const BAR: f32 = 0.85;
 /// Decibels and octaves an arrow key moves a point, plain and with Shift,
 /// and how far one turns its Q.
 const DB: [f64; 2] = [0.5, 3.0];
@@ -127,6 +131,26 @@ fn called(name: &str, band: usize) -> String {
     kind.with(name).replacen("{}", &bells.to_string(), 1)
 }
 
+/// Draws how loud `block` plays now as bars on `plot`, once the engine
+/// measures it.
+fn spectrum(painter: &Painter, plot: Rect, (cx, block): (&Cx, &Block), ink: Color32) {
+    let slot = slot_of(cx.session.project(), block.id);
+    let heard = cx.engine.and_then(|status| status.bands);
+    let Some(heard) = heard.filter(|heard| Some(u32::from(heard.slot)) == slot) else {
+        return;
+    };
+    let wide = plot.width() / heard.db().count() as f32;
+    for (n, db) in heard.db().enumerate().filter(|(_, db)| *db > QUIET) {
+        let up = (1.0 - db / QUIET).min(1.0) * plot.height();
+        let left = plot.left() + (n as f32 + (1.0 - BAR) / 2.0) * wide;
+        let bar = Rect::from_min_max(
+            pos2(left, plot.bottom() - up),
+            pos2(left + BAR * wide, plot.bottom()),
+        );
+        painter.rect_filled(bar, 0.0, ink.gamma_multiply(0.25));
+    }
+}
+
 /// Draws the screen of `block`, an EQ with its top left at `at`; the band
 /// touched on it becomes `picked`.
 pub fn show(
@@ -163,6 +187,8 @@ pub fn show(
         let line = Stroke::new(u, ink.gamma_multiply(0.15));
         painter.vline(x(hz), plot.y_range(), line);
     }
+    // The sound now, behind the curve.
+    spectrum(&painter, plot, (cx, block), ink);
     let response = Response::new(&settings, RATE);
     let points = (0..=COLUMNS)
         .map(|n| {
@@ -182,6 +208,7 @@ pub fn show(
 
     // The bare screen, under its points.
     if shown.is_positive() {
+        asks.watch = Some(block.id);
         let id = Id::unique(("eq screen", block.id));
         let r = group.interact(shown, id, Sense::click());
         // The points lie on it: a finger just beside one is on the point.

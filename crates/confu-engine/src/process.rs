@@ -461,6 +461,9 @@ impl Engine {
             for (p, l) in peak.iter_mut().zip(level) {
                 *p = p.max(l);
             }
+            if let Some(watch) = &mut self.watch {
+                watch.hear(i, outputs, n);
+            }
             // A piece's events are a subset of `events_in`, and their queue
             // is as large, so only these can overflow.
             self.dropped_events += u64::from(

@@ -477,6 +477,7 @@ impl Driver {
         self.engine.playheads(&mut status.playheads);
         self.engine.take_levels(&mut status.levels);
         self.engine.gains(&mut status.gains);
+        status.bands = self.engine.bands();
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak

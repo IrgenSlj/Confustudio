@@ -250,6 +250,10 @@ impl Engine {
             }
         }
         core::mem::swap(self.receive.routes(), &mut graph.routes);
+        if let Some(watch) = &mut self.watch {
+            let moved = |slot| graph.new_for_old.get(slot).copied().flatten();
+            watch.follow(|slot| if graph.live { moved(slot) } else { None });
+        }
         if graph.live {
             self.live.remap(&graph.new_for_old);
             self.receive.remap(&graph.new_for_old);

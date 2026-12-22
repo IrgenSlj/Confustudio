@@ -158,6 +158,8 @@ pub struct Link {
     clicking: Option<bool>,
     /// Whether it was told to meter before the faders; `None` when it was not.
     prefader: Option<bool>,
+    /// The slot it was told to watch; `None` when it was not told.
+    watching: Option<Option<u16>>,
 }
 
 impl Default for Link {
@@ -171,6 +173,7 @@ impl Default for Link {
             selected: None,
             clicking: None,
             prefader: None,
+            watching: None,
         }
     }
 }
@@ -191,6 +194,10 @@ impl Link {
     fn sync_patch(&mut self, next: Patch, blend: Option<[u32; 2]>, out: &mut Outbox) {
         // A sequencer the song lost has no mute to keep.
         self.silent.retain(|seq| next.slots.contains_key(seq));
+        // A load may move the module it watches.
+        if !(self.held.as_ref()).is_some_and(|held| held.same_graph(&next)) {
+            self.watching = None;
+        }
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
             Some(held) if held.same_graph(&next) => out.ops(&changes(&held, &next)),
@@ -350,12 +357,26 @@ impl Link {
         }
     }
 
+    /// Tells the engine whose spectrum shows; sends only a change.
+    pub fn watch(&mut self, block: Option<BlockId>, out: &mut Outbox) {
+        let slots = self.held.as_ref().map(|patch| &patch.slots);
+        let slot = block.and_then(|block| slots?.get(&block).copied());
+        let slot = slot.map(wire);
+        if self.watching != Some(slot) {
+            out.records(|e| {
+                e.watch(slot);
+            });
+            self.watching = Some(slot);
+        }
+    }
+
     /// Forgets what the engine was told beside the song, so the next
     /// frame tells it again.
     fn forget(&mut self) {
         self.selected = None;
         self.clicking = None;
         self.prefader = None;
+        self.watching = None;
     }
 
     /// The song as a new engine starts from it, as patch JSON: as last

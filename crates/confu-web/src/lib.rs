@@ -101,7 +101,8 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
     }
     let block = block as usize;
     reserve(sample_rate);
-    let engine = Engine::new(&confu_modules::MODULES, sample_rate, block);
+    let mut engine = Engine::new(&confu_modules::MODULES, sample_rate, block);
+    engine.prepare_watch();
     let channels = usize::from(engine.hello().outputs);
     let (trash, collector) = trash::channel(1);
     Box::into_raw(Box::new(Web {
@@ -431,6 +432,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
     };
     let mut levels = Levels::default();
     web.engine.take_levels(&mut levels);
+    let bands = web.engine.bands();
     let peak = core::mem::take(&mut web.peak);
     if peak[0].max(peak[1]) >= 1.0 {
         web.clips = status::next_clip(web.clips);
@@ -466,6 +468,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         clips: web.clips,
         levels,
         gains,
+        bands,
     }
     .encode();
     web.status.as_ptr()

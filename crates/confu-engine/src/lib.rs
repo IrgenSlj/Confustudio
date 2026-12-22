@@ -36,6 +36,7 @@ pub mod repeat;
 mod stage;
 pub mod status;
 mod transport;
+mod watch;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 
@@ -198,6 +199,8 @@ pub struct Engine {
     metronome: metronome::Metronome,
     /// Channels report their level before the fader (runtime only).
     prefader: bool,
+    /// The module the interface watches, once a host made room for it.
+    watch: Option<Box<watch::Watch>>,
     /// The notes note repeat played, newest last (see [`Engine::repeat_hits`]).
     repeat_log: Box<[RepeatHit; REPEAT_LOG]>,
     /// Hits ever logged; the newest is at `(repeat_logged - 1) % REPEAT_LOG`.
@@ -274,6 +277,7 @@ impl Engine {
             samples: Vec::new(),
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
             prefader: false,
+            watch: None,
             repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
             repeat_logged: 0,
             midi: midi::MidiQueue::new(),

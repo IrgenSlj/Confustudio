@@ -419,3 +419,47 @@ fn the_mutes_land_on_their_bar_and_ride_every_load() {
     assert!(muted(&fresh, &link, seq), "and so does a new engine");
     assert!(!muted(&fresh, &link, other));
 }
+
+#[test]
+fn the_watched_block_is_named_again_after_a_load_that_moves_it() {
+    let mut session = Session::new(Project::legacy_factory());
+    let ids: Vec<_> = session.project().fresh_ids().take(3).collect();
+    let mut edit = |edit| {
+        let edit = Command::Topology(edit);
+        assert!(session.apply(Actor::User, None, edit, 0.0).unwrap());
+        compile(session.project())
+    };
+    let mut patch = None;
+    for (index, module) in ["confu.delay", "confu.eq", "confu.ensemble"]
+        .into_iter()
+        .enumerate()
+    {
+        patch = Some(edit(TopologyEdit::InsertBlock {
+            chain: Chain::Voice(Slot::BASS),
+            index,
+            block: effect(ids[index], module),
+        }));
+    }
+    let (mut link, mut out) = (Link::default(), Outbox::default());
+    let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+    engine.prepare_watch();
+    let slot = |link: &Link, block| link.patch().expect("a patch").slots[&block] as usize;
+
+    link.sync(patch.expect("a patch"), &mut out);
+    let was = slot(&link, ids[1]);
+    link.watch(Some(ids[1]), &mut out);
+    deliver(&mut engine, out.take());
+    assert_eq!(engine.watching(), Some(was));
+    link.watch(Some(ids[1]), &mut out);
+    assert!(out.is_empty(), "what holds is not sent again");
+
+    // The edit gives its slot to the next pedal, which shows at once.
+    link.sync(edit(TopologyEdit::RemoveBlock(ids[0])), &mut out);
+    assert_eq!(slot(&link, ids[2]), was, "the edit moved them");
+    link.watch(Some(ids[2]), &mut out);
+    deliver(&mut engine, out.take());
+    assert_eq!(engine.watching(), Some(was));
+    link.watch(None, &mut out);
+    deliver(&mut engine, out.take());
+    assert_eq!(engine.watching(), None);
+}

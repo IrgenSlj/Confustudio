@@ -136,6 +136,8 @@ pub struct Asks {
     pub zones: Vec<(u64, Rect)>,
     /// The wheel no view took, in the page's pixels.
     pub wheel: Vec2,
+    /// The block whose spectrum shows: the engine measures only that one.
+    pub watch: Option<BlockId>,
 }
 
 /// The modes, one of them in the middle, and what they read.

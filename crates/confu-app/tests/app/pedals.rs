@@ -321,6 +321,87 @@ fn the_wheel_turns_a_pedals_knob_and_beside_it_scrolls_the_rack() {
     assert_eq!(last(&d, "b4_dyn"), was);
 }
 
+/// Every point painted on the screen of the Fabulous EQ.
+fn on_glass(d: &Driver) -> Vec<Pos2> {
+    let b = d.node(&Text::CurveOf.with("Fabulous EQ")).bounds();
+    let b = b.expect("bounds");
+    let glass = Rect::from_min_max(
+        pos2(b.x0 as f32, b.y0 as f32),
+        pos2(b.x1 as f32, b.y1 as f32),
+    );
+    (d.painted.iter())
+        .filter_map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
+            _ => None,
+        })
+        .flatten()
+        .filter(|v| v.color.a() > 0 && glass.contains(v.pos))
+        .map(|v| ((v.pos - glass.min) / glass.size()).to_pos2())
+        .collect()
+}
+
+/// Turns the wheel by `by` beside the knobs of `pedal`, which shows in the
+/// middle of the rack.
+fn scroll(d: &mut Driver, pedal: &str, by: f32) {
+    let left = d.node(pedal).bounds().expect("bounds").x0 as f32;
+    let y = d.centre(Text::EffectsRack.name()).y;
+    d.wheel(pos2((left + 4.0) * d.scale(), y), vec2(0.0, by));
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+}
+
+/// D1, D2: the sound of the EQ on the board in view stands behind its
+/// curve, and the engine measures none while no EQ shows.
+#[test]
+fn the_engine_measures_a_spectrum_only_for_the_eq_in_view() {
+    let song = include_str!("../../../../examples/gb1-stress.confu-song.json");
+    let song = confu_legacy::open(song).expect("the heaviest demo opens");
+    let mut d = Driver::with(song, vec2(414.0, 715.0));
+    d.engine.prepare_watch();
+    let slot = |d: &Driver, block| {
+        confu_song::slot_of(d.app.session().project(), block).map(|slot| slot as usize)
+    };
+    press(&mut d, Text::Play.name());
+    d.hear(4800);
+    assert_eq!(d.engine.watching(), None);
+
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.engine.watching(), slot(&d, 300), "the first track's");
+    let bare = on_glass(&d);
+    d.hear(9600);
+    let bands: Vec<f32> = d.engine.bands().expect("bands").db().collect();
+    let loudest = (0..bands.len()).max_by(|&a, &b| bands[a].total_cmp(&bands[b]));
+    let loudest = (loudest.expect("a band") as f32 + 0.5) / bands.len() as f32;
+    let bars: Vec<Pos2> = (on_glass(&d).into_iter())
+        .filter(|p| !bare.contains(p))
+        .collect();
+    let top = bars.iter().min_by(|a, b| a.y.total_cmp(&b.y));
+    let top = top.expect("bars behind the curve");
+    assert!((top.x - loudest).abs() < 0.06, "{top:?} for {loudest}");
+
+    // Scrolled out of view, it is let go.
+    let curve = Text::CurveOf.with("Fabulous EQ");
+    scroll(&mut d, "Fabulous EQ", -2000.0);
+    assert!(!d.shows(&curve));
+    assert_eq!(d.engine.watching(), None);
+    scroll(&mut d, "BadDog", 2000.0);
+    assert_eq!(d.engine.watching(), slot(&d, 300));
+    // The master's chain has its own.
+    press(&mut d, Text::Master.name());
+    assert_eq!(d.engine.watching(), None, "its EQ is further down");
+    for _ in 0..10 {
+        if !d.shows(&curve) && d.shows("Punch FX") {
+            scroll(&mut d, "Punch FX", -100.0);
+        }
+    }
+    assert_eq!(d.engine.watching(), slot(&d, 390), "the master's");
+
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(d.engine.watching(), None, "the rack is shut");
+}
+
 /// The number of the slider called `label`.
 fn number(d: &Driver, label: &str) -> f64 {
     let node = d.node(label);

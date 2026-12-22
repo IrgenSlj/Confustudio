@@ -520,6 +520,7 @@ impl App {
             asks.strip.clear();
             asks.zones.clear();
             asks.keys = false;
+            asks.watch = None;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
                 ui.ctx()
@@ -594,6 +595,7 @@ impl App {
             self.ctx.request_repaint();
         }
         self.sync();
+        self.link.watch(asks.watch, &mut self.out);
         // A resting finger still holds its gesture: frames keep coming
         // while one is down, so its lease never runs out under it.
         let wait = (output.viewport_output.values())

@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (1024 now)       |
+//! | 0      | `u16` length of the status in bytes (1092 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -41,6 +41,10 @@
 //! | 764    | `u16` gains reported, at most [`GAINS`]; `u16` zero  |
 //! | 768    | [`GAINS`] × `u16` slot, `u16` zero, `f32` gain: what |
 //! |        | turns the sound down now, and to what; the rest 0    |
+//! | 1024   | `u16` slot of the module watched; `u16` its bands,   |
+//! |        | [`SPECTRUM_BANDS`], or 0 when none is                |
+//! | 1028   | [`SPECTRUM_BANDS`] × `u8` how loud it is now, from   |
+//! |        | 20 Hz to 20 kHz, in half decibels over [`FLOOR_DB`]  |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -54,11 +58,13 @@
 //!
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
+use confu_dsp::display::{FLOOR_DB, SPECTRUM_BANDS};
+
 use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = GAINS_AT + GAINS * GAIN_LEN;
+pub const LEN: usize = BANDS_AT + 4 + SPECTRUM_BANDS;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -94,6 +100,9 @@ const LEVEL_LEN: usize = 8;
 const GAIN_COUNT_AT: usize = LEVELS_AT + LEVELS * LEVEL_LEN;
 const GAINS_AT: usize = GAIN_COUNT_AT + 4;
 const GAIN_LEN: usize = 8;
+
+/// Where the watched module's bands are, its slot and their count first.
+const BANDS_AT: usize = GAINS_AT + GAINS * GAIN_LEN;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -230,6 +239,30 @@ impl Gains {
     }
 }
 
+/// How loud the watched module is, band by band.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bands {
+    /// Its slot.
+    pub slot: u16,
+    /// Half decibels over [`FLOOR_DB`].
+    levels: [u8; SPECTRUM_BANDS],
+}
+
+impl Bands {
+    /// The bands of the module in `slot`, from decibels.
+    #[must_use]
+    pub fn new(slot: u16, db: &[f32; SPECTRUM_BANDS]) -> Self {
+        // A cast to a byte stops at its ends.
+        let levels = db.map(|db| ((db - FLOOR_DB) * 2.0 + 0.5) as u8);
+        Self { slot, levels }
+    }
+
+    /// Each band in decibels, the lowest first.
+    pub fn db(&self) -> impl Iterator<Item = f32> + '_ {
+        (self.levels.iter()).map(|&level| FLOOR_DB + f32::from(level) / 2.0)
+    }
+}
+
 /// One report from the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
@@ -268,6 +301,8 @@ pub struct Status {
     pub levels: Levels,
     /// What turns the sound down now.
     pub gains: Gains,
+    /// The spectrum of the module the page watches.
+    pub bands: Option<Bands>,
 }
 
 impl Status {
@@ -333,6 +368,11 @@ impl Status {
             put(to, &at.slot.to_le_bytes());
             put(to + 4, &at.gain.to_le_bytes());
         }
+        if let Some(bands) = &self.bands {
+            put(BANDS_AT, &bands.slot.to_le_bytes());
+            put(BANDS_AT + 2, &(SPECTRUM_BANDS as u16).to_le_bytes());
+            put(BANDS_AT + 4, &bands.levels);
+        }
         b
     }
 
@@ -379,6 +419,10 @@ impl Status {
                 gain: f32_at(at + 4),
             });
         }
+        let bands = (b[BANDS_AT + 2] != 0).then(|| Bands {
+            slot: u16::from_le_bytes([b[BANDS_AT], b[BANDS_AT + 1]]),
+            levels: core::array::from_fn(|i| b[BANDS_AT + 4 + i]),
+        });
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -404,6 +448,7 @@ impl Status {
             clips: b[COUNT_AT + 2],
             levels,
             gains,
+            bands,
         })
     }
 }
@@ -439,6 +484,11 @@ mod tests {
             clips: 2,
             levels: levels(&[(5, 3, 0, 0.5), (7, 1, 255, 1.5)]),
             gains: gains(&[(4, 0.5), (0x0102, 0.25)]),
+            // Under the floor, on it, and up by 1.5 dB a band.
+            bands: Some(Bands::new(
+                0x0304,
+                &core::array::from_fn(|i| i as f32 * 1.5 - 97.5),
+            )),
         }
     }
 

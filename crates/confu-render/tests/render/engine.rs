@@ -4,6 +4,8 @@
 use confu_engine::{Engine, Patch};
 use confu_render::render_engine;
 
+use crate::support::heap_calls_in;
+
 pub const SR: f32 = 48_000.0;
 const BEAT: &str = include_str!("../../../../examples/beat.json");
 
@@ -416,6 +418,36 @@ fn a_live_replacement_that_carries_every_module_is_seamless() {
             .position(|(a, b)| a.to_bits() != b.to_bits());
         assert_eq!(first_diff, None, "slots moved by {by}");
     }
+}
+
+/// Watching a module changes no sound and never touches the heap, and a
+/// live edit that moves the module moves the watch with it.
+#[test]
+fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
+    let patch = Patch::from_json(BEAT, &confu_modules::MODULES).unwrap();
+    let out = patch.output.as_ref().unwrap().slot;
+    let mut e = beat(128);
+    e.watch(Some(out));
+    assert_eq!(e.watching(), None, "its host made no room");
+    e.prepare_watch();
+    e.watch(Some(999));
+    assert_eq!(e.watching(), None, "no such module");
+    e.watch(Some(out));
+
+    let heard = render_sliced(&mut e, 9_600, 128);
+    assert_eq!(heard, render_sliced(&mut beat(128), 9_600, 128));
+    let mut bands = None;
+    assert_eq!(heap_calls_in(|| bands = e.bands()), 0);
+    let bands = bands.expect("bands");
+    assert_eq!(usize::from(bands.slot), out);
+    assert!(bands.db().any(|db| db > -40.0), "{bands:?}");
+
+    e.load(&relabelled(&patch, 3));
+    assert_eq!(e.watching(), Some(out + 3));
+    assert!(e.bands().unwrap().db().eq(bands.db()), "with all it heard");
+    e.load(&patch);
+    assert_eq!(e.watching(), None, "a fresh song starts unwatched");
+    assert!(e.bands().is_none());
 }
 
 #[test]
