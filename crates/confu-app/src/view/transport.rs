@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// One transport key: its icon and name, lit amber when `on`.
+/// One transport key: its icon and name, its colours swapped when `on`.
 struct Button<'a> {
     icon: &'a Icon,
     text: Text,
@@ -13,17 +13,17 @@ struct Button<'a> {
 /// A transport key's colours.
 #[derive(Clone, Copy, PartialEq)]
 enum Tone {
-    /// On the glass.
+    /// Dark with a light icon.
     Glass,
-    /// On the glass, its edge and icon red: recording armed.
-    Armed,
-    /// Red with a white icon, lit or not: the instrument key.
+    /// Its icon red while on: Record.
+    Record,
+    /// Red with a light icon, on or not: the instrument key.
     Red,
 }
 
-/// The transport keys down the screen's left: Play or Pause, lit while
-/// playing, Stop, Record, red while armed, and the instrument key.
-/// The transport keys. Returns the instrument key's id.
+/// The transport keys down the screen's left: Play or Pause, on while
+/// playing, Stop, Record, on while armed, and the instrument key.
+/// Returns the instrument key's id.
 pub(super) fn transport(
     ui: &mut Ui,
     chassis: &Chassis,
@@ -46,7 +46,6 @@ pub(super) fn transport(
         on,
         tone,
     };
-    let record = if armed { Tone::Armed } else { Tone::Glass };
     let keys: [_; KEYS] = [
         (
             key(icon, text, playing, Tone::Glass),
@@ -57,7 +56,7 @@ pub(super) fn transport(
             Some(Input::Stop),
         ),
         (
-            key(&icons.record, Text::Record, false, record),
+            key(&icons.record, Text::Record, armed, Tone::Record),
             Some(Input::Arm(!armed)),
         ),
         (
@@ -90,8 +89,8 @@ pub(super) fn transport(
     instrument
 }
 
-/// A transport key: an icon on the glass, amber while held or on, or in
-/// its [`Tone`].
+/// A transport key: a dark tile with a light icon, the two swapped while
+/// held or on, in its [`Tone`].
 fn transport_key(
     ui: &mut Ui,
     rect: Rect,
@@ -133,25 +132,31 @@ fn transport_key(
         _ => CornerRadius::same(rest),
     };
     let lit = on || r.is_pointer_button_down_on();
-    let (face, edge) = match (tone, lit) {
-        (Tone::Red, _) => (KEY_RED, KEY_RED_EDGE),
-        (_, true) => (KEY_LIT, c.led),
-        (Tone::Armed, false) => (KEY_FACE, c.led_red),
-        (Tone::Glass, false) => (KEY_FACE, KEY_EDGE),
-    };
-    let ink = match tone {
-        Tone::Glass => c.grey_200,
-        Tone::Armed => c.led_red,
-        Tone::Red => KEY_RED_INK,
+    let (face, foot, edge, ink) = match (tone, lit) {
+        (Tone::Red, _) => {
+            let red = c.screen_key_fixed;
+            (red, red, c.red_tile_line, c.milk_50)
+        }
+        (_, false) => {
+            let line = c.screen_tile_line;
+            (c.screen_tile, c.screen_tile_shade, line, c.screen_icon)
+        }
+        (tone, true) => {
+            let on = c.screen_key_on;
+            let ink = if tone == Tone::Record {
+                c.screen_key_rec
+            } else {
+                c.screen_key_on_ink
+            };
+            (on, on, on, ink)
+        }
     };
     let painter = ui.painter();
-    painter.rect(
-        rect,
-        corners,
-        colour(face),
-        Stroke::new(1.0, colour(edge)),
-        StrokeKind::Inside,
-    );
+    let round = colour(face).lerp_to_gamma(colour(foot), 0.5);
+    painter.rect_filled(rect, corners, round);
+    shaded(painter, rect.shrink2(vec2(1.0, f32::from(end))), face, foot);
+    let line = Stroke::new(1.0, colour(edge));
+    painter.rect_stroke(rect, corners, line, StrokeKind::Inside);
     let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
     let view = icon.view;
     let size = vec2(tall * view.width() / view.height(), tall);
@@ -165,4 +170,16 @@ fn transport_key(
         painter.rect_stroke(rect.expand(3.0), corners, ring, StrokeKind::Outside);
     }
     r
+}
+
+/// Fills `rect` from `top` down to `foot`.
+fn shaded(painter: &egui::Painter, rect: Rect, top: Rgba, foot: Rgba) {
+    let mut mesh = egui::Mesh::default();
+    for (y, shade) in [(rect.top(), top), (rect.bottom(), foot)] {
+        mesh.colored_vertex(egui::pos2(rect.left(), y), colour(shade));
+        mesh.colored_vertex(egui::pos2(rect.right(), y), colour(shade));
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    painter.add(mesh);
 }

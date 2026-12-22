@@ -1,6 +1,7 @@
 //! The function keys beside the pads (S1): a column of dark keys in the
 //! ribbed tray, its rows level with the pads'. From the top: the bar
-//! before and after, or in Chromatic an octave up and down; Hold and
+//! before and after, sideways like time, or in Chromatic an octave up and
+//! down; Hold and
 //! Chords; Chromatic across a whole row; Accent and Vel 90. A key that
 //! stays on lights its LED and glows in the track's colour. Chords turns
 //! too: a push and a drag picks the chord it names under its label.
@@ -54,6 +55,7 @@ const IDLE: f32 = 0.45;
 /// What a key shows beside or over its label.
 #[derive(Clone, Copy, PartialEq)]
 enum Mark {
+    None,
     Up,
     Down,
     Led,
@@ -112,11 +114,19 @@ pub fn show(
     } else {
         (bar > 0, bar + 1 < bars)
     };
-    let arrow = if keys { "OCT" } else { "BAR" };
-    let (up_text, down_text) = if keys {
-        (Text::OctaveUp, Text::OctaveDown)
+    let [
+        (up_text, up_face, up_mark),
+        (down_text, down_face, down_mark),
+    ] = if keys {
+        [
+            (Text::OctaveUp, "OCT", Mark::Up),
+            (Text::OctaveDown, "OCT", Mark::Down),
+        ]
     } else {
-        (Text::PreviousBar, Text::NextBar)
+        [
+            (Text::PreviousBar, "\u{2039} BAR", Mark::None),
+            (Text::NextBar, "BAR \u{203a}", Mark::None),
+        ]
     };
     let velocity = |v| Some(modes.velocity == Some(v));
     let key = |function, text, face, mark, on, enabled| Key {
@@ -133,10 +143,13 @@ pub fn show(
     let [hold_at, chords_at] = halves(second);
     let [accent_at, fixed_at] = halves(fourth);
     let column = [
-        (up_at, key(Function::Up, up_text, arrow, Mark::Up, None, up)),
+        (
+            up_at,
+            key(Function::Up, up_text, up_face, up_mark, None, up),
+        ),
         (
             down_at,
-            key(Function::Down, down_text, arrow, Mark::Down, None, down),
+            key(Function::Down, down_text, down_face, down_mark, None, down),
         ),
         (
             hold_at,
@@ -411,18 +424,20 @@ fn legend(
     let galley = painter.layout_job(job);
     // The spacing after the last letter does not count.
     let label = galley.size() - vec2(TRACKING * size, 0.0);
+    let beside = if key.mark == Mark::None { 0.0 } else { BESIDE };
     let mark = match (key.mark, half) {
+        (Mark::None, _) => Vec2::ZERO,
         (Mark::Up | Mark::Down, _) => ARROW,
         (Mark::Led, true) => HALF_LED,
         (Mark::Led, false) => LED,
         (Mark::Pair, _) => HALF_LED + vec2(LED_PAIR, 0.0),
     };
     let (mark_at, label_at) = if half {
-        let width = mark.x + BESIDE + label.x;
+        let width = mark.x + beside + label.x;
         let left = rect.center().x - width / 2.0;
         (
             Rect::from_center_size(pos2(left + mark.x / 2.0, rect.center().y), mark),
-            pos2(left + mark.x + BESIDE, rect.center().y - label.y / 2.0),
+            pos2(left + mark.x + beside, rect.center().y - label.y / 2.0),
         )
     } else {
         let height = mark.y + STACK + label.y;
@@ -433,6 +448,7 @@ fn legend(
         )
     };
     match key.mark {
+        Mark::None => {}
         Mark::Up | Mark::Down => {
             let (tip, base) = if key.mark == Mark::Up {
                 (mark_at.center_top(), mark_at.bottom())

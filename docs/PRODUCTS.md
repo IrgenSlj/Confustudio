@@ -67,25 +67,24 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 
 - **The wordmark.** CONFUstudio is the logo on every device. A tap
   switches the look; a hold switches full screen.
-- **The bench.** It opens on GB-1. The bar above the device is a tape on
-  the background: square-cornered tabs with no gap, as tall as the side
-  tabs are wide, black and red when chosen: one for each deck, one for
-  MX-1, and a **+** a third as wide at the end. They carry the names
-  people use, never the codes: GROOVER, PLAYER and MIXER. Two or more of
-  a kind are told apart in order, GROOVER A and B, PLAYER 1 and 2. A tab
-  puts its product in view; a deck's **×** asks *Confirm delete* and
-  takes it away on a second press; **+** offers a GB-1 or a PL-1. The
-  tape keeps its size on every product and rests centred on it, past
-  both sides of a narrower mixer. The dotted grip at its left end drags
-  it sideways; it is centred again when the console changes. What is in
-  view is view state, never song data.
-- **The left edge.** Two square black keys are sunk in at the device's
-  left, as wide as the side tabs. With two or more of a kind in the set,
-  one beside the screen, as tall, names the next: SWITCH TO GROOVER B,
-  SWITCH TO PLAYER 1. Its foot is a small part of its own: it shows the
-  two side by side, and pressed again the one in hand. A whole setup
-  shows no such key. On GB-1 the other, beside the track keys, is SELECT
-  or PLAY.
+- **The bench.** It opens on GB-1. The bar above the device is a row of
+  paper tapes on the background, centred on the console: one for each
+  kind in the set, then a **+**. They carry the names people use, never
+  the codes: GROOVER, PLAYER and MIXER. Two or more of a kind are told
+  apart in order, GROOVER A and B, PLAYER 1 and 2, and their tape names
+  the one on show, or the last that was. A press puts it in view, and the
+  band beside the grip turns red. A deck's **×** asks *DELETE?* and takes
+  it away on a second press; **+** offers a GB-1 or a PL-1. The dotted
+  grip moves a tape past the others; the mixer's channels stay as they
+  are. What is in view is view state, never song data.
+- **The left edge.** Two plates stand out past the device's left, a black
+  key in each. With two or more of a kind in the set, the one beside the
+  screen, as tall, reads the kind and its letters or numbers upward, the
+  one on show lit; a press brings up the next. A small square key at its
+  top shows two side by side, under one tape that names both, GROOVER
+  A + B; then one key, MINIMIZE, goes back to the one that was on show. A
+  whole setup shows no such key. On GB-1 the other, beside the track
+  keys, is SELECT / PLAY, the one that is on lit.
 - **Views.** One key beside ZOOM IN and FIT switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.

@@ -102,8 +102,10 @@
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
-  --rec-armed: var(--pal-ink);
-  --rec-armed-line: var(--pal-led-red);
+  --screen-key-on: var(--pal-linen);
+  --screen-key-on-ink: var(--pal-ink);
+  --screen-key-rec: var(--pal-red);
+  --screen-key-fixed: var(--pal-red);
   --red-tile-line: var(--pal-salmon);
   --key-strip: var(--pal-chalk);
   --key-strip-side: var(--pal-console);
@@ -299,8 +301,10 @@
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
-  --rec-armed: var(--pal-ink);
-  --rec-armed-line: var(--pal-led-red);
+  --screen-key-on: var(--pal-linen);
+  --screen-key-on-ink: var(--pal-ink);
+  --screen-key-rec: var(--pal-red);
+  --screen-key-fixed: var(--pal-red);
   --red-tile-line: var(--pal-salmon);
   --key-strip: var(--pal-stage-socket);
   --key-strip-side: var(--pal-stage-plate);

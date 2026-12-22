@@ -323,9 +323,8 @@ drawn from the design hand-off by the board painter in
 - The faces cost nothing until shown: the web build serves their files
   under `boards/`, the page fetches them when idle and hands each in
   through `ui_board`; native builds include them.
-- The set's bar above the device (`product::bar`) is a tape of tabs
-  on the background, as tall as the side tabs are wide, centred on the
-  device until its grip moves it: it chooses what the bench
+- The set's bar above the device (`product::bar`) is a row of paper
+  tapes, one a kind, centred on the device: it chooses what the bench
   shows (view state, never song data), adds decks and takes them away
   after asking. The device and its tabs rest centred with 8 pixels of
   bench around them. The modules, the rack, the set clock and the loop

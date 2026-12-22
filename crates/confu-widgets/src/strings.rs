@@ -483,6 +483,7 @@ strings! {
     ToneKey: "EQ";
     SendKey: "Send";
     DeleteAsked: "Delete {}?";
+    DeleteThis: "DELETE?";
     ResetAsked: "Reset the mix?";
     ResetWarning: "Faders, EQ, sends and pedal settings go back to neutral; the music keeps playing";
     ReturnWarning: "Return {} and its pedal go; every send to it stops";
@@ -823,8 +824,9 @@ strings! {
     SetupView: "Setup", "Switch to one console.";
     ShowConsole: "Show {}";
     SwitchTo: "Switch to {}";
-    ShowPair: "Show both consoles", "Two of a kind side by side. Press again for one.";
-    DragTabs: "Drag the tabs", "Drag it left or right.";
+    ShowPair: "Show both consoles", "Two of a kind side by side.";
+    Minimize: "Minimize", "Back to one console.";
+    MoveTape: "Move {}", "Drag it left or right.";
     ZoomIn: "Zoom in", "Move in on the device. Drag a plain area to look around.";
     ZoomOut: "Zoom out";
     Fit: "Fit", "Show the whole device.";

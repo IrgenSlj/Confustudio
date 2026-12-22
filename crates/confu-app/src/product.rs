@@ -1,8 +1,8 @@
 //! The products on the bench: GB-1, the groovebox; PL-1, the player;
 //! MX-1, the mixer with one to four channels, narrower for each one fewer.
 //! A set holds them: GB-1s and PL-1s as decks, each on a channel of MX-1.
-//! The bar's tabs on the device's top edge put one on the bench, and add
-//! and take away decks.
+//! The bar's tapes above the device, one a kind, put one on the bench, and
+//! add and take away decks.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -69,6 +69,28 @@ impl Product {
     }
 }
 
+/// A kind of console, a tape on the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// GB-1s.
+    Groover,
+    /// PL-1s.
+    Player,
+    /// MX-1.
+    Mixer,
+}
+
+impl Kind {
+    /// What `product` is one of.
+    pub fn of(product: Product) -> Self {
+        match product {
+            Product::Gb1 => Self::Groover,
+            Product::Pl1 => Self::Player,
+            Product::Mx1(_) => Self::Mixer,
+        }
+    }
+}
+
 /// The most decks a set holds: one for each of the mixer's channels.
 pub const DECKS: u8 = CHANNELS;
 
@@ -91,6 +113,11 @@ pub struct Set {
     len: u8,
     /// The device on the bench: a deck's place, or `len` for the mixer.
     on: u8,
+    /// The kinds in the order of their tapes, which the channels never
+    /// follow.
+    tapes: [Kind; 3],
+    /// The deck last on the bench of each kind of deck, by its id.
+    last: [u8; 2],
 }
 
 /// A change to the set, from its bar.
@@ -102,6 +129,8 @@ pub enum Change {
     Add(Product),
     /// Take away the deck at this place, while another stays.
     Remove(u8),
+    /// Move this kind's tape to this place among those on the bar.
+    Tape(Kind, u8),
 }
 
 impl Default for Set {
@@ -113,6 +142,8 @@ impl Default for Set {
             decks: [deck(Product::Gb1, 0), deck(Product::Pl1, 1), free, free],
             len: 2,
             on: 0,
+            tapes: [Kind::Groover, Kind::Player, Kind::Mixer],
+            last: [0, 1],
         }
     }
 }
@@ -152,6 +183,34 @@ impl Set {
         }
     }
 
+    /// The tapes on the bar in order: each kind the set has, and the tab
+    /// its tape brings up, the one on the bench or the last that was.
+    pub(crate) fn tapes(&self) -> Vec<(Kind, u8)> {
+        let tab = |kind| {
+            if kind == Kind::Mixer {
+                return Some(self.len);
+            }
+            let of = |&at: &u8| Kind::of(self.decks[usize::from(at)].product) == kind;
+            let last = |&at: &u8| self.last[kind as usize] == self.decks[usize::from(at)].id;
+            let mut decks = (0..self.len).filter(of);
+            let first = decks.clone().next();
+            (Some(self.on).filter(|on| *on < self.len && of(on)))
+                .or_else(|| decks.find(last))
+                .or(first)
+        };
+        (self.tapes.iter())
+            .filter_map(|&kind| Some((kind, tab(kind)?)))
+            .collect()
+    }
+
+    /// What the tape of the kind on the bench says while two of it show:
+    /// GROOVER A + B.
+    pub(crate) fn pair_name(&self) -> Option<String> {
+        let [first, second] = self.pair()?.map(|at| self.name_at(at as u8));
+        let (_, second) = second.rsplit_once(' ')?;
+        Some(format!("{first} + {second}"))
+    }
+
     /// The decks of the kind on the bench, in the bar's order, and where
     /// among them the one on it is, if there are two or more.
     fn alike(&self) -> Option<(Vec<usize>, usize)> {
@@ -161,6 +220,15 @@ impl Set {
         alike.retain(|&at| self.decks[at].product == kind);
         let at = alike.iter().position(|&at| at == on)?;
         (alike.len() > 1).then_some((alike, at))
+    }
+
+    /// The decks of the kind on the bench, their places and names: none for
+    /// the mixer.
+    pub(crate) fn alike_names(&self) -> Vec<(u8, String)> {
+        let decks = self.alike().map(|(decks, _)| decks).unwrap_or_default();
+        (decks.into_iter())
+            .map(|at| (at as u8, self.name_at(at as u8)))
+            .collect()
     }
 
     /// The next deck of the same kind as the one on the bench, after the
@@ -236,7 +304,24 @@ impl Set {
                     self.on = self.on.saturating_sub(1).min(self.len);
                 }
             }
+            Change::Tape(kind, to) => {
+                let shown = self.tapes();
+                let from = self.tapes.iter().position(|&k| k == kind);
+                // Past the kinds the set has none of.
+                let to = (shown.get(usize::from(to)))
+                    .and_then(|(at, _)| self.tapes.iter().position(|k| k == at));
+                if let (Some(from), Some(to)) = (from, to) {
+                    if from < to {
+                        self.tapes[from..=to].rotate_left(1);
+                    } else {
+                        self.tapes[to..=from].rotate_right(1);
+                    }
+                }
+            }
             _ => {}
+        }
+        if let Some(&Deck { product, id }) = self.decks().get(usize::from(self.on)) {
+            self.last[Kind::of(product) as usize] = id;
         }
         *self != before
     }

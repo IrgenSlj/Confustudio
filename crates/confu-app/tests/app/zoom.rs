@@ -163,48 +163,46 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     );
 }
 
-/// The tabs are one tape on the background: centred on the console, whole
-/// over a mixer narrower than it, and moved by its grip alone.
+/// The bar is a tape a kind: a row centred on the console, whole over a
+/// mixer narrower than it. A tape's grip takes it past the others, with
+/// a finger or an arrow, and a console still shows from its new place.
 #[test]
-fn the_tape_of_tabs_centres_on_the_console_and_its_grip_moves_it() {
+fn the_tapes_centre_on_the_console_and_their_grips_reorder_them() {
     let mut d = Driver::new();
     d.frame(Vec::new());
-    let grip = Text::DragTabs.name();
     let middle = d.window.x / 2.0;
-    // The grip and the plus are the tape's ends, and as wide.
-    let centre = |d: &Driver| (d.centre(grip).x + d.centre("Add a deck").x) / 2.0;
-    assert!((centre(&d) - middle).abs() < 1.0);
-    // One deck left: the mixer has one channel.
-    d.tap("Remove PLAYER");
-    d.frame(Vec::new());
-    d.idle(400.0);
-    d.tap("Confirm delete: PLAYER");
-    d.frame(Vec::new());
+    let grip = |name: &str| Text::MoveTape.with(name);
+    // The first grip and the plus stand as far in from the row's ends.
+    let centre = |d: &Driver, first: &str| {
+        (d.centre(&grip(first)).x + d.centre("Add a deck").x) / 2.0 - middle
+    };
+    let off = centre(&d, "GROOVER");
+    assert!(off.abs() < 8.0, "{off}");
     d.tap("MIXER");
     d.frame(Vec::new());
-    d.frame(Vec::new());
     assert!(d.on("MIXER"), "the mixer is on the bench");
-    assert!((centre(&d) - middle).abs() < 1.0, "centred on the mixer");
-    let rest = d.centre("MIXER").x;
-    for by in [-60.0, 90.0] {
-        let before = d.centre("MIXER").x;
-        d.drag(grip, by);
-        d.frame(Vec::new());
-        let moved = d.centre("MIXER").x - before;
-        assert!((moved - by).abs() < 1.0, "the tape follows: {moved}");
-    }
-    // It stops at the window's edge, with its grip in reach.
-    d.drag(grip, -4000.0);
+    assert!((centre(&d, "GROOVER") - off).abs() < 1.0, "on the mixer");
+    let order = |d: &Driver| {
+        let mut at = ["GROOVER", "PLAYER", "MIXER"].map(|name| (d.centre(name).x as i32, name));
+        at.sort_unstable();
+        at.map(|(_, name)| name)
+    };
+    let past = d.centre("GROOVER").x - d.centre("MIXER").x - 20.0;
+    d.drag(&grip("MIXER"), past);
     d.frame(Vec::new());
-    assert!(d.centre(grip).x > 0.0);
-    // A tab still picks its console, and the tape is centred on that.
+    assert_eq!(order(&d), ["MIXER", "GROOVER", "PLAYER"]);
+    d.focus_on(&grip("GROOVER"));
+    d.key("ArrowRight", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(order(&d), ["MIXER", "PLAYER", "GROOVER"]);
+    // A short pull puts it back, and it brings up no console.
+    d.drag(&grip("PLAYER"), 12.0);
+    d.frame(Vec::new());
+    assert_eq!(order(&d), ["MIXER", "PLAYER", "GROOVER"]);
+    assert!(d.on("MIXER") && !d.on("PLAYER"));
     d.tap("GROOVER");
     d.frame(Vec::new());
     assert!(d.on("GROOVER"));
-    d.tap("MIXER");
-    d.frame(Vec::new());
-    d.frame(Vec::new());
-    assert!((d.centre("MIXER").x - rest).abs() < 1.0, "centred again");
 }
 
 /// With two of a kind, a button beside the screen goes from one to the
@@ -517,14 +515,15 @@ fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
     assert!(d.centre(Text::Play.name()).x < play_on_third.x);
     d.tap(Text::Play.name());
     assert!(d.playing());
-    d.tap("GROOVER B");
+    d.tap("Show GROOVER B");
     d.frame(Vec::new());
     assert_eq!(d.centre(Text::Pause.name()), play_on_third);
     assert!(d.playing());
 }
 
-/// The small part of the switch key shows two of a kind side by side,
-/// both live, and pressed again the one in hand.
+/// The square key over the switch key shows two of a kind side by side,
+/// both live, under one tape that names them; the one key in their place
+/// goes back to the one that was on show.
 #[test]
 fn the_switch_key_expands_to_two_consoles_and_back() {
     let mut d = Driver::sized(vec2(1400.0, 900.0));
@@ -533,45 +532,39 @@ fn the_switch_key_expands_to_two_consoles_and_back() {
     d.frame(Vec::new());
     d.tap("+ PLAYER");
     d.frame(Vec::new());
-    let pair = Text::ShowPair.name();
+    let (pair, back) = (Text::ShowPair.name(), Text::Minimize.name());
     let jogs = |d: &Driver| {
         (d.nodes.iter())
             .filter(|(_, n)| d.name(n).as_deref() == Some("Jog weight"))
             .count()
     };
     let (one, single) = (d.scale(), jogs(&d));
-    assert_eq!((single, d.on(pair)), (1, false));
+    assert!(single == 1 && !d.shows(back) && d.on("PLAYER 2"));
     d.tap(pair);
     d.frame(Vec::new());
-    assert_eq!((jogs(&d), d.on(pair)), (2, true), "both players");
+    assert_eq!(jogs(&d), 2, "both players");
+    assert!(d.on("PLAYER 1 + 2") && !d.shows(pair) && !d.shows("Switch to PLAYER 1"));
     assert!(!d.shows("Channel 1 fader") && d.scale() < one);
     assert!(d.shows("Console"), "one kind of console still");
-    // The other comes in hand without a move, and stays when it folds.
-    let was = d.scale();
-    d.tap("Switch to PLAYER 1");
-    d.frame(Vec::new());
-    assert!(d.on("PLAYER 1") && jogs(&d) == 2 && d.scale() == was);
-    d.tap(pair);
+    d.tap(back);
     d.frame(Vec::new());
     assert_eq!((jogs(&d), d.scale()), (1, one));
-    assert!(d.on("PLAYER 1"));
+    assert!(d.on("PLAYER 2") && d.shows(pair));
     // A console with no other of its kind shows alone, and so does the
     // last of a kind.
-    for leave in ["GROOVER", "Remove PLAYER 2"] {
-        d.tap("PLAYER 1");
-        d.frame(Vec::new());
-        d.tap(pair);
-        d.frame(Vec::new());
-        d.tap(leave);
-        d.frame(Vec::new());
-        if leave != "GROOVER" {
-            d.idle(400.0);
-            d.tap("Confirm delete: PLAYER 2");
-            d.frame(Vec::new());
-        }
-        assert_eq!(d.scale(), one, "{leave}");
-    }
-    assert!(!d.shows(pair));
+    d.tap(pair);
+    d.frame(Vec::new());
+    d.tap("GROOVER");
+    d.frame(Vec::new());
+    assert_eq!(d.scale(), one);
+    d.tap("PLAYER 2");
+    d.frame(Vec::new());
+    d.tap("Remove PLAYER 2");
+    d.frame(Vec::new());
+    d.idle(400.0);
+    d.tap("Confirm delete: PLAYER 2");
+    d.frame(Vec::new());
+    assert!(d.scale() == one && !d.shows(pair));
 }
 
 /// From two groovers straight to two players, which stand closer: the
@@ -586,15 +579,17 @@ fn one_pair_after_another_fits_the_bench() {
         d.tap(kind);
         d.frame(Vec::new());
     }
-    let pair = Text::ShowPair.name();
-    d.tap(pair);
+    d.tap(Text::ShowPair.name());
     d.frame(Vec::new());
     let players = d.scale();
-    d.tap("GROOVER A");
+    d.tap("GROOVER B");
     d.frame(Vec::new());
-    assert!(d.on(pair) && d.scale() < players, "the groovers are wider");
-    d.tap("PLAYER 1");
+    assert!(
+        d.on("GROOVER A + B") && d.scale() < players,
+        "the groovers are wider"
+    );
+    d.tap("PLAYER 2");
     d.frame(Vec::new());
-    assert!(d.on(pair));
+    assert!(d.on("PLAYER 1 + 2"));
     assert_eq!(d.scale(), players);
 }

@@ -4,10 +4,11 @@
 //! view comes, then the FX key, F over X on red, which opens
 //! the effects rack. Each tab is hatched in fine relief lines; the one
 //! whose view shows is dark with an accent line down its inner edge. Past
-//! the left edge two square keys are sunk in: the next deck of the same
-//! kind beside the screen, and select or play beside the track keys.
+//! the left edge two plates carry black keys in a well: the next deck of
+//! the same kind beside the screen, and select or play beside the track
+//! keys.
 
-use core::f32::consts::FRAC_PI_2;
+use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use confu_widgets::paint;
 use confu_widgets::print::Hatched;
@@ -15,13 +16,16 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::epaint::{CornerRadius, StrokeKind, TextShape};
-use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, vec2};
+use egui::{
+    Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
+};
 
 use crate::app::Action;
-use crate::chassis::{Chassis, SIDE, SIDE_WIDTH};
+use crate::chassis::{Chassis, SIDE};
 use crate::mode::Area;
 use crate::panel::Panels;
-use crate::product::Change;
+use crate::product::{Change, Set};
 use crate::stage::Shows;
 use crate::view::{pressed, tip};
 
@@ -53,6 +57,23 @@ const LINE: f32 = 2.5;
 /// The FX key's white letters, a line of this many letters apart.
 const LETTER: f32 = 23.0;
 const LEADING: f32 = 0.9;
+/// The plates on the left: how wide, how far in their well is, and the
+/// keys in it, a square one and a gap above the long one.
+const PLATE: f32 = 34.5;
+const WELL: f32 = 4.0;
+const KEY_INSET: Vec2 = vec2(1.75, 1.75);
+const EXPAND_GAP: f32 = 0.5;
+/// Their legends' sizes, and the gaps before the first deck and the next.
+const NAMES: f32 = 16.0;
+const NAMES_GAP: [f32; 2] = [18.5, 14.0];
+const MODES: f32 = 9.0;
+const MODES_GAP: f32 = 7.0;
+/// How strong the kind's name is, and a word that is off; a lit one's glow
+/// and how far it spreads.
+const KIND: f32 = 0.5;
+const OFF: f32 = 0.2;
+const GLOW: f32 = 0.09;
+const GLOW_WIDE: f32 = 2.0;
 
 /// Draws the side tabs; a tab pressed brings up its view, the FX key
 /// opens or shuts the rack. Returns the FX key's id.
@@ -81,8 +102,8 @@ pub fn show(
     r.id
 }
 
-/// The recessed key left of the track pads: whether a track key selects
-/// its track or plays it too.
+/// The key left of the track pads: whether a track key selects its track
+/// or plays it too, the one of the two that is on lit.
 pub fn track_pads(
     ui: &Ui,
     chassis: &Chassis,
@@ -90,92 +111,156 @@ pub fn track_pads(
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
+    let c = &tokens.colours;
     let name = Text::PlayTrackPads;
-    let title = if play { "PLAY" } else { "SELECT" };
-    let at = left_of(chassis, chassis.strip);
-    let r = recessed(ui, ("track pads", at), title, play, tokens);
+    let well = plate(ui.painter(), chassis, chassis.strip, tokens);
+    let r = key(ui, ("track pads", well), well, tokens);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, play, name.name()));
+    let words = [
+        ("SELECT", (!play).then_some(c.milk_50), 0.0),
+        ("PLAY", play.then_some(c.green_led), MODES_GAP),
+    ];
+    upward(ui.painter(), inner(well), &words, MODES, tokens);
     if pressed(ui, &r) {
         actions.push(Action::TrackPadMode);
     }
 }
 
-/// The recessed key left of the screen, as tall: it brings up the deck in
-/// tab `to`, the next of the same kind, called `name`. Its foot is a part
-/// of its own, which shows two of the kind side by side, a `pair`, and
-/// then one again.
+/// The keys left of the screen, as tall, for the decks of the kind on the
+/// bench: the long one brings up the next, the one on show lit in its
+/// legend, and the square one above it shows two side by side. Over a
+/// `pair` one key in their place goes back to one.
 pub fn switch(
     ui: &Ui,
     chassis: &Chassis,
-    (to, name): (u8, &str),
+    set: &Set,
     pair: bool,
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
-    let says = Text::SwitchTo.with(name);
-    let at = left_of(chassis, chassis.screen);
-    let (at, foot) = at.split_top_bottom_at_y(at.bottom() - tokens.sizes.touch_min);
-    let r = recessed(ui, ("switch", at), &says.to_uppercase(), false, tokens);
+    let Some(to) = set.next_of_kind() else {
+        return;
+    };
+    let c = &tokens.colours;
+    let well = plate(ui.painter(), chassis, chassis.screen, tokens);
+    if pair {
+        let r = key(ui, ("switch", well), well, tokens);
+        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::Minimize.name()));
+        let words = [("MINIMIZE", Some(c.milk_50), 0.0)];
+        upward(ui.painter(), inner(well), &words, NAMES, tokens);
+        if pressed(ui, &tip(r, Text::Minimize)) {
+            actions.push(Action::SwitchBench(Shows::Pair));
+        }
+        return;
+    }
+    let square = well.width();
+    let (top, long) = well.split_top_bottom_at_y(well.top() + square + EXPAND_GAP);
+    let top = top.with_max_y(top.bottom() - EXPAND_GAP);
+    let says = Text::SwitchTo.with(set.name_at(to));
+    let r = key(ui, ("switch", long), long, tokens);
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &says));
     if pressed(ui, &r) {
         actions.push(Action::Set(Change::Show(to)));
     }
-    let foot = foot.with_min_y(foot.top() + 1.0);
+    let names = set.alike_names();
+    let kind = names[0].1.split(' ').next().unwrap_or_default();
+    let mut words = vec![(kind, None, 0.0)];
+    for (at, name) in &names {
+        let letter = name.rsplit(' ').next().unwrap_or_default();
+        let gap = NAMES_GAP[usize::from(words.len() > 1)];
+        words.push((letter, (*at == set.on()).then_some(c.milk_50), gap));
+    }
+    upward(ui.painter(), inner(long), &words, NAMES, tokens);
     let name = Text::ShowPair;
-    let r = recessed(ui, ("pair", foot), "", pair, tokens);
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, pair, name.name()));
-    // What a press gives: two consoles, or one.
-    let ink = Stroke::new(1.5, colour(ink(tokens.colours.key_bar, tokens)));
-    let one = Rect::from_center_size(foot.center(), vec2(9.0, 13.0));
-    let shifts: &[f32] = if pair { &[0.0] } else { &[-6.5, 6.5] };
-    for &by in shifts {
-        let one = one.translate(vec2(by, 0.0));
-        ui.painter().rect_stroke(one, 1.0, ink, StrokeKind::Middle);
+    let r = key(ui, ("pair", top), top, tokens);
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name.name()));
+    let ink = Stroke::new(1.6, colour(c.milk_50).gamma_multiply(KIND));
+    for by in [-4.0, 4.0] {
+        let one = Rect::from_center_size(top.center() + vec2(by, 0.0), vec2(5.4, 11.8));
+        (ui.painter()).rect_stroke(one, 1.2, ink, StrokeKind::Middle);
     }
     if pressed(ui, &tip(r, name)) {
         actions.push(Action::SwitchBench(Shows::Pair));
     }
 }
 
-/// The place beside `band` against the device's left edge, as wide as a
-/// side tab.
-fn left_of(chassis: &Chassis, band: Rect) -> Rect {
+/// The plate in the body's colour out past the device's left edge beside
+/// `band`, as tall, and the well sunk in it: returns the well.
+fn plate(painter: &Painter, chassis: &Chassis, band: Rect, tokens: &Tokens) -> Rect {
+    let c = &tokens.colours;
     let right = chassis.device.left();
-    Rect::from_x_y_ranges(right - SIDE_WIDTH..=right, band.y_range())
+    let plate = Rect::from_x_y_ranges(right - PLATE..=right, band.y_range());
+    let left = |corner| CornerRadius {
+        nw: corner,
+        sw: corner,
+        ne: 0,
+        se: 0,
+    };
+    paint::rounded_box(painter, plate, left(9), c.body, &tokens.shadows.raise);
+    let mut well = plate.shrink(WELL);
+    well.max.x = plate.max.x - 1.5;
+    let round = CornerRadius::same(5);
+    paint::rounded_box(painter, well, round, c.grey_600, &tokens.shadows.well);
+    well
 }
 
-/// The square black key `id` sunk in at the device's left edge, its
-/// `title` down it, with the accent line down its inner edge while `lit`.
-fn recessed(
-    ui: &Ui,
-    (id, rect): (&str, Rect),
-    title: &str,
-    lit: bool,
-    tokens: &Tokens,
-) -> egui::Response {
+/// The key in the part of a well `well`.
+fn inner(well: Rect) -> Rect {
+    well.shrink2(KEY_INSET)
+}
+
+/// The black key `id` that fills the part of a well at `well`: takes a
+/// finger past the plate's outer edge for a thumb, never over the device.
+fn key(ui: &Ui, (id, at): (&str, Rect), well: Rect, tokens: &Tokens) -> egui::Response {
     let c = &tokens.colours;
-    // Past its outer edge for a thumb, never over the device.
-    let mut reach = rect;
-    reach.min.x = reach.min.x.min(rect.max.x - tokens.sizes.touch_min);
-    let id = egui::Id::unique(("left key", id));
-    let r = ui.interact(reach, id, Sense::click());
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        let square = CornerRadius::ZERO;
-        paint::rounded_box(painter, rect, square, c.key_bar, &tokens.shadows.well);
-        if lit {
-            let line = rect.with_min_x(rect.right() - LINE);
-            painter.rect_filled(line, 0, colour(c.accent));
-        }
-        down(
-            painter,
-            rect,
-            title.to_owned(),
-            colour(ink(c.key_bar, tokens)),
-        );
-        ring(ui, &r, (rect, square), tokens);
-    }
+    let mut reach = at.expand2(vec2(WELL, 0.0));
+    reach.min.x = reach.min.x.min(reach.max.x - tokens.sizes.touch_min);
+    let r = ui.interact(reach, egui::Id::unique(("left key", id)), Sense::click());
+    let (rect, round) = (inner(well), CornerRadius::same(4));
+    let down = r.is_pointer_button_down_on();
+    let face = if down { c.ink_950 } else { c.ink_900 };
+    paint::rounded_box(ui.painter(), rect, round, face, &crate::seq::PAD_SHADOW);
+    ring(ui, &r, (rect, round), tokens);
     r
+}
+
+/// `words` up the middle of `rect`, read from the foot: each in its light,
+/// glowing, or faint without one, `gap` points after the one before.
+fn upward(
+    painter: &Painter,
+    rect: Rect,
+    words: &[(&str, Option<Rgba>, f32)],
+    size: f32,
+    tokens: &Tokens,
+) {
+    let milk = colour(tokens.colours.milk_50);
+    let kind = words.len() > 2;
+    let laid: Vec<_> = (words.iter().enumerate())
+        .map(|(i, &(word, light, gap))| {
+            let faint = if kind && i == 0 { KIND } else { OFF };
+            let ink = light.map_or(milk.gamma_multiply(faint), colour);
+            let galley = painter.layout_job(name(word.to_owned(), size, ink));
+            (galley, ink, light.is_some(), gap)
+        })
+        .collect();
+    // The spacing after a word's last letter does not count.
+    let long = |galley: &egui::Galley| galley.size().x - TRACKING * size;
+    let length: f32 = laid.iter().map(|(g, .., gap)| long(g) + gap).sum();
+    let mut y = rect.center().y + length / 2.0;
+    for (galley, ink, lit, gap) in laid {
+        y -= gap;
+        let at = pos2(rect.center().x - galley.size().y / 2.0, y);
+        y -= long(&galley);
+        if lit {
+            let glow = ink.gamma_multiply(GLOW);
+            for turn in 0..8 {
+                let by = Vec2::angled(turn as f32 * FRAC_PI_4) * GLOW_WIDE;
+                let shape = TextShape::new(at + by, galley.clone(), glow);
+                painter.add(shape.with_override_text_color(glow).with_angle(-FRAC_PI_2));
+            }
+        }
+        painter.add(TextShape::new(at, galley, ink).with_angle(-FRAC_PI_2));
+    }
 }
 
 /// `title` down the middle of `rect`: a quarter turn clockwise about its

@@ -514,8 +514,10 @@ async function faceControls(page) {
   await pressed(false);
   await adjust(weight, 0.875);
   await value(weight, '88%');
-  await press(page, 'PLAYER 1');
+  await press(page, 'Switch to PLAYER 1');
   await value(weight, '25%');
+  await press(page, 'Switch to PLAYER 2');
+  await holds(page, 'Remove PLAYER 2', true, 'the tape names the second again');
   await press(page, 'Remove PLAYER 2');
   await holds(page, 'Confirm delete: PLAYER 2', true, 'the cross asks first');
   await press(page, 'Confirm delete: PLAYER 2');

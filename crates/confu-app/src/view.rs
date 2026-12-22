@@ -73,16 +73,8 @@ const GRILLE_CORNERS: CornerRadius = CornerRadius {
 const DEVICE_CORNER: u8 = 48;
 const SCREEN_CORNER: u8 = 8;
 
-/// The transport keys on the screen's glass, in both looks: a faint face
-/// and edge, amber while held or on, and the rule beside them.
-const KEY_FACE: Rgba = Rgba::hex(0xff_ff_ff_08);
-const KEY_EDGE: Rgba = Rgba::hex(0xd6_d1_c6_33);
-const KEY_LIT: Rgba = Rgba::hex(0xff_bc_63_24);
+/// The rule beside the screen's keys.
 const KEY_RULE: Rgba = Rgba::hex(0xff_ff_ff_24);
-/// The instrument key's red, and its lighter edge.
-const KEY_RED: Rgba = Rgba::hex(0xb5_27_29_ff);
-const KEY_RED_EDGE: Rgba = Rgba::hex(0xfe_8f_76_ff);
-const KEY_RED_INK: Rgba = Rgba::hex(0xff_ff_ff_ff);
 /// The keys' outer corners, at the column's ends, and the rest.
 const KEY_END: u8 = 6;
 const KEY_CORNER: u8 = 2;
@@ -368,11 +360,10 @@ pub fn show(
                 Some(setup) if setup.is_pair() => Some(setup.consoles()[0].rect(bench.room)),
                 Some(_) => None,
             };
-            if let (Some(device), Some(to)) = (place, bench.set.next_of_kind()) {
+            if let Some(device) = place {
                 let chassis = Chassis::of(device);
-                let to = (to, &*bench.set.name_at(to));
-                let pair = bench.setup.is_some();
-                crate::side::switch(ui, &chassis, to, pair, tokens, &mut asks.actions);
+                let (set, pair) = (&bench.set, bench.setup.is_some());
+                crate::side::switch(ui, &chassis, set, pair, tokens, &mut asks.actions);
             }
             middle.views.faces.end();
         });
@@ -383,7 +374,7 @@ pub fn show(
         tokens,
         at,
         &bench.set,
-        bench.setup.is_some(),
+        bench.setup.map(|setup| setup.is_pair()),
     ));
     bench_keys(ui, tokens, bench, asks);
 }
