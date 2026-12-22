@@ -119,16 +119,20 @@ impl Band {
 
 /// What `band` of the pedal `name` is called.
 fn called(name: &str, band: usize) -> String {
-    let kind = match KINDS[band] {
+    let label = match KINDS[band] {
         Kind::LowCut => Text::LowCutOf,
         Kind::LowShelf => Text::LowShelfOf,
         Kind::Bell => Text::BellOf,
         Kind::HighShelf => Text::HighShelfOf,
         Kind::HighCut => Text::HighCutOf,
-    };
+    }
+    .with(name);
+    if KINDS[band] != Kind::Bell {
+        return label;
+    }
     // Bells count from one.
     let bells = KINDS[..=band].iter().filter(|k| **k == Kind::Bell).count();
-    kind.with(name).replacen("{}", &bells.to_string(), 1)
+    format!("{label} {bells}")
 }
 
 /// Draws how loud `block` plays now as bars on `plot`, once the engine

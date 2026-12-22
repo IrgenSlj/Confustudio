@@ -10,6 +10,7 @@
 use confu_session::Session;
 use confu_song::BlockId;
 use confu_surface::Policy;
+use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
@@ -353,7 +354,8 @@ fn rail(
         );
         let font = FontId::new(size, FontFamily::Monospace);
         let text = bank.name.name().to_uppercase();
-        painter.text(face.center(), Align2::CENTER_CENTER, text, font, ink);
+        let text = paint::fitted(&painter, text, (font, ink), face.width() - 2.0 * MARGIN);
+        painter.galley(face.center() - text.size() / 2.0, text, ink);
         if r.has_focus() {
             let ring = Stroke::new(2.0, colour(c.led));
             painter.rect_stroke(face, TAB_ROUND, ring, StrokeKind::Inside);

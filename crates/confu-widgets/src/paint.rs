@@ -15,16 +15,35 @@
 //! The band trick wants an opaque fill and bands that do not overlap: at
 //! most one band layer from each edge, which the sheets keep (tested).
 
+use std::sync::Arc;
+
 use egui::emath::{Rot2, TSTransform};
 use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind, Vertex};
 use egui::layers::ShapeIdx;
 use egui::{
-    Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureId, TextureOptions, Ui,
-    Vec2, pos2, vec2,
+    Color32, ColorImage, FontId, Galley, Id, Painter, Pos2, Rect, TextureHandle, TextureId,
+    TextureOptions, Ui, Vec2, pos2, vec2,
 };
 
 use crate::style::colour;
 use crate::tokens::{Layer, Rgba, Tokens};
+
+/// `words` whole on one line, in smaller type where they are longer than
+/// `wide`: a name is read, never cut.
+pub fn fitted(
+    painter: &Painter,
+    words: String,
+    (font, ink): (FontId, Color32),
+    wide: f32,
+) -> Arc<Galley> {
+    let whole = painter.layout_no_wrap(words.clone(), font.clone(), ink);
+    if whole.size().x <= wide {
+        return whole;
+    }
+    // Glyphs land on whole pixels, so a line a little under the width.
+    let size = font.size * wide / whole.size().x * 0.97;
+    painter.layout_no_wrap(words, FontId::new(size, font.family), ink)
+}
 
 /// Paints what `draw` paints on `ui`'s layer, then moves and scales it
 /// all by `by`: shapes built once in a place of their own stand anywhere,

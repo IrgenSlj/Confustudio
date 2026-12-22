@@ -155,7 +155,7 @@ strings! {
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";
     NoEffects: "No effects yet";
-    NewerPedal: "Made with a newer version ({}). The sound passes through, and its settings stay saved with the song.";
+    NewerPedal: "Made with a newer version ({}): the sound passes through, and its settings stay saved with the song";
     AddEffect: "Add effect";
     CloseEffectList: "Close effect list";
     RackTarget: "Pedalboard target";
@@ -186,7 +186,7 @@ strings! {
     BandOn: "Band {} enabled";
     LowCutOf: "{} low cut";
     LowShelfOf: "{} low shelf";
-    BellOf: "{} bell {}";
+    BellOf: "{} bell";
     HighShelfOf: "{} high shelf";
     HighCutOf: "{} high cut";
     Trigger: "Trigger";

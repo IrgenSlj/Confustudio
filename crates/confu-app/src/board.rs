@@ -6,16 +6,23 @@
 //! does not already have. A choice puts the pedal at the chain's end, as
 //! one undo step; the groove plays on through every edit.
 
+use std::sync::Arc;
+
 use confu_sdk::Family;
 use confu_session::Select;
 use confu_song::{Block, Chain, Command, Project, TopologyEdit, descriptor};
+use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::Tokens;
 use confu_widgets::vector::Icons;
 use egui::accesskit::Role;
 use egui::epaint::StrokeKind;
-use egui::{Align2, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{
+    Align2, Color32, Galley, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo, pos2,
+    vec2,
+};
 
 use crate::app::Action;
 use crate::chains;
@@ -209,23 +216,9 @@ impl Board {
         painter.rect_filled(art, round(4.0 * u), colour(c.well));
         painter.rect_filled(art.shrink(2.0 * u), round(2.0 * u), colour(print));
         let name = descriptor(face.module).map_or(face.module, |d| d.name);
-        let ink = colour(c.ink);
-        let at = rect.min + vec2(INSET, NAME_Y) * u;
-        painter.text(
-            at,
-            Align2::LEFT_TOP,
-            fit(
-                &painter,
-                &name.to_uppercase(),
-                font(NAME_TYPE * u),
-                ART[0] * u,
-            ),
-            font(NAME_TYPE * u),
-            ink,
-        );
-        let muted = colour(c.ink_muted);
-        let at = rect.min + vec2(INSET, KIND_Y) * u;
-        painter.text(at, Align2::LEFT_TOP, kind(face), font(KIND_TYPE * u), muted);
+        let [title, does] = words(&painter, face, u, [c.ink, c.ink_muted].map(colour));
+        painter.galley(rect.min + vec2(INSET, NAME_Y) * u, title, colour(c.ink));
+        painter.galley(rect.min + vec2(INSET, KIND_Y) * u, does, colour(c.ink));
         let shown = rect.intersect(clip);
         if !shown.is_positive() {
             return false;
@@ -317,25 +310,20 @@ fn kind(face: &Face) -> String {
     }
 }
 
-/// `words` in `font`, cut short with an ellipsis to fit `wide`.
-fn fit(painter: &egui::Painter, words: &str, font: egui::FontId, wide: f32) -> String {
-    let width = |w: &str| {
-        painter
-            .layout_no_wrap(w.to_owned(), font.clone(), egui::Color32::BLACK)
-            .size()
-            .x
+/// What a card says, whole: its name, in smaller type when it is long, and
+/// its kind.
+fn words(painter: &Painter, face: &Face, u: f32, inks: [Color32; 2]) -> [Arc<Galley>; 2] {
+    let name = descriptor(face.module).map_or(face.module, |d| d.name);
+    let name = name.to_uppercase();
+    let look = (font(NAME_TYPE * u), inks[0]);
+    let format = TextFormat {
+        line_height: Some(KIND_LINE * u),
+        ..TextFormat::simple(font(KIND_TYPE * u), inks[1])
     };
-    if width(words) <= wide {
-        return words.to_owned();
-    }
-    let mut cut: Vec<char> = words.chars().collect();
-    while cut.pop().is_some() {
-        let shown: String = cut.iter().chain(['…'].iter()).collect();
-        if width(&shown) <= wide {
-            return shown;
-        }
-    }
-    String::new()
+    [
+        paint::fitted(painter, name, look, ART[0] * u),
+        painter.layout_job(LayoutJob::single_section(kind(face), format)),
+    ]
 }
 
 /// Each row's height: a card's, and a line more for a kind on two.
@@ -443,6 +431,31 @@ mod tests {
             }
         }
         h.frame_in(rack, TALL, Vec::new());
+    }
+
+    /// Every card says its whole name and kind inside its edges.
+    #[test]
+    fn a_card_says_its_whole_name_and_kind() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::app::fonts());
+        let mut drawn = ctx.run_ui(egui::RawInput::default(), |_| {});
+        drawn.textures_delta.clear();
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        let mut seen = 0;
+        for face in pedal::FACES {
+            let name = descriptor(face.module)
+                .expect("a pedal")
+                .name
+                .to_uppercase();
+            let [title, does] = words(&painter, face, 1.0, [Color32::BLACK; 2]);
+            assert_eq!(title.text(), name);
+            assert!(title.size().x <= ART[0], "{name}: {:?}", title.size());
+            let foot = KIND_Y + does.size().y;
+            assert!(does.size().x <= ART[0], "{name}: {:?}", does.size());
+            assert!(foot <= rows(&[face])[0] - 1.0, "{name}: {foot}");
+            seen += 1;
+        }
+        assert!(seen > 10, "{seen} pedals");
     }
 
     #[test]

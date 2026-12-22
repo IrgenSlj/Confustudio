@@ -586,7 +586,7 @@ fn fabulous_eq_adds_a_bell_where_you_tap_and_its_knobs_follow_the_band() {
         }
     }
     assert!(!d.shows("Band 4 Gain"));
-    let bell = |n: usize| Text::BellOf.with(name).replacen("{}", &n.to_string(), 1);
+    let bell = |n: usize| format!("{} {n}", Text::BellOf.with(name));
     d.focus_on(&bell(2));
     d.key("ArrowDown", Modifiers::SHIFT);
     assert!(near(last(&d, "b4_gain"), db - 3.0));
