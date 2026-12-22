@@ -194,7 +194,8 @@ fn a_rolling_thumb_turns_its_control_and_moves_nothing_else() {
 }
 
 /// A finger that lands just beside a control is on it, or on one nearer;
-/// zoomed in, it never pans. The mouse is exact: there it pans.
+/// zoomed in, it never pans. The mouse is exact: there it pans. Beside a
+/// control under a drawer it is on the drawer, which may scroll.
 #[test]
 fn a_finger_just_beside_a_control_never_moves_the_view() {
     let mut wrong = Vec::new();
@@ -206,7 +207,12 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
     ] {
         let mut d = open(window, view, 1);
         let page = Rect::from_min_size(Pos2::ZERO, window);
-        for t in turning(&d) {
+        let under = veiled(window, view, 1);
+        // The tree lists them in no fixed order.
+        let mut all = turning(&d);
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        for t in all {
+            let hidden = under.contains(&t.id);
             let off = FINGER / 2.0;
             for from in [
                 t.at.center_top() - vec2(0.0, off),
@@ -214,9 +220,13 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
                 t.at.left_center() - vec2(off, 0.0),
                 t.at.right_center() + vec2(off, 0.0),
             ] {
-                let before = turning(&d);
-                if !page.contains(from) || before.iter().any(|t| t.at.contains(from)) {
+                let shown = turning(&d);
+                if !page.contains(from) || shown.iter().any(|t| t.at.contains(from)) {
                     continue;
+                }
+                let mut before = shown.clone();
+                if hidden {
+                    before.retain(|b| under.contains(&b.id));
                 }
                 d.thumb(Phase::Down, from);
                 for by in PUSH {
@@ -228,7 +238,7 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
                 }
                 d.thumb(Phase::Cancel, from);
                 d.idle(400.0);
-                if !still(&before, &turning(&d)) {
+                if !still(&shown, &turning(&d)) {
                     d = open(window, view, 1);
                 }
             }
@@ -386,4 +396,33 @@ fn the_wheel_turns_every_knob_and_slider() {
         }
     }
     assert!(wrong.is_empty(), "{} did not turn: {wrong:#?}", wrong.len());
+}
+
+/// The system can take a finger away mid-turn. The next one scrolls the
+/// panel it lands on, as after any other.
+#[test]
+fn a_swipe_after_a_cancelled_finger_scrolls_the_panel() {
+    for end in [Phase::Up, Phase::Cancel] {
+        let mut d = open(UPRIGHT, "effects", 1);
+        let knob = |d: &Driver| find(&turning(d), "Band 4 Q").expect("the pedal's knob");
+        let at = knob(&d).at.center();
+        d.thumb(Phase::Down, at);
+        d.thumb(Phase::Move, at + vec2(0.0, 40.0));
+        d.thumb(end, at + vec2(0.0, 40.0));
+        let was = knob(&d).at.center().y;
+        // The pedal's left edge, beside its knobs.
+        let pedals = d.nodes.iter().filter(|(_, n)| n.role() == Role::Group);
+        let pedal = pedals
+            .filter_map(|(_, n)| shows(&d, n))
+            .find(|r| r.contains(at));
+        let bare = pos2(pedal.expect("the pedal").left() + 4.0, at.y);
+        d.thumb(Phase::Down, bare);
+        for y in [-20.0, -40.0] {
+            d.thumb(Phase::Move, bare + vec2(0.0, y));
+        }
+        d.thumb(Phase::Up, bare + vec2(0.0, -40.0));
+        d.frame(Vec::new());
+        let moved = knob(&d).at.center().y - was;
+        assert!(moved < -10.0, "after {end:?} it moved {moved}");
+    }
 }

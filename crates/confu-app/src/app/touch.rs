@@ -88,6 +88,11 @@ impl App {
         }
         let mut out = Vec::new();
         self.surface.touch(touch, &self.zones, &mut out);
+        if touch.phase == Phase::Cancel && self.surface.contacts() == 0 {
+            // egui keeps its drag until a button lifts, and none will. Here,
+            // between frames, no widget takes it for a drop.
+            self.ctx.stop_dragging();
+        }
         if self.grip(out, now_ms) {
             self.ctx.request_repaint();
         }

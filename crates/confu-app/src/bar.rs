@@ -590,7 +590,8 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
     let r = view::tip(r, Text::Steps);
     let shift = ui.input(|i| i.modifiers.shift);
     // A drag shows where it would set the length; letting go sets it.
-    let showing: Option<u32> = ui.data(|d| d.get_temp(id));
+    let held = r.dragged() || r.drag_stopped();
+    let showing: Option<u32> = ui.data(|d| d.get_temp(id)).filter(|_| held);
     if let Some(dragged) = r.total_drag_delta().filter(|_| r.dragged()) {
         let by = (-dragged.y / DRAG_STEP).round() as i32;
         ui.data_mut(|d| d.insert_temp(id, moved(length, by)));
