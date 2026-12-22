@@ -106,7 +106,7 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block b968235480a74ab9",
+    "process_block 3da384b6792c78b3",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs e532f705f5031ebc"
