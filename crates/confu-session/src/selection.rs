@@ -4,7 +4,7 @@
 //! it to the project, so it never names a song, pattern, track, block or
 //! step that is gone.
 
-use confu_song::{BAR_STEPS, BlockId, PatternId, Project, STEPS, SongId, Track};
+use confu_song::{BAR_STEPS, BlockId, Chain, PatternId, Project, STEPS, SongId, Track};
 
 /// Picked steps of the focused track's pattern, one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,6 +58,9 @@ pub struct Selection {
     /// neighbour.
     position: usize,
     block: Option<BlockId>,
+    /// The chain the block was last seen in, so removing it stays on its
+    /// return, its group or the master.
+    chain: Option<Chain>,
     bar: usize,
     picks: Picks,
 }
@@ -148,12 +151,14 @@ impl Selection {
     /// selection changed.
     pub fn apply(&mut self, project: &Project, change: Select) -> bool {
         let before = self.clone();
+        let topology = project.topology();
         let track = self.track.and_then(|id| find(project, id).map(|(_, t)| t));
         let steps = track.map_or(0, |track| length(project, track, self.pattern.id));
         match change {
             Select::Track(id) => {
                 if let Some((position, track)) = find(project, id) {
                     self.block = Some(track.target);
+                    self.chain = topology.chain_of(track.target);
                     if self.track != Some(id) {
                         self.track = Some(id);
                         self.position = position;
@@ -165,8 +170,9 @@ impl Selection {
                 }
             }
             Select::Block(id) => {
-                if project.topology().blocks().any(|block| block.id == id) {
+                if topology.blocks().any(|block| block.id == id) {
                     self.block = Some(id);
+                    self.chain = topology.chain_of(id);
                 }
             }
             Select::Pattern(id) => {
@@ -206,9 +212,10 @@ impl Selection {
     }
 
     /// Fits the selection to `project` after it changed: a removed song,
-    /// pattern or track gives way to its neighbour, a removed block to the
-    /// track's instrument, and picks and the bar stay within the length of
-    /// the track's sequence.
+    /// pattern or track gives way to its neighbour, a removed block to what
+    /// its return, its group or the master still has, else to the track's
+    /// instrument, and picks and the bar stay within the length of the
+    /// track's sequence.
     pub fn fit(&mut self, project: &Project) {
         self.song.fit(project.songs().iter().map(|s| s.id));
         if self.pattern.fit(project.patterns().iter().map(|p| p.id)) {
@@ -230,17 +237,23 @@ impl Selection {
                 let position = self.position.min(tracks.len() - 1);
                 self.picks = Picks::default();
                 self.block = None;
+                self.chain = None;
                 (position, &tracks[position])
             }
         };
         self.track = Some(track.seq);
         self.position = position;
-        if !self
-            .block
-            .is_some_and(|id| project.topology().blocks().any(|block| block.id == id))
-        {
-            self.block = Some(track.target);
-        }
+        let topology = project.topology();
+        let stays = |id: &BlockId| topology.blocks().any(|block| block.id == *id);
+        self.block = (self.block.filter(stays))
+            .or_else(|| match self.chain? {
+                Chain::Master => Some(topology.bus),
+                Chain::Group(strip) => topology.group(strip).map(|g| g.strip.id),
+                Chain::Return(send) => Some(topology.return_on(send)?.effects.first()?.id),
+                Chain::Voice(_) => None,
+            })
+            .or(Some(track.target));
+        self.chain = self.block.and_then(|id| topology.chain_of(id));
         let length = length(project, track, self.pattern.id);
         if length < STEPS {
             self.picks.0 &= (1 << length) - 1;
@@ -458,6 +471,40 @@ mod tests {
         assert_eq!(s.block(), Some(track.target));
         assert!(s.picks().contains(3), "the picks stay");
         assert!(!session.select(Select::Track(track.seq)), "no change");
+    }
+
+    /// C9: a return keeps the selection while its pedal is swapped, and
+    /// the master while an insert goes; a return that closes gives it back
+    /// to the track.
+    #[test]
+    fn pattern_c9_a_swapped_pedal_leaves_its_return_selected() {
+        let mut session = Session::new(Project::factory());
+        let topology = session.project().topology();
+        let (bus, insert) = (topology.bus, topology.master[0].id);
+        let (send, pedal) = (topology.returns[0].send, topology.returns[0].effects[0].id);
+        let track = session.project().tracks()[0].target;
+        let new = session.project().fresh_ids().next().unwrap();
+        let swap = Command::Batch(alloc::vec![
+            Command::Topology(TopologyEdit::RemoveBlock(pedal)),
+            Command::Topology(TopologyEdit::InsertBlock {
+                chain: Chain::Return(send),
+                index: 0,
+                block: confu_song::Block::new(new, "confu.fuzz"),
+            }),
+        ]);
+        assert!(session.select(Select::Block(pedal)));
+        session.apply(Actor::User, None, swap, 0.0).unwrap();
+        assert_eq!(session.selection().block(), Some(new), "the pedal put in");
+        session.undo(Actor::User).unwrap();
+        assert_eq!(session.selection().block(), Some(pedal), "and back");
+        let close = Command::Topology(TopologyEdit::RemoveReturn(send));
+        session.apply(Actor::User, None, close, 0.0).unwrap();
+        assert_eq!(session.selection().block(), Some(track));
+
+        assert!(session.select(Select::Block(insert)));
+        let remove = Command::Topology(TopologyEdit::RemoveBlock(insert));
+        session.apply(Actor::User, None, remove, 0.0).unwrap();
+        assert_eq!(session.selection().block(), Some(bus));
     }
 
     /// C11: a removed pattern gives way to its neighbour in the bank, and

@@ -244,6 +244,23 @@ impl Topology {
         }
     }
 
+    /// The chain a block is part of: a voice's instrument and a group's
+    /// strip with their inserts, the bus and the limiter with the
+    /// master's. The mixer is in none.
+    pub fn chain_of(&self, id: BlockId) -> Option<Chain> {
+        let has = |blocks: &[Block]| blocks.iter().any(|b| b.id == id);
+        if id == self.bus || id == self.limiter || has(&self.master) {
+            return Some(Chain::Master);
+        }
+        let voice = (self.voices.iter()).find(|v| v.instrument.id == id || has(&v.effects));
+        let group = (self.groups.iter()).find(|g| g.strip.id == id || has(&g.effects));
+        let on = self.returns.iter().find(|r| has(&r.effects));
+        voice
+            .map(|v| Chain::Voice(v.instrument.id))
+            .or(group.map(|g| Chain::Group(g.strip.id)))
+            .or(on.map(|r| Chain::Return(r.send)))
+    }
+
     pub(crate) fn chain_mut(&mut self, chain: Chain) -> Option<&mut Vec<Block>> {
         match chain {
             Chain::Voice(id) => Some(
