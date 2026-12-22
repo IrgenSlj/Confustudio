@@ -9,7 +9,9 @@ use alloc::vec::Vec;
 use confu_modules::{mixer, seq};
 use confu_sdk::ModuleFactory;
 
-pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, Route, bypass_code, has_trails};
+pub use confu_graph::{
+    Endpoint, HELD, Lfo, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
+};
 
 use crate::key::KeySource;
 use crate::project::{
@@ -206,6 +208,24 @@ pub fn row_offset(r: usize) -> u32 {
 
 /// Compiles a project into the patch the engine runs, playing `cue`.
 pub fn compile(project: &Project, cue: Cue) -> Patch {
+    compile_as(project, cue, false)
+}
+
+/// [`compile`] for playing live: every pedal that adds latency is held back,
+/// so a press sounds as soon as its instrument and the device allow. Never
+/// for a render or a save.
+pub fn compile_live(project: &Project, cue: Cue) -> Patch {
+    compile_as(project, cue, true)
+}
+
+/// The pedals [`compile_live`] holds back that would sound otherwise, in
+/// chain order.
+pub fn held_back(project: &Project) -> impl Iterator<Item = Block> {
+    (project.topology().blocks()).filter(|block| adds_latency(block.module) && !block.bypass)
+}
+
+fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
+    let held = |block: &Block| live && adds_latency(block.module);
     let (song, cued) = cue.resolve(project);
     let slots = slots(project);
     // Sequencer data in slot order, whatever the bank's display order.
@@ -298,7 +318,9 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
             // A return's pedal is bypassed in its wiring (see below): its
             // send is the input, so passing it through would add it dry.
-            bypass: if routing.is_return(block.id) {
+            bypass: if held(&block) {
+                HELD
+            } else if routing.is_return(block.id) {
                 0
             } else {
                 bypass_code(block.module, block.bypass, block.trails)
@@ -334,7 +356,8 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
                 vec![(slot, l), (slot, r)]
             };
             let (left, right) = outputs(*pedal, &slots);
-            let output = (!pedal.bypass || has_trails(pedal.module) && pedal.trails)
+            let output = (!held(pedal)
+                && (!pedal.bypass || has_trails(pedal.module) && pedal.trails))
                 .then(|| (left, right.unwrap_or(left)));
             Some((r.send, inputs, output))
         })

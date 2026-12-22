@@ -13,7 +13,10 @@
 //! Cutting a tail that is already ringing leaves its input closed.
 //!
 //! The dry signal is delayed by the effect's latency, so the slot's
-//! output keeps one timing whatever the footswitch does (B5).
+//! output keeps one timing whatever the footswitch does (B5). **Held** is
+//! the exception, for playing live: the graph is built without the
+//! effect's latency, its input passes straight through, and the
+//! footswitch waits until a graph brings the effect back.
 //!
 //! Everything is counted in samples from integer state and decided on an
 //! absolute frame grid, so a render is bit-identical at any block size.
@@ -46,19 +49,23 @@ pub enum Mode {
     Cut,
     /// Bypassed; the effect's input fades out and its tail rings on.
     Trails,
+    /// Left out while playing live, its latency with it. Only a new graph
+    /// starts or ends it.
+    Held,
 }
 
 impl Mode {
-    /// The protocol code: 0 active, 1 cut, 2 trails.
+    /// The protocol code: 0 active, 1 cut, 2 trails, 3 held.
     pub fn code(self) -> u16 {
         match self {
             Self::Active => 0,
             Self::Cut => 1,
             Self::Trails => 2,
+            Self::Held => 3,
         }
     }
 
-    /// The mode for a protocol code.
+    /// The mode a footswitch record asks for; held comes with a graph only.
     pub fn from_code(code: u16) -> Option<Self> {
         match code {
             0 => Some(Self::Active),
@@ -75,6 +82,8 @@ pub struct Bypass {
     /// `(input port, output port)` pairs with the same port id.
     pairs: Vec<(usize, usize)>,
     on: bool,
+    /// Held back for as long as this graph runs.
+    held_back: bool,
     trails: bool,
     /// Blend from Cut to Trails, on the same scale as `pos`.
     trail_pos: u32,
@@ -98,10 +107,22 @@ pub struct Bypass {
     held: bool,
 }
 
+/// Each output with an input of the same name, as `(input, output)`.
+fn pairs(d: &ModuleDescriptor) -> impl Iterator<Item = (usize, usize)> {
+    let input = |id| d.inputs.iter().position(move |i| i.id == id);
+    (d.outputs.iter().enumerate()).filter_map(move |(o, out)| Some((input(out.id)?, o)))
+}
+
 impl Bypass {
+    /// Whether every output of the module has an input to pass through.
+    pub fn fits(d: &ModuleDescriptor) -> bool {
+        pairs(d).count() == d.outputs.len()
+    }
+
     /// Bypass state for an effect, settled in `mode` (no fade on load),
-    /// whose output trails its input by `latency` frames. `None` for a
-    /// module with no input and output of the same name.
+    /// whose output trails its input by `latency` frames, which a held one
+    /// does not wait for. `None` for a module with no input and output of
+    /// the same name.
     pub fn new(
         d: &ModuleDescriptor,
         mode: Mode,
@@ -109,12 +130,7 @@ impl Bypass {
         max_block: usize,
         latency: usize,
     ) -> Option<Self> {
-        let pairs: Vec<(usize, usize)> = d
-            .outputs
-            .iter()
-            .enumerate()
-            .filter_map(|(o, out)| Some((d.inputs.iter().position(|i| i.id == out.id)?, o)))
-            .collect();
+        let pairs: Vec<(usize, usize)> = pairs(d).collect();
         if pairs.is_empty() {
             return None;
         }
@@ -122,7 +138,7 @@ impl Bypass {
         let on = mode != Mode::Active;
         Some(Self {
             dry: vec![vec![0.0; max_block]; pairs.len()],
-            delay: if latency == 0 {
+            delay: if latency == 0 || mode == Mode::Held {
                 Vec::new()
             } else {
                 (0..pairs.len()).map(|_| Ring::new(latency)).collect()
@@ -130,6 +146,7 @@ impl Bypass {
             held: false,
             pairs,
             on,
+            held_back: mode == Mode::Held,
             trails: mode == Mode::Trails,
             trail_pos: if mode == Mode::Trails { len } else { 0 },
             close_input: false,
@@ -144,6 +161,9 @@ impl Bypass {
     /// Moves toward `mode`. Returns `true` when a stopped module wakes, so
     /// the caller resets it before it runs again.
     pub fn set(&mut self, mode: Mode) -> bool {
+        if self.held_back {
+            return false;
+        }
         if mode != Mode::Active {
             self.trails = mode == Mode::Trails;
             if self.idle || self.transparent() {
@@ -176,6 +196,11 @@ impl Bypass {
         self.quiet = 0;
         self.held = false;
         self.delay.iter_mut().for_each(Ring::clear);
+    }
+
+    /// Whether the effect is held back, and its latency with it.
+    pub fn held_back(&self) -> bool {
+        self.held_back
     }
 
     /// Whether the module runs this block.
@@ -379,6 +404,22 @@ mod tests {
             .unwrap()
             .descriptor();
         Bypass::new(d, mode, 48_000.0, 128, 0).unwrap()
+    }
+
+    #[test]
+    fn mixer_live_playing_a_held_pedal_waits_for_no_latency_and_no_footswitch() {
+        let d = confu_modules::create("confu.distortion")
+            .unwrap()
+            .descriptor();
+        let mut b = Bypass::new(d, Mode::Held, 48_000.0, 128, 29).unwrap();
+        assert!(!b.set(Mode::Active), "the footswitch wakes nothing");
+        let (out, heard) = run(&mut b, 0..1_024, 0.25);
+        assert!(heard.is_empty(), "the module never runs");
+        let input: Vec<f32> = (0..1_024_u64)
+            .map(|f| (f % 97) as f32 / 97.0 - 0.5)
+            .collect();
+        assert_eq!(out, input);
+        assert_eq!(Mode::from_code(Mode::Held.code()), None);
     }
 
     #[test]

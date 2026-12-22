@@ -7,12 +7,14 @@ use confu_engine::Step;
 use confu_engine::load;
 use confu_engine::status::Status;
 use egui::accesskit;
+use egui::epaint::text::LayoutJob;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
     Align2, Color32, FontFamily, FontId, Id, Mesh, Rect, Response, RichText, Role, Sense, Shape,
     Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 
+use confu_song::Project;
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -49,6 +51,8 @@ const HEADING: f32 = 28.0;
 /// in pixels.
 const WIDTH: f32 = 420.0;
 const SIDES: f32 = 12.0;
+/// Most lines a key's value takes.
+const VALUE_ROWS: usize = 3;
 /// Its corners.
 const CORNER: f32 = 12.0;
 /// The shade over the device under it.
@@ -94,6 +98,7 @@ pub struct Device<'a> {
     pub stats: &'a Stats,
     /// The engine's last report, while it is fresh.
     pub engine: Option<Status>,
+    pub project: &'a Project,
 }
 
 /// Shows `sheet` over the device, a pixel being `point` points.
@@ -112,7 +117,7 @@ pub fn show(
     // A row a finger's height for the title with Close, then the body.
     let row = px(s.touch_min);
     let (title, body) = match sheet {
-        Sheet::Settings => (Text::ShowSettings, 8.0 * row + 7.0 * gap),
+        Sheet::Settings => (Text::ShowSettings, 9.0 * row + 8.0 * gap),
         Sheet::Colours { .. } => {
             let tile = tile(width - 2.0 * gap, point);
             let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil();
@@ -193,7 +198,18 @@ pub fn show(
                             ..device.settings.clone()
                         }));
                     }
-                    let theme = third.translate(vec2(0.0, row + gap));
+                    let live = device.settings.live;
+                    let fourth = third.translate(vec2(0.0, row + gap));
+                    let held = live.then(|| held_back(device.project));
+                    let state = held.as_deref().unwrap_or(Text::Off.name());
+                    let key = (Text::LivePlaying, Some(state));
+                    if keys.keyed(ui, fourth, key, Some(live)).clicked() {
+                        actions.push(Action::Settings(Settings {
+                            live: !live,
+                            ..device.settings.clone()
+                        }));
+                    }
+                    let theme = fourth.translate(vec2(0.0, row + gap));
                     let stage = tokens.theme == STAGE;
                     let named = if stage {
                         Text::ThemeStage
@@ -254,6 +270,18 @@ pub fn show(
             .then_some(Sheet::Settings);
         actions.push(Action::Sheet(back));
     }
+}
+
+/// The names of the pedals live playing holds back, each once.
+fn held_back(project: &Project) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for block in confu_song::held_back(project) {
+        let name = confu_song::descriptor(block.module).map_or(block.module, |d| d.name);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
 }
 
 /// A palette tile's side across `width`, a pixel being `point` points.
@@ -612,30 +640,33 @@ impl Keys<'_> {
     /// whether it is `on` at its right end. It sinks while pressed, and a
     /// switch that is on stays down, ringed.
     fn key(&self, ui: &Ui, rect: Rect, text: Text, on: Option<bool>) -> Response {
-        let state = on.map(|on| if on { Text::On } else { Text::Off });
+        let state = on.map(|on| if on { Text::On } else { Text::Off }.name());
         self.keyed(ui, rect, (text, state), on)
     }
 
     /// A key named `text` that shows its `value` at its right end, and
     /// moves to the next value when pressed.
     fn choice(&self, ui: &Ui, rect: Rect, text: Text, value: Text) -> Response {
-        self.keyed(ui, rect, (text, Some(value)), None)
+        self.keyed(ui, rect, (text, Some(value.name())), None)
     }
 
     fn keyed(
         &self,
         ui: &Ui,
         rect: Rect,
-        (text, value): (Text, Option<Text>),
+        (text, value): (Text, Option<&str>),
         on: Option<bool>,
     ) -> Response {
         let (c, s) = (&self.tokens.colours, &self.tokens.sizes);
         let px = |v: f32| v * self.point;
         let r = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
         r.widget_info(|| match (on, value) {
-            (Some(on), _) => WidgetInfo::selected(Role::CheckBox, true, on, text.name()),
+            (Some(on), value) => WidgetInfo {
+                current_text_value: value.map(str::to_owned),
+                ..WidgetInfo::selected(Role::CheckBox, true, on, text.name())
+            },
             (None, Some(value)) => {
-                let name = format!("{}: {}", text.name(), value.name());
+                let name = format!("{}: {value}", text.name());
                 WidgetInfo::labeled(Role::Button, true, name)
             }
             (None, None) => WidgetInfo::labeled(Role::Button, true, text.name()),
@@ -676,15 +707,16 @@ impl Keys<'_> {
             Some(_) => (inside.left_center(), Align2::LEFT_CENTER),
             None => (inside.center(), Align2::CENTER_CENTER),
         };
-        painter.text(at, align, text.name().to_uppercase(), font.clone(), ink);
+        let name = painter.text(at, align, text.name().to_uppercase(), font.clone(), ink);
         if let Some(state) = value {
-            painter.text(
-                inside.right_center(),
-                Align2::RIGHT_CENTER,
-                state.name().to_uppercase(),
-                font,
-                ink,
-            );
+            // A long value wraps in the room its name leaves.
+            let room = inside.right() - name.right() - px(s.space_3);
+            let mut job = LayoutJob::simple(state.to_uppercase(), font, ink, room);
+            job.wrap.max_rows = VALUE_ROWS;
+            job.halign = egui::Align::RIGHT;
+            let words = painter.layout_job(job);
+            let top = inside.center().y - words.size().y / 2.0;
+            painter.galley(pos2(inside.right(), top), words, ink);
         }
         if r.has_focus() {
             let ring = Stroke::new(px(s.stroke_bold), colour(c.focus));

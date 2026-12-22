@@ -20,14 +20,15 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it. Measured in CI 2026-12-22, with four
- * pedals' own screens and the EQ's spectrum: 2,038,312 (1,998,736 before
- * them). Judge by CI: a Mac packs the same page about 18,000 bytes smaller.
+/** Gzip, as a static host serves it. Measured on a Mac 2026-12-22, with the
+ * loudness meter, the pedals' keys, the mixer's utilities and live playing:
+ * 2,044,093 (2,019,889 before them). Judge by CI, which packs the same page
+ * about 18,000 bytes larger: about 2,062,500.
  * Nearly half of the interface is egui and its text shaping. PL-1's and
  * MX-1's faces are fetched at idle, outside this. The limit sits just above
  * today's figure, so the next growth shows: raise it knowingly, with what
  * grew. */
-const FIRST_LOAD_BYTES = 2_050_000;
+const FIRST_LOAD_BYTES = 2_070_000;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font
  * atlas. Measured 2026-12-12: 44 ms on a laptop. */

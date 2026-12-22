@@ -681,3 +681,40 @@ fn a_board_takes_any_number_of_pedals_two_of_a_kind_too() {
     d.key("Space", Modifiers::NONE);
     assert!(d.hear(12_000) > 0.01, "the kick sounds through them all");
 }
+
+/// Live playing (B5): the switch in Settings names the pedals it holds back
+/// and takes their latency out while the song plays on; switched off, both
+/// come back. The song never hears of it, and the next visit starts with it.
+#[test]
+fn mixer_live_playing_names_the_pedals_it_holds_back_and_gives_them_back() {
+    let mut d = with_pedal("Bass", "BadDog");
+    let song = d.app.session().project().clone();
+    let switch = Text::LivePlaying.name();
+    let shown = |d: &Driver| d.node(switch).value().map(str::to_owned);
+    d.tap(Text::Play.name());
+    d.hear(4_800);
+    let aligned = d.engine.latency();
+
+    d.tap(Text::ShowSettings.name());
+    d.frame(Vec::new());
+    assert!(!d.on(switch), "off at first");
+    assert_eq!(shown(&d).as_deref(), Some(Text::Off.name()));
+    d.tap(switch);
+    assert!(d.on(switch));
+    assert_eq!(shown(&d).as_deref(), Some("BadDog, Limiter"));
+    let limiter = confu_modules::limiter::Limiter::latency(48_000.0);
+    assert!(aligned > d.engine.latency() + limiter);
+    assert!(d.engine.playing(), "the song plays on");
+    assert!(d.hear(24_000) > 0.0);
+
+    let mut next = with_pedal("Bass", "BadDog");
+    next.app.settings(d.kept.last().expect("kept"));
+    next.frame(Vec::new());
+    assert_eq!(next.engine.latency(), d.engine.latency(), "the next visit");
+
+    d.tap(switch);
+    assert!(!d.on(switch));
+    assert_eq!(d.engine.latency(), aligned, "compensated again");
+    assert!(d.engine.playing());
+    assert!(*d.app.session().project() == song, "no edit");
+}

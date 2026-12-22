@@ -249,6 +249,7 @@ strings! {
     AllStatus: "All the status", "Grow the card to every status line, or back to two.";
     ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
     PreFader: "Meters before the fader", "The mixer's lights show each channel's level before its fader. [More](#settings)";
+    LivePlaying: "Live playing", "Switch off the pedals that add a delay, so a press sounds at once. [More](#settings)";
     On: "On";
     Off: "Off";
     Close: "Close";

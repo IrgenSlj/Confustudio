@@ -66,6 +66,11 @@ impl Blend {
 /// Routes the groovebox before its output limiter and keeps that limiter on
 /// set program. The incoming strip starts closed and its pre-fader cue is on.
 pub fn compile_blend(project: &Project, cue: Cue, take: &SampleRef) -> Result<Blend, String> {
+    blend_over(compile(project, cue), take)
+}
+
+/// [`compile_blend`] over the groovebox's compiled `patch`.
+pub fn blend_over(mut patch: Patch, take: &SampleRef) -> Result<Blend, String> {
     let key = confu_assets::parse_key(&take.hash).ok_or("Invalid take digest.")?;
     if !(confu_assets::HEADER_BYTES + 4
         ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
@@ -73,7 +78,6 @@ pub fn compile_blend(project: &Project, cue: Cue, take: &SampleRef) -> Result<Bl
     {
         return Err("The take must fit the resident playback budget.".to_owned());
     }
-    let mut patch = compile(project, cue);
     let limiter = patch.output.0;
     let before = |side| {
         patch

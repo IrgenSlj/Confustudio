@@ -39,7 +39,7 @@
 //!   transport keeps playing (`Engine::replace`). Carried modules keep their
 //!   own params and data, so their entries may be just `{slot, type}`.
 //!   Without `carry`, loading starts fresh and stops the transport.
-//! - Optional `bypass` on an effect: `"cut"` or `"trails"` (see
+//! - Optional `bypass` on an effect: `"cut"`, `"trails"` or `"held"` (see
 //!   [`crate::bypass`]). The slot stays wired; the engine crossfades.
 //! - Optional `midi`, `[{ "track": id, "slot": n, "channel": 1..16, "pitch":
 //!   octaves }, ...]`: the tracks MIDI in plays, in track order (see
@@ -49,6 +49,7 @@
 use confu_sdk::{ModuleDescriptor, ModuleFactory};
 
 use crate::BypassMode;
+use crate::bypass::Bypass;
 use crate::json::{self, Value};
 use crate::modulation::{Lane, Lfo, MAX_LFOS, MAX_POINTS, Modulation, Point, Retrigger};
 use crate::receive::Route;
@@ -74,7 +75,7 @@ pub struct PatchModule {
     pub data: Vec<(usize, Vec<f32>)>,
     /// Lanes and LFOs on this module's params, at most one entry per param.
     pub modulation: Vec<Modulation>,
-    /// Footswitch of an insert (`"bypass": "cut" | "trails"`; absent: on).
+    /// Footswitch of an insert (`"bypass": "cut" | "trails" | "held"`; absent: on).
     /// It always comes from the new patch, carried or not.
     pub bypass: BypassMode,
 }
@@ -421,15 +422,23 @@ fn parse_module(
     let bypass = match m.get("bypass") {
         None | Some(Value::Null) => BypassMode::Active,
         Some(v) => {
-            if descriptor.kind != confu_sdk::ModuleKind::Effect {
+            let held = v.as_str() == Some("held");
+            // The final limiter has no footswitch, but it can be held back.
+            if descriptor.kind != confu_sdk::ModuleKind::Effect && !held {
                 return Err(format!("slot {slot}: only effects can be bypassed"));
+            }
+            if held && !Bypass::fits(descriptor) {
+                return Err(format!(
+                    "slot {slot}: nothing passes through it to hold back"
+                ));
             }
             match v.as_str() {
                 Some("cut") => BypassMode::Cut,
                 Some("trails") => BypassMode::Trails,
+                Some("held") => BypassMode::Held,
                 _ => {
                     return Err(format!(
-                        "slot {slot}: `bypass` must be \"cut\" or \"trails\""
+                        "slot {slot}: `bypass` must be \"cut\", \"trails\" or \"held\""
                     ));
                 }
             }

@@ -382,6 +382,10 @@ this manual.
   trouble.
 - **Meters before the fader**: the mixer's [lights](#meters) show each
   channel's level before its fader, not after it.
+- **Live playing**: switches off the pedals that add a delay, so a press
+  sounds as soon as your device allows. The switch names them. The limiter
+  is one of them, so keep the level down; switch it off again to hear the
+  whole mix.
 - **Knob caps**: swap the look of the knobs.
 - **Screen reader**: a screen reader always reads every control, and Tab
   walks them. Switch this on to explore them by touch too; a screen

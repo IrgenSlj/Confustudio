@@ -76,9 +76,28 @@ pub struct Module {
     /// Lanes and LFOs on this module's params, one entry per param.
     pub modulation: Vec<Modulation>,
     /// The footswitch, as the engine codes it: 0 on, 1 bypassed (cut),
-    /// 2 bypassed with trails. A bypassed insert stays wired; the engine
-    /// crossfades it.
+    /// 2 bypassed with trails, 3 [`HELD`]. A bypassed insert stays wired;
+    /// the engine crossfades it.
     pub bypass: u16,
+}
+
+/// The bypass code of a pedal held back while playing live: its input passes
+/// straight through, without the pedal's latency. A change to or from it is a
+/// new graph with a fresh module.
+pub const HELD: u16 = 3;
+
+/// Effects whose output trails their input: a look-ahead or an oversampler.
+const LATENT: [&str; 5] = [
+    "confu.distortion",
+    "confu.fuzz",
+    "confu.limiter",
+    "confu.overdrive",
+    "confu.saturator",
+];
+
+/// Whether the effect `module` adds latency.
+pub fn adds_latency(module: &str) -> bool {
+    LATENT.contains(&module)
 }
 
 /// Time-based effects whose tails ring on when bypassed.
@@ -131,8 +150,8 @@ pub struct Lfo {
 impl Patch {
     /// The modules a running engine can keep when it moves from this patch
     /// to `next`: `(old slot, new slot)` for every block present in both
-    /// with the same module type (and, for a sampler, the same sample), in
-    /// new-slot order.
+    /// with the same module type (and, for a sampler, the same sample), held
+    /// back in both or neither, in new-slot order.
     pub fn carry(&self, next: &Self) -> Vec<(u32, u32)> {
         let mut carry: Vec<_> = next
             .slots
@@ -141,7 +160,10 @@ impl Patch {
                 let old = *self.slots.get(id)?;
                 let a = self.modules.iter().find(|m| m.slot == old)?;
                 let b = next.modules.iter().find(|m| m.slot == new)?;
-                (a.kind == b.kind && resident_asset(a) == resident_asset(b)).then_some((old, new))
+                (a.kind == b.kind
+                    && (a.bypass == HELD) == (b.bypass == HELD)
+                    && resident_asset(a) == resident_asset(b))
+                .then_some((old, new))
             })
             .collect();
         carry.sort_unstable_by_key(|&(_, new)| new);
@@ -202,6 +224,7 @@ impl Patch {
                 let bypass = match m.bypass {
                     1 => Some(("bypass", Value::from("cut"))),
                     2 => Some(("bypass", Value::from("trails"))),
+                    HELD => Some(("bypass", Value::from("held"))),
                     _ => None,
                 };
                 if carried(m.slot) {
@@ -288,10 +311,12 @@ type Shape<'a> = (
     &'static str,
     &'a [Modulation],
     Option<&'a [(u32, Vec<f64>)]>,
+    bool,
 );
 
 fn shape(m: &Module) -> Shape<'_> {
-    (m.slot, m.kind, &m.modulation, resident_asset(m))
+    let held = m.bypass == HELD;
+    (m.slot, m.kind, &m.modulation, resident_asset(m), held)
 }
 
 fn resident_asset(m: &Module) -> Option<&[(u32, Vec<f64>)]> {

@@ -1,6 +1,7 @@
 //! The resident first blend, alongside the current song and its transport.
 
-use confu_song::{SampleRef, blend::compile_blend, compile};
+use confu_song::blend::{blend_over, compile_blend};
+use confu_song::{SampleRef, compile, compile_live};
 
 use super::App;
 
@@ -31,17 +32,19 @@ impl App {
         self.link.select(track, &mut self.out);
         self.link.click(self.settings.click, &mut self.out);
         self.link.prefader(self.settings.prefader, &mut self.out);
-        let now = (self.session.rev(), self.session.cue());
+        let live = self.settings.live;
+        let now = (self.session.rev(), self.session.cue(), live);
         let controls = self.views.faces.blend_controls();
         if self.synced != Some(now) {
             self.silence(None);
-            let project = self.session.project();
+            let compile = if live { compile_live } else { compile };
+            let patch = compile(self.session.project(), now.1);
             let blend =
                 controls
                     .as_ref()
                     .zip(self.prepared.as_ref())
                     .and_then(|(controls, take)| {
-                        let mut blend = compile_blend(project, now.1, take).ok()?;
+                        let mut blend = blend_over(patch.clone(), take).ok()?;
                         blend.patch.cue = Some((blend.mixer, "phones_l", "phones_r"));
                         for (slot, id, value) in controls.params(blend.slots()) {
                             blend.patch.modules[slot as usize]
@@ -53,7 +56,7 @@ impl App {
             if let Some(blend) = blend {
                 self.link.sync_blend(blend, &mut self.out);
             } else {
-                self.link.sync(compile(project, now.1), &mut self.out);
+                self.link.sync(patch, &mut self.out);
             }
             self.synced = Some(now);
         }

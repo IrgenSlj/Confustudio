@@ -128,7 +128,7 @@ impl Engine {
             latency: self
                 .slots
                 .iter()
-                .map(|s| s.as_ref().map_or(0, |s| s.module.latency_frames()))
+                .map(|s| s.as_ref().map_or(0, Slot::latency))
                 .collect(),
         }
     }
@@ -328,7 +328,7 @@ impl Stager {
             (0..graph.slots.len()).map(|_| None).collect();
         for (s, slot) in graph.slots.iter_mut().enumerate() {
             if let Some(slot) = slot {
-                latency[s] = slot.module.latency_frames();
+                latency[s] = slot.latency();
                 wiring[s] = Some(&mut slot.sources);
             }
         }
@@ -472,6 +472,15 @@ impl Staging {
 }
 
 impl Slot {
+    /// How far its output trails its input: nothing for a pedal held back.
+    fn latency(&self) -> usize {
+        if self.bypass.as_ref().is_some_and(Bypass::held_back) {
+            0
+        } else {
+            self.module.latency_frames()
+        }
+    }
+
     /// A new module in its first state, from `m`.
     fn fresh(
         factory: &dyn ModuleFactory,
@@ -513,7 +522,7 @@ impl Slot {
             modulation: m.modulation.iter().cloned().map(Live::new).collect(),
             note_tick: 0.0,
             stale_modulation: true,
-            bypass: (d.kind == ModuleKind::Effect)
+            bypass: (d.kind == ModuleKind::Effect || m.bypass == BypassMode::Held)
                 .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block, latency))
                 .flatten(),
             repeat: NoteRepeat::default(),

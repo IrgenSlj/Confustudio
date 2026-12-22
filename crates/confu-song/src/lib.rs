@@ -41,8 +41,9 @@ mod write;
 
 pub use command::{Command, StepEdit, Target};
 pub use compile::{
-    ACCENT_PARAM, Cue, Endpoint, Lfo, Modulation, Module, Patch, bypass_code, compile, encode_step,
-    has_trails, module_descriptor, row_offset, slot_of, step_offset,
+    ACCENT_PARAM, Cue, Endpoint, HELD, Lfo, Modulation, Module, Patch, adds_latency, bypass_code,
+    compile, compile_live, encode_step, has_trails, held_back, module_descriptor, row_offset,
+    slot_of, step_offset,
 };
 pub use edit::TopologyEdit;
 pub use error::ProjectError;

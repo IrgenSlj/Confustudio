@@ -139,7 +139,7 @@ pub struct App {
     link: Link,
     out: Outbox,
     /// The session revision and the cue the engine was last brought to.
-    synced: Option<(u64, Cue)>,
+    synced: Option<(u64, Cue, bool)>,
     prepared: Option<confu_song::SampleRef>,
     choose_take: bool,
     /// egui's presses under way as of the last frame, each with its
@@ -571,6 +571,7 @@ impl App {
                     settings: &self.settings,
                     stats: &self.stats,
                     engine: fresh.map(|(status, _)| status),
+                    project: self.session.project(),
                 };
                 sheet::show(ui, open, &device, pixel, &mut asks.actions);
             }

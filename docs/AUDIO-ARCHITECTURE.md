@@ -164,6 +164,12 @@ Notes wait too: a track's events reach a pedal as late as its sound does.
   duck lands on the kick. A return keys only the master's pedals and other
   returns, and no sound may follow itself: the song refuses such a key, and
   an edit elsewhere that would make one drops it.
+- **Live playing** is a device setting, never in the song or a render. It
+  compiles the song with every effect that adds latency held back: its
+  input passes straight through, without the compensating delay. Press to
+  sound is then the instruments' own latency and the device's. The final
+  limiter is held back too, so a hot mix can clip. Switching rebuilds the
+  graph, and every other module runs on.
 - Check: a look-ahead test pedal on one channel still nulls the stems; a
   duck keeps one offset from its kick over paths of unequal latency.
 
