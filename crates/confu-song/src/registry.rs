@@ -624,6 +624,28 @@ pub const MODULATOR_DEF: Def = Def {
     ]),
 };
 
+/// One way of the stick.
+const PUSH: Type = Type::Object(&[
+    field("param", Type::Param, "A param of the track's instrument."),
+    field(
+        "amount",
+        number(-1.0, 1.0, ""),
+        "How much of the param's range the whole way moves it.",
+    ),
+]);
+
+/// What the stick moves on a track.
+pub const STICK_DEF: Def = Def {
+    name: "stick",
+    doc: "What each way of the stick moves; one left out moves nothing.",
+    ty: Type::Object(&[
+        optional("up", PUSH, "Pushed up."),
+        optional("down", PUSH, "Pushed down."),
+        optional("left", PUSH, "Pushed left."),
+        optional("right", PUSH, "Pushed right."),
+    ]),
+};
+
 /// Param values by block.
 pub const PARAMS_DEF: Def = Def {
     name: "params",
@@ -661,7 +683,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 14] = [
+pub const DEFS: [&Def; 15] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -674,6 +696,7 @@ pub const DEFS: [&Def; 14] = [
     &LANES_DEF,
     &SHAPE_DEF,
     &MODULATOR_DEF,
+    &STICK_DEF,
     &PARAMS_DEF,
     &ROW_DEF,
 ];

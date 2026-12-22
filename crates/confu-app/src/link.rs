@@ -361,7 +361,8 @@ impl Link {
     }
 
     /// Brings the engine to what the performance strip holds: its params over
-    /// the song's values, which come back as it lets go, and its repeat.
+    /// the song's values, which come back as it lets go, its pushes on top
+    /// of them, and its repeat.
     /// Sends only what changes, and again what a sync went over.
     pub fn perform(&mut self, next: Performance, out: &mut Outbox) {
         let Some(patch) = &self.held else {
@@ -387,6 +388,20 @@ impl Link {
                     && let Some((slot, index, song)) = param(key)
                 {
                     e.set_param(slot, index, song);
+                }
+            }
+            for key in was.pushes.keys() {
+                if !next.pushes.contains_key(key)
+                    && let Some((slot, index, _)) = param(*key)
+                {
+                    e.push(slot, index, 0.0);
+                }
+            }
+            for (&key, &by) in &next.pushes {
+                if (self.renew || was.pushes.get(&key) != Some(&by))
+                    && let Some((slot, index, _)) = param(key)
+                {
+                    e.push(slot, index, by);
                 }
             }
             for (&key, &value) in &next.params {

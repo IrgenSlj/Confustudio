@@ -424,6 +424,7 @@ impl App {
         }
         let mut asks = Asks {
             turn: stage::phone(self.window).then(|| THUMB_TURN / scale),
+            held: self.grips.iter().map(|g| g.control.owner).collect(),
             ..Asks::default()
         };
         // Keys go by what had the keyboard as the frame began: a field

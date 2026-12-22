@@ -279,6 +279,9 @@ milestone.
   children, and both stay tight. A wider or narrower space is a named
   choice: a group gap, the bezel, a segmented column, rows kept level
   with a neighbouring grid.
+- Knobs in an array are as large as their column allows. Each always
+  shows its name; where name and value do not both fit, the value takes
+  the name's place while the knob is hovered, turned or in focus.
 - Layout and paint time are measured during playback.
 - Check: scenario scripts drive the app headless through the semantic
   layer (D6), pressing, dragging and typing by a control's label, and

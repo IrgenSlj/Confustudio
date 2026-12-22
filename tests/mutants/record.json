@@ -45,6 +45,7 @@
     "load_prepared 7ceaace41c8bdb84",
     "note ff34dc60c64b799f",
     "note_expr a692038bc6a1fc3b",
+    "push_param 60ebffa57b291b20",
     "receive_midi 36d26c77cbd85a8f",
     "release_midi 1ff136593a417a55",
     "replace d5233857cc1265a4",
@@ -96,14 +97,19 @@
     "take 4bedf3a64c686745"
   ],
   "crates/confu-engine/src/modulation.rs": [
-    "apply ea3dff96fe2ea70d",
+    "apply a82f73712ab73754",
+    "apply ff22be6a03301d64",
     "check 8ab164a56cc41436",
-    "evaluate 8ba57d6ad4a7d5c8"
+    "evaluate 8ba57d6ad4a7d5c8",
+    "is_empty d72ff64a30b9f194",
+    "moved 877b90c0389a838c",
+    "of 1de213ccee984454",
+    "set b455a677c7a905b8"
   ],
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block 19130fe88f7e9242",
+    "process_block 26cc9a6cc36a0517",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs 6e031d3e2c3e170d"

@@ -14,7 +14,8 @@ use egui::{
     Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 
-use confu_song::Project;
+use confu_song::stick::Way;
+use confu_song::{BlockId, Project};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -28,6 +29,7 @@ use crate::stats::{self, Ring, Stats};
 use crate::view::tip;
 
 mod settings;
+mod stick;
 
 /// A sheet over the device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,9 @@ pub enum Sheet {
     /// Which key runs which command, opened from the settings; while
     /// `listening`, the next key pressed goes to that command.
     Keyboard { listening: Option<Command> },
+    /// What the stick's ways move on `track`, and from there what one
+    /// `way` moves.
+    Stick { track: BlockId, way: Option<Way> },
     /// The player's colours, opened from the settings, with the group
     /// the palette recolours.
     Colours { group: usize },
@@ -130,6 +135,10 @@ pub fn show(
     let (title, body) = match sheet {
         Sheet::Settings => (Text::ShowSettings, list(settings::ROWS)),
         Sheet::Metronome { .. } => (Text::Metronome, list(settings::METRONOME_ROWS)),
+        Sheet::Stick { track, way } => {
+            let rows = stick::rows(device.project, track, way);
+            (way.map_or(Text::StickTrack, stick::text), list(rows))
+        }
         Sheet::Colours { .. } => {
             let tile = tile(width - 2.0 * gap, point);
             let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil();
@@ -180,6 +189,9 @@ pub fn show(
                 Sheet::Metronome { .. } => {
                     settings::metronome(ui, body, device, &keys, actions);
                 }
+                Sheet::Stick { track, way } => {
+                    stick::show(ui, body, device.project, (track, way), &keys, actions);
+                }
                 Sheet::Keyboard { listening } => {
                     let list =
                         Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - row - gap));
@@ -203,12 +215,17 @@ pub fn show(
             closed
         });
     if shown.inner || shown.should_close() {
-        // One opened from the settings goes back to them.
-        let inside = matches!(
-            sheet,
-            Sheet::Keyboard { .. } | Sheet::Colours { .. } | Sheet::Metronome { inside: true }
-        );
-        let back = inside.then_some(Sheet::Settings);
+        // One opened from another goes back to it.
+        let back = match sheet {
+            Sheet::Keyboard { .. } | Sheet::Colours { .. } | Sheet::Metronome { inside: true } => {
+                Some(Sheet::Settings)
+            }
+            Sheet::Stick {
+                track,
+                way: Some(_),
+            } => Some(Sheet::Stick { track, way: None }),
+            _ => None,
+        };
         actions.push(Action::Sheet(back));
     }
 }
@@ -598,21 +615,30 @@ impl Keys<'_> {
         (text, value): (Text, Option<&str>),
         on: Option<bool>,
     ) -> Response {
+        tip(self.named(ui, rect, (text.name(), value), on), text)
+    }
+
+    /// A key by a `name` the sheet has once.
+    fn named(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        (name, value): (&str, Option<&str>),
+        on: Option<bool>,
+    ) -> Response {
         let (c, s) = (&self.tokens.colours, &self.tokens.sizes);
         let px = |v: f32| v * self.point;
-        let r = ui.interact(rect, ui.make_persistent_id(text), Sense::click());
+        let r = ui.interact(rect, ui.make_persistent_id(name), Sense::click());
         r.widget_info(|| match (on, value) {
             (Some(on), value) => WidgetInfo {
                 current_text_value: value.map(str::to_owned),
-                ..WidgetInfo::selected(Role::CheckBox, true, on, text.name())
+                ..WidgetInfo::selected(Role::CheckBox, true, on, name)
             },
             (None, Some(value)) => {
-                let name = format!("{}: {value}", text.name());
-                WidgetInfo::labeled(Role::Button, true, name)
+                WidgetInfo::labeled(Role::Button, true, format!("{name}: {value}"))
             }
-            (None, None) => WidgetInfo::labeled(Role::Button, true, text.name()),
+            (None, None) => WidgetInfo::labeled(Role::Button, true, name),
         });
-        let r = tip(r, text);
         in_sight(&r);
         let pressed = r.is_pointer_button_down_on();
         let down = pressed || on == Some(true);
@@ -649,7 +675,7 @@ impl Keys<'_> {
             Some(_) => (inside.left_center(), Align2::LEFT_CENTER),
             None => (inside.center(), Align2::CENTER_CENTER),
         };
-        let name = painter.text(at, align, text.name().to_uppercase(), font.clone(), ink);
+        let name = painter.text(at, align, name.to_uppercase(), font.clone(), ink);
         if let Some(state) = value {
             // A long value wraps in the room its name leaves.
             let room = inside.right() - name.right() - px(s.space_3);

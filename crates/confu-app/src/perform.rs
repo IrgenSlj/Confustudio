@@ -6,14 +6,16 @@
 //! the selection: with a track selected a tap switches them for the notes
 //! played on it, and with a mix (the master, a group or a return) they are
 //! held and play its Punch FX. A drag steps their rate, and sideways on ARP
-//! its style. The stick bends a melodic track's sound, or filters and
-//! crushes the selected mix, the master for a drum, and springs back.
+//! its style. The stick pushes what the selected track sends its four ways
+//! to ([`Track::pushed`]), or filters and crushes the selected mix, and
+//! springs back. A tap in its middle opens what the ways move.
 
 use std::collections::BTreeMap;
 
 use confu_sdk::PPQ;
 use confu_session::Session;
-use confu_song::{BlockId, Chain, Project, Track, TrackKind};
+use confu_song::stick::Way;
+use confu_song::{BlockId, Chain, Project, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use egui::accesskit;
@@ -26,6 +28,7 @@ use crate::keys;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::Parts;
 use crate::pedal;
+use crate::sheet::Sheet as Over;
 use crate::view::{self, Asks};
 
 mod draw;
@@ -92,15 +95,21 @@ const MASTER_STYLES: usize = 4;
 /// How far a drag on REPEAT or ARP goes for a step: this many times what
 /// makes it a drag.
 const STEP: f32 = 3.0;
-/// The most the stick bends, in semitones, and crushes.
-const BEND: f32 = 2.0;
+/// The most the stick crushes a mix.
 const CRUSH: f32 = 0.85;
+/// A tap in the stick's middle: within this much of its reach, and lifted
+/// this soon, in milliseconds.
+const MIDDLE: f32 = 1.0 / 3.0;
+const TAP_MS: f64 = 250.0;
 
 /// What the player holds live beside the song.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Performance {
     /// Params held off the song's values, by block and param.
     pub params: BTreeMap<(BlockId, &'static str), f32>,
+    /// Params pushed on top of all that moves them, by how much of their
+    /// range.
+    pub pushes: BTreeMap<(BlockId, &'static str), f32>,
     /// What repeats the notes played on one instrument.
     pub repeat: Option<Repeat>,
 }
@@ -116,28 +125,39 @@ pub struct Repeat {
     pub pattern: u16,
 }
 
-/// What the stick moves: a voice, or the punch effects on a mix.
+/// What the stick moves: a track's sound, or the punch effects on a mix.
 #[derive(Clone, Copy)]
-enum Stick {
-    Voice(BlockId),
+enum Stick<'a> {
+    Track(&'a Track),
     Mix(BlockId),
 }
 
-impl Stick {
+/// A finger on the stick, and where it pushes it.
+struct Thumb {
+    hold: u64,
+    push: Vec2,
+    /// Where and when it came down, while it may be a tap in the middle.
+    tap: Option<(Pos2, f64)>,
+}
+
+impl<'a> Stick<'a> {
     /// What it moves now, if anything.
-    fn of(session: &Session) -> Option<Self> {
-        let project = session.project();
-        if let Some(chain) = mix(session) {
-            return punch(project, chain).map(Self::Mix);
+    fn of(session: &'a Session) -> Option<Self> {
+        match mix(session) {
+            Some(chain) => punch(session.project(), chain).map(Self::Mix),
+            None => selected(session).map(Self::Track),
         }
-        let track = selected(session)?;
-        if !melodic(track) {
-            return punch(project, Chain::Master).map(Self::Mix);
-        }
-        let voice = project.block_descriptor(track.target)?;
-        voice.param_index("bend")?;
-        Some(Self::Voice(track.target))
     }
+}
+
+/// The ways `push` goes, up or down and then sideways, each with how far:
+/// up and right at rest.
+fn ways(push: Vec2) -> [(Way, f32); 2] {
+    let pick = |v: f32, less, more| (if v < 0.0 { less } else { more }, v.abs());
+    [
+        pick(push.y, Way::Down, Way::Up),
+        pick(push.x, Way::Left, Way::Right),
+    ]
 }
 
 /// What holds a key down.
@@ -163,8 +183,8 @@ struct Press {
 pub struct State {
     held: Vec<(Key, Source)>,
     presses: Vec<Press>,
-    /// The finger on the stick, and where it pushes it.
-    push: Option<(u64, Vec2)>,
+    /// The finger on the stick.
+    push: Option<Thumb>,
     /// The arrow keys that push it.
     arrows: Vec<egui::Key>,
     /// REPEAT's rate and ARP's, and ARP's style.
@@ -196,10 +216,6 @@ impl Default for State {
             parts: None,
         }
     }
-}
-
-fn melodic(track: &Track) -> bool {
-    matches!(track.kind, TrackKind::Melodic { .. })
 }
 
 /// The selected track.
@@ -252,18 +268,22 @@ impl State {
         }
         let push = self.pushed();
         if push != Vec2::ZERO {
-            let moves = match Stick::of(session) {
-                Some(Stick::Voice(block)) => vec![
-                    ((block, "bend"), push.y * BEND),
-                    ((block, "vibrato"), push.x.abs()),
-                ],
-                Some(Stick::Mix(block)) => vec![
+            match Stick::of(session) {
+                Some(Stick::Track(track)) => {
+                    for (way, far) in ways(push) {
+                        if let Some((param, amount)) = track.pushed(way) {
+                            // Two ways may move one param.
+                            *live.pushes.entry((track.target, param)).or_default() +=
+                                far * amount as f32;
+                        }
+                    }
+                }
+                Some(Stick::Mix(block)) => live.params.extend([
                     ((block, "filter"), push.y),
                     ((block, "crush"), push.x.abs() * CRUSH),
-                ],
-                None => Vec::new(),
-            };
-            live.params.extend(moves);
+                ]),
+                None => {}
+            }
         }
         let arp = self.holds(Key::Arp);
         if (arp || self.holds(Key::Repeat))
@@ -432,13 +452,26 @@ impl State {
 
     /// Where the stick is pushed: right and up, within a circle of one.
     fn pushed(&self) -> Vec2 {
-        match self.push {
-            Some((_, push)) => push,
+        match &self.push {
+            Some(thumb) => thumb.push,
             None => {
                 (self.arrows.iter().filter_map(|&k| way(k))).fold(Vec2::ZERO, |sum, way| sum + way)
             }
         }
     }
+}
+
+/// Opens what the stick's ways move on the selected track; a mix has its
+/// own.
+fn routes(session: &Session) -> Option<Action> {
+    let Stick::Track(track) = Stick::of(session)? else {
+        return None;
+    };
+    let sheet = Over::Stick {
+        track: track.seq,
+        way: None,
+    };
+    Some(Action::Sheet(Some(sheet)))
 }
 
 /// The text that names `key`.
@@ -454,7 +487,7 @@ impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         self.follow(cx.session);
         self.sheet = Sheet(rect.min);
-        let parts = Parts::kept(self.parts.take(), ui.ctx(), draw::LIST, cx.tokens);
+        let mut parts = Parts::kept(self.parts.take(), ui.ctx(), draw::LIST, cx.tokens);
         let mut group = ui.new_child(
             UiBuilder::new()
                 .max_rect(rect)
@@ -463,7 +496,7 @@ impl Mode for State {
                 .accessibility_label(Text::Performance.name()),
         );
         draw::base(&group, self.sheet, &parts);
-        self.stick(cx, &mut group, &parts, asks);
+        self.stick(cx, &mut group, &mut parts, asks);
         let song = cx.session.cue().song;
         for (part, dial) in [
             (Part::Tempo, Dial::Tempo(song)),
@@ -483,17 +516,23 @@ impl Mode for State {
     }
 
     fn has(&self, hold: u64) -> bool {
-        self.push.is_some_and(|(h, _)| h == hold) || self.presses.iter().any(|p| p.hold == hold)
+        self.push.as_ref().is_some_and(|thumb| thumb.hold == hold)
+            || self.presses.iter().any(|p| p.hold == hold)
     }
 
-    fn finger(&mut self, cx: &Cx, (finger, _): (Finger, f64), out: &mut Vec<Action>) {
+    fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
         self.follow(cx.session);
         match finger {
             Finger::Down { hold, owner, at } => {
                 match ZONES.into_iter().find(|part| part.id().value() == owner) {
                     // The newest finger has the stick.
                     Some(Part::Stick) if Stick::of(cx.session).is_some() => {
-                        self.push = Some((hold, self.sheet.push(at)));
+                        let push = self.sheet.push(at);
+                        self.push = Some(Thumb {
+                            hold,
+                            push,
+                            tap: (push.length() < MIDDLE).then_some((at, now_ms)),
+                        });
                     }
                     Some(Part::Key(key)) => {
                         self.presses.push(Press {
@@ -512,8 +551,11 @@ impl Mode for State {
                 }
             }
             Finger::Move { hold, at } => {
-                if let Some((_, push)) = self.push.as_mut().filter(|push| push.0 == hold) {
-                    *push = self.sheet.push(at);
+                if let Some(thumb) = self.push.as_mut().filter(|t| t.hold == hold) {
+                    thumb.push = self.sheet.push(at);
+                    thumb.tap = thumb
+                        .tap
+                        .filter(|(from, _)| (at - *from).length() < cx.slop);
                     return;
                 }
                 let Some(press) = self.presses.iter_mut().find(|p| p.hold == hold) else {
@@ -536,7 +578,11 @@ impl Mode for State {
                 }
             }
             Finger::Up { hold } | Finger::Cancel { hold } => {
-                self.push = self.push.filter(|push| push.0 != hold);
+                if let Some(thumb) = self.push.take_if(|t| t.hold == hold) {
+                    let tap = matches!(finger, Finger::Up { .. })
+                        && thumb.tap.is_some_and(|(_, from)| now_ms - from <= TAP_MS);
+                    out.extend(tap.then(|| routes(cx.session)).flatten());
+                }
                 self.held.retain(|h| h.1 != Source::Finger(hold));
                 let Some(at) = self.presses.iter().position(|p| p.hold == hold) else {
                     return;
@@ -556,27 +602,50 @@ impl Mode for State {
 }
 
 impl State {
-    /// The stick, its two ways read out, and their names while it is pushed.
-    fn stick(&self, cx: &Cx, ui: &mut Ui, parts: &Parts, asks: &mut Asks) {
+    /// The stick, what it moves read out, and named while it is pushed.
+    fn stick(&self, cx: &Cx, ui: &mut Ui, parts: &mut Parts, asks: &mut Asks) {
         let at = (self.sheet, Part::Stick);
         let moves = Stick::of(cx.session);
         let enabled = moves.is_some();
         let push = if enabled { self.pushed() } else { Vec2::ZERO };
-        let (name, up, across) = if matches!(moves, Some(Stick::Mix(_))) {
-            (Text::StickFilter, "FILTER", "CRUSH")
-        } else {
-            (Text::StickPitch, "PITCH", "VIBRATO")
+        let (name, names) = match moves {
+            Some(Stick::Mix(_)) => (Text::StickFilter, ["Filter", "Crush"].map(Some)),
+            Some(Stick::Track(track)) => {
+                let named = |(way, _)| {
+                    let (id, _) = track.pushed(way)?;
+                    let descriptor = track.target_descriptor();
+                    Some(descriptor.params[descriptor.param_index(id)?].name)
+                };
+                (Text::StickTrack, ways(push).map(named))
+            }
+            None => (Text::StickTrack, [None; 2]),
         };
         let r = zone(ui, at, name, asks);
-        let [x, y] = [push.x.abs(), push.y].map(|v| f64::from(v * 100.0).round());
+        let [y, x] = [push.y, push.x.abs()].map(|v| f64::from(v * 100.0).round());
         r.widget_info(|| WidgetInfo::slider(enabled, y, name.name()));
+        let reads = names.into_iter().zip([y, x]);
+        let reads: Vec<String> = reads
+            .filter_map(|(name, v)| Some(format!("{} {v}%", name?)))
+            .collect();
+        let opens = matches!(moves, Some(Stick::Track(_)));
         ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_value(format!("{up} {y}%, {across} {x}%"));
+            node.set_value(reads.join(", "));
+            if opens {
+                node.add_action(accesskit::Action::Click);
+            }
         });
+        if clicks(ui, &r) > 0 {
+            asks.actions.extend(routes(cx.session));
+        }
         draw::stick(ui, self.sheet, push, enabled, parts);
         if self.push.is_some() || push != Vec2::ZERO || r.has_focus() {
-            draw::legend(ui, at, Side::Left, up, parts);
-            draw::legend(ui, at, Side::Under, across, parts);
+            let sides = [("PITCH", Side::Left), ("VIBRATO", Side::Under)];
+            for ((part, side), name) in sides.into_iter().zip(names) {
+                if let Some(name) = name {
+                    parts.reword(ui.ctx(), part, &name.to_uppercase());
+                    draw::legend(ui, at, side, part, parts);
+                }
+            }
         }
         if r.has_focus() {
             draw::focus(ui, at, cx.tokens);

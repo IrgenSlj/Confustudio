@@ -20,7 +20,6 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
 use crate::app::{Action, DOUBLE_TAP_MS};
-use crate::chassis::SIDE_WIDTH;
 use crate::faces::{self, Live};
 use crate::pull;
 use crate::side;
@@ -41,6 +40,10 @@ pub enum Product {
 
 /// The mixer's most channels.
 pub const CHANNELS: u8 = 4;
+/// How tall the set's tabs stand over the device, and their names' type, in
+/// points.
+const TALL: f32 = 27.6;
+const NAME: f32 = 11.0;
 /// One mixer channel's width, in points.
 const CHANNEL: f32 = 131.88;
 /// The mixer's width outside its channels: mic and headphones on the
@@ -232,7 +235,7 @@ pub fn bar(
         device.min.y = device.top().max(screen.top() + tall);
         tall
     } else {
-        (SIDE_WIDTH * zoom).min((TOP - s.space_2) * point)
+        (TALL * zoom).min((TOP - s.space_2) * point)
     };
     let wide = if setup {
         device.width()
@@ -523,7 +526,7 @@ fn show_tab(
 /// `words` in `ink`, centred in `rect` and as large as a tab's name while
 /// they fit.
 fn label(painter: &Painter, rect: Rect, words: String, (ink, point): (Color32, f32)) {
-    let mut size = side::NAME * point;
+    let mut size = NAME * point;
     let mut galley = painter.layout_job(side::name(words.clone(), size, ink));
     let fits = (rect.width() / galley.size().x).min(rect.height() / galley.size().y);
     if fits < 1.0 {

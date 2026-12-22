@@ -16,7 +16,7 @@ const MOST_BARS: u16 = 2;
 
 /// Lays `count` rows out from the top of `body`, scrolled when they are
 /// taller than it.
-fn rows(
+pub(super) fn rows(
     ui: &mut Ui,
     body: Rect,
     keys: &Keys<'_>,
@@ -142,7 +142,9 @@ pub(super) fn metronome(
             }
         }
         1 => {
-            let step = level(ui, rect, keys, now.click.level);
+            let value = Text::DbIs.with(signed(now.click.level));
+            let ends = [Text::Softer, Text::Louder];
+            let step = stepped(ui, rect, keys, (Text::ClickLevel, &value), ends);
             let moved = now.click.level + step * LEVEL_STEP;
             next.click.level = moved.clamp(LEVEL[0], LEVEL[1]);
         }
@@ -188,9 +190,20 @@ pub(super) fn metronome(
     }
 }
 
-/// The click's level between the keys that lower and raise it. Returns
-/// the steps to move it.
-fn level(ui: &Ui, rect: Rect, keys: &Keys<'_>, db: f32) -> f32 {
+/// `v` as a whole number, its minus a true one.
+pub(super) fn signed(v: f32) -> String {
+    format!("{v:.0}").replace('-', "\u{2212}")
+}
+
+/// A value by its name, with a key at each end that lowers and raises it.
+/// Returns the steps to move it.
+pub(super) fn stepped(
+    ui: &Ui,
+    rect: Rect,
+    keys: &Keys<'_>,
+    (name, value): (Text, &str),
+    [less, more]: [Text; 2],
+) -> f32 {
     let tokens = keys.tokens;
     let (wide, gap) = (STEP_KEY * keys.point, tokens.sizes.space_3 * keys.point);
     let end = |right: f32| rect.with_max_x(right).with_min_x(right - wide);
@@ -202,9 +215,8 @@ fn level(ui: &Ui, rect: Rect, keys: &Keys<'_>, db: f32) -> f32 {
         FontFamily::Proportional,
     );
     let ink = colour(tokens.colours.ink);
-    let value = Text::DbIs.with(format!("{db:.0}").replace('-', "\u{2212}"));
     let painter = ui.painter();
-    let name = Text::ClickLevel.name();
+    let name = name.name();
     let left = words.left_center();
     painter.text(
         left,
@@ -213,18 +225,12 @@ fn level(ui: &Ui, rect: Rect, keys: &Keys<'_>, db: f32) -> f32 {
         font.clone(),
         ink,
     );
-    painter.text(
-        words.right_center(),
-        Align2::RIGHT_CENTER,
-        &value,
-        font,
-        ink,
-    );
+    painter.text(words.right_center(), Align2::RIGHT_CENTER, value, font, ink);
     let r = ui.interact(words, ui.make_persistent_id(name), Sense::hover());
     let label = format!("{name}: {value}");
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
     let by = |key, text| f32::from(u8::from(keys.key(ui, key, text, None).clicked()));
-    by(raise, Text::Louder) - by(lower, Text::Softer)
+    by(raise, more) - by(lower, less)
 }
 
 /// The tape's length as its row shows it.

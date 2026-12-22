@@ -4,7 +4,7 @@
 use super::*;
 
 const REPEAT: &str = "Repeat 1/16";
-const STICK: &str = "Expression: Pitch and Vibrato";
+const STICK: &str = "Expression";
 
 impl Driver {
     /// Where the control named `label` lies, in the device's points.
@@ -31,13 +31,30 @@ impl Driver {
         self.engine.params(slot).expect("the slot")[index.expect("the param")]
     }
 
-    /// The engine's value of `param` on the focused track's instrument.
-    fn voiced(&self, param: &str) -> f32 {
+    /// The selected track, and its instrument's slot.
+    fn instrument(&self) -> (&confu_song::Track, usize) {
         let project = self.app.session().project();
         let seq = self.app.session().selection().track();
         let track = (project.tracks().iter()).find(|t| Some(t.seq) == seq);
-        let slot = confu_song::slot_of(project, track.expect("a track").target);
-        self.value(slot.expect("a slot") as usize, param)
+        let track = track.expect("a track");
+        let slot = confu_song::slot_of(project, track.target);
+        (track, slot.expect("a slot") as usize)
+    }
+
+    /// What pushes the selected track's params in the engine, by how much
+    /// of their range.
+    fn pushes(&self) -> Vec<(&'static str, f32)> {
+        let (track, slot) = self.instrument();
+        (track.target_descriptor().params.iter().enumerate())
+            .map(|(k, p)| (p.id, self.engine.pushed(slot, k)))
+            .filter(|(_, by)| *by != 0.0)
+            .collect()
+    }
+
+    /// Every param's own value in the engine on the selected instrument.
+    fn values(&self) -> Vec<f32> {
+        let slot = self.instrument().1;
+        self.engine.params(slot).expect("the slot").to_vec()
     }
 
     /// `key` going down or up, and nothing else.
@@ -221,35 +238,159 @@ fn fill_plays_while_it_is_held_by_a_finger_a_key_or_a_click() {
 }
 
 #[test]
-fn the_stick_bends_a_voice_filters_a_mix_and_springs_back() {
+fn perform_stick_routes_pushes_a_synth_a_drum_and_a_mix_and_springs_back() {
     let mut d = Driver::new();
     d.focus_track("Bass");
     d.frame(Vec::new());
+    let rest = d.values();
     let at = d.centre(STICK);
     let reach = 44.0 * d.scale();
     d.fingers(&[(7, Phase::Down, at)]);
     d.fingers(&[(7, Phase::Move, at - vec2(0.0, 2.0 * reach))]);
-    assert_eq!((d.voiced("bend"), d.voiced("vibrato")), (2.0, 0.0));
+    assert_eq!(d.pushes(), [("bend", 0.5)], "two semitones of four");
+    d.fingers(&[(7, Phase::Move, at + vec2(0.0, reach))]);
+    assert_eq!(d.pushes(), [("bend", -0.5)]);
     d.fingers(&[(7, Phase::Move, at - vec2(reach / 2.0, 0.0))]);
-    assert!((d.voiced("vibrato") - 0.5).abs() < 1e-3);
+    let [("vibrato", by)] = d.pushes()[..] else {
+        panic!("{:?}", d.pushes());
+    };
+    assert!((by - 0.5).abs() < 1e-3);
+    d.fingers(&[(7, Phase::Move, at + vec2(2.0 * reach, 0.0))]);
+    assert_eq!(d.pushes(), [("vibrato", 1.0)]);
     d.fingers(&[(7, Phase::Up, at)]);
-    assert_eq!((d.voiced("bend"), d.voiced("vibrato")), (0.0, 0.0));
+    assert_eq!((d.pushes(), d.values()), (vec![], rest));
+    // A drum: its tune and its decay, and the other drums stay.
     d.focus_track("Kick");
     d.frame(Vec::new());
-    let at = d.centre("Expression: Filter and Crush");
+    let rest = d.values();
     d.fingers(&[(7, Phase::Down, at + vec2(0.0, reach))]);
-    assert_eq!(d.heard("confu.punch", "filter"), -1.0);
+    assert_eq!(d.pushes(), [("kick_tune", -0.25)]);
+    d.fingers(&[(7, Phase::Move, at + vec2(2.0 * reach, 0.0))]);
+    assert_eq!(d.pushes(), [("kick_decay", 0.5)]);
     d.fingers(&[(7, Phase::Cancel, at)]);
-    assert_eq!(d.heard("confu.punch", "filter"), 0.0);
-    // So does the master when it is selected, whichever track was.
+    assert_eq!((d.pushes(), d.values()), (vec![], rest));
+    // The master when it is selected, whichever track was.
     d.focus_track("Bass");
     d.key("Digit0", Modifiers::NONE);
     d.frame(Vec::new());
     d.fingers(&[(7, Phase::Down, at - vec2(0.0, reach))]);
     assert_eq!(d.heard("confu.punch", "filter"), 1.0);
-    assert_eq!(d.voiced("bend"), 0.0);
+    assert_eq!(d.pushes(), []);
     d.fingers(&[(7, Phase::Up, at)]);
+    assert_eq!(d.heard("confu.punch", "filter"), 0.0);
     assert!(!d.can_undo());
+}
+
+#[test]
+fn perform_stick_routes_a_push_holds_through_a_graph_change() {
+    let mut d = pedals::with_pedal("Bass", "Psychotonic");
+    let pedal = descriptor("confu.fuzz").expect("registered").name;
+    let at = d.centre(STICK);
+    let up = at - vec2(0.0, 200.0);
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Move, up)]);
+    assert_eq!(d.pushes(), [("bend", 0.5)]);
+    d.loads = 0;
+    d.tap(&Text::RemoveSaid.with(pedal));
+    d.frame(Vec::new());
+    assert_eq!((d.loads, d.pushes()), (1, vec![("bend", 0.5)]));
+    d.fingers(&[(7, Phase::Up, up)]);
+    assert_eq!(d.pushes(), []);
+}
+
+#[test]
+fn perform_stick_routes_its_middle_opens_what_each_way_moves() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    d.frame(Vec::new());
+    let at = d.centre(STICK);
+    let reach = 44.0 * d.scale();
+    // A tap at its edge, a slide through its middle and a rest there play.
+    d.fingers(&[(7, Phase::Down, at + vec2(0.0, reach * 0.8))]);
+    d.fingers(&[(7, Phase::Up, at + vec2(0.0, reach * 0.8))]);
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Move, at + vec2(reach, 0.0))]);
+    d.fingers(&[(7, Phase::Move, at)]);
+    d.fingers(&[(7, Phase::Up, at)]);
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.idle(400.0);
+    d.fingers(&[(7, Phase::Up, at)]);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::StickReset.name()));
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Up, at)]);
+    // A sheet sizes itself unseen in its first frame.
+    d.frame(Vec::new());
+    assert!(d.shows("Up: Pitch Bend 50%") && d.shows("Down: Pitch Bend \u{2212}50%"));
+    d.tap("Up: Pitch Bend 50%");
+    d.frame(Vec::new());
+    assert!(d.on("Pitch Bend") && !d.on("Off"));
+    d.tap("Cutoff");
+    d.tap(Text::Less.name());
+    d.tap(Text::Less.name());
+    d.frame(Vec::new());
+    assert!(d.on("Cutoff") && d.shows("Amount: 30%"));
+    d.tap(Text::Close.name());
+    d.frame(Vec::new());
+    d.tap("Left: Vibrato 100%");
+    d.frame(Vec::new());
+    d.tap("Off");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows("Up: Cutoff 30%") && d.shows("Left: Off"));
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    // It plays so, and the song keeps it.
+    d.fingers(&[(7, Phase::Down, at - vec2(0.0, reach))]);
+    let [("cutoff", by)] = d.pushes()[..] else {
+        panic!("{:?}", d.pushes());
+    };
+    assert!((by - 0.3).abs() < 1e-6);
+    d.fingers(&[(7, Phase::Move, at - vec2(reach, 0.0))]);
+    assert_eq!(d.pushes(), []);
+    d.fingers(&[(7, Phase::Up, at)]);
+    let project = d.app.session().project();
+    let saved = confu_song::Project::from_json(&project.to_json()).expect("it reads");
+    assert_eq!(&saved, project);
+    // Enter opens it too, and Start over takes the track's own back.
+    d.focus_on(STICK);
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap(Text::StickReset.name());
+    d.frame(Vec::new());
+    assert!(d.shows("Up: Pitch Bend 50%") && d.shows("Left: Vibrato 100%"));
+}
+
+#[test]
+fn perform_stick_routes_a_drums_page_lists_its_own_params() {
+    let mut d = Driver::new();
+    d.focus_track("Kick");
+    d.focus_on(STICK);
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap("Right: Kick Decay 50%");
+    d.frame(Vec::new());
+    // The screen under the sheet names them too, but as sliders.
+    let keys = |d: &Driver| -> Vec<(String, bool)> {
+        (d.nodes.iter().map(|(_, n)| n))
+            .filter(|n| n.role() == Role::CheckBox)
+            .filter_map(|n| Some((d.name(n)?, n.toggled()? == Toggled::True)))
+            .filter(|(name, _)| name == "Off" || name.contains("Kick") || name.contains("Snare"))
+            .collect()
+    };
+    let key = |name: &str, on| (name.to_owned(), on);
+    let mut listed = keys(&d);
+    listed.sort();
+    assert_eq!(
+        listed,
+        [
+            key("Kick Decay", true),
+            key("Kick Punch", false),
+            key("Kick Tune", false),
+            key("Off", false)
+        ],
+        "and no other drum's"
+    );
 }
 
 #[test]
@@ -258,10 +399,10 @@ fn arrows_push_the_focused_stick() {
     d.focus_track("Bass");
     d.focus_on(STICK);
     d.keyed(Key::ArrowUp, true);
-    assert_eq!(d.voiced("bend"), 2.0);
+    assert_eq!(d.pushes(), [("bend", 0.5)]);
     assert_eq!(d.focused().as_deref(), Some(STICK), "the focus stays");
     d.keyed(Key::ArrowUp, false);
-    assert_eq!(d.voiced("bend"), 0.0);
+    assert_eq!(d.pushes(), []);
 }
 
 #[test]

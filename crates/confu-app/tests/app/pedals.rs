@@ -7,7 +7,7 @@ use confu_song::{Block, Chain, Command, KeySource, TopologyEdit};
 
 /// The rack open on the track called `track`, with the pedal called
 /// `name` put last on its board.
-fn with_pedal(track: &str, name: &str) -> Driver {
+pub fn with_pedal(track: &str, name: &str) -> Driver {
     on_board(Project::legacy_factory(), track, name)
 }
 

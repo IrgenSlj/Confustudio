@@ -185,3 +185,68 @@ fn pattern_a5_a_patch_refuses_loops_and_ports_of_the_wrong_kind() {
     let last = r#", {"slot": 3, "type": "confu.lfo"}"#;
     assert!(patch(FROM_LFO, &(moved(2, 3) + last), NOTES).is_ok());
 }
+
+/// A synth asleep, a lane, a wave and a step lock: a push adds to each and
+/// letting go leaves the sound as if it never was.
+#[test]
+fn perform_stick_routes_a_push_adds_to_a_param_and_leaves_its_exact_value() {
+    let level_of = |engine: &mut Engine| {
+        render(engine, 64, 64);
+        level(engine)
+    };
+    let osc = confu_modules::REGISTRY.iter().find(|d| d.id == "confu.osc");
+    let osc = osc.unwrap();
+    let k = osc.param_index("level").unwrap();
+    let moved = |from: f32, by: f32| {
+        let p = &osc.params[k];
+        p.clamp(p.from_normalized((p.to_normalized(from) + by).clamp(0.0, 1.0)))
+    };
+    // A wave that stands still, half up.
+    let still = r#", {"slot": 2, "type": "confu.lfo", "data": [[0, 0, 0.5, 0]]}"#;
+    let patch = patch(FROM_LFO, still, "").unwrap();
+    let mut engine = start(&patch);
+    let rest = level_of(&mut engine);
+    assert_eq!(rest, moved(0.5, 0.25));
+    assert!(engine.push_param(1, k, -0.5));
+    assert!((level_of(&mut engine) - moved(0.5, -0.25)).abs() < 1e-6);
+    // Through a live edit the hand is still on it.
+    engine.replace(&patch, &[(0, 0), (1, 1), (2, 2)]);
+    assert!((level_of(&mut engine) - moved(0.5, -0.25)).abs() < 1e-6);
+    assert!(engine.push_param(1, k, 0.0));
+    assert_eq!(level_of(&mut engine), rest);
+    assert!(
+        !engine.push_param(1, osc.params.len(), 0.5),
+        "no such param"
+    );
+    assert!(!engine.push_param(9, 0, 0.5), "no such slot");
+}
+
+#[test]
+fn perform_stick_routes_a_push_on_a_plain_param_sounds_as_its_value_would() {
+    sounds_as_its_value(&patch("", "", "").unwrap());
+    // Beside a param that is modulated too.
+    sounds_as_its_value(&patch(FROM_LFO, &lfo(""), "").unwrap());
+}
+
+fn sounds_as_its_value(patch: &Patch) {
+    let osc = patch.modules[1].descriptor;
+    let k = osc.param_index("freq").unwrap();
+    let p = &osc.params[k];
+    let play = |set: &dyn Fn(&mut Engine), rest: &dyn Fn(&mut Engine)| {
+        let mut engine = start(patch);
+        set(&mut engine);
+        let mut out = render(&mut engine, 24_000, 128);
+        rest(&mut engine);
+        out.extend(render(&mut engine, 24_000, 128));
+        out
+    };
+    let to = p.from_normalized(p.to_normalized(p.default) + 0.25);
+    let set = play(&|e| assert!(e.set_param(1, k, to)), &|e| {
+        assert!(e.set_param(1, k, p.default))
+    });
+    let pushed = play(&|e| assert!(e.push_param(1, k, 0.25)), &|e| {
+        assert!(e.push_param(1, k, 0.0))
+    });
+    assert!(set == pushed);
+    assert!(set != play(&|_| {}, &|_| {}));
+}

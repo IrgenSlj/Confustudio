@@ -374,6 +374,11 @@ impl<'a> Reader<'a> {
             track.input = Some(read);
         }
         track.swing = r.own_swing()?;
+        if let Some(stick) = r.optional("stick") {
+            let read = stick.stick()?;
+            track.check_stick(&read).map_err(|m| stick.error(&m))?;
+            track.stick = Some(read);
+        }
         Ok(track)
     }
 

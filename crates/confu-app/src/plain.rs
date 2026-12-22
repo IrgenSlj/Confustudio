@@ -290,6 +290,35 @@ mod tests {
         assert!(!reads.starts_with('0'), "reads {reads}");
     }
 
+    /// A knob shows its name, and its value in that place while a pointer
+    /// is over it or a finger holds it.
+    #[test]
+    fn a_knob_in_use_reads_its_value_in_place_of_its_name() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        focus(&mut h, "Lead");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let glide = h.node("Glide");
+        let node = (h.nodes.iter().find(|(id, _)| *id == glide)).map(|(_, n)| n.clone());
+        let node = node.expect("the knob");
+        let value = node.value().expect("a value").to_owned();
+        let count = |h: &Harness, word: &str| h.words.iter().filter(|w| *w == word).count();
+        let (names, values) = (count(&h, "Glide"), count(&h, &value));
+        assert_eq!(names, 1);
+        let reads = |h: &Harness| (count(h, "Glide"), count(h, &value));
+        let b = node.bounds().expect("bounds");
+        let over = pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0);
+        h.frame_in(&mut panel, TALL, vec![Event::PointerMoved(over)]);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(reads(&h), (0, values + 1), "under a pointer");
+        h.frame_in(&mut panel, TALL, vec![Event::PointerGone]);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(reads(&h), (1, values), "let go");
+        h.held = vec![glide.0];
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(reads(&h), (0, values + 1), "in a finger's hold");
+    }
+
     /// A press of `key` with `modifiers`.
     fn key(key: Key, modifiers: Modifiers) -> Event {
         Event::Key {

@@ -96,18 +96,20 @@ opt-level = "s"
 # or per sample, so built for size too. Measured 2026-12-16: the
 # interface module 37 KB smaller gzipped, the engine 3 KB, its start and
 # the edit tests as fast.
+# Four of them at "z", measured 2026-12-22: the first download 21.7 KB
+# smaller again, median frames 1.31 ms either way and loads staged as fast.
 [profile.web.package.confu-song]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.confu-session]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.confu-graph]
 opt-level = "s"
 [profile.web.package.confu-json]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.confu-assets]
 opt-level = "s"
 [profile.web.package.confu-control]
-opt-level = "s"
+opt-level = "z"
 
 # Measured with the synth previews: level 2 saves 4.9 KB on the first
 # download versus level 3, with median frames within 0.006 ms.

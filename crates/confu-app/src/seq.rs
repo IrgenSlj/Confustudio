@@ -74,12 +74,12 @@ const GLOW_VELOCITY: f32 = 0.78;
 const ACCENT_RING: f32 = 3.0;
 
 /// The cursor's and the pick's outlines, and their distance from the pad.
-const OUTLINE: f32 = 3.0;
-const OUTLINE_GAP: f32 = 2.0;
+const OUTLINE: f32 = 2.0;
+const OUTLINE_GAP: f32 = 1.0;
 /// The playhead's rings around its pad, milk then the track's LED; a dark
 /// pad under it glows this faintly.
-const NOW_MILK: f32 = 3.0;
-const NOW_LED: f32 = 2.0;
+const NOW_MILK: f32 = 2.0;
+const NOW_LED: f32 = 1.5;
 const NOW_GLOW: f32 = 0.18;
 const PICKED: Rgba = Rgba::hex(0x12_12_14_ff);
 

@@ -38,16 +38,16 @@ const CORNERS: CornerRadius = CornerRadius {
     ne: 3,
     se: 12,
 };
-/// A tab's name: 11 points, a tenth of that apart.
-pub(crate) const NAME: f32 = 11.0;
-pub(crate) const TRACKING: f32 = 0.1;
+/// A tab's name: 14 points, its letters this much of that apart.
+const NAME: f32 = 14.0;
+pub(crate) const TRACKING: f32 = 0.08;
 /// A greyed tab's name.
 const GREYED: f32 = 0.4;
 /// The accent line down a lit tab's inner edge, and the dark one down the
 /// FX key's while the rack is open.
 const LINE: f32 = 2.5;
 /// The FX key's white letters, a line of this many letters apart.
-const LETTER: f32 = 19.0;
+const LETTER: f32 = 23.0;
 const LEADING: f32 = 0.9;
 
 /// Draws the side tabs; a tab pressed brings up its view, the FX key

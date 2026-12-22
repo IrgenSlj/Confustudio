@@ -329,6 +329,21 @@ impl Board {
             .map(|i| i as u16)
     }
 
+    /// Gives the line of text of `control` other words. Returns whether
+    /// that changed it.
+    pub fn reword(&mut self, control: u16, words: &str) -> bool {
+        let mut looks = self.looks.iter_mut();
+        let label = looks.find_map(|p| match &mut p.look {
+            Look::Text(label) if p.control == Some(control) => Some(label),
+            _ => None,
+        });
+        let Some(label) = label.filter(|l| l.text != words) else {
+            return false;
+        };
+        words.clone_into(&mut label.text);
+        true
+    }
+
     /// The texture holding the board's ramps, one row each. Keep it while
     /// its shapes are drawn.
     pub fn atlas(&self, ctx: &Context) -> TextureHandle {

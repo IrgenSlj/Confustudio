@@ -37,6 +37,9 @@
       "$ref": "#/$defs/setTrackInput"
     },
     {
+      "$ref": "#/$defs/setStick"
+    },
+    {
       "$ref": "#/$defs/setParam"
     },
     {
@@ -524,6 +527,38 @@
         "type",
         "track",
         "input"
+      ],
+      "additionalProperties": false
+    },
+    "setStick": {
+      "description": "Set what the performance strip's stick moves on a track while it is pushed. It moves nothing in the song.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setStick"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "stick": {
+          "description": "Its four ways; `null` starts with pitch and vibrato, or a drum's tune and decay.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stick"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "stick"
       ],
       "additionalProperties": false
     },
@@ -2914,6 +2949,129 @@
         "track",
         "shape"
       ],
+      "additionalProperties": false
+    },
+    "stick": {
+      "description": "What each way of the stick moves; one left out moves nothing.",
+      "type": "object",
+      "properties": {
+        "up": {
+          "description": "Pushed up.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "param": {
+                  "description": "A param of the track's instrument.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "amount": {
+                  "description": "How much of the param's range the whole way moves it.",
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "param",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "down": {
+          "description": "Pushed down.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "param": {
+                  "description": "A param of the track's instrument.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "amount": {
+                  "description": "How much of the param's range the whole way moves it.",
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "param",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "description": "Pushed left.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "param": {
+                  "description": "A param of the track's instrument.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "amount": {
+                  "description": "How much of the param's range the whole way moves it.",
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "param",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "description": "Pushed right.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "param": {
+                  "description": "A param of the track's instrument.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "amount": {
+                  "description": "How much of the param's range the whole way moves it.",
+                  "type": "number",
+                  "minimum": -1,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "param",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
       "additionalProperties": false
     },
     "params": {

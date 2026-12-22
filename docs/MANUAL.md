@@ -404,9 +404,11 @@ same moment for all of them.
 
 The row under the screen is for playing, not editing:
 
-- **The stick**: push up or down to bend the pitch, sideways to add
-  wobble, diagonally for both. On a drum track it plays the master filter
-  and crush instead, and on the master or a group that mix's own. It springs back to the centre.
+- **The stick** plays the selected track: up and down bend the pitch,
+  sideways adds vibrato, diagonally does both. A drum's stick moves its
+  tune and decay. Tap its middle to choose what each way moves and how
+  far; the song keeps it. On the master or a group it plays that mix's
+  filter and crush. It springs back to the centre.
 - **BPM** sets the tempo, from 40 to 240. Tap **TAP** in time to set it
   by hand.
 - **SWING** sets the groove of what is selected: a track, a group, or the

@@ -135,6 +135,16 @@ impl Command {
                     input: core::mem::replace(&mut lane.input, input),
                 })
             }
+            Self::SetStick { track, stick } => {
+                let lane = track_mut(project, track)?;
+                if let Some(stick) = &stick {
+                    lane.check_stick(stick).map_err(invalid)?;
+                }
+                Ok(Self::SetStick {
+                    track,
+                    stick: core::mem::replace(&mut lane.stick, stick),
+                })
+            }
             Self::SetParam { block, id, value } => {
                 project
                     .check_param(block, &id, value.unwrap_or(0.0))

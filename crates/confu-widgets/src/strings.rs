@@ -83,7 +83,16 @@ strings! {
     QueuedIs: "Queued {}";
     // The performance strip: the stick, by what it moves, the knobs and the keys.
     Performance: "Performance";
-    StickPitch: "Expression: Pitch and Vibrato", "Push it up or down to bend the pitch, sideways for vibrato. It springs back.";
+    StickTrack: "Expression", "Push it and the track's sound follows; it springs back. Tap its middle to choose what each way moves.";
+    StickUp: "Up";
+    StickDown: "Down";
+    StickLeft: "Left";
+    StickRight: "Right";
+    StickAmount: "Amount";
+    More: "More";
+    Less: "Less";
+    PercentIs: "{}%";
+    StickReset: "Start over", "Pitch and vibrato again, or a drum's tune and decay.";
     StickFilter: "Expression: Filter and Crush", "Push it up or down to filter the master, sideways to crush it. It springs back.";
     Tempo: "Tempo", "Beats per minute. Drag it up or down, or tap it four times or more in time.";
     TempoTapped: "TEMPO {}. GOT IT";

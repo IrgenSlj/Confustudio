@@ -535,6 +535,7 @@ impl Slot {
                 prepare.sample_rate,
             ),
             modulation: m.modulation.iter().cloned().map(Live::new).collect(),
+            pushes: Pushes::default(),
             stale_modulation: true,
             bypass: (d.kind == ModuleKind::Effect || m.bypass == BypassMode::Held)
                 .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block, latency))

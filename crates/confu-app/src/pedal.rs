@@ -605,7 +605,8 @@ pub(crate) struct Cap(pub f32, pub Color32);
 const CAP: f32 = 1.0 - 2.0 * 0.106;
 
 /// A knob: its body, its cap with a pointer at its value, its legend
-/// below; the kernel turns it with a finger drawn up or down.
+/// below, which reads the value while the knob is in use; the kernel turns
+/// it with a finger drawn up or down.
 pub(crate) fn turn(
     ui: &mut Ui,
     (id, body, clip, u): (Id, Rect, Rect, f32),
@@ -638,11 +639,11 @@ pub(crate) fn turn(
         Stroke::new(2.0 * u, pointer),
     );
     let name = param.descriptor.name;
-    if legend {
-        under(&painter, (body, name), u, ink);
-    }
     let shown = body.intersect(clip);
     if !shown.is_positive() {
+        if legend {
+            under(&painter, (body, name), u, ink);
+        }
         return;
     }
     let r = ui.interact(shown, id, Sense::drag() | Sense::focusable_noninteractive());
@@ -661,6 +662,11 @@ pub(crate) fn turn(
     });
     steer(ui, &r, target, f64::from(travel), Sideways::Turns, asks);
     ring(ui, &r, tokens);
+    if legend && asks.reads(&r) {
+        under(&painter, (body, &target.reads(project, value)), u, ink);
+    } else if legend {
+        under(&painter, (body, name), u, ink);
+    }
     asks.controls.push(Control {
         owner: r.id.value(),
         rect: shown,

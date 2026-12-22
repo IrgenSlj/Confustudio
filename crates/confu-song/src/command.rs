@@ -24,6 +24,7 @@ use crate::project::{
     TEMPO_RANGE, Track, check_name, check_range,
 };
 use crate::project::{Input, SwingGrid, check_midi_channel};
+use crate::stick::Stick;
 use crate::{BlockId, TopologyEdit};
 
 /// A change to a project.
@@ -106,6 +107,13 @@ pub enum Command {
         track: BlockId,
         /// Logical inputs.
         input: Option<Input>,
+    },
+    /// What the stick moves on a track; `None` starts it as its kind does.
+    SetStick {
+        /// Stable track ID.
+        track: BlockId,
+        /// Its four ways.
+        stick: Option<Stick>,
     },
     /// A param override for a block; `None` removes it (the
     /// descriptor default applies).
@@ -399,6 +407,8 @@ pub enum Target {
     TrackMidiChannel(BlockId),
     /// A track's audio input.
     TrackInput(BlockId),
+    /// What the stick moves on a track.
+    Stick(BlockId),
     /// One param override.
     Param(u32, String),
     /// Several param overrides of one block, set together (sorted).
@@ -505,6 +515,7 @@ impl Command {
             Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
             Self::SetTrackMidiChannel { track, .. } => Target::TrackMidiChannel(*track),
             Self::SetTrackInput { track, .. } => Target::TrackInput(*track),
+            Self::SetStick { track, .. } => Target::Stick(*track),
             Self::SetParam { block, id, .. } => Target::Param(*block, id.clone()),
             Self::SetStep {
                 track,

@@ -261,6 +261,7 @@ impl Engine {
                 && quiet
                 && steady
                 && slot.modulation.is_empty()
+                && slot.pushes.is_empty()
                 && slot.bypass.as_ref().is_none_or(Bypass::transparent)
                 && slot.hears_its_params()
                 && slot.module.at_rest();
@@ -284,6 +285,7 @@ impl Engine {
                 peak,
                 channels,
                 modulation,
+                pushes,
                 stale_modulation,
                 bypass,
                 guard,
@@ -360,10 +362,12 @@ impl Engine {
                     end = end.min(start + to_grid);
                     for live in modulation.iter_mut() {
                         let k = live.spec.param;
-                        effective[k] = live.apply(descriptor, effective[k], locks[k].is_some());
+                        let locked = locks[k].is_some();
+                        effective[k] = live.apply(descriptor, effective[k], locked, pushes.of(k));
                         live.shown = effective[k];
                     }
                 }
+                pushes.apply(descriptor, modulation, effective);
                 module_events.clear();
                 let piece_len = events
                     .iter()

@@ -57,7 +57,7 @@ use later::Later;
 pub use live::LIVE_EVENTS;
 pub use load::Step;
 pub use midi::{MIDI_QUEUE, MidiEvent};
-use modulation::Live;
+use modulation::{Live, Pushes};
 use repeat::NoteRepeat;
 
 /// The JSON reader patches are parsed with.
@@ -118,6 +118,8 @@ struct Slot {
     channels: Box<[Channel]>,
     /// What modulates this slot's params (see [`modulation`]).
     modulation: Vec<Live>,
+    /// What the player's hands add to them.
+    pushes: Pushes,
     /// Modulation changed: evaluate at the next piece, on the grid or not.
     stale_modulation: bool,
     /// Footswitch state of an insert (effects only).
@@ -620,6 +622,16 @@ impl Engine {
                 s.repeat.set_pattern(pattern);
             })
             .is_some()
+    }
+
+    /// Moves a param by `offset` of its range, `-1..=1`, on top of its value
+    /// and all that modulates it, until told otherwise; 0 lets go and leaves
+    /// the value as it was. It stays with the module through a live
+    /// [`Patch::carry`]. Returns false for no such param, no number, or more
+    /// than [`modulation::MAX_PUSHES`] on the slot.
+    pub fn push_param(&mut self, slot: usize, param: usize, offset: f32) -> bool {
+        self.slot_mut(slot)
+            .is_some_and(|s| param < s.params.len() && s.pushes.set(param, offset))
     }
 
     /// Writes module data (see [`Module::write_data`]).

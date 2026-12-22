@@ -18,6 +18,7 @@ mod pinned;
 
 pub(crate) use draw::id;
 pub use draw::{lay, move_to, show};
+pub(crate) use pinned::bezel;
 pub use pinned::pinned;
 
 use confu_song::BlockId;
@@ -25,8 +26,7 @@ use egui::{Pos2, Rect, pos2, vec2};
 
 /// Keys the rail shows at once: the mixer's strips line up with them.
 pub const VISIBLE: usize = 9;
-/// Around and between the keys: a panel's inset is its children's gap.
-pub const SPACE: f32 = 8.0;
+pub use crate::chassis::SPACE;
 /// A press resting this long lifts its key.
 pub const HOLD_MS: f64 = 380.0;
 /// Two taps on a key closer than this are a double tap.
@@ -66,15 +66,19 @@ pub struct Rail {
     pub pinned: usize,
 }
 
+/// A key's width on a band `band` wide.
+pub const fn width(band: f32) -> f32 {
+    (band - (VISIBLE as f32 + 1.0) * SPACE) / VISIBLE as f32
+}
+
 impl Rail {
     /// The strip in the band `band`.
     pub fn of(band: Rect) -> Self {
         let view = band.shrink(SPACE);
-        let n = VISIBLE as f32;
         Self {
             well: band,
             view,
-            width: (view.width() - (n - 1.0) * SPACE) / n,
+            width: width(band.width()),
             pinned: 0,
         }
     }

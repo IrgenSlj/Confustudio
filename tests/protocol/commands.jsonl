@@ -14,6 +14,8 @@
 {"type":"setTrackInput","track":0,"input":[3]}
 {"type":"setTrackInput","track":0,"input":[1,2]}
 {"type":"setTrackInput","track":0,"input":null}
+{"type":"setStick","track":0,"stick":{"up":{"param":"cutoff","amount":0.5},"left":{"param":"level","amount":-1}}}
+{"type":"setStick","track":0,"stick":null}
 {"type":"setParam","block":3,"param":"cutoff","value":0.5}
 {"type":"setParam","block":3,"param":"cutoff","value":null}
 {"type":"setStep","track":0,"pattern":1,"step":2,"value":{"velocity":0.8,"chance":0.5,"condition":21,"ratchet":2,"micro":-0.25,"locks":{"cutoff":0.3},"accent":true,"note":7,"length":1.5,"chord":[4,7]}}

@@ -120,6 +120,48 @@ fn the_masters_key_opens_and_folds_the_returns() {
     assert!(!d.can_undo() && *d.app.session().project() == song);
 }
 
+/// The open returns and the master stand in one black bezel, over the
+/// tracks, on the track keys and in the mixer: its edge runs in the gap
+/// before the first return. Folded, there is none.
+#[test]
+fn the_open_returns_and_the_master_stand_in_one_bezel() {
+    let mut d = heavy();
+    d.key("KeyW", Modifiers::NONE);
+    let master = Text::MasterKey.name();
+    press(&mut d, master);
+    press(&mut d, master);
+    let bounds = |d: &Driver, label: &str| {
+        let b = d.node(label).bounds().expect("bounds");
+        Rect::from_min_max(
+            pos2(b.x0 as f32, b.y0 as f32),
+            pos2(b.x1 as f32, b.y1 as f32),
+        )
+    };
+    let key = bounds(&d, RETURNS[0]);
+    let fader = bounds(&d, &Text::Level.with(Text::ReturnOf.with("Delay")));
+    let black = Tokens::built_in(STUDIO).expect("tokens").colours.chip_dark;
+    let black = Color32::from_rgb(black.r, black.g, black.b);
+    // How far down the gap, over the fader and beside the key, the edge is.
+    let edge = |d: &Driver| {
+        let mut found = [false; 2];
+        for p in &d.painted {
+            if let egui::epaint::Primitive::Mesh(mesh) = &p.primitive {
+                for v in &mesh.vertices {
+                    let near = (key.left() - 6.0..key.left()).contains(&v.pos.x);
+                    if near && v.color == black {
+                        found[0] |= v.pos.y < fader.top();
+                        found[1] |= v.pos.y > key.center().y;
+                    }
+                }
+            }
+        }
+        found
+    };
+    assert_eq!(edge(&d), [true; 2]);
+    press(&mut d, master);
+    assert_eq!(edge(&d), [false; 2]);
+}
+
 /// A return's key takes that return in hand, by touch and by assistive
 /// tools, without opening a panel; + RTN brings the keys out.
 #[test]

@@ -1,6 +1,7 @@
 //! Track metadata and instrument-specific step defaults.
 
 use super::*;
+use crate::stick::Stick;
 
 /// A sequencer track.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +30,9 @@ pub struct Track {
     /// The track's own swing, `0..=1`, on top of its group's and the
     /// song's ([`Project::swing`]).
     pub swing: f64,
+    /// What the stick moves on it; `None` starts as its kind does
+    /// ([`Track::pushed`]).
+    pub stick: Option<Stick>,
 }
 
 /// A track's audio input: logical inputs from 1 to [`INPUTS`], which the
@@ -107,6 +111,7 @@ impl Track {
             midi_channel: None,
             input: None,
             swing: 0.0,
+            stick: None,
         }
     }
 
@@ -129,6 +134,9 @@ impl Track {
         if let Some(input) = self.input {
             input.check()?;
         }
+        if let Some(stick) = &self.stick {
+            self.check_stick(stick)?;
+        }
         Ok(())
     }
 
@@ -149,6 +157,21 @@ impl Track {
                 0 => Some("kick_tune"),
                 1 => Some("snare_tune"),
                 2 | 3 => Some("hat_tone"),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The instrument param that sets how long the track's drum rings.
+    pub(crate) fn decay_param(&self) -> Option<&'static str> {
+        match (&self.kind, self.target_type) {
+            (TrackKind::Drum { note }, "confu.drums") => match note {
+                0 => Some("kick_decay"),
+                1 => Some("snare_decay"),
+                2 => Some("hat_decay"),
+                3 => Some("open_decay"),
+                4 => Some("clap_decay"),
                 _ => None,
             },
             _ => None,

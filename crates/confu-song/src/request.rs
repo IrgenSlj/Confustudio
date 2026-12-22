@@ -11,6 +11,7 @@ use crate::automation;
 use crate::modulators::modulator_value;
 use crate::project::{Reader, registered};
 use crate::registry;
+use crate::stick::Stick;
 use crate::write::{self, id, int, object};
 use crate::{
     Block, Chain, Command, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, ProjectError, SCENES,
@@ -120,6 +121,13 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             vec![
                 ("track", id(*track)),
                 ("input", nullable(input.map(|i| i.to_value()))),
+            ],
+        ),
+        Command::SetStick { track, stick } => (
+            "setStick",
+            vec![
+                ("track", id(*track)),
+                ("stick", nullable(stick.as_ref().map(Stick::to_value))),
             ],
         ),
         Command::SetParam {
@@ -570,6 +578,14 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
                 .field("input")?
                 .non_null()
                 .map(|i| i.input())
+                .transpose()?,
+        }),
+        "setStick" => Ok(Command::SetStick {
+            track: track()?,
+            stick: r
+                .field("stick")?
+                .non_null()
+                .map(|s| s.stick())
                 .transpose()?,
         }),
         "setTrackColour" => Ok(Command::SetTrackColour {

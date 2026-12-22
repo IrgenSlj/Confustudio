@@ -2,8 +2,9 @@
 //! fader and lights. The knob, the caps and the lit keys come from the
 //! sheet's own paint list; the rest is plain boxes and words.
 //!
-//! A strip is wider than the sheet's, to stand over its track's key, so
-//! its parts keep the sheet's size and stand in its middle.
+//! A strip is wider than the sheet's, to stand over its track's key: its
+//! screen and its keys reach as near its edges as the sheet's do, and the
+//! other parts keep the sheet's size and stand in its middle.
 
 use std::ops::RangeInclusive;
 
@@ -19,15 +20,17 @@ use egui::{Color32, FontFamily, Painter, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec
 
 use super::meters::{self, Lights};
 use crate::bar::{centred, word};
+use crate::chassis;
 use crate::parts::Parts;
 use crate::pedal::SWEEP;
 use crate::seq::mix;
+use crate::strip::{self, SPACE};
 
 /// The sheet's paint list, less its plain parts.
 pub const LIST: &str = include_str!("../../../../assets/boards/gb1-mixer.json");
 
 /// The corners of the well, of a strip and its keys, and of the screen.
-const WELL: CornerRadius = CornerRadius::same(10);
+pub const WELL: CornerRadius = CornerRadius::same(10);
 pub const KEY: CornerRadius = CornerRadius {
     nw: 8,
     ne: 8,
@@ -39,7 +42,8 @@ pub const SCREEN: CornerRadius = CornerRadius::same(4);
 /// How far a strip's body goes from the faceplate to the well.
 const SUNK: f32 = 0.45;
 /// The current track's strip: a line outside it in its track's light.
-const CURRENT: f32 = 2.5;
+/// Half the gap wide, so it stays clear of the next strip.
+const CURRENT: f32 = SPACE / 2.0;
 /// The focus ring and its gap.
 const FOCUS: f32 = 3.0;
 
@@ -55,17 +59,19 @@ const POINTER: [f32; 2] = [2.2, 19.0];
 const POINTER_WIDTH: f32 = 3.08;
 /// A held knob's size.
 pub const HELD: f32 = 0.97;
+/// How far under a knob's middle its only line stands.
+const CLOSE: f32 = 32.5;
 /// The smallest type under a small knob.
 const LEAST_TYPE: f32 = 9.0;
 
 /// The fader's cap, and the slot's end past the cap's middle.
 const CAP: Vec2 = vec2(48.0, 30.0);
 const END: f32 = 15.0;
-/// The name screen's line, across and down: 0 dB of a channel's EQ, in the
-/// middle of what the number leaves (the sheet's is 5.5 points higher). How
-/// far the curve goes up from it for the most a band gives, and its points.
-const ZERO: [f32; 3] = [12.0, 62.0, 49.0];
-const CURVE: f32 = 13.0;
+/// The name screen's line, in from its sides and down from the strip's top:
+/// 0 dB of a channel's EQ, in the middle of what the number leaves. How far the curve goes up from it for the
+/// most a band gives, and its points.
+const ZERO: [f32; 2] = [4.0, 45.0];
+const CURVE: f32 = 18.0;
 const POINTS: usize = 51;
 /// What the curve is worked out for: the sound's rate, and the lowest and
 /// highest notes heard.
@@ -94,6 +100,10 @@ impl Dial {
     }
 }
 
+/// How wide a strip's screen and its keys are: the gap between strips is
+/// left at their sides too. A strip over several keys has them as wide.
+const WIDE: f32 = strip::width(chassis::MIDDLE.x) - 2.0 * SPACE;
+
 /// Where a strip's parts lie: the sheet's places, from the strip's top
 /// and its middle.
 pub struct Sheet {
@@ -115,9 +125,14 @@ impl Sheet {
         Rect::from_min_size(self.at + vec2(x, y), vec2(w, h))
     }
 
+    /// A part as wide as the strip has room for, `y` down.
+    fn across(&self, y: f32, h: f32) -> Rect {
+        self.part(37.0 - WIDE / 2.0, y, WIDE, h)
+    }
+
     /// The name screen.
     pub fn screen(&self) -> Rect {
-        self.part(4.0, 5.0, 66.0, 63.0)
+        self.across(SPACE, 64.0)
     }
 
     /// The knob, or a return's `second`.
@@ -130,14 +145,14 @@ impl Sheet {
 
     /// The mute key's face, or the solo key's.
     pub fn key(&self, solo: bool) -> Rect {
-        self.part(4.0, if solo { 212.0 } else { 175.0 }, 66.0, 30.0)
+        self.across(if solo { 212.0 } else { 175.0 }, 30.0)
     }
 
     /// The fader's slot: a taller strip has a longer one.
     fn slot(&self) -> Rect {
         Rect::from_min_max(
             self.at + vec2(33.5, 258.0),
-            pos2(self.at.x + 40.5, self.foot - 39.0),
+            pos2(self.at.x + 40.5, self.foot - 29.0),
         )
     }
 
@@ -239,10 +254,11 @@ fn curve(sheet: &Sheet, eq: EqSettings) -> Option<Vec<Pos2>> {
     if levels.iter().all(|&db| db == 0.0) {
         return None;
     }
-    let [from, to, zero] = ZERO;
+    let screen = sheet.screen().x_range().shrink(ZERO[0]);
     let at = |(i, db): (usize, f32)| {
         let up = db.min(EQ_RANGE_DB) / EQ_RANGE_DB * CURVE;
-        sheet.at + vec2(from + (to - from) * along(i), zero - up)
+        let x = screen.min + screen.span() * along(i);
+        pos2(x, sheet.at.y + ZERO[1] - up)
     };
     Some(levels.into_iter().enumerate().map(at).collect())
 }
@@ -259,13 +275,13 @@ pub fn screen(
     paint::rounded_box(painter, rect, SCREEN, c.screen, &[inside(2.0, BLACK)]);
     let led = colour(c.led);
     let job = word(number, FontFamily::Monospace, 15.0, 0.0, led);
-    centred(painter, sheet.part(4.0, 16.0, 66.0, 15.0), job, led);
+    centred(painter, sheet.across(8.0, 15.0), job, led);
     let curve = match under {
         Under::Eq(eq) => curve(sheet, eq),
         _ => None,
     };
-    let [from, to, zero] = ZERO;
-    let line = sheet.part(from, zero - 0.5, to - from, 1.0);
+    let line = sheet.across(ZERO[1] - 0.5, 1.0);
+    let line = line.shrink2(vec2(ZERO[0], 0.0));
     let dim = if curve.is_some() { 0.35 } else { 0.55 };
     painter.rect_filled(line, 0.0, led.gamma_multiply(dim));
     if let Some(curve) = curve {
@@ -284,7 +300,7 @@ pub fn screen(
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    centred(painter, sheet.part(4.0, 45.0, 66.0, 22.0), job, led);
+    centred(painter, sheet.across(45.0, 22.0), job, led);
 }
 
 /// The lights on round a knob at `travel`: the one it starts from, the
@@ -338,19 +354,34 @@ pub fn knob(
     }
 }
 
-/// A knob's name and value under it.
+/// A knob's name and its value under it.
 pub fn under(painter: &Painter, dial: Dial, (name, value): (&str, &str), tokens: &Tokens) {
+    line(painter, dial, (35.5, name, false), tokens);
+    line(painter, dial, (49.5, value, true), tokens);
+}
+
+/// One line under a knob that has no room for two: its name, or its value.
+pub fn close(painter: &Painter, dial: Dial, (words, value): (&str, bool), tokens: &Tokens) {
+    line(painter, dial, (CLOSE, words, value), tokens);
+}
+
+/// `words` centred `y` under a knob's middle, a value in the digits' type.
+fn line(painter: &Painter, dial: Dial, (y, words, value): (f32, &str, bool), tokens: &Tokens) {
     let ink = colour(tokens.colours.ink);
-    let line = |y: f32, h: f32| {
-        let size = vec2(74.0, h) * dial.scale;
-        Rect::from_min_size(dial.centre + vec2(-37.0, y) * dial.scale, size)
-    };
     let size = (10.5 * dial.scale).max(LEAST_TYPE);
-    let sans = FontFamily::Proportional;
-    let name = word(&name.to_uppercase(), sans, size, 0.07, ink);
-    centred(painter, line(27.0, 17.0), name, ink);
-    let value = word(value, FontFamily::Monospace, size, 0.0, ink);
-    centred(painter, line(43.0, 13.0), value, ink);
+    let job = if value {
+        word(words, FontFamily::Monospace, size, 0.0, ink)
+    } else {
+        let sans = FontFamily::Proportional;
+        word(&words.to_uppercase(), sans, size, 0.07, ink)
+    };
+    let at = dial.centre + vec2(0.0, y) * dial.scale;
+    centred(
+        painter,
+        Rect::from_center_size(at, vec2(74.0, 17.0)),
+        job,
+        ink,
+    );
 }
 
 /// The mute or the solo key: raised, lit while it is on, and down under a
@@ -422,7 +453,7 @@ pub fn plain(
     let rows = [80.0, 132.0, 183.0];
     let top = rows[face.place];
     let last = rows[face.place + usize::from(face.under.is_some())];
-    let rect = sheet.part(3.0, top, 68.0, last + 42.0 - top);
+    let rect = sheet.across(top, last + 42.0 - top);
     let outside = |y: f32, blur: f32, spread: f32, alpha: f32| Layer {
         inset: false,
         offset: [0.0, y],
@@ -474,16 +505,15 @@ pub fn plain(
     rect
 }
 
-/// Where a knob stands in a row `high` points from `top` down the strip:
-/// small enough for the row, with air between it and the next, and for
-/// `rect`'s width.
-pub fn small(rect: Rect, top: f32, high: f32) -> Dial {
-    // From a knob's lights down to the foot of its value.
-    const OVER: f32 = 32.0;
-    const FOOT: f32 = 56.0;
-    const AIR: f32 = 8.0;
-    let scale = (high / (OVER + FOOT + AIR))
-        .min(rect.width() / 74.0)
+/// Where a knob stands in a row `high` points from `top` down the strip,
+/// with one line under it: full size where the row and `rect`'s width have
+/// the room, as the pan and the returns' knobs are.
+pub fn row(rect: Rect, top: f32, high: f32) -> Dial {
+    // From a knob's lights down to the foot of its line, and across.
+    const OVER: f32 = KNOB + DOTS_OUT + DOT / 2.0;
+    const FOOT: f32 = CLOSE + 4.0;
+    let scale = (high / (OVER + FOOT))
+        .min(rect.width() / (2.0 * OVER))
         .min(1.0);
     let spare = (high - (OVER + FOOT) * scale) / 2.0;
     let y = rect.top() + top + spare + OVER * scale;
@@ -586,7 +616,7 @@ fn reading(value: &str, ink: Color32) -> LayoutJob {
 pub fn level(painter: &Painter, sheet: &Sheet, (value, dark): (&str, bool), tokens: &Tokens) {
     let c = &tokens.colours;
     let ink = colour(if dark { c.milk_50 } else { c.ink });
-    let y = sheet.foot - sheet.at.y - 25.0;
+    let y = sheet.foot - sheet.at.y - 15.0;
     let line = sheet.part(0.0, y, READING.x, READING.y);
     centred(painter, line, reading(value, ink), ink);
 }
@@ -642,11 +672,14 @@ mod tests {
         let ends = |eq| {
             let curve = curve(&sheet, eq).expect("a curve");
             let (first, last) = (curve[0], curve[POINTS - 1]);
-            assert_eq!((curve.len(), first.x, last.x), (POINTS, 12.0, 62.0));
+            let screen = sheet.screen().x_range().shrink(ZERO[0]);
+            let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+            assert_eq!(curve.len(), POINTS);
+            assert!(near(first.x, screen.min) && near(last.x, screen.max));
             [first.y, last.y]
         };
         let [low, high] = ends(EqSettings { low: 15.0, ..flat });
-        assert!((low - 36.0).abs() < 0.1 && (high - 49.0).abs() < 0.1);
+        assert!((low - 27.0).abs() < 0.1 && (high - 45.0).abs() < 0.1);
         let both = EqSettings {
             low: 15.0,
             mid: 15.0,
@@ -654,12 +687,29 @@ mod tests {
             ..flat
         };
         let top = curve(&sheet, both).expect("a curve");
-        assert!(top.iter().all(|p| p.y >= 36.0), "clear of the number");
+        assert!(top.iter().all(|p| p.y >= 27.0), "clear of the number");
         let [low, high] = ends(EqSettings {
             filter: -1.0,
             ..flat
         });
-        assert!((low - 49.0).abs() < 0.5 && high > sheet.screen().bottom());
+        assert!((low - 45.0).abs() < 0.5 && high > sheet.screen().bottom());
+    }
+
+    /// Four knobs in a strip's lower part are as large as its pan, each
+    /// one's line clear of the lights of the next.
+    #[test]
+    fn a_column_of_knobs_is_as_large_as_the_pan() {
+        let strip = Rect::from_min_size(Pos2::ZERO, vec2(98.2, 541.0));
+        let high = (541.0 - 4.0 - 250.0) / 4.0;
+        let [first, next] = [0.0, 1.0].map(|n| row(strip, 250.0 + n * high, high));
+        assert_eq!(first.scale, Sheet::of(strip).knob(false).scale);
+        assert_eq!(first.centre.x, strip.center().x);
+        let lights = next.centre.y - KNOB - DOTS_OUT - DOT / 2.0;
+        assert!(first.centre.y + CLOSE + 5.0 < lights);
+        // Two columns fit two knobs side by side.
+        let half = strip.with_max_x(47.0);
+        let small = row(half, 250.0, high);
+        assert!(small.scale > 0.7 && small.scale < 0.75);
     }
 
     /// The red mark stands where the level reads 0 dB, on a return too,

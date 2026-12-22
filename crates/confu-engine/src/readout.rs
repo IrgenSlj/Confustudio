@@ -188,6 +188,12 @@ impl Engine {
         n
     }
 
+    /// By how much of its range the player's hands move a slot's param
+    /// ([`Engine::push_param`]).
+    pub fn pushed(&self, slot: usize, param: usize) -> f32 {
+        self.slot(slot).map_or(0.0, |s| s.pushes.of(param))
+    }
+
     /// The engine's counts since it was made (G3). Does not allocate.
     pub fn counters(&self) -> counters::Counters {
         counters::Counters {

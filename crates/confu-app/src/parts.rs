@@ -38,24 +38,24 @@ impl Parts {
                 (board, atlas)
             }
         };
-        let faces = Faces {
-            sans: FontFamily::Proportional,
-            mono: FontFamily::Monospace,
-            display: FontFamily::Name(crate::view::DISPLAY.into()),
-        };
-        let part = |control: usize| {
-            let at = (Pos2::ZERO, density, &atlas);
-            board.shapes(ctx, &faces, at, |_, p| {
-                p.control.map(usize::from) == Some(control)
-            })
-        };
+        let part = |control| shapes(ctx, &board, control, (density, &atlas));
         Self {
             stage,
             density,
-            shapes: (0..board.controls.len()).map(part).collect(),
+            shapes: (0..board.controls.len() as u16).map(part).collect(),
             fill: fill(),
             board,
             atlas,
+        }
+    }
+
+    /// Gives the part `name` the text `words`.
+    pub fn reword(&mut self, ctx: &Context, name: &str, words: &str) {
+        let part = self.board.control(name);
+        debug_assert!(part.is_some(), "no part named {name}");
+        if let Some(part) = part.filter(|&part| self.board.reword(part, words)) {
+            let look = (self.density, &self.atlas);
+            self.shapes[usize::from(part)] = shapes(ctx, &self.board, part, look);
         }
     }
 
@@ -68,4 +68,20 @@ impl Parts {
             ui.painter().extend(shapes.iter().cloned());
         });
     }
+}
+
+/// What paints one part of `board` from its own corner.
+fn shapes(
+    ctx: &Context,
+    board: &Board,
+    control: u16,
+    (density, atlas): (f32, &TextureHandle),
+) -> Vec<Shape> {
+    let faces = Faces {
+        sans: FontFamily::Proportional,
+        mono: FontFamily::Monospace,
+        display: FontFamily::Name(crate::view::DISPLAY.into()),
+    };
+    let at = (Pos2::ZERO, density, atlas);
+    board.shapes(ctx, &faces, at, |_, p| p.control == Some(control))
 }

@@ -29,7 +29,7 @@ use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::Parts;
-use crate::strip::{Rail, SPACE, VISIBLE, pinned};
+use crate::strip::{Rail, SPACE, VISIBLE, bezel, pinned};
 use crate::view::{self, Asks};
 use crate::{chains, clear, keys, pedal};
 use draw::{Dial, Under};
@@ -205,7 +205,13 @@ impl Mode for State {
             desk.strip(&under, &strip, asks);
         }
         desk.scroll = None;
-        for strip in fixed(project, self.open) {
+        let fixed = fixed(project, self.open);
+        if let [first, .., last] = &fixed[..] {
+            let [first, last] = [first, last].map(|s| rail.key(s.places.start, 0.0));
+            let held = (first.union(last), draw::KEY);
+            bezel(ui, rect, held, draw::WELL, cx.tokens);
+        }
+        for strip in fixed {
             desk.strip(ui, &strip, asks);
         }
         self.zones = desk.zones;
@@ -297,6 +303,9 @@ struct Knob<'a> {
     name: &'a str,
     /// The word under it.
     caption: &'a str,
+    /// Whether it stands in a column with no room for two lines: its value
+    /// takes its name's place while the knob is in use.
+    close: bool,
 }
 
 impl Desk<'_> {
@@ -333,6 +342,7 @@ impl Desk<'_> {
                         tip: Some(Text::Pan),
                         name: &Text::PanOf.with(name),
                         caption: Text::Pan.name(),
+                        close: false,
                     };
                     let place = (sheet.knob(false), (NAME, PAN));
                     self.knob(ui, (strip, rect), place, pan, asks);
@@ -523,8 +533,14 @@ impl Desk<'_> {
         let turned = (param.travel(project) as f32, param.bipolar(), held);
         draw::knob(ui, dial, turned, (self.cx.tokens, self.parts));
         let value = draw::minus(param.reads(param.value(project)));
-        let words = (knob.caption, &*value);
-        draw::under(ui.painter(), dial, words, self.cx.tokens);
+        let (painter, tokens) = (ui.painter(), self.cx.tokens);
+        if !knob.close {
+            draw::under(painter, dial, (knob.caption, &value), tokens);
+        } else if asks.reads(&r) {
+            draw::close(painter, dial, (&value, true), tokens);
+        } else {
+            draw::close(painter, dial, (knob.caption, false), tokens);
+        }
         if r.has_focus() {
             let knob = dial.rect();
             draw::ring(ui.painter(), knob, draw::round(knob), self.cx.tokens);

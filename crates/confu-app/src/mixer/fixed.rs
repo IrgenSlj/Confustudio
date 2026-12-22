@@ -54,6 +54,7 @@ impl Desk<'_> {
                 tip: None,
                 name: &format!("{name} {caption}"),
                 caption: &caption,
+                close: false,
             };
             let span = [(NAME, PAN), (PAN, SOLO)][n];
             self.knob(ui, at, (sheet.knob(n > 0), span), knob, asks);

@@ -36,6 +36,7 @@ mod pages;
 mod project;
 pub mod registry;
 mod request;
+pub mod stick;
 mod sync;
 mod tap;
 mod topology;

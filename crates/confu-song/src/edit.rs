@@ -246,6 +246,7 @@ impl TopologyEdit {
                         .filter(|track| track.target == *block)
                     {
                         track.target_type = module;
+                        track.stick = None;
                         played.push(track.seq);
                     }
                     for sequence in project
@@ -303,6 +304,9 @@ impl TopologyEdit {
                             }
                         }
                     }
+                }
+                if was_drum != drum {
+                    project.tracks[i].stick = None;
                 }
                 project.tracks[i].kind = kind.clone();
                 project.tracks[i].validate().map_err(invalid)?;

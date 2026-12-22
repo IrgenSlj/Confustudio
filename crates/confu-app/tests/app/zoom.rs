@@ -246,11 +246,11 @@ fn perf_resize_keeps_face() {
     let compact_builds = painted() - built;
     assert!(d.centre("Channel 1 fader").distance(before) > 2.0);
 
-    d.window = vec2(414.0, 694.0);
+    d.window = vec2(414.0, 686.0);
     d.frame(Vec::new());
     let stretched = painted();
     let stretched_builds = stretched - built - compact_builds;
-    for height in 695..=704 {
+    for height in 687..=696 {
         d.window.y = height as f32;
         d.frame(Vec::new());
     }

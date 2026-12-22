@@ -27,7 +27,7 @@ use crate::view::{self, Asks};
 use crate::wheel;
 
 /// The well's corners: the device's round one at the bottom right.
-const WELL: CornerRadius = CornerRadius {
+pub(super) const WELL: CornerRadius = CornerRadius {
     nw: 10,
     ne: 10,
     sw: 10,
@@ -324,7 +324,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         painter.rect_stroke(rect, KEY, ring, StrokeKind::Outside);
     }
     if focused {
-        ring(painter, slot, tokens);
+        ring(painter, (slot, KEY), tokens);
     }
     let inner = Rect::from_min_max(
         rect.min + vec2(INSET, INSET),
@@ -366,14 +366,14 @@ pub(super) fn clip(ui: &Ui, view: Rect) -> Painter {
     ui.painter().with_clip_rect(shown.intersect(ui.clip_rect()))
 }
 
-/// The ring round a focused key in `slot`.
-pub(super) fn ring(painter: &Painter, slot: Rect, tokens: &Tokens) {
+/// The ring round a focused key in `slot`, rounded with its `corners`.
+pub(super) fn ring(painter: &Painter, (slot, corners): (Rect, CornerRadius), tokens: &Tokens) {
     let wider = |r: u8| r + FOCUS_GAP as u8;
     let around = CornerRadius {
-        nw: wider(KEY.nw),
-        ne: wider(KEY.ne),
-        sw: wider(KEY.sw),
-        se: wider(KEY.se),
+        nw: wider(corners.nw),
+        ne: wider(corners.ne),
+        sw: wider(corners.sw),
+        se: wider(corners.se),
     };
     let ring = Stroke::new(FOCUS, colour(tokens.colours.focus));
     painter.rect_stroke(slot.expand(FOCUS_GAP), around, ring, StrokeKind::Outside);

@@ -83,20 +83,26 @@ impl Desk<'_> {
             [rect; 2]
         };
         let row = (rect.height() - SOLO) / ROWS as f32;
+        // The knobs share the room from the keys to the strip's foot.
+        let top = SOLO - 2.0 * SPACE;
+        let high = (rect.height() - SPACE - top) / ROWS as f32;
         for (n, (what, word)) in knobs.iter().enumerate() {
             let Some(param) = param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1))
             else {
                 continue;
             };
             let side = sides[n / ROWS % 2];
-            let from = SOLO + row * (n % ROWS) as f32;
+            let at = (n % ROWS) as f32;
+            let from = SOLO + row * at;
             let knob = Knob {
                 param,
                 tip: None,
                 name: &format!("{name} {word}"),
                 caption: word,
+                close: true,
             };
-            let place = (draw::small(side, from, row), (from, from + row));
+            let dial = draw::row(side, top + high * at, high);
+            let place = (dial, (from, from + row));
             self.knob(ui, (strip, side), place, knob, asks);
         }
     }

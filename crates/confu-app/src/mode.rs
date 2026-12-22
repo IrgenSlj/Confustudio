@@ -271,6 +271,9 @@ pub(crate) mod tests {
         pub(crate) settings: Settings,
         /// The newest tree's nodes.
         pub(crate) nodes: Vec<(NodeId, Node)>,
+        /// The owners of the controls fingers hold, and the words drawn.
+        pub(crate) held: Vec<u64>,
+        pub(crate) words: Vec<String>,
     }
 
     impl Harness {
@@ -289,6 +292,8 @@ pub(crate) mod tests {
                 pulls: Pulls::default(),
                 settings: Settings::default(),
                 nodes: Vec::new(),
+                held: Vec::new(),
+                words: Vec::new(),
             }
         }
 
@@ -316,7 +321,10 @@ pub(crate) mod tests {
                 held: None,
                 slop: confu_surface::SLOP,
             };
-            let mut asks = Asks::default();
+            let mut asks = Asks {
+                held: self.held.clone(),
+                ..Asks::default()
+            };
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(880.0, 600.0)).union(rect)),
                 events,
@@ -327,6 +335,12 @@ pub(crate) mod tests {
                 .run_ui(input, |ui| mode.show(&cx, ui, rect, &mut asks));
             self.pulls.settle();
             output.textures_delta.clear();
+            self.words = (output.shapes.iter())
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
             if let Some(update) = output.platform_output.accesskit_update {
                 self.nodes = update.nodes;
             }

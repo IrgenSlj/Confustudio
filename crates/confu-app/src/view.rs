@@ -21,7 +21,7 @@ use egui::emath::TSTransform;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
     Event, EventFilter, Key, PointerButton, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    vec2,
 };
 
 use crate::app::Action;
@@ -91,21 +91,19 @@ const ICON_MOST: f32 = 56.0;
 /// How far the Zoom in key, or a double tap on bare space, moves in.
 pub(crate) const ZOOM_IN: f32 = 1.5;
 
-/// The settings gear: a ring of small teeth and a hole, its centre on
-/// the right edge this far down, turned a little; only its outer half
-/// shows, the rest under the edge.
+/// The settings gear: a ring of small teeth and a hole, its centre this far
+/// in from the right edge and down from the top; a third of it shows, the
+/// rest under the edge.
 const GEAR: paint::Gear = paint::Gear {
     teeth: 24,
-    tip: 41.0,
+    tip: 42.0,
     root: 35.0,
-    hole: 12.5,
+    hole: 12.0,
 };
-const GEAR_DOWN: f32 = 62.0;
-const GEAR_TURN: f32 = -6.0;
-/// Its key: the half showing, and how far a press reaches past it,
-/// outwards and along the edge.
-const GEAR_HALF: f32 = 42.0;
-const GEAR_REACH: Vec2 = vec2(8.0, 6.0);
+const GEAR_AT: Vec2 = vec2(14.28, 60.0);
+/// Its key: how far a press reaches past what shows, outwards and along
+/// the edge.
+const GEAR_REACH: Vec2 = vec2(20.5, 6.0);
 /// Under a pointer it slides this far out; pressed, this far under; it
 /// takes this long, in seconds.
 const GEAR_OUT: f32 = 2.0;
@@ -121,6 +119,8 @@ pub struct Asks {
     /// How far a finger turns a knob through on a phone, in points; none
     /// elsewhere, where each knob has its own.
     pub turn: Option<f32>,
+    /// The owners of the controls fingers hold.
+    pub held: Vec<u64>,
     /// The controls fingers can land on.
     pub controls: Vec<Control>,
     /// What controls lie on over the device, a panel or its scrolled part,
@@ -147,6 +147,17 @@ pub struct Asks {
     pub look: Option<(BlockId, bool)>,
     /// The loudness shows, so the engine is to measure it.
     pub loudness: bool,
+}
+
+impl Asks {
+    /// Whether the knob `r` reads its value in the place of its name: under
+    /// a pointer, in a finger's hold or in the keyboard's focus.
+    pub(crate) fn reads(&self, r: &Response) -> bool {
+        r.hovered()
+            || r.has_focus()
+            || r.is_pointer_button_down_on()
+            || self.held.contains(&r.id.value())
+    }
 }
 
 /// The modes, one of them in the middle, and what they read.
@@ -751,17 +762,15 @@ pub(crate) fn pressed(ui: &Ui, r: &Response) -> bool {
         || (r.clicked() && !r.clicked_by(PointerButton::Primary))
 }
 
-/// The settings gear, half out from under the device's right edge: a
+/// The settings gear, a third out from under the device's right edge: a
 /// tap opens Settings, and a hold the stats. Under a pointer it slides
 /// out, and pressed it slides under.
 fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
     let (c, s) = (&tokens.colours, &tokens.sizes);
-    let centre = pos2(device.right(), device.top() + GEAR_DOWN);
-    let half = Rect::from_min_max(
-        pos2(centre.x, centre.y - GEAR_HALF),
-        pos2(centre.x + GEAR_HALF, centre.y + GEAR_HALF),
-    );
-    let reach = Rect::from_min_max(half.min - vec2(0.0, GEAR_REACH.y), half.max + GEAR_REACH);
+    let centre = device.right_top() + vec2(-GEAR_AT.x, GEAR_AT.y);
+    let whole = Rect::from_center_size(centre, Vec2::splat(2.0 * GEAR.tip));
+    let shows = whole.with_min_x(device.right());
+    let reach = Rect::from_min_max(shows.min - vec2(0.0, GEAR_REACH.y), shows.max + GEAR_REACH);
     let r = ui.interact(reach, ui.make_persistent_id("gear"), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::ShowSettings.name()));
     let to = if r.is_pointer_button_down_on() {
@@ -781,18 +790,10 @@ fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
     let mut outside = Rect::EVERYTHING;
     outside.min.x = device.right();
     let painter = ui.painter().with_clip_rect(outside);
-    paint::gear(&painter, &GEAR, centre + vec2(by, 0.0), GEAR_TURN, tokens);
+    paint::gear(&painter, &GEAR, centre + vec2(by, 0.0), tokens);
     if r.has_focus() {
         let ring = Stroke::new(s.stroke_bold, colour(c.focus));
-        let end = round(GEAR_HALF + 2.0);
-        let corners = CornerRadius {
-            nw: 0,
-            sw: 0,
-            ne: end,
-            se: end,
-        };
-        ui.painter()
-            .rect_stroke(half.expand(2.0), corners, ring, StrokeKind::Outside);
+        painter.circle_stroke(centre, GEAR.tip + 2.0 + s.stroke_bold / 2.0, ring);
     }
     let sheet = match press(ui, &r) {
         Some(Press::Tap) => Sheet::Settings,

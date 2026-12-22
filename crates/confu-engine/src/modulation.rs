@@ -10,20 +10,24 @@
 //!   holds, as the more specific edit.
 //! - A **source** adds `amount × output` to the normalized value: a control
 //!   output of another slot, a modulator, which runs first in the same block.
+//! - A **push** is the player's hand on the param, live and never saved: an
+//!   offset added on top of the rest until it lets go ([`Pushes`]).
 //!
 //! Values are re-evaluated on the [`CONTROL_GRID`](confu_sdk::CONTROL_GRID)
 //! (and when a slot is loaded), then handed to the module as params, so its
 //! own smoothers interpolate between them. Evaluation points never depend on
 //! where blocks begin, so renders are identical at any block size.
 
-use confu_sdk::ModuleDescriptor;
 pub use confu_sdk::curve::Point;
 use confu_sdk::curve::{held_at, sorted};
+use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
 /// Most breakpoints in a lane.
 pub const MAX_POINTS: usize = 64;
 /// Most sources on one param.
 pub const MAX_SOURCES: usize = 8;
+/// Most params of a slot the player pushes at once.
+pub const MAX_PUSHES: usize = 4;
 
 /// A breakpoint lane over one pattern's loop.
 #[derive(Clone, Debug, PartialEq)]
@@ -139,18 +143,76 @@ impl Live {
     }
 
     /// The value the module sees: `base` (the param, or the step lock when
-    /// `locked`) with everything that modulates it applied. Unmodulated values pass
-    /// through untouched, bit for bit.
-    pub fn apply(&self, descriptor: &ModuleDescriptor, base: f32, locked: bool) -> f32 {
+    /// `locked`) with everything that modulates it applied, and `pushed` on
+    /// top. Unmodulated values pass through untouched, bit for bit.
+    pub fn apply(
+        &self,
+        descriptor: &ModuleDescriptor,
+        base: f32,
+        locked: bool,
+        pushed: f32,
+    ) -> f32 {
         let lane = if locked { None } else { self.lane };
-        if lane.is_none() && self.added == 0.0 {
-            return base;
+        match descriptor.params.get(self.spec.param) {
+            Some(p) => moved(p, base, lane, self.added + pushed),
+            None => base,
         }
-        let Some(p) = descriptor.params.get(self.spec.param) else {
-            return base;
-        };
-        let normalized = lane.unwrap_or_else(|| p.to_normalized(base)) + self.added;
-        p.clamp(p.from_normalized(normalized.clamp(0.0, 1.0)))
+    }
+}
+
+/// `base`, or the `lane` that sets it, moved by `added` of the param's
+/// range; `base` itself, bit for bit, when nothing does.
+fn moved(p: &ParamDescriptor, base: f32, lane: Option<f32>, added: f32) -> f32 {
+    if lane.is_none() && added == 0.0 {
+        return base;
+    }
+    let normalized = lane.unwrap_or_else(|| p.to_normalized(base)) + added;
+    p.clamp(p.from_normalized(normalized.clamp(0.0, 1.0)))
+}
+
+/// What the player's hands add to a slot's params now, by param index.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pushes([Option<(usize, f32)>; MAX_PUSHES]);
+
+impl Pushes {
+    /// Adds `offset` of its range, `-1..=1`, to `param` until told
+    /// otherwise; 0 lets go. Returns false when [`MAX_PUSHES`] others are
+    /// pushed or the offset is no number.
+    pub fn set(&mut self, param: usize, offset: f32) -> bool {
+        if offset.is_nan() {
+            return false;
+        }
+        let holds = |p: &Option<(usize, f32)>| p.is_some_and(|(at, _)| at == param);
+        let at =
+            (self.0.iter().position(holds)).or_else(|| self.0.iter().position(Option::is_none));
+        let push = (offset != 0.0).then(|| (param, offset.clamp(-1.0, 1.0)));
+        match at {
+            Some(at) => self.0[at] = push,
+            None => return push.is_none(),
+        }
+        true
+    }
+
+    /// Whether nothing is pushed.
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(Option::is_none)
+    }
+
+    /// What `param` is pushed by.
+    pub fn of(&self, param: usize) -> f32 {
+        let mut pushes = self.0.iter().flatten();
+        pushes.find(|p| p.0 == param).map_or(0.0, |p| p.1)
+    }
+
+    /// Moves the params in `effective` that none of `modulation` covers.
+    pub fn apply(&self, descriptor: &ModuleDescriptor, modulation: &[Live], effective: &mut [f32]) {
+        for &(k, offset) in self.0.iter().flatten() {
+            if modulation.iter().all(|live| live.spec.param != k)
+                && let (Some(p), Some(value)) = (descriptor.params.get(k), effective.get_mut(k))
+            {
+                *value = moved(p, *value, None, offset);
+            }
+        }
     }
 }
 
@@ -285,11 +347,11 @@ mod tests {
         ] {
             live.evaluate(place, |_| 0.0);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
-            assert_eq!(live.apply(osc, base, false), want, "{place:?}");
+            assert_eq!(live.apply(osc, base, false, 0.0), want, "{place:?}");
         }
         // A lock wins over the lane.
         live.evaluate(Some((2, 0.0)), |_| 0.0);
-        assert_eq!(live.apply(osc, base, true), base);
+        assert_eq!(live.apply(osc, base, true, 0.0), base);
     }
 
     #[test]
@@ -317,12 +379,33 @@ mod tests {
         // would move keeps every bit.
         let base = 317.162_87;
         assert_ne!(freq.from_normalized(freq.to_normalized(base)), base);
-        assert_eq!(live.apply(osc, base, false), base);
+        assert_eq!(live.apply(osc, base, false, 0.0), base);
         // Half of one full output less a quarter of the other: a quarter of
         // the range up from the middle.
         live.evaluate(None, |_| 1.0);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
-        assert!((live.apply(osc, middle, false) - want).abs() < 1e-3 * want);
+        assert!((live.apply(osc, middle, false, 0.0) - want).abs() < 1e-3 * want);
+    }
+
+    #[test]
+    fn a_push_is_let_go_of_and_a_fifth_waits_for_room() {
+        let mut pushes = Pushes::default();
+        for k in 0..MAX_PUSHES {
+            assert!(pushes.set(k, 0.25));
+        }
+        assert!(!pushes.set(MAX_PUSHES, 0.25), "no room");
+        assert!(pushes.set(MAX_PUSHES, 0.0), "nothing to let go of");
+        assert!(pushes.set(1, 7.0), "the same one again");
+        assert_eq!((pushes.of(1), pushes.of(MAX_PUSHES)), (1.0, 0.0));
+        assert!(!pushes.set(1, f32::NAN));
+        assert_eq!(pushes.of(1), 1.0);
+        assert!(pushes.set(1, 0.0) && pushes.set(MAX_PUSHES, -0.25));
+        assert_eq!((pushes.of(1), pushes.of(MAX_PUSHES)), (0.0, -0.25));
+        assert!(!pushes.is_empty());
+        for k in 0..=MAX_PUSHES {
+            assert!(pushes.set(k, 0.0));
+        }
+        assert!(pushes.is_empty());
     }
 }

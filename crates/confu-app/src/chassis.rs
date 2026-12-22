@@ -32,7 +32,7 @@ const UNDER_TOP: f32 = SCREEN_TOP + SCREEN + GAP;
 const MIDDLE_TOP: f32 = UNDER_TOP + UNDER + GAP;
 const STRIP_TOP: f32 = DEVICE.y - PAD[2] - STRIP;
 /// The middle at the design height.
-const MIDDLE: Vec2 = vec2(DEVICE.x - 2.0 * PAD[1], STRIP_TOP - STRIP_GAP - MIDDLE_TOP);
+pub(crate) const MIDDLE: Vec2 = vec2(DEVICE.x - 2.0 * PAD[1], STRIP_TOP - STRIP_GAP - MIDDLE_TOP);
 /// Where GB-1 grows: a gap more round the under band and above the
 /// strip, and the middle until its pads come out square, so every view
 /// in it grows alike.
@@ -47,8 +47,10 @@ pub const REACH: f32 = pads::squaring(MIDDLE) + 3.0 * GROW_GAP;
 
 /// The transport column's width.
 const TRANSPORT: f32 = 124.0;
-/// Around the keys; between them only a hairline, one segmented column.
-const KEYS_PAD: f32 = 4.0;
+/// The one small margin of the middle and the strip, whatever the mode: from
+/// the band's edge to its parts and between them, both ways.
+pub const SPACE: f32 = 4.0;
+/// Around the keys and between them only a hairline: one segmented column.
 const KEYS_GAP: f32 = 1.0;
 /// The transport keys, top to bottom: play, stop, record, instrument.
 pub const KEYS: usize = 4;
@@ -56,7 +58,7 @@ pub const KEYS: usize = 4;
 /// The side tabs and the FX key, top to bottom.
 pub const SIDE: usize = 6;
 /// A side key's width, and between the side keys.
-pub(crate) const SIDE_WIDTH: f32 = 27.6;
+pub(crate) const SIDE_WIDTH: f32 = 36.0;
 const SIDE_GAP: f32 = 8.0;
 
 /// Screws: their insets from each corner, and their slots' turns in
@@ -175,7 +177,7 @@ impl Chassis {
         // The rule is the column's last point.
         let column = self.transport();
         let inner = Rect::from_min_max(column.min, pos2(column.right() - 1.0, column.bottom()))
-            .shrink(KEYS_PAD);
+            .shrink(KEYS_GAP);
         let n = KEYS as f32;
         let height = (inner.height() - (n - 1.0) * KEYS_GAP) / n;
         std::array::from_fn(|i| {
@@ -287,7 +289,7 @@ mod tests {
             assert!(column.contains_rect(key));
             assert!(key.height() >= 56.0, "a thumb target: {key:?}");
         }
-        assert!((keys[KEYS - 1].bottom() - (column.bottom() - KEYS_PAD)).abs() < 1e-3);
+        assert!((keys[KEYS - 1].bottom() - (column.bottom() - KEYS_GAP)).abs() < 1e-3);
     }
 
     #[test]

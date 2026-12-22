@@ -11,10 +11,27 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{Id, Painter, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit, vec2};
 
 use super::draw::{self, INSET, INSET_BOTTOM, KEY, STRIPE, STRIPE_IN};
-use super::{Key, Rail, Strip, VISIBLE};
+use super::{Key, Rail, SPACE, Strip, VISIBLE};
 use crate::app::Action;
 use crate::view::{self, Asks};
 use crate::{chains, keys};
+
+/// The master's corners: its lower right one follows the well's.
+const MASTER: CornerRadius = CornerRadius {
+    se: draw::WELL.se - SPACE as u8,
+    ..KEY
+};
+/// The bezel's shadow on the tracks under it.
+const OVER: Layer = Layer {
+    inset: false,
+    offset: [-1.0, 1.0],
+    blur: 9.0,
+    spread: 1.0,
+    colour: Rgba::hex(0x0000_0080),
+};
+/// How much of the light line's ink the bezel's edge catches: a dark panel
+/// shows it by that.
+const EDGE: f32 = 0.45;
 
 /// The light line just inside the master's edge: this thick, this far in.
 const LINE: f32 = 1.5;
@@ -53,6 +70,11 @@ pub(super) fn show(
     let chosen = chains::current(session);
     let chains = pinned(project, strip.open);
     let painter = draw::clip(ui, rail.view);
+    if strip.open && chains.len() > 1 {
+        let first = rail.key(VISIBLE - chains.len(), 0.0);
+        let held = first.union(rail.key(VISIBLE - 1, 0.0));
+        bezel(ui, rail.well, (held, MASTER), draw::WELL, tokens);
+    }
     for (chain, place) in chains.into_iter().zip(VISIBLE - rail.pinned..) {
         let rect = rail.key(place, 0.0);
         let on = chosen == Some(chain);
@@ -104,6 +126,40 @@ pub(super) fn show(
     }
 }
 
+/// Paints the black bezel that holds the open returns and the master as one
+/// group, round what `held` and its corners span in the well `well`: a layer
+/// over the tracks, with a floor of its own, as wide as the gap it fills.
+pub(crate) fn bezel(
+    ui: &Ui,
+    well: Rect,
+    (held, inner): (Rect, CornerRadius),
+    ends: CornerRadius,
+    tokens: &Tokens,
+) {
+    let c = &tokens.colours;
+    let painter = ui.painter().with_clip_rect(well.intersect(ui.clip_rect()));
+    let wider = |r: u8| r + SPACE as u8;
+    let corners = CornerRadius {
+        nw: wider(inner.nw),
+        sw: wider(inner.sw),
+        ..ends
+    };
+    let around = held.expand(SPACE);
+    let ink = c.chip_dark_ring;
+    let edge = Layer {
+        inset: true,
+        offset: [0.0, 0.0],
+        blur: 0.0,
+        spread: 1.0,
+        colour: Rgba {
+            a: (EDGE * 255.0) as u8,
+            ..ink
+        },
+    };
+    paint::rounded_box(&painter, around, corners, c.chip_dark, &[edge, OVER]);
+    painter.rect_filled(held, inner, colour(c.recess));
+}
+
 /// Paints the key of `chain`: the master black with its line, a return in
 /// the tracks' own material under the mix's light.
 fn face(
@@ -118,7 +174,8 @@ fn face(
     let stands = if on { &tokens.shadows.press } else { raised };
     let (slot, rect) = (rect, paint::face_in(rect, stands, raised));
     if focused {
-        draw::ring(painter, slot, tokens);
+        let corners = if chain == Chain::Master { MASTER } else { KEY };
+        draw::ring(painter, (slot, corners), tokens);
     }
     let inner = Rect::from_min_max(
         rect.min + vec2(INSET, INSET),
@@ -136,16 +193,16 @@ fn face(
                 _ => *layer,
             })
             .collect();
-        paint::rounded_box(painter, rect, KEY, c.chip_dark, &dark);
+        paint::rounded_box(painter, rect, MASTER, c.chip_dark, &dark);
         let ink = c.chip_dark_ring;
         // In hand, its line wears the mix's light.
         let line = Stroke::new(LINE, colour(if on { c.led } else { ink }));
         let inside = |r: u8| r - LINE_IN as u8;
         let corners = CornerRadius {
-            nw: inside(KEY.nw),
-            ne: inside(KEY.ne),
-            sw: inside(KEY.sw),
-            se: inside(KEY.se),
+            nw: inside(MASTER.nw),
+            ne: inside(MASTER.ne),
+            sw: inside(MASTER.sw),
+            se: inside(MASTER.se),
         };
         painter.rect_stroke(rect.shrink(LINE_IN), corners, line, StrokeKind::Inside);
         let words = (Text::MasterChip.name(), Text::MainChip.name());

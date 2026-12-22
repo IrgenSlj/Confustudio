@@ -49,6 +49,9 @@ impl Project {
             if t.swing != 0.0 {
                 f.push(("swing", Value::Number(t.swing)));
             }
+            if let Some(stick) = &t.stick {
+                f.push(("stick", stick.to_value()));
+            }
             write::object(f)
         };
         let sampler = self
@@ -68,7 +71,9 @@ impl Project {
             || self.topology.groups.iter().any(|g| g.swing != 0.0)
             || self.songs.iter().any(own)
             || (self.tracks.iter()).any(|t| self.hits_of(t.seq) > 0);
-        let min_reader = if !self.topology.modulators.is_empty() {
+        let moved =
+            !self.topology.modulators.is_empty() || self.tracks.iter().any(|t| t.stick.is_some());
+        let min_reader = if moved {
             MODULATED
         } else if clocked {
             CLOCKED

@@ -14,8 +14,8 @@ use egui::{Pos2, Rangef, Rect, Vec2, pos2, vec2};
 
 /// The device's design size, in its own points.
 pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
-/// How far its parts stand out past its right edge: the side keys, and
-/// the settings gear with the room it slides out into under a pointer.
+/// How far its parts stand out past its right edge: the side keys and the
+/// settings gear, as far as a thumb takes them.
 pub const OUTBOARD: f32 = 46.0;
 /// The track pad mode tab on the left.
 const TRACK_TAB: f32 = crate::chassis::SIDE_WIDTH;

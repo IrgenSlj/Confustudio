@@ -30,6 +30,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setTrackColour`](#settrackcolour) | merge | Colour a track. |
 | [`setTrackMidiChannel`](#settrackmidichannel) | merge | Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together. |
 | [`setTrackInput`](#settrackinput) | merge | Set the audio input a track samples, or where the gear it plays comes back. Inputs are logical: the host's device setup maps them to device channels. |
+| [`setStick`](#setstick) | merge | Set what the performance strip's stick moves on a track while it is pushed. It moves nothing in the song. |
 | [`setParam`](#setparam) | merge | Set a block's param, or return it to its default. |
 | [`setStep`](#setstep) | merge | Set or clear one step. |
 | [`moveNote`](#movenote) | step | Move a melodic note to an empty step, or change its pitch in place. |
@@ -172,6 +173,15 @@ Set the audio input a track samples, or where the gear it plays comes back. Inpu
 |---|---|---|
 | `track` | ID | The track, by ID. |
 | `input` | list: 1 to 2 × integer in [1, 32] or `null` | One input, or left and right; `null` takes none. |
+
+## `setStick`
+
+Set what the performance strip's stick moves on a track while it is pushed. It moves nothing in the song. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `stick` | [stick](#stick) or `null` | Its four ways; `null` starts with pitch and vibrato, or a drum's tune and decay. |
 
 ## `setParam`
 
@@ -761,6 +771,25 @@ A block that makes no sound: `setRoute` joins it to the params it moves.
 | `module` | `"confu.lfo"` | Its module. |
 | `track` | ID | The track whose notes it hears, by ID. |
 | `shape` | [shape](#shape) | Its wave. |
+
+### stick
+
+What each way of the stick moves; one left out moves nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `up` | object (optional) | Pushed up. |
+| `up.param` | param ID | A param of the track's instrument. |
+| `up.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
+| `down` | object (optional) | Pushed down. |
+| `down.param` | param ID | A param of the track's instrument. |
+| `down.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
+| `left` | object (optional) | Pushed left. |
+| `left.param` | param ID | A param of the track's instrument. |
+| `left.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
+| `right` | object (optional) | Pushed right. |
+| `right.param` | param ID | A param of the track's instrument. |
+| `right.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
 
 ### params
 

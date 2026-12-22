@@ -20,10 +20,7 @@ pub const PAGE: usize = confu_song::PAGE_STEPS;
 pub const COLUMNS: usize = 4;
 const ROWS: usize = 4;
 
-/// One tight space around and between the middle's parts, the bar, the
-/// pads and the tray, so each is as far from the well's edge as from the
-/// next.
-const SPACE: f32 = 10.0;
+use crate::chassis::SPACE;
 /// Around and between the keys in the bar and in the tray.
 pub const KEY_SPACE: f32 = 4.0;
 /// The bar of keys over the pads.
@@ -418,7 +415,7 @@ mod tests {
         assert_eq!(g.pads[0].top(), g.bar.bottom() + SPACE);
         assert_eq!(g.pads[0].left(), m.left() + SPACE);
         assert_eq!(g.pads[PAGE - 1].bottom(), m.bottom() - SPACE);
-        assert_eq!(g.pads[0].size(), vec2(173.6, 121.5));
+        assert_eq!(g.pads[0].size(), vec2(180.8, 130.5));
         let pitch = g.pads[0].size() + vec2(SPACE, SPACE);
         assert_eq!(g.pads[5].min, g.pads[0].min + pitch);
         // The tray is a fifth column, as far from the pads and the edge.

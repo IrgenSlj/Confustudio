@@ -169,6 +169,20 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
+        "setStick",
+        "Set what the performance strip's stick moves on a track while it is \
+         pushed. It moves nothing in the song.",
+        Undo::Merge,
+        &[
+            TRACK,
+            field(
+                "stick",
+                Type::Nullable(&Type::Def(&STICK_DEF)),
+                "Its four ways; `null` starts with pitch and vibrato, or a drum's tune and decay.",
+            ),
+        ],
+    ),
+    spec(
         "setParam",
         "Set a block's param, or return it to its default.",
         Undo::Merge,
