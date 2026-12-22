@@ -618,6 +618,26 @@ test('pattern.D6: a screen reader\'s press and value act on the control they nam
   assert.notEqual(tune.getAttribute('aria-valuetext'), was);
 });
 
+test('an event stamped ahead of the page\'s clock does not stop the interface\'s', (t) => {
+  const { ui, canvas, root } = page(t);
+  ui.frame(0);
+  ui.frame(16);
+  // A browser under automation may stamp a press by another clock.
+  const key = { code: 'KeyJ', key: 'j', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false };
+  canvas.dispatch('keydown', { ...key, timeStamp: 1e12 });
+  const tune = named(root, 'Kick Tune');
+  // The jump lets one value through; the next must still come due.
+  let now = performance.now();
+  for (const to of [tune.max, tune.min]) {
+    const was = tune.getAttribute('aria-valuetext');
+    tune.value = to;
+    tune.dispatch('input');
+    ui.frame((now += 16));
+    ui.frame((now += 300));
+    assert.notEqual(tune.getAttribute('aria-valuetext'), was, `the value set to ${to} comes due`);
+  }
+});
+
 test('pattern.D6: the focus is one between the page and the interface, and Tab is the browser\'s', (t) => {
   const { ui, doc, canvas, root } = page(t);
   const kept = [];

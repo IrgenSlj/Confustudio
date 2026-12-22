@@ -14,23 +14,32 @@ Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
 [state](../rewrite/state.json) owns the unanswered questions.
 
 The ledger's rows are in working order, grouped by the code they change,
-so each part of the code is opened, changed and checked once. One batch
-is one step:
+so each part of the code is opened, changed and checked once. A batch
+sets the order; a **slice** of it is one step: two to four rows that share
+a test setup and end in something to play at `/next`.
 
-1. **Proof first.** Write one named test per row, sharing one setup. Run
+1. **Look first.** Read the nightly runs (`gh run list --status failure
+   -L 5`) and the owner's latest word. A broken journey or a changed mind
+   goes before the next slice, not after the batch.
+2. **Proof first.** Write one named test per row, sharing one setup. Run
    them against today's app and build only what fails. Break the
    behaviour once to see a test that passed at once go red.
-2. **Check once.** Run the focused crate tests while editing, then
-   `ledger pass` on all the batch's ids, one full gate and one push.
-   Commit each green part. Note the gate's time and the rows passed.
-3. **Split** a large batch in two, or one whose gate fails twice.
+3. **Check once.** Run the focused crate tests while editing, then
+   `ledger pass` on the slice's ids, one full gate and one push.
+4. **Plan near, not far.** Cut only the next batch into slices, when it
+   starts. A slice whose gate fails twice is cut again.
 
 The batches to the switch:
 
-3. **Fingers and clock:** move the remaining egui drags (`bar`, `order`,
-   `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`,
-   then the performance strip. The settings store (E4) and the time
-   signature come before the metronome, tap tempo and swing.
+3. **Fingers and clock**, in slices:
+   - **The strip:** its layout and keys, REPEAT and ARP, tap tempo and the
+     burst of live edits. Its controls use `confu-surface` from the start.
+   - **The clock:** time signature and track swing, one saved-shape change.
+   - **Settings that last:** the settings store (E4), then the metronome
+     and the tape stop, which keep their settings in it.
+   - **One finger system:** move the remaining egui drags (`bar`, `order`,
+     `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`.
+     A file a slice opens anyway moves with that slice.
 4. **Movement and scenes:** the one modulation model (A5), then lanes,
    LFOs and the scenes on it. A pattern holds notes, a step lock changes
    one step, a lane or LFO moves a knob during a pattern, a scene is a
@@ -78,10 +87,11 @@ sound preset.
   about 5 s after an engine edit; leave it.
 - **Commits are cheap; gates are not.** A commit and push take seconds and
   CI runs while the next step starts. What one step costs is the local full
-  gate and the context reload, so a step should carry a batch, not one row.
+  gate and the context reload, so a step carries a slice, not one row.
   A larger step risks a late failure that is harder to find.
-- **Push once per step.** CI on `main` never cancels a run, so a second
-  push waits behind the first, up to one full CI run, before `/next` moves.
+- **Push once per slice.** CI on `main` never cancels a run, so a second
+  push waits behind the first. A run took 14 minutes on 2026-12-21 and
+  5 on 2026-12-22, so a slice no longer waits for its batch.
 - **Keep risks separate.** A passing meter display cannot establish
   loudness accuracy; a passing mixer interface cannot establish phase
   alignment. Merge rows into one test file, never into one assertion.

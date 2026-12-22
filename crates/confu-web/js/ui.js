@@ -639,7 +639,10 @@ export class Interface {
   /** Runs a frame now, for an event that can sound: waiting for the next
    * display frame would add up to a frame's time to the press. */
   pump(e) {
-    if (this.frame(e.timeStamp) && e.type.endsWith('down')) this.onpress?.(e.timeStamp);
+    // A browser under automation may stamp a press by another clock: taken
+    // as it is, a stamp ahead would hold back everything timed after it.
+    const at = Math.min(e.timeStamp, performance.now());
+    if (this.frame(at) && e.type.endsWith('down')) this.onpress?.(at);
     this.follow();
   }
 
