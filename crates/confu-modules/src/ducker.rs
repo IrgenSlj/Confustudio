@@ -31,6 +31,12 @@ const SOURCE: usize = 7;
 
 /// Period of each Rate position, in quarter notes.
 pub const RATES: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
+
+/// Ticks one run of the curve lasts at `params`.
+pub fn period(params: &[f32]) -> f64 {
+    PPQ * RATES[(params[RATE].max(0.0) + 0.5) as usize % RATES.len()]
+}
+
 /// The shortest fade down, so a hard duck never clicks.
 const MIN_ATTACK_S: f32 = 0.001;
 /// How fast the duck fades in on Play and out on Stop.
@@ -212,6 +218,20 @@ impl Shape {
         }
     }
 
+    /// The shape heard at `params` and `bpm`: its floor is as low as the
+    /// mix lets it go.
+    pub fn heard(params: &[f32], bpm: f64) -> Self {
+        let seconds = period(params) / PPQ * 60.0 / bpm;
+        Self::new(
+            params[DEPTH] * params[MIX],
+            params[ATTACK],
+            params[HOLD],
+            params[RELEASE],
+            params[SHAPE],
+            MIN_ATTACK_S / seconds as f32,
+        )
+    }
+
     /// Gain at a phase in `[0, 1)` of the period.
     pub fn gain(&self, phase: f32) -> f32 {
         let duck = if phase < self.attack {
@@ -299,7 +319,7 @@ impl Module for Ducker {
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let p = ctx.params;
         let t = ctx.transport;
-        let period = PPQ * RATES[(p[RATE].max(0.0) + 0.5) as usize % RATES.len()];
+        let period = period(p);
         let period_s = period / t.ticks_per_frame() / t.sample_rate;
         let period_frames = period_s * t.sample_rate;
         let notes = p[SOURCE] >= 0.5;

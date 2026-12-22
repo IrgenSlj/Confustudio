@@ -291,3 +291,118 @@ fn marsattacks_switches_its_heads_and_its_mode() {
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(last(&d, "mode"), 0.0, "one press, one undo");
 }
+
+/// The number of the slider called `label`.
+fn number(d: &Driver, label: &str) -> f64 {
+    let node = d.node(label);
+    assert_eq!(node.role(), Role::Slider, "{label}");
+    node.numeric_value().expect("a slider's number")
+}
+
+/// Where the white dot is along the RonaldDuck's curve, if it shows one:
+/// it is the last thing painted there.
+fn dot(d: &Driver) -> Option<f32> {
+    let screen = d.node(&Text::CurveOf.with("RonaldDuck")).bounds()?;
+    let (left, width) = (screen.x0 as f32, screen.width() as f32);
+    let inside = Rect::from_min_max(
+        pos2(left, screen.y0 as f32),
+        pos2(left + width, screen.y1 as f32),
+    );
+    let dot = (d.painted.iter().rev())
+        .filter_map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter().rev()),
+            _ => None,
+        })
+        .flatten()
+        .filter(|v| v.color.a() == 255 && inside.contains(v.pos))
+        .take_while(|v| v.color == Color32::WHITE)
+        .fold(Rect::NOTHING, |r, v| r.union(Rect::from_pos(v.pos)));
+    (dot.is_positive() && dot.width() < width / 4.0).then(|| (dot.center().x - left) / width)
+}
+
+/// D1, D2: the curve on the RonaldDuck's screen is the one that plays, its
+/// dot rides it in time, and its handles, its knobs and its trigger all
+/// edit the one pedal.
+#[test]
+fn ronaldduck_draws_its_curve_rides_it_in_time_and_reshapes_from_a_handle() {
+    let name = "RonaldDuck";
+    let mut d = with_pedal("Bass", name);
+    assert_eq!(d.node(&Text::CurveOf.with(name)).role(), Role::Group);
+    let [floor, middle, end] = [Text::DepthAndHoldOf, Text::ShapeOf, Text::ReleaseOf];
+    let [floor, middle, end] = [floor, middle, end].map(|t| t.with(name));
+    let near = |a: f64, b: f64| (a - b).abs() < 1.0e-6;
+    assert!(near(number(&d, &floor), 0.6));
+
+    // A handle goes the way of the arrow, and the knob follows.
+    d.focus_on(&floor);
+    d.key("ArrowDown", Modifiers::NONE);
+    assert!(near(last(&d, "depth"), 0.62), "{}", last(&d, "depth"));
+    assert!(near(number(&d, "Depth"), 0.62), "its knob follows");
+    let hold = last(&d, "hold");
+    d.key("ArrowRight", Modifiers::SHIFT);
+    assert!(near(last(&d, "hold"), hold + 0.1));
+    d.focus_on(&middle);
+    let release = last(&d, "release");
+    d.key("ArrowRight", Modifiers::NONE);
+    assert!(near(last(&d, "release"), release + 0.02));
+    let shape = last(&d, "shape");
+    d.key("ArrowUp", Modifiers::NONE);
+    assert!(near(last(&d, "shape"), shape + 0.04));
+
+    // One finger takes the floor both ways, one undo takes it back.
+    let was = (last(&d, "depth"), last(&d, "hold"));
+    d.drag_by(&floor, vec2(-20.0, -15.0));
+    let now = (last(&d, "depth"), last(&d, "hold"));
+    assert!(
+        now.0 < was.0 - 0.05 && now.1 < was.1 - 0.02,
+        "{was:?} {now:?}"
+    );
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!((last(&d, "depth"), last(&d, "hold")), was);
+    d.drag_by(&end, vec2(-20.0, 0.0));
+    assert!(last(&d, "release") < release - 0.02);
+
+    // The dot is where the song is in the beat, and rests with it.
+    assert_eq!(dot(&d), None);
+    press(&mut d, Text::Play.name());
+    let mut seen = Vec::new();
+    for _ in 0..8 {
+        d.hear(d.sixteenth() * 3 / 4);
+        let beat = d.engine.position() / confu_sdk::PPQ;
+        let at = dot(&d).expect("the dot rides");
+        let along = beat.fract() as f32;
+        assert!((at - along).abs() < 0.05, "{at} at {along} of the beat");
+        seen.push(at);
+    }
+    assert!(seen.iter().any(|&x| x < 0.3) && seen.iter().any(|&x| x > 0.7));
+
+    // Keyed to the kick, it follows its notes: a level in the dot's place.
+    let trigger = Text::TriggerOf.with(name);
+    assert_eq!(d.node(&trigger).value(), Some("Beat"));
+    let tracks = d.app.session().project().tracks();
+    let (kick, choices) = (tracks[d.track("Kick")].seq, tracks.len());
+    for _ in 0..choices {
+        if board(&d).last().expect("the duck").key == Some(kick) {
+            break;
+        }
+        press(&mut d, &trigger);
+    }
+    assert_eq!(d.node(&trigger).value(), Some("Kick notes"));
+    assert_eq!(last(&d, "source"), 1.0);
+    assert_eq!(dot(&d), None);
+    let level = Text::LevelOf.with(name);
+    let mut lows = f64::INFINITY;
+    for _ in 0..64 {
+        d.hear(d.sixteenth() / 4);
+        lows = lows.min(d.node(&level).numeric_value().expect("its level"));
+    }
+    assert!(lows < 0.6, "the kick turns it down: {lows}");
+    // The keys turn the trigger back to the beat.
+    d.focus_on(&trigger);
+    while last(&d, "source") != 0.0 {
+        d.key("ArrowUp", Modifiers::NONE);
+    }
+    assert_eq!(board(&d).last().expect("the duck").key, None);
+    d.hear(128);
+    assert!(dot(&d).is_some());
+}

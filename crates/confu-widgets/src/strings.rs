@@ -177,6 +177,14 @@ strings! {
     HeadsOf: "{} heads";
     Heads: "Heads";
     Head: "Head {}";
+    CurveOf: "{} curve";
+    DepthAndHoldOf: "{} depth and hold";
+    ShapeOf: "{} curve shape";
+    ReleaseOf: "{} release";
+    LevelOf: "{} level";
+    Trigger: "Trigger";
+    TriggerOf: "{} trigger";
+    NotesOf: "{} notes";
 
     // The machine picker: what a new track plays.
     Sampler: "Sampler";

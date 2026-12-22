@@ -1,0 +1,224 @@
+//! What the pedals with a screen share: the glass, a curve on it and the
+//! handles that shape it.
+
+use confu_song::Command;
+use confu_widgets::paint;
+use confu_widgets::style::{colour, round};
+use confu_widgets::tokens::{Rgba, Tokens};
+use egui::epaint::{Mesh, Vertex, WHITE_UV};
+use egui::{
+    Color32, EventFilter, Id, Key, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
+    WidgetInfo, accesskit, vec2,
+};
+
+use crate::app::Action;
+use crate::control::{Also, Control, Sideways, Target};
+use crate::view::{Asks, count};
+use crate::wheel;
+
+/// The glass, its bezel's inset and its columns a curve is drawn in.
+pub const INSET: f32 = 4.0;
+pub const COLUMNS: usize = 96;
+/// A handle's radius, drawn and for a finger, in rack units.
+const DOT: f32 = 6.0;
+const REACH: f32 = 16.0;
+/// How much of the light fills a curve.
+const FILL: f32 = 0.18;
+
+/// Draws the glass over `rect` and returns the inside of its bezel.
+pub fn glass(painter: &Painter, rect: Rect, u: f32, tokens: &Tokens) -> Rect {
+    let corner = round(tokens.sizes.radius_sm * u).into();
+    let sunk = &tokens.shadows.well;
+    paint::rounded_box(painter, rect, corner, tokens.colours.screen, sunk);
+    rect.shrink(INSET * u)
+}
+
+/// Draws the curve through `points`, left to right, filled as far as
+/// `base`, over a dashed line at `rest`.
+pub fn curve(painter: &Painter, points: Vec<Pos2>, (base, rest): (f32, f32), light: Rgba, u: f32) {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return;
+    };
+    let light = colour(light);
+    let ends = [Pos2::new(first.x, rest), Pos2::new(last.x, rest)];
+    let faint = Stroke::new(u, light.gamma_multiply(0.4));
+    painter.extend(Shape::dashed_line(&ends, faint, 3.0 * u, 3.0 * u));
+    let fill = light.gamma_multiply(FILL);
+    let mut mesh = Mesh::default();
+    for (n, p) in (0u32..).zip(&points) {
+        for y in [p.y, base] {
+            mesh.vertices.push(Vertex {
+                pos: Pos2::new(p.x, y),
+                uv: WHITE_UV,
+                color: fill,
+            });
+        }
+        if n > 0 {
+            let at = 2 * n;
+            mesh.add_triangle(at - 2, at - 1, at);
+            mesh.add_triangle(at - 1, at, at + 1);
+        }
+    }
+    painter.add(mesh);
+    painter.line(points, Stroke::new(1.5 * u, light));
+}
+
+/// One direction of a handle: what it moves and how far.
+#[derive(Clone, Copy)]
+pub struct Way {
+    /// What a finger going this way moves.
+    pub target: Target,
+    /// Travel gained per point right, or down.
+    pub per_point: f64,
+    /// Travel an arrow key moves it, and with Shift held.
+    pub steps: [f64; 2],
+}
+
+/// A handle on a curve: a finger moves its settings the way it goes, the
+/// arrow keys step them, and one undo takes a drag back.
+pub struct Handle<'a> {
+    /// Its egui ID.
+    pub id: Id,
+    /// Its middle.
+    pub at: Pos2,
+    /// Its name and, in words, where it stands.
+    pub says: (&'a str, String),
+    /// What it moves going across and going up and down.
+    pub ways: [Option<Way>; 2],
+    /// Which way holds the value a screen reader steps.
+    pub leads: usize,
+    /// What the wheel turns, if not the leading value.
+    pub turns: Option<Target>,
+}
+
+impl Handle<'_> {
+    /// Draws it in `light` and takes its keys, wheel and assistive actions;
+    /// the next finger to land on it moves it.
+    pub fn show(
+        &self,
+        ui: &Ui,
+        (u, clip): (f32, Rect),
+        (cx, light): (&crate::mode::Cx, Color32),
+        asks: &mut Asks,
+    ) -> Option<Response> {
+        let lead = self.ways[self.leads]?;
+        let project = cx.session.project();
+        let painter = ui.painter_at(clip);
+        let edge = Stroke::new(1.5 * u, colour(cx.tokens.colours.screen));
+        painter.circle(self.at, DOT * u, light, edge);
+        let shown = Rect::from_center_size(self.at, vec2(REACH, REACH) * 2.0 * u).intersect(clip);
+        if !shown.is_positive() {
+            return None;
+        }
+        let r = ui.interact(shown, self.id, Sense::click_and_drag());
+        let (name, reads) = &self.says;
+        r.widget_info(|| WidgetInfo::slider(true, lead.target.value(project), *name));
+        if r.has_focus() {
+            let stroke = Stroke::new(
+                cx.tokens.sizes.stroke_bold,
+                colour(cx.tokens.colours.focus_led),
+            );
+            painter.circle_stroke(self.at, (DOT + 3.0) * u, stroke);
+        }
+
+        // Its arrows step it, rather than move the focus.
+        if r.has_focus() {
+            let filter = EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..EventFilter::default()
+            };
+            ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+            let (arrows, coarse, plain) = ui.input(|i| {
+                let n = |key| i.num_presses(key);
+                (
+                    [
+                        count(n(Key::ArrowRight), n(Key::ArrowLeft)),
+                        count(n(Key::ArrowDown), n(Key::ArrowUp)),
+                    ],
+                    usize::from(i.modifiers.shift),
+                    !i.modifiers.alt,
+                )
+            });
+            for (way, pressed) in self.ways.iter().zip(arrows) {
+                if let Some(way) = way.filter(|_| pressed != 0 && plain) {
+                    let by = f64::from(pressed) * way.steps[coarse] * way.per_point.signum();
+                    let to = (way.target.travel(project) + by).clamp(0.0, 1.0);
+                    asks.actions.push(Action::Edit(way.target.to(to)));
+                }
+            }
+            if ui.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
+                let rest = self.ways.iter().flatten().map(|way| way.target.unset());
+                asks.actions
+                    .push(Action::Edit(Command::Batch(rest.collect())));
+            }
+        }
+        let travel = lead.target.travel(project);
+        let (asked, set_to) = ui.input(|i| {
+            let n = |action| i.num_accesskit_action_requests(r.id, action);
+            let set = i.accesskit_action_requests(r.id, accesskit::Action::SetValue);
+            let set = set.filter_map(|request| match request.data {
+                Some(accesskit::ActionData::NumericValue(v)) => Some(v),
+                _ => None,
+            });
+            (
+                count(
+                    n(accesskit::Action::Increment),
+                    n(accesskit::Action::Decrement),
+                ),
+                set.last(),
+            )
+        });
+        if asked != 0 {
+            let to = (travel + f64::from(asked) * lead.steps[0]).clamp(0.0, 1.0);
+            asks.actions.push(Action::Edit(lead.target.to(to)));
+        }
+        if let Some(v) = set_to {
+            asks.actions.push(Action::Edit(lead.target.set(v)));
+        }
+        let turned = wheel::steps(ui, &r);
+        if turned != 0 {
+            let target = self.turns.unwrap_or(lead.target);
+            let by = f64::from(turned) * target.key_step();
+            let to = (target.travel(project) + by).clamp(0.0, 1.0);
+            asks.actions.push(Action::Turn {
+                id: r.id.value(),
+                command: target.to(to),
+            });
+        }
+
+        let (min, max) = lead.target.range();
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.set_value(reads.as_str());
+            node.set_min_numeric_value(min);
+            node.set_max_numeric_value(max);
+            node.add_action(accesskit::Action::SetValue);
+            if travel < 1.0 {
+                node.add_action(accesskit::Action::Increment);
+            }
+            if travel > 0.0 {
+                node.add_action(accesskit::Action::Decrement);
+            }
+        });
+
+        let [across, upright] = self.ways;
+        let across = across.map(|way| ([way.per_point, 0.0], way.target));
+        let upright = upright.map(|way| ([0.0, way.per_point], way.target));
+        let (first, also) = match (across, upright) {
+            (Some(across), upright) => (across, upright),
+            (None, Some(upright)) => (upright, None),
+            (None, None) => return Some(r),
+        };
+        asks.controls.push(Control {
+            owner: r.id.value(),
+            rect: shown,
+            policy: confu_surface::Policy::Newest,
+            per_point: first.0,
+            target: first.1,
+            also: also.map(|(per_point, target)| Also { per_point, target }),
+            sideways: Sideways::Turns,
+            layer: r.layer_id,
+        });
+        Some(r)
+    }
+}

@@ -15,9 +15,11 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+mod duck;
 mod heads;
 mod lamps;
 pub mod missing;
+mod screen;
 
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
@@ -353,6 +355,9 @@ pub fn show(
     lamps::show(ui, (at, u, clip), (cx, block, name), light);
     if block.module == confu_modules::echo::DESCRIPTOR.id {
         heads::show(ui, (at, u, clip), (cx, block, name), light, asks);
+    }
+    if block.module == confu_modules::ducker::DESCRIPTOR.id {
+        duck::show(ui, (at, u, clip), (cx, block, name), light, asks);
     }
     let lit = !block.bypass;
     let led = Rect::from_min_size(place(face.led[0], face.led[1]), vec2(LED, LED) * u);
