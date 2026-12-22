@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::perform::Throw;
+use crate::stage::Shows;
 use confu_song::Chain;
 
 /// What a view asks of the session.
@@ -77,8 +78,8 @@ pub enum Action {
     Zoom(f32),
     /// Show the whole device.
     Fit,
-    /// Switch between the chosen console and the whole setup.
-    SwitchBench,
+    /// Switch between the chosen console alone and these.
+    SwitchBench(Shows),
     /// Show this view in the middle.
     Area(Area),
     /// Open these side panels and shut the rest: no undo step.

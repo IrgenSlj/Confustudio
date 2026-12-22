@@ -823,6 +823,7 @@ strings! {
     SetupView: "Setup", "Switch to one console.";
     ShowConsole: "Show {}";
     SwitchTo: "Switch to {}";
+    ShowPair: "Show both consoles", "Two of a kind side by side. Press again for one.";
     DragTabs: "Drag the tabs", "Drag it left or right.";
     ZoomIn: "Zoom in", "Move in on the device. Drag a plain area to look around.";
     ZoomOut: "Zoom out";

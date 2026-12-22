@@ -39,6 +39,7 @@ use crate::settings::Settings;
 use crate::setup::Setup;
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
+use crate::stage::Shows;
 use crate::strip::Strip;
 use crate::wheel;
 
@@ -272,12 +273,6 @@ pub fn show(
                     wordmark(ui, tokens, &mut asks.actions);
                 });
                 speaker(ui, &chassis, tokens, bench, &mut voice, &mut asks.actions);
-                // A whole setup shows both already.
-                if let Some(to) = bench.set.next_of_kind().filter(|_| bench.setup.is_none()) {
-                    let name = bench.set.name_at(to);
-                    let actions = &mut asks.actions;
-                    crate::side::switch(ui, &chassis, (to, &name), tokens, actions);
-                }
                 if bench.product != Product::Gb1 {
                     gear(ui, chassis.device, tokens, &mut asks.actions);
                     return;
@@ -367,6 +362,18 @@ pub fn show(
             } else {
                 draw(ui, bench, selected);
             }
+            // A whole setup shows them all already.
+            let place = match bench.setup {
+                None => Some(bench.device),
+                Some(setup) if setup.is_pair() => Some(setup.consoles()[0].rect(bench.room)),
+                Some(_) => None,
+            };
+            if let (Some(device), Some(to)) = (place, bench.set.next_of_kind()) {
+                let chassis = Chassis::of(device);
+                let to = (to, &*bench.set.name_at(to));
+                let pair = bench.setup.is_some();
+                crate::side::switch(ui, &chassis, to, pair, tokens, &mut asks.actions);
+            }
             middle.views.faces.end();
         });
     // After the device, so the keyboard reaches the set's bar last.
@@ -436,18 +443,19 @@ pub(crate) fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOn
 /// Fit and Zoom in, at the bench's corner below the device, at their own
 /// size in pixels whatever the zoom.
 fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
-    let view = if bench.setup.is_some() {
+    let whole = bench.setup.is_some_and(|s| !s.is_pair());
+    let view = if whole {
         Text::SetupView
     } else {
         Text::ConsoleView
     };
     let keys = [
         (
-            bench.setup.is_some() && bench.set.blend_slots().is_some(),
+            whole && bench.set.blend_slots().is_some(),
             Text::LoadTake,
             Action::ChooseTake,
         ),
-        (bench.switch, view, Action::SwitchBench),
+        (bench.switch, view, Action::SwitchBench(Shows::All)),
         (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),
         (bench.fit, Text::Fit, Action::Fit),
     ];

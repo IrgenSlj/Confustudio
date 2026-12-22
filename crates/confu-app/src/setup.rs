@@ -2,8 +2,9 @@
 
 use egui::{Rangef, Rect, Vec2, vec2};
 
+use crate::chassis::SIDE_WIDTH;
 use crate::product::{DECKS, Product, Set};
-use crate::stage::{DEVICE, OUTBOARD, Stage};
+use crate::stage::{DEVICE, OUTBOARD, Shows, Stage};
 
 /// Space for a console's side controls before the next chassis.
 const GAP: f32 = OUTBOARD + 12.0;
@@ -40,22 +41,45 @@ impl Console {
 pub(crate) struct Setup {
     consoles: [Console; DECKS as usize + 1],
     len: usize,
+    shows: Shows,
 }
 
 impl Setup {
+    /// The whole set, the mixer in the middle.
     pub(crate) fn new(set: Set) -> Self {
+        let decks = set.decks().len();
+        let middle = decks.div_ceil(2);
+        let mut tabs: Vec<usize> = (0..decks).collect();
+        tabs.insert(middle, decks);
+        Self::of(set, &tabs, Shows::All)
+    }
+
+    /// What `shows` asks for: none for one console, or for a pair where the
+    /// one in hand has no other of its kind.
+    pub(crate) fn showing(set: Set, shows: Shows) -> Option<Self> {
+        match shows {
+            Shows::One => None,
+            Shows::Pair => Some(Self::of(set, &set.pair()?, shows)),
+            Shows::All => Some(Self::new(set)),
+        }
+    }
+
+    pub(crate) fn is_pair(&self) -> bool {
+        self.shows == Shows::Pair
+    }
+
+    fn of(set: Set, tabs: &[usize], shows: Shows) -> Self {
         let decks = set.decks();
-        let middle = decks.len().div_ceil(2);
         let mut consoles = [Console::default(); DECKS as usize + 1];
         let mut left = 0.0;
-        for (i, tab) in (0..middle)
-            .chain([decks.len()])
-            .chain(middle..decks.len())
-            .enumerate()
-        {
+        for (i, &tab) in tabs.iter().enumerate() {
             let product = decks
                 .get(tab)
                 .map_or_else(|| set.mixer(), |deck| deck.product);
+            // GB-1 has a key out past its left edge too.
+            if i > 0 && product == Product::Gb1 {
+                left += SIDE_WIDTH;
+            }
             consoles[i] = Console {
                 product,
                 tab: tab as u8,
@@ -65,7 +89,8 @@ impl Setup {
         }
         Self {
             consoles,
-            len: decks.len() + 1,
+            len: tabs.len(),
+            shows,
         }
     }
 
@@ -91,7 +116,7 @@ impl Setup {
             .iter()
             .map(|c| c.product.reach())
             .fold(f32::INFINITY, f32::min);
-        Stage::setup(size, reach)
+        Stage::setup(size, reach, self.shows)
     }
 
     pub(crate) fn zoom(&self, stage: &mut Stage, tab: u8, window: Vec2) {

@@ -56,6 +56,17 @@ pub fn narrow(window: Vec2) -> bool {
     window.x / window.y.max(1.0) <= 1.15 || window.x < 900.0
 }
 
+/// Which consoles the bench shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    /// The one in hand.
+    One,
+    /// It and another of its kind, side by side.
+    Pair,
+    /// The whole set.
+    All,
+}
+
 /// Where the view is: how far past fit, and how far panned from centre.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stage {
@@ -65,7 +76,7 @@ pub struct Stage {
     size: Vec2,
     /// How much taller it grows to fill a tall window, in its points.
     reach: f32,
-    setup: bool,
+    shows: Shows,
 }
 
 impl Default for Stage {
@@ -86,20 +97,25 @@ impl Stage {
             pan: Vec2::ZERO,
             size,
             reach,
-            setup: false,
+            shows: Shows::One,
         }
     }
 
-    /// Fits a whole setup using the same clock-independent view as a device.
-    pub(crate) fn setup(size: Vec2, reach: f32) -> Self {
+    /// Fits several consoles using the same clock-independent view as a device.
+    pub(crate) fn setup(size: Vec2, reach: f32, shows: Shows) -> Self {
         Self {
-            setup: true,
+            shows,
             ..Self::fit(size, reach)
         }
     }
 
+    pub(crate) fn shows(self) -> Shows {
+        self.shows
+    }
+
+    /// Whether more than one console shows.
     pub(crate) fn is_setup(self) -> bool {
-        self.setup
+        self.shows != Shows::One
     }
 
     /// This device, whole and centred again.
@@ -122,14 +138,14 @@ impl Stage {
     /// How tall the set's bar stands on the device, in its points: a whole
     /// setup has it at the window's top instead.
     fn bar(&self) -> f32 {
-        if self.setup { 0.0 } else { TABS }
+        if self.is_setup() { 0.0 } else { TABS }
     }
 
     /// The part of `window` the device and its tabs rest in: all of it but
     /// the edge, a setup's bar above and the band a narrow one keeps for
     /// the zoom keys below.
     fn room(&self, window: Vec2) -> Rect {
-        let top = if self.setup { TOP } else { EDGE };
+        let top = if self.is_setup() { TOP } else { EDGE };
         Rect::from_min_max(
             pos2(EDGE, top),
             pos2(window.x - EDGE, window.y - below(window)),
@@ -236,7 +252,7 @@ impl Stage {
 
     fn pan_limit(&self, size: Vec2, window: Vec2) -> Vec2 {
         let mut limit = limit(size, self.room(window).size(), window);
-        if self.setup {
+        if self.is_setup() {
             // End consoles can sit at the centre, with empty bench on one side.
             limit.x = size.x / 2.0;
         }

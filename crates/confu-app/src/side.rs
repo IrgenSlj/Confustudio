@@ -22,6 +22,7 @@ use crate::chassis::{Chassis, SIDE, SIDE_WIDTH};
 use crate::mode::Area;
 use crate::panel::Panels;
 use crate::product::Change;
+use crate::stage::Shows;
 use crate::view::{pressed, tip};
 
 /// The tabs, top to bottom, and the view each brings up: none yet for
@@ -100,20 +101,39 @@ pub fn track_pads(
 }
 
 /// The recessed key left of the screen, as tall: it brings up the deck in
-/// tab `to`, the next of the same kind, called `name`.
+/// tab `to`, the next of the same kind, called `name`. Its foot is a part
+/// of its own, which shows two of the kind side by side, a `pair`, and
+/// then one again.
 pub fn switch(
     ui: &Ui,
     chassis: &Chassis,
     (to, name): (u8, &str),
+    pair: bool,
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
     let says = Text::SwitchTo.with(name);
     let at = left_of(chassis, chassis.screen);
+    let (at, foot) = at.split_top_bottom_at_y(at.bottom() - tokens.sizes.touch_min);
     let r = recessed(ui, ("switch", at), &says.to_uppercase(), false, tokens);
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &says));
     if pressed(ui, &r) {
         actions.push(Action::Set(Change::Show(to)));
+    }
+    let foot = foot.with_min_y(foot.top() + 1.0);
+    let name = Text::ShowPair;
+    let r = recessed(ui, ("pair", foot), "", pair, tokens);
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, pair, name.name()));
+    // What a press gives: two consoles, or one.
+    let ink = Stroke::new(1.5, colour(ink(tokens.colours.key_bar, tokens)));
+    let one = Rect::from_center_size(foot.center(), vec2(9.0, 13.0));
+    let shifts: &[f32] = if pair { &[0.0] } else { &[-6.5, 6.5] };
+    for &by in shifts {
+        let one = one.translate(vec2(by, 0.0));
+        ui.painter().rect_stroke(one, 1.0, ink, StrokeKind::Middle);
+    }
+    if pressed(ui, &tip(r, name)) {
+        actions.push(Action::SwitchBench(Shows::Pair));
     }
 }
 

@@ -522,3 +522,79 @@ fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
     assert_eq!(d.centre(Text::Pause.name()), play_on_third);
     assert!(d.playing());
 }
+
+/// The small part of the switch key shows two of a kind side by side,
+/// both live, and pressed again the one in hand.
+#[test]
+fn the_switch_key_expands_to_two_consoles_and_back() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PLAYER");
+    d.frame(Vec::new());
+    let pair = Text::ShowPair.name();
+    let jogs = |d: &Driver| {
+        (d.nodes.iter())
+            .filter(|(_, n)| d.name(n).as_deref() == Some("Jog weight"))
+            .count()
+    };
+    let (one, single) = (d.scale(), jogs(&d));
+    assert_eq!((single, d.on(pair)), (1, false));
+    d.tap(pair);
+    d.frame(Vec::new());
+    assert_eq!((jogs(&d), d.on(pair)), (2, true), "both players");
+    assert!(!d.shows("Channel 1 fader") && d.scale() < one);
+    assert!(d.shows("Console"), "one kind of console still");
+    // The other comes in hand without a move, and stays when it folds.
+    let was = d.scale();
+    d.tap("Switch to PLAYER 1");
+    d.frame(Vec::new());
+    assert!(d.on("PLAYER 1") && jogs(&d) == 2 && d.scale() == was);
+    d.tap(pair);
+    d.frame(Vec::new());
+    assert_eq!((jogs(&d), d.scale()), (1, one));
+    assert!(d.on("PLAYER 1"));
+    // A console with no other of its kind shows alone, and so does the
+    // last of a kind.
+    for leave in ["GROOVER", "Remove PLAYER 2"] {
+        d.tap("PLAYER 1");
+        d.frame(Vec::new());
+        d.tap(pair);
+        d.frame(Vec::new());
+        d.tap(leave);
+        d.frame(Vec::new());
+        if leave != "GROOVER" {
+            d.idle(400.0);
+            d.tap("Confirm delete: PLAYER 2");
+            d.frame(Vec::new());
+        }
+        assert_eq!(d.scale(), one, "{leave}");
+    }
+    assert!(!d.shows(pair));
+}
+
+/// From two groovers straight to two players, which stand closer: the
+/// bench fits them as it does from one player.
+#[test]
+fn one_pair_after_another_fits_the_bench() {
+    let mut d = Driver::sized(vec2(1100.0, 900.0));
+    d.frame(Vec::new());
+    for kind in ["+ GROOVER", "+ PLAYER"] {
+        d.tap("Add a deck");
+        d.frame(Vec::new());
+        d.tap(kind);
+        d.frame(Vec::new());
+    }
+    let pair = Text::ShowPair.name();
+    d.tap(pair);
+    d.frame(Vec::new());
+    let players = d.scale();
+    d.tap("GROOVER A");
+    d.frame(Vec::new());
+    assert!(d.on(pair) && d.scale() < players, "the groovers are wider");
+    d.tap("PLAYER 1");
+    d.frame(Vec::new());
+    assert!(d.on(pair));
+    assert_eq!(d.scale(), players);
+}

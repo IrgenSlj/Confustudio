@@ -82,8 +82,10 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 - **The left edge.** Two square black keys are sunk in at the device's
   left, as wide as the side tabs. With two or more of a kind in the set,
   one beside the screen, as tall, names the next: SWITCH TO GROOVER B,
-  SWITCH TO PLAYER 1. A setup shows none. On GB-1 the other, beside the
-  track keys, is SELECT or PLAY.
+  SWITCH TO PLAYER 1. Its foot is a small part of its own: it shows the
+  two side by side, and pressed again the one in hand. A whole setup
+  shows no such key. On GB-1 the other, beside the track keys, is SELECT
+  or PLAY.
 - **Views.** One key beside ZOOM IN and FIT switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.

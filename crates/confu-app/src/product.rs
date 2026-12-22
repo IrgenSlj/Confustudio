@@ -152,16 +152,31 @@ impl Set {
         }
     }
 
+    /// The decks of the kind on the bench, in the bar's order, and where
+    /// among them the one on it is, if there are two or more.
+    fn alike(&self) -> Option<(Vec<usize>, usize)> {
+        let on = usize::from(self.on);
+        let kind = self.decks().get(on)?.product;
+        let mut alike: Vec<usize> = (0..self.decks().len()).collect();
+        alike.retain(|&at| self.decks[at].product == kind);
+        let at = alike.iter().position(|&at| at == on)?;
+        (alike.len() > 1).then_some((alike, at))
+    }
+
     /// The next deck of the same kind as the one on the bench, after the
     /// last the first again: none for a deck alone or the mixer.
     pub(crate) fn next_of_kind(&self) -> Option<u8> {
-        let on = usize::from(self.on);
-        let kind = self.decks().get(on)?.product;
-        let len = self.decks().len();
-        (1..len)
-            .map(|n| (on + n) % len)
-            .find(|&at| self.decks[at].product == kind)
-            .map(|at| at as u8)
+        let (alike, at) = self.alike()?;
+        Some(alike[(at + 1) % alike.len()] as u8)
+    }
+
+    /// The deck on the bench and another of its kind, in the bar's order:
+    /// the first two make a pair, then the next two, and an odd last one
+    /// goes with the one before it.
+    pub(crate) fn pair(&self) -> Option<[usize; 2]> {
+        let (alike, at) = self.alike()?;
+        let first = (at & !1).min(alike.len() - 2);
+        Some([alike[first], alike[first + 1]])
     }
 
     /// The mixer, a channel for each deck.
@@ -490,6 +505,33 @@ mod tests {
             .map(|n| n.trim().trim_matches('\''))
             .collect();
         assert_eq!(names, FILES);
+    }
+
+    #[test]
+    fn two_of_a_kind_pair_in_the_bar_s_order() {
+        let mut set = Set::default();
+        let mut pairs = |changes: &[Change]| {
+            for &change in changes {
+                set.change(change);
+            }
+            [0, 1, 2, 3].map(|at| {
+                set.change(Change::Show(at));
+                set.pair()
+            })
+        };
+        assert_eq!(pairs(&[]), [None; 4], "one of each, and the mixer");
+        // GB-1, then three PL-1s: the odd last one goes with the second.
+        let more = [Change::Add(Product::Pl1); 2];
+        assert_eq!(
+            pairs(&more),
+            [None, Some([1, 2]), Some([1, 2]), Some([2, 3])]
+        );
+        // PL-1s alone, four of them.
+        let four = [Change::Remove(0), Change::Add(Product::Pl1)];
+        assert_eq!(
+            pairs(&four),
+            [Some([0, 1]), Some([0, 1]), Some([2, 3]), Some([2, 3])]
+        );
     }
 
     #[test]

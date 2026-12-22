@@ -287,7 +287,7 @@ impl App {
                 self.view(stage)
             }
             Action::Fit => self.view(self.stage.refit()),
-            Action::SwitchBench => self.switch_bench(),
+            Action::SwitchBench(shows) => self.switch_bench(shows),
             Action::ChooseTake => {
                 self.choose_take = true;
                 true

@@ -1,6 +1,7 @@
 //! Console and Setup views use the same stage and move the same cached faces.
 
 use crate::setup::Setup;
+use crate::stage::Shows;
 
 use super::*;
 
@@ -18,7 +19,7 @@ impl App {
         let scale = self.stage.scale(self.window);
         let room = self.stage.device(self.window) / scale;
         let product = self.set.product();
-        let setup = self.stage.is_setup().then(|| Setup::new(self.set));
+        let setup = Setup::showing(self.set, self.stage.shows());
         let drawer_layout = self.drawer_layout();
         let bare = !(drawer_layout && self.views.panels.any());
         Bench {
@@ -40,21 +41,29 @@ impl App {
     }
 
     pub(super) fn zoom_bench(&self, stage: &mut Stage, by: f32, at: Pos2) {
-        if stage.is_setup() && stage.fitted() && by > 1.0 {
-            Setup::new(self.set).zoom(stage, self.set.on(), self.window);
+        let setup = Setup::showing(self.set, stage.shows());
+        if let Some(setup) = setup.filter(|_| stage.fitted() && by > 1.0) {
+            setup.zoom(stage, self.set.on(), self.window);
         } else {
             stage.zoom_at(stage.zoom() * by, at, self.window);
         }
     }
 
-    pub(super) fn switch_bench(&mut self) -> bool {
-        let stage = if self.stage.is_setup() {
-            let product = self.set.product();
-            Stage::fit(product.size(), product.reach())
-        } else {
-            Setup::new(self.set).fit()
-        };
-        self.view(stage)
+    /// Shows what `shows` asks for, or the console in hand alone again if
+    /// it does already.
+    pub(super) fn switch_bench(&mut self, shows: Shows) -> bool {
+        let shown = self.stage.shows() == shows;
+        self.view(self.fit(if shown { Shows::One } else { shows }))
+    }
+
+    /// The bench at rest with what `shows` asks for, or with the console in
+    /// hand where it has no pair.
+    fn fit(&self, shows: Shows) -> Stage {
+        let product = self.set.product();
+        Setup::showing(self.set, shows).map_or_else(
+            || Stage::fit(product.size(), product.reach()),
+            |setup| setup.fit(),
+        )
     }
 
     pub(super) fn change_set(&mut self, change: Change) -> bool {
@@ -67,9 +76,15 @@ impl App {
         };
         let before = self.set;
         let changed = self.set.change(change);
-        if self.stage.is_setup() && matches!(change, Change::Show(_)) {
+        let shows = self.stage.shows();
+        let fit = self.fit(shows);
+        // The same bench round another console: it scrolls there.
+        if let Some(setup) = Setup::showing(self.set, shows)
+            && matches!(change, Change::Show(_))
+            && fit == self.stage.refit()
+        {
             let mut stage = self.stage;
-            Setup::new(self.set).scroll(&mut stage, self.set.on(), self.window);
+            setup.scroll(&mut stage, self.set.on(), self.window);
             return self.view(stage) || changed;
         }
         if !changed {
@@ -82,11 +97,8 @@ impl App {
         if let Some(slot) = gone {
             self.views.faces.forget(slot);
         }
-        let product = self.set.product();
-        if self.stage.is_setup() {
-            self.view(Setup::new(self.set).fit());
-        } else if product != before.product() {
-            self.view(Stage::fit(product.size(), product.reach()));
+        if shows != Shows::One || self.set.product() != before.product() {
+            self.view(fit);
         }
         true
     }
