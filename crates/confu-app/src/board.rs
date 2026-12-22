@@ -2,15 +2,16 @@
 //! rack: a Remove key over each pedal, and under the last one the Add
 //! effect key, which opens the effect picker above it. The picker is two
 //! columns of pedal cards at the first version's sizes, each with its
-//! print's plate, its name and what it does, one of each effect a chain
-//! does not already have. A choice puts the pedal at the chain's end, as
-//! one undo step; the groove plays on through every edit.
+//! print's plate, its name and what it does. It offers every effect, one
+//! already on the board too: only the computer's load limits a chain. A
+//! choice puts the pedal at the chain's end, as one undo step; the groove
+//! plays on through every edit.
 
 use std::sync::Arc;
 
 use confu_sdk::Family;
 use confu_session::Select;
-use confu_song::{Block, Chain, Command, Project, TopologyEdit, descriptor};
+use confu_song::{Block, Chain, Command, Project, Topology, TopologyEdit, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -77,16 +78,11 @@ impl Board {
         self.open = false;
     }
 
-    /// How tall the picker and the Add effect key are for `chain`.
-    pub fn height(&self, chain: &[Block]) -> f32 {
+    /// How tall the picker and the Add effect key are.
+    pub fn height(&self) -> f32 {
         let picker = match self.open {
             true => {
-                rows(&available(chain))
-                    .iter()
-                    .map(|r| r + ROW_GAP)
-                    .sum::<f32>()
-                    - ROW_GAP
-                    + ABOVE_ADD
+                rows(&available()).iter().map(|r| r + ROW_GAP).sum::<f32>() - ROW_GAP + ABOVE_ADD
             }
             false => 0.0,
         };
@@ -99,12 +95,12 @@ impl Board {
         &self,
         ui: &Ui,
         (at, u, clip): (Pos2, f32, Rect),
-        block: &Block,
+        (topology, block): (&Topology, &Block),
         tokens: &Tokens,
         asks: &mut Asks,
     ) {
         let p = &tokens.pedal;
-        let name = descriptor(block.module).map_or(block.module, |d| d.name);
+        let name = pedal::called(topology, block);
         let key = Rect::from_min_size(
             at + vec2(pedal::WIDTH - REMOVE, -(HEAD + REMOVE) / 2.0) * u,
             vec2(REMOVE, REMOVE) * u,
@@ -123,7 +119,7 @@ impl Board {
             return;
         }
         let r = ui.interact(hit, Id::unique(("remove pedal", block.id)), Sense::click());
-        let label = Text::RemoveSaid.with(name);
+        let label = Text::RemoveSaid.with(&name);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         ring(ui, &r, tokens);
         if pressed(ui, &r) {
@@ -145,7 +141,7 @@ impl Board {
         let place = |x: f32, y: f32| at + vec2(x, y) * u;
         let mut top = 0.0;
         if self.open {
-            let faces = available(on);
+            let faces = available();
             let tall = rows(&faces);
             let mut chose = None;
             for (pair, height) in faces.chunks(2).zip(tall) {
@@ -287,13 +283,11 @@ impl Board {
     }
 }
 
-/// The effects a chain with `on` can take, in the first version's order:
-/// the house space pedals, performance, tone, dynamics, then colour; one
-/// of each, since a second copy only doubles a pass.
-fn available(on: &[Block]) -> Vec<&'static Face> {
+/// The effects a chain can take, in the first version's order: the house
+/// space pedals, performance, tone, dynamics, then colour.
+fn available() -> Vec<&'static Face> {
     (pedal::FACES.iter())
         .filter(|f| descriptor(f.module).is_some_and(|d| d.block.family == Family::Effect))
-        .filter(|f| on.iter().all(|b| b.module != f.module))
         .collect()
 }
 

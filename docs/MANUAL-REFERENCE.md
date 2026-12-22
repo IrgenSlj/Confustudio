@@ -11,8 +11,8 @@ first to the last. Each has a sound menu for presets.
 - Off means bypassed: the sound passes untouched. A delay or reverb cuts
   its tail when switched off, unless its **Trails** option lets it ring
   out.
-- Each pedal appears once per chain; to stack two of a kind, use a group or
-  a return.
+- A chain takes as many pedals as you like, two of a kind too. Only your
+  computer's load sets a limit; the device's screen shows it.
 - **Bad audio stays out.** If a pedal ever produces broken audio, it
   switches itself off and its light flashes red. Switching it on again
   restores its last clean settings, with three green blinks.

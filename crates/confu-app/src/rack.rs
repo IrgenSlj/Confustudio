@@ -212,7 +212,7 @@ impl Effects {
             .map(|b| head + pedal::face(b.module).map_or(missing::HEIGHT, |f| f.height) + GAP)
             .sum::<f32>()
             + empty
-            + self.board.height(effects)
+            + self.board.height()
             + last.map_or(0.0, |f| GAP + f.height)
             + 2.0 * PAD;
         // A track's pedals light in its colour, the others in the LED's.
@@ -231,15 +231,15 @@ impl Effects {
             top += head;
             let at = pos2(left, rect.top() + top * u);
             if !matches!(chain, Chain::Return(_)) {
-                self.board.remove(ui, (at, u, rect), block, cx.tokens, asks);
+                (self.board).remove(ui, (at, u, rect), (topology, block), cx.tokens, asks);
             }
             match pedal::face(block.module) {
                 Some(face) if block.module == confu_modules::eq::DESCRIPTOR.id => {
                     let band = self.bands.entry(block.id).or_insert(eq::FIRST);
                     let turned = eq::face(face, *band);
                     pedal::show(ui, (at, u, rect), (cx, block, &turned), light, asks);
-                    let name = confu_modules::eq::DESCRIPTOR.name;
-                    eq::show(ui, (at, u, rect), (cx, block, name), light, band, asks);
+                    let name = pedal::called(topology, block);
+                    eq::show(ui, (at, u, rect), (cx, block, &name), light, band, asks);
                     top += face.height + GAP;
                 }
                 Some(face) => {
@@ -255,7 +255,7 @@ impl Effects {
         let at = pos2(left, rect.top() + top * u);
         let look = (cx.tokens, cx.icons);
         // Measured before the key may open or shut the list.
-        top += self.board.height(effects) + GAP;
+        top += self.board.height() + GAP;
         (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
         if let Some(face) = last {
             let at = pos2(left, rect.top() + top * u);

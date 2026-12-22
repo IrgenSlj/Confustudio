@@ -17,8 +17,9 @@ use crate::project::{Track, descriptor};
 /// Stable document identity. The compiler assigns engine slots separately.
 pub type BlockId = u32;
 
-/// Most blocks in a song, including sequencers and shared buses.
-pub const MAX_BLOCKS: usize = 64;
+/// Most blocks in a song, including sequencers and shared buses: a slot
+/// each, all the engine has. Below it only the computer's load limits one.
+pub const MAX_BLOCKS: usize = 256;
 
 /// An instance of a registered module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -482,4 +483,13 @@ pub(crate) fn stereo_input(desc: &ModuleDescriptor) -> Option<(&'static str, &'s
             .any(|p| p.kind == PortKind::Audio && p.id == id)
     };
     (audio("l") && audio("r")).then_some(("l", "r"))
+}
+
+#[cfg(test)]
+mod tests {
+    /// A song holds as many blocks as the engine has slots, no fewer.
+    #[test]
+    fn a_song_fills_the_engine() {
+        assert_eq!(super::MAX_BLOCKS, confu_engine::MAX_SLOTS);
+    }
 }

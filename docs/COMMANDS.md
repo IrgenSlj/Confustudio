@@ -341,7 +341,7 @@ Insert an effect into a chain. Undo: structural.
 | Field | Type | Meaning |
 |---|---|---|
 | `chain` | [chain](#chain) | The chain. |
-| `index` | integer in [0, 64] | Where, from the top of the chain. |
+| `index` | integer in [0, 256] | Where, from the top of the chain. |
 | `block` | [insert](#insert) | The effect. |
 
 ## `removeBlock`
@@ -404,7 +404,7 @@ Move an effect, within its chain or to another. Undo: structural.
 |---|---|---|
 | `block` | ID | The block, by ID. |
 | `chain` | [chain](#chain) | The chain. |
-| `index` | integer in [0, 64] | Where, from the top of the chain. |
+| `index` | integer in [0, 256] | Where, from the top of the chain. |
 
 ## `replaceInstrument`
 
@@ -430,7 +430,7 @@ Add a track, with a voice of its own or on an existing one. Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `index` | integer in [0, 64] | Where, from the first track. |
+| `index` | integer in [0, 256] | Where, from the first track. |
 | `track` | [track](#track) | The track. |
 | `voice` | [voice](#voice) (optional) | Its new voice; absent plays the voice its instrument starts. |
 
@@ -441,7 +441,7 @@ Move a track. Undo: structural.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `index` | integer in [0, 64] | Where, from the first track. |
+| `index` | integer in [0, 256] | Where, from the first track. |
 
 ## `removeTrack`
 
@@ -621,7 +621,7 @@ A mixer channel with its instrument and inserts.
 |---|---|---|
 | `channel` | integer in [0, 15] | Mixer channel, from 0. |
 | `instrument` | [instrument](#instrument) | The instrument. |
-| `effects` | list: at most 64 × [insert](#insert) | Inserts in signal order. |
+| `effects` | list: at most 256 × [insert](#insert) | Inserts in signal order. |
 | `group` | ID (optional) | The group it feeds, by strip ID; absent feeds the master. |
 
 ### chain

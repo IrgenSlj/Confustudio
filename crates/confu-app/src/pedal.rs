@@ -5,7 +5,7 @@
 //! keys; the footswitch switches the pedal off and on. Each art slot shows
 //! a plain plate until the art is drawn.
 
-use confu_song::{Block, Command, Project, TopologyEdit, descriptor};
+use confu_song::{Block, Command, Project, Topology, TopologyEdit, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -304,6 +304,21 @@ pub fn face(module: &str) -> Option<&'static Face> {
     FACES.iter().find(|f| f.module == module)
 }
 
+/// What `block`'s keys call it: its name, and its number from the second of
+/// its kind in the chain on.
+pub fn called(topology: &Topology, block: &Block) -> String {
+    let name = descriptor(block.module).map_or(block.module, |d| d.name);
+    let chain = topology.chain_of(block.id).and_then(|c| topology.chain(c));
+    let before = (chain.unwrap_or_default().iter())
+        .take_while(|b| b.id != block.id)
+        .filter(|b| b.module == block.module)
+        .count();
+    match before {
+        0 => name.to_owned(),
+        n => format!("{name} {}", n + 1),
+    }
+}
+
 /// Draws `block`'s pedal with its top left at `at`, `u` points a unit,
 /// clipped to `clip`, its lamps in `light`; asks for the edits its knobs
 /// and footswitch make.
@@ -319,7 +334,8 @@ pub fn show(
     let place = |x: f32, y: f32| at + vec2(x, y) * u;
     let size = vec2(WIDTH, face.height) * u;
     let rect = Rect::from_min_size(at, size);
-    let name = descriptor(block.module).map_or(block.module, |d| d.name);
+    let title = descriptor(block.module).map_or(block.module, |d| d.name);
+    let name = &*called(project.topology(), block);
     let painter = ui.painter_at(clip);
     let (body, print, ink) = if face.dark {
         (c.ink_950, c.ink_800, c.milk_100)
@@ -329,7 +345,7 @@ pub fn show(
     plate(&painter, rect, u, (body, print), tokens);
     let ink = colour(ink);
     let kind = face.kind.name();
-    for (words, top) in [(name, TITLE_Y[0]), (kind, TITLE_Y[1])] {
+    for (words, top) in [(title, TITLE_Y[0]), (kind, TITLE_Y[1])] {
         let at = place(TITLE_X, top);
         decal(
             &painter,

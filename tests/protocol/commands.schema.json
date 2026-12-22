@@ -1338,7 +1338,7 @@
           "description": "Where, from the top of the chain.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 64
+          "maximum": 256
         },
         "block": {
           "description": "The effect.",
@@ -1523,7 +1523,7 @@
           "description": "Where, from the top of the chain.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 64
+          "maximum": 256
         }
       },
       "required": [
@@ -1605,7 +1605,7 @@
           "description": "Where, from the first track.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 64
+          "maximum": 256
         },
         "track": {
           "description": "The track.",
@@ -1647,7 +1647,7 @@
           "description": "Where, from the first track.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 64
+          "maximum": 256
         }
       },
       "required": [
@@ -2368,7 +2368,7 @@
           "items": {
             "$ref": "#/$defs/insert"
           },
-          "maxItems": 64
+          "maxItems": 256
         },
         "group": {
           "description": "The group it feeds, by strip ID; absent feeds the master.",

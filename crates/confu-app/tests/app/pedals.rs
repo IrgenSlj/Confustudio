@@ -615,3 +615,46 @@ fn fabulous_eq_adds_a_bell_where_you_tap_and_its_knobs_follow_the_band() {
     assert_eq!(on(&mut d), [3, 4, 6]);
     assert_eq!(points(&d), 3);
 }
+
+/// A board takes any pedal as often as asked, each copy with keys of its
+/// own, and a chain longer than a song once held loads and sounds.
+#[test]
+fn a_board_takes_any_number_of_pedals_two_of_a_kind_too() {
+    let mut d = with_pedal("Kick", "Delay");
+    let first = board(&d)[0];
+    press(&mut d, Text::AddEffect.name());
+    let card = (d.nodes.iter())
+        .find(|(_, n)| n.role() == Role::Button && d.name(n).as_deref() == Some("Delay"));
+    let at = card.expect("the list offers it again").1.bounds();
+    let at = at.expect("a place");
+    d.tap_at(pos2(at.x0 as f32 + 4.0, at.y0 as f32 + 4.0) * d.scale());
+    d.frame(Vec::new());
+    assert_eq!(board(&d).len(), 2);
+    for name in ["Delay", "Delay 2"] {
+        assert!(d.shows(&Text::RemoveSaid.with(name)), "{name}'s own key");
+        assert!(d.shows(&Text::OnSaid.with(name)), "{name}'s own switch");
+    }
+    // The second goes, the first stays as it was.
+    press(&mut d, &Text::RemoveSaid.with("Delay 2"));
+    assert_eq!(board(&d), [first]);
+
+    let mut song = Project::legacy_factory();
+    let kick = song.tracks()[0].target;
+    let full = loop {
+        let id = song.fresh_ids().next().expect("an id");
+        let edit = Command::Topology(TopologyEdit::InsertBlock {
+            chain: Chain::Voice(kick),
+            index: 0,
+            block: Block::new(id, "confu.overdrive"),
+        });
+        if let Err(full) = edit.apply(&mut song) {
+            break full;
+        }
+    };
+    assert!(full.to_string().contains("256 blocks"), "{full}");
+    let mut d = Driver::with(song, WIDE);
+    d.focus_track("Kick");
+    assert!(board(&d).len() > 200);
+    d.key("Space", Modifiers::NONE);
+    assert!(d.hear(12_000) > 0.01, "the kick sounds through them all");
+}
