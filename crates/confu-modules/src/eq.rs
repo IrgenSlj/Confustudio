@@ -37,7 +37,7 @@ use confu_sdk::{
 /// Bands, low to high.
 pub const BANDS: usize = 8;
 /// Gain range of a band, its Dyn and Output, dB.
-const RANGE_DB: f32 = 24.0;
+pub const RANGE_DB: f32 = 24.0;
 /// The most the EQ lifts any frequency, dB: a band's full boost plus
 /// Output's.
 pub const CEILING_DB: f32 = 2.0 * RANGE_DB;
@@ -411,15 +411,33 @@ impl Kind {
     }
 }
 
-/// Gain in dB of the whole EQ at `freq_hz`, from params (the curve the
-/// pedal draws; the targets, not a glide in progress), Output and the
-/// ceiling included.
-pub fn response_db(params: &[f32], freq_hz: f32, sample_rate: f32) -> f32 {
-    let slots = settled(params, sample_rate);
-    let level = Ceiling::new(&slots).level(params[OUTPUT], &slots, &grid(sample_rate));
-    let phi = matched::phi(f64::from(freq_hz), f64::from(sample_rate));
-    let power: f64 = slots.iter().map(|s| s.power(phi)).product();
-    level + math::power_to_db(power.max(1e-30)) as f32
+/// The curve of the whole EQ at some params, as its pedal draws it: the
+/// targets, not a glide in progress, Output and the ceiling included.
+#[derive(Clone, Copy, Debug)]
+pub struct Response {
+    slots: [Slot; BANDS],
+    level: f32,
+    sample_rate: f64,
+}
+
+impl Response {
+    /// The curve at `params`.
+    pub fn new(params: &[f32], sample_rate: f32) -> Self {
+        let slots = settled(params, sample_rate);
+        let level = Ceiling::new(&slots).level(params[OUTPUT], &slots, &grid(sample_rate));
+        Self {
+            slots,
+            level,
+            sample_rate: f64::from(sample_rate),
+        }
+    }
+
+    /// Its gain at `freq_hz`, dB.
+    pub fn db(&self, freq_hz: f32) -> f32 {
+        let phi = matched::phi(f64::from(freq_hz), self.sample_rate);
+        let power: f64 = self.slots.iter().map(|s| s.power(phi)).product();
+        self.level + math::power_to_db(power.max(1e-30)) as f32
+    }
 }
 
 /// Every slot at its target, as after a reset.

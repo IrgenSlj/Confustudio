@@ -16,7 +16,9 @@ use egui::{
 };
 
 mod duck;
+pub mod eq;
 mod heads;
+mod key;
 mod lamps;
 pub mod missing;
 mod screen;
@@ -56,6 +58,8 @@ const SLOTS: [f32; 4] = [24.0, 62.0, 108.0, 151.0];
 const LEGEND_GAP: f32 = 2.5;
 const LEGEND: f32 = 23.0;
 const LEGEND_TYPE: f32 = 11.0;
+/// From a knob to the decal on its left.
+const BESIDE: f32 = 5.5;
 /// The footswitch's left and size, and the LED's size.
 const SWITCH_X: f32 = 111.5;
 const SWITCH: f32 = 60.0;
@@ -96,6 +100,8 @@ pub struct Knob {
     pub size: f32,
     /// Its name printed below it.
     pub legend: bool,
+    /// Or words on a decal to its left, where knobs stand in a column.
+    pub beside: Option<&'static str>,
 }
 
 impl Knob {
@@ -105,6 +111,15 @@ impl Knob {
             at,
             size,
             legend,
+            beside: None,
+        }
+    }
+
+    /// One in a column, its `words` on a decal to its left.
+    const fn stacked(param: &'static str, at: [f32; 2], size: f32, words: &'static str) -> Self {
+        Self {
+            beside: Some(words),
+            ..Self::new(param, at, size, false)
         }
     }
 }
@@ -158,12 +173,7 @@ pub const FACES: &[Face] = &[
         dark: true,
         led: [18.0, 477.0],
         footswitch: Some(464.5),
-        knobs: &[
-            Knob::new("b4_q", [201.5, 87.5], 67.0, true),
-            Knob::new("b4_dyn", [201.5, 162.0], 67.0, true),
-            Knob::new("b4_thresh", [201.5, 236.0], 67.0, true),
-            Knob::new("output", [209.0, 464.5], 60.0, false),
-        ],
+        knobs: eq::KNOBS[eq::FIRST],
     },
     Face {
         module: "confu.compressor",
@@ -344,13 +354,25 @@ pub fn show(
             place(knob.at[0], knob.at[1]),
             vec2(knob.size, knob.size) * u,
         );
+        // The knob in one place is one knob, whichever band it turns.
+        let id = Id::unique(("pedal knob", block.id, knob.at.map(f32::to_bits)));
         turn(
             ui,
-            (body, clip, u),
+            (id, body, clip, u),
             (project, param, knob.legend),
             (ink, Cap(CAP, colour(c.ink_900)), tokens),
             asks,
         );
+        if let Some(words) = knob.beside {
+            let words = words.to_owned();
+            let drawn = painter.layout_no_wrap(words.clone(), font(LEGEND_TYPE * u), ink);
+            let width = drawn.size().x + 2.0 * DECAL_PAD * u;
+            let at = pos2(
+                body.left() - BESIDE * u - width,
+                body.center().y - LEGEND / 2.0 * u,
+            );
+            decal(&painter, (at, words), (u, LEGEND_TYPE, LEGEND), tokens);
+        }
     }
     lamps::show(ui, (at, u, clip), (cx, block, name), light);
     if block.module == confu_modules::echo::DESCRIPTOR.id {
@@ -566,7 +588,7 @@ const CAP: f32 = 1.0 - 2.0 * 0.106;
 /// below; the kernel turns it with a finger drawn up or down.
 pub(crate) fn turn(
     ui: &mut Ui,
-    (body, clip, u): (Rect, Rect, f32),
+    (id, body, clip, u): (Id, Rect, Rect, f32),
     (project, param, legend): (&Project, Param, bool),
     (ink, Cap(share, fill), tokens): (Color32, Cap, &Tokens),
     asks: &mut Asks,
@@ -603,7 +625,6 @@ pub(crate) fn turn(
     if !shown.is_positive() {
         return;
     }
-    let id = Id::unique(("pedal knob", param.block, name));
     let r = ui.interact(shown, id, Sense::drag() | Sense::focusable_noninteractive());
     r.widget_info(|| {
         if param.lock.is_some() {

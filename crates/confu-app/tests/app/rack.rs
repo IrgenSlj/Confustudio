@@ -61,7 +61,10 @@ fn the_portrait_drawer_turns_between_the_track_and_the_master() {
     press(&mut d, master);
     assert!(d.on(master) && !d.on(track));
     assert!(d.shows(Text::EffectsRack.name()));
-    let over = d.centre(Text::EffectsRack.name());
+    // The pedal's left edge, beside its knobs, which take the wheel.
+    let pedal = d.node("Punch FX").bounds().expect("bounds");
+    let mut over = d.centre(Text::EffectsRack.name());
+    over.x = (pedal.x0 as f32 + 4.0) * d.scale();
     d.wheel(over, vec2(0.0, -2000.0));
     d.frame(Vec::new());
     assert_eq!(d.node("Limiter").role(), Role::Group, "at the board's foot");

@@ -108,10 +108,12 @@ fn veiled(window: Vec2, view: &str, zooms: usize) -> Vec<NodeId> {
     under.into_iter().map(|t| t.id).collect()
 }
 
-/// Whether what shows both `before` and `after` is still where it was.
+/// Whether what shows both `before` and `after` is still where it was. A
+/// point on a curve goes with its value, so what was turned may move.
 fn still(before: &[Turns], after: &[Turns]) -> bool {
     let both = before.iter().filter_map(|b| {
         let a = after.iter().find(|a| a.id == b.id)?;
+        (a.travel == b.travel).then_some(())?;
         Some((a.at.min - b.at.min).length() < 0.5)
     });
     let both: Vec<bool> = both.collect();

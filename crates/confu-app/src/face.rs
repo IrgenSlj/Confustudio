@@ -680,7 +680,12 @@ pub fn show(
             match item.kind {
                 Kind::Knob => turn(
                     ui,
-                    (at, clip, u),
+                    (
+                        Id::unique(("knob", param.block, param.descriptor.name)),
+                        at,
+                        clip,
+                        u,
+                    ),
                     (project, param, true),
                     (ink, face.kit.cap(tokens), tokens),
                     asks,

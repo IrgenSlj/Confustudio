@@ -292,6 +292,35 @@ fn marsattacks_switches_its_heads_and_its_mode() {
     assert_eq!(last(&d, "mode"), 0.0, "one press, one undo");
 }
 
+/// The owner's wish: the wheel turns the knob under it, down as well as
+/// up. Beside the knobs it scrolls the rack, and goes on doing so when a
+/// knob comes under the pointer.
+#[test]
+fn the_wheel_turns_a_pedals_knob_and_beside_it_scrolls_the_rack() {
+    let mut d = with_pedal("Bass", "Delay");
+    press(&mut d, Text::AddEffect.name());
+    press(&mut d, "Fabulous EQ");
+    let knob = "Band 4 Dyn";
+    let (at, was) = (d.centre(knob), last(&d, "b4_dyn"));
+    d.wheel(at, vec2(0.0, -40.0));
+    d.frame(Vec::new());
+    assert!(last(&d, "b4_dyn") < was, "it turns down");
+    assert_eq!(d.centre(knob), at, "and the rack stays");
+    d.idle(300.0);
+
+    let was = last(&d, "b4_dyn");
+    let pedal = d.node("Fabulous EQ").bounds().expect("bounds");
+    let bare = pos2((pedal.x0 as f32 + 4.0) * d.scale(), at.y);
+    d.wheel(bare, vec2(0.0, -20.0));
+    d.frame(Vec::new());
+    let on = d.centre(knob);
+    assert!(on.y < at.y - 10.0, "{on:?} from {at:?}");
+    d.wheel(on, vec2(0.0, -60.0));
+    d.frame(Vec::new());
+    assert!(d.centre(knob).y < on.y - 30.0, "the scroll goes on");
+    assert_eq!(last(&d, "b4_dyn"), was);
+}
+
 /// The number of the slider called `label`.
 fn number(d: &Driver, label: &str) -> f64 {
     let node = d.node(label);
@@ -405,4 +434,103 @@ fn ronaldduck_draws_its_curve_rides_it_in_time_and_reshapes_from_a_handle() {
     assert_eq!(board(&d).last().expect("the duck").key, None);
     d.hear(128);
     assert!(dot(&d).is_some());
+}
+
+/// D1, D2: a tap on the Fabulous EQ's screen puts a bell there, its point
+/// moves by keys, wheel and finger, and the knobs turn the band last
+/// touched.
+#[test]
+fn fabulous_eq_adds_a_bell_where_you_tap_and_its_knobs_follow_the_band() {
+    let name = "Fabulous EQ";
+    let mut d = with_pedal("Bass", name);
+    let screen = Text::CurveOf.with(name);
+    assert_eq!(d.node(&screen).role(), Role::Group);
+    let switch = |n: usize| Text::BandOn.with(n);
+    let on = |d: &mut Driver| {
+        let on = (1..=8).filter(|&n| d.on(&switch(n)));
+        on.collect::<Vec<_>>()
+    };
+    let points = |d: &Driver| {
+        let sliders = (d.nodes.iter()).filter(|(_, n)| n.role() == Role::Slider);
+        let named = sliders.filter_map(|(_, n)| d.name(n));
+        named.filter(|n| n.starts_with(name)).count()
+    };
+    let near = |a: f64, b: f64| (a / b - 1.0).abs() < 1.0e-3;
+
+    // Only the bands that are on have a point.
+    assert_eq!(on(&mut d), [1, 3, 6, 8]);
+    assert_eq!(points(&d), 4);
+    press(&mut d, &switch(1));
+    assert_eq!(on(&mut d), [3, 6, 8]);
+    assert_eq!(points(&d), 3);
+    assert!(!d.shows(&Text::LowCutOf.with(name)));
+
+    // A tap over the middle: the nearest free bell goes on there, in one
+    // step, and the curve rises under it.
+    let b = d.node(&screen).bounds().expect("bounds");
+    let at = |x: f64, y: f64| {
+        pos2(
+            (b.x0 + x * b.width()) as f32,
+            (b.y0 + y * b.height()) as f32,
+        )
+    };
+    let crest = |d: &Driver| {
+        let column = Rect::from_min_max(at(0.45, 0.02), at(0.55, 0.98));
+        (d.painted.iter())
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter()),
+                _ => None,
+            })
+            .flatten()
+            .filter(|v| (1..255).contains(&v.color.a()) && column.contains(v.pos))
+            .fold(f32::INFINITY, |y, v| y.min(v.pos.y))
+    };
+    let flat = crest(&d);
+    d.tap_at(at(0.5, 0.2) * d.scale());
+    assert_eq!(on(&mut d), [3, 4, 6, 8]);
+    let (hz, db) = (last(&d, "b4_freq"), last(&d, "b4_gain"));
+    assert!((600.0..665.0).contains(&hz), "{hz} Hz");
+    assert!((14.0..18.0).contains(&db), "{db} dB");
+    assert!(crest(&d) < flat - 10.0, "{} under {flat}", crest(&d));
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(on(&mut d), [3, 6, 8]);
+    assert_eq!(last(&d, "b4_gain"), 0.0);
+    d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!((last(&d, "b4_freq"), last(&d, "b4_gain")), (hz, db));
+
+    // Its knobs keep the Q and the dynamics; the point has the rest.
+    for (n, shown) in [(4, true), (3, false)] {
+        for knob in ["Q", "Dyn", "Thresh"] {
+            assert_eq!(d.shows(&format!("Band {n} {knob}")), shown, "{n} {knob}");
+        }
+    }
+    assert!(!d.shows("Band 4 Gain"));
+    let bell = |n: usize| Text::BellOf.with(name).replacen("{}", &n.to_string(), 1);
+    d.focus_on(&bell(2));
+    d.key("ArrowDown", Modifiers::SHIFT);
+    assert!(near(last(&d, "b4_gain"), db - 3.0));
+    d.key("ArrowRight", Modifiers::NONE);
+    assert!(near(last(&d, "b4_freq"), hz * 2.0_f64.powf(1.0 / 12.0)));
+    let q = last(&d, "b4_q");
+    d.key("ArrowUp", Modifiers::ALT);
+    assert!(near(last(&d, "b4_q"), q * 1.1));
+    assert!(near(last(&d, "b4_gain"), db - 3.0), "only its Q");
+    d.wheel(d.centre(&bell(2)), vec2(0.0, 40.0));
+    assert!(last(&d, "b4_gain") > db - 2.8, "the wheel lifts it");
+
+    // One finger drags it both ways in one step.
+    let was = (last(&d, "b4_freq"), last(&d, "b4_gain"));
+    d.drag_by(&bell(2), vec2(30.0, 20.0));
+    assert!(last(&d, "b4_freq") > was.0 * 1.2 && last(&d, "b4_gain") < was.1 - 3.0);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!((last(&d, "b4_freq"), last(&d, "b4_gain")), was);
+
+    // The knobs follow another band: a cut has a slope and no gain.
+    d.focus_on(&Text::HighCutOf.with(name));
+    d.frame(Vec::new());
+    assert!(d.shows("Band 8 Slope") && d.shows("Band 8 Q"));
+    assert!(!d.shows("Band 4 Q") && !d.shows("Band 8 Dyn"));
+    d.key("Enter", Modifiers::NONE);
+    assert_eq!(on(&mut d), [3, 4, 6]);
+    assert_eq!(points(&d), 3);
 }

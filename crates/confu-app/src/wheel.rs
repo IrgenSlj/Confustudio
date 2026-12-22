@@ -18,6 +18,8 @@ const BANK: f32 = 60.0;
 /// A part of a step is forgotten once the wheel rests this long, or moves
 /// to another control.
 const SETTLE_S: f64 = 0.2;
+/// Where egui keeps the wheel's [`Rest`].
+const REST: &str = "wheel rest";
 /// A turn ends once the wheel rests this long: its steps, closer than
 /// this on one control, are one undo step.
 pub const REST_MS: f64 = 800.0;
@@ -66,7 +68,7 @@ pub(crate) fn slide(
     if !r.contains_pointer() || reach <= 0.0 {
         return 0.0;
     }
-    ui.input_mut(|i| {
+    let slid = ui.input_mut(|i| {
         let mut to = scroll;
         i.events.retain(|event| {
             let Some(d) = wheel(event).filter(|&d| any || sideways(d)) else {
@@ -81,7 +83,26 @@ pub(crate) fn slide(
             !room
         });
         to - scroll
-    })
+    });
+    if slid != 0.0 {
+        rest(ui, r.id, 0.0);
+    }
+    slid
+}
+
+/// Whether the wheel is still on what it slid under `r`: it turned there
+/// last and has not rested since.
+pub(crate) fn holds(ui: &Ui, r: &Response) -> bool {
+    let now = ui.input(|i| i.time);
+    let rest: Option<Rest> = ui.data(|d| d.get_temp(Id::unique(REST)));
+    rest.is_some_and(|rest| rest.target == r.id && now - rest.at <= SETTLE_S)
+}
+
+/// Notes that the wheel is on `target`, `travel` into its next step.
+fn rest(ui: &Ui, target: Id, travel: f32) {
+    let at = ui.input(|i| i.time);
+    let rest = Rest { target, travel, at };
+    ui.data_mut(|d| d.insert_temp(Id::unique(REST), rest));
 }
 
 /// The wheel no control took this frame, in the page's pixels.
@@ -131,20 +152,14 @@ fn take(ui: &Ui, target: Id, travel: impl Fn(Vec2) -> Option<f32>) -> i32 {
     if turned == 0.0 {
         return 0;
     }
-    let key = Id::unique("wheel rest");
     let now = ui.input(|i| i.time);
-    let rest: Option<Rest> = ui.data(|d| d.get_temp(key));
-    let kept = rest
+    let was: Option<Rest> = ui.data(|d| d.get_temp(Id::unique(REST)));
+    let kept = was
         .filter(|rest| rest.target == target && now - rest.at <= SETTLE_S)
         .map_or(0.0, |rest| rest.travel);
     let travel = kept + turned;
     let steps = (travel / STEP).trunc();
-    let rest = Rest {
-        target,
-        travel: travel - steps * STEP,
-        at: now,
-    };
-    ui.data_mut(|d| d.insert_temp(key, rest));
+    rest(ui, target, travel - steps * STEP);
     steps as i32
 }
 

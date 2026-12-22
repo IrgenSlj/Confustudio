@@ -1,0 +1,289 @@
+//! The EQ's screen: the curve of all its bands, a point for each band that
+//! is on and a switch for every one. A tap on the bare screen puts a bell
+//! there. The pedal's knobs turn the band last touched.
+
+use confu_modules::eq::{BANDS, DESCRIPTOR, KINDS, Kind, RANGE_DB, Response};
+use confu_song::{Block, Command};
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::Rgba;
+use egui::accesskit::Role;
+use egui::{Id, PointerButton, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+
+use super::key::Key;
+use super::screen::{self, COLUMNS, Handle, Way};
+use super::{Face, Knob};
+use crate::app::Action;
+use crate::control::{Param, Target};
+use crate::mode::Cx;
+use crate::view::Asks;
+
+/// The band the knobs turn until another is touched: the second bell.
+pub const FIRST: usize = 3;
+
+/// The screen: its left, top, width and height.
+const SCREEN: [f32; 4] = [10.5, 310.5, 261.5, 129.5];
+/// The switches' row at its foot, the gap over it and between two.
+const ROW: f32 = 32.0;
+const GAP: f32 = 2.0;
+/// Room round the curve, so its points stay on the glass.
+const PAD: f32 = 7.0;
+/// What the screen spans, and the lines it is ruled in.
+const HZ: [f64; 2] = [20.0, 20_000.0];
+const RULED: [f64; 3] = [100.0, 1_000.0, 10_000.0];
+/// The rate the curve is drawn for: only its last octave knows.
+const RATE: f32 = 48_000.0;
+/// Decibels and octaves an arrow key moves a point, plain and with Shift,
+/// and how far one turns its Q.
+const DB: [f64; 2] = [0.5, 3.0];
+const OCTAVES: [f64; 2] = [1.0 / 12.0, 1.0];
+const Q: f64 = 1.1;
+
+/// A band's three knobs in their column, and the pedal's output.
+macro_rules! bell {
+    ($n:literal) => {
+        &[
+            Knob::stacked(concat!("b", $n, "_q"), [201.5, 87.5], 67.0, "Q"),
+            Knob::stacked(concat!("b", $n, "_dyn"), [201.5, 162.0], 67.0, "Dyn"),
+            Knob::stacked(concat!("b", $n, "_thresh"), [201.5, 236.0], 67.0, "Thresh"),
+            OUTPUT,
+        ]
+    };
+}
+/// A cut's: it has a slope and no dynamics.
+macro_rules! cut {
+    ($n:literal) => {
+        &[
+            Knob::stacked(concat!("b", $n, "_slope"), [201.5, 87.5], 67.0, "Slope"),
+            Knob::stacked(concat!("b", $n, "_q"), [201.5, 162.0], 67.0, "Q"),
+            OUTPUT,
+        ]
+    };
+}
+const OUTPUT: Knob = Knob::new("output", [209.0, 464.5], 60.0, false);
+
+/// The knobs for each band, over the output.
+pub const KNOBS: [&[Knob]; BANDS] = [
+    cut!("1"),
+    bell!("2"),
+    bell!("3"),
+    bell!("4"),
+    bell!("5"),
+    bell!("6"),
+    bell!("7"),
+    cut!("8"),
+];
+
+/// The EQ's face with its knobs on `band`.
+pub fn face(face: &Face, band: usize) -> Face {
+    Face {
+        knobs: KNOBS[band],
+        ..*face
+    }
+}
+
+/// The params of one band.
+#[derive(Clone, Copy)]
+struct Band {
+    on: Param,
+    freq: Param,
+    q: Param,
+    /// Not a cut's.
+    gain: Option<Param>,
+}
+
+impl Band {
+    fn of(cx: &Cx, block: &Block, band: usize) -> Option<Self> {
+        let of = |id: &str| {
+            let id = format!("b{}_{id}", band + 1);
+            let at = DESCRIPTOR.param_index(&id)?;
+            Param::of(cx.session.project(), block.id, DESCRIPTOR.params[at].id)
+        };
+        Some(Self {
+            on: of("on")?,
+            freq: of("freq")?,
+            q: of("q")?,
+            gain: of("gain"),
+        })
+    }
+
+    /// Whether it is on in the song.
+    fn is_on(&self, cx: &Cx) -> bool {
+        self.on.value(cx.session.project()) >= 0.5
+    }
+}
+
+/// What `band` of the pedal `name` is called.
+fn called(name: &str, band: usize) -> String {
+    let kind = match KINDS[band] {
+        Kind::LowCut => Text::LowCutOf,
+        Kind::LowShelf => Text::LowShelfOf,
+        Kind::Bell => Text::BellOf,
+        Kind::HighShelf => Text::HighShelfOf,
+        Kind::HighCut => Text::HighCutOf,
+    };
+    // Bells count from one.
+    let bells = KINDS[..=band].iter().filter(|k| **k == Kind::Bell).count();
+    kind.with(name).replacen("{}", &bells.to_string(), 1)
+}
+
+/// Draws the screen of `block`, an EQ with its top left at `at`; the band
+/// touched on it becomes `picked`.
+pub fn show(
+    ui: &mut Ui,
+    (at, u, clip): (Pos2, f32, Rect),
+    (cx, block, name): (&Cx, &Block, &str),
+    light: Rgba,
+    picked: &mut usize,
+    asks: &mut Asks,
+) {
+    let glass = Rect::from_min_size(
+        at + vec2(SCREEN[0], SCREEN[1]) * u,
+        vec2(SCREEN[2], SCREEN[3]) * u,
+    );
+    let (project, tokens) = (cx.session.project(), cx.tokens);
+    let settings: Option<Vec<f32>> = (DESCRIPTOR.params.iter())
+        .map(|p| Param::of(project, block.id, p.id).map(|p| p.value(project) as f32))
+        .collect();
+    let bands: Option<Vec<Band>> = (0..BANDS).map(|n| Band::of(cx, block, n)).collect();
+    let (Some(settings), Some(bands), true) = (settings, bands, glass.intersects(clip)) else {
+        return;
+    };
+    let painter = ui.painter_at(clip);
+    let inside = screen::glass(&painter, glass, u, tokens);
+    let foot = Rect::from_min_max(pos2(inside.left(), inside.bottom() - ROW * u), inside.max);
+    let graph = Rect::from_min_max(inside.min, pos2(inside.right(), foot.top() - GAP * u));
+
+    let plot = graph.shrink(PAD * u);
+    let octaves = (HZ[1] / HZ[0]).log2();
+    let x = |hz: f64| plot.left() + ((hz / HZ[0]).log2() / octaves) as f32 * plot.width();
+    let y = |db: f32| plot.center().y - (db / RANGE_DB).clamp(-1.0, 1.0) * plot.height() / 2.0;
+    let ink = colour(tokens.colours.screen_ink);
+    for hz in RULED {
+        let line = Stroke::new(u, ink.gamma_multiply(0.15));
+        painter.vline(x(hz), plot.y_range(), line);
+    }
+    let response = Response::new(&settings, RATE);
+    let points = (0..=COLUMNS)
+        .map(|n| {
+            let hz = HZ[0] * (octaves * n as f64 / COLUMNS as f64).exp2();
+            pos2(x(hz), y(response.db(hz as f32)))
+        })
+        .collect();
+    let label = Text::CurveOf.with(name);
+    let shown = graph.intersect(clip);
+    let group = crate::sliders::node(
+        ui,
+        shown,
+        &format!("eq {}", block.id),
+        (Role::Group, &label),
+    );
+    screen::curve(&painter, points, (y(0.0), y(0.0)), light, u);
+
+    // The bare screen, under its points.
+    if shown.is_positive() {
+        let id = Id::unique(("eq screen", block.id));
+        let r = group.interact(shown, id, Sense::click());
+        // The points lie on it: a finger just beside one is on the point.
+        asks.over.push((r.layer_id, shown));
+        if let Some(to) = r.interact_pointer_pos().filter(|_| r.clicked()) {
+            let along = f64::from(((to.x - plot.left()) / plot.width()).clamp(0.0, 1.0));
+            let up = f64::from(((plot.center().y - to.y) / plot.height() * 2.0).clamp(-1.0, 1.0));
+            let hz = (HZ[0] * (octaves * along).exp2()).round();
+            let db = (up * f64::from(RANGE_DB) * 10.0).round() / 10.0;
+            // The nearest bell that is off goes on there.
+            let away = |n: &usize| (bands[*n].freq.value(project) / hz).log2().abs();
+            let free = (0..BANDS).filter(|&n| KINDS[n] == Kind::Bell && !bands[n].is_on(cx));
+            if let Some(n) = free.min_by(|a, b| away(a).total_cmp(&away(b))) {
+                let band = &bands[n];
+                let mut put = vec![band.on.set(1.0), band.freq.set(hz)];
+                put.extend(band.gain.map(|gain| gain.set(db)));
+                asks.actions.push(Action::Edit(Command::Batch(put)));
+                *picked = n;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    for (n, band) in bands.iter().enumerate().filter(|(_, b)| b.is_on(cx)) {
+        let (hz, db) = (
+            band.freq.value(project),
+            band.gain.map(|g| g.value(project)),
+        );
+        let label = called(name, n);
+        let gain = band.gain.map(|g| g.reads(g.value(project)));
+        let reads = [Some(band.freq.reads(hz)), gain];
+        let way = |param, span: f32, step: [f64; 2]| Way {
+            target: Target::Param(param),
+            per_point: 1.0 / f64::from(span),
+            steps: step,
+        };
+        let height = -plot.height();
+        let upright = (band.gain)
+            .map(|gain| way(gain, height, DB.map(|db| db / (2.0 * f64::from(RANGE_DB)))));
+        let sharp = band.q.descriptor;
+        let turn = Q.ln() / f64::from(sharp.max / sharp.min).ln();
+        let handle = Handle {
+            id: Id::unique(("eq point", block.id, n)),
+            at: pos2(x(hz), y(db.unwrap_or_default() as f32)),
+            says: (
+                &label,
+                reads.into_iter().flatten().collect::<Vec<_>>().join(", "),
+            ),
+            ways: [
+                Some(way(band.freq, plot.width(), OCTAVES.map(|n| n / octaves))),
+                upright,
+            ],
+            leads: usize::from(upright.is_some()),
+            turns: Some((Target::Param(band.q), turn)),
+            mark: (&format!("{}", n + 1), *picked == n),
+        };
+        let Some(r) = handle.show(&group, (u, clip), (cx, colour(light)), asks) else {
+            continue;
+        };
+        if (r.gained_focus() || r.is_pointer_button_down_on() || r.clicked()) && *picked != n {
+            *picked = n;
+            ui.ctx().request_repaint();
+        }
+        // Enter, Space or a double click turn it off.
+        if r.double_clicked() || (r.clicked() && !r.clicked_by(PointerButton::Primary)) {
+            asks.actions.push(Action::Edit(band.on.set(0.0)));
+        }
+    }
+
+    // A switch for every band.
+    let shown = foot.intersect(clip);
+    if !shown.is_positive() {
+        return;
+    }
+    let salt = format!("eq bands {}", block.id);
+    let label = Text::BandSwitches.name();
+    let row = crate::sliders::node(ui, shown, &salt, (Role::Group, label));
+    let width = (foot.width() + GAP * u) / BANDS as f32;
+    for (n, band) in bands.iter().enumerate() {
+        let on = band.is_on(cx);
+        let left = foot.left() + n as f32 * width;
+        let rect = Rect::from_min_max(
+            pos2(left, foot.top()),
+            pos2(left + width - GAP * u, foot.bottom()),
+        );
+        let key = Key {
+            words: format!("{}", n + 1),
+            label: Text::BandOn.with(n + 1),
+            on,
+            edit: Some(band.on.set(f64::from(u8::from(!on)))),
+        };
+        let id = Id::unique(("eq band", block.id, n));
+        let look = (light, ink, tokens);
+        if key.show(
+            &row,
+            (rect, u, clip),
+            (id, egui::Role::CheckBox),
+            look,
+            asks,
+        ) && !on
+        {
+            *picked = n;
+        }
+    }
+}

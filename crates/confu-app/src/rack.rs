@@ -5,8 +5,10 @@
 //! the Add effect key and its picker follow the last. A return holds one
 //! pedal, which is swapped, never removed: it goes when the return does.
 
+use std::collections::BTreeMap;
+
 use confu_session::{Select, Session};
-use confu_song::{Block, Chain, Command, TopologyEdit};
+use confu_song::{Block, BlockId, Chain, Command, TopologyEdit};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::Role;
@@ -18,7 +20,7 @@ use crate::board::{self, Board};
 use crate::chains;
 use crate::mode::{Cx, Mode};
 use crate::panel::{INSET, INSIDE, Roll};
-use crate::pedal::{self, missing};
+use crate::pedal::{self, eq, missing};
 use crate::seq::Focus;
 use crate::view::{Asks, pressed};
 
@@ -41,6 +43,8 @@ pub struct Effects {
     /// The send whose return is being opened, until something else is
     /// selected: a return with no pedal has nothing to select.
     opening: Option<usize>,
+    /// The band each EQ's knobs turn, once one was touched.
+    bands: BTreeMap<BlockId, usize>,
 }
 
 impl Effects {
@@ -151,6 +155,13 @@ impl Effects {
 
 impl Mode for Effects {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        self.draw(cx, ui, rect, asks);
+        self.roll.settle(ui);
+    }
+}
+
+impl Effects {
+    fn draw(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let Some(chain) = self.chain(cx.session) else {
             return;
         };
@@ -223,6 +234,14 @@ impl Mode for Effects {
                 self.board.remove(ui, (at, u, rect), block, cx.tokens, asks);
             }
             match pedal::face(block.module) {
+                Some(face) if block.module == confu_modules::eq::DESCRIPTOR.id => {
+                    let band = self.bands.entry(block.id).or_insert(eq::FIRST);
+                    let turned = eq::face(face, *band);
+                    pedal::show(ui, (at, u, rect), (cx, block, &turned), light, asks);
+                    let name = confu_modules::eq::DESCRIPTOR.name;
+                    eq::show(ui, (at, u, rect), (cx, block, name), light, band, asks);
+                    top += face.height + GAP;
+                }
                 Some(face) => {
                     pedal::show(ui, (at, u, rect), (cx, block, face), light, asks);
                     top += face.height + GAP;

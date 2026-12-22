@@ -8,15 +8,13 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::Rgba;
 use egui::accesskit::Role;
-use egui::{
-    Align2, Color32, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
-};
+use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
-use super::{DECAL, LEGEND_TYPE, decal, font, print_ink};
-use crate::app::Action;
+use super::key::Key;
+use super::{DECAL, LEGEND_TYPE, decal, print_ink};
 use crate::control::Param;
 use crate::mode::Cx;
-use crate::view::{Asks, pressed};
+use crate::view::Asks;
 
 /// The plate: its left, top, width and height, and its inset.
 const PLATE: [f32; 4] = [14.5, 268.5, 253.5, 94.0];
@@ -27,7 +25,6 @@ const ROW_GAP: f32 = 6.0;
 const KEY_GAP: f32 = 4.0;
 /// From the plate's inset to the first key, past the row's name.
 const NAME: f32 = 58.0;
-const TYPE: f32 = 12.0;
 
 /// Draws the keys of `block`, an echo with its top left at `at`; those
 /// that are on are lit in `light`.
@@ -106,50 +103,9 @@ pub fn show(
                 pos2(left, row.top()),
                 pos2(left + width - KEY_GAP * u, row.bottom()),
             );
-            let hit = rect.intersect(clip);
-            if !hit.is_positive() {
-                continue;
-            }
-            let r = ui.interact(
-                hit,
-                Id::unique(("echo key", block.id, n, k)),
-                Sense::click(),
-            );
-            r.widget_info(|| WidgetInfo::selected(role, true, key.on, &key.label));
-            let corner = round(tokens.sizes.radius_sm * u);
-            let (fill, ink, edge) = if key.on {
-                let ink = colour(crate::side::ink(light, tokens));
-                (colour(light), ink, Color32::TRANSPARENT)
-            } else {
-                let ink = colour(print_ink(tokens));
-                (Color32::TRANSPARENT, ink, ink.gamma_multiply(0.3))
-            };
-            let edge = Stroke::new(u, edge);
-            painter.rect(rect, corner, fill, edge, StrokeKind::Inside);
-            let centre = rect.center();
-            painter.text(
-                centre,
-                Align2::CENTER_CENTER,
-                key.words,
-                font(TYPE * u),
-                ink,
-            );
-            if pressed(ui, &r) {
-                asks.actions.extend(key.edit.map(Action::Edit));
-            }
-            if r.has_focus() {
-                let focus = Stroke::new(tokens.sizes.stroke_bold, colour(tokens.colours.focus_led));
-                painter.rect_stroke(rect, corner, focus, StrokeKind::Outside);
-            }
+            let id = Id::unique(("echo key", block.id, n, k));
+            let look = (light, colour(print_ink(tokens)), tokens);
+            key.show(ui, (rect, u, clip), (id, role), look, asks);
         }
     }
-}
-
-/// One key: what is printed on it, what it is called, whether it is on
-/// and the edit a press makes, if it makes one.
-struct Key {
-    words: String,
-    label: String,
-    on: bool,
-    edit: Option<confu_song::Command>,
 }

@@ -182,6 +182,13 @@ strings! {
     ShapeOf: "{} curve shape";
     ReleaseOf: "{} release";
     LevelOf: "{} level";
+    BandSwitches: "EQ band switches";
+    BandOn: "Band {} enabled";
+    LowCutOf: "{} low cut";
+    LowShelfOf: "{} low shelf";
+    BellOf: "{} bell {}";
+    HighShelfOf: "{} high shelf";
+    HighCutOf: "{} high cut";
     Trigger: "Trigger";
     TriggerOf: "{} trigger";
     NotesOf: "{} notes";

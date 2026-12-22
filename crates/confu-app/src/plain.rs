@@ -8,7 +8,7 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
-use egui::{Align2, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Id, Rect, Stroke, Ui, pos2, vec2};
 
 use crate::banks::{self, Page};
 use crate::control::Param;
@@ -187,7 +187,14 @@ pub fn show(
                 let body = Rect::from_min_size(pos2(x, y), vec2(side, side));
                 if clip.intersects(body.expand(LEGEND)) {
                     let look = (ink, cap, tokens);
-                    pedal::turn(ui, (body, clip, 1.0), (project, param, true), look, asks);
+                    let id = Id::unique(("knob", param.block, param.descriptor.name));
+                    pedal::turn(
+                        ui,
+                        (id, body, clip, 1.0),
+                        (project, param, true),
+                        look,
+                        asks,
+                    );
                 }
             }
         }

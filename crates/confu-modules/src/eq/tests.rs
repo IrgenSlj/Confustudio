@@ -15,6 +15,10 @@ fn index(id: &str) -> usize {
     DESCRIPTOR.param_index(id).unwrap()
 }
 
+fn response_db(params: &[f32], freq_hz: f32, sample_rate: f32) -> f32 {
+    Response::new(params, sample_rate).db(freq_hz)
+}
+
 fn sine(f: f32, n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| 0.25 * math::sin(core::f32::consts::TAU * f * i as f32 / SR))

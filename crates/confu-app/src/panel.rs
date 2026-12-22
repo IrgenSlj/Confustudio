@@ -18,7 +18,7 @@ use confu_widgets::tokens::Tokens;
 use confu_widgets::vector::Icon;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
-use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{FontFamily, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
 use crate::actions::{self, Actions, Press};
 use crate::app::Action;
@@ -449,6 +449,13 @@ impl Instrument {
 
 impl Mode for Instrument {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        self.draw(cx, ui, rect, asks);
+        self.roll.settle(ui);
+    }
+}
+
+impl Instrument {
+    fn draw(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let project = cx.session.project();
         let focus = Focus::of(cx.session);
         let track = focus.as_ref().map(|f| f.track);
@@ -617,6 +624,9 @@ pub(crate) struct Roll {
     /// Where it was scrolled when a finger took it: the finger moves it
     /// by how far it has gone since, not by where the pointer last was.
     held: f32,
+    /// What it scrolls this frame, and how far that goes, in points and in
+    /// its units, until the wheel is settled.
+    over: Option<(Response, f32, f32)>,
 }
 
 impl Roll {
@@ -632,16 +642,32 @@ impl Roll {
         let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
         asks.over.push((board.layer_id, board.interact_rect));
         let most = (tall - rect.height() / u).max(0.0);
-        let range = (self.scroll * u, most * u);
-        let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point(), true);
         if board.drag_started() {
             self.held = self.scroll;
         }
-        self.scroll = match board.total_drag_delta().filter(|_| board.dragged()) {
-            Some(gone) => self.held - gone.y / u,
-            None => self.scroll + rolled / u,
+        if let Some(gone) = board.total_drag_delta().filter(|_| board.dragged()) {
+            self.scroll = self.held - gone.y / u;
         }
-        .clamp(0.0, most);
+        self.scroll = self.scroll.clamp(0.0, most);
+        // A scroll under way goes on, whatever comes under the pointer.
+        let under_way = wheel::holds(ui, &board);
+        self.over = Some((board, most, u));
+        if under_way {
+            self.settle(ui);
+        }
         self.scroll
+    }
+
+    /// Scrolls by the wheel that no control on it took, once they are
+    /// drawn: it shows from the next frame.
+    pub(crate) fn settle(&mut self, ui: &Ui) {
+        if let Some((board, most, u)) = self.over.take() {
+            let range = (self.scroll * u, most * u);
+            let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point(), true);
+            if rolled != 0.0 {
+                self.scroll = (self.scroll + rolled / u).clamp(0.0, most);
+                ui.ctx().request_repaint();
+            }
+        }
     }
 }

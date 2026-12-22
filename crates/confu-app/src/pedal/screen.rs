@@ -1,13 +1,13 @@
 //! What the pedals with a screen share: the glass, a curve on it and the
 //! handles that shape it.
 
-use confu_song::Command;
+use confu_song::{Command, Project};
 use confu_widgets::paint;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
-    Color32, EventFilter, Id, Key, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
+    Align2, Color32, EventFilter, Id, Key, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
     WidgetInfo, accesskit, vec2,
 };
 
@@ -22,6 +22,7 @@ pub const COLUMNS: usize = 96;
 /// A handle's radius, drawn and for a finger, in rack units.
 const DOT: f32 = 6.0;
 const REACH: f32 = 16.0;
+const MARK: f32 = 9.0;
 /// How much of the light fills a curve.
 const FILL: f32 = 0.18;
 
@@ -63,6 +64,11 @@ pub fn curve(painter: &Painter, points: Vec<Pos2>, (base, rest): (f32, f32), lig
     painter.line(points, Stroke::new(1.5 * u, light));
 }
 
+/// The edit that moves `target` by `step` of its travel.
+fn by(target: Target, project: &Project, step: f64) -> Command {
+    target.to((target.travel(project) + step).clamp(0.0, 1.0))
+}
+
 /// One direction of a handle: what it moves and how far.
 #[derive(Clone, Copy)]
 pub struct Way {
@@ -87,8 +93,11 @@ pub struct Handle<'a> {
     pub ways: [Option<Way>; 2],
     /// Which way holds the value a screen reader steps.
     pub leads: usize,
-    /// What the wheel turns, if not the leading value.
-    pub turns: Option<Target>,
+    /// What up and down turn with Alt held, and by how much travel.
+    pub turns: Option<(Target, f64)>,
+    /// What is printed on it, and whether it is picked out: others are
+    /// hollow.
+    pub mark: (&'a str, bool),
 }
 
 impl Handle<'_> {
@@ -104,8 +113,12 @@ impl Handle<'_> {
         let lead = self.ways[self.leads]?;
         let project = cx.session.project();
         let painter = ui.painter_at(clip);
-        let edge = Stroke::new(1.5 * u, colour(cx.tokens.colours.screen));
-        painter.circle(self.at, DOT * u, light, edge);
+        let dark = colour(cx.tokens.colours.screen);
+        let (words, lit) = self.mark;
+        let (fill, edge) = if lit { (light, dark) } else { (dark, light) };
+        painter.circle(self.at, DOT * u, fill, Stroke::new(1.5 * u, edge));
+        let type_ = super::font(MARK * u);
+        painter.text(self.at, Align2::CENTER_CENTER, words, type_, edge);
         let shown = Rect::from_center_size(self.at, vec2(REACH, REACH) * 2.0 * u).intersect(clip);
         if !shown.is_positive() {
             return None;
@@ -140,11 +153,18 @@ impl Handle<'_> {
                     !i.modifiers.alt,
                 )
             });
+            if let Some((target, step)) = self.turns.filter(|_| !plain && arrows[1] != 0) {
+                asks.actions.push(Action::Edit(by(
+                    target,
+                    project,
+                    -f64::from(arrows[1]) * step,
+                )));
+            }
             for (way, pressed) in self.ways.iter().zip(arrows) {
                 if let Some(way) = way.filter(|_| pressed != 0 && plain) {
-                    let by = f64::from(pressed) * way.steps[coarse] * way.per_point.signum();
-                    let to = (way.target.travel(project) + by).clamp(0.0, 1.0);
-                    asks.actions.push(Action::Edit(way.target.to(to)));
+                    let step = f64::from(pressed) * way.steps[coarse] * way.per_point.signum();
+                    asks.actions
+                        .push(Action::Edit(by(way.target, project, step)));
                 }
             }
             if ui.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
@@ -170,20 +190,19 @@ impl Handle<'_> {
             )
         });
         if asked != 0 {
-            let to = (travel + f64::from(asked) * lead.steps[0]).clamp(0.0, 1.0);
-            asks.actions.push(Action::Edit(lead.target.to(to)));
+            let step = f64::from(asked) * lead.steps[0];
+            asks.actions
+                .push(Action::Edit(by(lead.target, project, step)));
         }
         if let Some(v) = set_to {
             asks.actions.push(Action::Edit(lead.target.set(v)));
         }
         let turned = wheel::steps(ui, &r);
         if turned != 0 {
-            let target = self.turns.unwrap_or(lead.target);
-            let by = f64::from(turned) * target.key_step();
-            let to = (target.travel(project) + by).clamp(0.0, 1.0);
+            let step = f64::from(turned) * lead.steps[0];
             asks.actions.push(Action::Turn {
                 id: r.id.value(),
-                command: target.to(to),
+                command: by(lead.target, project, step),
             });
         }
 

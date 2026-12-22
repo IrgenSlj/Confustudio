@@ -201,6 +201,7 @@ fn handles(
             ways,
             leads,
             turns: None,
+            mark: ("", true),
         };
         handle.show(ui, (u, clip), (cx, colour(light)), asks);
     }
