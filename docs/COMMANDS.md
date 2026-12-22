@@ -24,6 +24,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
 | [`setSwingGrid`](#setswinggrid) | merge | Choose what a song's swing leans on. |
 | [`setSignature`](#setsignature) | merge | Set a song's time signature. |
+| [`setScale`](#setscale) | merge | Set a song's key and scale: what the piano roll and the pads light on every melodic track. It moves no note. |
 | [`setGroupSwing`](#setgroupswing) | merge | Set the swing a group's tracks add to the song's. |
 | [`setTrackSwing`](#settrackswing) | merge | Set the swing a track adds to its group's and the song's. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
@@ -46,7 +47,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`removePattern`](#removepattern) | step | Remove a pattern and every song row that plays it; the bank keeps at least one. |
 | [`renamePattern`](#renamepattern) | merge | Rename a pattern. |
 | [`movePattern`](#movepattern) | step | Move a pattern in the bank. |
-| [`addSong`](#addsong) | step | Add a song: a copy of another's tempo, swing, signature and rows, or empty. |
+| [`addSong`](#addsong) | step | Add a song: a copy of another's tempo, swing, signature, scale and rows, or empty. |
 | [`removeSong`](#removesong) | step | Remove a song; the project keeps at least one. |
 | [`renameSong`](#renamesong) | merge | Rename a song. |
 | [`moveSong`](#movesong) | step | Move a song among the songs. |
@@ -119,6 +120,15 @@ Set a song's time signature. Undo: merge.
 |---|---|---|
 | `song` | integer in [0, 63] | The song, by ID. |
 | `signature` | `"2/4"`, `"3/4"`, `"4/4"`, `"5/4"`, `"6/4"`, `"7/4"`, `"4/8"`, `"5/8"`, `"6/8"`, `"7/8"`, `"8/8"`, `"9/8"`, `"10/8"`, `"11/8"`, `"12/8"`, `"13/8"`, `"14/8"` or `"15/8"` | Its beats and bars. |
+
+## `setScale`
+
+Set a song's key and scale: what the piano roll and the pads light on every melodic track. It moves no note. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 63] | The song, by ID. |
+| `scale` | [scale](#scale) or `null` | The key and scale; `null` follows the first melodic track. |
 
 ## `setGroupSwing`
 
@@ -354,7 +364,7 @@ Move a pattern in the bank. Undo: step.
 
 ## `addSong`
 
-Add a song: a copy of another's tempo, swing, signature and rows, or empty. Undo: step.
+Add a song: a copy of another's tempo, swing, signature, scale and rows, or empty. Undo: step.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -790,6 +800,15 @@ What each way of the stick moves; one left out moves nothing.
 | `right` | object (optional) | Pushed right. |
 | `right.param` | param ID | A param of the track's instrument. |
 | `right.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
+
+### scale
+
+A key and the scale on it, for every melodic track.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | integer in [0, 11] semitones | The key's note, from C. |
+| `shape` | `"chromatic"`, `"major"`, `"minor"`, `"dorian"`, `"phrygian"`, `"lydian"`, `"mixolydian"`, `"locrian"`, `"harmonicMinor"`, `"melodicMinor"`, `"majorPentatonic"`, `"minorPentatonic"` or `"blues"` | The scale. |
 
 ### params
 

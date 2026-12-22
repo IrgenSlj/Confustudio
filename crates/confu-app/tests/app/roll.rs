@@ -3,6 +3,7 @@
 
 use super::*;
 use confu_sdk::Signature;
+use confu_song::{Scale, Shape};
 
 fn rect(d: &Driver, label: &str) -> Rect {
     let b = d.node(label).bounds().expect("bounds");
@@ -63,6 +64,7 @@ fn common(steps: &[(usize, Step)]) -> Driver {
 /// The names of the notes on show.
 fn shown(d: &Driver) -> Vec<String> {
     (d.nodes.iter())
+        .filter(|(_, n)| n.role() == Role::Button)
         .filter_map(|(_, n)| d.name(n))
         .filter(|n| n.contains(", step "))
         .collect()
@@ -148,9 +150,10 @@ fn roll_slot_keeps_its_margins_and_the_time_signature() {
         // 4 points from the keys to the octave keys, and to the edges.
         let k = d.scale();
         let (up, down) = (
-            rect(&d, Text::RollUp.name()),
+            rect(&d, Text::FoldRows.name()),
             rect(&d, Text::RollDown.name()),
         );
+        let dial = rect(&d, Text::SongKey.name());
         assert!((notes.right() - up.right()).abs() < 0.5);
         let length = rect(&d, Text::Copy.name());
         assert!(length.bottom() < notes.top());
@@ -161,8 +164,9 @@ fn roll_slot_keeps_its_margins_and_the_time_signature() {
             .collect();
         assert_eq!(keys.len(), 24);
         let piano = keys.into_iter().reduce(|a, b| a.union(b)).unwrap();
-        let gap = (up.left() - piano.right()) / k;
+        let gap = (dial.left() - piano.right()) / k;
         assert!((4.0..=5.5).contains(&gap), "{gap}");
+        assert!(((up.left() - dial.right()) / k - 4.0).abs() < 0.1);
         assert!((up.top() - piano.top()).abs() < 0.5);
         assert!((down.bottom() - piano.bottom()).abs() < 0.5);
     }
@@ -334,4 +338,124 @@ fn roll_velocity_lane_and_the_keyboard_reach_every_note() {
     d.frame(Vec::new());
     assert!(d.step_at(4).unwrap().length.is_some());
     assert!(d.focused().is_some_and(|n| n.ends_with("step 5")));
+}
+
+fn scale(d: &Driver) -> Scale {
+    let session = d.app.session();
+    session.project().scale(session.selection().song())
+}
+
+/// The pads' notes that are on the scale, as they are read out.
+fn glowing(d: &Driver) -> Vec<String> {
+    let off = Text::OffScale.name();
+    (d.nodes.iter())
+        .filter(|(_, n)| n.description() != Some(off))
+        .filter_map(|(_, n)| d.name(n))
+        .filter_map(|n| n.strip_prefix("Play ").map(str::to_owned))
+        .filter(|n| n.ends_with(|c: char| c.is_ascii_digit()))
+        .collect()
+}
+
+#[test]
+fn roll_scale_dials_set_the_song_and_every_melodic_tracks_pads_follow() {
+    let mut d = common(&[(0, Step::on_note(0.8, 0))]);
+    let before = scale(&d);
+    assert_eq!(
+        (before.key, before.shape),
+        (9, Shape::Minor),
+        "the bass's own"
+    );
+    // A push and a drag up turns the key two notes on, in one step.
+    d.drag_by(Text::SongKey.name(), vec2(0.0, -28.0 * d.scale()));
+    d.frame(Vec::new());
+    assert_eq!(scale(&d).key, 11);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(scale(&d), before);
+    assert!(!d.can_undo());
+
+    let set = |d: &mut Driver, label: Text, to: f64| {
+        d.assist(
+            label.name(),
+            Action::SetValue,
+            Some(ActionData::NumericValue(to)),
+        );
+        d.frame(Vec::new());
+    };
+    set(&mut d, Text::SongKey, 2.0);
+    set(&mut d, Text::SongScale, 10.0);
+    assert_eq!(
+        scale(&d),
+        Scale {
+            key: 2,
+            shape: Shape::MajorPentatonic
+        }
+    );
+    let read = d.node(Text::SongScale.name()).value().map(str::to_owned);
+    assert_eq!(read.as_deref(), Some("Major pentatonic"));
+
+    // D major pentatonic on the pads of both melodic tracks.
+    let project = d.app.session().project().clone();
+    let tracks = project.tracks().iter();
+    let melodic = tracks
+        .filter(|t| t.voice().is_none())
+        .map(|t| t.name.clone());
+    d.tap(Text::ShowSequencer.name());
+    d.frame(Vec::new());
+    let mut seen = 0;
+    for name in melodic {
+        d.focus_track(&name);
+        d.frame(Vec::new());
+        if glowing(&d).is_empty() {
+            d.tap(Text::ChromaticPads.name());
+            d.frame(Vec::new());
+        }
+        let notes = glowing(&d);
+        let letters: std::collections::BTreeSet<&str> = (notes.iter())
+            .map(|n| n.trim_end_matches(|c: char| c.is_ascii_digit()))
+            .collect();
+        assert_eq!(
+            letters.into_iter().collect::<Vec<_>>(),
+            ["A", "B", "D", "E", "F#"],
+            "{name}"
+        );
+        seen += 1;
+    }
+    assert!(seen >= 2);
+}
+
+#[test]
+fn roll_scale_folds_the_rows_and_hides_no_note() {
+    // A minor from A1, with a C#2 off the scale.
+    let own = [(0, Step::on_note(0.8, 0)), (8, Step::on_note(0.8, 4))];
+    let mut d = common(&own);
+    let tall = |d: &Driver| rect(d, &shown(d)[0]).height();
+    let open = tall(&d);
+    d.tap(Text::FoldRows.name());
+    d.frame(Vec::new());
+    assert!(d.on(Text::FoldRows.name()));
+    // Two octaves of seven notes, and the one off the scale.
+    let row = rect(&d, Text::RollNotes.name()).height() / 15.0;
+    assert_eq!(shown(&d).len(), 2, "nothing is hidden");
+    assert!(tall(&d) > open * 1.4, "taller rows");
+
+    // Up two rows is up two notes of the scale: A, B, C.
+    let from = rect(&d, "A1, step 1");
+    let at = pos2(from.left() + 6.0, from.center().y);
+    let to = at - vec2(0.0, 2.0 * row);
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.fingers(&[(1, Phase::Move, to)]);
+    d.fingers(&[(1, Phase::Up, to)]);
+    assert_eq!(note(&d, 0), 3);
+    d.frame(Vec::new());
+    let own = shown(&d).into_iter().find(|n| n.ends_with("step 1"));
+    d.focus_on(&own.unwrap());
+    d.key("ArrowUp", Modifiers::NONE);
+    assert_eq!(note(&d, 0), 5, "the arrows too: C to D");
+
+    // Chromatic has nothing to fold to.
+    let value = Some(ActionData::NumericValue(0.0));
+    d.assist(Text::SongScale.name(), Action::SetValue, value);
+    d.frame(Vec::new());
+    assert!(!d.enabled(Text::FoldRows.name()));
+    assert!((tall(&d) - open).abs() < 0.5);
 }

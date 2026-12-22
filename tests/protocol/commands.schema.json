@@ -19,6 +19,9 @@
       "$ref": "#/$defs/setSignature"
     },
     {
+      "$ref": "#/$defs/setScale"
+    },
+    {
       "$ref": "#/$defs/setGroupSwing"
     },
     {
@@ -325,6 +328,38 @@
         "type",
         "song",
         "signature"
+      ],
+      "additionalProperties": false
+    },
+    "setScale": {
+      "description": "Set a song's key and scale: what the piano roll and the pads light on every melodic track. It moves no note.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setScale"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "scale": {
+          "description": "The key and scale; `null` follows the first melodic track.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/scale"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "scale"
       ],
       "additionalProperties": false
     },
@@ -1409,7 +1444,7 @@
       "additionalProperties": false
     },
     "addSong": {
-      "description": "Add a song: a copy of another's tempo, swing, signature and rows, or empty.",
+      "description": "Add a song: a copy of another's tempo, swing, signature, scale and rows, or empty.",
       "type": "object",
       "properties": {
         "type": {
@@ -3072,6 +3107,41 @@
           ]
         }
       },
+      "additionalProperties": false
+    },
+    "scale": {
+      "description": "A key and the scale on it, for every melodic track.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The key's note, from C. In semitones.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "shape": {
+          "description": "The scale.",
+          "enum": [
+            "chromatic",
+            "major",
+            "minor",
+            "dorian",
+            "phrygian",
+            "lydian",
+            "mixolydian",
+            "locrian",
+            "harmonicMinor",
+            "melodicMinor",
+            "majorPentatonic",
+            "minorPentatonic",
+            "blues"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "shape"
+      ],
       "additionalProperties": false
     },
     "params": {

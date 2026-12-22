@@ -11,8 +11,8 @@
 use confu_engine::status::{self, Status};
 use confu_session::{Select, Session};
 use confu_song::{
-    BlockId, Command, Pages, PatternId, Project, Sequence, Step, StepEdit, Steps, Track, TrackKind,
-    slot_of,
+    BlockId, Command, Pages, PatternId, Project, Scale, Sequence, Step, StepEdit, Steps, Track,
+    TrackKind, slot_of,
 };
 use confu_widgets::paint;
 use confu_widgets::print::Dotted;
@@ -145,6 +145,8 @@ pub struct Focus<'a> {
     pub pattern: PatternId,
     /// The bars its steps show in, by the selected song's signature.
     pub pages: Pages,
+    /// The selected song's key and scale.
+    pub scale: Scale,
     /// The track's sequence in it, if it has one yet.
     sequence: Option<&'a Sequence>,
 }
@@ -161,6 +163,7 @@ impl<'a> Focus<'a> {
             track,
             pattern,
             pages: selection.pages(project),
+            scale: project.scale(selection.song()),
             sequence: project.sequence(id, pattern),
         })
     }
@@ -651,7 +654,13 @@ impl State {
         let Some(drag) = self.drags.iter_mut().find(|d| d.hold == hold) else {
             return;
         };
-        let set = locks::dragged(session.project(), focus.track, &drag.start, axis, by);
+        let set = locks::dragged(
+            session.project(),
+            (focus.track, focus.scale),
+            &drag.start,
+            axis,
+            by,
+        );
         if drag.last.replace(set) == Some(set) {
             return;
         }

@@ -4,8 +4,8 @@
 //!
 //! In Chromatic the sixteen pads are keys a semitone apart from the
 //! track's root plus the octave keys' offset, low notes at the bottom
-//! left. A key on the track's scale glows softly, the root brighter; every
-//! key plays. With Chords a key plays a triad of the scale on it, or a
+//! left. A key on the song's scale glows softly, its key note brighter;
+//! every key plays. With Chords a key plays a triad of the scale on it, or a
 //! power chord off it. Each finger holds its own notes, and Hold keeps
 //! them sounding after it lifts, until Hold goes off.
 //!
@@ -13,7 +13,7 @@
 //! most either way, so a rocking finger sings a vibrato; left and right
 //! play it softer and harder.
 
-use confu_song::{Step, Track, TrackKind};
+use confu_song::{Scale, Step, Track, TrackKind};
 use core::ops::RangeInclusive;
 
 /// The keyboard's reach either way from the root, in semitones.
@@ -37,8 +37,6 @@ const SOFTEST: f32 = 0.05;
 const NOTES: RangeInclusive<i32> = 0..=127;
 /// MIDI's C4, where the engine's pitch is 0.
 const C4: f64 = 60.0;
-/// Chords take the major scale when the track's has not seven notes.
-const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 const NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
@@ -100,9 +98,9 @@ impl Modes {
 
     /// The notes a key `semis` from `track`'s root plays, its own first: a
     /// chord with Chords.
-    pub fn notes(&self, track: &Track, semis: i32) -> Vec<i32> {
+    pub fn notes(&self, track: &Track, scale: Scale, semis: i32) -> Vec<i32> {
         if self.chords {
-            chord(track, semis)
+            chord(track, scale, semis)
         } else {
             vec![semis]
         }
@@ -152,58 +150,44 @@ impl Modes {
     }
 }
 
-/// `semis`' place in the octave, 0 to 11.
-fn class(semis: i32) -> i32 {
-    semis.rem_euclid(12)
+/// Whether `semis` from `track`'s root lies on `scale`, at any octave.
+pub fn on_scale(track: &Track, scale: Scale, semis: i32) -> bool {
+    midi(track, semis).is_some_and(|m| scale.contains(m))
 }
 
-/// The track's root and scale: the pitch classes of its rows, rising,
-/// each once. None for a drum track.
-fn scale(track: &Track) -> Option<(f64, Vec<i32>)> {
-    let TrackKind::Melodic { root, rows, .. } = &track.kind else {
-        return None;
-    };
-    let mut classes: Vec<i32> = rows.iter().map(|&r| class(r.round() as i32)).collect();
-    classes.sort_unstable();
-    classes.dedup();
-    Some((*root, classes))
-}
-
-/// Whether `semis` from the root lies on the track's scale, at any octave.
-pub fn on_scale(track: &Track, semis: i32) -> bool {
-    scale(track).is_some_and(|(_, s)| s.contains(&class(semis)))
-}
-
-/// Whether `semis` is the root at some octave.
-pub fn is_root(semis: i32) -> bool {
-    class(semis) == 0
+/// Whether `semis` from `track`'s root is the key of `scale`, at any
+/// octave.
+pub fn is_key(track: &Track, scale: Scale, semis: i32) -> bool {
+    midi(track, semis).is_some_and(|m| scale.is_key(m))
 }
 
 /// The notes a key `semis` from the root plays with Chords: the triad of
-/// the track's scale on it, the major scale's when the track's has not
-/// seven notes, or the root and fifth off the scale.
-pub fn chord(track: &Track, semis: i32) -> Vec<i32> {
-    let own = scale(track).map(|(_, s)| s).unwrap_or_default();
-    let scale = if own.len() == MAJOR.len() {
-        own
-    } else {
-        MAJOR.to_vec()
-    };
-    let pc = class(semis);
-    let Some(degree) = scale.iter().position(|&p| p == pc) else {
+/// the scale on it, by the seven notes the scale is part of, or the root
+/// and fifth off them.
+pub fn chord(track: &Track, scale: Scale, semis: i32) -> Vec<i32> {
+    let sevens = scale.shape.sevens();
+    let own = midi(track, semis).map_or(0, |m| scale.degree(m));
+    let Some(degree) = sevens.iter().position(|&n| n == own) else {
         return vec![semis, semis + 7];
     };
     let up = |by: usize| {
         let at = degree + by;
-        scale[at % 7] - pc + if at >= 7 { 12 } else { 0 }
+        sevens[at % 7] - own + if at >= 7 { 12 } else { 0 }
     };
     vec![semis, semis + up(2), semis + up(4)]
 }
 
+/// The track's root in octaves from C4. None for a drum track.
+fn root(track: &Track) -> Option<f64> {
+    match track.kind {
+        TrackKind::Melodic { root, .. } => Some(root),
+        TrackKind::Drum { .. } => None,
+    }
+}
+
 /// The MIDI note `semis` from the track's root, if melodic.
 pub fn midi(track: &Track, semis: i32) -> Option<i32> {
-    let (root, _) = scale(track)?;
-    Some((C4 + root * 12.0).round() as i32 + semis)
+    Some((C4 + root(track)? * 12.0).round() as i32 + semis)
 }
 
 /// The place of the roll's key for the MIDI note `midi` among the keys that
@@ -219,13 +203,15 @@ pub fn reach(track: &Track) -> Option<RangeInclusive<i32>> {
     Some(NOTES.start() - root..=NOTES.end() - root)
 }
 
-/// `from` moved `by` notes along the track's scale, from the scale note
+/// `from` moved `by` notes along `scale`, from the scale note
 /// nearest it, within reach. A walk of none stays put.
-pub fn walk(track: &Track, from: i32, by: i32) -> Option<i32> {
+pub fn walk(track: &Track, scale: Scale, from: i32, by: i32) -> Option<i32> {
     if by == 0 {
         return Some(from);
     }
-    let notes: Vec<i32> = reach(track)?.filter(|&n| on_scale(track, n)).collect();
+    let notes: Vec<i32> = reach(track)?
+        .filter(|&n| on_scale(track, scale, n))
+        .collect();
     let nearest = (0..notes.len()).min_by_key(|&i| (notes[i] - from).abs())?;
     let at = nearest
         .saturating_add_signed(by as isize)
@@ -233,18 +219,22 @@ pub fn walk(track: &Track, from: i32, by: i32) -> Option<i32> {
     Some(notes[at])
 }
 
+/// The name of the note `class` semitones above C.
+pub fn letter(class: i32) -> &'static str {
+    NAMES[class.rem_euclid(12) as usize]
+}
+
 /// The note `semis` from the track's root, named as C4 is middle C.
 pub fn name(track: &Track, semis: i32) -> Option<String> {
     let midi = midi(track, semis)?;
-    let letter = NAMES[midi.rem_euclid(12) as usize];
-    Some(format!("{letter}{}", midi.div_euclid(12) - 1))
+    Some(format!("{}{}", letter(midi), midi.div_euclid(12) - 1))
 }
 
 /// What a key plays on `track`: the engine's pitches, in octaves from C4,
 /// of the notes within MIDI's range. None when the key's own note lies
 /// outside it, or the track is a drum track.
 pub fn pitches(track: &Track, notes: &[i32]) -> Option<Vec<f32>> {
-    let (root, _) = scale(track)?;
+    let root = root(track)?;
     let first = *notes.first()?;
     NOTES.contains(&midi(track, first)?).then_some(())?;
     let within = notes
@@ -486,7 +476,12 @@ impl Sounding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use confu_song::Project;
+    use confu_song::{Project, Shape as Of};
+
+    const A_MINOR: Scale = Scale {
+        key: 9,
+        shape: Of::Minor,
+    };
 
     fn bass() -> Track {
         let project = Project::legacy_factory();
@@ -518,27 +513,33 @@ mod tests {
         assert_eq!(name(&bass, 0).as_deref(), Some("A1"));
         assert_eq!(name(&bass, 3).as_deref(), Some("C2"));
         assert_eq!(name(&bass, -10).as_deref(), Some("B0"));
-        let lit: Vec<i32> = (0..12).filter(|&s| on_scale(&bass, s)).collect();
+        let lit: Vec<i32> = (0..12).filter(|&s| on_scale(&bass, A_MINOR, s)).collect();
         assert_eq!(lit, [0, 2, 3, 5, 7, 8, 10]);
-        assert!(on_scale(&bass, 14) && on_scale(&bass, -2));
-        assert!(is_root(12) && is_root(-24) && !is_root(7));
+        assert!(on_scale(&bass, A_MINOR, 14) && on_scale(&bass, A_MINOR, -2));
+        let key = |semis| is_key(&bass, A_MINOR, semis);
+        assert!(key(12) && key(-24) && !key(7));
     }
 
     #[test]
     fn a_chord_is_a_triad_of_the_scale_or_a_power_chord_off_it() {
-        let mut track = bass();
-        assert_eq!(chord(&track, 0), [0, 3, 7], "the minor scale's i");
-        assert_eq!(chord(&track, 3), [3, 7, 10], "III");
-        assert_eq!(chord(&track, 10), [10, 14, 17], "VII wraps the octave");
-        assert_eq!(chord(&track, 14), [14, 17, 20], "ii° an octave up");
-        assert_eq!(chord(&track, 1), [1, 8], "off the scale");
-        // A scale of other than seven notes chords in the major scale.
-        if let TrackKind::Melodic { rows, .. } = &mut track.kind {
-            *rows = vec![0.0, 3.0, 5.0, 7.0, 10.0];
-        }
-        assert_eq!(chord(&track, 0), [0, 4, 7]);
-        assert_eq!(chord(&track, 2), [2, 5, 9]);
-        assert_eq!(chord(&track, 3), [3, 10], "off the major scale");
+        let track = bass();
+        let on = |shape, semis| chord(&track, Scale { key: 9, shape }, semis);
+        assert_eq!(on(Of::Minor, 0), [0, 3, 7], "the minor scale's i");
+        assert_eq!(on(Of::Minor, 3), [3, 7, 10], "III");
+        assert_eq!(on(Of::Minor, 10), [10, 14, 17], "VII wraps the octave");
+        assert_eq!(on(Of::Minor, 14), [14, 17, 20], "ii° an octave up");
+        assert_eq!(on(Of::Minor, 1), [1, 8], "off the scale");
+        // A scale of other than seven notes chords in the one it is part of.
+        assert_eq!(on(Of::MinorPentatonic, 0), [0, 3, 7]);
+        assert_eq!(on(Of::MajorPentatonic, 0), [0, 4, 7]);
+        assert_eq!(on(Of::Chromatic, 2), [2, 5, 9]);
+        assert_eq!(on(Of::Chromatic, 3), [3, 10], "off the major scale");
+        // The key is the song's, wherever the track's root lies.
+        let c = Scale {
+            key: 0,
+            shape: Of::Major,
+        };
+        assert_eq!(chord(&track, c, 0), [0, 3, 7], "vi of C major on A");
     }
 
     #[test]

@@ -46,8 +46,8 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
                 index: i,
                 name: play::name(focus.track, semis).unwrap_or_default(),
                 chord: modes.chords,
-                scale: play::on_scale(focus.track, semis),
-                root: play::is_root(semis),
+                scale: play::on_scale(focus.track, focus.scale, semis),
+                root: play::is_key(focus.track, focus.scale, semis),
                 struck: cx.sounding.struck(i),
             };
             play_control(ui, rect, &key, asks);

@@ -24,6 +24,7 @@ use crate::project::{
     TEMPO_RANGE, Track, check_name, check_range,
 };
 use crate::project::{Input, SwingGrid, check_midi_channel};
+use crate::scale::Scale;
 use crate::stick::Stick;
 use crate::{BlockId, TopologyEdit};
 
@@ -107,6 +108,13 @@ pub enum Command {
         track: BlockId,
         /// Logical inputs.
         input: Option<Input>,
+    },
+    /// A song's key and scale; `None` follows its first melodic track.
+    SetScale {
+        /// The song.
+        song: SongId,
+        /// The key and scale.
+        scale: Option<Scale>,
     },
     /// What the stick moves on a track; `None` starts it as its kind does.
     SetStick {
@@ -395,6 +403,8 @@ pub enum Target {
     SwingGrid(SongId),
     /// A song's time signature.
     Signature(SongId),
+    /// A song's key and scale.
+    Scale(SongId),
     /// A group's swing.
     GroupSwing(BlockId),
     /// A track's swing.
@@ -509,6 +519,7 @@ impl Command {
             Self::SetSwing { song, .. } => Target::Swing(*song),
             Self::SetSwingGrid { song, .. } => Target::SwingGrid(*song),
             Self::SetSignature { song, .. } => Target::Signature(*song),
+            Self::SetScale { song, .. } => Target::Scale(*song),
             Self::SetGroupSwing { group, .. } => Target::GroupSwing(*group),
             Self::SetTrackSwing { track, .. } => Target::TrackSwing(*track),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),

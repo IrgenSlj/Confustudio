@@ -23,6 +23,7 @@ use crate::key::KeySource;
 use crate::layout::Slot;
 use crate::modulators::{modulator_value, route_value};
 use crate::pages::PAGE_STEPS;
+use crate::scale::Scale;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 use crate::write;
 
@@ -33,7 +34,7 @@ use crate::write;
 /// input and saves [`MIN_READER`]; v20 says what a pedal's key is; v21 lets
 /// a track and a group swing, and a song swing on eighths, and gives songs
 /// and rows their time signature; v22 makes a track's LFOs modulators with
-/// routes; see `migrate`.
+/// routes and gives a track its stick and a song its scale; see `migrate`.
 pub const VERSION: u32 = 22;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
@@ -48,7 +49,8 @@ const KEYED: u32 = 20;
 /// The format whose readers know every level of swing, its grid, time
 /// signatures and played hits.
 const CLOCKED: u32 = 21;
-/// The format whose readers know modulators and routes.
+/// The format whose readers know modulators, routes, the stick and a
+/// song's scale.
 const MODULATED: u32 = 22;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
@@ -429,6 +431,9 @@ pub struct Song {
     pub grid: SwingGrid,
     /// Its time signature, for every row without its own.
     pub signature: Signature,
+    /// Its key and scale; `None` follows its first melodic track
+    /// ([`Project::scale`]).
+    pub scale: Option<Scale>,
     /// At most [`SONG_ROWS`]. Empty: the song loops the cued pattern.
     pub rows: Vec<Row>,
 }

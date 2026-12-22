@@ -11,6 +11,7 @@ use crate::automation;
 use crate::modulators::modulator_value;
 use crate::project::{Reader, registered};
 use crate::registry;
+use crate::scale::Scale;
 use crate::stick::Stick;
 use crate::write::{self, id, int, object};
 use crate::{
@@ -89,6 +90,13 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         } => (
             "setSignature",
             vec![("song", song(*s)), ("signature", write::signature(*to))],
+        ),
+        Command::SetScale { song: s, scale } => (
+            "setScale",
+            vec![
+                ("song", song(*s)),
+                ("scale", nullable(scale.map(Scale::to_value))),
+            ],
         ),
         Command::SetGroupSwing { group, swing } => (
             "setGroupSwing",
@@ -551,6 +559,14 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
         "setSignature" => Ok(Command::SetSignature {
             song: song()?,
             signature: r.field("signature")?.signature()?,
+        }),
+        "setScale" => Ok(Command::SetScale {
+            song: song()?,
+            scale: r
+                .field("scale")?
+                .non_null()
+                .map(|s| s.scale())
+                .transpose()?,
         }),
         "setGroupSwing" => Ok(Command::SetGroupSwing {
             group: id("group")?,

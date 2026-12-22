@@ -22,8 +22,9 @@ use confu_session::{Actor, History, LEASE_MS, Session, SessionError};
 use confu_song::automation::Breakpoint;
 use confu_song::modulators::{Modulator, ROUTES};
 use confu_song::{
-    Block, Command, EngineState, Hit, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot,
-    SongId, Step, StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
+    Block, Command, EngineState, Hit, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Scale,
+    Shape, Slot, SongId, Step, StepEdit, Steps, TopologyEdit, TrackKind, changes,
+    condition_is_valid, diff,
 };
 
 use crate::common::{compile, send};
@@ -249,7 +250,7 @@ fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
             song: any_song(r, project),
             tempo: (60 + r.below(120)) as f64,
         },
-        3 => match (r.below(4), project.topology().groups.first()) {
+        3 => match (r.below(5), project.topology().groups.first()) {
             (0, Some(group)) => Command::SetGroupSwing {
                 group: group.strip.id,
                 swing: r.unit(),
@@ -261,6 +262,13 @@ fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
             (2, _) => Command::SetSignature {
                 song: any_song(r, project),
                 signature: any_signature(r),
+            },
+            (3, _) => Command::SetScale {
+                song: any_song(r, project),
+                scale: r.chance(0.8).then(|| Scale {
+                    key: r.below(12) as u8,
+                    shape: Shape::ALL[r.below(Shape::ALL.len())],
+                }),
             },
             _ => Command::SetSwing {
                 song: any_song(r, project),

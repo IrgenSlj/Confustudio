@@ -43,7 +43,7 @@ Done: you are jamming. Everything below makes it yours.
   **Len** past one step. The note glides into the next one: that is the
   squelch.
 - **Play chords.** On a melodic track, turn on **Chords** beside the pads.
-  The pads become keys, and each plays a chord of the track's scale.
+  The pads become keys, and each plays a chord of the song's scale.
 - **Add a pedal.** Open the pedalboard (key T) and add a pedal to the
   track. Try
   [Partizan](MANUAL-REFERENCE.md#partizan) on the drums and turn **Suppress** until they hit
@@ -246,7 +246,7 @@ the knobs under the screen edit its step:
   **Hold** keeps played notes sounding until it goes off, or until you
   pick another track. **Chromatic** turns a melodic track's pads into keys
   a semitone apart, the track's root bottom left: keys on the track's
-  scale glow, the root brightest, with a dot. Hold a key and rock it up
+  scale glow, the key note brightest, with a dot. Hold a key and rock it up
   and down to bend the note, a tone at most either way, for a vibrato;
   slide sideways to play it softer or harder. **Chords** makes each key
   play a chord. **Accent** and **Vel 90** set how new steps and played
@@ -304,7 +304,7 @@ kick or two onto Not fill, then hold FILL in the last bar of a phrase.
 
 On melodic tracks one step can play up to six notes. The **Chords** key
 beside the pads turns them into keys that each play a chord: three notes of
-the track's scale built on that key, or a root and its fifth on a key off
+the song's scale built on that key, or a root and its fifth on a key off
 the scale.
 
 <!-- more -->
@@ -363,10 +363,15 @@ how hard each note plays.
 
 The roll shows two octaves at a time; the octave keys and the wheel move
 it. The piano underneath plays the same two octaves, a finger a note. A
-tapped note shows its values in the boxes above. Pick a key
-and a scale (major, minor, dorian, phrygian, the two pentatonics or blues)
-to light the notes that fit. It is only a guide: every other note still
-plays. Tap the keyboard on the left to hear a note before you place it.
+tapped note shows its values in the boxes above.
+
+A song has one key and one scale, for every melodic track. Push and drag
+KEY and SCALE beside the piano to choose them: major, minor and the other
+modes, harmonic and melodic minor, two pentatonics or blues. Their notes
+light up in the roll, on the piano and on the pads, the key note the
+brightest. FOLD shows only the scale's notes, on taller rows, and any other
+note the pattern plays. The scale is only a guide: every other note still
+plays. Tap a note's name on the left to hear it before you place it.
 Each step holds one note in the roll; for more, give it a
 [chord](#chords).
 

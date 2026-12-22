@@ -102,6 +102,20 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
+        "setScale",
+        "Set a song's key and scale: what the piano roll and the pads light \
+         on every melodic track. It moves no note.",
+        Undo::Merge,
+        &[
+            AT_SONG,
+            field(
+                "scale",
+                Type::Nullable(&Type::Def(&SCALE_DEF)),
+                "The key and scale; `null` follows the first melodic track.",
+            ),
+        ],
+    ),
+    spec(
         "setGroupSwing",
         "Set the swing a group's tracks add to the song's.",
         Undo::Merge,
@@ -437,7 +451,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "addSong",
-        "Add a song: a copy of another's tempo, swing, signature and rows, or empty.",
+        "Add a song: a copy of another's tempo, swing, signature, scale and rows, or empty.",
         Undo::Step,
         &[
             field("song", SONG, "Its ID, unused in the project."),

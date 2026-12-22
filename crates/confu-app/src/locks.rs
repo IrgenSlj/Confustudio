@@ -6,7 +6,8 @@
 //! slider banks turn these and a chance, a ratchet and a note length.
 
 use confu_song::{
-    BlockId, CONDITIONS, Command, MAX_RATCHET, PatternId, Project, Step, StepEdit, Track, TrackKind,
+    BlockId, CONDITIONS, Command, MAX_RATCHET, PatternId, Project, Scale, Step, StepEdit, Track,
+    TrackKind,
 };
 use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
@@ -316,7 +317,13 @@ fn hundredths(v: f64) -> i32 {
 
 /// What a held pad's drag of `by` points along `axis` sets its step to,
 /// from `start`, where the step stood when the drag began.
-pub fn dragged(project: &Project, track: &Track, start: &Step, axis: Axis, by: f32) -> (Lock, i32) {
+pub fn dragged(
+    project: &Project,
+    (track, scale): (&Track, Scale),
+    start: &Step,
+    axis: Axis,
+    by: f32,
+) -> (Lock, i32) {
     let lock = match (axis, Lock::of(project, track)[0]) {
         (Axis::Up, first @ (Lock::Note | Lock::Pitch)) => first,
         (Axis::Up, _) | (Axis::Across, Lock::Note | Lock::Pitch) => Lock::Velocity,
@@ -327,7 +334,7 @@ pub fn dragged(project: &Project, track: &Track, start: &Step, axis: Axis, by: f
     let value = match lock {
         Lock::Note => {
             let by = (by / NOTE_DRAG).round() as i32;
-            play::walk(track, from, by).unwrap_or(from)
+            play::walk(track, scale, from, by).unwrap_or(from)
         }
         Lock::Pitch => from + (by / PITCH_DRAG).round() as i32,
         Lock::Velocity => from + (by / VELOCITY_DRAG).round() as i32,
@@ -448,47 +455,60 @@ mod tests {
     fn a_held_pad_drags_its_tune_up_and_velocity_across_quicker_the_further() {
         let p = factory();
         let [bass, kick, clap] = ["Bass", "Kick", "Clap"].map(|n| track(&p, n));
+        let scale = p.scale(p.songs()[0].id);
         let note = step(&p, bass, 0);
         assert_eq!(
-            dragged(&p, bass, &note, Axis::Across, 14.0),
+            dragged(&p, (bass, scale), &note, Axis::Across, 14.0),
             (Lock::Velocity, 85 + 10)
         );
         assert_eq!(
-            dragged(&p, bass, &note, Axis::Across, 1.6),
+            dragged(&p, (bass, scale), &note, Axis::Across, 1.6),
             (Lock::Velocity, 85 + 1),
             "a short drag stays fine"
         );
         assert_eq!(
-            dragged(&p, bass, &note, Axis::Across, -100.0),
+            dragged(&p, (bass, scale), &note, Axis::Across, -100.0),
             (Lock::Velocity, 5),
             "a long one quickens through the whole range"
         );
         assert_eq!(
-            dragged(&p, bass, &note, Axis::Across, 900.0),
+            dragged(&p, (bass, scale), &note, Axis::Across, 900.0),
             (Lock::Velocity, 100)
         );
         assert_eq!(
-            dragged(&p, bass, &note, Axis::Across, -900.0),
+            dragged(&p, (bass, scale), &note, Axis::Across, -900.0),
             (Lock::Velocity, 5)
         );
         // Along A minor from A: B, then C.
-        assert_eq!(dragged(&p, bass, &note, Axis::Up, 40.0), (Lock::Note, 3));
-        assert_eq!(dragged(&p, bass, &note, Axis::Up, -26.0), (Lock::Note, -2));
+        assert_eq!(
+            dragged(&p, (bass, scale), &note, Axis::Up, 40.0),
+            (Lock::Note, 3)
+        );
+        assert_eq!(
+            dragged(&p, (bass, scale), &note, Axis::Up, -26.0),
+            (Lock::Note, -2)
+        );
         let hit = step(&p, kick, 0);
-        assert_eq!(dragged(&p, kick, &hit, Axis::Up, 27.0), (Lock::Pitch, 2));
-        assert_eq!(dragged(&p, kick, &hit, Axis::Up, 9e3), (Lock::Pitch, PITCH));
+        assert_eq!(
+            dragged(&p, (kick, scale), &hit, Axis::Up, 27.0),
+            (Lock::Pitch, 2)
+        );
+        assert_eq!(
+            dragged(&p, (kick, scale), &hit, Axis::Up, 9e3),
+            (Lock::Pitch, PITCH)
+        );
         let hit = step(&p, clap, 12);
         assert_eq!(
-            dragged(&p, clap, &hit, Axis::Up, 14.0),
+            dragged(&p, (clap, scale), &hit, Axis::Up, 14.0),
             (Lock::Velocity, 85 + 10),
             "no tune: velocity up"
         );
         assert_eq!(
-            dragged(&p, clap, &hit, Axis::Across, -8.0),
+            dragged(&p, (clap, scale), &hit, Axis::Across, -8.0),
             (Lock::Micro, -2)
         );
         assert_eq!(
-            dragged(&p, clap, &hit, Axis::Across, 9e3),
+            dragged(&p, (clap, scale), &hit, Axis::Across, 9e3),
             (Lock::Micro, 50)
         );
     }

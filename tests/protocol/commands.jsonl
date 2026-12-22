@@ -4,6 +4,8 @@
 {"type":"setSwing","song":0,"swing":0.25}
 {"type":"setSwingGrid","song":0,"grid":8}
 {"type":"setSignature","song":0,"signature":"7/8"}
+{"type":"setScale","song":0,"scale":{"key":9,"shape":"harmonicMinor"}}
+{"type":"setScale","song":0,"scale":null}
 {"type":"setGroupSwing","group":9,"swing":0.1}
 {"type":"setTrackSwing","track":0,"swing":0.15}
 {"type":"setTrackName","track":0,"name":"Kick"}

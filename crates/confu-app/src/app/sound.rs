@@ -32,7 +32,9 @@ impl App {
         let Some(focus) = Focus::of(&self.session) else {
             return false;
         };
-        let notes = self.modes.notes(focus.track, self.modes.semitone(key));
+        let notes = self
+            .modes
+            .notes(focus.track, focus.scale, self.modes.semitone(key));
         self.sound_notes(finger, key, &notes, now_ms)
     }
 

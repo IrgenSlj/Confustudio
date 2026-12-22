@@ -25,6 +25,7 @@ use crate::project::{
     registered,
 };
 use crate::project::{INPUTS, MIDI_CHANNELS};
+use crate::scale::Shape;
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
 
 mod reference;
@@ -646,6 +647,20 @@ pub const STICK_DEF: Def = Def {
     ]),
 };
 
+/// A key and a scale.
+pub const SCALE_DEF: Def = Def {
+    name: "scale",
+    doc: "A key and the scale on it, for every melodic track.",
+    ty: Type::Object(&[
+        field(
+            "key",
+            integer(0, 11, "semitones"),
+            "The key's note, from C.",
+        ),
+        field("shape", Type::Choice(&Shape::NAMES), "The scale."),
+    ]),
+};
+
 /// Param values by block.
 pub const PARAMS_DEF: Def = Def {
     name: "params",
@@ -683,7 +698,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 15] = [
+pub const DEFS: [&Def; 16] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -697,6 +712,7 @@ pub const DEFS: [&Def; 15] = [
     &SHAPE_DEF,
     &MODULATOR_DEF,
     &STICK_DEF,
+    &SCALE_DEF,
     &PARAMS_DEF,
     &ROW_DEF,
 ];

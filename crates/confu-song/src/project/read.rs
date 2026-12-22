@@ -593,6 +593,7 @@ impl<'a> Reader<'a> {
                 signature: s
                     .optional("signature")
                     .map_or(Ok(Signature::COMMON), |s| s.signature())?,
+                scale: s.optional("scale").map(|s| s.scale()).transpose()?,
                 rows: s.field("rows")?.rows(Some(patterns))?,
             });
         }

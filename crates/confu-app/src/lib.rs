@@ -13,6 +13,7 @@ mod chassis;
 mod clear;
 mod colour;
 pub mod control;
+mod dial;
 mod face;
 mod faces;
 mod functions;

@@ -30,6 +30,7 @@ use egui::{
 use std::time::Duration;
 
 use crate::app::Action;
+use crate::dial::{self, Dial, arrows};
 use crate::keys;
 use crate::locks::{self, Lock};
 use crate::pads::{COLUMNS, Grid, KEY_SPACE};
@@ -46,14 +47,8 @@ pub(crate) const HOLD_S: f64 = 0.5;
 /// Points of drag a step on the steps screen.
 const DRAG_STEP: f32 = 8.0;
 
-/// The height of a lock box's caption, and the caption's size.
-const BOX_CAPTION: f32 = 13.0;
-const BOX_CAPTION_SIZE: f32 = 10.0;
-
 /// Around and between the bar's parts, as in the tray beside the pads.
 const GAP: f32 = KEY_SPACE;
-/// Inside a step box: its caption under the top, its figures from the sides.
-const BOX_INSIDE: Vec2 = vec2(5.0, 4.0);
 /// Widths: the caption, a preset key, the steps screen.
 const CAPTION: f32 = 60.0;
 const PRESET: f32 = 64.0;
@@ -71,7 +66,7 @@ const KEY_SHADOW: [Layer; 2] = [
     layer(true, [0.0, 1.0], 0.0, 0.0, 0xff_ff_ff_14),
 ];
 const PRESSED: f32 = 0.26;
-const IDLE: f32 = 0.35;
+pub(crate) const IDLE: f32 = 0.35;
 
 /// The steps screen's figures glow: their LED copies this far around
 /// them, at this opacity.
@@ -358,14 +353,11 @@ fn drag_unit(lock: Lock) -> f32 {
     }
 }
 
-/// A lock box: the held step's lock on a screen under its caption, and a
-/// slider. Dragged up or down it turns the picked steps live, one
-/// gesture; the wheel, the arrows (with Shift, by a stride) and assistive
-/// tools turn them an edit at a time. Faded, showing dashes, while the
-/// held step is dark.
+/// A lock box: a dial of the held step's lock, which turns the picked
+/// steps that play.
 fn lock_box(
     ui: &Ui,
-    (rect, id): (Rect, Id),
+    at: (Rect, Id),
     session: &Session,
     (focus, held): (&Focus<'_>, usize),
     lock: Lock,
@@ -374,132 +366,22 @@ fn lock_box(
 ) {
     let (project, track) = (session.project(), focus.track);
     let step = focus.step(held);
-    let value = step.map(|s| lock.value(project, track, s));
     let (name, caption) = lock.text();
-    let sense = if value.is_some() {
-        Sense::drag()
-    } else {
-        Sense::hover()
+    let dial = Dial {
+        name,
+        caption,
+        value: step.map(|s| lock.value(project, track, s)),
+        range: lock.range(track),
+        unit: drag_unit(lock),
+        stride: lock.stride(),
+        shown: &|v| lock.shown(track, v),
     };
-    let r = view::tip(ui.interact(rect, id, sense), name);
-    let range = lock.range(track);
-    let within = |v: i32| v.clamp(*range.start(), *range.end());
-    if let (Some(step), Some(value)) = (step, value) {
-        let turn = |to: i32| {
-            let picks = session.selection().picks();
-            let at = (track, focus.pattern);
-            locks::turn(project, at, (step, picks.iter()), lock, to)
-        };
-        let pull = pull::of(ui, &r);
-        if let Some(pull) = pull {
-            if pull.began {
-                ui.data_mut(|d| d.insert_temp(id, value));
-            }
-            let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
-            let by = locks::quickened(-pull.gone.y) / drag_unit(lock);
-            let key = r.id.value();
-            let step = turn(within(from + by.round() as i32));
-            asks.actions.extend(match pull.state {
-                State::Cancelled => None,
-                _ => step.map(|command| Action::Stroke { key, command }),
-            });
-            asks.actions.extend(match pull.state {
-                State::Held => None,
-                State::Dropped => Some(Action::StrokeEnd(key)),
-                State::Cancelled => Some(Action::StrokeCancel(key)),
-            });
-        }
-        let turned = wheel::steps(ui, &r);
-        if turned != 0
-            && pull.is_none()
-            && let Some(command) = turn(within(value + turned))
-        {
-            asks.actions.push(Action::Turn {
-                id: r.id.value(),
-                command,
-            });
-        }
-        let mut by = 0;
-        if r.has_focus() {
-            let filter = EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                ..EventFilter::default()
-            };
-            ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
-            // Shift first: a plain key takes Shift with it.
-            by += ui.input_mut(|i| {
-                arrows(i, Modifiers::SHIFT) * lock.stride() + arrows(i, Modifiers::NONE)
-            });
-        }
-        let set = ui.input(|i| {
-            let asked = |action| i.num_accesskit_action_requests(r.id, action);
-            by += view::count(
-                asked(accesskit::Action::Increment),
-                asked(accesskit::Action::Decrement),
-            );
-            (i.accesskit_action_requests(r.id, accesskit::Action::SetValue))
-                .filter_map(|request| match request.data {
-                    Some(ActionData::NumericValue(v)) => Some(v.round() as i32),
-                    _ => None,
-                })
-                .last()
-        });
-        let to = set.or((by != 0).then_some(value + by)).map(within);
-        if let Some(command) = to.and_then(turn) {
-            asks.actions.push(Action::Edit(command));
-        }
-    }
-
-    let shown = value.map(|v| lock.shown(track, v));
-    let info = f64::from(value.unwrap_or(0));
-    r.widget_info(|| WidgetInfo::slider(value.is_some(), info, name.name()));
-    ui.ctx().accesskit_node_builder(r.id, |node| {
-        node.set_min_numeric_value(f64::from(*range.start()));
-        node.set_max_numeric_value(f64::from(*range.end()));
-        node.set_numeric_value_step(1.0);
-        if let (Some(value), Some((_, spoken))) = (value, &shown) {
-            node.set_value(spoken.as_str());
-            node.add_action(accesskit::Action::SetValue);
-            if value < *range.end() {
-                node.add_action(accesskit::Action::Increment);
-            }
-            if value > *range.start() {
-                node.add_action(accesskit::Action::Decrement);
-            }
-        }
-    });
-
-    let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
-    let corners = screen_corners(s.radius_edge as u8, s.radius_step as u8);
-    let mut painter = ui.painter().clone();
-    if value.is_none() {
-        painter.multiply_opacity(IDLE);
-    }
-    paint::rounded_box(
-        &painter,
-        rect,
-        corners,
-        c.screen,
-        &look.tokens.shadows.screen,
-    );
-    let family = FontFamily::Name(view::DISPLAY.into());
-    let display = &look.tokens.styles.display_28;
-    let ink = colour(c.screen_ink);
-    let top = rect.top() + BOX_INSIDE.y;
-    let band = Rect::from_x_y_ranges(rect.x_range(), top..=top + BOX_CAPTION);
-    let words = caption.name().to_uppercase();
-    let job = word(&words, family, BOX_CAPTION_SIZE, display.tracking, ink);
-    centred(&painter, band, job, ink);
-    let figure = Rect::from_x_y_ranges(rect.x_range(), band.bottom()..=rect.bottom());
-    let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
-    figures(
-        &painter,
-        figure.shrink2(vec2(BOX_INSIDE.x, 0.0)),
-        &text,
-        look,
-    );
-    ring(ui, &r, corners, look);
+    let turn = |to: i32| {
+        let picks = session.selection().picks();
+        let at = (track, focus.pattern);
+        locks::turn(project, at, (step?, picks.iter()), lock, to)
+    };
+    dial::show(ui, at, &dial, &turn, look, asks);
 }
 
 /// `text` set in `family` at `size`, spaced by `tracking` of it.
@@ -576,7 +458,7 @@ pub(crate) fn key(
 }
 
 /// The focus ring round `r` while the keys move it.
-fn ring(ui: &Ui, r: &Response, corners: CornerRadius, look: &Look<'_>) {
+pub(crate) fn ring(ui: &Ui, r: &Response, corners: CornerRadius, look: &Look<'_>) {
     if r.has_focus() {
         let s = &look.tokens.sizes;
         let stroke = Stroke::new(s.stroke_bold, colour(look.tokens.colours.focus));
@@ -720,7 +602,7 @@ fn screen(
 }
 
 /// A screen's corners: rounded like the device, most at the lower right.
-fn screen_corners(edge: u8, step: u8) -> CornerRadius {
+pub(crate) fn screen_corners(edge: u8, step: u8) -> CornerRadius {
     CornerRadius {
         nw: edge,
         ne: edge,
@@ -769,15 +651,6 @@ fn keyed(i: &mut InputState, modifiers: Modifiers, bar: i32) -> i32 {
     let mut n = |key| i32::try_from(keys::take(i, modifiers, key)).unwrap_or(0);
     let pages = n(Key::PageUp) - n(Key::PageDown);
     arrows(i, modifiers) + pages * bar
-}
-
-/// Units the arrows with `modifiers` turn a focused slider: up and right
-/// one more, down and left one less.
-fn arrows(i: &mut InputState, modifiers: Modifiers) -> i32 {
-    let mut n = |key| i32::try_from(keys::take(i, modifiers, key)).unwrap_or(0);
-    let up = n(Key::ArrowUp) + n(Key::ArrowRight);
-    let down = n(Key::ArrowDown) + n(Key::ArrowLeft);
-    up - down
 }
 
 /// The bars' dots. A press on them, and each place it slides to, shows

@@ -36,6 +36,7 @@ mod pages;
 mod project;
 pub mod registry;
 mod request;
+mod scale;
 pub mod stick;
 mod sync;
 mod tap;
@@ -64,6 +65,7 @@ pub use project::{
     TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION, check_midi_channel, check_param_value,
     condition_is_valid, descriptor, topology_value,
 };
+pub use scale::{Scale, Shape};
 pub use sync::{EngineOp, EngineState, carried_changes, changes, diff};
 pub use tap::Tap;
 pub use topology::{

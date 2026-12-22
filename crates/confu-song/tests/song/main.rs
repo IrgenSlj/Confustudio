@@ -7,5 +7,6 @@ mod live;
 mod recorded;
 mod rich;
 mod routing;
+mod scale;
 mod signature;
 mod swing;

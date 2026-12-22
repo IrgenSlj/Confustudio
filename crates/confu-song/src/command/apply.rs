@@ -71,6 +71,16 @@ impl Command {
                     signature: core::mem::replace(&mut s.signature, signature),
                 })
             }
+            Self::SetScale { song, scale } => {
+                if scale.is_some_and(|s| s.key > 11) {
+                    return Err(invalid("a key is 0 to 11".into()));
+                }
+                let s = song_mut(project, song)?;
+                Ok(Self::SetScale {
+                    song,
+                    scale: core::mem::replace(&mut s.scale, scale),
+                })
+            }
             Self::SetGroupSwing { group, swing } => {
                 check_swing(swing)?;
                 let mut groups = project.topology.groups.iter_mut();
@@ -621,6 +631,7 @@ impl Command {
                         swing: 0.0,
                         grid: SwingGrid::default(),
                         signature: Signature::COMMON,
+                        scale: None,
                         rows: Vec::new(),
                     },
                 };
@@ -638,6 +649,7 @@ impl Command {
                     swing,
                     grid,
                     signature,
+                    scale,
                     rows,
                     ..
                 } = project.songs.remove(index);
@@ -652,6 +664,7 @@ impl Command {
                     Self::SetSwing { song, swing },
                     Self::SetSwingGrid { song, grid },
                     Self::SetSignature { song, signature },
+                    Self::SetScale { song, scale },
                     Self::SetRows { song, rows },
                 ]))
             }

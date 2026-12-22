@@ -170,6 +170,7 @@ impl Project {
                 swing: 0.2,
                 grid: SwingGrid::default(),
                 signature: Signature::COMMON,
+                scale: None,
                 rows: Vec::new(),
             }],
             patterns: vec![pattern],
