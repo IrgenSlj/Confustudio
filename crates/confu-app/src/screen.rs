@@ -1,59 +1,55 @@
-//! The glass right of the transport column (D4), as the first version
-//! laid it: the head, with the selected track's name and where the
-//! transport stands; the status line under it, with the tempo, the
-//! metronome's CLICK light and the transport's state; and while playing,
-//! the pattern the selected track plays, and the one cued while it has not
-//! switched yet, unless a finger holds a control: then its name and value.
-//! The pattern edited stands beside it. The details the first version folded away stay out: the
-//! CLICK light is always seen.
+//! The glass right of the transport column (D4), over the picture: one
+//! line with the tempo, the engine's load, the selected track's name,
+//! where the transport stands, and the pattern edited between the keys
+//! that turn it. A tap on the tempo switches the metronome, a hold opens
+//! how it clicks; its unit lights while it is on. The lines under the
+//! picture are the [`card`](crate::card)'s.
 
-use confu_engine::status::{self, Status};
+use confu_engine::status::Status;
+use confu_engine::{Step, load};
 use confu_sdk::Meter;
 use confu_session::{Select, Session, State};
-use confu_song::{PatternId, Project, slot_of};
+use confu_song::Project;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::accesskit::{self, Role};
-use egui::epaint::{CornerRadius, Mesh, StrokeKind};
+use egui::epaint::{Mesh, StrokeKind};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
-    Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo,
-    pos2, vec2,
+    Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use std::sync::Arc;
 
 use crate::app::Action;
 use crate::clear::Target;
-use crate::control;
 use crate::seq::light;
 use crate::settings::Settings;
 use crate::sheet::Sheet;
 use crate::sliders;
 use crate::view::{Press, tip};
 
-/// Around the glass's content, and between its parts: tight, one gap.
+/// Around the glass's content, and at least between the head's items.
 const PAD: f32 = 12.0;
-/// The head's type and its row, a thumb's reach.
-const BIG: f32 = 22.0;
-const HEAD: f32 = 34.0;
-/// The status line's type, its line height, and the space above it.
+const LEAST: f32 = 10.0;
+/// The head's middle, its figures' type, their units' and the gap between.
+const HEAD: f32 = 27.0;
+const BIG: f32 = 20.5;
+const UNIT: f32 = 12.0;
+const UNIT_GAP: f32 = 4.0;
+/// Between the transport's glyph and the figures it stands by.
+const GLYPH_GAP: f32 = 7.0;
+const GLYPH: f32 = 11.0;
+/// How far the pattern's name stands from the chevrons that turn it, their
+/// size, and one that turns no further.
+const TURN: f32 = 13.0;
+const ARM: Vec2 = vec2(4.0, 5.0);
+const SPENT: f32 = 0.45;
+/// Under the head and over the two lines at the foot: the picture's room.
+const PICTURE: [f32; 2] = [50.0, 48.0];
+/// A warning's type.
 const MID: f32 = 15.0;
-const LINE: f32 = 1.25;
-const LINE_GAP: f32 = 6.0;
-/// Between the status line's items, and inside the CLICK light's frame.
-const ITEM_GAP: f32 = 14.0;
-const CLICK_PAD: f32 = 4.0;
-/// The CLICK light off: faded, not gone.
-const CLICK_OFF: f32 = 0.45;
-/// Between a state's glyph and what follows it.
-const GLYPH_GAP: f32 = 6.0;
-/// The head's glyph is set smaller than its figures.
-const HEAD_GLYPH: f32 = 0.7;
-/// How wide a key that turns to another pattern is.
-const TURN: f32 = 28.0;
-/// A glyph's size as a share of its type's.
-const GLYPH: f32 = 0.6;
 /// How far a recording glyph's red glow reaches, and how strong it starts.
 const GLOW: f32 = 8.0;
 const GLOW_FROM: f32 = 0.55;
@@ -88,14 +84,14 @@ impl Phase {
         }
     }
 
-    /// What a screen reader hears, and the word the screen shows.
-    fn words(self) -> (Text, Text) {
+    /// What a screen reader hears.
+    fn heard(self) -> Text {
         match self {
-            Self::Counting => (Text::Count, Text::Count),
-            Self::Recording => (Text::Rec, Text::Rec),
-            Self::Armed => (Text::Armed, Text::Rec),
-            Self::Playing => (Text::Play, Text::Play),
-            Self::Stopped => (Text::Stop, Text::Stop),
+            Self::Counting => Text::Count,
+            Self::Recording => Text::Rec,
+            Self::Armed => Text::Armed,
+            Self::Playing => Text::Play,
+            Self::Stopped => Text::Stop,
         }
     }
 
@@ -122,113 +118,199 @@ pub fn wheel(glass: Rect) -> Rect {
     glass.with_min_x(glass.right() - sliders::WIDE)
 }
 
-/// Where the picture sits: under the lines, `foot` points off the
-/// display's foot.
-pub fn body(glass: Rect, foot: f32) -> Rect {
-    let display = display(glass);
-    let lines = HEAD + 2.0 * (LINE_GAP + MID * LINE) + LINE_GAP * 2.0;
-    let room = display.with_min_y(display.top() + lines);
-    room.with_max_y((room.bottom() - foot - LINE_GAP).max(room.top()))
+/// Where the picture sits: between the head and the lines at the foot.
+pub fn body(glass: Rect) -> Rect {
+    let [head, foot] = PICTURE;
+    display(glass)
+        .with_min_y(glass.top() + head)
+        .with_max_y(glass.bottom() - foot)
 }
 
-/// Draws the glass's content: `engine` is what the engine last said.
+/// Draws the head: `engine` is what the engine last said.
 pub fn show(
     ui: &Ui,
     glass: Rect,
     session: &Session,
-    (engine, settings, touched): (Option<Status>, &Settings, Option<&control::Control>),
+    (engine, settings): (Option<&Status>, &Settings),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
+    let c = &tokens.colours;
     let display = display(glass);
+    let project = session.project();
     let phase = Phase::of(session);
+    let ink = colour(c.screen_ink);
+    let set = |words: &str| text(ui, words, BIG, ink);
+    let unit = |words: Text, ink| text(ui, words.name(), UNIT, ink);
+    let grey = colour(c.grey_400).gamma_multiply(0.8);
+
+    let on = settings.metronome.on;
+    let tempo = (project.song(session.cue().song)).map(|song| set(&format!("{:.0}", song.tempo)));
+    let bpm = unit(Text::Bpm, if on { colour(c.led) } else { grey });
+    let load = engine.filter(|_| settings.status).map(|s| {
+        let strained = s.load >= load::HIGH || s.step() != Step::Full;
+        let percent = (s.steady * 100.0).round().clamp(0.0, 999.0);
+        let ink = if strained { colour(c.orange_led) } else { ink };
+        (percent, text(ui, &format!("{percent:.0}%"), BIG, ink))
+    });
+    let cpu = unit(Text::Cpu, grey);
     let ticks = engine.map_or(0.0, |status| status.ticks);
-    let head = Rect::from_min_size(display.min, vec2(display.width(), HEAD));
-    let meter = session.cue().meter(session.project());
-    let name_ends = position(ui, head, phase, bar_beat(&meter, ticks), tokens);
-    name(ui, head.with_max_x(name_ends - PAD), session, tokens);
-    let line = Rect::from_min_size(
-        pos2(display.left(), head.bottom() + LINE_GAP),
-        vec2(display.width(), MID * LINE),
+    let (bar, beat) = bar_beat(&session.cue().meter(project), ticks);
+    let stands = format!("{bar}.{beat}");
+    let figures = set(&stands);
+    let shown = session.selection().pattern();
+    let pattern = project.pattern(shown).map(|p| set(&p.name.to_uppercase()));
+
+    // Figures keep the room of their usual digits, so nothing moves as
+    // they count.
+    let digit = figures.size().x / stands.len() as f32;
+    let room = |wide: f32, digits: f32| wide.max(digits * digit);
+    let tempo_wide =
+        room(tempo.as_ref().map_or(0.0, |g| g.size().x), 3.0) + UNIT_GAP + bpm.size().x;
+    let load_wide = (load.as_ref()).map_or(0.0, |(_, g)| {
+        room(g.size().x, 3.0) + UNIT_GAP + cpu.size().x
+    });
+    let stands_wide = GLYPH + GLYPH_GAP + room(figures.size().x, 4.0);
+    let turns = 2.0 * (TURN + ARM.x);
+    let pattern_wide = pattern.as_ref().map_or(0.0, |g| g.size().x + turns);
+    let gaps = if load.is_some() { 4.0 } else { 3.0 };
+    let rest = display.width() - tempo_wide - load_wide - stands_wide - pattern_wide;
+    let name = name(ui, (rest - gaps * LEAST).max(0.0), session, tokens);
+    let gap = (rest - name.as_ref().map_or(0.0, |g| g.size().x)) / gaps;
+    let y = glass.top() + HEAD;
+    let foot = y + figures.size().y / 2.0;
+    let painter = ui.painter();
+    let big = |x: f32, galley: Arc<Galley>| {
+        painter.galley(pos2(x, y - galley.size().y / 2.0), galley, ink);
+    };
+    // A unit stands on its figure's line.
+    let small = |x: f32, galley: Arc<Galley>| {
+        let up = (BIG - UNIT) * 0.27;
+        painter.galley(pos2(x, foot - up - galley.size().y), galley, grey);
+    };
+    let reach = tokens.sizes.touch_min;
+    let row = |from: f32, wide: f32| {
+        Rect::from_center_size(pos2(from + wide / 2.0, y), vec2(wide, reach))
+    };
+
+    let mut x = display.left();
+    if let Some(tempo) = tempo {
+        let ends = x + tempo.size().x + UNIT_GAP;
+        big(x, tempo);
+        small(ends, bpm);
+        click(ui, row(x, tempo_wide), settings, tokens, actions);
+    }
+    x += tempo_wide + gap;
+    if let Some((percent, galley)) = load {
+        let ends = x + galley.size().x + UNIT_GAP;
+        big(x, galley);
+        small(ends, cpu);
+        meter(ui, row(x, load_wide), percent);
+        x += load_wide + gap;
+    }
+    if let Some(name) = name {
+        let wide = name.size().x;
+        big(x, name);
+        x += wide;
+    }
+    x += gap;
+    let glyph = Rect::from_center_size(pos2(x + GLYPH / 2.0, y), Vec2::splat(GLYPH));
+    let glyph_ink = if phase.red() { c.led_red } else { c.screen_ink };
+    paint_glyph(painter, glyph.center(), GLYPH, phase, glyph_ink);
+    label(ui, glyph, Text::Transport, phase.heard().name());
+    let from = pos2(glyph.right() + GLYPH_GAP, y - figures.size().y / 2.0);
+    label(
+        ui,
+        Rect::from_min_size(from, figures.size()),
+        Text::Position,
+        &stands,
     );
-    status(ui, line, session, phase, settings, tokens, actions);
-    let line = line.translate(vec2(0.0, line.height() + LINE_GAP));
-    let from = edited(ui, line, session, tokens, actions);
-    if let Some(touched) = touched {
-        // A finger's control takes the line while it is held.
-        let words = touched.target.says(session.project());
-        let row = line.with_max_x(from - PAD);
-        let r = ui.interact(row, ui.make_persistent_id("touched"), Sense::hover());
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_role(accesskit::Role::Label);
-            node.set_label(words.clone());
-        });
-        let ink = colour(tokens.colours.milk_100);
-        let galley = text(ui, &words.to_uppercase(), MID, ink);
-        let at = pos2(row.left(), row.center().y - galley.size().y / 2.0);
-        (ui.painter().with_clip_rect(row.expand2(vec2(0.0, 4.0)))).galley(at, galley, ink);
-    } else if let Some(engine) = engine {
-        playback(ui, line.with_max_x(from - PAD), session, &engine, tokens);
+    painter.galley(from, figures, ink);
+    if let Some(pattern) = pattern {
+        let place = row(display.right() - pattern_wide, pattern_wide);
+        edited(ui, place, session, pattern, tokens, actions);
     }
 }
 
-/// The pattern edited, at the line's right end, between the keys that turn
-/// to the one before and the one after. Returns where it begins.
+/// What a screen reader hears at `rect`: `name` and its `value`.
+fn label(ui: &Ui, rect: Rect, name: Text, value: &str) {
+    let r = ui.interact(rect, ui.make_persistent_id(name.name()), Sense::hover());
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Label);
+        node.set_label(name.name());
+        node.set_value(value);
+    });
+}
+
+/// The engine's load at `rect`, for a screen reader, and its tip.
+fn meter(ui: &Ui, rect: Rect, percent: f32) {
+    let r = ui.interact(rect, ui.make_persistent_id("cpu"), Sense::hover());
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(accesskit::Role::Meter);
+        node.set_label(Text::Cpu.name());
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(100.0);
+        node.set_numeric_value(f64::from(percent));
+        node.set_value(format!("{percent:.0}%"));
+    });
+    tip(r, Text::Cpu);
+}
+
+/// The pattern edited, its `name` in `place` between the keys that turn to
+/// the one before and the one after: each a finger wide, from the name's
+/// middle out.
 fn edited(
     ui: &Ui,
-    line: Rect,
+    place: Rect,
     session: &Session,
+    name: Arc<Galley>,
     tokens: &Tokens,
     actions: &mut Vec<Action>,
-) -> f32 {
+) {
     let c = &tokens.colours;
     let patterns = session.project().patterns();
     let shown = session.selection().pattern();
     let Some(at) = patterns.iter().position(|p| p.id == shown) else {
-        return line.right();
+        return;
     };
-    let ink = colour(c.led);
-    let name = text(ui, &patterns[at].name.to_uppercase(), MID, ink);
-    let key = |right: f32| line.with_min_x(right - TURN).with_max_x(right);
-    let next = key(line.right());
-    let words = pos2(
-        next.left() - name.size().x,
-        line.center().y - name.size().y / 2.0,
-    );
-    let before = key(words.x);
-    ui.painter().galley(words, name, ink);
-    for (rect, to, label) in [
-        (before, at.checked_sub(1), Text::PreviousPattern),
-        (next, Some(at + 1), Text::NextPattern),
+    let ink = colour(c.screen_ink);
+    ui.painter()
+        .galley(place.center() - name.size() / 2.0, name, ink);
+    let wide = tokens.sizes.touch_min.max(place.width() / 2.0);
+    let middle = place.center().x;
+    for (from, by, to, label) in [
+        (
+            middle - wide,
+            -1.0,
+            at.checked_sub(1),
+            Text::PreviousPattern,
+        ),
+        (middle, 1.0, Some(at + 1), Text::NextPattern),
     ] {
         let to = to.and_then(|to| patterns.get(to)).map(|p| p.id);
         let sense = to.map_or(Sense::hover(), |_| Sense::click());
-        let hit = rect.expand2(vec2(0.0, (tokens.sizes.touch_min - rect.height()) / 2.0));
+        let hit = Rect::from_min_size(pos2(from, place.top()), vec2(wide, place.height()));
         let r = ui.interact(hit, ui.make_persistent_id(label.name()), sense);
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, to.is_some(), label.name()));
         if let Some(to) = to.filter(|_| r.clicked()) {
             actions.push(Action::Select(Select::Pattern(to)));
         }
-        let ink = ink.gamma_multiply(if to.is_some() { 1.0 } else { CLICK_OFF });
-        let arm = vec2(
-            if label == Text::NextPattern {
-                -4.0
-            } else {
-                4.0
-            },
-            4.5,
-        );
-        let tip = rect.center() - vec2(arm.x / 2.0, 0.0);
-        let ends = [tip + arm, tip, tip + vec2(arm.x, -arm.y)];
-        ui.painter()
-            .add(Shape::line(ends.to_vec(), Stroke::new(1.5, ink)));
+        let ink = ink.gamma_multiply(if to.is_some() { 1.0 } else { SPENT });
+        let tip = pos2(middle + by * place.width() / 2.0, place.center().y);
+        let back = -by * ARM.x;
+        let ends = [tip + vec2(back, ARM.y), tip, tip + vec2(back, -ARM.y)];
+        (ui.painter()).add(Shape::line(ends.to_vec(), Stroke::new(2.0, ink)));
         if r.has_focus() {
-            let ring = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
-            let corner = CornerRadius::same(2);
-            (ui.painter()).rect_stroke(rect, corner, ring, StrokeKind::Outside);
+            ring(ui, hit.shrink2(vec2(2.0, 10.0)), tokens);
         }
     }
-    before.left()
+}
+
+/// The ring round what the keys move.
+fn ring(ui: &Ui, rect: Rect, tokens: &Tokens) {
+    let line = Stroke::new(tokens.sizes.stroke_bold, colour(tokens.colours.focus_led));
+    ui.painter()
+        .rect_stroke(rect, 2.0, line, StrokeKind::Outside);
 }
 
 /// In place of the track, what the mixer's Delete key asks about: what
@@ -271,55 +353,12 @@ pub fn warn(ui: &mut Ui, display: Rect, (target, project): (Target, &Project), t
     }
 }
 
-/// While the engine plays, the pattern the selected track plays, and the
-/// one cued while the track has not switched to it yet.
-fn playback(ui: &Ui, line: Rect, session: &Session, engine: &Status, tokens: &Tokens) {
-    let project = session.project();
-    let head = (session.selection().track())
-        .filter(|_| engine.flags & status::PLAYING != 0)
-        .and_then(|seq| slot_of(project, seq))
-        .and_then(|slot| engine.playheads.of(u16::try_from(slot).ok()?));
-    let Some(head) = head else { return };
-    let name = |id: PatternId| project.pattern(id).map(|p| p.name.as_str());
-    let Some(playing) = name(PatternId(u32::from(head.pattern))) else {
-        return;
-    };
-    let cued = session.cue().pattern;
-    let queued = (cued.0 != u32::from(head.pattern))
-        .then(|| name(cued))
-        .flatten();
-    let c = &tokens.colours;
-    let mut x = line.left();
-    let mut heard = Vec::new();
-    for (words, ink) in [
-        (Some(Text::PlayingIs.with(playing)), c.milk_100),
-        (queued.map(|q| Text::QueuedIs.with(q)), c.led),
-    ] {
-        let Some(words) = words else { continue };
-        let galley = text(ui, &words.to_uppercase(), MID, colour(ink));
-        let at = pos2(x, line.center().y - galley.size().y / 2.0);
-        x += galley.size().x + ITEM_GAP;
-        ui.painter().galley(at, galley, colour(ink));
-        heard.push(words);
-    }
-    let rect = line.with_max_x(x - ITEM_GAP);
-    let r = ui.interact(rect, ui.make_persistent_id("playback"), Sense::hover());
-    ui.ctx().accesskit_node_builder(r.id, |node| {
-        node.set_role(accesskit::Role::Label);
-        node.set_label(Text::Playback.name());
-        node.set_value(heard.join(", "));
-    });
-}
-
 /// The selected track's name in its own light, marked when it is muted,
-/// cut short to fit.
-fn name(ui: &Ui, rect: Rect, session: &Session, tokens: &Tokens) {
+/// cut short to fit `wide`.
+fn name(ui: &Ui, wide: f32, session: &Session, tokens: &Tokens) -> Option<Arc<Galley>> {
     let project = session.project();
-    let Some(track) = (session.selection().track())
-        .and_then(|seq| project.tracks().iter().find(|t| t.seq == seq))
-    else {
-        return;
-    };
+    let track = (session.selection().track())
+        .and_then(|seq| project.tracks().iter().find(|t| t.seq == seq))?;
     let mut text = track.name.to_uppercase();
     if session.mutes().muted(track.seq) {
         text.push_str(" ·M");
@@ -329,120 +368,15 @@ fn name(ui: &Ui, rect: Rect, session: &Session, tokens: &Tokens) {
         text,
         TextFormat::simple(FontId::new(BIG, FontFamily::Monospace), ink),
     );
-    job.wrap = TextWrapping::truncate_at_width(rect.width().max(0.0));
-    let galley = ui.painter().layout_job(job);
-    let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
-    ui.painter().galley(at, galley, ink);
+    job.wrap = TextWrapping::truncate_at_width(wide);
+    Some(ui.painter().layout_job(job))
 }
 
-/// The transport's glyph and the bar and beat, at the head's right end;
-/// returns where they begin.
-fn position(ui: &Ui, head: Rect, phase: Phase, (bar, beat): (u64, u64), tokens: &Tokens) -> f32 {
-    let c = &tokens.colours;
-    let value = format!("{bar}.{beat}");
-    let ink = colour(c.led);
-    let galley = text(ui, &value, BIG, ink);
-    let figures = Rect::from_min_size(
-        pos2(
-            head.right() - galley.size().x,
-            head.center().y - galley.size().y / 2.0,
-        ),
-        galley.size(),
-    );
-    let size = BIG * HEAD_GLYPH * GLYPH;
-    let glyph_at = pos2(figures.left() - GLYPH_GAP - size / 2.0, head.center().y);
-    let painter = ui.painter();
-    painter.galley(figures.min, galley, ink);
-    let glyph_ink = if phase.red() { c.led_red } else { c.milk_100 };
-    paint_glyph(painter, glyph_at, size, phase, glyph_ink);
-    let group = Rect::from_min_max(
-        pos2(glyph_at.x - size / 2.0, head.top()),
-        pos2(head.right(), head.bottom()),
-    );
-    let r = ui.interact(group, ui.make_persistent_id("position"), Sense::hover());
-    ui.ctx().accesskit_node_builder(r.id, |node| {
-        node.set_role(accesskit::Role::Label);
-        node.set_label(Text::Position.name());
-        node.set_value(value);
-    });
-    group.left()
-}
-
-/// The tempo, the CLICK light and the transport's state, in a row.
-fn status(
-    ui: &Ui,
-    line: Rect,
-    session: &Session,
-    phase: Phase,
-    settings: &Settings,
-    tokens: &Tokens,
-    actions: &mut Vec<Action>,
-) {
-    let c = &tokens.colours;
-    let mut x = line.left();
-    let project = session.project();
-    if let Some(song) = project.song(session.cue().song) {
-        let bpm = format!("{:.0}", song.tempo);
-        let galley = text(ui, &Text::BpmIs.with(&bpm), MID, colour(c.led));
-        let at = pos2(x, line.center().y - galley.size().y / 2.0);
-        x += galley.size().x + ITEM_GAP;
-        ui.painter().galley(at, galley, colour(c.led));
-    }
-    x = click(ui, line, x, settings, tokens, actions) + ITEM_GAP;
-    let (heard, shown) = phase.words();
-    let ink = if phase.red() { c.led_red } else { c.milk_100 };
-    let size = MID * GLYPH;
-    let glyph_at = pos2(x + size / 2.0, line.center().y);
-    let galley = text(ui, &shown.name().to_uppercase(), MID, colour(ink));
-    let word = pos2(
-        glyph_at.x + size / 2.0 + GLYPH_GAP,
-        line.center().y - galley.size().y / 2.0,
-    );
-    let end = word.x + galley.size().x;
-    let painter = ui.painter();
-    paint_glyph(painter, glyph_at, size, phase, ink);
-    painter.galley(word, galley, colour(ink));
-    let rect = Rect::from_min_max(pos2(x, line.top()), pos2(end, line.bottom()));
-    let r = ui.interact(
-        rect,
-        ui.make_persistent_id("transport state"),
-        Sense::hover(),
-    );
-    ui.ctx().accesskit_node_builder(r.id, |node| {
-        node.set_role(accesskit::Role::Label);
-        node.set_label(Text::Transport.name());
-        node.set_value(heard.name());
-    });
-}
-
-/// The metronome's light at `x` on the line: lit and framed when on,
-/// faded when off; a tap switches it. Returns where it ends.
-fn click(
-    ui: &Ui,
-    line: Rect,
-    x: f32,
-    settings: &Settings,
-    tokens: &Tokens,
-    actions: &mut Vec<Action>,
-) -> f32 {
-    let (c, s) = (&tokens.colours, &tokens.sizes);
+/// The metronome's switch over the tempo at `rect`: a tap switches it, a
+/// hold opens how it clicks.
+fn click(ui: &Ui, rect: Rect, settings: &Settings, tokens: &Tokens, actions: &mut Vec<Action>) {
     let on = settings.metronome.on;
-    let ink = if on {
-        colour(c.led)
-    } else {
-        colour(c.milk_100).gamma_multiply(CLICK_OFF)
-    };
-    let galley = text(ui, &Text::Click.name().to_uppercase(), MID, ink);
-    let rect = Rect::from_min_size(
-        pos2(x, line.top()),
-        vec2(galley.size().x + 2.0 * CLICK_PAD, line.height()),
-    );
-    // The light is small; its hit area is a finger, around it.
-    let hit = Rect::from_center_size(
-        rect.center(),
-        rect.size().max(egui::Vec2::splat(s.touch_min)),
-    );
-    let r = ui.interact(hit, ui.make_persistent_id("click"), Sense::click());
+    let r = ui.interact(rect, ui.make_persistent_id("click"), Sense::click());
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, Text::Click.name()));
     let r = tip(r, Text::Click);
     match crate::view::press(ui, &r) {
@@ -457,21 +391,9 @@ fn click(
         }
         None => {}
     }
-    let painter = ui.painter();
-    let corner = CornerRadius::same(2);
-    if on {
-        painter.rect_stroke(rect, corner, Stroke::new(1.0, ink), StrokeKind::Inside);
-    }
-    let at = pos2(
-        rect.left() + CLICK_PAD,
-        rect.center().y - galley.size().y / 2.0,
-    );
-    painter.galley(at, galley, ink);
     if r.has_focus() {
-        let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
-        painter.rect_stroke(rect.expand(2.0), corner, ring, StrokeKind::Outside);
+        ring(ui, rect.shrink2(vec2(0.0, 10.0)), tokens);
     }
-    rect.right()
 }
 
 /// One line of the values' type.

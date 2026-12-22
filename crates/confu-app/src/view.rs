@@ -282,17 +282,21 @@ pub fn show(
                 } else {
                     let mixer = middle.views.area == Area::Mixer;
                     let asked = middle.views.mixer.asked(session);
+                    let display = screen::display(chassis.glass());
+                    let foot = crate::card::Foot {
+                        session,
+                        engine: glass.engine.as_ref(),
+                        notes: glass.notes,
+                        on: glass.settings.status,
+                        touched: (glass.touched).map(|t| t.target.says(session.project())),
+                    };
                     if let Some(target) = asked {
-                        let display = screen::display(chassis.glass());
                         screen::warn(ui, display, (target, session.project()), tokens);
                     } else {
-                        let place = (glass.engine, glass.settings, glass.touched);
+                        let place = (glass.engine.as_ref(), glass.settings);
                         let actions = &mut asks.actions;
                         screen::show(ui, chassis.glass(), session, place, tokens, actions);
-                        let foot = crate::card::rests(
-                            (glass.engine.is_some(), glass.notes, glass.settings.status),
-                            tokens,
-                        );
+                        crate::card::lines(ui, display, &foot, tokens);
                         let hit = |seq| now - saver.hit(seq);
                         let scene = crate::picture::Scene {
                             session,
@@ -306,7 +310,7 @@ pub fn show(
                             calm: still,
                             tokens,
                         };
-                        let body = screen::body(chassis.glass(), foot);
+                        let body = screen::body(chassis.glass());
                         crate::picture::show(ui, body, &scene, asks);
                     }
                     let held = middle.views.seq.held.filter(|_| !mixer);
@@ -314,9 +318,7 @@ pub fn show(
                     let wheel = screen::wheel(chassis.glass());
                     crate::sliders::show(ui, wheel, session, state, tokens, asks);
                     if asked.is_none() {
-                        let card = (glass.engine.as_ref(), glass.notes, glass.settings.status);
-                        let display = screen::display(chassis.glass());
-                        crate::card::show(ui, display, card, tokens, &mut asks.actions);
+                        crate::card::show(ui, display, &foot, tokens, &mut asks.actions);
                     }
                     saver.ripple(ui, now, still);
                 }

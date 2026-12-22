@@ -363,7 +363,7 @@ async function boot(page, url) {
   await page.until(`${HEARD} > ${SOUND}`, 'the song reaches the speakers');
   // The longer line under the device never moves it.
   await page.until(`/Load \\d/.test(document.getElementById('state').textContent)`, 'the status reads the load');
-  await page.until(`!!document.querySelector('#mirror [aria-label="Close the status"]')`, 'the status card shows on the screen');
+  await page.until(`!!document.querySelector('#mirror [aria-label="All the status"]')`, 'the status opens from the screen');
   const playing = await page.eval(FRAME);
   if (playing !== frame) throw new Error(`the device's frame moved from ${frame} to ${playing} when the song played`);
 }

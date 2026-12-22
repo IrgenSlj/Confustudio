@@ -45,12 +45,12 @@ strings! {
     Record: "Record", "Arm recording: Play then counts in one bar and records from the downbeat.";
     InstrumentKey: "Instrument controls", "The instrument panel: the sound the track plays.";
     Fx: "FX", "The effects rack: the pedals the sound goes through.";
-    Click: "Click", "A click on every beat while playing. The count-in always clicks. Hold it on the screen for its sound.";
+    Click: "Click", "A click on every beat while playing. The count-in always clicks. Tap the tempo on the screen to switch it, hold it for its sound.";
     Count: "Count";
     Rec: "Rec";
     Armed: "Armed";
     Position: "Transport position";
-    BpmIs: "{} BPM";
+    Bpm: "BPM";
     // The screen's picture.
     StepsOn: "{} steps";
     BarOf: "Bar {}";
@@ -81,6 +81,8 @@ strings! {
     Playback: "Playback";
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";
+    BarNow: "bar {}";
+    StoppedAt: "Stopped · {}";
     // The performance strip: the stick, by what it moves, the knobs and the keys.
     Performance: "Performance";
     StickTrack: "Expression", "Push it and the track's sound follows; it springs back. Tap its middle to choose what each way moves.";
@@ -297,10 +299,10 @@ strings! {
     PerformanceFx: "Performance FX";
 
     // The settings sheet.
-    StatusOnScreen: "Status on screen", "Show a card on the screen with the engine's load, its dropouts and what the browser says. Its cross hides it. [More](#settings)";
+    StatusOnScreen: "Status on screen", "Show the engine's load on the screen, and open its dropouts and what the browser says with a tap on the screen's foot. [More](#settings)";
     CloseStatus: "Close the status";
     StatusLines: "Status lines";
-    AllStatus: "All the status", "Grow the card to every status line, or back to two.";
+    AllStatus: "All the status", "What plays, and with a tap everything the engine and the browser say.";
     ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
     PreFader: "Meters before the fader", "The mixer's lights show each channel's level before its fader. [More](#settings)";
     LivePlaying: "Live playing", "Switch off the pedals that add a delay, so a press sounds at once. [More](#settings)";

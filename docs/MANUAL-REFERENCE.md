@@ -371,19 +371,20 @@ this manual.
 
 <!-- more -->
 
-- **Metronome**: a small CLICK light on the screen shows whether it is on;
-  tap it or press Shift K to switch it, and hold it to open these settings.
+- **Metronome**: the tempo on the screen lights its BPM while the click is
+  on; tap it or press Shift K to switch it, and hold it to open these
+  settings.
   Set its level, one of four sounds, an accent on each downbeat, and up to
   four clicks a beat. The count-in before a recording is one bar, two or
   none, and the music starts exactly on the next downbeat. The click plays
   beside the music and is never recorded or exported.
-- **Status**: a card at the foot of the screen says where the song is
-  and how hard the sound engine works: its load, the share of each audio
-  block's time it needs, turns amber past 90%, where the engine plays
-  fewer voices to keep the sound whole. It also counts dropouts and names
-  your MIDI devices. Its cross hides it; bring it back here with **Status
-  on screen**. A message about the audio, such as an engine that
-  stopped, shows even with it hidden. Settings stay with this browser,
+- **Status**: the line at the foot of the screen says which pattern and
+  bar play. Tap it to open the whole status: how hard the sound engine
+  works, any dropouts and your MIDI devices. The load is the share of each
+  audio block's time the engine needs; it turns amber past 90%, where the
+  engine plays fewer voices to keep the sound whole. The cross closes it.
+  **Status on screen** switches it off; a message about the audio, such as
+  an engine that stopped, still shows. Settings stay with this browser,
   apart from every song.
 - **Stats**: hold the gear for half a second to see how GB-1 keeps up:
   the engine's load over the last few seconds, how smoothly the screen

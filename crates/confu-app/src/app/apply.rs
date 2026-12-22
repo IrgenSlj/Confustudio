@@ -261,11 +261,6 @@ impl App {
             Action::Home => self.home(now_ms),
             Action::Dismiss => {
                 self.notes.dismiss();
-                let off = Settings {
-                    status: false,
-                    ..self.settings.clone()
-                };
-                self.set(off);
                 true
             }
             Action::Full => {

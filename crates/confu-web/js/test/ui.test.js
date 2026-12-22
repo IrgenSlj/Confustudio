@@ -615,7 +615,7 @@ test('pattern.D6: the page mirrors the controls in the order Tab walks them, and
   assert.equal(named(root, 'Transport position: 1.1').tabIndex, -1, 'a readout is read, not walked');
   const tabs = named(root, 'Slider banks');
   assert.equal(tabs.getAttribute('role'), 'tablist');
-  assert.deepEqual(tabs.children.map((el) => el.getAttribute('aria-selected')), ['true', 'false']);
+  assert.deepEqual(tabs.children.map((el) => el.getAttribute('aria-selected')), ['false', 'true', 'false']);
   const changes = doc.changes;
   ui.frame(32);
   ui.frame(300);

@@ -1,18 +1,21 @@
-//! The status card at the display's foot: what the page says about the
-//! engine and itself, a line a slot, with a cross that hides it. It is as
-//! tall as the cross, two lines, and a finger or the wheel scrolls the
-//! rest through it; while there are more, a key beside the cross grows it
-//! to every line, as far as the display's top, and back. While it is
-//! switched off, only what the page told, such as an engine that stopped,
-//! still shows.
+//! The two lines at the display's foot, and the status card they open. The
+//! upper line says what a finger turns, else what the picture's gestures
+//! are; the lower what plays, or what the page told. A tap on them opens
+//! the card: every line the page says about the engine and itself, as far
+//! as the display's top, a finger or the wheel scrolling the rest through
+//! it, with a cross that closes it and lets go of what was told. With the
+//! status off, only what the page told opens it.
 
-use confu_engine::status::Status;
+use confu_engine::status::{self, Status};
 use confu_engine::{Step, load};
+use confu_session::Session;
+use confu_song::{PatternId, Project, Sequence, slot_of};
+use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit;
-use egui::{Align2, FontFamily, FontId, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{FontFamily, FontId, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
 use crate::pull;
@@ -20,19 +23,26 @@ use crate::view::tip;
 use crate::wheel;
 use crate::wire::note;
 
-/// The card stands this far in from the display's edges.
+/// The card stands this far under the display's top and over the glass's
+/// foot.
 const INSET: f32 = 8.0;
 /// Its text stands this far in from its own edges.
 const PAD: f32 = 6.0;
 /// A line's height, as a share of the font's size.
 const LEADING: f32 = 1.4;
-/// The ink's opacity while the load is easy, and the card's.
+/// The ink's opacity while the load is easy.
 const INK: f32 = 0.8;
-const GROUND: f32 = 0.92;
-/// The lines in view at once, and the close key's cross beside them, in
+/// The least lines the card shows, the close key's cross beside them, in
 /// lines across; and its stroke.
 const SHOWN: f32 = 2.0;
 const CROSS_STROKE: f32 = 2.0;
+/// The glass goes on this far under the display.
+const EDGE: f32 = 12.0;
+/// The foot's two lines: their middles over the glass's foot, their type,
+/// and how dim the lower.
+const LINES: [f32; 2] = [36.0, 21.0];
+const TYPE: f32 = 13.0;
+const DIM: f32 = 0.75;
 
 /// The page's lines, by slot ([`note`]).
 #[derive(Clone, Debug, Default)]
@@ -62,26 +72,142 @@ impl Notes {
     }
 }
 
-/// How much of the display's foot the card takes at rest: none while it
-/// does not show.
-pub fn rests((engine, notes, on): (bool, &Notes, bool), tokens: &Tokens) -> f32 {
-    let told = !notes.told().is_empty();
-    if !told && !(on && (engine || notes.0.iter().any(|l| !l.is_empty()))) {
-        return 0.0;
-    }
-    let line = tokens.styles.value_11.size * LEADING;
-    INSET + PAD * 2.0 + line * SHOWN
+/// What the foot's lines and the card read.
+pub struct Foot<'a> {
+    /// The song and where it plays.
+    pub session: &'a Session,
+    /// The engine's fresh status.
+    pub engine: Option<&'a Status>,
+    /// The page's lines.
+    pub notes: &'a Notes,
+    /// Whether the settings show the status.
+    pub on: bool,
+    /// What a finger turns, and its value.
+    pub touched: Option<String>,
 }
 
-/// Draws the card on `display`: `engine` is the engine's fresh status,
-/// `on` whether the settings show the card.
-pub fn show(
-    ui: &Ui,
-    display: Rect,
-    (engine, notes, on): (Option<&Status>, &Notes, bool),
-    tokens: &Tokens,
-    actions: &mut Vec<Action>,
-) {
+impl Foot<'_> {
+    /// Whether there is a card to open.
+    fn opens(&self) -> bool {
+        let said = self.engine.is_some() || self.notes.0.iter().any(|l| !l.is_empty());
+        !self.notes.told().is_empty() || (self.on && said)
+    }
+}
+
+/// Where the card keeps whether it is open.
+fn open_id(ui: &Ui) -> egui::Id {
+    ui.make_persistent_id("status open")
+}
+
+/// Draws the two lines under the picture.
+pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens) {
+    let c = &tokens.colours;
+    let font = FontId::new(TYPE, FontFamily::Monospace);
+    let [upper, lower] = LINES.map(|up| pos2(display.left(), display.bottom() + EDGE - up));
+    let line = |at: egui::Pos2, words: &str, ink| {
+        let galley = paint::fitted(
+            ui.painter(),
+            words.to_owned(),
+            (font.clone(), ink),
+            display.width(),
+        );
+        let rect = Rect::from_min_size(at - vec2(0.0, galley.size().y / 2.0), galley.size());
+        ui.painter().galley(rect.min, galley, ink);
+        rect
+    };
+    let hear = |rect, salt: &str, name: &str, value: Option<String>| {
+        let r = ui.interact(rect, ui.make_persistent_id(salt), Sense::hover());
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.set_role(accesskit::Role::Label);
+            node.set_label(name);
+            if let Some(value) = value {
+                node.set_value(value);
+            }
+        });
+    };
+    if let Some(words) = &foot.touched {
+        let rect = line(upper, words, colour(c.screen_ink));
+        hear(rect, "touched", words, None);
+    }
+    let plays = foot.engine.and_then(|engine| playing(foot.session, engine));
+    let grey = colour(c.grey_400).gamma_multiply(DIM);
+    if !foot.notes.told().is_empty() {
+        line(lower, foot.notes.told(), colour(c.screen_ink));
+    } else if let Some((shown, heard)) = plays {
+        let rect = line(lower, &shown, grey);
+        hear(rect, "playback", Text::Playback.name(), Some(heard));
+    } else {
+        let name = foot.session.project().pattern(foot.session.cue().pattern);
+        let name = name.map_or("", |p| p.name.as_str());
+        line(lower, &Text::StoppedAt.with(name), grey);
+    }
+    if foot.opens() {
+        let reach = tokens.sizes.touch_min;
+        let hit = Rect::from_x_y_ranges(
+            display.x_range(),
+            display.bottom() + EDGE - reach..=display.bottom() + EDGE,
+        );
+        let id = open_id(ui);
+        let r = ui.interact(hit, id.with("key"), Sense::click());
+        let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let label = Text::AllStatus.name();
+        r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, label));
+        if r.has_focus() {
+            let ring = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
+            ui.painter()
+                .rect_stroke(hit.shrink(4.0), 2.0, ring, egui::StrokeKind::Inside);
+        }
+        let r = tip(r, Text::AllStatus);
+        if r.clicked() {
+            ui.data_mut(|d| d.insert_temp(id, true));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// While the engine plays, the pattern the selected track plays and its
+/// bar, and the one cued while the track has not switched to it yet: as
+/// shown, and as a screen reader hears it.
+fn playing(session: &Session, engine: &Status) -> Option<(String, String)> {
+    let project: &Project = session.project();
+    let seq = session.selection().track()?;
+    let head = (engine.flags & status::PLAYING != 0)
+        .then(|| slot_of(project, seq))
+        .flatten()
+        .and_then(|slot| engine.playheads.of(u16::try_from(slot).ok()?))?;
+    let name = |id: PatternId| project.pattern(id).map(|p| p.name.as_str());
+    let plays = PatternId(u32::from(head.pattern));
+    let words = Text::PlayingIs.with(name(plays)?);
+    let (mut shown, mut heard) = (vec![words.clone()], vec![words]);
+    let pages = session.selection().pages(project);
+    let length = project
+        .sequence(seq, plays)
+        .map_or(Sequence::default().length, |s| s.length) as usize;
+    let bars = length.div_ceil(pages.bar());
+    if bars > 1 {
+        let bar = usize::from(head.step) / pages.bar() + 1;
+        shown.push(Text::BarNow.with(format!("{bar} of {bars}")));
+    }
+    let cued = session.cue().pattern;
+    if let Some(queued) = (cued != plays).then(|| name(cued)).flatten() {
+        let words = Text::QueuedIs.with(queued);
+        shown.push(words.clone());
+        heard.push(words);
+    }
+    Some((shown.join(" · "), heard.join(", ")))
+}
+
+/// Draws the card on `display` and over the foot's lines, while it is open.
+pub fn show(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens, actions: &mut Vec<Action>) {
+    let (engine, notes, on) = (foot.engine, foot.notes, foot.on);
+    let open = open_id(ui);
+    if !ui.data(|d| d.get_temp::<bool>(open)).unwrap_or(false) {
+        return;
+    }
+    if !foot.opens() {
+        ui.data_mut(|d| d.remove::<bool>(open));
+        return;
+    }
     let c = &tokens.colours;
     let percent = engine.map(|s| (s.steady * 100.0).round().clamp(0.0, 999.0));
     let mut lines: Vec<String> = if on {
@@ -108,16 +234,27 @@ pub fn show(
     let ink = colour(c.screen_ink).gamma_multiply(INK);
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
     let line = font.size * LEADING;
-    let grown_id = ui.make_persistent_id("status grown");
-    let grown = ui.data(|d| d.get_temp::<bool>(grown_id)).unwrap_or(false);
-    let rows = if grown { lines.len() as f32 } else { 0.0 }.max(SHOWN);
-    let height = (PAD * 2.0 + line * rows).min(display.height() - 2.0 * INSET);
-    let card = Rect::from_min_max(
-        pos2(display.left() + INSET, display.bottom() - INSET - height),
-        display.right_bottom() - vec2(INSET, INSET),
-    );
+    // Its words start where the foot's lines do, which it covers.
+    let foot = display.bottom() + EDGE - INSET;
+    let room = Rect::from_x_y_ranges(display.x_range().expand(PAD), display.top() + INSET..=foot);
+    let across = room.width() - SHOWN * line - 3.0 * PAD;
+    let said: Vec<_> = (lines.iter().enumerate())
+        .map(|(i, said)| {
+            let state = i == 0 && on;
+            let ink = if state && strained {
+                colour(c.orange_led)
+            } else {
+                ink
+            };
+            ui.painter().layout(said.clone(), font.clone(), ink, across)
+        })
+        .collect();
+    let gap = line - font.size;
+    let tall: f32 = said.iter().map(|g| g.size().y + gap).sum::<f32>() - gap;
+    let height = (PAD * 2.0 + tall.max(SHOWN * line)).min(room.height());
+    let card = room.with_min_y(room.bottom() - height);
     let painter = ui.painter_at(card);
-    painter.rect_filled(card, 4.0, colour(c.screen).gamma_multiply(GROUND));
+    painter.rect_filled(card, 4.0, colour(c.screen));
     painter.rect_stroke(
         card,
         4.0,
@@ -128,42 +265,15 @@ pub fn show(
         pos2(card.right() - SHOWN * line - PAD, card.top() + PAD),
         vec2(SHOWN * line, SHOWN * line),
     );
-    // The grow key stands left of the cross while there is more to show.
-    let grow = (grown || lines.len() as f32 > SHOWN)
-        .then(|| cross.translate(vec2(-cross.width() - PAD, 0.0)));
-    let keys = grow.unwrap_or(cross).left();
-    let view = card.with_max_x(keys).shrink(PAD / 2.0);
-    let reach = (PAD * 2.0 + line * lines.len() as f32 - card.height()).max(0.0);
+    let view = card.with_max_x(cross.left()).shrink(PAD / 2.0);
+    let reach = (PAD * 2.0 + tall - card.height()).max(0.0);
     let scroll = scroll(ui, view, reach, &lines.join("\n"));
     let text = painter.with_clip_rect(view);
-    for (i, said) in lines.iter().enumerate() {
-        let state = i == 0 && on;
-        let ink = if state && strained {
-            colour(c.orange_led)
-        } else {
-            ink
-        };
-        let at = pos2(
-            card.left() + PAD,
-            card.top() + PAD + line * i as f32 + line / 2.0 - scroll,
-        );
-        text.text(at, Align2::LEFT_CENTER, said, font.clone(), ink);
-    }
-    let first = Rect::from_min_size(card.min, vec2(keys - card.left(), PAD + line))
-        .translate(vec2(0.0, -scroll));
-    // The figure's tip and meter stand on its line while it is in view.
-    if let Some(percent) = percent.filter(|_| on && view.contains(first.center())) {
-        let r = ui.interact(first, ui.make_persistent_id("cpu"), Sense::hover());
-        let value = format!("{percent:.0}%");
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_role(accesskit::Role::Meter);
-            node.set_label(Text::Cpu.name());
-            node.set_min_numeric_value(0.0);
-            node.set_max_numeric_value(100.0);
-            node.set_numeric_value(f64::from(percent));
-            node.set_value(value);
-        });
-        tip(r, Text::Cpu);
+    let mut y = card.top() + PAD - scroll;
+    for galley in said {
+        let down = galley.size().y + gap;
+        text.galley(pos2(card.left() + PAD, y), galley, ink);
+        y += down;
     }
     let stroke = |r: &egui::Response| {
         let ink = if r.hovered() {
@@ -173,26 +283,6 @@ pub fn show(
         };
         Stroke::new(CROSS_STROKE, ink)
     };
-    if let Some(grow) = grow {
-        let hit = grow.expand(PAD / 2.0).intersect(card);
-        let r = ui.interact(hit, grown_id.with("key"), Sense::click());
-        let label = Text::AllStatus.name();
-        r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, grown, label));
-        // A chevron that points the way the card will go.
-        let arm = grow.shrink(grow.width() * 0.28);
-        let (point, ends) = if grown {
-            (arm.center_bottom(), arm.top())
-        } else {
-            (arm.center_top(), arm.bottom())
-        };
-        let ends = [pos2(arm.left(), ends), pos2(arm.right(), ends)];
-        painter.line(vec![ends[0], point, ends[1]], stroke(&r));
-        tip(r.clone(), Text::AllStatus);
-        if r.clicked() {
-            ui.data_mut(|d| d.insert_temp(grown_id, !grown));
-            ui.ctx().request_repaint();
-        }
-    }
     let hit = cross.expand(PAD).intersect(card);
     let r = ui.interact(hit, ui.make_persistent_id("close status"), Sense::click());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::CloseStatus.name()));
@@ -200,6 +290,7 @@ pub fn show(
     painter.line_segment([arm.left_top(), arm.right_bottom()], stroke(&r));
     painter.line_segment([arm.left_bottom(), arm.right_top()], stroke(&r));
     if r.clicked() {
+        ui.data_mut(|d| d.remove::<bool>(open));
         actions.push(Action::Dismiss);
     }
 }

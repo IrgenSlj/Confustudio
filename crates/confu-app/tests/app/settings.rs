@@ -72,94 +72,67 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     assert!(next.kept.is_empty(), "nothing changed to keep");
 }
 
-/// The page's lines show in a card at the screen's foot, whose cross
-/// switches it off and keeps that. What the page told shows even then,
-/// until the cross lets it go.
+/// A tap on the screen's foot opens a card with the page's lines, and its
+/// cross closes it. With the status off nothing opens it but what the page
+/// told, until the cross lets that go.
 #[test]
-fn settings_status_card_closes_and_what_was_told_still_shows() {
+fn settings_status_card_opens_from_the_foot_and_closes() {
     let mut d = Driver::new();
+    let key = Text::AllStatus.name();
     let card = |d: &mut Driver| {
         d.frame(Vec::new());
         d.shows(Text::CloseStatus.name())
     };
-    assert!(!card(&mut d), "nothing said, no card");
+    d.frame(Vec::new());
+    assert!(!d.shows(key), "nothing said, nothing to open");
     d.app.note(u32::from(note::MIDI), "MIDI: Keys.".to_owned());
+    assert!(!card(&mut d), "closed at rest");
+    d.tap(key);
     assert!(card(&mut d));
     d.tap(Text::CloseStatus.name());
     assert!(!card(&mut d), "the cross closes it");
-    assert_eq!(
-        d.kept,
-        [r#"{"version":2,"status":false,"metronome":{"on":false}}"#]
-    );
-    d.app
-        .note(u32::from(note::STATE), "Playing at 1.1.".to_owned());
-    assert!(!card(&mut d), "the status stays off");
+    assert!(d.kept.is_empty() && d.shows(key), "the status stays on");
+
+    d.app.settings(r#"{"version":2,"status":false}"#);
+    d.frame(Vec::new());
+    assert!(!d.shows(key), "off, there is nothing to open");
     d.app
         .note(u32::from(note::TOLD), "The audio stopped.".to_owned());
-    assert!(card(&mut d), "what the page tells still shows");
+    d.frame(Vec::new());
+    d.tap(key);
+    assert!(card(&mut d), "what the page tells still opens");
+    let said = d.node(Text::StatusLines.name()).value().unwrap_or_default();
+    assert_eq!(said, "The audio stopped.", "and alone");
     d.tap(Text::CloseStatus.name());
-    assert!(!card(&mut d), "until the cross lets it go");
+    assert!(!card(&mut d) && !d.shows(key), "the cross lets it go");
 }
 
-/// The card stays as tall as its cross, two lines, however many lines
-/// the page says; the wheel scrolls the rest through it, taking the CPU
-/// figure's line out of view, and a drag brings it back.
+/// The card is as tall as what the page says, two lines at least, and a
+/// screen reader reads every line.
 #[test]
-fn settings_status_card_shows_two_lines_and_scrolls_the_rest() {
+fn settings_status_card_grows_to_every_line() {
     let mut d = Driver::new();
     let tall = |d: &mut Driver| {
         d.frame(Vec::new());
         let b = d.node(Text::StatusLines.name()).bounds().expect("bounds");
         b.y1 - b.y0
     };
-    let status = Status {
-        load: 0.3,
-        ..Status::default()
-    };
-    d.app.status(status, d.time * 1000.0);
     d.app.note(u32::from(note::MIDI), "MIDI: Keys.".to_owned());
+    d.frame(Vec::new());
+    d.tap(Text::AllStatus.name());
     let two = tall(&mut d);
     for (slot, said) in [
+        (note::STATE, "Stopped at 1.1."),
         (note::PRESS, "Press to sound: 19 ms."),
         (note::ENGINE, "Engine: 48 kHz."),
         (note::HOST, "Host: ready."),
     ] {
         d.app.note(u32::from(slot), said.to_owned());
     }
-    assert_eq!(tall(&mut d), two, "five lines, still two tall");
+    let five = tall(&mut d);
+    assert!(five > two * 2.0, "{five} against {two}");
     let read = d.node(Text::StatusLines.name()).value().unwrap_or_default();
-    assert!(
-        read.contains("Host: ready."),
-        "a screen reader reads every line"
-    );
-    assert!(d.shows(Text::Cpu.name()));
-
-    let close = d.node(Text::CloseStatus.name()).bounds().expect("bounds");
-    let at = pos2(close.x0 as f32 - 80.0, ((close.y0 + close.y1) / 2.0) as f32) * d.scale();
-    d.wheel(at, vec2(0.0, -1000.0));
-    d.frame(Vec::new());
-    assert!(
-        !d.shows(Text::Cpu.name()),
-        "the wheel scrolls its line away"
-    );
-    d.down(at);
-    for k in 1..=8 {
-        d.moved(at + vec2(0.0, 1000.0 * k as f32 / 8.0));
-    }
-    d.up(at + vec2(0.0, 1000.0));
-    d.frame(Vec::new());
-    assert!(d.shows(Text::Cpu.name()), "a drag down brings it back");
-
-    assert!(!d.on(Text::AllStatus.name()));
-    d.tap(Text::AllStatus.name());
-    assert!(d.on(Text::AllStatus.name()));
-    let grown = tall(&mut d);
-    assert!(
-        grown > two * 2.0,
-        "grown to all five lines: {grown} against {two}"
-    );
-    d.tap(Text::AllStatus.name());
-    assert_eq!(tall(&mut d), two, "and back to two");
+    assert!(read.contains("MIDI: Keys.") && read.contains("Host: ready."));
 }
 
 /// Settings switches a screen reader's touch through the web mirror, and
