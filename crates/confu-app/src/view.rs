@@ -200,7 +200,7 @@ pub struct Glass<'a> {
     /// motion is reduced.
     pub saver: (&'a mut Saver, f64, bool),
     /// What the last finger down on a control moves.
-    pub touched: Option<&'a crate::control::Target>,
+    pub touched: Option<&'a crate::control::Control>,
 }
 
 /// What the dot display says this frame, and its grille's textures.
@@ -310,7 +310,7 @@ pub fn show(
                         crate::picture::show(ui, body, &scene, asks);
                     }
                     let held = middle.views.seq.held.filter(|_| !mixer);
-                    let state = (middle.views.wheel, mixer, held);
+                    let state = (middle.views.wheel, mixer, held, glass.touched);
                     let wheel = screen::wheel(chassis.glass());
                     crate::sliders::show(ui, wheel, session, state, tokens, asks);
                     if asked.is_none() {

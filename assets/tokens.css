@@ -102,6 +102,9 @@
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
+  --band-low: var(--pal-oxide-red);
+  --band-mid: var(--pal-confu-orange);
+  --band-high: var(--pal-amber-led);
   --screen-key-on: var(--pal-linen);
   --screen-key-on-ink: var(--pal-ink);
   --screen-key-rec: var(--pal-red);
@@ -301,6 +304,9 @@
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
+  --band-low: var(--pal-oxide-red);
+  --band-mid: var(--pal-confu-orange);
+  --band-high: var(--pal-amber-led);
   --screen-key-on: var(--pal-linen);
   --screen-key-on-ink: var(--pal-ink);
   --screen-key-rec: var(--pal-red);

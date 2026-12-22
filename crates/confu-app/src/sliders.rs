@@ -1,64 +1,70 @@
-//! The screen's slider wheel, right of the display, as the first version
-//! laid it: four sliders of the selected track's sound over a carousel of
+//! The screen's slider wheel, right of the display: the selected track's
+//! sound in three columns of sliders and digital knobs, over a carousel of
 //! their banks. A finger slides a slider up or down from where it stands,
-//! never jumping to the touch; a sideways drag on one turns to the next
-//! bank (left) or the one before (right) and leaves the sound alone. The
-//! carousel shows three banks, the current one centred and lit, LED
-//! arrows either side: a tap on a bank, an arrow or a sideways wheel
-//! turns it. The wheel wraps.
+//! never jumping to the touch, and turns a knob the same way; a sideways
+//! drag on one turns to the next bank (left) or the one before (right) and
+//! leaves the sound alone, or brings the next send where a channel has
+//! more than two. The carousel shows three banks, the current one centred
+//! and solid, a chevron either side: a tap on a bank, a chevron or a
+//! sideways wheel turns it. The wheel wraps.
 
 use confu_session::Session;
 use confu_song::BlockId;
 use confu_surface::Policy;
-use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Colours, Rgba, Tokens};
 use egui::accesskit::{self, Role};
-use egui::epaint::StrokeKind;
+use egui::epaint::CornerRadius;
 use egui::{
-    Align2, Color32, FontFamily, FontId, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder,
-    WidgetInfo, pos2, vec2,
+    Color32, FontFamily, FontId, Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use crate::app::Action;
-use crate::banks::{self, Bank, BankId};
+use crate::banks::{self, Bank, BankId, Shape};
 use crate::control::{Control, Held, Param, Sideways, Target};
 use crate::pull;
 use crate::seq::light;
 use crate::view::{Asks, pressed, steer};
 
-/// The carousel's height, a finger's reach, and the gap above its line.
+mod draw;
+
+/// The columns: how wide each is and the gap between; the rule left of
+/// them stands this far off.
+const COLUMN: f32 = 74.0;
+const COLUMN_GAP: f32 = 12.0;
+const PAD: f32 = 7.5;
+const RIM: f32 = 0.14;
+/// Down a column, from the glass's top: the middle of a name, a well's
+/// top, the foot of a tall slider's and of a short one's, and their
+/// values' middles.
+const NAME: f32 = 26.0;
+const WELL: f32 = 42.0;
+const TALL: f32 = 298.0;
+const SHORT: f32 = 173.0;
+const TALL_VALUE: f32 = 314.0;
+const SHORT_VALUE: f32 = 189.0;
+/// A knob's name at a column's middle and at its foot; from its name to
+/// the knob's middle and on to its value.
+const MIDDLE: f32 = 122.0;
+const FOOT: f32 = 218.0;
+const TO_KNOB: f32 = 48.0;
+/// Points of drag that turn a knob from end to end.
+const TURN: f32 = 200.0;
+/// The carousel's middle, a finger's reach round it, a tab's face and the
+/// gap between two; the chevrons' middles, this far in from its ends.
+const RAIL: f32 = 353.0;
 const WHEEL: f32 = 48.0;
-const WHEEL_GAP: f32 = 4.0;
+const TAB: [f32; 2] = [67.0, 28.0];
+const TAB_GAP: f32 = 4.5;
+const TAB_TYPE: f32 = 10.5;
+const TAB_SIDE: f32 = 2.0;
+const ARROW: f32 = 6.0;
+/// How far past the rule the left one's reach goes.
+const ARROW_OUT: f32 = 2.0;
 /// Of a bank's width, how far a drag along the rail goes to turn it.
 const STRIDE: f32 = 0.65;
-/// An LED arrow's reach across, and the gaps about the rail.
-const ARROW: f32 = 48.0;
-const GAP: f32 = 4.0;
-/// A bank's tab: its height, its corners, its type, the current one's.
-const TAB: f32 = 36.0;
-const TAB_ROUND: f32 = 5.0;
-const TAB_TYPE: f32 = 11.0;
-const TAB_TYPE_ON: f32 = 12.0;
-/// Between sliders, a surface's side margins, corners and least height.
-const SLIDER_GAP: f32 = 5.0;
-const MARGIN: f32 = 3.0;
-const ROUND: f32 = 6.0;
-const SURFACE: f32 = 44.0;
-/// The label's and the value's type, and the gap to the surface.
-const TYPE: f32 = 13.0;
-const TYPE_GAP: f32 = 4.0;
-/// The track's segments: lit, then dark, from the bottom; inset this far.
-const LIT: f32 = 7.0;
-const DARK: f32 = 3.0;
-const INSET: f32 = 4.0;
-/// The fill's strength, and the unlit segments'.
-const FILL: f32 = 0.72;
-const UNLIT: f32 = 0.106;
-/// The surface's rim and the line over the carousel.
-const RIM: f32 = 0.14;
-const RULE: f32 = 0.11;
 /// The sliders fade as a swipe carries them, to this at most.
 const FADE_FLOOR: f32 = 0.35;
 const FADE_OVER: f32 = 240.0;
@@ -79,13 +85,17 @@ pub struct Wheel {
     pub focus: bool,
 }
 
+/// How far the wheel reaches in from the glass's right edge.
+pub const WIDE: f32 = 16.0 + 3.0 * COLUMN + 2.0 * COLUMN_GAP + PAD;
+
 /// Draws the wheel over `rect` for the selected track; `mixer` while the
 /// mixer shows. While a step is `held`, the instrument's sliders lock it.
+/// What a finger turns, `touched`, stands out.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     session: &Session,
-    (wheel, mixer, held): (Wheel, bool, Option<usize>),
+    (wheel, mixer, held, touched): (Wheel, bool, Option<usize>, Option<&Control>),
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
@@ -99,35 +109,61 @@ pub fn show(
     let Some(bank) = all.get(banks::place(&all, wheel.bank)) else {
         return;
     };
-    let led = colour(light(track, &tokens.colours)[1]);
+    let led = light(track, &tokens.colours)[1];
     let c = &tokens.colours;
+    let edge = 12.0;
     ui.painter().vline(
         rect.left(),
-        rect.y_range(),
+        rect.top() + edge..=rect.bottom() - edge,
         Stroke::new(1.0, colour(c.milk_100).gamma_multiply(RIM)),
     );
     let inner = rect.with_min_x(rect.left() + PAD);
-    let carousel = Rect::from_min_max(pos2(inner.left(), inner.bottom() - WHEEL), inner.max);
     let label = Text::ScreenSliders.with(bank.name.name());
     let mut group = node(ui, inner, "screen sliders", (Role::Group, &label));
     // A sideways wheel anywhere here turns the bank; over the rail, any.
     let turned = crate::wheel::banks(&group, (group.scope_id(), inner), false);
-    turn(&all, wheel.bank, turned, asks);
-    let well = inner.with_max_y(carousel.top() - WHEEL_GAP);
-    sliders(
-        &mut group,
-        well,
-        (project, bank, wheel.swipe),
-        held.map(|h| (h, track.target)),
-        led,
-        tokens,
-        asks,
+    if turned != 0 {
+        let to = banks::pushed(&all, wheel.bank, turned);
+        asks.actions.extend(to.map(Action::Bank));
+    }
+    let middle = rect.top() + RAIL;
+    let carousel = Rect::from_x_y_ranges(
+        inner.x_range(),
+        middle - WHEEL / 2.0..=(middle + WHEEL / 2.0).min(rect.bottom()),
     );
+    let well = inner.with_max_y(carousel.top());
+    // The pan stays where it is while the sends beside it go by.
+    let on = banks::pushed(&all, wheel.bank, if wheel.swipe < 0.0 { 1 } else { -1 });
+    let on = on.map(|to| banks::place(&all, to));
+    let rests = on.is_some_and(|to| {
+        bank.name == Text::BankSends
+            && to != banks::place(&all, wheel.bank)
+            && all[to].name == bank.name
+    });
+    let on = Columns {
+        project,
+        bank,
+        swipe: wheel.swipe,
+        rests,
+        held: held.map(|h| (h, track.target)),
+        touched,
+    };
+    sliders(&mut group, well, &on, led, tokens, asks);
     rail(&mut group, carousel, (&all, wheel), led, tokens, asks);
 }
 
-/// Between the display and the wheel.
-const PAD: f32 = 12.0;
+/// What the columns show.
+struct Columns<'a> {
+    project: &'a confu_song::Project,
+    bank: &'a Bank,
+    /// How far a sideways drag carries them, and whether the last rests.
+    swipe: f32,
+    rests: bool,
+    /// The step held and the instrument whose params it locks.
+    held: Option<(Held, BlockId)>,
+    /// What a finger turns.
+    touched: Option<&'a Control>,
+}
 
 /// Asks for the bank `by` turns past `at`.
 fn turn(all: &[Bank], at: BankId, by: i32, asks: &mut Asks) {
@@ -138,28 +174,42 @@ fn turn(all: &[Bank], at: BankId, by: i32, asks: &mut Asks) {
     }
 }
 
-/// The bank's four sliders across `well`, carried `swipe` points by a
-/// sideways drag; while a step is `held`, the instrument's lock it.
-fn sliders(
-    ui: &mut Ui,
-    well: Rect,
-    (project, bank, swipe): (&confu_song::Project, &Bank, f32),
-    held: Option<(Held, BlockId)>,
-    led: Color32,
-    tokens: &Tokens,
-    asks: &mut Asks,
-) {
-    let n = banks::SLIDERS as f32;
-    let width = (well.width() - SLIDER_GAP * (n - 1.0)) / n;
-    let fade = (1.0 - swipe.abs() / FADE_OVER).max(FADE_FLOOR);
-    let ink = if swipe == 0.0 {
-        led
-    } else {
-        led.gamma_multiply(fade)
+/// Where a setting's parts stand in its column: the middles of its name
+/// and its value, and the well or knob between.
+fn parts(column: Rect, shape: Shape) -> (Pos2, Rect, Pos2) {
+    let at = |y: f32| pos2(column.center().x, column.top() + y);
+    let well =
+        |to: f32| Rect::from_x_y_ranges(column.x_range(), column.top() + WELL..=column.top() + to);
+    let knob = |name: f32| {
+        let round = Rect::from_center_size(at(name + TO_KNOB), Vec2::splat(draw::KNOB));
+        (at(name), round, at(name + 2.0 * TO_KNOB))
     };
-    let font = FontId::new(TYPE, FontFamily::Monospace);
+    match shape {
+        Shape::Tall => (at(NAME), well(TALL), at(TALL_VALUE)),
+        Shape::Short => (at(NAME), well(SHORT), at(SHORT_VALUE)),
+        Shape::KnobTop => knob(NAME),
+        Shape::KnobMiddle => knob(MIDDLE),
+        Shape::KnobFoot => knob(FOOT),
+    }
+}
+
+/// The colour of `bank`'s `i`th setting: an EQ band's own, else `led`.
+fn hue(bank: &Bank, i: usize, led: Rgba, c: &Colours) -> Rgba {
+    match (bank.name, i) {
+        (Text::BankEqGain, 0) => c.band_low,
+        (Text::BankEqGain, 1) => c.band_mid,
+        (Text::BankEqGain, 2) => c.band_high,
+        _ => led,
+    }
+}
+
+/// The bank's settings in their columns across `area`, carried by a
+/// sideways drag; while a step is held, the instrument's lock it.
+fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens, asks: &mut Asks) {
+    let (project, bank) = (on.project, on.bank);
+    let faded = (1.0 - on.swipe.abs() / FADE_OVER).max(FADE_FLOOR);
     for (i, slider) in bank.sliders.iter().enumerate() {
-        let lock = held.filter(|&(_, instrument)| {
+        let lock = on.held.filter(|&(_, instrument)| {
             (slider.target.param()).is_some_and(|p| p.block == instrument)
         });
         let param = match (slider.target, lock) {
@@ -175,34 +225,26 @@ fn sliders(
             Some(_) => Text::StepLockOf.with(&slider.name),
             None => slider.name.clone(),
         };
-        let x = well.left() + i as f32 * (width + SLIDER_GAP) + swipe;
-        let column = Rect::from_min_size(pos2(x, well.top()), vec2(width, well.height()));
-        let painter = ui.painter_at(well);
-        painter.text(
-            column.center_top(),
-            Align2::CENTER_TOP,
-            label,
-            font.clone(),
-            ink,
-        );
+        let (column, shape) = bank.place(i);
+        let stays = on.rests && i + 1 == bank.sliders.len();
+        let (swipe, fade) = if stays { (0.0, 1.0) } else { (on.swipe, faded) };
+        let x = area.left() + column as f32 * (COLUMN + COLUMN_GAP) + swipe;
+        let column = Rect::from_min_size(pos2(x, area.top()), vec2(COLUMN, area.height()));
+        let (name_at, body, value_at) = parts(column, shape);
         let value = param.value(project);
-        painter.text(
-            column.center_bottom(),
-            Align2::CENTER_BOTTOM,
-            param.reads(project, value),
-            font.clone(),
-            ink,
-        );
-        let line = TYPE * 1.2 + TYPE_GAP;
-        let surface = Rect::from_min_max(
-            pos2(column.left() + MARGIN, column.top() + line),
-            pos2(
-                column.right() - MARGIN,
-                (column.bottom() - line).max(column.top() + line + SURFACE),
-            ),
-        );
+        let hue = hue(bank, i, led, &tokens.colours);
+        let ink = colour(hue).gamma_multiply(fade);
+        let painter = ui.painter_at(area);
+        let held = (on.touched).is_some_and(|t| t.moves(&param));
+        let words = |at, words, solid| {
+            let on = colour(tokens.colours.screen);
+            draw::words(&painter, (at, COLUMN), words, (ink, on), solid);
+        };
+        words(name_at, label, held);
+        words(value_at, param.reads(project, value), false);
         let id = Id::unique(("screen slider", i));
-        let r = ui.interact(surface, id, Sense::focusable_noninteractive());
+        let hit = body.expand2(vec2((COLUMN + COLUMN_GAP - body.width()) / 2.0, 0.0));
+        let r = ui.interact(hit, id, Sense::focusable_noninteractive());
         let travel = param.travel(project);
         r.widget_info(|| WidgetInfo::slider(true, value, &name));
         ui.ctx().accesskit_node_builder(r.id, |node| {
@@ -213,13 +255,24 @@ fn sliders(
             }
         });
         steer(ui, &r, param, travel, Sideways::Banks, asks);
-        paint(ui, (surface, &r), (travel, param.bipolar()), ink, tokens);
-        let track = surface.shrink(INSET);
+        let stands = (travel as f32, param.bipolar());
+        let slides = matches!(shape, Shape::Tall | Shape::Short);
+        let reach = if slides {
+            draw::slider(&painter, body, stands, (hue, fade), tokens);
+            draw::reach(body)
+        } else {
+            draw::knob(&painter, body.center(), stands, (hue, fade), tokens);
+            TURN
+        };
+        if r.has_focus() {
+            let round = if slides { 4 } else { draw::KNOB as u8 / 2 };
+            draw::focus(&painter, body, CornerRadius::same(round), ink);
+        }
         asks.controls.push(Control {
             owner: r.id.value(),
-            rect: surface,
+            rect: hit,
             policy: Policy::Newest,
-            per_point: [0.0, -1.0 / f64::from(track.height().max(1.0))],
+            per_point: [0.0, -1.0 / f64::from(reach.max(1.0))],
             target: param,
             also: None,
             sideways: Sideways::Banks,
@@ -228,77 +281,32 @@ fn sliders(
     }
 }
 
-/// A slider's surface: a dark well, its track in segments from the
-/// bottom, lit up to the value, or from the middle when it runs both ways.
-fn paint(
-    ui: &Ui,
-    (surface, r): (Rect, &Response),
-    (travel, bipolar): (f64, bool),
-    ink: Color32,
-    tokens: &Tokens,
-) {
-    if !ui.is_rect_visible(surface) {
-        return;
-    }
-    let c = &tokens.colours;
-    let painter = ui.painter();
-    let rim = Stroke::new(1.0, colour(c.milk_100).gamma_multiply(RIM));
-    painter.rect(surface, ROUND, colour(c.ink_950), rim, StrokeKind::Inside);
-    let track = surface.shrink(INSET);
-    let level = track.bottom() - travel as f32 * track.height();
-    let from = if bipolar {
-        track.center().y
-    } else {
-        track.bottom()
-    };
-    let (lit_top, lit_bottom) = (level.min(from), level.max(from));
-    let unlit = colour(c.milk_100).gamma_multiply(UNLIT);
-    let mut y = track.bottom();
-    while y > track.top() {
-        let segment = Rect::from_x_y_ranges(track.x_range(), (y - LIT).max(track.top())..=y);
-        painter.rect_filled(segment, 0.0, unlit);
-        let lit = segment.intersect(Rect::from_x_y_ranges(track.x_range(), lit_top..=lit_bottom));
-        if lit.is_positive() {
-            painter.rect_filled(lit, 0.0, ink.gamma_multiply(FILL));
-        }
-        y -= LIT + DARK;
-    }
-    if bipolar {
-        let centre = Stroke::new(1.0, colour(c.milk_50).gamma_multiply(0.56));
-        painter.hline(track.x_range(), track.center().y, centre);
-    }
-    if r.has_focus() {
-        let ring = Stroke::new(2.0, ink);
-        painter.rect_stroke(surface.expand(2.0), ROUND, ring, StrokeKind::Outside);
-    }
-}
-
-/// The carousel: LED arrows either side of the banks, three showing, the
-/// current one centred and lit.
+/// The carousel: a chevron either side of the banks, three showing, the
+/// current one centred and solid.
 fn rail(
     ui: &mut Ui,
     carousel: Rect,
     (all, wheel): (&[Bank], Wheel),
-    led: Color32,
+    led: Rgba,
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
     let (c, at) = (&tokens.colours, wheel.bank);
-    let rule = Stroke::new(1.0, colour(c.milk_100).gamma_multiply(RULE));
-    ui.painter().hline(carousel.x_range(), carousel.top(), rule);
-    // Each key takes the carousel's whole height for a finger; its face
-    // is smaller.
-    let row = carousel;
-    let left = Rect::from_min_size(row.min, vec2(ARROW, row.height()));
-    let right = left.translate(vec2(row.width() - ARROW, 0.0));
-    let strip = Rect::from_min_max(
-        pos2(left.right() + GAP, row.top()),
-        pos2(right.left() - GAP, row.bottom()),
+    // Each key takes the carousel's whole height for a finger.
+    let width = TAB[0] + TAB_GAP;
+    let columns = Rect::from_min_size(
+        carousel.min,
+        vec2(3.0 * COLUMN + 2.0 * COLUMN_GAP, carousel.height()),
     );
-    for (rect, by, text) in [(left, -1, Text::PreviousBank), (right, 1, Text::NextBank)] {
-        let turns = arrow(ui, rect, (by, text), led, all.len() > 1);
-        turn(all, at, turns, asks);
-    }
+    let strip = Rect::from_center_size(columns.center(), vec2(3.0 * width, columns.height()));
+    // The chevrons' reach takes the outer tabs' far ends, which turn the
+    // same way.
+    let from = carousel.left() - PAD - ARROW_OUT;
+    let ends = [
+        Rect::from_x_y_ranges(from..=from + WHEEL, carousel.y_range()),
+        carousel.with_min_x(carousel.right() - WHEEL),
+    ];
+    let led = colour(led);
     let list = node(
         ui,
         strip,
@@ -307,24 +315,25 @@ fn rail(
     );
     let turned = crate::wheel::banks(&list, (list.scope_id(), strip), true);
     turn(all, at, turned, asks);
-    let width = strip.width() / 3.0;
     turn(all, at, rotate(&list, strip, width), asks);
-    let current = banks::place(all, at);
-    let painter = list.painter_at(strip);
-    for (i, bank) in all.iter().enumerate() {
-        let x = strip.center().x + (i as f32 - current as f32) * width;
-        let tab = Rect::from_center_size(pos2(x, strip.center().y), vec2(width, strip.height()));
-        // Three show: the current bank and one either side.
-        if i.abs_diff(current) > 1 {
+    let current = banks::tab(all, banks::place(all, at));
+    let tabs: Vec<usize> = (0..all.len()).filter(|&i| !all[i].slid).collect();
+    let shown = tabs.iter().position(|&i| i == current).unwrap_or(0);
+    // One either side, round the wheel, where there are enough.
+    for by in [-1i32, 0, 1] {
+        let n = tabs.len() as i32;
+        let to = shown as i32 + by;
+        if n < 3 && !(0..n).contains(&to) {
             continue;
         }
-        let on = i == current;
+        let i = tabs[to.rem_euclid(n) as usize];
+        let (bank, on) = (&all[i], by == 0);
+        let x = strip.center().x + by as f32 * width;
+        let tab = Rect::from_center_size(pos2(x, strip.center().y), vec2(width, strip.height()));
         let name = Text::BankOf.with(bank.name.name());
-        let r = list.interact(
-            tab.intersect(strip),
-            Id::unique(("bank tab", i)),
-            Sense::click(),
-        );
+        let hit = tab.with_min_x(tab.left().max(ends[0].right()));
+        let hit = hit.with_max_x(tab.right().min(ends[1].left()));
+        let r = list.interact(hit, Id::unique(("bank tab", i)), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Tab, true, &name));
         if on && wheel.focus {
             list.memory_mut(|m| m.request_focus(r.id));
@@ -335,32 +344,31 @@ fn rail(
         if r.clicked() && !on {
             asks.actions.push(Action::Bank(bank.id));
         }
-        let face = Rect::from_center_size(tab.center(), vec2(width, TAB)).shrink(2.0);
-        let (fill, edge, ink, size) = if on {
-            (led.gamma_multiply(0.16), led, led, TAB_TYPE_ON)
+        let face = Rect::from_center_size(tab.center(), vec2(TAB[0], TAB[1]));
+        let (fill, ink) = if on {
+            (led, colour(c.screen))
         } else {
-            (
-                Color32::TRANSPARENT,
-                led.gamma_multiply(0.4),
-                colour(c.milk_100).gamma_multiply(0.5),
-                TAB_TYPE,
-            )
+            (colour(c.screen_tile_shade), led)
         };
-        painter.rect(
-            face,
-            TAB_ROUND,
-            fill,
-            Stroke::new(1.0, edge),
-            StrokeKind::Inside,
-        );
-        let font = FontId::new(size, FontFamily::Monospace);
+        let painter = list.painter();
+        painter.rect_filled(face, draw::PILL, fill);
+        let font = FontId::new(TAB_TYPE, FontFamily::Proportional);
         let text = bank.name.name().to_uppercase();
-        let text = paint::fitted(&painter, text, (font, ink), face.width() - 2.0 * MARGIN);
+        let text = draw::spaced(painter, text, (font, ink), face.width() - 2.0 * TAB_SIDE);
         painter.galley(face.center() - text.size() / 2.0, text, ink);
         if r.has_focus() {
-            let ring = Stroke::new(2.0, colour(c.led));
-            painter.rect_stroke(face, TAB_ROUND, ring, StrokeKind::Inside);
+            draw::focus(painter, face, draw::PILL, colour(c.led));
         }
+    }
+    let [left, right] = ends;
+    for (rect, by, text) in [(left, -1, Text::PreviousBank), (right, 1, Text::NextBank)] {
+        let end = if by < 0 {
+            columns.left() + ARROW
+        } else {
+            columns.right() - ARROW
+        };
+        let turns = arrow(ui, (rect, end), (by, text), led, all.len() > 1);
+        turn(all, at, turns, asks);
     }
 }
 
@@ -378,9 +386,15 @@ fn rotate(ui: &Ui, strip: Rect, width: f32) -> i32 {
     to - turned.unwrap_or(0)
 }
 
-/// An LED arrow: turns one bank on a press, and on while held. Returns
-/// the banks it turns this frame.
-fn arrow(ui: &Ui, rect: Rect, (by, text): (i32, Text), led: Color32, live: bool) -> i32 {
+/// The key of a chevron at `end`: turns one bank on a press, and on while
+/// held. Returns the banks it turns this frame.
+fn arrow(
+    ui: &Ui,
+    (rect, end): (Rect, f32),
+    (by, text): (i32, Text),
+    led: Color32,
+    live: bool,
+) -> i32 {
     let id = Id::unique(("bank arrow", by));
     let sense = if live { Sense::click() } else { Sense::hover() };
     let r = ui.interact(rect, id, sense);
@@ -409,17 +423,7 @@ fn arrow(ui: &Ui, rect: Rect, (by, text): (i32, Text), led: Color32, live: bool)
     } else {
         led.gamma_multiply(0.85)
     };
-    // Two chevrons, dotted like LEDs, pointing the way it turns.
-    let painter = ui.painter();
-    let c = rect.center();
-    let (w, h) = (6.0, 6.0);
-    let dir = by as f32;
-    for shift in [-3.0, 3.0] {
-        let tip = pos2(c.x + dir * (shift + w / 2.0), c.y);
-        let back = tip.x - dir * w;
-        let points = [pos2(back, c.y - h), tip, pos2(back, c.y + h)];
-        painter.line(points.to_vec(), Stroke::new(2.4, ink));
-    }
+    draw::chevron(ui.painter(), pos2(end, rect.center().y), by as f32, ink);
     turns * by
 }
 

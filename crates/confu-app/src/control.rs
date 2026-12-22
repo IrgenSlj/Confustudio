@@ -79,6 +79,16 @@ impl Control {
         self
     }
 
+    /// Whether a finger on it moves `target`, held step or not.
+    pub fn moves(&self, target: &Target) -> bool {
+        let same = |own: &Target| match (own.param(), target.param()) {
+            (Some(a), Some(b)) => a.block == b.block && a.descriptor.id == b.descriptor.id,
+            (None, None) => own == target,
+            _ => false,
+        };
+        same(&self.target) || self.also.is_some_and(|also| same(&also.target))
+    }
+
     /// How far along its travels are in `project`.
     pub fn from(&self, project: &Project) -> [f64; 2] {
         let also = self.also.map_or(0.0, |also| also.target.travel(project));
@@ -569,9 +579,11 @@ impl Param {
         }
     }
 
-    /// Whether its travel runs both ways from a centre: a pan, an EQ gain.
+    /// Whether its travel runs both ways from a centre: a pan, an EQ gain;
+    /// not a level, whose zero is no middle.
     pub fn bipolar(&self) -> bool {
-        self.descriptor.min < 0.0 && self.descriptor.max > 0.0
+        let (min, max) = (self.descriptor.min, self.descriptor.max);
+        min < 0.0 && self.descriptor.from_normalized(0.5).abs() < (max - min) * 1e-3
     }
 
     /// The edit that moves it to `travel`.

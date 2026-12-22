@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// The stopped screen's slider wheel: four sliders of the selected track,
-/// slid from where they stand, never jumping to the touch; a sideways
+/// The stopped screen's slider wheel: the selected track's sliders, slid from where they stand, never jumping to the touch; a sideways
 /// drag, a tab, an arrow or a sideways wheel turns the bank and leaves the
 /// sound alone; the wheel steps a slider; only real edits are undo steps.
 #[test]
@@ -50,7 +49,8 @@ fn stopped_screen_sliders_slide_swipe_and_turn_banks() {
     d.down(arrow);
     d.idle(700.0);
     d.up(arrow);
-    assert_eq!(bank(&d), "Level", "a held arrow turns on from {last}");
+    assert_eq!(last, "Sends");
+    assert_eq!(bank(&d), "EQ gain", "a held arrow turns on");
     assert!(
         d.nodes
             .iter()
@@ -125,7 +125,7 @@ fn a_drag_on_the_bank_rail_turns_it_as_it_goes() {
 
     d.drag_by(&name, vec2(-width * 2.0, 0.0));
     d.frame(Vec::new());
-    assert_eq!(selected(&d), "EQ gain bank", "two widths, three banks");
+    assert_eq!(selected(&d), "EQ shape bank", "two widths, three banks");
 }
 
 /// Legacy e2e: holding a step turns sound edits into that step's locks.

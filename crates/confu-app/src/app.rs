@@ -578,7 +578,7 @@ impl App {
                         settings: &self.settings,
                         notes: &self.notes,
                         saver: (&mut self.saver, now_ms, self.still),
-                        touched: self.grips.last().map(|grip| &grip.control.target),
+                        touched: self.grips.last().map(|grip| &grip.control),
                     },
                     middle,
                     &mut self.strip,

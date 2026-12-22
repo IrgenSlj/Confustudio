@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use crate::banks::{self, BankId, Page};
 use crate::chains;
-use crate::control::{Field, Held, Param, Target};
+use crate::control::{Control, Field, Held, Param};
 use crate::locks::Lock;
 use crate::mixer::meters::{Meters, Source};
 use crate::mode::Area;
@@ -83,7 +83,7 @@ pub struct Scene<'a> {
     /// The sliders beside it.
     pub bank: BankId,
     /// What a finger turns now.
-    pub touched: Option<&'a Target>,
+    pub touched: Option<&'a Control>,
     /// How long ago each track last hit, in milliseconds.
     pub hit: &'a dyn Fn(BlockId) -> f64,
     /// The mixer's levels.
@@ -163,7 +163,7 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     }
     // A knob a finger turns shows its curve, whatever the page.
     let page = (scene.touched)
-        .and_then(|touched| banks::page(project, focus.track, touched))
+        .and_then(|touched| banks::page(project, focus.track, &touched.target))
         .unwrap_or(scene.bank.page);
     let facts = match scene.area {
         Area::Project => song(scene.session),

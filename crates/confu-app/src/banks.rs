@@ -1,5 +1,6 @@
-//! The screen's slider banks: the selected track's sound in pages of
-//! four, as the first version laid them. While a step is held its own
+//! The screen's slider banks: the selected track's sound in pages of up
+//! to four settings over three columns, a fourth as a knob. An
+//! instrument's volume is on none: the mixer's level is. While a step is held its own
 //! values come first; then Perform, the sound pages and its mixer
 //! channel; under the mixer the channel comes before Perform. The wheel
 //! wraps. Only params the engine has show.
@@ -10,8 +11,9 @@ use confu_widgets::strings::Text;
 use crate::control::{Field, Held, Param, Target};
 use crate::locks::Lock;
 
-/// Sliders a bank.
-pub const SLIDERS: usize = 4;
+/// Settings a bank, and the columns they stand in.
+const SETTINGS: usize = 4;
+pub const COLUMNS: usize = 3;
 
 /// Which part of the sound a bank shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,21 +62,63 @@ impl Slider {
     }
 }
 
-/// A page of four sliders on the wheel.
+/// How a setting stands in its column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// A slider as tall as the column.
+    Tall,
+    /// A slider over a knob.
+    Short,
+    /// A knob at the column's top.
+    KnobTop,
+    /// A knob in its middle.
+    KnobMiddle,
+    /// A knob at its foot.
+    KnobFoot,
+}
+
+/// A page of sliders on the wheel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bank {
     /// Which it is.
     pub id: BankId,
     /// What its tab reads.
     pub name: Text,
-    /// Its sliders, at most [`SLIDERS`].
+    /// Its sliders, at most [`SETTINGS`].
     pub sliders: Vec<Slider>,
+    /// It is the bank before it slid on a column: no tab of its own.
+    pub slid: bool,
+}
+
+impl Bank {
+    /// The column its `i`th slider stands in, and how.
+    pub fn place(&self, i: usize) -> (usize, Shape) {
+        match (self.name, self.sliders.len(), i) {
+            (Text::BankEqGain, SETTINGS, 0) => (0, Shape::KnobFoot),
+            (Text::BankEqGain, SETTINGS, 1) => (1, Shape::KnobMiddle),
+            (Text::BankEqGain, SETTINGS, 2) => (0, Shape::KnobTop),
+            (Text::BankEqGain, SETTINGS, _) => (2, Shape::Tall),
+            // The bell's width goes under its frequency.
+            (Text::BankEqShape, SETTINGS, 1) => (1, Shape::Short),
+            (Text::BankEqShape, SETTINGS, 2) => (2, Shape::Tall),
+            (Text::BankEqShape, SETTINGS, _) if i > 0 => (1, Shape::KnobFoot),
+            // The pan keeps its place, however many sends there are.
+            (Text::BankSends, n, i) if i + 1 == n => (COLUMNS - 1, Shape::Tall),
+            (_, SETTINGS, 2) => (2, Shape::Short),
+            (_, SETTINGS, 3) => (2, Shape::KnobFoot),
+            _ => (i, Shape::Tall),
+        }
+    }
 }
 
 /// Every bank the wheel turns through for `track`, in order; `mixer` while
 /// the mixer shows, `held` while a step that plays is held.
 pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> Vec<Bank> {
-    let list = |page| sliders(project, track, page);
+    let list = |page| {
+        let mut all = sliders(project, track, page);
+        all.retain(|s| !s.is("level"));
+        all
+    };
     let drum = matches!(track.kind, TrackKind::Drum { .. });
     let module = module(project, track);
     let mut perform = list(
@@ -84,33 +128,24 @@ pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> 
             Page::Filter
         },
     );
-    perform.truncate(3);
-    // The master filter is a performance of its own; until it comes,
-    // the track's volume holds its place, as it did without one.
-    let volume = (list(Page::Amp).into_iter()).rfind(|s| s.is("level"));
-    perform.extend(volume);
+    perform.truncate(COLUMNS);
     let main = Bank {
         id: BankId::default(),
         name: Text::BankPerform,
         sliders: perform,
+        slid: false,
     };
     let sound = if drum {
-        split(
-            Page::Sound,
-            &[Text::BankVoice, Text::BankLevel],
-            list(Page::Sound),
-        )
+        split(Page::Sound, &[Text::BankVoice], list(Page::Sound))
     } else {
-        let amp = (list(Page::Amp).into_iter())
-            .filter(|s| !s.is("level"))
-            .collect();
         let mut banks = split(Page::Sound, &[Text::BankSource], list(Page::Sound));
         banks.extend(split(Page::Filter, &[Text::BankFilter], list(Page::Filter)));
-        banks.extend(split(Page::Amp, &[Text::BankEnvelope], amp));
+        banks.extend(split(Page::Amp, &[Text::BankEnvelope], list(Page::Amp)));
         banks
     };
-    let names = [Text::BankEqGain, Text::BankEqShape, Text::BankSends];
-    let mix = split(Page::Mix, &names, list(Page::Mix));
+    let (eq, sends, pan) = mix(project, track);
+    let mut mix = split(Page::Mix, &[Text::BankEqGain, Text::BankEqShape], eq);
+    mix.extend(sent(mix.len(), &sends, pan));
     let names = [Text::BankStep, Text::BankNote];
     let mut all = held.map_or_else(Vec::new, |held| {
         split(Page::Step, &names, step(project, track, held))
@@ -133,18 +168,40 @@ pub fn place(banks: &[Bank], id: BankId) -> usize {
     banks.iter().position(|b| b.id == id).unwrap_or(0)
 }
 
-/// The bank `by` turns past `id`, round the wheel.
+/// The bank whose tab stands for the one at `at`: itself, or the one it
+/// is slid from.
+pub fn tab(banks: &[Bank], at: usize) -> usize {
+    let to = banks.iter().take(at + 1).rposition(|b| !b.slid);
+    to.unwrap_or(0)
+}
+
+/// The bank `by` tabs past `id`, round the wheel.
 pub fn turned(banks: &[Bank], id: BankId, by: i32) -> Option<BankId> {
-    let n = i32::try_from(banks.len()).ok().filter(|&n| n > 0)?;
-    let at = i32::try_from(place(banks, id)).ok()?;
-    let to = usize::try_from((at + by).rem_euclid(n)).ok()?;
-    Some(banks[to].id)
+    let from = tab(banks, place(banks, id));
+    let tabs: Vec<usize> = (0..banks.len()).filter(|&i| !banks[i].slid).collect();
+    let n = i32::try_from(tabs.len()).ok().filter(|&n| n > 0)?;
+    let at = tabs.iter().position(|&i| i == from)?;
+    let to = usize::try_from((i32::try_from(at).ok()? + by).rem_euclid(n)).ok()?;
+    Some(banks[tabs[to]].id)
+}
+
+/// Where a sideways push on the sliders goes: a column on while the bank
+/// has more of them that way, else `by` tabs.
+pub fn pushed(banks: &[Bank], id: BankId, by: i32) -> Option<BankId> {
+    let at = place(banks, id);
+    let next = at.checked_add_signed(by.signum() as isize);
+    let next = next.and_then(|i| Some((i, banks.get(i)?)));
+    match next {
+        Some((_, bank)) if by > 0 && bank.slid => Some(bank.id),
+        Some((_, bank)) if by < 0 && banks[at].slid => Some(bank.id),
+        _ => turned(banks, id, by),
+    }
 }
 
 /// `all` in banks of four, named in turn, the last name for the rest.
 fn split(page: Page, names: &[Text], all: Vec<Slider>) -> Vec<Bank> {
     let mut banks = Vec::new();
-    for (i, chunk) in all.chunks(SLIDERS).enumerate() {
+    for (i, chunk) in all.chunks(SETTINGS).enumerate() {
         let name = names.get(i).or(names.last()).copied();
         banks.push(Bank {
             id: BankId {
@@ -153,9 +210,30 @@ fn split(page: Page, names: &[Text], all: Vec<Slider>) -> Vec<Bank> {
             },
             name: name.unwrap_or(Text::BankPerform),
             sliders: chunk.to_vec(),
+            slid: false,
         });
     }
     banks
+}
+
+/// The banks of `sends`, two beside the `pan`, each a send on from the one
+/// before; the page's `from`th and on.
+fn sent(from: usize, sends: &[Slider], pan: Option<Slider>) -> Vec<Bank> {
+    let beside = COLUMNS - 1;
+    (0..=sends.len().saturating_sub(beside))
+        .map(|first| Bank {
+            id: BankId {
+                page: Page::Mix,
+                index: u8::try_from(from + first).unwrap_or(u8::MAX),
+            },
+            name: Text::BankSends,
+            sliders: (sends.iter().skip(first).take(beside))
+                .chain(&pan)
+                .cloned()
+                .collect(),
+            slid: first > 0,
+        })
+        .collect()
 }
 
 /// The module the track plays.
@@ -184,9 +262,6 @@ pub(crate) fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slide
             .filter_map(|&(id, l)| instrument(id, l))
             .collect()
     };
-    if page == Page::Mix {
-        return mix(project, track);
-    }
     let kit = project
         .tracks()
         .iter()
@@ -392,13 +467,13 @@ fn step(project: &Project, track: &Track, held: Held) -> Vec<Slider> {
         .collect()
 }
 
-/// The track's mixer channel: its EQ gains and level, the EQ's shape,
-/// then the first two sends and the pan.
-fn mix(project: &Project, track: &Track) -> Vec<Slider> {
+/// The track's mixer channel: its EQ gains and level with the EQ's shape,
+/// then its sends, and its pan.
+fn mix(project: &Project, track: &Track) -> (Vec<Slider>, Vec<Slider>, Option<Slider>) {
     use Text::*;
     let topology = project.topology();
     let Some(channel) = topology.voice(track.target).map(|v| v.channel) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new(), None);
     };
     let kit = project
         .tracks()
@@ -417,7 +492,7 @@ fn mix(project: &Project, track: &Track) -> Vec<Slider> {
         })
     };
     let plain = |id: &str, label: Text| slider(id, label.name().to_owned());
-    let mut all: Vec<Slider> = [
+    let eq = [
         ("eq_low", SlLow),
         ("eq_mid", SlMid),
         ("eq_high", SlHigh),
@@ -430,7 +505,7 @@ fn mix(project: &Project, track: &Track) -> Vec<Slider> {
     .into_iter()
     .filter_map(|(id, label)| plain(id, label))
     .collect();
-    for back in topology.returns.iter().take(2) {
+    let sends = topology.returns.iter().filter_map(|back| {
         let letter = char::from(b'a' + u8::try_from(back.send).unwrap_or(0));
         let words = back.effects.first().map_or_else(
             || SlReturn.with(letter.to_ascii_uppercase()),
@@ -440,10 +515,9 @@ fn mix(project: &Project, track: &Track) -> Vec<Slider> {
                     .to_owned()
             },
         );
-        all.extend(slider(&format!("send_{letter}"), words));
-    }
-    all.extend(plain("pan", SlPan));
-    all
+        slider(&format!("send_{letter}"), words)
+    });
+    (eq, sends.collect(), plain("pan", SlPan))
 }
 
 /// The page of `track`'s sound that `touched` is a slider of.
@@ -461,4 +535,49 @@ pub fn page(project: &Project, track: &Track, touched: &Target) -> Option<Page> 
 /// The track `seq` names.
 pub fn track(project: &Project, seq: BlockId) -> Option<&Track> {
     project.tracks().iter().find(|t| t.seq == seq)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every bank of every factory track: settings in places of their own,
+    /// and none of them the instrument's volume.
+    #[test]
+    fn a_bank_sets_each_setting_in_a_place_of_its_own() {
+        let project = Project::factory();
+        for track in project.tracks() {
+            for bank in of(&project, track, false, None) {
+                let mut places: Vec<_> = (0..bank.sliders.len()).map(|i| bank.place(i)).collect();
+                assert!(places.iter().all(|&(column, _)| column < COLUMNS));
+                assert!(!bank.sliders.iter().any(|s| s.is("level")));
+                let all = places.len();
+                places.sort_by_key(|&(column, shape)| (column, shape as u8));
+                places.dedup();
+                assert_eq!(places.len(), all, "{:?}", bank.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_third_send_slides_in_beside_the_pan_under_the_one_tab() {
+        let project = Project::factory();
+        let track = &project.tracks()[0];
+        let (eq, _, pan) = mix(&project, track);
+        let mut banks = split(Page::Sound, &[Text::BankVoice], eq[..1].to_vec());
+        banks.extend(sent(0, &eq[..3], pan));
+        let [voice, sends, slid] = &banks[..] else {
+            panic!("{} banks", banks.len());
+        };
+        assert!(slid.slid && !sends.slid);
+        assert!(slid.sliders[0].target == eq[1].target);
+        assert_eq!(slid.place(2), (COLUMNS - 1, Shape::Tall));
+        assert_eq!((tab(&banks, 1), tab(&banks, 2)), (1, 1));
+        // A push goes on to the send, then round; an arrow passes it.
+        assert_eq!(pushed(&banks, sends.id, 1), Some(slid.id));
+        assert_eq!(pushed(&banks, slid.id, 1), Some(voice.id));
+        assert_eq!(pushed(&banks, slid.id, -1), Some(sends.id));
+        assert_eq!(turned(&banks, sends.id, 1), Some(voice.id));
+        assert_eq!(turned(&banks, slid.id, -1), Some(voice.id));
+    }
 }

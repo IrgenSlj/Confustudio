@@ -29,12 +29,11 @@ use crate::control;
 use crate::seq::light;
 use crate::settings::Settings;
 use crate::sheet::Sheet;
+use crate::sliders;
 use crate::view::{Press, tip};
 
 /// Around the glass's content, and between its parts: tight, one gap.
 const PAD: f32 = 12.0;
-/// The display's share of the glass; the control wheel takes the rest.
-const DISPLAY: f32 = 0.56;
 /// The head's type and its row, a thumb's reach.
 const BIG: f32 = 22.0;
 const HEAD: f32 = 34.0;
@@ -115,14 +114,12 @@ pub fn bar_beat(meter: &Meter, ticks: f64) -> (u64, u64) {
 
 /// Where the display sits on the glass: left of the slider wheel.
 pub fn display(glass: Rect) -> Rect {
-    let inner = glass.shrink(PAD);
-    inner.with_max_x(inner.left() + (inner.width() - PAD) * DISPLAY)
+    glass.shrink(PAD).with_max_x(wheel(glass).left() - PAD)
 }
 
 /// Where the slider wheel sits on the glass: right of the display.
 pub fn wheel(glass: Rect) -> Rect {
-    let inner = glass.shrink(PAD);
-    inner.with_min_x(display(glass).right() + PAD)
+    glass.with_min_x(glass.right() - sliders::WIDE)
 }
 
 /// Where the picture sits: under the lines, `foot` points off the
@@ -139,7 +136,7 @@ pub fn show(
     ui: &Ui,
     glass: Rect,
     session: &Session,
-    (engine, settings, touched): (Option<Status>, &Settings, Option<&control::Target>),
+    (engine, settings, touched): (Option<Status>, &Settings, Option<&control::Control>),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
@@ -159,7 +156,7 @@ pub fn show(
     let from = edited(ui, line, session, tokens, actions);
     if let Some(touched) = touched {
         // A finger's control takes the line while it is held.
-        let words = touched.says(session.project());
+        let words = touched.target.says(session.project());
         let row = line.with_max_x(from - PAD);
         let r = ui.interact(row, ui.make_persistent_id("touched"), Sense::hover());
         ui.ctx().accesskit_node_builder(r.id, |node| {

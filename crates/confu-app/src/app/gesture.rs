@@ -303,7 +303,7 @@ impl App {
         self.strip.slide(by) != was
     }
 
-    /// Turns the screen's slider wheel `by` banks, round it.
+    /// Pushes the screen's sliders on `by`: a send, or a bank round the wheel.
     fn turn_bank(&mut self, by: i32) -> bool {
         let project = self.session.project();
         let Some(track) =
@@ -315,7 +315,7 @@ impl App {
         let held =
             (self.views.seq.held.filter(|_| !mixer)).and_then(|step| Held::of(&self.session, step));
         let all = banks::of(project, track, mixer, held);
-        let Some(to) = banks::turned(&all, self.views.wheel.bank, by) else {
+        let Some(to) = banks::pushed(&all, self.views.wheel.bank, by) else {
             return false;
         };
         core::mem::replace(&mut self.views.wheel.bank, to) != to

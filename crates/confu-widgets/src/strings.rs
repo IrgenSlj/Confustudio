@@ -133,7 +133,6 @@ strings! {
     RemoveStepLockOf: "Remove {} lock";
     BankPerform: "Perform";
     BankVoice: "Voice";
-    BankLevel: "Level";
     BankSource: "Source";
     BankFilter: "Filter";
     BankEnvelope: "Envelope";
