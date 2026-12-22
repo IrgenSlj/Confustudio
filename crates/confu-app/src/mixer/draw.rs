@@ -16,8 +16,10 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{Layer, Rgba, STAGE, Tokens};
 use egui::emath::TSTransform;
 use egui::epaint::{CornerRadius, Shape, StrokeKind};
-use egui::text::TextWrapping;
-use egui::{Context, FontFamily, Painter, Pos2, Rect, Stroke, TextureHandle, Ui, Vec2, pos2, vec2};
+use egui::text::{LayoutJob, TextWrapping};
+use egui::{
+    Color32, Context, FontFamily, Painter, Pos2, Rect, Stroke, TextureHandle, Ui, Vec2, pos2, vec2,
+};
 
 use super::meters::{self, Lights};
 use crate::bar::{centred, word};
@@ -625,13 +627,21 @@ pub fn cap_corners(master: bool) -> CornerRadius {
     }
 }
 
+/// The line under a fader that reads its level.
+const READING: Vec2 = vec2(74.0, 13.0);
+
+/// The words of a level that reads `value`.
+fn reading(value: &str, ink: Color32) -> LayoutJob {
+    word(value, FontFamily::Monospace, 11.0, 0.0, ink)
+}
+
 /// The level at a strip's foot.
 pub fn level(painter: &Painter, sheet: &Sheet, (value, dark): (&str, bool), tokens: &Tokens) {
     let c = &tokens.colours;
     let ink = colour(if dark { c.milk_50 } else { c.ink });
-    let job = word(value, FontFamily::Monospace, 11.0, 0.0, ink);
     let y = sheet.foot - sheet.at.y - 25.0;
-    centred(painter, sheet.part(0.0, y, 74.0, 13.0), job, ink);
+    let line = sheet.part(0.0, y, READING.x, READING.y);
+    centred(painter, line, reading(value, ink), ink);
 }
 
 /// The focus ring round a part with `corners`.
@@ -720,5 +730,29 @@ mod tests {
         );
         assert_eq!(find(master, "gain"), 0.75);
         assert_eq!(find(master, "return_a"), 1.0);
+    }
+
+    /// A return's two knobs are the size and stand on the middle of a
+    /// track's pan, and the widest level fits its line under the fader.
+    #[test]
+    fn returns_match_the_pan_and_a_level_keeps_to_one_line() {
+        let sheet = Sheet::of(Rect::from_min_size(pos2(0.0, 0.0), vec2(74.0, 500.0)));
+        let [pan, second] = [false, true].map(|n| sheet.knob(n).rect());
+        assert_eq!(
+            (pan.size(), pan.center().x),
+            (second.size(), second.center().x)
+        );
+        assert!(second.top() > pan.bottom());
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::app::fonts());
+        let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for value in ["−∞ dB", "−10.5 dB", "+12.0 dB"] {
+                let galley = ui.painter().layout_job(reading(value, Color32::BLACK));
+                assert_eq!(galley.rows.len(), 1, "{value}");
+                assert!(galley.size().x <= READING.x, "{value}: {}", galley.size().x);
+            }
+        });
+        drawn.textures_delta.clear();
     }
 }

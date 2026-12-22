@@ -19,6 +19,7 @@ use egui::epaint::StrokeKind;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
+use crate::chains;
 use crate::face::Kit;
 use crate::pedal::{font, ring};
 use crate::view::{Asks, pressed};
@@ -69,6 +70,8 @@ enum Pick {
     },
     /// Opens the drum voices.
     Drums,
+    /// Opens a return on the mixer, its pedal to choose in the rack.
+    Return,
     /// Not built yet: shown, not pressed.
     Proposed,
 }
@@ -180,8 +183,8 @@ const TILES: [Tile; 9] = [
     Tile {
         name: Some(Text::ReturnTrack),
         icon: |i| &i.send,
-        note: Some(Text::Proposed),
-        pick: Pick::Proposed,
+        note: None,
+        pick: Pick::Return,
     },
     Tile {
         name: Some(Text::ImportTrack),
@@ -398,12 +401,14 @@ impl Picker {
             }
         } else {
             let mut y = TOP;
+            let free = chains::free(project);
             for (row, tall) in rows() {
                 for (i, tile) in row.iter().enumerate() {
                     let x = i as f32 * (TILE[0] + GAP);
                     let rect = Rect::from_min_size(place(x, y), vec2(TILE[0], tall) * u);
                     let enabled = match (tile.pick, target) {
-                        (Pick::Proposed, _) => false,
+                        (Pick::Proposed, _) | (Pick::Return, Some(_)) => false,
+                        (Pick::Return, None) => free.is_some(),
                         (Pick::Melodic { module, .. }, Some(track)) => {
                             let playing = project.topology().voice(track.target);
                             !shared && playing.is_none_or(|v| v.instrument.module != module)
@@ -414,6 +419,10 @@ impl Picker {
                         match tile.pick {
                             Pick::Melodic { .. } => chose = Some(Choice::Machine(tile)),
                             Pick::Drums => self.drums = true,
+                            Pick::Return => {
+                                asks.actions.extend(free.map(Action::Return));
+                                self.open = false;
+                            }
                             Pick::Proposed => {}
                         }
                     }

@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (764 now)        |
+//! | 0      | `u16` length of the status in bytes (1024 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -38,6 +38,9 @@
 //! | 508    | [`LEVELS`] × `u16` slot, `u8` channel, `u8` clips,   |
 //! |        | `f32` peak: how loud each mixer channel and return   |
 //! |        | was since the last report; the rest 0                |
+//! | 764    | `u16` gains reported, at most [`GAINS`]; `u16` zero  |
+//! | 768    | [`GAINS`] × `u16` slot, `u16` zero, `f32` gain: what |
+//! |        | turns the sound down now, and to what; the rest 0    |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -55,7 +58,7 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = LEVELS_AT + LEVELS * LEVEL_LEN;
+pub const LEN: usize = GAINS_AT + GAINS * GAIN_LEN;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -64,6 +67,9 @@ pub const PLAYHEADS: usize = 64;
 /// Channels the status reports at most: sixteen of a mixer, its eight
 /// returns and four groups fit.
 pub const LEVELS: usize = 32;
+
+/// Modules turning the sound down the status reports at most.
+pub const GAINS: usize = 32;
 
 /// Where the playheads start, and the bytes of each.
 const HEADS_AT: usize = 100;
@@ -83,6 +89,11 @@ const STEADY_AT: usize = CALLBACK_AT + 16;
 const COUNT_AT: usize = STEADY_AT + 4;
 const LEVELS_AT: usize = COUNT_AT + 4;
 const LEVEL_LEN: usize = 8;
+
+/// Where the count of gains and the gains are, and the bytes of each.
+const GAIN_COUNT_AT: usize = LEVELS_AT + LEVELS * LEVEL_LEN;
+const GAINS_AT: usize = GAIN_COUNT_AT + 4;
+const GAIN_LEN: usize = 8;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -137,6 +148,15 @@ pub struct Level {
     pub peak: f32,
 }
 
+/// How far a compressor, a limiter or a ducker turns the sound down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gain {
+    /// The module's slot.
+    pub slot: u16,
+    /// What it multiplies the sound by (its `display_gain`), under 1.
+    pub gain: f32,
+}
+
 /// The count of clips after one more: from 1 again after 255, so 0 is
 /// always none.
 #[must_use]
@@ -150,6 +170,9 @@ pub type Playheads = Few<Playhead, PLAYHEADS>;
 /// The channels' levels, in the order of slots, then channels, as many as
 /// fit.
 pub type Levels = Few<Level, LEVELS>;
+
+/// What turns the sound down now, in slot order, as many as fit.
+pub type Gains = Few<Gain, GAINS>;
 
 /// Up to `N` entries, kept in place: the audio thread fills it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +221,15 @@ impl Playheads {
     }
 }
 
+impl Gains {
+    /// What the module in `slot` multiplies the sound by: 1 at rest.
+    #[must_use]
+    pub fn of(&self, slot: u16) -> f32 {
+        let at = self.as_slice().iter().find(|g| g.slot == slot);
+        at.map_or(1.0, |g| g.gain)
+    }
+}
+
 /// One report from the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
@@ -234,6 +266,8 @@ pub struct Status {
     pub clips: u8,
     /// How loud the mixer channels and the returns were.
     pub levels: Levels,
+    /// What turns the sound down now.
+    pub gains: Gains,
 }
 
 impl Status {
@@ -292,6 +326,13 @@ impl Status {
             put(at + 2, &[level.channel, level.clips]);
             put(at + 4, &level.peak.to_le_bytes());
         }
+        let gains = self.gains.as_slice();
+        put(GAIN_COUNT_AT, &(gains.len() as u16).to_le_bytes());
+        for (i, at) in gains.iter().enumerate() {
+            let to = GAINS_AT + i * GAIN_LEN;
+            put(to, &at.slot.to_le_bytes());
+            put(to + 4, &at.gain.to_le_bytes());
+        }
         b
     }
 
@@ -329,6 +370,15 @@ impl Status {
                 peak: f32_at(at + 4),
             });
         }
+        let mut gains = Gains::default();
+        let count = usize::from(u16::from_le_bytes([b[GAIN_COUNT_AT], b[GAIN_COUNT_AT + 1]]));
+        for i in 0..count.min(GAINS) {
+            let at = GAINS_AT + i * GAIN_LEN;
+            gains.push(Gain {
+                slot: u16::from_le_bytes([b[at], b[at + 1]]),
+                gain: f32_at(at + 4),
+            });
+        }
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -353,6 +403,7 @@ impl Status {
             steady: f32_at(STEADY_AT),
             clips: b[COUNT_AT + 2],
             levels,
+            gains,
         })
     }
 }
@@ -387,7 +438,16 @@ mod tests {
             steady: 0.25,
             clips: 2,
             levels: levels(&[(5, 3, 0, 0.5), (7, 1, 255, 1.5)]),
+            gains: gains(&[(4, 0.5), (0x0102, 0.25)]),
         }
+    }
+
+    fn gains(list: &[(u16, f32)]) -> Gains {
+        let mut gains = Gains::default();
+        for &(slot, gain) in list {
+            assert!(gains.push(Gain { slot, gain }));
+        }
+        gains
     }
 
     fn levels(list: &[(u16, u8, u8, f32)]) -> Levels {
@@ -484,6 +544,24 @@ mod tests {
         bytes[COUNT_AT] = 0xff;
         assert_eq!(Status::decode(&bytes), Some(status));
         assert_eq!([0, 1, 254, 255].map(next_clip), [1, 2, 255, 1]);
+    }
+
+    #[test]
+    fn the_gains_keep_to_their_room_and_one_not_reported_is_at_rest() {
+        let mut full = Gains::default();
+        for slot in 0..GAINS as u16 {
+            assert!(full.push(Gain { slot, gain: 0.5 }));
+        }
+        assert!(!full.push(Gain::default()), "full");
+        let status = Status {
+            gains: full,
+            ..Status::default()
+        };
+        // A count past the room reads as many as fit.
+        let mut bytes = status.encode();
+        bytes[GAIN_COUNT_AT] = 0xff;
+        assert_eq!(Status::decode(&bytes), Some(status));
+        assert_eq!([0, 31, 32].map(|slot| full.of(slot)), [0.5, 0.5, 1.0]);
     }
 
     #[test]

@@ -99,8 +99,7 @@ mod sound;
 mod touch;
 
 pub use action::Action;
-pub(crate) use fonts::dress;
-use fonts::fonts;
+pub(crate) use fonts::{dress, fonts};
 
 /// One frame for the host to show.
 pub struct Frame {

@@ -8,15 +8,18 @@
 use confu_song::{Block, Command, Project, TopologyEdit, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Rgba, Tokens};
 use egui::accesskit::Role;
 use egui::{
     Align2, Color32, FontFamily, FontId, Id, Painter, Pos2, Rect, Response, Sense, Stroke, Ui,
     WidgetInfo, pos2, vec2,
 };
 
+mod lamps;
+
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
+use crate::mode::Cx;
 use crate::view::{Asks, pressed, steer};
 
 /// A pedal's width, in the rack's units.
@@ -288,14 +291,16 @@ pub fn face(module: &str) -> Option<&'static Face> {
 }
 
 /// Draws `block`'s pedal with its top left at `at`, `u` points a unit,
-/// clipped to `clip`; asks for the edits its knobs and footswitch make.
+/// clipped to `clip`, its lamps in `light`; asks for the edits its knobs
+/// and footswitch make.
 pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
-    (project, block, face): (&Project, &Block, &Face),
-    tokens: &Tokens,
+    (cx, block, face): (&Cx, &Block, &Face),
+    light: Rgba,
     asks: &mut Asks,
 ) {
+    let (project, tokens) = (cx.session.project(), cx.tokens);
     let c = &tokens.colours;
     let place = |x: f32, y: f32| at + vec2(x, y) * u;
     let size = vec2(WIDTH, face.height) * u;
@@ -305,7 +310,7 @@ pub fn show(
     let (body, print, ink) = if face.dark {
         (c.ink_950, c.ink_800, c.milk_100)
     } else {
-        (c.grey_400, tokens.pedal.paper, c.ink)
+        (c.grey_400, tokens.pedal.paper, print_ink(tokens))
     };
     let corners = egui::CornerRadius {
         nw: round(RADIUS * u),
@@ -322,21 +327,24 @@ pub fn show(
     painter.rect_filled(art, inner, colour(print));
     screws(&painter, rect, u, tokens);
     let ink = colour(ink);
-    let title = colour(c.ink);
     let kind = face.kind.name();
     for (words, top) in [(name, TITLE_Y[0]), (kind, TITLE_Y[1])] {
         let at = place(TITLE_X, top);
         decal(
             &painter,
             (at, words.to_uppercase()),
-            (u, TITLE_TYPE, DECAL, title),
+            (u, TITLE_TYPE, DECAL),
             tokens,
         );
     }
     if !clip.intersects(rect) {
         return;
     }
-    crate::sliders::node(ui, rect.intersect(clip), name, (Role::Group, name));
+    let group = crate::sliders::node(ui, rect.intersect(clip), name, (Role::Group, name));
+    if face.footswitch.is_none() {
+        let always = Text::LimiterLast.name();
+        (ui.ctx()).accesskit_node_builder(group.unique_id(), |node| node.set_description(always));
+    }
     for knob in face.knobs {
         let Some(param) = Param::of(project, block.id, knob.param) else {
             continue;
@@ -353,24 +361,29 @@ pub fn show(
             asks,
         );
     }
+    lamps::show(ui, (at, u, clip), (cx, block, name), light);
     let lit = !block.bypass;
     let led = Rect::from_min_size(place(face.led[0], face.led[1]), vec2(LED, LED) * u);
     let light = if lit { c.led_red } else { c.led_socket };
     painter.circle_filled(led.center(), LED / 2.0 * u, colour(light));
-    let state = if lit { Text::On } else { Text::Off }.name().to_uppercase();
+    let state = match face.footswitch {
+        None => Text::AlwaysOn,
+        Some(_) if lit => Text::On,
+        Some(_) => Text::Off,
+    };
+    let state = state.name().to_uppercase();
     let size = painter
-        .layout_no_wrap(state.clone(), font(LEGEND_TYPE * u), title)
+        .layout_no_wrap(
+            state.clone(),
+            font(LEGEND_TYPE * u),
+            colour(print_ink(tokens)),
+        )
         .size();
     let under = pos2(
         led.center().x - size.x / 2.0 - DECAL_PAD / 2.0 * u,
         led.bottom() + STATE_GAP * u,
     );
-    decal(
-        &painter,
-        (under, state),
-        (u, LEGEND_TYPE, STATE, title),
-        tokens,
-    );
+    decal(&painter, (under, state), (u, LEGEND_TYPE, STATE), tokens);
     if confu_song::has_trails(block.module) {
         trails(
             ui,
@@ -410,14 +423,21 @@ pub(crate) fn font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
+/// The ink printed on paper and light metal: the same in both looks,
+/// because it is printed.
+pub(crate) const fn print_ink(tokens: &Tokens) -> Rgba {
+    tokens.colours.ink_900
+}
+
 /// `words` on a paper decal `tall` units high with its top left at `at`,
 /// in `size` type.
 pub(crate) fn decal(
     painter: &Painter,
     (at, words): (Pos2, String),
-    (u, size, tall, ink): (f32, f32, f32, Color32),
+    (u, size, tall): (f32, f32, f32),
     tokens: &Tokens,
 ) {
+    let ink = colour(print_ink(tokens));
     let galley = painter.layout_no_wrap(words, font(size * u), ink);
     let rect = Rect::from_min_size(at, vec2(galley.size().x + 2.0 * DECAL_PAD * u, tall * u));
     let corner = round(5.0 * u);
@@ -557,7 +577,7 @@ pub(crate) fn turn(
     let way = vec2(angle.sin(), -angle.cos());
     // The pointer is light on a dark cap and dark on a light one.
     let light = egui::Rgba::from(fill).intensity() < 0.5;
-    let pointer = colour(if light { c.milk_50 } else { c.ink });
+    let pointer = colour(if light { c.milk_50 } else { print_ink(tokens) });
     painter.line_segment(
         [centre + way * cap * 0.35, centre + way * cap * 0.9],
         Stroke::new(2.0 * u, pointer),
@@ -627,6 +647,7 @@ pub(crate) mod tests {
     use confu_json::Value;
     use confu_session::Actor;
     use confu_song::{BlockId, Chain};
+    use confu_widgets::tokens::{STAGE, STUDIO};
     use egui::{Event, Modifiers, PointerButton, accesskit};
 
     /// The rack's inside at a point a unit, tall enough for any pedal.
@@ -647,8 +668,8 @@ pub(crate) mod tests {
             show(
                 ui,
                 (rect.min, 1.0, rect),
-                (project, &block, face),
-                cx.tokens,
+                (cx, &block, face),
+                cx.tokens.colours.led,
                 asks,
             );
         }
@@ -689,6 +710,21 @@ pub(crate) mod tests {
     pub(crate) fn drawn(node: &accesskit::Node, origin: accesskit::Point) -> [f64; 4] {
         let b = node.bounds().expect("a drawn control has bounds");
         [b.x0 - origin.x, b.y0 - origin.y, b.width(), b.height()]
+    }
+
+    #[test]
+    fn a_pedals_print_reads_in_both_looks() {
+        for theme in [STUDIO, STAGE] {
+            let tokens = Tokens::built_in(theme).expect("the built-in tokens read");
+            let ink = print_ink(&tokens);
+            for under in [
+                tokens.pedal.paper,
+                tokens.pedal.decal,
+                tokens.colours.grey_300,
+            ] {
+                assert!(ink.contrast(under) >= 4.5, "{theme}: {ink:?} on {under:?}");
+            }
+        }
     }
 
     #[test]

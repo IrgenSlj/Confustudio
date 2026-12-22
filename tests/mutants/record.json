@@ -113,6 +113,7 @@
   ],
   "crates/confu-engine/src/readout.rs": [
     "emitted_note_on ee3ae5eaaa2e2aa8",
+    "gains 0e70b461d2f7e63c",
     "modulated 14e440d27dae7e90",
     "playheads 1094a9f26a94d9c9",
     "record_target c80cb9fe3d2f1fb3",

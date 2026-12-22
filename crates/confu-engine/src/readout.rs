@@ -102,6 +102,19 @@ impl Engine {
         self.slot(slot).map_or(1.0, |s| s.module.display_gain())
     }
 
+    /// What turns the sound down as of the last block, in slot order. Those
+    /// past `out`'s room go unreported.
+    pub fn gains(&self, out: &mut status::Gains) {
+        out.clear();
+        for (slot, s) in self.slots.iter().enumerate() {
+            let gain = s.as_ref().map_or(1.0, |s| s.module.display_gain());
+            if gain < 1.0 {
+                let slot = slot as u16;
+                out.push(status::Gain { slot, gain });
+            }
+        }
+    }
+
     /// A module channel's last-block level (see [`Module::channel_meter`]).
     pub fn channel_meter(&self, slot: usize, channel: usize) -> Option<[f32; 3]> {
         self.slot(slot)

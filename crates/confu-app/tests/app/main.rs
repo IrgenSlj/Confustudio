@@ -476,6 +476,7 @@ impl Driver {
         };
         self.engine.playheads(&mut status.playheads);
         self.engine.take_levels(&mut status.levels);
+        self.engine.gains(&mut status.gains);
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak
@@ -652,6 +653,7 @@ mod mixer;
 mod pads;
 mod panels;
 mod piano;
+mod rack;
 mod reach;
 mod returns;
 mod screen;

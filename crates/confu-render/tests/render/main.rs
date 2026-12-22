@@ -15,6 +15,7 @@ mod piano;
 mod pitch;
 mod quality;
 mod quality_dynamic;
+mod readings;
 mod realtime;
 mod silence;
 mod support;

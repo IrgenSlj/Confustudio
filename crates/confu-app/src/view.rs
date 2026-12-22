@@ -610,14 +610,20 @@ pub(crate) fn steer(
     let (min, max) = param.range();
     let mut steps = 0;
     if r.has_focus() {
-        // The slider's own arrows step it rather than move the focus.
+        // Its arrows step it, up and right one way, rather than move the
+        // focus.
         let filter = EventFilter {
+            horizontal_arrows: true,
             vertical_arrows: true,
             ..EventFilter::default()
         };
         ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
         let arrows = |i: &egui::InputState| {
-            count(i.num_presses(Key::ArrowUp), i.num_presses(Key::ArrowDown))
+            let n = |key| i.num_presses(key);
+            count(
+                n(Key::ArrowUp) + n(Key::ArrowRight),
+                n(Key::ArrowDown) + n(Key::ArrowLeft),
+            )
         };
         steps += ui.input(arrows);
         // The page keys take ten steps.

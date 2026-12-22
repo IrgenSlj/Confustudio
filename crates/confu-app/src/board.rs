@@ -19,7 +19,7 @@ use egui::{Align2, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, v
 
 use crate::app::Action;
 use crate::chains;
-use crate::pedal::{self, Face, font, ring};
+use crate::pedal::{self, Face, font, print_ink, ring};
 use crate::view::{Asks, pressed};
 
 /// A card, the gap between the two columns and between rows.
@@ -106,7 +106,7 @@ impl Board {
         let shade = key.translate(vec2(0.0, 2.0 * u));
         painter.circle_filled(shade.center(), REMOVE / 2.0 * u, colour(p.decal_shade));
         painter.circle_filled(key.center(), REMOVE / 2.0 * u, colour(p.decal));
-        let ink = Stroke::new(2.0 * u, colour(tokens.colours.ink));
+        let ink = Stroke::new(2.0 * u, colour(print_ink(tokens)));
         let arm = 4.0 * u;
         let c = key.center();
         painter.line_segment([c + vec2(-arm, -arm), c + vec2(arm, arm)], ink);

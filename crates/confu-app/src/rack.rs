@@ -6,7 +6,7 @@
 //! pedal, which is swapped, never removed: it goes when the return does.
 
 use confu_session::{Select, Session};
-use confu_song::{Chain, Command, TopologyEdit, descriptor};
+use confu_song::{Block, Chain, Command, TopologyEdit, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::Role;
@@ -180,27 +180,39 @@ impl Mode for Effects {
             Chain::Return(_) => 0.0,
             _ => board::HEAD,
         };
-        let empty = match effects.is_empty() {
-            true => GAP,
-            false => 0.0,
+        let painter = ui.painter_at(rect);
+        let font = FontId::proportional(cx.tokens.styles.ui_13.size);
+        // A bare board says so, on as many lines as it takes.
+        let bare = effects.is_empty().then(|| {
+            let words = match chain {
+                Chain::Return(send) => Text::NoPedal.with(chains::letter(send)),
+                _ => Text::NoEffects.name().to_owned(),
+            };
+            let ink = colour(c.ink_muted);
+            painter.layout(words, font.clone(), ink, pedal::WIDTH * u)
+        });
+        let empty = (bare.as_ref()).map_or(0.0, |words| words.size().y / u + PAD);
+        // The master ends on its limiter, which nothing takes away.
+        let last = match chain {
+            Chain::Master => pedal::face("confu.limiter"),
+            _ => None,
         };
         let tall: f32 = (effects.iter())
             .map(|b| head + pedal::face(b.module).map_or(GAP, |f| f.height) + GAP)
             .sum::<f32>()
             + empty
             + self.board.height(effects)
+            + last.map_or(0.0, |f| GAP + f.height)
             + 2.0 * PAD;
+        // A track's pedals light in its colour, the others in the LED's.
+        let light = match (chain, Focus::of(cx.session)) {
+            (Chain::Voice(_), Some(focus)) => crate::seq::light(focus.track, c)[1],
+            _ => c.led,
+        };
         let mut top = PAD - self.roll.roll(ui, rect, (tall, u), asks);
-        let painter = ui.painter_at(rect);
-        let font = FontId::proportional(cx.tokens.styles.ui_13.size);
         let left = rect.left() + LEFT * u;
-        if effects.is_empty() {
-            let words = match chain {
-                Chain::Return(send) => Text::NoPedal.with(chains::letter(send)),
-                _ => Text::NoEffects.name().to_owned(),
-            };
+        if let Some(words) = bare {
             let ink = colour(c.ink_muted);
-            let words = painter.layout(words, font.clone(), ink, pedal::WIDTH * u);
             painter.galley(pos2(left, rect.top() + top * u), words, ink);
             top += empty;
         }
@@ -212,7 +224,7 @@ impl Mode for Effects {
             }
             match pedal::face(block.module) {
                 Some(face) => {
-                    pedal::show(ui, (at, u, rect), (project, block, face), cx.tokens, asks);
+                    pedal::show(ui, (at, u, rect), (cx, block, face), light, asks);
                     top += face.height + GAP;
                 }
                 None => {
@@ -224,6 +236,13 @@ impl Mode for Effects {
         }
         let at = pos2(left, rect.top() + top * u);
         let look = (cx.tokens, cx.icons);
+        // Measured before the key may open or shut the list.
+        top += self.board.height(effects) + GAP;
         (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
+        if let Some(face) = last {
+            let at = pos2(left, rect.top() + top * u);
+            let limiter = Block::new(topology.limiter, face.module);
+            pedal::show(ui, (at, u, rect), (cx, &limiter, face), light, asks);
+        }
     }
 }

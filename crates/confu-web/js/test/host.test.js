@@ -155,6 +155,14 @@ test('pattern.F5: the page reads the hello and the status as the engine writes t
   assert.equal(decodeStatus(longer.buffer), undefined);
 });
 
+test('pattern.F5: the page and the worklet carry a whole status', () => {
+  const { length } = fixture('status.hex');
+  for (const file of ['host.js', 'worklet.js']) {
+    const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.equal(Number(text.match(/^const STATUS_LEN = (\d+);$/m)?.[1]), length, file);
+  }
+});
+
 test('pattern.F5: the transport and MIDI records match the engine encoder byte for byte', () => {
   // The shared fixture holds SetParam (12 bytes) and Note (16) first.
   const bytes = fixture('fixture.hex').subarray(28, 48);

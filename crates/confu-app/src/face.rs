@@ -16,7 +16,7 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::order;
-use crate::pedal::{Cap, decal, font, ring, screw, turn, under};
+use crate::pedal::{Cap, decal, font, print_ink, ring, screw, turn, under};
 use crate::view::{Asks, pressed, steer};
 
 mod preview;
@@ -547,7 +547,7 @@ pub fn show(
     let (body, well, ink) = if face.dark {
         (c.ink_950, c.ink_900, c.milk_100)
     } else {
-        (c.grey_400, c.grey_300, c.ink)
+        (c.grey_400, c.grey_300, print_ink(tokens))
     };
     let ink = colour(ink);
     painter.rect_filled(rect, round(RADIUS * u), colour(body));
@@ -557,7 +557,6 @@ pub fn show(
         let centre = place(x + SCREW / 2.0, SCREW_INSET + SCREW / 2.0);
         screw(&painter, (centre, SCREW * u, 45.0), u, tokens);
     }
-    let title = colour(c.ink);
     let words = [
         (module.name.to_owned(), TITLE),
         (face.kind.name().to_owned(), KIND),
@@ -567,7 +566,7 @@ pub fn show(
         decal(
             &painter,
             (at, words.to_uppercase()),
-            (u, size, tall, title),
+            (u, size, tall),
             tokens,
         );
     }
@@ -868,7 +867,7 @@ fn key(
             Stroke::new(u, colour(tokens.colours.led_red)),
             StrokeKind::Inside,
         );
-        colour(tokens.colours.ink)
+        colour(print_ink(tokens))
     } else {
         painter.rect_stroke(body, corner, edge, StrokeKind::Inside);
         ink.gamma_multiply(0.7)

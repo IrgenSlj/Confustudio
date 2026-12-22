@@ -197,6 +197,10 @@ fn shift_swaps_every_fader_for_tone_then_sends() {
     let was = d.mixer(&high);
     d.drag_by("Bass High", vec2(0.0, -40.0));
     assert!(d.mixer(&high) > was);
+    let filter = setting(&d, "Bass", "filter");
+    d.focus_on("Bass Filter");
+    d.key("ArrowLeft", Modifiers::NONE);
+    assert!(d.mixer(&filter) < 0.0, "the arrow keys turn it too");
 
     press(&mut d, tone.name());
     assert!(d.on(sends.name()) && !d.shows("Bass High"));

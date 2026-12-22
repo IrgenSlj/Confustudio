@@ -180,6 +180,10 @@ strings! {
     DrumVoices: "Drum voices";
     Midi: "MIDI";
     ReturnTrack: "Return track";
+    AlwaysOn: "Always on";
+    GainReduction: "Gain reduction";
+    GainReductionOf: "{} gain reduction";
+    LimiterLast: "The last stage, always on";
     Import: "Import";
     ImportTrack: "Import instrument or track";
     InstrumentOrTrack: "Instrument / track";

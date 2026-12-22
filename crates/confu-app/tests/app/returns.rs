@@ -169,3 +169,74 @@ fn a_new_return_opens_with_any_pedal_and_takes_sends() {
     }
     assert!(!d.enabled(Text::ReturnsFull.name()));
 }
+
+/// D1: the instrument list's Return track opens the pedal list on the
+/// first free return, in the rack: the pedal picked there makes it. With
+/// all eight open the tile is off.
+#[test]
+fn mixer_return_from_instrument() {
+    let mut d = Driver::sized(WIDE);
+    let tile = Text::ReturnTrack.name();
+    d.key("Insert", Modifiers::NONE);
+    d.frame(Vec::new());
+    press(&mut d, tile);
+    assert_eq!(d.said().as_deref(), Some("Return C"));
+    assert!(!d.shows(tile), "the instrument list is done");
+    assert!(pedals(&d, 2).is_none() && !d.can_undo(), "not yet");
+    press(&mut d, "BananaMontana");
+    assert_eq!(pedals(&d, 2).expect("return C").len(), 1);
+    d.key("KeyW", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(d.shows(&fader("Sat")), "its strip is on the mixer");
+
+    for letter in 'D'..='H' {
+        press(&mut d, &Text::AddReturnOn.with(letter));
+        press(&mut d, "BananaMontana");
+    }
+    d.key("Insert", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.enabled(tile));
+}
+
+/// D1: with a track moved in among its kit's, every strip still plays its
+/// own channel, and choosing a return or a kit's track keeps the mixer
+/// open.
+#[test]
+fn a_reordered_kit_still_plays_through_and_returns_stay_on_the_mixer() {
+    let mut d = Driver::sized(WIDE);
+    let settings = |d: &Driver| ["Kick", "Bass"].map(|name| setting(d, name, "gain"));
+    let before = settings(&d);
+    d.focus_track("Bass");
+    d.focus_on("Bass");
+    for at in (1..5).rev() {
+        d.key("ArrowLeft", Modifiers::ALT);
+        d.frame(Vec::new());
+        assert_eq!(d.track("Bass"), at);
+    }
+    assert_eq!(settings(&d), before, "on the channels they had");
+    assert!(!d.shows(&fader("Delay")), "no returns outside the mixer");
+
+    d.key("KeyW", Modifiers::NONE);
+    d.frame(Vec::new());
+    press(&mut d, &Text::OpenReturn.with('A'));
+    let level = |d: &Driver| {
+        let project = d.app.session().project();
+        project.param(project.topology().bus, "return_a")
+    };
+    let was = level(&d);
+    d.key("ArrowDown", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(level(&d) != was, "the fader has the keys");
+    press(&mut d, &Text::OpenReturn.with('B'));
+    assert_eq!(d.focused().as_deref(), Some(&*fader("Reverb")));
+
+    // The kit's own strip and Bass's each move their channel.
+    for (name, at) in ["Kit", "Bass"].into_iter().zip(&before) {
+        let was = d.mixer(at);
+        d.drag_by(&Text::Level.with(name), vec2(0.0, 30.0));
+        assert!(d.mixer(at) < was, "{name}");
+    }
+    let hat = names(&d).into_iter().find(|n| n.contains("Hat"));
+    press(&mut d, &hat.expect("a hat"));
+    assert!(d.shows(&fader("Delay")), "still the mixer");
+}

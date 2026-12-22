@@ -9,7 +9,7 @@ use super::*;
 /// Doto files are static instances of the variable subsets beside them
 /// (assets/fonts/licenses). Last come the signs those subsets lack, ∞ and
 /// →, from Saira at width 100.
-pub(super) fn fonts() -> FontDefinitions {
+pub(crate) fn fonts() -> FontDefinitions {
     let faces: [(&str, FontFamily, &'static [u8]); 7] = [
         (
             "Saira Label",
