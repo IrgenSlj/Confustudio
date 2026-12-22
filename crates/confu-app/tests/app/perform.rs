@@ -106,23 +106,26 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
 }
 
 #[test]
-fn repeat_holds_the_master_while_playing_and_switches_the_track_stopped() {
+fn repeat_switches_the_selected_track_and_holds_the_selected_mix() {
     let mut d = Driver::new();
     d.focus_track("Bass");
-    // Stopped, a tap switches it for the notes played on the track.
+    // On a track a tap switches it for the notes played, stopped or not.
     d.tap(REPEAT);
     assert!(d.on(REPEAT));
     assert_eq!(d.status().as_deref(), Some("REPEAT 1/16"));
     let on = d.repeats();
     assert!(matches!(on[..], [(_, 240.0, 0)]), "{on:?}");
-    assert_eq!(d.heard("confu.punch", "repeat"), 0.0, "the master plays on");
+    d.key("Space", Modifiers::NONE);
+    assert!(d.playing() && d.on(REPEAT), "playing leaves it on");
+    assert!(d.repeats().is_empty());
     // ARP turns it off and itself on, from its first style.
     d.tap("Arp UP 1/16");
     assert!(!d.on(REPEAT) && d.on("Arp UP 1/16"));
     assert!(matches!(d.repeats()[..], [(_, 240.0, 1)]));
-    // Playing lets go of the track, and they hold the master.
-    d.key("Space", Modifiers::NONE);
-    assert!(d.playing() && !d.on("Arp UP 1/16"));
+    assert_eq!(d.heard("confu.punch", "repeat"), 0.0, "the mix plays on");
+    // On the master a key holds the mix, and the track's waits.
+    d.key("Digit0", Modifiers::NONE);
+    assert!(!d.on("Arp UP 1/16"));
     assert!(matches!(d.repeats()[..], [(_, 0.0, _)]));
     let at = d.centre(REPEAT);
     d.down(at);
@@ -132,6 +135,13 @@ fn repeat_holds_the_master_while_playing_and_switches_the_track_stopped() {
     d.up(at);
     assert!(!d.on(REPEAT));
     assert_eq!(d.heard("confu.punch", "repeat"), 0.0);
+    // Another selection lets go of the mix, though the key is down.
+    d.keyed(Key::G, true);
+    assert_eq!(d.heard("confu.punch", "repeat"), 1.0);
+    d.focus_track("Bass");
+    d.frame(Vec::new());
+    assert_eq!(d.heard("confu.punch", "repeat"), 0.0);
+    assert!(d.on("Arp UP 1/16"), "the track's is back");
     assert!(!d.can_undo(), "the song never heard of it");
 }
 
@@ -146,6 +156,7 @@ fn a_drag_steps_the_rate_and_the_style_without_switching() {
     d.drag_by("Arp DOWN 1/16", vec2(0.0, -30.0));
     d.node("Arp DOWN 1/16T");
     // Held on the master, a drag changes the rate as it plays.
+    d.key("Digit0", Modifiers::NONE);
     d.key("Space", Modifiers::NONE);
     let at = d.centre("Repeat 1/32");
     d.down(at);
@@ -158,23 +169,37 @@ fn a_drag_steps_the_rate_and_the_style_without_switching() {
 }
 
 #[test]
-fn a_drum_refuses_the_repeat_and_says_why() {
+fn a_drum_repeats_while_its_key_is_held() {
     let mut d = Driver::new();
     d.focus_track("Kick");
     d.tap(REPEAT);
-    assert!(!d.on(REPEAT));
-    let why = "REPEAT AND ARP PLAY MELODIC TRACKS";
-    assert_eq!(d.status().as_deref(), Some(why));
-    assert!(d.repeats().is_empty());
-    // One on for a melodic track waits while a drum is selected.
-    d.focus_track("Bass");
-    d.tap(REPEAT);
-    d.focus_track("Kick");
-    assert!(!d.on(REPEAT));
+    assert!(d.on(REPEAT));
+    let project = d.app.session().project();
+    let kit = confu_song::slot_of(project, project.tracks()[0].target).expect("a slot");
+    let on = d.repeats();
+    assert!(
+        matches!(on[..], [(slot, 240.0, 0)] if u32::from(slot) == kit),
+        "{on:?}"
+    );
+    // It moves to the next track selected.
     d.focus_track("Bass");
     assert!(d.on(REPEAT));
     let ticks: Vec<f32> = d.repeats().iter().map(|r| r.1).collect();
-    assert_eq!(ticks, [240.0, 0.0, 240.0]);
+    assert_eq!(ticks, [0.0, 240.0]);
+}
+
+#[test]
+fn a_mix_without_punch_says_what_it_needs() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.key("Digit0", Modifiers::NONE);
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    let punch = descriptor("confu.punch").expect("registered").name;
+    d.tap(&Text::RemoveSaid.with(punch));
+    d.frame(Vec::new());
+    d.keyed(Key::G, true);
+    assert!(!d.on(REPEAT));
+    assert_eq!(d.status().as_deref(), Some("ADD PUNCH FX TO THIS MIX"));
 }
 
 #[test]
@@ -196,7 +221,7 @@ fn fill_plays_while_it_is_held_by_a_finger_a_key_or_a_click() {
 }
 
 #[test]
-fn the_stick_bends_a_voice_filters_for_a_drum_and_springs_back() {
+fn the_stick_bends_a_voice_filters_a_mix_and_springs_back() {
     let mut d = Driver::new();
     d.focus_track("Bass");
     d.frame(Vec::new());
@@ -216,6 +241,14 @@ fn the_stick_bends_a_voice_filters_for_a_drum_and_springs_back() {
     assert_eq!(d.heard("confu.punch", "filter"), -1.0);
     d.fingers(&[(7, Phase::Cancel, at)]);
     assert_eq!(d.heard("confu.punch", "filter"), 0.0);
+    // So does the master when it is selected, whichever track was.
+    d.focus_track("Bass");
+    d.key("Digit0", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.fingers(&[(7, Phase::Down, at - vec2(0.0, reach))]);
+    assert_eq!(d.heard("confu.punch", "filter"), 1.0);
+    assert_eq!(d.voiced("bend"), 0.0);
+    d.fingers(&[(7, Phase::Up, at)]);
     assert!(!d.can_undo());
 }
 
@@ -234,7 +267,7 @@ fn arrows_push_the_focused_stick() {
 #[test]
 fn a_resync_after_a_burst_of_edits_lets_go_of_what_is_held() {
     let mut d = Driver::new();
-    d.focus_track("Bass");
+    d.key("Digit0", Modifiers::NONE);
     d.key("Space", Modifiers::NONE);
     d.keyed(Key::G, true);
     assert!(d.on(REPEAT));

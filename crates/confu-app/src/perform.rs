@@ -2,24 +2,25 @@
 //! swing knobs, and the keys held to play. What they do is live: the engine
 //! hears it beside the song ([`Performance`]) and the song never keeps it.
 //!
-//! FILL plays the steps set to it while it is held. REPEAT and ARP hold the
-//! master while the song plays, and while it is stopped or records a tap
-//! switches them for the notes played on the selected track; a drag steps
-//! their rate, and sideways on ARP its style. The stick bends a melodic
-//! track's sound, or filters and crushes the master for a drum, and springs
-//! back.
+//! FILL plays the steps set to it while it is held. REPEAT and ARP follow
+//! the selection: with a track selected a tap switches them for the notes
+//! played on it, and with a mix (the master, a group or a return) they are
+//! held and play its Punch FX. A drag steps their rate, and sideways on ARP
+//! its style. The stick bends a melodic track's sound, or filters and
+//! crushes the selected mix, the master for a drum, and springs back.
 
 use std::collections::BTreeMap;
 
 use confu_sdk::PPQ;
-use confu_session::{Session, State as Transport};
-use confu_song::{BlockId, Project, Track, TrackKind};
+use confu_session::Session;
+use confu_song::{BlockId, Chain, Project, Track, TrackKind};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use egui::accesskit;
 use egui::{Event, Id, Pos2, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 
 use crate::app::Action;
+use crate::chains;
 use crate::control::{Control, Dial, Sideways, Target};
 use crate::keys;
 use crate::mode::{Cx, Finger, Mode};
@@ -115,18 +116,23 @@ pub struct Repeat {
     pub pattern: u16,
 }
 
-/// What the stick moves: a voice, or the punch effects on the master.
+/// What the stick moves: a voice, or the punch effects on a mix.
 #[derive(Clone, Copy)]
 enum Stick {
     Voice(BlockId),
-    Master(BlockId),
+    Mix(BlockId),
 }
 
 impl Stick {
-    /// What it moves for `track`, if anything.
-    fn of(project: &Project, track: &Track) -> Option<Self> {
+    /// What it moves now, if anything.
+    fn of(session: &Session) -> Option<Self> {
+        let project = session.project();
+        if let Some(chain) = mix(session) {
+            return punch(project, chain).map(Self::Mix);
+        }
+        let track = selected(session)?;
         if !melodic(track) {
-            return punch(project).map(Self::Master);
+            return punch(project, Chain::Master).map(Self::Mix);
         }
         let voice = project.block_descriptor(track.target)?;
         voice.param_index("bend")?;
@@ -166,8 +172,8 @@ pub struct State {
     style: usize,
     /// REPEAT or ARP, on for the selected track.
     on: Option<Key>,
-    /// Whether the two keys hold the master now.
-    master: bool,
+    /// The mix the two keys hold; `None` while they switch a track.
+    mix: Option<Chain>,
     /// The tempo tapped on its knob.
     pub taps: Taps,
     sheet: Sheet,
@@ -184,7 +190,7 @@ impl Default for State {
             rates: [SIXTEENTH; 2],
             style: 0,
             on: None,
-            master: false,
+            mix: None,
             taps: Taps::default(),
             sheet: Sheet(Pos2::ZERO),
             parts: None,
@@ -202,10 +208,15 @@ fn selected(session: &Session) -> Option<&Track> {
     session.project().tracks().iter().find(|t| t.seq == seq)
 }
 
-/// The punch effects on the master, if the song has them.
-fn punch(project: &Project) -> Option<BlockId> {
+/// The mix that is selected: the master, a group or a return.
+fn mix(session: &Session) -> Option<Chain> {
+    chains::current(session).filter(|chain| !matches!(chain, Chain::Voice(_)))
+}
+
+/// The punch effects on `chain`, if it has them.
+fn punch(project: &Project, chain: Chain) -> Option<BlockId> {
     let on = |b: &&confu_song::Block| b.module == "confu.punch" && !b.bypass;
-    project.topology().master.iter().find(on).map(|b| b.id)
+    (project.topology().chain(chain)?.iter().find(on)).map(|b| b.id)
 }
 
 /// What the key of the strip that `key` plays from the keyboard.
@@ -239,15 +250,14 @@ impl State {
             let fill = |track: &Track| ((track.seq, "fill"), 1.0);
             live.params.extend(project.tracks().iter().map(fill));
         }
-        let track = selected(session);
         let push = self.pushed();
         if push != Vec2::ZERO {
-            let moves = match track.and_then(|track| Stick::of(project, track)) {
+            let moves = match Stick::of(session) {
                 Some(Stick::Voice(block)) => vec![
                     ((block, "bend"), push.y * BEND),
                     ((block, "vibrato"), push.x.abs()),
                 ],
-                Some(Stick::Master(block)) => vec![
+                Some(Stick::Mix(block)) => vec![
                     ((block, "filter"), push.y),
                     ((block, "crush"), push.x.abs() * CRUSH),
                 ],
@@ -257,7 +267,7 @@ impl State {
         }
         let arp = self.holds(Key::Arp);
         if (arp || self.holds(Key::Repeat))
-            && let Some(block) = punch(project)
+            && let Some(block) = self.mix.and_then(|chain| punch(project, chain))
         {
             // ARP's rate while both are held.
             let rate = RATES[self.rates[usize::from(arp)]].2;
@@ -268,10 +278,8 @@ impl State {
                 live.params.insert((block, "arp"), style);
             }
         }
-        live.repeat = self
-            .on
-            .zip(track)
-            .filter(|(_, t)| melodic(t))
+        live.repeat = (self.on.filter(|_| self.mix.is_none()))
+            .zip(selected(session))
             .map(|(key, t)| {
                 let arp = key == Key::Arp;
                 Repeat {
@@ -349,17 +357,12 @@ impl State {
         });
     }
 
-    /// Follows the transport: a change of what REPEAT and ARP do lets go
-    /// of both, and drops the presses on them.
+    /// Follows the selection: another mix, or a track, lets go of REPEAT
+    /// and ARP and drops the presses on them. One on for the track waits
+    /// while a mix is selected.
     fn follow(&mut self, session: &Session) {
-        let transport = session.transport();
-        let rolls = matches!(
-            transport.state(),
-            Transport::Playing | Transport::CountingIn
-        );
-        let master = rolls && !transport.armed();
-        if core::mem::replace(&mut self.master, master) != master {
-            self.on = None;
+        let mix = mix(session);
+        if core::mem::replace(&mut self.mix, mix) != mix {
             self.held.retain(|h| h.0 == Key::Fill);
             self.presses.retain(|p| p.key == Key::Fill);
         }
@@ -369,23 +372,24 @@ impl State {
         self.held.iter().any(|h| h.0 == key)
     }
 
-    /// Whether `key` is down, or on for the selected track: a drum has no
-    /// notes to repeat, and it waits for a melodic one.
-    fn down(&self, session: &Session, key: Key) -> bool {
-        self.holds(key) || (self.on == Some(key) && selected(session).is_some_and(melodic))
+    /// Whether `key` is down, or on for the selected track.
+    fn down(&self, key: Key) -> bool {
+        self.holds(key) || (self.on == Some(key) && self.mix.is_none())
     }
 
     /// Whether `key` does anything.
     fn plays(&self, project: &Project, key: Key) -> bool {
-        key == Key::Fill || !self.master || punch(project).is_some()
+        key == Key::Fill || self.mix.is_none_or(|chain| punch(project, chain).is_some())
     }
 
     /// Presses `key` from `source`: held until that lets go, or switched
     /// for the track.
     fn press(&mut self, session: &Session, key: Key, source: Source, out: &mut Vec<Action>) {
-        if key != Key::Fill && !self.master {
-            self.switch(session, key, out);
-        } else if self.plays(session.project(), key) {
+        if !self.plays(session.project(), key) {
+            out.push(Action::Say(Text::NeedsPunch.name().to_owned()));
+        } else if key != Key::Fill && self.mix.is_none() {
+            self.switch(key, out);
+        } else {
             self.held.push((key, source));
             if key != Key::Fill {
                 out.push(Action::Say(self.name(key).to_uppercase()));
@@ -395,11 +399,7 @@ impl State {
 
     /// Switches REPEAT or ARP for the selected track: each turns the other
     /// off.
-    fn switch(&mut self, session: &Session, key: Key, out: &mut Vec<Action>) {
-        if !selected(session).is_some_and(melodic) {
-            out.push(Action::Say(Text::MelodicOnly.name().to_owned()));
-            return;
-        }
+    fn switch(&mut self, key: Key, out: &mut Vec<Action>) {
         self.on = (self.on != Some(key)).then_some(key);
         let said = match self.on {
             Some(_) => self.name(key),
@@ -492,11 +492,8 @@ impl Mode for State {
             Finger::Down { hold, owner, at } => {
                 match ZONES.into_iter().find(|part| part.id().value() == owner) {
                     // The newest finger has the stick.
-                    Some(Part::Stick) => {
-                        let track = selected(cx.session);
-                        if track.is_some_and(|t| Stick::of(cx.session.project(), t).is_some()) {
-                            self.push = Some((hold, self.sheet.push(at)));
-                        }
+                    Some(Part::Stick) if Stick::of(cx.session).is_some() => {
+                        self.push = Some((hold, self.sheet.push(at)));
                     }
                     Some(Part::Key(key)) => {
                         self.presses.push(Press {
@@ -506,8 +503,8 @@ impl Mode for State {
                             across: None,
                             steps: 0,
                         });
-                        // Off the master, only a tap switches it.
-                        if key == Key::Fill || self.master {
+                        // On a track, only a tap switches it.
+                        if key == Key::Fill || self.mix.is_some() {
                             self.press(cx.session, key, Source::Finger(hold), out);
                         }
                     }
@@ -546,8 +543,8 @@ impl Mode for State {
                 };
                 let press = self.presses.remove(at);
                 let tap = press.across.is_none() && matches!(finger, Finger::Up { .. });
-                if tap && press.key != Key::Fill && !self.master {
-                    self.switch(cx.session, press.key, out);
+                if tap && press.key != Key::Fill && self.mix.is_none() {
+                    self.switch(press.key, out);
                 }
             }
         }
@@ -562,11 +559,10 @@ impl State {
     /// The stick, its two ways read out, and their names while it is pushed.
     fn stick(&self, cx: &Cx, ui: &mut Ui, parts: &Parts, asks: &mut Asks) {
         let at = (self.sheet, Part::Stick);
-        let track = selected(cx.session);
-        let on_drums = track.is_some_and(|t| !melodic(t));
-        let enabled = track.is_some_and(|t| Stick::of(cx.session.project(), t).is_some());
+        let moves = Stick::of(cx.session);
+        let enabled = moves.is_some();
         let push = if enabled { self.pushed() } else { Vec2::ZERO };
-        let (name, up, across) = if on_drums {
+        let (name, up, across) = if matches!(moves, Some(Stick::Mix(_))) {
             (Text::StickFilter, "FILTER", "CRUSH")
         } else {
             (Text::StickPitch, "PITCH", "VIBRATO")
@@ -642,7 +638,7 @@ impl State {
         let r = zone(ui, at, text(key), asks);
         let enabled = self.plays(cx.session.project(), key);
         let role = egui::Role::Button;
-        let (on, name) = (self.down(cx.session, key), self.name(key));
+        let (on, name) = (self.down(key), self.name(key));
         r.widget_info(|| WidgetInfo::selected(role, enabled, on, &name));
         if enabled {
             ui.ctx().accesskit_node_builder(r.id, |node| {
@@ -657,7 +653,7 @@ impl State {
                 self.press(cx.session, key, Source::Latch, &mut asks.actions);
             }
         }
-        let down = self.down(cx.session, key);
+        let down = self.down(key);
         draw::key(ui, at, (down, enabled), (cx.tokens, parts));
         let touched = self.presses.iter().any(|p| p.key == key);
         if key != Key::Fill && (down || touched || r.has_focus()) {

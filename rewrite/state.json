@@ -1,6 +1,6 @@
 {
   "milestone": "M5",
-  "tests": 1341,
+  "tests": 1342,
   "blocked": [
     {
       "row": "studio.home-screen",
@@ -9,10 +9,6 @@
     {
       "row": "roll.scale-feeds-pads",
       "question": "Scale and chord pads: which chord sets, voicings and progression tools should the pads offer from the song's key, and how should the roll's selector drive them? (When the ROLL slice starts.)"
-    },
-    {
-      "row": "perform.record-held-effects",
-      "question": "Which rule should REPEAT and ARP follow while the song plays: the selection, as the stick will (a track repeats the notes held on its pads, a group or the master repeats its mix), or the whole mix always, as today? (Before the recording batch.)"
     }
   ]
 }

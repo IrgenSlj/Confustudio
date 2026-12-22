@@ -23,8 +23,9 @@ Continue with [pedals, mixing, saving, settings and reference](MANUAL-REFERENCE.
 4. Tap the **HAT** key and slide a finger across the pads. Starting on a
    dark pad paints hats, and starting on a lit one erases them.
 5. Turn any knob while it plays. You hear the change as you turn.
-6. Hold **REPEAT** under the screen. The beat you are in stutters in time.
-   Let go and the song carries on.
+6. Tap the **LR** screen in the **MIXER**, or press **0**, to select the
+   whole mix. Then hold **REPEAT** under the screen: the beat you are in
+   stutters in time. Let go and the song carries on.
 7. Made a mess? Slide a finger left along the dot display to undo, or
    press **Ctrl Z** (**⌘ Z** on a Mac). GB-1 remembers your last 200
    moves.
@@ -393,21 +394,23 @@ The row under the screen is for playing, not editing:
 
 - **The stick**: push up or down to bend the pitch, sideways to add
   wobble, diagonally for both. On a drum track it plays the master filter
-  and crush instead. It springs back to the centre.
+  and crush instead, and on the master or a group that mix's own. It springs back to the centre.
 - **BPM** sets the tempo, from 40 to 240. Tap **TAP** in time to set it
   by hand.
 - **SWING** sets the groove for the whole song.
 - **FILL**, held, plays the fill steps.
-- **REPEAT**, held, loops the beat you are in, in time. **ARP**, held,
-  turns it into a rising figure.
+- **REPEAT** and **ARP** play what is selected. On a track, tap one and
+  the notes you hold repeat, or run as an arpeggio. On the master or a
+  group, hold one and that mix loops the beat you are in, or turns it into
+  a rising figure.
 - **SHARE** records what you hear: see [Share](#share).
 
 <!-- more -->
 
-While the song plays, REPEAT and ARP play [Punch FX](MANUAL-REFERENCE.md#punch-fx) on the
-whole mix. Stopped or recording, a tap switches them on for the selected
-track instead: the notes you play on the pads repeat on the grid or run
-as an arpeggio, and while recording they are written into the steps. Drag
+On a mix, REPEAT and ARP play its [Punch FX](MANUAL-REFERENCE.md#punch-fx):
+a group needs that pedal in its own chain. On a track they stay on until
+the next tap, and a drum repeats while you hold its track key in play
+mode. While recording, their notes are written into the steps. Drag
 either key to change its rate, and drag ARP sideways for its direction.
 On the keyboard, F holds FILL, G holds REPEAT and H holds ARP.
 

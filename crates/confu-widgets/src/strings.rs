@@ -88,9 +88,9 @@ strings! {
     Tempo: "Tempo", "Beats per minute. Drag it up or down, or tap it four times or more in time.";
     TempoTapped: "TEMPO {}. GOT IT";
     Swing: "Swing", "How late every second step plays. Drag it up or down.";
-    RepeatAt: "Repeat {}", "Hold it to repeat the playing song. Stopped, tap it to repeat the notes you play. Drag it for the rate.";
+    RepeatAt: "Repeat {}", "On a track, tap it to repeat the notes you hold. On a mix, hold it to repeat that mix. Drag it for the rate.";
     ArpAt: "Arp {}", "As Repeat, one note at a time. Drag it up or down for the rate, sideways for the style.";
-    MelodicOnly: "REPEAT AND ARP PLAY MELODIC TRACKS";
+    NeedsPunch: "ADD PUNCH FX TO THIS MIX";
     KeepTake: "Keep", "Records the next bars. It comes with recording.";
     SceneA: "Scene A", "Stores a scene to fade from. It comes with the scenes.";
     SceneB: "Scene B", "Stores a scene to fade to. It comes with the scenes.";
