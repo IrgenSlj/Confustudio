@@ -13,38 +13,55 @@ Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
 [The ledger](../rewrite/ledger.json) owns the scope and order;
 [state](../rewrite/state.json) owns the unanswered questions.
 
-1. **Unblock first.** `status` lists under "held" the open rows that hold
-   the most others. Take one when it is ready.
-2. **Then batches, one per step.** A batch is the ready rows that share
-   one test file or fixture, about six at most. Within a step, run the
-   focused crate tests while editing, `ledger pass` on the batch's ids,
-   then one full gate, one commit and one push.
-3. **Measure the step.** Note the gate's time and the rows passed in the
-   commit. Split a batch whose gate fails twice.
+The ledger's rows are in working order, grouped by the code they change,
+so each part of the code is opened, changed and checked once. One batch
+is one step:
 
-The mixer's strips, meters, returns, master strip and master board are in.
-The order from here:
+1. **Proof first.** Write one named test per row, sharing one setup. Run
+   them against today's app and build only what fails. Break the
+   behaviour once to see a test that passed at once go red.
+2. **Check once.** Run the focused crate tests while editing, then
+   `ledger pass` on all the batch's ids, one full gate and one push.
+   Commit each green part. Note the gate's time and the rows passed.
+3. **Split** a large batch in two, or one whose gate fails twice.
 
-1. **Effects:** the open `fx` rows, which keep today's looks.
-2. **Mixer:** groups (`mixer.group-edits`), then the sidechain key, channel
-   utilities and loudness. Groups, more than two returns and the selected
-   return's look wait for the owner's next designs; the document edits
-   behind them do not.
-3. **One finger system.** Move the remaining egui drags (`bar`, `order`,
-   `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`
-   before the performance strip, which is all fingers.
-4. **Scenes on A5.** Build the one modulation model with the first scene
-   row, so a scene, a lane, an LFO and a knob recording move a parameter
-   the same way. A pattern holds notes, a step lock changes one step, a
-   lane or LFO moves a knob during a pattern, a scene is a whole mix to
-   hold or fade to.
-5. **MIDI, Roll, settings,** then M7 to M9.
+The batches to the switch:
 
-`device.floor-calibrates-ci` and `mixer.open-30ms` need an idle machine.
-Slice long-sample waveform analysis with its first user
-(`perf.wave-analysis-sliced`). When saving lands, prove the three passing
-rows that say "through reload" in a real browser: the melodic step's
-chord, the acid bass and the saved sound preset.
+1. **Effects:** the open `fx` rows, which keep today's looks, and the
+   spectrum sent only while it is on screen. The ducking curve and the EQ
+   handles use `confu-surface` from the start.
+2. **Sound path:** named taps (B4), channel utilities, sidechain key,
+   loudness, the output's waveform and spectrum, live playing. One change
+   to the engine's strip and one to the messages.
+3. **Fingers and clock:** move the remaining egui drags (`bar`, `order`,
+   `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`,
+   then the performance strip. The settings store (E4) and the time
+   signature come before the metronome, tap tempo and swing.
+4. **Movement and scenes:** the one modulation model (A5), then lanes,
+   LFOs and the scenes on it. A pattern holds notes, a step lock changes
+   one step, a lane or LFO moves a knob during a pattern, a scene is a
+   whole mix to hold or fade to.
+5. **Recording:** one recorder (A3) for notes, chords, CAPTURE and knobs.
+6. **MIDI:** devices, input, the MIDI track, clock, learn, expression.
+7. **Roll:** variation, note editing and the scale pads.
+8. **The owner's designs:** groups, HOME, the fault light, the band party
+   and the icon. Take it as soon as the designs are back; the document
+   edits behind groups exist.
+9. **Timing:** the press, page and mixer budgets, the floor device and
+   sliced wave analysis, measured together on an idle machine.
+10. **Export:** offline renders (B12) and jobs (E3), then WAV and SHARE.
+11. **Saving:** the archive, the store, the journal and one writer.
+12. **The switch:** the owner's checks in one sitting, then the root.
+
+**One open song format.** The browser app writes no songs until batch 11,
+so every change to the saved shape before then goes into one next format
+version with one migration, and batch 11 freezes it. Until then a file
+saved by the command line may not open in a later build: keep only
+throwaway songs in it. Songs in released formats must always open.
+
+When saving lands, prove the three passing rows that say "through reload"
+in a real browser: the melodic step's chord, the acid bass and the saved
+sound preset.
 
 ## Where time goes
 
@@ -105,7 +122,8 @@ split monitoring and verify the captured stereo program stays clean.
 
 **GB-1.** Finish the instrument faces, pedalboard and mixer using the
 shared controls. Put an undo test beside each document edit. Preserve the
-always-on master limiter. Exercise sidechain keys with a kick on unequal
+always-on master limiter. Name the B4 taps before the sidechain key and
+loudness read them. Exercise sidechain keys with a kick on unequal
 latency paths. Verify the duck lands on the kick. Check the R 128 meters
 against conformance signals before using their readings to judge a mix.
 Measure the 30 ms mixer opening target with the real channel layout.
@@ -127,7 +145,7 @@ through migration and reload.
 
 ### M7 · Record, render and play on one clock
 
-Name the B4 taps before building SHARE. Compare offline and live output
+SHARE records from a B4 tap. Compare offline and live output
 at different block sizes. Keep bus summation order fixed. B12 calls for helper threads only if the stress export
 falls below ten times real time on a phone-class core.
 
