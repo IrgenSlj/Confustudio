@@ -71,7 +71,7 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
         d.frame(Vec::new());
         let at = |label: &str| d.place(label);
         let near = |a: f32, b: f32| (a - b).abs() < 0.1;
-        let (stick, tempo, swing) = (at(STICK), at("Tempo"), at("Swing"));
+        let (stick, tempo, swing) = (at(STICK), at("Tempo"), at(Text::TrackSwing.name()));
         // The round parts share an axis, and so do the keys and the fader.
         for round in [stick, tempo, swing] {
             assert!(near(round.center().y, stick.center().y));
@@ -358,11 +358,72 @@ fn the_tempo_and_swing_knobs_turn_the_song() {
     d.drag_by("Tempo", vec2(0.0, -60.0));
     let up = d.tempo();
     assert!(up > was && up.fract() == 0.0, "{up}");
-    d.drag_by("Swing", vec2(0.0, -60.0));
+    d.tap(Text::MasterKey.name());
+    d.frame(Vec::new());
+    d.drag_by(Text::Swing.name(), vec2(0.0, -60.0));
     let session = d.app.session();
     let swing = session.project().song(session.cue().song).unwrap().swing;
-    assert!(swing > 0.0);
+    assert!(swing > 0.2, "{swing}");
     d.key("KeyZ", Modifiers::COMMAND);
     d.key("KeyZ", Modifiers::COMMAND);
     assert!(!d.can_undo(), "a step each");
+}
+
+/// The swing knob turns what is in hand: a track's own, its group's, or
+/// the song's on the master and on a return. Each turn is one undo step,
+/// and the three add up in what each track plays.
+#[test]
+fn the_swing_knob_turns_the_level_in_hand() {
+    let mut project = Project::factory();
+    let ids: Vec<_> = project.tracks().iter().map(|t| t.seq).collect();
+    let strip = project.fresh_ids().next().unwrap();
+    let group = confu_song::TopologyEdit::GroupTracks {
+        tracks: ids[..2].to_vec(),
+        strip,
+        name: "Drums".into(),
+    };
+    Command::Topology(group).apply(&mut project).unwrap();
+    let song = project.songs()[0].id;
+    let straight = Command::SetSwing { song, swing: 0.0 };
+    straight.apply(&mut project).unwrap();
+    let clean = project.to_json();
+    let mut d = Driver::with(project, super::returns::WIDE);
+    let played = |d: &Driver| -> Vec<f64> {
+        let project = d.app.session().project();
+        let song = &project.songs()[0];
+        (project.tracks().iter())
+            .map(|t| project.swing(song, t))
+            .collect()
+    };
+    let up = vec2(0.0, -20.0);
+
+    d.tap("Kick");
+    d.frame(Vec::new());
+    d.drag_by(Text::TrackSwing.name(), up);
+    let one = played(&d);
+    assert!(
+        one[0] > 0.0 && one[1..].iter().all(|&s| s == 0.0),
+        "{one:?}"
+    );
+
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap(Text::TargetGroup.name());
+    d.frame(Vec::new());
+    d.drag_by(Text::GroupSwing.name(), up);
+    let two = played(&d);
+    assert!(two[0] > one[0] && two[1] > 0.0, "{two:?}");
+    assert!(two[2..].iter().all(|&s| s == 0.0), "{two:?}");
+
+    d.tap(Text::MasterKey.name());
+    d.frame(Vec::new());
+    d.drag_by(Text::Swing.name(), up);
+    let three = played(&d);
+    assert!(three.iter().zip(&two).all(|(a, b)| a > b), "{three:?}");
+
+    for _ in 0..3 {
+        d.key("KeyZ", Modifiers::COMMAND);
+    }
+    assert!(!d.can_undo(), "a step each");
+    assert_eq!(d.app.session().project().to_json(), clean);
 }

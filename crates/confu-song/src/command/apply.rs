@@ -2,6 +2,14 @@
 
 use super::*;
 
+fn check_swing(swing: f64) -> Result<(), ProjectError> {
+    if (0.0..=1.0).contains(&swing) {
+        Ok(())
+    } else {
+        Err(out_of_range(format!("swing {swing} outside 0..=1")))
+    }
+}
+
 impl Command {
     /// Applies a command a client sent and returns its inverse. It must
     /// match its [`crate::registry`] entry, and each param value or lock it
@@ -41,13 +49,37 @@ impl Command {
                 })
             }
             Self::SetSwing { song, swing } => {
-                if !(0.0..=1.0).contains(&swing) {
-                    return Err(out_of_range(format!("swing {swing} outside 0..=1")));
-                }
+                check_swing(swing)?;
                 let s = song_mut(project, song)?;
                 Ok(Self::SetSwing {
                     song,
                     swing: core::mem::replace(&mut s.swing, swing),
+                })
+            }
+            Self::SetSwingGrid { song, grid } => {
+                let s = song_mut(project, song)?;
+                Ok(Self::SetSwingGrid {
+                    song,
+                    grid: core::mem::replace(&mut s.grid, grid),
+                })
+            }
+            Self::SetGroupSwing { group, swing } => {
+                check_swing(swing)?;
+                let mut groups = project.topology.groups.iter_mut();
+                let g = groups
+                    .find(|g| g.strip.id == group)
+                    .ok_or_else(|| not_found(format!("no group {group}")))?;
+                Ok(Self::SetGroupSwing {
+                    group,
+                    swing: core::mem::replace(&mut g.swing, swing),
+                })
+            }
+            Self::SetTrackSwing { track, swing } => {
+                check_swing(swing)?;
+                let lane = track_mut(project, track)?;
+                Ok(Self::SetTrackSwing {
+                    track,
+                    swing: core::mem::replace(&mut lane.swing, swing),
                 })
             }
             Self::SetTrackName { track, name } => {
@@ -489,14 +521,14 @@ impl Command {
                 if at > project.songs.len() {
                     return Err(not_found(format!("no place {at} among the songs")));
                 }
-                let (tempo, swing, rows) = match copy {
+                let (tempo, swing, grid, rows) = match copy {
                     Some(source) => {
                         let s = project
                             .song(source)
                             .ok_or_else(|| not_found(format!("no song {source}")))?;
-                        (s.tempo, s.swing, s.rows.clone())
+                        (s.tempo, s.swing, s.grid, s.rows.clone())
                     }
-                    None => (DEFAULT_TEMPO, 0.0, Vec::new()),
+                    None => (DEFAULT_TEMPO, 0.0, SwingGrid::default(), Vec::new()),
                 };
                 project.songs.insert(
                     at,
@@ -505,6 +537,7 @@ impl Command {
                         name,
                         tempo,
                         swing,
+                        grid,
                         rows,
                     },
                 );
@@ -519,6 +552,7 @@ impl Command {
                     name,
                     tempo,
                     swing,
+                    grid,
                     rows,
                     ..
                 } = project.songs.remove(index);
@@ -531,6 +565,7 @@ impl Command {
                     },
                     Self::SetTempo { song, tempo },
                     Self::SetSwing { song, swing },
+                    Self::SetSwingGrid { song, grid },
                     Self::SetRows { song, rows },
                 ]))
             }

@@ -22,6 +22,9 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setSample`](#setsample) | step | Load a sample into a sampler, or empty it. |
 | [`setTempo`](#settempo) | merge | Set a song's tempo. |
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
+| [`setSwingGrid`](#setswinggrid) | merge | Choose what a song's swing leans on. |
+| [`setGroupSwing`](#setgroupswing) | merge | Set the swing a group's tracks add to the song's. |
+| [`setTrackSwing`](#settrackswing) | merge | Set the swing a track adds to its group's and the song's. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
 | [`setTrackColour`](#settrackcolour) | merge | Colour a track. |
 | [`setTrackMidiChannel`](#settrackmidichannel) | merge | Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together. |
@@ -94,6 +97,33 @@ Set a song's swing. Undo: merge.
 |---|---|---|
 | `song` | integer in [0, 63] | The song, by ID. |
 | `swing` | number in [0, 1] | Swing: 0 straight, 1 the most. |
+
+## `setSwingGrid`
+
+Choose what a song's swing leans on. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 63] | The song, by ID. |
+| `grid` | integer, one of 8, 16 | Every second eighth (8) or sixteenth (16). |
+
+## `setGroupSwing`
+
+Set the swing a group's tracks add to the song's. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `group` | ID | The group, by strip ID. |
+| `swing` | number in [0, 1] | Swing: 0 follows the song. |
+
+## `setTrackSwing`
+
+Set the swing a track adds to its group's and the song's. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `swing` | number in [0, 1] | Swing: 0 follows its group and the song. |
 
 ## `setTrackName`
 

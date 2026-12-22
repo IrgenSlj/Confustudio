@@ -1,0 +1,304 @@
+//! The song strip: the song picker, its keys and its rows.
+
+use confu_song::SwingGrid;
+
+use super::*;
+use crate::view::tip;
+
+/// The light in a key that is on.
+fn lit(ui: &Ui, key: Rect, tokens: &Tokens) {
+    let dot = pos2(key.left() + tokens.sizes.space_4, key.center().y);
+    let on = colour(tokens.colours.accent_led);
+    ui.painter().circle_filled(dot, 3.0, on);
+}
+
+impl State {
+    /// The song strip: its keys, then its rows sixteen a line and the key
+    /// that adds the selected pattern.
+    pub(super) fn song(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        let project = cx.session.project();
+        let tokens = cx.tokens;
+        let song_id = cx.session.selection().song();
+        let Some(song) = project.song(song_id) else {
+            return;
+        };
+        let group = node(ui, rect, "song", (Role::Group, Text::SongStrip.name()));
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), tokens.sizes.touch_min));
+        if self.row.is_some_and(|r| r >= song.rows.len()) {
+            self.row = None;
+        }
+        if let Some((Named::Song(id), _)) = self.naming {
+            self.name(
+                ui,
+                head,
+                (Named::Song(id), Text::SongName.name()),
+                tokens,
+                asks,
+            );
+        } else {
+            self.song_keys(cx, &group, head, asks);
+        }
+        let lines = Rect::from_min_max(pos2(rect.left(), head.bottom() + GAP), rect.max);
+        self.rows(cx, &group, lines, asks);
+    }
+
+    /// Song mode, the song picker, then the song's keys or the selected
+    /// row's.
+    fn song_keys(&mut self, cx: &Cx, ui: &Ui, head: Rect, asks: &mut Asks) {
+        let project = cx.session.project();
+        let tokens = cx.tokens;
+        let songs = project.songs();
+        let song_id = cx.session.selection().song();
+        let at = songs.iter().position(|s| s.id == song_id).unwrap_or(0);
+        let song = &songs[at];
+        let cue = cx.session.cue();
+        let left =
+            |x: f32, w: f32| Rect::from_min_size(pos2(x, head.top()), vec2(w, head.height()));
+        // Song mode, lit while the cued song plays.
+        let mode = left(head.left(), WORD);
+        let on = cue.song_mode && cue.song == song.id;
+        let r = key(
+            ui,
+            mode,
+            ("song mode", Text::SongMode.name()),
+            (true, false),
+            tokens,
+        );
+        r.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::Button, true, Text::SongModeOf.name());
+            info.selected = Some(on);
+            info
+        });
+        if on {
+            lit(ui, mode, tokens);
+        }
+        if r.clicked() {
+            asks.actions.push(Action::Cue(Cue {
+                song: song.id,
+                song_mode: !on,
+                ..cue
+            }));
+        }
+        // The song picker: ‹ name ›.
+        let back = left(mode.right() + GAP, ARROW);
+        let screen = left(back.right() + GAP, 2.0 * WORD);
+        let next = left(screen.right() + GAP, ARROW);
+        let count = songs.len();
+        let mut pick = None;
+        for (rect, salt, text, glyph, by) in [
+            (back, "previous song", Text::PreviousSong, "‹", count - 1),
+            (next, "next song", Text::NextSong, "›", 1),
+        ] {
+            let r = key(ui, rect, (salt, glyph), (count > 1, false), tokens);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, count > 1, text.name()));
+            if count > 1 && r.clicked() {
+                pick = Some((at + by) % count);
+            }
+        }
+        let r = crate::presets::small_screen(ui, screen, ("song screen", &song.name), tokens);
+        r.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, true, Text::SongPicked.name());
+            info.current_text_value = Some(song.name.clone());
+            info
+        });
+        if let Some(to) = pick {
+            let to = songs[to].id;
+            self.row = None;
+            asks.actions.push(Action::Select(Select::Song(to)));
+            asks.actions.push(Action::Cue(Cue { song: to, ..cue }));
+        }
+        let x = next.right() + 2.0 * GAP;
+        let k = |i: usize| left(x + i as f32 * (WORD + GAP), WORD);
+        if let Some(row) = self.row {
+            let rows = &song.rows;
+            let bars = rows[row].bars;
+            let set = |rows: Vec<Row>| {
+                Action::Edit(Command::SetRows {
+                    song: song.id,
+                    rows,
+                })
+            };
+            for (i, salt, text, enabled) in [
+                (0, "fewer bars", Text::FewerBars, bars > 1),
+                (1, "more bars", Text::MoreBars, bars < MAX_BARS),
+                (2, "remove row", Text::RemoveRow, true),
+                (3, "row done", Text::Done, true),
+            ] {
+                let r = key(ui, k(i), (salt, text.name()), (enabled, false), tokens);
+                if !(enabled && r.clicked()) {
+                    continue;
+                }
+                let mut next = rows.clone();
+                match text {
+                    Text::FewerBars => next[row].bars -= 1,
+                    Text::MoreBars => next[row].bars += 1,
+                    Text::RemoveRow => {
+                        next.remove(row);
+                        self.row = None;
+                    }
+                    _ => {
+                        self.row = None;
+                        continue;
+                    }
+                }
+                asks.actions.push(set(next));
+            }
+            return;
+        }
+        // Swing on eighths, lit while the song's does.
+        let eighths = song.grid == SwingGrid::Eighth;
+        let words = ("swing grid", Text::SwingOnEighths.name());
+        let r = tip(
+            key(ui, k(3), words, (true, false), tokens),
+            Text::SwingOnEighths,
+        );
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, eighths, words.1));
+        if eighths {
+            lit(ui, k(3), tokens);
+        }
+        if r.clicked() {
+            let grid = if eighths {
+                SwingGrid::Sixteenth
+            } else {
+                SwingGrid::Eighth
+            };
+            asks.actions.push(Action::Edit(Command::SetSwingGrid {
+                song: song.id,
+                grid,
+            }));
+        }
+        let asking = self.asking == Some(Named::Song(song.id));
+        for (i, salt, text, enabled) in [
+            (0, "new song", Text::NewSong, count < MAX_SONGS),
+            (1, "rename song", Text::RenameSong, true),
+            (2, "delete song", Text::DeleteSong, count > 1),
+        ] {
+            let delete = text == Text::DeleteSong;
+            let words = if delete && asking {
+                Text::ConfirmDelete.name()
+            } else {
+                text.name()
+            };
+            let r = key(ui, k(i), (salt, words), (enabled, delete && asking), tokens);
+            if !(enabled && r.clicked()) {
+                continue;
+            }
+            match text {
+                Text::NewSong => {
+                    if let Some(id) = project.fresh_song_id() {
+                        let name = format!("Song {}", count + 1);
+                        asks.actions.push(Action::Edit(Command::AddSong {
+                            song: id,
+                            name,
+                            copy: None,
+                            at: count,
+                        }));
+                        asks.actions.push(Action::Select(Select::Song(id)));
+                    }
+                }
+                Text::RenameSong => {
+                    self.naming = Some((Named::Song(song.id), song.name.clone()));
+                    ui.memory_mut(|m| m.request_focus(Id::unique("project name")));
+                }
+                _ if asking => {
+                    self.asking = None;
+                    asks.actions
+                        .push(Action::Edit(Command::RemoveSong(song.id)));
+                }
+                _ => self.asking = Some(Named::Song(song.id)),
+            }
+        }
+    }
+
+    /// The selected song's rows, sixteen a line, each its pattern and its
+    /// bars; then the key that adds the selected pattern, and the length.
+    fn rows(&mut self, cx: &Cx, ui: &Ui, rect: Rect, asks: &mut Asks) {
+        let project = cx.session.project();
+        let tokens = cx.tokens;
+        let (c, s) = (&tokens.colours, &tokens.sizes);
+        let Some(song) = project.song(cx.session.selection().song()) else {
+            return;
+        };
+        let width = (rect.width() - (ROWS_A_LINE - 1) as f32 * GAP) / ROWS_A_LINE as f32;
+        let at = |i: usize| {
+            let (line, col) = (i / ROWS_A_LINE, i % ROWS_A_LINE);
+            Rect::from_min_size(
+                pos2(
+                    rect.left() + col as f32 * (width + GAP),
+                    rect.top() + line as f32 * (ROW + GAP),
+                ),
+                vec2(width, ROW),
+            )
+        };
+        let bank = project.patterns();
+        let painter = ui.painter();
+        for (i, row) in song.rows.iter().enumerate() {
+            let tile = at(i);
+            let index = bank.iter().position(|p| p.id == row.pattern);
+            let name = index.map_or_else(String::new, place);
+            let r = ui.interact(tile, Id::unique(("song row", i)), Sense::click());
+            let lit = self.row == Some(i);
+            let label = Text::SongRow.with(format!("{} {name}, {}", i + 1, bars(row.bars)));
+            r.widget_info(|| {
+                let mut info = WidgetInfo::labeled(Role::Button, true, &label);
+                info.selected = Some(lit);
+                info
+            });
+            let fill = if lit { c.screen } else { c.raised };
+            let ink = if lit { c.screen_ink } else { c.ink };
+            let edge = Stroke::new(1.0, colour(c.edge));
+            painter.rect(tile, s.radius_sm, colour(fill), edge, StrokeKind::Inside);
+            let font = FontId::proportional(tokens.styles.ui_13.size * 0.85);
+            let inner = tile.shrink(s.space_2);
+            painter.text(
+                inner.left_top(),
+                Align2::LEFT_TOP,
+                name,
+                font.clone(),
+                colour(ink),
+            );
+            painter.text(
+                inner.right_bottom(),
+                Align2::RIGHT_BOTTOM,
+                format!("×{}", row.bars),
+                font,
+                colour(c.ink_muted),
+            );
+            ring(ui, &r, tile, tokens);
+            if r.clicked() {
+                self.row = if lit { None } else { Some(i) };
+                self.asking = None;
+            }
+        }
+        let n = song.rows.len();
+        let selected = cx.session.selection().pattern();
+        if n < SONG_ROWS {
+            let tile = at(n);
+            let place_of = bank.iter().position(|p| p.id == selected).map(place);
+            let label = Text::AddRow.with(place_of.as_deref().unwrap_or(""));
+            let r = key(ui, tile, ("add row", "+"), (true, false), tokens);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+            if r.clicked() {
+                let mut rows = song.rows.clone();
+                rows.push(Row {
+                    pattern: selected,
+                    bars: 1,
+                });
+                asks.actions.push(Action::Edit(Command::SetRows {
+                    song: song.id,
+                    rows,
+                }));
+            }
+        }
+        let total: u32 = song.rows.iter().map(|r| r.bars).sum();
+        let lines = (n + 1).min(SONG_ROWS).div_ceil(ROWS_A_LINE);
+        let below = pos2(rect.right(), rect.top() + lines as f32 * (ROW + GAP));
+        painter.text(
+            below,
+            Align2::RIGHT_TOP,
+            Text::BarsInAll.with(total),
+            FontId::proportional(tokens.styles.ui_13.size),
+            colour(c.ink_muted),
+        );
+    }
+}

@@ -87,7 +87,9 @@ strings! {
     StickFilter: "Expression: Filter and Crush", "Push it up or down to filter the master, sideways to crush it. It springs back.";
     Tempo: "Tempo", "Beats per minute. Drag it up or down, or tap it four times or more in time.";
     TempoTapped: "TEMPO {}. GOT IT";
-    Swing: "Swing", "How late every second step plays. Drag it up or down.";
+    Swing: "Swing", "How late every second step plays, in the whole song. Drag it up or down.";
+    GroupSwing: "Group Swing", "Swing for this group's tracks, on top of the song's. Drag it up or down.";
+    TrackSwing: "Track Swing", "Swing for this track, on top of its group's and the song's. Drag it up or down.";
     RepeatAt: "Repeat {}", "On a track, tap it to repeat the notes you hold. On a mix, hold it to repeat that mix. Drag it for the rate.";
     ArpAt: "Arp {}", "As Repeat, one note at a time. Drag it up or down for the rate, sideways for the style.";
     NeedsPunch: "ADD PUNCH FX TO THIS MIX";
@@ -638,6 +640,7 @@ strings! {
     NewSong: "New song";
     RenameSong: "Rename song";
     DeleteSong: "Delete song";
+    SwingOnEighths: "1/8 swing", "Swing moves every second eighth, not every second sixteenth.";
     SongRow: "Row {}";
     AddRow: "Add {} to the song";
     FewerBars: "Fewer bars";

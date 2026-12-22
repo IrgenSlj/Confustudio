@@ -325,6 +325,7 @@ impl<'a> Reader<'a> {
                             strip: g.field("strip")?.block()?,
                             name: g.field("name")?.string()?.to_owned(),
                             effects: effects(g.field("effects")?)?,
+                            swing: g.own_swing()?,
                         })
                     })
                     .collect::<Result<_, ProjectError>>()?,
@@ -362,7 +363,19 @@ impl<'a> Reader<'a> {
             read.check().map_err(|m| input.error(&m))?;
             track.input = Some(read);
         }
+        track.swing = r.own_swing()?;
         Ok(track)
+    }
+
+    /// A track's or a group's own swing; written only when it has some.
+    fn own_swing(&self) -> Result<f64, ProjectError> {
+        self.optional("swing")
+            .map_or(Ok(0.0), |swing| swing.number_in(0.0, 1.0))
+    }
+
+    /// What swing leans on.
+    pub fn swing_grid(&self) -> Result<SwingGrid, ProjectError> {
+        SwingGrid::from_note(self.integer_in(8, 16)?).ok_or_else(|| self.error("expected 8 or 16"))
     }
 
     /// A claimed MIDI channel.
@@ -548,6 +561,9 @@ impl<'a> Reader<'a> {
                 name: s.field("name")?.name(SONG_NAME)?,
                 tempo: s.field("tempo")?.tempo()?,
                 swing: s.field("swing")?.number_in(0.0, 1.0)?,
+                grid: s
+                    .optional("swingGrid")
+                    .map_or(Ok(SwingGrid::default()), |grid| grid.swing_grid())?,
                 rows: s.field("rows")?.rows(Some(patterns))?,
             });
         }

@@ -28,6 +28,9 @@
 //! accumulated, so a pattern renders identically at any block size.
 //! Probability rolls are a pure hash of (seed, loop, step).
 //!
+//! **Swing** moves every second step late, up to half a step, or with
+//! `grid` = 1 every second eighth, up to half an eighth.
+//!
 //! **Patterns** each loop at their own length, `write_data(LENGTH_BASE +
 //! pattern, [steps])`, `1..=64`; `0` (or nothing written) plays the
 //! `length` param. A requested pattern starts when the current one
@@ -85,6 +88,9 @@ pub const SONG: usize = 7;
 /// Index of the `mute` param (1 = trigs are silent; sounding notes still
 /// end on time). Hosts schedule it to land on a bar.
 pub const MUTE: usize = 8;
+/// Index of the `grid` param: what swing leans on, every second step (0)
+/// or every second eighth (1).
+const GRID: usize = 9;
 
 const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -> ParamDescriptor {
     ParamDescriptor {
@@ -100,7 +106,7 @@ const fn stepped(id: &'static str, name: &'static str, max: f32, default: f32) -
     }
 }
 
-const PARAMS: [ParamDescriptor; 9] = [
+const PARAMS: [ParamDescriptor; 10] = [
     ParamDescriptor {
         min: 1.0,
         curve: Curve::Stepped(64),
@@ -126,13 +132,17 @@ const PARAMS: [ParamDescriptor; 9] = [
     stepped("fill", "Fill", 1.0, 0.0),
     stepped("song", "Song Mode", 1.0, 0.0),
     stepped("mute", "Mute", 1.0, 0.0),
+    ParamDescriptor {
+        labels: &["Step", "1/8"],
+        ..stepped("grid", "Swing Grid", 1.0, 0.0)
+    },
 ];
 
 /// Descriptor for `confu.seq`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.seq",
     name: "Step Sequencer",
-    version: 8,
+    version: 9,
     kind: ModuleKind::Sequencer,
     params: &PARAMS,
     inputs: &[],
@@ -145,7 +155,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         pages: &[
             Page {
                 name: "Pattern",
-                params: &["pattern", "length", "rate", "swing"],
+                params: &["pattern", "length", "rate", "swing", "grid"],
             },
             Page {
                 name: "Play",
@@ -301,6 +311,23 @@ fn step_ticks(rate: f32) -> f64 {
     }
 }
 
+/// How late, in ticks, swing plays step `index` of a pattern. On the step
+/// grid every second step waits up to half a step; on the eighth grid every
+/// second eighth waits up to half an eighth, and the steps around it keep
+/// their share of the way there.
+fn lean(swing: f64, eighths: bool, index: usize, st: f64) -> f64 {
+    if !eighths {
+        return if index % 2 == 1 {
+            swing * 0.5 * st
+        } else {
+            0.0
+        };
+    }
+    const EIGHTH: f64 = PPQ / 2.0;
+    let into = (index as f64 * st) % PPQ;
+    swing * 0.5 * into.min(PPQ - into).min(EIGHTH)
+}
+
 /// Uniform `[0, 1)` from (seed, loop, step); a fixed integer hash.
 fn roll(seed: u32, lap: u64, step: usize) -> f32 {
     let mut x = (lap as u32)
@@ -320,7 +347,7 @@ const MAX_HELD: usize = 32;
 
 /// How many steps back a block looks for steps that swing, micro-timing or
 /// ratchets push into it.
-const LOOKBACK: u64 = 3;
+const LOOKBACK: u64 = 4;
 
 /// Decided steps remembered, so a step seen by two blocks is decided once.
 const MEMORY: usize = 64;
@@ -811,7 +838,8 @@ impl Module for Seq {
             }
         }
         let (first, end) = (t.frame, t.frame + ctx.frames as u64);
-        let swing = f64::from(ctx.params[SWING]) * 0.5 * st;
+        let swing = f64::from(ctx.params[SWING]);
+        let eighths = ctx.params[GRID] >= 0.5;
         let transpose = ctx.params[TRANSPOSE] / 12.0;
         let seed = ctx.params[SEED] as u32;
         let fill = ctx.params[FILL] >= 0.5;
@@ -833,7 +861,7 @@ impl Module for Seq {
             if step.velocity <= 0.0 {
                 continue;
             }
-            let shift = if index % 2 == 1 { swing } else { 0.0 };
+            let shift = lean(swing, eighths, index, st);
             let base = (k as f64 * st + shift + f64::from(step.micro) * st).max(0.0);
             let spacing = st / f64::from(step.ratchet);
             let gate = if step.ratchet > 1 {

@@ -15,7 +15,8 @@ pub use confu_graph::{
 
 use crate::key::KeySource;
 use crate::project::{
-    MAX_LOCKS, Pattern, PatternId, Project, SONG_ROWS, Song, SongId, Step, Track, descriptor,
+    MAX_LOCKS, Pattern, PatternId, Project, SONG_ROWS, Song, SongId, Step, SwingGrid, Track,
+    descriptor,
 };
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 
@@ -261,7 +262,11 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                     let values = vec![f64::from(row.pattern.0), f64::from(row.bars)];
                     (row_offset(r), values)
                 });
-            let mut params = BTreeMap::from([("swing".to_owned(), song.swing)]);
+            let swing = project.swing(song, t);
+            let mut params = BTreeMap::from([("swing".to_owned(), swing)]);
+            if song.grid == SwingGrid::Eighth {
+                params.insert("grid".to_owned(), 1.0);
+            }
             // Pattern 0 is the sequencer's default: leave it unsaid.
             if cued.id.0 != 0 {
                 params.insert("pattern".to_owned(), f64::from(cued.id.0));

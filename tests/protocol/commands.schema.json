@@ -13,6 +13,15 @@
       "$ref": "#/$defs/setSwing"
     },
     {
+      "$ref": "#/$defs/setSwingGrid"
+    },
+    {
+      "$ref": "#/$defs/setGroupSwing"
+    },
+    {
+      "$ref": "#/$defs/setTrackSwing"
+    },
+    {
       "$ref": "#/$defs/setTrackName"
     },
     {
@@ -231,6 +240,88 @@
       "required": [
         "type",
         "song",
+        "swing"
+      ],
+      "additionalProperties": false
+    },
+    "setSwingGrid": {
+      "description": "Choose what a song's swing leans on.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setSwingGrid"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "grid": {
+          "description": "Every second eighth (8) or sixteenth (16).",
+          "enum": [
+            8,
+            16
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "grid"
+      ],
+      "additionalProperties": false
+    },
+    "setGroupSwing": {
+      "description": "Set the swing a group's tracks add to the song's.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setGroupSwing"
+        },
+        "group": {
+          "description": "The group, by strip ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "swing": {
+          "description": "Swing: 0 follows the song.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "type",
+        "group",
+        "swing"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackSwing": {
+      "description": "Set the swing a track adds to its group's and the song's.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackSwing"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "swing": {
+          "description": "Swing: 0 follows its group and the song.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "type",
+        "track",
         "swing"
       ],
       "additionalProperties": false

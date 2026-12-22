@@ -410,6 +410,7 @@ impl TopologyEdit {
                     strip: Block::new(*strip, confu_modules::group::DESCRIPTOR.id),
                     name: name.clone(),
                     effects: Vec::new(),
+                    swing: 0.0,
                 });
                 for voice in &mut project.topology.voices {
                     if voices.contains(&voice.instrument.id) {

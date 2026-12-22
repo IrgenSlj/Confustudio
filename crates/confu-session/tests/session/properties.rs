@@ -170,9 +170,19 @@ fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
             song: any_song(r, project),
             tempo: (60 + r.below(120)) as f64,
         },
-        3 => Command::SetSwing {
-            song: any_song(r, project),
-            swing: r.unit(),
+        3 => match (r.below(3), project.topology().groups.first()) {
+            (0, Some(group)) => Command::SetGroupSwing {
+                group: group.strip.id,
+                swing: r.unit(),
+            },
+            (1, _) => Command::SetTrackSwing {
+                track: project.tracks()[track].seq,
+                swing: r.unit(),
+            },
+            _ => Command::SetSwing {
+                song: any_song(r, project),
+                swing: r.unit(),
+            },
         },
         4 => {
             let (slot, kind) = Slot::FIXED[r.below(Slot::FIXED.len())];

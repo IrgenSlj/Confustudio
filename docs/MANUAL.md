@@ -326,8 +326,12 @@ makes a shuffle.
 
 <!-- more -->
 
-- **Swing** comes twice: the SWING knob on the perform strip for the whole
-  song, and each track's own.
+- **Swing** adds up from three places: the song, a group and a track. The
+  SWING knob on the perform strip turns the one you have selected: a track,
+  a group, or the whole song with the MST key. At zero a track follows its
+  group and the song.
+- **1/8 swing**, in the project view's song strip, makes the song swing on
+  eighths: every second eighth waits, and the sixteenths around it follow.
 - **Length**: 1 to 64 steps per track, and each track has its own. The
   bar over the pads sets it: **‹ BAR** and **BAR ›** jump to 4, 16, 32 or
   64 steps, **−** and **+** move it a step, and dragging the number up or

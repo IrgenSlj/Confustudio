@@ -64,6 +64,7 @@ impl Project {
                 colour: None,
                 midi_channel: None,
                 input: None,
+                swing: 0.0,
             };
             (track, steps)
         };
@@ -92,6 +93,7 @@ impl Project {
                 colour: None,
                 midi_channel: None,
                 input: None,
+                swing: 0.0,
             };
             (track, steps)
         };
@@ -166,6 +168,7 @@ impl Project {
                 name: "Song 1".to_owned(),
                 tempo: 122.0,
                 swing: 0.2,
+                grid: SwingGrid::default(),
                 rows: Vec::new(),
             }],
             patterns: vec![pattern],

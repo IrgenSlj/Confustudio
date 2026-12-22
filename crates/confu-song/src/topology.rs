@@ -115,7 +115,7 @@ pub const GROUP_NAME: usize = 8;
 /// tracks: its members sum on a mixer bus, run through its inserts and its
 /// strip (`confu.group`: gain, balance, mute, sends), and reach the master.
 /// Its position in [`Topology::groups`] picks the bus (A, B, …).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     /// The group strip; its ID addresses the group.
     pub strip: Block,
@@ -123,6 +123,8 @@ pub struct Group {
     pub name: String,
     /// Inserts in signal order, before the strip.
     pub effects: Vec<Block>,
+    /// Swing its tracks add to the song's, `0..=1`.
+    pub swing: f64,
 }
 
 /// Most return channels: one per mixer send.
@@ -156,7 +158,7 @@ pub enum Chain {
 /// Routing for the groovebox. The mixer, its return channels, the master bus
 /// and the final limiter form the floor; the limiter is always last, so its
 /// true-peak ceiling holds for everything above it. Voice chains and master inserts can be edited independently.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Topology {
     /// Voice chains feeding mixer channels.
     pub voices: Vec<Voice>,

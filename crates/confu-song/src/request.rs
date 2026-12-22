@@ -77,6 +77,18 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         Command::SetSwing { song: s, swing } => {
             ("setSwing", vec![("song", song(*s)), ("swing", num(*swing))])
         }
+        Command::SetSwingGrid { song: s, grid } => (
+            "setSwingGrid",
+            vec![("song", song(*s)), ("grid", int(grid.note()))],
+        ),
+        Command::SetGroupSwing { group, swing } => (
+            "setGroupSwing",
+            vec![("group", id(*group)), ("swing", num(*swing))],
+        ),
+        Command::SetTrackSwing { track, swing } => (
+            "setTrackSwing",
+            vec![("track", id(*track)), ("swing", num(*swing))],
+        ),
         Command::SetTrackName { track, name } => (
             "setTrackName",
             vec![("track", id(*track)), ("name", Value::from(name.as_str()))],
@@ -494,6 +506,18 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
         }),
         "setSwing" => Ok(Command::SetSwing {
             song: song()?,
+            swing: r.field("swing")?.number()?,
+        }),
+        "setSwingGrid" => Ok(Command::SetSwingGrid {
+            song: song()?,
+            grid: r.field("grid")?.swing_grid()?,
+        }),
+        "setGroupSwing" => Ok(Command::SetGroupSwing {
+            group: id("group")?,
+            swing: r.field("swing")?.number()?,
+        }),
+        "setTrackSwing" => Ok(Command::SetTrackSwing {
+            track: track()?,
             swing: r.field("swing")?.number()?,
         }),
         "setTrackName" => Ok(Command::SetTrackName {

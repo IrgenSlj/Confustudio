@@ -19,7 +19,7 @@ use crate::project::{
     Pattern, PatternId, Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song,
     SongId, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
-use crate::project::{Input, check_midi_channel};
+use crate::project::{Input, SwingGrid, check_midi_channel};
 use crate::{BlockId, TopologyEdit};
 
 /// A change to a project.
@@ -43,6 +43,27 @@ pub enum Command {
     SetSwing {
         /// The song.
         song: SongId,
+        /// Swing.
+        swing: f64,
+    },
+    /// What a song's swing leans on.
+    SetSwingGrid {
+        /// The song.
+        song: SongId,
+        /// Every second eighth or step.
+        grid: SwingGrid,
+    },
+    /// The swing a group's tracks add to the song's, `0..=1`.
+    SetGroupSwing {
+        /// Group strip ID.
+        group: BlockId,
+        /// Swing.
+        swing: f64,
+    },
+    /// The swing a track adds to its group's and the song's, `0..=1`.
+    SetTrackSwing {
+        /// Stable track ID.
+        track: BlockId,
         /// Swing.
         swing: f64,
     },
@@ -336,6 +357,12 @@ pub enum Target {
     Tempo(SongId),
     /// A song's swing.
     Swing(SongId),
+    /// What a song's swing leans on.
+    SwingGrid(SongId),
+    /// A group's swing.
+    GroupSwing(BlockId),
+    /// A track's swing.
+    TrackSwing(BlockId),
     /// The display name of a track.
     TrackName(BlockId),
     /// The colour of a track.
@@ -440,6 +467,9 @@ impl Command {
         Some(match self {
             Self::SetTempo { song, .. } => Target::Tempo(*song),
             Self::SetSwing { song, .. } => Target::Swing(*song),
+            Self::SetSwingGrid { song, .. } => Target::SwingGrid(*song),
+            Self::SetGroupSwing { group, .. } => Target::GroupSwing(*group),
+            Self::SetTrackSwing { track, .. } => Target::TrackSwing(*track),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),
             Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
             Self::SetTrackMidiChannel { track, .. } => Target::TrackMidiChannel(*track),

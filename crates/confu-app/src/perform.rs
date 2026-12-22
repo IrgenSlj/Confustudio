@@ -21,7 +21,7 @@ use egui::{Event, Id, Pos2, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetIn
 
 use crate::app::Action;
 use crate::chains;
-use crate::control::{Control, Dial, Sideways, Target};
+use crate::control::{Control, Dial, Sideways, Swing, Target};
 use crate::keys;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::Parts;
@@ -467,7 +467,7 @@ impl Mode for State {
         let song = cx.session.cue().song;
         for (part, dial) in [
             (Part::Tempo, Dial::Tempo(song)),
-            (Part::Swing, Dial::Swing(song)),
+            (Part::Swing, Dial::Swing(Swing::in_hand(cx.session))),
         ] {
             self.knob(cx, &group, (part, dial), &parts, asks);
         }
@@ -583,7 +583,7 @@ impl State {
         }
     }
 
-    /// A knob on the song, up and down; a tap on the tempo's counts.
+    /// A knob on the song or what is in hand, up and down; a tap on the tempo's counts.
     fn knob(&self, cx: &Cx, ui: &Ui, (part, dial): (Part, Dial), parts: &Parts, asks: &mut Asks) {
         let project = cx.session.project();
         let at = (self.sheet, part);

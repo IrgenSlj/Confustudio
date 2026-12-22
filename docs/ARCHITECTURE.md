@@ -164,9 +164,10 @@ played on it: songs are made of patterns, patterns of track sequences.
   sequences: a duplicate is a copy, whose steps are shared only until
   written (C2).
 - 1 to 64 songs, each with a stable ID, a name of up to 32 characters, a
-  tempo, a swing and up to 64 rows of (pattern, bars). A pattern played on
-  its own takes the selected song's tempo and swing. Removing a pattern
-  removes the rows that play it.
+  tempo, a swing and the grid it leans on, and up to 64 rows of (pattern,
+  bars). A group and a track each add a swing of their own to the song's. A
+  pattern played on its own takes the selected song's tempo and swing.
+  Removing a pattern removes the rows that play it.
 - Saved as `{"version","minReader","songs":[{"id","name","tempo","swing","rows"}],
   "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}]}],
   "tracks",…}`. Version 17 migrates: every pattern up to the last one a

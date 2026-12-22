@@ -2,6 +2,9 @@
 {"type":"setSample","block":3,"sample":null}
 {"type":"setTempo","song":1,"tempo":128.5}
 {"type":"setSwing","song":0,"swing":0.25}
+{"type":"setSwingGrid","song":0,"grid":8}
+{"type":"setGroupSwing","group":9,"swing":0.1}
+{"type":"setTrackSwing","track":0,"swing":0.15}
 {"type":"setTrackName","track":0,"name":"Kick"}
 {"type":"setTrackColour","track":0,"colour":"#a1b2c3"}
 {"type":"setTrackColour","track":0,"colour":null}

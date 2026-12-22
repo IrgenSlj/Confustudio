@@ -12,7 +12,7 @@ use confu_json::Value;
 
 use crate::automation;
 use crate::key::KeySource;
-use crate::project::{Pattern, Row, SampleRef, Sequence, Song, Step, Track, TrackKind};
+use crate::project::{Pattern, Row, SampleRef, Sequence, Song, Step, SwingGrid, Track, TrackKind};
 use crate::topology::{Block, BlockId, Voice};
 
 /// An object with these fields, in this order.
@@ -139,13 +139,17 @@ pub(crate) fn rows(rows: &[Row]) -> Value {
 
 /// A song.
 pub(crate) fn song(song: &Song) -> Value {
-    object(vec![
+    let mut fields = vec![
         ("id", int(song.id.0)),
         ("name", Value::from(song.name.as_str())),
         ("tempo", Value::Number(song.tempo)),
         ("swing", Value::Number(song.swing)),
-        ("rows", rows(&song.rows)),
-    ])
+    ];
+    if song.grid != SwingGrid::default() {
+        fields.push(("swingGrid", int(song.grid.note())));
+    }
+    fields.push(("rows", rows(&song.rows)));
+    object(fields)
 }
 
 /// A sequence's own fields: length, the steps worth saving, and lanes if

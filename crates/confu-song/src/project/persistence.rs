@@ -49,6 +49,9 @@ impl Project {
             if let Some(input) = t.input {
                 f.push(("input", input.to_value()));
             }
+            if t.swing != 0.0 {
+                f.push(("swing", Value::Number(t.swing)));
+            }
             write::object(f)
         };
         let sampler = self
@@ -58,7 +61,15 @@ impl Project {
             .any(|voice| voice.instrument.module == "confu.sampler");
         // Older readers know only a key track's notes, saved as its number.
         let keyed = self.topology.inserts().any(|b| b.key.is_some());
-        let min_reader = if keyed { KEYED } else { MIN_READER };
+        // They refuse a swing key they do not know.
+        let swung = self.tracks.iter().any(|t| t.swing != 0.0)
+            || self.topology.groups.iter().any(|g| g.swing != 0.0)
+            || self.songs.iter().any(|s| s.grid != SwingGrid::default());
+        let min_reader = match (swung, keyed) {
+            (true, _) => SWUNG,
+            (_, true) => KEYED,
+            _ => MIN_READER,
+        };
         let mut fields = vec![
             ("version", write::int(VERSION)),
             ("minReader", write::int(min_reader)),

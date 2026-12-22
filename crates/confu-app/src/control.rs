@@ -5,12 +5,14 @@
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
 use confu_session::Session;
 use confu_song::{
-    ACCENT_PARAM, BlockId, Command, DEFAULT_TEMPO, PatternId, Project, SongId, StepEdit, Track,
+    ACCENT_PARAM, BlockId, Chain, Command, DEFAULT_TEMPO, PatternId, Project, SongId, StepEdit,
+    Track,
 };
 use confu_surface::{Point, Policy};
 use confu_widgets::strings::Text;
 use egui::Rect;
 
+use crate::chains;
 use crate::locks::{self, Lock};
 use crate::seq::Focus;
 
@@ -230,14 +232,57 @@ impl Target {
     }
 }
 
-/// A knob on a song: its tempo, a whole beat a minute at a time, or its
-/// swing, a hundredth.
+/// A knob on a song: its tempo, a whole beat a minute at a time, or a
+/// level of its swing, a hundredth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dial {
     /// The song's tempo.
     Tempo(SongId),
-    /// The song's swing.
-    Swing(SongId),
+    /// The swing of the song, a group or a track.
+    Swing(Swing),
+}
+
+/// Whose swing: the three add up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swing {
+    /// The song's, under every track.
+    Song(SongId),
+    /// A group's, by its strip.
+    Group(BlockId),
+    /// A track's own.
+    Track(BlockId),
+}
+
+impl Swing {
+    /// The level in hand: the selected track's or group's, else the song's.
+    pub fn in_hand(session: &Session) -> Self {
+        match chains::current(session) {
+            Some(Chain::Voice(_)) => Focus::of(session).map(|f| Self::Track(f.track.seq)),
+            Some(Chain::Group(strip)) => Some(Self::Group(strip)),
+            Some(Chain::Return(_) | Chain::Master) | None => None,
+        }
+        .unwrap_or(Self::Song(session.cue().song))
+    }
+
+    fn value(self, project: &Project) -> Option<f64> {
+        match self {
+            Self::Song(song) => project.song(song).map(|s| s.swing),
+            Self::Group(strip) => project.topology().group(strip).map(|g| g.swing),
+            Self::Track(track) => project
+                .tracks()
+                .iter()
+                .find(|t| t.seq == track)
+                .map(|t| t.swing),
+        }
+    }
+
+    fn set(self, swing: f64) -> Command {
+        match self {
+            Self::Song(song) => Command::SetSwing { song, swing },
+            Self::Group(group) => Command::SetGroupSwing { group, swing },
+            Self::Track(track) => Command::SetTrackSwing { track, swing },
+        }
+    }
 }
 
 /// The tempos the knob reaches: a song may be saved outside them.
@@ -248,7 +293,9 @@ impl Dial {
     pub fn name(self) -> Text {
         match self {
             Dial::Tempo(_) => Text::Tempo,
-            Dial::Swing(_) => Text::Swing,
+            Dial::Swing(Swing::Song(_)) => Text::Swing,
+            Dial::Swing(Swing::Group(_)) => Text::GroupSwing,
+            Dial::Swing(Swing::Track(_)) => Text::TrackSwing,
         }
     }
 
@@ -260,10 +307,7 @@ impl Dial {
                 song,
                 tempo: value.round().clamp(min, max),
             },
-            Dial::Swing(song) => Command::SetSwing {
-                song,
-                swing: ((value * 100.0).round() / 100.0).clamp(min, max),
-            },
+            Dial::Swing(of) => of.set(((value * 100.0).round() / 100.0).clamp(min, max)),
         }
     }
 
@@ -275,11 +319,11 @@ impl Dial {
     }
 
     fn value(self, project: &Project) -> f64 {
-        let (Dial::Tempo(song) | Dial::Swing(song)) = self;
-        project.song(song).map_or(self.rest(), |song| match self {
-            Dial::Tempo(_) => song.tempo,
-            Dial::Swing(_) => song.swing,
-        })
+        match self {
+            Dial::Tempo(song) => project.song(song).map(|s| s.tempo),
+            Dial::Swing(of) => of.value(project),
+        }
+        .unwrap_or(self.rest())
     }
 
     fn range(self) -> (f64, f64) {

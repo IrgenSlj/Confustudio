@@ -627,3 +627,39 @@ fn pattern_c11_loop_at_places_a_tick_in_the_pattern_playing_there() {
     assert_eq!(s.loop_at(20.5 * st), Some((0, 4.5)));
     assert_eq!(s.loop_at(3.0 * st), None, "before the parked row");
 }
+
+/// Swing on the eighth grid moves the second eighth of a beat, and carries
+/// the sixteenths around it: the first beat's steps start 0, 1.5, 3 and 3.5
+/// steps in at full swing. On the step grid every second step moves half.
+#[test]
+fn swing_leans_on_every_second_step_or_every_second_eighth() {
+    let starts = |grid: f32, swing: f32, rate: f32| -> Vec<u64> {
+        let mut seq = Seq::new();
+        for step in 0..8 {
+            seq.write_data(step, &[0.0, 1.0]);
+        }
+        run(&mut seq, 8 * STEP_FRAMES, 128, |_| {
+            let mut p = params();
+            (p[LENGTH], p[SWING], p[GRID], p[RATE]) = (8.0, swing, grid, rate);
+            p
+        })
+        .into_iter()
+        .filter(|(_, e)| matches!(e, EventKind::NoteOn { .. }))
+        .map(|(frame, _)| frame)
+        .collect()
+    };
+    let half = STEP_FRAMES / 2;
+    let halves = |n: [u64; 8]| n.map(|n| n * half).to_vec();
+    assert_eq!(starts(0.0, 0.0, 1.0), halves([0, 2, 4, 6, 8, 10, 12, 14]));
+    assert_eq!(starts(0.0, 1.0, 1.0), halves([0, 3, 4, 7, 8, 11, 12, 15]));
+    assert_eq!(starts(1.0, 0.0, 1.0), halves([0, 2, 4, 6, 8, 10, 12, 14]));
+    assert_eq!(starts(1.0, 1.0, 1.0), halves([0, 3, 6, 7, 8, 11, 14, 15]));
+    // A step an eighth long is its own grid, so both agree.
+    assert_eq!(starts(0.0, 0.6, 0.0), starts(1.0, 0.6, 0.0));
+    // A step of a thirty-second, at its latest, is still found.
+    let fine = starts(1.0, 1.0, 2.0);
+    assert_eq!(
+        fine[..9],
+        [0, 3, 6, 9, 12, 13, 14, 15, 16].map(|n| n * half / 2)
+    );
+}

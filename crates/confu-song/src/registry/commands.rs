@@ -80,6 +80,34 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
+        "setSwingGrid",
+        "Choose what a song's swing leans on.",
+        Undo::Merge,
+        &[
+            AT_SONG,
+            field(
+                "grid",
+                Type::Among(&[8, 16]),
+                "Every second eighth (8) or sixteenth (16).",
+            ),
+        ],
+    ),
+    spec(
+        "setGroupSwing",
+        "Set the swing a group's tracks add to the song's.",
+        Undo::Merge,
+        &[GROUP, field("swing", UNIT, "Swing: 0 follows the song.")],
+    ),
+    spec(
+        "setTrackSwing",
+        "Set the swing a track adds to its group's and the song's.",
+        Undo::Merge,
+        &[
+            TRACK,
+            field("swing", UNIT, "Swing: 0 follows its group and the song."),
+        ],
+    ),
+    spec(
         "setTrackName",
         "Rename a track.",
         Undo::Merge,

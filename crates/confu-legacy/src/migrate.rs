@@ -33,6 +33,9 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
+    if version == f64::from(V20) {
+        return Ok(v20_to_v21(value));
+    }
     let v19 = if version == f64::from(V19) {
         value.clone()
     } else if version == f64::from(V18) {
@@ -40,7 +43,23 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     } else {
         v18_to_v19(&v17_to_v18(&to_v17(value, version)?)?)
     };
-    Ok(v19_to_v20(&v19))
+    Ok(v20_to_v21(&v19_to_v20(&v19)))
+}
+
+/// The format that said what a pedal's key is.
+const V20: u32 = 20;
+
+/// v21 added a track's and a group's own swing (absent: none) and the note
+/// a song's swing leans on (absent: a sixteenth).
+fn v20_to_v21(value: &Value) -> Value {
+    let Value::Object(fields) = value else {
+        return value.clone();
+    };
+    let fields = fields.iter().map(|(name, field)| match name.as_str() {
+        "version" => (name.clone(), Value::Number(21.0)),
+        _ => (name.clone(), field.clone()),
+    });
+    Value::Object(fields.collect())
 }
 
 /// The first format that saved `minReader`.

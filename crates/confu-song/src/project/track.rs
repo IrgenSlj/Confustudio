@@ -29,6 +29,9 @@ pub struct Track {
     /// The audio input the track samples, or where the gear it plays
     /// comes back.
     pub input: Option<Input>,
+    /// The track's own swing, `0..=1`, on top of its group's and the
+    /// song's ([`Project::swing`]).
+    pub swing: f64,
 }
 
 /// A track's audio input: logical inputs from 1 to [`INPUTS`], which the
@@ -107,6 +110,7 @@ impl Track {
             colour: None,
             midi_channel: None,
             input: None,
+            swing: 0.0,
         }
     }
 

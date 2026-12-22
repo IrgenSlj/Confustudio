@@ -27,9 +27,9 @@ use crate::write;
 /// (2, 4, 5 and 7) off; v17 turns the two fixed returns into return
 /// channels A–H that each hold one pedal; v18 makes the document a project
 /// of songs and a pattern bank; v19 gives tracks a MIDI channel and an audio
-/// input and saves [`MIN_READER`]; v20 says what a pedal's key is; see
-/// `migrate`.
-pub const VERSION: u32 = 20;
+/// input and saves [`MIN_READER`]; v20 says what a pedal's key is; v21 lets
+/// a track and a group swing, and a song swing on eighths; see `migrate`.
+pub const VERSION: u32 = 21;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -40,6 +40,8 @@ pub const VERSION: u32 = 20;
 pub const MIN_READER: u32 = 19;
 /// The format whose readers know every kind of key.
 const KEYED: u32 = 20;
+/// The format whose readers know every level of swing and its grid.
+const SWUNG: u32 = 21;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -400,8 +402,11 @@ pub struct Song {
     pub name: String,
     /// Beats per minute, within [`TEMPO_RANGE`].
     pub tempo: f64,
-    /// Swing, `0..=1`, shared by every sequencer.
+    /// Swing, `0..=1`, under every group's and track's own
+    /// ([`Project::swing`]).
     pub swing: f64,
+    /// What swing leans on.
+    pub grid: SwingGrid,
     /// At most [`SONG_ROWS`]. Empty: the song loops the cued pattern.
     pub rows: Vec<Row>,
 }
@@ -427,6 +432,8 @@ pub(crate) fn check_name(name: &str, max: usize) -> Result<(), String> {
     Ok(())
 }
 
+mod clock;
+pub use clock::SwingGrid;
 mod track;
 pub use track::{Input, TRACK_COLOURS, Track, check_colour, check_midi_channel};
 
@@ -848,11 +855,15 @@ pub fn topology_value(topology: &Topology) -> Value {
                     .groups
                     .iter()
                     .map(|group| {
-                        write::object(vec![
+                        let mut fields = vec![
                             ("strip", block(&group.strip)),
                             ("name", Value::from(group.name.as_str())),
                             ("effects", chain(&group.effects)),
-                        ])
+                        ];
+                        if group.swing != 0.0 {
+                            fields.push(("swing", Value::Number(group.swing)));
+                        }
+                        write::object(fields)
                     })
                     .collect(),
             ),
