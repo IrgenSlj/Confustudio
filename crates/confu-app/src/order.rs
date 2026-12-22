@@ -9,6 +9,7 @@ use egui::accesskit::Role;
 use egui::{EventFilter, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use crate::pedal::ring;
+use crate::pull::{self, State};
 
 /// The grip's dots: two columns of three, in a sixteenth of its side.
 const DOTS: [f32; 3] = [3.5, 8.0, 12.5];
@@ -54,7 +55,9 @@ pub fn grip(
     let painter = ui.painter();
     let side = rect.width().min(rect.height());
     let box_ = Rect::from_center_size(rect.center(), egui::vec2(side, side));
-    let ink = colour(c.ink).gamma_multiply(if r.hovered() || r.dragged() { 1.0 } else { 0.6 });
+    let pull = pull::of(ui, &r);
+    let strong = r.hovered() || pull.is_some();
+    let ink = colour(c.ink).gamma_multiply(if strong { 1.0 } else { 0.6 });
     for y in DOTS {
         for x in COLUMNS {
             let at = box_.min + egui::vec2(x, y) * side / 16.0;
@@ -83,20 +86,20 @@ pub fn grip(
             to = Some(index + 1);
         }
     }
-    // A drag drops it on the section the pointer is over.
-    let over = ui.ctx().pointer_interact_pos().map(|p| {
-        let below = slots.iter().position(|s| p.y < s.bottom());
-        below.unwrap_or(last)
+    // A drag drops it on the section the finger is over.
+    let over = pull.and_then(|pull| {
+        let below = slots.iter().position(|s| pull.at.y < s.bottom());
+        let at = below.unwrap_or(last);
+        (at != index).then_some((at, pull.state))
     });
-    if r.dragged()
-        && let Some(at) = over.filter(|&at| at != index)
-    {
-        let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
-        let slot = slots[at].expand(2.0);
-        painter.rect_stroke(slot, 4.0, stroke, StrokeKind::Outside);
-    }
-    if r.drag_stopped() {
-        to = over.filter(|&at| at != index);
+    match over {
+        Some((at, State::Held)) => {
+            let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
+            let slot = slots[at].expand(2.0);
+            painter.rect_stroke(slot, 4.0, stroke, StrokeKind::Outside);
+        }
+        Some((at, State::Dropped)) => to = Some(at),
+        Some((_, State::Cancelled)) | None => {}
     }
     to
 }

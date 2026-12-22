@@ -432,6 +432,26 @@ fn a_swipe_after_a_cancelled_finger_scrolls_the_panel() {
     }
 }
 
+/// A finger that lands on a pedal's key and goes on scrolls the rack, as
+/// one beside it does; one that only rolls scrolls nothing.
+#[test]
+fn a_finger_on_a_key_scrolls_the_panel_it_is_in() {
+    let mut d = open(UPRIGHT, "effects", 0);
+    let key = "Band 4 enabled";
+    let at = d.centre(key);
+    d.dab(at, vec2(0.0, -5.0));
+    d.frame(Vec::new());
+    assert_eq!(d.centre(key), at, "a tap that rolls");
+    d.fingers(&[(3, Phase::Down, at)]);
+    for y in [-20.0, -40.0] {
+        d.fingers(&[(3, Phase::Move, at + vec2(0.0, y))]);
+    }
+    d.fingers(&[(3, Phase::Up, at + vec2(0.0, -40.0))]);
+    d.frame(Vec::new());
+    let gone = d.centre(key).y - at.y;
+    assert!((gone + 40.0).abs() < 1.0, "it moved {gone}");
+}
+
 /// The owner's choice: 16 pixels of a trackpad's glide are a step of the
 /// knob or the fader under it. A mouse that counts in lines still goes a
 /// step a line.

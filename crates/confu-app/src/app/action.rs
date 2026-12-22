@@ -11,15 +11,6 @@ pub enum Action {
     Set(Change),
     /// A song edit: one undo step.
     Edit(Command),
-    /// A press on a control in this frame, with its new value if it moved
-    /// one. Each press is a gesture (D2): one undo step, holding its target
-    /// while it lasts; it ends on the first frame that no longer reports it.
-    Gesture {
-        /// The press, the same in every frame it lasts.
-        id: u64,
-        /// Its value this frame, if it changed.
-        command: Option<Command>,
-    },
     /// A step of a view's stroke `key`: the steps of one stroke are one
     /// gesture (D2), and one undo step, until the view ends it.
     Stroke {

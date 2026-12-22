@@ -44,6 +44,8 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    up or down, then follows it with no jump. Sideways, the mixer's do
    nothing and the screen's turn the bank, once the finger has gone twice
    as far across as along.
+   What scrolls also waits for 8 pixels, then stays under the finger; a
+   finger that lands on a key there scrolls what the key lies on.
 8. **Contacts are filtered:**
    - Contacts larger than a finger count as a palm and are ignored, where
      the platform reports contact size.

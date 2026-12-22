@@ -420,6 +420,11 @@ impl Slide {
         self.steps = steps;
         by
     }
+
+    /// The steps that take back what it did.
+    pub fn back(&mut self) -> i32 {
+        -core::mem::take(&mut self.steps)
+    }
 }
 
 #[cfg(test)]

@@ -31,15 +31,6 @@ a test setup and end in something to play at `/next`.
 
 The batches to the switch:
 
-3. **Fingers and clock**, in slices:
-   - **The clock:** time signature, swing for the song, a group or a track
-     by what is selected, and steps that keep several hits as played, each
-     with its own microtiming; one saved-shape change.
-   - **Settings that last:** the settings store (E4), then the metronome
-     and the tape stop, which keep their settings in it.
-   - **One finger system:** move the remaining egui drags (`bar`, `order`,
-     `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`.
-     A file a slice opens anyway moves with that slice.
 4. **Movement and scenes:** the one modulation model (A5), then lanes,
    LFOs and the scenes on it. A pattern holds notes, a step lock changes
    one step, a lane or LFO moves a knob during a pattern, a scene is a

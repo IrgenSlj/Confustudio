@@ -36,6 +36,11 @@ impl App {
                         continue;
                     }
                     let Some(control) = self.controls.iter().find(|c| c.owner == owner) else {
+                        // 0 is what egui presses.
+                        if owner != 0 {
+                            self.pulls.begin(hold, owner, at);
+                            changed = true;
+                        }
                         continue;
                     };
                     let control = control.clone();
@@ -63,6 +68,7 @@ impl App {
                     }
                 }
                 Out::Drive { hold, at } => {
+                    self.pulls.drive(hold, at);
                     if let Some(g) = self.grips.iter_mut().find(|g| g.hold == hold) {
                         g.from = g.control.from(self.session.project());
                         g.start = at;
@@ -83,6 +89,10 @@ impl App {
                     changed |=
                         self.strip
                             .moved(hold.0, pos2(at.x, at.y) / self.scale, SLOP / self.scale);
+                }
+                Out::Move { hold, at } if self.pulls.has(hold) => {
+                    self.pulls.moved(hold, at);
+                    changed = true;
                 }
                 Out::Move { hold, at } => {
                     if let Some(swiped) = self.swipe(hold, at) {
@@ -112,6 +122,14 @@ impl App {
                     let shift = self.ctx.input(|i| i.modifiers.shift);
                     let ask = self.strip.up(hold.0, now_ms, shift);
                     changed |= self.strip_ask(ask, now_ms);
+                }
+                Out::End { hold } | Out::Cancel { hold } if self.pulls.has(hold) => {
+                    let state = match record {
+                        Out::End { .. } => pull::State::Dropped,
+                        _ => pull::State::Cancelled,
+                    };
+                    self.pulls.end(hold, state);
+                    changed = true;
                 }
                 Out::Cancel { hold } if self.strip.has(hold.0) => {
                     changed |= self.strip.cancel(hold.0);

@@ -97,6 +97,9 @@ pub enum Policy {
     /// It keeps fingers off the bench and off what is under it, and one
     /// beside a control on it is on that control.
     Ground,
+    /// Ground that a finger slides, as a list that scrolls: the newest
+    /// finger drives it.
+    Slides,
 }
 
 /// A control that fingers can land on, by the host's key for it.
@@ -112,12 +115,12 @@ pub struct Zone {
 
 /// The zone of `zones` that a contact at `at` is on: the topmost, the last
 /// of them, that holds the point, else the nearest within `reach` of it.
-/// Nothing under a [`Policy::Ground`] that holds the point counts. None is
+/// Nothing under a [`Policy::Ground`] or [`Policy::Slides`] that holds the point counts. None is
 /// the bench.
 pub fn landing(zones: &[Zone], at: Point, reach: f32) -> Option<&Zone> {
     let mut beside: Option<(&Zone, f32)> = None;
     for zone in zones.iter().rev() {
-        let ground = zone.policy == Policy::Ground;
+        let ground = matches!(zone.policy, Policy::Ground | Policy::Slides);
         if zone.rect.contains(at) {
             return beside.map(|(z, _)| z).filter(|_| ground).or(Some(zone));
         }
@@ -310,7 +313,7 @@ impl Surface {
             .flatten()
         {
             open.fingers += 1;
-            if open.policy == Policy::Newest {
+            if matches!(open.policy, Policy::Newest | Policy::Slides) {
                 open.driver = Some(id);
                 out.push(Out::Drive {
                     hold: open.hold,

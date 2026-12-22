@@ -20,8 +20,8 @@ use egui::accesskit::{self, ActionData};
 use egui::emath::TSTransform;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    Event, EventFilter, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    Event, EventFilter, Key, PointerButton, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use crate::app::Action;
@@ -32,6 +32,7 @@ use crate::control::{Control, Dial, Sideways, Target};
 use crate::mode::{Area, Cx, Mode as _, Views};
 use crate::panel::Panels;
 use crate::product::{self, Product, Set};
+use crate::pull;
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
@@ -123,8 +124,9 @@ pub struct Asks {
     /// The controls fingers can land on.
     pub controls: Vec<Control>,
     /// What controls lie on over the device, a panel or its scrolled part,
-    /// by layer and in points: it keeps fingers off what is under it.
-    pub over: Vec<(egui::LayerId, Rect)>,
+    /// by layer and in points: it keeps fingers off what is under it. One
+    /// that a finger slides comes with its ID, for [`pull::of`].
+    pub over: Vec<(egui::LayerId, Rect, Option<egui::Id>)>,
     /// The pads fingers can land on: each one's owner, where it lies in
     /// points, and its step, or its place when the pads are keys.
     pub pads: Vec<(u64, Rect, usize)>,
@@ -608,23 +610,18 @@ fn speaker(
     if r.clicked() {
         actions.push(Action::Audition);
     }
-    if r.drag_started() {
-        let from = ui.input(|i| i.pointer.press_origin());
-        ui.data_mut(|d| d.insert_temp(id, (from, Slide::default())));
-    }
-    if !(r.dragged() || r.drag_stopped()) {
-        return;
-    }
-    let Some((Some(from), mut slide)) = ui.data(|d| d.get_temp::<(Option<Pos2>, Slide)>(id)) else {
+    let Some(pull) = pull::of(ui, &r) else {
         return;
     };
-    let Some(at) = r.interact_pointer_pos() else {
-        return;
+    let mut slide: Slide = (ui.data(|d| d.get_temp(id)))
+        .filter(|_| !pull.began)
+        .unwrap_or_default();
+    let by = match pull.state {
+        pull::State::Cancelled => slide.back(),
+        // The step is the window's, whatever the zoom.
+        _ => slide.to(pull.gone.x * bench.scale, pull.gone.y * bench.scale),
     };
-    // The step is the window's, whatever the zoom.
-    let moved = (at - from) * bench.scale;
-    let by = slide.to(moved.x, moved.y);
-    ui.data_mut(|d| d.insert_temp(id, (Some(from), slide)));
+    ui.data_mut(|d| d.insert_temp(id, slide));
     let step = if by < 0 { Action::Undo } else { Action::Redo };
     actions.extend(std::iter::repeat_n(step, by.unsigned_abs() as usize));
 }

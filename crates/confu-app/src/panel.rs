@@ -31,6 +31,7 @@ use crate::order;
 use crate::picker::{self, Picker};
 use crate::plain;
 use crate::presets;
+use crate::pull;
 use crate::seq::Focus;
 use crate::stage::OUTBOARD;
 use crate::view::{Asks, Bench, tip};
@@ -184,7 +185,7 @@ fn veil(ui: &Ui, screen: Rect, (key, refocus): (Id, &mut Option<Id>), asks: &mut
                 asks.actions.push(Action::Panels(Panels::default()));
                 *refocus = Some(key);
             }
-            asks.over.push((layer, screen));
+            asks.over.push((layer, screen, None));
         });
 }
 
@@ -284,7 +285,7 @@ pub fn show(
                 ui.scope_builder(UiBuilder::new().max_rect(inside).id_salt(region), |ui| {
                     mode.show(cx, ui, inside, asks);
                 });
-                asks.over.push((ui.layer_id(), rect));
+                asks.over.push((ui.layer_id(), rect, None));
             });
     }
     views.refocus = refocus.or(views.refocus);
@@ -640,13 +641,15 @@ impl Roll {
         asks: &mut Asks,
     ) -> f32 {
         let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
-        asks.over.push((board.layer_id, board.interact_rect));
+        (asks.over).push((board.layer_id, board.interact_rect, Some(board.id)));
         let most = (tall - rect.height() / u).max(0.0);
-        if board.drag_started() {
-            self.held = self.scroll;
-        }
-        if let Some(gone) = board.total_drag_delta().filter(|_| board.dragged()) {
-            self.scroll = self.held - gone.y / u;
+        if let Some(pull) = pull::of(ui, &board) {
+            if pull.began {
+                self.held = self.scroll;
+            }
+            if pull.slides {
+                self.scroll = self.held - pull.gone.y / u;
+            }
         }
         self.scroll = self.scroll.clamp(0.0, most);
         // A scroll under way goes on, whatever comes under the pointer.

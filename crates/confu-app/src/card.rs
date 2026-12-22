@@ -15,6 +15,7 @@ use egui::accesskit;
 use egui::{Align2, FontFamily, FontId, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
+use crate::pull;
 use crate::view::tip;
 use crate::wheel;
 use crate::wire::note;
@@ -217,9 +218,14 @@ fn scroll(ui: &Ui, view: Rect, reach: f32, said: &str) -> f32 {
         .data(|d| d.get_temp::<(f32, f32)>(id))
         .unwrap_or_default();
     let rolled = wheel::slide(ui, &board, (was, reach), ui.ctx().pixels_per_point(), true);
-    let held = if board.drag_started() { was } else { held };
-    let now = match board.total_drag_delta().filter(|_| board.dragged()) {
-        Some(gone) => held - gone.y,
+    let pull = pull::of(ui, &board);
+    let held = if pull.is_some_and(|p| p.began) {
+        was
+    } else {
+        held
+    };
+    let now = match pull.filter(|p| p.slides) {
+        Some(pull) => held - pull.gone.y,
         None => was + rolled,
     }
     .clamp(0.0, reach);

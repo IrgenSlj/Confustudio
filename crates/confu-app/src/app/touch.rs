@@ -67,6 +67,7 @@ impl App {
             if let Some(zone) = landing(&self.zones, touch.at, touch.reach)
                 && zone.policy == Policy::Newest
                 && !zone.rect.contains(touch.at)
+                && self.controls.iter().any(|c| c.owner == zone.owner)
             {
                 let on = Rect::from_min_max(
                     pos2(zone.rect.min.x, zone.rect.min.y),
@@ -157,21 +158,40 @@ impl App {
         let pressed = self.ctx.memory(|m| m.allows_interaction(device));
         self.zones.clear();
         for layer in layers {
-            let grounds = || asks.over.iter().filter(|o| o.0 == layer).map(|o| o.1);
+            let grounds = || asks.over.iter().filter(|o| o.0 == layer);
+            self.zones.extend(
+                grounds()
+                    .filter(|g| g.2.is_none())
+                    .map(|g| zone(0, g.1, Policy::Ground)),
+            );
+            // What the views drag themselves: what scrolls, over the panel
+            // it is in, then the rest as drawn.
+            let mut slides: Vec<(u64, Rect)> = grounds()
+                .filter_map(|g| Some((g.2?.value(), g.1)))
+                .collect();
             self.zones
-                .extend(grounds().map(|rect| zone(0, rect, Policy::Ground)));
+                .extend((slides.iter()).map(|&(owner, rect)| zone(owner, rect, Policy::Slides)));
             // A widget that holds a ground is that ground.
-            let ground = |rect: Rect| grounds().any(|g| rect.expand(1.0).contains_rect(g));
+            let ground = |rect: Rect| grounds().any(|g| rect.expand(1.0).contains_rect(g.1));
             if layer != device || pressed {
                 self.ctx.viewport(|v| {
                     let widgets = v.prev_pass.widgets.get_layer(layer);
-                    self.zones.extend(
-                        widgets
-                            .filter(|w| w.enabled && w.sense.interactive())
-                            .map(|w| w.interact_rect)
-                            .filter(|&r| r.is_positive() && r.is_finite() && !ground(r))
-                            .map(|r| zone(0, r, Policy::First)),
-                    );
+                    for w in widgets.filter(|w| w.enabled && w.sense.interactive()) {
+                        let (id, rect) = (w.id.value(), w.interact_rect);
+                        if !rect.is_positive() || !rect.is_finite() || ground(rect) {
+                            continue;
+                        }
+                        let drags = w.sense.senses_drag();
+                        if drags && !asks.controls.iter().any(|c| c.owner == id) {
+                            slides.push((id, rect));
+                        }
+                        // A finger on a key slides what the key lies on.
+                        let on = slides.iter().rfind(|s| s.1.contains(rect.center()));
+                        self.zones.push(match on {
+                            Some(&(owner, _)) => zone(owner, rect, Policy::Newest),
+                            None => zone(0, rect, Policy::First),
+                        });
+                    }
                 });
             }
             self.zones.extend(

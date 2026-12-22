@@ -459,7 +459,7 @@ fn pattern_d2_every_finger_keeps_one_owner() {
                             open.insert(hold, (owner, zone.policy, Some(contact)));
                             hold
                         }
-                        (Policy::Newest, Some((&hold, _))) => {
+                        (Policy::Newest | Policy::Slides, Some((&hold, _))) => {
                             assert_eq!(out, [Out::Drive { hold, at }], "seed {seed}");
                             open.get_mut(&hold).unwrap().2 = Some(contact);
                             hold
@@ -604,4 +604,44 @@ fn a_panel_covers_what_is_under_it() {
     ];
     let out = play(&mut s, &zones, &script);
     assert!(out.iter().all(Vec::is_empty), "{out:?}");
+}
+
+/// A list that scrolls keeps its fingers as any panel does, and slides
+/// under the newest of them.
+#[test]
+fn a_list_slides_under_the_newest_finger_on_it() {
+    let mut zones = device();
+    zones.push(zone(20, 0.0, 0.0, 310.0, 200.0, Policy::Slides));
+    zones.push(zone(21, 100.0, 100.0, 40.0, 40.0, Policy::Newest));
+    let on = |x, y| landing(&zones, Point::new(x, y), FINGER).map(|z| z.owner);
+    assert_eq!(on(145.0, 120.0), Some(21), "the control on it");
+
+    let mut s = Surface::new();
+    let script = [
+        down(1, 50.0, 50.0),
+        to(1, 50.0, 90.0),
+        down(2, 200.0, 50.0),
+        to(1, 50.0, 95.0),
+        up(1),
+        up(2),
+    ];
+    let out = play(&mut s, &zones, &script);
+    let hold = begun(&out[0]);
+    let at = Point::new;
+    assert_eq!(
+        out[1],
+        [Out::Move {
+            hold,
+            at: at(50.0, 90.0)
+        }]
+    );
+    assert_eq!(
+        out[2],
+        [Out::Drive {
+            hold,
+            at: at(200.0, 50.0)
+        }]
+    );
+    assert!(out[3].is_empty() && out[4].is_empty(), "{out:?}");
+    assert_eq!(out[5], [Out::End { hold }]);
 }

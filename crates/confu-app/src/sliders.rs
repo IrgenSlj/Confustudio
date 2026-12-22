@@ -24,6 +24,7 @@ use egui::{
 use crate::app::Action;
 use crate::banks::{self, Bank, BankId};
 use crate::control::{Control, Held, Param, Sideways, Target};
+use crate::pull;
 use crate::seq::light;
 use crate::view::{Asks, pressed, steer};
 
@@ -367,20 +368,14 @@ fn rail(
 /// finger goes most of a bank's width, on as it goes left, while it goes.
 fn rotate(ui: &Ui, strip: Rect, width: f32) -> i32 {
     let r = ui.interact(strip, Id::unique("bank rail"), Sense::DRAG);
-    let key = r.id.with("from");
-    let Some(at) = r.interact_pointer_pos().filter(|_| r.dragged()) else {
-        ui.data_mut(|d| d.remove::<f32>(key));
+    let Some(pull) = pull::of(ui, &r) else {
         return 0;
     };
-    let from = ui.data(|d| d.get_temp::<f32>(key));
-    let from = from.or_else(|| ui.input(|i| i.pointer.press_origin()).map(|p| p.x));
-    let Some(from) = from else {
-        return 0;
-    };
-    let stride = width * STRIDE;
-    let steps = ((from - at.x) / stride).trunc();
-    ui.data_mut(|d| d.insert_temp(key, from - steps * stride));
-    steps as i32
+    let key = r.id.with("turned");
+    let turned: Option<i32> = ui.data(|d| d.get_temp(key)).filter(|_| !pull.began);
+    let to = (-pull.gone.x / (width * STRIDE)).trunc() as i32;
+    ui.data_mut(|d| d.insert_temp(key, to));
+    to - turned.unwrap_or(0)
 }
 
 /// An LED arrow: turns one bank on a press, and on while held. Returns

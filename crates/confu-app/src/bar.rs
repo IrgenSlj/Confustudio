@@ -33,6 +33,7 @@ use crate::app::Action;
 use crate::keys;
 use crate::locks::{self, Lock};
 use crate::pads::{COLUMNS, Grid, KEY_SPACE};
+use crate::pull::{self, State};
 use crate::seq::{Focus, layer, mix};
 use crate::view::{self, Asks};
 use crate::wheel;
@@ -382,20 +383,28 @@ fn lock_box(
             let at = (track, focus.pattern);
             locks::turn(project, at, (step, picks.iter()), lock, to)
         };
-        if r.drag_started() {
-            ui.data_mut(|d| d.insert_temp(id, value));
-        }
-        if r.dragged() {
+        let pull = pull::of(ui, &r);
+        if let Some(pull) = pull {
+            if pull.began {
+                ui.data_mut(|d| d.insert_temp(id, value));
+            }
             let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
-            let by = locks::quickened(-r.total_drag_delta().map_or(0.0, |d| d.y)) / drag_unit(lock);
-            asks.actions.push(Action::Gesture {
-                id: r.id.value(),
-                command: turn(within(from + by.round() as i32)),
+            let by = locks::quickened(-pull.gone.y) / drag_unit(lock);
+            let key = r.id.value();
+            let step = turn(within(from + by.round() as i32));
+            asks.actions.extend(match pull.state {
+                State::Cancelled => None,
+                _ => step.map(|command| Action::Stroke { key, command }),
+            });
+            asks.actions.extend(match pull.state {
+                State::Held => None,
+                State::Dropped => Some(Action::StrokeEnd(key)),
+                State::Cancelled => Some(Action::StrokeCancel(key)),
             });
         }
         let turned = wheel::steps(ui, &r);
         if turned != 0
-            && !r.dragged()
+            && pull.is_none()
             && let Some(command) = turn(within(value + turned))
         {
             asks.actions.push(Action::Turn {
@@ -608,23 +617,17 @@ fn screen(
     let r = view::tip(r, Text::Steps);
     let shift = ui.input(|i| i.modifiers.shift);
     // A drag shows where it would set the length; letting go sets it.
-    let held = r.dragged() || r.drag_stopped();
-    let showing: Option<u32> = ui.data(|d| d.get_temp(id)).filter(|_| held);
-    if let Some(dragged) = r.total_drag_delta().filter(|_| r.dragged()) {
-        let by = (-dragged.y / DRAG_STEP).round() as i32;
-        ui.data_mut(|d| d.insert_temp(id, moved(length, by)));
+    let pull = pull::of(ui, &r);
+    let shown = (pull.filter(|p| p.state != State::Cancelled)).map_or(length, |p| {
+        moved(length, (-p.gone.y / DRAG_STEP).round() as i32)
+    });
+    if shown != length && pull.is_some_and(|p| p.state == State::Dropped) {
+        asks.actions.push(Action::Length {
+            length: shown,
+            every: shift,
+            turn: None,
+        });
     }
-    if r.drag_stopped() {
-        ui.data_mut(|d| d.remove::<u32>(id));
-        if let Some(to) = showing.filter(|&to| to != length) {
-            asks.actions.push(Action::Length {
-                length: to,
-                every: shift,
-                turn: None,
-            });
-        }
-    }
-    let shown = ui.data(|d| d.get_temp(id)).unwrap_or(length);
 
     let mut to = Vec::new();
     if r.has_focus() {
@@ -673,7 +676,7 @@ fn screen(
     }
     // The wheel steps the focused track's, a turn at a time.
     let turned = wheel::steps(ui, &r);
-    if turned != 0 && !r.dragged() {
+    if turned != 0 && pull.is_none() {
         asks.actions.push(Action::Length {
             length: moved(length, turned),
             every: false,
@@ -789,10 +792,8 @@ fn dots(
     strip.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, Text::Bars.name()));
     let strip = view::tip(strip, Text::Bars);
     let mut to = None;
-    if strip.is_pointer_button_down_on()
-        && let Some(at) = strip.interact_pointer_pos()
-    {
-        let i = ((at.x - layout.dots.left()) / layout.dot).floor();
+    if let Some(pull) = pull::of(ui, &strip) {
+        let i = ((pull.at.x - layout.dots.left()) / layout.dot).floor();
         to = Some((i.max(0.0) as usize).min(bars - 1));
     }
     let by = wheel::pages(ui, &strip);

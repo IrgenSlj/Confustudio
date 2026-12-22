@@ -245,11 +245,15 @@ pub enum Finger {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::pull::{self, Pulls};
     use confu_song::{Command, Project};
+    use confu_surface::{Hold, Point};
     use confu_widgets::strings::Text;
     use confu_widgets::tokens::{STUDIO, Tokens};
     use egui::accesskit::{self, ActionRequest, Node, NodeId, TreeId};
     use egui::{Context, Event, RawInput, vec2};
+
+    const MOUSE: Hold = Hold(1);
 
     /// Where a mode draws: the device's middle, in points.
     const MIDDLE: Rect = Rect::from_min_max(Pos2::new(40.0, 120.0), Pos2::new(840.0, 540.0));
@@ -261,6 +265,8 @@ pub(crate) mod tests {
         icons: confu_widgets::vector::Icons,
         modes: Modes,
         sounding: Sounding,
+        /// The mouse's drag, as the kernel follows it.
+        pulls: Pulls,
         /// The device's settings.
         pub(crate) settings: Settings,
         /// The newest tree's nodes.
@@ -280,6 +286,7 @@ pub(crate) mod tests {
                 icons: confu_widgets::vector::Icons::built_in().expect("the built-in icons read"),
                 modes: Modes::default(),
                 sounding: Sounding::default(),
+                pulls: Pulls::default(),
                 settings: Settings::default(),
                 nodes: Vec::new(),
             }
@@ -297,6 +304,7 @@ pub(crate) mod tests {
             rect: Rect,
             events: Vec<Event>,
         ) -> Vec<Action> {
+            self.pull(&events);
             let cx = Cx {
                 session: &self.session,
                 tokens: &self.tokens,
@@ -317,11 +325,39 @@ pub(crate) mod tests {
             let mut output = self
                 .ctx
                 .run_ui(input, |ui| mode.show(&cx, ui, rect, &mut asks));
+            self.pulls.settle();
             output.textures_delta.clear();
             if let Some(update) = output.platform_output.accesskit_update {
                 self.nodes = update.nodes;
             }
             asks.actions
+        }
+
+        /// Follows the mouse on what the last frame drew that drags.
+        fn pull(&mut self, events: &[Event]) {
+            let point = |p: Pos2| Point::new(p.x, p.y);
+            for event in events {
+                match *event {
+                    Event::PointerButton {
+                        pos, pressed: true, ..
+                    } => {
+                        let on = self.ctx.viewport(|v| {
+                            let widgets = &v.prev_pass.widgets;
+                            let all = widgets.layer_ids().flat_map(|l| widgets.get_layer(l));
+                            all.filter(|w| w.sense.senses_drag() && w.interact_rect.contains(pos))
+                                .last()
+                                .map(|w| w.id.value())
+                        });
+                        if let Some(owner) = on {
+                            self.pulls.begin(MOUSE, owner, point(pos));
+                        }
+                    }
+                    Event::PointerButton { .. } => self.pulls.end(MOUSE, pull::State::Dropped),
+                    Event::PointerMoved(at) => self.pulls.moved(MOUSE, point(at)),
+                    _ => {}
+                }
+            }
+            self.pulls.show(&self.ctx, 1.0);
         }
 
         /// A node's name: its own label, or a visible label beside it.

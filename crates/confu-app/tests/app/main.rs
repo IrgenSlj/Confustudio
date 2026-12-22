@@ -699,6 +699,7 @@ mod screen;
 mod settings;
 mod signature;
 mod sliders;
+mod slides;
 mod synth_faces;
 mod tape;
 mod track_play;

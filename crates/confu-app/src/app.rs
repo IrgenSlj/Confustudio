@@ -45,6 +45,7 @@ use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
 use crate::play::{self, Function, Modes, Sound, Sounding};
 use crate::product::{Change, Product, Set};
+use crate::pull::{self, Pulls};
 use crate::saver::{self, Saver};
 use crate::seq::{self, Focus, Kicks};
 use crate::settings::Settings;
@@ -143,10 +144,8 @@ pub struct App {
     synced: Option<(u64, Cue, bool)>,
     prepared: Option<confu_song::SampleRef>,
     choose_take: bool,
-    /// egui's presses under way as of the last frame, each with its
-    /// gesture, and those this frame's views reported.
-    pressing: Vec<(u64, u64)>,
-    pressed: Vec<(u64, u64)>,
+    /// The kernel's holds on what the views drag themselves.
+    pulls: Pulls,
     /// The views' strokes under way, each with its gesture.
     strokes: Vec<(u64, u64)>,
     /// The strokes the session refused, until their views end them.
@@ -278,8 +277,7 @@ impl App {
             synced: None,
             prepared: None,
             choose_take: false,
-            pressing: Vec::new(),
-            pressed: Vec::new(),
+            pulls: Pulls::default(),
             strokes: Vec::new(),
             refusing: Vec::new(),
             surface: Surface::new(),
@@ -532,6 +530,7 @@ impl App {
             .filter(|&step| picks.contains(step) && lit(step))
             .or_else(|| picks.iter().find(|&step| lit(step)))
             .or_else(|| picks.iter().next());
+        self.pulls.show(&self.ctx, scale);
         let output = self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
@@ -592,6 +591,7 @@ impl App {
             }
             asks.wheel += ui.input(wheel::left);
         });
+        self.pulls.settle();
         // The wheel drew, taking the keyboard if it was asked to.
         if !self.saver.shows() {
             self.views.wheel.focus = false;
@@ -627,7 +627,7 @@ impl App {
             .map(|v| v.repaint_delay)
             .min()
             .unwrap_or(Duration::MAX);
-        let resting = !self.pressing.is_empty()
+        let resting = !self.pulls.idle()
             || !self.grips.is_empty()
             || !self.views.idle()
             || !self.strip.idle();
@@ -693,7 +693,7 @@ impl App {
     /// `rolling` or not, unless something is open, held or recording.
     /// Returns how long until it would start.
     fn rests(&mut self, now_ms: f64, rolling: bool) -> Option<f64> {
-        let held = !self.pressing.is_empty()
+        let held = !self.pulls.idle()
             || !self.grips.is_empty()
             || !self.strokes.is_empty()
             || !self.views.idle()

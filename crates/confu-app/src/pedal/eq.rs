@@ -216,7 +216,7 @@ pub fn show(
         let id = Id::unique(("eq screen", block.id));
         let r = group.interact(shown, id, Sense::click());
         // The points lie on it: a finger just beside one is on the point.
-        asks.over.push((r.layer_id, shown));
+        asks.over.push((r.layer_id, shown, None));
         if let Some(to) = r.interact_pointer_pos().filter(|_| r.clicked()) {
             let along = f64::from(((to.x - plot.left()) / plot.width()).clamp(0.0, 1.0));
             let up = f64::from(((plot.center().y - to.y) / plot.height() * 2.0).clamp(-1.0, 1.0));

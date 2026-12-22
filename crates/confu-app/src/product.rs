@@ -22,6 +22,7 @@ use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use crate::app::{Action, DOUBLE_TAP_MS};
 use crate::chassis::SIDE_WIDTH;
 use crate::faces::{self, Live};
+use crate::pull;
 use crate::side;
 use crate::stage::{DEVICE, TOP};
 use crate::view::pressed;
@@ -276,7 +277,15 @@ pub fn bar(
             let scrolls = spare > 0.0;
             if scrolls {
                 let drag = ui.interact(reach(view, look), id.with("drag"), Sense::drag());
-                offset -= drag.drag_delta().x;
+                if let Some(pull) = pull::of(ui, &drag) {
+                    if pull.began {
+                        ui.data_mut(|d| d.insert_temp(drag.id, offset));
+                    }
+                    let held = ui.data(|d| d.get_temp(drag.id)).unwrap_or(offset);
+                    if pull.slides {
+                        offset = held - pull.gone.x;
+                    }
+                }
             }
             offset = offset.clamp(0.0, spare);
             let row = row_at(offset);

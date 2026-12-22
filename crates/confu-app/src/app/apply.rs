@@ -149,12 +149,6 @@ impl App {
     /// longer reports. Returns whether anything changed.
     pub(super) fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let changed = self.run(actions, now_ms);
-        let pressed = core::mem::take(&mut self.pressed);
-        for (id, gesture) in core::mem::replace(&mut self.pressing, pressed) {
-            if !self.pressing.iter().any(|p| p.0 == id) {
-                self.session.end(Actor::User, gesture);
-            }
-        }
         self.session.expire(now_ms);
         changed
     }
@@ -198,21 +192,6 @@ impl App {
     pub(super) fn apply(&mut self, action: Action, now_ms: f64) -> Outcome {
         Outcome::of(match action {
             Action::Edit(command) => self.session.apply(Actor::User, None, command, now_ms),
-            Action::Gesture { id, command } => {
-                let open = self.pressing.iter().find(|p| p.0 == id).map(|p| p.1);
-                let gesture = match open {
-                    Some(gesture) => gesture,
-                    None => self.next_gesture(),
-                };
-                self.pressed.push((id, gesture));
-                match command {
-                    Some(command) => self.session.update(Actor::User, gesture, command, now_ms),
-                    None => {
-                        self.session.hold(Actor::User, gesture, now_ms);
-                        Ok(false)
-                    }
-                }
-            }
             Action::Stroke { key, command } => {
                 if self.refusing.contains(&key) {
                     return Outcome::Same;
@@ -455,7 +434,6 @@ impl App {
             Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
             Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             Action::Edit(_)
-            | Action::Gesture { .. }
             | Action::Stroke { .. }
             | Action::StrokeEnd(_)
             | Action::StrokeCancel(_)
