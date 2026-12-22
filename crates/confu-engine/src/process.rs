@@ -71,6 +71,9 @@ impl Engine {
                     &mut r[done..end],
                 );
             }
+            if let Some(watch) = &mut self.watch {
+                watch.program(&left[done..end], &right[done..end]);
+            }
             done = end;
         }
     }

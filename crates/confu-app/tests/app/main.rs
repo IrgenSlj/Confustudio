@@ -4,7 +4,8 @@
 
 use confu_app::wire::note;
 use confu_app::{App, Message, speaker};
-use confu_engine::status::Status;
+use confu_dsp::loudness::Meter;
+use confu_engine::status::{Gains, Status};
 use confu_engine::{Engine, Patch, protocol};
 use confu_sdk::Expr;
 use confu_session::{Actor, Input, Session, State};
@@ -49,6 +50,8 @@ struct Driver {
     shapes: Vec<(u16, Expr, f32, f32)>,
     /// The selected tracks the engine was told, in order.
     selected: Vec<Option<u32>>,
+    /// Hears what the engine plays, once a test sets it.
+    meter: Option<Box<Meter>>,
     /// The last frame's meshes, in paint order.
     painted: Vec<egui::ClippedPrimitive>,
 }
@@ -87,6 +90,7 @@ impl Driver {
             notes: Vec::new(),
             shapes: Vec::new(),
             selected: Vec::new(),
+            meter: None,
             painted: Vec::new(),
         };
         // The first frame lays out; presses hit what it laid out.
@@ -462,6 +466,9 @@ impl Driver {
         for n in (0..frames).step_by(128) {
             let n = (frames - n).min(128);
             self.engine.process(&mut left[..n], &mut right[..n]);
+            if let Some(meter) = &mut self.meter {
+                meter.process(&left[..n], &right[..n]);
+            }
             peak = (left[..n].iter().chain(&right[..n])).fold(peak, |p, x| p.max(x.abs()));
         }
         let mut status = Status {
@@ -478,6 +485,7 @@ impl Driver {
         self.engine.take_levels(&mut status.levels);
         self.engine.gains(&mut status.gains);
         status.bands = self.engine.bands();
+        status.loudness = self.engine.loudness();
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak

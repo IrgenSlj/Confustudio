@@ -20,6 +20,7 @@ pub mod eq;
 mod heads;
 mod key;
 mod lamps;
+mod loudness;
 pub mod missing;
 mod screen;
 
@@ -391,6 +392,9 @@ pub fn show(
         }
     }
     lamps::show(ui, (at, u, clip), (cx, block, name), light);
+    if face.footswitch.is_none() {
+        loudness::show(ui, (at, u, clip), cx, asks);
+    }
     if block.module == confu_modules::echo::DESCRIPTOR.id {
         heads::show(ui, (at, u, clip), (cx, block, name), light, asks);
     }

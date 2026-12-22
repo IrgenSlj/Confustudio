@@ -49,6 +49,74 @@ fn the_masters_board_ends_on_a_limiter_nothing_removes() {
     assert!(last.y0 >= other.y1);
 }
 
+/// B4, G3: on the master's board the limiter shows how far it turns the
+/// sound down and how loud the program is over 400 ms, over 3 s and since
+/// Play, all of one sound. The engine measures from the first look on,
+/// looked at or not.
+#[test]
+fn the_master_shows_the_limiter_at_work_and_three_loudnesses() {
+    let mut d = Driver::sized(WIDE);
+    d.engine.prepare_watch();
+    d.key("Space", Modifiers::NONE);
+    d.hear(4_800);
+    assert_eq!(d.engine.loudness(), None, "nobody looks");
+    d.key("Space", Modifiers::NONE);
+    // The echoes die away.
+    d.hear(20 * 48_000);
+    d.key("Digit0", Modifiers::NONE);
+    d.key("KeyT", Modifiers::NONE);
+    d.frame(Vec::new());
+    let loudness = |d: &Driver| {
+        [
+            Text::LoudnessMomentary,
+            Text::LoudnessShortTerm,
+            Text::LoudnessIntegrated,
+        ]
+        .map(|window| {
+            let label = Text::LoudnessOf.with(window.name());
+            let said = d.node(&label).value().expect("a value").to_owned();
+            (reading(d, &label), said)
+        })
+    };
+    let limiter = descriptor("confu.limiter").expect("registered").name;
+    let lamps = Text::GainReductionOf.with(limiter);
+    d.hear(48_000);
+    for (lufs, said) in loudness(&d) {
+        assert_eq!((lufs, &*said), (-70.0, Text::NoSound.name()));
+    }
+
+    // Down to its lowest ceiling, so the limiter works hard.
+    let ceiling = d.centre("Ceiling");
+    d.wheel(ceiling, vec2(0.0, -4_000.0));
+    d.key("Space", Modifiers::NONE);
+    d.meter = Some(Box::new(Meter::new(48_000.0)));
+    // The board shuts for part of the take, and the meter hears on.
+    d.hear(96_000);
+    d.key("KeyT", Modifiers::NONE);
+    d.hear(96_000);
+    assert!(!d.shows(&lamps));
+    d.key("KeyT", Modifiers::NONE);
+    let mut most = 0.0_f64;
+    for _ in 0..16 {
+        d.hear(6_000);
+        let project = d.app.session().project();
+        let slot = confu_song::slot_of(project, project.topology().limiter);
+        let mut gains = Gains::default();
+        d.engine.gains(&mut gains);
+        let gain = gains.of(slot.expect("a slot") as u16);
+        let down = (-20.0 * f64::from(gain).log10()).min(10.0);
+        assert!((reading(&d, &lamps) - down).abs() < 0.051, "{down} dB");
+        most = most.max(down);
+        let heard = d.meter.as_ref().expect("a meter");
+        let heard = [heard.momentary(), heard.short_term(), heard.integrated()];
+        for ((lufs, said), heard) in loudness(&d).into_iter().zip(heard) {
+            assert!((lufs - heard).abs() < 0.051, "{lufs} for {heard}");
+            assert_eq!(said, format!("{:.1} LUFS", heard as f32));
+        }
+    }
+    assert!(most > 1.0, "{most} dB: the limiter worked");
+}
+
 /// D1: on an upright phone FX opens the rack in a drawer on the track's
 /// board, and its keys turn it to the master's.
 #[test]

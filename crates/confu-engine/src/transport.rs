@@ -12,6 +12,9 @@ impl Engine {
             let tick = self.position();
             self.transport.playing = true;
             self.anchor(tick);
+            if let Some(watch) = &mut self.watch {
+                watch.restart();
+            }
         }
     }
 

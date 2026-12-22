@@ -160,6 +160,9 @@ pub struct Link {
     prefader: Option<bool>,
     /// The slot it was told to watch; `None` when it was not told.
     watching: Option<Option<u16>>,
+    /// The loudness has been on show, and the engine was told so.
+    loudness: bool,
+    measuring: bool,
 }
 
 impl Default for Link {
@@ -174,6 +177,8 @@ impl Default for Link {
             clicking: None,
             prefader: None,
             watching: None,
+            loudness: false,
+            measuring: false,
         }
     }
 }
@@ -370,6 +375,19 @@ impl Link {
         }
     }
 
+    /// Tells the engine to measure the program's loudness once it `shows`.
+    /// It goes on from there: the integrated reading is of the whole take,
+    /// looked at or not.
+    pub fn measure(&mut self, shows: bool, out: &mut Outbox) {
+        self.loudness |= shows;
+        if self.loudness && !self.measuring {
+            out.records(|e| {
+                e.measure(true);
+            });
+            self.measuring = true;
+        }
+    }
+
     /// Forgets what the engine was told beside the song, so the next
     /// frame tells it again.
     fn forget(&mut self) {
@@ -377,6 +395,7 @@ impl Link {
         self.clicking = None;
         self.prefader = None;
         self.watching = None;
+        self.measuring = false;
     }
 
     /// The song as a new engine starts from it, as patch JSON: as last

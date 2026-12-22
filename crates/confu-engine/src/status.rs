@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (1092 now)       |
+//! | 0      | `u16` length of the status in bytes (1108 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -45,6 +45,10 @@
 //! |        | [`SPECTRUM_BANDS`], or 0 when none is                |
 //! | 1028   | [`SPECTRUM_BANDS`] × `u8` how loud it is now, from   |
 //! |        | 20 Hz to 20 kHz, in half decibels over [`FLOOR_DB`]  |
+//! | 1092   | `u16` loudness readings, 3, or 0 while none is       |
+//! |        | measured; `u16` zero                                 |
+//! | 1096   | 3 × `f32` the program's loudness in LUFS: the last   |
+//! |        | 400 ms, the last 3 s, and since the transport began  |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -59,12 +63,13 @@
 //! `tests/protocol/status.hex` pins it for the page's decoder.
 
 use confu_dsp::display::{FLOOR_DB, SPECTRUM_BANDS};
+pub use confu_dsp::loudness::SILENCE_LUFS;
 
 use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = BANDS_AT + 4 + SPECTRUM_BANDS;
+pub const LEN: usize = LOUDNESS_AT + 16;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -103,6 +108,9 @@ const GAIN_LEN: usize = 8;
 
 /// Where the watched module's bands are, its slot and their count first.
 const BANDS_AT: usize = GAINS_AT + GAINS * GAIN_LEN;
+
+/// Where the program's loudness is, the count of its readings first.
+const LOUDNESS_AT: usize = BANDS_AT + 4 + SPECTRUM_BANDS;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -263,6 +271,18 @@ impl Bands {
     }
 }
 
+/// How loud the program is, in LUFS (EBU R 128); silence reads
+/// [`SILENCE_LUFS`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Loudness {
+    /// Over the last 400 ms.
+    pub momentary: f32,
+    /// Over the last 3 s.
+    pub short_term: f32,
+    /// Since the transport started, its quiet parts left out.
+    pub integrated: f32,
+}
+
 /// One report from the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
@@ -303,6 +323,8 @@ pub struct Status {
     pub gains: Gains,
     /// The spectrum of the module the page watches.
     pub bands: Option<Bands>,
+    /// The program's loudness, while the page has it measured.
+    pub loudness: Option<Loudness>,
 }
 
 impl Status {
@@ -373,6 +395,12 @@ impl Status {
             put(BANDS_AT + 2, &(SPECTRUM_BANDS as u16).to_le_bytes());
             put(BANDS_AT + 4, &bands.levels);
         }
+        if let Some(l) = &self.loudness {
+            put(LOUDNESS_AT, &3u16.to_le_bytes());
+            for (i, lufs) in [l.momentary, l.short_term, l.integrated].iter().enumerate() {
+                put(LOUDNESS_AT + 4 + i * 4, &lufs.to_le_bytes());
+            }
+        }
         b
     }
 
@@ -423,6 +451,11 @@ impl Status {
             slot: u16::from_le_bytes([b[BANDS_AT], b[BANDS_AT + 1]]),
             levels: core::array::from_fn(|i| b[BANDS_AT + 4 + i]),
         });
+        let loudness = (b[LOUDNESS_AT] != 0).then(|| Loudness {
+            momentary: f32_at(LOUDNESS_AT + 4),
+            short_term: f32_at(LOUDNESS_AT + 8),
+            integrated: f32_at(LOUDNESS_AT + 12),
+        });
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -449,6 +482,7 @@ impl Status {
             levels,
             gains,
             bands,
+            loudness,
         })
     }
 }
@@ -489,6 +523,11 @@ mod tests {
                 0x0304,
                 &core::array::from_fn(|i| i as f32 * 1.5 - 97.5),
             )),
+            loudness: Some(Loudness {
+                momentary: -9.5,
+                short_term: -12.25,
+                integrated: -14.0,
+            }),
         }
     }
 

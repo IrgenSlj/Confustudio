@@ -27,6 +27,7 @@
 //! | 17   | `Silence`   | —                                                |
 //! | 18   | `PreFader`  | `u16 on, u16 0`                                  |
 //! | 19   | `Watch`     | `u16 some, u16 slot`                             |
+//! | 20   | `Measure`   | `u16 on, u16 0`                                  |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -110,6 +111,11 @@ pub enum Op<'a> {
         /// Its slot.
         slot: Option<u16>,
     },
+    /// Report the program's loudness, or not ([`Engine::measure`]).
+    Measure {
+        /// `true` to report it.
+        on: bool,
+    },
     /// Click `beats` beats, then start the transport ([`Engine::count_in`]).
     CountIn {
         /// Beats before playback.
@@ -183,7 +189,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::WATCH;
+pub const VERSION: u16 = code::MEASURE;
 
 /// Record type codes.
 pub mod code {
@@ -225,6 +231,8 @@ pub mod code {
     pub const PRE_FADER: u16 = 18;
     /// `Watch`.
     pub const WATCH: u16 = 19;
+    /// `Measure`.
+    pub const MEASURE: u16 = 20;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -316,6 +324,9 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::WATCH, 4) => Op::Watch {
                     slot: (u16_at(p, 0) != 0).then(|| u16_at(p, 2)),
                 },
+                (code::MEASURE, 4) => Op::Measure {
+                    on: u16_at(p, 0) != 0,
+                },
                 (code::COUNT_IN, 4) => Op::CountIn {
                     beats: u16_at(p, 0),
                 },
@@ -402,6 +413,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             Op::Click { on } => engine.set_click(on),
             Op::PreFader { on } => engine.set_prefader(on),
             Op::Watch { slot } => engine.watch(slot.map(usize::from)),
+            Op::Measure { on } => engine.measure(on),
             Op::CountIn { beats } => engine.count_in(beats.into()),
             Op::Repeat {
                 slot,
@@ -530,6 +542,14 @@ impl Encoder {
             .extend_from_slice(&u16::from(slot.is_some()).to_le_bytes());
         self.bytes
             .extend_from_slice(&slot.unwrap_or_default().to_le_bytes());
+        self
+    }
+
+    /// Appends a `Measure`.
+    pub fn measure(&mut self, on: bool) -> &mut Self {
+        self.header(code::MEASURE, 4);
+        self.bytes.extend_from_slice(&u16::from(on).to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
         self
     }
 
@@ -667,13 +687,15 @@ mod tests {
             .silence()
             .prefader(true)
             .watch(Some(300))
-            .watch(None);
+            .watch(None)
+            .measure(true);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 23);
+        assert_eq!(ops.len(), 24);
         assert_eq!(ops[19], Op::Silence);
         assert_eq!(ops[20], Op::PreFader { on: true });
         assert_eq!(ops[21], Op::Watch { slot: Some(300) });
         assert_eq!(ops[22], Op::Watch { slot: None });
+        assert_eq!(ops[23], Op::Measure { on: true });
         assert_eq!(
             ops[18],
             Op::NoteExpr {

@@ -163,6 +163,7 @@ dependencies = [
 name = "confu-app"
 version = "0.1.0"
 dependencies = [
+ "confu-dsp",
  "confu-engine",
  "confu-json",
  "confu-legacy",

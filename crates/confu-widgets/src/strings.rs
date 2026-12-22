@@ -205,6 +205,11 @@ strings! {
     GainReduction: "Gain reduction";
     GainReductionOf: "{} gain reduction";
     LimiterLast: "The last stage, always on";
+    LoudnessMomentary: "Momentary";
+    LoudnessShortTerm: "Short-term";
+    LoudnessIntegrated: "Integrated";
+    LoudnessOf: "{} loudness";
+    NoSound: "No sound";
     Import: "Import";
     ImportTrack: "Import instrument or track";
     InstrumentOrTrack: "Instrument / track";

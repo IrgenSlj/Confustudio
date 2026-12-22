@@ -451,6 +451,54 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
     assert!(e.bands().is_none());
 }
 
+/// The loudness is that of what the engine plays, by the meter the offline
+/// report uses; each Play from a stop begins a new take. Measuring changes
+/// no sample and takes no memory.
+#[test]
+fn the_programs_loudness_is_measured_from_each_play_on() {
+    use confu_dsp::loudness::Meter;
+    let mut e = beat(128);
+    e.measure(true);
+    assert_eq!(e.loudness(), None, "its host made no room");
+    e.prepare_watch();
+    assert_eq!(e.loudness(), None, "nobody asked");
+    e.measure(true);
+
+    let (mut left, mut right) = (vec![0.0; 5 * 48_000], vec![0.0; 5 * 48_000]);
+    e.stop();
+    render_sliced(&mut e, 4_800, 128);
+    e.play();
+    for take in ["the first", "the second"] {
+        for (l, r) in left.chunks_mut(300).zip(right.chunks_mut(300)) {
+            assert_eq!(heap_calls_in(|| e.process(l, r)), 0);
+        }
+        let mut meter = Meter::new(48_000.0);
+        meter.process(&left, &right);
+        let mut now = None;
+        assert_eq!(heap_calls_in(|| now = e.loudness()), 0);
+        let now = now.expect("measured");
+        let want = [meter.momentary(), meter.short_term(), meter.integrated()];
+        let got = [now.momentary, now.short_term, now.integrated];
+        assert_eq!(got, want.map(|lufs| lufs as f32), "{take} take");
+        assert!(now.integrated > -40.0, "{now:?}");
+        e.stop();
+        render_sliced(&mut e, 48_000, 128);
+        assert_eq!(heap_calls_in(|| e.play()), 0);
+    }
+    e.measure(false);
+    assert_eq!(e.loudness(), None);
+
+    let mut plain = beat(128);
+    let mut measured = beat(128);
+    measured.prepare_watch();
+    measured.measure(true);
+    let frames = 48_000;
+    assert_eq!(
+        render_sliced(&mut measured, frames, 128),
+        render_sliced(&mut plain, frames, 128)
+    );
+}
+
 /// A tap changes nothing it hears, takes no memory while it plays, moves
 /// with its module and ends with its song.
 #[test]

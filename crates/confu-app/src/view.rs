@@ -141,6 +141,8 @@ pub struct Asks {
     pub wheel: Vec2,
     /// The block whose spectrum shows: the engine measures only that one.
     pub watch: Option<BlockId>,
+    /// The loudness shows, so the engine is to measure it.
+    pub loudness: bool,
 }
 
 /// The modes, one of them in the middle, and what they read.
