@@ -23,6 +23,7 @@ pub mod guard;
 pub mod heap_guard;
 pub mod hello;
 mod latency;
+mod later;
 mod live;
 pub mod load;
 pub mod metronome;
@@ -52,6 +53,7 @@ use bypass::Bypass;
 pub use bypass::Mode as BypassMode;
 use guard::Guard;
 pub use guard::RUNAWAY;
+use later::Later;
 pub use live::LIVE_EVENTS;
 pub use load::Step;
 pub use midi::{MIDI_QUEUE, MidiEvent};
@@ -103,6 +105,8 @@ struct Slot {
     connected_inputs: u64,
     /// Slots whose events this slot receives.
     event_sources: Vec<usize>,
+    /// Their events, held until the slot's sound is as late (B5).
+    later: Later,
     events_out: Box<EventQueue>,
     /// Notes from the host for the next block.
     host_events: Box<EventQueue>,
@@ -721,6 +725,7 @@ impl Engine {
             }
             s.host_events.clear();
             s.events_out.clear();
+            s.later.clear();
         }
     }
 }

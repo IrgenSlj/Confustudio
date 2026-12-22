@@ -219,12 +219,14 @@ impl Engine {
                     continue;
                 };
                 for e in queue.as_slice() {
-                    events_in.push(Event {
+                    let e = Event {
                         offset: e.offset.min(n as u32 - 1),
                         ..*e
-                    });
+                    };
+                    slot.later.push(e, events_in);
                 }
             }
+            self.dropped_events += u64::from(slot.later.due(n, events_in));
             events_in.sort();
             slot.events_out.clear();
             if let Some(b) = slot.bypass.as_mut() {

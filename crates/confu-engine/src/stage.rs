@@ -88,6 +88,7 @@ struct Wiring {
     sources: Vec<Vec<Source>>,
     connected_inputs: u64,
     event_sources: Vec<usize>,
+    later: Later,
 }
 
 /// Why [`Engine::install`] kept the running graph.
@@ -187,6 +188,8 @@ impl Engine {
                 }
             }
             core::mem::swap(&mut slot.event_sources, &mut c.wiring.event_sources);
+            c.wiring.later.follow(&slot.later);
+            core::mem::swap(&mut slot.later, &mut c.wiring.later);
             slot.connected_inputs = c.wiring.connected_inputs;
             // Modulation always follows the new patch; an unchanged spec
             // keeps its held values, so nothing jumps off-grid.
@@ -334,6 +337,17 @@ impl Stager {
             wiring[c.to] = Some(&mut c.wiring.sources);
         }
         let (arrival, ambiguous) = latency::compensate(&graph.order, &latency, &mut wiring);
+        // Events off the clock wait for the sound of the slot they enter.
+        for (s, slot) in graph.slots.iter_mut().enumerate() {
+            if let Some(slot) = slot.as_mut().filter(|s| !s.event_sources.is_empty()) {
+                slot.later = Later::new(arrival[s] - latency[s]);
+            }
+        }
+        for c in &mut graph.carried {
+            if !c.wiring.event_sources.is_empty() {
+                c.wiring.later = Later::new(arrival[c.to] - latency[c.to]);
+            }
+        }
         graph.latency = graph
             .output
             .and_then(|o| arrival.get(o.slot).copied())
@@ -487,6 +501,7 @@ impl Slot {
             sources: wiring.sources,
             connected_inputs: wiring.connected_inputs,
             event_sources: wiring.event_sources,
+            later: wiring.later,
             events_out: Box::default(),
             host_events: Box::default(),
             peak: [0.0; 2],
