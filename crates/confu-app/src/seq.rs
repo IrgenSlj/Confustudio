@@ -33,7 +33,7 @@ use crate::keys;
 use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
-use crate::play::{self, Guide, Modes};
+use crate::play::{self, Modes};
 use crate::view::Asks;
 use crate::{bar, functions};
 
@@ -108,16 +108,10 @@ const TRAY_SHADOW: [Layer; 1] = [layer(true, [0.0, 1.0], 3.0, 0.0, 0x00_00_00_4d
 const RIB: Rgba = Rgba::hex(0xff_ff_ff_08);
 const RIB_EVERY: f32 = 3.0;
 
-/// How brightly a key glows: on the track's scale, at the root off and on
-/// it, and struck.
-const KEY_SCALE: f32 = 0.3;
-const KEY_ROOT: f32 = 0.55;
-const KEY_ROOT_SCALE: f32 = 0.85;
-const KEY_STRUCK: f32 = 1.0;
-/// The root's dot and where it sits; the note's name, its size and inset
-/// from the lower left.
-const ROOT_DOT: f32 = 8.0;
-const ROOT_INSET: Vec2 = vec2(10.0, 8.0);
+/// How much of the LED a white key takes on the scale, and at its key
+/// note: a pad that plays notes, or the roll's piano.
+pub(crate) const SCALE_LIGHT: [f32; 2] = [0.14, 0.34];
+/// The note's name, its size and inset from the lower left.
 const KEY_NAME: f32 = 15.0;
 const NAME_INSET: Vec2 = vec2(10.0, 10.0);
 

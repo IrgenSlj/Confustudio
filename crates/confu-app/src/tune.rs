@@ -4,11 +4,10 @@
 use confu_session::Session;
 use confu_song::{Command, Scale, Shape};
 use confu_widgets::strings::Text;
-use confu_widgets::style::colour;
-use egui::{Id, Rect, Ui, WidgetInfo, pos2};
+use egui::{Id, Rect, Ui, WidgetInfo};
 
 use crate::app::Action;
-use crate::bar::{self, Look};
+use crate::bar::{self, Lamp, Look};
 use crate::dial::{self, Dial};
 use crate::play::{self, Function, Guide, Modes};
 use crate::view::Asks;
@@ -32,9 +31,8 @@ const SCALES: [(&str, &str); Shape::ALL.len()] = [
 ];
 /// Points of drag that turn a dial one.
 const UNIT: f32 = 14.0;
-/// The fold key's light: its size, and how bright it is unfolded.
-const LIGHT: f32 = 2.5;
-const LIT: f32 = 0.45;
+/// What the scale's dial reads while the scale guides nothing.
+const OFF: &str = "OFF";
 
 /// The key's dial and the scale's: each sets the song's, for every melodic
 /// track. Both are faint while the scale guides nothing.
@@ -81,6 +79,12 @@ pub(crate) fn dials(
         stride: 1,
         shown: &|at| {
             let (short, spoken) = SCALES[at as usize];
+            // A turn shows where it goes.
+            let short = if dim && Some(at as usize) == shape {
+                OFF
+            } else {
+                short
+            };
             (short.to_owned(), spoken.to_owned())
         },
         dim,
@@ -94,8 +98,9 @@ pub(crate) fn dials(
     dial::show(ui, (scale_at, id.with(1)), &scale, &to, look, asks);
 }
 
-/// The fold key: a tap folds the `notes` on show to `scale` and unfolds
-/// them, a hold or Shift puts the scale's lights out.
+/// The fold key, lit while the scale's lights are on and latched while
+/// folded: a tap folds the `notes` on show to `scale` and unfolds them, a
+/// hold or Shift puts the lights out.
 pub(crate) fn fold(
     ui: &Ui,
     rect: Rect,
@@ -107,14 +112,13 @@ pub(crate) fn fold(
     let any = notes && scale.shape != Shape::Chromatic;
     let word = Text::FoldKey.name().to_uppercase();
     let at = (rect, Id::unique("fold"));
-    let r = bar::key(ui, at, (Text::FoldRows, &word), any, look);
     let folded = any && modes.folded(scale);
+    let lamp = Lamp {
+        lit: any && modes.guide != Guide::Off,
+        latched: folded,
+    };
+    let r = bar::lamp_key(ui, at, (Text::FoldRows, &word), any, Some(lamp), look);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, any, folded, Text::FoldRows.name()));
-    if any && modes.guide != Guide::Off {
-        let at = pos2(rect.center().x, rect.bottom() - 9.0);
-        let share = if folded { 1.0 } else { LIT };
-        (ui.painter()).circle_filled(at, LIGHT, colour(look.led).gamma_multiply(share));
-    }
     if let Some(held) = bar::pressed(ui, &r) {
         let held = held || ui.input(|i| i.modifiers.shift);
         asks.actions.push(Action::Function(Function::Fold { held }));

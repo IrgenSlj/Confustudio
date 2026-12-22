@@ -28,12 +28,13 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Color32, EventFilter, FontFamily, FontId, Id, InputState, Key, Modifiers, Painter, Rect,
-    Response, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Response, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use std::time::Duration;
 
 use crate::app::Action;
 use crate::dial::{self, Dial, arrows};
+use crate::functions;
 use crate::keys;
 use crate::locks::{self, Lock};
 use crate::mode::Cx;
@@ -56,14 +57,16 @@ const DRAG_STEP: f32 = 8.0;
 const GAP: f32 = KEY_SPACE;
 /// Widths: the fold key, the key's and the scale's screens, a preset key,
 /// the steps screen.
-const FOLD: f32 = 52.0;
+const FOLD: f32 = 56.0;
 const KEY: f32 = 52.0;
-const SCALE: f32 = 72.0;
+const SCALE: f32 = 68.0;
 const PRESET: f32 = 64.0;
 const SCREEN: f32 = 72.0;
 /// The bar's corners and a key's.
 const BAR_CORNER: u8 = 8;
 const KEY_CORNER: u8 = 5;
+/// Between a key's LED and its label, at the most.
+const LAMP_GAP: f32 = 6.0;
 /// A step key's sign, larger than a label.
 const SIGN: f32 = 24.0;
 
@@ -416,9 +419,28 @@ pub(crate) fn centred(painter: &Painter, rect: Rect, job: LayoutJob, ink: Color3
 /// while pressed, faded while it does nothing.
 pub(crate) fn key(
     ui: &Ui,
+    at: (Rect, Id),
+    label: (Text, &str),
+    on: bool,
+    look: &Look<'_>,
+) -> Response {
+    lamp_key(ui, at, label, on, None, look)
+}
+
+/// The LED on a key that is a switch: whether it is lit, and whether the
+/// key is latched, all of it in the light.
+pub(crate) struct Lamp {
+    pub lit: bool,
+    pub latched: bool,
+}
+
+/// [`key`] with a `lamp` left of its label.
+pub(crate) fn lamp_key(
+    ui: &Ui,
     (rect, id): (Rect, Id),
     (text, face): (Text, &str),
     on: bool,
+    lamp: Option<Lamp>,
     look: &Look<'_>,
 ) -> Response {
     let sense = if on { Sense::click() } else { Sense::hover() };
@@ -429,27 +451,36 @@ pub(crate) fn key(
     if !on {
         painter.multiply_opacity(IDLE);
     }
-    let pressed = r.is_pointer_button_down_on();
-    let fill = if pressed {
+    let corners = CornerRadius::same(KEY_CORNER);
+    let latched = lamp.as_ref().is_some_and(|l| l.latched);
+    let fill = if latched || r.is_pointer_button_down_on() {
         mix(c.dark_key, look.led, PRESSED)
     } else {
         c.dark_key
     };
-    let corners = CornerRadius::same(KEY_CORNER);
-    paint::rounded_box(&painter, rect, corners, fill, &KEY_SHADOW);
-    let ink = colour(c.dark_key_ink);
-    let job = if face.chars().count() == 1 {
-        word(face, FontFamily::Proportional, SIGN, 0.0, ink)
+    if latched {
+        paint::rounded_box(&painter, rect, corners, fill, &functions::latched(look.led));
     } else {
-        word(
-            face,
-            FontFamily::Proportional,
-            s.label_11.size,
-            s.label_11.tracking,
-            ink,
-        )
+        paint::rounded_box(&painter, rect, corners, fill, &KEY_SHADOW);
+    }
+    let ink = colour(c.dark_key_ink);
+    let family = FontFamily::Proportional;
+    let label = if face.chars().count() == 1 {
+        word(face, family, SIGN, 0.0, ink)
+    } else {
+        word(face, family, s.label_11.size, s.label_11.tracking, ink)
     };
-    centred(&painter, rect, job, ink);
+    let mut at = rect;
+    if let Some(l) = lamp {
+        let led = functions::HALF_LED;
+        let wide = painter.layout_job(label.clone()).size().x;
+        let gap = ((rect.width() - led.x - wide) / 3.0).min(LAMP_GAP);
+        let left = rect.center().x - (led.x + gap + wide) / 2.0;
+        let lit = Rect::from_min_size(pos2(left, rect.center().y - led.y / 2.0), led);
+        functions::lamp(&painter, lit, l.lit, look.led, look.tokens);
+        at = Rect::from_x_y_ranges(lit.right() + gap..=lit.right() + gap + wide, rect.y_range());
+    }
+    centred(&painter, at, label, ink);
     ring(ui, &r, corners, look);
     r
 }
@@ -728,7 +759,6 @@ fn dots(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::pos2;
 
     fn grid() -> Grid {
         Grid::of(Rect::from_min_size(pos2(26.0, 612.0), vec2(928.0, 602.0)))

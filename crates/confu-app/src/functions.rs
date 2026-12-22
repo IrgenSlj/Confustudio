@@ -37,7 +37,7 @@ const TRACKING: f32 = 0.06;
 const ARROW: Vec2 = vec2(14.0, 11.0);
 /// A whole key's LED lies flat; a half key's stands.
 const LED: Vec2 = vec2(28.0, 6.0);
-const HALF_LED: Vec2 = vec2(5.0, 15.0);
+pub(crate) const HALF_LED: Vec2 = vec2(5.0, 15.0);
 /// Chords has two LEDs this far apart: more than one note.
 const LED_PAIR: f32 = 8.0;
 /// The chord under its label, and the points of drag that turn it one.
@@ -316,26 +316,7 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
     let stands: &[Layer] = if lit { &[] } else { &PAD_SHADOW };
     let rect = paint::face_in(rect, stands, &PAD_SHADOW);
     if lit {
-        let glow = Rgba {
-            a: (f32::from(led.a) * LIT_GLOW_OPACITY) as u8,
-            ..led
-        };
-        let shadow = [
-            Layer {
-                inset: true,
-                offset: [0.0, 0.0],
-                blur: 0.0,
-                spread: LIT_RING,
-                colour: led,
-            },
-            Layer {
-                inset: true,
-                offset: [0.0, 0.0],
-                blur: LIT_GLOW,
-                spread: 0.0,
-                colour: glow,
-            },
-        ];
+        let shadow = latched(led);
         body(
             painter,
             rect,
@@ -371,6 +352,23 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
         painter.rect_stroke(rect, CORNERS, stroke, StrokeKind::Outside);
     }
     r
+}
+
+/// What a key that is on wears: a ring of its LED inside its edge, and a
+/// glow inside that.
+pub(crate) fn latched(led: Rgba) -> [Layer; 2] {
+    let glow = Rgba {
+        a: (f32::from(led.a) * LIT_GLOW_OPACITY) as u8,
+        ..led
+    };
+    let inside = |blur, spread, colour| Layer {
+        inset: true,
+        offset: [0.0, 0.0],
+        blur,
+        spread,
+        colour,
+    };
+    [inside(0.0, LIT_RING, led), inside(LIT_GLOW, 0.0, glow)]
 }
 
 /// A key's cap and its shadow. A disabled key fades as one, into the
@@ -480,7 +478,7 @@ fn legend(
 }
 
 /// An LED: grey while its key is off, lit and glowing while on.
-fn lamp(painter: &Painter, rect: Rect, on: bool, led: Rgba, tokens: &Tokens) {
+pub(crate) fn lamp(painter: &Painter, rect: Rect, on: bool, led: Rgba, tokens: &Tokens) {
     let round = CornerRadius::same((rect.width().min(rect.height()) / 2.0) as u8);
     if on {
         let glow = Layer {

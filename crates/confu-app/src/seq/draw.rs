@@ -48,7 +48,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
                 name: play::name(focus.track, semis).unwrap_or_default(),
                 chord: modes.chords,
                 scale: on,
-                root: modes.guide != Guide::Off && play::is_key(focus.track, focus.scale, semis),
+                root: play::is_key(focus.track, focus.scale, semis),
                 struck: cx.sounding.struck(i),
             };
             play_control(ui, rect, &key, asks);
@@ -360,8 +360,8 @@ fn play_control(ui: &Ui, rect: Rect, key: &Note, asks: &mut Asks) {
     }
 }
 
-/// Paints a key: a pad's cap, glowing faintly on the scale, brighter at
-/// the root and fully while struck, the root's dot and the note's name.
+/// Paints a key: a pad's cap in the scale's light, glowing while struck,
+/// and the note's name.
 fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, faces: &mut Faces) {
     let c = &tokens.colours;
     let painter = ui.painter();
@@ -371,39 +371,21 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
     } else {
         rect
     };
-    let sheen = faces.sheen(ui.ctx(), c.sheen);
-    paint::faced_box(painter, rect, CORNERS, (c.pad, Some(sheen)), &PAD_SHADOW);
-    let shown = match (key.struck, key.root, key.scale == Some(true)) {
-        (true, ..) => KEY_STRUCK,
-        (false, true, true) => KEY_ROOT_SCALE,
-        (false, true, false) => KEY_ROOT,
-        (false, false, true) => KEY_SCALE,
-        (false, false, false) => 0.0,
-    };
-    if shown > 0.0 {
-        let glow = faces.glow(ui.ctx(), light, false);
-        let tint = Color32::WHITE.gamma_multiply(shown);
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
-    }
-    // Milk reads only on a deep glow; a faint one keeps the dark ink.
-    let ink = colour(if shown >= KEY_ROOT {
-        c.milk_50
+    let cap = if key.scale == Some(true) {
+        mix(c.pad, light[1], SCALE_LIGHT[usize::from(key.root)])
     } else {
-        c.pad_ink
-    });
-    if key.root {
-        let dot = Rect::from_min_size(rect.min + ROOT_INSET, Vec2::splat(ROOT_DOT));
-        let glow = Layer {
-            inset: false,
-            offset: [0.0, 0.0],
-            blur: ROOT_DOT,
-            spread: 0.0,
-            colour: light[1],
-        };
-        let round = CornerRadius::same((ROOT_DOT / 2.0) as u8);
-        paint::rounded_box(painter, dot, round, c.milk_50, &[glow]);
+        c.pad
+    };
+    let sheen = faces.sheen(ui.ctx(), c.sheen);
+    paint::faced_box(painter, rect, CORNERS, (cap, Some(sheen)), &PAD_SHADOW);
+    if key.struck {
+        let glow = faces.glow(ui.ctx(), light, false);
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let face = egui::epaint::RectShape::filled(rect, CORNERS, Color32::WHITE);
+        painter.add(face.with_texture(glow, uv));
     }
+    // Milk reads only on the glow.
+    let ink = colour(if key.struck { c.milk_50 } else { c.pad_ink });
     let font = FontId::new(KEY_NAME, FontFamily::Monospace);
     let at = pos2(rect.left() + NAME_INSET.x, rect.bottom() - NAME_INSET.y);
     painter.text(at, egui::Align2::LEFT_BOTTOM, &key.name, font, ink);
