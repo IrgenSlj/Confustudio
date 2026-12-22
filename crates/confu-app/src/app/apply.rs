@@ -19,10 +19,11 @@ impl App {
             K::PlayPause => Action::Transport(Input::PlayPause),
             K::Restart => Action::Transport(Input::Restart),
             K::Arm => Action::Transport(Input::Arm(!self.session.transport().armed())),
-            K::Metronome => Action::Settings(Settings {
-                click: !self.settings.click,
-                ..self.settings.clone()
-            }),
+            K::Metronome => {
+                let mut settings = self.settings.clone();
+                settings.metronome.on = !settings.metronome.on;
+                Action::Settings(settings)
+            }
             K::Undo => Action::Undo,
             K::Redo => Action::Redo,
             K::ZoomIn => Action::Zoom(stage::STEP),
@@ -264,7 +265,10 @@ impl App {
             Action::Turn { id, command } => self.turn(id, command, now_ms),
             Action::TapTempo => self.tap_tempo(now_ms, now_ms),
             Action::Transport(input) => {
+                self.session.set_tape(self.tape_stop());
+                (self.session).set_count_in(self.settings.metronome.count_in);
                 let effects = self.session.transport_step(input);
+                self.run_tape(&effects);
                 let playhead = self.playhead(now_ms);
                 self.link.effects(&effects, playhead, &mut self.out);
                 if effects.contains(&Effect::Silence) {

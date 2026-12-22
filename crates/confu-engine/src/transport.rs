@@ -1,6 +1,7 @@
 //! The engine's transport: play, stop, seek, tempo and the click, all on
 //! the one anchored clock ([`confu_sdk::Transport`]).
 
+use crate::metronome::Click;
 use crate::{Engine, patch};
 use confu_sdk::{Event, EventKind, Meter};
 
@@ -35,6 +36,16 @@ impl Engine {
     /// Clicks every beat while playing (runtime only, never in a song).
     pub fn set_click(&mut self, on: bool) {
         self.metronome.enabled = on;
+    }
+
+    /// Sets how it clicks.
+    pub fn set_click_as(&mut self, click: Click) {
+        self.metronome.set(click);
+    }
+
+    /// How it clicks.
+    pub fn click_as(&self) -> Click {
+        self.metronome.click()
     }
 
     /// `true` when the beat click is on.

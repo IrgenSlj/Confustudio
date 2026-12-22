@@ -28,7 +28,8 @@ use crate::clear::Target;
 use crate::control;
 use crate::seq::light;
 use crate::settings::Settings;
-use crate::view::tip;
+use crate::sheet::Sheet;
+use crate::view::{Press, tip};
 
 /// Around the glass's content, and between its parts: tight, one gap.
 const PAD: f32 = 12.0;
@@ -428,7 +429,7 @@ fn click(
     actions: &mut Vec<Action>,
 ) -> f32 {
     let (c, s) = (&tokens.colours, &tokens.sizes);
-    let on = settings.click;
+    let on = settings.metronome.on;
     let ink = if on {
         colour(c.led)
     } else {
@@ -447,11 +448,17 @@ fn click(
     let r = ui.interact(hit, ui.make_persistent_id("click"), Sense::click());
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, Text::Click.name()));
     let r = tip(r, Text::Click);
-    if r.clicked() {
-        actions.push(Action::Settings(Settings {
-            click: !on,
-            ..settings.clone()
-        }));
+    match crate::view::press(ui, &r) {
+        Some(Press::Tap) => {
+            let mut next = settings.clone();
+            next.metronome.on = !on;
+            actions.push(Action::Settings(next));
+        }
+        Some(Press::Hold) => {
+            let sheet = Sheet::Metronome { inside: false };
+            actions.push(Action::Sheet(Some(sheet)));
+        }
+        None => {}
     }
     let painter = ui.painter();
     let corner = CornerRadius::same(2);

@@ -848,6 +848,20 @@ fn pattern_b5_a_live_edit_keeps_the_audio_in_flight() {
 const B5_CHAIN: &str = r#"{"from": [0, "l"], "to": [1, "l"]}, {"from": [0, "r"], "to": [1, "r"]},
     {"from": [1, "l"], "to": [2, "l"]}, {"from": [1, "r"], "to": [2, "r"]}"#;
 
+#[test]
+fn metronome_clicks_as_it_was_last_told() {
+    use crate::metronome::{Click, Sound};
+    let mut engine = b5_engine(B5_CHAIN);
+    let click = Click {
+        level: -30.0,
+        sound: Sound::Low,
+        accent: false,
+        clicks: 3,
+    };
+    engine.set_click_as(click);
+    assert_eq!(engine.click_as(), click);
+}
+
 /// The first frame the click sounds after play.
 fn first_click(engine: &mut Engine) -> Option<usize> {
     engine.set_click(true);

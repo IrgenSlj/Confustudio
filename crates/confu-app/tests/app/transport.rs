@@ -98,6 +98,7 @@ fn mute_and_tempo_reach_the_engine() {
 #[test]
 fn armed_record_counts_one_bar_before() {
     let mut d = Driver::new();
+    d.app.settings(r#"{"tape":0}"#);
     let reads = |d: &Driver, label: &str| {
         let node = d.node(label);
         node.value().unwrap_or_default().to_owned()

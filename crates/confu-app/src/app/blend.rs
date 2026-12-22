@@ -30,7 +30,9 @@ impl App {
     pub(super) fn sync(&mut self) {
         let track = self.session.selection().track();
         self.link.select(track, &mut self.out);
-        self.link.click(self.settings.click, &mut self.out);
+        let metronome = &self.settings.metronome;
+        self.link
+            .click(metronome.on, metronome.click, &mut self.out);
         self.link.prefader(self.settings.prefader, &mut self.out);
         let live = self.settings.live;
         let now = (self.session.rev(), self.session.cue(), live);

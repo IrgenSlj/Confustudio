@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use confu_engine::metronome::{Click, LEVEL, MAX_CLICKS, Sound};
 use confu_json::Value;
 use confu_widgets::tokens::PALETTE;
 
@@ -14,16 +15,43 @@ use crate::look::{GROUPS, Motion};
 use crate::presets::Preset;
 
 /// The version this build writes. A change to a field's meaning bumps it
-/// and adds a step to [`Settings::read`].
-pub const VERSION: u32 = 1;
+/// and adds a step to [`upgrade`].
+pub const VERSION: u32 = 2;
+
+/// The tape stops Stop may have, in beats; 0 stops at once. The punch
+/// effects' own lengths, after it.
+pub const TAPES: [f64; 5] = [0.0, 0.5, 1.0, 2.0, 4.0];
+
+/// How the metronome clicks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metronome {
+    /// Whether it clicks while playing.
+    pub on: bool,
+    /// Its sound.
+    pub click: Click,
+    /// Bars counted in before a recording; 0 for none.
+    pub count_in: u16,
+}
+
+impl Default for Metronome {
+    fn default() -> Self {
+        Self {
+            on: false,
+            click: Click::default(),
+            count_in: 1,
+        }
+    }
+}
 
 /// The device's settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Whether the status card shows on the screen.
     pub status: bool,
-    /// Whether the metronome clicks every beat while playing.
-    pub click: bool,
+    /// The metronome.
+    pub metronome: Metronome,
+    /// How long the tape runs down when Stop is pressed, one of [`TAPES`].
+    pub tape: f64,
     /// Whether the mixer's lights show each channel before its fader.
     pub prefader: bool,
     /// Whether pedals that add latency are held back for playing live.
@@ -47,7 +75,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             status: true,
-            click: false,
+            metronome: Metronome::default(),
+            tape: 2.0,
             prefader: false,
             live: false,
             keys: Keymap::defaults(),
@@ -64,14 +93,19 @@ impl Settings {
     /// The settings `text` keeps.
     pub fn read(text: &str) -> Self {
         let mut settings = Self::default();
-        let Ok(value) = confu_json::parse(text) else {
+        let Ok(value) = confu_json::parse(text).map(upgrade) else {
             return settings;
         };
         if let Some(&Value::Bool(status)) = value.get("status") {
             settings.status = status;
         }
-        if let Some(&Value::Bool(click)) = value.get("click") {
-            settings.click = click;
+        if let Some(metronome) = value.get("metronome") {
+            settings.metronome = Metronome::read(metronome);
+        }
+        if let Some(tape) = value.get("tape").and_then(Value::as_f64)
+            && TAPES.contains(&tape)
+        {
+            settings.tape = tape;
         }
         if let Some(&Value::Bool(prefader)) = value.get("prefader") {
             settings.prefader = prefader;
@@ -132,12 +166,17 @@ impl Settings {
 
     /// The text that keeps them. The keys are kept only where they
     /// differ from the defaults, the metering before the faders, live
-    /// playing and the screen reader only when on.
+    /// playing and the screen reader only when on, the tape stop and the
+    /// metronome's sound only when they are not the first ones.
     pub fn write(&self) -> String {
         let mut text = format!(
-            "{{\"version\":{VERSION},\"status\":{},\"click\":{}",
-            self.status, self.click
+            "{{\"version\":{VERSION},\"status\":{},\"metronome\":{}",
+            self.status,
+            self.metronome.value()
         );
+        if self.tape != Self::default().tape {
+            text.push_str(&format!(",\"tape\":{}", self.tape));
+        }
         if self.prefader {
             text.push_str(",\"prefader\":true");
         }
@@ -192,6 +231,88 @@ impl Settings {
     }
 }
 
+/// `value` as this version writes it, one step a version.
+fn upgrade(mut value: Value) -> Value {
+    let version = value.get("version").and_then(Value::as_f64);
+    if let Value::Object(fields) = &mut value
+        && version.is_none_or(|v| v < 2.0)
+    {
+        // The metronome was one switch.
+        for (key, field) in fields.iter_mut().filter(|(key, _)| key == "click") {
+            *key = "metronome".to_owned();
+            let on = core::mem::replace(field, Value::Null);
+            *field = Value::Object(vec![("on".to_owned(), on)]);
+        }
+    }
+    value
+}
+
+/// What the settings call `sound`.
+fn sound_id(sound: Sound) -> &'static str {
+    match sound {
+        Sound::Beep => "beep",
+        Sound::Tick => "tick",
+        Sound::Wood => "wood",
+        Sound::Low => "low",
+    }
+}
+
+impl Metronome {
+    /// The metronome `value` keeps: what is missing or no value it can
+    /// have reads as the default.
+    fn read(value: &Value) -> Self {
+        let mut kept = Self::default();
+        if let Some(&Value::Bool(on)) = value.get("on") {
+            kept.on = on;
+        }
+        let number = |key: &str, low: f64, high: f64| {
+            let number = value.get(key).and_then(Value::as_f64);
+            number.filter(|n| (low..=high).contains(n))
+        };
+        if let Some(level) = number("level", LEVEL[0].into(), LEVEL[1].into()) {
+            kept.click.level = level as f32;
+        }
+        if let Some(id) = value.get("sound").and_then(Value::as_str) {
+            let named = Sound::ALL.into_iter().find(|&s| sound_id(s) == id);
+            kept.click.sound = named.unwrap_or_default();
+        }
+        if let Some(&Value::Bool(accent)) = value.get("accent") {
+            kept.click.accent = accent;
+        }
+        if let Some(clicks) = number("clicks", 1.0, MAX_CLICKS.into()) {
+            kept.click.clicks = clicks as u8;
+        }
+        if let Some(bars) = number("countIn", 0.0, 2.0) {
+            kept.count_in = bars as u16;
+        }
+        kept
+    }
+
+    /// What keeps it: whether it is on, and what is not the default.
+    fn value(&self) -> Value {
+        let (was, click) = (Self::default(), self.click);
+        let number = |n: f64| Value::Number(n);
+        let mut fields = vec![("on", Value::Bool(self.on))];
+        if click.level != was.click.level {
+            fields.push(("level", number(click.level.into())));
+        }
+        if click.sound != was.click.sound {
+            fields.push(("sound", Value::String(sound_id(click.sound).to_owned())));
+        }
+        if click.accent != was.click.accent {
+            fields.push(("accent", Value::Bool(click.accent)));
+        }
+        if click.clicks != was.click.clicks {
+            fields.push(("clicks", number(click.clicks.into())));
+        }
+        if self.count_in != was.count_in {
+            fields.push(("countIn", number(self.count_in.into())));
+        }
+        let named = fields.into_iter().map(|(key, v)| (key.to_owned(), v));
+        Value::Object(named.collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,11 +322,17 @@ mod tests {
     fn settings_read_back_what_they_write() {
         let off = Settings {
             status: false,
-            click: true,
+            metronome: Metronome {
+                on: true,
+                ..Metronome::default()
+            },
             ..Settings::default()
         };
         assert_eq!(Settings::read(&off.write()), off);
-        assert_eq!(off.write(), r#"{"version":1,"status":false,"click":true}"#);
+        assert_eq!(
+            off.write(),
+            r#"{"version":2,"status":false,"metronome":{"on":true}}"#
+        );
         let reader = Settings {
             reader: true,
             ..Settings::default()
@@ -231,6 +358,54 @@ mod tests {
         );
     }
 
+    /// Every version's text reads whole, and what is written next is this
+    /// version's.
+    #[test]
+    fn pattern_e4_a_text_from_each_version_reads_whole() {
+        let on = |text: &str| Settings::read(text).metronome.on;
+        let first = r#"{"version":1,"status":false,"click":true,"reader":true}"#;
+        let kept = Settings::read(first);
+        assert!(kept.metronome.on && kept.reader && !kept.status);
+        assert_eq!(kept.metronome.click, Click::default());
+        assert_eq!(Settings::read(&kept.write()), kept);
+        assert!(!kept.write().contains("click"));
+        // One from before versions were written is the first's.
+        assert!(on(r#"{"click":true}"#));
+        assert!(!on(r#"{"version":1,"click":"yes"}"#));
+        // The second's own text is left as it is.
+        assert!(on(r#"{"version":2,"click":false,"metronome":{"on":true}}"#));
+        assert!(!on(r#"{"version":2,"click":true}"#));
+    }
+
+    #[test]
+    fn settings_metronome_and_tape_read_back_what_they_write() {
+        let mut kept = Settings {
+            tape: 0.0,
+            ..Settings::default()
+        };
+        for (i, sound) in Sound::ALL.into_iter().enumerate() {
+            kept.metronome = Metronome {
+                on: true,
+                click: Click {
+                    level: -6.0 * i as f32,
+                    sound,
+                    accent: i == 0,
+                    clicks: 1 + i as u8,
+                },
+                count_in: i as u16 % 3,
+            };
+            assert_eq!(Settings::read(&kept.write()), kept);
+        }
+        for tape in TAPES {
+            kept.tape = tape;
+            assert_eq!(Settings::read(&kept.write()), kept);
+        }
+        let odd = r#"{"version":2,"tape":3,"metronome":{"on":true,"level":9,"sound":"gong","clicks":0,"countIn":7}}"#;
+        let mut plain = Settings::default();
+        plain.metronome.on = true;
+        assert_eq!(Settings::read(odd), plain);
+    }
+
     #[test]
     fn settings_keep_what_they_know_and_default_the_rest() {
         let newer = r#"{"version":9,"status":false,"dazzle":true}"#;
@@ -252,7 +427,7 @@ mod tests {
         let text = moved.write();
         assert_eq!(
             text,
-            r#"{"version":1,"status":true,"click":false,"keys":{"Show(Sequencer)":[],"Show(Mixer)":["KeyQ"]}}"#
+            r#"{"version":2,"status":true,"metronome":{"on":false},"keys":{"Show(Sequencer)":[],"Show(Mixer)":["KeyQ"]}}"#
         );
         assert_eq!(Settings::read(&text), moved);
         // A key or command this build does not know is left out, and so

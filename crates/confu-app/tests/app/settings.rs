@@ -57,7 +57,10 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     assert!(!d.on(Text::StatusOnScreen.name()));
     report(&mut d);
     assert!(!d.shows(Text::Cpu.name()), "the figure is off");
-    assert_eq!(d.kept, [r#"{"version":1,"status":false,"click":false}"#]);
+    assert_eq!(
+        d.kept,
+        [r#"{"version":2,"status":false,"metronome":{"on":false}}"#]
+    );
     d.tap(Text::Close.name());
     d.frame(Vec::new());
     assert!(!d.shows(Text::StatusOnScreen.name()), "Close closes");
@@ -84,7 +87,10 @@ fn settings_status_card_closes_and_what_was_told_still_shows() {
     assert!(card(&mut d));
     d.tap(Text::CloseStatus.name());
     assert!(!card(&mut d), "the cross closes it");
-    assert_eq!(d.kept, [r#"{"version":1,"status":false,"click":false}"#]);
+    assert_eq!(
+        d.kept,
+        [r#"{"version":2,"status":false,"metronome":{"on":false}}"#]
+    );
     d.app
         .note(u32::from(note::STATE), "Playing at 1.1.".to_owned());
     assert!(!card(&mut d), "the status stays off");
@@ -168,7 +174,7 @@ fn settings_switch_the_screen_reader() {
     assert!(d.on(Text::ScreenReader.name()));
     assert_eq!(
         d.kept,
-        [r#"{"version":1,"status":true,"click":false,"reader":true}"#]
+        [r#"{"version":2,"status":true,"metronome":{"on":false},"reader":true}"#]
     );
     d.app.reader(false);
     d.frame(Vec::new());
@@ -209,7 +215,9 @@ fn settings_recolour_the_device_over_both_themes() {
     assert!(pads.contrast(ink) >= 4.5, "the ink stands out on it");
     assert_eq!(
         d.kept.last().map(String::as_str),
-        Some(r#"{"version":1,"status":true,"click":false,"colours":{"pads":"pal-abyss"}}"#)
+        Some(
+            r#"{"version":2,"status":true,"metronome":{"on":false},"colours":{"pads":"pal-abyss"}}"#
+        )
     );
 
     d.app.theme("stage");
@@ -312,7 +320,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     d.frame(Vec::new());
     assert!(d.shows(Text::StatusOnScreen.name()), "U opens");
     let mut met = Vec::new();
-    for _ in 0..10 {
+    for _ in 0..12 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
@@ -325,6 +333,8 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
             "Screen reader",
             "Meters before the fader",
             "Live playing",
+            "Metronome",
+            "Tape stop on Stop: 2 beats",
             "Theme: Studio",
             "Motion: As system",
             "Colours",

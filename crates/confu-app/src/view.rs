@@ -797,6 +797,24 @@ fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
         ui.painter()
             .rect_stroke(half.expand(2.0), corners, ring, StrokeKind::Outside);
     }
+    let sheet = match press(ui, &r) {
+        Some(Press::Tap) => Sheet::Settings,
+        Some(Press::Hold) => Sheet::Stats,
+        None => return,
+    };
+    actions.push(Action::Sheet(Some(sheet)));
+}
+
+/// How a control that also takes a hold was pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Press {
+    Tap,
+    Hold,
+}
+
+/// What `r` was pressed for this frame. A hold counts while it is still
+/// down, and its release adds nothing.
+pub(crate) fn press(ui: &Ui, r: &Response) -> Option<Press> {
     let held: bool = ui.data(|d| d.get_temp(r.id)).unwrap_or(false);
     let down = r.is_pointer_button_down_on();
     if held && !down {
@@ -807,16 +825,12 @@ fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
         let since = since.unwrap_or(0.0);
         if since >= bar::HOLD_S {
             ui.data_mut(|d| d.insert_temp(r.id, true));
-            actions.push(Action::Sheet(Some(Sheet::Stats)));
-        } else {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(bar::HOLD_S - since));
+            return Some(Press::Hold);
         }
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(bar::HOLD_S - since));
     }
-    // The release that ends a hold was the hold's.
-    if r.clicked() && !held {
-        actions.push(Action::Sheet(Some(Sheet::Settings)));
-    }
+    (r.clicked() && !held).then_some(Press::Tap)
 }
 
 /// `r` with the table's tip for `text` on hover.

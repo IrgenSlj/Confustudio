@@ -140,7 +140,7 @@ test('the device\'s settings reach the page to keep, and come back at the next s
   time = press(ui, 'Tab', 'Tab', time);
   time = press(ui, 'Tab', 'Tab', time);
   press(ui, 'Space', ' ', time);
-  assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 1, status: false, click: false }]);
+  assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 2, status: false, metronome: { on: false } }]);
   const next = open();
   assert.equal(next.module.settings(kept[0]), true);
   assert.equal(next.module.settings('not settings'), true, 'and starts as it starts');
@@ -445,6 +445,7 @@ test('play and stop from the interface start and stop the engine', async (t) => 
 
 test('audio-host.stop-lands-under-backpressure: a press the saturated host dropped lands with the resync', async (t) => {
   const { ui, audio, render } = await studio(t);
+  ui.module.settings('{"tape":0}');
   let time = 0;
   let resyncs = 0;
   audio.onresync = () => (resyncs++, ui.resync());
@@ -484,6 +485,32 @@ test('audio-host.stop-lands-under-backpressure: a press the saturated host dropp
   assert.equal(audio.status.playing, false, 'a pause stops it');
   assert.equal(audio.status.ticks, pressed, 'where it was pressed');
   assert.equal(loud(), 0);
+});
+
+test('audio-host.stop-lands-under-backpressure: a dropped Stop still runs the tape down, then stops', async (t) => {
+  const { ui, audio, render } = await studio(t);
+  let time = 0;
+  audio.onresync = () => ui.resync();
+  ui.transport(TRANSPORT.PLAY_PAUSE);
+  ui.frame((time += 16));
+  await render(400);
+  while (audio.edit(records.play()));
+  ui.frame(time);
+  ui.transport(TRANSPORT.STOP);
+  assert.equal(ui.frame(time), false, 'the host dropped the press');
+  await render(80);
+  ui.frame((time += 16));
+  await render(20);
+  assert.equal(audio.status.playing, true, 'the tape runs down');
+  // Two beats are a second at the song's tempo.
+  for (let i = 0; i < 80 && audio.status.playing; i++) {
+    ui.frame((time += 16));
+    await render(6);
+  }
+  assert.equal(audio.status.playing, false, 'then it stops');
+  assert.equal(audio.status.ticks, 0, 'at the start');
+  await render(400);
+  assert.equal(Math.max(...audio.status.peak), 0, 'and is silent');
 });
 
 /** A WebGL2 context that logs its calls: constants are their names, and

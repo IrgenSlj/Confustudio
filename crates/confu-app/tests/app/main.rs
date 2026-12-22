@@ -700,6 +700,7 @@ mod settings;
 mod signature;
 mod sliders;
 mod synth_faces;
+mod tape;
 mod track_play;
 mod tracks;
 mod transport;

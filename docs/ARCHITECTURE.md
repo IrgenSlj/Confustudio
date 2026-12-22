@@ -115,7 +115,8 @@ returns what the engine must do. Nothing in it is saved.
   tape stop when Settings has one; Stop while stopped silences everything.
 - A tape stop ends on an engine frame, never a host timer. The transport
   stops under the run-down tape, which holds 0.4 s so tails die under it.
-- Armed, Play counts in one bar; recording is armed while playing. A live
+- Armed, Play counts in as many bars as Settings asks, one at first, or
+  records at once; recording is armed while playing. A live
   take is one undo step, which restores each pattern it touched.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
@@ -399,8 +400,9 @@ Saving and reading:
 cancel and a result, through the protocol. Cancel takes effect within
 100 ms.
 
-**E4 Settings** live in a separate versioned store with C5 migrations, never
-in the song.
+**E4 Settings** live in a separate versioned store, never in the song. A text
+from an older version is upgraded one step a version, and one from a newer
+version keeps what this build knows.
 
 ## F. Hosts and platform
 

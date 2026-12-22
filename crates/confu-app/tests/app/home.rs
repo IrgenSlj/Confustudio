@@ -157,7 +157,7 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     assert!(next.shows("Mixer: W. Change") && next.shows("Sequencer: Q. Change"));
     assert_eq!(
         next.kept.last().map(String::as_str),
-        Some(r#"{"version":1,"status":true,"click":false}"#)
+        Some(r#"{"version":2,"status":true,"metronome":{"on":false}}"#)
     );
 }
 

@@ -363,10 +363,12 @@ this manual.
 
 <!-- more -->
 
-- **Metronome**: its sound and count-in live here, and a small CLICK light
-  on the device shows whether it is on (Shift K). It plays beside the music
-  and is never recorded or exported. A count-in clicks one bar, then the
-  music starts exactly on the next downbeat.
+- **Metronome**: a small CLICK light on the screen shows whether it is on;
+  tap it or press Shift K to switch it, and hold it to open these settings.
+  Set its level, one of four sounds, an accent on each downbeat, and up to
+  four clicks a beat. The count-in before a recording is one bar, two or
+  none, and the music starts exactly on the next downbeat. The click plays
+  beside the music and is never recorded or exported.
 - **Status**: a card at the foot of the screen says where the song is
   and how hard the sound engine works: its load, the share of each audio
   block's time it needs, turns amber past 90%, where the engine plays
@@ -394,8 +396,9 @@ this manual.
 - **Keyboard**: rebind any command. Keys that play notes are fixed.
 - **MIDI input**: play GB-1 from a keyboard or controller.
 - **Tape stop on Stop**: off, or the length of a [tape stop](#punch-fx)
-  that ends the music whenever you press Stop. A second Stop cuts it
-  short.
+  that ends the music whenever you press Stop: half a beat to four, two at
+  first. A second Stop cuts it short. It is the master's Punch FX, so
+  without that pedal Stop is at once.
 - **Export formats**: 24-bit WAV by default, or 32-bit float, or 16-bit
   with dither.
 - **Screensaver**: preview what GB-1 shows when you leave it alone.

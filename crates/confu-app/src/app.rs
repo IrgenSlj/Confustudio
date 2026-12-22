@@ -137,6 +137,8 @@ pub struct App {
     icons: Icons,
     link: Link,
     out: Outbox,
+    /// The tape stop running or held since Stop.
+    tape: Option<confu_session::Tape>,
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue, bool)>,
     prepared: Option<confu_song::SampleRef>,
@@ -272,6 +274,7 @@ impl App {
             icons: Icons::built_in().expect("the built-in icons read"),
             link: Link::default(),
             out: Outbox::default(),
+            tape: None,
             synced: None,
             prepared: None,
             choose_take: false,
@@ -723,6 +726,7 @@ impl App {
             playing,
         };
         let effects = self.session.transport_step(Input::Clock(clock));
+        self.run_tape(&effects);
         self.link.effects(&effects, None, &mut self.out);
     }
 

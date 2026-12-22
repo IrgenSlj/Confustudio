@@ -153,6 +153,11 @@ impl Session {
         self.transport.set_tape(tape);
     }
 
+    /// Sets how many bars count in a recording, 0 for none.
+    pub fn set_count_in(&mut self, bars: u16) {
+        self.transport.set_count_in(bars);
+    }
+
     /// Feeds a press or a clock report to the transport and returns what
     /// the engine must do. A take opens when recording starts and closes
     /// when it stops.

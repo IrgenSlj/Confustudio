@@ -214,7 +214,7 @@ fn mix(session: &Session) -> Option<Chain> {
 }
 
 /// The punch effects on `chain`, if it has them.
-fn punch(project: &Project, chain: Chain) -> Option<BlockId> {
+pub(crate) fn punch(project: &Project, chain: Chain) -> Option<BlockId> {
     let on = |b: &&confu_song::Block| b.module == "confu.punch" && !b.bypass;
     (project.topology().chain(chain)?.iter().find(on)).map(|b| b.id)
 }

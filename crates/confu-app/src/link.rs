@@ -20,6 +20,7 @@
 
 use std::collections::BTreeSet;
 
+use confu_engine::metronome::Click;
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
 use confu_sdk::Expr;
 use confu_session::Effect;
@@ -161,7 +162,7 @@ pub struct Link {
     /// The selected track the engine was told; `None` when it was not.
     selected: Option<Option<BlockId>>,
     /// Whether the engine was told to click; `None` when it was not.
-    clicking: Option<bool>,
+    clicking: Option<(bool, Click)>,
     /// Whether it was told to meter before the faders; `None` when it was not.
     prefader: Option<bool>,
     /// The slot it was told to watch; `None` when it was not told.
@@ -280,14 +281,14 @@ impl Link {
                         e.play();
                         self.told = Told::Playing;
                     }
-                    Effect::CountIn => {
+                    &Effect::CountIn { bars } => {
                         let from = match self.told {
                             Told::Stopped(at) => at.unwrap_or(0.0),
                             _ => 0.0,
                         };
                         let meter = self.held.as_ref().map(|patch| patch.meter);
                         let bar = meter.unwrap_or_default().bar_at(from);
-                        let beats = bar.signature.beats().into();
+                        let beats = bars * u16::from(bar.signature.beats());
                         e.count_in(beats);
                         self.told = Told::CountingIn(beats);
                     }
@@ -304,8 +305,7 @@ impl Link {
                     Effect::Silence => {
                         e.silence();
                     }
-                    // The app sets no tape stop, so the transport never
-                    // asks for one.
+                    // The tape plays through [`Self::perform`].
                     Effect::TapeStop { .. } | Effect::TapeRelease { .. } => {}
                 }
             }
@@ -423,13 +423,13 @@ impl Link {
         }
     }
 
-    /// Tells the engine whether to click; sends only a change.
-    pub fn click(&mut self, on: bool, out: &mut Outbox) {
-        if self.clicking != Some(on) {
+    /// Tells the engine whether to click, and how; sends only a change.
+    pub fn click(&mut self, on: bool, click: Click, out: &mut Outbox) {
+        if self.clicking != Some((on, click)) {
             out.records(|e| {
-                e.click(on);
+                e.click_as(click).click(on);
             });
-            self.clicking = Some(on);
+            self.clicking = Some((on, click));
         }
     }
 

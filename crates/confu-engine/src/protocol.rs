@@ -30,12 +30,14 @@
 //! | 20   | `Measure`   | `u16 on, u16 0`                                  |
 //! | 21   | `Look`      | `u16 what, u16 slot` (0 none, 1 wave, 2 bands)   |
 //! | 22   | `Meter`     | up to 64 runs of `u16 bars, u8 beats, u8 unit`   |
+//! | 23   | `ClickAs`   | `f32 level dB, u8 sound, u8 accent, u8 clicks, 0`|
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
 //! restore a rebuilt engine, pinned to the same fixture.
 
 use crate::Engine;
+use crate::metronome::{Click, Sound};
 use confu_sdk::{Expr, MAX_RUNS, Meter, Signature};
 
 /// A decoded record.
@@ -131,6 +133,8 @@ pub enum Op<'a> {
         /// `true` to report it.
         on: bool,
     },
+    /// How the metronome clicks ([`Click`]).
+    ClickAs(Click),
     /// Click `beats` beats, then start the transport ([`Engine::count_in`]).
     CountIn {
         /// Beats before playback.
@@ -204,7 +208,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::METER;
+pub const VERSION: u16 = code::CLICK_AS;
 
 /// Record type codes.
 pub mod code {
@@ -252,6 +256,8 @@ pub mod code {
     pub const LOOK: u16 = 21;
     /// `Meter`.
     pub const METER: u16 = 22;
+    /// `ClickAs`.
+    pub const CLICK_AS: u16 = 23;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -340,6 +346,12 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::CLICK, 4) => Op::Click {
                     on: u16_at(p, 0) != 0,
                 },
+                (code::CLICK_AS, 8) => Op::ClickAs(Click {
+                    level: f32_at(p, 0),
+                    sound: Sound::from_code(p[4]).unwrap_or_default(),
+                    accent: p[5] != 0,
+                    clicks: p[6],
+                }),
                 (code::PRE_FADER, 4) => Op::PreFader {
                     on: u16_at(p, 0) != 0,
                 },
@@ -446,6 +458,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 }
             }
             Op::Click { on } => engine.set_click(on),
+            Op::ClickAs(click) => engine.set_click_as(click),
             Op::PreFader { on } => engine.set_prefader(on),
             Op::Watch { slot } => engine.watch(slot.map(usize::from)),
             Op::Look { slot, bands } => engine.look(slot.map(usize::from), bands),
@@ -561,6 +574,15 @@ impl Encoder {
         self.header(code::CLICK, 4);
         self.bytes.extend_from_slice(&u16::from(on).to_le_bytes());
         self.bytes.extend_from_slice(&[0, 0]);
+        self
+    }
+
+    /// Appends a `ClickAs`.
+    pub fn click_as(&mut self, click: Click) -> &mut Self {
+        self.header(code::CLICK_AS, 8);
+        self.bytes.extend_from_slice(&click.level.to_le_bytes());
+        let accent = u8::from(click.accent);
+        (self.bytes).extend_from_slice(&[click.sound.code(), accent, click.clicks, 0]);
         self
     }
 
@@ -725,6 +747,12 @@ mod tests {
     fn records_round_trip() {
         let of = |beats, unit| Signature::new(beats, unit).expect("a signature");
         let meter = Meter::new([(2, of(3, 4)), (64, of(7, 8))]);
+        let click = Click {
+            level: -9.0,
+            sound: Sound::Wood,
+            accent: false,
+            clicks: 3,
+        };
         let mut e = Encoder::default();
         e.set_param(3, 1, 0.25)
             .note(2, true, 0.75, 0.5)
@@ -753,9 +781,11 @@ mod tests {
             .look(Some(300), true)
             .look(Some(3), false)
             .look(None, true)
-            .meter(&meter);
+            .meter(&meter)
+            .click_as(click);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 28);
+        assert_eq!(ops.len(), 29);
+        assert_eq!(ops[28], Op::ClickAs(click));
         let Op::Meter { runs } = ops[27] else {
             panic!("{:?}", ops[27]);
         };

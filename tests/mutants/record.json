@@ -75,13 +75,13 @@
   "crates/confu-engine/src/metronome.rs": [
     "beat_frame 10bd5edf3b1bdb8d",
     "cancel 363a3e90f91542f8",
-    "count_in a05aac3af4861f31",
+    "count_in 9f578d0c239844d4",
     "counting de91fe4f1dd03b96",
     "finish b9085d6da2abd591",
-    "new 69f40a6d44573e28",
-    "next_beat 92cbdbeb40d00d00",
-    "render d45e8762fe9103c3",
-    "trigger 4b8fdca91760b0d3"
+    "next_beat a6ab22679ae088d2",
+    "render 4367453fcf082ae7",
+    "set 54f8bd8289799d4c",
+    "trigger b18d5a90e9aa3cef"
   ],
   "crates/confu-engine/src/midi.rs": [
     "key_bit fdc998c6f07ed470",
@@ -100,8 +100,8 @@
     "at 2a5ddb51ea1fa49d",
     "bend bc3795fc48ab4c5b",
     "check 9a3a6480b4b5c6ad",
-    "evaluate a0353b155f27b8d2",
-    "phase_at 0bc7f7fe7acf19bf",
+    "evaluate 4ea2d4840401ad17",
+    "phase_at 5ecc331ee172a0f7",
     "segment 005361788465fff6",
     "shape_at 5cb22b45505de7c8",
     "wrap 746e055ca9e382e3"
@@ -109,10 +109,10 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block 713625f63c2149e9",
+    "process_block c62e42ac9093cbe8",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
-    "render_outputs 3a546f5ca864215e"
+    "render_outputs 6e031d3e2c3e170d"
   ],
   "crates/confu-engine/src/readout.rs": [
     "emitted_note_on ee3ae5eaaa2e2aa8",
@@ -141,14 +141,16 @@
   "crates/confu-engine/src/transport.rs": [
     "anchor 31942e3fd60c694f",
     "click c9bed993a20770a3",
-    "count_in 372526be64e4e74f",
+    "count_in a6ab76ddfd84d92a",
     "counting_in e44c0afed857bb71",
-    "last_bar_offset f1b63a4cd578a671",
+    "last_bar_offset 357dc60c0326fc73",
     "latency_ambiguous 6a85ca4e03e567a4",
     "play 46739633cf721559",
     "playing 59d16c2d6ea18334",
     "seek b8efadea2813b07a",
     "set_click dc63be53529d6c55",
+    "set_click_as 8f59a15f3281f60c",
+    "set_meter f2277767f4568591",
     "set_tempo cb8bc6aba72e53ac",
     "stop 16c71b53f9096e34"
   ]

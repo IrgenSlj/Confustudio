@@ -7,15 +7,108 @@
 use confu_dsp::math;
 use confu_sdk::{Bar, Meter, PPQ, Signature, Transport};
 
-/// Click level: −12 dBFS, clear over a mix without startling.
-const LEVEL: f32 = 0.25;
-/// Pitch of the bar's first beat and of the others.
-const ACCENT_HZ: f32 = 1_760.0;
-const BEAT_HZ: f32 = 1_320.0;
-/// The click's decay time constant.
-const DECAY_SECONDS: f32 = 0.012;
+/// The softest and loudest click, in dBFS.
+pub const LEVEL: [f32; 2] = [-36.0, 0.0];
+/// Most clicks a beat.
+pub const MAX_CLICKS: u8 = 4;
+/// A click between two beats against one on them: 6 dB softer.
+const PART: f32 = 0.5;
+/// The second mode of a struck wooden bar, free at both ends, against its
+/// first.
+const BAR_MODE: f32 = 2.756;
 /// Below this the click is silent and stops costing anything.
 const FLOOR: f32 = 1.0e-4;
+
+/// What a click sounds like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sound {
+    /// A short sine.
+    #[default]
+    Beep,
+    /// Higher and very short, for a dense mix.
+    Tick,
+    /// A struck wooden bar.
+    Wood,
+    /// Under the cymbals and the voice.
+    Low,
+}
+
+/// How a [`Sound`] is made: two decaying sines.
+struct Voice {
+    /// Pitch of the bar's first beat and of the others.
+    accent_hz: f32,
+    beat_hz: f32,
+    /// The decay's time constant.
+    decay_seconds: f32,
+    /// How much of the level is the bar's second mode, which decays twice
+    /// as fast.
+    mode: f32,
+}
+
+impl Sound {
+    /// Every sound, by its code.
+    pub const ALL: [Self; 4] = [Self::Beep, Self::Tick, Self::Wood, Self::Low];
+
+    /// Its number in the protocol.
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The sound a protocol number names.
+    pub fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code)).copied()
+    }
+
+    const fn voice(self) -> Voice {
+        let (accent_hz, beat_hz, decay_seconds, mode) = match self {
+            Self::Beep => (1_760.0, 1_320.0, 0.012, 0.0),
+            Self::Tick => (3_200.0, 2_400.0, 0.003, 0.0),
+            Self::Wood => (1_100.0, 825.0, 0.012, 0.3),
+            Self::Low => (660.0, 440.0, 0.02, 0.0),
+        };
+        Voice {
+            accent_hz,
+            beat_hz,
+            decay_seconds,
+            mode,
+        }
+    }
+}
+
+/// How the metronome clicks: the player's own, never in a song.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Click {
+    /// Level in dBFS, within [`LEVEL`].
+    pub level: f32,
+    /// What it sounds like.
+    pub sound: Sound,
+    /// Whether the bar's first beat clicks higher.
+    pub accent: bool,
+    /// Clicks a beat, `1..=MAX_CLICKS`: those between two beats are softer,
+    /// and a count-in has none.
+    pub clicks: u8,
+}
+
+impl Default for Click {
+    /// −12 dBFS: clear over a mix without startling.
+    fn default() -> Self {
+        Self {
+            level: -12.0,
+            sound: Sound::Beep,
+            accent: true,
+            clicks: 1,
+        }
+    }
+}
+
+/// Where in a bar a click falls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    Downbeat,
+    Beat,
+    /// Between two beats.
+    Part,
+}
 
 /// A pending count-in, in engine frames.
 #[derive(Clone, Copy, Debug)]
@@ -54,8 +147,15 @@ pub struct Metronome {
     last_start: Option<u64>,
     buffer: Vec<f32>,
     sample_rate: f32,
+    click: Click,
+    /// The click's level as a gain.
+    gain: f32,
+    /// The click sounding now: its phases, from 0 to 1, and their steps for
+    /// its two sines, the share of the second, and its envelope.
     phase: f32,
     step: f32,
+    mode_phase: f32,
+    mode: f32,
     envelope: f32,
     decay: f32,
 }
@@ -70,11 +170,35 @@ impl Metronome {
             last_start: None,
             buffer: vec![0.0; max_block.max(1)],
             sample_rate,
+            click: Click::default(),
+            gain: math::db_to_gain(Click::default().level),
             phase: 0.0,
             step: 0.0,
+            mode_phase: 0.0,
+            mode: 0.0,
             envelope: 0.0,
-            decay: math::exp(-1.0 / (DECAY_SECONDS * sample_rate)),
+            decay: 0.0,
         }
+    }
+
+    /// How it clicks.
+    pub fn click(&self) -> Click {
+        self.click
+    }
+
+    /// Sets how it clicks, from the next click on. Values out of range
+    /// become the nearest in it.
+    pub fn set(&mut self, click: Click) {
+        let level = if click.level.is_nan() {
+            Click::default().level
+        } else {
+            click.level.clamp(LEVEL[0], LEVEL[1])
+        };
+        self.click = Click {
+            level,
+            clicks: click.clicks.clamp(1, MAX_CLICKS),
+            ..click
+        };
     }
 
     /// Starts a count-in of `beats` of `signature` at `tempo` from engine
@@ -127,10 +251,20 @@ impl Metronome {
         &self.buffer
     }
 
-    fn trigger(&mut self, accent: bool) {
-        let hz = if accent { ACCENT_HZ } else { BEAT_HZ };
+    fn trigger(&mut self, place: Place) {
+        let voice = self.click.sound.voice();
+        let accent = place == Place::Downbeat && self.click.accent;
+        let hz = if accent {
+            voice.accent_hz
+        } else {
+            voice.beat_hz
+        };
+        let part = if place == Place::Part { PART } else { 1.0 };
+        self.gain = part * math::db_to_gain(self.click.level);
+        self.decay = math::exp(-1.0 / (voice.decay_seconds * self.sample_rate));
         self.step = hz / self.sample_rate;
-        self.phase = 0.0;
+        self.mode = voice.mode;
+        (self.phase, self.mode_phase) = (0.0, 0.0);
         self.envelope = 1.0;
     }
 
@@ -163,18 +297,19 @@ impl Metronome {
         let mut next = self.next_beat(frame, end, transport, meter);
         for i in 0..n {
             let now = frame + i as u64;
-            while let Some((at, accent)) = next
+            while let Some((at, place)) = next
                 && at <= now
             {
-                self.trigger(accent);
+                self.trigger(place);
                 next = self.next_beat(at + 1, end, transport, meter);
             }
             self.buffer[offset + i] = if self.envelope > FLOOR {
-                let y = LEVEL * self.envelope * math::sin(math::TAU * self.phase);
-                self.phase += self.step;
-                if self.phase >= 1.0 {
-                    self.phase -= 1.0;
-                }
+                let sine = |phase: f32| math::sin(math::TAU * phase);
+                let first = (1.0 - self.mode) * sine(self.phase);
+                let second = self.mode * self.envelope * sine(self.mode_phase);
+                let y = self.gain * self.envelope * (first + second);
+                self.phase = (self.phase + self.step).fract();
+                self.mode_phase = (self.mode_phase + BAR_MODE * self.step).fract();
                 self.envelope *= self.decay;
                 y
             } else {
@@ -184,7 +319,7 @@ impl Metronome {
         }
     }
 
-    /// The first beat at or after `from`, with its accent; `None` when
+    /// The first click at or after `from`, with its place; `None` when
     /// there is none before `end` (a count-in may return a later one).
     fn next_beat(
         &self,
@@ -192,38 +327,51 @@ impl Metronome {
         end: u64,
         transport: &Transport,
         meter: &Meter,
-    ) -> Option<(u64, bool)> {
+    ) -> Option<(u64, Place)> {
         if let Some(c) = self.count_in {
             let beat = (0..c.beats).find(|&b| c.beat_frame(b) >= from)?;
-            return Some((c.beat_frame(beat), beat.is_multiple_of(c.bar)));
+            let place = if beat.is_multiple_of(c.bar) {
+                Place::Downbeat
+            } else {
+                Place::Beat
+            };
+            return Some((c.beat_frame(beat), place));
         }
         if !self.enabled || !transport.playing {
             return None;
         }
-        // A beat belongs to the frame at or after it, so the search starts
-        // at the tick of the frame before `from`: a beat between that and
-        // `from` plays at `from`. Beat lines before the anchor would clamp
-        // onto it: a seek into the middle of a beat waits for the next one.
+        // A click belongs to the frame at or after it, so the search starts
+        // at the tick of the frame before `from`: a click between that and
+        // `from` plays at `from`. Clicks before the anchor would clamp
+        // onto it: a seek between two waits for the next one.
         let before = transport.tick_at(from.saturating_sub(1));
         let mut bar = meter.bar_at(before);
-        let step = |bar: &Bar| bar.signature.beat_ticks();
-        let mut beat = ((before - bar.start) / step(&bar)).ceil();
+        let clicks = f64::from(self.click.clicks);
+        let step = |bar: &Bar| bar.signature.beat_ticks() / clicks;
+        let mut click = ((before - bar.start) / step(&bar)).ceil();
         loop {
-            if beat >= f64::from(bar.signature.beats()) {
+            if click >= f64::from(bar.signature.beats()) * clicks {
                 bar = meter.bar_at(bar.end());
-                beat = 0.0;
+                click = 0.0;
             }
-            let tick = bar.start + beat * step(&bar);
+            let tick = bar.start + click * step(&bar);
             if tick >= transport.anchor_tick {
                 let at = transport.frame_of(tick);
                 if at >= end {
                     return None;
                 }
                 if at >= from {
-                    return Some((at, beat == 0.0));
+                    let place = if click == 0.0 {
+                        Place::Downbeat
+                    } else if click % clicks == 0.0 {
+                        Place::Beat
+                    } else {
+                        Place::Part
+                    };
+                    return Some((at, place));
                 }
             }
-            beat += 1.0;
+            click += 1.0;
         }
     }
 }
@@ -296,6 +444,136 @@ mod tests {
     }
 
     #[test]
+    fn metronome_splits_each_beat_on_its_exact_frame_at_any_tempo() {
+        for tempo in [61.0, 123.0, 240.0] {
+            for clicks in 1..=MAX_CLICKS {
+                let mut m = Metronome::new(48_000.0, 128);
+                m.enabled = true;
+                m.set(Click {
+                    clicks,
+                    ..Click::default()
+                });
+                let mut t = Transport {
+                    playing: true,
+                    tempo,
+                    ..Transport::default()
+                };
+                let part = PPQ / f64::from(clicks);
+                let want: Vec<u64> = (0..)
+                    .map(|k| t.frame_of(f64::from(k) * part))
+                    .take_while(|&at| at < 95_000)
+                    .collect();
+                let got = onsets(&mut m, &mut t, 96_000);
+                assert_eq!(got[..want.len()], want, "{tempo} BPM, {clicks} a beat");
+            }
+        }
+    }
+
+    /// The loudest sample and the cycles of the click at `frame`.
+    fn heard(m: &mut Metronome, frame: u64) -> (f32, usize) {
+        let t = Transport {
+            playing: true,
+            ..Transport::default()
+        };
+        m.render(frame, 480, 0, &t, &Meter::default());
+        let b = m.buffer();
+        let cycles = b.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        (b.iter().fold(0.0, |p: f32, x| p.max(x.abs())), cycles)
+    }
+
+    #[test]
+    fn metronome_accents_the_downbeat_only_and_softens_the_parts() {
+        let mut m = Metronome::new(48_000.0, 480);
+        m.enabled = true;
+        let mut click = Click {
+            clicks: 2,
+            ..Click::default()
+        };
+        m.set(click);
+        // At 120 BPM a beat is 24,000 frames and half of one 12,000.
+        let [down, part, beat, bar] = [0, 12_000, 24_000, 96_000].map(|at| heard(&mut m, at));
+        assert_eq!((down.1, part.1, beat.1, bar.1), (18, 14, 14, 18));
+        assert!((part.0 / beat.0 - PART).abs() < 1e-3);
+        click.accent = false;
+        m.set(click);
+        assert_eq!(heard(&mut m, 96_000).1, 14, "no accent");
+    }
+
+    #[test]
+    fn metronome_sounds_differ_and_none_passes_its_level() {
+        let mut heads = Vec::new();
+        for sound in Sound::ALL {
+            for level in LEVEL {
+                let mut m = Metronome::new(48_000.0, 480);
+                m.enabled = true;
+                m.set(Click {
+                    level,
+                    sound,
+                    ..Click::default()
+                });
+                let (peak, _) = heard(&mut m, 0);
+                let gain = math::db_to_gain(level);
+                assert!(
+                    peak <= gain && peak > 0.6 * gain,
+                    "{sound:?} at {level} dB: {peak}"
+                );
+                heads.push(
+                    m.buffer()[..32]
+                        .iter()
+                        .map(|x| x / gain)
+                        .collect::<Vec<_>>(),
+                );
+            }
+            assert_eq!(Sound::from_code(sound.code()), Some(sound));
+        }
+        assert_eq!(Sound::from_code(Sound::ALL.len() as u8), None);
+        for (i, a) in heads.iter().step_by(2).enumerate() {
+            for b in heads.iter().step_by(2).skip(i + 1) {
+                assert!(a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.05));
+            }
+        }
+        // Out of range from a host: the nearest that plays.
+        let mut m = Metronome::new(48_000.0, 128);
+        m.set(Click {
+            level: 40.0,
+            clicks: 0,
+            ..Click::default()
+        });
+        assert_eq!((m.click.level, m.click.clicks), (LEVEL[1], 1));
+        m.set(Click {
+            level: f32::NAN,
+            clicks: 200,
+            ..Click::default()
+        });
+        assert_eq!(
+            (m.click.level, m.click.clicks),
+            (Click::default().level, MAX_CLICKS)
+        );
+    }
+
+    #[test]
+    fn metronome_wood_rings_in_the_two_modes_of_a_struck_bar() {
+        let mut m = Metronome::new(48_000.0, 480);
+        m.enabled = true;
+        m.set(Click {
+            level: 0.0,
+            sound: Sound::Wood,
+            ..Click::default()
+        });
+        heard(&mut m, 0);
+        for (n, &x) in m.buffer().iter().enumerate() {
+            let t = n as f64 / 48_000.0;
+            let fall = (-t / 0.012).exp();
+            let mode = |hz: f64| (std::f64::consts::TAU * hz * t).sin();
+            let want = fall * (0.7 * mode(1_100.0) + 0.3 * fall * mode(1_100.0 * 2.756));
+            assert!(
+                (f64::from(x) - want).abs() < 1e-3,
+                "sample {n}: {x}, not {want}"
+            );
+        }
+    }
+
+    #[test]
     fn a_count_in_clicks_its_beats_and_reports_the_start() {
         let mut m = Metronome::new(48_000.0, 128);
         m.count_in(1_000, 4, 120.0, Signature::COMMON);
@@ -363,7 +641,7 @@ mod tests {
         // The phase wraps, keeping its precision.
         assert!((0.0..1.0).contains(&m.phase));
         // 12 ms decay: 10 ms later the click is down by e^(-10/12).
-        assert!(first <= LEVEL && first > 0.9 * LEVEL, "{first}");
+        assert!(first <= m.gain && first > 0.9 * m.gain, "{first}");
         assert!(
             (second / first - (-10.0f32 / 12.0).exp()).abs() < 0.05,
             "{second}"
@@ -373,7 +651,7 @@ mod tests {
     #[test]
     fn a_click_ends_at_its_floor() {
         let mut m = Metronome::new(48_000.0, 128);
-        m.envelope = FLOOR;
+        (m.envelope, m.decay) = (FLOOR, 0.5);
         m.render(0, 1, 0, &Transport::default(), &Meter::default());
         assert_eq!((m.buffer()[0], m.envelope), (0.0, 0.0));
     }
@@ -404,8 +682,8 @@ mod tests {
         let clicks = |meter: &Meter| {
             let mut from = 0;
             let mut heard = Vec::new();
-            while let Some((at, accent)) = m.next_beat(from, 20 * 12_000, &t, meter) {
-                heard.push((at / 12_000, accent));
+            while let Some((at, place)) = m.next_beat(from, 20 * 12_000, &t, meter) {
+                heard.push((at / 12_000, place == Place::Downbeat));
                 from = at + 1;
             }
             heard

@@ -24,18 +24,6 @@
     "reason": "At one voice both branches cap at one (half of one rounds up), and a cap at the capacity lifts it."
   },
   {
-    "file": "crates/confu-engine/src/metronome.rs",
-    "line": "if self.phase >= 1.0 {",
-    "change": ">= → >",
-    "reason": "Only a phase of exactly 1.0 differs, and sin(2π) equals sin(0) to within 2e-7: the wrap keeps the phase small, not the wave."
-  },
-  {
-    "file": "crates/confu-engine/src/metronome.rs",
-    "line": "if at >= end {",
-    "change": ">= → >",
-    "reason": "A beat on frame `end` belongs to the next block: render triggers only beats at or before its last frame, so returning it or None plays the same."
-  },
-  {
     "file": "crates/confu-engine/src/midi.rs",
     "line": "let port = usize::from(self.port).min(PORTS - 1);",
     "change": "- → +",
@@ -76,11 +64,5 @@
     "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
     "change": "< → <=",
     "reason": "A press on the start frame records on the start either way."
-  },
-  {
-    "file": "crates/confu-engine/src/metronome.rs",
-    "line": "if self.phase >= 1.0 {",
-    "change": ">= → >",
-    "reason": "The phase lands on exactly 1.0 only by rounding chance; then sin(TAU) is zero to within 1e-6 and the next step wraps it, a difference far below the click's 1e-4 floor."
   }
 ]

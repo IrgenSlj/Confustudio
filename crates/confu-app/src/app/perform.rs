@@ -3,12 +3,44 @@
 
 use super::*;
 use crate::control::{Dial, Target};
+use crate::perform::punch;
+use crate::settings::TAPES;
+use confu_session::Tape;
+use confu_song::Chain;
 
 impl App {
     /// Brings the engine to what the strip holds now.
     pub(super) fn perform(&mut self) {
-        let live = self.views.perform.performance(&self.session);
+        let mut live = self.views.perform.performance(&self.session);
+        if let Some(Tape { block, beats }) = self.tape {
+            // The pedal numbers its lengths as the settings do, less none.
+            let time = TAPES.iter().position(|&b| b == beats).unwrap_or(1) - 1;
+            live.params.insert((block, "tape"), 1.0);
+            live.params.insert((block, "tape_time"), time as f32);
+        }
         self.link.perform(live, &mut self.out);
+    }
+
+    /// The tape stop the settings ask of Stop: none without punch effects
+    /// on the master.
+    pub(super) fn tape_stop(&self) -> Option<Tape> {
+        let block = punch(self.session.project(), Chain::Master)?;
+        Some(Tape {
+            block,
+            beats: self.settings.tape,
+        })
+    }
+
+    /// Keeps the tape the transport has running, for the next
+    /// [`Self::perform`].
+    pub(super) fn run_tape(&mut self, effects: &[Effect]) {
+        for effect in effects {
+            match *effect {
+                Effect::TapeStop { block, beats } => self.tape = Some(Tape { block, beats }),
+                Effect::TapeRelease { .. } => self.tape = None,
+                _ => {}
+            }
+        }
     }
 
     /// Counts a tap on the tempo at `at_ms`, and sets the tempo the taps

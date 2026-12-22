@@ -27,11 +27,16 @@ use crate::settings::Settings;
 use crate::stats::{self, Ring, Stats};
 use crate::view::tip;
 
+mod settings;
+
 /// A sheet over the device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sheet {
     /// The device's own settings.
     Settings,
+    /// How the metronome clicks: `inside` the settings, or opened from its
+    /// light, where Close goes back to.
+    Metronome { inside: bool },
     /// How the engine and the interface keep up.
     Stats,
     /// Which key runs which command, opened from the settings; while
@@ -116,8 +121,15 @@ pub fn show(
     let width = px(WIDTH).min(room);
     // A row a finger's height for the title with Close, then the body.
     let row = px(s.touch_min);
+    let tall = ui.ctx().content_rect().height() - 2.0 * px(SIDES);
+    // A list of rows, no taller than the window leaves it.
+    let list = |rows: usize| {
+        let all = rows as f32 * (row + gap) - gap;
+        all.min(tall - row - 3.0 * gap).max(row)
+    };
     let (title, body) = match sheet {
-        Sheet::Settings => (Text::ShowSettings, 9.0 * row + 8.0 * gap),
+        Sheet::Settings => (Text::ShowSettings, list(settings::ROWS)),
+        Sheet::Metronome { .. } => (Text::Metronome, list(settings::METRONOME_ROWS)),
         Sheet::Colours { .. } => {
             let tile = tile(width - 2.0 * gap, point);
             let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil();
@@ -126,7 +138,7 @@ pub fn show(
         }
         Sheet::Stats => (Text::Stats, px(GLASS)),
         Sheet::Keyboard { .. } => {
-            let tall = ui.ctx().content_rect().height() - 2.0 * px(SIDES) - 4.0 * gap - 2.0 * row;
+            let tall = tall - 4.0 * gap - 2.0 * row;
             (
                 Text::Keyboard,
                 (KEY_ROWS * row).min(tall).max(row) + gap + row,
@@ -164,83 +176,9 @@ pub fn show(
                 vec2(inner.width(), body),
             );
             match sheet {
-                Sheet::Settings => {
-                    let status = device.settings.status;
-                    let first = Rect::from_min_size(body.min, vec2(body.width(), row));
-                    if keys
-                        .key(ui, first, Text::StatusOnScreen, Some(status))
-                        .clicked()
-                    {
-                        actions.push(Action::Settings(Settings {
-                            status: !status,
-                            ..device.settings.clone()
-                        }));
-                    }
-                    let reader = device.settings.reader;
-                    let second = first.translate(vec2(0.0, row + gap));
-                    if keys
-                        .key(ui, second, Text::ScreenReader, Some(reader))
-                        .clicked()
-                    {
-                        actions.push(Action::Settings(Settings {
-                            reader: !reader,
-                            ..device.settings.clone()
-                        }));
-                    }
-                    let prefader = device.settings.prefader;
-                    let third = second.translate(vec2(0.0, row + gap));
-                    if keys
-                        .key(ui, third, Text::PreFader, Some(prefader))
-                        .clicked()
-                    {
-                        actions.push(Action::Settings(Settings {
-                            prefader: !prefader,
-                            ..device.settings.clone()
-                        }));
-                    }
-                    let live = device.settings.live;
-                    let fourth = third.translate(vec2(0.0, row + gap));
-                    let held = live.then(|| held_back(device.project));
-                    let state = held.as_deref().unwrap_or(Text::Off.name());
-                    let key = (Text::LivePlaying, Some(state));
-                    if keys.keyed(ui, fourth, key, Some(live)).clicked() {
-                        actions.push(Action::Settings(Settings {
-                            live: !live,
-                            ..device.settings.clone()
-                        }));
-                    }
-                    let theme = fourth.translate(vec2(0.0, row + gap));
-                    let stage = tokens.theme == STAGE;
-                    let named = if stage {
-                        Text::ThemeStage
-                    } else {
-                        Text::ThemeStudio
-                    };
-                    if keys.choice(ui, theme, Text::Theme, named).clicked() {
-                        actions.push(Action::Look);
-                    }
-                    let motion = theme.translate(vec2(0.0, row + gap));
-                    let now = device.settings.motion;
-                    if keys.choice(ui, motion, Text::Motion, now.text()).clicked() {
-                        let at = Motion::ALL.iter().position(|&m| m == now).unwrap_or(0);
-                        actions.push(Action::Settings(Settings {
-                            motion: Motion::ALL[(at + 1) % Motion::ALL.len()],
-                            ..device.settings.clone()
-                        }));
-                    }
-                    let colours = motion.translate(vec2(0.0, row + gap));
-                    if keys.key(ui, colours, Text::Colours, None).clicked() {
-                        actions.push(Action::Sheet(Some(Sheet::Colours { group: 0 })));
-                    }
-                    let next = colours.translate(vec2(0.0, row + gap));
-                    if keys.key(ui, next, Text::Keyboard, None).clicked() {
-                        let keyboard = Sheet::Keyboard { listening: None };
-                        actions.push(Action::Sheet(Some(keyboard)));
-                    }
-                    let last = next.translate(vec2(0.0, row + gap));
-                    if keys.key(ui, last, Text::PreviewScreensaver, None).clicked() {
-                        actions.push(Action::Preview);
-                    }
+                Sheet::Settings => settings::list(ui, body, device, &keys, actions),
+                Sheet::Metronome { .. } => {
+                    settings::metronome(ui, body, device, &keys, actions);
                 }
                 Sheet::Keyboard { listening } => {
                     let list =
@@ -265,9 +203,12 @@ pub fn show(
             closed
         });
     if shown.inner || shown.should_close() {
-        // The key list goes back to the settings it opened from.
-        let back = matches!(sheet, Sheet::Keyboard { .. } | Sheet::Colours { .. })
-            .then_some(Sheet::Settings);
+        // One opened from the settings goes back to them.
+        let inside = matches!(
+            sheet,
+            Sheet::Keyboard { .. } | Sheet::Colours { .. } | Sheet::Metronome { inside: true }
+        );
+        let back = inside.then_some(Sheet::Settings);
         actions.push(Action::Sheet(back));
     }
 }
@@ -672,6 +613,7 @@ impl Keys<'_> {
             (None, None) => WidgetInfo::labeled(Role::Button, true, text.name()),
         });
         let r = tip(r, text);
+        in_sight(&r);
         let pressed = r.is_pointer_button_down_on();
         let down = pressed || on == Some(true);
         let shadow = if down {
@@ -742,6 +684,7 @@ impl Keys<'_> {
         let r = ui.interact(rect, ui.make_persistent_id(command.id()), Sense::click());
         let label = format!("{name}: {keys}. {}", Text::Change.name());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        in_sight(&r);
         let pressed = r.is_pointer_button_down_on();
         let face = rect.translate(vec2(0.0, if pressed { px(SINK) } else { 0.0 }));
         let corners = CornerRadius::same(round(px(s.radius_edge)));
@@ -784,6 +727,13 @@ impl Keys<'_> {
             painter.rect_stroke(face.expand(px(ON_RING)), corners, ring, StrokeKind::Outside);
         }
         r
+    }
+}
+
+/// Scrolls the list `r` is in to it as the focus reaches it.
+fn in_sight(r: &Response) {
+    if r.gained_focus() {
+        r.scroll_to_me(None);
     }
 }
 

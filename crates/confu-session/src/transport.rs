@@ -81,8 +81,11 @@ pub enum Input {
 pub enum Effect {
     /// Start playback where the playhead is.
     Play,
-    /// Click one bar of the signature at the playhead, then start.
-    CountIn,
+    /// Click `bars` bars of the signature at the playhead, then start.
+    CountIn {
+        /// How many, at least one.
+        bars: u16,
+    },
     /// Stop playback where it is and release every note; tails ring.
     Stop,
     /// Move the playhead to the start.
@@ -111,6 +114,8 @@ pub struct Transport {
     /// The tape stop Stop uses, from the person's settings; `None` stops at
     /// once.
     tape: Option<Tape>,
+    /// Bars counted in before a recording, from the person's settings.
+    count_in: u16,
     /// The newest clock report.
     clock: Option<Clock>,
 }
@@ -122,12 +127,13 @@ impl Default for Transport {
 }
 
 impl Transport {
-    /// Stopped and disarmed, with no tape stop.
+    /// Stopped and disarmed, with no tape stop and one bar to count in.
     pub const fn new() -> Self {
         Self {
             state: State::Stopped,
             armed: false,
             tape: None,
+            count_in: 1,
             clock: None,
         }
     }
@@ -150,6 +156,12 @@ impl Transport {
     /// Sets the tape stop Stop uses; takes effect on the next Stop.
     pub fn set_tape(&mut self, tape: Option<Tape>) {
         self.tape = tape.filter(|t| t.beats > 0.0);
+    }
+
+    /// Sets how many bars count in a recording, 0 for none; takes effect on
+    /// the next start.
+    pub fn set_count_in(&mut self, bars: u16) {
+        self.count_in = bars;
     }
 
     /// Applies `input` and returns what the engine must do.
@@ -211,10 +223,12 @@ impl Transport {
         out
     }
 
-    /// Starts playback where the playhead is: after a count-in when armed.
+    /// Starts playback where the playhead is: after the count-in when armed.
     fn start(&mut self, out: &mut Vec<Effect>) {
-        if self.armed {
-            out.push(Effect::CountIn);
+        if self.armed && self.count_in > 0 {
+            out.push(Effect::CountIn {
+                bars: self.count_in,
+            });
             self.state = State::CountingIn;
         } else {
             out.push(Effect::Play);
@@ -282,6 +296,7 @@ mod tests {
             state,
             armed,
             tape: Some(TAPE),
+            count_in: 1,
             clock: Some(clock(0, state == State::Playing)),
         }
     }
@@ -304,10 +319,10 @@ mod tests {
         #[rustfmt::skip]
         let table: &[(State, bool, Input, State, &[Effect])] = &[
             (Stopped, false, I::PlayPause, Playing, &[E::Play]),
-            (Stopped, true, I::PlayPause, CountingIn, &[E::CountIn]),
+            (Stopped, true, I::PlayPause, CountingIn, &[E::CountIn { bars: 1 }]),
             (Stopped, false, I::Stop, Stopped, &[E::Silence, E::Rewind]),
             (Stopped, false, I::Restart, Playing, &[E::Rewind, E::Play]),
-            (Stopped, true, I::Restart, CountingIn, &[E::Rewind, E::CountIn]),
+            (Stopped, true, I::Restart, CountingIn, &[E::Rewind, E::CountIn { bars: 1 }]),
             (Stopped, false, I::Clock(clock(10, false)), Stopped, &[]),
             (CountingIn, true, I::PlayPause, Stopped, &[E::Stop]),
             (CountingIn, true, I::Stop, Stopped, &[E::Stop, E::Rewind]),
@@ -321,7 +336,7 @@ mod tests {
             (stopping, false, I::Clock(clock(RUN_DOWN - 1, true)), stopping, &[]),
             (stopping, false, I::Clock(clock(RUN_DOWN, true)), held, &[E::Stop, E::Rewind]),
             (stopping, false, I::PlayPause, Playing, &[E::Stop, E::Rewind, release, E::Play]),
-            (stopping, true, I::PlayPause, CountingIn, &[E::Stop, E::Rewind, release, E::CountIn]),
+            (stopping, true, I::PlayPause, CountingIn, &[E::Stop, E::Rewind, release, E::CountIn { bars: 1 }]),
             (stopping, false, I::Stop, Stopped, &[E::Stop, E::Rewind, release, E::Silence]),
             (stopping, false, I::Restart, Playing, &[E::Stop, E::Rewind, release, E::Play]),
             (held, false, I::Clock(clock(RUN_DOWN + HOLD - 1, false)), held, &[]),
@@ -377,6 +392,19 @@ mod tests {
         assert!(!t.recording() && t.armed());
     }
 
+    /// The person's own count-in: two bars, or none, which records from
+    /// the press.
+    #[test]
+    fn settings_metronome_sets_the_count_in() {
+        let mut t = at(State::Stopped, true);
+        t.set_count_in(2);
+        assert_eq!(t.step(Input::PlayPause), [Effect::CountIn { bars: 2 }]);
+        let mut t = at(State::Stopped, true);
+        t.set_count_in(0);
+        assert_eq!(t.step(Input::PlayPause), [Effect::Play]);
+        assert!(t.recording());
+    }
+
     /// The engine as the effects drive it: what it plays and whether a tape
     /// is engaged, with a count-in that ends at the next report.
     #[derive(Default)]
@@ -392,7 +420,7 @@ mod tests {
             for effect in effects {
                 match *effect {
                     Effect::Play => (self.playing, self.counting) = (true, false),
-                    Effect::CountIn => {
+                    Effect::CountIn { .. } => {
                         assert!(!self.playing, "a count-in while playing is ignored");
                         self.counting = true;
                     }
