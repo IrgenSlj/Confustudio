@@ -27,9 +27,6 @@ is one step:
 
 The batches to the switch:
 
-1. **Effects:** the open `fx` rows, which keep today's looks, and the
-   spectrum sent only while it is on screen. The ducking curve and the EQ
-   handles use `confu-surface` from the start.
 2. **Sound path:** named taps (B4), channel utilities, sidechain key,
    loudness, the output's waveform and spectrum, live playing. One change
    to the engine's strip and one to the messages.
