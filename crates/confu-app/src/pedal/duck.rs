@@ -197,13 +197,15 @@ fn handles(
         let handle = Handle {
             id: Id::unique(("duck handle", block.id, n)),
             at,
+            dot: screen::DOT,
+            room: screen::reach(at, u),
             says: (&label, reads),
             ways,
             leads,
             turns: None,
             mark: ("", true),
         };
-        handle.show(ui, (u, clip), (cx, colour(light)), asks);
+        handle.show(ui, (u, clip), (cx.session, cx.tokens, colour(light)), asks);
     }
 }
 

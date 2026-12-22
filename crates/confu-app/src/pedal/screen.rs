@@ -1,6 +1,7 @@
 //! What the pedals with a screen share: the glass, a curve on it and the
 //! handles that shape it.
 
+use confu_session::Session;
 use confu_song::{Command, Project};
 use confu_widgets::paint;
 use confu_widgets::style::{colour, round};
@@ -20,7 +21,7 @@ use crate::wheel;
 pub const INSET: f32 = 4.0;
 pub const COLUMNS: usize = 96;
 /// A handle's radius, drawn and for a finger, in rack units.
-const DOT: f32 = 6.0;
+pub const DOT: f32 = 6.0;
 const REACH: f32 = 16.0;
 const MARK: f32 = 9.0;
 /// How much of the light fills a curve.
@@ -69,6 +70,11 @@ fn by(target: Target, project: &Project, step: f64) -> Command {
     target.to((target.travel(project) + step).clamp(0.0, 1.0))
 }
 
+/// Where a finger takes a pedal's handle at `at`.
+pub fn reach(at: Pos2, u: f32) -> Rect {
+    Rect::from_center_size(at, vec2(REACH, REACH) * 2.0 * u)
+}
+
 /// One direction of a handle: what it moves and how far.
 #[derive(Clone, Copy)]
 pub struct Way {
@@ -87,6 +93,10 @@ pub struct Handle<'a> {
     pub id: Id,
     /// Its middle.
     pub at: Pos2,
+    /// Its radius as drawn, in rack units.
+    pub dot: f32,
+    /// Where a finger takes it.
+    pub room: Rect,
     /// Its name and, in words, where it stands.
     pub says: (&'a str, String),
     /// What it moves going across and going up and down.
@@ -107,19 +117,19 @@ impl Handle<'_> {
         &self,
         ui: &Ui,
         (u, clip): (f32, Rect),
-        (cx, light): (&crate::mode::Cx, Color32),
+        (session, tokens, light): (&Session, &Tokens, Color32),
         asks: &mut Asks,
     ) -> Option<Response> {
         let lead = self.ways[self.leads]?;
-        let project = cx.session.project();
+        let project = session.project();
         let painter = ui.painter_at(clip);
-        let dark = colour(cx.tokens.colours.screen);
+        let dark = colour(tokens.colours.screen);
         let (words, lit) = self.mark;
         let (fill, edge) = if lit { (light, dark) } else { (dark, light) };
-        painter.circle(self.at, DOT * u, fill, Stroke::new(1.5 * u, edge));
+        painter.circle(self.at, self.dot * u, fill, Stroke::new(1.5 * u, edge));
         let type_ = super::font(MARK * u);
         painter.text(self.at, Align2::CENTER_CENTER, words, type_, edge);
-        let shown = Rect::from_center_size(self.at, vec2(REACH, REACH) * 2.0 * u).intersect(clip);
+        let shown = self.room.intersect(clip);
         if !shown.is_positive() {
             return None;
         }
@@ -127,11 +137,8 @@ impl Handle<'_> {
         let (name, reads) = &self.says;
         r.widget_info(|| WidgetInfo::slider(true, lead.target.value(project), *name));
         if r.has_focus() {
-            let stroke = Stroke::new(
-                cx.tokens.sizes.stroke_bold,
-                colour(cx.tokens.colours.focus_led),
-            );
-            painter.circle_stroke(self.at, (DOT + 3.0) * u, stroke);
+            let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(tokens.colours.focus_led));
+            painter.circle_stroke(self.at, (self.dot + 3.0) * u, stroke);
         }
 
         // Its arrows step it, rather than move the focus.

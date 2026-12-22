@@ -254,9 +254,12 @@ pub fn show(
             .map(|gain| way(gain, height, DB.map(|db| db / (2.0 * f64::from(RANGE_DB)))));
         let sharp = band.q.descriptor;
         let turn = Q.ln() / f64::from(sharp.max / sharp.min).ln();
+        let at = pos2(x(hz), y(db.unwrap_or_default() as f32));
         let handle = Handle {
             id: Id::unique(("eq point", block.id, n)),
-            at: pos2(x(hz), y(db.unwrap_or_default() as f32)),
+            at,
+            dot: screen::DOT,
+            room: screen::reach(at, u),
             says: (
                 &label,
                 reads.into_iter().flatten().collect::<Vec<_>>().join(", "),
@@ -269,7 +272,12 @@ pub fn show(
             turns: Some((Target::Param(band.q), turn)),
             mark: (&format!("{}", n + 1), *picked == n),
         };
-        let Some(r) = handle.show(&group, (u, clip), (cx, colour(light)), asks) else {
+        let Some(r) = handle.show(
+            &group,
+            (u, clip),
+            (cx.session, cx.tokens, colour(light)),
+            asks,
+        ) else {
             continue;
         };
         if (r.gained_focus() || r.is_pointer_button_down_on() || r.clicked()) && *picked != n {

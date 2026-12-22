@@ -60,7 +60,7 @@ fn hold(d: &mut Driver) {
 #[test]
 fn the_sequencer_shows_the_pattern_and_playing_shows_the_sound() {
     let mut d = Driver::new();
-    d.focus_track("Bass");
+    d.focus_track("Kick");
     d.hear(4_800);
     assert!(says(&d, "Pattern map"));
     assert!(!d.shows(Text::Waveform.name()));
@@ -71,15 +71,22 @@ fn the_sequencer_shows_the_pattern_and_playing_shows_the_sound() {
     d.hear(4_800);
     assert!(d.shows(Text::Waveform.name()) && d.shows(Text::TrackHits.name()));
     assert!(!says(&d, "Pattern map"));
-    let bass = ends(&d, d.track("Bass"));
-    assert_eq!(d.engine.looking(), Some(bass));
+    let kick = ends(&d, d.track("Kick"));
+    assert_eq!(d.engine.looking(), Some(kick));
     let sight = d.engine.sight().expect("it measures");
     assert!(matches!(sight.picture, Picture::Wave(_)), "a waveform");
 
-    d.focus_track("Lead");
-    d.hear(4_800);
-    let lead = ends(&d, d.track("Lead"));
-    assert_eq!(d.engine.looking(), Some(lead), "it follows the track");
+    // An instrument with a filter shows it over its own sound.
+    for name in ["Bass", "Lead"] {
+        d.focus_track(name);
+        d.hear(4_800);
+        d.hear(4_800);
+        let track = ends(&d, d.track(name));
+        assert_eq!(d.engine.looking(), Some(track), "it follows the track");
+        assert!(d.shows(Text::FilterPreview.name()) && !says(&d, "Pattern map"));
+        let sight = d.engine.sight().expect("it measures");
+        assert!(matches!(sight.picture, Picture::Bands(_)), "a spectrum");
+    }
     d.key("Space", Modifiers::NONE);
     d.hear(4_800);
     d.hear(4_800);
@@ -222,23 +229,236 @@ fn a_touched_control_says_its_value() {
     assert!(line(&d).is_none(), "gone with the finger");
 }
 
-/// A knob a finger turns shows its curve from any bank.
+/// A knob a finger turns shows its curve from any bank, as a drum's voice
+/// on PERFORM. The filter's knobs keep PERFORM's own picture.
 #[test]
 fn a_touched_knob_shows_its_curve() {
     let mut d = Driver::new();
-    d.focus_track("Bass");
+    for (track, knob, curve) in [
+        ("Kick", "Kick Decay", "Voice "),
+        ("Lead", "Cutoff", "Filter"),
+    ] {
+        d.focus_track(track);
+        turn(&mut d, "Perform");
+        let drawn = |d: &Driver| {
+            (d.nodes.iter().map(|(_, n)| n))
+                .filter(|n| n.role() == Role::Image)
+                .any(|n| d.name(n).is_some_and(|name| name.starts_with(curve)))
+        };
+        let always = curve == "Filter";
+        assert_eq!(drawn(&d), always, "{knob} at rest");
+        let at = d.centre(knob) + vec2(0.0, -30.0);
+        d.fingers(&[(1, Phase::Down, at)]);
+        d.frame(Vec::new());
+        assert!(drawn(&d), "{knob} touched");
+        d.fingers(&[(1, Phase::Up, at)]);
+        d.frame(Vec::new());
+        assert_eq!(drawn(&d), always, "{knob} let go");
+    }
+}
+
+/// Every point of every picture: a drag moves the sliders beside it, the
+/// point stays under the finger, and one undo takes the drag back.
+#[test]
+fn every_point_of_a_picture_moves_its_sliders_under_the_finger() {
+    // The bank, the point, the way it goes, whether it keeps pace exactly,
+    // and the sliders it moves.
+    type Case<'a> = (&'a str, &'a str, Vec2, [bool; 2], &'a [&'a str]);
+    let across = [true, false];
+    let lead: &[Case] = &[
+        (
+            "Perform",
+            "Cutoff point",
+            vec2(-30.0, -20.0),
+            across,
+            &["Cutoff", "Resonance"],
+        ),
+        (
+            "Perform",
+            "Filter Env point",
+            vec2(20.0, 0.0),
+            across,
+            &["Filter Env"],
+        ),
+        (
+            "Source",
+            "Detune point",
+            vec2(20.0, 0.0),
+            across,
+            &["Detune"],
+        ),
+        (
+            "Filter",
+            "Cutoff point",
+            vec2(-30.0, -20.0),
+            across,
+            &["Cutoff", "Resonance"],
+        ),
+        (
+            "Filter",
+            "Filter Env point",
+            vec2(20.0, 0.0),
+            across,
+            &["Filter Env"],
+        ),
+        (
+            "Filter",
+            "Filter Decay point",
+            vec2(10.0, 0.0),
+            across,
+            &["Filter Decay"],
+        ),
+        (
+            "Envelope",
+            "Attack point",
+            vec2(20.0, 0.0),
+            across,
+            &["Attack"],
+        ),
+        (
+            "Envelope",
+            "Decay point",
+            vec2(20.0, 0.0),
+            across,
+            &["Decay"],
+        ),
+        (
+            "Envelope",
+            "Sustain point",
+            vec2(0.0, -20.0),
+            [false, true],
+            &["Sustain"],
+        ),
+        (
+            "Envelope",
+            "Release point",
+            vec2(-20.0, 0.0),
+            across,
+            &["Release"],
+        ),
+        (
+            "EQ gain",
+            "Ch 3 Low Freq point",
+            vec2(15.0, -20.0),
+            [true, true],
+            &["Lead Low"],
+        ),
+        (
+            "EQ gain",
+            "Ch 3 Mid Freq point",
+            vec2(15.0, 20.0),
+            [true, true],
+            &["Lead Mid"],
+        ),
+        (
+            "EQ gain",
+            "Ch 3 High Freq point",
+            vec2(-15.0, 20.0),
+            [true, true],
+            &["Lead High"],
+        ),
+        (
+            "EQ gain",
+            "Ch 3 Gain point",
+            vec2(0.0, 20.0),
+            [false, true],
+            &["Lead Level"],
+        ),
+        (
+            "EQ shape",
+            "Ch 3 Mid Q point",
+            vec2(-10.0, 0.0),
+            [false, false],
+            &["Lead Q"],
+        ),
+        (
+            "Sends",
+            "Ch 3 Pan point",
+            vec2(20.0, 0.0),
+            across,
+            &["Lead Pan"],
+        ),
+        (
+            "Sends",
+            "Ch 3 Send A point",
+            vec2(20.0, 0.0),
+            across,
+            &["Lead Delay"],
+        ),
+    ];
+    let kick: &[Case] = &[(
+        "Voice",
+        "Kick Decay point",
+        vec2(20.0, -20.0),
+        [true, true],
+        &["Kick Decay", "Kick Punch"],
+    )];
+    let value = |d: &Driver, name: &str| d.node(name).numeric_value().expect("a value");
+    let mut d = Driver::new();
+    for (track, cases) in [("Lead", lead), ("Kick", kick)] {
+        d.focus_track(track);
+        for (bank, point, by, exact, sliders) in cases {
+            turn(&mut d, bank);
+            d.idle(600.0);
+            let undoes = d.can_undo();
+            let from = d.centre(point);
+            let before: Vec<f64> = sliders.iter().map(|s| value(&d, s)).collect();
+            d.drag_by(point, *by);
+            d.frame(Vec::new());
+            let after: Vec<f64> = sliders.iter().map(|s| value(&d, s)).collect();
+            for (n, slider) in sliders.iter().enumerate() {
+                assert_ne!(before[n], after[n], "{bank}: {point} moves {slider}");
+            }
+            let gone = d.centre(point) - from;
+            for (axis, exact) in exact.iter().enumerate() {
+                let (gone, by) = (gone[axis], by[axis]);
+                assert!(
+                    !exact || (gone - by).abs() < 1.5,
+                    "{point}: {gone} for {by}"
+                );
+            }
+            d.key("KeyZ", Modifiers::COMMAND);
+            d.frame(Vec::new());
+            let back: Vec<f64> = sliders.iter().map(|s| value(&d, s)).collect();
+            assert_eq!(back, before, "{point}: one undo");
+            assert_eq!(d.can_undo(), undoes, "{point}: one step");
+        }
+    }
+}
+
+/// Two fingers move two points at once, a slider moves its point as the
+/// point moves it, and a held step takes the value as its lock.
+#[test]
+fn points_take_a_finger_each_and_lock_a_held_step() {
+    let mut d = Driver::new();
+    d.focus_track("Lead");
+    turn(&mut d, "Envelope");
+    let value = |d: &Driver, name: &str| d.node(name).numeric_value().expect("a value");
+    let (a, r) = (d.centre("Attack point"), d.centre("Release point"));
+    let (attack, release) = (value(&d, "Attack"), value(&d, "Release"));
+    d.fingers(&[(1, Phase::Down, a), (2, Phase::Down, r)]);
+    let by = vec2(20.0, 0.0);
+    d.fingers(&[(1, Phase::Move, a + by), (2, Phase::Move, r - by)]);
+    d.fingers(&[(1, Phase::Up, a + by), (2, Phase::Up, r - by)]);
     d.frame(Vec::new());
-    assert_eq!(d.bank(), "Perform");
-    let drawn = |d: &Driver| {
-        (d.nodes.iter().map(|(_, n)| n))
-            .any(|n| n.role() == Role::Image && d.name(n).as_deref() == Some("Filter"))
-    };
-    assert!(!drawn(&d));
-    let at = d.centre("Cutoff") + vec2(0.0, -30.0);
-    d.fingers(&[(1, Phase::Down, at)]);
+    assert!(value(&d, "Attack") > attack && value(&d, "Release") < release);
+
+    let stands = d.centre("Attack point");
+    d.drag_by("Attack", vec2(0.0, 40.0));
     d.frame(Vec::new());
-    assert!(drawn(&d));
-    d.fingers(&[(1, Phase::Up, at)]);
+    assert!(
+        d.centre("Attack point").x < stands.x,
+        "the slider moves its point"
+    );
+
+    let song = value(&d, "Release");
+    hold(&mut d);
+    turn(&mut d, "Envelope");
+    d.drag_by("Release point", vec2(20.0, 0.0));
     d.frame(Vec::new());
-    assert!(!drawn(&d));
+    let locks = |d: &Driver| d.step_at(0).map(|s| s.locks.len());
+    assert_eq!(locks(&d), Some(1), "{:?} {:?}", names(&d), d.step_at(0));
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(value(&d, "Release"), song, "only the step has it");
 }

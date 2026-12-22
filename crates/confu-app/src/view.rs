@@ -283,12 +283,26 @@ pub fn show(
                     let mixer = middle.views.area == Area::Mixer;
                     let asked = middle.views.mixer.asked(session);
                     let display = screen::display(chassis.glass());
+                    let hit = |seq| now - saver.hit(seq);
+                    let scene = crate::picture::Scene {
+                        session,
+                        engine: glass.engine.as_ref(),
+                        area: middle.views.area,
+                        held: middle.views.seq.held.filter(|_| !mixer),
+                        bank: middle.views.wheel.bank,
+                        touched: glass.touched,
+                        hit: &hit,
+                        meters: &middle.views.mixer.meters,
+                        calm: still,
+                        tokens,
+                    };
                     let foot = crate::card::Foot {
                         session,
                         engine: glass.engine.as_ref(),
                         notes: glass.notes,
                         on: glass.settings.status,
                         touched: (glass.touched).map(|t| t.target.says(session.project())),
+                        hint: crate::picture::hint(&scene),
                     };
                     if let Some(target) = asked {
                         screen::warn(ui, display, (target, session.project()), tokens);
@@ -297,19 +311,6 @@ pub fn show(
                         let actions = &mut asks.actions;
                         screen::show(ui, chassis.glass(), session, place, tokens, actions);
                         crate::card::lines(ui, display, &foot, tokens);
-                        let hit = |seq| now - saver.hit(seq);
-                        let scene = crate::picture::Scene {
-                            session,
-                            engine: glass.engine.as_ref(),
-                            area: middle.views.area,
-                            held: middle.views.seq.held.filter(|_| !mixer),
-                            bank: middle.views.wheel.bank,
-                            touched: glass.touched,
-                            hit: &hit,
-                            meters: &middle.views.mixer.meters,
-                            calm: still,
-                            tokens,
-                        };
                         let body = screen::body(chassis.glass());
                         crate::picture::show(ui, body, &scene, asks);
                     }

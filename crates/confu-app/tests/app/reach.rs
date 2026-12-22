@@ -112,11 +112,12 @@ fn veiled(window: Vec2, view: &str, zooms: usize) -> Vec<NodeId> {
 }
 
 /// Whether what shows both `before` and `after` is still where it was. A
-/// point on a curve goes with its value, so what was turned may move.
+/// point on a curve goes with its value, so what was turned may move, and
+/// a picture's points ride one another: the Q's stands by its band.
 fn still(before: &[Turns], after: &[Turns]) -> bool {
     let both = before.iter().filter_map(|b| {
         let a = after.iter().find(|a| a.id == b.id)?;
-        (a.travel == b.travel).then_some(())?;
+        (a.travel == b.travel && !b.name.ends_with(" point")).then_some(())?;
         Some((a.at.min - b.at.min).length() < 0.5)
     });
     let both: Vec<bool> = both.collect();

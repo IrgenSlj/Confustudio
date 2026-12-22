@@ -2,27 +2,24 @@
 //! about, as the first version showed it. The sequencer shows the pattern
 //! while stopped, and the track's sound and every track's hits while it
 //! plays; a held step shows its own values; the mixer shows the EQ over
-//! the spectrum, with the levels under it; a page of the instrument's
-//! sound shows the curve its knobs shape; and PROJECT says what plays.
+//! the spectrum, with the levels under it; a page of the sliders shows
+//! what they shape ([`sound`], [`mix`]), with a point for a finger on each
+//! part ([`hand`]); and PROJECT says what plays.
 //!
 //! The engine measures only the one module that shows, as a waveform or a
 //! spectrum, and only while it does.
 
 use confu_engine::status::{self, Status};
-use confu_sdk::ModuleDescriptor;
 use confu_session::Session;
-use confu_song::{BlockId, Chain, Project, Slot, Step, Track, TrackKind, descriptor, slot_of};
+use confu_song::{BlockId, Chain, Project, Slot, Step, Track, TrackKind, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Colours, Tokens};
 use egui::accesskit::Role;
 use egui::epaint::{Mesh, StrokeKind, Vertex, WHITE_UV};
-use egui::{
-    Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, pos2, vec2,
-};
-use std::sync::Arc;
+use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
 
-use crate::banks::{self, BankId, Page};
+use crate::banks::{self, Bank, BankId, Page};
 use crate::chains;
 use crate::control::{Control, Field, Held, Param};
 use crate::locks::Lock;
@@ -31,6 +28,12 @@ use crate::mode::Area;
 use crate::seq::{Focus, light};
 use crate::sliders::node;
 use crate::view::Asks;
+
+mod hand;
+mod mix;
+mod sound;
+
+use sound::View;
 
 /// The lines' type, their height, and the space between the parts.
 const TYPE: f32 = 13.0;
@@ -48,19 +51,19 @@ const BAR: f32 = 0.56;
 const LIGHT: f32 = 19.0;
 const LIGHT_GAP: f32 = 3.0;
 const HIT_MS: f64 = 115.0;
-/// Where the display's frequencies are ruled, and its ends.
+/// The ends of the display's frequencies, and the ones it names.
 const HZ: [f32; 2] = [20.0, 20_000.0];
-const RULED: [(f32, &str); 5] = [
-    (20.0, "20"),
+const NAMED: [(f32, &str); 4] = [
     (100.0, "100"),
-    (1_000.0, "1K"),
+    (600.0, "600"),
+    (4_000.0, "4K"),
     (10_000.0, "10K"),
-    (20_000.0, "20K"),
 ];
-/// The EQ curve's range up and down, the filter's, and the quietest band
-/// the spectrum shows, in decibels.
+/// The low, middle and high bands, end to end.
+const SPLIT: [f32; 4] = [HZ[0], 600.0, 4_000.0, HZ[1]];
+/// The EQ curve's range up and down, and the quietest band the spectrum
+/// shows, in decibels.
 const EQ_DB: f32 = 18.0;
-const FILTER_DB: [f32; 2] = [-48.0, 18.0];
 const QUIET: f32 = -72.0;
 /// Points a curve has.
 const POINTS: usize = 96;
@@ -94,35 +97,66 @@ pub struct Scene<'a> {
     pub tokens: &'a Tokens,
 }
 
-/// What a page of the instrument's sound shapes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shapes {
-    /// The filter, at rest and at its envelope's peak.
-    Filter,
-    /// The loudness of a note, held then let go.
-    Envelope,
-    /// The loudness of one drum voice.
-    Voice(i32),
+/// What the sliders beside the picture shape.
+enum Shows {
+    /// The instrument's sound, locked by the held step.
+    Sound(View, Option<Held>),
+    /// The channel's EQ.
+    Eq(usize),
+    /// Its pan and its sends, from this one on.
+    Sends(usize),
 }
 
-impl Shapes {
-    /// What `page` of `track` shapes, if its instrument can draw it.
-    fn of(project: &Project, track: &Track, page: Page) -> Option<Self> {
-        let module = project.topology().voice(track.target)?.instrument.module;
-        let shapes = match (page, &track.kind) {
-            (Page::Sound | Page::Amp, TrackKind::Drum { note }) if module == "confu.drums" => {
-                Self::Voice(*note as i32)
-            }
-            (Page::Filter, _) => Self::Filter,
-            (Page::Amp, _) => Self::Envelope,
-            _ => return None,
-        };
-        let draws = matches!(
-            module,
-            "confu.synth" | "confu.poly" | "confu.mono" | "confu.acid"
-        );
-        (draws || matches!(shapes, Self::Voice(_))).then_some(shapes)
+impl Scene<'_> {
+    fn playing(&self) -> bool {
+        self.engine.is_some_and(|s| s.flags & status::PLAYING != 0)
     }
+
+    /// What the sliders of `focus`'s track shape now, if a picture shows
+    /// it: the bank beside, or the page of a knob a finger turns. PERFORM
+    /// leaves the picture to a held step and to PROJECT.
+    fn shows(&self, focus: &Focus) -> Option<Shows> {
+        let (project, track) = (self.session.project(), focus.track);
+        if self.area == Area::Mixer {
+            return None;
+        }
+        let held = self.held.and_then(|at| Held::of(self.session, at));
+        let all = banks::of(project, track, false, held);
+        let bank: &Bank = all.get(banks::place(&all, self.bank))?;
+        let quiet = held.is_some() || self.area == Area::Project;
+        let turned = self
+            .touched
+            .and_then(|t| banks::page(project, track, &t.target));
+        let page = match turned {
+            // PERFORM has the filter's knobs in its own picture.
+            Some(Page::Filter) if bank.id.page == Page::Main && !quiet => Page::Main,
+            Some(page) if held.is_none() => page,
+            _ => bank.id.page,
+        };
+        if page == Page::Mix {
+            let channel = project.topology().voice(track.target)?.channel;
+            return Some(match bank.name {
+                Text::BankSends => {
+                    let from = all.iter().position(|b| b.name == Text::BankSends)?;
+                    Shows::Sends(banks::place(&all, self.bank) - from)
+                }
+                _ => Shows::Eq(channel),
+            });
+        }
+        if page == Page::Main && quiet {
+            return None;
+        }
+        View::of(project, track, page).map(|view| Shows::Sound(view, held))
+    }
+}
+
+/// What the picture's points do, in a line, if it has some.
+pub fn hint(scene: &Scene) -> Option<Text> {
+    Some(match scene.shows(&Focus::of(scene.session)?)? {
+        Shows::Sound(view, _) => view.hint(),
+        Shows::Eq(_) => Text::HintEq,
+        Shows::Sends(_) => Text::HintSends,
+    })
 }
 
 /// Draws the picture in `rect`, and asks the engine for what it shows.
@@ -140,10 +174,25 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     let ink = colour(light(focus.track, &scene.tokens.colours)[1]);
     let mut left = rect;
     if scene.area == Area::Mixer {
-        mixer(ui, left, scene, ink, asks);
+        mixer(ui, left, scene, asks);
         return;
     }
-    let playing = scene.engine.is_some_and(|s| s.flags & status::PLAYING != 0);
+    let playing = scene.playing();
+    match scene.shows(&focus) {
+        Some(Shows::Sound(view, held)) => {
+            sound::show(ui, rect, scene, (&focus, view, held), ink, asks);
+            return;
+        }
+        Some(Shows::Eq(at)) => {
+            mix::eq(ui, rect, scene, (at, focus.track, true), asks);
+            return;
+        }
+        Some(Shows::Sends(first)) => {
+            mix::sends(ui, rect, scene, (focus.track, first), asks);
+            return;
+        }
+        None => {}
+    }
     if let Some(held) = scene.held.and_then(|at| Held::of(scene.session, at)) {
         let at = scene.held.unwrap_or_default();
         step(ui, &mut left, scene, (&focus, held, at), ink);
@@ -161,10 +210,6 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         }
         return;
     }
-    // A knob a finger turns shows its curve, whatever the page.
-    let page = (scene.touched)
-        .and_then(|touched| banks::page(project, focus.track, &touched.target))
-        .unwrap_or(scene.bank.page);
     let facts = match scene.area {
         Area::Project => song(scene.session),
         _ => steps(&focus, scene.session),
@@ -176,9 +221,7 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         &facts,
         colour(scene.tokens.colours.led),
     );
-    if let Some(shapes) = Shapes::of(project, focus.track, page) {
-        preview(ui, left, (project, focus.track, shapes), ink);
-    } else if playing {
+    if playing {
         let (row, rows) = laid(left, project.tracks().len());
         let top = left.bottom() - rows as f32 * (LINE + LIGHT_GAP) + LIGHT_GAP;
         wave(ui, left.with_max_y(top - GAP), scene, &focus, ink, asks);
@@ -482,32 +525,22 @@ fn heard() -> impl Iterator<Item = f32> + Clone {
     (0..POINTS).map(|n| HZ[0] * (HZ[1] / HZ[0]).powf(n as f32 / (POINTS - 1) as f32))
 }
 
-/// Rules `plot` by frequency, the figures under it.
-fn axis(painter: &Painter, plot: Rect, ink: Color32, led: Color32) {
-    for (n, (hz, name)) in RULED.into_iter().enumerate() {
-        let x = across(plot, hz);
-        let to = match n {
-            0 => Align2::LEFT_TOP,
-            n if n + 1 == RULED.len() => Align2::RIGHT_TOP,
-            _ => {
-                let line = Stroke::new(1.0, ink.gamma_multiply(RULE));
-                painter.vline(x, plot.y_range(), line);
-                Align2::CENTER_TOP
-            }
-        };
-        painter.text(
-            pos2(x, plot.bottom() + 2.0),
-            to,
-            name,
-            mono(TYPE - 1.0),
-            led,
-        );
+/// Rules `plot` between the bands, its frequencies named under it.
+fn axis(painter: &Painter, plot: Rect, c: &Colours) {
+    let line = Stroke::new(1.0, colour(c.milk_100).gamma_multiply(RULE));
+    for hz in &SPLIT[1..3] {
+        painter.vline(across(plot, *hz), plot.y_range(), line);
+    }
+    for (hz, name) in NAMED {
+        let at = pos2(across(plot, hz), plot.bottom() + 2.0);
+        let font = mono(TYPE - 1.0);
+        painter.text(at, Align2::CENTER_TOP, name, font, colour(c.grey_400));
     }
 }
 
 /// The mixer: the selected strip's spectrum, a channel's EQ over it, and
 /// how loud the strip and the master are.
-fn mixer(ui: &mut Ui, rect: Rect, scene: &Scene, ink: Color32, asks: &mut Asks) {
+fn mixer(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     let project = scene.session.project();
     let topology = project.topology();
     let c = &scene.tokens.colours;
@@ -531,51 +564,24 @@ fn mixer(ui: &mut Ui, rect: Rect, scene: &Scene, ink: Color32, asks: &mut Asks) 
             (track.and_then(|t| ends(project, t)), source)
         }
     };
-    let ink = if channel.is_some() { ink } else { led };
     let sends = channel.map_or_else(Vec::new, |at| sends(project, at));
     let rows = if sends.is_empty() { 2.0 } else { 3.0 };
     let plot = rect.with_max_y(rect.bottom() - rows * LINE - LINE - GAP);
-    let label = if channel.is_some() {
-        Text::SpectrumEq
+    let track = Focus::of(scene.session).map(|f| f.track);
+    if let Some((at, track)) = channel.zip(track) {
+        mix::eq(
+            ui,
+            plot.with_max_y(plot.bottom() + LINE),
+            scene,
+            (at, track, false),
+            asks,
+        );
     } else {
-        Text::Spectrum
-    };
-    let group = node(ui, plot, "spectrum", (Role::Image, label.name()));
-    let painter = group.painter();
-    axis(
-        &painter.with_clip_rect(rect),
-        plot,
-        ink,
-        led.gamma_multiply(FACT),
-    );
-    let sight = block.and_then(|block| {
-        asks.look = Some((block, true));
-        sight(scene, block)
-    });
-    if let Some(sight) = sight {
-        let wide = plot.width() / sight.picture.db().count().max(1) as f32;
-        let mut mesh = Mesh::default();
-        for (n, db) in sight.picture.db().enumerate().filter(|(_, db)| *db > QUIET) {
-            let up = (1.0 - db / QUIET).min(1.0) * plot.height();
-            let left = plot.left() + (n as f32 + 0.15) * wide;
-            let bar = Rect::from_min_max(
-                pos2(left, plot.bottom() - up),
-                pos2(left + 0.7 * wide, plot.bottom()),
-            );
-            mesh.add_colored_rect(bar, ink.gamma_multiply(0.3));
-        }
-        painter.add(mesh);
+        let group = node(ui, plot, "spectrum", (Role::Image, Text::Spectrum.name()));
+        axis(&group.painter().with_clip_rect(rect), plot, c);
+        spectrum(&group, plot, scene, block, (bands(c), 1.0), asks);
     }
-    if let Some(at) = channel {
-        let eq = crate::mixer::eq(project, at);
-        let curve = heard()
-            .zip(eq.response_curve(heard(), RATE))
-            .map(|(hz, db)| {
-                let up = (db / EQ_DB).clamp(-1.0, 1.0) * plot.height() / 2.0;
-                pos2(across(plot, hz), plot.center().y - up)
-            });
-        painter.line(curve.collect(), Stroke::new(2.0, ink));
-    }
+    let sight = block.and_then(|block| sight(scene, block));
 
     asks.loudness = true;
     let mut left = rect.with_min_y(plot.bottom() + LINE + GAP);
@@ -655,106 +661,16 @@ fn minus(figure: String) -> String {
     figure.replace('-', "−")
 }
 
-/// A drawn curve, from 0 at the foot to 1 at the top, with the one it
-/// moves to, and what its width spans.
-struct Curves {
-    of: (BlockId, Shapes, Vec<f32>),
-    main: Vec<f32>,
-    ghost: Vec<f32>,
-    seconds: f32,
-}
-
-/// The curve the page's knobs shape, by the instrument's own sound: worked
-/// out again only when one of its values changes.
-fn preview(
-    ui: &mut Ui,
-    rect: Rect,
-    (project, track, shapes): (&Project, &Track, Shapes),
-    ink: Color32,
-) {
-    let module = project
-        .topology()
-        .voice(track.target)
-        .map(|v| v.instrument.module);
-    let Some(descriptor) = module.and_then(descriptor) else {
-        return;
-    };
-    let values = |block| -> Option<Vec<f32>> {
-        (descriptor.params.iter())
-            .map(|p| Param::of(project, block, p.id).map(|p| p.value(project) as f32))
-            .collect()
-    };
-    let Some(values) = values(track.target) else {
-        return;
-    };
-    let id = egui::Id::unique("sound preview");
-    let of = (track.target, shapes, values);
-    let kept = ui.data(|d| d.get_temp::<Arc<Curves>>(id));
-    let curves = kept.filter(|c| c.of == of).unwrap_or_else(|| {
-        let curves = Arc::new(curves(descriptor, of));
-        ui.data_mut(|d| d.insert_temp(id, curves.clone()));
-        curves
-    });
-    let (name, plot) = (
-        match shapes {
-            Shapes::Filter => Text::FilterPreview.name().to_owned(),
-            Shapes::Envelope => Text::EnvelopePreview.with(span(curves.seconds)),
-            Shapes::Voice(_) => Text::VoicePreview.with(span(curves.seconds)),
-        },
-        rect.with_min_y(rect.top() + LINE + 2.0)
-            .with_max_y(rect.bottom() - if shapes == Shapes::Filter { LINE } else { 0.0 }),
-    );
-    let group = node(ui, rect, "preview", (Role::Image, &name));
-    let painter = group.painter();
-    painter.text(
-        rect.left_top(),
-        Align2::LEFT_TOP,
-        name.to_uppercase(),
-        mono(TYPE),
-        ink.gamma_multiply(FACT),
-    );
-    if shapes == Shapes::Filter {
-        axis(painter, plot, ink, ink.gamma_multiply(FACT));
-    } else {
-        for quarter in 1..4 {
-            let x = plot.left() + plot.width() * quarter as f32 / 4.0;
-            let line = Stroke::new(1.0, ink.gamma_multiply(RULE));
-            painter.vline(x, plot.y_range(), line);
-        }
-    }
-    let points = |curve: &[f32]| -> Vec<Pos2> {
-        (curve.iter().enumerate())
-            .map(|(n, up)| {
-                let x = plot.left() + plot.width() * n as f32 / (POINTS - 1) as f32;
-                pos2(x, plot.bottom() - up * plot.height())
-            })
-            .collect()
-    };
-    let main = points(&curves.main);
-    painter.add(under(&main, plot.bottom(), ink.gamma_multiply(0.18)));
-    painter.line(main, Stroke::new(2.0, ink));
-    let ghost = Stroke::new(1.5, ink.gamma_multiply(0.6));
-    painter.extend(Shape::dashed_line(&points(&curves.ghost), ghost, 4.0, 4.0));
-}
-
-/// A time in words.
-fn span(seconds: f32) -> String {
-    if seconds < 1.0 {
-        format!("{:.0} ms", seconds * 1000.0)
-    } else {
-        format!("{seconds:.1} s")
-    }
-}
-
-/// The area from a curve down to `base`.
-fn under(curve: &[Pos2], base: f32, ink: Color32) -> Mesh {
+/// The area from a curve down to `base`, or up to it, from the first ink
+/// at the curve to the second there.
+fn under(curve: &[Pos2], base: f32, inks: [Color32; 2]) -> Mesh {
     let mut mesh = Mesh::default();
     for (n, p) in (0u32..).zip(curve) {
-        for y in [p.y, base] {
+        for (y, color) in [p.y, base].into_iter().zip(inks) {
             mesh.vertices.push(Vertex {
                 pos: pos2(p.x, y),
                 uv: WHITE_UV,
-                color: ink,
+                color,
             });
         }
         if n > 0 {
@@ -765,51 +681,58 @@ fn under(curve: &[Pos2], base: f32, ink: Color32) -> Mesh {
     mesh
 }
 
-/// Works the curves out by the instrument's own sound.
-fn curves(module: &ModuleDescriptor, of: (BlockId, Shapes, Vec<f32>)) -> Curves {
-    use confu_modules::{acid, drums, mono, poly, synth};
-    let (_, shapes, values) = &of;
-    let (mut main, mut ghost, mut seconds) = (vec![0.0; POINTS], Vec::new(), 0.0);
-    match *shapes {
-        Shapes::Filter => {
-            let response = match module.id {
-                "confu.poly" => poly::filter_response_db,
-                "confu.mono" => mono::filter_response_db,
-                "confu.acid" => acid::filter_response_db,
-                _ => synth::filter_response_db,
-            };
-            let [low, high] = FILTER_DB;
-            let drawn = |env| {
-                let up = |hz| (response(values, env, hz, RATE) - low) / (high - low);
-                heard().map(|hz| up(hz).clamp(0.0, 1.0)).collect()
-            };
-            (main, ghost) = (drawn(0.0), drawn(1.0));
-        }
-        Shapes::Envelope => {
-            let ms = |id| module.param_index(id).map_or(0.0, |at| values[at]);
-            let hold = (ms("attack") + ms("decay")).clamp(100.0, 4_000.0) * 1.3;
-            seconds = (hold + ms("release").clamp(50.0, 4_000.0)) / 1000.0;
-            let curve = match module.id {
-                "confu.poly" => poly::amp_curve,
-                "confu.mono" => mono::amp_curve,
-                "confu.acid" => acid::amp_curve,
-                _ => synth::amp_curve,
-            };
-            curve(values, hold, seconds, &mut main);
-        }
-        Shapes::Voice(note) => {
-            seconds = drums::voice_seconds(values, note);
-            drums::voice_curve(values, note, seconds, &mut main);
+/// `rect` filled from the first ink at its left to the second at its
+/// right.
+fn ramp(rect: Rect, inks: [Color32; 2]) -> Mesh {
+    let mut mesh = Mesh::default();
+    for (x, color) in [rect.left(), rect.right()].into_iter().zip(inks) {
+        for y in [rect.top(), rect.bottom()] {
+            mesh.vertices.push(Vertex {
+                pos: pos2(x, y),
+                uv: WHITE_UV,
+                color,
+            });
         }
     }
-    if *shapes != Shapes::Filter {
-        let most = main.iter().fold(1.0_f32, |m, x| m.max(*x));
-        main.iter_mut().for_each(|x| *x /= most);
-    }
-    Curves {
-        of,
-        main,
-        ghost,
-        seconds,
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    mesh
+}
+
+/// The colours of the low, middle and high bands.
+fn bands(c: &Colours) -> [Color32; 3] {
+    [c.band_low, c.band_mid, c.band_high].map(colour)
+}
+
+/// What the engine heard of `block`, a bar a band across `plot` in the
+/// colour of its third, `solid` opaque.
+fn spectrum(
+    ui: &Ui,
+    plot: Rect,
+    scene: &Scene,
+    block: Option<BlockId>,
+    (inks, solid): ([Color32; 3], f32),
+    asks: &mut Asks,
+) {
+    let Some(block) = block else {
+        return;
+    };
+    asks.look = Some((block, true));
+    let Some(sight) = sight(scene, block) else {
+        return;
+    };
+    let wide = plot.width() / sight.picture.db().count().max(1) as f32;
+    for (n, db) in sight.picture.db().enumerate().filter(|(_, db)| *db > QUIET) {
+        let up = (1.0 - db / QUIET).min(1.0) * plot.height();
+        let left = plot.left() + (n as f32 + 0.05) * wide;
+        let bar = Rect::from_min_max(
+            pos2(left, plot.bottom() - up),
+            pos2(left + 0.9 * wide, plot.bottom()),
+        );
+        let third = usize::from(left >= across(plot, SPLIT[1]))
+            + usize::from(left >= across(plot, SPLIT[2]));
+        let ends = [bar.left_top(), bar.right_top()];
+        let ink = [solid, 0.6 * solid].map(|a| inks[third].gamma_multiply(a));
+        ui.painter().add(under(&ends, bar.bottom(), ink));
     }
 }

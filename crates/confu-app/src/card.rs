@@ -84,6 +84,8 @@ pub struct Foot<'a> {
     pub on: bool,
     /// What a finger turns, and its value.
     pub touched: Option<String>,
+    /// What the picture's points do.
+    pub hint: Option<Text>,
 }
 
 impl Foot<'_> {
@@ -128,6 +130,9 @@ pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens) {
     if let Some(words) = &foot.touched {
         let rect = line(upper, words, colour(c.screen_ink));
         hear(rect, "touched", words, None);
+    } else if let Some(hint) = foot.hint {
+        let rect = line(upper, hint.name(), colour(c.grey_400));
+        hear(rect, "hint", hint.name(), None);
     }
     let plays = foot.engine.and_then(|engine| playing(foot.session, engine));
     let grey = colour(c.grey_400).gamma_multiply(DIM);

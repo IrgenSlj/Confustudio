@@ -469,7 +469,7 @@ fn step(project: &Project, track: &Track, held: Held) -> Vec<Slider> {
 
 /// The track's mixer channel: its EQ gains and level with the EQ's shape,
 /// then its sends, and its pan.
-fn mix(project: &Project, track: &Track) -> (Vec<Slider>, Vec<Slider>, Option<Slider>) {
+pub(crate) fn mix(project: &Project, track: &Track) -> (Vec<Slider>, Vec<Slider>, Option<Slider>) {
     use Text::*;
     let topology = project.topology();
     let Some(channel) = topology.voice(track.target).map(|v| v.channel) else {

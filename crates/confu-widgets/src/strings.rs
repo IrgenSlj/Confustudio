@@ -78,6 +78,18 @@ strings! {
     FilterPreview: "Filter";
     EnvelopePreview: "Envelope {}";
     VoicePreview: "Voice {}";
+    WavePreview: "Wave {}";
+    SendsPreview: "Pan and sends";
+    PointOf: "{} point";
+    SecondOsc: "OSC 2 {}";
+    PreviousWave: "Previous wave";
+    NextWave: "Next wave";
+    HintFilter: "Drag the point: sideways CUT, up RES · bar end ENV";
+    HintEnvelope: "Drag a point to shape the note · double tap resets it";
+    HintVoice: "Drag the point: sideways DECAY, up the tone";
+    HintSource: "Tap ‹ › for the wave · drag its edges: PW, DETUNE";
+    HintEq: "Drag a band: Hz sideways, gain up · bracket end Q";
+    HintSends: "Drag the dot to pan · drag a lane's end to send";
     Playback: "Playback";
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";

@@ -327,6 +327,29 @@ and returns to 0 dB, switches sends off, centres EQ, filter and pan, and
 puts pedals at their transparent defaults. It asks once, and it is one
 undo away.
 
+## The screen's pictures
+
+The picture beside the screen's sliders shows what they shape. Drag its
+points and the sliders move; move a slider and its point follows. The
+track's little player walks to the point in your hand.
+
+<!-- more -->
+
+- **Perform** and **Filter**: the white point goes sideways for the cutoff
+  and up for the resonance. The end of the bar above is how far the
+  envelope opens the filter, which the dashed line shows.
+- **Source**: tap the arrows for another wave, and drag its edge for the
+  pulse width or the faint wave's for the second oscillator's detune.
+- **Envelope**: a point each for attack, decay, sustain and release.
+- **Voice**: a drum's point goes sideways for its decay and up for its
+  punch, snap or tone.
+- **EQ**: three points, sideways for the frequency and up for the gain,
+  and the end of the bracket for the width of the middle band.
+- **Sends**: the dot on the line pans, and each lane ends at its level.
+- Several fingers move several points at once. Undo takes back a whole
+  drag, and a double tap puts a point back.
+- With a step held, the points of the sound's pages change that step alone.
+
 ## Saving and sharing
 
 ### Saving

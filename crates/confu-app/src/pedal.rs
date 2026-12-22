@@ -22,7 +22,7 @@ mod key;
 mod lamps;
 mod loudness;
 pub mod missing;
-mod screen;
+pub(crate) mod screen;
 
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
