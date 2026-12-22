@@ -28,7 +28,7 @@ use confu_dsp::{
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Taps, Unit,
 };
 
 /// Channels.
@@ -38,6 +38,9 @@ pub const CHANNELS: usize = 16;
 /// eq_high_freq, bus, filter, send_c … send_h (v10 appended them, so the
 /// first fifteen keep their places).
 pub const PER_CHANNEL: usize = 21;
+/// Where a channel's tap before the fader follows its tap after it, among
+/// the mixer's own channels ([`confu_sdk::Module::taps`]).
+pub const PRE: usize = CHANNELS;
 /// Post-fader sends per channel and group, one per return channel.
 pub const SENDS: usize = 8;
 /// Send letters, in send order.
@@ -806,6 +809,8 @@ pub struct Mixer {
     meters: [[f32; 3]; CHANNELS],
     /// The meters measure before the faders.
     prefader: bool,
+    /// Who listens to the channels: `ch` after the fader, `PRE + ch` before.
+    taps: Option<Box<Taps>>,
 }
 
 impl Default for Mixer {
@@ -860,6 +865,7 @@ impl Mixer {
             origin: 0,
             meters: [[0.0; 3]; CHANNELS],
             prefader: false,
+            taps: None,
         };
         m.prepare(&PrepareContext {
             sample_rate: 48_000.0,

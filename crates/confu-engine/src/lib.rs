@@ -35,6 +35,7 @@ mod receive;
 pub mod repeat;
 mod stage;
 pub mod status;
+mod tap;
 mod transport;
 mod watch;
 
@@ -62,6 +63,7 @@ pub use confu_json as json;
 pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
 pub use receive::{MIDI_HELD, MIDI_INPUTS, Route};
 pub use stage::{Graph, Refused, Stager, Staging};
+pub use tap::Tapped;
 
 /// Default largest block, matching the Web Audio render quantum.
 pub const DEFAULT_MAX_BLOCK: usize = 128;
@@ -201,6 +203,10 @@ pub struct Engine {
     prefader: bool,
     /// The module the interface watches, once a host made room for it.
     watch: Option<Box<watch::Watch>>,
+    /// The places a host listens to ([`Engine::tap`]).
+    listeners: Option<Box<tap::Listeners>>,
+    /// Per slot: how late its output is against the sequencers' clock.
+    arrival: Vec<usize>,
     /// The notes note repeat played, newest last (see [`Engine::repeat_hits`]).
     repeat_log: Box<[RepeatHit; REPEAT_LOG]>,
     /// Hits ever logged; the newest is at `(repeat_logged - 1) % REPEAT_LOG`.
@@ -278,6 +284,8 @@ impl Engine {
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
             prefader: false,
             watch: None,
+            listeners: None,
+            arrival: Vec::new(),
             repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
             repeat_logged: 0,
             midi: midi::MidiQueue::new(),

@@ -3,6 +3,7 @@
 
 use confu_engine::{Engine, Patch};
 use confu_render::render_engine;
+use confu_sdk::TapPoint;
 
 use crate::support::heap_calls_in;
 
@@ -448,6 +449,80 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
     e.load(&patch);
     assert_eq!(e.watching(), None, "a fresh song starts unwatched");
     assert!(e.bands().is_none());
+}
+
+/// A tap changes nothing it hears, takes no memory while it plays, moves
+/// with its module and ends with its song.
+#[test]
+fn taps_follow_their_modules_through_a_live_edit() {
+    let patch = Patch::from_json(BEAT, &confu_modules::MODULES).unwrap();
+    let mixer = (patch.modules.iter()).find(|m| m.descriptor.id == "confu.mixer");
+    let mixer = mixer.expect("a mixer").slot;
+    let point = |slot, channel| TapPoint { slot, channel };
+    let mut e = beat(128);
+    assert!(e.tapped(0).is_none());
+    let points = [
+        point(mixer, Some(0)),
+        point(mixer, None),
+        point(mixer, Some(999)),
+        point(200, None),
+    ];
+    e.tap(&points, 9_600);
+    let heard = render_sliced(&mut e, 4_800, 128);
+    let mut plain = beat(128);
+    assert_eq!(heard, render_sliced(&mut plain, 4_800, 128));
+    let peak = |e: &Engine, i: usize| {
+        let tap = e.tapped(i).expect("a tap");
+        let peak = tap.left.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+        (tap.left.len(), peak)
+    };
+    for (i, sounds) in [true, true, false, false].into_iter().enumerate() {
+        let (frames, peak) = peak(&e, i);
+        assert_eq!((frames, peak > 0.01), (4_800, sounds), "tap {i}");
+    }
+
+    let before = [0, 1].map(|i| e.tapped(i).unwrap().left.to_vec());
+    e.load(&relabelled(&patch, 3));
+    let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
+    assert_eq!(heap_calls_in(|| e.process(&mut l, &mut r)), 0);
+    for (i, before) in before.iter().enumerate() {
+        let tap = e.tapped(i).unwrap().left;
+        assert_eq!(tap.len(), 9_600, "no more than it has room for");
+        assert_eq!(tap[..4_800], before[..], "what it heard stays");
+        assert!(tap[4_800..].iter().any(|x| x.abs() > 0.01), "it follows");
+    }
+    assert_eq!(heap_calls_in(|| e.clear_taps()), 0);
+    assert_eq!(e.tapped(0).unwrap().left.len(), 0);
+    e.load(&patch);
+    render_sliced(&mut e, 4_800, 128);
+    assert_eq!(peak(&e, 0), (4_800, 0.0), "a new song is not tapped");
+}
+
+/// A change inside a block splits it in pieces; a channel's tap is whole
+/// all the same, for any block size.
+#[test]
+fn a_tap_is_whole_when_a_change_splits_the_block() {
+    let patch = Patch::from_json(BEAT, &confu_modules::MODULES).unwrap();
+    let mixer = (patch.modules.iter()).find(|m| m.descriptor.id == "confu.mixer");
+    let mixer = mixer.expect("a mixer");
+    let gain = mixer.descriptor.param_index("ch1_gain").expect("a fader");
+    let heard = |block: usize| {
+        let mut e = beat(128);
+        let channel = Some(0);
+        let slot = mixer.slot;
+        e.tap(&[TapPoint { slot, channel }], 9_600);
+        e.play();
+        for tick in [3.3, 7.7, 21.1, 50.9] {
+            assert!(e.schedule(slot, gain, -(tick as f32) / 4.0, tick));
+        }
+        render_sliced(&mut e, 9_600, block);
+        e.tapped(0).unwrap().left.to_vec()
+    };
+    let whole = heard(1);
+    assert!(whole.iter().any(|x| x.abs() > 0.01), "it sounds");
+    for block in [7, 128, 300] {
+        assert!(heard(block) == whole, "blocks of {block}");
+    }
 }
 
 #[test]

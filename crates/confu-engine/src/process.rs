@@ -280,6 +280,10 @@ impl Engine {
             // Read the sorted events in order. Each piece runs with the
             // params in force from its first sample.
             let mut start = 0;
+            let listening = self.listeners.is_some();
+            if listening && let Some(Some(taps)) = module.taps() {
+                taps.begin(n);
+            }
             loop {
                 while let Some(e) = param_events.next_if(|e| e.offset as usize == start) {
                     match e.kind {
@@ -408,6 +412,9 @@ impl Engine {
                         }
                     }
                 }
+                if listening && let Some(Some(taps)) = module.taps() {
+                    taps.advance(end - start);
+                }
                 events_out.shift_marked(start as u32);
                 if end >= n {
                     break;
@@ -447,6 +454,9 @@ impl Engine {
                         outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
                     }
                 }
+                if listening && let Some(Some(taps)) = module.taps() {
+                    taps.begin(n);
+                }
                 (level, _, quiet_outputs) = guard::scan(outputs, n);
                 self.trips = self.trips.wrapping_add(1);
             } else if run || sleep {
@@ -464,6 +474,10 @@ impl Engine {
             if let Some(watch) = &mut self.watch {
                 watch.hear(i, outputs, n);
             }
+            if let Some(listeners) = &mut self.listeners {
+                let taps = module.taps().and_then(|t| t.as_deref());
+                listeners.hear(i, outputs, taps, n);
+            }
             // A piece's events are a subset of `events_in`, and their queue
             // is as large, so only these can overflow.
             self.dropped_events += u64::from(
@@ -476,6 +490,9 @@ impl Engine {
         // Each module's messages are in order; merge the block's by frame,
         // keeping slot order at equal frames.
         self.midi.sort_from(midi_start);
+        if let Some(listeners) = &mut self.listeners {
+            listeners.advance(n);
+        }
         self.frame += n as u64;
     }
 }

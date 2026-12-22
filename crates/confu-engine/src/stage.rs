@@ -57,8 +57,10 @@ pub struct Graph {
     output: Option<PatchOutput>,
     cue: Option<PatchOutput>,
     record: Option<PatchOutput>,
-    /// How late the program output is against the sequencers' clock.
+    /// How late the program output is against the sequencers' clock, and
+    /// each slot's.
     latency: usize,
+    arrival: Vec<usize>,
     /// A cycle runs through a latent module (see `latency::compensate`).
     ambiguous: bool,
     tempo: f64,
@@ -217,6 +219,7 @@ impl Engine {
         }
         self.output = graph.output;
         core::mem::swap(&mut self.latency, &mut graph.latency);
+        core::mem::swap(&mut self.arrival, &mut graph.arrival);
         core::mem::swap(&mut self.latency_ambiguous, &mut graph.ambiguous);
         self.metronome.late = self.latency as u64;
         self.cue = graph.cue;
@@ -250,9 +253,15 @@ impl Engine {
             }
         }
         core::mem::swap(self.receive.routes(), &mut graph.routes);
+        let moved = |slot: usize| {
+            let to = graph.new_for_old.get(slot).copied().flatten();
+            to.filter(|_| graph.live)
+        };
         if let Some(watch) = &mut self.watch {
-            let moved = |slot| graph.new_for_old.get(slot).copied().flatten();
-            watch.follow(|slot| if graph.live { moved(slot) } else { None });
+            watch.follow(moved);
+        }
+        if let Some(listeners) = &mut self.listeners {
+            listeners.follow(moved);
         }
         if graph.live {
             self.live.remap(&graph.new_for_old);
@@ -329,6 +338,7 @@ impl Stager {
             .output
             .and_then(|o| arrival.get(o.slot).copied())
             .unwrap_or(0);
+        graph.arrival = arrival;
         graph.ambiguous = ambiguous;
         self.latency = latency;
         staging.graph
@@ -414,6 +424,7 @@ impl Stager {
                 order,
                 output: patch.output,
                 latency: 0,
+                arrival: Vec::new(),
                 ambiguous: false,
                 cue: patch.cue,
                 record: patch.record,

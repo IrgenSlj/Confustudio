@@ -7,11 +7,14 @@
 use confu_dsp::smooth::Smoother;
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Taps, Unit,
 };
 
 use crate::mixer::{Measure, SENDS};
 
+/// The sum before the master's gain, after the returns A–H among the
+/// module's own channels ([`Module::taps`]).
+pub const SUM: usize = SENDS;
 /// Frames per inner chunk.
 const CHUNK: usize = 64;
 
@@ -182,6 +185,8 @@ pub struct Master {
     meters: [[f32; 3]; SENDS],
     /// The meters measure before the returns' levels.
     prefader: bool,
+    /// Who listens to the returns at their levels, and to the [`SUM`].
+    taps: Option<Box<Taps>>,
 }
 
 impl Default for Master {
@@ -197,11 +202,16 @@ impl Master {
             smoothers: PARAMS.map(|p| Smoother::new(p.smoothing, p.default, 48_000.0)),
             meters: [[0.0; 3]; SENDS],
             prefader: false,
+            taps: None,
         }
     }
 }
 
 impl Module for Master {
+    fn taps(&mut self) -> Option<&mut Option<Box<Taps>>> {
+        Some(&mut self.taps)
+    }
+
     fn descriptor(&self) -> &'static ModuleDescriptor {
         &DESCRIPTOR
     }
@@ -232,6 +242,7 @@ impl Module for Master {
         let mut start = 0;
         while start < ctx.frames {
             let end = (start + CHUNK).min(ctx.frames);
+            let mut taps = self.taps.as_deref_mut();
             out_l[start..end].copy_from_slice(&inp[0][start..end]);
             out_r[start..end].copy_from_slice(&inp[1][start..end]);
             for (k, s) in returns.iter_mut().enumerate() {
@@ -242,18 +253,26 @@ impl Module for Master {
                     continue;
                 }
                 let meter = &mut meters[k];
+                let [mut tap] = taps.as_mut().map_or([None], |t| t.write([k]));
                 for i in start..end {
                     let level = s.tick();
                     let (x, y) = (inp[port][i], inp[port + 1][i]);
                     let (l, r) = (level * x, level * y);
                     out_l[i] += l;
                     out_r[i] += r;
+                    if let Some([tl, tr]) = &mut tap {
+                        (tl[i], tr[i]) = (l, r);
+                    }
                     if self.prefader {
                         meter.measure(x, y);
                     } else {
                         meter.measure(l, r);
                     }
                 }
+            }
+            if let [Some([l, r])] = taps.map_or([None], |t| t.write([SUM])) {
+                l[start..end].copy_from_slice(&out_l[start..end]);
+                r[start..end].copy_from_slice(&out_r[start..end]);
             }
             for i in start..end {
                 let g = confu_sdk::fader_gain(gain[0].tick());

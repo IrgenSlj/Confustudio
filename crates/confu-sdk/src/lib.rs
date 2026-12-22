@@ -15,7 +15,7 @@ extern crate std;
 
 extern crate alloc;
 
-use alloc::sync::Arc;
+use alloc::{boxed::Box, sync::Arc};
 use confu_assets::{Key, Sample};
 
 mod descriptor;
@@ -56,9 +56,11 @@ impl PrepareContext {
 }
 
 mod events;
+mod taps;
 mod transport;
 
 pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
+pub use taps::{TapPoint, Taps};
 pub use transport::{PPQ, Transport};
 
 /// Everything a module sees during one `process` call.
@@ -199,6 +201,14 @@ pub trait Module: Send {
     /// each `process`; must not allocate.
     fn channel_meter(&self, channel: usize) -> Option<[f32; 3]> {
         let _ = channel;
+        None
+    }
+
+    /// Where a module keeps the room to hand out its own channels' sound
+    /// ([`Taps`]), for places no port carries: `process` writes every
+    /// channel it finds there. `None` for a module without such channels.
+    /// Called before and after each `process`; must not allocate.
+    fn taps(&mut self) -> Option<&mut Option<Box<Taps>>> {
         None
     }
 

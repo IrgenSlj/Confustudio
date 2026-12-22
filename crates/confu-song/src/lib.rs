@@ -34,6 +34,7 @@ mod project;
 pub mod registry;
 mod request;
 mod sync;
+mod tap;
 mod topology;
 mod write;
 
@@ -56,6 +57,7 @@ pub use project::{
     VERSION, check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use sync::{EngineOp, EngineState, carried_changes, changes, diff};
+pub use tap::Tap;
 pub use topology::{
     Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MAX_RETURNS, MISSING, Return,
     Topology, Voice,

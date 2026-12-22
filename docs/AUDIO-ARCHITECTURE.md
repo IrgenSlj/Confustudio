@@ -133,12 +133,20 @@ is parsed, never in `process`. Shipped ids and param order never change.
 - Check that the registry, factory and features agree. Test versions and
   the order of shipped params. Compare the listing under G1.
 
-**B4 One strip chain with named taps.** source → inserts → strip (gain,
-pan, EQ, filter, mute, solo) → sends A–H (each pre or post) → group →
-master inserts → master strip → limiter → ports. Taps: `ch{n}.pre`,
-`ch{n}.post`, `group{x}.post`, `return{x}.post`, `premaster`, `master`.
-Meters, stems and cue read taps.
-- Check: post taps sum and null against `premaster` below −120 dBFS.
+**B4 One strip chain with named taps.** source → inserts → strip (EQ,
+filter, gain, pan, mute, solo) → sends A–H, after the fader → group → the
+sum with the returns → master gain → master inserts → limiter → ports. A
+choice per send to leave before the fader is still to build.
+- `confu_song::Tap` names the places: a channel before its fader or as it
+  joins, a group, a return, the premaster (the sum before the master gain)
+  and the master. Each resolves to a module's outputs or to one of its own
+  channels, which `Module::taps` hands out. Meters measure the same places.
+- `Engine::tap` copies the chosen places into room it takes beforehand and
+  says how late each runs; they follow their modules through a live edit.
+  An engine nobody taps does nothing for them.
+- Check: channels, groups and returns, lined up, sum and null against the
+  premaster below −120 dBFS, with look-ahead pedals on a channel and a
+  group; each tap answers to its own control and to none after it.
 
 **B5 Delay compensation.** Modules report `latency_frames`; latency changes
 only on rebuild. The compiler balances every summing input, sends and

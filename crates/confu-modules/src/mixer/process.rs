@@ -110,6 +110,10 @@ impl Module for Mixer {
                 strip.switching = None;
                 continue;
             }
+            let [mut pre, mut post] = match &mut self.taps {
+                Some(taps) => taps.write([PRE + ch, ch]),
+                None => [None, None],
+            };
             let mono = connected & (3 << stereo) == 0;
             let mut start = 0;
             while start < n {
@@ -153,6 +157,9 @@ impl Module for Mixer {
                         if prefader {
                             meter.measure(x, x);
                         }
+                        if let Some([l, r]) = &mut pre {
+                            (l[i], r[i]) = (x, x);
+                        }
                         let [gl, gr, ..] = strip.gains.each_mut().map(OnePole::tick);
                         if switching.is_some() {
                             x *= fade(i);
@@ -162,6 +169,9 @@ impl Module for Mixer {
                         dr[i] += r;
                         if !prefader {
                             meter.measure(l, r);
+                        }
+                        if let Some([tl, tr]) = &mut post {
+                            (tl[i], tr[i]) = (l, r);
                         }
                         *s = x;
                     }
@@ -176,6 +186,9 @@ impl Module for Mixer {
                         }
                         if prefader {
                             meter.measure(left, right);
+                        }
+                        if let Some([l, r]) = &mut pre {
+                            (l[i], r[i]) = (left, right);
                         }
                         let [ml, mr, sl, sr, fl, fr] = strip.gains.each_mut().map(OnePole::tick);
                         let (gl, gr) = if folded {
@@ -201,6 +214,9 @@ impl Module for Mixer {
                         dr[i] += r;
                         if !prefader {
                             meter.measure(l, r);
+                        }
+                        if let Some([tl, tr]) = &mut post {
+                            (tl[i], tr[i]) = (l, r);
                         }
                         *s = (left + right) * 0.5;
                     }
@@ -231,6 +247,10 @@ impl Module for Mixer {
             }
             meter[2] *= inv_n;
         }
+    }
+
+    fn taps(&mut self) -> Option<&mut Option<Box<Taps>>> {
+        Some(&mut self.taps)
     }
 
     fn meter_before_fader(&mut self, on: bool) {
