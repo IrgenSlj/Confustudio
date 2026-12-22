@@ -31,8 +31,6 @@ a test setup and end in something to play at `/next`.
 
 The batches to the switch:
 
-5. **Scales and chords:** the song's key and scale in the roll and on the
-   pads, then the chord key.
 6. **Movement and scenes:** the stick's effects on a group or the master,
    the lane and LFO, then the scenes. A pattern holds notes, a step lock
    changes one step, a lane or LFO moves a knob during a pattern, a scene is

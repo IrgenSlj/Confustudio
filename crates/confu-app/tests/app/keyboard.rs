@@ -124,6 +124,69 @@ fn a_key_plays_while_held_and_chords_play_three() {
     assert_eq!(d.sent().len(), 3, "a cancel lets go");
 }
 
+/// C1: a push and a drag on CHORDS picks what a key plays: the scale's
+/// triad or seventh on it, or one fixed chord anywhere. It reads out as it
+/// turns, and a tap still only turns chords on and off.
+#[test]
+fn roll_chord_key_picks_the_chord_by_a_drag_and_a_tap_turns_it_on_and_off() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    let (name, chromatic) = (Text::Chords.name(), Text::ChromaticPads.name());
+    // They swapped places: CHORDS beside HOLD, CHROMATIC a whole row.
+    let height = |d: &Driver, name| d.node(name).bounds().expect("drawn").height();
+    assert!(height(&d, chromatic) > 1.5 * height(&d, name));
+    assert!(d.centre(name).y < d.centre(chromatic).y);
+
+    let pads = d.pads();
+    let low = pads[12];
+    let plays = |d: &mut Driver, pad: usize| -> Vec<i32> {
+        let at = pads[pad];
+        d.sent();
+        d.fingers(&[(6, Phase::Down, at)]);
+        let on = d.sent();
+        d.fingers(&[(6, Phase::Up, at)]);
+        d.sent();
+        on.iter()
+            .map(|n| ((n.2 + 2.25) * 12.0).round() as i32)
+            .collect()
+    };
+    // Turned one up from the triad, chords are on and play sevenths.
+    d.drag_by(name, vec2(0.0, -17.0 * d.scale()));
+    assert_eq!(d.said().as_deref(), Some(Text::ScaleSeventh.name()));
+    assert!(d.on(name) && d.on(chromatic));
+    assert_eq!(d.key_at(low), Text::PlayChord.with("A1"));
+    assert_eq!(plays(&mut d, 12), [0, 3, 7, 10], "the minor seventh on A");
+    assert_eq!(plays(&mut d, 15), [3, 7, 10, 14], "the major one on C");
+    assert_eq!(plays(&mut d, 13), [1, 8], "a power chord off the scale");
+
+    // Further on, one chord whatever the key.
+    d.assist(name, Action::Increment, None);
+    assert_eq!(d.said(), Some(Text::ChordSaid.with("Major")));
+    assert_eq!(plays(&mut d, 12), [0, 4, 7]);
+    assert_eq!(plays(&mut d, 13), [1, 5, 8]);
+    d.focus_on(name);
+    d.key("ArrowDown", Modifiers::NONE);
+    d.key("ArrowDown", Modifiers::NONE);
+    assert_eq!(d.said().as_deref(), Some(Text::ScaleTriad.name()));
+    assert_eq!(plays(&mut d, 12), [0, 3, 7]);
+
+    // A finger the system takes puts back what it turned.
+    let at = d.centre(name);
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.fingers(&[(1, Phase::Move, at - vec2(0.0, 90.0))]);
+    assert_ne!(plays(&mut d, 12), [0, 3, 7]);
+    d.fingers(&[(1, Phase::Cancel, at - vec2(0.0, 90.0))]);
+    d.frame(Vec::new());
+    assert_eq!(plays(&mut d, 12), [0, 3, 7]);
+
+    d.tap(name);
+    assert_eq!(d.said().as_deref(), Some(Text::ChordsOff.name()));
+    assert_eq!(plays(&mut d, 12), [0]);
+    d.tap(name);
+    assert_eq!(plays(&mut d, 12), [0, 3, 7], "the chord it had");
+    assert!(!d.can_undo(), "playing is no edit");
+}
+
 /// S1: a held key plays on as it sounds: up and down bend it, left and
 /// right play it softer and harder; no edit, and the pads stay keys.
 #[test]

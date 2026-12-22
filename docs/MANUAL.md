@@ -249,7 +249,7 @@ the knobs under the screen edit its step:
   scale glow, the key note brightest, with a dot. Hold a key and rock it up
   and down to bend the note, a tone at most either way, for a vibrato;
   slide sideways to play it softer or harder. **Chords** makes each key
-  play a chord. **Accent** and **Vel 90** set how new steps and played
+  play a [chord](#chords); push and drag the key to pick which. **Accent** and **Vel 90** set how new steps and played
   notes land: at full velocity and accented, or at 90%. With neither,
   painted steps follow how fast you slide.
 - **Pages.** A pattern can be up to 64 steps, four pages of sixteen. The
@@ -303,9 +303,14 @@ kick or two onto Not fill, then hold FILL in the last bar of a phrase.
 ### Chords
 
 On melodic tracks one step can play up to six notes. The **Chords** key
-beside the pads turns them into keys that each play a chord: three notes of
-the song's scale built on that key, or a root and its fifth on a key off
-the scale.
+beside the pads turns them into keys that each play a chord. Push and drag
+it up or down to pick the chord, which it names:
+
+- **TRIAD** and **SEVENTH** follow the song's scale: three or four of its
+  notes built on the key you play, or a root and its fifth on a key off the
+  scale.
+- The rest are one chord on every key, in the scale or not: major, minor,
+  sus 2 and the others the step screen has.
 
 <!-- more -->
 

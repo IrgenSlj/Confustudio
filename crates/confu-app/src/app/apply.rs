@@ -509,7 +509,15 @@ impl App {
                 };
                 Some(said.name().to_owned())
             }
-            Function::Chromatic | Function::Chords if !melodic => return false,
+            Function::Chromatic | Function::Chords | Function::Voicing { .. } if !melodic => {
+                return false;
+            }
+            Function::Voicing { at, on } => {
+                self.modes.voicing = at;
+                self.modes.chords = on;
+                self.modes.chromatic |= on;
+                Some(play::voicing(at).1)
+            }
             Function::Chromatic => {
                 self.modes.chromatic = !self.modes.chromatic;
                 let said = if self.modes.chromatic {

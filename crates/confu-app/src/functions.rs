@@ -1,8 +1,9 @@
 //! The function keys beside the pads (S1): a column of dark keys in the
 //! ribbed tray, its rows level with the pads'. From the top: the bar
 //! before and after, or in Chromatic an octave up and down; Hold and
-//! Chromatic; Chords across a whole row; Accent and Vel 90. A key that
-//! stays on lights its LED and glows in the track's colour.
+//! Chords; Chromatic across a whole row; Accent and Vel 90. A key that
+//! stays on lights its LED and glows in the track's colour. Chords turns
+//! too: a push and a drag picks the chord it names under its label.
 
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
@@ -11,15 +12,16 @@ use confu_widgets::tokens::{Layer, Rgba, Tokens};
 use egui::epaint::{CornerRadius, PathShape, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Color32, FontFamily, FontId, Id, Painter, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2,
-    WidgetInfo, pos2, vec2,
+    Color32, EventFilter, FontFamily, FontId, Id, Modifiers, Painter, Rect, Response, Sense,
+    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, accesskit, pos2, vec2,
 };
 
 use crate::app::Action;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT};
-use crate::play::{Function, Modes, REACH, Velocity};
+use crate::play::{self, Function, Modes, REACH, VOICINGS, Velocity};
+use crate::pull::{self, State};
 use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix};
-use crate::view;
+use crate::{dial, locks, view, wheel};
 
 /// A whole key's legend stacks its mark over its label this far apart; a
 /// half key's sit side by side this far apart.
@@ -36,7 +38,10 @@ const ARROW: Vec2 = vec2(14.0, 11.0);
 const LED: Vec2 = vec2(28.0, 6.0);
 const HALF_LED: Vec2 = vec2(5.0, 15.0);
 /// Chords has two LEDs this far apart: more than one note.
-const LED_PAIR: f32 = 14.0;
+const LED_PAIR: f32 = 8.0;
+/// The chord under its label, and the points of drag that turn it one.
+const CHOICE: f32 = 11.0;
+const UNIT: f32 = 14.0;
 const LED_GLOW: f32 = 10.0;
 /// A key on or pressed takes this much of the LED, a ring of it inside
 /// its edge and a glow inside that; a key that does nothing fades.
@@ -64,6 +69,8 @@ struct Key {
     /// Whether it stays on, if it is a switch.
     on: Option<bool>,
     enabled: bool,
+    /// What it is turned to, under its label.
+    choice: Option<&'static str>,
 }
 
 /// The column's rows, level with the pads' but for the tray's rim above
@@ -119,10 +126,11 @@ pub fn show(
         mark,
         on,
         enabled,
+        choice: None,
     };
     let [first, second, third, fourth] = rows(grid);
     let [up_at, down_at] = halves(first);
-    let [hold_at, chromatic_at] = halves(second);
+    let [hold_at, chords_at] = halves(second);
     let [accent_at, fixed_at] = halves(fourth);
     let column = [
         (up_at, key(Function::Up, up_text, arrow, Mark::Up, None, up)),
@@ -142,24 +150,27 @@ pub fn show(
             ),
         ),
         (
-            chromatic_at,
+            chords_at,
+            Key {
+                choice: Some(play::voicing(modes.voicing).0),
+                ..key(
+                    Function::Chords,
+                    Text::Chords,
+                    "CHORDS",
+                    Mark::Pair,
+                    Some(modes.chords),
+                    melodic,
+                )
+            },
+        ),
+        (
+            third,
             key(
                 Function::Chromatic,
                 Text::ChromaticPads,
                 "CHROMATIC",
                 Mark::Led,
                 Some(keys),
-                melodic,
-            ),
-        ),
-        (
-            third,
-            key(
-                Function::Chords,
-                Text::Chords,
-                "CHORDS",
-                Mark::Pair,
-                Some(modes.chords),
                 melodic,
             ),
         ),
@@ -201,16 +212,78 @@ pub fn show(
     );
     for (rect, key) in column {
         let half = rect.height() < third.height();
-        if draw(&group, rect, &key, half, (tokens, led)).clicked() {
+        let r = draw(&group, rect, &key, half, (tokens, led));
+        let tapped = if key.choice.is_some() && key.enabled {
+            turn(&group, &r, modes, asks)
+        } else {
+            r.clicked()
+        };
+        if tapped {
             asks.actions.push(Action::Function(key.function));
         }
     }
 }
 
+/// Turns the chord on the Chords key: a push and a drag, the wheel, the
+/// arrows and assistive tools. Returns whether it was tapped instead.
+fn turn(ui: &Ui, r: &Response, modes: &Modes, asks: &mut view::Asks) -> bool {
+    let (now, last) = (modes.voicing as i32, VOICINGS as i32 - 1);
+    let mut to = |at: i32, on: bool| {
+        let at = at.clamp(0, last);
+        if (at, on) != (now, modes.chords) {
+            let at = at as usize;
+            (asks.actions).push(Action::Function(Function::Voicing { at, on }));
+        }
+    };
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_value(play::voicing(modes.voicing).1);
+        node.add_action(accesskit::Action::Increment);
+        node.add_action(accesskit::Action::Decrement);
+    });
+    if let Some(pull) = pull::of(ui, r) {
+        if pull.began {
+            ui.data_mut(|d| d.insert_temp(r.id, (now, modes.chords)));
+        }
+        let (from, on) = ui.data(|d| d.get_temp(r.id)).unwrap_or((now, modes.chords));
+        match pull.state {
+            State::Cancelled => to(from, on),
+            _ if pull.slides => {
+                let by = locks::quickened(-pull.gone.y) / UNIT;
+                to(from + by.round() as i32, true);
+            }
+            State::Held => {}
+            State::Dropped => return true,
+        }
+        return false;
+    }
+    let mut by = wheel::steps(ui, r);
+    if r.has_focus() {
+        let filter = EventFilter {
+            vertical_arrows: true,
+            ..EventFilter::default()
+        };
+        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+        by += ui.input_mut(|i| dial::arrows(i, Modifiers::NONE));
+    }
+    by += ui.input(|i| {
+        let asked = |action| i.num_accesskit_action_requests(r.id, action);
+        view::count(
+            asked(accesskit::Action::Increment),
+            asked(accesskit::Action::Decrement),
+        )
+    });
+    if by != 0 {
+        to(now + by, true);
+    }
+    r.clicked()
+}
+
 /// One key: a press when enabled, a switch's state for assistive tools,
 /// and its face.
 fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgba)) -> Response {
-    let sense = if key.enabled {
+    let sense = if key.enabled && key.choice.is_some() {
+        Sense::click_and_drag()
+    } else if key.enabled {
         Sense::click()
     } else {
         Sense::hover()
@@ -325,31 +398,24 @@ fn legend(
     tokens: &Tokens,
 ) {
     let size = if half { HALF_LABEL } else { LABEL };
-    let job = LayoutJob::single_section(
-        key.face.to_owned(),
-        TextFormat {
-            font_id: FontId::new(size, FontFamily::Proportional),
-            extra_letter_spacing: TRACKING * size,
-            color: ink,
-            ..TextFormat::default()
-        },
-    );
+    let format = |size: f32| TextFormat {
+        font_id: FontId::new(size, FontFamily::Proportional),
+        extra_letter_spacing: TRACKING * size,
+        color: ink,
+        ..TextFormat::default()
+    };
+    let mut job = LayoutJob::single_section(key.face.to_owned(), format(size));
+    if let Some(choice) = key.choice {
+        job.append(&format!("\n{choice}"), 0.0, format(CHOICE));
+    }
     let galley = painter.layout_job(job);
     // The spacing after the last letter does not count.
     let label = galley.size() - vec2(TRACKING * size, 0.0);
     let mark = match (key.mark, half) {
         (Mark::Up | Mark::Down, _) => ARROW,
         (Mark::Led, true) => HALF_LED,
-        (Mark::Led | Mark::Pair, _) => {
-            LED + vec2(
-                if key.mark == Mark::Pair {
-                    LED_PAIR
-                } else {
-                    0.0
-                },
-                0.0,
-            )
-        }
+        (Mark::Led, false) => LED,
+        (Mark::Pair, _) => HALF_LED + vec2(LED_PAIR, 0.0),
     };
     let (mark_at, label_at) = if half {
         let width = mark.x + BESIDE + label.x;
@@ -378,7 +444,7 @@ fn legend(
         }
         Mark::Led | Mark::Pair => {
             let one = if key.mark == Mark::Pair {
-                Rect::from_min_size(mark_at.min, LED)
+                Rect::from_min_size(mark_at.min, HALF_LED)
             } else {
                 mark_at
             };

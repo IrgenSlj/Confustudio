@@ -5,8 +5,9 @@
 //! In Chromatic the sixteen pads are keys a semitone apart from the
 //! track's root plus the octave keys' offset, low notes at the bottom
 //! left. A key on the song's scale glows softly, its key note brighter;
-//! every key plays. With Chords a key plays a triad of the scale on it, or a
-//! power chord off it. Each finger holds its own notes, and Hold keeps
+//! every key plays. With Chords a key plays the chord picked: the scale's
+//! triad or seventh on it, a power chord off it, or one chord on every key.
+//! Each finger holds its own notes, and Hold keeps
 //! them sounding after it lifts, until Hold goes off.
 //!
 //! A held key is played on as it sounds: up and down bend it, a tone at
@@ -14,7 +15,10 @@
 //! play it softer and harder.
 
 use confu_song::{Scale, Step, Track, TrackKind};
+use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
+
+use crate::locks::CHORDS;
 
 /// The keyboard's reach either way from the root, in semitones.
 pub const REACH: i32 = 24;
@@ -63,6 +67,13 @@ pub enum Function {
     Chromatic,
     /// A key plays a chord.
     Chords,
+    /// The Chords key turned to the chord `at`, among [`VOICINGS`].
+    Voicing {
+        /// Which.
+        at: usize,
+        /// Chords are on.
+        on: bool,
+    },
     /// A velocity key: on, or off when it was.
     Velocity(Velocity),
     /// The ribbon's fold key.
@@ -103,6 +114,8 @@ pub struct Modes {
     pub chromatic: bool,
     /// A key plays a chord.
     pub chords: bool,
+    /// Which chord, among [`VOICINGS`].
+    pub voicing: usize,
     /// Played notes sound until Hold goes off.
     pub hold: bool,
     /// The keys' offset from the root in semitones: whole octaves within
@@ -154,10 +167,13 @@ impl Modes {
     /// The notes a key `semis` from `track`'s root plays, its own first: a
     /// chord with Chords.
     pub fn notes(&self, track: &Track, scale: Scale, semis: i32) -> Vec<i32> {
-        if self.chords {
-            chord(track, scale, semis)
-        } else {
-            vec![semis]
+        match self.voicing.checked_sub(SCALED) {
+            _ if !self.chords => vec![semis],
+            None => chord(track, scale, semis, 2 + self.voicing),
+            Some(at) => {
+                let above = CHORDS.get(at).map_or(&[][..], |c| c.2);
+                (core::iter::once(semis).chain(above.iter().map(|by| semis + by))).collect()
+            }
         }
     }
 
@@ -216,10 +232,27 @@ pub fn is_key(track: &Track, scale: Scale, semis: i32) -> bool {
     midi(track, semis).is_some_and(|m| scale.is_key(m))
 }
 
-/// The notes a key `semis` from the root plays with Chords: the triad of
-/// the scale on it, by the seven notes the scale is part of, or the root
-/// and fifth off them.
-pub fn chord(track: &Track, scale: Scale, semis: i32) -> Vec<i32> {
+/// The chords that follow the scale: its triad and its seventh.
+const SCALED: usize = 2;
+/// The chords the Chords key turns through: those, then each of [`CHORDS`]
+/// on any key.
+pub const VOICINGS: usize = SCALED + CHORDS.len();
+
+/// The chord `at` among [`VOICINGS`], short for its key and as it is read
+/// out.
+pub fn voicing(at: usize) -> (&'static str, String) {
+    let scaled = |text: Text| text.name().to_owned();
+    match (at.checked_sub(SCALED)).and_then(|at| CHORDS.get(at)) {
+        Some(&(short, name, _)) => (short, Text::ChordSaid.with(name)),
+        None if at == 0 => ("TRIAD", scaled(Text::ScaleTriad)),
+        None => ("SEVENTH", scaled(Text::ScaleSeventh)),
+    }
+}
+
+/// The chord of the scale on a key `semis` from the root, `thirds` stacked
+/// on it from the seven notes the scale is part of; the root and fifth off
+/// them.
+pub fn chord(track: &Track, scale: Scale, semis: i32, thirds: usize) -> Vec<i32> {
     let sevens = scale.shape.sevens();
     let own = midi(track, semis).map_or(0, |m| scale.degree(m));
     let Some(degree) = sevens.iter().position(|&n| n == own) else {
@@ -229,7 +262,7 @@ pub fn chord(track: &Track, scale: Scale, semis: i32) -> Vec<i32> {
         let at = degree + by;
         sevens[at % 7] - own + if at >= 7 { 12 } else { 0 }
     };
-    vec![semis, semis + up(2), semis + up(4)]
+    (0..=thirds).map(|n| semis + up(2 * n)).collect()
 }
 
 /// The track's root in octaves from C4. None for a drum track.
@@ -578,7 +611,7 @@ mod tests {
     #[test]
     fn a_chord_is_a_triad_of_the_scale_or_a_power_chord_off_it() {
         let track = bass();
-        let on = |shape, semis| chord(&track, Scale { key: 9, shape }, semis);
+        let on = |shape, semis| chord(&track, Scale { key: 9, shape }, semis, 2);
         assert_eq!(on(Of::Minor, 0), [0, 3, 7], "the minor scale's i");
         assert_eq!(on(Of::Minor, 3), [3, 7, 10], "III");
         assert_eq!(on(Of::Minor, 10), [10, 14, 17], "VII wraps the octave");
@@ -594,7 +627,7 @@ mod tests {
             key: 0,
             shape: Of::Major,
         };
-        assert_eq!(chord(&track, c, 0), [0, 3, 7], "vi of C major on A");
+        assert_eq!(chord(&track, c, 0, 2), [0, 3, 7], "vi of C major on A");
     }
 
     #[test]

@@ -527,7 +527,7 @@ strings! {
     NextBar: "Next bar", "Show the next bar. In Chromatic, play an octave lower.";
     HoldNotes: "Hold notes", "Played notes keep sounding until Hold goes off. Another track turns it off.";
     ChromaticPads: "Chromatic pads", "The pads of a melodic track play notes a semitone apart. Keys on the song's scale glow, its key note the brightest.";
-    Chords: "Chords", "Each key plays a chord of the song's scale. [More](#chords)";
+    Chords: "Chords", "Each key plays a chord. Push and drag up or down to pick it, from the scale or not. [More](#chords)";
     Accent: "Accent", "New steps accented at full velocity, played notes at full velocity.";
     FixedVelocity: "Fixed velocity 90%", "New steps and played notes at 90% velocity.";
     PlayNote: "Play {}";
@@ -540,6 +540,8 @@ strings! {
     StepsSaid: "Pads steps";
     ChordsOn: "Chords on";
     ChordsOff: "Chords off";
+    ScaleTriad: "Scale triad";
+    ScaleSeventh: "Scale seventh";
 
     // The boxes on the bar while steps are picked.
     StepNote: "Step note", "The picked steps' note. Several picked move by the same interval. Drag up or down, scroll or use the arrow keys.";
