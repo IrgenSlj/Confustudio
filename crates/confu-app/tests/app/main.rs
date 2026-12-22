@@ -621,6 +621,7 @@ fn touch(contact: u64, phase: Phase, at: Pos2) -> Touch {
         contact,
         phase,
         at: Point::new(at.x, at.y),
+        reach: 0.0,
     }
 }
 
@@ -650,6 +651,7 @@ mod mixer;
 mod pads;
 mod panels;
 mod piano;
+mod reach;
 mod screen;
 mod settings;
 mod sliders;

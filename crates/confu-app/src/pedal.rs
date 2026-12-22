@@ -16,7 +16,7 @@ use egui::{
 };
 
 use crate::app::Action;
-use crate::control::{Control, Param, Target};
+use crate::control::{Control, Param, Sideways, Target};
 use crate::view::{Asks, pressed, steer};
 
 /// A pedal's width, in the rack's units.
@@ -585,7 +585,7 @@ pub(crate) fn turn(
             node.set_description(Text::StepLocked.name());
         }
     });
-    steer(ui, &r, target, f64::from(travel), None, asks);
+    steer(ui, &r, target, f64::from(travel), Sideways::Turns, asks);
     ring(ui, &r, tokens);
     asks.controls.push(Control {
         owner: r.id.value(),
@@ -593,7 +593,8 @@ pub(crate) fn turn(
         policy: confu_surface::Policy::Newest,
         per_point: [0.0, -1.0 / f64::from(TURN * u)],
         target,
-        swipes: None,
+        sideways: Sideways::Turns,
+        layer: r.layer_id,
     });
 }
 

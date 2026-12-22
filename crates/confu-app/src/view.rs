@@ -28,7 +28,7 @@ use crate::app::Action;
 use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS};
-use crate::control::{Control, Swipe, Target};
+use crate::control::{Control, Sideways, Target};
 use crate::mixer;
 use crate::mode::{Area, Cx, Views};
 use crate::panel::Panels;
@@ -120,9 +120,9 @@ pub struct Asks {
     pub actions: Vec<Action>,
     /// The controls fingers can land on.
     pub controls: Vec<Control>,
-    /// Keys drawn over the device, in points: fingers there are theirs,
-    /// whatever lies under them.
-    pub over: Vec<Rect>,
+    /// What controls lie on over the device, a panel or its scrolled part,
+    /// by layer and in points: it keeps fingers off what is under it.
+    pub over: Vec<(egui::LayerId, Rect)>,
     /// The pads fingers can land on: each one's owner, where it lies in
     /// points, and its step, or its place when the pads are keys.
     pub pads: Vec<(u64, Rect, usize)>,
@@ -432,7 +432,6 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
                     // Painted in capitals, read as written.
                     ui.ctx()
                         .accesskit_node_builder(r.id, |node| node.set_label(text.name()));
-                    asks.over.push(r.rect);
                     if pressed(ui, &r) {
                         asks.actions.push(action);
                     }
@@ -603,7 +602,7 @@ pub(crate) fn steer(
     r: &Response,
     param: Target,
     travel: f64,
-    swipes: Option<Swipe>,
+    sideways: Sideways,
     asks: &mut Asks,
 ) {
     let (min, max) = param.range();
@@ -657,8 +656,8 @@ pub(crate) fn steer(
     if steps != 0 {
         asks.actions.push(Action::Edit(param.to(at(steps))));
     }
-    let turned = match swipes {
-        Some(Swipe::Rail) => wheel::upright(ui, r),
+    let turned = match sideways {
+        Sideways::Rests => wheel::upright(ui, r),
         _ => wheel::steps(ui, r),
     };
     if turned != 0 {

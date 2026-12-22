@@ -502,7 +502,8 @@ impl Mode for State {
             Finger::Move { hold, at } => {
                 let over = self.zones.iter().find(|z| z.1.contains(at));
                 let over = over.map(|&(.., step)| (step, lit(step)));
-                self.pads.moved(hold, over, at, now_ms, &mut asks);
+                self.pads
+                    .moved(hold, over, (at, cx.slop), now_ms, &mut asks);
             }
             Finger::Up { hold } => {
                 let picking = !session.selection().picks().is_empty();

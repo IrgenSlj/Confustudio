@@ -181,8 +181,8 @@ fn veil(ui: &Ui, screen: Rect, (key, refocus): (Id, &mut Option<Id>), asks: &mut
                 asks.actions.push(Action::Panels(Panels::default()));
                 *refocus = Some(key);
             }
+            asks.over.push((layer, screen));
         });
-    asks.over.push(screen);
 }
 
 /// Draws panels on the bench or as a drawer sized in window pixels.
@@ -270,8 +270,8 @@ pub fn show(
                 ui.scope_builder(UiBuilder::new().max_rect(inside).id_salt(region), |ui| {
                     mode.show(cx, ui, inside, asks);
                 });
+                asks.over.push((ui.layer_id(), rect));
             });
-        asks.over.push(rect);
     }
     views.refocus = refocus.or(views.refocus);
 }
@@ -450,7 +450,7 @@ impl Mode for Instrument {
             let well = rect.shrink2(vec2(0.0, cx.tokens.sizes.space_3));
             let u = well.width() / picker::WIDTH;
             let tall = self.picker.height(project, track);
-            let scroll = self.roll.roll(ui, well, tall + RACK_PAD, u);
+            let scroll = self.roll.roll(ui, well, (tall + RACK_PAD, u), asks);
             let at = pos2(well.left(), well.top() - scroll * u);
             let look = (cx.tokens, cx.icons);
             self.picker
@@ -494,7 +494,7 @@ impl Mode for Instrument {
             let sections = order::ordered(plain::sections(project, focus.track), |s| s.id, order);
             let inside = well.shrink2(vec2(s.space_3, 0.0));
             let tall = plain::height(&sections, inside.width());
-            let scroll = self.roll.roll(ui, well, tall + RACK_PAD, 1.0);
+            let scroll = self.roll.roll(ui, well, (tall + RACK_PAD, 1.0), asks);
             let at = pos2(inside.left(), inside.top() + s.space_3 - scroll);
             let draw = (at, inside.width(), well);
             let machine = descriptor(block.module).map_or(block.module, |d| d.name);
@@ -511,7 +511,7 @@ impl Mode for Instrument {
             step_controls(ui, well, (cx, block, held), &mut self.remove_lock, asks)
         });
         let u = well.width() / face::WIDTH;
-        let scroll = self.roll.roll(ui, well, face.height + RACK_PAD, u);
+        let scroll = self.roll.roll(ui, well, (face.height + RACK_PAD, u), asks);
         let at = pos2(well.left(), well.top() - scroll * u);
         let order = cx.settings.order(block.module);
         let look = (project, block, face);
@@ -613,8 +613,9 @@ struct Roll {
 impl Roll {
     /// Scrolls content `tall` units high, `u` points a unit, through
     /// `rect`; how far it is scrolled now.
-    fn roll(&mut self, ui: &Ui, rect: Rect, tall: f32, u: f32) -> f32 {
+    fn roll(&mut self, ui: &Ui, rect: Rect, (tall, u): (f32, f32), asks: &mut Asks) -> f32 {
         let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
+        asks.over.push((board.layer_id, board.interact_rect));
         let most = (tall - rect.height() / u).max(0.0);
         let range = (self.scroll * u, most * u);
         let rolled = wheel::slide(ui, &board, range, ui.ctx().pixels_per_point(), true);
@@ -683,7 +684,7 @@ impl Mode for Effects {
             + empty
             + self.board.height(effects)
             + 2.0 * RACK_PAD;
-        let mut top = RACK_PAD - self.roll.roll(ui, rect, tall, u);
+        let mut top = RACK_PAD - self.roll.roll(ui, rect, (tall, u), asks);
         if effects.is_empty() {
             let at = pos2(rect.left() + RACK_LEFT * u, rect.top() + top * u);
             ui.painter_at(rect).text(

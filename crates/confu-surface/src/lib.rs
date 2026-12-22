@@ -2,7 +2,8 @@
 //! there ([touch rules](../../../docs/TOUCH.md)).
 //!
 //! A contact has one owner from down to up: the control it landed on, or
-//! the bench. It keeps that owner when it slides off. A second finger on a
+//! the bench. A finger is wide, so one that lands just beside a control is
+//! on it ([`landing`]). It keeps that owner when it slides off. A second finger on a
 //! control follows the control's [`Policy`]. The kernel is pure: touches go
 //! in as they came and [`Out`] records come out in order, so a host feeds it
 //! a frame's events and a test feeds it a script.
@@ -19,6 +20,17 @@ use confu_dsp::math;
 /// The most contacts followed at once. A finger past it is ignored, from
 /// down to up; the ones already down carry on.
 pub const MAX_CONTACTS: usize = 10;
+
+/// How far beside a control a finger may land and still be on it, in the
+/// page's pixels: a phone draws a knob 17 to 26 of them wide, and with
+/// this either side it is about as wide as a fingertip. A mouse and a pen
+/// land where they point.
+pub const FINGER: f32 = 12.0;
+
+/// How far a contact goes before it slides rather than taps, and shows
+/// which way, in the page's pixels: a finger rolls as it presses, by as
+/// much on the glass whatever the zoom.
+pub const SLOP: f32 = 8.0;
 
 /// A position in points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,6 +73,13 @@ impl Rect {
     pub fn contains(&self, p: Point) -> bool {
         p.x >= self.min.x && p.x < self.max.x && p.y >= self.min.y && p.y < self.max.y
     }
+
+    /// How far `p` is from the nearest point of it: 0 inside.
+    fn away(&self, p: Point) -> f32 {
+        let x = p.x.clamp(self.min.x, self.max.x);
+        let y = p.y.clamp(self.min.y, self.max.y);
+        p.distance(Point::new(x, y))
+    }
 }
 
 /// What a second finger on a control that is already held does.
@@ -74,6 +93,10 @@ pub enum Policy {
     Newest,
     /// The first finger drives; later ones are ignored: an XY pad.
     First,
+    /// Not a control, but what controls lie on: a panel over the device.
+    /// It keeps fingers off the bench and off what is under it, and one
+    /// beside a control on it is on that control.
+    Ground,
 }
 
 /// A control that fingers can land on, by the host's key for it.
@@ -85,6 +108,25 @@ pub struct Zone {
     pub rect: Rect,
     /// What a second finger does.
     pub policy: Policy,
+}
+
+/// The zone of `zones` that a contact at `at` is on: the topmost, the last
+/// of them, that holds the point, else the nearest within `reach` of it.
+/// Nothing under a [`Policy::Ground`] that holds the point counts. None is
+/// the bench.
+pub fn landing(zones: &[Zone], at: Point, reach: f32) -> Option<&Zone> {
+    let mut beside: Option<(&Zone, f32)> = None;
+    for zone in zones.iter().rev() {
+        let ground = zone.policy == Policy::Ground;
+        if zone.rect.contains(at) {
+            return beside.map(|(z, _)| z).filter(|_| ground).or(Some(zone));
+        }
+        let away = zone.rect.away(at);
+        if !ground && away < beside.map_or(reach, |(_, nearest)| nearest) {
+            beside = Some((zone, away));
+        }
+    }
+    beside.map(|(zone, _)| zone)
 }
 
 /// Where a contact is in its life.
@@ -109,6 +151,9 @@ pub struct Touch {
     pub phase: Phase,
     /// Where it is; ignored when it lifts.
     pub at: Point,
+    /// How far beside a control it may land and still be on it: [`FINGER`]
+    /// for a finger, 0 for what points exactly.
+    pub reach: f32,
 }
 
 /// One gesture on one control: an undo step, a note.
@@ -168,7 +213,7 @@ pub enum Out {
 enum Owner {
     Bench,
     Hold(Hold),
-    /// Its hold was cancelled; it waits to lift.
+    /// It landed on ground, or its hold was cancelled: it waits to lift.
     Spent,
 }
 
@@ -206,15 +251,17 @@ impl Surface {
         Self::default()
     }
 
-    /// Follows `touch`, landing on the topmost of `zones` (the last that
-    /// holds the point) or the bench, and appends what it did to `out`.
+    /// Follows `touch`, which lands on one of `zones` or the bench (see
+    /// [`landing`]), and appends what it did to `out`.
     pub fn touch(&mut self, touch: Touch, zones: &[Zone], out: &mut Vec<Out>) {
-        let Touch { contact, phase, at } = touch;
+        let Touch {
+            contact, phase, at, ..
+        } = touch;
         match phase {
             Phase::Down => {
                 // A down for a finger still down means its lift was lost.
                 self.lift(contact, false, out);
-                self.down(contact, at, zones, out);
+                self.down(contact, at, landing(zones, at, touch.reach), out);
             }
             Phase::Move => self.moved(contact, at, out),
             Phase::Up => self.lift(contact, false, out),
@@ -240,12 +287,13 @@ impl Surface {
         self.contacts.len()
     }
 
-    fn down(&mut self, id: u64, at: Point, zones: &[Zone], out: &mut Vec<Out>) {
+    fn down(&mut self, id: u64, at: Point, on: Option<&Zone>, out: &mut Vec<Out>) {
         if self.contacts.len() == MAX_CONTACTS {
             return;
         }
-        let owner = match zones.iter().rev().find(|z| z.rect.contains(at)) {
+        let owner = match on {
             None => Owner::Bench,
+            Some(zone) if zone.policy == Policy::Ground => Owner::Spent,
             Some(zone) => self.land(id, at, zone, out),
         };
         self.contacts.push(Contact { id, at, owner });

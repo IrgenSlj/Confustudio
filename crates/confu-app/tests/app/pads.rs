@@ -144,7 +144,9 @@ fn pitch_lock(d: &Driver, n: usize) -> Option<i32> {
 /// quickens the further it goes.
 #[test]
 fn a_held_pads_drag_edits_its_step() {
-    let mut d = Driver::new();
+    // A point is a pixel or more, so the shortest drag here is one.
+    let mut d = Driver::sized(vec2(2400.0, 1800.0));
+    assert!(d.scale() >= 1.0);
     d.focus_track("Kick");
     let before = d.step_at(0).expect("a lit kick");
     hold_and_drag(&mut d, 0, vec2(14.0, 0.0));

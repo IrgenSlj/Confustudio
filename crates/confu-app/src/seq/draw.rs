@@ -230,7 +230,8 @@ fn control(
     let sense = if pad.within {
         Sense::focusable_noninteractive()
     } else {
-        Sense::hover()
+        // Nothing to press, but no bare space either.
+        Sense::CLICK
     };
     let r = ui.interact(rect, id(pad.index), sense);
     let label = Text::Pad.with(pad.step + 1);

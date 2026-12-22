@@ -14,7 +14,7 @@ use egui::accesskit::Role;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
-use crate::control::{Control, Param, Target};
+use crate::control::{Control, Param, Sideways, Target};
 use crate::order;
 use crate::pedal::{Cap, decal, font, ring, screw, turn, under};
 use crate::view::{Asks, pressed, steer};
@@ -764,7 +764,7 @@ fn fader(
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_value(target.reads(project, value));
     });
-    steer(ui, &r, target, f64::from(travel), None, asks);
+    steer(ui, &r, target, f64::from(travel), Sideways::Turns, asks);
     if r.has_focus() {
         let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
         ui.painter().rect_stroke(
@@ -780,7 +780,8 @@ fn fader(
         policy: confu_surface::Policy::Newest,
         per_point: [0.0, -1.0 / f64::from(reach)],
         target,
-        swipes: None,
+        sideways: Sideways::Turns,
+        layer: r.layer_id,
     });
 }
 

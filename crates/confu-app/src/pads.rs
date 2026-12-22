@@ -33,8 +33,6 @@ const BAR: f32 = 56.0;
 pub const HOLD_MS: f64 = 360.0;
 /// Two taps closer than this are a double tap.
 const DOUBLE_MS: f64 = 300.0;
-/// Points a held pad's drag goes before it picks its axis.
-const SLOP: f32 = 8.0;
 
 /// A painted step's velocity from the slide's speed, in points a
 /// millisecond: `BASE + SPEED · speed`, within `LEAST..=1`, to the
@@ -210,13 +208,13 @@ impl Pads {
 
     /// `hold` moved to `at` at `now_ms`, over the pad of `over` if any:
     /// its step and whether it is lit. Before the hold a slide paints;
-    /// after it, a drag past [`SLOP`] edits a lit pad's step, up and down
+    /// after it, a drag past `slop` points edits a lit pad's step, up and down
     /// or sideways, whichever it went further first.
     pub fn moved(
         &mut self,
         hold: u64,
         over: Option<(usize, bool)>,
-        at: Pos2,
+        (at, slop): (Pos2, f32),
         now_ms: f64,
         asks: &mut Vec<Ask>,
     ) {
@@ -231,7 +229,7 @@ impl Pads {
                 let d = at - p.origin;
                 let axis = match p.state {
                     State::Drag(axis) => axis,
-                    _ if d.x.abs().max(d.y.abs()) < SLOP => return,
+                    _ if d.x.abs().max(d.y.abs()) < slop => return,
                     _ if d.x.abs() > d.y.abs() => Axis::Across,
                     _ => Axis::Up,
                 };
@@ -338,6 +336,7 @@ impl Pads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_surface::SLOP;
 
     #[test]
     fn a_held_lit_pad_drags_along_the_way_it_went_first() {
@@ -347,10 +346,28 @@ mod tests {
         pads.tick(400.0, &mut asks);
         assert_eq!(asks, [Ask::Hold(3)]);
         asks.clear();
-        pads.moved(1, Some((3, true)), pos2(5.0, -5.0), 410.0, &mut asks);
+        pads.moved(
+            1,
+            Some((3, true)),
+            (pos2(5.0, -5.0), SLOP),
+            410.0,
+            &mut asks,
+        );
         assert!(asks.is_empty(), "within the slop");
-        pads.moved(1, Some((3, true)), pos2(3.0, -9.0), 420.0, &mut asks);
-        pads.moved(1, Some((7, false)), pos2(40.0, -20.0), 430.0, &mut asks);
+        pads.moved(
+            1,
+            Some((3, true)),
+            (pos2(3.0, -9.0), SLOP),
+            420.0,
+            &mut asks,
+        );
+        pads.moved(
+            1,
+            Some((7, false)),
+            (pos2(40.0, -20.0), SLOP),
+            430.0,
+            &mut asks,
+        );
         let drag = |by| Ask::Drag {
             hold: 1,
             step: 3,
@@ -365,13 +382,19 @@ mod tests {
         pads.down(2, 4, false, AT, 1000.0);
         pads.tick(1400.0, &mut asks);
         asks.clear();
-        pads.moved(2, Some((5, false)), pos2(30.0, 0.0), 1410.0, &mut asks);
+        pads.moved(
+            2,
+            Some((5, false)),
+            (pos2(30.0, 0.0), SLOP),
+            1410.0,
+            &mut asks,
+        );
         assert!(asks.is_empty());
         assert_eq!(pads.cancel(2), None);
         pads.down(3, 4, true, AT, 2000.0);
         pads.tick(2400.0, &mut asks);
         asks.clear();
-        pads.moved(3, None, pos2(-12.0, 4.0), 2410.0, &mut asks);
+        pads.moved(3, None, (pos2(-12.0, 4.0), SLOP), 2410.0, &mut asks);
         let across = Ask::Drag {
             hold: 3,
             step: 4,
@@ -466,13 +489,25 @@ mod tests {
         let mut asks = Vec::new();
         pads.down(1, 0, false, pos2(0.0, 0.0), 0.0);
         // Moving inside its own pad is still a tap.
-        pads.moved(1, Some((0, false)), pos2(5.0, 0.0), 10.0, &mut asks);
+        pads.moved(1, Some((0, false)), (pos2(5.0, 0.0), SLOP), 10.0, &mut asks);
         assert!(asks.is_empty());
         // A lit pad first: the slide starts, and paints nothing yet.
-        pads.moved(1, Some((1, true)), pos2(100.0, 0.0), 100.0, &mut asks);
+        pads.moved(
+            1,
+            Some((1, true)),
+            (pos2(100.0, 0.0), SLOP),
+            100.0,
+            &mut asks,
+        );
         assert!(asks.is_empty());
         // A dark one: it and the first pad light, at the slide's speed.
-        pads.moved(1, Some((2, false)), pos2(200.0, 0.0), 200.0, &mut asks);
+        pads.moved(
+            1,
+            Some((2, false)),
+            (pos2(200.0, 0.0), SLOP),
+            200.0,
+            &mut asks,
+        );
         let paint = |step, velocity| Ask::Paint {
             hold: 1,
             step,
@@ -482,12 +517,30 @@ mod tests {
         assert_eq!(asks, [paint(0, 0.8), paint(2, 0.8)]);
         asks.clear();
         // Once each; fast slides play hard, slow ones soft.
-        pads.moved(1, Some((2, false)), pos2(210.0, 0.0), 210.0, &mut asks);
-        pads.moved(1, None, pos2(400.0, 0.0), 220.0, &mut asks);
-        pads.moved(1, Some((3, false)), pos2(401.0, 0.0), 320.0, &mut asks);
+        pads.moved(
+            1,
+            Some((2, false)),
+            (pos2(210.0, 0.0), SLOP),
+            210.0,
+            &mut asks,
+        );
+        pads.moved(1, None, (pos2(400.0, 0.0), SLOP), 220.0, &mut asks);
+        pads.moved(
+            1,
+            Some((3, false)),
+            (pos2(401.0, 0.0), SLOP),
+            320.0,
+            &mut asks,
+        );
         assert_eq!(asks, [paint(3, BASE)]);
         asks.clear();
-        pads.moved(1, Some((4, false)), pos2(1000.0, 0.0), 321.0, &mut asks);
+        pads.moved(
+            1,
+            Some((4, false)),
+            (pos2(1000.0, 0.0), SLOP),
+            321.0,
+            &mut asks,
+        );
         assert_eq!(asks, [paint(4, 1.0)]);
         // The hold timer no longer runs, and the lift ends the stroke.
         pads.tick(5000.0, &mut asks);
@@ -500,7 +553,7 @@ mod tests {
         let mut pads = Pads::default();
         let mut asks = Vec::new();
         pads.down(1, 5, true, AT, 0.0);
-        pads.moved(1, Some((6, true)), AT, 100.0, &mut asks);
+        pads.moved(1, Some((6, true)), (AT, SLOP), 100.0, &mut asks);
         let erase = |step| Ask::Paint {
             hold: 1,
             step,
@@ -521,7 +574,7 @@ mod tests {
         let mut asks = Vec::new();
         pads.down(1, 0, false, AT, 0.0);
         pads.tick(HOLD_MS, &mut asks);
-        pads.moved(1, Some((1, false)), AT, 400.0, &mut asks);
+        pads.moved(1, Some((1, false)), (AT, SLOP), 400.0, &mut asks);
         assert_eq!(asks, [Ask::Hold(0)]);
         assert_eq!(pads.up(1, 500.0, true), None);
     }

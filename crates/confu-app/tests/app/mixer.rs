@@ -93,20 +93,20 @@ fn nine_whole_strips_show_and_the_keyboard_reaches_the_rest() {
     }
 }
 
-/// TOUCH: a finger that goes sideways slides the strips and their keys
-/// with it, wherever on a strip it landed, and does nothing else; one that
-/// goes up or down moves the fader or the knob and leaves the strips. So
-/// does the wheel.
+/// TOUCH: a finger that goes sideways from a strip's keys or its screen
+/// slides the strips and their keys with it, and does nothing else. On the
+/// fader and the knob the strips stay: going up or down moves the value, and
+/// sideways nothing. The wheel turns the value, and sideways slides the
+/// strips.
 #[test]
 fn a_sideways_finger_slides_the_strips_and_an_upright_one_moves_a_level() {
     let mut d = heavy(TABLET);
     let label = d.level(4);
     let (kick, before) = (d.level(0), channel(&d, "Open", "gain"));
+    let pan = channel(&d, "Open", "pan");
     let from = place(&d, &kick).left();
     let key = place(&d, "Kick").left();
     for grip in [
-        label.clone(),
-        Text::PanOf.with("Open"),
         Text::MuteOf.with("Open"),
         Text::SoloOf.with("Open"),
         Text::SelectTrack.with("Open"),
@@ -119,14 +119,20 @@ fn a_sideways_finger_slides_the_strips_and_an_upright_one_moves_a_level() {
         d.frame(Vec::new());
         assert!((place(&d, "Kick").left() - key).abs() < 0.1, "to its end");
     }
+    for grip in [&label, &Text::PanOf.with("Open")] {
+        d.drag_by(grip, vec2(-30.0, 2.0));
+        d.frame(Vec::new());
+        assert_eq!(place(&d, "Kick").left(), key, "{grip} leaves the strips");
+    }
     assert_eq!(channel(&d, "Open", "gain").to_bits(), before.to_bits());
+    assert_eq!(channel(&d, "Open", "pan").to_bits(), pan.to_bits());
     assert!(!d.can_undo() && !silent(&d, "Open") && !silent(&d, "Kick"));
 
     d.drag_by(&label, vec2(1.0, -22.0));
     let up = channel(&d, "Open", "gain");
     assert!(up > before + 0.5, "{before} → {up}");
     d.drag_by(&Text::PanOf.with("Open"), vec2(1.0, -22.0));
-    assert!(channel(&d, "Open", "pan") > 0.0, "the knob turns");
+    assert!(channel(&d, "Open", "pan") > pan, "the knob turns");
     let at = d.centre(&label);
     d.wheel(at, vec2(0.0, 40.0));
     let turned = channel(&d, "Open", "gain");

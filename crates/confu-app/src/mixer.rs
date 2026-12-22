@@ -24,9 +24,9 @@ use confu_widgets::tokens::Rgba;
 use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 
 use crate::app::Action;
-use crate::control::{Control, Param, Swipe, Target};
+use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
-use crate::strip::{Rail, SLOP, SPACE, VISIBLE};
+use crate::strip::{Rail, SPACE, VISIBLE};
 use crate::view::{self, Asks};
 use crate::{keys, pedal};
 use draw::{Parts, Under};
@@ -181,7 +181,7 @@ impl Mode for State {
         self.presses.iter().any(|p| p.hold == hold)
     }
 
-    fn finger(&mut self, _cx: &Cx, (finger, _): (Finger, f64), out: &mut Vec<Action>) {
+    fn finger(&mut self, cx: &Cx, (finger, _): (Finger, f64), out: &mut Vec<Action>) {
         match finger {
             Finger::Down { hold, owner, at } => self.presses.push(Press {
                 hold,
@@ -194,7 +194,7 @@ impl Mode for State {
                 let Some(press) = self.presses.iter_mut().find(|p| p.hold == hold) else {
                     return;
                 };
-                if !press.slid && (at.x - press.from).abs() < SLOP {
+                if !press.slid && (at.x - press.from).abs() < cx.slop {
                     return;
                 }
                 out.push(Action::Slide(press.x - at.x));
@@ -560,7 +560,7 @@ impl Desk<'_> {
         });
         self.reveal(&r, strip, asks);
         let travel = target.travel(project);
-        view::steer(ui, &r, target, travel, Some(Swipe::Rail), asks);
+        view::steer(ui, &r, target, travel, Sideways::Rests, asks);
         if seen {
             asks.controls.push(Control {
                 owner: r.id.value(),
@@ -568,7 +568,8 @@ impl Desk<'_> {
                 policy: Policy::Newest,
                 per_point: [0.0, per_point],
                 target,
-                swipes: Some(Swipe::Rail),
+                sideways: Sideways::Rests,
+                layer: r.layer_id,
             });
         }
         r

@@ -1,0 +1,388 @@
+//! What a finger, the mouse and the trackpad reach on a phone and on a
+//! desk: a control turns under them, and only bare space moves the view.
+
+use super::*;
+use confu_surface::FINGER;
+
+/// A phone held upright and on its side, in the page's pixels.
+const UPRIGHT: Vec2 = vec2(414.0, 715.0);
+const SIDEWAYS: Vec2 = vec2(844.0, 340.0);
+const DESK: Vec2 = vec2(1180.0, 820.0);
+
+/// A thumb pushing up: it rolls to the side as it starts, and arcs.
+const PUSH: [Vec2; 9] = [
+    vec2(2.0, -1.0),
+    vec2(4.0, -2.0),
+    vec2(6.0, -5.0),
+    vec2(7.0, -10.0),
+    vec2(8.0, -16.0),
+    vec2(9.0, -22.0),
+    vec2(9.0, -28.0),
+    vec2(9.0, -34.0),
+    vec2(9.0, -40.0),
+];
+
+const VIEWS: [&str; 4] = ["mixer", "sequencer", "instrument", "effects"];
+
+/// The heaviest demo in `window` with `view` open, zoomed in `zooms` steps.
+fn open(window: Vec2, view: &str, zooms: usize) -> Driver {
+    let song = include_str!("../../../../examples/gb1-stress.confu-song.json");
+    let song = confu_legacy::open(song).expect("the heaviest demo opens");
+    let mut d = Driver::with(song, window);
+    d.frame(Vec::new());
+    match view {
+        "mixer" => d.key("KeyW", Modifiers::NONE),
+        "instrument" => d.tap(Text::InstrumentKey.name()),
+        "effects" => d.tap(Text::Fx.name()),
+        "sequencer" => {}
+        // Another product, by its tab.
+        product => {
+            let names = d.nodes.iter().filter_map(|(_, n)| d.name(n));
+            let tab = names.into_iter().find(|n| n.contains(product));
+            d.tap(&tab.expect("the product's tab"));
+        }
+    }
+    for _ in 0..zooms {
+        d.key("Equal", Modifiers::COMMAND);
+    }
+    d.idle(500.0);
+    d
+}
+
+/// A knob, a fader or a slider: where it shows, in the page's pixels, and
+/// how far it is turned.
+#[derive(Clone, Debug)]
+struct Turns {
+    id: NodeId,
+    name: String,
+    at: Rect,
+    travel: f64,
+}
+
+/// Those whose middle is on the page, and not under the mixer's strips that
+/// stay at its right.
+fn turning(d: &Driver) -> Vec<Turns> {
+    let page = Rect::from_min_size(Pos2::ZERO, d.window);
+    let sliders = d.nodes.iter().filter(|(_, n)| n.role() == Role::Slider);
+    let mut all: Vec<Turns> = sliders
+        .filter_map(|(id, n)| {
+            let (min, max) = (n.min_numeric_value()?, n.max_numeric_value()?);
+            Some(Turns {
+                id: *id,
+                name: d.name(n)?,
+                at: shows(d, n)?,
+                travel: (n.numeric_value()? - min) / (max - min),
+            })
+        })
+        .filter(|t| page.contains(t.at.center()))
+        .collect();
+    if let Some(first) = find(&all, "Return A level") {
+        let edge = first.at.center().x - 37.0 * d.scale();
+        let stays = |t: &Turns| t.name.starts_with("Return") || t.name.starts_with("Master");
+        all.retain(|t| t.at.center().x < edge || stays(t));
+    }
+    all
+}
+
+/// Where `node` shows, in the page's pixels.
+fn shows(d: &Driver, node: &Node) -> Option<Rect> {
+    let b = node.bounds()?;
+    let r = Rect::from_min_max(
+        pos2(b.x0 as f32, b.y0 as f32),
+        pos2(b.x1 as f32, b.y1 as f32),
+    );
+    Some(r * d.scale())
+}
+
+fn find(all: &[Turns], name: &str) -> Option<Turns> {
+    all.iter().find(|t| t.name == name).cloned()
+}
+
+/// The device's own sliders, which lie under the veil of a phone's drawer.
+fn veiled(window: Vec2, view: &str, zooms: usize) -> Vec<NodeId> {
+    if window == DESK || !["instrument", "effects"].contains(&view) {
+        return Vec::new();
+    }
+    let under = turning(&open(window, "sequencer", zooms));
+    under.into_iter().map(|t| t.id).collect()
+}
+
+/// Whether what shows both `before` and `after` is still where it was.
+fn still(before: &[Turns], after: &[Turns]) -> bool {
+    let both = before.iter().filter_map(|b| {
+        let a = after.iter().find(|a| a.id == b.id)?;
+        Some((a.at.min - b.at.min).length() < 0.5)
+    });
+    let both: Vec<bool> = both.collect();
+    !both.is_empty() && both.into_iter().all(|same| same)
+}
+
+impl Driver {
+    /// A finger as the page sends it: a touch for the kernel, and egui's
+    /// pointer.
+    fn thumb(&mut self, phase: Phase, at: Pos2) {
+        let mut events = vec![Event::PointerMoved(at)];
+        match phase {
+            Phase::Down => events.push(button(at, true)),
+            Phase::Move => {}
+            Phase::Up => events.extend([button(at, false), Event::PointerGone]),
+            Phase::Cancel => events = vec![Event::PointerGone],
+        }
+        let touch = Touch {
+            reach: FINGER,
+            ..touch(5, phase, at)
+        };
+        self.step(events, vec![touch]);
+    }
+
+    /// A tap that rolls `roll` while it is down.
+    fn dab(&mut self, at: Pos2, roll: Vec2) {
+        self.thumb(Phase::Down, at);
+        self.thumb(Phase::Move, at + roll);
+        self.thumb(Phase::Up, at + roll);
+    }
+}
+
+/// The owner's report: on a phone a knob or a slider turns under a thumb
+/// that rolls, and nothing else goes with it, not the view, the strips,
+/// the bank or the panel.
+#[test]
+fn a_rolling_thumb_turns_its_control_and_moves_nothing_else() {
+    let mut wrong = Vec::new();
+    for (window, zooms) in [(UPRIGHT, 0), (UPRIGHT, 1), (SIDEWAYS, 0)] {
+        for view in VIEWS {
+            let mut d = open(window, view, zooms);
+            let all = turning(&d);
+            let under = veiled(window, view, zooms);
+            assert!(all.len() > under.len(), "{view} has something to turn");
+            for t in all {
+                let (all, bank) = (turning(&d), d.bank());
+                let mut before = all.clone();
+                let hidden = under.contains(&t.id);
+                if hidden {
+                    // The thumb is on the drawer or its veil: the drawer may
+                    // scroll, the device may not.
+                    before.retain(|b| under.contains(&b.id));
+                }
+                // Down where it is already turned up.
+                let way = if t.travel > 0.5 { -1.0 } else { 1.0 };
+                let from = t.at.center();
+                d.thumb(Phase::Down, from);
+                for by in PUSH {
+                    d.thumb(Phase::Move, from + by * way);
+                }
+                d.frame(Vec::new());
+                let after = turning(&d);
+                let now = after.iter().find(|a| a.id == t.id);
+                let turned = now.is_some_and(|a| a.travel != t.travel);
+                // Under a drawer nothing answers.
+                if turned == hidden || !still(&before, &after) || d.bank() != bank {
+                    wrong.push(format!("{window} ×{zooms} {view}: {} {turned}", t.name));
+                }
+                d.thumb(Phase::Cancel, from);
+                d.idle(400.0);
+                // A key under the thumb may have changed what is there.
+                let now = turning(&d);
+                if now.len() != all.len() || !still(&all, &now) {
+                    d = open(window, view, zooms);
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+/// A finger that lands just beside a control is on it, or on one nearer;
+/// zoomed in, it never pans. The mouse is exact: there it pans.
+#[test]
+fn a_finger_just_beside_a_control_never_moves_the_view() {
+    let mut wrong = Vec::new();
+    for (window, view) in [
+        (UPRIGHT, "mixer"),
+        (UPRIGHT, "sequencer"),
+        (UPRIGHT, "effects"),
+        (SIDEWAYS, "mixer"),
+    ] {
+        let mut d = open(window, view, 1);
+        let page = Rect::from_min_size(Pos2::ZERO, window);
+        for t in turning(&d) {
+            let off = FINGER / 2.0;
+            for from in [
+                t.at.center_top() - vec2(0.0, off),
+                t.at.center_bottom() + vec2(0.0, off),
+                t.at.left_center() - vec2(off, 0.0),
+                t.at.right_center() + vec2(off, 0.0),
+            ] {
+                let before = turning(&d);
+                if !page.contains(from) || before.iter().any(|t| t.at.contains(from)) {
+                    continue;
+                }
+                d.thumb(Phase::Down, from);
+                for by in PUSH {
+                    d.thumb(Phase::Move, from + by);
+                }
+                d.frame(Vec::new());
+                if !still(&before, &turning(&d)) {
+                    wrong.push(format!("{window} {view}: beside {} at {from:?}", t.name));
+                }
+                d.thumb(Phase::Cancel, from);
+                d.idle(400.0);
+                if !still(&before, &turning(&d)) {
+                    d = open(window, view, 1);
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} moved the view: {wrong:#?}",
+        wrong.len()
+    );
+
+    // The control it is beside is the one that turns.
+    let mut d = open(UPRIGHT, "mixer", 1);
+    let name = Text::Level.with("Kick");
+    let level = find(&turning(&d), &name).expect("the fader");
+    let beside = level.at.center_bottom() + vec2(0.0, 4.0);
+    d.thumb(Phase::Down, beside);
+    d.thumb(Phase::Move, beside - vec2(0.0, 30.0));
+    d.frame(Vec::new());
+    let turned = find(&turning(&d), &name).expect("the fader");
+    assert!(turned.travel > level.travel, "the fader it is beside moves");
+}
+
+/// The owner's report: two quick taps on the pads never zoom, whether on
+/// a pad, between pads, at the edge of the block or on a pad past the
+/// pattern's end. On bare space they do, if they are near each other and
+/// nothing was tapped between them.
+#[test]
+fn a_double_tap_zooms_on_bare_space_only() {
+    for window in [UPRIGHT, SIDEWAYS] {
+        let mut d = open(window, "sequencer", 0);
+        let fitted = d.scale();
+        let tile = |d: &Driver, n| shows(d, d.node(&Text::Pad.with(n))).expect("a pad");
+        let (first, next, under) = (tile(&d, 1), tile(&d, 2), tile(&d, 5));
+        let spots = [
+            first.center(),
+            first.right_center().lerp(next.left_center(), 0.5),
+            first.center_bottom().lerp(under.center_top(), 0.5),
+            first.right_bottom().lerp(under.right_top(), 0.5),
+            first.left_center() - vec2(FINGER / 2.0, 0.0),
+            first.center_top() - vec2(0.0, FINGER / 2.0),
+        ];
+        for at in spots {
+            d.dab(at, Vec2::ZERO);
+            d.dab(at, Vec2::ZERO);
+            d.frame(Vec::new());
+            assert_eq!(d.scale(), fitted, "{window}: two taps at {at:?} zoomed");
+            d.idle(400.0);
+        }
+    }
+
+    let mut d = open(UPRIGHT, "sequencer", 0);
+    let fitted = d.scale();
+    let bare = pos2(60.0, UPRIGHT.y - 56.0);
+    d.dab(bare, Vec2::ZERO);
+    d.dab(bare + vec2(0.0, 52.0), Vec2::ZERO);
+    d.frame(Vec::new());
+    assert_eq!(d.scale(), fitted, "two taps far apart are two fingers'");
+    d.idle(400.0);
+    d.dab(bare, Vec2::ZERO);
+    d.dab(d.centre(&Text::Pad.with(1)), Vec2::ZERO);
+    d.dab(bare, Vec2::ZERO);
+    d.frame(Vec::new());
+    assert_eq!(d.scale(), fitted, "nor with a pad's between them");
+    d.idle(400.0);
+    d.dab(bare, vec2(3.0, 3.0));
+    d.dab(bare + vec2(6.0, -9.0), vec2(-3.0, 2.0));
+    d.frame(Vec::new());
+    assert!(d.scale() > fitted, "a rough double tap on bare space zooms");
+}
+
+/// Beside a key a finger presses nothing: it may be about to scroll the
+/// drawer, and this key takes a pedal away.
+#[test]
+fn a_finger_beside_a_key_does_not_press_it() {
+    let mut d = open(UPRIGHT, "effects", 0);
+    let key = |d: &Driver| {
+        let mut nodes = d.nodes.iter().map(|(_, n)| n);
+        let gone = Text::RemoveSaid.with("Fabulous EQ");
+        nodes.find_map(|n| (d.name(n)? == gone).then(|| shows(d, n))?)
+    };
+    let at = key(&d).expect("the first pedal's remove key");
+    d.dab(at.left_center() - vec2(FINGER / 2.0, 0.0), Vec2::ZERO);
+    d.frame(Vec::new());
+    assert!(key(&d).is_some(), "beside it");
+    d.dab(at.center(), Vec2::ZERO);
+    d.frame(Vec::new());
+    assert!(key(&d).is_none(), "on it");
+}
+
+/// A pad past the pattern's end is no bare space.
+#[test]
+fn a_double_tap_on_a_pad_past_the_end_leaves_the_view() {
+    let was = Driver::new();
+    let selection = was.app.session().selection();
+    let mut song = was.app.session().project().clone();
+    let cut = Command::SetLength {
+        track: selection.track().expect("a track"),
+        pattern: selection.pattern(),
+        length: 12,
+    };
+    cut.apply(&mut song).expect("a shorter pattern");
+    let mut d = Driver::with(song, UPRIGHT);
+    d.idle(400.0);
+    let (fitted, at) = (d.scale(), d.pad(14));
+    d.dab(at, Vec2::ZERO);
+    d.dab(at, Vec2::ZERO);
+    d.frame(Vec::new());
+    assert_eq!(d.scale(), fitted);
+}
+
+/// A tap rolls by a few pixels on the glass, whatever the scale, and is
+/// still a tap.
+#[test]
+fn a_tap_that_rolls_is_still_a_tap() {
+    let roll = vec2(4.0, -5.0);
+    let mut d = open(UPRIGHT, "sequencer", 0);
+    d.dab(d.centre(Text::Play.name()), roll);
+    d.frame(Vec::new());
+    assert!(d.playing(), "PLAY takes it");
+    let lit = d.lit(0);
+    d.dab(d.pad(0), roll);
+    assert_ne!(d.lit(0), lit, "a pad takes it");
+    let was = d.app.session().selection().track();
+    d.dab(d.centre("Bass"), roll);
+    assert_ne!(d.app.session().selection().track(), was, "a track key");
+
+    let mut d = open(UPRIGHT, "mixer", 0);
+    let mute = Text::MuteOf.with("Kick");
+    d.dab(d.centre(&mute), roll);
+    assert!(d.on(&mute), "MUTE takes it");
+}
+
+/// The owner's wish: the wheel, or two fingers on a trackpad, turn the
+/// knob or the slider under the pointer with no press, on every product.
+#[test]
+fn the_wheel_turns_every_knob_and_slider() {
+    let mut wrong = Vec::new();
+    for view in VIEWS.into_iter().chain(["PL-1", "MX-1"]) {
+        let mut d = open(DESK, view, 0);
+        let all = turning(&d);
+        assert!(!all.is_empty(), "{view} has something to turn");
+        for t in all {
+            let at = t.at.center();
+            let up = if t.travel > 0.5 { -1.0 } else { 1.0 };
+            d.wheel(at, vec2(0.0, 120.0 * up));
+            d.frame(Vec::new());
+            let now = turning(&d)
+                .iter()
+                .find(|a| a.id == t.id)
+                .map_or(t.travel, |a| a.travel);
+            if (now - t.travel) * f64::from(up) <= 0.0 {
+                wrong.push(format!("{view}: {} at {at:?}, {}", t.name, t.travel));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} did not turn: {wrong:#?}", wrong.len());
+}

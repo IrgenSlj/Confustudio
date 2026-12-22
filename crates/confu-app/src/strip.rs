@@ -28,8 +28,6 @@ pub const SPACE: f32 = 8.0;
 pub const HOLD_MS: f64 = 380.0;
 /// Two taps on a key closer than this are a double tap.
 pub const DOUBLE_MS: f64 = 320.0;
-/// Points a press slides sideways before it scrolls instead of resting.
-pub const SLOP: f32 = 8.0;
 /// A lifted key this near either end of the rail scrolls it, by
 /// `EDGE_RATE` points a millisecond for each point it is in, up to `FAST`:
 /// a key held at the very end goes by about one a tenth of a second.
@@ -230,13 +228,14 @@ impl Strip {
         });
     }
 
-    /// `hold` moved to `at`. Returns whether the strip changed.
-    pub fn moved(&mut self, hold: u64, at: Pos2) -> bool {
+    /// `hold` moved to `at`; past `slop` points sideways it scrolls instead
+    /// of resting. Returns whether the strip changed.
+    pub fn moved(&mut self, hold: u64, at: Pos2, slop: f32) -> bool {
         let reach = self.reach();
         let Some(p) = self.presses.iter_mut().find(|p| p.hold == hold) else {
             return false;
         };
-        if p.state == State::Tap && (at.x - p.origin.x).abs() > SLOP {
+        if p.state == State::Tap && (at.x - p.origin.x).abs() > slop {
             p.state = State::Scroll;
         }
         let from = core::mem::replace(&mut p.x, at.x);
@@ -395,6 +394,7 @@ fn edge_speed(rail: Rail, x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_surface::SLOP;
 
     /// The chassis's strip band: 840 by 92.
     fn rail() -> Rail {
@@ -524,7 +524,7 @@ mod tests {
         // A second resting finger waits: one key lifts at a time.
         s.down(2, 11, 5, at(600.0), 0.0);
         assert!(!s.tick(HOLD_MS + 10.0));
-        assert!(s.moved(1, at(300.0 + 2.2 * pitch)));
+        assert!(s.moved(1, at(300.0 + 2.2 * pitch), SLOP));
         let lifted = s.lifted().expect("lifted");
         assert_eq!((lifted.from, lifted.to), (2, 4));
         assert!((lifted.dx - 2.2 * pitch).abs() < 1e-3);
@@ -533,7 +533,7 @@ mod tests {
         s.cancel(2);
         s.down(3, a, 4, at(300.0), 1000.0);
         s.tick(1000.0 + HOLD_MS);
-        s.moved(3, at(300.0 + 0.3 * pitch));
+        s.moved(3, at(300.0 + 0.3 * pitch), SLOP);
         assert_eq!(s.up(3, 1500.0, false), None);
     }
 
@@ -550,20 +550,20 @@ mod tests {
         let mut s = strip(16);
         let reach = rail().reach(16);
         s.down(1, 10, 3, at(400.0), 0.0);
-        assert!(!s.moved(1, at(400.0 - SLOP)), "within the slop");
+        assert!(!s.moved(1, at(400.0 - SLOP), SLOP), "within the slop");
         // The slop is spent: the rail follows from where the slide began,
         // without a jump.
-        assert!(s.moved(1, at(400.0 - SLOP - 1.0)));
+        assert!(s.moved(1, at(400.0 - SLOP - 1.0), SLOP));
         assert!((s.scroll - 1.0).abs() < 1e-4, "{}", s.scroll);
         assert!(!s.tick(HOLD_MS), "a scroll never lifts");
-        s.moved(1, at(-2000.0));
+        s.moved(1, at(-2000.0), SLOP);
         assert_eq!(s.scroll, reach, "no further than the last key");
-        s.moved(1, at(2000.0));
+        s.moved(1, at(2000.0), SLOP);
         assert_eq!(s.scroll, 0.0, "nor back past the first");
         assert_eq!(s.up(1, 900.0, false), None);
         // Up and down is no slide.
         s.down(2, 10, 3, at(400.0), 1000.0);
-        s.moved(2, pos2(400.0, 990.0));
+        s.moved(2, pos2(400.0, 990.0), SLOP);
         assert_eq!(s.up(2, 1100.0, false), Some(Ask::Select(10)));
     }
 
@@ -575,7 +575,7 @@ mod tests {
         s.tick(HOLD_MS);
         // At the very end, held a tenth of a second in steps.
         let end = rail.view.right();
-        s.moved(1, at(end));
+        s.moved(1, at(end), SLOP);
         let mut now = HOLD_MS;
         for _ in 0..10 {
             now += 10.0;
@@ -591,13 +591,13 @@ mod tests {
         s.tick(now + 1000.0);
         assert!((s.scroll - before - speed * LATE_MS as f32).abs() < 1e-2);
         // Away from the ends it rests.
-        s.moved(1, at(rail.view.center().x));
+        s.moved(1, at(rail.view.center().x), SLOP);
         let before = s.scroll;
         s.tick(now + 1100.0);
         s.tick(now + 1200.0);
         assert_eq!(s.scroll, before);
         // Scrolled to the start and held there, it stops at the first key.
-        s.moved(1, at(rail.view.left()));
+        s.moved(1, at(rail.view.left()), SLOP);
         for i in 0..100 {
             s.tick(now + 1300.0 + 40.0 * f64::from(i));
         }

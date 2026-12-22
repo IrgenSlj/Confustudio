@@ -131,8 +131,9 @@ do: idle, it suggests a first move, and playing, a next one.
 - **Every finger plays on its own.** Play the pads with one hand and ride
   a fader with the other.
 - **Knobs act while you turn them**, and one whole turn is one undo step.
-- **The mouse wheel** moves the fader, box or number under the pointer a
-  step a notch, up or right to raise it; a turn of the wheel is one undo
+- **The mouse wheel**, or two fingers on a trackpad, moves the knob, fader,
+  box or number under the pointer with no click, on every product, a step a
+  notch, up or right to raise it; a turn of the wheel is one undo
   step. Over the track keys it slides them along.
 - **Side controls on touch screens** open in a full-size drawer in portrait
   and landscape. Swipe a blank part of the face to scroll it.

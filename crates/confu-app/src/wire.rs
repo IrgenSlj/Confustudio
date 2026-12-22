@@ -13,7 +13,7 @@ use egui::{
 
 use confu_engine::status::Status;
 use confu_session::Input;
-use confu_surface::{Phase, Point, Touch};
+use confu_surface::{FINGER, Phase, Point, Touch};
 
 use crate::app::Frame;
 use crate::link::Message;
@@ -390,6 +390,10 @@ impl Page {
                 contact: u64::from(id),
                 phase,
                 at: Point::new(pos.x, pos.y),
+                reach: match kind {
+                    input::MOUSE | input::PEN => 0.0,
+                    _ => FINGER,
+                },
             }));
         }
         if kind != input::MOUSE {

@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use confu_surface::{Hold, MAX_CONTACTS, Out, Phase, Point, Policy, Rect, Surface, Touch, Zone};
+use confu_surface::{
+    FINGER, Hold, MAX_CONTACTS, Out, Phase, Point, Policy, Rect, Surface, Touch, Zone, landing,
+};
 
 struct Rng(u64);
 
@@ -59,6 +61,7 @@ fn down(contact: u64, x: f32, y: f32) -> Touch {
         contact,
         phase: Phase::Down,
         at: Point::new(x, y),
+        reach: 0.0,
     }
 }
 
@@ -67,6 +70,7 @@ fn to(contact: u64, x: f32, y: f32) -> Touch {
         contact,
         phase: Phase::Move,
         at: Point::new(x, y),
+        reach: 0.0,
     }
 }
 
@@ -75,6 +79,7 @@ fn up(contact: u64) -> Touch {
         contact,
         phase: Phase::Up,
         at: Point::default(),
+        reach: 0.0,
     }
 }
 
@@ -83,6 +88,7 @@ fn cancel(contact: u64) -> Touch {
         contact,
         phase: Phase::Cancel,
         at: Point::default(),
+        reach: 0.0,
     }
 }
 
@@ -390,11 +396,13 @@ fn pattern_d2_every_finger_keeps_one_owner() {
                     contact,
                     phase: Phase::Down,
                     at: rng.point(),
+                    reach: 0.0,
                 },
                 (_, 0..=5) => Touch {
                     contact,
                     phase: Phase::Move,
                     at: rng.point(),
+                    reach: 0.0,
                 },
                 (_, 6..=8) => up(contact),
                 _ => cancel(contact),
@@ -456,7 +464,7 @@ fn pattern_d2_every_finger_keeps_one_owner() {
                             open.get_mut(&hold).unwrap().2 = Some(contact);
                             hold
                         }
-                        (Policy::First, Some((&hold, _))) => {
+                        (Policy::First | Policy::Ground, Some((&hold, _))) => {
                             assert!(out.is_empty(), "seed {seed}: {out:?}");
                             hold
                         }
@@ -539,4 +547,61 @@ fn pattern_d2_every_finger_keeps_one_owner() {
     }
     // Every kind of touch did something somewhere.
     assert!(kinds.values().all(|&n| n > 100), "{kinds:?}");
+}
+
+/// A finger is wide: beside a control it is on it, on the nearest where
+/// two are in reach; past its reach it is on the bench. What points
+/// exactly lands where it points, and what holds the point comes first.
+#[test]
+fn a_finger_just_beside_a_control_is_on_it() {
+    let zones = device();
+    let on = |x, y, reach| landing(&zones, Point::new(x, y), reach).map(|z| z.owner);
+    // Ten points apart, pads 0 and 1.
+    assert_eq!(on(83.0, 50.0, FINGER), Some(0));
+    assert_eq!(on(87.0, 50.0, FINGER), Some(1));
+    assert_eq!(on(83.0, 50.0, 0.0), None);
+    // Below them.
+    assert_eq!(on(50.0, 80.0 + FINGER - 1.0, FINGER), Some(0));
+    assert_eq!(on(50.0, 80.0 + FINGER, FINGER), None);
+    // As far from a corner as from a side, not a square round it.
+    assert_eq!(on(17.0, 280.0 + FINGER, FINGER), Some(12));
+    assert_eq!(on(11.0, 291.0, FINGER), None);
+    // On the fader, though the knob is a point away.
+    assert_eq!(on(339.0, 50.0, FINGER), Some(10));
+
+    let mut s = Surface::new();
+    let beside = Touch {
+        reach: FINGER,
+        ..down(1, 330.0, 225.0)
+    };
+    let out = play(&mut s, &zones, &[beside, to(1, 330.0, 200.0), up(1)]);
+    let hold = begun(&out[0]);
+    let at = Point::new(330.0, 200.0);
+    assert_eq!(out[1], [Out::Move { hold, at }], "it drives the fader");
+    assert_eq!(out[2], [Out::End { hold }]);
+}
+
+/// A panel over the device keeps its fingers from what is under it and
+/// from the bench, and a finger beside a control on it has that control.
+#[test]
+fn a_panel_covers_what_is_under_it() {
+    let mut zones = device();
+    zones.push(zone(20, 0.0, 0.0, 310.0, 200.0, Policy::Ground));
+    zones.push(zone(21, 100.0, 100.0, 40.0, 40.0, Policy::Newest));
+    let on = |x, y| landing(&zones, Point::new(x, y), FINGER).map(|z| z.owner);
+    assert_eq!(on(50.0, 50.0), Some(20), "not the pad under it");
+    assert_eq!(on(145.0, 120.0), Some(21), "the control on it");
+    assert_eq!(on(309.0, 50.0), Some(20), "nor the fader beside it");
+
+    let mut s = Surface::new();
+    let script = [
+        down(1, 50.0, 50.0),
+        to(1, 90.0, 90.0),
+        down(2, 200.0, 50.0),
+        to(2, 250.0, 90.0),
+        up(1),
+        up(2),
+    ];
+    let out = play(&mut s, &zones, &script);
+    assert!(out.iter().all(Vec::is_empty), "{out:?}");
 }

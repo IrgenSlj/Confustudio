@@ -60,6 +60,8 @@ pub struct Cx<'a> {
     pub settings: &'a Settings,
     /// The playing step selected for editing on the instrument panel.
     pub held: Option<crate::control::Held>,
+    /// Points a finger goes before it slides rather than taps.
+    pub slop: f32,
 }
 
 impl Cx<'_> {
@@ -300,6 +302,7 @@ pub(crate) mod tests {
                 engine: None,
                 settings: &self.settings,
                 held: None,
+                slop: confu_surface::SLOP,
             };
             let mut asks = Asks::default();
             let input = RawInput {

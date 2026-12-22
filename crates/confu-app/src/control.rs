@@ -5,7 +5,7 @@
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Unit};
 use confu_session::Session;
 use confu_song::{ACCENT_PARAM, BlockId, Command, PatternId, Project, StepEdit, Track};
-use confu_surface::{Point, Policy, Zone};
+use confu_surface::{Point, Policy};
 use egui::Rect;
 
 use crate::locks::{self, Lock};
@@ -30,33 +30,25 @@ pub struct Control {
     pub per_point: [f64; 2],
     /// What its travel moves.
     pub target: Target,
-    /// What a sideways drag moves instead, leaving the value alone.
-    pub swipes: Option<Swipe>,
+    /// What a finger going sideways on it does.
+    pub sideways: Sideways,
+    /// The layer it is drawn on.
+    pub layer: egui::LayerId,
 }
 
-/// What a sideways drag on an upright control moves.
+/// What a finger going sideways on an upright control does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Swipe {
-    /// The screen's banks of sliders.
+pub enum Sideways {
+    /// Nothing of its own: the value follows the finger from the start.
+    Turns,
+    /// Turns the screen's banks of sliders.
     Banks,
-    /// The rail that the mixer's strips and the track keys stand on.
-    Rail,
+    /// Leaves the value alone until the finger goes up or down. The wheel's
+    /// sideways turn is left for the rail the control stands on.
+    Rests,
 }
 
 impl Control {
-    /// Where the kernel hit-tests it.
-    pub fn zone(&self) -> Zone {
-        let point = |p: egui::Pos2| Point::new(p.x, p.y);
-        Zone {
-            owner: self.owner,
-            rect: confu_surface::Rect {
-                min: point(self.rect.min),
-                max: point(self.rect.max),
-            },
-            policy: self.policy,
-        }
-    }
-
     /// The control as it shows at `scale` pixels a point, in the page's
     /// pixels: where the kernel meets the fingers, whatever the zoom.
     #[must_use]

@@ -22,7 +22,7 @@ use egui::{
 
 use crate::app::Action;
 use crate::banks::{self, Bank, BankId};
-use crate::control::{Control, Held, Param, Swipe, Target};
+use crate::control::{Control, Held, Param, Sideways, Target};
 use crate::seq::light;
 use crate::view::{Asks, pressed, steer};
 
@@ -210,7 +210,7 @@ fn sliders(
                 node.set_description(Text::StepLocked.name());
             }
         });
-        steer(ui, &r, param, travel, Some(Swipe::Banks), asks);
+        steer(ui, &r, param, travel, Sideways::Banks, asks);
         paint(ui, (surface, &r), (travel, param.bipolar()), ink, tokens);
         let track = surface.shrink(INSET);
         asks.controls.push(Control {
@@ -219,7 +219,8 @@ fn sliders(
             policy: Policy::Newest,
             per_point: [0.0, -1.0 / f64::from(track.height().max(1.0))],
             target: param,
-            swipes: Some(Swipe::Banks),
+            sideways: Sideways::Banks,
+            layer: r.layer_id,
         });
     }
 }

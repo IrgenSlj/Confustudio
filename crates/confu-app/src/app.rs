@@ -13,7 +13,7 @@ use confu_engine::status::{PLAYING, Status};
 use confu_sdk::PPQ;
 use confu_session::{Actor, Clip, Clock, Effect, Input, Select, Session, SessionError, State};
 use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind};
-use confu_surface::{Hold, Out, Phase, Point, Policy, Surface, Touch, Zone};
+use confu_surface::{Hold, Out, Phase, Point, Policy, SLOP, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
 use confu_widgets::style;
@@ -33,7 +33,7 @@ use crate::banks::{self, BankId};
 use crate::bar;
 use crate::card::Notes;
 use crate::chassis::Chassis;
-use crate::control::{Control, Held, Swipe};
+use crate::control::{Control, Held, Sideways};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
 use crate::look;
@@ -55,9 +55,6 @@ use crate::wheel;
 
 /// Two bench taps closer than this fit the device.
 pub(crate) const DOUBLE_TAP_MS: f64 = 300.0;
-/// Points a finger on a control that swipes goes before it shows its way:
-/// up or down slides the control, across swipes.
-const SLOP: f32 = 8.0;
 /// Points a sideways drag on a screen slider goes to turn the bank.
 const SWIPE: f32 = 36.0;
 /// How much a pixel of wheel with Ctrl or the command key zooms, as a
@@ -79,6 +76,7 @@ macro_rules! cx {
             sounding: &$app.sounding,
             settings: &$app.settings,
             held: None,
+            slop: SLOP / $app.scale,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
                 .map(|(status, _)| status),
@@ -95,6 +93,7 @@ mod fonts;
 mod gesture;
 mod scene;
 mod sound;
+mod touch;
 
 pub use action::Action;
 pub(crate) use fonts::dress;
@@ -183,6 +182,8 @@ pub struct App {
     /// The last finger to land alone on the bench: when, where, and which,
     /// while it still might be a tap.
     tapped: Option<(f64, Point, u64)>,
+    /// How far off egui sees a finger beside its control.
+    nudge: touch::Nudge,
     /// Pixels a point in the last frame drawn: what its events and
     /// fingers landed on.
     scale: f32,
@@ -227,7 +228,7 @@ struct Grip {
     from: f64,
     /// …and where that finger was.
     start: Point,
-    /// Which way the finger goes on a control that swipes, once it has
+    /// Which way the finger goes on a control that tells the two apart, once it has
     /// shown it: across moves what the swipe does.
     across: Option<bool>,
 }
@@ -292,6 +293,7 @@ impl App {
             coarse_pointer: false,
             pointer: Pos2::ZERO,
             tapped: None,
+            nudge: touch::Nudge::default(),
             scale: 1.0,
             views: Views::default(),
             turning: None,
@@ -589,61 +591,7 @@ impl App {
             stage.pan_by(asks.wheel, self.window);
             panned = self.view(stage);
         }
-        self.scale = scale;
-        // Every widget a finger can press keeps it off the bench, so a
-        // press on a key never pans; the controls lie over them, and the
-        // keys over the device over everything.
-        let plain = |rect: Rect| Zone {
-            owner: 0,
-            rect: confu_surface::Rect {
-                min: Point::new(rect.min.x * scale, rect.min.y * scale),
-                max: Point::new(rect.max.x * scale, rect.max.y * scale),
-            },
-            policy: Policy::First,
-        };
-        self.zones.clear();
-        self.zones.extend(
-            self.ctx
-                .interactive_rects_last_pass()
-                .into_iter()
-                .map(plain),
-        );
-        self.controls.clear();
-        self.controls
-            .extend(asks.controls.into_iter().map(|c| c.scaled(scale)));
-        self.zones.extend(self.controls.iter().map(Control::zone));
-        // Every finger on the pads is its own.
-        self.zones
-            .extend(asks.pads.iter().map(|&(owner, rect, _)| Zone {
-                owner,
-                policy: Policy::EachFinger,
-                ..plain(rect)
-            }));
-        self.views.seq.zones = asks.pads;
-        // And every finger on a board-drawn face's control.
-        self.zones
-            .extend(asks.zones.iter().map(|&(owner, rect)| Zone {
-                owner,
-                policy: Policy::EachFinger,
-                ..plain(rect)
-            }));
-        // And every finger on a track key.
-        self.zones
-            .extend(asks.strip.iter().map(|&(owner, rect, ..)| Zone {
-                owner,
-                policy: Policy::EachFinger,
-                ..plain(rect)
-            }));
-        self.strip_zones = asks.strip;
-        self.views.seq.keys = asks.keys;
-        self.zones.extend(asks.over.iter().map(|&rect| plain(rect)));
-        // A control drawn on something over the device, a pedal's knob,
-        // lies over that in turn.
-        let lies_on = |c: &&Control| (asks.over.iter()).any(|o| (*o * scale).contains_rect(c.rect));
-        let on_top: Vec<Zone> = (self.controls.iter().filter(lies_on))
-            .map(Control::zone)
-            .collect();
-        self.zones.extend(on_top);
+        self.map(&mut asks, scale);
         let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
         if acted {
             self.ctx.request_repaint();
@@ -825,64 +773,6 @@ impl App {
         self.speaker.hold_still(still, now_ms);
         dress(&self.ctx, &self.tokens, still);
         self.ctx.request_repaint();
-    }
-
-    /// A finger, a pen or the mouse with its button down, in the page's
-    /// pixels, at the host's clock `now_ms`. It lands on what the last
-    /// frame drew; the song moves at once and the engine follows at the
-    /// next frame. A finger tapped alone twice within a double tap on
-    /// anything but a control, the bench or the face's bare skin, zooms in
-    /// there, or fits the device when zoomed; one that moves as far as a
-    /// click may not is no tap.
-    pub fn touch(&mut self, touch: Touch, now_ms: f64) {
-        if touch.phase == Phase::Down {
-            // A finger ends the wheel's turn, as a press does.
-            self.rest();
-            // And wakes the screen, unless it taps the Band.
-            self.saver.stir(now_ms);
-            let at = pos2(touch.at.x, touch.at.y) / self.scale;
-            if !self.saver.covers(at) && self.saver.wake(None, now_ms) {
-                self.ctx.request_repaint();
-            }
-        }
-        // Every control egui or the surface knows is a zone; the rest is
-        // the bench and the face's bare skin.
-        let bench = !self.zones.iter().any(|z| z.rect.contains(touch.at));
-        match touch.phase {
-            Phase::Down if bench && self.surface.contacts() == 0 => {
-                if self
-                    .tapped
-                    .is_some_and(|(t, ..)| now_ms - t < DOUBLE_TAP_MS)
-                {
-                    self.tapped = None;
-                    let mut stage = self.stage.refit();
-                    if self.stage.fitted() {
-                        let at = pos2(touch.at.x, touch.at.y);
-                        self.zoom_bench(&mut stage, view::ZOOM_IN, at);
-                    }
-                    if self.view(stage) {
-                        self.ctx.request_repaint();
-                    }
-                } else {
-                    self.tapped = Some((now_ms, touch.at, touch.contact));
-                }
-            }
-            Phase::Move => {
-                let slop = self.ctx.options(|o| o.input_options.max_click_dist);
-                if let Some((_, at, contact)) = self.tapped
-                    && contact == touch.contact
-                    && at.distance(touch.at) > slop
-                {
-                    self.tapped = None;
-                }
-            }
-            _ => {}
-        }
-        let mut out = Vec::new();
-        self.surface.touch(touch, &self.zones, &mut out);
-        if self.grip(out, now_ms) {
-            self.ctx.request_repaint();
-        }
     }
 
     /// A transport key from outside the views, such as a media key.

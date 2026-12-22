@@ -37,7 +37,14 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    edge swipe, a call, a notification). The gesture then ends as the
    protocol defines a cancel: the value returns to where it started, notes
    stop and holds release.
-6. **Contacts are filtered:**
+6. **Distances are pixels of the glass**, whatever the scale. A press
+   that moves less than 8 is a tap.
+7. **A thumb rolls as it presses.** On the mixer's knobs and faders and on
+   the screen's sliders the value waits until the finger has gone 8 pixels
+   up or down, then follows it with no jump. Sideways, the mixer's do
+   nothing and the screen's turn the bank, once the finger has gone twice
+   as far across as along.
+8. **Contacts are filtered:**
    - Contacts larger than a finger count as a palm and are ignored, where
      the platform reports contact size.
    - A pen counts as a precise finger.
@@ -65,8 +72,14 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.
 - A double tap on bare space, the bench or the face's skin but never a
-  control, zooms in there; zoomed in, it fits the view.
+  control, zooms in there; zoomed in, it fits the view. Its two taps land
+  within 48 pixels of each other, with no other tap between them.
 - Ctrl-wheel and the zoom keys also work.
+- A finger within 12 pixels of a control is on it, on the nearest if there
+  are several, so a near miss never pans. A knob or a slider then turns; a
+  key is pressed only where it is. The mouse and a pen are exact.
+- The gaps between the pads and a pad past the pattern's end are no bare
+  space. A panel over the device keeps every finger off what is under it.
 - The faces keep deliberate blank areas that act as the bench when zoomed
   in, so there is something to grab for panning.
 
