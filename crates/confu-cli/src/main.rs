@@ -280,7 +280,7 @@ fn render(args: &[String]) -> Result<(), String> {
 
     let both: Vec<f32> = left.iter().chain(&right).copied().collect();
     let stats = measure::analyze(&both);
-    let lufs = loudness::measure(&[&left, &right], f64::from(sample_rate)).integrated;
+    let lufs = loudness::measure(&[&left, &right], f64::from(sample_rate)).integrated();
     println!(
         "{out}: {seconds} s stereo at {sample_rate} Hz, peak {:.1} dBFS, rms {:.1} dBFS, {lufs:.1} LUFS, dc {:.1e}",
         stats.peak_db(),
@@ -360,7 +360,7 @@ fn measure_command(args: &[String]) -> Result<(), String> {
         module.reset(&params);
         let samples = render_module(module.as_mut(), &params, 48_000, DEFAULT_MAX_BLOCK);
         let stats = measure::analyze(&samples);
-        let lufs = loudness::measure(&[&samples], f64::from(report::SR)).integrated;
+        let lufs = loudness::measure(&[&samples], f64::from(report::SR)).integrated();
         let failures = quality::basic(&stats);
         failed |= !failures.is_empty();
         println!(
