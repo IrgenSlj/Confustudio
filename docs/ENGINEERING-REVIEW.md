@@ -1,11 +1,11 @@
 # CONFUstudio engineering review
 
-**Recommendation.** Finish the playable path through all three products.
-Make a song on GB-1, record a take, cue it on PL-1 and mix it into the
-running song on MX-1. Save, reopen and play it again. Use that sequence
-to find integration failures while the individual ledger rows are still
-small enough to fix. Keep the same engine clock, signal path and document
-edits across live playback, automation, export and recovery.
+**Recommendation.** Bring GB-1 to everything the first version does, switch
+the site root to it, then finish PL-1 and MX-1 and the set. Make a song,
+mix it, save, reopen and play it again: use that sequence to find
+integration failures while the individual ledger rows are still small
+enough to fix. Keep the same engine clock, signal path and document edits
+across live playback, automation, export and recovery.
 
 ## Next session
 
@@ -16,26 +16,41 @@ Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
 1. **Unblock first.** `status` lists under "held" the open rows that hold
    the most others. Take one when it is ready.
 2. **Then batches, one per step.** A batch is the ready rows that share
-   one test file or fixture, about six at most: mixer and effects, then
-   perform, audio host, roll and automation, then scenes, MIDI, render,
-   saving, the PL-1 decks. Within a step, run the focused crate tests
-   while editing, `ledger pass` on the batch's ids, then one full gate,
-   one commit and one push.
+   one test file or fixture, about six at most. Within a step, run the
+   focused crate tests while editing, `ledger pass` on the batch's ids,
+   then one full gate, one commit and one push.
 3. **Measure the step.** Note the gate's time and the rows passed in the
    commit. Split a batch whose gate fails twice.
 
-The mixer's strips are in. Next in it: channel meters, then the returns'
-and the master's keys, groups, and the 30 ms opening. Its open looks are
-the owner's to choose.
+The mixer's strips, meters, returns, master strip and master board are in.
+The order from here:
 
-Slice long-sample waveform analysis so progress reaches the interface
-during the scan (`perf.wave-analysis-sliced`). The home-screen icon,
-scale and chord choices, and the oldest test machine's steady load
-remain owner decisions.
+1. **Effects:** the open `fx` rows, which keep today's looks.
+2. **Mixer:** groups (`mixer.group-edits`), then the sidechain key, channel
+   utilities and loudness. Groups, more than two returns and the selected
+   return's look wait for the owner's next designs; the document edits
+   behind them do not.
+3. **One finger system.** Move the remaining egui drags (`bar`, `order`,
+   `panel`, `card`, `view`, `product`, `sliders`) onto `confu-surface`
+   before the performance strip, which is all fingers.
+4. **Scenes on A5.** Build the one modulation model with the first scene
+   row, so a scene, a lane, an LFO and a knob recording move a parameter
+   the same way. A pattern holds notes, a step lock changes one step, a
+   lane or LFO moves a knob during a pattern, a scene is a whole mix to
+   hold or fade to.
+5. **MIDI, Roll, settings,** then M7 to M9.
+
+`device.floor-calibrates-ci` and `mixer.open-30ms` need an idle machine.
+Slice long-sample waveform analysis with its first user
+(`perf.wave-analysis-sliced`). When saving lands, prove the three passing
+rows that say "through reload" in a real browser: the melodic step's
+chord, the acid bass and the saved sound preset.
 
 ## Where time goes
 
-Measured 2026-12-21: 230 rows pass, 125 are open (67 in M6).
+Measured 2026-12-22: 241 rows pass, 115 are open: 82 before the root
+switch (57 in M6), 33 after it. The full gate takes 191 s on the
+development Mac.
 
 - **Deploy.** Only CI (the gate and the JS tests) gates `/next`. Ledger and
   Release run beside it on a push, Phone and Miri at night
@@ -112,19 +127,9 @@ through migration and reload.
 
 ### M7 · Record, render and play on one clock
 
-Name the B4 taps before building stems or SHARE. Capture stems in one
-pass from frame zero with equal lengths. Sum the mix stems and subtract
-the premaster signal. The residual must be below −120 dBFS. Compare
-offline and live output at different block sizes. Keep bus summation
-order fixed. B12 calls for helper threads only if the stress export
+Name the B4 taps before building SHARE. Compare offline and live output
+at different block sizes. Keep bus summation order fixed. B12 calls for helper threads only if the stress export
 falls below ten times real time on a phone-class core.
-
-Test deck jumps, slip return, jog and waveform position against engine
-frames. Delay a page deliberately. The other deck must play on, the
-missed page must be retriable and a seek must wait for ready audio.
-Use the four-deck screen measurement before spending time on drawing
-optimisations. Keep the set's messages and the agent command addressed
-to the correct console.
 
 ### M8 · Trust the saved work
 
@@ -135,18 +140,12 @@ at every interrupted write, including a torn journal record. Test a full
 disk, a schema upgrade and writer handover across tabs. Keep the old
 library read-only and verify it is unchanged after importing and saving.
 
-Reopen a song, an exported track and a sampler WAV. Read a take's bar
-cues and tempo map back exactly. Load the same take on a pad and a deck.
-Arm a ten-minute take, wait for ready pages and check its start frame and
-beat jumps. Reload mixer settings and deck cues.
+Reopen a song, an exported track and a sampler WAV.
 
 ### M9 · Prove the switch is reversible
 
-Check key lock with metrics and a level-matched listen. Test the effects
-rack against the channel tempo. Compare standalone and default-set program
-with matched latency and limiter settings. Run the heaviest demo on the
-floor device and measure the actual bottleneck before changing voice
-layout. Keep press-to-frame, press-to-queue and audible latency separate.
+Run the heaviest demo on the floor device and measure the actual
+bottleneck before changing voice layout. Keep press-to-frame, press-to-queue and audible latency separate.
 A browser that omits output latency can only give a lower bound.
 
 Before changing the root, inspect every open row through M9. Only the
@@ -157,7 +156,26 @@ rollback. Keep the rebase in its own following commit.
 
 ### M10 · Complete the scheduled upgrades
 
-Follow ledger order for export formats and reports, input and cue routing,
+**The set.** Capture stems in one
+pass from frame zero with equal lengths. Sum the mix stems and subtract
+the premaster signal. The residual must be below −120 dBFS.
+
+Test deck jumps, slip return, jog and waveform position against engine
+frames. Delay a page deliberately. The other deck must play on, the
+missed page must be retriable and a seek must wait for ready audio.
+Use the four-deck screen measurement before spending time on drawing
+optimisations. Keep the set's messages and the agent command addressed
+to the correct console.
+
+Read a take's bar cues and tempo map back exactly. Load the same take on
+a pad and a deck. Arm a ten-minute take, wait for ready pages and check
+its start frame and beat jumps. Reload mixer settings and deck cues.
+
+Check key lock with metrics and a level-matched listen. Test the effects
+rack against the channel tempo. Compare standalone and default-set program
+with matched latency and limiter settings.
+
+**Then.** Follow ledger order for export formats and reports, input and cue routing,
 per-note expression, extended WAV files, pedals, master processing, tuning
 and pattern generators. Test long input capture for dropped frames and
 keep the new processors transparent at rest. Research separation quality,

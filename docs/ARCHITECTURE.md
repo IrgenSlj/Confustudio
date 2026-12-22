@@ -569,9 +569,9 @@ and OSC 1.0 come after parity with the native host.
   for cross-origin isolation, wake lock, media session and MIDI in.
 - M5: Pointer Events 3; the WAI-ARIA 1.2 DOM mirror (D6) is our own, as
   the accessibility-tree library has no web adapter.
-- M7 records takes. M8 keeps them in origin-private storage with
+- M7 records takes. M8 keeps songs in origin-private storage with
   `persist()` and uses Web Locks and `BroadcastChannel` for one journal writer.
-- M10 adds browser input with echo cancellation, noise suppression and
+- M10 keeps takes there too and adds browser input with echo cancellation, noise suppression and
   gain control off.
 
 **H6 Loudness.** BS.1770-5 (in `confu-dsp`) feeds R 128 meters:
@@ -686,7 +686,7 @@ pattern ids.
 | M4 Web host | Worklet shim, engine WASM with SIMD (B13), B9 browser side, F5, F6, D8, B6 | The demo plays at `/next`; touch-to-sound measured |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
 | M6 Modes | Playable slices in ledger order. Studio accessibility and views, MX-1 core and first blend, instruments, B5 and FX, mixer with R 128 and sidechains, scenes, recording with A3, MIDI, Roll, automation with A5, time signatures, settings and press budgets | Each area's ledger rows |
-| M7 Taps | B4 taps, stems real time and offline (B12); PL-1's deck core, media and jog; the set on one clock | Stems null |
-| M8 Files | E1–E4, C10 journal, relink, settings; takes with their grid, their library, the deck library and the mixer's settings | Kill-and-recover; legacy import |
-| M9 Parity | Key lock, the rack and the default set. Meet floor-device budgets, check the owner's library and screen readers, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
-| M10 After the switch | MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, pattern generators, stem separation after its research, final face art and the measured first-load pass | Each area's ledger rows |
+| M7 Taps | B4 taps, offline renders (B12), SHARE's recording in bars | Offline and live renders give the same bits |
+| M8 Files | E1–E4, C10 journal, relink, settings | Kill-and-recover; legacy import |
+| M9 Parity | GB-1 does what the first version does; PL-1 and MX-1 may be unfinished. Meet floor-device budgets, check the owner's library and screen readers, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
+| M10 After the switch | Stems; PL-1's deck, media, jog, waves and key lock; MX-1's rack; the set on one clock, its takes, library and messages; MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, pattern generators, stem separation after its research, final face art and the measured first-load pass | Each area's ledger rows |
