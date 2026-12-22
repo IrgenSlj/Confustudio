@@ -12,3 +12,4 @@ extern crate std;
 
 pub mod wav;
 pub mod wave;
+pub mod zip;

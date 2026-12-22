@@ -1,6 +1,6 @@
 [package]
 name = "confu-media"
-description = "Audio files for CONFUstudio: our own RIFF/WAVE writer and a strict reader."
+description = "Files for CONFUstudio: RIFF/WAVE audio and a zip container, with strict readers."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,9 @@ repository.workspace = true
 
 [dependencies]
 confu-dsp.workspace = true
+
+[dev-dependencies]
+proptest = "1"
 
 [lints]
 workspace = true

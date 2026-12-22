@@ -253,6 +253,7 @@ name = "confu-media"
 version = "0.1.0"
 dependencies = [
  "confu-dsp",
+ "proptest",
 ]
 
 [[package]]
