@@ -122,3 +122,45 @@ fn pattern_c11_lanes_render_bit_identically_at_any_block_size() {
         );
     }
 }
+
+/// `frames` more of `engine`, `block` at a time.
+fn render(engine: &mut Engine, frames: usize, block: usize) -> Vec<f32> {
+    let mut left = vec![0.0; frames];
+    let mut right = left.clone();
+    for (l, r) in left.chunks_mut(block).zip(right.chunks_mut(block)) {
+        engine.process(l, r);
+    }
+    left
+}
+
+/// A lane drawn while the song plays against an offline render that had it
+/// from the start. The level it had fades out of the smoother, which follows
+/// a moving lane without ever resting; from the next row on, where it rests,
+/// every bit is the same, the lane's second time round included.
+#[test]
+fn pattern_a5_a_lane_drawn_live_plays_as_it_renders_offline() {
+    let with = patch(true);
+    let mut without = with.clone();
+    assert!(!std::mem::take(&mut without.modules[1].modulation).is_empty());
+
+    let mut offline = Engine::with_patch(&confu_modules::MODULES, SR, 512, &with);
+    offline.play();
+    let whole = render(&mut offline, 5 * BAR, 512);
+
+    let mut live = Engine::with_patch(&confu_modules::MODULES, SR, 128, &without);
+    live.play();
+    let drawn = BAR + 5 * STEP + 64;
+    let mut heard = render(&mut live, drawn, 128);
+    assert!(heard[..] != whole[..drawn], "the lane is heard");
+    let mut edit = with;
+    edit.carry = Some(vec![(0, 0), (1, 1)]);
+    live.load(&edit);
+    heard.extend(render(&mut live, 5 * BAR - drawn, 128));
+
+    let apart = |from: usize| {
+        let pairs = heard[from..].iter().zip(&whole[from..]);
+        pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+    };
+    assert!(apart(drawn + 4_800) < 1e-4, "a tenth of a second later");
+    assert_eq!(apart(2 * BAR), 0.0);
+}

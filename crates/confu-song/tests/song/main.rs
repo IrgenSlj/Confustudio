@@ -4,6 +4,7 @@ mod blend;
 mod chains;
 mod hits;
 mod live;
+mod recorded;
 mod rich;
 mod routing;
 mod signature;

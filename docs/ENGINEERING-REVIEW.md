@@ -31,9 +31,6 @@ a test setup and end in something to play at `/next`.
 
 The batches to the switch:
 
-4. **One modulation model:** close A5 in the engine: live playing equals
-   the render, and a recorded path plays back within its tolerance. Five
-   rows wait on it, and none of the proof needs a screen.
 5. **Roll, scales and chords:** the roll's view and note lengths, then the
    song's key and scale in the roll and on the pads, then the chord key.
 6. **Movement and scenes:** the stick's effects on a group or the master,

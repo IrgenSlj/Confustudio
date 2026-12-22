@@ -81,6 +81,50 @@ pub fn check_lanes(lanes: &[Lane], instrument: &ModuleDescriptor) -> Result<(), 
     Ok(())
 }
 
+/// A knob's recorded moves as a lane: a few straight lines through `path`,
+/// within `tolerance` of it, in at most [`MAX_POINTS`] points. `path` is
+/// sorted by `at`.
+///
+/// It starts from the two ends and adds the point furthest from its line
+/// until none is off by more than `tolerance`. A path that needs more points
+/// than a lane has keeps the ones that matter most.
+pub fn simplify(path: &[Breakpoint], tolerance: f64) -> Vec<Breakpoint> {
+    let Some(last) = path.len().checked_sub(1) else {
+        return Vec::new();
+    };
+    let mut kept = vec![0];
+    if last > 0 {
+        kept.push(last);
+    }
+    while kept.len() < MAX_POINTS {
+        let furthest = kept
+            .windows(2)
+            .filter_map(|ends| furthest(path, ends[0], ends[1]))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        match furthest {
+            Some((i, off)) if off > tolerance => {
+                let at = kept.partition_point(|&k| k < i);
+                kept.insert(at, i);
+            }
+            _ => break,
+        }
+    }
+    kept.into_iter().map(|i| path[i]).collect()
+}
+
+/// The point between `from` and `to` furthest from the line that joins them,
+/// and how far off it is in value.
+fn furthest(path: &[Breakpoint], from: usize, to: usize) -> Option<(usize, f64)> {
+    let (a, b) = (path[from], path[to]);
+    let slope = (b.value - a.value) / (b.at - a.at);
+    (from + 1..to)
+        .map(|i| {
+            let line = a.value + slope * (path[i].at - a.at);
+            (i, (path[i].value - line).abs())
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
 pub(crate) fn points_value(points: &[Breakpoint]) -> Value {
     Value::Array(
         points
