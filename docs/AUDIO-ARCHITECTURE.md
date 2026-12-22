@@ -136,7 +136,12 @@ is parsed, never in `process`. Shipped ids and param order never change.
 **B4 One strip chain with named taps.** source → inserts → strip (EQ,
 filter, gain, pan, mute, solo) → sends A–H, after the fader → group → the
 sum with the returns → master gain → master inserts → limiter → ports. A
-choice per send to leave before the fader is still to build.
+choice per send to leave before the fader is `mixer.pre-fader-sends`.
+- The strip starts with the channel's utilities: input trim and polarity,
+  a low cut (12 or 24 dB an octave from 20 to 300 Hz), stereo width and
+  mono bass. A channel at rest skips them and passes its input bit for bit.
+  The pan law is the song's: a mono channel loses 0, 3, 4.5 or 6 dB per side
+  at the centre. A stereo channel's balance is the same in every law.
 - `confu_song::Tap` names the places: a channel before its fader or as it
   joins, a group, a return, the premaster (the sum before the master gain)
   and the master. Each resolves to a module's outputs or to one of its own

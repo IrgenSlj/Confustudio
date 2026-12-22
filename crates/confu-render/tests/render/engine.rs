@@ -512,7 +512,8 @@ fn a_tap_is_whole_when_a_change_splits_the_block() {
         let slot = mixer.slot;
         e.tap(&[TapPoint { slot, channel }], 9_600);
         e.play();
-        for tick in [3.3, 7.7, 21.1, 50.9] {
+        // The first three share a block of 128.
+        for tick in [1.1, 2.6, 4.2, 21.1, 50.9] {
             assert!(e.schedule(slot, gain, -(tick as f32) / 4.0, tick));
         }
         render_sliced(&mut e, 9_600, block);

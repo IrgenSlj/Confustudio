@@ -14,6 +14,9 @@ impl Module for Mixer {
                 g.set_time(SMOOTH_MS, ctx.sample_rate);
             }
         }
+        for utility in &mut self.utilities {
+            utility.prepare(ctx.sample_rate);
+        }
         for eq in &mut self.eqs {
             for s in &mut eq.settings {
                 s.set_time(SMOOTH_MS, ctx.sample_rate);
@@ -53,6 +56,10 @@ impl Module for Mixer {
             s.next = s.route;
             s.switching = None;
         }
+        for (ch, utility) in self.utilities.iter_mut().enumerate() {
+            utility.aim(params, ch);
+            utility.land();
+        }
         for (ch, eq) in self.eqs.iter_mut().enumerate() {
             for (s, t) in eq.settings.iter_mut().zip(ChannelEq::targets(params, ch)) {
                 s.reset(t);
@@ -79,7 +86,8 @@ impl Module for Mixer {
         let prefader = self.prefader;
         self.meters = [[0.0; 3]; CHANNELS];
         let inv_n = 1.0 / n.max(1) as f32;
-        for (ch, (strip, eq)) in self.strips.iter_mut().zip(&mut self.eqs).enumerate() {
+        let strips = self.strips.iter_mut().zip(&mut self.eqs);
+        for (ch, ((strip, eq), utility)) in strips.zip(&mut self.utilities).enumerate() {
             let meter = &mut self.meters[ch];
             let (gains, sends) = targets(ctx.params, ch, solo);
             for (g, t) in strip.gains.iter_mut().zip(gains) {
@@ -95,6 +103,7 @@ impl Module for Mixer {
             {
                 s.set_target(t);
             }
+            utility.aim(ctx.params, ch);
             strip.next = route(ctx.params, ch);
             let stereo = CHANNELS + 2 * ch;
             if connected & ((1 << ch) | (3 << stereo)) == 0 {
@@ -106,6 +115,7 @@ impl Module for Mixer {
                 for s in &mut eq.settings {
                     s.reset(s.target());
                 }
+                utility.land();
                 strip.route = strip.next;
                 strip.switching = None;
                 continue;
@@ -150,9 +160,18 @@ impl Module for Mixer {
                 let [dl, dr, ..] = dest else {
                     unreachable!("two main outputs")
                 };
+                let input = if mono { [ch; 2] } else { [stereo, stereo + 1] };
+                let mut sound = input.map(|port| &ctx.inputs[port][start..end]);
+                let mut treated = [[0.0; EQ_CHUNK]; 2];
+                if !utility.is_off() {
+                    for (treated, sound) in treated.iter_mut().zip(sound) {
+                        treated[..end - start].copy_from_slice(sound);
+                    }
+                    utility.process(rate, &mut treated, end - start, mono);
+                    sound = treated.each_ref().map(|side| &side[..end - start]);
+                }
                 if mono {
-                    let input = &ctx.inputs[ch][start..end];
-                    for ((i, &x), s) in (start..end).zip(input).zip(&mut send) {
+                    for ((i, &x), s) in (start..end).zip(sound[0]).zip(&mut send) {
                         let mut x = if flat { x } else { eq.tick(0, x) };
                         if prefader {
                             meter.measure(x, x);
@@ -177,9 +196,9 @@ impl Module for Mixer {
                     }
                 } else {
                     let folded = origin & (1 << ch) != 0;
-                    for (i, s) in (start..end).zip(&mut send) {
-                        let (mut left, mut right) =
-                            (ctx.inputs[stereo][i], ctx.inputs[stereo + 1][i]);
+                    let sound = sound[0].iter().zip(sound[1]);
+                    for ((i, (&left, &right)), s) in (start..end).zip(sound).zip(&mut send) {
+                        let (mut left, mut right) = (left, right);
                         if !flat {
                             left = eq.tick(0, left);
                             right = eq.tick(1, right);
@@ -268,6 +287,7 @@ impl Module for Mixer {
                     && s.next == s.route
                     && s.gains.iter().chain(&s.sends).all(OnePole::settled)
             })
+            && self.utilities.iter().all(Utility::is_settled)
             && self.eqs.iter().all(|e| {
                 e.settings.iter().all(OnePole::settled)
                     && e.computed == e.settings.map(|s| s.value())

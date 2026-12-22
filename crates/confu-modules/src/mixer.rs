@@ -1,7 +1,8 @@
 //! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus eight
 //! mono sends (A–H), one per return channel.
 //!
-//! Per channel: gain (dB), pan, mute, solo, sends A–H,
+//! Per channel: input trim, polarity, a low cut, stereo width and mono bass,
+//! first in the strip and skipped while unused; gain (dB), pan, mute, solo, sends A–H,
 //! and a three-band console EQ (low shelf, mid bell, high shelf, each with
 //! a sweepable frequency; the bell's width is adjustable) before the fader. Sends are post-fader. If any channel is soloed,
 //! unsoloed channels are silent. Every gain change, including mute, solo and
@@ -10,8 +11,9 @@
 //! knob sweeps a low-pass (left of centre) or a high-pass (right); at the
 //! centre it is skipped too.
 //!
-//! Pan is constant power on a mono channel (−3 dB per side at centre) and a
-//! balance on a stereo channel: centre passes both sides at unity, and
+//! Pan follows the song's law on a mono channel (what each side loses at the
+//! centre: 0, −3, −4.5 or −6 dB; −3 is constant power) and is a balance on a
+//! stereo channel in every law: centre passes both sides at unity, and
 //! turning the knob only lowers the opposite side, never boosts.
 //!
 //! A stereo channel can be marked *mono-origin* (module data, see
@@ -35,9 +37,10 @@ use confu_sdk::{
 pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
 /// eq_low, eq_mid, eq_mid_freq, eq_high, eq_low_freq, eq_mid_q,
-/// eq_high_freq, bus, filter, send_c … send_h (v10 appended them, so the
-/// first fifteen keep their places).
-pub const PER_CHANNEL: usize = 21;
+/// eq_high_freq, bus, filter, send_c … send_h, then the utilities: trim,
+/// polarity, low_cut, low_cut_freq, width, mono_below. After the last
+/// channel comes the song's pan law.
+pub const PER_CHANNEL: usize = 27;
 /// Where a channel's tap before the fader follows its tap after it, among
 /// the mixer's own channels ([`confu_sdk::Module::taps`]).
 pub const PRE: usize = CHANNELS;
@@ -71,6 +74,13 @@ const EQ_MID_Q: usize = 11;
 const EQ_HIGH_FREQ: usize = 12;
 const BUS: usize = 13;
 const FILTER: usize = 14;
+const TRIM: usize = 21;
+const POLARITY: usize = 22;
+const LOW_CUT: usize = 23;
+const LOW_CUT_FREQ: usize = 24;
+const WIDTH: usize = 25;
+const MONO_BELOW: usize = 26;
+const PAN_LAW: usize = CHANNELS * PER_CHANNEL;
 
 pub use confu_dsp::eq::{FILTER_DEAD, FILTER_HIGH_HZ, FILTER_LOW_HZ, FILTER_Q};
 
@@ -89,469 +99,6 @@ pub const EQ_RANGE_DB: f32 = 15.0;
 
 /// Gain smoothing time constant.
 const SMOOTH_MS: f32 = 8.0;
-
-macro_rules! channel {
-    ($n:literal) => {
-        [
-            ParamDescriptor {
-                id: concat!("ch", $n, "_gain"),
-                name: concat!("Ch ", $n, " Gain"),
-                unit: Unit::Db,
-                min: -60.0,
-                max: 12.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_pan"),
-                name: concat!("Ch ", $n, " Pan"),
-                unit: Unit::None,
-                min: -1.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_mute"),
-                name: concat!("Ch ", $n, " Mute"),
-                unit: Unit::None,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Stepped(2),
-                smoothing: Smoothing::None,
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_solo"),
-                name: concat!("Ch ", $n, " Solo"),
-                unit: Unit::None,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Stepped(2),
-                smoothing: Smoothing::None,
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_a"),
-                name: concat!("Ch ", $n, " Send A"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_b"),
-                name: concat!("Ch ", $n, " Send B"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_low"),
-                name: concat!("Ch ", $n, " Low"),
-                unit: Unit::Db,
-                min: -EQ_RANGE_DB,
-                max: EQ_RANGE_DB,
-                default: 0.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_mid"),
-                name: concat!("Ch ", $n, " Mid"),
-                unit: Unit::Db,
-                min: -EQ_RANGE_DB,
-                max: EQ_RANGE_DB,
-                default: 0.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_mid_freq"),
-                name: concat!("Ch ", $n, " Mid Freq"),
-                unit: Unit::Hz,
-                min: 200.0,
-                max: 6_000.0,
-                default: 1_000.0,
-                curve: Curve::Exponential,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_high"),
-                name: concat!("Ch ", $n, " High"),
-                unit: Unit::Db,
-                min: -EQ_RANGE_DB,
-                max: EQ_RANGE_DB,
-                default: 0.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_low_freq"),
-                name: concat!("Ch ", $n, " Low Freq"),
-                unit: Unit::Hz,
-                min: 30.0,
-                max: 450.0,
-                default: LOW_HZ,
-                curve: Curve::Exponential,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_mid_q"),
-                name: concat!("Ch ", $n, " Mid Q"),
-                unit: Unit::None,
-                min: 0.3,
-                max: 6.0,
-                default: MID_Q,
-                curve: Curve::Exponential,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_eq_high_freq"),
-                name: concat!("Ch ", $n, " High Freq"),
-                unit: Unit::Hz,
-                min: 1_500.0,
-                max: 16_000.0,
-                default: HIGH_HZ,
-                curve: Curve::Exponential,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_bus"),
-                name: concat!("Ch ", $n, " Output"),
-                unit: Unit::None,
-                min: 0.0,
-                max: BUSES as f32,
-                default: 0.0,
-                curve: Curve::Stepped(BUSES as u16 + 1),
-                smoothing: Smoothing::None,
-                labels: &BUS_LABELS,
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_filter"),
-                name: concat!("Ch ", $n, " Filter"),
-                unit: Unit::None,
-                min: -1.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_c"),
-                name: concat!("Ch ", $n, " Send C"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_d"),
-                name: concat!("Ch ", $n, " Send D"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_e"),
-                name: concat!("Ch ", $n, " Send E"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_f"),
-                name: concat!("Ch ", $n, " Send F"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_g"),
-                name: concat!("Ch ", $n, " Send G"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("ch", $n, "_send_h"),
-                name: concat!("Ch ", $n, " Send H"),
-                unit: Unit::Percent,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Fader,
-                smoothing: Smoothing::Exponential { ms: SMOOTH_MS },
-                labels: &[],
-            },
-        ]
-    };
-}
-
-const fn flatten(
-    ch: [[ParamDescriptor; PER_CHANNEL]; CHANNELS],
-) -> [ParamDescriptor; CHANNELS * PER_CHANNEL] {
-    let mut out = [ch[0][0]; CHANNELS * PER_CHANNEL];
-    let mut i = 0;
-    while i < CHANNELS * PER_CHANNEL {
-        out[i] = ch[i / PER_CHANNEL][i % PER_CHANNEL];
-        i += 1;
-    }
-    out
-}
-
-static PARAMS: [ParamDescriptor; CHANNELS * PER_CHANNEL] = flatten([
-    channel!(1),
-    channel!(2),
-    channel!(3),
-    channel!(4),
-    channel!(5),
-    channel!(6),
-    channel!(7),
-    channel!(8),
-    channel!(9),
-    channel!(10),
-    channel!(11),
-    channel!(12),
-    channel!(13),
-    channel!(14),
-    channel!(15),
-    channel!(16),
-]);
-
-const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
-    PortDescriptor {
-        id,
-        name,
-        kind: PortKind::Audio,
-        channels: 1,
-    }
-}
-
-const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
-    port("ch1", "Ch 1"),
-    port("ch2", "Ch 2"),
-    port("ch3", "Ch 3"),
-    port("ch4", "Ch 4"),
-    port("ch5", "Ch 5"),
-    port("ch6", "Ch 6"),
-    port("ch7", "Ch 7"),
-    port("ch8", "Ch 8"),
-    port("ch9", "Ch 9"),
-    port("ch10", "Ch 10"),
-    port("ch11", "Ch 11"),
-    port("ch12", "Ch 12"),
-    port("ch13", "Ch 13"),
-    port("ch14", "Ch 14"),
-    port("ch15", "Ch 15"),
-    port("ch16", "Ch 16"),
-    port("ch1_l", "Ch 1 Left"),
-    port("ch1_r", "Ch 1 Right"),
-    port("ch2_l", "Ch 2 Left"),
-    port("ch2_r", "Ch 2 Right"),
-    port("ch3_l", "Ch 3 Left"),
-    port("ch3_r", "Ch 3 Right"),
-    port("ch4_l", "Ch 4 Left"),
-    port("ch4_r", "Ch 4 Right"),
-    port("ch5_l", "Ch 5 Left"),
-    port("ch5_r", "Ch 5 Right"),
-    port("ch6_l", "Ch 6 Left"),
-    port("ch6_r", "Ch 6 Right"),
-    port("ch7_l", "Ch 7 Left"),
-    port("ch7_r", "Ch 7 Right"),
-    port("ch8_l", "Ch 8 Left"),
-    port("ch8_r", "Ch 8 Right"),
-    port("ch9_l", "Ch 9 Left"),
-    port("ch9_r", "Ch 9 Right"),
-    port("ch10_l", "Ch 10 Left"),
-    port("ch10_r", "Ch 10 Right"),
-    port("ch11_l", "Ch 11 Left"),
-    port("ch11_r", "Ch 11 Right"),
-    port("ch12_l", "Ch 12 Left"),
-    port("ch12_r", "Ch 12 Right"),
-    port("ch13_l", "Ch 13 Left"),
-    port("ch13_r", "Ch 13 Right"),
-    port("ch14_l", "Ch 14 Left"),
-    port("ch14_r", "Ch 14 Right"),
-    port("ch15_l", "Ch 15 Left"),
-    port("ch15_r", "Ch 15 Right"),
-    port("ch16_l", "Ch 16 Left"),
-    port("ch16_r", "Ch 16 Right"),
-];
-
-const OUTPUTS: [PortDescriptor; STRIDE * (1 + BUSES)] = [
-    port("l", "Left"),
-    port("r", "Right"),
-    port("send_a", "Send A"),
-    port("send_b", "Send B"),
-    port("send_c", "Send C"),
-    port("send_d", "Send D"),
-    port("send_e", "Send E"),
-    port("send_f", "Send F"),
-    port("send_g", "Send G"),
-    port("send_h", "Send H"),
-    port("bus_a_l", "Bus A Left"),
-    port("bus_a_r", "Bus A Right"),
-    port("bus_a_send_a", "Bus A Send A"),
-    port("bus_a_send_b", "Bus A Send B"),
-    port("bus_a_send_c", "Bus A Send C"),
-    port("bus_a_send_d", "Bus A Send D"),
-    port("bus_a_send_e", "Bus A Send E"),
-    port("bus_a_send_f", "Bus A Send F"),
-    port("bus_a_send_g", "Bus A Send G"),
-    port("bus_a_send_h", "Bus A Send H"),
-    port("bus_b_l", "Bus B Left"),
-    port("bus_b_r", "Bus B Right"),
-    port("bus_b_send_a", "Bus B Send A"),
-    port("bus_b_send_b", "Bus B Send B"),
-    port("bus_b_send_c", "Bus B Send C"),
-    port("bus_b_send_d", "Bus B Send D"),
-    port("bus_b_send_e", "Bus B Send E"),
-    port("bus_b_send_f", "Bus B Send F"),
-    port("bus_b_send_g", "Bus B Send G"),
-    port("bus_b_send_h", "Bus B Send H"),
-    port("bus_c_l", "Bus C Left"),
-    port("bus_c_r", "Bus C Right"),
-    port("bus_c_send_a", "Bus C Send A"),
-    port("bus_c_send_b", "Bus C Send B"),
-    port("bus_c_send_c", "Bus C Send C"),
-    port("bus_c_send_d", "Bus C Send D"),
-    port("bus_c_send_e", "Bus C Send E"),
-    port("bus_c_send_f", "Bus C Send F"),
-    port("bus_c_send_g", "Bus C Send G"),
-    port("bus_c_send_h", "Bus C Send H"),
-    port("bus_d_l", "Bus D Left"),
-    port("bus_d_r", "Bus D Right"),
-    port("bus_d_send_a", "Bus D Send A"),
-    port("bus_d_send_b", "Bus D Send B"),
-    port("bus_d_send_c", "Bus D Send C"),
-    port("bus_d_send_d", "Bus D Send D"),
-    port("bus_d_send_e", "Bus D Send E"),
-    port("bus_d_send_f", "Bus D Send F"),
-    port("bus_d_send_g", "Bus D Send G"),
-    port("bus_d_send_h", "Bus D Send H"),
-];
-
-/// The output port IDs of a group bus, zero based (A = 0): left, right,
-/// sends A–H. Its members' sends go to the group, not the returns, so
-/// the group's fader and mute govern everything its members make.
-pub fn bus_ports(bus: usize) -> Option<[&'static str; STRIDE]> {
-    (bus < BUSES).then(|| core::array::from_fn(|i| OUTPUTS[STRIDE * (bus + 1) + i].id))
-}
-
-/// The main output port of a send, zero based (A = 0).
-pub fn send_port(send: usize) -> Option<&'static str> {
-    (send < SENDS).then(|| OUTPUTS[2 + send].id)
-}
-
-macro_rules! page {
-    ($n:literal) => {
-        Page {
-            name: concat!("Ch ", $n),
-            params: &[
-                concat!("ch", $n, "_gain"),
-                concat!("ch", $n, "_pan"),
-                concat!("ch", $n, "_mute"),
-                concat!("ch", $n, "_solo"),
-                concat!("ch", $n, "_send_a"),
-                concat!("ch", $n, "_send_b"),
-                concat!("ch", $n, "_eq_low"),
-                concat!("ch", $n, "_eq_mid"),
-                concat!("ch", $n, "_eq_mid_freq"),
-                concat!("ch", $n, "_eq_high"),
-                concat!("ch", $n, "_eq_low_freq"),
-                concat!("ch", $n, "_eq_mid_q"),
-                concat!("ch", $n, "_eq_high_freq"),
-                concat!("ch", $n, "_bus"),
-                concat!("ch", $n, "_filter"),
-                concat!("ch", $n, "_send_c"),
-                concat!("ch", $n, "_send_d"),
-                concat!("ch", $n, "_send_e"),
-                concat!("ch", $n, "_send_f"),
-                concat!("ch", $n, "_send_g"),
-                concat!("ch", $n, "_send_h"),
-            ],
-        }
-    };
-}
-
-/// Descriptor for `confu.mixer`.
-pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
-    id: "confu.mixer",
-    name: "Mixer",
-    version: 10,
-    kind: ModuleKind::Mixer,
-    params: &PARAMS,
-    inputs: &INPUTS,
-    outputs: &OUTPUTS,
-    block: Block {
-        family: Family::Utility,
-        input: Some(Notch::Sound),
-        output: Some(Notch::Sound),
-        controls: &[
-            "ch1_gain", "ch2_gain", "ch3_gain", "ch4_gain", "ch5_gain", "ch6_gain", "ch7_gain",
-            "ch8_gain",
-        ],
-        pages: &[
-            page!(1),
-            page!(2),
-            page!(3),
-            page!(4),
-            page!(5),
-            page!(6),
-            page!(7),
-            page!(8),
-            page!(9),
-            page!(10),
-            page!(11),
-            page!(12),
-            page!(13),
-            page!(14),
-            page!(15),
-            page!(16),
-        ],
-    },
-};
 
 /// Smoothed linear gains of one channel: mono left, mono right, stereo
 /// left, stereo right; then how much of the right side a mono-origin
@@ -802,6 +349,7 @@ impl ChannelEq {
 pub struct Mixer {
     strips: [Strip; CHANNELS],
     eqs: [ChannelEq; CHANNELS],
+    utilities: [Utility; CHANNELS],
     sample_rate: f32,
     /// Mono-origin stereo channels, one bit per channel.
     origin: u32,
@@ -836,6 +384,15 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 6], [f32; SENDS]
     let sqrt2 = core::f32::consts::SQRT_2;
     let balance_left = if p[PAN] <= 0.0 { 1.0 } else { sqrt2 * left };
     let balance_right = if p[PAN] >= 0.0 { 1.0 } else { sqrt2 * right };
+    // What a mono channel keeps per side, by the song's law; at the far end
+    // the cosine is a hair below zero.
+    let power = |x: f32| x.max(0.0) * math::sqrt(x.max(0.0));
+    let (left, right) = match params[PAN_LAW] {
+        law if law < 0.5 => (balance_left, balance_right),
+        law if law < 1.5 => (left, right),
+        law if law < 2.5 => (power(left), power(right)),
+        _ => (left * left, right * right),
+    };
     (
         [
             gain * left,
@@ -861,6 +418,7 @@ impl Mixer {
         let mut m = Self {
             strips: [Strip::NEW; CHANNELS],
             eqs: [ChannelEq::NEW; CHANNELS],
+            utilities: [Utility::NEW; CHANNELS],
             sample_rate: 48_000.0,
             origin: 0,
             meters: [[0.0; 3]; CHANNELS],
@@ -884,8 +442,13 @@ pub fn channel_ports(channel: usize) -> Option<(&'static str, &'static str, &'st
     Some((INPUTS[channel].id, INPUTS[stereo].id, INPUTS[stereo + 1].id))
 }
 
+mod descriptor;
 mod process;
+mod utility;
+use descriptor::INPUTS;
+pub use descriptor::{DESCRIPTOR, bus_ports, send_port};
 pub(crate) use process::Measure;
+use utility::Utility;
 
 #[cfg(test)]
 mod tests;
