@@ -4,7 +4,7 @@
 // The record layouts live in crates/confu-app/src/wire.rs.
 
 import { Mirror } from './mirror.js';
-import { stopwatch } from './stopwatch.js';
+import { stamped, stopwatch } from './stopwatch.js';
 
 export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
@@ -639,9 +639,7 @@ export class Interface {
   /** Runs a frame now, for an event that can sound: waiting for the next
    * display frame would add up to a frame's time to the press. */
   pump(e) {
-    // A browser under automation may stamp a press by another clock: taken
-    // as it is, a stamp ahead would hold back everything timed after it.
-    const at = Math.min(e.timeStamp, performance.now());
+    const at = stamped(e);
     if (this.frame(at) && e.type.endsWith('down')) this.onpress?.(at);
     this.follow();
   }

@@ -392,8 +392,8 @@ fn portable() -> Result {
 
 /// Files allowed to read the wall clock: animation, tooling (the browser
 /// journeys' timeouts), CPU measurement (the browser worklet times its
-/// blocks, B10, the page its frames, G3, and the edit-time and wave
-/// budgets, F4)
+/// blocks, B10, the page its frames and its events' stamps, G3, and the
+/// edit-time and wave budgets, F4)
 /// and the control host, which dates jobs; none places a sound.
 const WALL_CLOCK_ALLOWED: &[&str] = &[
     ":!crates/confu-web/js/worklet.js",

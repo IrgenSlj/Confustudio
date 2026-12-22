@@ -627,7 +627,7 @@ test('an event stamped ahead of the page\'s clock does not stop the interface\'s
   canvas.dispatch('keydown', { ...key, timeStamp: 1e12 });
   const tune = named(root, 'Kick Tune');
   // The jump lets one value through; the next must still come due.
-  let now = performance.now();
+  let now = ui.time;
   for (const to of [tune.max, tune.min]) {
     const was = tune.getAttribute('aria-valuetext');
     tune.value = to;
