@@ -40,9 +40,11 @@ The batches to the switch:
 5. **Recording:** one recorder (A3) for notes, chords, CAPTURE and knobs.
 6. **MIDI:** devices, input, the MIDI track, clock, learn, expression.
 7. **Roll:** variation, note editing and the scale pads.
-8. **The owner's designs:** groups, HOME, the fault light, the band party
-   and the icon. Take it as soon as the designs are back; the document
-   edits behind groups exist.
+8. **Groups and the screen:** groups, HOME, the fault light and the band
+   party. The document edits behind groups exist. Looks come from the
+   first version and the last design handover; a missing screen is drafted
+   from today's tokens and parts, and the owner fine-tunes it later. Only
+   the icon waits for the owner's drawing.
 9. **Timing:** the press, page and mixer budgets, the floor device and
    sliced wave analysis, measured together on an idle machine.
 10. **Export:** offline renders (B12) and jobs (E3), then WAV and SHARE.
