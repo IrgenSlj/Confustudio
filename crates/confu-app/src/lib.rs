@@ -53,6 +53,7 @@ pub mod speaker;
 pub mod stage;
 mod stats;
 mod strip;
+mod tune;
 mod view;
 mod wheel;
 pub mod wire;

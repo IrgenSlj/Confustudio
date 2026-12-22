@@ -377,6 +377,12 @@ impl App {
                 let finger = finger.map(|(hold, at)| (hold, [at.x, at.y]));
                 self.strike_roll(finger, &notes, now_ms)
             }
+            Action::Lift(finger) => {
+                let mut live = Vec::new();
+                (self.sounding).lift(finger, self.modes.hold, &mut live);
+                self.out.notes(&live);
+                !live.is_empty()
+            }
             Action::Audition => self.audition(now_ms),
             Action::TrackPadMode => {
                 self.strip.toggle_play();
@@ -474,7 +480,7 @@ impl App {
                     return false;
                 }
                 // Named by its lowest key.
-                let low = self.modes.semitone(PAGE - COLUMNS);
+                let low = self.modes.key(track, focus.scale, PAGE - COLUMNS);
                 play::name(track, low).map(|name| Text::OctaveSaid.with(name))
             }
             Function::Up | Function::Down => {
@@ -493,6 +499,15 @@ impl App {
                     self.sounding.unlatch(&mut live);
                 }
                 None
+            }
+            Function::Fold { held } => {
+                self.modes.guide = self.modes.guide.next(held);
+                let said = match self.modes.guide {
+                    Guide::On => Text::ScaleOnSaid,
+                    Guide::Off => Text::ScaleOffSaid,
+                    Guide::Folded => Text::ScaleFoldedSaid,
+                };
+                Some(said.name().to_owned())
             }
             Function::Chromatic | Function::Chords if !melodic => return false,
             Function::Chromatic => {

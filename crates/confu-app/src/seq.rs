@@ -33,7 +33,7 @@ use crate::keys;
 use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
-use crate::play::{self, Modes};
+use crate::play::{self, Guide, Modes};
 use crate::view::Asks;
 use crate::{bar, functions};
 

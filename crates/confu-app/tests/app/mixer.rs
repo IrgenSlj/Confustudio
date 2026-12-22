@@ -13,7 +13,7 @@ fn heavy(window: Vec2) -> Driver {
     let song = include_str!("../../../../examples/gb1-stress.confu-song.json");
     let song = confu_legacy::open(song).expect("the heaviest demo opens");
     let mut d = Driver::with(song, window);
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.open_returns();
     d
 }
@@ -191,7 +191,7 @@ fn a_mute_saved_in_the_song_shows_and_comes_off() {
     let song = song.replacen("\"ch1_gain\"", "\"ch1_mute\": 1, \"ch1_gain\"", 1);
     let song = confu_legacy::open(&song).expect("a song with a mute");
     let mut d = Driver::with(song, TABLET);
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     let mute = Text::MuteOf.with("Kick");
     assert!(d.on(&mute) && d.mixer("ch1_mute") == 1.0);
     d.tap(&mute);
@@ -234,7 +234,7 @@ fn tracks_on_one_channel_share_a_strip() {
     let mut song = d.app.session().project().clone();
     edit.apply(&mut song).expect("a move");
     let mut d = Driver::with(song, vec2(1024.0, 768.0));
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.frame(Vec::new());
     assert!(!d.shows(&Text::Level.with(&tracks[1].name)), "no fader");
     d.tap(&Text::SelectTrack.with(&tracks[1].name));

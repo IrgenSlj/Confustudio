@@ -34,6 +34,8 @@ pub enum Action {
         /// The notes.
         notes: Vec<i32>,
     },
+    /// The key held by this finger is let go.
+    Lift(u64),
     /// Play the `key`th key, from the top left, while `finger` holds it.
     Strike {
         /// The kernel's finger.

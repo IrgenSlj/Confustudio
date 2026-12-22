@@ -32,7 +32,7 @@ fn open(window: Vec2, view: &str, zooms: usize) -> Driver {
     d.frame(Vec::new());
     match view {
         "mixer" => {
-            d.key("KeyW", Modifiers::NONE);
+            d.key("KeyE", Modifiers::NONE);
             d.open_returns();
         }
         "instrument" => d.tap(Text::InstrumentKey.name()),

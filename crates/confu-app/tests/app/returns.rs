@@ -10,7 +10,7 @@ pub const WIDE: Vec2 = vec2(1440.0, 900.0);
 /// The mixer open with its returns, in a window with room for the rack.
 pub fn desk() -> Driver {
     let mut d = Driver::sized(WIDE);
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.open_returns();
     d
 }
@@ -189,7 +189,7 @@ fn mixer_return_from_instrument() {
     assert!(pedals(&d, 2).is_none() && !d.can_undo(), "not yet");
     press(&mut d, "BananaMontana");
     assert_eq!(pedals(&d, 2).expect("return C").len(), 1);
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.frame(Vec::new());
     assert!(d.shows(&fader("Sat")), "its strip is on the mixer");
 
@@ -220,7 +220,7 @@ fn a_reordered_kit_still_plays_through_and_returns_stay_on_the_mixer() {
     assert_eq!(settings(&d), before, "on the channels they had");
     assert!(!d.shows(&fader("Delay")), "no returns outside the mixer");
 
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.open_returns();
     press(&mut d, &Text::OpenReturn.with('A'));
     let level = |d: &Driver| {

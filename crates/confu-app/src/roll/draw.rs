@@ -10,13 +10,13 @@ use egui::emath::GuiRounding;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
     Align2, Color32, EventFilter, FontFamily, FontId, Key, Modifiers, Painter, Response, Sense,
-    Stroke, WidgetInfo,
+    Stroke, Vec2, WidgetInfo,
 };
 
 use super::*;
 use crate::bar::{self, Look};
 use crate::seq::{layer, light, mix};
-use crate::{keys, wheel};
+use crate::{dial, keys, view, wheel};
 
 /// The corners of the middle's well, of a glass on it and of a note.
 const WELL: CornerRadius = CornerRadius::same(8);
@@ -36,6 +36,8 @@ const KEY_DOT: f32 = 3.0;
 /// The playhead's column, and the steps past the track's end.
 const HEAD: f32 = 0.16;
 const PAST: f32 = 0.6;
+/// How much of the LED a pressed key of glass takes.
+const PRESSED: f32 = 0.26;
 /// How strong a note's light is: softest, and what its velocity adds.
 const LEAST: f32 = 0.45;
 const HARDER: f32 = 0.55;
@@ -51,6 +53,10 @@ const CAPTION: f32 = 10.0;
 /// White keys in two octaves; a black key's width and height of a white's.
 const WHITES: usize = 14;
 const BLACK: [f32; 2] = [0.62, 0.6];
+/// From the top of the piano to its notes' names.
+const NAME_DOWN: f32 = 6.0;
+/// From a key's lower left corner to its letter.
+const LETTER: Vec2 = vec2(5.0, -7.0);
 /// Between white keys.
 const KEY_GAP: f32 = 2.0;
 const KEY_SHADOW: [Layer; 1] = [layer(true, [0.0, -4.0], 0.0, 0.0, 0x00_00_00_26)];
@@ -106,15 +112,20 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         .and_then(|f| picks.iter().find(|&s| f.step(s).is_some()));
     let playing = cx.playing();
     let page = (focus.as_ref().zip(playing)).map(|(f, step)| f.pages.page(step));
-    let at = (lit, held.map(|step| (step, BOXES)), page);
-    bar::show(ui, &Grid::of(middle), session, at, tokens, asks);
-    let layout = Layout::of(middle);
+    let shown = bar::Shown {
+        focus: lit,
+        held: held.map(|step| (step, BOXES)),
+        playing: page,
+        notes: state.place.is_some(),
+    };
+    bar::show(ui, &Grid::of(middle), cx, shown, asks);
+    let layout = Layout::of(middle, state.tall);
     let Some((focus, led)) = lit else {
         return;
     };
     let Some(place) = state.place else {
         let glass = layout.names.union(layout.ruler).union(layout.piano);
-        let glass = glass.with_max_x(layout.keys.right());
+        let glass = glass.with_max_x(layout.octave.right());
         let glass = glass.with_min_x(layout.names.left());
         ui.painter().rect_filled(glass, GLASS, colour(c.screen));
         ui.painter().text(
@@ -143,17 +154,14 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     each(ui, (focus, place, &steps), playing, cx, &look, asks);
     lane(ui, (focus, place, &steps), playing, cx, &look);
     piano(ui, (focus, place), cx, &look, asks);
-    tune::show(ui, (focus, place), session, &look, asks);
-    tune::keys(ui, place, state, &look);
-    // The wheel over the rows turns their octave.
+    lane_key(ui, layout.lane_name, state, &look);
+    octave(ui, place, state, &look);
     let r = ui.interact(layout.rows, Part::Rows.id(), Sense::hover());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, Text::RollNotes.name()));
-    turn(state, -wheel::pages(ui, &r));
-}
-
-/// Turns the rows by `octaves`.
-pub(super) fn turn(state: &mut State, octaves: i32) {
-    state.octave = (state.octave + octaves).clamp(0, LAST);
+    let by = wheel::upright(ui, &r);
+    if let Some(at) = r.hover_pos().filter(|_| by != 0 && state.idle()) {
+        state.turned(focus, at, by, &mut asks.actions);
+    }
 }
 
 fn mono(size: f32) -> FontId {
@@ -175,10 +183,10 @@ fn rows(ui: &Ui, (focus, place): (&Focus, Place), playing: Option<usize>, look: 
             pos2(layout.rows.left(), top),
             vec2(layout.rows.width(), place.row()),
         );
-        if !black(note - place.low) {
+        if !black(note + place.root) {
             painter.rect_filled(rect, 0.0, ink(WHITE_ROW));
         }
-        if let Some(share) = scaled(focus, note) {
+        if let Some(share) = scaled((focus, place), note) {
             let light = colour(look.led).gamma_multiply(share * ROW_LIGHT);
             painter.rect_filled(rect, 0.0, light);
         }
@@ -237,7 +245,7 @@ fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
         let edge = |note| place.y(note).round_to_pixels(dense);
         let gap = 1.0 / dense;
         let rect = Rect::from_x_y_ranges(side.x_range(), edge(note)..=edge(note - 1) - gap);
-        let (face, ink) = caps(c, black(note - place.low));
+        let (face, ink) = caps(c, black(note + place.root));
         let (within, struck) = sounds(focus, cx, note);
         let face = if struck { look.led } else { face };
         let painter = &faded(painter, within);
@@ -245,7 +253,7 @@ fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
         let at = rect.left_center() + vec2(5.0, 0.0);
         let name = play::name(focus.track, note).unwrap_or_default();
         painter.text(at, Align2::LEFT_CENTER, name, mono(size), colour(ink));
-        if let Some(share) = scaled(focus, note) {
+        if let Some(share) = scaled((focus, place), note) {
             let at = rect.right_center() - vec2(6.0, 0.0);
             dot(painter, at, share, look);
         }
@@ -254,9 +262,9 @@ fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
 
 /// How brightly the scale lights `note`: fully its key, half its other
 /// notes, and nothing when there is no scale.
-fn scaled(focus: &Focus, note: i32) -> Option<f32> {
-    let scale = focus.scale;
-    if scale.shape == Shape::Chromatic || !play::on_scale(focus.track, scale, note) {
+fn scaled((focus, place): (&Focus, Place), note: i32) -> Option<f32> {
+    let scale = place.scale;
+    if !place.lit || !play::on_scale(focus.track, scale, note) {
         return None;
     }
     let key = play::is_key(focus.track, scale, note);
@@ -432,15 +440,7 @@ fn lane(
 ) {
     let c = &look.tokens.colours;
     let (layout, painter) = (&place.layout, ui.painter());
-    painter.rect_filled(layout.lane_name, GLASS, colour(c.screen));
     painter.rect_filled(layout.lane, GLASS, colour(c.screen));
-    painter.text(
-        layout.lane_name.left_center() + vec2(5.0, 0.0),
-        Align2::LEFT_CENTER,
-        Text::VelocityBox.name().to_uppercase(),
-        mono(CAPTION),
-        colour(c.led),
-    );
     let picks = cx.session.selection().picks();
     let room = stems(layout.lane);
     for step in place.first..place.first + place.steps {
@@ -470,12 +470,77 @@ fn lane(
     }
 }
 
-/// The piano: the rows' two octaves, a finger a note.
+/// The lane's name is a key: it makes the lane tall and small again.
+fn lane_key(ui: &Ui, rect: Rect, state: &mut State, look: &Look) {
+    let c = &look.tokens.colours;
+    let id = Id::unique("roll lane");
+    let r = view::tip(ui.interact(rect, id, Sense::click()), Text::VelocityLane);
+    let name = Text::VelocityLane.name();
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, state.tall, name));
+    let fill = if r.is_pointer_button_down_on() {
+        mix(c.screen, look.led, PRESSED)
+    } else {
+        c.screen
+    };
+    ui.painter().rect_filled(rect, GLASS, colour(fill));
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        Text::VelocityBox.name().to_uppercase(),
+        mono(CAPTION),
+        colour(c.led),
+    );
+    bar::ring(ui, &r, GLASS, look);
+    if r.clicked() {
+        state.tall = !state.tall;
+    }
+}
+
+/// The piano's octave between the keys that turn it and the rows: up on
+/// top, down at the bottom.
+fn octave(ui: &Ui, place: Place, state: &mut State, look: &Look) {
+    let rect = place.layout.octave;
+    let tall = (rect.height() - 2.0 * SPACE) / 3.0;
+    let part = |n: f32| {
+        let top = rect.top() + n * (tall + SPACE);
+        Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), tall))
+    };
+    let id = Id::unique("roll octave");
+    for (n, text, face, by) in [
+        (0.0, Text::RollUp, "+", 12),
+        (2.0, Text::RollDown, "−", -12),
+    ] {
+        let on = (state.low + by).clamp(0, LAST) != state.low;
+        if bar::key(ui, (part(n), id.with(text)), (text, face), on, look).clicked() {
+            state.scroll(by);
+        }
+    }
+    // MIDI's lowest C is C-1.
+    let shown = ((place.piano + place.root) / 12 - 1).to_string();
+    let shadow = &look.tokens.shadows.screen;
+    let (at, corners) = (part(1.0), dial::corners(look));
+    paint::rounded_box(
+        ui.painter(),
+        at,
+        corners,
+        look.tokens.colours.screen,
+        shadow,
+    );
+    bar::figures(ui.painter(), at, &shown, look);
+    let r = ui.interact(at, id, Sense::hover());
+    r.widget_info(|| {
+        let mut info = WidgetInfo::labeled(egui::Role::Label, true, Text::RollOctave.name());
+        info.current_text_value = Some(shown.clone());
+        info
+    });
+}
+
+/// The piano: two octaves from a C near the lowest row, a finger a note.
 fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &mut Asks) {
     let c = &look.tokens.colours;
     let (whites, blacks): (Vec<i32>, Vec<i32>) = (0..ROWS).partition(|&n| !black(n));
     for n in whites.into_iter().chain(blacks) {
-        let (rect, note, dark) = (key_at(place.layout.piano, n), place.low + n, black(n));
+        let (rect, note, dark) = (key_at(place.layout.piano, n), place.piano + n, black(n));
         let (within, struck) = sounds(focus, cx, note);
         let (face, ink) = caps(c, dark);
         let face = if struck { look.led } else { face };
@@ -489,13 +554,17 @@ fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &
         let painter = &faded(ui.painter(), within);
         paint::rounded_box(painter, rect, round, face, shadow);
         let name = play::name(focus.track, note).unwrap_or_default();
-        if n % 12 == 0 {
-            let at = rect.center_bottom() - vec2(0.0, 8.0);
-            painter.text(at, Align2::CENTER_BOTTOM, &name, mono(CAPTION), colour(ink));
+        // The right octave's names, in one line along the top.
+        if n >= 12 {
+            let at = rect.center_top() + vec2(0.0, NAME_DOWN);
+            painter.text(at, Align2::CENTER_TOP, &name, mono(CAPTION), colour(ink));
         }
-        if let Some(share) = scaled(focus, note) {
-            let up = if n % 12 == 0 { 26.0 } else { 12.0 };
-            dot(painter, rect.center_bottom() - vec2(0.0, up), share, look);
+        if let Some(letter) = typing::letter(n) {
+            let at = rect.left_bottom() + LETTER;
+            painter.text(at, Align2::LEFT_BOTTOM, letter, mono(CAPTION), colour(ink));
+        }
+        if let Some(share) = scaled((focus, place), note) {
+            dot(painter, rect.center_bottom() - vec2(0.0, 12.0), share, look);
         }
         let id = Part::Piano.id().with(n);
         let label = Text::PianoKey.with(&name);

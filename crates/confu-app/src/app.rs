@@ -43,7 +43,7 @@ use crate::mixer;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
-use crate::play::{self, Function, Modes, Sound, Sounding};
+use crate::play::{self, Function, Guide, Modes, Sound, Sounding};
 use crate::product::{Change, Product, Set};
 use crate::pull::{self, Pulls};
 use crate::saver::{self, Saver};
@@ -459,6 +459,9 @@ impl App {
             (focused, takes),
             &mut asks.actions,
         );
+        let on = takes && self.views.area == Area::Roll;
+        let cx = cx!(self, now_ms);
+        (self.views.roll).typed(&cx, &mut input.events, on, &mut asks.actions);
         let mut keyed = false;
         for command in self.settings.keys.commands(&mut input.events, focus) {
             keyed = true;

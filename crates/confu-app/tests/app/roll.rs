@@ -119,22 +119,23 @@ fn roll_slot_stays_put_and_shows_the_picked_ends_of_midi() {
         (0, Step::on_note(0.8, low)),
         (4, Step::on_note(0.8, low + 127)),
     ]);
-    assert_eq!(shown(&d), ["C-1, step 1"], "it opens on the first note");
-    d.tap(&shown(&d)[0]);
-    // Picked on the pads, the other end comes into view.
-    d.tap(Text::ShowSequencer.name());
-    d.frame(Vec::new());
-    d.key("Escape", Modifiers::NONE);
-    let pad = d.pad(4);
-    d.fingers(&[(1, Phase::Down, pad)]);
-    d.idle(400.0);
-    d.fingers(&[(1, Phase::Up, pad)]);
-    assert_eq!(d.picks(), [4]);
-    d.tap(tab);
-    d.frame(Vec::new());
-    assert_eq!(shown(&d), ["G9, step 5"]);
-    let notes = rect(&d, Text::RollNotes.name());
-    assert!(notes.contains_rect(rect(&d, "G9, step 5")));
+    assert!(shown(&d).is_empty(), "it opens between them");
+    // Picked on the pads, each end comes into view.
+    for (step, own) in [(0, "C-1, step 1"), (4, "G9, step 5")] {
+        d.tap(Text::ShowSequencer.name());
+        d.frame(Vec::new());
+        d.key("Escape", Modifiers::NONE);
+        let pad = d.pad(step);
+        d.fingers(&[(1, Phase::Down, pad)]);
+        d.idle(400.0);
+        d.fingers(&[(1, Phase::Up, pad)]);
+        assert_eq!(d.picks(), [step]);
+        d.tap(tab);
+        d.frame(Vec::new());
+        assert_eq!(shown(&d), [own]);
+        let notes = rect(&d, Text::RollNotes.name());
+        assert!(notes.contains_rect(rect(&d, own)));
+    }
 }
 
 #[test]
@@ -150,10 +151,9 @@ fn roll_slot_keeps_its_margins_and_the_time_signature() {
         // 4 points from the keys to the octave keys, and to the edges.
         let k = d.scale();
         let (up, down) = (
-            rect(&d, Text::FoldRows.name()),
+            rect(&d, Text::RollUp.name()),
             rect(&d, Text::RollDown.name()),
         );
-        let dial = rect(&d, Text::SongKey.name());
         assert!((notes.right() - up.right()).abs() < 0.5);
         let length = rect(&d, Text::Copy.name());
         assert!(length.bottom() < notes.top());
@@ -164,9 +164,8 @@ fn roll_slot_keeps_its_margins_and_the_time_signature() {
             .collect();
         assert_eq!(keys.len(), 24);
         let piano = keys.into_iter().reduce(|a, b| a.union(b)).unwrap();
-        let gap = (dial.left() - piano.right()) / k;
+        let gap = (up.left() - piano.right()) / k;
         assert!((4.0..=5.5).contains(&gap), "{gap}");
-        assert!(((up.left() - dial.right()) / k - 4.0).abs() < 0.1);
         assert!((up.top() - piano.top()).abs() < 0.5);
         assert!((down.bottom() - piano.bottom()).abs() < 0.5);
     }
@@ -405,7 +404,7 @@ fn roll_scale_dials_set_the_song_and_every_melodic_tracks_pads_follow() {
     for name in melodic {
         d.focus_track(&name);
         d.frame(Vec::new());
-        if glowing(&d).is_empty() {
+        if !d.on(Text::ChromaticPads.name()) {
             d.tap(Text::ChromaticPads.name());
             d.frame(Vec::new());
         }
@@ -458,4 +457,176 @@ fn roll_scale_folds_the_rows_and_hides_no_note() {
     d.frame(Vec::new());
     assert!(!d.enabled(Text::FoldRows.name()));
     assert!((tall(&d) - open).abs() < 0.5);
+}
+
+/// The key where `code` sits goes down or up.
+fn letter(d: &mut Driver, code: &str, pressed: bool) {
+    let key = egui::Key::from_name(code).expect("a key code");
+    d.frame(vec![Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+}
+
+/// Where the ribbon's parts lie.
+fn ribbon(d: &Driver) -> Vec<Rect> {
+    [
+        Text::FoldRows,
+        Text::SongKey,
+        Text::SongScale,
+        Text::LengthShorter,
+        Text::Steps,
+        Text::LengthLonger,
+        Text::Bars,
+        Text::Copy,
+        Text::Clear,
+    ]
+    .iter()
+    .map(|t| rect(d, t.name()))
+    .collect()
+}
+
+#[test]
+fn ribbon_keeps_its_parts_in_place_in_both_views_and_paste_shows_once_it_can() {
+    let mut d = common(&[(0, Step::on_note(0.8, 0))]);
+    let roll = ribbon(&d);
+    assert!(
+        roll.windows(2).all(|p| p[0].right() < p[1].left()),
+        "in order"
+    );
+    d.tap(Text::ShowSequencer.name());
+    d.frame(Vec::new());
+    assert_eq!(ribbon(&d), roll);
+
+    // Copy and Clear share Paste's place until there is something to paste.
+    assert!(!d.shows(Text::Paste.name()));
+    let (copy, clear) = (roll[7], roll[8]);
+    assert!((copy.width() - clear.width()).abs() < 0.5);
+    d.tap(Text::Copy.name());
+    d.frame(Vec::new());
+    let paste = rect(&d, Text::Paste.name());
+    assert!(rect(&d, Text::Copy.name()).right() < paste.left());
+    assert!(paste.right() < rect(&d, Text::Clear.name()).left());
+    assert!(rect(&d, Text::Copy.name()).width() < copy.width());
+    assert_eq!(rect(&d, Text::Clear.name()).right(), clear.right());
+
+    // Picking a step turns the length into its locks, and nothing else.
+    d.tap(Text::ShowRoll.name());
+    d.frame(Vec::new());
+    let before = ribbon(&d);
+    d.tap("A1, step 1");
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::Steps.name()) && d.shows(Text::StepNote.name()));
+    for (at, text) in [(0, Text::FoldRows), (1, Text::SongKey), (6, Text::Bars)] {
+        assert_eq!(rect(&d, text.name()), before[at]);
+    }
+}
+
+#[test]
+fn roll_scale_folds_the_pads_and_a_hold_puts_it_out() {
+    let mut d = common(&[(0, Step::on_note(0.8, 0))]);
+    d.tap(Text::ShowSequencer.name());
+    d.frame(Vec::new());
+    assert!(
+        !d.enabled(Text::FoldRows.name()),
+        "steps have no notes to fold"
+    );
+    d.tap(Text::ChromaticPads.name());
+    d.frame(Vec::new());
+    let keys = |d: &Driver| -> Vec<String> {
+        let names = d.nodes.iter().filter_map(|(_, n)| d.name(n));
+        (names.filter_map(|n| n.strip_prefix("Play ").map(str::to_owned)))
+            .filter(|n| n.ends_with(|c: char| c.is_ascii_digit()))
+            .collect()
+    };
+    assert_eq!(glowing(&d).len(), 10, "ten of sixteen semitones");
+    d.tap(Text::FoldRows.name());
+    d.frame(Vec::new());
+    // Sixteen notes of A minor from A1 at the bottom left, two octaves up.
+    let mut all = keys(&d);
+    all.sort();
+    let mut minor: Vec<String> = ["A1", "B1", "C2", "D2", "E2", "F2", "G2", "A2", "B2"]
+        .into_iter()
+        .chain(["C3", "D3", "E3", "F3", "G3", "A3", "B3"])
+        .map(str::to_owned)
+        .collect();
+    minor.sort();
+    assert_eq!(all, minor);
+    assert_eq!(glowing(&d).len(), 16);
+
+    // Held, the scale is off: every semitone is back and none is marked.
+    let fold = d.centre(Text::FoldRows.name());
+    d.down(fold);
+    d.later(600.0);
+    d.frame(Vec::new());
+    d.up(fold);
+    assert_eq!(d.said(), Some(Text::ScaleOffSaid.name().to_owned()));
+    assert!(keys(&d).contains(&"A#1".to_owned()));
+    // A tap turns it on, the next folds, the next unfolds.
+    for folded in [false, true, false] {
+        d.tap(Text::FoldRows.name());
+        d.frame(Vec::new());
+        assert_eq!(d.on(Text::FoldRows.name()), folded);
+    }
+    assert!(!d.can_undo(), "a way to look, not an edit");
+}
+
+#[test]
+fn roll_slot_centres_its_rows_and_the_wheel_scrolls_them_or_moves_a_note() {
+    // A1 and A3: the middle of the rows is A2.
+    let mut d = common(&[(0, Step::on_note(0.8, 0)), (8, Step::on_note(0.8, 14))]);
+    let notes = rect(&d, Text::RollNotes.name());
+    let all = shown(&d);
+    assert_eq!(all.len(), 2);
+    let middle = (rect(&d, &all[0]).center().y + rect(&d, &all[1]).center().y) / 2.0;
+    let row = notes.height() / 24.0;
+    assert!((middle - notes.center().y).abs() <= row);
+
+    // Over an empty place the rows scroll and the song stays.
+    let empty = cell(&d, 4, 12, 16);
+    let before = rect(&d, "A1, step 1").top();
+    d.wheel(empty, vec2(0.0, 16.0 * 3.0));
+    d.frame(Vec::new());
+    let moved = rect(&d, "A1, step 1").top() - before;
+    assert!((moved - 3.0 * row).abs() < 1.0, "{moved}");
+    assert!(!d.can_undo());
+
+    // Over a note it moves the note, one turn one undo step.
+    let on = rect(&d, "A1, step 1").center();
+    d.wheel(on, vec2(0.0, 16.0));
+    d.wheel(on, vec2(0.0, 16.0));
+    assert_eq!(note(&d, 0), 2, "it keeps to the note it took");
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(note(&d, 0), 0);
+    assert!(!d.can_undo());
+}
+
+#[test]
+fn roll_slot_grows_its_velocity_lane_and_its_letters_play() {
+    let mut d = common(&[]);
+    let open = rect(&d, Text::RollNotes.name()).height();
+    d.tap(Text::VelocityLane.name());
+    d.frame(Vec::new());
+    let less = open - rect(&d, Text::RollNotes.name()).height();
+    assert!((less / d.scale() - 48.0).abs() < 0.5, "{less}");
+    d.tap(Text::VelocityLane.name());
+    d.frame(Vec::new());
+    assert_eq!(rect(&d, Text::RollNotes.name()).height(), open);
+
+    // Z and X are the left octave's C and D, held as fingers are.
+    d.sent();
+    letter(&mut d, "KeyZ", true);
+    letter(&mut d, "KeyX", true);
+    let sent = d.sent();
+    let [(_, true, c, _), (_, true, high, _)] = sent.as_slice() else {
+        panic!("two notes: {sent:?}")
+    };
+    assert!((high - c - 2.0 / 12.0).abs() < 1e-6);
+    letter(&mut d, "KeyZ", false);
+    assert!(matches!(d.sent().as_slice(), [(_, false, p, _)] if p == c));
+    letter(&mut d, "KeyX", false);
+    assert!(!d.can_undo());
 }

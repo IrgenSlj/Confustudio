@@ -67,7 +67,7 @@ impl Driver {
     /// A driver with the mixer in the middle, a strip a track.
     fn in_mixer() -> Self {
         let mut d = Self::new();
-        d.key("KeyW", Modifiers::NONE);
+        d.key("KeyE", Modifiers::NONE);
         d
     }
 

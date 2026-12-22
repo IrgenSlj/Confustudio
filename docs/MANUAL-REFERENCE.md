@@ -540,7 +540,7 @@ them.
 | Shift K | Metronome |
 | Ctrl Z, Ctrl Shift Z | Undo, redo (⌘ on a Mac) |
 | Ctrl S | Save now |
-| Q W E R T Y U I | Sequencer, mixer, roll, automation, effects, project, settings, instrument |
+| Q W E R T Y U I | Sequencer, roll, mixer, automation, effects, project, settings, instrument |
 | 1 to 9, 0 | Select a track, the master |
 | Up, down | Previous or next track |
 | Left, right, Enter | Previous or next step, switch it on or off |

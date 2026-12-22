@@ -160,7 +160,7 @@ fn the_keyboard_asks_deletes_and_takes_it_back() {
     assert!(!warned(&d, "Delete"), "something else is in hand");
     assert!(asks(&mut d));
     d.key("KeyQ", Modifiers::NONE);
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.frame(Vec::new());
     assert!(!warned(&d, "Delete"), "the mixer was left");
 

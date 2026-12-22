@@ -7,8 +7,8 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::{self, ActionData};
 use egui::{
-    EventFilter, FontFamily, Id, InputState, Key, Modifiers, Rect, Sense, Ui, Vec2, WidgetInfo,
-    vec2,
+    CornerRadius, EventFilter, FontFamily, Id, InputState, Key, Modifiers, Painter, Rect, Sense,
+    Ui, Vec2, WidgetInfo, vec2,
 };
 use std::ops::RangeInclusive;
 
@@ -38,6 +38,8 @@ pub(crate) struct Dial<'a> {
     pub stride: i32,
     /// A value as its screen shows it and as it is read out.
     pub shown: &'a dyn Fn(i32) -> (String, String),
+    /// It is faint, and still turns.
+    pub dim: bool,
 }
 
 /// Draws `dial` and asks for what `turn` makes of where it is turned: a
@@ -139,27 +141,37 @@ pub(crate) fn show(
         }
     });
 
-    let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
-    let corners = bar::screen_corners(s.radius_edge as u8, s.radius_step as u8);
     let mut painter = ui.painter().clone();
-    if dial.value.is_none() {
+    if dial.value.is_none() || dial.dim {
         painter.multiply_opacity(bar::IDLE);
     }
+    let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
+    face(&painter, rect, (dial.caption, &text), look);
+    bar::ring(ui, &r, corners(look), look);
+}
+
+/// A screen's corners.
+pub(crate) fn corners(look: &Look<'_>) -> CornerRadius {
+    let s = &look.tokens.sizes;
+    bar::screen_corners(s.radius_edge as u8, s.radius_step as u8)
+}
+
+/// A small screen: figures under their caption.
+pub(crate) fn face(painter: &Painter, rect: Rect, (caption, text): (Text, &str), look: &Look<'_>) {
+    let c = &look.tokens.colours;
     let shadow = &look.tokens.shadows.screen;
-    paint::rounded_box(&painter, rect, corners, c.screen, shadow);
+    paint::rounded_box(painter, rect, corners(look), c.screen, shadow);
     let family = FontFamily::Name(view::DISPLAY.into());
     let display = &look.tokens.styles.display_28;
     let ink = colour(c.screen_ink);
     let top = rect.top() + INSIDE.y;
     let band = Rect::from_x_y_ranges(rect.x_range(), top..=top + CAPTION);
-    let words = dial.caption.name().to_uppercase();
+    let words = caption.name().to_uppercase();
     let job = bar::word(&words, family, CAPTION_SIZE, display.tracking, ink);
-    bar::centred(&painter, band, job, ink);
+    bar::centred(painter, band, job, ink);
     let figure = Rect::from_x_y_ranges(rect.x_range(), band.bottom()..=rect.bottom());
-    let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
     let figure = figure.shrink2(vec2(INSIDE.x, 0.0));
-    bar::figures(&painter, figure, &text, look);
-    bar::ring(ui, &r, corners, look);
+    bar::figures(painter, figure, text, look);
 }
 
 /// Units the arrows with `modifiers` turn a focused slider: up and right

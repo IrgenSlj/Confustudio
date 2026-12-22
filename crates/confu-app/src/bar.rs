@@ -1,5 +1,8 @@
-//! The bar over the pads (S1): the focused track's length and its bars,
-//! and the copy, paste and clear keys over the function column.
+//! The ribbon over the pads and the roll (S1), the same in both: the key
+//! that folds to the scale, the song's key and scale, the focused track's
+//! length and its bars, and the copy, paste and clear keys over the
+//! function column. Paste shows only once something is copied; till then
+//! the other two share its place.
 //!
 //! The step keys move the length by one, the preset keys to the next of
 //! [`presets`]; Shift with any of them, or a held preset key, sets every
@@ -7,8 +10,8 @@
 //! slider: dragged up or down it shows a new length and sets it when let
 //! go, one edit, and the arrow and page keys and the wheel step it. The
 //! dots are the track's bars: a finger on them, or the wheel over them,
-//! shows another on the pads. Which bar shows is the selection's, not
-//! the song's.
+//! shows another below. Which bar shows is the selection's, not the
+//! song's.
 //!
 //! While steps are picked, lock boxes take the length's place: each shows
 //! a lock of the step held or picked last and turns it on every picked
@@ -25,7 +28,7 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Color32, EventFilter, FontFamily, FontId, Id, InputState, Key, Modifiers, Painter, Rect,
-    Response, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Response, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 use std::time::Duration;
 
@@ -33,9 +36,11 @@ use crate::app::Action;
 use crate::dial::{self, Dial, arrows};
 use crate::keys;
 use crate::locks::{self, Lock};
+use crate::mode::Cx;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE};
 use crate::pull::{self, State};
 use crate::seq::{Focus, layer, mix};
+use crate::tune;
 use crate::view::{self, Asks};
 use crate::wheel;
 
@@ -49,8 +54,11 @@ const DRAG_STEP: f32 = 8.0;
 
 /// Around and between the bar's parts, as in the tray beside the pads.
 const GAP: f32 = KEY_SPACE;
-/// Widths: the caption, a preset key, the steps screen.
-const CAPTION: f32 = 60.0;
+/// Widths: the fold key, the key's and the scale's screens, a preset key,
+/// the steps screen.
+const FOLD: f32 = 52.0;
+const KEY: f32 = 52.0;
+const SCALE: f32 = 72.0;
 const PRESET: f32 = 64.0;
 const SCREEN: f32 = 72.0;
 /// The bar's corners and a key's.
@@ -88,13 +96,15 @@ const DOT_PLAYING: f32 = 0.7;
 const DOT_GLOW: f32 = 10.0;
 const DOT_SHEEN: Layer = layer(true, [0.0, 1.0], 1.0, 0.0, 0xff_ff_ff_80);
 
-/// Where the bar's parts lie: in a row from the left, the caption, the
-/// length's keys round the steps screen; the dots at the pads' right
-/// edge; the tools over the function column.
+/// Where the bar's parts lie: in a row from the left, the fold key, the key
+/// and the scale, and the length's keys round the steps screen; the dots at
+/// the pads' right edge; the tools over the function column.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub bar: Rect,
-    caption: Rect,
+    fold: Rect,
+    key: Rect,
+    scale: Rect,
     less: Rect,
     shorter: Rect,
     screen: Rect,
@@ -103,7 +113,7 @@ pub struct Layout {
     dots: Rect,
     /// A dot's width in them.
     dot: f32,
-    tools: [Rect; 3],
+    tools: Rect,
 }
 
 impl Layout {
@@ -119,21 +129,19 @@ impl Layout {
             x += width + GAP;
             r
         };
-        let (caption, less, shorter) = (next(CAPTION), next(PRESET), next(key));
+        let (fold, tonic, scale) = (next(FOLD), next(KEY), next(SCALE));
+        let (less, shorter) = (next(PRESET), next(key));
         let (screen, longer, more) = (next(SCREEN), next(key), next(PRESET));
         let end = grid.pads[COLUMNS - 1].right();
         let bars = bars.max(4) as f32;
         let dot = key.min((end - more.right() - GAP) / bars);
         let dots = Rect::from_x_y_ranges(end - bars * dot..=end, row.y_range());
-        let column = grid.functions.x_range();
-        let width = (column.span() - 2.0 * GAP) / 3.0;
-        let tools = core::array::from_fn(|i| {
-            let left = column.min + i as f32 * (width + GAP);
-            Rect::from_x_y_ranges(left..=left + width, row.y_range())
-        });
+        let tools = Rect::from_x_y_ranges(grid.functions.x_range(), row.y_range());
         Self {
             bar: grid.bar,
-            caption,
+            fold,
+            key: tonic,
+            scale,
             less,
             shorter,
             screen,
@@ -143,6 +151,13 @@ impl Layout {
             dot,
             tools,
         }
+    }
+
+    /// The `i`th of `n` tools, which share their place.
+    fn tool(&self, i: usize, n: usize) -> Rect {
+        let width = (self.tools.width() - (n - 1) as f32 * GAP) / n as f32;
+        let left = self.tools.left() + i as f32 * (width + GAP);
+        Rect::from_x_y_ranges(left..=left + width, self.tools.y_range())
     }
 
     /// The `i`th bar's dot, where it takes a finger.
@@ -198,79 +213,59 @@ pub(crate) struct Look<'a> {
     pub(crate) led: Rgba,
 }
 
-/// What the bar shows: the focused track with its LED, the step whose
-/// locks the boxes read and which, and the bar that plays.
-type Shown<'a> = (
-    Option<(&'a Focus<'a>, Rgba)>,
-    Option<(usize, &'a [Lock])>,
-    Option<usize>,
-);
+/// What the bar shows.
+pub(crate) struct Shown<'a> {
+    /// The focused track with its LED.
+    pub focus: Option<(&'a Focus<'a>, Rgba)>,
+    /// The step whose locks the boxes read, and which.
+    pub held: Option<(usize, &'a [Lock])>,
+    /// The bar that plays.
+    pub playing: Option<usize>,
+    /// Notes show under it, for the scale to fold.
+    pub notes: bool,
+}
 
-/// Draws the bar, its keys for `focus` if a track is focused, and asks for
-/// what they do; the boxes for `held`'s locks while steps are picked; the
-/// dot of the bar `playing` brighter.
-pub fn show(
-    ui: &Ui,
-    grid: &Grid,
-    session: &Session,
-    (focus, held, playing): Shown<'_>,
-    tokens: &Tokens,
-    asks: &mut Asks,
-) {
+/// Draws the bar, its keys if a track is focused, and asks for what they
+/// do; the boxes for the held step's locks while steps are picked; the dot
+/// of the bar playing brighter.
+pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut Asks) {
+    let (session, tokens) = (cx.session, cx.tokens);
     let pages = session.selection().pages(session.project());
     let layout = Layout::of(grid, pages.count(STEPS));
-    let c = &tokens.colours;
     let corners = CornerRadius::same(BAR_CORNER);
-    paint::rounded_box(ui.painter(), layout.bar, corners, c.key_bar, &[]);
-    let Some((focus, led)) = focus else {
+    let fill = tokens.colours.key_bar;
+    paint::rounded_box(ui.painter(), layout.bar, corners, fill, &[]);
+    let Some((focus, led)) = shown.focus else {
         return;
     };
     let look = Look { tokens, led };
-    let label = &tokens.styles.label_11;
     let picks = session.selection().picks();
-    let caption = match (held, picks.iter().count()) {
-        (None, _) | (_, 0) => Text::Length.name().to_owned(),
-        (Some((step, _)), 1) => Text::StepPicked.with(step + 1),
-        (Some(_), n) => Text::StepsPicked.with(n),
-    };
-    let caption = caption.to_uppercase();
-    let ink = colour(c.dark_key_ink);
-    let painter = ui.painter();
-    let job = word(
-        &caption,
-        FontFamily::Proportional,
-        label.size,
-        label.tracking,
-        ink,
-    );
-    let galley = painter.layout_job(job);
-    let at = pos2(
-        layout.caption.left(),
-        layout.caption.center().y - galley.size().y / 2.0,
-    );
-    painter.galley(at, galley, ink);
+    let at = (focus.scale, shown.notes);
+    tune::fold(ui, layout.fold, at, cx.modes, &look, asks);
+    let at = [layout.key, layout.scale];
+    tune::dials(ui, at, session, cx.modes, &look, asks);
 
+    let (held, playing) = (shown.held, shown.playing);
     match held.filter(|_| !picks.is_empty()) {
         Some((held, locks)) => boxes(ui, &layout, session, (focus, held, locks), &look, asks),
         None => length(ui, &layout, focus, &look, asks),
     }
     dots(ui, &layout, session, (focus, playing), &look, asks);
 
+    let paste = session
+        .clip()
+        .is_some()
+        .then_some((Text::Paste, Action::Paste));
     let tools = [
-        (Text::Copy, Action::Copy, true),
-        (Text::Paste, Action::Paste, session.clip().is_some()),
-        (Text::Clear, Action::Clear, true),
+        Some((Text::Copy, Action::Copy)),
+        paste,
+        Some((Text::Clear, Action::Clear)),
     ];
-    for ((text, action, enabled), rect) in tools.into_iter().zip(layout.tools) {
+    let n = tools.iter().flatten().count();
+    for (i, (text, action)) in tools.into_iter().flatten().enumerate() {
         let face = text.name().to_uppercase();
-        let r = key(
-            ui,
-            (rect, Id::unique("tools").with(text)),
-            (text, &face),
-            enabled,
-            &look,
-        );
-        if r.clicked() {
+        let at = (layout.tool(i, n), Id::unique("tools").with(text));
+        if key(ui, at, (text, &face), true, &look).clicked() {
             asks.actions.push(action);
         }
     }
@@ -287,7 +282,8 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
         (layout.more, Text::LengthLonger, "BAR ›", more),
     ];
     for (rect, text, face, to) in presets {
-        if let Some(every) = preset(ui, (rect, id.with(text)), (text, face), to.is_some(), look)
+        let r = key(ui, (rect, id.with(text)), (text, face), to.is_some(), look);
+        if let Some(every) = pressed(ui, &r)
             && let Some(to) = to
         {
             asks.actions.push(Action::Length {
@@ -375,6 +371,7 @@ fn lock_box(
         unit: drag_unit(lock),
         stride: lock.stride(),
         shown: &|v| lock.shown(track, v),
+        dim: false,
     };
     let turn = |to: i32| {
         let picks = session.selection().picks();
@@ -467,10 +464,9 @@ pub(crate) fn ring(ui: &Ui, r: &Response, corners: CornerRadius, look: &Look<'_>
     }
 }
 
-/// A preset key: a tap or Enter asks for its preset on this track, a
-/// hold, once, on every track. Returns whether every track.
-fn preset(ui: &Ui, at: (Rect, Id), face: (Text, &str), on: bool, look: &Look<'_>) -> Option<bool> {
-    let r = key(ui, at, face, on, look);
+/// What a key that can be held does: some once a tap or Enter ends, or
+/// once it is held long enough, and whether held.
+pub(crate) fn pressed(ui: &Ui, r: &Response) -> Option<bool> {
     let held: bool = ui.data(|d| d.get_temp(r.id)).unwrap_or(false);
     let down = r.is_pointer_button_down_on();
     if held && !down {
@@ -587,18 +583,9 @@ fn screen(
         }
     });
 
-    let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
-    let corners = screen_corners(s.radius_edge as u8, s.radius_step as u8);
-    let painter = ui.painter();
-    paint::rounded_box(
-        painter,
-        rect,
-        corners,
-        c.screen,
-        &look.tokens.shadows.screen,
-    );
-    figures(painter, rect, &shown.to_string(), look);
-    ring(ui, &r, corners, look);
+    let text = shown.to_string();
+    dial::face(ui.painter(), rect, (Text::Length, &text), look);
+    ring(ui, &r, dial::corners(look), look);
 }
 
 /// A screen's corners: rounded like the device, most at the lower right.
@@ -741,6 +728,7 @@ fn dots(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::pos2;
 
     fn grid() -> Grid {
         Grid::of(Rect::from_min_size(pos2(26.0, 612.0), vec2(928.0, 602.0)))
@@ -750,13 +738,16 @@ mod tests {
     fn the_bar_keeps_every_key_a_finger_wide_and_its_parts_apart() {
         let (g, l) = (grid(), Layout::of(&grid(), 4));
         let keys = [
+            l.fold,
+            l.key,
+            l.scale,
             l.less,
             l.shorter,
             l.screen,
             l.longer,
             l.more,
             l.dot(0),
-            l.tools[0],
+            l.tool(0, 3),
         ];
         for key in keys {
             assert!(key.height() >= 48.0 && key.width() >= 48.0, "{key:?}");
@@ -764,13 +755,15 @@ mod tests {
         }
         assert!(l.more.right() < l.dots.left(), "the dots stand clear");
         assert_eq!(l.dots.right(), g.pads[COLUMNS - 1].right());
-        assert_eq!(l.tools[0].left(), g.functions.left());
-        assert!((l.tools[2].right() - g.functions.right()).abs() < 0.01);
+        for n in [2, 3] {
+            assert_eq!(l.tool(0, n).left(), g.functions.left());
+            assert!((l.tool(n - 1, n).right() - g.functions.right()).abs() < 0.01);
+        }
         // The bar stands in line with the pads, its keys inside it as the
         // function keys are inside their tray.
         assert_eq!(g.bar.left(), g.pads[0].left());
-        assert_eq!(l.caption.left(), g.bar.left() + GAP);
-        assert_eq!(l.caption.top(), g.bar.top() + GAP);
+        assert_eq!(l.fold.left(), g.bar.left() + GAP);
+        assert_eq!(l.fold.top(), g.bar.top() + GAP);
     }
 
     #[test]

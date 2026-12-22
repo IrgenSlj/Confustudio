@@ -153,14 +153,14 @@ pub const TABLE: &[Binding] = &[
         &["KeyQ"],
     ),
     row(
-        Command::Show(View::Mixer),
-        Text::ShowMixer,
+        Command::Show(View::Roll),
+        Text::ShowRoll,
         Text::Views,
         &["KeyW"],
     ),
     row(
-        Command::Show(View::Roll),
-        Text::ShowRoll,
+        Command::Show(View::Mixer),
+        Text::ShowMixer,
         Text::Views,
         &["KeyE"],
     ),

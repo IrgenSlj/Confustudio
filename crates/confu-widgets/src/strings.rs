@@ -542,8 +542,6 @@ strings! {
     ChordsOff: "Chords off";
 
     // The boxes on the bar while steps are picked.
-    StepPicked: "Step {}";
-    StepsPicked: "{} steps";
     StepNote: "Step note", "The picked steps' note. Several picked move by the same interval. Drag up or down, scroll or use the arrow keys.";
     StepPitch: "Step pitch", "The picked steps' pitch in semitones. Drag up or down, scroll or use the arrow keys.";
     StepVelocity: "Step velocity", "How hard the picked steps play. Drag up or down, scroll or use the arrow keys.";
@@ -692,8 +690,13 @@ strings! {
     KeyBox: "Key";
     SongScale: "Scale", "The song's scale, for every melodic track: its notes light up here and on the pads. Push and drag to change it.";
     ScaleBox: "Scale";
-    FoldRows: "Fold to the scale", "Shows only the scale's notes, and any other note the pattern plays.";
+    FoldRows: "Fold to the scale", "Shows only the scale's notes, and any other note the pattern plays. Hold to turn the scale's lights off.";
     FoldKey: "Fold";
+    ScaleOnSaid: "Scale on";
+    ScaleOffSaid: "Scale off";
+    ScaleFoldedSaid: "Scale folded";
+    VelocityLane: "Velocity lane", "Makes the lane twice as tall, and small again.";
+    RollOctave: "Octave of the piano";
     RollUp: "Rows up an octave", "Shows the notes an octave higher.";
     RollDown: "Rows down an octave", "Shows the notes an octave lower.";
     ShowMixer: "Mixer";

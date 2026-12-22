@@ -109,8 +109,8 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
 {
     let mut d = Driver::sized(vec2(1440.0, 900.0));
     let (mixer, sequencer) = (Text::ShowMixer.name(), Text::ShowSequencer.name());
-    d.key("W", Modifiers::NONE);
-    assert!(d.on(mixer), "W shows the mixer");
+    d.key("E", Modifiers::NONE);
+    assert!(d.on(mixer), "E shows the mixer");
     d.key("Q", Modifiers::NONE);
     assert!(d.on(sequencer), "Q the sequencer");
     d.key("2", Modifiers::NONE);
@@ -133,7 +133,12 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     d.frame(Vec::new());
     d.tap(Text::Keyboard.name());
     d.frame(Vec::new());
-    d.tap("Mixer: W. Change");
+    // Its row lies just past the window's foot: the list scrolls to it.
+    let list = d.centre("Sequencer: Q. Change");
+    d.wheel(list, vec2(0.0, -120.0));
+    d.later(500.0);
+    d.frame(Vec::new());
+    d.tap("Mixer: E. Change");
     d.frame(Vec::new());
     assert!(d.shows("Mixer: Press a key. Change"));
     d.key("Q", Modifiers::NONE);
@@ -168,7 +173,7 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     next.frame(Vec::new());
     next.tap(Text::ResetKeys.name());
     next.frame(Vec::new());
-    assert!(next.shows("Mixer: W. Change") && next.shows("Sequencer: Q. Change"));
+    assert!(next.shows("Mixer: E. Change") && next.shows("Sequencer: Q. Change"));
     assert_eq!(
         next.kept.last().map(String::as_str),
         Some(r#"{"version":2,"status":true,"metronome":{"on":false}}"#)

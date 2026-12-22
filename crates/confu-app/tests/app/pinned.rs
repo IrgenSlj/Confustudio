@@ -73,7 +73,7 @@ fn the_masters_key_opens_and_folds_the_returns() {
     let master = Text::MasterKey.name();
     let strips = ["Delay", "Reverb"].map(|r| Text::Level.with(Text::ReturnOf.with(r)));
     let shown = |d: &Driver| RETURNS.map(|key| d.shows(key));
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     press(&mut d, "Kick");
     assert!(d.on("Kick") && !d.on(master));
     let level = Text::Level.with(Text::Master.name());
@@ -126,7 +126,7 @@ fn the_masters_key_opens_and_folds_the_returns() {
 #[test]
 fn the_open_returns_and_the_master_stand_in_one_bezel() {
     let mut d = heavy();
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     let master = Text::MasterKey.name();
     press(&mut d, master);
     press(&mut d, master);
@@ -187,7 +187,7 @@ fn a_returns_key_selects_it() {
     d.key("Enter", Modifiers::NONE);
     d.frame(Vec::new());
     assert!(!d.shows(RETURNS[0]), "folded");
-    d.key("KeyW", Modifiers::NONE);
+    d.key("KeyE", Modifiers::NONE);
     d.frame(Vec::new());
     press(&mut d, &Text::AddReturnOn.with('C'));
     assert!(d.shows(RETURNS[0]), "a new one shows them");

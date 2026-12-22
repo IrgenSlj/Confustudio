@@ -109,7 +109,7 @@ From top to bottom:
   sound.
 - **The perform strip**, under the screen: the stick, BPM, swing, FILL,
   REPEAT, ARP, SHARE and the scene fader.
-- **The main area** changes with the tabs **SEQ**, **MIXER**, **ROLL**,
+- **The main area** changes with the tabs **SEQ**, **ROLL**, **MIXER**,
   **AUTOMATION** and **PROJECT** on the device's right edge, under them
   the red **FX** key.
 - **The track keys**, along the bottom: one per track, and at the right end
@@ -122,7 +122,7 @@ From top to bottom:
 <!-- more -->
 
 Each view has a key, in one row of the keyboard: **Q** sequencer, **W**
-mixer, **E** piano roll, **R** automation, **T** pedals, **Y** project,
+piano roll, **E** mixer, **R** automation, **T** pedals, **Y** project,
 **U** settings, **I** instrument. The display's tips change with what you
 do: idle, it suggests a first move, and playing, a next one.
 
@@ -238,9 +238,9 @@ the knobs under the screen edit its step:
   that plays. A note box moves a semitone at a time; a picked phrase
   keeps its shape.
 - **COPY** copies the picked steps or, with none picked, the bar on show
-  of every track. **PASTE** puts copied steps from the first picked step,
-  and a copied bar on the bar on show. **CLEAR** empties the picked steps
-  or, with none picked, the whole pattern.
+  of every track. **PASTE** shows once something is copied: it puts copied
+  steps from the first picked step, and a copied bar on the bar on show.
+  **CLEAR** empties the picked steps or, with none picked, the whole pattern.
 - **The keys beside the pads.** **▲** and **▼** show the bar before and
   after; in Chromatic they move the keys an octave, two at most either way.
   **Hold** keeps played notes sounding until it goes off, or until you
@@ -353,7 +353,7 @@ one setting.
 
 ### The piano roll
 
-The piano roll (key E) shows a melodic track's steps as notes on a
+The piano roll (key W) shows a melodic track's steps as notes on a
 keyboard grid. Tap an empty place to put the step's note there, or drag
 from it to draw how long it plays. Drag a note to move it, drag its end to
 change its length, and tap it twice to remove it. The stems underneath set
@@ -361,17 +361,23 @@ how hard each note plays.
 
 <!-- more -->
 
-The roll shows two octaves at a time; the octave keys and the wheel move
-it. The piano underneath plays the same two octaves, a finger a note. A
-tapped note shows its values in the boxes above.
+The roll shows two octaves and opens centred on the pattern's notes. The
+wheel scrolls it; over a note, the wheel moves that note instead. The piano
+underneath plays two octaves, a finger a note, and **+** and **−** beside it
+move an octave. The letters on its left octave play it from a computer's
+keyboard. **VELO** makes the stems' lane twice as tall, and small again. A
+tapped note shows its values in the bar above, in place of the length. Tap a
+note's name on the left to hear it before you place it.
 
 A song has one key and one scale, for every melodic track. Push and drag
-KEY and SCALE beside the piano to choose them: major, minor and the other
-modes, harmonic and melodic minor, two pentatonics or blues. Their notes
-light up in the roll, on the piano and on the pads, the key note the
-brightest. FOLD shows only the scale's notes, on taller rows, and any other
-note the pattern plays. The scale is only a guide: every other note still
-plays. Tap a note's name on the left to hear it before you place it.
+**KEY** and **SCALE** in the bar over the pads and the roll to choose them:
+major, minor and the other modes, harmonic and melodic minor, two
+pentatonics or blues. Their notes light up in the roll, on the piano and on
+the pads in Chromatic, the key note the brightest. **FOLD** shows only the
+scale's notes: the roll's rows grow taller and keep any other note the
+pattern plays, and the pads play the scale's notes one after the other,
+into the next octaves. Tap it again to unfold, or hold it to turn the
+scale's lights off. The scale is only a guide: every note still plays.
 Each step holds one note in the roll; for more, give it a
 [chord](#chords).
 

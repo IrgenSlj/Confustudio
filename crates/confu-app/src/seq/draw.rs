@@ -22,14 +22,13 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let pages = session.selection().pages(session.project());
     let locks = focus.as_ref().map(|f| Lock::of(session.project(), f.track));
     let playing_bar = playing.map(|step| pages.page(step));
-    bar::show(
-        ui,
-        &grid,
-        session,
-        (lit, state.held.zip(locks), playing_bar),
-        tokens,
-        asks,
-    );
+    let shown = bar::Shown {
+        focus: lit,
+        held: state.held.zip(locks),
+        playing: playing_bar,
+        notes: focus.as_ref().is_some_and(|f| modes.keys(f.track)),
+    };
+    bar::show(ui, &grid, cx, shown, asks);
     let Some(focus) = focus else {
         return;
     };
@@ -40,14 +39,16 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     functions::show(ui, &grid, (&focus, bar), modes, (tokens, light[1]), asks);
     asks.keys = modes.keys(focus.track);
     if asks.keys {
+        let scale = modes.lit(focus.scale);
         for (i, &rect) in grid.pads.iter().enumerate() {
-            let semis = modes.semitone(i);
+            let semis = modes.key(focus.track, focus.scale, i);
+            let on = scale.map(|s| play::on_scale(focus.track, s, semis));
             let key = Note {
                 index: i,
                 name: play::name(focus.track, semis).unwrap_or_default(),
                 chord: modes.chords,
-                scale: play::on_scale(focus.track, focus.scale, semis),
-                root: play::is_key(focus.track, focus.scale, semis),
+                scale: on,
+                root: modes.guide != Guide::Off && play::is_key(focus.track, focus.scale, semis),
                 struck: cx.sounding.struck(i),
             };
             play_control(ui, rect, &key, asks);
@@ -331,8 +332,8 @@ struct Note {
     name: String,
     /// It plays a chord on that note.
     chord: bool,
-    /// On the track's scale; the root at some octave.
-    scale: bool,
+    /// On the song's scale, if one guides the pads; its key note.
+    scale: Option<bool>,
     root: bool,
     /// A finger or a key holds it.
     struck: bool,
@@ -349,7 +350,7 @@ fn play_control(ui: &Ui, rect: Rect, key: &Note, asks: &mut Asks) {
     };
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &label));
     ui.ctx().accesskit_node_builder(r.id, |node| {
-        if !key.scale {
+        if key.scale == Some(false) {
             node.set_description(Text::OffScale.name());
         }
         node.add_action(accesskit::Action::Click);
@@ -372,7 +373,7 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
     };
     let sheen = faces.sheen(ui.ctx(), c.sheen);
     paint::faced_box(painter, rect, CORNERS, (c.pad, Some(sheen)), &PAD_SHADOW);
-    let shown = match (key.struck, key.root, key.scale) {
+    let shown = match (key.struck, key.root, key.scale == Some(true)) {
         (true, ..) => KEY_STRUCK,
         (false, true, true) => KEY_ROOT_SCALE,
         (false, true, false) => KEY_ROOT,

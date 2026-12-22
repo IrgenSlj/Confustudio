@@ -615,7 +615,7 @@ fn the_pads_follow_the_playhead_until_the_player_picks_a_bar() {
 #[test]
 fn the_tools_copy_paste_and_clear_in_one_step_each() {
     let mut d = Driver::new();
-    assert!(!d.enabled(Text::Paste.name()), "nothing copied yet");
+    assert!(!d.shows(Text::Paste.name()), "nothing copied yet");
     let first: Vec<_> = (0..16).map(|n| d.step_at(n)).collect();
     d.tap(Text::Copy.name());
     assert_eq!(d.said(), Some(Text::BarCopied.with(1)));

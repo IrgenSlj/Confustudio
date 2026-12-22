@@ -26,8 +26,8 @@ use crate::view::{pressed, tip};
 const TABS: [(Option<Area>, Text); SIDE - 1] = [
     (Some(Area::Project), Text::ShowProject),
     (Some(Area::Sequencer), Text::ShowSequencer),
-    (Some(Area::Mixer), Text::ShowMixer),
     (Some(Area::Roll), Text::ShowRoll),
+    (Some(Area::Mixer), Text::ShowMixer),
     (None, Text::ShowAutomation),
 ];
 /// Square where a tab meets the device, the large fillet at its bottom

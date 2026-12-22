@@ -2,9 +2,10 @@
 //! lane with each step's velocity, and two octaves of piano keys, under the
 //! same bar of keys as the sequencer.
 //!
-//! The song's key and scale are turned beside the piano. The rows and keys
-//! of the scale are lit, its key note brighter; folded, the roll shows only
-//! them, and any other note the pattern plays there.
+//! The rows open centred on the pattern's notes. The wheel over an empty
+//! place scrolls them, over a note it moves that note. The rows and keys of
+//! the song's scale are lit, its key note brighter; folded, the roll shows
+//! only them, and any other note the pattern plays there.
 //!
 //! A touch on an empty place writes a note there and a drag from it draws
 //! its length; a touch on a note picks it, so the bar's boxes show its
@@ -15,7 +16,7 @@
 //! together are one undo step.
 
 use confu_session::{Select, Session};
-use confu_song::{BlockId, Command, Scale, Shape, Step, Steps, Track, TrackKind};
+use confu_song::{BlockId, Command, PatternId, Scale, Step, Steps, Track, TrackKind};
 use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
 use crate::app::Action;
@@ -28,25 +29,28 @@ use crate::seq::Focus;
 use crate::view::Asks;
 
 mod draw;
-mod tune;
+mod typing;
 
-/// The rows on show, two octaves, and the last octave they can start on:
-/// the one that shows MIDI's last note.
+/// The notes the rows span, two octaves; the last note they can start on
+/// and the last octave the piano can: the ones that show MIDI's last note.
 pub const ROWS: i32 = 24;
-const LAST: i32 = 9;
+const LAST: i32 = 127 - (ROWS - 1);
+const LAST_OCTAVE: i32 = 9;
 /// The heights of the bar's ruler, the velocity lane and the piano; the
-/// widths of the notes' names, the key and scale, and the keys beside them.
+/// widths of the notes' names, as wide as the ribbon's first key ends, and
+/// of the octave keys.
 const RULER: f32 = 18.0;
 const LANE: f32 = 48.0;
 const PIANO: f32 = 112.0;
-const NAMES: f32 = 44.0;
-const TUNE: f32 = 76.0;
+const NAMES: f32 = 56.0;
 const OCTAVE: f32 = 56.0;
 /// A drawn length falls on quarters of a step, up to the longest.
 const SNAP: f64 = 0.25;
 const LONGEST: f64 = confu_song::NOTE_LENGTH.1;
 /// A note's last points, or a third of a short one, take its length.
 const END: f32 = 12.0;
+/// The wheel keeps to what it took while the pointer moves less than this.
+const STILL: f32 = 4.0;
 /// The softest the lane sets a step.
 const SOFTEST: f64 = 0.05;
 /// What the bar's boxes show of a picked note.
@@ -62,22 +66,22 @@ struct Layout {
     /// The velocity lane under the rows, and its name's place.
     lane: Rect,
     lane_name: Rect,
-    /// The piano, the key and scale beside it, and the keys that fold the
-    /// rows and turn their octave.
+    /// The piano, and the octave's keys beside it.
     piano: Rect,
-    tune: Rect,
-    keys: Rect,
+    octave: Rect,
 }
 
 impl Layout {
-    fn of(middle: Rect) -> Self {
+    /// The parts in the middle at `middle`; a `tall` lane is twice as high.
+    fn of(middle: Rect, tall: bool) -> Self {
         let bar = Grid::of(middle).bar;
         let room = Rect::from_min_max(pos2(bar.left(), bar.bottom() + SPACE), bar.max)
             .with_max_y(middle.bottom() - SPACE);
         let piano = room.with_min_y(room.bottom() - PIANO);
+        let high = if tall { 2.0 * LANE } else { LANE };
         let lane = room
             .with_max_y(piano.top() - SPACE)
-            .with_min_y(piano.top() - SPACE - LANE);
+            .with_min_y(piano.top() - SPACE - high);
         let glass = room.with_max_y(lane.top() - SPACE);
         let left = room.left() + NAMES + SPACE;
         let body = glass.with_min_y(glass.top() + RULER);
@@ -87,10 +91,8 @@ impl Layout {
             rows: body.with_min_x(left),
             lane: lane.with_min_x(left),
             lane_name: lane.with_max_x(left - SPACE),
-            piano: piano.with_max_x(piano.right() - OCTAVE - TUNE - 2.0 * SPACE),
-            tune: (piano.with_max_x(piano.right() - OCTAVE - SPACE))
-                .with_min_x(piano.right() - OCTAVE - SPACE - TUNE),
-            keys: piano.with_min_x(piano.right() - OCTAVE),
+            piano: piano.with_max_x(piano.right() - OCTAVE - SPACE),
+            octave: piano.with_min_x(piano.right() - OCTAVE),
         }
     }
 }
@@ -102,12 +104,17 @@ struct Place {
     /// The first step on show and how many.
     first: usize,
     steps: usize,
-    /// The lowest note, a C, in semitones from the track's root.
+    /// The track's root, a MIDI note; the lowest note of the rows and of
+    /// the piano, a C, in semitones from it.
+    root: i32,
     low: i32,
+    piano: i32,
     /// Which of the [`ROWS`] notes from it have a row, a bit each.
     shown: u32,
-    /// The song's scale, and whether the rows are folded to it.
+    /// The song's scale, whether it is lit and whether the rows are folded
+    /// to it.
     scale: Scale,
+    lit: bool,
     folded: bool,
 }
 
@@ -291,12 +298,17 @@ fn edited(base: &Steps, drags: &[Drag], track: &Track, modes: &Modes) -> Steps {
 /// The roll's own state: kept while another view shows, never saved.
 #[derive(Default)]
 pub struct State {
-    /// The octave the rows start on, from MIDI's lowest.
-    octave: i32,
-    /// The rows are folded to the scale.
-    folded: bool,
-    /// The track and the note last brought into the rows.
-    seen: Option<(BlockId, Option<i32>)>,
+    /// The MIDI note of the lowest row.
+    low: i32,
+    /// The velocity lane is tall.
+    tall: bool,
+    /// The track and pattern the rows were last centred on, and the picked
+    /// note last brought into them.
+    seen: Option<((BlockId, PatternId), Option<i32>)>,
+    /// The letters held on the computer's keyboard.
+    letters: Vec<egui::Key>,
+    /// Where the wheel started turning, and the note it moves, if any.
+    wheel: Option<(Pos2, Option<usize>)>,
     /// What the last frame drew.
     place: Option<Place>,
     /// The fingers on the notes and the lane, and the steps they started
@@ -326,7 +338,7 @@ impl Part {
 
 impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
-        self.follow(cx.session, Layout::of(rect));
+        self.follow(cx, Layout::of(rect, self.tall));
         draw::show(ui, rect, cx, self, asks);
     }
 
@@ -366,7 +378,7 @@ impl Mode for State {
                     Some(Part::Names) => strike(cx, hold, at, place.note(at.y), out),
                     Some(Part::Piano) => {
                         if let Some(key) = draw::struck(place.layout.piano, at) {
-                            strike(cx, hold, at, place.low + key, out);
+                            strike(cx, hold, at, place.piano + key, out);
                         }
                     }
                     None => {}
@@ -387,9 +399,10 @@ impl Mode for State {
 }
 
 impl State {
-    /// Lays the bar on show at `layout`, and brings a note newly picked,
-    /// or a track's first, into the rows.
-    fn follow(&mut self, session: &Session, layout: Layout) {
+    /// Lays the bar on show at `layout`: centred on the notes of a track or
+    /// pattern new to it, and with a note newly picked in the rows.
+    fn follow(&mut self, cx: &Cx, layout: Layout) {
+        let session = cx.session;
         let last = self.place.take();
         let Some(focus) = Focus::of(session) else {
             return;
@@ -401,17 +414,18 @@ impl State {
         let shown = focus.pages.steps(session.selection().bar());
         let lit = |step: usize| focus.step(step).map(|s| s.note.unwrap_or(0));
         let picked = picks.iter().find_map(lit);
-        let seen = (focus.track.seq, picked);
+        let seen = ((focus.track.seq, focus.pattern), picked);
         if self.idle() && self.seen != Some(seen) {
-            let new = self.seen.is_none_or(|s| s.0 != seen.0);
-            let first = || (0..focus.length()).find_map(lit).unwrap_or(0);
-            if let Some(note) = picked.or_else(|| new.then(first)) {
-                self.reveal(root + note, new);
+            if self.seen.is_none_or(|s| s.0 != seen.0) {
+                self.low = centred(&focus, root);
+            }
+            if let Some(note) = picked {
+                self.reveal(root + note);
             }
             self.seen = Some(seen);
         }
-        let low = self.octave * 12 - root;
-        let folded = self.folded && focus.scale.shape != Shape::Chromatic;
+        let low = self.low - root;
+        let folded = cx.modes.folded(focus.scale);
         // The rows stay as they are under a finger.
         let rows = match last.filter(|p| !self.idle() && p.low == low) {
             Some(last) => last.shown,
@@ -422,23 +436,69 @@ impl State {
             layout,
             first: shown.start,
             steps: shown.len().max(1),
+            root,
             low,
+            piano: self.octave() * 12 - root,
             shown: rows,
             scale: focus.scale,
+            lit: cx.modes.lit(focus.scale).is_some(),
             folded,
         });
     }
 
-    /// Turns the rows to show the MIDI note `midi`: no further than it
-    /// takes, unless the rows are `new`.
-    fn reveal(&mut self, midi: i32, new: bool) {
-        let on = midi.div_euclid(12);
-        if new || on < self.octave {
-            self.octave = on;
-        } else if on > self.octave + 1 {
-            self.octave = on - 1;
+    /// The octave the piano starts on, from MIDI's lowest: the one nearest
+    /// the lowest row.
+    fn octave(&self) -> i32 {
+        ((self.low + 6) / 12).clamp(0, LAST_OCTAVE)
+    }
+
+    /// Scrolls the rows up by `semitones`.
+    fn scroll(&mut self, semitones: i32) {
+        self.low = (self.low + semitones).clamp(0, LAST);
+    }
+
+    /// Scrolls the rows to show the MIDI note `midi`, no further than it
+    /// takes.
+    fn reveal(&mut self, midi: i32) {
+        self.low = (self.low.clamp(midi - (ROWS - 1), midi)).clamp(0, LAST);
+    }
+
+    /// The wheel turned `by` over the rows at `at`: it moves the note under
+    /// it, else scrolls the rows. What it took first it keeps until the
+    /// pointer moves.
+    fn turned(&mut self, focus: &Focus, at: Pos2, by: i32, out: &mut Vec<Action>) {
+        let Some(place) = self.place else {
+            return;
+        };
+        let same = self.wheel.filter(|(from, _)| (at - *from).length() < STILL);
+        let on = same.map_or_else(|| hit(focus, &place, at, 0.0).map(|h| h.0), |(_, on)| on);
+        self.wheel = Some((same.map_or(at, |s| s.0), on));
+        let Some(step) = on else {
+            self.scroll(by);
+            return;
+        };
+        let Some(mut value) = focus.step(step).cloned() else {
+            return;
+        };
+        let own = value.note.unwrap_or(0);
+        let note = place.up(focus.track, own, by);
+        if note == own {
+            return;
         }
-        self.octave = self.octave.clamp(0, LAST);
+        value.note = Some(note);
+        self.reveal(place.root + note);
+        let mut steps = focus.steps();
+        steps[step] = Some(value.clone());
+        hear(focus, &steps, step, out);
+        out.push(Action::Turn {
+            id: Id::unique(("roll wheel", step)).value(),
+            command: Command::SetStep {
+                track: focus.track.seq,
+                pattern: focus.pattern,
+                step,
+                value: Some(value),
+            },
+        });
     }
 
     /// The drags' start: the first finger's steps are what all of them
@@ -647,6 +707,16 @@ impl State {
             },
         });
     }
+}
+
+/// The lowest row that centres the rows on the average of the notes
+/// `focus` plays, or on its `root` with none: MIDI notes.
+fn centred(focus: &Focus, root: i32) -> i32 {
+    let steps = focus.steps();
+    let played: Vec<i32> = lit(focus, &steps).flat_map(|(_, s)| notes(s)).collect();
+    let average = played.iter().sum::<i32>() as f32 / played.len().max(1) as f32;
+    let low = root as f32 + average - (ROWS - 1) as f32 / 2.0;
+    (low.round() as i32).clamp(0, LAST)
 }
 
 /// The rows from `low` that the scale's notes take, with those any step

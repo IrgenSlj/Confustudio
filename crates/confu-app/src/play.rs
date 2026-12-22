@@ -65,6 +65,35 @@ pub enum Function {
     Chords,
     /// A velocity key: on, or off when it was.
     Velocity(Velocity),
+    /// The ribbon's fold key.
+    Fold {
+        /// It was held rather than tapped.
+        held: bool,
+    },
+}
+
+/// How the song's scale guides the notes on show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Guide {
+    /// Its notes are lit.
+    #[default]
+    On,
+    /// Nothing is lit.
+    Off,
+    /// Its notes are lit and the others hidden.
+    Folded,
+}
+
+impl Guide {
+    /// What the fold key makes of it: held, off; a tap turns it on, then
+    /// folds and unfolds.
+    pub fn next(self, held: bool) -> Self {
+        match self {
+            _ if held => Self::Off,
+            Self::On => Self::Folded,
+            Self::Off | Self::Folded => Self::On,
+        }
+    }
 }
 
 /// The function column's state.
@@ -81,6 +110,8 @@ pub struct Modes {
     pub base: i32,
     /// The velocity key on, if one is.
     pub velocity: Option<Velocity>,
+    /// How the scale guides the pads' keys and the roll.
+    pub guide: Guide,
 }
 
 impl Modes {
@@ -94,6 +125,30 @@ impl Modes {
     pub fn semitone(&self, pad: usize) -> i32 {
         let (row, col) = ((pad / 4) as i32, (pad % 4) as i32);
         self.base + (3 - row) * 4 + col
+    }
+
+    /// `scale`, if its notes are lit.
+    pub fn lit(&self, scale: Scale) -> Option<Scale> {
+        (self.guide != Guide::Off && scale.shape != confu_song::Shape::Chromatic).then_some(scale)
+    }
+
+    /// Whether only the notes of `scale` show.
+    pub fn folded(&self, scale: Scale) -> bool {
+        self.guide == Guide::Folded && self.lit(scale).is_some()
+    }
+
+    /// The semitone from the root the `pad`th key plays on `track`: folded,
+    /// the keys rise by the notes of `scale`.
+    pub fn key(&self, track: &Track, scale: Scale, pad: usize) -> i32 {
+        let plain = self.semitone(pad);
+        if !self.folded(scale) {
+            return plain;
+        }
+        // Sixteen notes of the sparsest scale lie within four octaves.
+        (self.base..self.base + 48)
+            .filter(|&semis| on_scale(track, scale, semis))
+            .nth((plain - self.base) as usize)
+            .unwrap_or(plain)
     }
 
     /// The notes a key `semis` from `track`'s root plays, its own first: a
