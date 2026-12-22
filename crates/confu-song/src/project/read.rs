@@ -661,10 +661,28 @@ impl<'a> Reader<'a> {
                     .map(Reader::semitones)
                     .collect::<Result<_, _>>()?,
             },
+            hits: match self.optional("hits") {
+                None => Vec::new(),
+                Some(r) => (r.items()?.iter().map(Reader::hit)).collect::<Result<_, _>>()?,
+            },
             locks: fields
                 .iter()
                 .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))
                 .collect::<Result<_, ProjectError>>()?,
+        })
+    }
+
+    /// One played hit: `[time, note, velocity, length]`.
+    fn hit(&self) -> Result<Hit, ProjectError> {
+        let items = self.items()?;
+        let [time, note, velocity, length] = &items[..] else {
+            return Err(self.error("expected [time, note, velocity, length]"));
+        };
+        Ok(Hit {
+            time: time.number()?,
+            note: note.semitones()?,
+            velocity: velocity.number()?,
+            length: length.number()?,
         })
     }
 

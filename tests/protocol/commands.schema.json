@@ -2200,6 +2200,48 @@
               "type": "null"
             }
           ]
+        },
+        "hits": {
+          "description": "Hits as they were played, `[time, note, velocity, length]`, ascending: from the step's start and its note, and a share of its velocity. They play in place of its note, chord, ratchet and length, which it then leaves plain.",
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "description": "In steps.",
+                    "type": "number",
+                    "minimum": -0.75,
+                    "maximum": 0.75
+                  },
+                  {
+                    "description": "In semitones.",
+                    "type": "integer",
+                    "minimum": -127,
+                    "maximum": 127
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "description": "In steps.",
+                    "type": "number",
+                    "minimum": 0.001,
+                    "maximum": 64
+                  }
+                ],
+                "items": false,
+                "minItems": 4
+              },
+              "maxItems": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

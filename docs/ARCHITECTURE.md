@@ -189,6 +189,11 @@ played on it: songs are made of patterns, patterns of track sequences.
   the whole bank, every pattern's steps and length, at a fixed size so an
   edit reaches any pattern without allocating, and plays pattern `n` from
   its slot `n`, so an edit never moves the pattern playing.
+- A step can keep up to 64 hits as they were played, each its time, note,
+  velocity and length against the step's own, so moving the step carries
+  them. They play in place of its note, chord, ratchet and gate; setting
+  one of those drops them. A track keeps at most 2,048. Its sequencer holds
+  them in a fixed pool of twice that, which any change of song fits.
 - A new pattern, and joining or leaving the song, waits for the playing
   pattern's loop end. In the song each row starts its pattern at the row's
   first bar, so what plays is a function of the playhead alone.

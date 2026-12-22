@@ -589,6 +589,7 @@ One step that plays; `null` in its place is an empty step.
 | `note` | integer in [-127, 127] semitones (optional) | Melodic note above the track's root; drum steps have none. |
 | `length` | number in [0.05, 64] steps (optional) | The note's own gate; absent plays the track's. |
 | `chord` | list: at most 5 × integer in [-24, 24] semitones (optional) | Extra notes from the step's note, ascending, none of them 0. |
+| `hits` | list: at most 64 × tuple (number in [-0.75, 0.75] steps; integer in [-127, 127] semitones; number in [0, 1]; number in [0.001, 64] steps) (optional) | Hits as they were played, `[time, note, velocity, length]`, ascending: from the step's start and its note, and a share of its velocity. They play in place of its note, chord, ratchet and length, which it then leaves plain. |
 
 ### machine
 

@@ -381,7 +381,9 @@ fn bar(
     let lit = |top: f32, high: f32| Rect::from_min_size(pos2(x, top), vec2(width, high));
     let shown = ink.gamma_multiply(0.3 + 0.7 * step.chance as f32);
     painter.rect_filled(lit(floor - up, up), 0.0, shown);
-    for tick in 1..step.ratchet.min(5) {
+    // Hits kept as played show as a ratchet's do; a chord's are one.
+    let struck = step.hits.chunk_by(|a, b| a.time == b.time).count() as u32;
+    for tick in 1..step.ratchet.max(struck).min(5) {
         painter.rect_filled(lit(floor - up - 3.0 * tick as f32, 1.5), 0.0, ink);
     }
     if step.condition != 0 {

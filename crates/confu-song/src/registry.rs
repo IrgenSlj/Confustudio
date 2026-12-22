@@ -19,9 +19,10 @@ use crate::ProjectError;
 use crate::automation::{LANES, LFOS, MAX_POINTS, RATE_RANGE};
 use crate::pages::PAGE_STEPS;
 use crate::project::{
-    CHORD_SPAN, CONDITIONS, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET, MAX_SONGS,
-    MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS,
-    STEPS, TEMPO_RANGE, TRACK_NAME, check_colour, registered,
+    CHORD_SPAN, CONDITIONS, HIT_LENGTH, HIT_TIME, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS,
+    MAX_PATTERNS, MAX_RATCHET, MAX_SONGS, MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader,
+    SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS, STEPS, TEMPO_RANGE, TRACK_NAME, check_colour,
+    registered,
 };
 use crate::project::{INPUTS, MIDI_CHANNELS};
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
@@ -342,6 +343,23 @@ pub const STEP_DEF: Def = Def {
             "chord",
             CHORD,
             "Extra notes from the step's note, ascending, none of them 0.",
+        ),
+        optional(
+            "hits",
+            Type::List {
+                item: &Type::Tuple(&[
+                    number(HIT_TIME.0, HIT_TIME.1, "steps"),
+                    SEMITONES,
+                    UNIT,
+                    number(HIT_LENGTH.0, HIT_LENGTH.1, "steps"),
+                ]),
+                min: 0,
+                max: Some(MAX_HITS),
+            },
+            "Hits as they were played, `[time, note, velocity, length]`, ascending: \
+             from the step's start and its note, and a share of its velocity. They \
+             play in place of its note, chord, ratchet and length, which it then \
+             leaves plain.",
         ),
     ]),
 };

@@ -24,6 +24,14 @@
 //! take their defaults, so they play no chord. Every chord note shares the
 //! step's timing, gate, ratchets and velocity.
 //!
+//! **Played hits.** A step can keep up to [`STEP_HITS`] hits as they were
+//! played, `write_data(HITS_BASE + pattern * 64 + step, hits)`, each
+//! `[time, pitch, velocity, length]`: steps from where the step plays,
+//! octaves from its pitch, its share of the step's velocity, and its gate in
+//! steps. They play in place of the step's own note, chord and ratchet; its
+//! condition, chance, micro and locks hold for them all. A write whose
+//! length is no multiple of [`HIT_FIELDS`] takes them away.
+//!
 //! **Timing** is computed from the transport's anchored clock, never
 //! accumulated, so a pattern renders identically at any block size.
 //! Probability rolls are a pure hash of (seed, loop, step).
@@ -49,6 +57,14 @@ use confu_sdk::{
     PPQ, Page, ParamDescriptor, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
+mod hits;
+mod step;
+
+pub use hits::Hit;
+use hits::Hits;
+use step::OFF;
+pub use step::{Condition, Step};
+
 /// Steps in a pattern.
 pub const STEPS: usize = 64;
 /// Patterns per sequencer: the whole bank, so an edit reaches any pattern
@@ -68,6 +84,15 @@ pub const SONG_ROWS: usize = 64;
 pub const SONG_BASE: usize = PATTERNS * STEPS;
 /// Data offset of pattern 0's length.
 pub const LENGTH_BASE: usize = SONG_BASE + SONG_ROWS;
+/// Data offset of the hits of pattern 0's first step.
+pub const HITS_BASE: usize = LENGTH_BASE + PATTERNS;
+/// Values a hit is written as.
+pub const HIT_FIELDS: usize = 4;
+/// Most hits a step keeps: six notes, repeated in 1/32 triplets over a step
+/// of an eighth, and room for more.
+pub const STEP_HITS: usize = 64;
+/// Most hits a track's patterns may keep together.
+pub const TRACK_HITS: usize = 2048;
 /// Ticks per eighth note, what song rows are counted in.
 const EIGHTH: f64 = PPQ / 2.0;
 
@@ -165,143 +190,6 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
-/// When a step plays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Condition {
-    /// Every loop.
-    Always,
-    /// Only while fill is held.
-    Fill,
-    /// Only while fill is not held.
-    NotFill,
-    /// Only on the first loop after play or a pattern change.
-    First,
-    /// On every loop but the first.
-    NotFirst,
-    /// On loop `a` of every `b` (1-based): `Every { a: 2, b: 4 }` plays on
-    /// the 2nd, 6th, 10th… loop.
-    Every {
-        /// Which loop of the cycle.
-        a: u8,
-        /// Cycle length, `2..=8`.
-        b: u8,
-    },
-}
-
-impl Condition {
-    /// Decodes a condition field: `0` always, `1` fill, `2` not fill,
-    /// `3` first, `4` not first, `10·b + a` for loop `a` of every `b`
-    /// (`b` in `2..=8`, `a` in `1..=b`). Anything else plays always.
-    pub fn from_code(code: f32) -> Self {
-        let c = libm::roundf(code) as i32;
-        match c {
-            1 => Self::Fill,
-            2 => Self::NotFill,
-            3 => Self::First,
-            4 => Self::NotFirst,
-            21..=88 => {
-                let (b, a) = ((c / 10) as u8, (c % 10) as u8);
-                if (2..=8).contains(&b) && (1..=b).contains(&a) {
-                    Self::Every { a, b }
-                } else {
-                    Self::Always
-                }
-            }
-            _ => Self::Always,
-        }
-    }
-
-    /// The field value for this condition.
-    pub fn code(self) -> f32 {
-        match self {
-            Self::Always => 0.0,
-            Self::Fill => 1.0,
-            Self::NotFill => 2.0,
-            Self::First => 3.0,
-            Self::NotFirst => 4.0,
-            Self::Every { a, b } => f32::from(10 * b + a),
-        }
-    }
-
-    /// Whether a step with this condition plays on loop `lap` (0-based).
-    pub fn passes(self, lap: u64, fill: bool) -> bool {
-        match self {
-            Self::Always => true,
-            Self::Fill => fill,
-            Self::NotFill => !fill,
-            Self::First => lap == 0,
-            Self::NotFirst => lap > 0,
-            Self::Every { a, b } => lap % u64::from(b) == u64::from(a - 1),
-        }
-    }
-}
-
-/// One step.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Step {
-    /// Octaves relative to C4.
-    pub pitch: f32,
-    /// `0` = off.
-    pub velocity: f32,
-    /// Chance to play.
-    pub probability: f32,
-    /// Offset in steps, `-0.5..=0.5`.
-    pub micro: f32,
-    /// Gate length in steps.
-    pub length: f32,
-    /// When it plays.
-    pub condition: Condition,
-    /// Hits in the step.
-    pub ratchet: u32,
-    /// `(param, value)` overrides for the receiving module.
-    pub locks: [Option<(u16, f32)>; LOCKS],
-    /// Extra notes in semitones above (or below) `pitch`; `0` is unused.
-    pub chord: [i8; CHORD],
-}
-
-const OFF: Step = Step {
-    pitch: 0.0,
-    velocity: 0.0,
-    probability: 1.0,
-    micro: 0.0,
-    length: 0.5,
-    condition: Condition::Always,
-    ratchet: 1,
-    locks: [None; LOCKS],
-    chord: [0; CHORD],
-};
-
-impl Step {
-    fn decode(f: &[f32]) -> Self {
-        let get = |i: usize, default: f32| match f.get(i) {
-            Some(v) if v.is_finite() => *v,
-            _ => default,
-        };
-        let mut locks = [None; LOCKS];
-        for (k, lock) in locks.iter_mut().enumerate() {
-            let param = get(7 + 2 * k, -1.0);
-            if (0.0..65_536.0).contains(&param) {
-                *lock = Some((param as u16, get(8 + 2 * k, 0.0)));
-            }
-        }
-        let mut chord = [0i8; CHORD];
-        for (k, note) in chord.iter_mut().enumerate() {
-            *note = libm::roundf(get(CHORD_FIELD + k, 0.0)).clamp(-48.0, 48.0) as i8;
-        }
-        Self {
-            chord,
-            pitch: get(0, 0.0).clamp(-5.0, 5.0),
-            velocity: get(1, 0.0).clamp(0.0, 1.0),
-            probability: get(2, 1.0).clamp(0.0, 1.0),
-            micro: get(3, 0.0).clamp(-0.5, 0.5),
-            length: get(4, 0.5).clamp(0.05, 64.0),
-            condition: Condition::from_code(get(5, 0.0)),
-            ratchet: (get(6, 1.0) as u32).clamp(1, MAX_RATCHET),
-            locks,
-        }
-    }
-}
-
 /// Ticks per step for the `rate` param: 1/8, 1/16, 1/32.
 fn step_ticks(rate: f32) -> f64 {
     match libm::roundf(rate) as i32 {
@@ -309,6 +197,12 @@ fn step_ticks(rate: f32) -> f64 {
         1 => PPQ / 4.0,
         _ => PPQ / 8.0,
     }
+}
+
+/// `ticks` to the nearest 1/1024: a played hit's time crosses in 32 bits,
+/// and this puts a grid line, a triplet's too, back on its own tick.
+fn snap(ticks: f64) -> f64 {
+    libm::round(ticks * 1024.0) / 1024.0
 }
 
 /// How late, in ticks, swing plays step `index` of a pattern. On the step
@@ -382,6 +276,8 @@ struct RecordStep {
 #[derive(Debug)]
 pub struct Seq {
     steps: Box<[Step]>,
+    /// The steps' hits as played.
+    played: Hits,
     /// Each pattern's loop in steps; 0 plays the `length` param.
     lengths: [u8; PATTERNS],
     held: [Held; MAX_HELD],
@@ -436,6 +332,7 @@ impl Seq {
         Self {
             // Built on the heap: the bank is too big for a stack temporary.
             steps: vec![OFF; PATTERNS * STEPS].into_boxed_slice(),
+            played: Hits::new(),
             lengths: [0; PATTERNS],
             held: [Held::default(); MAX_HELD],
             held_len: 0,
@@ -584,6 +481,23 @@ impl Seq {
         };
         self.held_len += 1;
         id
+    }
+
+    /// Starts a note at `at`, released at `off` or a frame later.
+    fn start(
+        &mut self,
+        ctx: &mut ProcessContext<'_, '_>,
+        (at, off): (u64, u64),
+        pitch: f32,
+        velocity: f32,
+    ) {
+        let id = self.hold(ctx, at, pitch, off.max(at + 1));
+        let on = EventKind::NoteOn {
+            id,
+            pitch,
+            velocity,
+        };
+        Self::emit(ctx, at - ctx.transport.frame, on);
     }
 
     fn remove(&mut self, i: usize) {
@@ -781,6 +695,9 @@ impl Module for Seq {
             }
             return true;
         }
+        if offset >= HITS_BASE {
+            return self.played.write(offset - HITS_BASE, data);
+        }
         if (SONG_BASE..SONG_BASE + SONG_ROWS).contains(&offset) {
             // One arrangement row: [pattern, bars, eighths in a bar].
             let row = &mut self.song[offset - SONG_BASE];
@@ -853,7 +770,8 @@ impl Module for Seq {
             }
             let d = self.decide(k, per_eighth, song_mode, param);
             let index = usize::from(d.index);
-            let step = self.steps[usize::from(d.pattern) * STEPS + index];
+            let offset = usize::from(d.pattern) * STEPS + index;
+            let step = self.steps[offset];
             if step.velocity <= 0.0 {
                 continue;
             }
@@ -865,44 +783,66 @@ impl Module for Seq {
             } else {
                 f64::from(step.length) * st
             };
+            // Condition and chance are decided once per step.
             let mut decided = None;
+            let mut plays = || {
+                *decided.get_or_insert_with(|| {
+                    !muted
+                        && step.condition.passes(d.lap, fill)
+                        && roll(seed, d.lap, index) < step.probability
+                })
+            };
+            let root = step.pitch + transpose;
+            let first_hit = self.played.first(offset);
+            let mut next_hit = first_hit;
+            let mut struck = None;
+            while let Some((hit, next)) = self.played.at(next_hit) {
+                let leads = next_hit == first_hit;
+                next_hit = next;
+                let late = f64::from(step.micro) + f64::from(hit.time);
+                let tick = (k as f64 * st + shift + snap(late.max(-1.0) * st)).max(0.0);
+                let at = t.frame_of(tick);
+                if at < first || at >= end || tick < self.from_tick {
+                    continue;
+                }
+                if !plays() {
+                    break;
+                }
+                // Notes struck together are one hit.
+                if struck.replace(at) != Some(at) {
+                    self.hits = self.hits.wrapping_add(1);
+                }
+                if leads {
+                    self.lock(ctx, at - first, &step);
+                }
+                let off = t.frame_of(tick + snap(f64::from(hit.length) * st));
+                let velocity = step.velocity * hit.velocity;
+                self.start(ctx, (at, off), root + hit.pitch, velocity);
+            }
+            if self.played.at(first_hit).is_some() {
+                continue;
+            }
             for hit in 0..step.ratchet {
                 let tick = base + f64::from(hit) * spacing;
                 let at = t.frame_of(tick);
                 if at < first || at >= end || tick < self.from_tick {
                     continue;
                 }
-                // Condition and chance are decided once per step.
-                let plays = *decided.get_or_insert_with(|| {
-                    !muted
-                        && step.condition.passes(d.lap, fill)
-                        && roll(seed, d.lap, index) < step.probability
-                });
-                if !plays {
+                if !plays() {
                     break;
                 }
                 self.hits = self.hits.wrapping_add(1);
                 if hit == 0 {
                     self.lock(ctx, at - first, &step);
                 }
-                let root = step.pitch + transpose;
-                let off = t.frame_of(tick + gate).max(at + 1);
+                let off = t.frame_of(tick + gate);
                 // Ratchet hits fade slightly, so repeats read as a roll.
                 let velocity = step.velocity * (1.0 - 0.12 * hit as f32).max(0.3);
                 let chord = step.chord.iter().filter(|&&n| n != 0);
                 for pitch in
                     core::iter::once(root).chain(chord.map(|&n| root + f32::from(n) / 12.0))
                 {
-                    let id = self.hold(ctx, at, pitch, off);
-                    Self::emit(
-                        ctx,
-                        at - first,
-                        EventKind::NoteOn {
-                            id,
-                            pitch,
-                            velocity,
-                        },
-                    );
+                    self.start(ctx, (at, off), pitch, velocity);
                 }
             }
         }

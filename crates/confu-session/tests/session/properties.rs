@@ -20,8 +20,8 @@ use confu_engine::{Engine, Patch};
 use confu_sdk::Signature;
 use confu_session::{Actor, History, LEASE_MS, Session, SessionError};
 use confu_song::{
-    Command, EngineState, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId, Step,
-    StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
+    Command, EngineState, Hit, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId,
+    Step, StepEdit, Steps, TopologyEdit, TrackKind, changes, condition_is_valid, diff,
 };
 
 use crate::common::{compile, send};
@@ -63,9 +63,23 @@ fn random_step(r: &mut Rng, project: &Project, track: usize) -> Step {
         }
         s.chord.sort_unstable();
     }
+    if s.chord.is_empty() && r.chance(0.2) {
+        // Hits as played, ascending.
+        let melodic = matches!(t.kind, TrackKind::Melodic { .. });
+        for i in 0..1 + r.below(8) {
+            s.hits.push(Hit {
+                time: (i as f64 + r.unit()) * 0.18 - 0.75,
+                note: if melodic { r.below(25) as i32 - 12 } else { 0 },
+                velocity: r.unit(),
+                length: 0.05 + r.unit(),
+            });
+        }
+    }
     if r.chance(0.5) {
         s.chance = r.unit();
-        s.ratchet = 1 + r.below(8) as u32;
+        if s.hits.is_empty() {
+            s.ratchet = 1 + r.below(8) as u32;
+        }
         s.micro = r.unit() - 0.5;
         s.condition = loop {
             let c = r.below(89) as u32;

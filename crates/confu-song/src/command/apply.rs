@@ -1,6 +1,7 @@
 //! Command execution, range checks and exact inverses.
 
 use super::*;
+use crate::project::hits_in;
 
 fn check_swing(swing: f64) -> Result<(), ProjectError> {
     if (0.0..=1.0).contains(&swing) {
@@ -182,6 +183,11 @@ impl Command {
                         check_locks(t, s, sequence.steps[step].as_ref())?;
                     }
                 }
+                let sizes = [&sequence.steps[step], &value].map(|s| hits_in([s]));
+                project
+                    .check_track_hits(track, sizes[0], sizes[1])
+                    .map_err(invalid)?;
+                let (_, sequence) = sequence_mut(project, track, pattern)?;
                 // Writing what is there keeps shared or empty steps as they are.
                 let old = if sequence.steps[step] == value {
                     value
@@ -209,6 +215,11 @@ impl Command {
                         }
                     }
                 }
+                let sizes = [&sequence.steps, &steps].map(|s| hits_in(s.iter()));
+                project
+                    .check_track_hits(track, sizes[0], sizes[1])
+                    .map_err(invalid)?;
+                let (_, sequence) = sequence_mut(project, track, pattern)?;
                 core::mem::swap(&mut sequence.steps, &mut steps);
                 Ok(Self::SetSteps {
                     track,
@@ -235,6 +246,11 @@ impl Command {
                         }
                     }
                 }
+                let sizes = [&sequence.steps[start..end], &steps].map(hits_in);
+                project
+                    .check_track_hits(track, sizes[0], sizes[1])
+                    .map_err(invalid)?;
+                let (_, sequence) = sequence_mut(project, track, pattern)?;
                 sequence.steps[start..end].swap_with_slice(&mut steps);
                 Ok(Self::SetBar {
                     track,
@@ -314,6 +330,16 @@ impl Command {
                         .count()
                 };
                 let before = lock_count(&next) + usize::from(has_accent);
+                // These say what plays, in place of the hits kept.
+                if matches!(
+                    edit,
+                    StepEdit::Played { .. }
+                        | StepEdit::Ratchet(_)
+                        | StepEdit::Length(_)
+                        | StepEdit::Chord(_)
+                ) {
+                    next.hits.clear();
+                }
                 match edit {
                     StepEdit::Reset => next = lane.default_step(),
                     StepEdit::Velocity(v) => next.velocity = v,
@@ -472,6 +498,10 @@ impl Command {
                         .map(|t| (t.seq, Sequence::default()))
                         .collect(),
                 };
+                for (&track, sequence) in &tracks {
+                    let new = hits_in(sequence.steps.iter());
+                    project.check_track_hits(track, 0, new).map_err(invalid)?;
+                }
                 project.patterns.insert(
                     at,
                     Pattern {

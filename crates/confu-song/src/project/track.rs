@@ -190,9 +190,9 @@ impl Track {
     }
 
     /// `step` as this track can play it, for a step copied from another
-    /// track. On a drum the note and chord go. A note that leaves the MIDI
-    /// range from this root moves by whole octaves until it and its chord
-    /// fit. A lock on a param this instrument lacks goes, and a value
+    /// track. On a drum the notes and chord go. A note that leaves the MIDI
+    /// range from this root moves by whole octaves until it, its chord and
+    /// its hits fit. A lock on a param this instrument lacks goes, and a value
     /// beyond the param's range takes the bound the engine would play.
     /// Whatever else is wrong with the step is left for the check to
     /// refuse.
@@ -201,14 +201,15 @@ impl Track {
             TrackKind::Drum { .. } => {
                 step.note = None;
                 step.chord.clear();
+                step.hits.iter_mut().for_each(|hit| hit.note = 0);
+                step.hits.dedup_by_key(|hit| hit.time);
             }
             TrackKind::Melodic { root, .. } => {
                 let note = step.note.unwrap_or(0);
                 let midi = |offset: i32| 60.0 + root * 12.0 + f64::from(note + offset);
-                let (low, high) = step
-                    .chord
-                    .iter()
-                    .fold((0, 0), |(lo, hi), &c| (lo.min(c), hi.max(c)));
+                let played = step.hits.iter().map(|hit| hit.note);
+                let (low, high) = (step.chord.iter().copied().chain(played))
+                    .fold((0, 0), |(lo, hi), c| (lo.min(c), hi.max(c)));
                 let octaves = |semitones: f64| (semitones / 12.0).ceil() as i32 * 12;
                 let mut shift = 0;
                 if midi(high) > 127.0 {

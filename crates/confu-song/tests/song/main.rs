@@ -2,6 +2,7 @@
 
 mod blend;
 mod chains;
+mod hits;
 mod live;
 mod rich;
 mod routing;

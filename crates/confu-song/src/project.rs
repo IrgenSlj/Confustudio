@@ -43,8 +43,8 @@ pub const VERSION: u32 = 21;
 pub const MIN_READER: u32 = 19;
 /// The format whose readers know every kind of key.
 const KEYED: u32 = 20;
-/// The format whose readers know every level of swing, its grid and time
-/// signatures.
+/// The format whose readers know every level of swing, its grid, time
+/// signatures and played hits.
 const CLOCKED: u32 = 21;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
@@ -155,6 +155,10 @@ pub struct Step {
     /// it, strictly ascending, never 0, at most [`MAX_CHORD`], each within
     /// [`CHORD_SPAN`]. Empty plays the note alone. Since v13.
     pub chord: Vec<i32>,
+    /// The hits as they were played, ascending by time and then note, at
+    /// most [`MAX_HITS`]. They play in place of the step's own note, chord,
+    /// ratchet and gate. Since v21.
+    pub hits: Vec<Hit>,
 }
 
 impl Step {
@@ -194,6 +198,17 @@ impl Step {
                 ),
             ));
         }
+        if !s.hits.is_empty() {
+            let hit = |h: &Hit| {
+                Value::Array(vec![
+                    num(h.time),
+                    Value::Number(f64::from(h.note)),
+                    num(h.velocity),
+                    num(h.length),
+                ])
+            };
+            f.push(("hits", Value::Array(s.hits.iter().map(hit).collect())));
+        }
         write::object(f)
     }
 
@@ -210,6 +225,7 @@ impl Step {
             length: None,
             locks: Vec::new(),
             chord: Vec::new(),
+            hits: Vec::new(),
         }
     }
 
@@ -438,6 +454,9 @@ pub(crate) fn check_name(name: &str, max: usize) -> Result<(), String> {
 
 mod clock;
 pub use clock::SwingGrid;
+mod hits;
+pub(crate) use hits::hits_in;
+pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
 mod track;
 pub use track::{Input, TRACK_COLOURS, Track, check_colour, check_midi_channel};
 
@@ -739,6 +758,7 @@ impl Project {
                 }
             }
         }
+        s.check_hits(track)?;
         let d = track.target_descriptor();
         for (k, (id, v)) in s.locks.iter().enumerate() {
             if d.param_index(id).is_none() {

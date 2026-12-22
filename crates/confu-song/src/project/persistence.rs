@@ -61,7 +61,7 @@ impl Project {
             .any(|voice| voice.instrument.module == "confu.sampler");
         // Older readers know only a key track's notes, saved as its number.
         let keyed = self.topology.inserts().any(|b| b.key.is_some());
-        // They refuse a swing or a signature key they do not know.
+        // They refuse a swing, signature or hits key they do not know.
         let own = |s: &Song| {
             s.grid != SwingGrid::default()
                 || s.signature != Signature::COMMON
@@ -69,7 +69,8 @@ impl Project {
         };
         let clocked = self.tracks.iter().any(|t| t.swing != 0.0)
             || self.topology.groups.iter().any(|g| g.swing != 0.0)
-            || self.songs.iter().any(own);
+            || self.songs.iter().any(own)
+            || (self.tracks.iter()).any(|t| self.hits_of(t.seq) > 0);
         let min_reader = match (clocked, keyed) {
             (true, _) => CLOCKED,
             (_, true) => KEYED,
@@ -153,6 +154,10 @@ impl Project {
                 })
                 .transpose()?,
         };
+        for track in &project.tracks {
+            hits::fits(project.hits_of(track.seq))
+                .map_err(|why| r.field("patterns").unwrap().error(&why))?;
+        }
         // `from_value` has checked the version.
         r.field("version")?.number()?;
         r.field("minReader")?.integer_in(MIN_READER, VERSION)?;

@@ -208,6 +208,14 @@ pub fn encode_step(track: &Track, step: &Step) -> Vec<f64> {
     out
 }
 
+/// The engine's record of the hits `step` keeps: each its time, its pitch
+/// in octaves from the step's, its velocity and its length.
+pub fn encode_hits(step: &Step) -> Vec<f64> {
+    (step.hits.iter())
+        .flat_map(|h| [h.time, f64::from(h.note) / 12.0, h.velocity, h.length])
+        .collect()
+}
+
 /// Sequencer data offset of step `i` of `pattern`. A pattern's ID is its
 /// sequencer slot.
 pub fn step_offset(pattern: PatternId, i: usize) -> u32 {
@@ -249,15 +257,13 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         .iter()
         .map(|t| {
             let steps = bank.iter().flat_map(|p| {
-                p.tracks[&t.seq]
-                    .steps
-                    .iter()
-                    .enumerate()
-                    .filter_map(move |(i, s)| {
-                        s.as_ref()
-                            .map(|s| (step_offset(p.id, i), encode_step(t, s)))
-                    })
+                let steps = p.tracks[&t.seq].steps.iter().enumerate();
+                steps.filter_map(move |(i, s)| Some((step_offset(p.id, i), s.as_ref()?)))
             });
+            let hits = (steps.clone())
+                .filter(|(_, step)| !step.hits.is_empty())
+                .map(|(at, step)| (seq::HITS_BASE as u32 + at, encode_hits(step)));
+            let steps = steps.map(|(at, step)| (at, encode_step(t, step)));
             // Every pattern's length, so any of them can play next; an ID
             // the bank skips gets 0 and is never played.
             let mut lengths = vec![0.0; bank.last().map_or(0, |p| p.id.0 as usize + 1)];
@@ -294,7 +300,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                 slot: slots[&t.seq],
                 kind: "confu.seq",
                 params,
-                data: steps.chain([lengths]).chain(rows).collect(),
+                data: steps.chain([lengths]).chain(rows).chain(hits).collect(),
                 modulation: Vec::new(),
                 bypass: 0,
             }

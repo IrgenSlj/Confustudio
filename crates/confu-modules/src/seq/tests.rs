@@ -690,3 +690,154 @@ fn swing_leans_on_every_second_step_or_every_second_eighth() {
         [0, 3, 6, 9, 12, 13, 14, 15, 16].map(|n| n * half / 2)
     );
 }
+
+/// A step 0 with `fields`, and `hits` as `[time, pitch, velocity, length]`.
+fn played(fields: &[f32], hits: &[[f32; 4]]) -> Seq {
+    let mut seq = step(fields);
+    assert!(seq.write_data(HITS_BASE, hits.as_flattened()));
+    seq
+}
+
+/// Each note's start, pitch and velocity, and its release.
+fn notes(events: &[(u64, EventKind)]) -> Vec<(u64, f32, f32, u64)> {
+    let start = |&(on, kind): &(u64, EventKind)| match kind {
+        EventKind::NoteOn {
+            id,
+            pitch,
+            velocity,
+        } => {
+            let off = events.iter().find_map(|&(at, kind)| match kind {
+                EventKind::NoteOff { id: ended, .. } if ended == id => Some(at),
+                _ => None,
+            });
+            Some((on, pitch, velocity, off.expect("a release")))
+        }
+        _ => None,
+    };
+    events.iter().filter_map(start).collect()
+}
+
+#[test]
+fn played_hits_sound_as_written_in_place_of_the_steps_own_note() {
+    // Sixteenth triplets and a last note off the grid, on a step with a
+    // ratchet of its own.
+    let third = 2.0 / 3.0;
+    let hits = [
+        [0.0, 0.0, 1.0, 0.25],
+        [third, 0.25, 0.5, third],
+        [0.75, -0.5, 0.25, 2.0],
+    ];
+    let mut seq = played(&[0.5, 0.8, 1.0, 0.0, 0.5, 0.0, 4.0], &hits);
+    let events = run(&mut seq, 6 * STEP_FRAMES, 128, |_| params());
+    let expected = [
+        (0, 0.5, 0.8, 960),
+        (2_560, 0.75, 0.4, 5_120),
+        (2_880, 0.0, 0.2, 10_560),
+    ];
+    assert_eq!(notes(&events), expected);
+    assert_eq!(seq.hits(), 3);
+
+    // Taken away, the step plays as it did.
+    assert!(seq.write_data(HITS_BASE, &[0.0, 0.0]));
+    seq.reset(&params());
+    let events = run(&mut seq, 6 * STEP_FRAMES, 128, |_| params());
+    assert_eq!(ons(&events), [0, 960, 1_920, 2_880]);
+}
+
+#[test]
+fn played_hits_follow_the_steps_condition_locks_swing_and_micro() {
+    let hits = [[-0.25, 0.0, 1.0, 0.1], [0.5, 0.0, 1.0, 0.1]];
+    let mut seq = Seq::new();
+    let fields = [0.0, 1.0, 1.0, 0.125, 0.5, 21.0, 1.0, 3.0, 0.5];
+    assert!(seq.write_data(1, &fields));
+    assert!(seq.write_data(HITS_BASE + 1, hits.as_flattened()));
+    let swung = || {
+        let mut p = params();
+        (p[LENGTH], p[SWING]) = (4.0, 0.5);
+        p
+    };
+    // On the first of every two loops: swing 1/4 of a step, micro 1/8.
+    let events = run(&mut seq, 8 * STEP_FRAMES, 96, |_| swung());
+    let base = STEP_FRAMES + 960 + 480;
+    assert_eq!(ons(&events), [base - 960, base + 1_920]);
+    let locks: Vec<u64> = (events.iter())
+        .filter(|(_, kind)| matches!(kind, EventKind::Lock { .. }))
+        .map(|&(at, _)| at)
+        .collect();
+    assert_eq!(locks, [base - 960], "one lock, with the first");
+}
+
+#[test]
+fn played_hits_do_not_depend_on_block_size() {
+    let hits: Vec<[f32; 4]> = (0..48)
+        .map(|i| {
+            let time = (i / 6) as f32 / 6.0 - 0.6;
+            [time, (i % 6) as f32 / 12.0, 1.0, 0.1]
+        })
+        .collect();
+    let sound = |block| {
+        let mut seq = Seq::new();
+        for at in [0, 3, 4, 15] {
+            assert!(seq.write_data(at, &[0.0, 1.0]));
+            assert!(seq.write_data(HITS_BASE + at, hits.as_flattened()));
+        }
+        run(&mut seq, 20 * STEP_FRAMES, block, |_| params())
+    };
+    let whole = sound(128);
+    assert!(ons(&whole).len() > 4 * 48 - 6 * 6);
+    for block in [1, 37, 256] {
+        let mut other = sound(block);
+        let mut whole = whole.clone();
+        let key = |e: &(u64, EventKind)| (e.0, format!("{:?}", e.1));
+        other.sort_by_key(key);
+        whole.sort_by_key(key);
+        assert_eq!(other, whole, "{block}");
+    }
+}
+
+/// Any run of writes leaves each step with what was last written to it, as
+/// long as a track keeps to its share: the change from one full song to
+/// another always fits.
+#[test]
+fn played_hits_fit_while_one_full_song_replaces_another() {
+    let mut seq = Seq::new();
+    let read = |seq: &Seq, offset: usize| {
+        let (mut at, mut found) = (seq.played.first(offset), Vec::new());
+        while let Some((hit, next)) = seq.played.at(at) {
+            found.push([hit.time, hit.pitch, hit.velocity, hit.length]);
+            at = next;
+        }
+        found
+    };
+    let full = TRACK_HITS / STEP_HITS;
+    let song = |round: usize| {
+        let hits = move |step: usize| {
+            let hit = |i: usize| {
+                [
+                    i as f32 / 128.0,
+                    round as f32,
+                    0.5,
+                    1.0 + step as f32 / 64.0,
+                ]
+            };
+            (0..STEP_HITS).map(hit).collect::<Vec<_>>()
+        };
+        // Every round fills other steps, in part the last round's.
+        (0..full).map(move |i| (i * 3 + round * 5, hits(i)))
+    };
+    for round in 0..5 {
+        for (step, hits) in song(round + 1) {
+            assert!(seq.write_data(HITS_BASE + step, hits.as_flattened()));
+        }
+        let kept: Vec<usize> = song(round + 1).map(|(step, _)| step).collect();
+        for (step, _) in song(round).filter(|(step, _)| !kept.contains(step)) {
+            assert!(seq.write_data(HITS_BASE + step, &[0.0, 0.0]));
+        }
+        for (step, hits) in song(round + 1) {
+            assert_eq!(read(&seq, step), hits);
+        }
+    }
+    let many = vec![0.0; (STEP_HITS + 1) * HIT_FIELDS];
+    assert!(!seq.write_data(HITS_BASE, &many), "too many for a step");
+    assert!(!seq.write_data(HITS_BASE + PATTERNS * STEPS, &[0.0; 4]));
+}
