@@ -31,11 +31,10 @@ a test setup and end in something to play at `/next`.
 
 The batches to the switch:
 
-6. **Movement and scenes:** the stick's effects on a group or the master,
-   the lane and LFO, then the scenes. A pattern holds notes, a step lock
-   changes one step, a lane or LFO moves a knob during a pattern, a scene is
-   a whole mix to hold or fade to. The owner designs the Automation screen;
-   its edits and undo come first.
+6. **Movement and scenes:** the lane and LFO, then the scenes. A pattern
+   holds notes, a step lock changes one step, a lane or LFO moves a knob
+   during a pattern, a scene is a whole mix to hold or fade to. The
+   owner designs the Automation screen; its edits and undo come first.
 7. **Recording and MIDI in:** one recorder (A3) for notes, chords, CAPTURE,
    knobs and what the strip holds. In order: the record key's table and its
    test, notes, then held effects as lanes, then MIDI devices and input.

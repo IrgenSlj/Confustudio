@@ -1,6 +1,6 @@
 //! `confu.punch`: hold-to-punch performance effects for the master bus.
 //!
-//! Four effects in series, each made to be played: held from a pad or key,
+//! Effects in series, each made to be played: held from a pad or key,
 //! released to return. Stereo in, stereo out.
 //!
 //! 1. **Repeat** (hold): loops a slice of the music, `repeat_div` beats
@@ -20,7 +20,12 @@
 //!    reduction up to 16×.
 //! 4. **Filter** (`-1..1`): one knob. Left of centre a low-pass sweeps down
 //!    to 80 Hz, right of centre a high-pass sweeps up to 8 kHz.
-//! 5. **Cut** (`0..1`): blends the whole output into silence, gain
+//!    `resonance` lifts the corner.
+//! 5. **Gate** (`0..1`): each `gate_div` of the song plays its first half.
+//! 6. **Echo** (`0..1`): throws the sound into a dotted-eighth echo.
+//! 7. **Wash** (`0..1`): throws it into a long reverb and takes the dry
+//!    sound down. Both ring out once let go.
+//! 8. **Cut** (`0..1`): blends the whole output into silence, gain
 //!    `(1 - cut)²`, so a held repeat can be played as a gate.
 //!
 //! Changing `repeat_div` while a repeat is held starts a new slice on the
@@ -47,6 +52,10 @@ use confu_sdk::{
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
+mod throws;
+
+use throws::{Echo, Gate, Wash};
+
 const REPEAT: usize = 0;
 const REPEAT_DIV: usize = 1;
 const TAPE: usize = 2;
@@ -55,6 +64,13 @@ const FILTER: usize = 4;
 const CRUSH: usize = 5;
 const CUT: usize = 6;
 const ARP: usize = 7;
+const RESONANCE: usize = 8;
+const GATE: usize = 9;
+const GATE_DIV: usize = 10;
+const ECHO: usize = 11;
+const ECHO_FEEDBACK: usize = 12;
+const WASH: usize = 13;
+const WASH_DECAY: usize = 14;
 
 /// Repeat lengths in beats for `repeat_div`: 1/32, 1/16, 1/8, 1/4 note,
 /// then the 1/16 and 1/32 triplets (appended, so saved indices keep their
@@ -83,6 +99,10 @@ const FADE_IN_TRAVEL: f32 = 0.05;
 const FILTER_GLIDE_MS: f32 = 40.0;
 /// Cut glide: fast enough to play as a gate, slow enough not to click.
 const CUT_GLIDE_MS: f32 = 6.0;
+/// A full resonance is this many octaves of Q over none, and the filtered
+/// sound comes down by this much under it.
+const RESONANCE_OCTAVES: f32 = 2.8;
+const RESONANCE_DUCK: f32 = 0.45;
 /// Filter cutoff is recomputed every this many samples.
 const CONTROL_RATE: usize = 16;
 
@@ -114,7 +134,22 @@ const fn choice(id: &'static str, name: &'static str, default: f32) -> ParamDesc
     }
 }
 
-const PARAMS: [ParamDescriptor; 8] = [
+/// A share of an effect, smoothed by the effect itself.
+const fn share(id: &'static str, name: &'static str, default: f32) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        unit: Unit::Percent,
+        min: 0.0,
+        max: 1.0,
+        default,
+        curve: Curve::Linear,
+        smoothing: Smoothing::None,
+        labels: &[],
+    }
+}
+
+const PARAMS: [ParamDescriptor; 15] = [
     switch("repeat", "Repeat"),
     ParamDescriptor {
         max: 5.0,
@@ -168,6 +203,18 @@ const PARAMS: [ParamDescriptor; 8] = [
         labels: &["Off", "Up", "Down", "Up-Down", "Random"],
         ..choice("arp", "Repeat Arp", 0.0)
     },
+    share("resonance", "Resonance", 0.0),
+    share("gate", "Gate", 0.0),
+    ParamDescriptor {
+        max: 5.0,
+        curve: Curve::Stepped(6),
+        labels: &["1/32", "1/16", "1/8", "1/4", "1/16T", "1/32T"],
+        ..choice("gate_div", "Gate Length", 1.0)
+    },
+    share("echo", "Echo Throw", 0.0),
+    share("echo_feedback", "Echo Feedback", 0.5),
+    share("wash", "Reverb Wash", 0.0),
+    share("wash_decay", "Wash Decay", 0.5),
 ];
 
 const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
@@ -185,7 +232,7 @@ const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.punch",
     name: "Punch FX",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Effect,
     params: &PARAMS,
     inputs: &PORTS,
@@ -202,7 +249,18 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             },
             Page {
                 name: "Sweep",
-                params: &["filter", "crush", "cut"],
+                params: &["filter", "resonance", "crush", "cut"],
+            },
+            Page {
+                name: "Throw",
+                params: &[
+                    "echo",
+                    "echo_feedback",
+                    "wash",
+                    "wash_decay",
+                    "gate",
+                    "gate_div",
+                ],
             },
         ],
     },
@@ -407,6 +465,10 @@ pub struct Punch {
 
     filter: OnePole,
     cut: OnePole,
+    resonance: OnePole,
+    gate: Gate,
+    echo: Echo,
+    wash: Wash,
     svf: [Svf; 2],
     filter_mode: SvfMode,
     filtering: bool,
@@ -442,6 +504,10 @@ impl Default for Punch {
             crush_phase: 0.0,
             filter: OnePole::new(0.0),
             cut: OnePole::new(0.0),
+            resonance: OnePole::new(0.0),
+            gate: Gate::default(),
+            echo: Echo::default(),
+            wash: Wash::default(),
             svf: [Svf::default(); 2],
             filter_mode: SvfMode::Lowpass,
             filtering: false,
@@ -651,8 +717,13 @@ impl Punch {
                 f.reset();
             }
         }
+        let resonance = self.resonance.value();
+        let mut q = core::f32::consts::FRAC_1_SQRT_2;
+        if resonance != 0.0 {
+            q *= math::exp2(RESONANCE_OCTAVES * resonance);
+        }
         for f in &mut self.svf {
-            f.set(hz, core::f32::consts::FRAC_1_SQRT_2, self.sample_rate);
+            f.set(hz, q, self.sample_rate);
         }
     }
 
@@ -665,7 +736,8 @@ impl Punch {
         self.control = (self.control + 1) % CONTROL_RATE;
         let m = (math::abs(v) / FADE_IN_TRAVEL).min(1.0);
         let mode = self.filter_mode;
-        let y = [self.svf[0].tick(x[0], mode), self.svf[1].tick(x[1], mode)];
+        let level = 1.0 - RESONANCE_DUCK * self.resonance.tick();
+        let y = [self.svf[0].tick(x[0], mode), self.svf[1].tick(x[1], mode)].map(|y| y * level);
         [mix(x[0], y[0], m), mix(x[1], y[1], m)]
     }
 }
@@ -693,6 +765,10 @@ impl Module for Punch {
         self.crush.set_time(20.0, sr);
         self.filter.set_time(FILTER_GLIDE_MS, sr);
         self.cut.set_time(CUT_GLIDE_MS, sr);
+        self.resonance.set_time(FILTER_GLIDE_MS, sr);
+        self.gate.prepare(sr);
+        self.echo.prepare(sr);
+        self.wash.prepare(ctx);
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -715,6 +791,10 @@ impl Module for Punch {
         self.crush_phase = 0.0;
         self.filter.reset(params[FILTER]);
         self.cut.reset(params[CUT]);
+        self.resonance.reset(params[RESONANCE]);
+        self.gate.reset();
+        self.echo.reset();
+        self.wash.reset();
         for f in &mut self.svf {
             f.reset();
         }
@@ -770,6 +850,18 @@ impl Module for Punch {
         self.crush.set_target(ctx.params[CRUSH]);
         self.filter.set_target(ctx.params[FILTER]);
         self.cut.set_target(ctx.params[CUT]);
+        self.resonance.set_target(ctx.params[RESONANCE]);
+        let mut gating = self.gate.takes(
+            ctx.params[GATE],
+            pick(&REPEAT_DIVISIONS, ctx.params[GATE_DIV]),
+            ctx.transport,
+            ctx.frames,
+        );
+        let mut echoing = self.echo.takes(
+            ctx.params[ECHO],
+            ctx.params[ECHO_FEEDBACK],
+            ctx.transport.tempo,
+        );
 
         let [in_l, in_r] = ctx.inputs else { return };
         let [out_l, out_r] = ctx.outputs else { return };
@@ -800,13 +892,30 @@ impl Module for Punch {
                     f.reset();
                 }
             }
-            let cut = self.cut.tick();
-            if cut != 0.0 {
-                let g = (1.0 - cut) * (1.0 - cut);
-                x = [x[0] * g, x[1] * g];
+            if gating {
+                x = self.gate.tick(x);
+                gating = self.gate.awake();
+            }
+            if echoing {
+                x = self.echo.tick(x);
+                echoing = self.echo.awake();
             }
             out_l[i] = x[0];
             out_r[i] = x[1];
+        }
+        let throw = (ctx.params[WASH], ctx.params[WASH_DECAY]);
+        let around = (ctx.transport, &mut *ctx.events_out);
+        self.wash
+            .play(throw, &mut [&mut **out_l, &mut **out_r], around);
+        if ctx.params[CUT] != 0.0 || self.cut.value() != 0.0 {
+            for i in 0..ctx.frames {
+                let cut = self.cut.tick();
+                if cut != 0.0 {
+                    let g = (1.0 - cut) * (1.0 - cut);
+                    out_l[i] *= g;
+                    out_r[i] *= g;
+                }
+            }
         }
     }
 }

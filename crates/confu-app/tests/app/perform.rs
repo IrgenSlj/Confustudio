@@ -395,6 +395,41 @@ fn perform_stick_routes_a_drums_page_lists_its_own_params() {
 }
 
 #[test]
+fn perform_stick_mix_effects_are_picked_from_its_middle_and_spring_back() {
+    let mut d = Driver::new();
+    d.key("Digit0", Modifiers::NONE);
+    d.frame(Vec::new());
+    let at = d.centre(Text::StickMix.name());
+    let reach = 44.0 * d.scale();
+    let right = at + vec2(reach, 0.0);
+    for (name, moved) in [
+        ("Echo throw", [("echo", 1.0), ("echo_feedback", 1.0)]),
+        ("Reverb wash", [("wash", 1.0), ("wash_decay", 1.0)]),
+        ("Crush", [("crush", 0.0), ("filter", 0.6)]),
+        ("Gate", [("gate", 1.0), ("gate_div", 0.0)]),
+        ("Filter", [("filter", 0.0), ("resonance", 1.0)]),
+    ] {
+        let rest = d.values();
+        d.fingers(&[(7, Phase::Down, at)]);
+        d.fingers(&[(7, Phase::Up, at)]);
+        d.frame(Vec::new());
+        assert!(!d.on(name), "{name} is not the one picked yet");
+        d.tap(name);
+        d.frame(Vec::new());
+        assert!(!d.shows(Text::Close.name()), "a pick closes the list");
+        d.fingers(&[(7, Phase::Down, at)]);
+        d.fingers(&[(7, Phase::Move, right)]);
+        for (param, value) in moved {
+            let heard = d.heard("confu.punch", param);
+            assert!((heard - value).abs() < 1e-3, "{name} {param}: {heard}");
+        }
+        d.fingers(&[(7, Phase::Up, right)]);
+        assert_eq!(d.values(), rest, "{name} springs back");
+    }
+    assert!(!d.can_undo(), "the choice is no edit of the song");
+}
+
+#[test]
 fn arrows_push_the_focused_stick() {
     let mut d = Driver::new();
     d.focus_track("Bass");

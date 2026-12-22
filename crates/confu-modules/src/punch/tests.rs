@@ -215,6 +215,8 @@ fn every_effect_returns_exactly_after_release() {
         ("low-pass", vec![(FILTER, -0.9)]),
         ("high-pass", vec![(FILTER, 0.7)]),
         ("cut", vec![(CUT, 1.0)]),
+        ("resonance", vec![(FILTER, -0.5), (RESONANCE, 1.0)]),
+        ("gate", vec![(GATE, 1.0)]),
         (
             "all",
             vec![(REPEAT, 1.0), (TAPE, 1.0), (CRUSH, 1.0), (FILTER, -1.0)],
@@ -271,6 +273,9 @@ fn presses_and_releases_do_not_click() {
         vec![(FILTER, 1.0)],
         vec![(CUT, 1.0)],
         vec![(REPEAT, 1.0), (CUT, 0.6)],
+        vec![(GATE, 1.0)],
+        vec![(ECHO, 1.0)],
+        vec![(WASH, 1.0)],
     ] {
         let [ol, _] = run(&s, &s, |f| {
             if (press..3 * BEAT).contains(&f) {
@@ -324,4 +329,88 @@ fn full_cut_is_silence() {
     let s = sine(BEAT, 220.0);
     let [ol, _] = run(&s, &s, |_| with(&[(CUT, 1.0)]));
     assert!(ol[4800..].iter().all(|&v| v == 0.0));
+}
+
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+}
+
+/// A press of the stick from `on` to `off`.
+fn thrown(changes: &[(usize, f32)], (on, off): (usize, usize)) -> impl FnMut(usize) -> Vec<f32> {
+    let changes = changes.to_vec();
+    move |f| {
+        if (on..off).contains(&f) {
+            with(&changes)
+        } else {
+            params()
+        }
+    }
+}
+
+#[test]
+fn perform_stick_mix_effects_gate_plays_the_first_half_of_each_line_of_the_grid() {
+    let (l, r) = (noise(4 * BEAT, 9), noise(4 * BEAT, 10));
+    // 1/16 on, from beat 1: well after the amount has glided in.
+    let [ol, _] = run(&l, &r, thrown(&[(GATE, 1.0)], (BEAT, 4 * BEAT)));
+    let sixteenth = BEAT / 4;
+    let edge = 200;
+    for cell in 0..4 {
+        let at = 3 * BEAT + cell * sixteenth;
+        let half = at + sixteenth / 2;
+        assert_eq!(&ol[at + edge..half], &l[at + edge..half], "open {cell}");
+        assert!(
+            ol[half + edge..at + sixteenth]
+                .iter()
+                .all(|v| v.abs() < 1e-4)
+        );
+    }
+}
+
+#[test]
+fn perform_stick_mix_effects_throw_rings_out_over_the_untouched_sound_then_sleeps() {
+    // A second of noise, then silence: what is left is the tail.
+    let mut l = noise(16 * 48_000, 11);
+    l[48_000..].fill(0.0);
+    let echo = BEAT * 3 / 4;
+    for (name, changes) in [
+        ("echo", vec![(ECHO, 1.0), (ECHO_FEEDBACK, 0.5)]),
+        ("wash", vec![(WASH, 1.0), (WASH_DECAY, 0.3)]),
+    ] {
+        // Blocks end on multiples of 128: let go inside the noise.
+        let [ol, or] = run(&l, &l, thrown(&changes, (128 * 100, 128 * 300)));
+        let tail = |from: usize| rms(&ol[from..from + echo]);
+        assert!(tail(50_000) > 0.005, "{name} rings on: {}", tail(50_000));
+        assert!(tail(50_000) > 2.0 * tail(3 * 48_000), "{name} dies away");
+        let last = &ol[15 * 48_000..];
+        assert!(last.iter().all(|&v| v == 0.0), "{name} sleeps");
+        assert!(or.iter().all(|v| v.is_finite()));
+    }
+    // The echo's first repeat comes a dotted eighth after the throw.
+    let mut click = vec![0.0; 2 * BEAT];
+    click[128 * 40] = 1.0;
+    let [ol, _] = run(&click, &click, thrown(&[(ECHO, 1.0)], (0, BEAT)));
+    let after = |n: usize| 128 * 40 + n;
+    assert!(ol[after(1)..after(echo - 2)].iter().all(|&v| v == 0.0));
+    assert!(
+        ol[after(echo - 2)..after(echo + 40)]
+            .iter()
+            .any(|v| v.abs() > 0.05)
+    );
+}
+
+#[test]
+fn perform_stick_mix_effects_full_throw_stays_near_the_level_of_the_sound() {
+    let (l, r) = (noise(10 * BEAT, 12), noise(10 * BEAT, 13));
+    for changes in [
+        vec![(ECHO, 1.0), (ECHO_FEEDBACK, 1.0)],
+        vec![(WASH, 1.0), (WASH_DECAY, 1.0)],
+        vec![(FILTER, 0.2), (RESONANCE, 1.0)],
+        vec![(FILTER, -0.2), (RESONANCE, 1.0)],
+        vec![(GATE, 1.0)],
+    ] {
+        let [ol, _] = run(&l, &r, thrown(&changes, (0, 10 * BEAT)));
+        let late = 8 * BEAT..10 * BEAT;
+        let db = 20.0 * (rms(&ol[late.clone()]) / rms(&l[late])).log10();
+        assert!((-9.0..3.0).contains(&db), "{changes:?}: {db} dB");
+    }
 }

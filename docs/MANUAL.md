@@ -426,8 +426,10 @@ The row under the screen is for playing, not editing:
 - **The stick** plays the selected track: up and down bend the pitch,
   sideways adds vibrato, diagonally does both. A drum's stick moves its
   tune and decay. Tap its middle to choose what each way moves and how
-  far; the song keeps it. On the master or a group it plays that mix's
-  filter and crush. It springs back to the centre.
+  far; the song keeps it. It springs back to the centre.
+- **The stick on a mix**, with the master or a group selected, throws the
+  whole mix into an effect. Tap its middle to pick one: **Filter**,
+  **Echo throw**, **Reverb wash**, **Crush** or **Gate**.
 - **BPM** sets the tempo, from 40 to 240. Tap **TAP** in time to set it
   by hand.
 - **SWING** sets the groove of what is selected: a track, a group, or the
@@ -441,12 +443,25 @@ The row under the screen is for playing, not editing:
 
 <!-- more -->
 
-On a mix, REPEAT and ARP play its [Punch FX](MANUAL-REFERENCE.md#punch-fx):
+On a mix, the stick, REPEAT and ARP play its [Punch FX](MANUAL-REFERENCE.md#punch-fx):
 a group needs that pedal in its own chain. On a track they stay on until
 the next tap, and a drum repeats while you hold its track key in play
 mode. While recording, their notes are written into the steps. Drag
 either key to change its rate, and drag ARP sideways for its direction.
 On the keyboard, F holds FILL, G holds REPEAT and H holds ARP.
+
+The stick's effects on a mix each have two directions. Each mix keeps its
+own choice until you close the studio:
+
+| Effect | Up and down, or further out | Sideways |
+| --- | --- | --- |
+| Filter | down closes it from the top, up from the bottom | rings at the corner |
+| Echo throw | how much goes into a dotted-eighth echo | right repeats for longer |
+| Reverb wash | how much drowns in a long reverb | right lasts longer |
+| Crush | fewer bits, lower sample rate | left darkens, right thins |
+| Gate | how deep it cuts, in time with the song | 1/8, 1/16, 1/32 |
+
+Let go of an echo or a wash and its tail rings out over the clean mix.
 
 ### Scenes and the fader
 

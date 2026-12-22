@@ -15,7 +15,7 @@ use egui::{
 };
 
 use confu_song::stick::Way;
-use confu_song::{BlockId, Project};
+use confu_song::{BlockId, Chain, Project};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -24,6 +24,7 @@ use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 use crate::app::Action;
 use crate::keys::Command;
 use crate::look::{self, GROUPS, Motion};
+use crate::perform::Throw;
 use crate::settings::Settings;
 use crate::stats::{self, Ring, Stats};
 use crate::view::tip;
@@ -47,6 +48,8 @@ pub enum Sheet {
     /// What the stick's ways move on `track`, and from there what one
     /// `way` moves.
     Stick { track: BlockId, way: Option<Way> },
+    /// The effects the stick can throw `mix` into, `now` the one picked.
+    Throw { mix: Chain, now: Throw },
     /// The player's colours, opened from the settings, with the group
     /// the palette recolours.
     Colours { group: usize },
@@ -139,6 +142,7 @@ pub fn show(
             let rows = stick::rows(device.project, track, way);
             (way.map_or(Text::StickTrack, stick::text), list(rows))
         }
+        Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Colours { .. } => {
             let tile = tile(width - 2.0 * gap, point);
             let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil();
@@ -191,6 +195,15 @@ pub fn show(
                 }
                 Sheet::Stick { track, way } => {
                     stick::show(ui, body, device.project, (track, way), &keys, actions);
+                }
+                Sheet::Throw { mix, now } => {
+                    settings::rows(ui, body, &keys, Throw::ALL.len(), |ui, i, rect| {
+                        let throw = Throw::ALL[i];
+                        let on = Some(throw == now);
+                        if keys.key(ui, rect, throw.text(), on).clicked() {
+                            actions.push(Action::Throw(mix, throw));
+                        }
+                    });
                 }
                 Sheet::Keyboard { listening } => {
                     let list =

@@ -396,6 +396,11 @@ impl App {
                 }
                 changed
             }
+            Action::Throw(mix, throw) => {
+                self.views.perform.pick(mix, throw);
+                self.sheet = None;
+                true
+            }
             Action::Settings(settings) => self.set(settings),
             Action::Preview => {
                 let transport = self.session.transport();

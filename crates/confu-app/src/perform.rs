@@ -7,8 +7,9 @@
 //! played on it, and with a mix (the master, a group or a return) they are
 //! held and play its Punch FX. A drag steps their rate, and sideways on ARP
 //! its style. The stick pushes what the selected track sends its four ways
-//! to ([`Track::pushed`]), or filters and crushes the selected mix, and
-//! springs back. A tap in its middle opens what the ways move.
+//! to ([`Track::pushed`]), or throws the selected mix into an effect
+//! ([`Throw`]), and springs back. A tap in its middle opens what the ways
+//! move, or the effects.
 
 use std::collections::BTreeMap;
 
@@ -33,9 +34,11 @@ use crate::view::{self, Asks};
 
 mod draw;
 mod taps;
+mod throw;
 
 use draw::{Sheet, Side};
 use taps::Taps;
+pub use throw::Throw;
 
 /// A key of the strip that plays while it is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -95,8 +98,6 @@ const MASTER_STYLES: usize = 4;
 /// How far a drag on REPEAT or ARP goes for a step: this many times what
 /// makes it a drag.
 const STEP: f32 = 3.0;
-/// The most the stick crushes a mix.
-const CRUSH: f32 = 0.85;
 /// A tap in the stick's middle: within this much of its reach, and lifted
 /// this soon, in milliseconds.
 const MIDDLE: f32 = 1.0 / 3.0;
@@ -194,6 +195,8 @@ pub struct State {
     on: Option<Key>,
     /// The mix the two keys hold; `None` while they switch a track.
     mix: Option<Chain>,
+    /// What the stick throws each mix into; one left out filters.
+    throws: Vec<(Chain, Throw)>,
     /// The tempo tapped on its knob.
     pub taps: Taps,
     sheet: Sheet,
@@ -211,6 +214,7 @@ impl Default for State {
             style: 0,
             on: None,
             mix: None,
+            throws: Vec::new(),
             taps: Taps::default(),
             sheet: Sheet(Pos2::ZERO),
             parts: None,
@@ -278,10 +282,10 @@ impl State {
                         }
                     }
                 }
-                Some(Stick::Mix(block)) => live.params.extend([
-                    ((block, "filter"), push.y),
-                    ((block, "crush"), push.x.abs() * CRUSH),
-                ]),
+                Some(Stick::Mix(block)) => {
+                    let params = self.throw(session).params(push);
+                    (live.params).extend(params.map(|(param, v)| ((block, param), v)));
+                }
                 None => {}
             }
         }
@@ -388,6 +392,36 @@ impl State {
         }
     }
 
+    /// What the stick throws the selected mix into.
+    fn throw(&self, session: &Session) -> Throw {
+        let mix = mix(session);
+        (self.throws.iter())
+            .find(|t| Some(t.0) == mix)
+            .map_or(Throw::default(), |t| t.1)
+    }
+
+    /// Throws `mix` into `throw` from now on.
+    pub fn pick(&mut self, mix: Chain, throw: Throw) {
+        self.throws.retain(|t| t.0 != mix);
+        self.throws.push((mix, throw));
+    }
+
+    /// Opens what the stick's ways move on the selected track, or the
+    /// effects it throws the selected mix into.
+    fn opens(&self, session: &Session) -> Option<Action> {
+        let sheet = match Stick::of(session)? {
+            Stick::Track(track) => Over::Stick {
+                track: track.seq,
+                way: None,
+            },
+            Stick::Mix(_) => Over::Throw {
+                mix: mix(session)?,
+                now: self.throw(session),
+            },
+        };
+        Some(Action::Sheet(Some(sheet)))
+    }
+
     fn holds(&self, key: Key) -> bool {
         self.held.iter().any(|h| h.0 == key)
     }
@@ -459,19 +493,6 @@ impl State {
             }
         }
     }
-}
-
-/// Opens what the stick's ways move on the selected track; a mix has its
-/// own.
-fn routes(session: &Session) -> Option<Action> {
-    let Stick::Track(track) = Stick::of(session)? else {
-        return None;
-    };
-    let sheet = Over::Stick {
-        track: track.seq,
-        way: None,
-    };
-    Some(Action::Sheet(Some(sheet)))
 }
 
 /// The text that names `key`.
@@ -581,7 +602,7 @@ impl Mode for State {
                 if let Some(thumb) = self.push.take_if(|t| t.hold == hold) {
                     let tap = matches!(finger, Finger::Up { .. })
                         && thumb.tap.is_some_and(|(_, from)| now_ms - from <= TAP_MS);
-                    out.extend(tap.then(|| routes(cx.session)).flatten());
+                    out.extend(tap.then(|| self.opens(cx.session)).flatten());
                 }
                 self.held.retain(|h| h.1 != Source::Finger(hold));
                 let Some(at) = self.presses.iter().position(|p| p.hold == hold) else {
@@ -609,7 +630,7 @@ impl State {
         let enabled = moves.is_some();
         let push = if enabled { self.pushed() } else { Vec2::ZERO };
         let (name, names) = match moves {
-            Some(Stick::Mix(_)) => (Text::StickFilter, ["Filter", "Crush"].map(Some)),
+            Some(Stick::Mix(_)) => (Text::StickMix, self.throw(cx.session).axes().map(Some)),
             Some(Stick::Track(track)) => {
                 let named = |(way, _)| {
                     let (id, _) = track.pushed(way)?;
@@ -621,21 +642,24 @@ impl State {
             None => (Text::StickTrack, [None; 2]),
         };
         let r = zone(ui, at, name, asks);
-        let [y, x] = [push.y, push.x.abs()].map(|v| f64::from(v * 100.0).round());
+        let at_axes = match moves {
+            Some(Stick::Mix(_)) => self.throw(cx.session).reads(push),
+            _ => vec2(push.x.abs(), push.y),
+        };
+        let [y, x] = [at_axes.y, at_axes.x].map(|v| f64::from(v * 100.0).round());
         r.widget_info(|| WidgetInfo::slider(enabled, y, name.name()));
         let reads = names.into_iter().zip([y, x]);
         let reads: Vec<String> = reads
             .filter_map(|(name, v)| Some(format!("{} {v}%", name?)))
             .collect();
-        let opens = matches!(moves, Some(Stick::Track(_)));
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_value(reads.join(", "));
-            if opens {
+            if enabled {
                 node.add_action(accesskit::Action::Click);
             }
         });
         if clicks(ui, &r) > 0 {
-            asks.actions.extend(routes(cx.session));
+            asks.actions.extend(self.opens(cx.session));
         }
         draw::stick(ui, self.sheet, push, enabled, parts);
         if self.push.is_some() || push != Vec2::ZERO || r.has_focus() {

@@ -917,3 +917,59 @@ fn the_playheads_say_where_each_sequencer_is() {
     let slots: Vec<_> = heads.as_slice().iter().map(|h| h.slot).collect();
     assert_eq!(slots, [0, 2]);
 }
+
+/// Two groups, each with its own Punch, on one master: the first is thrown
+/// into every effect of the stick, and the second never hears of it.
+#[test]
+fn perform_stick_mix_effects_on_a_group_leave_the_others_alone() {
+    let patch = Patch::from_json(
+        r#"{"modules": [
+            {"slot": 0, "type": "confu.osc", "params": {"freq": 220, "level": 0.5, "waveform": 1}},
+            {"slot": 1, "type": "confu.osc", "params": {"freq": 330, "level": 0.5, "waveform": 1}},
+            {"slot": 2, "type": "confu.punch"},
+            {"slot": 3, "type": "confu.punch"},
+            {"slot": 4, "type": "confu.master"}
+        ],
+        "cables": [
+            {"from": [0, "out"], "to": [2, "l"]},
+            {"from": [0, "out"], "to": [2, "r"]},
+            {"from": [1, "out"], "to": [3, "l"]},
+            {"from": [1, "out"], "to": [3, "r"]},
+            {"from": [2, "l"], "to": [4, "l"]},
+            {"from": [3, "r"], "to": [4, "r"]}
+        ],
+        "output": [4, "l", "r"]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let punch = patch.modules[2].descriptor;
+    let second = SR as usize;
+    let render = |throw: &[(&str, f32)]| {
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
+        e.play();
+        let mut out = [Vec::new(), Vec::new()];
+        for part in 0..3 {
+            for &(param, value) in throw {
+                let value = if part == 1 { value } else { 0.0 };
+                e.set_param(2, punch.param_index(param).unwrap(), value);
+            }
+            let (l, r) = render_engine(&mut e, second);
+            out[0].extend(l);
+            out[1].extend(r);
+        }
+        out
+    };
+    let rest = render(&[]);
+    for throw in [
+        &[("filter", 1.0), ("resonance", 1.0)][..],
+        &[("echo", 1.0)],
+        &[("wash", 1.0)],
+        &[("crush", 0.85), ("filter", 0.6)],
+        &[("gate", 1.0)],
+    ] {
+        let [thrown, other] = render(throw);
+        assert_eq!(other, rest[1], "{throw:?} reaches the other group");
+        assert_eq!(thrown[..second], rest[0][..second], "{throw:?} before");
+        assert_ne!(thrown[second..2 * second], rest[0][second..2 * second]);
+    }
+}

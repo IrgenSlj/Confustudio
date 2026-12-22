@@ -126,8 +126,9 @@ and the repeats bend in pitch, like a tape machine speeding up.
 ### Punch FX
 
 The master's performance pedal, played from the perform strip and the
-stick: **Repeat**, **Tape Stop**, a one-knob **Filter** and **Crush**. At
-rest it leaves the sound untouched.
+stick: **Repeat**, **Tape Stop**, a one-knob **Filter**, **Crush**, an
+**Echo Throw**, a **Reverb Wash** and a **Gate**. At rest it leaves the
+sound untouched.
 
 <!-- more -->
 
@@ -139,9 +140,16 @@ rest it leaves the sound untouched.
   power, over an eighth note, a quarter, a half or a whole bar. Turn on
   Tape stop on Stop in [Settings](#settings) and every Stop ends this way.
 - **Filter**, left of centre, closes a low-pass down to 80 Hz; right of
-  centre, a high-pass rises to 8 kHz.
+  centre, a high-pass rises to 8 kHz. **Resonance** makes the corner ring.
 - **Crush** lowers the bit depth from 16 to 4 and the sample rate up to
   sixteen times.
+- **Echo Throw** sends the sound into an echo of a dotted eighth, and
+  **Echo Feedback** sets how long it repeats. Each repeat is thinner.
+- **Reverb Wash** sends it into a long reverb and takes the dry sound
+  down; **Wash Decay** runs from 1.5 to 9 seconds. Turned back to zero,
+  both ring out.
+- **Gate** plays the first half of every **Gate Length**, from a 1/4 to a
+  1/32, triplets included.
 - **Cut** fades everything out, so a held repeat can be played as a gate.
 
 ### BadDog

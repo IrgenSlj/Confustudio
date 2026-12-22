@@ -93,7 +93,12 @@ strings! {
     Less: "Less";
     PercentIs: "{}%";
     StickReset: "Start over", "Pitch and vibrato again, or a drum's tune and decay.";
-    StickFilter: "Expression: Filter and Crush", "Push it up or down to filter the master, sideways to crush it. It springs back.";
+    StickMix: "Mix expression", "Push it to throw the selected mix into an effect; it springs back. Tap its middle to choose which. [More](#the-perform-strip)";
+    ThrowFilter: "Filter", "Down closes it from the top, up from the bottom. Sideways makes it ring.";
+    ThrowEcho: "Echo throw", "Further out sends more into a dotted echo. Right repeats for longer. It rings out when you let go.";
+    ThrowWash: "Reverb wash", "Further out drowns the mix in a long reverb. Right lasts longer. It rings out when you let go.";
+    ThrowCrush: "Crush", "Up or down crushes the mix to fewer bits. Left darkens it, right thins it.";
+    ThrowGate: "Gate", "Further out cuts the mix in time. Left cuts in eighths, the middle in sixteenths, right faster.";
     Tempo: "Tempo", "Beats per minute. Drag it up or down, or tap it four times or more in time.";
     TempoTapped: "TEMPO {}. GOT IT";
     Swing: "Swing", "How late every second step plays, in the whole song. Drag it up or down.";

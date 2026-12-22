@@ -30,7 +30,8 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.limiter", 4.0),    // 0.24, true-peak lookahead (2026-12-10)
     ("confu.delay", 0.5),      // 0.02
     ("confu.reverb", 1.75),    // 0.34, eight drifting Hermite-read lines, low cut (2026-12-08)
-    ("confu.punch", 0.5),      // 0.11, every effect on
+    ("confu.punch", 3.0),      // 0.58, every effect on, the wash 0.35 of it (2026-12-22)
+    ("confu.lfo", 0.25),       // one value a block
     ("confu.group", 0.5),      // 0.02
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
     ("confu.eq", 2.0),         // 0.44, every band on, 48 dB cuts, six dynamic bands
@@ -115,6 +116,10 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
             ("tape", 1.0),
             ("filter", -0.6),
             ("crush", 0.5),
+            ("resonance", 1.0),
+            ("gate", 1.0),
+            ("echo", 1.0),
+            ("wash", 1.0),
         ],
     ),
     MIXER_EQ_ON,
@@ -223,10 +228,13 @@ const MIXER_EQ_ON: (&str, &[(&str, f32)]) = (
 /// The reference song, whole engine.
 const SONG_BUDGET: f64 = 15.0;
 
-/// Renders a module at defaults (or [`WORST_PARAMS`]) under worst-case load: all eight synth voices
+/// The stick's effects at rest: the pedal sits in every master chain.
+const PUNCH_AT_REST: f64 = 0.25;
+
+/// Renders a module at `worst` params, or at its defaults, under worst-case load: all eight synth voices
 /// (a note every block, eight pitches), every drum voice retriggered, a tone
 /// on every input, a playing transport. Returns percent of real time.
-fn cost(id: &str) -> f64 {
+fn cost(id: &str, worst: &[(&str, f32)]) -> f64 {
     let d = confu_modules::REGISTRY.iter().find(|d| d.id == id).unwrap();
     let mut m = confu_modules::create(id).unwrap();
     m.prepare(&PrepareContext {
@@ -234,10 +242,8 @@ fn cost(id: &str) -> f64 {
         max_block: BLOCK,
     });
     let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
-    for (_, worst) in WORST_PARAMS.iter().filter(|(m, _)| *m == id) {
-        for (param, value) in *worst {
-            params[d.param_index(param).unwrap()] = *value;
-        }
+    for (param, value) in worst {
+        params[d.param_index(param).unwrap()] = *value;
     }
     m.reset(&params);
     support::bind_test_sample(m.as_mut());
@@ -290,6 +296,21 @@ fn cost(id: &str) -> f64 {
     100.0 * start.elapsed().as_secs_f64() / SECONDS as f64
 }
 
+/// The best of three: scheduling noise only ever adds time.
+fn best(id: &str, worst: &[(&str, f32)]) -> f64 {
+    (0..3)
+        .map(|_| cost(id, worst))
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
+fn perform_stick_mix_effects_cost_nothing_at_rest() {
+    let pct = best("confu.punch", &[]);
+    println!("confu.punch at rest {pct:.3}% of a core (budget {PUNCH_AT_REST}%)");
+    assert!(pct < PUNCH_AT_REST, "{pct:.3}%");
+}
+
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
 fn every_module_stays_within_its_cpu_budget() {
@@ -300,8 +321,10 @@ fn every_module_stays_within_its_cpu_budget() {
             .find(|(id, _)| *id == d.id)
             .unwrap_or_else(|| panic!("{} has no CPU budget; add one", d.id))
             .1;
-        // Best of three: scheduling noise only ever adds time.
-        let pct = (0..3).map(|_| cost(d.id)).fold(f64::INFINITY, f64::min);
+        let worst = (WORST_PARAMS.iter())
+            .find(|(id, _)| *id == d.id)
+            .map_or(&[][..], |(_, worst)| worst);
+        let pct = best(d.id, worst);
         println!("{:<14} {pct:>6.2}% of a core (budget {budget}%)", d.id);
         if pct > budget {
             failures.push(format!("{}: {pct:.2}% > {budget}%", d.id));

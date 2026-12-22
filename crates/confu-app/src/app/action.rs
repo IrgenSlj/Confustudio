@@ -1,6 +1,8 @@
 //! What a view asks of the session.
 
 use super::*;
+use crate::perform::Throw;
+use confu_song::Chain;
 
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
@@ -137,6 +139,9 @@ pub enum Action {
     TapTrack(BlockId),
     /// Open a sheet over the device, or close the one open.
     Sheet(Option<Sheet>),
+    /// Throw this mix into that effect with the stick from now on, and
+    /// close the sheet.
+    Throw(Chain, Throw),
     /// Give a command one key, taken from whatever command had it.
     Bind(keys::Command, keys::Combo),
     /// Change the device's settings.
