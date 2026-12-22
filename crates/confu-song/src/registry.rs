@@ -33,7 +33,7 @@ pub use schema::{command_schema, schema};
 
 /// Raised when a command or field changes meaning or goes away; adding
 /// one does not.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Deepest nesting of batches: a batch at this depth is refused.
 pub const MAX_DEPTH: usize = 8;
@@ -347,6 +347,23 @@ pub const STEP_DEF: Def = Def {
 
 const STEP_OR_EMPTY: Type = Type::Nullable(&Type::Def(&STEP_DEF));
 
+/// What a pedal with a key follows.
+pub const KEY_DEF: Def = Def {
+    name: "key",
+    doc: "What a ducker or a compressor follows: a track's notes, its sound before the mixer, or \
+          a return's sound. A return keys only the master's pedals and other returns, and nothing \
+          follows itself.",
+    ty: Type::Either(&[
+        &[field("notes", ID, "The track whose notes it follows.")],
+        &[field("sound", ID, "The track whose sound it follows.")],
+        &[field(
+            "return",
+            SEND,
+            "The return it follows, by send, from 0 (A).",
+        )],
+    ]),
+};
+
 /// An insert: an effect in a chain.
 pub const INSERT_DEF: Def = Def {
     name: "insert",
@@ -364,7 +381,11 @@ pub const INSERT_DEF: Def = Def {
             Type::Bool,
             "When bypassed, its tail rings out instead of stopping.",
         ),
-        optional("key", ID, "A ducker's key: the track whose notes duck it."),
+        optional(
+            "key",
+            Type::Def(&KEY_DEF),
+            "What a ducker or a compressor follows in place of its input.",
+        ),
     ]),
 };
 
@@ -607,11 +628,12 @@ pub const ROW_DEF: Def = Def {
 };
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 12] = [
+pub const DEFS: [&Def; 13] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
     &INSTRUMENT_DEF,
+    &KEY_DEF,
     &INSERT_DEF,
     &VOICE_DEF,
     &CHAIN_DEF,

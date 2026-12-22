@@ -361,7 +361,8 @@ fn topology_fields(edit: &TopologyEdit) -> (&'static str, Vec<(&'static str, Val
             vec![("block", id(*b)), ("trails", Value::Bool(*trails))],
         ),
         TopologyEdit::SetKey { block: b, key } => {
-            ("setKey", vec![("block", id(*b)), ("key", nullable(*key))])
+            let key = key.map_or(Value::Null, write::key);
+            ("setKey", vec![("block", id(*b)), ("key", key)])
         }
         TopologyEdit::MoveBlock {
             block: b,
@@ -698,7 +699,7 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             key: r
                 .field("key")?
                 .non_null()
-                .map(|k| k.block_id())
+                .map(|k| k.key_source())
                 .transpose()?,
         }),
         "moveBlock" => topology(TopologyEdit::MoveBlock {

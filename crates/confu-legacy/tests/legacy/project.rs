@@ -5,7 +5,10 @@
 use std::path::PathBuf;
 
 use confu_json::Value;
-use confu_song::{Command, MIN_READER, Project, ProjectError, RETIRED, VERSION};
+use confu_song::{
+    Block, Chain, Command, KeySource, MIN_READER, Project, ProjectError, RETIRED, TopologyEdit,
+    VERSION,
+};
 
 fn read(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -44,6 +47,26 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
         let saved = project.to_json();
         assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project), "v{v}");
     }
+}
+
+/// v20 says what a key is: a v19 ducker's key track is one whose notes it
+/// follows, and nothing else changes.
+#[test]
+fn mixer_sidechain_key_a_v19_key_track_is_its_notes() {
+    let v19 = confu_legacy::open(&read("v19.json")).unwrap();
+    let mut expected = current();
+    let kick = expected.tracks()[0].seq;
+    let insert = TopologyEdit::InsertBlock {
+        chain: Chain::Master,
+        index: 0,
+        block: Block {
+            key: Some(KeySource::Notes(kick)),
+            ..v19.topology().master[0]
+        },
+    };
+    Command::Topology(insert).apply(&mut expected).unwrap();
+    assert_eq!(v19, expected);
+    assert_eq!(v19.topology().master[0].module, "confu.ducker");
 }
 
 /// v19 added track routing: a v18 track follows the selection and takes

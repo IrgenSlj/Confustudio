@@ -2,7 +2,7 @@
 //! it in time, three handles that reshape it, and what sets it off.
 
 use confu_modules::ducker::{self, DESCRIPTOR, Shape};
-use confu_song::{Block, BlockId, Command, TopologyEdit, slot_of};
+use confu_song::{Block, BlockId, Command, KeySource, Project, TopologyEdit, descriptor, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::Rgba;
@@ -207,13 +207,42 @@ fn handles(
     }
 }
 
-/// What sets the curve off: the beat, or one track's notes. A tap, the
-/// arrows or the wheel go through them.
+/// What sets the curve off, in the order a tap goes through them: the beat,
+/// then each track's notes, each track's sound and each return's, but none
+/// that would make a sound follow itself.
+fn choices(project: &Project, duck: BlockId) -> Vec<Option<KeySource>> {
+    let (topology, tracks) = (project.topology(), project.tracks());
+    let keys = (tracks.iter().map(|t| KeySource::Notes(t.seq)))
+        .chain(tracks.iter().map(|t| KeySource::Sound(t.seq)))
+        .chain(topology.returns.iter().map(|r| KeySource::Return(r.send)))
+        .filter(|&key| topology.may_key(tracks, duck, key));
+    core::iter::once(None).chain(keys.map(Some)).collect()
+}
+
+/// A key's name: its track's, or its return's pedal's.
+fn reads(project: &Project, key: KeySource) -> String {
+    let track = |id| {
+        let track = project.tracks().iter().find(|t| t.seq == id);
+        track.map_or("", |t| &t.name)
+    };
+    match key {
+        KeySource::Notes(id) => Text::NotesOf.with(track(id)),
+        KeySource::Sound(id) => Text::SoundOf.with(track(id)),
+        KeySource::Return(send) => {
+            let pedal = project.topology().return_on(send);
+            let pedal = pedal.and_then(|r| descriptor(r.effects.first()?.module));
+            Text::SoundOf.with(pedal.map_or("", |d| d.name))
+        }
+    }
+}
+
+/// What sets the curve off. A tap, the arrows or the wheel go through the
+/// [`choices`].
 fn trigger(
     ui: &Ui,
     (rect, u, clip): (Rect, f32, Rect),
     (cx, block, name): (&Cx, &Block, &str),
-    (notes, light): (bool, Rgba),
+    (keyed, light): (bool, Rgba),
     asks: &mut Asks,
 ) {
     let (project, tokens) = (cx.session.project(), cx.tokens);
@@ -222,10 +251,10 @@ fn trigger(
     else {
         return;
     };
-    let mut choices: Vec<(Option<BlockId>, String)> = vec![(None, source.reads(0.0))];
-    choices.extend((project.tracks().iter()).map(|t| (Some(t.seq), Text::NotesOf.with(&t.name))));
-    let at = (choices.iter()).position(|(key, _)| *key == block.key && key.is_some() == notes);
-    let words = at.map_or_else(|| source.reads(1.0), |at| choices[at].1.clone());
+    let words = match block.key.filter(|_| keyed) {
+        Some(key) => reads(project, key),
+        None => source.reads(f64::from(u8::from(keyed))),
+    };
 
     let painter = ui.painter_at(shown);
     let corner = round(tokens.sizes.radius_sm * u);
@@ -274,9 +303,11 @@ fn trigger(
         ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
     }
     if by != 0 {
+        let choices = choices(project, block.id);
+        let at = (choices.iter()).position(|key| *key == block.key && key.is_some() == keyed);
         let count = choices.len() as i32;
         let to = (at.map_or(-1, |at| at as i32) + by).rem_euclid(count) as usize;
-        let (key, _) = choices[to];
+        let key = choices[to];
         asks.actions.push(Action::Edit(Command::Batch(vec![
             Command::Topology(TopologyEdit::SetKey {
                 block: block.id,

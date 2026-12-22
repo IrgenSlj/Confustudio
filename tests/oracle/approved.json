@@ -54,15 +54,15 @@
     "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "patch/gb1-demo": {
-    "sha256": "f2269cd8782844333f55421bb15f4cb0fdd98e13503ebed8a7f6b541a5e8a198",
-    "reason": "2026-12-17: the bank of 64 patterns (owner) halves each sequencer's step area, so its song rows move from 8192 to 4096 and its lengths from 8256 to 4160. Before, MIDI routes (B6) and the whole-bank layout (C11). Steps unchanged; every render stays bit-identical"
+    "sha256": "ddb4d398ad75897b69f7c0a94233252ec6c872ac2425f2bd87fbe9ffe5c3ff29",
+    "reason": "2026-12-22: the compressor is told of its key, so its entry gains data [[0,0]] (no key); without that text the patch is byte-identical to the one before and every render stays bit-identical. Before it, 2026-12-17: the bank of 64 patterns (owner) halves each sequencer's step area, so its song rows move from 8192 to 4096 and its lengths from 8256 to 4160. Before, MIDI routes (B6) and the whole-bank layout (C11). Steps unchanged; every render stays bit-identical"
   },
   "factory-song": {
-    "sha256": "5b633af5e31ec17b58576d4a17fb26d0ec1f50a4c1fba73e8ec6301300af8542",
-    "reason": "2026-12-12: saved as a version 19 project, which names its minimum reader (C5): the header reads \"version\":19,\"minReader\":19 where version 18 read \"version\":18; the rest is byte-identical to the version 18 save (C11), whose songs and pattern bank replaced the single arrangement with the factory's tracks, sound and steps unchanged"
+    "sha256": "2cbf34b773b0712f9b40507c1f2b01fa46be4f76f3a3f54337cc8d7f1f683bf7",
+    "reason": "2026-12-22: saved as a version 20 project, which says what a pedal's key is (C5): the header reads \"version\":20; the rest, \"minReader\":19 with it, is byte-identical. Before it, 2026-12-12: saved as a version 19 project, which names its minimum reader (C5): the header reads \"version\":19,\"minReader\":19 where version 18 read \"version\":18; the rest is byte-identical to the version 18 save (C11), whose songs and pattern bank replaced the single arrangement with the factory's tracks, sound and steps unchanged"
   },
   "patch/gb1-stress": {
-    "sha256": "69c954af38fdfff8bd69baccd41bc2a233623a6950c6ccda050ad93d6eb2f785",
-    "reason": "2026-12-17: as patch/gb1-demo: song rows at 4096 and lengths at 4160 for the bank of 64. Steps unchanged; every render stays bit-identical"
+    "sha256": "3d64b675f95f0df6ca7e3ef5dbd270eab943e13a4cfa3a7e732c9575e127139b",
+    "reason": "2026-12-22: as patch/gb1-demo: the compressor's entry gains data [[0,0]]. Before it, 2026-12-17: as patch/gb1-demo: song rows at 4096 and lengths at 4160 for the bank of 64. Steps unchanged; every render stays bit-identical"
   }
 }

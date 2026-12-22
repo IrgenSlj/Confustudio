@@ -157,7 +157,15 @@ choice per send to leave before the fader is `mixer.pre-fader-sends`.
 only on rebuild. The compiler balances every summing input, sends and
 returns included, and warns when latency is ambiguous. Sources read ahead by
 the master latency, so play-start, playhead and MIDI clock stay aligned.
-- Check: a look-ahead test pedal on one channel still nulls the stems.
+Notes wait too: a track's events reach a pedal as late as its sound does.
+- A key is what a ducker or a compressor follows in place of its input: a
+  track's notes, a track's sound (the end of its chain, before the mixer) or
+  a return's sound. Its cables are balanced like any other, so a kick-keyed
+  duck lands on the kick. A return keys only the master's pedals and other
+  returns, and no sound may follow itself: the song refuses such a key, and
+  an edit elsewhere that would make one drops it.
+- Check: a look-ahead test pedal on one channel still nulls the stems; a
+  duck keeps one offset from its kick over paths of unequal latency.
 
 **B6 Host ports and devices.** The engine exposes program, cue, record
 taps, N inputs and MIDI out; the host maps ports to devices.

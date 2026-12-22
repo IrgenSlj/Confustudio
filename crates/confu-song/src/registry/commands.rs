@@ -450,14 +450,14 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setKey",
-        "Set the track whose notes duck a ducker.",
+        "Set what a ducker or a compressor follows.",
         Undo::Structural,
         &[
             BLOCK,
             field(
                 "key",
-                Type::Nullable(&ID),
-                "The track, by ID; `null` for none.",
+                Type::Nullable(&Type::Def(&KEY_DEF)),
+                "The key; `null` for its own input.",
             ),
         ],
     ),

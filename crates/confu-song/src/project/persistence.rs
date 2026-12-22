@@ -56,9 +56,12 @@ impl Project {
             .voices
             .iter()
             .any(|voice| voice.instrument.module == "confu.sampler");
+        // Older readers know only a key track's notes, saved as its number.
+        let keyed = self.topology.inserts().any(|b| b.key.is_some());
+        let min_reader = if keyed { KEYED } else { MIN_READER };
         let mut fields = vec![
             ("version", write::int(VERSION)),
-            ("minReader", write::int(MIN_READER)),
+            ("minReader", write::int(min_reader)),
             (
                 "songs",
                 Value::Array(self.songs.iter().map(write::song).collect()),

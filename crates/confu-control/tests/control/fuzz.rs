@@ -30,6 +30,7 @@ fn songs() -> &'static [String] {
     SONGS.get_or_init(|| {
         [
             "tests/project/rich.json",
+            "tests/project/v19.json",
             "tests/project/v18.json",
             "tests/legacy/songs/v3-rich.json",
             "tests/legacy/songs/v10-rich.json",
@@ -373,7 +374,7 @@ fn reply_holds(line: &str, rpc: bool) -> Result<(), TestCaseError> {
 
 proptest! {
     #[test]
-    fn pattern_g2_fuzz_the_song_reader(seed in 0usize..6, m in mutation()) {
+    fn pattern_g2_fuzz_the_song_reader(seed in 0usize..7, m in mutation()) {
         song_holds(&mutate(&songs()[seed], &m))?;
     }
 

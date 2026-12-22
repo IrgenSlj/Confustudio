@@ -7,7 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::topology::Return;
-use crate::{Block, BlockId, Chain, Group, ProjectError, Voice};
+use crate::{Block, BlockId, Chain, Group, KeySource, ProjectError, Voice};
 
 /// Structural edits. Each is validated against the resulting routing before
 /// the document changes. Move destinations are indices after removal.
@@ -41,12 +41,12 @@ pub enum TopologyEdit {
         /// Ring out (`true`) or cut.
         trails: bool,
     },
-    /// Give a ducker a key track (its notes restart the duck), or none.
+    /// Give a ducker or a compressor a key to follow, or none.
     SetKey {
         /// Existing insert.
         block: BlockId,
-        /// A track's ID, or none.
-        key: Option<BlockId>,
+        /// What it follows, or none for its own input.
+        key: Option<KeySource>,
     },
     /// Reorder an insert or move it to another chain.
     MoveBlock {
@@ -198,18 +198,12 @@ impl TopologyEdit {
                 effect.trails = *trails;
             }
             Self::SetKey { block, key } => {
-                if key.is_some_and(|key| !project.tracks.iter().any(|track| track.seq == key)) {
-                    return Err(not_found(format!("no track {}", key.unwrap_or_default())));
-                }
                 let effect = project
                     .topology
                     .chains_mut()
                     .flat_map(|chain| chain.iter_mut())
                     .find(|effect| effect.id == *block)
                     .ok_or_else(|| not_found(format!("no insert {block}")))?;
-                if key.is_some() && effect.module != confu_modules::ducker::DESCRIPTOR.id {
-                    return Err(invalid(format!("{} takes no key track", effect.module)));
-                }
                 effect.key = *key;
             }
             Self::MoveBlock {
@@ -331,16 +325,6 @@ impl TopologyEdit {
             }
             Self::RemoveTrack(id) => {
                 take_track(project, *id)?;
-                // A ducker keyed to the track goes back to the beat.
-                for effect in project
-                    .topology
-                    .chains_mut()
-                    .flat_map(|chain| chain.iter_mut())
-                {
-                    if effect.key == Some(*id) {
-                        effect.key = None;
-                    }
-                }
                 for pattern in &mut project.patterns {
                     pattern.tracks.remove(id);
                 }
@@ -541,6 +525,14 @@ impl TopologyEdit {
                     .name
                     .clone_from(name);
             }
+        }
+        // An edit that says what a key is has to be right; any other drops
+        // the keys it breaks.
+        if !matches!(
+            self,
+            Self::SetKey { .. } | Self::InsertBlock { .. } | Self::AddReturn { .. }
+        ) {
+            project.topology.settle_keys(&project.tracks);
         }
         project.topology.check(&project.tracks).map_err(invalid)
     }

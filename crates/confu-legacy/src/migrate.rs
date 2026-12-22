@@ -33,12 +33,52 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
-    let v18 = if version == f64::from(V18) {
+    let v19 = if version == f64::from(V19) {
         value.clone()
+    } else if version == f64::from(V18) {
+        v18_to_v19(value)
     } else {
-        v17_to_v18(&to_v17(value, version)?)?
+        v18_to_v19(&v17_to_v18(&to_v17(value, version)?)?)
     };
-    Ok(v18_to_v19(&v18))
+    Ok(v19_to_v20(&v19))
+}
+
+/// The first format that saved `minReader`.
+const V19: u32 = 19;
+
+/// v20 says what a pedal's key is: the bare number of v12 to v19 is the
+/// track whose notes it follows.
+fn v19_to_v20(value: &Value) -> Value {
+    fn keys(value: &Value) -> Value {
+        match value {
+            Value::Object(fields) => Value::Object(
+                (fields.iter())
+                    .map(|(name, field)| match (name.as_str(), field) {
+                        ("key", Value::Number(_)) => {
+                            let notes = Value::Object(vec![("notes".to_owned(), field.clone())]);
+                            (name.clone(), notes)
+                        }
+                        _ => (name.clone(), keys(field)),
+                    })
+                    .collect(),
+            ),
+            Value::Array(items) => Value::Array(items.iter().map(keys).collect()),
+            other => other.clone(),
+        }
+    }
+    let Value::Object(fields) = value else {
+        return value.clone();
+    };
+    // Only the routing has pedals; a song's own `key` is its scale's.
+    let fields = fields.iter().map(|(name, field)| {
+        let field = match name.as_str() {
+            "version" => Value::Number(20.0),
+            "routing" => keys(field),
+            _ => field.clone(),
+        };
+        (name.clone(), field)
+    });
+    Value::Object(fields.collect())
 }
 
 /// The first project format.

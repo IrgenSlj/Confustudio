@@ -58,8 +58,8 @@ The named instruments use playable faces in the left Instrument rack.
 - **Pedals:** every voice, group and the master has an effect chain with a
   bypass footswitch. Each pedal wears its own printed face:
   - **Partizan**, a compressor with two regimes;
-  - **RonaldDuck**, a ducker whose curve you draw, keyed by the beat or a
-    track;
+  - **RonaldDuck**, a ducker whose curve you draw, keyed by the beat, a
+    track or a return;
   - **Fabulous EQ**, eight analog-matched bands over a live spectrum;
   - **BadDog**, an overdrive;
   - **BatCat**, a distortion;

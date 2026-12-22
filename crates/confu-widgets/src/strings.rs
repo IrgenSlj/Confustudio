@@ -192,6 +192,7 @@ strings! {
     Trigger: "Trigger";
     TriggerOf: "{} trigger";
     NotesOf: "{} notes";
+    SoundOf: "{} sound";
 
     // The machine picker: what a new track plays.
     Sampler: "Sampler";

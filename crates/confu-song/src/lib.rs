@@ -27,6 +27,7 @@ mod compile;
 mod edit;
 mod error;
 mod full;
+mod key;
 mod layout;
 mod lights;
 mod morph;
@@ -45,6 +46,7 @@ pub use compile::{
 };
 pub use edit::TopologyEdit;
 pub use error::ProjectError;
+pub use key::{KeySource, takes_key};
 pub use layout::Slot;
 pub use lights::{StepLight, TrigKind, step_lights};
 pub use morph::morph;

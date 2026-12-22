@@ -11,6 +11,7 @@ use confu_sdk::ModuleFactory;
 
 pub use confu_graph::{Endpoint, Lfo, Modulation, Module, Patch, Route, bypass_code, has_trails};
 
+use crate::key::KeySource;
 use crate::project::{
     MAX_LOCKS, Pattern, PatternId, Project, SONG_ROWS, Song, SongId, Step, Track, descriptor,
 };
@@ -282,10 +283,9 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
             slot: slots[&block.id],
             kind: block.module,
             params,
-            data: project
-                .samples
-                .get(&block.id)
-                .map_or_else(Vec::new, |sample| {
+            data: project.samples.get(&block.id).map_or_else(
+                || key_data(project, &block),
+                |sample| {
                     let key = confu_assets::parse_key(&sample.hash).expect("validated sample hash");
                     vec![(
                         0,
@@ -293,7 +293,8 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
                             .map(|p| f64::from(u16::from_le_bytes([p[0], p[1]])))
                             .collect(),
                     )]
-                }),
+                },
+            ),
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
             // A return's pedal is bypassed in its wiring (see below): its
             // send is the input, so passing it through would add it dry.
@@ -311,12 +312,6 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
         .iter()
         .map(|t| ((slots[&t.seq], "events"), (slots[&t.target], "events")))
         .collect();
-    // A keyed ducker hears its key track's notes.
-    for effect in routing.inserts() {
-        if let Some(key) = effect.key.filter(|_| !effect.is_missing()) {
-            cables.push(((slots[&key], "events"), (slots[&effect.id], "events")));
-        }
-    }
     let mix = slots[&routing.mixer];
     let bus = slots[&routing.bus];
     // Each live return: the ports its send feeds (none while bypassed) and
@@ -346,6 +341,8 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
         .collect();
     let mut voices: Vec<_> = routing.voices.iter().collect();
     voices.sort_by_key(|voice| voice.channel);
+    // The end of each voice's chain, by instrument: a track's sound.
+    let mut ends = BTreeMap::new();
     // Mono voices that their inserts made stereo keep the mono pan law.
     let mut origin = [0.0; mixer::CHANNELS];
     for voice in voices {
@@ -355,6 +352,7 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
         if mono && outputs.1.is_some() {
             origin[voice.channel] = 1.0;
         }
+        ends.insert(voice.instrument.id, outputs);
         let (mono, left, right) = mixer::channel_ports(voice.channel).expect("channel validated");
         if let Some(r) = outputs.1 {
             cables.extend([(outputs.0, (mix, left)), (r, (mix, right))]);
@@ -390,6 +388,29 @@ pub fn compile(project: &Project, cue: Cue) -> Patch {
                 master.inputs[3 + 2 * send].id,
             );
             cables.extend([(l, (bus, ml)), (r, (bus, mr))]);
+        }
+    }
+
+    // A pedal with a key hears its key track's notes, or a sound.
+    for effect in routing.inserts().filter(|e| !e.is_missing()) {
+        let to = slots[&effect.id];
+        let sound = match effect.key {
+            Some(KeySource::Notes(track)) => {
+                cables.push(((slots[&track], "events"), (to, "events")));
+                None
+            }
+            Some(KeySource::Sound(id)) => {
+                let track = project.tracks.iter().find(|t| t.seq == id);
+                track.and_then(|t| ends.get(&t.target)).copied()
+            }
+            Some(KeySource::Return(send)) => (returns.iter())
+                .find(|r| r.0 == send)
+                .and_then(|r| r.2)
+                .map(|(l, r)| (l, Some(r))),
+            None => None,
+        };
+        if let Some((l, r)) = sound {
+            cables.extend([(l, (to, "key_l")), (r.unwrap_or(l), (to, "key_r"))]);
         }
     }
 
@@ -471,6 +492,29 @@ fn outputs(block: Block, slots: &BTreeMap<BlockId, u32>) -> (Endpoint, Option<En
         (slot, ports.next().expect("block has an audio output")),
         ports.next().map(|r| (slot, r)),
     )
+}
+
+/// What a compressor is told of its key: the number of the track whose notes
+/// it follows, 0 for a sound, its own or the key's, and -1 for a return that
+/// is silent now, which has no cable.
+fn key_data(project: &Project, block: &Block) -> Vec<(u32, Vec<f64>)> {
+    if block.module != confu_modules::compressor::DESCRIPTOR.id {
+        return Vec::new();
+    }
+    let track = match block.key {
+        Some(KeySource::Notes(id)) => (project.tracks.iter())
+            .position(|t| t.seq == id)
+            .map_or(-1.0, |at| (at + 1) as f64),
+        Some(KeySource::Return(send)) => {
+            let pedal = (project.topology().return_on(send)).and_then(|r| r.effects.first());
+            let sounds = pedal.is_some_and(|p| {
+                !p.is_missing() && (!p.bypass || has_trails(p.module) && p.trails)
+            });
+            if sounds { 0.0 } else { -1.0 }
+        }
+        Some(KeySource::Sound(_)) | None => 0.0,
+    };
+    vec![(0, vec![track])]
 }
 
 fn wire_chain(

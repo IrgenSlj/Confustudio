@@ -887,4 +887,5 @@ fn a_note_keeps_its_own_length_through_save_undo_and_compile() {
     assert_eq!(compile(&project).to_json(), compile(&before).to_json());
 }
 
+mod keys;
 mod routing;

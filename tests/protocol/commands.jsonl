@@ -52,13 +52,14 @@
 {"type":"moveSong","song":1,"at":0}
 {"type":"setScene","index":7,"params":{"3":{"cutoff":0.25}}}
 {"type":"insertBlock","chain":{"kind":"voice","instrument":3},"index":0,"block":{"id":40,"module":"confu.overdrive","bypass":true,"trails":true}}
-{"type":"insertBlock","chain":{"kind":"master"},"index":1,"block":{"id":41,"module":"confu.ducker","key":0}}
+{"type":"insertBlock","chain":{"kind":"master"},"index":1,"block":{"id":41,"module":"confu.ducker","key":{"notes":0}}}
 {"type":"removeBlock","block":40}
 {"type":"addReturn","send":1,"block":{"id":42,"module":"confu.reverb"}}
 {"type":"removeReturn","send":1}
 {"type":"setBypass","block":40,"bypass":true}
 {"type":"setTrails","block":40,"trails":false}
-{"type":"setKey","block":41,"key":2}
+{"type":"setKey","block":41,"key":{"sound":2}}
+{"type":"setKey","block":41,"key":{"return":0}}
 {"type":"setKey","block":41,"key":null}
 {"type":"moveBlock","block":40,"chain":{"kind":"group","group":50},"index":0}
 {"type":"moveBlock","block":40,"chain":{"kind":"return","send":0},"index":0}

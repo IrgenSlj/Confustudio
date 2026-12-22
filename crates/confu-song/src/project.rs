@@ -18,6 +18,7 @@ use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
 use crate::automation::{self, Lane, Lfo};
 use crate::error::ProjectError;
+use crate::key::KeySource;
 use crate::layout::Slot;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 use crate::write;
@@ -26,8 +27,9 @@ use crate::write;
 /// (2, 4, 5 and 7) off; v17 turns the two fixed returns into return
 /// channels A–H that each hold one pedal; v18 makes the document a project
 /// of songs and a pattern bank; v19 gives tracks a MIDI channel and an audio
-/// input and saves [`MIN_READER`]; see `migrate`.
-pub const VERSION: u32 = 19;
+/// input and saves [`MIN_READER`]; v20 says what a pedal's key is; see
+/// `migrate`.
+pub const VERSION: u32 = 20;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -36,6 +38,8 @@ pub const VERSION: u32 = 19;
 /// the key names its version instead. Never below 19, the first format
 /// to save it.
 pub const MIN_READER: u32 = 19;
+/// The format whose readers know every kind of key.
+const KEYED: u32 = 20;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.

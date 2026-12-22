@@ -3,7 +3,7 @@
 
 use super::returns::{WIDE, press};
 use super::*;
-use confu_song::{Block, Chain, Command, TopologyEdit};
+use confu_song::{Block, Chain, Command, KeySource, TopologyEdit};
 
 /// The rack open on the track called `track`, with the pedal called
 /// `name` put last on its board.
@@ -492,7 +492,7 @@ fn ronaldduck_draws_its_curve_rides_it_in_time_and_reshapes_from_a_handle() {
     let tracks = d.app.session().project().tracks();
     let (kick, choices) = (tracks[d.track("Kick")].seq, tracks.len());
     for _ in 0..choices {
-        if board(&d).last().expect("the duck").key == Some(kick) {
+        if board(&d).last().expect("the duck").key == Some(KeySource::Notes(kick)) {
             break;
         }
         press(&mut d, &trigger);
@@ -507,6 +507,29 @@ fn ronaldduck_draws_its_curve_rides_it_in_time_and_reshapes_from_a_handle() {
         lows = lows.min(d.node(&level).numeric_value().expect("its level"));
     }
     assert!(lows < 0.6, "the kick turns it down: {lows}");
+    // Further on, it follows the kick's sound, which turns it down too, and
+    // never its own track's.
+    let mut said = Vec::new();
+    while d.node(&trigger).value() != Some("Kick sound") {
+        press(&mut d, &trigger);
+        said.push(d.node(&trigger).value().unwrap_or_default().to_owned());
+        assert!(said.len() < 40, "no kick sound among {said:?}");
+    }
+    assert_eq!(
+        board(&d).last().expect("the duck").key,
+        Some(KeySource::Sound(kick))
+    );
+    let mut lows = f64::INFINITY;
+    for _ in 0..64 {
+        d.hear(d.sixteenth() / 4);
+        lows = lows.min(d.node(&level).numeric_value().expect("its level"));
+    }
+    assert!(lows < 0.6, "the kick's sound turns it down: {lows}");
+    for _ in 0..choices {
+        press(&mut d, &trigger);
+        said.push(d.node(&trigger).value().unwrap_or_default().to_owned());
+    }
+    assert!(!said.iter().any(|s| s == "Bass sound"), "{said:?}");
     // The keys turn the trigger back to the beat.
     d.focus_on(&trigger);
     while last(&d, "source") != 0.0 {

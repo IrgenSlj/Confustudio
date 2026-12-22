@@ -2,7 +2,7 @@
 
 Generated from the command registry by `confu commands docs`: do not edit. [commands.schema.json](../tests/protocol/commands.schema.json) states the same rules as JSON Schema.
 
-A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 2.
+A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 3.
 
 - An optional field may be absent or `null`.
 - Ranges bound what a client sends. A song may hold values outside them, and undo and scene recall restore those.
@@ -51,7 +51,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`removeReturn`](#removereturn) | structural | Remove a return channel. |
 | [`setBypass`](#setbypass) | structural | Switch an effect off or on; it keeps its settings. |
 | [`setTrails`](#settrails) | structural | Let a bypassed effect's tail ring out, or cut it. |
-| [`setKey`](#setkey) | structural | Set the track whose notes duck a ducker. |
+| [`setKey`](#setkey) | structural | Set what a ducker or a compressor follows. |
 | [`moveBlock`](#moveblock) | structural | Move an effect, within its chain or to another. |
 | [`replaceInstrument`](#replaceinstrument) | structural | Swap a voice's instrument, keeping its ID and chain. |
 | [`replaceTrackMachine`](#replacetrackmachine) | structural | Make a track drum or melodic, or change its note or scale. |
@@ -389,12 +389,12 @@ Let a bypassed effect's tail ring out, or cut it. Undo: structural.
 
 ## `setKey`
 
-Set the track whose notes duck a ducker. Undo: structural.
+Set what a ducker or a compressor follows. Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `block` | ID | The block, by ID. |
-| `key` | ID or `null` | The track, by ID; `null` for none. |
+| `key` | [key](#key) or `null` | The key; `null` for its own input. |
 
 ## `moveBlock`
 
@@ -601,6 +601,22 @@ The instrument at the head of a voice.
 | `id` | ID | Its block ID, unused in the song. |
 | `module` | [sound module](#modules) | Its module. |
 
+### key
+
+What a ducker or a compressor follows: a track's notes, its sound before the mixer, or a return's sound. A return keys only the master's pedals and other returns, and nothing follows itself.
+
+**`notes`: ID**: The track whose notes it follows.
+
+No other fields.
+
+**`sound`: ID**: The track whose sound it follows.
+
+No other fields.
+
+**`return`: integer in [0, 7]**: The return it follows, by send, from 0 (A).
+
+No other fields.
+
 ### insert
 
 An effect in a chain.
@@ -611,7 +627,7 @@ An effect in a chain.
 | `module` | [effect module](#modules) | Its module. |
 | `bypass` | boolean (optional) | Switched off: it keeps its settings and the signal goes around it. |
 | `trails` | boolean (optional) | When bypassed, its tail rings out instead of stopping. |
-| `key` | ID (optional) | A ducker's key: the track whose notes duck it. |
+| `key` | [key](#key) (optional) | What a ducker or a compressor follows in place of its input. |
 
 ### voice
 

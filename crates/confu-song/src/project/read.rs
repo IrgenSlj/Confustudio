@@ -265,8 +265,22 @@ impl<'a> Reader<'a> {
         if let Some(trails) = self.optional("trails") {
             block.trails = trails.boolean()?;
         }
-        block.key = self.optional("key").map(|k| k.block_id()).transpose()?;
+        block.key = self.optional("key").map(|k| k.key_source()).transpose()?;
         Ok(block)
+    }
+
+    /// What a pedal follows: one of its three kinds.
+    pub fn key_source(&self) -> Result<KeySource, ProjectError> {
+        if let Some(track) = self.optional("notes") {
+            Ok(KeySource::Notes(track.block_id()?))
+        } else if let Some(track) = self.optional("sound") {
+            Ok(KeySource::Sound(track.block_id()?))
+        } else if let Some(send) = self.optional("return") {
+            let send = send.index(crate::topology::MAX_RETURNS)?;
+            Ok(KeySource::Return(send as usize))
+        } else {
+            Err(self.error("expected notes, sound or return"))
+        }
     }
 
     pub(super) fn topology(&self) -> Result<Topology, ProjectError> {

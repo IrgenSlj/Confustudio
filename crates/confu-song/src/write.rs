@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 use confu_json::Value;
 
 use crate::automation;
+use crate::key::KeySource;
 use crate::project::{Pattern, Row, SampleRef, Sequence, Song, Step, Track, TrackKind};
 use crate::topology::{Block, BlockId, Voice};
 
@@ -44,6 +45,15 @@ pub(crate) fn steps<'a>(steps: impl IntoIterator<Item = &'a Option<Step>>) -> Va
     )
 }
 
+/// What a pedal with a key follows.
+pub(crate) fn key(key: KeySource) -> Value {
+    object(vec![match key {
+        KeySource::Notes(track) => ("notes", id(track)),
+        KeySource::Sound(track) => ("sound", id(track)),
+        KeySource::Return(send) => ("return", int(send as u32)),
+    }])
+}
+
 /// A block, its module written as `module` (a stand-in writes the module
 /// it stands for).
 pub(crate) fn block(block: &Block, module: &str) -> Value {
@@ -55,7 +65,7 @@ pub(crate) fn block(block: &Block, module: &str) -> Value {
         fields.push(("trails", Value::Bool(true)));
     }
     if let Some(key) = block.key {
-        fields.push(("key", id(key)));
+        fields.push(("key", self::key(key)));
     }
     object(fields)
 }

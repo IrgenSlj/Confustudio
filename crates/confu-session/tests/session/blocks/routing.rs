@@ -1,3 +1,5 @@
+use confu_song::KeySource;
+
 use super::*;
 
 #[test]
@@ -181,11 +183,11 @@ fn a_ducker_keyed_to_the_kick_hears_its_notes_and_lets_go_when_it_is_deleted() {
             block: effect(9_100, "confu.ducker"),
         },
     );
-    // Only a ducker takes a key, and only a real track.
+    // Only a real track.
     assert!(
         Command::Topology(TopologyEdit::SetKey {
             block: 9_100,
-            key: Some(4_242)
+            key: Some(KeySource::Notes(4_242))
         })
         .apply(&mut project)
         .is_err()
@@ -194,7 +196,7 @@ fn a_ducker_keyed_to_the_kick_hears_its_notes_and_lets_go_when_it_is_deleted() {
         &mut project,
         TopologyEdit::SetKey {
             block: 9_100,
-            key: Some(kick),
+            key: Some(KeySource::Notes(kick)),
         },
     );
     let compiled = compile(&project);
@@ -233,7 +235,7 @@ fn song_from_the_future() -> String {
     let factory = Project::factory().to_json();
     let with_insert = factory.replacen(
         r#""effects":[]"#,
-        r#""effects":[{"id":40,"module":"confu.wah","key":1}]"#,
+        r#""effects":[{"id":40,"module":"confu.wah","key":{"notes":1}}]"#,
         1,
     );
     let with_params = with_insert.replacen(
@@ -261,7 +263,7 @@ fn a_pedal_from_a_newer_build_loads_passes_sound_and_writes_back_unchanged() {
     assert_eq!(Project::from_json(&project.to_json()).unwrap(), project);
     let saved = project.to_json();
     assert!(
-        saved.contains(r#"{"id":40,"module":"confu.wah","key":1}"#),
+        saved.contains(r#"{"id":40,"module":"confu.wah","key":{"notes":1}}"#),
         "{saved}"
     );
     assert!(saved.contains(r#""40":{"depth":0.7,"gate":-3}"#), "{saved}");

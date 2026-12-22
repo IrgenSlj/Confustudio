@@ -11,6 +11,7 @@ use confu_sdk::{
     Block as Shape, Family, ModuleDescriptor, ModuleKind, Notch, PortDescriptor, PortKind, fits,
 };
 
+use crate::key::KeySource;
 use crate::layout::Slot;
 use crate::project::{Track, descriptor};
 
@@ -35,9 +36,8 @@ pub struct Block {
     /// (delays and reverbs, see [`crate::compile::has_trails`]). Off by
     /// default: a bypass is as transparent as it can be.
     pub trails: bool,
-    /// A ducker's key track: that track's notes reach the insert (an event
-    /// cable from its sequencer). Since v12.
-    pub key: Option<BlockId>,
+    /// What a pedal with a key follows in place of its own input.
+    pub key: Option<KeySource>,
 }
 
 impl Block {
@@ -351,16 +351,8 @@ impl Topology {
                     effect.id
                 ));
             }
-            if let Some(key) = effect.key {
-                // A missing pedal keeps its key for the build that knows it.
-                if effect.module != confu_modules::ducker::DESCRIPTOR.id && !effect.is_missing() {
-                    return Err(format!("{} takes no key track", effect.module));
-                }
-                if !tracks.iter().any(|track| track.seq == key) {
-                    return Err(format!("key track {key} does not exist"));
-                }
-            }
         }
+        self.check_keys(tracks)?;
 
         if self.missing.len() != self.blocks().filter(Block::is_missing).count() {
             return Err("a missing record names no insert".into());
