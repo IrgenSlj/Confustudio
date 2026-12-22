@@ -6,8 +6,8 @@ use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 use confu_widgets::stretch::{Stretch, Zone};
 
-use crate::pads;
 use crate::stage::DEVICE;
+use crate::strip;
 
 /// The chassis padding: top, sides, bottom, one outer margin.
 pub(crate) const PAD: [f32; 3] = [28.0; 3];
@@ -22,28 +22,73 @@ const GAP: f32 = 13.0;
 /// pads.
 const STRIP_GAP: f32 = 2.0 * GAP;
 
-/// How far each of the three gaps round the under band and above the
-/// strip grows at full reach: one gap more, so the design's rhythm of one
-/// and two gaps becomes two and three, more body to hold.
-const GROW_GAP: f32 = GAP;
 /// The bands' tops at the design height.
 const SCREEN_TOP: f32 = PAD[0] + HEAD + GAP;
 const UNDER_TOP: f32 = SCREEN_TOP + SCREEN + GAP;
-const MIDDLE_TOP: f32 = UNDER_TOP + UNDER + GAP;
+/// The foot of the performance strip at the design height.
+pub const UNDER_FOOT: f32 = UNDER_TOP + UNDER;
+const MIDDLE_TOP: f32 = UNDER_FOOT + GAP;
 const STRIP_TOP: f32 = DEVICE.y - PAD[2] - STRIP;
 /// The middle at the design height.
 pub(crate) const MIDDLE: Vec2 = vec2(DEVICE.x - 2.0 * PAD[1], STRIP_TOP - STRIP_GAP - MIDDLE_TOP);
-/// Where GB-1 grows: a gap more round the under band and above the
-/// strip, and the middle until its pads come out square, so every view
-/// in it grows alike.
-pub const ZONES: [Zone; 4] = [
-    Zone::gap(UNDER_TOP - GAP, GROW_GAP),
-    Zone::gap(MIDDLE_TOP - GAP, GROW_GAP),
-    Zone::band(MIDDLE_TOP, MIDDLE_TOP + MIDDLE.y, pads::squaring(MIDDLE)),
-    Zone::gap(STRIP_TOP - GAP, GROW_GAP),
-];
-/// How much taller than its design the device grows, at most.
-pub const REACH: f32 = pads::squaring(MIDDLE) + 3.0 * GROW_GAP;
+/// How much taller than its design a device grows, at most.
+pub const REACH: f32 = 290.0;
+/// How much taller the screen grows for its transport keys to come out
+/// square, and the strip for its track keys.
+const SCREEN_SQUARES: f32 = {
+    let n = KEYS as f32;
+    n * (TRANSPORT - 1.0 - 2.0 * KEYS_GAP) + (n + 1.0) * KEYS_GAP - SCREEN
+};
+const STRIP_SQUARES: f32 = strip::width(MIDDLE.x) + 2.0 * SPACE - STRIP;
+/// The gap above the strip grows only to the margin beside it.
+const GAP_GROWS: f32 = PAD[1] - STRIP_GAP;
+
+/// How the height a device has grown is shared out, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shares {
+    /// The screen, up to square transport keys.
+    pub screen: f32,
+    /// The pads, all that is left.
+    pub pads: f32,
+    /// The gap above the strip.
+    pub gap: f32,
+    /// The strip, up to square track keys.
+    pub strip: f32,
+}
+
+/// Shares out the `grown` points a device is taller than its design: once
+/// the gap above the strip is as wide as the margins, in equal parts to
+/// the screen, the pads and the strip. The strip's keys come out square
+/// first and stop, then the screen's, and the rest go on.
+pub fn shares(grown: f32) -> Shares {
+    let gap = grown.clamp(0.0, GAP_GROWS);
+    let left = (grown - gap).max(0.0);
+    let strip = (left / 3.0).min(STRIP_SQUARES);
+    let screen = ((left - strip) / 2.0).min(SCREEN_SQUARES);
+    Shares {
+        screen,
+        pads: left - strip - screen,
+        gap,
+        strip,
+    }
+}
+
+/// The screen of a device `grown` points taller than its design: the same
+/// on every product.
+pub fn screen(grown: f32) -> Zone {
+    Zone::band(SCREEN_TOP, SCREEN_TOP + SCREEN, shares(grown).screen)
+}
+
+/// Where GB-1 grows when `grown` points taller than its design.
+pub fn zones(grown: f32) -> [Zone; 4] {
+    let part = shares(grown);
+    [
+        screen(grown),
+        Zone::band(MIDDLE_TOP, MIDDLE_TOP + MIDDLE.y, part.pads),
+        Zone::gap(STRIP_TOP - GAP, part.gap),
+        Zone::band(STRIP_TOP, STRIP_TOP + STRIP, part.strip),
+    ]
+}
 
 /// The transport column's width.
 const TRANSPORT: f32 = 124.0;
@@ -93,13 +138,14 @@ pub struct Chassis {
 }
 
 impl Chassis {
-    /// The bands of the device at `device`. A device grown taller than
-    /// its design grows as [`ZONES`] say: the head, the screen, the under
-    /// band and the strip keep their heights.
+    /// The bands of the device at `device`. One taller than its design
+    /// grows as [`zones`] say: the head and the under band keep their
+    /// heights.
     pub fn of(device: Rect) -> Self {
         let side = PAD[1];
         let (left, right) = (device.left() + side, device.right() - side);
-        let grow = Stretch::new(&ZONES, device.height() - DEVICE.y);
+        let zones = zones(device.height() - DEVICE.y);
+        let grow = Stretch::new(&zones);
         let at = |y: f32| device.top() + y + grow.down(pos2(left, y));
         let span = |top: f32, bottom: f32| {
             Rect::from_min_max(pos2(left, at(top)), pos2(right, at(bottom)))
@@ -234,33 +280,53 @@ mod tests {
     }
 
     #[test]
-    fn a_taller_device_grows_its_middle_and_the_gaps_round_it() {
-        let design = Chassis::of(Rect::from_min_size(Pos2::ZERO, DEVICE));
-        let square = |c: &Chassis| {
-            let pad = pads::Grid::of(c.middle).pads[0];
-            pad.width() - pad.height()
-        };
-        assert!(square(&design) > 60.0, "wider than tall at rest");
-        for grown in [REACH / 2.0, REACH] {
+    fn a_taller_device_shares_its_height_until_the_keys_are_square() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        let of = |grown: f32| {
             let size = DEVICE + vec2(0.0, grown);
-            let c = Chassis::of(Rect::from_min_size(pos2(40.0, -30.0), size));
-            let bands = |c: &Chassis| [c.head, c.screen, c.under, c.strip].map(|b| b.height());
-            assert_eq!(bands(&c), bands(&design), "they keep their heights");
-            let more = grown / REACH * GROW_GAP;
-            let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+            Chassis::of(Rect::from_min_size(pos2(40.0, -30.0), size))
+        };
+        let design = of(0.0);
+        // How much wider than tall a pad, a transport key and a track key
+        // are.
+        let flat = |c: &Chassis| {
+            let track = strip::Rail::of(c.strip);
+            [
+                crate::pads::Grid::of(c.middle).pads[0].size(),
+                c.keys()[0].size(),
+                vec2(track.width, track.view.height()),
+            ]
+            .map(|size| size.x - size.y)
+        };
+        assert!(flat(&design).iter().all(|&by| by > 13.0), "wider at rest");
+        for quarter in 1..=4 {
+            let grown = REACH / 4.0 * quarter as f32;
+            let c = of(grown);
+            let part = shares(grown);
+            let sum = part.screen + part.pads + part.gap + part.strip;
+            assert!(near(sum, grown), "all of it: {part:?}");
+            let bands =
+                |c: &Chassis| [c.head, c.screen, c.under, c.middle, c.strip].map(|b| b.height());
+            let grows = [0.0, part.screen, 0.0, part.pads, part.strip];
+            for (i, by) in grows.into_iter().enumerate() {
+                assert!(near(bands(&c)[i], bands(&design)[i] + by), "band {i}");
+            }
+            assert!(near(c.under.top() - c.screen.bottom(), GAP));
+            assert!(near(c.middle.top() - c.under.bottom(), GAP));
             assert!(
-                near(c.screen.top() - c.head.bottom(), GAP),
-                "the head's gap stays"
+                near(c.strip.top() - c.middle.bottom(), PAD[1]),
+                "the margin"
             );
-            assert!(near(c.under.top() - c.screen.bottom(), GAP + more));
-            assert!(near(c.middle.top() - c.under.bottom(), GAP + more));
-            assert!(near(c.strip.top() - c.middle.bottom(), STRIP_GAP + more));
-            assert!(near(c.middle.height(), MIDDLE.y + grown - 3.0 * more));
             assert!(near(c.device.bottom() - c.strip.bottom(), PAD[2]));
-            if grown == REACH {
-                assert!(square(&c).abs() < 1e-3, "square pads at full reach");
+            // The track keys are square from the first quarter, the
+            // transport's at the last; the pads and the screen share alike
+            // until then.
+            let [pad, transport, track] = flat(&c);
+            assert!(near(track, 0.0) && pad > 0.0, "{pad} {track}");
+            if quarter == 4 {
+                assert!(near(transport, 0.0), "{transport}");
             } else {
-                assert!(square(&c) > 1.0 && square(&c) < square(&design));
+                assert!(transport > 0.0 && near(part.screen, part.pads));
             }
         }
     }

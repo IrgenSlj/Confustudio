@@ -28,6 +28,7 @@ fn shown(acts: &[Act]) -> Console {
         travel: FADER,
         cap: Vec::new(),
         socket: Vec::new(),
+        well: None,
     };
     let mut state = Console {
         zones: (0..=lamps.len() as u64).collect(),
@@ -194,6 +195,42 @@ fn every_light_of_the_mixer_lies_in_its_row() {
     assert!(matches!(act("ch1_cue"), Act::Light { row: None, .. }));
 }
 
+/// The beat effects' level is a digital slider: it starts where its bar
+/// does, and a finger going up its well raises it as far.
+#[test]
+fn a_digital_slider_rises_with_a_finger() {
+    let board = crate::product::board(crate::product::Product::Mx1(2), false).unwrap();
+    let kind = (board.kinds.iter())
+        .find(|k| &*k.kind == "digital")
+        .unwrap();
+    let (well, travel, _) = digital(&board, kind).unwrap();
+    assert!((travel.start - 0.4).abs() < 1e-3, "{travel:?}");
+    let mut state = shown(&[]);
+    state.places = vec![travel.start];
+    state.live = Arc::new(Live {
+        slides: vec![Slide {
+            rect: well,
+            travel,
+            cap: Vec::new(),
+            socket: Vec::new(),
+            well: Some(well),
+        }],
+        ..Live::default()
+    });
+    let at = well.center();
+    state.touch(Finger::Down {
+        hold: 1,
+        owner: 0,
+        at,
+    });
+    let up = vec2(0.0, -travel.span / 4.0);
+    state.touch(Finger::Move {
+        hold: 1,
+        at: at + up,
+    });
+    assert!((state.places[0] - 0.15).abs() < 1e-3, "{:?}", state.places);
+}
+
 mod knobs {
     use super::*;
     use crate::product::Product;
@@ -231,7 +268,7 @@ mod knobs {
             let drawn = d.hidden.len() - 3;
             assert_eq!(knob(&d).lit(d.start).count(), drawn, "{name}");
         }
-        assert_eq!(n, 30);
+        assert_eq!(n, 29);
         let trim = find(Product::Mx1(4), "ch1_trim");
         assert!(!trim.bipolar && (trim.start - 0.55).abs() < 0.01);
         for name in ["ch1_eq_hi", "ch1_filter", "master_filter"] {

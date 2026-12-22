@@ -30,6 +30,8 @@ use crate::view::{Asks, pressed, steer};
 
 mod draw;
 
+pub(crate) use draw::{reach, slider};
+
 /// The columns: how wide each is and the gap between; the rule left of
 /// them stands this far off.
 const COLUMN: f32 = 74.0;
@@ -52,6 +54,8 @@ const FOOT: f32 = 218.0;
 const TO_KNOB: f32 = 48.0;
 /// Points of drag that turn a knob from end to end.
 const TURN: f32 = 200.0;
+/// The glass's height by design, which its foot is measured from.
+const GLASS: f32 = 381.0;
 /// The carousel's middle, a finger's reach round it, a tab's face and the
 /// gap between two; the chevrons' middles, this far in from its ends.
 const RAIL: f32 = 353.0;
@@ -126,7 +130,7 @@ pub fn show(
         let to = banks::pushed(&all, wheel.bank, turned);
         asks.actions.extend(to.map(Action::Bank));
     }
-    let middle = rect.top() + RAIL;
+    let middle = rect.bottom() - (GLASS - RAIL);
     let carousel = Rect::from_x_y_ranges(
         inner.x_range(),
         middle - WHEEL / 2.0..=(middle + WHEEL / 2.0).min(rect.bottom()),
@@ -175,8 +179,11 @@ fn turn(all: &[Bank], at: BankId, by: i32, asks: &mut Asks) {
 }
 
 /// Where a setting's parts stand in its column: the middles of its name
-/// and its value, and the well or knob between.
+/// and its value, and the well or knob between. On a taller screen the
+/// sliders are longer, with more segments, and the knobs stand further
+/// apart.
 fn parts(column: Rect, shape: Shape) -> (Pos2, Rect, Pos2) {
+    let more = column.height() - (RAIL - WHEEL / 2.0);
     let at = |y: f32| pos2(column.center().x, column.top() + y);
     let well =
         |to: f32| Rect::from_x_y_ranges(column.x_range(), column.top() + WELL..=column.top() + to);
@@ -185,11 +192,11 @@ fn parts(column: Rect, shape: Shape) -> (Pos2, Rect, Pos2) {
         (at(name), round, at(name + 2.0 * TO_KNOB))
     };
     match shape {
-        Shape::Tall => (at(NAME), well(TALL), at(TALL_VALUE)),
-        Shape::Short => (at(NAME), well(SHORT), at(SHORT_VALUE)),
+        Shape::Tall => (at(NAME), well(TALL + more), at(TALL_VALUE + more)),
+        Shape::Short => (at(NAME), well(SHORT + more), at(SHORT_VALUE + more)),
         Shape::KnobTop => knob(NAME),
-        Shape::KnobMiddle => knob(MIDDLE),
-        Shape::KnobFoot => knob(FOOT),
+        Shape::KnobMiddle => knob(MIDDLE + more / 2.0),
+        Shape::KnobFoot => knob(FOOT + more),
     }
 }
 

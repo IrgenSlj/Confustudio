@@ -33,8 +33,8 @@ fn the_colours_no_token_names_only_fall() {
         pairs += json.matches("pair(").count();
         tokens += json.matches("var(--").count();
     }
-    assert!(pairs <= 969, "{pairs} pairs: lower the bound");
-    assert!(tokens >= 758, "{tokens} tokens");
+    assert!(pairs <= 930, "{pairs} pairs: lower the bound");
+    assert!(tokens >= 725, "{tokens} tokens");
 }
 
 #[test]

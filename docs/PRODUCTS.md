@@ -41,9 +41,11 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 3. **Its zones.** How it grows in a taller window: the gaps, bands and
    round parts its face may stretch, named in `confu-app`'s `zones`
    module and applied by `confu_widgets::stretch` (GB-1's chassis and
-   every board alike). Every zone grows by the same part of its reach,
-   and every column of the face adds up to the same reach, so the set
-   stands one height. The stage takes the tallest layout that fits at full
+   every board alike). The extra height goes in equal parts to what a
+   finger works (GB-1's screen, pads and track bar, set in `chassis`);
+   each stops when its keys are square and the rest go on. Nothing is
+   only scaled, and every column of a face adds up to the same height, so
+   the set stands level. The stage takes the tallest layout that fits at full
    width, in four equal steps from design height to full reach. Within a
    layout the board geometry is reused and its words follow the screen's
    pixel density.
@@ -85,14 +87,15 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   A + B; then one key, MINIMIZE, goes back to the one that was on show. A
   whole setup shows no such key. On GB-1 the other, beside the track
   keys, is SELECT / PLAY, the one that is on lit.
-- **Views.** One key beside ZOOM IN and FIT switches between two:
+- **Views.** One key beside ZOOM IN and FIT, named for where it goes,
+  switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.
   - *Setup*: the whole set side by side at one scale, MX-1 in the middle
-    with a deck on each side, as on a DJ booth. The first zoom in shows
-    one console with its neighbours half in view on either side; the
-    bar's keys then scroll between consoles, and FIT shows the whole set
-    again. Every face stays live, and a scroll moves the faces' shapes
+    with a deck on each side, as on a DJ booth. It opens at full width;
+    one zoom in shows a console as large as it is alone. From there a
+    drag scrolls freely, so two consoles can share the screen, the bar's
+    keys go to one, and FIT shows the whole set again. Every face stays live, and a scroll moves the faces' shapes
     rather than rebuilding them.
   - Later: with four decks, the key at each player's left switches it
     between two decks in place, DECK 1/2 on the left and DECK 3/4 on the right;

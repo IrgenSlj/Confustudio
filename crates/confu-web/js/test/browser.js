@@ -459,8 +459,8 @@ async function set(page) {
   await holds(page, 'PLAYER 2', false, 'the cross takes the deck away');
   await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'GB-1 comes back');
-  await press(page, 'Console');
-  await holds(page, 'Setup', true, 'the view key reports Setup');
+  await press(page, 'Setup');
+  await holds(page, 'Console', true, 'the view key leads back to Console');
   await holds(page, 'Jog weight', true, 'the deck is available in Setup');
   await holds(page, 'Channel 1 fader', true, 'the mixer is available in Setup');
   await press(page, 'MIXER');
@@ -470,7 +470,7 @@ async function set(page) {
   await holds(page, 'Jog weight', true, 'the tab scrolls to the deck');
   await press(page, 'Fit');
   await holds(page, 'Kick Tune', true, 'Fit brings the groovebox back into view');
-  await press(page, 'Setup');
+  await press(page, 'Console');
   await holds(page, 'Channel 1 fader', false, 'Console shows the selected deck');
   await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'the groovebox returns in Console');
@@ -550,7 +550,7 @@ async function blend(page) {
     }
     return { tone: 2 * Math.hypot(sine, cosine) / samples.length, peak };
   })`;
-  await press(page, 'Console');
+  await press(page, 'Setup');
   await holds(page, 'Load take', true, 'the fitted Setup can load a take');
   await holds(page, 'Play or pause deck', true, 'Setup shows the incoming deck');
   await page.eval(`document.getElementById('take').addEventListener('click', (event) => {

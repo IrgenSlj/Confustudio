@@ -53,7 +53,7 @@ const POINTER: [f32; 2] = [4.0, 16.0];
 const POINTER_WIDE: f32 = 3.0;
 
 /// The height a slider's travel spans in `well`.
-pub(super) fn reach(well: Rect) -> f32 {
+pub(crate) fn reach(well: Rect) -> f32 {
     segments(well) as f32 * EVERY
 }
 
@@ -83,7 +83,7 @@ fn lit(n: usize, count: usize, travel: f32, bipolar: bool) -> f32 {
 }
 
 /// A slider's well, lit up to `travel`, or from its middle.
-pub(super) fn slider(
+pub(crate) fn slider(
     painter: &Painter,
     well: Rect,
     (travel, bipolar): (f32, bool),

@@ -37,7 +37,7 @@ impl Control {
         let mut control = Self::named(name, rect)?;
         control.binding = Some(binding);
         control.headphone_mix = name == "phones_mixing";
-        control.upward = name == "tempo" || name.ends_with("_fader");
+        control.upward = matches!(name, "tempo" | "bfx_level") || name.ends_with("_fader");
         control.positions = match name {
             "direction" => &[Text::SlipReverse, Text::Forward, Text::Reverse],
             "mic_mode" => &[Text::MicOff, Text::MicOn, Text::TalkOver],
@@ -527,7 +527,8 @@ mod tests {
                                 "{name}"
                             );
                         }
-                        "fader" | "xfader" | "knob" | "switch3" | "slide3" | "lever3" | "jog" => {
+                        "fader" | "xfader" | "knob" | "digital" | "switch3" | "slide3"
+                        | "lever3" | "jog" => {
                             assert_eq!(node.role(), Role::Slider, "{name}");
                             assert!(
                                 node.numeric_value().is_some()

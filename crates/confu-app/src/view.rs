@@ -437,10 +437,11 @@ pub(crate) fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOn
 /// size in pixels whatever the zoom.
 fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
     let whole = bench.setup.is_some_and(|s| !s.is_pair());
+    // It names where it goes.
     let view = if whole {
-        Text::SetupView
-    } else {
         Text::ConsoleView
+    } else {
+        Text::SetupView
     };
     let keys = [
         (

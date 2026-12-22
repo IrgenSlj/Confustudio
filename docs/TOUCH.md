@@ -55,10 +55,12 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
 
 **Today:**
 - The device scales and never reflows. A window taller than the device
-  grows it, up to its reach, in the zones it names: GB-1's middle and
-  the gaps round it until its pads are square, PL-1's gaps above and
-  below the wheel with the wheel a little larger, MX-1's filters and
-  faders.
+  grows it, up to its reach, in the zones it names. GB-1 shares the
+  height between its screen, its pads and its track bar, each until its
+  keys are square. PL-1 has the same screen and strip; its hot cues grow
+  as the pads do, and its wheel and tempo fader stay in the middle of
+  what is left. MX-1 spreads its knobs and lengthens its meters and
+  faders, its filters staying by the cue keys.
   Past its reach it scales whole. Every product shows at the scale the
   widest fits, so a narrower mixer is narrower on screen, never closer.
   At rest the device itself is centred, across and down; what stands out

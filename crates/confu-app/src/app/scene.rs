@@ -1,5 +1,6 @@
 //! Console and Setup views use the same stage and move the same cached faces.
 
+use crate::chassis::REACH;
 use crate::setup::Setup;
 use crate::stage::Shows;
 
@@ -33,7 +34,7 @@ impl App {
             fit: bare && !self.stage.fitted(),
             zoom_in: bare
                 && (setup.is_some() || stage::narrow(self.window))
-                && self.stage.zoom() < stage::MAX_ZOOM,
+                && self.stage.zoom() < self.stage.closest(),
             switch: bare,
             product,
             set: self.set,
@@ -43,7 +44,7 @@ impl App {
     pub(super) fn zoom_bench(&self, stage: &mut Stage, by: f32, at: Pos2) {
         let setup = Setup::showing(self.set, stage.shows());
         if let Some(setup) = setup.filter(|_| stage.fitted() && by > 1.0) {
-            setup.zoom(stage, self.set.on(), self.window);
+            setup.zoom(stage, by, self.set.on(), self.window);
         } else {
             stage.zoom_at(stage.zoom() * by, at, self.window);
         }
@@ -60,10 +61,8 @@ impl App {
     /// hand where it has no pair.
     fn fit(&self, shows: Shows) -> Stage {
         let product = self.set.product();
-        Setup::showing(self.set, shows).map_or_else(
-            || Stage::fit(product.size(), product.reach()),
-            |setup| setup.fit(),
-        )
+        Setup::showing(self.set, shows)
+            .map_or_else(|| Stage::fit(product.size(), REACH), |setup| setup.fit())
     }
 
     pub(super) fn change_set(&mut self, change: Change) -> bool {

@@ -134,7 +134,7 @@ mod tests {
         let sheet = include_str!("../../../../assets/boards/mx1-controls.json");
         let board = Board::parse_with(json, sheet, &tokens).unwrap();
         let zones = [Zone::gap(597.0, 40.0)];
-        let grown = board.grown(&Stretch::new(&zones, 40.0));
+        let grown = board.grown(&Stretch::new(&zones));
         assert_eq!(grown.size.y, board.size.y + 40.0);
         for (was, now) in board.looks.iter().zip(&grown.looks) {
             let (a, b) = (was.bounds, now.bounds);
@@ -149,7 +149,7 @@ mod tests {
         let wheel = [Zone::round(pos2(300.0, 300.0), 300.0, 60.0)];
         let mut ring = board.looks[0].clone();
         ring.bounds = Rect::from_center_size(pos2(300.0, 300.0), vec2(100.0, 100.0));
-        ring.map(Stretch::new(&wheel, 60.0).round(ring.bounds).unwrap());
+        ring.map(Stretch::new(&wheel).round(ring.bounds).unwrap());
         assert_eq!(ring.bounds.size(), vec2(110.0, 110.0));
     }
 }

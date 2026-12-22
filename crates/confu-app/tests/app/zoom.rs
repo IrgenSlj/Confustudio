@@ -455,9 +455,9 @@ fn studio_views_scroll_live_faces_at_the_same_scale() {
     d.frame(Vec::new());
     d.tap("MIXER");
     d.frame(Vec::new());
-    d.tap("Console");
+    d.tap("Setup");
     d.frame(Vec::new());
-    assert!(d.shows("Setup") && d.shows(Text::Play.name()));
+    assert!(d.shows("Console") && d.shows(Text::Play.name()));
     assert!(d.shows("Channel 1 fader") && d.shows("Jog weight"));
     let overview = d.scale();
     d.tap(Text::ZoomIn.name());
@@ -490,9 +490,9 @@ fn studio_views_scroll_live_faces_at_the_same_scale() {
     d.frame(Vec::new());
     assert_eq!(d.scale(), overview);
     assert!(d.shows("Jog weight") && d.shows("Channel 1 fader"));
-    d.tap("Setup");
+    d.tap("Console");
     d.frame(Vec::new());
-    assert!(d.shows("Console") && d.shows("Channel 1 fader"));
+    assert!(d.shows("Setup") && d.shows("Channel 1 fader"));
     assert!(!d.shows("Jog weight"));
 }
 
@@ -505,7 +505,7 @@ fn studio_views_move_shared_groovebox_controls_to_the_picked_face() {
     d.tap("+ GROOVER");
     d.frame(Vec::new());
     assert!(d.on("GROOVER B"));
-    d.tap("Console");
+    d.tap("Setup");
     d.frame(Vec::new());
 
     let play_on_third = d.centre(Text::Play.name());
@@ -545,7 +545,7 @@ fn the_switch_key_expands_to_two_consoles_and_back() {
     assert_eq!(jogs(&d), 2, "both players");
     assert!(d.on("PLAYER 1 + 2") && !d.shows(pair) && !d.shows("Switch to PLAYER 1"));
     assert!(!d.shows("Channel 1 fader") && d.scale() < one);
-    assert!(d.shows("Console"), "one kind of console still");
+    assert!(d.shows("Setup"), "one kind of console still");
     d.tap(back);
     d.frame(Vec::new());
     assert_eq!((jogs(&d), d.scale()), (1, one));

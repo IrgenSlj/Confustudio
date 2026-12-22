@@ -45,7 +45,7 @@ strings! {
     Record: "Record", "Arm recording: Play then counts in one bar and records from the downbeat.";
     InstrumentKey: "Instrument controls", "The instrument panel: the sound the track plays.";
     Fx: "FX", "The effects rack: the pedals the sound goes through.";
-    Click: "Click", "A click on every beat while playing. The count-in always clicks. Tap the tempo on the screen to switch it, hold it for its sound.";
+    Click: "Click", "A click on every beat while playing. The screen's tempo switches it; hold that for its sound.";
     Count: "Count";
     Rec: "Rec";
     Armed: "Armed";
@@ -299,7 +299,7 @@ strings! {
     PerformanceFx: "Performance FX";
 
     // The settings sheet.
-    StatusOnScreen: "Status on screen", "Show the engine's load on the screen, and open its dropouts and what the browser says with a tap on the screen's foot. [More](#settings)";
+    StatusOnScreen: "Status on screen", "Show the engine's load on the screen. A tap on the screen's foot opens the rest. [More](#settings)";
     CloseStatus: "Close the status";
     StatusLines: "Status lines";
     AllStatus: "All the status", "What plays, and with a tap everything the engine and the browser say.";
@@ -821,8 +821,8 @@ strings! {
     ShowInstrument: "Instrument";
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";
-    ConsoleView: "Console", "Switch to the whole setup.";
-    SetupView: "Setup", "Switch to one console.";
+    ConsoleView: "Console", "Go to the console in hand alone.";
+    SetupView: "Setup", "Go to the whole setup, side by side.";
     ShowConsole: "Show {}";
     SwitchTo: "Switch to {}";
     ShowPair: "Show both consoles", "Two of a kind side by side.";

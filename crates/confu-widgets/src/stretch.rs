@@ -3,10 +3,9 @@
 //! A tall window gives a device more height than its design. Each product
 //! names where it takes it, as zones of its design: a gap opens at a
 //! line; a band spreads apart what stands in it and stretches what spans
-//! it; a round part, a wheel, grows both ways with all it holds. Every
-//! zone grows by the same part of its reach, so all reach theirs
-//! together; and down every column of a face the zones reach the same
-//! total, so what stands below them all stays level across the face.
+//! it, or, whole, everything in it; a round part, a wheel, grows both
+//! ways with all it holds. Down every column of a face the zones grow by
+//! the same total, so what stands below them all stays level across it.
 
 use egui::{Pos2, Rangef, Rect, Vec2, pos2, vec2};
 
@@ -17,35 +16,39 @@ pub struct Zone {
     pub across: Rangef,
     /// What grows: a line, where a gap opens, or a band.
     pub down: Rangef,
-    /// How far it grows at the face's full reach.
-    pub reach: f32,
+    /// How far it grows.
+    pub grows: f32,
     /// Whether it is round, growing whole about its centre with what
     /// stands in its circle.
     pub round: bool,
+    /// Whether every box in it grows by its share of it, as a meter's
+    /// lights do, not only one that spans it.
+    pub whole: bool,
 }
 
 impl Zone {
     /// A gap opening at `y`, across the face.
-    pub const fn gap(y: f32, reach: f32) -> Self {
-        Self::band(y, y, reach)
+    pub const fn gap(y: f32, grows: f32) -> Self {
+        Self::band(y, y, grows)
     }
 
     /// A band from `top` to `bottom`, across the face.
-    pub const fn band(top: f32, bottom: f32, reach: f32) -> Self {
+    pub const fn band(top: f32, bottom: f32, grows: f32) -> Self {
         Self {
             across: Rangef::EVERYTHING,
             down: Rangef {
                 min: top,
                 max: bottom,
             },
-            reach,
+            grows,
             round: false,
+            whole: false,
         }
     }
 
-    /// A round part of `radius` round `centre`, growing `reach` across
+    /// A round part of `radius` round `centre`, growing `grows` across
     /// and down.
-    pub const fn round(centre: Pos2, radius: f32, reach: f32) -> Self {
+    pub const fn round(centre: Pos2, radius: f32, grows: f32) -> Self {
         Self {
             across: Rangef {
                 min: centre.x - radius,
@@ -55,8 +58,9 @@ impl Zone {
                 min: centre.y - radius,
                 max: centre.y + radius,
             },
-            reach,
+            grows,
             round: true,
+            whole: false,
         }
     }
 
@@ -67,6 +71,14 @@ impl Zone {
                 min: left,
                 max: right,
             },
+            ..self
+        }
+    }
+
+    /// The zone, everything in it growing with it.
+    pub const fn whole(self) -> Self {
+        Self {
+            whole: true,
             ..self
         }
     }
@@ -87,15 +99,19 @@ impl Zone {
     }
 
     /// Whether `rect` stands in its circle: its centre inside, and all of
-    /// it inside the square round the circle.
+    /// it inside the square round the circle, or right round the circle, as
+    /// a halo stands.
     fn rounds(&self, rect: Rect) -> bool {
-        let square = Rect::from_x_y_ranges(self.across, self.down).expand(1.0);
-        let centre = pos2(self.across.center(), self.down.center());
-        self.round
-            && square.contains_rect(rect)
-            && rect.center().distance(centre) <= self.down.span() / 2.0
+        let square = Rect::from_x_y_ranges(self.across, self.down);
+        let off = rect.center().distance(square.center());
+        let halo = off < HALO && rect.contains_rect(square.shrink(HALO));
+        let inside = square.expand(1.0).contains_rect(rect) && off <= self.down.span() / 2.0;
+        self.round && (halo || inside)
     }
 }
+
+/// How far off a round part's centre its halo or its shadow may stand.
+const HALO: f32 = 4.0;
 
 /// Moves and scales design points: a point `p` goes to
 /// `to + (p - from) * scale`, a length to `length * scale`.
@@ -130,46 +146,51 @@ impl Map {
     }
 }
 
-/// A face's zones, grown by a part of their reach.
+/// A face's zones, grown.
 #[derive(Clone, Copy, Debug)]
 pub struct Stretch<'a> {
     zones: &'a [Zone],
-    /// From 0, as designed, to 1, at full reach.
-    part: f32,
 }
 
 impl<'a> Stretch<'a> {
-    /// `zones` grown `grown` points down in all, at most their reach.
-    pub fn new(zones: &'a [Zone], grown: f32) -> Self {
-        let reach = reach(zones);
-        let part = if reach > 0.0 { grown / reach } else { 0.0 };
-        Self {
-            zones,
-            part: part.clamp(0.0, 1.0),
-        }
+    /// A face grown as `zones` say.
+    pub const fn new(zones: &'a [Zone]) -> Self {
+        Self { zones }
     }
 
-    /// How far the face has grown.
+    /// How far the face has grown: the most any column has. Each column
+    /// changes only at a zone's edge, so the edges are enough to try.
     pub fn grown(&self) -> f32 {
-        self.part * reach(self.zones)
+        let edges = (self.zones.iter()).flat_map(|z| [z.across.min, z.across.max]);
+        (edges.filter(|x| x.is_finite()).chain([0.0]))
+            .map(|x| self.column(x))
+            .fold(0.0, f32::max)
+    }
+
+    /// How far the column holding `x` has grown.
+    pub fn column(&self, x: f32) -> f32 {
+        (self.zones.iter().filter(|z| z.holds(x)))
+            .map(|z| z.grows)
+            .sum()
     }
 
     /// How far the design point `at` moves down.
     pub fn down(&self, at: Pos2) -> f32 {
         (self.zones.iter().filter(|z| z.holds(at.x)))
-            .map(|z| self.part * z.reach * z.above(at.y))
+            .map(|z| z.grows * z.above(at.y))
             .sum()
     }
 
-    /// Whether `rect` spans a zone in its centre's column: holds its
-    /// line, or the whole of its band.
+    /// Whether `rect` stretches with a zone in its centre's column: it
+    /// holds the zone's line or the whole of its band, or stands in a
+    /// whole one.
     pub fn spans(&self, rect: Rect) -> bool {
         let x = rect.center().x;
         (self.zones.iter()).any(|z| {
-            z.reach > 0.0
-                && z.holds(x)
-                && rect.y_range().contains(z.down.min)
-                && rect.y_range().contains(z.down.max)
+            let (own, zone) = (rect.y_range(), z.down);
+            let holds = own.contains(zone.min) && own.contains(zone.max);
+            let stands = z.whole && zone.contains(own.min) && zone.contains(own.max);
+            z.grows > 0.0 && z.holds(x) && (holds || stands)
         })
     }
 
@@ -190,23 +211,9 @@ impl<'a> Stretch<'a> {
         Some(Map {
             from,
             to: from + vec2(0.0, self.down(from)),
-            scale: 1.0 + self.part * z.reach / z.down.span(),
+            scale: 1.0 + z.grows / z.down.span(),
         })
     }
-}
-
-/// How far `zones` grow at full reach: the most any column grows. Each
-/// column changes only at a zone's edge, so the edges are enough to try.
-pub fn reach(zones: &[Zone]) -> f32 {
-    let edges = zones.iter().flat_map(|z| [z.across.min, z.across.max]);
-    (edges.filter(|x| x.is_finite()).chain([0.0]))
-        .map(|x| column(zones, x))
-        .fold(0.0, f32::max)
-}
-
-/// How far the column holding `x` grows at full reach.
-pub fn column(zones: &[Zone], x: f32) -> f32 {
-    (zones.iter().filter(|z| z.holds(x))).map(|z| z.reach).sum()
 }
 
 #[cfg(test)]
@@ -221,23 +228,21 @@ mod tests {
     ];
 
     #[test]
-    fn every_zone_grows_by_the_same_part_of_its_reach() {
-        assert_eq!(reach(&ZONES), 40.0);
-        let half = Stretch::new(&ZONES, 20.0);
-        assert_eq!(half.grown(), 20.0);
-        assert_eq!(half.down(pos2(10.0, 99.0)), 0.0);
-        assert_eq!(half.down(pos2(10.0, 101.0)), 5.0);
-        assert_eq!(half.down(pos2(10.0, 250.0)), 5.0 + 7.5);
+    fn every_column_grows_by_what_its_zones_do() {
+        let face = Stretch::new(&ZONES);
+        assert_eq!(face.grown(), 40.0);
+        assert_eq!(face.down(pos2(10.0, 99.0)), 0.0);
+        assert_eq!(face.down(pos2(10.0, 101.0)), 10.0);
+        assert_eq!(face.down(pos2(10.0, 250.0)), 10.0 + 15.0);
         // Below every zone, each column has moved alike.
         for x in [10.0, 100.0, 200.0] {
-            assert_eq!(half.down(pos2(x, 400.0)), 20.0);
+            assert_eq!((face.column(x), face.down(pos2(x, 400.0))), (40.0, 40.0));
         }
-        assert_eq!(Stretch::new(&ZONES, 99.0).grown(), 40.0);
     }
 
     #[test]
     fn a_box_spanning_a_zone_stretches_and_a_round_one_keeps_its_shapes() {
-        let full = Stretch::new(&ZONES, 40.0);
+        let full = Stretch::new(&ZONES);
         let panel = Rect::from_min_max(pos2(0.0, 50.0), pos2(40.0, 350.0));
         assert!(full.spans(panel));
         assert_eq!(full.stretched(panel).height(), 300.0 + 40.0);
@@ -257,5 +262,15 @@ mod tests {
         // A corner outside the circle only moves down.
         let corner = Rect::from_center_size(pos2(60.0, 210.0), vec2(4.0, 4.0));
         assert_eq!(full.round(corner), None);
+        // A halo round the circle grows with it; a panel behind it all does
+        // not.
+        let halo = Rect::from_center_size(pos2(100.0, 252.0), vec2(120.0, 120.0));
+        assert_eq!(full.round(halo).map(|m| m.scale), Some(1.3));
+        assert_eq!(full.round(halo.translate(vec2(20.0, 0.0))), None);
+        // In a whole band a light grows by its share.
+        let whole = ZONES.map(Zone::whole);
+        let light = Rect::from_min_max(pos2(0.0, 210.0), pos2(40.0, 220.0));
+        assert!(!full.spans(light) && Stretch::new(&whole).spans(light));
+        assert!((full.stretched(light).height() - 13.0).abs() < 1e-4);
     }
 }

@@ -11,7 +11,7 @@ use egui::epaint::Shape;
 use egui::{Align2, FontFamily, Id, Pos2, TextureHandle, Ui, Vec2, vec2};
 
 use confu_widgets::board::{Board, Faces};
-use confu_widgets::stretch::{self, Stretch};
+use confu_widgets::stretch::Stretch;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
@@ -51,12 +51,6 @@ impl Product {
             Self::Gb1 | Self::Pl1 => DEVICE,
             Self::Mx1(n) => vec2(MIXER_SIDES + CHANNEL * f32::from(n), DEVICE.y),
         }
-    }
-
-    /// How much taller than its design it grows in a tall window, in
-    /// points, as its [zones](crate::zones) say.
-    pub fn reach(self) -> f32 {
-        stretch::reach(&crate::zones::of(self))
     }
 
     /// What people call it: its name on the bar.
@@ -515,8 +509,8 @@ pub fn face(ui: &Ui, tokens: &Tokens, (zoom, grown): (f32, f32), product: Produc
         painted
     } else {
         let ctx = ui.ctx();
-        let zones = crate::zones::of(product);
-        let tall = board.grown(&Stretch::new(&zones, grown));
+        let zones = crate::zones::of(product, grown);
+        let tall = board.grown(&Stretch::new(&zones));
         let atlas = tall.atlas(ctx);
         let faces = Faces {
             sans: FontFamily::Proportional,

@@ -1,7 +1,8 @@
 //! The controls of a face drawn from its board, under a finger: keys, switches that
 //! stay down, keys that light one of a row and hot cue pads, which light;
-//! faders, switches and levers, which slide; knobs, which turn and light
-//! their ring of dots. Each draws live over the
+//! faders, switches and levers, which slide; digital sliders, whose
+//! segments light as the screen's do; knobs, which turn and light their
+//! ring of dots. Each draws live over the
 //! face as it stands, from the looks its board and control sheet give
 //! it. Where they stand lives here, one set per product, kept while
 //! another shows and never saved.
@@ -15,6 +16,7 @@ use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
 use confu_widgets::tokens::Tokens;
 
+use crate::sliders;
 use crate::view::Asks;
 
 mod blend;
@@ -214,6 +216,8 @@ struct Slide {
     /// An unlit light drawn where the cap's light starts, for when the
     /// light goes.
     socket: Vec<Shape>,
+    /// A digital slider's well, which it lights instead of moving a cap.
+    well: Option<Rect>,
 }
 
 /// A control that turns, its ring of dots lit from its first dot or, if
@@ -342,9 +346,21 @@ pub fn live(
                 travel: rig.travel,
                 cap: paint(&moved),
                 socket,
+                well: None,
             });
             live.moved.extend(rig.moved);
             (Binding::Slide(i), rig.rect)
+        } else if let Some((well, travel, items)) = digital(board, kind) {
+            let i = live.slides.len();
+            live.slides.push(Slide {
+                rect: well,
+                travel,
+                cap: Vec::new(),
+                socket: Vec::new(),
+                well: Some(well.translate(origin.to_vec2())),
+            });
+            live.moved.extend(items);
+            (Binding::Slide(i), well)
         } else if let Some(dial) = dial(board, kind) {
             // One drawn dot, copied to every place round the knob.
             let ring = |(look, at): (usize, Pos2)| -> Vec<Vec<Shape>> {
@@ -744,6 +760,25 @@ fn rig(board: &Board, kind: &Kind, name: &str) -> Option<Rig> {
     })
 }
 
+/// The control of `kind` as a digital slider, if it is one: its well, how
+/// it slides, and the items it draws live. The board draws the well, then
+/// a bar in it from where it starts to its foot.
+fn digital(board: &Board, kind: &Kind) -> Option<(Rect, Travel, [u16; 2])> {
+    if &*kind.kind != "digital" {
+        return None;
+    }
+    let mut own = (board.looks.iter()).filter(|p| p.control == Some(kind.control));
+    let (well, bar) = (own.next()?, own.next()?);
+    let travel = Travel {
+        axis: 1,
+        span: sliders::reach(well.bounds),
+        stops: 0,
+        centre: false,
+        start: (bar.bounds.top() - well.bounds.top()) / well.bounds.height(),
+    };
+    Some((well.bounds, travel, [well.item, bar.item]))
+}
+
 /// A finger on a control.
 #[derive(Clone, Debug)]
 struct Held {
@@ -879,7 +914,11 @@ pub fn show(
             painter.extend(moved(cap, vec2(0.0, if down { PRESS } else { 0.0 })));
         }
     }
+    let milk = tokens.colours.milk_100;
     for (slide, &t) in live.slides.iter().zip(places.iter()) {
+        if let Some(well) = slide.well {
+            sliders::slider(painter, well, (1.0 - t, false), (milk, 1.0), tokens);
+        }
         let by = slide.travel.offset(t);
         if by != Vec2::ZERO {
             painter.extend(slide.socket.iter().cloned());

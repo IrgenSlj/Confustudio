@@ -10,7 +10,7 @@
 //! The scale goes into the points egui lays out in, not into a transform of
 //! finished shapes, so text and lines are drawn crisp at every zoom.
 
-use egui::{Pos2, Rangef, Rect, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// The device's design size, in its own points.
 pub const DEVICE: Vec2 = vec2(980.0, 1340.0);
@@ -129,7 +129,12 @@ impl Stage {
 
     /// The device's height in `window`, in its points: its design height,
     /// grown to the tallest layout that fits at full width. Zoom leaves it.
+    /// In the whole set each console is as tall as alone, so zooming in to
+    /// one shows it as it shows alone.
     pub fn height(&self, window: Vec2) -> f32 {
+        if self.shows == Shows::All {
+            return Self::FIT.height(window);
+        }
         let room = self.room(window).size().max(Vec2::splat(1.0));
         let tall = room.y / room.x * self.across() - self.bar();
         layout_height(self.size.y, self.reach, tall)
@@ -168,9 +173,15 @@ impl Stage {
         *self == self.refit()
     }
 
-    /// How far past fit, from 1 to [`MAX_ZOOM`].
+    /// How far past fit, from 1 to [`closest`](Self::closest).
     pub fn zoom(&self) -> f32 {
         self.zoom
+    }
+
+    /// How far past fit it zooms: a setup as close to a console as one
+    /// alone.
+    pub fn closest(&self) -> f32 {
+        MAX_ZOOM * (self.size.x / DEVICE.x).max(1.0)
     }
 
     /// Window pixels per device point.
@@ -208,7 +219,7 @@ impl Stage {
 
     /// Zoom to `zoom` past fit, keeping the device point under `at` still.
     pub fn zoom_at(&mut self, zoom: f32, at: Pos2, window: Vec2) {
-        let zoom = zoom.clamp(1.0, MAX_ZOOM);
+        let zoom = zoom.clamp(1.0, self.closest());
         if zoom.is_nan() || zoom <= 1.0 {
             *self = self.refit();
             return;
@@ -231,14 +242,6 @@ impl Stage {
             let limit = self.pan_limit(size, window);
             self.pan = (self.pan + by).clamp(-limit, limit);
         }
-    }
-
-    /// Fills the window horizontally with the selected console and its neighbours.
-    pub(crate) fn zoom_to(&mut self, span: Rangef, window: Vec2) {
-        let at = (window / 2.0).to_pos2();
-        let zoom = window.x / span.span() / self.scale(window);
-        self.zoom_at(zoom * self.zoom, at, window);
-        self.scroll_to(span.center(), window);
     }
 
     /// Brings a point on the setup to the window's centre without changing scale.
