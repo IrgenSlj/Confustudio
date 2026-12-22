@@ -347,6 +347,9 @@ mod tests {
     /// what the page sends.
     #[test]
     fn the_page_drives_an_interface_through_its_calls() {
+        let mut records = Vec::new();
+        let size = [320.0_f32, 200.0, 1.0].map(f32::to_le_bytes).concat();
+        wire::record(&mut records, wire::input::RESIZE, |b| b.extend(size));
         let ui = ui_create();
         // SAFETY: a live interface, used by this thread alone and freed once.
         unsafe {
@@ -361,6 +364,19 @@ mod tests {
             // More than the page wrote.
             let why = ui_open(ui, 9, 0);
             assert_eq!(taken(ui, why), b"the song is longer than the input");
+            let why = ui_open(ui, give(ui, b"no song"), 0);
+            assert!(!taken(ui, why).is_empty(), "nor is this one");
+            assert_eq!(ui_theme(ui, give(ui, b"stage")), 0);
+            assert_eq!(ui_settings(ui, give(ui, b"{}")), 0);
+            assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
+            assert!(ui_select_take(ui, give(ui, &[0; 36])) > 0);
+            assert_eq!(ui_frame(ui, give(ui, &records), 0.0), 0);
+            // Miri takes over nine minutes for the rest, which reads and
+            // writes the page's bytes as the calls above do.
+            if cfg!(miri) {
+                drop(Box::from_raw(ui));
+                return;
+            }
 
             let song = Project::legacy_factory().to_json();
             assert_eq!(ui_open(ui, give(ui, song.as_bytes()), 0), 0);
@@ -373,9 +389,6 @@ mod tests {
             assert!(taken(ui, ui_patch(ui)).starts_with(b"{"));
             ui_resync(ui);
 
-            let mut records = Vec::new();
-            let size = [320.0_f32, 200.0, 1.0].map(f32::to_le_bytes).concat();
-            wire::record(&mut records, wire::input::RESIZE, |b| b.extend(size));
             let written = ui_frame(ui, give(ui, &records), 0.0);
             assert!(written > 0 && written.is_multiple_of(4), "{written} bytes");
             assert_eq!(taken(ui, written).len(), written as usize);

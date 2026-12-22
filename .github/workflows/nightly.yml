@@ -49,3 +49,8 @@ jobs:
         run: >
           cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-web --
           --skip a_live_load_builds_only_its_new_modules
+      # Only the calls up to a song: opening one takes over nine minutes here.
+      - name: The interface behind the page's calls
+        run: >
+          cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-app --lib --
+          page::
