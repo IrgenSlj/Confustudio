@@ -114,3 +114,20 @@ fn held_events_come_due_on_their_frame() {
     on_time.push(note(3), &mut now);
     assert_eq!(now.len(), 1, "no wait");
 }
+
+/// Notes a full wait loses count as the engine's lost events.
+#[test]
+fn notes_beyond_a_full_wait_count_as_dropped() {
+    let mut engine = engine(&keyed(true, true));
+    render(&mut engine, 16, 16);
+    assert_eq!(engine.dropped_events(), 0);
+    let slot = engine.slot_mut(3).unwrap();
+    let mut now = EventQueue::new();
+    for _ in 0..300 {
+        slot.later
+            .push(Event::new(0, EventKind::AllNotesOff), &mut now);
+    }
+    // The first step's note already waits among the 256.
+    render(&mut engine, 16, 16);
+    assert_eq!(engine.dropped_events(), 45);
+}

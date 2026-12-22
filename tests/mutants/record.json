@@ -45,7 +45,7 @@
     "receive_midi 36d26c77cbd85a8f",
     "release_midi 1ff136593a417a55",
     "replace d5233857cc1265a4",
-    "reset 5339b9f52256bb3c",
+    "reset c8cf3a1a906f11c3",
     "schedule f1683f90f6593bf9",
     "select_track 02bd3db88d9954a9",
     "set_bypass adc3882ad6578d72",
@@ -106,7 +106,7 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block 3da384b6792c78b3",
+    "process_block 713625f63c2149e9",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs e532f705f5031ebc"
