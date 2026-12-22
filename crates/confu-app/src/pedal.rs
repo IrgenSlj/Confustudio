@@ -15,6 +15,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+mod heads;
 mod lamps;
 pub mod missing;
 
@@ -350,6 +351,9 @@ pub fn show(
         );
     }
     lamps::show(ui, (at, u, clip), (cx, block, name), light);
+    if block.module == confu_modules::echo::DESCRIPTOR.id {
+        heads::show(ui, (at, u, clip), (cx, block, name), light, asks);
+    }
     let lit = !block.bypass;
     let led = Rect::from_min_size(place(face.led[0], face.led[1]), vec2(LED, LED) * u);
     let light = if lit { c.led_red } else { c.led_socket };

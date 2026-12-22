@@ -56,7 +56,7 @@ const SPREAD: usize = 7;
 const DRY: usize = 8;
 
 /// Active heads (bit 0 = head 1) for each `heads` position.
-const HEAD_SETS: [u8; 7] = [0b001, 0b010, 0b100, 0b011, 0b110, 0b101, 0b111];
+pub const HEAD_SETS: [u8; 7] = [0b001, 0b010, 0b100, 0b011, 0b110, 0b101, 0b111];
 
 /// Longest tape travel from the record head to head 3, in seconds.
 pub const MAX_SECONDS: f32 = 4.0;

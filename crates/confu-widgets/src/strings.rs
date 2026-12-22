@@ -173,6 +173,10 @@ strings! {
     RemoveSaid: "Remove {}";
     Trails: "Trails";
     TrailsOf: "{} trails";
+    ModeOf: "{} mode";
+    HeadsOf: "{} heads";
+    Heads: "Heads";
+    Head: "Head {}";
 
     // The machine picker: what a new track plays.
     Sampler: "Sampler";

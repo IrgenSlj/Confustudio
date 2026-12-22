@@ -260,3 +260,34 @@ fn a_pedals_four_knobs_and_its_blend_turn_their_settings() {
         }
     }
 }
+
+/// D1: Marsattacks's keys switch its tape heads, never the last one, and
+/// its mode.
+#[test]
+fn marsattacks_switches_its_heads_and_its_mode() {
+    let mut d = with_pedal("Bass", "Marsattacks");
+    let name = "Marsattacks";
+    assert_eq!(d.node(&Text::HeadsOf.with(name)).role(), Role::Group);
+    assert_eq!(d.node(&Text::ModeOf.with(name)).role(), Role::RadioGroup);
+    let heads = |d: &mut Driver| [1, 2, 3].map(|n| d.on(&Text::Head.with(n)));
+    assert_eq!(heads(&mut d), [true, false, true]);
+    for (press_on, on) in [
+        (2, [true, true, true]),
+        (1, [false, true, true]),
+        (3, [false, true, false]),
+        (2, [false, true, false]),
+        (1, [true, true, false]),
+        (2, [true, false, false]),
+    ] {
+        press(&mut d, &Text::Head.with(press_on));
+        assert_eq!(heads(&mut d), on, "after Head {press_on}");
+        let set = confu_modules::echo::heads(last(&d, "heads") as f32);
+        assert_eq!([1, 2, 4].map(|bit| set & bit != 0), on, "in the song");
+    }
+    assert!(d.on("Tape") && !d.on("BBD"));
+    press(&mut d, "BBD");
+    assert!(d.on("BBD") && !d.on("Tape"));
+    assert_eq!(last(&d, "mode"), 1.0);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(last(&d, "mode"), 0.0, "one press, one undo");
+}
