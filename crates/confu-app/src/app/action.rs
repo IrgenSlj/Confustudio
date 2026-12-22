@@ -25,6 +25,15 @@ pub enum Action {
     StrokeCancel(u64),
     /// Say this on the dot display.
     Say(String),
+    /// Play `notes`, in semitones from the focused track's root, on the
+    /// roll's key of the first: while `finger` holds it, landed where it
+    /// says, or for a tap's length.
+    Key {
+        /// The kernel's finger.
+        finger: Option<(u64, Pos2)>,
+        /// The notes.
+        notes: Vec<i32>,
+    },
     /// Play the `key`th key, from the top left, while `finger` holds it.
     Strike {
         /// The kernel's finger.

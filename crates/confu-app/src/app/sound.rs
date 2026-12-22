@@ -6,25 +6,19 @@ impl App {
     /// What the `key`th key plays on the focused track: its note, or its
     /// chord, on the instrument the engine plays the track's MIDI on, and
     /// what the dot display says of it.
-    fn played(&self, key: usize) -> Option<(Sound, String)> {
+    fn played(&self, notes: &[i32]) -> Option<(Sound, String)> {
         let track = Focus::of(&self.session)?.track;
-        let semis = self.modes.semitone(key);
-        let notes = if self.modes.chords {
-            play::chord(track, semis)
-        } else {
-            vec![semis]
-        };
         let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
         let sound = Sound {
             slot: u16::try_from(route.slot).ok()?,
-            pitches: play::pitches(track, &notes)?,
+            pitches: play::pitches(track, notes)?,
         };
-        let said = if self.modes.chords {
+        let said = if notes.len() > 1 {
             Text::ChordSaid
         } else {
             Text::NoteSaid
         };
-        Some((sound, said.with(play::name(track, semis)?)))
+        Some((sound, said.with(play::name(track, *notes.first()?)?)))
     }
 
     /// Plays the `key`th key: held by `finger`, or for a tap's length.
@@ -35,7 +29,36 @@ impl App {
         key: usize,
         now_ms: f64,
     ) -> bool {
-        let Some((sound, said)) = self.played(key) else {
+        let Some(focus) = Focus::of(&self.session) else {
+            return false;
+        };
+        let notes = self.modes.notes(focus.track, self.modes.semitone(key));
+        self.sound_notes(finger, key, &notes, now_ms)
+    }
+
+    /// Plays `notes` on the roll's key of the first, as [`Self::strike`].
+    pub(super) fn strike_roll(
+        &mut self,
+        finger: Option<(u64, [f32; 2])>,
+        notes: &[i32],
+        now_ms: f64,
+    ) -> bool {
+        let focus = Focus::of(&self.session);
+        let midi = focus.zip(notes.first());
+        let Some(midi) = midi.and_then(|(f, &note)| play::midi(f.track, note)) else {
+            return false;
+        };
+        self.sound_notes(finger, play::roll_key(midi), notes, now_ms)
+    }
+
+    fn sound_notes(
+        &mut self,
+        finger: Option<(u64, [f32; 2])>,
+        key: usize,
+        notes: &[i32],
+        now_ms: f64,
+    ) -> bool {
+        let Some((sound, said)) = self.played(notes) else {
             return false;
         };
         let velocity = self.modes.played() as f32;

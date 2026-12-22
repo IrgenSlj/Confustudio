@@ -98,6 +98,16 @@ impl Modes {
         self.base + (3 - row) * 4 + col
     }
 
+    /// The notes a key `semis` from `track`'s root plays, its own first: a
+    /// chord with Chords.
+    pub fn notes(&self, track: &Track, semis: i32) -> Vec<i32> {
+        if self.chords {
+            chord(track, semis)
+        } else {
+            vec![semis]
+        }
+    }
+
     /// Moves the keys an octave up or down; false at the end of the reach.
     pub fn octave(&mut self, up: bool) -> bool {
         let to = (self.base + if up { 12 } else { -12 }).clamp(-REACH, REACH);
@@ -191,9 +201,15 @@ pub fn chord(track: &Track, semis: i32) -> Vec<i32> {
 }
 
 /// The MIDI note `semis` from the track's root, if melodic.
-fn midi(track: &Track, semis: i32) -> Option<i32> {
+pub fn midi(track: &Track, semis: i32) -> Option<i32> {
     let (root, _) = scale(track)?;
     Some((C4 + root * 12.0).round() as i32 + semis)
+}
+
+/// The place of the roll's key for the MIDI note `midi` among the keys that
+/// sound: past the pads'.
+pub fn roll_key(midi: i32) -> usize {
+    crate::pads::PAGE + midi.max(0) as usize
 }
 
 /// The notes, in semitones from the root, a melodic step of `track`

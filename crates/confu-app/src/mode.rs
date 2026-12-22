@@ -78,6 +78,8 @@ pub enum Area {
     /// The focused track's steps on the pads.
     #[default]
     Sequencer,
+    /// The focused track's notes on a piano roll.
+    Roll,
     /// A strip a track.
     Mixer,
     /// The pattern bank and the songs.
@@ -92,6 +94,8 @@ pub struct Views {
     pub area: Area,
     /// The sequencer.
     pub seq: seq::State,
+    /// The piano roll.
+    pub roll: crate::roll::State,
     /// The mixer.
     pub mixer: mixer::State,
     /// The pattern bank and the songs.
@@ -121,14 +125,16 @@ impl Views {
     pub fn shown(&mut self) -> &mut dyn Mode {
         match self.area {
             Area::Sequencer => &mut self.seq,
+            Area::Roll => &mut self.roll,
             Area::Mixer => &mut self.mixer,
             Area::Project => &mut self.project,
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 7] {
+    fn each(&self) -> [&dyn Mode; 8] {
         [
             &self.seq,
+            &self.roll,
             &self.mixer,
             &self.project,
             &self.instrument,
@@ -138,9 +144,10 @@ impl Views {
         ]
     }
 
-    fn all(&mut self) -> [&mut dyn Mode; 7] {
+    fn all(&mut self) -> [&mut dyn Mode; 8] {
         [
             &mut self.seq,
+            &mut self.roll,
             &mut self.mixer,
             &mut self.project,
             &mut self.instrument,

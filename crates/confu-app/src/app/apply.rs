@@ -31,6 +31,7 @@ impl App {
             K::Fit => Action::Fit,
             K::Show(keys::View::Sequencer) => Action::Area(Area::Sequencer),
             K::Show(keys::View::Mixer) => Action::Area(Area::Mixer),
+            K::Show(keys::View::Roll) => Action::Area(Area::Roll),
             K::Show(keys::View::Project) => Action::Area(Area::Project),
             K::Show(keys::View::Instrument) => Action::Panels(Panels {
                 instrument: !self.views.panels.instrument,
@@ -122,7 +123,9 @@ impl App {
             // The picked steps, else the cursor's, else the track, which
             // asks once more.
             K::Delete => match self.views.area {
-                Area::Sequencer if !self.session.selection().picks().is_empty() => Action::Clear,
+                Area::Sequencer | Area::Roll if !self.session.selection().picks().is_empty() => {
+                    Action::Clear
+                }
                 Area::Sequencer | Area::Mixer => match self.cursor() {
                     Some(step) => {
                         let focus = Focus::of(&self.session)?;
@@ -139,7 +142,7 @@ impl App {
             },
             K::Master => Action::MixKey(strip::Key::Master),
             // Their views are not built yet.
-            K::Show(keys::View::Roll | keys::View::Automation) | K::Save | K::Export => {
+            K::Show(keys::View::Automation) | K::Save | K::Export => {
                 return None;
             }
         })
@@ -369,6 +372,10 @@ impl App {
             Action::Tap(key) => self.views.seq.keys && self.strike(None, key, now_ms),
             Action::Strike { finger, key, at } => {
                 self.strike(Some((finger, [at.x, at.y])), key, now_ms)
+            }
+            Action::Key { finger, notes } => {
+                let finger = finger.map(|(hold, at)| (hold, [at.x, at.y]));
+                self.strike_roll(finger, &notes, now_ms)
             }
             Action::Audition => self.audition(now_ms),
             Action::TrackPadMode => {

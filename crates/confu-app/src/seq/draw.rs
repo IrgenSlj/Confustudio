@@ -20,12 +20,13 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
     let pages = session.selection().pages(session.project());
+    let locks = focus.as_ref().map(|f| Lock::of(session.project(), f.track));
     let playing_bar = playing.map(|step| pages.page(step));
     bar::show(
         ui,
         &grid,
         session,
-        (lit, state.held, playing_bar),
+        (lit, state.held.zip(locks), playing_bar),
         tokens,
         asks,
     );

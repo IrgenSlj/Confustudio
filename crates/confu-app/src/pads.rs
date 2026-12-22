@@ -29,7 +29,7 @@ const BAR: f32 = 56.0;
 /// A press resting this long holds its pad.
 pub const HOLD_MS: f64 = 360.0;
 /// Two taps closer than this are a double tap.
-const DOUBLE_MS: f64 = 300.0;
+pub(crate) const DOUBLE_MS: f64 = 300.0;
 
 /// A painted step's velocity from the slide's speed, in points a
 /// millisecond: `BASE + SPEED · speed`, within `LEAST..=1`, to the

@@ -683,6 +683,13 @@ strings! {
     Restart: "Stop, or play from the start";
     Arm: "Arm recording";
     Metronome: "Metronome", "How the click sounds, and the count-in. [More](#settings)";
+    // The piano roll.
+    RollNotes: "Notes";
+    RollNeedsNotes: "Pick a melodic track";
+    NoteOnStep: "{}, step {step}";
+    PianoKey: "Piano {}";
+    RollUp: "Rows up an octave", "Shows the notes an octave higher.";
+    RollDown: "Rows down an octave", "Shows the notes an octave lower.";
     ShowMixer: "Mixer";
     ShowRoll: "Piano roll";
     ShowAutomation: "Automation";

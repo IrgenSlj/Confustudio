@@ -354,13 +354,16 @@ one setting.
 ### The piano roll
 
 The piano roll (key E) shows a melodic track's steps as notes on a
-keyboard grid. Tap a cell to put the step's note there, drag a note to
-move it, and drag its end to change its length. The bars underneath set
+keyboard grid. Tap an empty place to put the step's note there, or drag
+from it to draw how long it plays. Drag a note to move it, drag its end to
+change its length, and tap it twice to remove it. The stems underneath set
 how hard each note plays.
 
 <!-- more -->
 
-The roll shows two octaves at a time; the octave keys move it. Pick a key
+The roll shows two octaves at a time; the octave keys and the wheel move
+it. The piano underneath plays the same two octaves, a finger a note. A
+tapped note shows its values in the boxes above. Pick a key
 and a scale (major, minor, dorian, phrygian, the two pentatonics or blues)
 to light the notes that fit. It is only a guide: every other note still
 plays. Tap the keyboard on the left to hear a note before you place it.

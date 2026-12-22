@@ -198,19 +198,27 @@ fn moved(length: u32, by: i32) -> u32 {
 }
 
 /// What the bar draws with: its tokens and the track's LED.
-struct Look<'a> {
-    tokens: &'a Tokens,
-    led: Rgba,
+pub(crate) struct Look<'a> {
+    pub(crate) tokens: &'a Tokens,
+    pub(crate) led: Rgba,
 }
 
+/// What the bar shows: the focused track with its LED, the step whose
+/// locks the boxes read and which, and the bar that plays.
+type Shown<'a> = (
+    Option<(&'a Focus<'a>, Rgba)>,
+    Option<(usize, &'a [Lock])>,
+    Option<usize>,
+);
+
 /// Draws the bar, its keys for `focus` if a track is focused, and asks for
-/// what they do; the lock boxes for `held` while steps are picked; the
+/// what they do; the boxes for `held`'s locks while steps are picked; the
 /// dot of the bar `playing` brighter.
 pub fn show(
     ui: &Ui,
     grid: &Grid,
     session: &Session,
-    (focus, held, playing): (Option<(&Focus<'_>, Rgba)>, Option<usize>, Option<usize>),
+    (focus, held, playing): Shown<'_>,
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
@@ -227,7 +235,7 @@ pub fn show(
     let picks = session.selection().picks();
     let caption = match (held, picks.iter().count()) {
         (None, _) | (_, 0) => Text::Length.name().to_owned(),
-        (Some(step), 1) => Text::StepPicked.with(step + 1),
+        (Some((step, _)), 1) => Text::StepPicked.with(step + 1),
         (Some(_), n) => Text::StepsPicked.with(n),
     };
     let caption = caption.to_uppercase();
@@ -248,7 +256,7 @@ pub fn show(
     painter.galley(at, galley, ink);
 
     match held.filter(|_| !picks.is_empty()) {
-        Some(held) => boxes(ui, &layout, session, (focus, held), &look, asks),
+        Some((held, locks)) => boxes(ui, &layout, session, (focus, held, locks), &look, asks),
         None => length(ui, &layout, focus, &look, asks),
     }
     dots(ui, &layout, session, (focus, playing), &look, asks);
@@ -318,17 +326,16 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
     );
 }
 
-/// The lock boxes over the length's place, one for each lock the track's
-/// steps take, showing `held`'s.
+/// The boxes over the length's place, one for each of `locks`, showing
+/// `held`'s.
 fn boxes(
     ui: &Ui,
     layout: &Layout,
     session: &Session,
-    (focus, held): (&Focus<'_>, usize),
+    (focus, held, locks): (&Focus<'_>, usize, &[Lock]),
     look: &Look<'_>,
     asks: &mut Asks,
 ) {
-    let locks = Lock::of(session.project(), focus.track);
     let (left, right) = (layout.less.left(), layout.more.right());
     let n = locks.len() as f32;
     let width = (right - left - GAP * (n - 1.0)) / n;
@@ -528,7 +535,7 @@ pub(crate) fn centred(painter: &Painter, rect: Rect, job: LayoutJob, ink: Color3
 
 /// A dark key on the bar named `text`, showing `face`: lit by the LED
 /// while pressed, faded while it does nothing.
-fn key(
+pub(crate) fn key(
     ui: &Ui,
     (rect, id): (Rect, Id),
     (text, face): (Text, &str),
@@ -724,7 +731,7 @@ fn screen_corners(edge: u8, step: u8) -> CornerRadius {
 
 /// `text` in the display face, glowing in the LED, centred in `rect`:
 /// smaller than its size if it would not fit across.
-fn figures(painter: &Painter, rect: Rect, text: &str, look: &Look<'_>) {
+pub(crate) fn figures(painter: &Painter, rect: Rect, text: &str, look: &Look<'_>) {
     let display = &look.tokens.styles.display_28;
     let family = FontFamily::Name(view::DISPLAY.into());
     let ink = colour(look.tokens.colours.screen_ink);

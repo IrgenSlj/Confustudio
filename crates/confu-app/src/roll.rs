@@ -1,0 +1,650 @@
+//! The piano roll: the focused melodic track's bar with a row a note, a
+//! lane with each step's velocity, and two octaves of piano keys, under the
+//! same bar of keys as the sequencer.
+//!
+//! A touch on an empty place writes a note there and a drag from it draws
+//! its length; a touch on a note picks it, so the bar's boxes show its
+//! values, and a drag moves it. A drag on its end sets its own length. A
+//! second tap at once takes the note away, a later one lets the pick go. A
+//! step plays one note with its chord, so a note written on a lit step moves
+//! what is there. Every finger is its own, and the edits of fingers down
+//! together are one undo step.
+
+use confu_session::{Select, Session};
+use confu_song::{BlockId, Command, Step, Steps, Track, TrackKind};
+use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
+
+use crate::app::Action;
+use crate::chassis::SPACE;
+use crate::locks::Lock;
+use crate::mode::{Cx, Finger, Mode};
+use crate::pads::{DOUBLE_MS, Grid};
+use crate::play::{self, Modes};
+use crate::seq::Focus;
+use crate::view::Asks;
+
+mod draw;
+
+/// The rows on show, two octaves, and the last octave they can start on:
+/// the one that shows MIDI's last note.
+pub const ROWS: i32 = 24;
+const LAST: i32 = 9;
+/// The heights of the bar's ruler, the velocity lane and the piano; the
+/// widths of the notes' names and the octave keys.
+const RULER: f32 = 18.0;
+const LANE: f32 = 48.0;
+const PIANO: f32 = 112.0;
+const NAMES: f32 = 44.0;
+const OCTAVE: f32 = 56.0;
+/// A drawn length falls on quarters of a step, up to the longest.
+const SNAP: f64 = 0.25;
+const LONGEST: f64 = confu_song::NOTE_LENGTH.1;
+/// A note's last points, or a third of a short one, take its length.
+const END: f32 = 12.0;
+/// The softest the lane sets a step.
+const SOFTEST: f64 = 0.05;
+/// What the bar's boxes show of a picked note.
+const BOXES: &[Lock] = &[Lock::Note, Lock::Velocity, Lock::Length, Lock::Chord];
+
+/// Where the roll's parts lie in the middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    /// The ruler over the notes, the notes' names, and the notes' rows.
+    ruler: Rect,
+    names: Rect,
+    rows: Rect,
+    /// The velocity lane under the rows, and its name's place.
+    lane: Rect,
+    lane_name: Rect,
+    /// The piano, and the octave keys beside it.
+    piano: Rect,
+    octave: Rect,
+}
+
+impl Layout {
+    fn of(middle: Rect) -> Self {
+        let bar = Grid::of(middle).bar;
+        let room = Rect::from_min_max(pos2(bar.left(), bar.bottom() + SPACE), bar.max)
+            .with_max_y(middle.bottom() - SPACE);
+        let piano = room.with_min_y(room.bottom() - PIANO);
+        let lane = room
+            .with_max_y(piano.top() - SPACE)
+            .with_min_y(piano.top() - SPACE - LANE);
+        let glass = room.with_max_y(lane.top() - SPACE);
+        let left = room.left() + NAMES + SPACE;
+        let body = glass.with_min_y(glass.top() + RULER);
+        Self {
+            ruler: glass.with_max_y(body.top()).with_min_x(left),
+            names: body.with_max_x(left - SPACE),
+            rows: body.with_min_x(left),
+            lane: lane.with_min_x(left),
+            lane_name: lane.with_max_x(left - SPACE),
+            piano: piano.with_max_x(piano.right() - OCTAVE - SPACE),
+            octave: piano.with_min_x(piano.right() - OCTAVE),
+        }
+    }
+}
+
+/// The part of the song on show, and where it lies: what a touch means.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Place {
+    layout: Layout,
+    /// The first step on show and how many.
+    first: usize,
+    steps: usize,
+    /// The lowest row's note, in semitones from the track's root.
+    low: i32,
+}
+
+impl Place {
+    fn column(&self) -> f32 {
+        self.layout.rows.width() / self.steps as f32
+    }
+
+    fn row(&self) -> f32 {
+        self.layout.rows.height() / ROWS as f32
+    }
+
+    /// Where `step` starts, in points; it may lie outside the rows.
+    fn x(&self, step: f64) -> f32 {
+        self.layout.rows.left() + (step - self.first as f64) as f32 * self.column()
+    }
+
+    /// The step at `x`, in steps from the sequence's start.
+    fn at(&self, x: f32) -> f64 {
+        self.first as f64 + f64::from((x - self.layout.rows.left()) / self.column())
+    }
+
+    /// The step on show at `x`, the nearest if it is past an edge.
+    fn step(&self, x: f32) -> usize {
+        let last = self.first + self.steps - 1;
+        (self.at(x).max(0.0) as usize).clamp(self.first, last)
+    }
+
+    /// The note of the row at `y`, the nearest if it is past an edge.
+    fn note(&self, y: f32) -> i32 {
+        let down = ((y - self.layout.rows.top()) / self.row()).floor() as i32;
+        self.low + ROWS - 1 - down.clamp(0, ROWS - 1)
+    }
+
+    /// The top of `note`'s row; it may lie outside the rows.
+    fn y(&self, note: i32) -> f32 {
+        self.layout.rows.top() + (self.low + ROWS - 1 - note) as f32 * self.row()
+    }
+
+    /// Where `note` lies on `step`, playing `length` steps: cut to the bar
+    /// on show, none outside it.
+    fn bar(&self, step: usize, value: &Step, note: i32, length: f64) -> Option<Rect> {
+        let from = step as f64 + value.micro;
+        let rows = self.layout.rows;
+        let top = self.y(note);
+        let rect = Rect::from_min_max(
+            pos2(self.x(from), top),
+            pos2(self.x(from + length), top + self.row()),
+        );
+        let seen = (0..ROWS).contains(&(note - self.low))
+            && rect.right() > rows.left() + 0.5
+            && rect.left() < rows.right() - 0.5;
+        seen.then(|| {
+            Rect::from_x_y_ranges(
+                rect.left().max(rows.left())..=rect.right().min(rows.right()),
+                rect.y_range(),
+            )
+        })
+    }
+}
+
+/// How long `step` plays on `track`, in steps.
+fn length(track: &Track, step: &Step) -> f64 {
+    step.length.unwrap_or(match track.kind {
+        TrackKind::Melodic { gate, .. } => gate,
+        TrackKind::Drum { .. } => 1.0,
+    })
+}
+
+/// The notes `step` plays, its own first, in semitones from the root.
+fn notes(step: &Step) -> impl Iterator<Item = i32> + '_ {
+    let own = step.note.unwrap_or(0);
+    core::iter::once(own).chain(step.chord.iter().map(move |by| own + by))
+}
+
+/// What a finger does to the notes.
+#[derive(Clone, Debug, PartialEq)]
+enum Grab {
+    /// Moves the step `from` to `to`, `by` semitones up.
+    Move { from: usize, to: usize, by: i32 },
+    /// Sets the length of `step`.
+    End { step: usize, length: Option<f64> },
+    /// Writes a note on `step`.
+    Write {
+        step: usize,
+        note: i32,
+        length: Option<f64>,
+    },
+    /// Sets how hard steps play.
+    Velocity { set: Vec<(usize, f64)> },
+}
+
+/// A finger on the notes or the lane.
+#[derive(Clone, Debug)]
+struct Drag {
+    /// The finger; none once it lifted while others stay.
+    hold: Option<u64>,
+    /// Where it landed, and whether it has gone further than a tap.
+    from: Pos2,
+    slid: bool,
+    /// It landed on a note that was picked already, or right after a tap
+    /// on it.
+    again: bool,
+    twice: bool,
+    grab: Grab,
+}
+
+/// The steps `base` becomes under `drags`, in the order they landed. A
+/// step moved onto another replaces it only while it is there.
+fn edited(base: &Steps, drags: &[Drag], track: &Track, modes: &Modes) -> Steps {
+    let mut steps = base.clone();
+    for drag in drags {
+        match drag.grab {
+            Grab::Move { from, to, by } => {
+                if let Some(mut step) = steps[from].take() {
+                    step.note = Some(step.note.unwrap_or(0) + by);
+                    steps[to] = Some(step);
+                }
+            }
+            Grab::End { step, length } => {
+                if let (Some(step), Some(length)) = (&mut steps[step], length) {
+                    step.length = Some(length);
+                }
+            }
+            Grab::Write { step, note, length } => {
+                let at = &mut steps[step];
+                let mut value =
+                    (at.take()).unwrap_or_else(|| modes.stamp(track.default_step(), None));
+                value.note = Some(note);
+                value.length = length.or(value.length);
+                *at = Some(value);
+            }
+            Grab::Velocity { ref set } => {
+                for &(step, velocity) in set {
+                    if let Some(step) = &mut steps[step] {
+                        step.velocity = velocity;
+                    }
+                }
+            }
+        }
+    }
+    steps
+}
+
+/// The roll's own state: kept while another view shows, never saved.
+#[derive(Default)]
+pub struct State {
+    /// The octave the rows start on, from MIDI's lowest.
+    octave: i32,
+    /// The track and the note last brought into the rows.
+    seen: Option<(BlockId, Option<i32>)>,
+    /// What the last frame drew.
+    place: Option<Place>,
+    /// The fingers on the notes and the lane, and the steps they started
+    /// from.
+    drags: Vec<Drag>,
+    base: Steps,
+    /// The note last tapped, and when.
+    tapped: Option<(usize, f64)>,
+}
+
+/// The parts that take fingers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Part {
+    Rows,
+    Names,
+    Lane,
+    Piano,
+}
+
+const PARTS: [Part; 4] = [Part::Rows, Part::Names, Part::Lane, Part::Piano];
+
+impl Part {
+    fn id(self) -> Id {
+        Id::unique(("roll", self))
+    }
+}
+
+impl Mode for State {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        self.follow(cx.session, Layout::of(rect));
+        draw::show(ui, rect, cx, self, asks);
+    }
+
+    fn owns(&self, owner: u64) -> bool {
+        PARTS.iter().any(|p| p.id().value() == owner)
+    }
+
+    fn has(&self, hold: u64) -> bool {
+        self.drags.iter().any(|d| d.hold == Some(hold))
+    }
+
+    fn idle(&self) -> bool {
+        self.drags.is_empty()
+    }
+
+    fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
+        let Some((focus, place)) = Focus::of(cx.session).zip(self.place) else {
+            return;
+        };
+        match finger {
+            Finger::Down { hold, owner, at } => {
+                let part = PARTS.into_iter().find(|p| p.id().value() == owner);
+                match part {
+                    Some(Part::Rows) => self.land(cx, (&focus, place), (hold, at), now_ms, out),
+                    Some(Part::Lane) => {
+                        let grab = Grab::Velocity { set: Vec::new() };
+                        self.grab(&focus, hold, at, grab);
+                        self.velocity(place, hold, at);
+                        if let Some(&(step, _)) = self.drags.last().and_then(|d| match &d.grab {
+                            Grab::Velocity { set } => set.first(),
+                            _ => None,
+                        }) {
+                            pick(cx.session, step, out);
+                        }
+                        self.write(cx, &focus, out);
+                    }
+                    Some(Part::Names) => strike(cx, hold, at, place.note(at.y), out),
+                    Some(Part::Piano) => {
+                        if let Some(key) = draw::struck(place.layout.piano, at) {
+                            strike(cx, hold, at, place.low + key, out);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            Finger::Move { hold, at } => self.moved(cx, (&focus, place), (hold, at), out),
+            Finger::Up { hold } => self.lift(cx.session, &focus, hold, now_ms, out),
+            // Calling one off calls off what the others did with it.
+            Finger::Cancel { hold } => {
+                if self.has(hold) {
+                    self.drags.clear();
+                    self.tapped = None;
+                    out.push(Action::StrokeCancel(stroke()));
+                }
+            }
+        }
+    }
+}
+
+impl State {
+    /// Lays the bar on show at `layout`, and brings a note newly picked,
+    /// or a track's first, into the rows.
+    fn follow(&mut self, session: &Session, layout: Layout) {
+        self.place = None;
+        let Some(focus) = Focus::of(session) else {
+            return;
+        };
+        let Some(root) = play::midi(focus.track, 0) else {
+            return;
+        };
+        let picks = session.selection().picks();
+        let shown = focus.pages.steps(session.selection().bar());
+        let lit = |step: usize| focus.step(step).map(|s| s.note.unwrap_or(0));
+        let picked = picks.iter().find_map(lit);
+        let seen = (focus.track.seq, picked);
+        if self.idle() && self.seen != Some(seen) {
+            let new = self.seen.is_none_or(|s| s.0 != seen.0);
+            let first = || (0..focus.length()).find_map(lit).unwrap_or(0);
+            if let Some(note) = picked.or_else(|| new.then(first)) {
+                self.reveal(root + note, new);
+            }
+            self.seen = Some(seen);
+        }
+        self.place = Some(Place {
+            layout,
+            first: shown.start,
+            steps: shown.len().max(1),
+            low: self.octave * 12 - root,
+        });
+    }
+
+    /// Turns the rows to show the MIDI note `midi`: no further than it
+    /// takes, unless the rows are `new`.
+    fn reveal(&mut self, midi: i32, new: bool) {
+        let on = midi.div_euclid(12);
+        if new || on < self.octave {
+            self.octave = on;
+        } else if on > self.octave + 1 {
+            self.octave = on - 1;
+        }
+        self.octave = self.octave.clamp(0, LAST);
+    }
+
+    /// The drags' start: the first finger's steps are what all of them
+    /// edit.
+    fn grab(&mut self, focus: &Focus, hold: u64, at: Pos2, grab: Grab) {
+        if self.drags.is_empty() {
+            self.base = focus.steps();
+        }
+        self.drags.push(Drag {
+            hold: Some(hold),
+            from: at,
+            slid: false,
+            again: false,
+            twice: false,
+            grab,
+        });
+    }
+
+    /// A finger landed on the rows: on a note's end, a note, or none.
+    fn land(
+        &mut self,
+        cx: &Cx,
+        (focus, place): (&Focus, Place),
+        (hold, at): (u64, Pos2),
+        now_ms: f64,
+        out: &mut Vec<Action>,
+    ) {
+        let Some((step, end)) = hit(focus, &place, at, cx.slop) else {
+            let step = place.step(at.x);
+            let note = place.note(at.y);
+            let within = play::reach(focus.track).is_some_and(|r| r.contains(&note));
+            if step >= focus.length() || !within {
+                return;
+            }
+            let length = None;
+            self.grab(focus, hold, at, Grab::Write { step, note, length });
+            self.tapped = None;
+            self.write(cx, focus, out);
+            pick(cx.session, step, out);
+            hear(
+                focus,
+                &edited(&self.base, &self.drags, focus.track, cx.modes),
+                step,
+                out,
+            );
+            return;
+        };
+        let grab = if end {
+            Grab::End { step, length: None }
+        } else {
+            Grab::Move {
+                from: step,
+                to: step,
+                by: 0,
+            }
+        };
+        self.grab(focus, hold, at, grab);
+        if let Some(drag) = self.drags.last_mut() {
+            drag.again = cx.session.selection().picks().contains(step);
+            drag.twice =
+                (self.tapped).is_some_and(|(on, when)| on == step && now_ms - when <= DOUBLE_MS);
+        }
+        self.tapped = None;
+        pick(cx.session, step, out);
+        hear(focus, &self.base, step, out);
+    }
+
+    /// A finger moved to `at`: past a tap's shake it takes hold.
+    fn moved(
+        &mut self,
+        cx: &Cx,
+        (focus, place): (&Focus, Place),
+        (hold, at): (u64, Pos2),
+        out: &mut Vec<Action>,
+    ) {
+        let last = focus.length().saturating_sub(1);
+        let reach = play::reach(focus.track).unwrap_or(0..=0);
+        let base = &self.base;
+        let Some(drag) = self.drags.iter_mut().find(|d| d.hold == Some(hold)) else {
+            return;
+        };
+        drag.slid |= (at - drag.from).length() >= cx.slop;
+        if !drag.slid {
+            return;
+        }
+        let before = drag.grab.clone();
+        let by = at - drag.from;
+        let up = (-by.y / place.row()).round() as i32;
+        let drawn = |step: usize| {
+            let long = (place.at(at.x) - step as f64) / SNAP;
+            (long.round() * SNAP).clamp(SNAP, LONGEST)
+        };
+        let mut heard = None;
+        match &mut drag.grab {
+            Grab::Move { from, to, by: rise } => {
+                let own = (base[*from].as_ref()).map_or(0, |s| s.note.unwrap_or(0));
+                let across = (by.x / place.column()).round() as isize;
+                *to = from.saturating_add_signed(across).min(last);
+                let risen = (own + up).clamp(*reach.start(), *reach.end()) - own;
+                heard = (risen != *rise).then_some(*to);
+                *rise = risen;
+            }
+            Grab::End { step, length } => *length = Some(drawn(*step)),
+            Grab::Write { step, note, length } => {
+                let to = place.note(at.y).clamp(*reach.start(), *reach.end());
+                heard = (to != *note).then_some(*step);
+                *note = to;
+                // Down or up alone, it keeps the track's length.
+                if length.is_some() || by.x.abs() >= cx.slop {
+                    *length = Some(drawn(*step));
+                }
+            }
+            Grab::Velocity { .. } => {}
+        }
+        let changed = drag.grab != before;
+        let lane = matches!(drag.grab, Grab::Velocity { .. });
+        if lane {
+            self.velocity(place, hold, at);
+        }
+        if changed || lane {
+            self.write(cx, focus, out);
+        }
+        if let Some(step) = heard {
+            let steps = edited(&self.base, &self.drags, focus.track, cx.modes);
+            hear(focus, &steps, step, out);
+        }
+    }
+
+    /// The finger `hold` on the lane sets the lit step under it.
+    fn velocity(&mut self, place: Place, hold: u64, at: Pos2) {
+        let step = place.step(at.x);
+        if self.base.get(step).is_none_or(Option::is_none) {
+            return;
+        }
+        let Some(drag) = self.drags.iter_mut().find(|d| d.hold == Some(hold)) else {
+            return;
+        };
+        let Grab::Velocity { set } = &mut drag.grab else {
+            return;
+        };
+        let lane = draw::stems(place.layout.lane);
+        let share = f64::from((lane.bottom() - at.y) / lane.height());
+        let velocity = (share.clamp(SOFTEST, 1.0) * 100.0).round() / 100.0;
+        match set.iter_mut().find(|s| s.0 == step) {
+            Some(at) => at.1 = velocity,
+            None => set.push((step, velocity)),
+        }
+    }
+
+    /// The finger lifted: a tap takes a note away or lets its pick go, and
+    /// the last to lift ends the stroke.
+    fn lift(
+        &mut self,
+        session: &Session,
+        focus: &Focus,
+        hold: u64,
+        now_ms: f64,
+        out: &mut Vec<Action>,
+    ) {
+        let Some(at) = self.drags.iter().position(|d| d.hold == Some(hold)) else {
+            return;
+        };
+        let drag = &mut self.drags[at];
+        drag.hold = None;
+        let (tap, again, twice) = (!drag.slid, drag.again, drag.twice);
+        let on = match drag.grab {
+            Grab::Move { from: step, .. } | Grab::End { step, .. } => Some(step),
+            _ => None,
+        };
+        if let Grab::Move { from, to, .. } = drag.grab
+            && from != to
+        {
+            pick(session, to, out);
+        }
+        if self.drags.iter().all(|d| d.hold.is_none()) {
+            self.drags.clear();
+            out.push(Action::StrokeEnd(stroke()));
+        }
+        let Some(step) = on.filter(|_| tap) else {
+            return;
+        };
+        if twice {
+            out.push(Action::Select(Select::Unpick));
+            out.push(Action::Edit(Command::SetStep {
+                track: focus.track.seq,
+                pattern: focus.pattern,
+                step,
+                value: None,
+            }));
+        } else {
+            self.tapped = Some((step, now_ms));
+            if again {
+                out.push(Action::Select(Select::Unpick));
+            }
+        }
+    }
+
+    /// Sets the sequence to what the drags make of it, in one stroke.
+    fn write(&self, cx: &Cx, focus: &Focus, out: &mut Vec<Action>) {
+        out.push(Action::Stroke {
+            key: stroke(),
+            command: Command::SetSteps {
+                track: focus.track.seq,
+                pattern: focus.pattern,
+                steps: edited(&self.base, &self.drags, focus.track, cx.modes),
+            },
+        });
+    }
+}
+
+/// The step whose note lies under `at`, and whether on its end: the last
+/// drawn first, and within `slop` of it, but never past the next step's
+/// column.
+fn hit(focus: &Focus, place: &Place, at: Pos2, slop: f32) -> Option<(usize, bool)> {
+    let steps = focus.steps();
+    let mut near: Option<(f32, usize, bool)> = None;
+    for (step, value) in lit(focus, &steps) {
+        for note in notes(value) {
+            let Some(rect) = place.bar(step, value, note, length(focus.track, value)) else {
+                continue;
+            };
+            let end = END.min(rect.width() / 3.0);
+            let reach = rect.expand2(vec2(slop.min(place.column() / 4.0), slop / 2.0));
+            let off = rect.distance_to_pos(at);
+            if reach.contains(at) && near.is_none_or(|n| off <= n.0) {
+                near = Some((off, step, at.x > rect.right() - end));
+            }
+        }
+    }
+    near.map(|(_, step, end)| (step, end))
+}
+
+/// The steps that play, within the track's length.
+fn lit<'a>(focus: &Focus, steps: &'a Steps) -> impl Iterator<Item = (usize, &'a Step)> {
+    let steps = steps.iter().enumerate().take(focus.length());
+    steps.filter_map(|(i, s)| Some((i, s.as_ref()?)))
+}
+
+/// Picks `step` alone.
+fn pick(session: &Session, step: usize, out: &mut Vec<Action>) {
+    if !session.selection().picks().iter().eq([step]) {
+        out.push(Action::Select(Select::Unpick));
+        out.push(Action::Select(Select::Pick(step, true)));
+    }
+}
+
+/// Plays what `step` plays in `steps`, for a tap's length.
+fn hear(focus: &Focus, steps: &Steps, step: usize, out: &mut Vec<Action>) {
+    if let Some(value) = &steps[step] {
+        let reach = play::reach(focus.track);
+        let within = |n: &i32| reach.as_ref().is_some_and(|r| r.contains(n));
+        out.push(Action::Key {
+            finger: None,
+            notes: notes(value).filter(within).collect(),
+        });
+    }
+}
+
+/// Plays the key of `note` while `hold` is on it, with its chord if the
+/// Chords key is on.
+fn strike(cx: &Cx, hold: u64, at: Pos2, note: i32, out: &mut Vec<Action>) {
+    if let Some(focus) = Focus::of(cx.session) {
+        out.push(Action::Key {
+            finger: Some((hold, at)),
+            notes: cx.modes.notes(focus.track, note),
+        });
+    }
+}
+
+/// The fingers' one stroke.
+fn stroke() -> u64 {
+    Id::unique("roll stroke").value()
+}

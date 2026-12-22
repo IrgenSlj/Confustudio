@@ -1,7 +1,7 @@
 //! The side tabs out past the device's right edge, design round 3: the
 //! Project tab beside the screen, then Sequencer, Mixer, Roll and
-//! Automation beside the strip and the pads, Roll and Automation greyed
-//! until their views come, then the FX key, F over X on red, which opens
+//! Automation beside the strip and the pads, Automation greyed until its
+//! view comes, then the FX key, F over X on red, which opens
 //! the effects rack. Each tab is hatched in fine relief lines; the one
 //! whose view shows is dark with an accent line down its inner edge.
 
@@ -27,7 +27,7 @@ const TABS: [(Option<Area>, Text); SIDE - 1] = [
     (Some(Area::Project), Text::ShowProject),
     (Some(Area::Sequencer), Text::ShowSequencer),
     (Some(Area::Mixer), Text::ShowMixer),
-    (None, Text::ShowRoll),
+    (Some(Area::Roll), Text::ShowRoll),
     (None, Text::ShowAutomation),
 ];
 /// Square where a tab meets the device, the large fillet at its bottom

@@ -518,7 +518,9 @@ impl App {
         // The pads follow the playhead from bar to bar, but never turn
         // under a finger.
         match playing {
-            Some(step) if !self.views.seq.pinned && self.views.seq.idle() => {
+            Some(step)
+                if !self.views.seq.pinned && self.views.seq.idle() && self.views.roll.idle() =>
+            {
                 self.session.select(Select::Bar(pages.page(step)));
             }
             None => self.views.seq.pinned = false,
