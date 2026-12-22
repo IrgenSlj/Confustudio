@@ -25,7 +25,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.seq", 0.25),       // 0.00
     ("confu.synth", 5.0),      // 1.02, eight voices
     ("confu.drums", 3.0),      // 0.55
-    ("confu.mixer", 3.5),      // 1.23, every EQ band on, bus outputs (v7)
+    ("confu.mixer", 6.5),      // 1.30, every EQ band on, channel meters (CI: up to 5.13)
     ("confu.master", 0.5),     // 0.03, the bus alone (2026-12-02)
     ("confu.limiter", 4.0),    // 0.24, true-peak lookahead (2026-12-10)
     ("confu.delay", 0.5),      // 0.02
@@ -47,7 +47,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
     ("confu.acid", 3.0),       // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
     ("confu.midi_out", 0.25),  // encodes events only
-    ("confu.clubmixer", 1.5),  // all four stereo inputs and both output buses
+    ("confu.clubmixer", 3.5),  // 1.13, four stereo inputs, both buses (CI: up to 2.32)
     ("confu.deck", 8.0),       // overlapping reads at twice speed
 ];
 
