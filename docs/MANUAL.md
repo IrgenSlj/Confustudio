@@ -174,10 +174,10 @@ pedals. Its key in the bottom row selects it. Double tap the key to mute
 the track, and hold and drag it to move it. Slide the row to see more
 tracks.
 
-Tap the **Select / Play** tab on the lower-left edge to play the track
+Tap the **SELECT / PLAY** key on the lower-left edge to play the track
 pads. Each pad sounds its track's root note or drum voice. A melodic
 pad holds its note until you lift your finger. Playing leaves the editing
-selection in place. Tap the tab again for selection, mute and reorder.
+selection in place. Tap the key again for selection, mute and reorder.
 
 <!-- more -->
 

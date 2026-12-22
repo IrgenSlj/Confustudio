@@ -272,6 +272,12 @@ pub fn show(
                     wordmark(ui, tokens, &mut asks.actions);
                 });
                 speaker(ui, &chassis, tokens, bench, &mut voice, &mut asks.actions);
+                // A whole setup shows both already.
+                if let Some(to) = bench.set.next_of_kind().filter(|_| bench.setup.is_none()) {
+                    let name = bench.set.name_at(to);
+                    let actions = &mut asks.actions;
+                    crate::side::switch(ui, &chassis, (to, &name), tokens, actions);
+                }
                 if bench.product != Product::Gb1 {
                     gear(ui, chassis.device, tokens, &mut asks.actions);
                     return;

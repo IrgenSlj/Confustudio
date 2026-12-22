@@ -69,8 +69,7 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   stays put between products.
 - The bar's tabs act on the press. A deck's **×** asks first; the second
   tap of a double tap never confirms, a keyboard or assistive press does.
-  Over a device narrower than the row, the row scrolls under a sideways
-  drag and its tabs act on the release, so a drag never picks one.
+  Only the grip at its left end moves the bar, so a drag never picks a tab.
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.
 - A double tap on bare space, the bench or the face's skin but never a

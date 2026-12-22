@@ -3,7 +3,9 @@
 //! Automation beside the strip and the pads, Automation greyed until its
 //! view comes, then the FX key, F over X on red, which opens
 //! the effects rack. Each tab is hatched in fine relief lines; the one
-//! whose view shows is dark with an accent line down its inner edge.
+//! whose view shows is dark with an accent line down its inner edge. Past
+//! the left edge two square keys are sunk in: the next deck of the same
+//! kind beside the screen, and select or play beside the track keys.
 
 use core::f32::consts::FRAC_PI_2;
 
@@ -19,6 +21,7 @@ use crate::app::Action;
 use crate::chassis::{Chassis, SIDE, SIDE_WIDTH};
 use crate::mode::Area;
 use crate::panel::Panels;
+use crate::product::Change;
 use crate::view::{pressed, tip};
 
 /// The tabs, top to bottom, and the view each brings up: none yet for
@@ -77,7 +80,8 @@ pub fn show(
     r.id
 }
 
-/// The play/select tab to the left of the track pads.
+/// The recessed key left of the track pads: whether a track key selects
+/// its track or plays it too.
 pub fn track_pads(
     ui: &Ui,
     chassis: &Chassis,
@@ -85,14 +89,83 @@ pub fn track_pads(
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
-    let right = chassis.device.left();
-    let rect = Rect::from_min_max(
-        egui::pos2(right - SIDE_WIDTH, chassis.strip.top()),
-        egui::pos2(right, chassis.strip.bottom()),
-    );
-    if tab(ui, rect, Text::PlayTrackPads, (true, play), tokens) {
+    let name = Text::PlayTrackPads;
+    let title = if play { "PLAY" } else { "SELECT" };
+    let at = left_of(chassis, chassis.strip);
+    let r = recessed(ui, ("track pads", at), title, play, tokens);
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, play, name.name()));
+    if pressed(ui, &r) {
         actions.push(Action::TrackPadMode);
     }
+}
+
+/// The recessed key left of the screen, as tall: it brings up the deck in
+/// tab `to`, the next of the same kind, called `name`.
+pub fn switch(
+    ui: &Ui,
+    chassis: &Chassis,
+    (to, name): (u8, &str),
+    tokens: &Tokens,
+    actions: &mut Vec<Action>,
+) {
+    let says = Text::SwitchTo.with(name);
+    let at = left_of(chassis, chassis.screen);
+    let r = recessed(ui, ("switch", at), &says.to_uppercase(), false, tokens);
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &says));
+    if pressed(ui, &r) {
+        actions.push(Action::Set(Change::Show(to)));
+    }
+}
+
+/// The place beside `band` against the device's left edge, as wide as a
+/// side tab.
+fn left_of(chassis: &Chassis, band: Rect) -> Rect {
+    let right = chassis.device.left();
+    Rect::from_x_y_ranges(right - SIDE_WIDTH..=right, band.y_range())
+}
+
+/// The square black key `id` sunk in at the device's left edge, its
+/// `title` down it, with the accent line down its inner edge while `lit`.
+fn recessed(
+    ui: &Ui,
+    (id, rect): (&str, Rect),
+    title: &str,
+    lit: bool,
+    tokens: &Tokens,
+) -> egui::Response {
+    let c = &tokens.colours;
+    // Past its outer edge for a thumb, never over the device.
+    let mut reach = rect;
+    reach.min.x = reach.min.x.min(rect.max.x - tokens.sizes.touch_min);
+    let id = egui::Id::unique(("left key", id));
+    let r = ui.interact(reach, id, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let square = CornerRadius::ZERO;
+        paint::rounded_box(painter, rect, square, c.key_bar, &tokens.shadows.well);
+        if lit {
+            let line = rect.with_min_x(rect.right() - LINE);
+            painter.rect_filled(line, 0, colour(c.accent));
+        }
+        down(
+            painter,
+            rect,
+            title.to_owned(),
+            colour(ink(c.key_bar, tokens)),
+        );
+        ring(ui, &r, (rect, square), tokens);
+    }
+    r
+}
+
+/// `title` down the middle of `rect`: a quarter turn clockwise about its
+/// top left, so it reads downwards.
+fn down(painter: &Painter, rect: Rect, title: String, ink: Color32) {
+    let galley = painter.layout_job(name(title, NAME, ink));
+    // The spacing after the last letter does not count.
+    let size = galley.size() - vec2(TRACKING * NAME, 0.0);
+    let at = rect.center() + vec2(size.y, -size.x) / 2.0;
+    painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
 }
 
 /// A view's tab, its name down the tab; greyed with no view. Says
@@ -113,45 +186,19 @@ fn tab(ui: &Ui, rect: Rect, text: Text, (enabled, lit): (bool, bool), tokens: &T
     let r = tip(r, text);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let left = text == Text::PlayTrackPads;
-        let corners = if left {
-            CornerRadius {
-                nw: CORNERS.ne,
-                sw: CORNERS.se,
-                ne: 0,
-                se: 0,
-            }
-        } else {
-            CORNERS
-        };
         let face = match text {
             _ if lit => c.key_bar,
             Text::ShowProject => c.project_tab,
             _ => c.tab,
         };
-        paint_face(painter, (rect, corners), face, tokens);
+        paint_face(painter, (rect, CORNERS), face, tokens);
         if lit {
-            let x = if left {
-                rect.right() - LINE
-            } else {
-                rect.left()
-            };
-            let line = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(LINE, rect.height()));
+            let line = rect.with_max_x(rect.left() + LINE);
             painter.rect_filled(line, 0, colour(c.accent));
         }
         let ink = colour(ink(face, tokens)).gamma_multiply(if enabled { 1.0 } else { GREYED });
-        let title = match text {
-            Text::PlayTrackPads if lit => "PLAY".into(),
-            Text::PlayTrackPads => "SELECT".into(),
-            _ => text.name().to_uppercase(),
-        };
-        let galley = painter.layout_job(name(title, NAME, ink));
-        // A quarter turn clockwise about its top left: it reads downwards.
-        // The spacing after the last letter does not count.
-        let size = galley.size() - vec2(TRACKING * NAME, 0.0);
-        let at = rect.center() + vec2(size.y, -size.x) / 2.0;
-        painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
-        ring(ui, &r, (rect, corners), tokens);
+        down(painter, rect, text.name().to_uppercase(), ink);
+        ring(ui, &r, (rect, CORNERS), tokens);
     }
     pressed(ui, &r)
 }

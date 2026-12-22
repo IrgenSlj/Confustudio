@@ -6,7 +6,10 @@
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
-use egui::{EventFilter, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+use egui::{
+    Color32, EventFilter, Id, Key, Modifiers, Painter, Rect, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo,
+};
 
 use crate::pedal::ring;
 use crate::pull::{self, State};
@@ -39,6 +42,19 @@ pub fn moved(names: &[&str], from: usize, to: usize) -> Vec<String> {
     next
 }
 
+/// A grip's dots in `ink`, as large as `rect` holds: what a finger may
+/// drag looks the same everywhere.
+pub(crate) fn dots(painter: &Painter, rect: Rect, ink: Color32) {
+    let side = rect.width().min(rect.height());
+    let corner = rect.center() - egui::Vec2::splat(side / 2.0);
+    for y in DOTS {
+        for x in COLUMNS {
+            let at = corner + egui::vec2(x, y) * side / 16.0;
+            painter.circle_filled(at, DOT * side / 16.0, ink);
+        }
+    }
+}
+
 /// The grip of the section `index` named `name`, in `rect`, among the
 /// sections drawn in `slots`: where the player moved it, if they did.
 pub fn grip(
@@ -53,17 +69,10 @@ pub fn grip(
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let c = &tokens.colours;
     let painter = ui.painter();
-    let side = rect.width().min(rect.height());
-    let box_ = Rect::from_center_size(rect.center(), egui::vec2(side, side));
     let pull = pull::of(ui, &r);
     let strong = r.hovered() || pull.is_some();
     let ink = colour(c.ink).gamma_multiply(if strong { 1.0 } else { 0.6 });
-    for y in DOTS {
-        for x in COLUMNS {
-            let at = box_.min + egui::vec2(x, y) * side / 16.0;
-            painter.circle_filled(at, DOT * side / 16.0, ink);
-        }
-    }
+    dots(painter, rect, ink);
     ring(ui, &r, tokens);
     let last = slots.len().saturating_sub(1);
     let mut to = None;

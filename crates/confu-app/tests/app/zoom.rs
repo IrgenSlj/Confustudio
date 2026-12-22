@@ -163,12 +163,17 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     );
 }
 
-/// Over a mixer narrower than the bar, the row scrolls under a sideways
-/// drag, and the drag picks no tab.
+/// The tabs are one tape on the background: centred on the console, whole
+/// over a mixer narrower than it, and moved by its grip alone.
 #[test]
-fn the_bar_scrolls_over_a_narrow_mixer() {
+fn the_tape_of_tabs_centres_on_the_console_and_its_grip_moves_it() {
     let mut d = Driver::new();
     d.frame(Vec::new());
+    let grip = Text::DragTabs.name();
+    let middle = d.window.x / 2.0;
+    // The grip and the plus are the tape's ends, and as wide.
+    let centre = |d: &Driver| (d.centre(grip).x + d.centre("Add a deck").x) / 2.0;
+    assert!((centre(&d) - middle).abs() < 1.0);
     // One deck left: the mixer has one channel.
     d.tap("Remove PLAYER");
     d.frame(Vec::new());
@@ -179,20 +184,61 @@ fn the_bar_scrolls_over_a_narrow_mixer() {
     d.frame(Vec::new());
     d.frame(Vec::new());
     assert!(d.on("MIXER"), "the mixer is on the bench");
-    let before = d.centre("MIXER").x;
-    d.drag("MIXER", -120.0);
+    assert!((centre(&d) - middle).abs() < 1.0, "centred on the mixer");
+    let rest = d.centre("MIXER").x;
+    for by in [-60.0, 90.0] {
+        let before = d.centre("MIXER").x;
+        d.drag(grip, by);
+        d.frame(Vec::new());
+        let moved = d.centre("MIXER").x - before;
+        assert!((moved - by).abs() < 1.0, "the tape follows: {moved}");
+    }
+    // It stops at the window's edge, with its grip in reach.
+    d.drag(grip, -4000.0);
     d.frame(Vec::new());
-    assert!(
-        d.centre("MIXER").x < before - 60.0,
-        "the row follows the drag"
-    );
-    assert!(d.on("MIXER"), "a drag picks no tab");
-    // Back to the row's start, where GB-1's tab is in view again.
-    d.drag("MIXER", 400.0);
-    d.frame(Vec::new());
+    assert!(d.centre(grip).x > 0.0);
+    // A tab still picks its console, and the tape is centred on that.
     d.tap("GROOVER");
     d.frame(Vec::new());
-    assert!(d.on("GROOVER"), "a tap still picks one");
+    assert!(d.on("GROOVER"));
+    d.tap("MIXER");
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!((d.centre("MIXER").x - rest).abs() < 1.0, "centred again");
+}
+
+/// With two of a kind, a button beside the screen goes from one to the
+/// other; with one, or on the mixer, there is none.
+#[test]
+fn a_button_beside_the_screen_switches_between_two_of_a_kind() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    let switches = |d: &Driver| {
+        (d.nodes.iter())
+            .filter_map(|(_, n)| d.name(n))
+            .filter(|n| n.starts_with("Switch to "))
+            .collect::<Vec<_>>()
+    };
+    assert!(switches(&d).is_empty(), "one of each");
+    for (kind, first, second) in [
+        ("+ GROOVER", "GROOVER A", "GROOVER B"),
+        ("+ PLAYER", "PLAYER 1", "PLAYER 2"),
+    ] {
+        d.tap("Add a deck");
+        d.frame(Vec::new());
+        d.tap(kind);
+        d.frame(Vec::new());
+        assert!(d.on(second), "the new one shows");
+        for (from, to) in [(second, first), (first, second)] {
+            assert_eq!(switches(&d), [format!("Switch to {to}")], "on {from}");
+            d.tap(&format!("Switch to {to}"));
+            d.frame(Vec::new());
+            assert!(d.on(to));
+        }
+    }
+    d.tap("MIXER");
+    d.frame(Vec::new());
+    assert!(switches(&d).is_empty(), "none on the mixer");
 }
 
 /// A pan moves a board-drawn face without building it again; a zoom
