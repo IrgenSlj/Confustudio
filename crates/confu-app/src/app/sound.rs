@@ -190,8 +190,8 @@ impl App {
 
     /// Where the next bar starts on the engine's transport while it plays.
     fn next_bar(&self, now_ms: f64) -> Option<f64> {
-        let ticks = self.playhead(now_ms)?;
-        Some(((ticks / BAR_TICKS).floor() + 1.0) * BAR_TICKS)
+        let meter = self.session.cue().meter(self.session.project());
+        Some(meter.bar_at(self.playhead(now_ms)?).end())
     }
 
     /// The song's tempo, as the engine plays it.
@@ -210,7 +210,11 @@ impl App {
         let said = match self.session.clip() {
             Some(Clip::Steps(steps)) if steps.len() == 1 => Text::StepCopied.name().to_owned(),
             Some(Clip::Steps(steps)) => Text::StepsCopied.with(steps.len()),
-            _ => Text::BarCopied.with(self.session.selection().bar() + 1),
+            _ => {
+                let selection = self.session.selection();
+                let pages = selection.pages(self.session.project());
+                Text::BarCopied.with(pages.name(selection.bar()))
+            }
         };
         self.speaker.say(&said, now_ms);
         true

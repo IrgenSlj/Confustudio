@@ -2,7 +2,7 @@
 //! the one anchored clock ([`confu_sdk::Transport`]).
 
 use crate::{Engine, patch};
-use confu_sdk::{Event, EventKind};
+use confu_sdk::{Event, EventKind, Meter};
 
 impl Engine {
     /// Starts playback from the current position (and cancels a count-in).
@@ -47,8 +47,12 @@ impl Engine {
     /// `Play` or `Stop` cancels it.
     pub fn count_in(&mut self, beats: u64) {
         if !self.transport.playing {
-            self.metronome
-                .count_in(self.frame, beats, self.transport.tempo);
+            self.metronome.count_in(
+                self.frame,
+                beats,
+                self.transport.tempo,
+                self.meter.bar_at(self.transport.anchor_tick).signature,
+            );
         }
     }
 
@@ -91,6 +95,12 @@ impl Engine {
             t.anchor_frame = last;
         }
         t.tempo = bpm;
+    }
+
+    /// Sets the signatures the song plays through. The bar lines move; the
+    /// playhead and the notes stay.
+    pub fn set_meter(&mut self, meter: Meter) {
+        self.meter = meter;
     }
 
     fn anchor(&mut self, tick: f64) {
@@ -156,10 +166,8 @@ impl Engine {
         }
         let transport = self.transport;
         let start = self.frame.saturating_sub(frames as u64);
-        let bar_ticks = 4.0 * confu_sdk::PPQ;
-        let bar = (transport.tick_at(start) / bar_ticks) as u64 as f64;
-        for line in [bar, bar + 1.0] {
-            let tick = line * bar_ticks;
+        let bar = self.meter.bar_at(transport.tick_at(start));
+        for tick in [bar.start, bar.end()] {
             // Before the anchor, frame_of clamps to it. A seek into the
             // middle of a bar must not produce a cue at the seek position.
             if tick < transport.anchor_tick {

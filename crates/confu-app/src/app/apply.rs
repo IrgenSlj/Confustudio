@@ -348,16 +348,19 @@ impl App {
                 true
             }
             Action::Cursor(by) => {
-                let Some(length) = Focus::of(&self.session).map(|f| f.length()) else {
+                let Some(focus) = Focus::of(&self.session) else {
                     return false;
                 };
+                let (length, pages) = (focus.length(), focus.pages);
                 let to = match self.cursor() {
                     Some(step) => (step as isize + by).rem_euclid(length as isize) as usize,
-                    None => self.session.selection().bar() * PAGE,
+                    None => pages.steps(self.session.selection().bar()).start,
                 };
                 self.views.seq.pinned = true;
-                self.session.select(Select::Bar(to / PAGE));
-                (self.ctx).memory_mut(|m| m.request_focus(seq::id(to % PAGE)));
+                let page = pages.page(to);
+                self.session.select(Select::Bar(page));
+                let pad = to - pages.steps(page).start;
+                (self.ctx).memory_mut(|m| m.request_focus(seq::id(pad)));
                 true
             }
             Action::Cue(cue) => self.session.cue_to(cue),
@@ -487,7 +490,7 @@ impl App {
             }
             Function::Up | Function::Down => {
                 let bar = self.session.selection().bar();
-                let bars = focus.length().div_ceil(PAGE).max(1);
+                let bars = focus.pages.count(focus.length());
                 let to = match function {
                     Function::Up => bar.checked_sub(1),
                     _ => Some(bar + 1).filter(|&to| to < bars),

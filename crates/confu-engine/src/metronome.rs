@@ -1,11 +1,11 @@
-//! The metronome: a click on every beat and a count-in before playback.
+//! The metronome: a click on every beat of the bar's signature and a count-in before playback.
 //!
 //! The click is runtime state, never part of a song. It renders into its own
 //! buffer beside the program, so it never passes the master chain and never
 //! reaches a capture or an export: the host adds it to what the player hears.
 
 use confu_dsp::math;
-use confu_sdk::{PPQ, Transport};
+use confu_sdk::{Bar, Meter, PPQ, Signature, Transport};
 
 /// Click level: −12 dBFS, clear over a mix without startling.
 const LEVEL: f32 = 0.25;
@@ -16,8 +16,6 @@ const BEAT_HZ: f32 = 1_320.0;
 const DECAY_SECONDS: f32 = 0.012;
 /// Below this the click is silent and stops costing anything.
 const FLOOR: f32 = 1.0e-4;
-/// Beats in a bar (the engine's bars are 4/4).
-pub const BEATS_PER_BAR: u64 = 4;
 
 /// A pending count-in, in engine frames.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +24,8 @@ struct CountIn {
     start: u64,
     /// Beats to click before playback.
     beats: u64,
+    /// Beats from one accent to the next.
+    bar: u64,
     /// Exact frames per beat at the tempo when the count-in began.
     beat_frames: f64,
 }
@@ -77,12 +77,15 @@ impl Metronome {
         }
     }
 
-    /// Starts a count-in of `beats` at `tempo` from engine frame `frame`.
-    pub fn count_in(&mut self, frame: u64, beats: u64, tempo: f64) {
+    /// Starts a count-in of `beats` of `signature` at `tempo` from engine
+    /// frame `frame`.
+    pub fn count_in(&mut self, frame: u64, beats: u64, tempo: f64, signature: Signature) {
+        let beat = signature.beat_ticks() / PPQ;
         self.count_in = (beats > 0).then(|| CountIn {
             start: frame,
             beats,
-            beat_frames: 60.0 / tempo * f64::from(self.sample_rate),
+            bar: signature.beats().into(),
+            beat_frames: 60.0 / tempo * f64::from(self.sample_rate) * beat,
         });
     }
 
@@ -133,9 +136,17 @@ impl Metronome {
 
     /// Renders the click for `n` frames that started at engine `frame` into
     /// the buffer from `offset` (wrapping to the start when they would not
-    /// fit). `transport` is the state those frames played with. Each click
-    /// sounds [`Metronome::late`] frames after its beat. Never allocates.
-    pub fn render(&mut self, frame: u64, n: usize, offset: usize, transport: &Transport) {
+    /// fit). `transport` and `meter` are the state those frames played with.
+    /// Each click sounds [`Metronome::late`] frames after its beat. Never
+    /// allocates.
+    pub fn render(
+        &mut self,
+        frame: u64,
+        n: usize,
+        offset: usize,
+        transport: &Transport,
+        meter: &Meter,
+    ) {
         let offset = if offset + n <= self.buffer.len() {
             offset
         } else {
@@ -149,14 +160,14 @@ impl Metronome {
         }
         let (frame, n, offset) = (frame + skip as u64 - self.late, n - skip, offset + skip);
         let end = frame + n as u64;
-        let mut next = self.next_beat(frame, end, transport);
+        let mut next = self.next_beat(frame, end, transport, meter);
         for i in 0..n {
             let now = frame + i as u64;
             while let Some((at, accent)) = next
                 && at <= now
             {
                 self.trigger(accent);
-                next = self.next_beat(at + 1, end, transport);
+                next = self.next_beat(at + 1, end, transport, meter);
             }
             self.buffer[offset + i] = if self.envelope > FLOOR {
                 let y = LEVEL * self.envelope * math::sin(math::TAU * self.phase);
@@ -175,10 +186,16 @@ impl Metronome {
 
     /// The first beat at or after `from`, with its accent; `None` when
     /// there is none before `end` (a count-in may return a later one).
-    fn next_beat(&self, from: u64, end: u64, transport: &Transport) -> Option<(u64, bool)> {
+    fn next_beat(
+        &self,
+        from: u64,
+        end: u64,
+        transport: &Transport,
+        meter: &Meter,
+    ) -> Option<(u64, bool)> {
         if let Some(c) = self.count_in {
             let beat = (0..c.beats).find(|&b| c.beat_frame(b) >= from)?;
-            return Some((c.beat_frame(beat), beat % BEATS_PER_BAR == 0));
+            return Some((c.beat_frame(beat), beat.is_multiple_of(c.bar)));
         }
         if !self.enabled || !transport.playing {
             return None;
@@ -187,16 +204,23 @@ impl Metronome {
         // at the tick of the frame before `from`: a beat between that and
         // `from` plays at `from`. Beat lines before the anchor would clamp
         // onto it: a seek into the middle of a beat waits for the next one.
-        let mut beat = (transport.tick_at(from.saturating_sub(1)) / PPQ).ceil();
+        let before = transport.tick_at(from.saturating_sub(1));
+        let mut bar = meter.bar_at(before);
+        let step = |bar: &Bar| bar.signature.beat_ticks();
+        let mut beat = ((before - bar.start) / step(&bar)).ceil();
         loop {
-            let tick = beat * PPQ;
+            if beat >= f64::from(bar.signature.beats()) {
+                bar = meter.bar_at(bar.end());
+                beat = 0.0;
+            }
+            let tick = bar.start + beat * step(&bar);
             if tick >= transport.anchor_tick {
                 let at = transport.frame_of(tick);
                 if at >= end {
                     return None;
                 }
                 if at >= from {
-                    return Some((at, (beat as u64).is_multiple_of(BEATS_PER_BAR)));
+                    return Some((at, beat == 0.0));
                 }
             }
             beat += 1.0;
@@ -222,7 +246,7 @@ mod tests {
         let mut was = 0.0_f32;
         for start in (0..frames).step_by(block) {
             transport.frame = start;
-            m.render(start, block, 0, transport);
+            m.render(start, block, 0, transport, &Meter::default());
             for (i, &x) in m.buffer()[..block].iter().enumerate() {
                 // A click starts at phase zero: its second sample rises.
                 if was == 0.0 && x != 0.0 {
@@ -274,7 +298,7 @@ mod tests {
     #[test]
     fn a_count_in_clicks_its_beats_and_reports_the_start() {
         let mut m = Metronome::new(48_000.0, 128);
-        m.count_in(1_000, 4, 120.0);
+        m.count_in(1_000, 4, 120.0, Signature::COMMON);
         let mut t = Transport::default();
         assert_eq!(
             onsets(&mut m, &mut t, 96_000),
@@ -289,7 +313,7 @@ mod tests {
     #[test]
     fn a_count_in_of_no_beats_is_none() {
         let mut m = Metronome::new(48_000.0, 128);
-        m.count_in(1_000, 0, 120.0);
+        m.count_in(1_000, 0, 120.0, Signature::COMMON);
         assert!(!m.counting());
         assert_eq!(m.frames_left(1_000), None);
         assert!(!m.finish(1_000));
@@ -300,11 +324,11 @@ mod tests {
         // Rising zero crossings in the first 10 ms of each click count its
         // cycles: 17.6 for the downbeat, 13.2 for the others.
         let mut m = Metronome::new(48_000.0, 480);
-        m.count_in(0, 2, 120.0);
+        m.count_in(0, 2, 120.0, Signature::COMMON);
         let t = Transport::default();
         let mut cycles = Vec::new();
         for start in [0, 24_000] {
-            m.render(start, 480, 0, &t);
+            m.render(start, 480, 0, &t, &Meter::default());
             let b = m.buffer();
             cycles.push(b.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count());
         }
@@ -314,27 +338,27 @@ mod tests {
     #[test]
     fn a_block_that_just_fits_renders_where_asked() {
         let mut m = Metronome::new(48_000.0, 128);
-        m.count_in(0, 1, 120.0);
+        m.count_in(0, 1, 120.0, Signature::COMMON);
         let t = Transport::default();
-        m.render(0, 64, 64, &t);
+        m.render(0, 64, 64, &t, &Meter::default());
         assert!(m.buffer()[..64].iter().all(|&x| x == 0.0));
         assert!(m.buffer()[65] > 0.0);
         // One frame more would not fit: it wraps to the start.
-        m.count_in(0, 1, 120.0);
+        m.count_in(0, 1, 120.0, Signature::COMMON);
         m.buffer.fill(0.0);
-        m.render(0, 65, 64, &t);
+        m.render(0, 65, 64, &t, &Meter::default());
         assert!(m.buffer()[1] > 0.0);
     }
 
     #[test]
     fn a_click_starts_at_its_level_and_decays() {
         let mut m = Metronome::new(48_000.0, 480);
-        m.count_in(0, 1, 120.0);
+        m.count_in(0, 1, 120.0, Signature::COMMON);
         let peak = |b: &[f32]| b.iter().fold(0.0f32, |p, x| p.max(x.abs()));
         let t = Transport::default();
-        m.render(0, 480, 0, &t);
+        m.render(0, 480, 0, &t, &Meter::default());
         let first = peak(m.buffer());
-        m.render(480, 480, 0, &t);
+        m.render(480, 480, 0, &t, &Meter::default());
         let second = peak(m.buffer());
         // The phase wraps, keeping its precision.
         assert!((0.0..1.0).contains(&m.phase));
@@ -350,7 +374,7 @@ mod tests {
     fn a_click_ends_at_its_floor() {
         let mut m = Metronome::new(48_000.0, 128);
         m.envelope = FLOOR;
-        m.render(0, 1, 0, &Transport::default());
+        m.render(0, 1, 0, &Transport::default(), &Meter::default());
         assert_eq!((m.buffer()[0], m.envelope), (0.0, 0.0));
     }
 
@@ -365,5 +389,31 @@ mod tests {
         m.enabled = true;
         t.playing = false;
         assert!(onsets(&mut m, &mut t, 50_000).is_empty());
+    }
+
+    #[test]
+    fn time_signature_clicks_its_own_beats_and_accents_its_bars() {
+        let of = |beats, unit| Signature::new(beats, unit).expect("a signature");
+        let mut m = Metronome::new(48_000.0, 128);
+        m.enabled = true;
+        let t = Transport {
+            playing: true,
+            ..Transport::default()
+        };
+        // At 120 BPM an eighth is 12000 frames.
+        let clicks = |meter: &Meter| {
+            let mut from = 0;
+            let mut heard = Vec::new();
+            while let Some((at, accent)) = m.next_beat(from, 20 * 12_000, &t, meter) {
+                heard.push((at / 12_000, accent));
+                from = at + 1;
+            }
+            heard
+        };
+        // A bar of 5/8 in eighths, then one of 3/4 in quarters.
+        let bars = |i| [0, 5, 11, 16].contains(&i);
+        let mixed = Meter::new([(1, of(5, 8)), (1, of(3, 4))]);
+        let at = [0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15, 16, 18];
+        assert_eq!(clicks(&mixed), at.map(|i| (i, bars(i))));
     }
 }

@@ -23,6 +23,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setTempo`](#settempo) | merge | Set a song's tempo. |
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
 | [`setSwingGrid`](#setswinggrid) | merge | Choose what a song's swing leans on. |
+| [`setSignature`](#setsignature) | merge | Set a song's time signature. |
 | [`setGroupSwing`](#setgroupswing) | merge | Set the swing a group's tracks add to the song's. |
 | [`setTrackSwing`](#settrackswing) | merge | Set the swing a track adds to its group's and the song's. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
@@ -34,7 +35,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`moveNote`](#movenote) | step | Move a melodic note to an empty step, or change its pitch in place. |
 | [`editStep`](#editstep) | merge | Change one thing about a step, as a gesture on its pad does. An empty step starts from the track's default step. |
 | [`setSteps`](#setsteps) | merge | Replace all the steps of one track in a pattern (paste, clear). |
-| [`setBar`](#setbar) | step | Replace one bar of a track in a pattern; the rest is kept. |
+| [`setBar`](#setbar) | step | Replace a bar of a track in a pattern, or a part of one; the rest is kept. |
 | [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
 | [`setLanes`](#setlanes) | merge | Replace a track's automation lanes in a pattern. |
 | [`setLfos`](#setlfos) | merge | Replace a track's LFOs. |
@@ -43,7 +44,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`removePattern`](#removepattern) | step | Remove a pattern and every song row that plays it; the bank keeps at least one. |
 | [`renamePattern`](#renamepattern) | merge | Rename a pattern. |
 | [`movePattern`](#movepattern) | step | Move a pattern in the bank. |
-| [`addSong`](#addsong) | step | Add a song: a copy of another's tempo, swing and rows, or empty. |
+| [`addSong`](#addsong) | step | Add a song: a copy of another's tempo, swing, signature and rows, or empty. |
 | [`removeSong`](#removesong) | step | Remove a song; the project keeps at least one. |
 | [`renameSong`](#renamesong) | merge | Rename a song. |
 | [`moveSong`](#movesong) | step | Move a song among the songs. |
@@ -106,6 +107,15 @@ Choose what a song's swing leans on. Undo: merge.
 |---|---|---|
 | `song` | integer in [0, 63] | The song, by ID. |
 | `grid` | integer, one of 8, 16 | Every second eighth (8) or sixteenth (16). |
+
+## `setSignature`
+
+Set a song's time signature. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 63] | The song, by ID. |
+| `signature` | `"2/4"`, `"3/4"`, `"4/4"`, `"5/4"`, `"6/4"`, `"7/4"`, `"4/8"`, `"5/8"`, `"6/8"`, `"7/8"`, `"8/8"`, `"9/8"`, `"10/8"`, `"11/8"`, `"12/8"`, `"13/8"`, `"14/8"` or `"15/8"` | Its beats and bars. |
 
 ## `setGroupSwing`
 
@@ -234,14 +244,14 @@ Replace all the steps of one track in a pattern (paste, clear). Undo: merge.
 
 ## `setBar`
 
-Replace one bar of a track in a pattern; the rest is kept. Undo: step.
+Replace a bar of a track in a pattern, or a part of one; the rest is kept. Undo: step.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
-| `bar` | integer in [0, 3] | Bar, from 0. |
-| `steps` | list: exactly 16 × [step](#step) or `null` | Its steps. |
+| `step` | integer in [0, 63] | The first step replaced. |
+| `steps` | list: 1 to 16 × [step](#step) or `null` | Its steps. |
 
 ## `setLength`
 
@@ -320,7 +330,7 @@ Move a pattern in the bank. Undo: step.
 
 ## `addSong`
 
-Add a song: a copy of another's tempo, swing and rows, or empty. Undo: step.
+Add a song: a copy of another's tempo, swing, signature and rows, or empty. Undo: step.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -732,6 +742,7 @@ A row of a song: a pattern played for some bars.
 |---|---|---|
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
 | `bars` | integer in [1, 64] bars | Length. |
+| `signature` | `"2/4"`, `"3/4"`, `"4/4"`, `"5/4"`, `"6/4"`, `"7/4"`, `"4/8"`, `"5/8"`, `"6/8"`, `"7/8"`, `"8/8"`, `"9/8"`, `"10/8"`, `"11/8"`, `"12/8"`, `"13/8"`, `"14/8"` or `"15/8"` (optional) | Its own time signature; absent follows the song's. |
 
 ## Modules
 

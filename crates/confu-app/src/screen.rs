@@ -7,9 +7,8 @@
 //! The pattern edited stands beside it. The details the first version folded away stay out: the
 //! CLICK light is always seen.
 
-use confu_engine::metronome::BEATS_PER_BAR;
 use confu_engine::status::{self, Status};
-use confu_sdk::PPQ;
+use confu_sdk::Meter;
 use confu_session::{Select, Session, State};
 use confu_song::{PatternId, Project, slot_of};
 use confu_widgets::strings::Text;
@@ -108,9 +107,9 @@ impl Phase {
 
 /// The bar and the beat, from one, `ticks` into the song by the engine's
 /// clock.
-pub fn bar_beat(ticks: f64) -> (u64, u64) {
-    let beats = (ticks.max(0.0) / PPQ).floor() as u64;
-    (beats / BEATS_PER_BAR + 1, beats % BEATS_PER_BAR + 1)
+pub fn bar_beat(meter: &Meter, ticks: f64) -> (u64, u64) {
+    let bar = meter.bar_at(ticks);
+    (bar.index + 1, bar.beat_at(ticks) + 1)
 }
 
 /// Where the display sits on the glass: left of the slider wheel.
@@ -147,7 +146,8 @@ pub fn show(
     let phase = Phase::of(session);
     let ticks = engine.map_or(0.0, |status| status.ticks);
     let head = Rect::from_min_size(display.min, vec2(display.width(), HEAD));
-    let name_ends = position(ui, head, phase, ticks, tokens);
+    let meter = session.cue().meter(session.project());
+    let name_ends = position(ui, head, phase, bar_beat(&meter, ticks), tokens);
     name(ui, head.with_max_x(name_ends - PAD), session, tokens);
     let line = Rect::from_min_size(
         pos2(display.left(), head.bottom() + LINE_GAP),
@@ -339,9 +339,8 @@ fn name(ui: &Ui, rect: Rect, session: &Session, tokens: &Tokens) {
 
 /// The transport's glyph and the bar and beat, at the head's right end;
 /// returns where they begin.
-fn position(ui: &Ui, head: Rect, phase: Phase, ticks: f64, tokens: &Tokens) -> f32 {
+fn position(ui: &Ui, head: Rect, phase: Phase, (bar, beat): (u64, u64), tokens: &Tokens) -> f32 {
     let c = &tokens.colours;
-    let (bar, beat) = bar_beat(ticks);
     let value = format!("{bar}.{beat}");
     let ink = colour(c.led);
     let galley = text(ui, &value, BIG, ink);
@@ -553,9 +552,11 @@ fn halo(centre: Pos2, reach: f32, ink: Color32) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_sdk::PPQ;
 
     #[test]
     fn bars_and_beats_count_from_one_in_four_four() {
+        let bar_beat = |ticks| bar_beat(&Meter::default(), ticks);
         assert_eq!(bar_beat(0.0), (1, 1));
         assert_eq!(bar_beat(PPQ - 0.5), (1, 1));
         assert_eq!(bar_beat(PPQ), (1, 2));

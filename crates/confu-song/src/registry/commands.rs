@@ -93,6 +93,15 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
+        "setSignature",
+        "Set a song's time signature.",
+        Undo::Merge,
+        &[
+            AT_SONG,
+            field("signature", SIGNATURE, "Its beats and bars."),
+        ],
+    ),
+    spec(
         "setGroupSwing",
         "Set the swing a group's tracks add to the song's.",
         Undo::Merge,
@@ -298,18 +307,18 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setBar",
-        "Replace one bar of a track in a pattern; the rest is kept.",
+        "Replace a bar of a track in a pattern, or a part of one; the rest is kept.",
         Undo::Step,
         &[
             TRACK,
             AT_PATTERN,
-            field("bar", index(BARS), "Bar, from 0."),
+            field("step", index(STEPS), "The first step replaced."),
             field(
                 "steps",
                 Type::List {
                     item: &STEP_OR_EMPTY,
-                    min: BAR_STEPS,
-                    max: Some(BAR_STEPS),
+                    min: 1,
+                    max: Some(PAGE_STEPS),
                 },
                 "Its steps.",
             ),
@@ -394,7 +403,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "addSong",
-        "Add a song: a copy of another's tempo, swing and rows, or empty.",
+        "Add a song: a copy of another's tempo, swing, signature and rows, or empty.",
         Undo::Step,
         &[
             field("song", SONG, "Its ID, unused in the project."),

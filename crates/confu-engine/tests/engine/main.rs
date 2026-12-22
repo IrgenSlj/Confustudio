@@ -5,6 +5,7 @@ mod counters;
 mod graph;
 mod lanes;
 mod live;
+mod meter;
 mod modulation;
 mod params;
 mod receive;

@@ -102,6 +102,9 @@ impl Outbox {
                     EngineOp::Tempo(bpm) => {
                         e.tempo(*bpm);
                     }
+                    EngineOp::Meter(meter) => {
+                        e.meter(meter);
+                    }
                     EngineOp::Param { slot, index, value } => {
                         e.set_param(wire(*slot), wire(*index), *value as f32);
                     }
@@ -277,9 +280,16 @@ impl Link {
                         e.play();
                         self.told = Told::Playing;
                     }
-                    Effect::CountIn(beats) => {
-                        e.count_in(*beats);
-                        self.told = Told::CountingIn(*beats);
+                    Effect::CountIn => {
+                        let from = match self.told {
+                            Told::Stopped(at) => at.unwrap_or(0.0),
+                            _ => 0.0,
+                        };
+                        let meter = self.held.as_ref().map(|patch| patch.meter);
+                        let bar = meter.unwrap_or_default().bar_at(from);
+                        let beats = bar.signature.beats().into();
+                        e.count_in(beats);
+                        self.told = Told::CountingIn(beats);
                     }
                     Effect::Stop => {
                         e.stop();

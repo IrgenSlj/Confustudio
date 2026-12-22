@@ -58,7 +58,7 @@ impl Engine {
             self.process_block(n);
             let transport = self.transport;
             self.metronome
-                .render(self.frame - n as u64, n, done, &transport);
+                .render(self.frame - n as u64, n, done, &transport, &self.meter);
             let end = done + n;
             self.copy_bus(self.output, &mut left[done..end], &mut right[done..end]);
             if let Some([l, r]) = cue.as_mut() {
@@ -337,13 +337,14 @@ impl Engine {
                         }
                         // The sequencer feeding the slot ran first (it is
                         // an event source), so it knows this block's steps.
+                        let bar = self.meter.bar_at(tick).start;
                         for live in modulation.iter_mut() {
                             let place = live
                                 .spec
                                 .seq
                                 .and_then(|s| self.slots.get(s)?.as_ref())
                                 .and_then(|s| s.module.loop_at(tick));
-                            live.evaluate(tick, *note_tick, place);
+                            live.evaluate(tick, *note_tick, bar, place);
                         }
                         *stale_modulation = false;
                     }

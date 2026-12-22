@@ -9,6 +9,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
+use confu_sdk::Signature;
 
 use crate::automation;
 use crate::key::KeySource;
@@ -123,15 +124,19 @@ pub(crate) fn machine(kind: &TrackKind) -> Vec<(&'static str, Value)> {
     }
 }
 
+/// A time signature, as `3/4`.
+pub(crate) fn signature(signature: Signature) -> Value {
+    Value::String(signature.to_string())
+}
+
 /// Song rows.
 pub(crate) fn rows(rows: &[Row]) -> Value {
     Value::Array(
         rows.iter()
             .map(|row| {
-                object(vec![
-                    ("pattern", int(row.pattern.0)),
-                    ("bars", int(row.bars)),
-                ])
+                let mut fields = vec![("pattern", int(row.pattern.0)), ("bars", int(row.bars))];
+                fields.extend((row.signature).map(|s| ("signature", signature(s))));
+                object(fields)
             })
             .collect(),
     )
@@ -147,6 +152,9 @@ pub(crate) fn song(song: &Song) -> Value {
     ];
     if song.grid != SwingGrid::default() {
         fields.push(("swingGrid", int(song.grid.note())));
+    }
+    if song.signature != Signature::COMMON {
+        fields.push(("signature", signature(song.signature)));
     }
     fields.push(("rows", rows(&song.rows)));
     object(fields)

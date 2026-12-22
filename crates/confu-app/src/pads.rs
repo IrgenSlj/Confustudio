@@ -15,7 +15,7 @@ use crate::locks::Axis;
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// Pads a page: one bar of steps.
-pub const PAGE: usize = confu_song::BAR_STEPS;
+pub const PAGE: usize = confu_song::PAGE_STEPS;
 /// The pads' columns, the function keys' beside them, and the rows.
 pub const COLUMNS: usize = 4;
 const ROWS: usize = 4;

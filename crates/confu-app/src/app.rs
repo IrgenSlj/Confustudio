@@ -89,8 +89,6 @@ macro_rules! cx {
         }
     };
 }
-/// A bar on the transport: every song is in four.
-const BAR_TICKS: f64 = 4.0 * PPQ;
 
 mod action;
 mod apply;
@@ -514,11 +512,12 @@ impl App {
             .chain(rest)
             .min_by(f64::total_cmp);
         let playing = cx!(self, now_ms).playing();
+        let pages = self.session.selection().pages(self.session.project());
         // The pads follow the playhead from bar to bar, but never turn
         // under a finger.
         match playing {
             Some(step) if !self.views.seq.pinned && self.views.seq.idle() => {
-                self.session.select(Select::Bar(step / PAGE));
+                self.session.select(Select::Bar(pages.page(step)));
             }
             None => self.views.seq.pinned = false,
             Some(_) => {}
@@ -851,8 +850,8 @@ impl App {
         let focus = Focus::of(&self.session).filter(|f| !self.modes.keys(f.track))?;
         let focused = self.ctx.memory(|m| m.focused())?;
         let index = (0..PAGE).find(|&n| seq::id(n) == focused)?;
-        let step = self.session.selection().bar() * PAGE + index;
-        (step < focus.length()).then_some(step)
+        let shown = focus.pages.steps(self.session.selection().bar());
+        shown.clone().nth(index).filter(|&s| s < focus.length())
     }
 }
 

@@ -521,6 +521,14 @@ impl<'a> Reader<'a> {
         Ok(patterns)
     }
 
+    /// A time signature, as `3/4`.
+    pub fn signature(&self) -> Result<Signature, ProjectError> {
+        let text = self.string()?;
+        Signature::all()
+            .find(|s| s.to_string() == text)
+            .ok_or_else(|| self.error("expected a time signature, 2/4 to 7/4 or 4/8 to 15/8"))
+    }
+
     /// Song rows, each naming one of `patterns`.
     pub fn rows(&self, patterns: Option<&[Pattern]>) -> Result<Vec<Row>, ProjectError> {
         let items = self.items()?;
@@ -538,6 +546,9 @@ impl<'a> Reader<'a> {
                 Ok(Row {
                     pattern: id,
                     bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
+                    signature: (row.optional("signature"))
+                        .map(|s| s.signature())
+                        .transpose()?,
                 })
             })
             .collect()
@@ -564,6 +575,9 @@ impl<'a> Reader<'a> {
                 grid: s
                     .optional("swingGrid")
                     .map_or(Ok(SwingGrid::default()), |grid| grid.swing_grid())?,
+                signature: s
+                    .optional("signature")
+                    .map_or(Ok(Signature::COMMON), |s| s.signature())?,
                 rows: s.field("rows")?.rows(Some(patterns))?,
             });
         }
@@ -575,24 +589,15 @@ impl<'a> Reader<'a> {
         self.number_in(TEMPO_RANGE.0, TEMPO_RANGE.1)
     }
 
-    /// Exactly one bar of steps, `null` for empty, each checked against
-    /// `track` when given.
-    pub fn bar(&self, track: Option<&Track>) -> Result<[Option<Step>; BAR_STEPS], ProjectError> {
+    /// A bar's steps or a page of them, 1 to [`PAGE_STEPS`], `null` for
+    /// empty.
+    pub fn bar(&self) -> Result<Box<[Option<Step>]>, ProjectError> {
         let steps = self.items()?;
-        if steps.len() != BAR_STEPS {
-            return Err(self.error(&format!("expected {BAR_STEPS} steps")));
+        if !(1..=PAGE_STEPS).contains(&steps.len()) {
+            return Err(self.error(&format!("expected 1 to {PAGE_STEPS} steps")));
         }
-        let mut bar = [const { None }; BAR_STEPS];
-        for (slot, reader) in bar.iter_mut().zip(&steps) {
-            if let Some(reader) = reader.non_null() {
-                let step = reader.step()?;
-                if let Some(track) = track {
-                    Project::check_step(track, &step).map_err(|m| reader.error(&m))?;
-                }
-                *slot = Some(step);
-            }
-        }
-        Ok(bar)
+        let step = |step: &Self| step.non_null().map(|s| s.step()).transpose();
+        steps.iter().map(step).collect()
     }
 
     /// A voice chain.

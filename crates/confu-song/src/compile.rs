@@ -7,7 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{mixer, seq};
-use confu_sdk::ModuleFactory;
+use confu_sdk::{Meter, ModuleFactory, Signature};
 
 pub use confu_graph::{
     Endpoint, HELD, Lfo, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
@@ -15,7 +15,7 @@ pub use confu_graph::{
 
 use crate::key::KeySource;
 use crate::project::{
-    MAX_LOCKS, Pattern, PatternId, Project, SONG_ROWS, Song, SongId, Step, SwingGrid, Track,
+    MAX_LOCKS, Pattern, PatternId, Project, Row, SONG_ROWS, Song, SongId, Step, SwingGrid, Track,
     descriptor,
 };
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
@@ -51,6 +51,18 @@ impl Cue {
         Self {
             song_mode: true,
             ..Self::first(project)
+        }
+    }
+
+    /// The signatures it plays through: the rows' in song mode, else the
+    /// pattern's.
+    pub fn meter(self, project: &Project) -> Meter {
+        let (song, pattern) = self.resolve(project);
+        if self.song_mode && !song.rows.is_empty() {
+            let of = |row: &Row| (row.bars, row.signature.unwrap_or(song.signature));
+            Meter::new(song.rows.iter().map(of))
+        } else {
+            song.signature_of(pattern.id).into()
         }
     }
 
@@ -259,7 +271,11 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                 .take(SONG_ROWS)
                 .enumerate()
                 .map(|(r, row)| {
-                    let values = vec![f64::from(row.pattern.0), f64::from(row.bars)];
+                    let mut values = vec![f64::from(row.pattern.0), f64::from(row.bars)];
+                    let eighths = row.signature.unwrap_or(song.signature).eighths();
+                    if eighths != Signature::COMMON.eighths() {
+                        values.push(eighths.into());
+                    }
                     (row_offset(r), values)
                 });
             let swing = project.swing(song, t);
@@ -462,6 +478,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             .map(|sample| (sample.hash.clone(), sample.bytes))
             .collect(),
         tempo: song.tempo,
+        meter: cue.meter(project),
         slots,
         modules,
         cables,

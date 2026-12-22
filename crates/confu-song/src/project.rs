@@ -3,6 +3,7 @@
 //! names the offending path on failure.
 
 use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -14,12 +15,13 @@ use core::fmt;
 
 use confu_json::Value;
 use confu_modules::seq;
-use confu_sdk::{ModuleDescriptor, ParamDescriptor};
+use confu_sdk::{ModuleDescriptor, ParamDescriptor, Signature};
 
 use crate::automation::{self, Lane, Lfo};
 use crate::error::ProjectError;
 use crate::key::KeySource;
 use crate::layout::Slot;
+use crate::pages::PAGE_STEPS;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
 use crate::write;
 
@@ -28,7 +30,8 @@ use crate::write;
 /// channels A–H that each hold one pedal; v18 makes the document a project
 /// of songs and a pattern bank; v19 gives tracks a MIDI channel and an audio
 /// input and saves [`MIN_READER`]; v20 says what a pedal's key is; v21 lets
-/// a track and a group swing, and a song swing on eighths; see `migrate`.
+/// a track and a group swing, and a song swing on eighths, and gives songs
+/// and rows their time signature; see `migrate`.
 pub const VERSION: u32 = 21;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
@@ -40,8 +43,9 @@ pub const VERSION: u32 = 21;
 pub const MIN_READER: u32 = 19;
 /// The format whose readers know every kind of key.
 const KEYED: u32 = 20;
-/// The format whose readers know every level of swing and its grid.
-const SWUNG: u32 = 21;
+/// The format whose readers know every level of swing, its grid and time
+/// signatures.
+const CLOCKED: u32 = 21;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -60,10 +64,6 @@ pub const MIDI_CHANNELS: u8 = 16;
 pub const SCENES: usize = 8;
 /// Steps a sequence holds; a track plays the first [`Sequence::length`].
 pub const STEPS: usize = seq::STEPS;
-/// Steps in one bar of a pattern (sixteenth notes in 4/4).
-pub const BAR_STEPS: usize = 16;
-/// Bars a pattern holds.
-pub const BARS: usize = STEPS / BAR_STEPS;
 /// Velocity of a fresh or reset step.
 pub const DEFAULT_VELOCITY: f64 = 0.8;
 /// Length of a new sequence and of songs saved before v6, in steps.
@@ -407,6 +407,8 @@ pub struct Song {
     pub swing: f64,
     /// What swing leans on.
     pub grid: SwingGrid,
+    /// Its time signature, for every row without its own.
+    pub signature: Signature,
     /// At most [`SONG_ROWS`]. Empty: the song loops the cued pattern.
     pub rows: Vec<Row>,
 }
@@ -416,8 +418,10 @@ pub struct Song {
 pub struct Row {
     /// The pattern every track plays.
     pub pattern: PatternId,
-    /// Length in 4/4 bars, `1..=MAX_BARS`.
+    /// Length in bars of its signature, `1..=MAX_BARS`.
     pub bars: u32,
+    /// Its own time signature; `None` follows the song's.
+    pub signature: Option<Signature>,
 }
 
 /// Checks a pattern or song name: 1 to `max` characters, none of them a

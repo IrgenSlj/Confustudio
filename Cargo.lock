@@ -232,6 +232,7 @@ name = "confu-graph"
 version = "0.1.0"
 dependencies = [
  "confu-json",
+ "confu-sdk",
 ]
 
 [[package]]

@@ -293,7 +293,7 @@ fn song_mode_follows_the_arrangement_and_loops() {
             4 * bar + 8 * STEP_FRAMES
         ]
     );
-    assert_eq!(s.song_row_at(2.5 * BAR_TICKS), Some((1, 1)));
+    assert_eq!(s.song_row_at(2.5 * 4.0 * PPQ), Some((1, 1)));
     assert_eq!(Seq::new().song_row_at(0.0), None);
 }
 
@@ -448,6 +448,33 @@ fn pattern_c11_song_rows_are_bars_at_every_rate() {
 }
 
 #[test]
+fn time_signature_rows_last_as_long_as_their_bars() {
+    for (rate, per_eighth) in [(0.0, 1), (1.0, 2), (2.0, 4)] {
+        let mut s = Seq::new();
+        s.write_data(LENGTH_BASE, &[64.0, 64.0]);
+        s.write_data(0, &[0.0, 1.0]);
+        s.write_data(STEPS, &[0.5, 1.0]);
+        // Two bars of 7/8, then one of 3/4.
+        s.write_data(SONG_BASE, &[0.0, 2.0, 7.0]);
+        s.write_data(SONG_BASE + 1, &[1.0, 1.0, 6.0]);
+        let eighth = 2 * STEP_FRAMES;
+        let events = run(&mut s, 21 * eighth, 128, |_| {
+            let mut p = params();
+            p[SONG] = 1.0;
+            p[RATE] = rate;
+            p
+        });
+        let want = [0, 14 * eighth, 20 * eighth];
+        assert_eq!(ons(&events), want, "{per_eighth} steps an eighth");
+        assert_eq!(s.song_row_at(13.9 * 0.5 * PPQ), Some((0, 0)));
+        assert_eq!(s.song_row_at(14.0 * 0.5 * PPQ), Some((1, 1)));
+        // Written again without its third value, a row is in 4/4.
+        s.write_data(SONG_BASE, &[0.0, 1.0]);
+        assert_eq!(s.song_row_at(8.0 * 0.5 * PPQ), Some((1, 1)));
+    }
+}
+
+#[test]
 fn pattern_c11_song_mode_is_joined_and_left_at_a_loop_end() {
     let mut s = Seq::new();
     s.write_data(LENGTH_BASE + 2, &[6.0]);
@@ -508,8 +535,8 @@ fn pattern_c11_a_seek_in_song_mode_plays_what_playing_through_would() {
             fields.extend([0.0; CHORD]);
         }
         let lengths: Vec<f32> = (0..4).map(|_| (1 + next(STEPS)) as f32).collect();
-        let rows: Vec<[f32; 2]> = (0..1 + next(5))
-            .map(|_| [next(4) as f32, (1 + next(3)) as f32])
+        let rows: Vec<[f32; 3]> = (0..1 + next(5))
+            .map(|_| [next(4) as f32, (1 + next(3)) as f32, (4 + next(12)) as f32])
             .collect();
         let rate = next(3) as f32;
         let swing = next(5) as f32 / 4.0;

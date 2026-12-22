@@ -64,6 +64,7 @@ pub struct Graph {
     /// A cycle runs through a latent module (see `latency::compensate`).
     ambiguous: bool,
     tempo: f64,
+    meter: Meter,
     /// Keeps the transport running (the patch had `carry`).
     live: bool,
     /// The patch's MIDI routes; the old ones after the install.
@@ -256,6 +257,7 @@ impl Engine {
             }
         }
         core::mem::swap(self.receive.routes(), &mut graph.routes);
+        self.meter = graph.meter;
         let moved = |slot: usize| {
             let to = graph.new_for_old.get(slot).copied().flatten();
             to.filter(|_| graph.live)
@@ -443,6 +445,7 @@ impl Stager {
                 cue: patch.cue,
                 record: patch.record,
                 tempo: patch.tempo,
+                meter: patch.meter,
                 live: patch.carry.is_some(),
                 routes: core::mem::take(&mut patch.midi),
                 samples: Vec::with_capacity(MAX_SLOTS),

@@ -17,6 +17,7 @@
 //!   (`pattern.D2`).
 
 use confu_engine::{Engine, Patch};
+use confu_sdk::Signature;
 use confu_session::{Actor, History, LEASE_MS, Session, SessionError};
 use confu_song::{
     Command, EngineState, MAX_CHORD, MAX_LOCKS, PatternId, Project, Row, STEPS, Slot, SongId, Step,
@@ -149,6 +150,11 @@ fn any_song(r: &mut Rng, project: &Project) -> SongId {
     project.songs()[r.below(project.songs().len())].id
 }
 
+/// A time signature, at random.
+fn any_signature(r: &mut Rng) -> Signature {
+    Signature::all().nth(r.below(18)).expect("one of 18")
+}
+
 /// A valid edit that keeps the graph: what `diff` moves an engine through.
 fn random_edit(r: &mut Rng, project: &Project) -> Command {
     edit_within(r, project, 2)
@@ -170,7 +176,7 @@ fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
             song: any_song(r, project),
             tempo: (60 + r.below(120)) as f64,
         },
-        3 => match (r.below(3), project.topology().groups.first()) {
+        3 => match (r.below(4), project.topology().groups.first()) {
             (0, Some(group)) => Command::SetGroupSwing {
                 group: group.strip.id,
                 swing: r.unit(),
@@ -178,6 +184,10 @@ fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
             (1, _) => Command::SetTrackSwing {
                 track: project.tracks()[track].seq,
                 swing: r.unit(),
+            },
+            (2, _) => Command::SetSignature {
+                song: any_song(r, project),
+                signature: any_signature(r),
             },
             _ => Command::SetSwing {
                 song: any_song(r, project),
@@ -205,6 +215,7 @@ fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
                 rows.push(Row {
                     pattern: any_pattern(r, project),
                     bars: 1 + r.below(8) as u32,
+                    signature: r.chance(0.3).then(|| any_signature(r)),
                 });
             } else {
                 rows.remove(r.below(rows.len()));

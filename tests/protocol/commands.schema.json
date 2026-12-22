@@ -16,6 +16,9 @@
       "$ref": "#/$defs/setSwingGrid"
     },
     {
+      "$ref": "#/$defs/setSignature"
+    },
+    {
       "$ref": "#/$defs/setGroupSwing"
     },
     {
@@ -269,6 +272,50 @@
         "type",
         "song",
         "grid"
+      ],
+      "additionalProperties": false
+    },
+    "setSignature": {
+      "description": "Set a song's time signature.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setSignature"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "signature": {
+          "description": "Its beats and bars.",
+          "enum": [
+            "2/4",
+            "3/4",
+            "4/4",
+            "5/4",
+            "6/4",
+            "7/4",
+            "4/8",
+            "5/8",
+            "6/8",
+            "7/8",
+            "8/8",
+            "9/8",
+            "10/8",
+            "11/8",
+            "12/8",
+            "13/8",
+            "14/8",
+            "15/8"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "signature"
       ],
       "additionalProperties": false
     },
@@ -973,7 +1020,7 @@
       "additionalProperties": false
     },
     "setBar": {
-      "description": "Replace one bar of a track in a pattern; the rest is kept.",
+      "description": "Replace a bar of a track in a pattern, or a part of one; the rest is kept.",
       "type": "object",
       "properties": {
         "type": {
@@ -991,11 +1038,11 @@
           "minimum": 0,
           "maximum": 63
         },
-        "bar": {
-          "description": "Bar, from 0.",
+        "step": {
+          "description": "The first step replaced.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 3
+          "maximum": 63
         },
         "steps": {
           "description": "Its steps.",
@@ -1010,7 +1057,7 @@
               }
             ]
           },
-          "minItems": 16,
+          "minItems": 1,
           "maxItems": 16
         }
       },
@@ -1018,7 +1065,7 @@
         "type",
         "track",
         "pattern",
-        "bar",
+        "step",
         "steps"
       ],
       "additionalProperties": false
@@ -1267,7 +1314,7 @@
       "additionalProperties": false
     },
     "addSong": {
-      "description": "Add a song: a copy of another's tempo, swing and rows, or empty.",
+      "description": "Add a song: a copy of another's tempo, swing, signature and rows, or empty.",
       "type": "object",
       "properties": {
         "type": {
@@ -2807,6 +2854,36 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 64
+        },
+        "signature": {
+          "description": "Its own time signature; absent follows the song's.",
+          "anyOf": [
+            {
+              "enum": [
+                "2/4",
+                "3/4",
+                "4/4",
+                "5/4",
+                "6/4",
+                "7/4",
+                "4/8",
+                "5/8",
+                "6/8",
+                "7/8",
+                "8/8",
+                "9/8",
+                "10/8",
+                "11/8",
+                "12/8",
+                "13/8",
+                "14/8",
+                "15/8"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

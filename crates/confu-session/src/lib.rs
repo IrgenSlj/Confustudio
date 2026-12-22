@@ -24,6 +24,4 @@ pub use history::{History, LIMIT};
 pub use mutes::Mutes;
 pub use selection::{Picks, Select, Selection};
 pub use session::{Actor, Change, LEASE_MS, LOG_LIMIT, Session, SessionError};
-pub use transport::{
-    COUNT_IN_BEATS, Clock, Effect, Input, State, TAPE_HOLD, TAPE_SLACK, Tape, Transport,
-};
+pub use transport::{Clock, Effect, Input, State, TAPE_HOLD, TAPE_SLACK, Tape, Transport};

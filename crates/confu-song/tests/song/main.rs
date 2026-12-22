@@ -5,4 +5,5 @@ mod chains;
 mod live;
 mod rich;
 mod routing;
+mod signature;
 mod swing;

@@ -169,6 +169,7 @@ impl Project {
                 tempo: 122.0,
                 swing: 0.2,
                 grid: SwingGrid::default(),
+                signature: Signature::COMMON,
                 rows: Vec::new(),
             }],
             patterns: vec![pattern],

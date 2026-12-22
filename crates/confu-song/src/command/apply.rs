@@ -63,6 +63,13 @@ impl Command {
                     grid: core::mem::replace(&mut s.grid, grid),
                 })
             }
+            Self::SetSignature { song, signature } => {
+                let s = song_mut(project, song)?;
+                Ok(Self::SetSignature {
+                    song,
+                    signature: core::mem::replace(&mut s.signature, signature),
+                })
+            }
             Self::SetGroupSwing { group, swing } => {
                 check_swing(swing)?;
                 let mut groups = project.topology.groups.iter_mut();
@@ -212,14 +219,14 @@ impl Command {
             Self::SetBar {
                 track,
                 pattern,
-                bar,
+                step: start,
                 mut steps,
             } => {
-                if bar >= BARS {
-                    return Err(not_found(format!("no bar {bar}")));
+                let end = start.saturating_add(steps.len());
+                if !(1..=PAGE_STEPS).contains(&steps.len()) || end > STEPS {
+                    return Err(not_found(format!("no steps {start} to {end}")));
                 }
                 let (t, sequence) = sequence_mut(project, track, pattern)?;
-                let start = bar * BAR_STEPS;
                 for (i, s) in steps.iter().enumerate() {
                     if let Some(s) = s {
                         Project::check_step(t, s).map_err(invalid)?;
@@ -228,11 +235,11 @@ impl Command {
                         }
                     }
                 }
-                sequence.steps[start..start + BAR_STEPS].swap_with_slice(&mut steps[..]);
+                sequence.steps[start..end].swap_with_slice(&mut steps);
                 Ok(Self::SetBar {
                     track,
                     pattern,
-                    bar,
+                    step: start,
                     steps,
                 })
             }
@@ -521,26 +528,28 @@ impl Command {
                 if at > project.songs.len() {
                     return Err(not_found(format!("no place {at} among the songs")));
                 }
-                let (tempo, swing, grid, rows) = match copy {
+                let new = match copy {
                     Some(source) => {
-                        let s = project
+                        let source = project
                             .song(source)
                             .ok_or_else(|| not_found(format!("no song {source}")))?;
-                        (s.tempo, s.swing, s.grid, s.rows.clone())
+                        Song {
+                            id: song,
+                            name,
+                            ..source.clone()
+                        }
                     }
-                    None => (DEFAULT_TEMPO, 0.0, SwingGrid::default(), Vec::new()),
-                };
-                project.songs.insert(
-                    at,
-                    Song {
+                    None => Song {
                         id: song,
                         name,
-                        tempo,
-                        swing,
-                        grid,
-                        rows,
+                        tempo: DEFAULT_TEMPO,
+                        swing: 0.0,
+                        grid: SwingGrid::default(),
+                        signature: Signature::COMMON,
+                        rows: Vec::new(),
                     },
-                );
+                };
+                project.songs.insert(at, new);
                 Ok(Self::RemoveSong(song))
             }
             Self::RemoveSong(song) => {
@@ -553,6 +562,7 @@ impl Command {
                     tempo,
                     swing,
                     grid,
+                    signature,
                     rows,
                     ..
                 } = project.songs.remove(index);
@@ -566,6 +576,7 @@ impl Command {
                     Self::SetTempo { song, tempo },
                     Self::SetSwing { song, swing },
                     Self::SetSwingGrid { song, grid },
+                    Self::SetSignature { song, signature },
                     Self::SetRows { song, rows },
                 ]))
             }

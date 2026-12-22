@@ -11,13 +11,16 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use confu_sdk::Signature;
+
 use crate::automation::{Lane, Lfo, check_lanes, check_lfos};
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::ProjectError;
+use crate::pages::PAGE_STEPS;
 use crate::project::{
-    BAR_STEPS, BARS, DEFAULT_TEMPO, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME,
-    Pattern, PatternId, Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song,
-    SongId, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
+    DEFAULT_TEMPO, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pattern, PatternId,
+    Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song, SongId, Step, Steps,
+    TEMPO_RANGE, Track, check_name, check_range,
 };
 use crate::project::{Input, SwingGrid, check_midi_channel};
 use crate::{BlockId, TopologyEdit};
@@ -52,6 +55,13 @@ pub enum Command {
         song: SongId,
         /// Every second eighth or step.
         grid: SwingGrid,
+    },
+    /// A song's time signature. Bar lines move; notes and lengths stay.
+    SetSignature {
+        /// The song.
+        song: SongId,
+        /// The signature.
+        signature: Signature,
     },
     /// The swing a group's tracks add to the song's, `0..=1`.
     SetGroupSwing {
@@ -152,17 +162,18 @@ pub enum Command {
         /// The steps.
         steps: Steps,
     },
-    /// One bar of one track's sequence (bar paste). Only those
-    /// [`BAR_STEPS`] steps change; the rest of the sequence is kept.
+    /// A bar of one track's sequence, or as much of it as a page shows
+    /// (bar paste). Only those steps change; the rest of the sequence is
+    /// kept.
     SetBar {
         /// Stable track ID.
         track: BlockId,
         /// The pattern.
         pattern: PatternId,
-        /// Bar index, `< BARS`.
-        bar: usize,
-        /// The bar's steps.
-        steps: Box<[Option<Step>; BAR_STEPS]>,
+        /// The first step replaced.
+        step: usize,
+        /// The bar's steps, 1 to [`PAGE_STEPS`].
+        steps: Box<[Option<Step>]>,
     },
     /// How many steps a track's sequence in a pattern plays, `1..=STEPS`.
     /// Steps past the length are kept.
@@ -227,7 +238,7 @@ pub enum Command {
         /// Its new place.
         at: usize,
     },
-    /// A new song: a copy of `copy`'s tempo, swing and rows, or an empty
+    /// A new song: a copy of `copy`'s tempo, swing, signature and rows, or an empty
     /// song at [`DEFAULT_TEMPO`].
     AddSong {
         /// Its ID, unused so far.
@@ -359,6 +370,8 @@ pub enum Target {
     Swing(SongId),
     /// What a song's swing leans on.
     SwingGrid(SongId),
+    /// A song's time signature.
+    Signature(SongId),
     /// A group's swing.
     GroupSwing(BlockId),
     /// A track's swing.
@@ -468,6 +481,7 @@ impl Command {
             Self::SetTempo { song, .. } => Target::Tempo(*song),
             Self::SetSwing { song, .. } => Target::Swing(*song),
             Self::SetSwingGrid { song, .. } => Target::SwingGrid(*song),
+            Self::SetSignature { song, .. } => Target::Signature(*song),
             Self::SetGroupSwing { group, .. } => Target::GroupSwing(*group),
             Self::SetTrackSwing { track, .. } => Target::TrackSwing(*track),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),

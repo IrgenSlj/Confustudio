@@ -1,6 +1,6 @@
 //! The song strip: the song picker, its keys and its rows.
 
-use confu_song::SwingGrid;
+use confu_song::{Song, SwingGrid};
 
 use super::*;
 use crate::view::tip;
@@ -35,11 +35,64 @@ impl State {
                 tokens,
                 asks,
             );
+        } else if self.signing {
+            self.signatures(&group, head, song, tokens, asks);
         } else {
             self.song_keys(cx, &group, head, asks);
         }
         let lines = Rect::from_min_max(pos2(rect.left(), head.bottom() + GAP), rect.max);
         self.rows(cx, &group, lines, asks);
+    }
+
+    /// Every time signature, for the song or the selected row, which can
+    /// follow the song too: a choice sets it and brings the keys back.
+    fn signatures(&mut self, ui: &Ui, head: Rect, song: &Song, tokens: &Tokens, asks: &mut Asks) {
+        let row = self.row.map(|row| (row, song.rows[row].signature));
+        let now = row.map_or(Some(song.signature), |(_, own)| own);
+        let follow = row.map(|_| None);
+        let choices: Vec<Option<Signature>> =
+            (follow.into_iter().chain(Signature::all().map(Some))).collect();
+        let n = choices.len() as f32;
+        let width = (head.width() - (n - 1.0) * GAP) / n;
+        for (i, choice) in choices.into_iter().enumerate() {
+            let x = head.left() + i as f32 * (width + GAP);
+            let rect = Rect::from_min_size(pos2(x, head.top()), vec2(width, head.height()));
+            let words = choice.map_or("=".to_owned(), |s| s.to_string());
+            let on = choice == now;
+            let salt = format!("signature {words}");
+            let r = key(ui, rect, (&salt, &words), (true, false), tokens);
+            let label = choice.map_or(Text::SongSignature.name().to_owned(), |_| {
+                Text::SignatureOf.with(&words)
+            });
+            r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, &label));
+            if on {
+                let under = pos2(rect.center().x, rect.bottom() - tokens.sizes.space_2);
+                let led = colour(tokens.colours.accent_led);
+                ui.painter().circle_filled(under, 3.0, led);
+            }
+            if !r.clicked() {
+                continue;
+            }
+            self.signing = false;
+            if on {
+                continue;
+            }
+            let edit = match (row, choice) {
+                (Some((row, _)), signature) => {
+                    let mut rows = song.rows.clone();
+                    rows[row].signature = signature;
+                    Command::SetRows {
+                        song: song.id,
+                        rows,
+                    }
+                }
+                (None, signature) => Command::SetSignature {
+                    song: song.id,
+                    signature: signature.unwrap_or_default(),
+                },
+            };
+            asks.actions.push(Action::Edit(edit));
+        }
     }
 
     /// Song mode, the song picker, then the song's keys or the selected
@@ -109,6 +162,18 @@ impl State {
         }
         let x = next.right() + 2.0 * GAP;
         let k = |i: usize| left(x + i as f32 * (WORD + GAP), WORD);
+        // The signature of the song or the selected row; it opens them all.
+        let own = self.row.and_then(|row| song.rows[row].signature);
+        let shown = own.unwrap_or(song.signature).to_string();
+        let words = ("time signature", shown.as_str());
+        let r = tip(
+            key(ui, k(4), words, (true, false), tokens),
+            Text::TimeSignature,
+        );
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, Text::SignatureOf.with(words.1)));
+        if r.clicked() {
+            self.signing = true;
+        }
         if let Some(row) = self.row {
             let rows = &song.rows;
             let bars = rows[row].bars;
@@ -238,7 +303,10 @@ impl State {
             let name = index.map_or_else(String::new, place);
             let r = ui.interact(tile, Id::unique(("song row", i)), Sense::click());
             let lit = self.row == Some(i);
-            let label = Text::SongRow.with(format!("{} {name}, {}", i + 1, bars(row.bars)));
+            let mut label = Text::SongRow.with(format!("{} {name}, {}", i + 1, bars(row.bars)));
+            if let Some(own) = row.signature {
+                label.push_str(&format!(", {own}"));
+            }
             r.widget_info(|| {
                 let mut info = WidgetInfo::labeled(Role::Button, true, &label);
                 info.selected = Some(lit);
@@ -261,9 +329,13 @@ impl State {
                 inner.right_bottom(),
                 Align2::RIGHT_BOTTOM,
                 format!("×{}", row.bars),
-                font,
+                font.clone(),
                 colour(c.ink_muted),
             );
+            if let Some(own) = row.signature {
+                let at = inner.left_bottom();
+                painter.text(at, Align2::LEFT_BOTTOM, own.to_string(), font, colour(ink));
+            }
             ring(ui, &r, tile, tokens);
             if r.clicked() {
                 self.row = if lit { None } else { Some(i) };
@@ -283,6 +355,7 @@ impl State {
                 rows.push(Row {
                     pattern: selected,
                     bars: 1,
+                    signature: song.own_signature(selected),
                 });
                 asks.actions.push(Action::Edit(Command::SetRows {
                     song: song.id,

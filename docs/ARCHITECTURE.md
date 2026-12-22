@@ -164,9 +164,15 @@ played on it: songs are made of patterns, patterns of track sequences.
   sequences: a duplicate is a copy, whose steps are shared only until
   written (C2).
 - 1 to 64 songs, each with a stable ID, a name of up to 32 characters, a
-  tempo, a swing and the grid it leans on, and up to 64 rows of (pattern,
-  bars). A group and a track each add a swing of their own to the song's. A
+  tempo, a time signature, a swing and the grid it leans on, and up to 64
+  rows of (pattern, bars, a signature of its own or none). A group and a track each add a swing of their own to the song's. A
   pattern played on its own takes the selected song's tempo and swing.
+- A signature runs from 2/4 to 15/8. It says where bars and beats fall and
+  how long a row lasts; it never moves a note or changes a length. One map,
+  `confu_sdk::Meter`, turns a tick into its bar for the metronome, the
+  count-in, mutes at the next bar, modulation that restarts each bar and
+  the interface. A pattern is written in the signature of the first row
+  that plays it and has its own, else the song's.
   Removing a pattern removes the rows that play it.
 - Saved as `{"version","minReader","songs":[{"id","name","tempo","swing","rows"}],
   "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}]}],

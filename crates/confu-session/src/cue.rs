@@ -194,6 +194,7 @@ mod tests {
         let rows = vec![Row {
             pattern: cue.pattern,
             bars: 2,
+            signature: None,
         }];
         edit(
             &mut session,

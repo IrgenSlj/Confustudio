@@ -18,7 +18,7 @@
 //! where blocks begin, so renders are identical at any block size. Only
 //! arithmetic, no transcendental math, so native and WASM agree bit for bit.
 
-use confu_sdk::{ModuleDescriptor, PPQ, Transport};
+use confu_sdk::{ModuleDescriptor, Transport};
 
 /// Samples between evaluations.
 pub const RATE: u64 = 32;
@@ -205,11 +205,12 @@ impl Lfo {
         segment(from, to.value, (p - from.at) / (span_end - from.at))
     }
 
-    /// Phase at `tick`, given the tick of the last note the slot received.
-    pub fn phase_at(&self, tick: f64, note: f64) -> f64 {
+    /// Phase at `tick`, given the ticks of the last note the slot received
+    /// and of the bar's start.
+    pub fn phase_at(&self, tick: f64, note: f64, bar: f64) -> f64 {
         let origin = match self.retrigger {
             Retrigger::Free => 0.0,
-            Retrigger::Bar => tick - wrap(tick, 4.0 * PPQ),
+            Retrigger::Bar => bar,
             Retrigger::Note => note,
         };
         wrap((tick - origin) / self.period + self.phase, 1.0)
@@ -242,9 +243,9 @@ impl Live {
     }
 
     /// Evaluates at `tick`; `note` is the tick of the slot's last note-on,
-    /// `place` the pattern the sequencer plays there and the steps since its
+    /// `bar` the bar's first, `place` the pattern the sequencer plays there and the steps since its
     /// loop began.
-    pub fn evaluate(&mut self, tick: f64, note: f64, place: Option<(u8, f64)>) {
+    pub fn evaluate(&mut self, tick: f64, note: f64, bar: f64, place: Option<(u8, f64)>) {
         let lanes = &self.spec.lanes;
         self.lane = place.and_then(|(pattern, x)| {
             let i = lanes.binary_search_by_key(&pattern, |l| l.pattern).ok()?;
@@ -254,7 +255,7 @@ impl Live {
             .spec
             .lfos
             .iter()
-            .map(|lfo| lfo.depth * lfo.shape_at(lfo.phase_at(tick, note)))
+            .map(|lfo| lfo.depth * lfo.shape_at(lfo.phase_at(tick, note, bar)))
             .sum();
     }
 
@@ -440,12 +441,12 @@ mod tests {
             (Some((255, 1.0)), None),
             (None, None),
         ] {
-            live.evaluate(0.0, 0.0, place);
+            live.evaluate(0.0, 0.0, 0.0, place);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
             assert_eq!(live.apply(osc, base, false), want, "{place:?}");
         }
         // A lock wins over the lane.
-        live.evaluate(0.0, 0.0, Some((2, 0.0)));
+        live.evaluate(0.0, 0.0, 0.0, Some((2, 0.0)));
         assert_eq!(live.apply(osc, base, true), base);
     }
 
@@ -490,7 +491,7 @@ mod tests {
         assert_ne!(freq.from_normalized(freq.to_normalized(base)), base);
         assert_eq!(live.apply(osc, base, false), base);
         // A quarter of the range up from the middle.
-        live.evaluate(0.0, 0.0, None);
+        live.evaluate(0.0, 0.0, 0.0, None);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false) - want).abs() < 1e-3 * want);
@@ -518,7 +519,7 @@ mod tests {
             -0.5,
             "wraps from the last point to the first"
         );
-        assert_eq!(free.phase_at(960.0, 0.0), 0.25);
+        assert_eq!(free.phase_at(960.0, 0.0, 0.0), 0.25);
         // Before a first point past phase 0, the wrap segment runs on.
         let late = Lfo {
             shape: vec![point(0.25, 1.0, 0.0), point(0.75, -1.0, 0.0)],
@@ -536,7 +537,11 @@ mod tests {
             phase: 0.25,
             ..lfo(Retrigger::Free)
         };
-        assert_eq!(ahead.phase_at(0.0, 0.0), 0.25, "the phase offset leads");
+        assert_eq!(
+            ahead.phase_at(0.0, 0.0, 0.0),
+            0.25,
+            "the phase offset leads"
+        );
         // Depth scales the shape: half depth where the shape is at half.
         let mut live = Live::new(Modulation {
             param: 0,
@@ -547,11 +552,15 @@ mod tests {
                 ..lfo(Retrigger::Free)
             }],
         });
-        live.evaluate(480.0, 0.0, None);
+        live.evaluate(480.0, 0.0, 0.0, None);
         assert_eq!(live.lfo, 0.25);
         let note = lfo(Retrigger::Note);
-        assert_eq!(note.phase_at(1000.0, 1000.0), 0.0, "a note restarts it");
+        assert_eq!(
+            note.phase_at(1000.0, 1000.0, 0.0),
+            0.0,
+            "a note restarts it"
+        );
         let bar = lfo(Retrigger::Bar);
-        assert_eq!(bar.phase_at(3840.0 + 960.0, 0.0), 0.25);
+        assert_eq!(bar.phase_at(3840.0 + 960.0, 0.0, 3840.0), 0.25);
     }
 }

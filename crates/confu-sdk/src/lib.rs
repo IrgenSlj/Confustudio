@@ -56,10 +56,12 @@ impl PrepareContext {
 }
 
 mod events;
+mod meter;
 mod taps;
 mod transport;
 
 pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
+pub use meter::{Bar, MAX_RUNS, Meter, Signature};
 pub use taps::{TapPoint, Taps};
 pub use transport::{PPQ, Transport};
 

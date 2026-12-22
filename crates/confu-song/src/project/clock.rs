@@ -1,4 +1,4 @@
-//! How a song keeps time: its swing at every level.
+//! How a song keeps time: its swing at every level and its signatures.
 
 use super::*;
 
@@ -29,6 +29,20 @@ impl SwingGrid {
             Self::Eighth => 8,
             Self::Sixteenth => 16,
         }
+    }
+}
+
+impl Song {
+    /// The signature of the first row that plays `pattern` and has its own.
+    pub fn own_signature(&self, pattern: PatternId) -> Option<Signature> {
+        let mut rows = self.rows.iter().filter(|row| row.pattern == pattern);
+        rows.find_map(|row| row.signature)
+    }
+
+    /// The signature `pattern` is written in: its rows' own, else the
+    /// song's.
+    pub fn signature_of(&self, pattern: PatternId) -> Signature {
+        self.own_signature(pattern).unwrap_or(self.signature)
     }
 }
 

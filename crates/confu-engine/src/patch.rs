@@ -46,7 +46,7 @@
 //!   [`crate::receive`]). `track` is the host's name for the track, unique;
 //!   `channel` and `pitch` are optional.
 
-use confu_sdk::{ModuleDescriptor, ModuleFactory};
+use confu_sdk::{MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, Signature};
 
 use crate::BypassMode;
 use crate::bypass::Bypass;
@@ -116,6 +116,8 @@ pub struct PatchOutput {
 pub struct Patch {
     /// Beats per minute.
     pub tempo: f64,
+    /// The signatures it plays through.
+    pub meter: Meter,
     /// Modules, in any order.
     pub modules: Vec<PatchModule>,
     /// Connections.
@@ -160,6 +162,9 @@ impl Patch {
         if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
             return Err(format!("tempo {tempo} outside {TEMPO_RANGE:?}"));
         }
+        let meter = root
+            .get("meter")
+            .map_or(Ok(Meter::default()), parse_meter)?;
 
         let module_values = root
             .get("modules")
@@ -308,6 +313,7 @@ impl Patch {
 
         Ok(Self {
             tempo,
+            meter,
             modules,
             cables,
             output,
@@ -317,6 +323,35 @@ impl Patch {
             midi,
         })
     }
+}
+
+/// The meter of `[bars, beats, unit]` runs.
+fn parse_meter(v: &Value) -> Result<Meter, String> {
+    const WHAT: &str = "`meter` must be [bars, beats, unit] runs";
+    let runs = v.as_array().ok_or(WHAT)?;
+    if runs.len() > MAX_RUNS {
+        return Err(format!("more than {MAX_RUNS} meter runs"));
+    }
+    let run = |run: &Value| {
+        let n: Vec<f64> = run.as_array()?.iter().map_while(Value::as_f64).collect();
+        let [bars, beats, unit] = n[..] else {
+            return None;
+        };
+        meter_run(whole(bars)?, whole(beats)?, whole(unit)?)
+    };
+    let runs: Option<Vec<_>> = runs.iter().map(run).collect();
+    Ok(Meter::new(runs.ok_or(WHAT)?))
+}
+
+fn whole(n: f64) -> Option<usize> {
+    (n.fract() == 0.0 && (0.0..=f64::from(u16::MAX)).contains(&n)).then_some(n as usize)
+}
+
+/// A run of `bars` in `beats`/`unit`, when it is one.
+fn meter_run(bars: usize, beats: usize, unit: usize) -> Option<(u32, Signature)> {
+    let bars = u16::try_from(bars).ok().filter(|&n| n > 0)?;
+    let signature = Signature::new(beats.try_into().ok()?, unit.try_into().ok()?)?;
+    Some((bars.into(), signature))
 }
 
 fn slot_number(v: Option<&Value>) -> Result<usize, String> {

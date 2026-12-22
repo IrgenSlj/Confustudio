@@ -110,6 +110,12 @@ impl Patch {
         let magic = if stereo_buses { BUS_MAGIC } else { MAGIC };
         let mut w = Writer(magic.to_vec());
         w.double(self.tempo);
+        w.word(self.meter.runs().len())?;
+        for &(bars, signature) in self.meter.runs() {
+            w.word(bars as usize)?;
+            w.word(signature.beats().into())?;
+            w.word(signature.unit().into())?;
+        }
         w.word(self.modules.len())?;
         for m in &self.modules {
             let kind = factory
@@ -223,6 +229,11 @@ impl Patch {
         if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
             return Err(BAD);
         }
+        let count = r.word()?;
+        let runs = r.list(count, MAX_RUNS, 12, |r| {
+            meter_run(r.word()?, r.word()?, r.word()?).ok_or(BAD)
+        })?;
+        let meter = Meter::new(runs);
         let count = r.word()?;
         let mut descriptors = [None; MAX_SLOTS];
         let modules = r.list(count, MAX_SLOTS, 20, |r| {
@@ -415,6 +426,7 @@ impl Patch {
         Ok(PreparedPatch {
             patch: Self {
                 tempo,
+                meter,
                 modules,
                 cables,
                 output,
@@ -459,6 +471,7 @@ mod tests {
     #[test]
     fn prepared_graph_keeps_midi_routes_and_rejects_bad_ones() {
         let json = r#"{"modules":[{"slot":0,"type":"confu.drums"},{"slot":2,"type":"confu.poly"}],
+            "meter":[[2,3,4],[1,15,8]],
             "midi":[{"track":4000000000,"slot":0,"channel":10,"pitch":0.25},{"track":3,"slot":2}]}"#;
         let patch = Patch::from_json(json, &confu_modules::MODULES).unwrap();
         let route = |track, slot, channel, pitch| Route {
@@ -480,6 +493,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decoded.patch.midi, patch.midi);
+        assert_ne!(patch.meter, Meter::default());
+        assert_eq!(decoded.patch.meter, patch.meter);
         for bad in [
             route(5, 1, None, None),
             route(5, 0, Some(16), None),

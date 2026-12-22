@@ -104,6 +104,7 @@ fn inverse_restores_the_project() {
             rows: vec![Row {
                 pattern: P0,
                 bars: 8,
+                signature: None,
             }],
         },
     ];
@@ -119,21 +120,21 @@ fn inverse_restores_the_project() {
 fn a_bar_paste_changes_only_that_bar_and_undoes_exactly() {
     let mut project = Project::factory();
     let track = project.tracks[0].seq;
-    let mut bar: Box<[Option<Step>; BAR_STEPS]> = Box::new([const { None }; BAR_STEPS]);
+    let mut bar = vec![None; PAGE_STEPS].into_boxed_slice();
     bar[3] = Some(Step::new(0.6));
     let before = project.clone();
     let inverse = Command::SetBar {
         track,
         pattern: P0,
-        bar: 2,
+        step: 2 * PAGE_STEPS,
         steps: bar.clone(),
     }
     .apply(&mut project)
     .unwrap();
     let now = steps(&project, track);
-    assert_eq!(now[2 * BAR_STEPS + 3], Some(Step::new(0.6)));
+    assert_eq!(now[2 * PAGE_STEPS + 3], Some(Step::new(0.6)));
     for (i, (now, was)) in now.iter().zip(steps(&before, track).iter()).enumerate() {
-        if !(2 * BAR_STEPS..3 * BAR_STEPS).contains(&i) {
+        if !(2 * PAGE_STEPS..3 * PAGE_STEPS).contains(&i) {
             assert_eq!(now, was, "step {i} outside the bar changed");
         }
     }
@@ -142,7 +143,7 @@ fn a_bar_paste_changes_only_that_bar_and_undoes_exactly() {
     let past_end = Command::SetBar {
         track,
         pattern: P0,
-        bar: BARS,
+        step: STEPS - PAGE_STEPS + 1,
         steps: bar,
     };
     assert!(past_end.apply(&mut project).is_err());
@@ -519,6 +520,7 @@ fn invalid_commands_are_refused() {
             rows: vec![Row {
                 pattern: P0,
                 bars: 0,
+                signature: None,
             }],
         },
         Command::SetRows {
@@ -526,6 +528,7 @@ fn invalid_commands_are_refused() {
             rows: vec![Row {
                 pattern: PatternId(9),
                 bars: 1,
+                signature: None,
             }],
         },
     ];
@@ -587,7 +590,11 @@ fn pattern_c11_bank_and_song_edits_undo_exactly() {
     let mut project = base.clone();
     let p1 = PatternId(1);
     let s1 = SongId(1);
-    let row = |pattern, bars| Row { pattern, bars };
+    let row = |pattern, bars| Row {
+        pattern,
+        bars,
+        signature: None,
+    };
     let setup = [
         Command::AddPattern {
             pattern: p1,

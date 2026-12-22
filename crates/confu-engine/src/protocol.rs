@@ -29,13 +29,14 @@
 //! | 19   | `Watch`     | `u16 some, u16 slot`                             |
 //! | 20   | `Measure`   | `u16 on, u16 0`                                  |
 //! | 21   | `Look`      | `u16 what, u16 slot` (0 none, 1 wave, 2 bands)   |
+//! | 22   | `Meter`     | up to 64 runs of `u16 bars, u8 beats, u8 unit`   |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
 //! restore a rebuilt engine, pinned to the same fixture.
 
 use crate::Engine;
-use confu_sdk::Expr;
+use confu_sdk::{Expr, MAX_RUNS, Meter, Signature};
 
 /// A decoded record.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +72,11 @@ pub enum Op<'a> {
     Seek {
         /// Ticks (960 per quarter note).
         tick: f64,
+    },
+    /// Change the signatures the song plays through.
+    Meter {
+        /// The runs as sent; [`meter`] reads them.
+        runs: &'a [u8],
     },
     /// Change tempo.
     Tempo {
@@ -198,7 +204,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::LOOK;
+pub const VERSION: u16 = code::METER;
 
 /// Record type codes.
 pub mod code {
@@ -244,6 +250,8 @@ pub mod code {
     pub const MEASURE: u16 = 20;
     /// `Look`.
     pub const LOOK: u16 = 21;
+    /// `Meter`.
+    pub const METER: u16 = 22;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -306,6 +314,9 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::STOP, 0) => Op::Stop,
                 (code::SILENCE, 0) => Op::Silence,
                 (code::SEEK, 8) => Op::Seek { tick: f64_at(p, 0) },
+                (code::METER, l) if l % 4 == 0 && (1..=MAX_RUNS).contains(&(l / 4)) => {
+                    Op::Meter { runs: p }
+                }
                 (code::TEMPO, 8) => Op::Tempo { bpm: f64_at(p, 0) },
                 (code::WRITE_DATA, l)
                     if l >= 8 && (l - 8) % 4 == 0 && (l - 8) / 4 <= MAX_WRITE_VALUES =>
@@ -387,6 +398,15 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
     })
 }
 
+/// The meter in a [`Op::Meter`]'s runs. One with an unknown signature is
+/// passed over.
+pub fn meter(runs: &[u8]) -> Meter {
+    Meter::new(runs.chunks_exact(4).filter_map(|run| {
+        let signature = Signature::new(run[2], run[3])?;
+        Some((u16_at(run, 0).into(), signature))
+    }))
+}
+
 /// Most values one `WriteData` record may carry (a full 64-step pattern is
 /// 320). Hosts split longer data, such as samples, into several records.
 pub const MAX_WRITE_VALUES: usize = 512;
@@ -464,6 +484,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             Op::Stop => engine.stop(),
             Op::Silence => engine.reset(),
             Op::Seek { tick } => engine.seek(tick),
+            Op::Meter { runs } => engine.set_meter(meter(runs)),
             Op::Tempo { bpm } => engine.set_tempo(bpm),
             Op::WriteData {
                 slot,
@@ -664,6 +685,18 @@ impl Encoder {
         self
     }
 
+    /// Appends a `Meter`. Runs past 65,535 bars are cut there.
+    pub fn meter(&mut self, meter: &Meter) -> &mut Self {
+        self.header(code::METER, 4 * meter.runs().len());
+        for &(bars, signature) in meter.runs() {
+            let bars = u16::try_from(bars).unwrap_or(u16::MAX);
+            self.bytes.extend_from_slice(&bars.to_le_bytes());
+            self.bytes
+                .extend_from_slice(&[signature.beats(), signature.unit()]);
+        }
+        self
+    }
+
     /// Appends a `Tempo`.
     pub fn tempo(&mut self, bpm: f64) -> &mut Self {
         self.header(code::TEMPO, 8);
@@ -690,6 +723,8 @@ mod tests {
 
     #[test]
     fn records_round_trip() {
+        let of = |beats, unit| Signature::new(beats, unit).expect("a signature");
+        let meter = Meter::new([(2, of(3, 4)), (64, of(7, 8))]);
         let mut e = Encoder::default();
         e.set_param(3, 1, 0.25)
             .note(2, true, 0.75, 0.5)
@@ -717,9 +752,14 @@ mod tests {
             .measure(true)
             .look(Some(300), true)
             .look(Some(3), false)
-            .look(None, true);
+            .look(None, true)
+            .meter(&meter);
         let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-        assert_eq!(ops.len(), 27);
+        assert_eq!(ops.len(), 28);
+        let Op::Meter { runs } = ops[27] else {
+            panic!("{:?}", ops[27]);
+        };
+        assert_eq!(super::meter(runs), meter);
         assert_eq!(ops[19], Op::Silence);
         assert_eq!(ops[20], Op::PreFader { on: true });
         assert_eq!(ops[21], Op::Watch { slot: Some(300) });
@@ -727,7 +767,7 @@ mod tests {
         assert_eq!(ops[23], Op::Measure { on: true });
         let look = |slot, bands| Op::Look { slot, bands };
         assert_eq!(
-            ops[24..],
+            ops[24..27],
             [
                 look(Some(300), true),
                 look(Some(3), false),

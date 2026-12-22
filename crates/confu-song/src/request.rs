@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use confu_json::Value;
 
 use crate::automation;
-use crate::project::{BARS, Reader, registered};
+use crate::project::{Reader, registered};
 use crate::registry;
 use crate::write::{self, id, int, object};
 use crate::{
@@ -80,6 +80,13 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         Command::SetSwingGrid { song: s, grid } => (
             "setSwingGrid",
             vec![("song", song(*s)), ("grid", int(grid.note()))],
+        ),
+        Command::SetSignature {
+            song: s,
+            signature: to,
+        } => (
+            "setSignature",
+            vec![("song", song(*s)), ("signature", write::signature(*to))],
         ),
         Command::SetGroupSwing { group, swing } => (
             "setGroupSwing",
@@ -180,14 +187,14 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         Command::SetBar {
             track,
             pattern: p,
-            bar,
+            step,
             steps,
         } => (
             "setBar",
             vec![
                 ("track", id(*track)),
                 ("pattern", pattern(*p)),
-                ("bar", index(*bar)),
+                ("step", index(*step)),
                 ("steps", write::steps(steps.iter())),
             ],
         ),
@@ -512,6 +519,10 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             song: song()?,
             grid: r.field("grid")?.swing_grid()?,
         }),
+        "setSignature" => Ok(Command::SetSignature {
+            song: song()?,
+            signature: r.field("signature")?.signature()?,
+        }),
         "setGroupSwing" => Ok(Command::SetGroupSwing {
             group: id("group")?,
             swing: r.field("swing")?.number()?,
@@ -640,8 +651,8 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
         "setBar" => Ok(Command::SetBar {
             track: track()?,
             pattern: pattern()?,
-            bar: r.field("bar")?.index(BARS)? as usize,
-            steps: Box::new(r.field("steps")?.bar(None)?),
+            step: r.field("step")?.index(STEPS)? as usize,
+            steps: r.field("steps")?.bar()?,
         }),
         "setLength" => Ok(Command::SetLength {
             track: track()?,

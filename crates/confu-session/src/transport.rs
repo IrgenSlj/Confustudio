@@ -6,9 +6,6 @@
 //! timer, so a busy page cannot stretch it.
 
 use alloc::vec::Vec;
-
-/// Beats a count-in clicks before recording starts: one bar of 4/4.
-pub const COUNT_IN_BEATS: u16 = 4;
 /// Seconds after the tape has run down before the transport stops under
 /// it, so the engine's own run-down always finishes first.
 pub const TAPE_SLACK: f64 = 0.06;
@@ -84,8 +81,8 @@ pub enum Input {
 pub enum Effect {
     /// Start playback where the playhead is.
     Play,
-    /// Click this many beats, then start on the next beat.
-    CountIn(u16),
+    /// Click one bar of the signature at the playhead, then start.
+    CountIn,
     /// Stop playback where it is and release every note; tails ring.
     Stop,
     /// Move the playhead to the start.
@@ -217,7 +214,7 @@ impl Transport {
     /// Starts playback where the playhead is: after a count-in when armed.
     fn start(&mut self, out: &mut Vec<Effect>) {
         if self.armed {
-            out.push(Effect::CountIn(COUNT_IN_BEATS));
+            out.push(Effect::CountIn);
             self.state = State::CountingIn;
         } else {
             out.push(Effect::Play);
@@ -307,10 +304,10 @@ mod tests {
         #[rustfmt::skip]
         let table: &[(State, bool, Input, State, &[Effect])] = &[
             (Stopped, false, I::PlayPause, Playing, &[E::Play]),
-            (Stopped, true, I::PlayPause, CountingIn, &[E::CountIn(4)]),
+            (Stopped, true, I::PlayPause, CountingIn, &[E::CountIn]),
             (Stopped, false, I::Stop, Stopped, &[E::Silence, E::Rewind]),
             (Stopped, false, I::Restart, Playing, &[E::Rewind, E::Play]),
-            (Stopped, true, I::Restart, CountingIn, &[E::Rewind, E::CountIn(4)]),
+            (Stopped, true, I::Restart, CountingIn, &[E::Rewind, E::CountIn]),
             (Stopped, false, I::Clock(clock(10, false)), Stopped, &[]),
             (CountingIn, true, I::PlayPause, Stopped, &[E::Stop]),
             (CountingIn, true, I::Stop, Stopped, &[E::Stop, E::Rewind]),
@@ -324,7 +321,7 @@ mod tests {
             (stopping, false, I::Clock(clock(RUN_DOWN - 1, true)), stopping, &[]),
             (stopping, false, I::Clock(clock(RUN_DOWN, true)), held, &[E::Stop, E::Rewind]),
             (stopping, false, I::PlayPause, Playing, &[E::Stop, E::Rewind, release, E::Play]),
-            (stopping, true, I::PlayPause, CountingIn, &[E::Stop, E::Rewind, release, E::CountIn(4)]),
+            (stopping, true, I::PlayPause, CountingIn, &[E::Stop, E::Rewind, release, E::CountIn]),
             (stopping, false, I::Stop, Stopped, &[E::Stop, E::Rewind, release, E::Silence]),
             (stopping, false, I::Restart, Playing, &[E::Stop, E::Rewind, release, E::Play]),
             (held, false, I::Clock(clock(RUN_DOWN + HOLD - 1, false)), held, &[]),
@@ -395,7 +392,7 @@ mod tests {
             for effect in effects {
                 match *effect {
                     Effect::Play => (self.playing, self.counting) = (true, false),
-                    Effect::CountIn(_) => {
+                    Effect::CountIn => {
                         assert!(!self.playing, "a count-in while playing is ignored");
                         self.counting = true;
                     }

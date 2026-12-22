@@ -641,6 +641,9 @@ strings! {
     RenameSong: "Rename song";
     DeleteSong: "Delete song";
     SwingOnEighths: "1/8 swing", "Swing moves every second eighth, not every second sixteenth.";
+    TimeSignature: "Time signature", "How many beats a bar has, and which note a beat is.";
+    SignatureOf: "Time signature {}";
+    SongSignature: "As the song";
     SongRow: "Row {}";
     AddRow: "Add {} to the song";
     FewerBars: "Fewer bars";

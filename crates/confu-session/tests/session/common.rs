@@ -14,6 +14,7 @@ pub fn send(engine: &mut Engine, ops: &[EngineOp]) {
     for op in ops {
         match op {
             EngineOp::Tempo(bpm) => engine.set_tempo(*bpm),
+            EngineOp::Meter(meter) => engine.set_meter(**meter),
             EngineOp::Bypass { slot, mode } => {
                 let mode = confu_engine::BypassMode::from_code(*mode).expect("known mode");
                 assert!(engine.set_bypass(*slot as usize, mode));

@@ -697,6 +697,7 @@ mod reach;
 mod returns;
 mod screen;
 mod settings;
+mod signature;
 mod sliders;
 mod synth_faces;
 mod track_play;

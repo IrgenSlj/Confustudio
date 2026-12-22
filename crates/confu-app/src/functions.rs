@@ -16,7 +16,7 @@ use egui::{
 };
 
 use crate::app::Action;
-use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT, PAGE};
+use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT};
 use crate::play::{Function, Modes, REACH, Velocity};
 use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix};
 use crate::view;
@@ -99,7 +99,7 @@ pub fn show(
 ) {
     let keys = modes.keys(focus.track);
     let melodic = matches!(focus.track.kind, confu_song::TrackKind::Melodic { .. });
-    let bars = focus.length().div_ceil(PAGE).max(1);
+    let bars = focus.pages.count(focus.length());
     let (up, down) = if keys {
         (modes.base < REACH, modes.base > -REACH)
     } else {

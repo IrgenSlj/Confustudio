@@ -4,9 +4,12 @@
 //! moving from one song to another sends only the records that differ. Undo,
 //! redo and song switches use this, so they work while playing.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
+
+use confu_sdk::Meter;
 
 use crate::compile::{Module, Patch, module_descriptor};
 
@@ -16,6 +19,8 @@ use crate::compile::{Module, Patch, module_descriptor};
 pub enum EngineOp {
     /// Set the transport tempo.
     Tempo(f64),
+    /// The signatures the song plays through.
+    Meter(Box<Meter>),
     /// Set a module param by index.
     Param {
         /// Slot.
@@ -52,6 +57,7 @@ const EMPTY: [f64; 2] = [0.0, 0.0];
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EngineState {
     tempo: f64,
+    meter: Meter,
     params: BTreeMap<(u32, u32), f64>,
     data: BTreeMap<(u32, u32), Vec<f64>>,
     /// Footswitch codes of the effect slots that have one (non-zero).
@@ -64,10 +70,11 @@ impl EngineState {
         Self::with(patch, patch.modules.iter())
     }
 
-    /// The state of `patch`'s tempo and of `modules` alone.
+    /// The state of `patch`'s tempo and meter and of `modules` alone.
     fn with<'a>(patch: &Patch, modules: impl Iterator<Item = &'a Module>) -> Self {
         let mut state = Self {
             tempo: patch.tempo,
+            meter: patch.meter,
             ..Self::default()
         };
         for m in modules {
@@ -89,7 +96,7 @@ impl EngineState {
     /// What an engine holding `self` holds right after it swaps in `next`
     /// live, keeping the `carry` modules (`(old slot, new slot)`, from
     /// [`Patch::carry`]): carried modules keep their values at their new
-    /// slots, the others start from `next`, and the tempo is `next`'s.
+    /// slots, the others start from `next`, and so do the tempo and the meter.
     /// [`diff`] it against the target state for the records to send.
     pub fn carried(&self, next: &Patch, carry: &[(u32, u32)]) -> Self {
         self.keep(Self::of(next), carry)
@@ -124,6 +131,7 @@ impl EngineState {
         for op in ops {
             match op {
                 EngineOp::Tempo(bpm) => self.tempo = *bpm,
+                EngineOp::Meter(meter) => self.meter = **meter,
                 EngineOp::Bypass { slot, mode: 0 } => {
                     self.bypass.remove(slot);
                 }
@@ -193,11 +201,14 @@ pub fn carried_changes(prev: &Patch, next: &Patch, carry: &[(u32, u32)]) -> Vec<
 }
 
 /// The ops that turn the engine state `prev` into `next`, in a deterministic
-/// order (tempo, then params, then data, then footswitches, each by slot).
+/// order (tempo, meter, then params, then data, then footswitches, each by slot).
 pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
     let mut ops = Vec::new();
     if prev.tempo != next.tempo {
         ops.push(EngineOp::Tempo(next.tempo));
+    }
+    if prev.meter != next.meter {
+        ops.push(EngineOp::Meter(Box::new(next.meter)));
     }
     // For the same graph both sides list every param of every module.
     // The host reloads the patch if the graph changes.

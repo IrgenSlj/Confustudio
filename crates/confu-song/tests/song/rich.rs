@@ -98,14 +98,17 @@ fn rich() -> Project {
                 Row {
                     pattern: P1,
                     bars: 4,
+                    signature: None,
                 },
                 Row {
                     pattern: P2,
                     bars: 2,
+                    signature: None,
                 },
                 Row {
                     pattern: P1,
                     bars: 1,
+                    signature: None,
                 },
             ],
         },
@@ -120,6 +123,7 @@ fn rich() -> Project {
             rows: vec![Row {
                 pattern: P2,
                 bars: 8,
+                signature: None,
             }],
         },
         Command::SetTrackColour {

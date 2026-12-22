@@ -37,12 +37,12 @@
 //! completes a loop, so a change always lands on its downbeat.
 //!
 //! **Song mode** (`song` = 1): the pattern comes from an arrangement of up
-//! to [`SONG_ROWS`] rows, each `[pattern, bars]`, written at
-//! `write_data(SONG_BASE + row, [pattern, bars])`; a row with 0 bars ends
+//! to [`SONG_ROWS`] rows, each `[pattern, bars, eighths in a bar]` written
+//! at `SONG_BASE + row`, the last left out in 4/4; a row with 0 bars ends
 //! the arrangement, which then loops. Each row starts its pattern on the
 //! row's first bar and loops it until the row ends, cut short if it runs
-//! over. What plays is a pure function of the playhead (4/4 bars), so every
-//! sequencer agrees on it and seeking lands in the right place.
+//! over. What plays is a pure function of the playhead, so every sequencer
+//! agrees on it and seeking lands in the right place.
 
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, NoteId,
@@ -68,8 +68,8 @@ pub const SONG_ROWS: usize = 64;
 pub const SONG_BASE: usize = PATTERNS * STEPS;
 /// Data offset of pattern 0's length.
 pub const LENGTH_BASE: usize = SONG_BASE + SONG_ROWS;
-/// Ticks in a 4/4 bar.
-const BAR_TICKS: f64 = 4.0 * PPQ;
+/// Ticks per eighth note, what song rows are counted in.
+const EIGHTH: f64 = PPQ / 2.0;
 
 /// Most hits a ratcheted step plays.
 pub const MAX_RATCHET: u32 = 8;
@@ -408,7 +408,7 @@ pub struct Seq {
     /// Steps decided so far: every `k < decided_until` is in `memory`.
     decided_until: u64,
     memory: [Decision; MEMORY],
-    /// Arrangement: `(pattern, bars)`; ends at the first 0-bar row.
+    /// Arrangement: `(pattern, eighths)`; ends at the first empty row.
     song: [(u8, u32); SONG_ROWS],
     /// The step under the playhead at the end of the last block, if playing.
     now: Option<Decision>,
@@ -462,21 +462,21 @@ impl Seq {
     /// The arrangement row playing at `tick`, as `(row, pattern)`, or
     /// `None` without an arrangement. Loops after the last row.
     pub fn song_row_at(&self, tick: f64) -> Option<(usize, u8)> {
-        let bar = libm::floor(tick.max(0.0) / BAR_TICKS) as u64;
-        self.row_in(bar).map(|(row, pattern, _)| (row, pattern))
+        let eighth = libm::floor(tick.max(0.0) / EIGHTH) as u64;
+        self.row_in(eighth).map(|(row, pattern, _)| (row, pattern))
     }
 
-    /// The row playing in `bar`: `(row, pattern, the bar it began on)`.
-    fn row_in(&self, bar: u64) -> Option<(usize, u8, u64)> {
-        let rows = self.song.iter().take_while(|(_, bars)| *bars > 0);
-        let total: u64 = rows.clone().map(|(_, b)| u64::from(*b)).sum();
+    /// The row playing at `eighth`: `(row, pattern, the eighth it began on)`.
+    fn row_in(&self, eighth: u64) -> Option<(usize, u8, u64)> {
+        let rows = self.song.iter().take_while(|(_, long)| *long > 0);
+        let total: u64 = rows.clone().map(|(_, long)| u64::from(*long)).sum();
         if total == 0 {
             return None;
         }
-        let mut start = bar - bar % total;
-        for (i, &(pattern, bars)) in rows.enumerate() {
-            let end = start + u64::from(bars);
-            if bar < end {
+        let mut start = eighth - eighth % total;
+        for (i, &(pattern, long)) in rows.enumerate() {
+            let end = start + u64::from(long);
+            if eighth < end {
                 return Some((i, pattern, start));
             }
             start = end;
@@ -486,9 +486,9 @@ impl Seq {
 
     /// In song mode, the arrangement's pattern at global step `k` and the
     /// step its row began on; `None` in pattern mode or without rows.
-    fn song_at(&self, k: u64, per_bar: u64, song_mode: bool) -> Option<(u8, u64)> {
-        let (_, pattern, bar) = self.row_in(k / per_bar).filter(|_| song_mode)?;
-        Some((pattern, bar * per_bar))
+    fn song_at(&self, k: u64, per_eighth: u64, song_mode: bool) -> Option<(u8, u64)> {
+        let (_, pattern, eighth) = self.row_in(k / per_eighth).filter(|_| song_mode)?;
+        Some((pattern, eighth * per_eighth))
     }
 
     /// Steps `pattern` loops over.
@@ -503,8 +503,8 @@ impl Seq {
     /// arrangement decides every step, so deciding starts a few steps back
     /// and their late hits sound as if playback had run through. Otherwise
     /// the requested pattern starts on its loop grid from step 0.
-    fn start_at(&mut self, now: u64, per_bar: u64, song_mode: bool, param: u8) {
-        if let Some((pattern, row)) = self.song_at(now, per_bar, song_mode) {
+    fn start_at(&mut self, now: u64, per_eighth: u64, song_mode: bool, param: u8) {
+        if let Some((pattern, row)) = self.song_at(now, per_eighth, song_mode) {
             self.current = pattern;
             self.started_at = row;
             self.origin = now.saturating_sub(LOOKBACK);
@@ -645,12 +645,12 @@ impl Seq {
     /// song mode each row starts its pattern on its first step; joining the
     /// arrangement waits for the current loop to end, then lands where the
     /// playhead is in it.
-    fn decide(&mut self, k: u64, per_bar: u64, song_mode: bool, param: u8) -> Decision {
+    fn decide(&mut self, k: u64, per_eighth: u64, song_mode: bool, param: u8) -> Decision {
         while self.decided_until <= k {
             let j = self.decided_until;
             let since = j.saturating_sub(self.started_at);
             let looped = j > self.started_at && since.is_multiple_of(self.len_of(self.current));
-            if let Some((pattern, row)) = self.song_at(j, per_bar, song_mode) {
+            if let Some((pattern, row)) = self.song_at(j, per_eighth, song_mode) {
                 if self.following || looped {
                     self.following = true;
                     self.current = pattern;
@@ -782,18 +782,14 @@ impl Module for Seq {
             return true;
         }
         if (SONG_BASE..SONG_BASE + SONG_ROWS).contains(&offset) {
-            // One arrangement row: [pattern, bars].
+            // One arrangement row: [pattern, bars, eighths in a bar].
             let row = &mut self.song[offset - SONG_BASE];
             let pattern = data.first().copied().unwrap_or(0.0);
             let bars = data.get(1).copied().unwrap_or(0.0);
-            *row = (
-                pattern.clamp(0.0, (PATTERNS - 1) as f32) as u8,
-                if bars.is_finite() {
-                    bars.clamp(0.0, 999.0) as u32
-                } else {
-                    0
-                },
-            );
+            let eighths = data.get(2).copied().unwrap_or(8.0);
+            let long = bars.clamp(0.0, 999.0) * eighths.clamp(0.0, 15.0);
+            // A number that is none casts to 0: no row.
+            *row = (pattern.clamp(0.0, (PATTERNS - 1) as f32) as u8, long as u32);
             return true;
         }
         if data.len() <= FIELDS {
@@ -822,7 +818,7 @@ impl Module for Seq {
         self.param_len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
         let st = step_ticks(ctx.params[RATE]);
         self.st = st;
-        let per_bar = libm::round(BAR_TICKS / st) as u64;
+        let per_eighth = libm::round(EIGHTH / st) as u64;
         // A newly built lane can join a running transport during a live
         // graph replacement. Start on its current loop without walking
         // through every step since tick zero.
@@ -830,7 +826,7 @@ impl Module for Seq {
             self.release_all(ctx);
             self.record_count = 0;
             let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
-            self.start_at(now, per_bar, song_mode, param);
+            self.start_at(now, per_eighth, song_mode, param);
             self.from_tick = t.tick_at(t.frame);
             if !t.playing {
                 self.now = None;
@@ -855,7 +851,7 @@ impl Module for Seq {
             if k < self.origin {
                 continue;
             }
-            let d = self.decide(k, per_bar, song_mode, param);
+            let d = self.decide(k, per_eighth, song_mode, param);
             let index = usize::from(d.index);
             let step = self.steps[usize::from(d.pattern) * STEPS + index];
             if step.velocity <= 0.0 {

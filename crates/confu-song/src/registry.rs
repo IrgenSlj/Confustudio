@@ -17,10 +17,11 @@ use confu_sdk::Family;
 
 use crate::ProjectError;
 use crate::automation::{LANES, LFOS, MAX_POINTS, RATE_RANGE};
+use crate::pages::PAGE_STEPS;
 use crate::project::{
-    BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS,
-    MAX_RATCHET, MAX_SONGS, MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader, SAMPLE_NAME, SCENES,
-    SONG_NAME, SONG_ROWS, STEPS, TEMPO_RANGE, TRACK_NAME, check_colour, registered,
+    CHORD_SPAN, CONDITIONS, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET, MAX_SONGS,
+    MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS,
+    STEPS, TEMPO_RANGE, TRACK_NAME, check_colour, registered,
 };
 use crate::project::{INPUTS, MIDI_CHANNELS};
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
@@ -624,8 +625,19 @@ pub const ROW_DEF: Def = Def {
     ty: Type::Object(&[
         field("pattern", PATTERN, "The pattern, by ID."),
         field("bars", integer(1, MAX_BARS as i64, "bars"), "Length."),
+        optional(
+            "signature",
+            SIGNATURE,
+            "Its own time signature; absent follows the song's.",
+        ),
     ]),
 };
+
+/// A time signature: every one of [`Signature::all`], in its order.
+const SIGNATURE: Type = Type::Choice(&[
+    "2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "4/8", "5/8", "6/8", "7/8", "8/8", "9/8", "10/8",
+    "11/8", "12/8", "13/8", "14/8", "15/8",
+]);
 
 /// Every shared shape, in reference order.
 pub const DEFS: [&Def; 13] = [

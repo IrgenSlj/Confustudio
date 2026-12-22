@@ -19,7 +19,8 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     tray(ui, &grid, c.fn_column);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
-    let playing_bar = playing.map(|step| step / PAGE);
+    let pages = session.selection().pages(session.project());
+    let playing_bar = playing.map(|step| pages.page(step));
     bar::show(
         ui,
         &grid,
@@ -54,18 +55,24 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         }
         return;
     }
+    let shown = pages.steps(bar);
+    // The pads of this page within the length, for the step cursor.
+    let within = focus.length().min(shown.end).saturating_sub(shown.start);
     for (i, &rect) in grid.pads.iter().enumerate() {
-        let step = bar * PAGE + i;
+        let step = shown.start + i;
+        let paged = shown.contains(&step);
         let pad = Pad {
             index: i,
             step,
-            within: step < focus.length(),
+            paged,
+            within: paged && step < focus.length(),
+            beat: pages.beat(step).filter(|_| paged),
             on: focus.step(step),
             picked: picks.contains(step),
             pressed: state.pads.pressed(step),
             now: playing == Some(step),
         };
-        control(ui, rect, &pad, (&focus, modes), asks);
+        control(ui, rect, &pad, (&focus, modes, within), asks);
         draw(ui, rect, &pad, light, tokens, &mut state.faces);
         if pad.within {
             asks.pads.push((id(i).value(), rect, step));
@@ -96,8 +103,12 @@ struct Pad<'a> {
     index: usize,
     /// Its step in the sequence.
     step: usize,
+    /// In the bar shown: a bar shorter than the pads leaves some blank.
+    paged: bool,
     /// Within the track's length: it plays and takes fingers.
     within: bool,
+    /// The bar and the beat that start on it, from 1.
+    beat: Option<(usize, usize)>,
     on: Option<&'a Step>,
     picked: bool,
     /// A finger is on it, and whether it holds it.
@@ -135,9 +146,8 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
             &OUT_SHADOW,
         );
     } else {
-        let beat = pad.index.is_multiple_of(BEAT);
         let mut shadow = PAD_SHADOW.to_vec();
-        if beat {
+        if pad.beat.is_some() {
             let line = mix(c.pad_ink, Rgba { a: 0, ..c.pad_ink }, 1.0 - BEAT_LINE);
             shadow.push(Layer {
                 inset: true,
@@ -192,6 +202,9 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
     }
     let ink = colour(if lit { c.milk_50 } else { c.pad_ink });
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
+    if !pad.paged {
+        return;
+    }
     painter.text(
         rect.min + NUMBER_INSET,
         egui::Align2::LEFT_TOP,
@@ -212,8 +225,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
 
 /// Where a beat starts on `pad`, as its bar and beat from 1: `1.2`.
 fn beat(pad: &Pad<'_>) -> Option<String> {
-    (pad.index.is_multiple_of(BEAT))
-        .then(|| format!("{}.{}", pad.step / PAGE + 1, pad.index / BEAT + 1))
+    pad.beat.map(|(bar, beat)| format!("{bar}.{beat}"))
 }
 
 /// The pad as a control for keys and assistive tools: focusable within
@@ -224,7 +236,7 @@ fn control(
     ui: &Ui,
     rect: Rect,
     pad: &Pad<'_>,
-    (focus, modes): (&Focus<'_>, &Modes),
+    (focus, modes, shown): (&Focus<'_>, &Modes, usize),
     asks: &mut Asks,
 ) {
     let sense = if pad.within {
@@ -234,6 +246,9 @@ fn control(
         Sense::CLICK
     };
     let r = ui.interact(rect, id(pad.index), sense);
+    if !pad.paged {
+        return;
+    }
     let label = Text::Pad.with(pad.step + 1);
     let on = pad.on.is_some();
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, pad.within, on, &label));
@@ -257,11 +272,6 @@ fn control(
     if !pad.within {
         return;
     }
-    // Among the pads of this page within the length.
-    let shown = focus
-        .length()
-        .saturating_sub(pad.step - pad.index)
-        .min(PAGE);
     let (toggles, past) = presses(ui, &r, pad.index, shown);
     if past != 0 {
         asks.actions.push(Action::Cursor(past));

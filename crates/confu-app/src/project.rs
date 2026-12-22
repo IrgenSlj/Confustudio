@@ -6,10 +6,11 @@
 //! it. The song strip picks the song, chains patterns into its rows and
 //! turns song mode on and off.
 
+use confu_sdk::Signature;
 use confu_session::Select;
 use confu_song::{
-    Command, Cue, MAX_BARS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pattern, PatternId, Project,
-    Row, SONG_NAME, SONG_ROWS, SongId,
+    Command, Cue, MAX_BARS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pages, Pattern, PatternId,
+    Project, Row, SONG_NAME, SONG_ROWS, SongId,
 };
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -60,6 +61,8 @@ pub struct State {
     asking: Option<Named>,
     /// The song row being edited.
     row: Option<usize>,
+    /// The time signatures are open, for the song or that row.
+    signing: bool,
 }
 
 /// A tile's place in the bank: its bank's letter and its number there.
@@ -291,12 +294,16 @@ impl State {
             if r.clicked() {
                 let id = project.fresh_pattern_id();
                 if let Some(id) = id {
-                    asks.actions.push(Action::Edit(Command::AddPattern {
+                    let add = Command::AddPattern {
                         pattern: id,
                         name: place(index),
                         copy: None,
                         at: index,
-                    }));
+                    };
+                    let song = project.song(cx.session.selection().song());
+                    let signature = song.map(|song| song.signature).unwrap_or_default();
+                    asks.actions
+                        .push(Action::Edit(one_bar(project, add, id, signature)));
                     cue(id, cx.session.cue(), asks);
                 }
             }
@@ -419,6 +426,21 @@ fn bars(n: u32) -> String {
     } else {
         Text::BarCount.with(n)
     }
+}
+
+/// `add`, with the new pattern's tracks one bar of `signature` long; new
+/// tracks have a bar of 4/4 already.
+fn one_bar(project: &Project, add: Command, pattern: PatternId, signature: Signature) -> Command {
+    let length = Pages::of(signature).bar() as u32;
+    if signature == Signature::COMMON {
+        return add;
+    }
+    let lengths = project.tracks().iter().map(|track| Command::SetLength {
+        track: track.seq,
+        pattern,
+        length,
+    });
+    Command::Batch(std::iter::once(add).chain(lengths).collect())
 }
 
 /// Copies `from` into the first empty tile and cues the copy.

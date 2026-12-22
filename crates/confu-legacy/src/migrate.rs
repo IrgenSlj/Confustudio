@@ -50,7 +50,8 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
 const V20: u32 = 20;
 
 /// v21 added a track's and a group's own swing (absent: none) and the note
-/// a song's swing leans on (absent: a sixteenth).
+/// a song's swing leans on (absent: a sixteenth), and a song's and a row's
+/// time signature (absent: 4/4, and the song's).
 fn v20_to_v21(value: &Value) -> Value {
     let Value::Object(fields) = value else {
         return value.clone();

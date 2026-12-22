@@ -18,6 +18,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
+use confu_sdk::Meter;
 
 /// One end of a cable: slot and port name.
 pub type Endpoint = (u32, &'static str);
@@ -32,6 +33,8 @@ pub struct Patch {
     pub assets: BTreeMap<String, usize>,
     /// Beats per minute.
     pub tempo: f64,
+    /// The signatures it plays through.
+    pub meter: Meter,
     /// Stable document identities mapped to slots.
     pub slots: BTreeMap<u32, u32>,
     /// Sequencers followed by audio blocks.
@@ -268,6 +271,13 @@ impl Patch {
             ("cables", Value::Array(cables)),
             ("output", stereo(self.output)),
         ];
+        if self.meter != Meter::default() {
+            let runs = self.meter.runs().iter().map(|&(bars, signature)| {
+                let run = [bars, signature.beats().into(), signature.unit().into()];
+                Value::Array(run.map(n).to_vec())
+            });
+            fields.push(("meter", Value::Array(runs.collect())));
+        }
         fields.extend(self.cue.map(|out| ("cue", stereo(out))));
         fields.extend(self.record.map(|out| ("record", stereo(out))));
         if !self.assets.is_empty() {

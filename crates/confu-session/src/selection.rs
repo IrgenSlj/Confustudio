@@ -4,7 +4,7 @@
 //! it to the project, so it never names a song, pattern, track, block or
 //! step that is gone.
 
-use confu_song::{BAR_STEPS, BlockId, Chain, PatternId, Project, STEPS, SongId, Track};
+use confu_song::{BlockId, Chain, Pages, PatternId, Project, STEPS, SongId, Track};
 
 /// Picked steps of the focused track's pattern, one bit each.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -137,9 +137,18 @@ impl Selection {
         self.pattern.id
     }
 
-    /// The bar the pads show, within the focused track's length.
+    /// The bar the pads show, within the focused track's length: a page of
+    /// [`Selection::pages`], so a bar longer than the pads takes two.
     pub fn bar(&self) -> usize {
         self.bar
+    }
+
+    /// The pages the pattern being edited shows in the song being arranged.
+    pub fn pages(&self, project: &Project) -> Pages {
+        let song = project.song(self.song.id);
+        song.map_or_else(Pages::default, |song| {
+            Pages::of(song.signature_of(self.pattern.id))
+        })
     }
 
     /// The picked steps, all within the focused track's length.
@@ -154,6 +163,7 @@ impl Selection {
         let topology = project.topology();
         let track = self.track.and_then(|id| find(project, id).map(|(_, t)| t));
         let steps = track.map_or(0, |track| length(project, track, self.pattern.id));
+        let pages = self.pages(project);
         match change {
             Select::Track(id) => {
                 if let Some((position, track)) = find(project, id) {
@@ -163,9 +173,8 @@ impl Selection {
                         self.track = Some(id);
                         self.position = position;
                         self.picks = Picks::default();
-                        self.bar = self
-                            .bar
-                            .min(bars(length(project, track, self.pattern.id)) - 1);
+                        let length = length(project, track, self.pattern.id);
+                        self.bar = self.bar.min(pages.count(length) - 1);
                     }
                 }
             }
@@ -189,10 +198,11 @@ impl Selection {
                 let ids = project.songs().iter().map(|s| s.id);
                 if let Some(position) = ids.clone().position(|s| s == id) {
                     self.song = Focus { id, position };
+                    self.fit(project);
                 }
             }
             Select::Bar(bar) => {
-                if track.is_some() && bar < bars(steps) {
+                if track.is_some() && bar < pages.count(steps) {
                     self.bar = bar;
                 }
             }
@@ -258,7 +268,7 @@ impl Selection {
         if length < STEPS {
             self.picks.0 &= (1 << length) - 1;
         }
-        self.bar = self.bar.min(bars(length) - 1);
+        self.bar = self.bar.min(self.pages(project).count(length) - 1);
     }
 }
 
@@ -277,17 +287,13 @@ fn length(project: &Project, track: &Track, pattern: PatternId) -> usize {
         .map_or(0, |sequence| sequence.length as usize)
 }
 
-/// Bars a sequence of `length` steps shows: at least one.
-fn bars(length: usize) -> usize {
-    length.div_ceil(BAR_STEPS).max(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Actor, Session};
     use alloc::vec::Vec;
-    use confu_song::{BARS, Command, MAX_PATTERNS, TopologyEdit};
+    use confu_sdk::Signature;
+    use confu_song::{Command, MAX_PATTERNS, TopologyEdit};
 
     struct Rng(u64);
 
@@ -329,7 +335,7 @@ mod tests {
         );
         let length = length(project, track, s.pattern());
         assert!(s.picks().iter().all(|step| step < length));
-        assert!(s.bar() < bars(length));
+        assert!(s.bar() < s.pages(project).count(length));
         let mut again = s.clone();
         again.fit(project);
         assert_eq!(&again, s, "fitting twice changes nothing");
@@ -351,7 +357,7 @@ mod tests {
             let focused = before.track().unwrap_or(0);
             let pattern = before.pattern();
             let now = f64::from(n) * 1000.0;
-            let command = match rng.below(15) {
+            let command = match rng.below(16) {
                 0 => {
                     session.select(Select::Track(rng.pick(&tracks)));
                     continue;
@@ -366,7 +372,7 @@ mod tests {
                     continue;
                 }
                 3 => {
-                    session.select(Select::Bar(rng.below(BARS + 1)));
+                    session.select(Select::Bar(rng.below(9)));
                     continue;
                 }
                 4 | 5 => {
@@ -377,6 +383,10 @@ mod tests {
                     track: focused,
                     pattern,
                     length: 1 + rng.below(STEPS) as u32,
+                },
+                14 => Command::SetSignature {
+                    song: session.selection().song(),
+                    signature: Signature::all().nth(rng.below(18)).expect("one of 18"),
                 },
                 12 => match project.fresh_pattern_id() {
                     Some(id) => Command::AddPattern {

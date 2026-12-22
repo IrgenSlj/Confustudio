@@ -2,7 +2,7 @@
 //! and the copy, paste and clear keys over the function column.
 //!
 //! The step keys move the length by one, the preset keys to the next of
-//! [`PRESETS`]; Shift with any of them, or a held preset key, sets every
+//! [`presets`]; Shift with any of them, or a held preset key, sets every
 //! track's. The steps screen between them reads the length and is a
 //! slider: dragged up or down it shows a new length and sets it when let
 //! go, one edit, and the arrow and page keys and the wheel step it. The
@@ -15,7 +15,7 @@
 //! step that plays, as a slider like the steps screen.
 
 use confu_session::Session;
-use confu_song::{BAR_STEPS, Command, STEPS};
+use confu_song::{Command, Pages, STEPS};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -37,11 +37,8 @@ use crate::seq::{Focus, layer, mix};
 use crate::view::{self, Asks};
 use crate::wheel;
 
-/// Lengths the preset keys step through.
-const PRESETS: [u32; 4] = [4, 16, 32, 64];
-/// The longest a track plays, and the bars that make it: a dot each.
+/// The longest a track plays.
 const LONGEST: u32 = STEPS as u32;
-const BARS: usize = STEPS / BAR_STEPS;
 /// A preset key held this long sets every track's length, and the gear
 /// held this long opens the stats.
 pub(crate) const HOLD_S: f64 = 0.5;
@@ -108,13 +105,16 @@ pub struct Layout {
     longer: Rect,
     more: Rect,
     dots: Rect,
+    /// A dot's width in them.
+    dot: f32,
     tools: [Rect; 3],
 }
 
 impl Layout {
-    /// The parts in `grid`'s bar. Every key is as tall as the bar's
+    /// The parts in `grid`'s bar, with a dot for each of `bars`, four at the
+    /// least. Every key is as tall as the bar's
     /// inside, a finger's width at the least.
-    pub fn of(grid: &Grid) -> Self {
+    pub fn of(grid: &Grid, bars: usize) -> Self {
         let row = grid.bar.shrink(GAP);
         let key = row.height();
         let mut x = row.left();
@@ -126,7 +126,9 @@ impl Layout {
         let (caption, less, shorter) = (next(CAPTION), next(PRESET), next(key));
         let (screen, longer, more) = (next(SCREEN), next(key), next(PRESET));
         let end = grid.pads[COLUMNS - 1].right();
-        let dots = Rect::from_x_y_ranges(end - BARS as f32 * key..=end, row.y_range());
+        let bars = bars.max(4) as f32;
+        let dot = key.min((end - more.right() - GAP) / bars);
+        let dots = Rect::from_x_y_ranges(end - bars * dot..=end, row.y_range());
         let column = grid.functions.x_range();
         let width = (column.span() - 2.0 * GAP) / 3.0;
         let tools = core::array::from_fn(|i| {
@@ -142,16 +144,16 @@ impl Layout {
             longer,
             more,
             dots,
+            dot,
             tools,
         }
     }
 
     /// The `i`th bar's dot, where it takes a finger.
     fn dot(&self, i: usize) -> Rect {
-        let side = self.dots.height();
         Rect::from_min_size(
-            self.dots.min + vec2(i as f32 * side, 0.0),
-            Vec2::splat(side),
+            self.dots.min + vec2(i as f32 * self.dot, 0.0),
+            vec2(self.dot, self.dots.height()),
         )
     }
 }
@@ -178,10 +180,13 @@ pub fn lengths(session: &Session, length: u32, every: bool) -> Option<Command> {
     }
 }
 
-/// The preset below `length`, and the one above.
-fn presets(length: u32) -> (Option<u32>, Option<u32>) {
-    let less = PRESETS.iter().rev().find(|&&p| p < length).copied();
-    let more = PRESETS.iter().find(|&&p| p > length).copied();
+/// The preset below `length`, and the one above: 4 steps, then one, two and
+/// four bars, as many as fit.
+fn presets(length: u32, pages: Pages) -> (Option<u32>, Option<u32>) {
+    let bars = |n: usize| n.min(STEPS / pages.bar()) * pages.bar();
+    let presets = [4, bars(1), bars(2), bars(4)].map(|steps| steps as u32);
+    let less = presets.iter().rev().find(|&&p| p < length).copied();
+    let more = presets.iter().find(|&&p| p > length).copied();
     (less, more)
 }
 
@@ -208,7 +213,8 @@ pub fn show(
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
-    let layout = Layout::of(grid);
+    let pages = session.selection().pages(session.project());
+    let layout = Layout::of(grid, pages.count(STEPS));
     let c = &tokens.colours;
     let corners = CornerRadius::same(BAR_CORNER);
     paint::rounded_box(ui.painter(), layout.bar, corners, c.key_bar, &[]);
@@ -271,7 +277,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
     let length = focus.length() as u32;
     let shift = ui.input(|i| i.modifiers.shift);
     let id = Id::unique("length");
-    let (less, more) = presets(length);
+    let (less, more) = presets(length, focus.pages);
     let presets = [
         (layout.less, Text::LengthShorter, "‹ BAR", less),
         (layout.more, Text::LengthLonger, "BAR ›", more),
@@ -302,7 +308,13 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
             });
         }
     }
-    screen(ui, layout.screen, id.with(Text::Steps), length, look, asks);
+    screen(
+        ui,
+        (layout.screen, id.with(Text::Steps)),
+        (length, focus.pages.bar()),
+        look,
+        asks,
+    );
 }
 
 /// The lock boxes over the length's place, one for each lock the track's
@@ -585,7 +597,13 @@ fn preset(ui: &Ui, at: (Rect, Id), face: (Text, &str), on: bool, look: &Look<'_>
 
 /// The steps screen: the length in the display face, a slider for keys,
 /// drags and assistive tools.
-fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut Asks) {
+fn screen(
+    ui: &Ui,
+    (rect, id): (Rect, Id),
+    (length, bar): (u32, usize),
+    look: &Look<'_>,
+    asks: &mut Asks,
+) {
     let r = ui.interact(rect, id, Sense::drag());
     let r = view::tip(r, Text::Steps);
     let shift = ui.input(|i| i.modifiers.shift);
@@ -617,8 +635,12 @@ fn screen(ui: &Ui, rect: Rect, id: Id, length: u32, look: &Look<'_>, asks: &mut 
         };
         ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
         // Shift first: a plain key takes Shift with it.
-        let (every, one) =
-            ui.input_mut(|i| (keyed(i, Modifiers::SHIFT), keyed(i, Modifiers::NONE)));
+        let (every, one) = ui.input_mut(|i| {
+            (
+                keyed(i, Modifiers::SHIFT, bar as i32),
+                keyed(i, Modifiers::NONE, bar as i32),
+            )
+        });
         to.extend(
             [(every, true), (one, false)]
                 .into_iter()
@@ -732,11 +754,11 @@ fn figures(painter: &Painter, rect: Rect, text: &str, look: &Look<'_>) {
 }
 
 /// Steps the focused screen's keys move the length with `modifiers`: the
-/// arrows one, the page keys a bar.
-fn keyed(i: &mut InputState, modifiers: Modifiers) -> i32 {
+/// arrows one, the page keys a `bar`.
+fn keyed(i: &mut InputState, modifiers: Modifiers, bar: i32) -> i32 {
     let mut n = |key| i32::try_from(keys::take(i, modifiers, key)).unwrap_or(0);
     let pages = n(Key::PageUp) - n(Key::PageDown);
-    arrows(i, modifiers) + pages * BAR_STEPS as i32
+    arrows(i, modifiers) + pages * bar
 }
 
 /// Units the arrows with `modifiers` turn a focused slider: up and right
@@ -759,7 +781,8 @@ fn dots(
     look: &Look<'_>,
     asks: &mut Asks,
 ) {
-    let bars = focus.length().div_ceil(BAR_STEPS).max(1);
+    let pages = focus.pages;
+    let bars = pages.count(focus.length());
     let shown = session.selection().bar();
     let id = Id::unique("bars");
     let strip = ui.interact(layout.dots, id, Sense::CLICK | Sense::DRAG);
@@ -769,7 +792,7 @@ fn dots(
     if strip.is_pointer_button_down_on()
         && let Some(at) = strip.interact_pointer_pos()
     {
-        let i = ((at.x - layout.dots.left()) / layout.dots.height()).floor();
+        let i = ((at.x - layout.dots.left()) / layout.dot).floor();
         to = Some((i.max(0.0) as usize).min(bars - 1));
     }
     let by = wheel::pages(ui, &strip);
@@ -777,7 +800,7 @@ fn dots(
         to = Some(shown.saturating_add_signed(by as isize).min(bars - 1));
     }
     let (c, s) = (&look.tokens.colours, &look.tokens.sizes);
-    for i in 0..BARS {
+    for i in 0..pages.count(STEPS) {
         let rect = layout.dot(i);
         let within = i < bars;
         let sense = if within {
@@ -786,7 +809,7 @@ fn dots(
             Sense::hover()
         };
         let r = ui.interact(rect, id.with(i), sense);
-        let label = Text::Bar.with(i + 1);
+        let label = Text::Bar.with(pages.name(i));
         r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, within, i == shown, &label));
         let mut asked = 0;
         if within {
@@ -844,7 +867,7 @@ mod tests {
 
     #[test]
     fn the_bar_keeps_every_key_a_finger_wide_and_its_parts_apart() {
-        let (g, l) = (grid(), Layout::of(&grid()));
+        let (g, l) = (grid(), Layout::of(&grid(), 4));
         let keys = [
             l.less,
             l.shorter,
@@ -871,6 +894,7 @@ mod tests {
 
     #[test]
     fn the_presets_and_steps_stay_within_a_tracks_reach() {
+        let presets = |length| presets(length, Pages::default());
         assert_eq!(presets(16), (Some(4), Some(32)));
         assert_eq!(presets(20), (Some(16), Some(32)));
         assert_eq!(presets(4), (None, Some(16)));

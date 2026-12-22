@@ -85,6 +85,7 @@ impl Project {
         let rows = rows.map(|(&(_, bars), id)| Row {
             pattern: PatternId(id),
             bars,
+            signature: None,
         });
         project.songs[0].rows = rows.collect();
         project

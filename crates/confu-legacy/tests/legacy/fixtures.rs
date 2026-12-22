@@ -95,10 +95,12 @@ fn rich_song() -> Project {
                 Row {
                     pattern: p1,
                     bars: 4,
+                    signature: None,
                 },
                 Row {
                     pattern: p2,
                     bars: 2,
+                    signature: None,
                 },
             ],
         },

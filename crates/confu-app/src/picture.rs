@@ -11,9 +11,7 @@
 use confu_engine::status::{self, Status};
 use confu_sdk::ModuleDescriptor;
 use confu_session::Session;
-use confu_song::{
-    BAR_STEPS, BlockId, Chain, Project, Slot, Step, Track, TrackKind, descriptor, slot_of,
-};
+use confu_song::{BlockId, Chain, Project, Slot, Step, Track, TrackKind, descriptor, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
@@ -221,9 +219,10 @@ fn steps(focus: &Focus, session: &Session) -> Vec<String> {
     let length = focus.length();
     let on = (0..length).filter(|&s| focus.step(s).is_some()).count();
     let mut facts = vec![Text::StepsOn.with(format!("{on}/{length}"))];
-    let bars = length.div_ceil(BAR_STEPS);
-    if bars > 1 {
-        let bar = session.selection().bar() + 1;
+    let pages = focus.pages.count(length);
+    if pages > 1 {
+        let bar = focus.pages.name(session.selection().bar());
+        let bars = focus.pages.name(pages - 1);
         facts.push(Text::BarOf.with(format!("{bar}/{bars}")));
     }
     let picks = session.selection().picks().iter().count();

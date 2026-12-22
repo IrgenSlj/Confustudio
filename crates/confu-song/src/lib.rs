@@ -31,6 +31,7 @@ mod key;
 mod layout;
 mod lights;
 mod morph;
+mod pages;
 mod project;
 pub mod registry;
 mod request;
@@ -51,14 +52,14 @@ pub use key::{KeySource, takes_key};
 pub use layout::Slot;
 pub use lights::{StepLight, TrigKind, step_lights};
 pub use morph::morph;
+pub use pages::{PAGE_STEPS, Pages};
 pub use project::{
-    BAR_STEPS, BARS, CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY,
-    INPUTS, Input, MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET, MAX_SONGS,
-    MICRO_RANGE, MIDI_CHANNELS, MIN_READER, NOTE_LENGTH, PATTERN_NAME, Pattern, PatternId, Project,
-    RETIRED, Reader, Row, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS, STEPS, SampleRef, Scene,
-    Sequence, Song, SongId, Step, Steps, SwingGrid, TEMPO_RANGE, TRACK_COLOURS, TRACK_NAME, Track,
-    TrackKind, VERSION, check_midi_channel, check_param_value, condition_is_valid, descriptor,
-    topology_value,
+    CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY, INPUTS, Input,
+    MAX_BARS, MAX_CHORD, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET, MAX_SONGS, MICRO_RANGE,
+    MIDI_CHANNELS, MIN_READER, NOTE_LENGTH, PATTERN_NAME, Pattern, PatternId, Project, RETIRED,
+    Reader, Row, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS, STEPS, SampleRef, Scene, Sequence,
+    Song, SongId, Step, Steps, SwingGrid, TEMPO_RANGE, TRACK_COLOURS, TRACK_NAME, Track, TrackKind,
+    VERSION, check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use sync::{EngineOp, EngineState, carried_changes, changes, diff};
 pub use tap::Tap;

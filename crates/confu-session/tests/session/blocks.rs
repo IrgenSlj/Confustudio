@@ -635,7 +635,11 @@ fn pattern_c11_every_pattern_holds_every_track_and_a_removed_track_leaves_them_a
     let mut project = Project::factory();
     let bass = Slot::BASS_SEQ;
     let (p1, p2) = (PatternId(0), PatternId(1));
-    let row = |pattern, bars| Row { pattern, bars };
+    let row = |pattern, bars| Row {
+        pattern,
+        bars,
+        signature: None,
+    };
     let undo = Command::Batch(vec![
         Command::AddPattern {
             pattern: p2,

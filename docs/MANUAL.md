@@ -332,9 +332,15 @@ makes a shuffle.
   group and the song.
 - **1/8 swing**, in the project view's song strip, makes the song swing on
   eighths: every second eighth waits, and the sixteenths around it follow.
+- **Time signature**: the 4/4 key in the project view's song strip opens
+  them all, from 2/4 to 15/8. It sets the song's bars: the click, the
+  count-in, the beats on the pads and the BAR keys follow it, and no note
+  moves. Tap a song row first to give that row its own; **=** follows the
+  song again. The pads show a bar at a time. A bar of more than 16 steps
+  takes two pages, such as 1a and 1b.
 - **Length**: 1 to 64 steps per track, and each track has its own. The
-  bar over the pads sets it: **‹ BAR** and **BAR ›** jump to 4, 16, 32 or
-  64 steps, **−** and **+** move it a step, and dragging the number up or
+  bar over the pads sets it: **‹ BAR** and **BAR ›** jump to 4 steps,
+  then one, two and four bars, **−** and **+** move it a step, and dragging the number up or
   down, or turning the wheel over it, moves it as far as you like. Hold a
   BAR key, or hold Shift, to set every track at once. Steps past a shortened end are kept for when the
   track grows again.
@@ -403,7 +409,8 @@ The row under the screen is for playing, not editing:
   and crush instead, and on the master or a group that mix's own. It springs back to the centre.
 - **BPM** sets the tempo, from 40 to 240. Tap **TAP** in time to set it
   by hand.
-- **SWING** sets the groove for the whole song.
+- **SWING** sets the groove of what is selected: a track, a group, or the
+  whole song on the master.
 - **FILL**, held, plays the fill steps.
 - **REPEAT** and **ARP** play what is selected. On a track, tap one and
   the notes you hold repeat, or run as an arpeggio. On the master or a

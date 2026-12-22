@@ -11,7 +11,7 @@
 use confu_engine::status::{self, Status};
 use confu_session::{Select, Session};
 use confu_song::{
-    BlockId, Command, PatternId, Project, Sequence, Step, StepEdit, Steps, Track, TrackKind,
+    BlockId, Command, Pages, PatternId, Project, Sequence, Step, StepEdit, Steps, Track, TrackKind,
     slot_of,
 };
 use confu_widgets::paint;
@@ -90,8 +90,6 @@ const OUT_OPACITY: f32 = 0.38;
 const NUMBER_OPACITY: f32 = 0.7;
 const NUMBER_INSET: Vec2 = vec2(10.0, 8.0);
 const BEAT_INSET: Vec2 = vec2(12.0, 8.0);
-/// Steps a beat: every fourth pad starts one.
-const BEAT: usize = 4;
 /// A pressed pad sinks, a held one shrinks.
 const SINK: f32 = 1.0;
 const HELD: f32 = 0.97;
@@ -145,6 +143,8 @@ pub struct Focus<'a> {
     pub track: &'a Track,
     /// The pattern in focus.
     pub pattern: PatternId,
+    /// The bars its steps show in, by the selected song's signature.
+    pub pages: Pages,
     /// The track's sequence in it, if it has one yet.
     sequence: Option<&'a Sequence>,
 }
@@ -160,6 +160,7 @@ impl<'a> Focus<'a> {
         Some(Self {
             track,
             pattern,
+            pages: selection.pages(project),
             sequence: project.sequence(id, pattern),
         })
     }

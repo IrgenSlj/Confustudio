@@ -45,8 +45,8 @@ use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 use confu_assets::{Key, MAX_PROJECT_BYTES, Sample};
 
 use confu_sdk::{
-    Event, EventKind, EventQueue, Expr, Flags, Module, ModuleDescriptor, ModuleFactory, ModuleKind,
-    NoteId, PrepareContext, ProcessContext, Quality, Transport,
+    Event, EventKind, EventQueue, Expr, Flags, Meter, Module, ModuleDescriptor, ModuleFactory,
+    ModuleKind, NoteId, PrepareContext, ProcessContext, Quality, Transport,
 };
 
 use bypass::Bypass;
@@ -203,6 +203,8 @@ pub struct Engine {
     samples: Vec<(Key, Arc<Sample>)>,
     /// Runtime click and count-in, beside the program.
     metronome: metronome::Metronome,
+    /// Where the bar lines fall.
+    meter: Meter,
     /// Channels report their level before the fader (runtime only).
     prefader: bool,
     /// The module the interface watches, once a host made room for it.
@@ -286,6 +288,7 @@ impl Engine {
             trips: 0,
             samples: Vec::new(),
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
+            meter: Meter::default(),
             prefader: false,
             watch: None,
             listeners: None,

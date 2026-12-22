@@ -3,6 +3,7 @@
 {"type":"setTempo","song":1,"tempo":128.5}
 {"type":"setSwing","song":0,"swing":0.25}
 {"type":"setSwingGrid","song":0,"grid":8}
+{"type":"setSignature","song":0,"signature":"7/8"}
 {"type":"setGroupSwing","group":9,"swing":0.1}
 {"type":"setTrackSwing","track":0,"swing":0.15}
 {"type":"setTrackName","track":0,"name":"Kick"}
@@ -35,7 +36,7 @@
 {"type":"editStep","track":0,"pattern":0,"step":0,"edit":{"lock":"cutoff","value":null}}
 {"type":"setSteps","track":0,"pattern":2,"steps":[null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
 {"type":"setSteps","track":0,"pattern":2,"steps":[null]}
-{"type":"setBar","track":0,"pattern":2,"bar":1,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
+{"type":"setBar","track":0,"pattern":2,"step":16,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
 {"type":"setLength","track":0,"pattern":2,"length":12}
 {"type":"setLanes","track":0,"pattern":2,"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}]}
 {"type":"setLanes","track":0,"pattern":2,"lanes":[]}
