@@ -219,6 +219,22 @@ fn core_ledger_verify_batches_checks() {
     assert!(all.judge(&ran).is_ok());
 }
 
+/// A test renamed since leaves its old name in a check, which the check's
+/// other tests must not hide.
+#[test]
+fn core_ledger_check_runs_every_test_it_names() {
+    let gone = "test -p xtask -- core_milestone_waits no_test_has_this_name";
+    let words: Vec<&str> = gone.split_whitespace().collect();
+    let why = "no test is named no_test_has_this_name";
+    let ran = results(
+        "     Running unittests src/main.rs (target/debug/deps/xtask-1)\n\
+         test ledger::tests::core_milestone_waits_for_owner ... ok\n",
+    );
+    let check = TestCheck::parse(&words).unwrap();
+    assert_eq!(check.judge(&ran).unwrap_err(), why);
+    assert!(run_check(&words).unwrap_err().ends_with(why));
+}
+
 #[test]
 fn oracle_verdicts_proposed_fails_parity() {
     let proposed = ["render/a".to_string()];

@@ -198,8 +198,8 @@ fn runnable(check: &str) -> Option<Vec<&str>> {
     (words.next() == Some("cargo")).then(|| words.collect())
 }
 
-/// Runs a row's check. A `cargo test` check must run a test: a filter that
-/// matches none passes otherwise.
+/// Runs a row's check. A `cargo test` check must run a test for each name
+/// it gives: a filter that matches none passes otherwise.
 fn run_check(args: &[&str]) -> Result {
     if args.first() != Some(&"test") {
         return run(&root(), "cargo", args);
@@ -218,7 +218,13 @@ fn run_check(args: &[&str]) -> Result {
     if tests_passed(&stdout) == 0 {
         return Err(format!("`cargo {}` ran no test", args.join(" ")));
     }
-    Ok(())
+    TestCheck::parse(args).map_or(Ok(()), |check| {
+        let passed = stdout.lines().filter_map(|l| {
+            let (test, verdict) = l.strip_prefix("test ")?.rsplit_once(" ... ")?;
+            (verdict == "ok").then_some(test)
+        });
+        check.all_named(&passed.collect::<Vec<_>>())
+    })
 }
 
 /// The tests `cargo test` reports passed, summed over its binaries.
@@ -731,18 +737,27 @@ impl<'a> TestCheck<'a> {
                 (Target::Test(name), Binary::Test(b)) => name.replace('-', "_") == *b,
                 _ => false,
             });
-        let filter = self.filters.is_empty()
-            || self.filters.iter().any(|f| {
-                if self.exact {
-                    r.test == *f
-                } else {
-                    r.test.contains(f)
-                }
-            });
-        target && filter
+        target && (self.filters.is_empty() || self.filters.iter().any(|f| self.names(f, &r.test)))
     }
 
-    /// Passes when a test of its own passed and none failed.
+    fn names(&self, filter: &str, test: &str) -> bool {
+        if self.exact {
+            test == filter
+        } else {
+            test.contains(filter)
+        }
+    }
+
+    /// Each of its filters names one of `tests`.
+    fn all_named(&self, tests: &[&str]) -> Result {
+        let gone = |f: &&&str| !tests.iter().any(|t| self.names(f, t));
+        match self.filters.iter().find(gone) {
+            Some(filter) => Err(format!("no test is named {filter}")),
+            None => Ok(()),
+        }
+    }
+
+    /// Passes when a test of its own passed for each filter and none failed.
     fn judge(&self, ran: &[Ran]) -> Result {
         let mine: Vec<&Ran> = ran.iter().filter(|r| self.counts(r)).collect();
         let failing: Vec<&str> = mine
@@ -755,7 +770,7 @@ impl<'a> TestCheck<'a> {
         } else if mine.is_empty() {
             Err("ran no test".into())
         } else {
-            Ok(())
+            self.all_named(&mine.iter().map(|r| r.test.as_str()).collect::<Vec<_>>())
         }
     }
 }

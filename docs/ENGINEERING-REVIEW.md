@@ -14,13 +14,13 @@ Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
 [state](../rewrite/state.json) owns the unanswered questions.
 
 The ledger's rows are in working order, grouped by the code they change,
-so each part of the code is opened, changed and checked once. A batch
-sets the order; a **slice** of it is one step: two to four rows that share
-a test setup and end in something to play at `/next`.
+so each part of the code is opened, changed and checked once. A **slice**
+is one step: two to four rows that share a test setup and end in something
+to play at `/next`.
 
 1. **Look first.** Read the nightly runs (`gh run list --status failure
    -L 5`) and the owner's latest word. A broken journey or a changed mind
-   goes before the next slice, not after the batch.
+   goes before the next slice.
 2. **Proof first.** Write one named test per row, sharing one setup. Run
    them against today's app and build only what fails. Break the
    behaviour once to see a test that passed at once go red.
@@ -28,33 +28,24 @@ a test setup and end in something to play at `/next`.
    screens in a draft build (`cargo xtask web draft`). Then `ledger pass`
    on the slice's ids, one full gate and one push. The gate holds
    everything a push can fail on but the oracle and the journeys.
-4. **Plan near, not far.** Cut only the next batch into slices, when it
-   starts. A slice whose gate fails twice is cut again.
+4. **Plan near, not far.** Cut only the next part below into slices,
+   when it starts. A slice whose gate fails twice is cut again.
 
-The owner designs the Project and Automation modes: rows that draw them
-wait for that, and what those rows need underneath goes ahead.
+What is left before the switch, in this order:
 
-The batches to the switch:
+1. **Samples:** the asset store (E2), then a sound of one's own in the
+   sampler, which is silent until then, and songs that carry their media.
+2. **The first version's songs:** its library opens, and stays as it is.
+3. **Storage under strain:** a full disk, and two tabs that edit one song.
+4. **Offline renders:** B12's helper threads, if a measurement asks for
+   them, and the arrangement's WAV against its row.
+5. **Timing on the floor device,** with the owner's phone.
+6. **The switch:** the owner's checks in one sitting, then the root.
 
-6. **Movement and scenes:** the lane and LFO, then the scenes. A pattern
-   holds notes, a step lock changes one step, a lane or LFO moves a knob
-   during a pattern, a scene is a whole mix to hold or fade to. The
-   owner designs the Automation screen; its edits and undo come first.
-7. **Recording and MIDI in:** one recorder (A3) for notes, chords, CAPTURE,
-   knobs and what the strip holds. In order: the record key's table and its
-   test, notes, then held effects as lanes, then MIDI devices and input.
-   MIDI out, clock, learn, expression and the variation page follow the
-   switch (M10).
-8. **Groups and the screen:** groups, HOME, the fault light and the band
-   party. The document edits behind groups exist. Looks come from the
-   first version and the last design handover; a missing screen is drafted
-   from today's tokens and parts, and the owner fine-tunes it later. Only
-   the icon waits for the owner's drawing.
-9. **Timing:** the press, page and mixer budgets, the floor device and
-   sliced wave analysis, measured together on an idle machine.
-10. **Export:** offline renders (B12) and jobs (E3), then WAV and SHARE.
-11. **Saving:** the archive, the store, the journal and one writer.
-12. **The switch:** the owner's checks in one sitting, then the root.
+Project, Automation, the groups' look, the fault light and SHARE's sheet
+are drafts from today's tokens and parts, for the owner to fine-tune. Only
+the Home Screen icon waits for a drawing. MIDI out, clock, learn and
+expression follow the switch (M10).
 
 **Format 23 is frozen.** Browsers keep songs in it since the journal (C10).
 The next change to the saved shape is format 24 with a migration; the page
@@ -94,7 +85,7 @@ formats must always open.
   A larger step risks a late failure that is harder to find.
 - **Push once per slice.** CI on `main` never cancels a run, so a second
   push waits behind the first. A run took 14 minutes on 2026-12-21 and
-  5 on 2026-12-22, so a slice no longer waits for its batch.
+  5 on 2026-12-22, so each slice is pushed when it is green.
 - **Keep risks separate.** A passing meter display cannot establish
   loudness accuracy; a passing mixer interface cannot establish phase
   alignment. Merge rows into one test file, never into one assertion.
