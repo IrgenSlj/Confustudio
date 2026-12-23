@@ -1,8 +1,7 @@
 //! The side tabs out past the device's right edge, design round 3: the
 //! Project tab beside the screen, then Sequencer, Mixer, Roll and
-//! Automation beside the strip and the pads, Automation greyed until its
-//! view comes, then the FX key, F over X on red, which opens
-//! the effects rack. Each tab is hatched in relief lines; the one
+//! Automation beside the strip and the pads, then the FX key, F over X on
+//! red, which opens the effects rack. Each tab is hatched in relief lines; the one
 //! whose view shows is dark with an accent line down its inner edge. Past
 //! the left edge two dark plates, lower than the device, carry black keys: the next deck of
 //! the same kind beside the screen, and select or play beside the track
@@ -28,14 +27,13 @@ use crate::product::{Change, Set};
 use crate::stage::Shows;
 use crate::view::{pressed, tip};
 
-/// The tabs, top to bottom, and the view each brings up: none yet for
-/// the greyed ones.
-const TABS: [(Option<Area>, Text); SIDE - 1] = [
-    (Some(Area::Project), Text::ShowProject),
-    (Some(Area::Sequencer), Text::ShowSequencer),
-    (Some(Area::Roll), Text::ShowRoll),
-    (Some(Area::Mixer), Text::ShowMixer),
-    (None, Text::ShowAutomation),
+/// The tabs, top to bottom, and the view each brings up.
+const TABS: [(Area, Text); SIDE - 1] = [
+    (Area::Project, Text::ShowProject),
+    (Area::Sequencer, Text::ShowSequencer),
+    (Area::Roll, Text::ShowRoll),
+    (Area::Mixer, Text::ShowMixer),
+    (Area::Automation, Text::ShowAutomation),
 ];
 /// Square where a tab meets the device, the large fillet at its bottom
 /// right, as on the keys.
@@ -48,8 +46,6 @@ const CORNERS: CornerRadius = CornerRadius {
 /// A tab's name: 14 points, its letters this much of that apart.
 pub(crate) const NAME: f32 = 14.0;
 pub(crate) const TRACKING: f32 = 0.08;
-/// A greyed tab's name.
-const GREYED: f32 = 0.4;
 /// The accent line down a lit tab's inner edge, and the dark one down the
 /// FX key's while the rack is open.
 const LINE: f32 = 2.5;
@@ -84,9 +80,7 @@ pub fn show(
 ) -> egui::Id {
     let keys = chassis.side();
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
-        if tab(ui, rect, text, (view.is_some(), view == Some(area)), tokens)
-            && let Some(view) = view
-        {
+        if tab(ui, rect, text, view == area, tokens) {
             actions.push(Action::Area(view));
         }
     }
@@ -273,21 +267,12 @@ fn down(painter: &Painter, rect: Rect, title: String, ink: Color32) {
     painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
 }
 
-/// A view's tab, its name down the tab; greyed with no view. Says
-/// whether it was pressed.
-fn tab(ui: &Ui, rect: Rect, text: Text, (enabled, lit): (bool, bool), tokens: &Tokens) -> bool {
+/// A view's tab, its name down the tab. Says whether it was pressed.
+fn tab(ui: &Ui, rect: Rect, text: Text, lit: bool, tokens: &Tokens) -> bool {
     let c = &tokens.colours;
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let r = ui.interact(
-        reach(rect, tokens),
-        egui::Id::unique(("side key", text)),
-        sense,
-    );
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, lit, text.name()));
+    let id = egui::Id::unique(("side key", text));
+    let r = ui.interact(reach(rect, tokens), id, Sense::click());
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, lit, text.name()));
     let r = tip(r, text);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -301,7 +286,7 @@ fn tab(ui: &Ui, rect: Rect, text: Text, (enabled, lit): (bool, bool), tokens: &T
             let line = rect.with_max_x(rect.left() + LINE);
             painter.rect_filled(line, 0, colour(c.accent));
         }
-        let ink = colour(ink(face, tokens)).gamma_multiply(if enabled { 1.0 } else { GREYED });
+        let ink = colour(ink(face, tokens));
         down(painter, rect, text.name().to_uppercase(), ink);
         ring(ui, &r, (rect, CORNERS), tokens);
     }

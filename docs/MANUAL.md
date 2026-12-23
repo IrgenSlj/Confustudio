@@ -404,9 +404,13 @@ drag to move it, double tap to remove it.
 
 <!-- more -->
 
-- **Lanes** (dark blue) set a control's value along the loop. **LFOs**
-  (red-orange) add a cycle you draw yourself on top of it.
-- The **diamond** in the middle of a segment bends it into a curve.
+- **Lanes** set a control's value along the loop. **LFOs** add a cycle
+  you draw yourself on top of it.
+- The **dot** in the middle of a segment bends it into a curve.
+- **+ LANE** and **+ LFO** add a curve on the control MOVES shows; turn
+  that dial to pick another. The five waves are shapes to start from.
+- VALUE, PLACE and BEND are the picked point's. **− POINT** takes it away,
+  **− LANE** or **− LFO** the whole curve.
 - An LFO can run freely from the start of the song, restart on every bar,
   or restart on every note.
 - A drag is stored once, when you let go, so one gesture is one undo step.

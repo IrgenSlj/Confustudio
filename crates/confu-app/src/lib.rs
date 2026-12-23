@@ -3,6 +3,7 @@
 
 mod actions;
 pub mod app;
+mod automation;
 mod band;
 mod banks;
 mod bar;

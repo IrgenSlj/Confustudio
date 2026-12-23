@@ -714,6 +714,7 @@ fn names(d: &Driver) -> Vec<String> {
 }
 
 mod acid;
+mod automation;
 mod deck;
 mod edits;
 mod faders;

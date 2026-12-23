@@ -99,6 +99,8 @@ pub enum Area {
     Mixer,
     /// The pattern bank and the songs.
     Project,
+    /// The focused track's lanes and LFOs.
+    Automation,
 }
 
 /// Every mode's state, kept while hidden and never saved, and which one
@@ -115,6 +117,8 @@ pub struct Views {
     pub mixer: mixer::State,
     /// The pattern bank and the songs.
     pub project: crate::project::State,
+    /// The lanes and LFOs.
+    pub automation: crate::automation::State,
     /// Which side panels are open.
     pub panels: Panels,
     /// The keys that open them, as last drawn: a panel shut takes the
@@ -143,15 +147,17 @@ impl Views {
             Area::Roll => &mut self.roll,
             Area::Mixer => &mut self.mixer,
             Area::Project => &mut self.project,
+            Area::Automation => &mut self.automation,
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 8] {
+    fn each(&self) -> [&dyn Mode; 9] {
         [
             &self.seq,
             &self.roll,
             &self.mixer,
             &self.project,
+            &self.automation,
             &self.instrument,
             &self.effects,
             &self.faces,
@@ -159,12 +165,13 @@ impl Views {
         ]
     }
 
-    fn all(&mut self) -> [&mut dyn Mode; 8] {
+    fn all(&mut self) -> [&mut dyn Mode; 9] {
         [
             &mut self.seq,
             &mut self.roll,
             &mut self.mixer,
             &mut self.project,
+            &mut self.automation,
             &mut self.instrument,
             &mut self.effects,
             &mut self.faces,

@@ -4,7 +4,8 @@
 //! shows its pattern's keys: copy, rename, move and delete. Copy what
 //! plays puts a copy of the cued pattern in the first empty tile and cues
 //! it. The song strip picks the song, chains patterns into its rows and
-//! turns song mode on and off.
+//! turns song mode on and off. The bar at the foot holds what is the whole
+//! project's: its files, undo and redo, the look and the settings.
 
 use confu_sdk::Signature;
 use confu_session::Select;
@@ -12,18 +13,21 @@ use confu_song::{
     Command, Cue, MAX_BARS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pages, Pattern, PatternId,
     Project, Row, SONG_NAME, SONG_ROWS, SongId,
 };
+use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
-use egui::epaint::StrokeKind;
+use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
-use crate::actions::key;
 use crate::app::Action;
+use crate::bar::{self, Lamp, Look};
+use crate::chassis::SPACE;
 use crate::mode::{Cx, Mode};
+use crate::sheet::{Page, Sheet};
 use crate::sliders::node;
-use crate::view::Asks;
+use crate::view::{Asks, tip};
 
 mod song;
 
@@ -34,14 +38,23 @@ const _: () = assert!(BANKS * BANK == MAX_PATTERNS);
 /// Song rows a line of the strip.
 const ROWS_A_LINE: usize = 16;
 
-/// A bank's letter column, a bank tile's and a row tile's heights, the
-/// gap between tiles and a key's width.
+/// The height of a bar of keys, a bank's letter column, a bank tile's and a
+/// row tile's heights, the gap between tiles and a key's width.
+const BAR: f32 = 44.0;
 const LETTER: f32 = 20.0;
-const TILE: f32 = 54.0;
+const TILE: f32 = 50.0;
 const ROW: f32 = 44.0;
-const GAP: f32 = 4.0;
+const GAP: f32 = SPACE;
 const WORD: f32 = 96.0;
 const ARROW: f32 = 40.0;
+/// What a delete key reads while it asks to confirm.
+const SURE: &str = "Delete?";
+/// The corners of the middle's well, of a bar of keys and of a glass.
+const WELL: CornerRadius = CornerRadius::same(8);
+const KEYS: CornerRadius = CornerRadius::same(6);
+const GLASS: CornerRadius = CornerRadius::same(4);
+/// How dark an empty tile is.
+const EMPTY: f32 = 0.08;
 
 /// What a name or a delete is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,18 +97,24 @@ fn tile_name(index: usize, pattern: &Pattern) -> String {
 
 impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
-        let project = cx.session.project();
-        let touch = cx.tokens.sizes.touch_min;
-        self.fit(project);
-        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), touch));
+        let c = &cx.tokens.colours;
+        self.fit(cx.session.project());
+        paint::rounded_box(ui.painter(), rect, WELL, c.recess, &cx.tokens.shadows.well);
+        let rect = rect.shrink(GAP);
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), BAR));
+        let foot = rect.with_min_y(rect.bottom() - BAR);
         let bank = Rect::from_min_size(
             pos2(rect.left(), bar.bottom() + GAP),
             vec2(rect.width(), BANKS as f32 * (TILE + GAP)),
         );
-        let song = Rect::from_min_max(pos2(rect.left(), bank.bottom() + GAP), rect.max);
+        let song = Rect::from_min_max(bank.left_bottom(), pos2(rect.right(), foot.top() - GAP));
+        for keys in [bar, song.with_max_y(song.top() + BAR), foot] {
+            ui.painter().rect_filled(keys, KEYS, colour(c.key_bar));
+        }
         self.bar(cx, ui, bar, asks);
         self.bank(cx, ui, bank, asks);
         self.song(cx, ui, song, asks);
+        files(cx, ui, foot, asks);
     }
 }
 
@@ -130,8 +149,9 @@ impl State {
         let keys = |n: usize| -> Vec<Rect> {
             (0..n)
                 .map(|i| {
-                    let x = bar.left() + i as f32 * (WORD + GAP);
-                    Rect::from_min_size(pos2(x, bar.top()), vec2(WORD, bar.height()))
+                    let wide = (bar.width() - 5.0 * GAP) / 6.0;
+                    let x = bar.left() + i as f32 * (wide + GAP);
+                    Rect::from_min_size(pos2(x, bar.top()), vec2(wide, bar.height()))
                 })
                 .collect()
         };
@@ -186,7 +206,9 @@ impl State {
             } else {
                 text.name()
             };
-            let r = key(ui, rect, (salt, words), (enabled, delete && asking), tokens);
+            let sure = delete && asking;
+            let face = if sure { SURE } else { words };
+            let r = key(ui, rect, (salt, face), (enabled, sure), tokens);
             let label = if text == Text::Done {
                 Text::Done.name().to_owned()
             } else {
@@ -276,7 +298,13 @@ impl State {
         let first_empty = index == project.patterns().len();
         let Some(pattern) = pattern else {
             let edge = Stroke::new(1.0, colour(c.edge));
-            painter.rect_stroke(rect, s.radius_sm, edge, StrokeKind::Inside);
+            painter.rect(
+                rect,
+                s.radius_sm,
+                colour(c.key_bar).gamma_multiply(EMPTY),
+                edge,
+                StrokeKind::Inside,
+            );
             if !first_empty {
                 return;
             }
@@ -443,6 +471,87 @@ fn one_bar(project: &Project, add: Command, pattern: PatternId, signature: Signa
     Command::Batch(std::iter::once(add).chain(lengths).collect())
 }
 
+/// A dark key with words on it, `id` and `words`: red while it asks to
+/// confirm. Its response.
+fn key(
+    ui: &Ui,
+    rect: Rect,
+    (id, words): (&str, &str),
+    (enabled, asking): (bool, bool),
+    tokens: &Tokens,
+) -> egui::Response {
+    lamp_key(ui, rect, (id, words), (enabled, asking), None, tokens)
+}
+
+/// [`key`] with a lamp, lit while what it switches is on.
+fn lamp_key(
+    ui: &Ui,
+    rect: Rect,
+    (id, words): (&str, &str),
+    (enabled, asking): (bool, bool),
+    on: Option<bool>,
+    tokens: &Tokens,
+) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let r = ui.interact(rect, Id::unique(id), sense);
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, words));
+    let c = &tokens.colours;
+    let look = Look {
+        tokens,
+        led: if asking { c.led_red } else { c.led },
+    };
+    let lamp = on
+        .or(asking.then_some(true))
+        .map(|lit| Lamp { lit, latched: lit });
+    bar::cap(ui, &r, (rect, &words.to_uppercase()), enabled, lamp, &look);
+    r
+}
+
+/// The bar at the foot: the project's files, whose keys wait for theirs,
+/// undo and redo, then the look, the keys and the settings.
+fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
+    let session = cx.session;
+    let sheet = |page| Some(Action::Sheet(Some(Sheet::Settings(page))));
+    let keys = [
+        (Text::ImportSong, None),
+        (Text::ExportSong, None),
+        (Text::ExportSound, None),
+        (
+            Text::UndoEdit,
+            session.history().can_undo().then_some(Action::Undo),
+        ),
+        (
+            Text::RedoEdit,
+            session.history().can_redo().then_some(Action::Redo),
+        ),
+        (Text::SwitchLook, Some(Action::Look)),
+        (Text::KeyCommands, sheet(Page::KEYBOARD)),
+        (Text::AllSettings, sheet(Page::General)),
+    ];
+    let n = keys.len() as f32;
+    let wide = (foot.width() - (n - 1.0) * GAP) / n;
+    for (i, (text, action)) in keys.into_iter().enumerate() {
+        let left = foot.left() + i as f32 * (wide + GAP);
+        let rect = Rect::from_x_y_ranges(left..=left + wide, foot.y_range());
+        // The dot display has an Undo and a Redo of its own for assistive
+        // tools, so these are named apart.
+        let face = match text {
+            Text::UndoEdit => Text::Undo.name(),
+            Text::RedoEdit => Text::Redo.name(),
+            _ => text.name(),
+        };
+        let on = action.is_some();
+        let r = key(ui, rect, (text.name(), face), (on, false), cx.tokens);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, on, text.name()));
+        let r = tip(r, text);
+        asks.actions.extend(action.filter(|_| r.clicked()));
+    }
+}
+
 /// Copies `from` into the first empty tile and cues the copy.
 fn copy(project: &Project, from: PatternId, cued: Cue, asks: &mut Asks) {
     let Some(id) = project.fresh_pattern_id() else {
@@ -528,6 +637,27 @@ mod tests {
     fn rows(session: &Session) -> Vec<Row> {
         let song = session.selection().song();
         (session.project().song(song)).map_or_else(Vec::new, |s| s.rows.clone())
+    }
+
+    #[test]
+    fn project_foot_undoes_and_opens_the_settings() {
+        let mut h = Harness::new();
+        let mut view = State::default();
+        h.frame_in(&mut view, MIDDLE, Vec::new());
+        let none = h.click(Text::UndoEdit.name());
+        assert_eq!(h.frame_in(&mut view, MIDDLE, none), [], "nothing to undo");
+        press(&mut h, &mut view, Text::CopyPlaying.name());
+        let settings = Action::Sheet(Some(Sheet::Settings(Page::General)));
+        for (text, asked) in [
+            (Text::UndoEdit, vec![Action::Undo]),
+            (Text::SwitchLook, vec![Action::Look]),
+            (Text::AllSettings, vec![settings]),
+            (Text::ExportSong, Vec::new()),
+        ] {
+            let click = h.click(text.name());
+            assert_eq!(h.frame_in(&mut view, MIDDLE, click), asked, "{text:?}");
+            h.frame_in(&mut view, MIDDLE, Vec::new());
+        }
     }
 
     #[test]

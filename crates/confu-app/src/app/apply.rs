@@ -28,6 +28,7 @@ impl App {
             K::Show(keys::View::Mixer) => Action::Area(Area::Mixer),
             K::Show(keys::View::Roll) => Action::Area(Area::Roll),
             K::Show(keys::View::Project) => Action::Area(Area::Project),
+            K::Show(keys::View::Automation) => Action::Area(Area::Automation),
             K::Show(keys::View::Instrument) => Action::Panels(Panels {
                 instrument: !self.views.panels.instrument,
                 ..self.views.panels
@@ -135,13 +136,12 @@ impl App {
                     }
                     None => Action::Press(Press::Delete),
                 },
+                Area::Automation => Action::Edit(self.views.automation.removal(&self.session)?),
                 _ => return None,
             },
             K::Master => Action::MixKey(strip::Key::Master),
-            // Their views are not built yet.
-            K::Show(keys::View::Automation) | K::Save | K::Export => {
-                return None;
-            }
+            // Not built yet.
+            K::Save | K::Export => return None,
         })
     }
 

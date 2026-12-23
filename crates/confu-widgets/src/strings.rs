@@ -714,6 +714,15 @@ strings! {
     OneBar: "1 bar";
     BarCount: "{} bars";
     BarsInAll: "{} bars in all";
+    SongEmpty: "A song is a chain of patterns, each for a number of bars";
+    ImportSong: "Import", "Open a song file. Not built yet.";
+    ExportSong: "Export", "Save the song to a file. Not built yet.";
+    ExportSound: "Export WAV", "Save the song as sound. Not built yet.";
+    UndoEdit: "Undo edit", "Take back the last edit. [More](#you-cannot-break-it)";
+    RedoEdit: "Redo edit", "Put back what Undo took.";
+    SwitchLook: "Look", "Switch between the day and the stage look.";
+    KeyCommands: "Keys", "Which key runs which command, and changing them.";
+    AllSettings: "Settings";
 
     // Key commands.
     PlayOrPause: "Play or pause";
@@ -723,6 +732,47 @@ strings! {
     // The piano roll.
     RollNotes: "Notes";
     RollNeedsNotes: "Pick a melodic track";
+
+    // Automation.
+    AutomationHint: "Draw how a sound moves over the loop";
+    AutomationHintMore: "Add a lane for one control, or an LFO for a wave that repeats";
+    AutomationNeedsTrack: "Pick a track";
+    AutomationCurve: "Curve";
+    AutomationPoint: "Point {}";
+    AddLane: "Add a lane", "Draws how one control of the track moves over its loop, up to four a track. [More](#automation-and-lfos)";
+    AddLfo: "Add an LFO", "A wave that repeats and moves one control, up to two a track. [More](#automation-and-lfos)";
+    LaneOf: "Lane: {}";
+    LfoOf: "LFO: {}";
+    CurveTarget: "Control the curve moves", "Push and drag to pick another.";
+    TargetBox: "Moves";
+    PointValue: "Point's value";
+    ValueBox: "Value";
+    PointPlace: "Point's place", "Where the picked point stands, in steps of the loop or in parts of the wave.";
+    PlaceBox: "Place";
+    PointBend: "Bend after the point", "How the line to the next point bends.";
+    BendBox: "Bend";
+    RemovePoint: "Remove point";
+    RemoveLane: "Remove lane";
+    RemoveLfo: "Remove LFO";
+    WaveSine: "Sine";
+    WaveTriangle: "Triangle";
+    WaveSaw: "Saw";
+    WaveSquare: "Square";
+    WaveSteps: "Steps";
+    LfoSync: "LFO's clock", "In steps of the song, or in Hz.";
+    SyncBox: "Clock";
+    LfoRate: "LFO's rate", "How long one wave lasts.";
+    RateBox: "Rate";
+    LfoDepth: "LFO's depth", "How far it moves the control; below zero upside down.";
+    DepthBox: "Depth";
+    LfoPhase: "LFO's phase", "Where in the wave it starts.";
+    PhaseBox: "Phase";
+    LfoRestart: "LFO's restart", "Free from the song's start, on every bar, or on every note.";
+    RestartBox: "Restart";
+    LfoFade: "LFO's fade in", "Steps it takes to come in after a note.";
+    FadeBox: "Fade";
+    LfoSlew: "LFO's slew", "Rounds the wave's edges.";
+    SlewBox: "Slew";
     NoteOnStep: "{}, step {step}";
     PianoKey: "Piano {}";
     SongKey: "Key", "The song's key note, for every melodic track. Push and drag to change it. [More](#the-piano-roll)";

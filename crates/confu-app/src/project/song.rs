@@ -3,14 +3,6 @@
 use confu_song::{Song, SwingGrid};
 
 use super::*;
-use crate::view::tip;
-
-/// The light in a key that is on.
-fn lit(ui: &Ui, key: Rect, tokens: &Tokens) {
-    let dot = pos2(key.left() + tokens.sizes.space_4, key.center().y);
-    let on = colour(tokens.colours.accent_led);
-    ui.painter().circle_filled(dot, 3.0, on);
-}
 
 impl State {
     /// The song strip: its keys, then its rows sixteen a line and the key
@@ -23,7 +15,7 @@ impl State {
             return;
         };
         let group = node(ui, rect, "song", (Role::Group, Text::SongStrip.name()));
-        let head = Rect::from_min_size(rect.min, vec2(rect.width(), tokens.sizes.touch_min));
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), BAR));
         if self.row.is_some_and(|r| r >= song.rows.len()) {
             self.row = None;
         }
@@ -110,21 +102,13 @@ impl State {
         // Song mode, lit while the cued song plays.
         let mode = left(head.left(), WORD);
         let on = cue.song_mode && cue.song == song.id;
-        let r = key(
-            ui,
-            mode,
-            ("song mode", Text::SongMode.name()),
-            (true, false),
-            tokens,
-        );
+        let words = ("song mode", Text::SongMode.name());
+        let r = lamp_key(ui, mode, words, (true, false), Some(on), tokens);
         r.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Button, true, Text::SongModeOf.name());
             info.selected = Some(on);
             info
         });
-        if on {
-            lit(ui, mode, tokens);
-        }
         if r.clicked() {
             asks.actions.push(Action::Cue(Cue {
                 song: song.id,
@@ -134,7 +118,7 @@ impl State {
         }
         // The song picker: ‹ name ›.
         let back = left(mode.right() + GAP, ARROW);
-        let screen = left(back.right() + GAP, 2.0 * WORD);
+        let screen = left(back.right() + GAP, 1.5 * WORD);
         let next = left(screen.right() + GAP, ARROW);
         let count = songs.len();
         let mut pick = None;
@@ -161,7 +145,8 @@ impl State {
             asks.actions.push(Action::Cue(Cue { song: to, ..cue }));
         }
         let x = next.right() + 2.0 * GAP;
-        let k = |i: usize| left(x + i as f32 * (WORD + GAP), WORD);
+        let wide = (head.right() - x - 4.0 * GAP) / 5.0;
+        let k = |i: usize| left(x + i as f32 * (wide + GAP), wide);
         // The signature of the song or the selected row; it opens them all.
         let own = self.row.and_then(|row| song.rows[row].signature);
         let shown = own.unwrap_or(song.signature).to_string();
@@ -183,13 +168,14 @@ impl State {
                     rows,
                 })
             };
-            for (i, salt, text, enabled) in [
-                (0, "fewer bars", Text::FewerBars, bars > 1),
-                (1, "more bars", Text::MoreBars, bars < MAX_BARS),
-                (2, "remove row", Text::RemoveRow, true),
-                (3, "row done", Text::Done, true),
+            for (i, face, text, enabled) in [
+                (0, "− bar", Text::FewerBars, bars > 1),
+                (1, "+ bar", Text::MoreBars, bars < MAX_BARS),
+                (2, "− row", Text::RemoveRow, true),
+                (3, "Done", Text::Done, true),
             ] {
-                let r = key(ui, k(i), (salt, text.name()), (enabled, false), tokens);
+                let r = key(ui, k(i), (text.name(), face), (enabled, false), tokens);
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text.name()));
                 if !(enabled && r.clicked()) {
                     continue;
                 }
@@ -214,13 +200,10 @@ impl State {
         let eighths = song.grid == SwingGrid::Eighth;
         let words = ("swing grid", Text::SwingOnEighths.name());
         let r = tip(
-            key(ui, k(3), words, (true, false), tokens),
+            lamp_key(ui, k(3), words, (true, false), Some(eighths), tokens),
             Text::SwingOnEighths,
         );
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, eighths, words.1));
-        if eighths {
-            lit(ui, k(3), tokens);
-        }
         if r.clicked() {
             let grid = if eighths {
                 SwingGrid::Sixteenth
@@ -233,18 +216,20 @@ impl State {
             }));
         }
         let asking = self.asking == Some(Named::Song(song.id));
-        for (i, salt, text, enabled) in [
-            (0, "new song", Text::NewSong, count < MAX_SONGS),
-            (1, "rename song", Text::RenameSong, true),
-            (2, "delete song", Text::DeleteSong, count > 1),
+        for (i, face, text, enabled) in [
+            (0, "New", Text::NewSong, count < MAX_SONGS),
+            (1, "Rename", Text::RenameSong, true),
+            (2, "Delete", Text::DeleteSong, count > 1),
         ] {
             let delete = text == Text::DeleteSong;
-            let words = if delete && asking {
-                Text::ConfirmDelete.name()
+            let sure = delete && asking;
+            let (words, face) = if sure {
+                (Text::ConfirmDelete.name(), SURE)
             } else {
-                text.name()
+                (text.name(), face)
             };
-            let r = key(ui, k(i), (salt, words), (enabled, delete && asking), tokens);
+            let r = key(ui, k(i), (text.name(), face), (enabled, sure), tokens);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, words));
             if !(enabled && r.clicked()) {
                 continue;
             }
@@ -284,19 +269,38 @@ impl State {
         let Some(song) = project.song(cx.session.selection().song()) else {
             return;
         };
+        let painter = ui.painter();
+        painter.rect_filled(rect, GLASS, colour(c.screen));
+        let n = song.rows.len();
+        let small = FontId::proportional(tokens.styles.ui_13.size);
+        if n == 0 {
+            let words = Text::SongEmpty.name();
+            let ink = colour(c.screen_ink);
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                words,
+                small.clone(),
+                ink,
+            );
+        }
+        let total = rect.with_min_y(rect.bottom() - 2.0 * GAP - tokens.styles.ui_13.size);
+        let rect = rect.shrink(GAP).with_max_y(total.top());
         let width = (rect.width() - (ROWS_A_LINE - 1) as f32 * GAP) / ROWS_A_LINE as f32;
+        // Every line shows: a long song's are lower.
+        let lines = (n + 1).min(SONG_ROWS).div_ceil(ROWS_A_LINE) as f32;
+        let high = ((rect.height() - (lines - 1.0) * GAP) / lines).min(ROW);
         let at = |i: usize| {
             let (line, col) = (i / ROWS_A_LINE, i % ROWS_A_LINE);
             Rect::from_min_size(
                 pos2(
                     rect.left() + col as f32 * (width + GAP),
-                    rect.top() + line as f32 * (ROW + GAP),
+                    rect.top() + line as f32 * (high + GAP),
                 ),
-                vec2(width, ROW),
+                vec2(width, high),
             )
         };
         let bank = project.patterns();
-        let painter = ui.painter();
         for (i, row) in song.rows.iter().enumerate() {
             let tile = at(i);
             let index = bank.iter().position(|p| p.id == row.pattern);
@@ -342,7 +346,6 @@ impl State {
                 self.asking = None;
             }
         }
-        let n = song.rows.len();
         let selected = cx.session.selection().pattern();
         if n < SONG_ROWS {
             let tile = at(n);
@@ -363,15 +366,13 @@ impl State {
                 }));
             }
         }
-        let total: u32 = song.rows.iter().map(|r| r.bars).sum();
-        let lines = (n + 1).min(SONG_ROWS).div_ceil(ROWS_A_LINE);
-        let below = pos2(rect.right(), rect.top() + lines as f32 * (ROW + GAP));
+        let bars: u32 = song.rows.iter().map(|r| r.bars).sum();
         painter.text(
-            below,
-            Align2::RIGHT_TOP,
-            Text::BarsInAll.with(total),
-            FontId::proportional(tokens.styles.ui_13.size),
-            colour(c.ink_muted),
+            total.right_center() - vec2(2.0 * GAP, 0.0),
+            Align2::RIGHT_CENTER,
+            Text::BarsInAll.with(bars),
+            small,
+            colour(c.led),
         );
     }
 }

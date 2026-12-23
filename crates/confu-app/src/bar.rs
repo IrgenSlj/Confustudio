@@ -446,6 +446,20 @@ pub(crate) fn lamp_key(
     let sense = if on { Sense::click() } else { Sense::hover() };
     let r = view::tip(ui.interact(rect, id, sense), text);
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, on, text.name()));
+    cap(ui, &r, (rect, face), on, lamp, look);
+    r
+}
+
+/// A dark key's cap for the press `r`, `face` on it, with a `lamp` left of
+/// that: faded unless it is `on`.
+pub(crate) fn cap(
+    ui: &Ui,
+    r: &Response,
+    (rect, face): (Rect, &str),
+    on: bool,
+    lamp: Option<Lamp>,
+    look: &Look<'_>,
+) {
     let (c, s) = (&look.tokens.colours, &look.tokens.styles);
     let mut painter = ui.painter().clone();
     if !on {
@@ -481,8 +495,7 @@ pub(crate) fn lamp_key(
         at = Rect::from_x_y_ranges(lit.right() + gap..=lit.right() + gap + wide, rect.y_range());
     }
     centred(&painter, at, label, ink);
-    ring(ui, &r, corners, look);
-    r
+    ring(ui, r, corners, look);
 }
 
 /// The focus ring round `r` while the keys move it.
