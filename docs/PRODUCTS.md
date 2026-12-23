@@ -191,8 +191,10 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 
 - **SHARE** (GB-1's capture key) records the next bars of what you hear
   into a 24-bit WAV, at most two hours, so a take at 96 kHz stereo still
-  fits a plain WAV (4 GiB), which every program opens. The take then goes where you send it: PL-1,
-  a download, a pad, or another app through the system's share sheet.
+  fits a plain WAV (4 GiB), which every program opens. Until the library
+  below holds takes, one has at most 64 bars. The take then goes where you
+  send it: PL-1, a download, a pad, or another app through the system's
+  share sheet.
 - **The take carries its tempo.** A cue marker on every bar (the
   standard `cue ` and `labl` chunks) and the tempo map in a chunk of our
   own, which other programs skip. Scene changes become named cues. A

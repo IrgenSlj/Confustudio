@@ -1,7 +1,7 @@
 //! What a view asks of the session.
 
 use super::*;
-use crate::perform::Throw;
+use crate::perform::{Throw, To};
 use crate::stage::Shows;
 use confu_song::Chain;
 
@@ -20,6 +20,12 @@ pub enum Ask {
     StopSound,
     /// Save the sound it rendered.
     SaveSound,
+    /// Take this many bars of what plays, from the next bar line on.
+    Share(u32),
+    /// End the take under way, and keep what it has.
+    EndShare,
+    /// Send the take there.
+    SendTake(To),
 }
 
 /// What a view asks of the session.

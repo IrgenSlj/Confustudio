@@ -533,8 +533,11 @@ it on PL-1, or share it with another app.
 <!-- more -->
 
 Pressed while stopped, SHARE waits for Play. Press it again to end a take
-early and keep what it has. Dragging sideways jumps in big steps, and a
-take can run for up to two hours. The metronome is never recorded.
+early and keep what it has. Dragging sideways doubles or halves the
+length, up to 64 bars. When the take is ready, SHARE asks where it goes;
+until you choose, it stays. A mark on every bar goes into the file. PL-1
+takes one of up to 16 MiB, about a minute. The metronome is never
+recorded.
 
 ## The instruments
 

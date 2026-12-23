@@ -69,22 +69,46 @@ let audio;
 
 const takeInput = $('take');
 let loadingTake = false;
-takeInput.addEventListener('change', async () => {
-  const file = takeInput.files[0];
-  takeInput.value = '';
-  if (!file || loadingTake) return;
+/** Loads a WAV on PL-1; whether it did. */
+const loadTake = async (file) => {
+  if (!file || loadingTake) return false;
   loadingTake = true;
   try {
     const { decodeTake } = await import('./take.js');
     const bytes = await decodeTake(file);
     await audio.prepareTake(bytes, () => ui.selectTake(bytes));
     tell(fill(WORDS.TAKE_LOADED, file.name));
+    return true;
   } catch (error) {
     tell(fill(WORDS.TAKE_REFUSED, error.message));
+    return false;
   } finally {
     loadingTake = false;
   }
+};
+takeInput.addEventListener('change', () => {
+  const file = takeInput.files[0];
+  takeInput.value = '';
+  loadTake(file);
 });
+
+// SHARE's take: under way, or a file to send on.
+let shared;
+const onshare = async (bars) => {
+  if (!bars) return shared?.end();
+  try {
+    if (!audio) throw new Error(WORDS.TAKE_EARLY);
+    const { Take } = await import('./share.js');
+    shared = new Take(bars, audio, {
+      onstate: (state, n) => ui.shared(state, n),
+      onerror: (why) => tell(fill(WORDS.UNSHARED, why)),
+      play: loadTake,
+    });
+  } catch (error) {
+    ui.shared(0, 0);
+    tell(fill(WORDS.UNSHARED, error.message));
+  }
+};
 
 // The settings as a file: the look and the settings go out together and
 // come back together.
@@ -178,6 +202,8 @@ else try {
   };
   ui.onsave = saveSettings;
   ui.onexport = onexport;
+  ui.onshare = onshare;
+  ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);

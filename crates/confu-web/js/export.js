@@ -1,6 +1,8 @@
 // The song as a sound file: starts its render, stops it, and hands the
 // file on. Loaded on demand.
 
+import { download } from './wav.js';
+
 /** The record the interface wrote (`App::export_job`), read apart. */
 export function read(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -55,19 +57,11 @@ export class Export {
         await navigator.share({ files: [this.file] });
       } catch (error) {
         if (error.name === 'AbortError') return;
-        this.download();
+        download(this.file);
       }
     } else {
-      this.download();
+      download(this.file);
     }
     this.onstate(0, 0);
-  }
-
-  download() {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(this.file);
-    link.download = this.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   }
 }

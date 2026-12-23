@@ -86,6 +86,13 @@ pub const PAGE: &[(&str, &str)] = &[
     ("EXPORTED", "{} is ready. Press Save WAV."),
     ("UNEXPORTED", "The song was not exported. {}"),
     ("NO_EXPORT", "The exporter is unavailable."),
+    // SHARE.
+    ("TAKE_NAME", "CONFUstudio take.wav"),
+    ("UNSHARED", "SHARE: {}"),
+    (
+        "TAKE_SHORT",
+        "The take ended early, as the browser fell behind.",
+    ),
     // The settings as a file.
     ("SAVED", "Settings saved to {}."),
     ("UNSAVED", "The settings were not saved. {}"),

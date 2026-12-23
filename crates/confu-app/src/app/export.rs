@@ -36,7 +36,25 @@ impl App {
             }
             self.export = Export::Running(0);
         }
+        match ask {
+            Ask::Share(_) => self.share = Share::Waiting,
+            Ask::SendTake(_) => self.sheet = None,
+            _ => {}
+        }
         self.ask = Some(ask);
+    }
+
+    /// The page says how far the take is.
+    pub fn shared(&mut self, share: Share, now_ms: f64) {
+        if self.share.under_way() && matches!(share, Share::Ready { .. }) {
+            self.speaker.say(Text::TakeIsReady.name(), now_ms);
+        }
+        // The sheet has nothing to send once the take is gone.
+        if share == Share::Idle && matches!(self.sheet, Some(Sheet::Take { .. })) {
+            self.sheet = None;
+        }
+        self.share = share;
+        self.ctx.request_repaint();
     }
 
     /// The page says how far the export is.

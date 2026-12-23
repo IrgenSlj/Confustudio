@@ -18,11 +18,11 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 
-use crate::app::Action;
+use crate::app::{Action, Ask};
 use crate::keys::Command;
 use crate::look::Looks;
 use crate::midi::Devices;
-use crate::perform::Throw;
+use crate::perform::{Throw, To};
 use crate::product::Set;
 use crate::settings::Settings;
 use crate::stats::Stats;
@@ -48,6 +48,8 @@ pub enum Sheet {
     Stick { track: BlockId, way: Option<Way> },
     /// The effects the stick can throw `mix` into, `now` the one picked.
     Throw { mix: Chain, now: Throw },
+    /// Where the take goes, to other `apps` too where the browser can.
+    Take { apps: bool },
 }
 
 /// A page of the settings, each behind its tab.
@@ -163,6 +165,7 @@ pub fn show(
             (way.map_or(Text::StickTrack, stick::text), list(rows))
         }
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
+        Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
         Sheet::Stats => (Text::Stats, px(glass::GLASS)),
     };
     let size = if let Sheet::Settings(_) = sheet {
@@ -211,6 +214,14 @@ pub fn show(
                         let on = Some(throw == now);
                         if keys.key(ui, rect, throw.text(), on).clicked() {
                             actions.push(Action::Throw(mix, throw));
+                        }
+                    });
+                }
+                Sheet::Take { apps } => {
+                    let to: Vec<To> = To::all(apps).collect();
+                    settings::rows(ui, body, &keys, to.len(), &mut |ui, i, rect| {
+                        if keys.key(ui, rect, to[i].text(), None).clicked() {
+                            actions.push(Action::Page(Ask::SendTake(to[i])));
                         }
                     });
                 }

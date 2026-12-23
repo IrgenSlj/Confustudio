@@ -36,11 +36,14 @@ use crate::view::{self, Asks};
 mod draw;
 pub(crate) use draw::LIST;
 mod scenes;
+mod share;
 mod taps;
 mod throw;
 
 use draw::{Sheet, Side};
 use scenes::{Lifted, Scenes};
+use share::Bars;
+pub use share::{Share, To};
 use taps::Taps;
 pub use throw::Throw;
 
@@ -59,7 +62,7 @@ pub enum Part {
     Tempo,
     Swing,
     Key(Key),
-    Keep,
+    Share,
     SceneA,
     Fader,
     SceneB,
@@ -71,7 +74,7 @@ const ZONES: [Part; 8] = [
     Part::Key(Key::Fill),
     Part::Key(Key::Repeat),
     Part::Key(Key::Arp),
-    Part::Keep,
+    Part::Share,
     Part::SceneA,
     Part::Fader,
     Part::SceneB,
@@ -215,6 +218,8 @@ pub struct State {
     throws: Vec<(Chain, Throw)>,
     /// A, B and their fader.
     scenes: Scenes,
+    /// SHARE and its length.
+    bars: Bars,
     /// The tempo tapped on its knob.
     pub taps: Taps,
     sheet: Sheet,
@@ -234,6 +239,7 @@ impl Default for State {
             mix: None,
             throws: Vec::new(),
             scenes: Scenes::default(),
+            bars: Bars::default(),
             taps: Taps::default(),
             sheet: Sheet(Pos2::ZERO),
             parts: None,
@@ -347,6 +353,7 @@ impl State {
         self.push = None;
         self.arrows.clear();
         self.scenes.release();
+        self.bars.release();
     }
 
     /// The end held, and the scene on it.
@@ -409,6 +416,12 @@ impl State {
                     }
                     return false;
                 }
+                Some(Part::Share) => {
+                    if !repeat {
+                        out.push(self.bars.tap(cx.share));
+                    }
+                    return false;
+                }
                 Some(part) if part.end().is_some() || part == Part::Fader => {
                     match part.end() {
                         _ if repeat => {}
@@ -427,6 +440,9 @@ impl State {
                     if !repeat {
                         self.arrows.push(key);
                     }
+                }
+                (Some(way), Some(Part::Share)) => {
+                    out.push(self.bars.step([way.y as i32, way.x as i32]));
                 }
                 (Some(way), Some(Part::Key(part))) if part != Key::Fill => {
                     self.step(part, way.x != 0.0, (way.x + way.y) as i32, out);
@@ -602,7 +618,7 @@ impl Mode for State {
         for key in [Key::Fill, Key::Repeat, Key::Arp] {
             self.key(cx, &mut group, key, &parts, asks);
         }
-        self.waits(cx, &mut group, &parts, asks);
+        self.share(cx, &mut group, &mut parts, asks);
         for part in [Part::SceneA, Part::Fader, Part::SceneB] {
             self.scene_part(cx, &mut group, part, &parts, asks);
         }
@@ -617,6 +633,7 @@ impl Mode for State {
         self.push.as_ref().is_some_and(|thumb| thumb.hold == hold)
             || self.presses.iter().any(|p| p.hold == hold)
             || self.scenes.has(hold)
+            || self.bars.has(Some(hold))
     }
 
     fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
@@ -646,6 +663,7 @@ impl Mode for State {
                             self.press(cx.session, key, Source::Finger(hold), out);
                         }
                     }
+                    Some(Part::Share) => self.bars.down(hold, at),
                     Some(Part::Fader) => {
                         let cap = at.x - self.sheet.cap(self.scenes.x()).center().x;
                         self.scenes.grab(hold, (at.x, cap), now_ms);
@@ -660,6 +678,7 @@ impl Mode for State {
             }
             Finger::Move { hold, at } => {
                 self.scenes.moved(hold, at.x, cx.slop);
+                out.extend(self.bars.moved(hold, at, cx.slop, cx.share));
                 if let Some(thumb) = self.push.as_mut().filter(|t| t.hold == hold) {
                     thumb.push = self.sheet.push(at);
                     thumb.tap = thumb
@@ -688,6 +707,7 @@ impl Mode for State {
             }
             Finger::Up { hold } | Finger::Cancel { hold } => {
                 let called_off = matches!(finger, Finger::Cancel { .. });
+                out.extend(self.bars.lift(hold, called_off, cx.share));
                 if self.scenes.lift(hold, called_off, now_ms) == Lifted::Mute {
                     out.push(Action::MuteScenes);
                 }
@@ -710,7 +730,7 @@ impl Mode for State {
     }
 
     fn idle(&self) -> bool {
-        self.push.is_none() && self.presses.is_empty() && self.scenes.idle()
+        self.push.is_none() && self.presses.is_empty() && self.scenes.idle() && !self.bars.has(None)
     }
 }
 
@@ -860,14 +880,26 @@ impl State {
         }
     }
 
-    /// KEEP, which waits for recording.
-    fn waits(&self, cx: &Cx, ui: &mut Ui, parts: &Parts, asks: &mut Asks) {
-        let (part, name) = (Part::Keep, Text::KeepTake);
-        let (rect, _) = self.sheet.place(part);
-        let r = view::tip(ui.interact(rect, part.id(), Sense::hover()), name);
-        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, false, name.name()));
-        asks.zones.push((r.id.value(), rect));
-        draw::key(ui, (self.sheet, part), (false, false), (cx.tokens, parts));
+    /// SHARE, with its length or how far its take is under it.
+    fn share(&mut self, cx: &Cx, ui: &mut Ui, parts: &mut Parts, asks: &mut Asks) {
+        let at = (self.sheet, Part::Share);
+        let r = zone(ui, at, Text::ShareTake, asks);
+        let (on, name) = (cx.share.under_way(), self.bars.name(cx.share));
+        r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, &name));
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.add_action(accesskit::Action::Click);
+        });
+        for _ in 0..clicks(ui, &r) {
+            asks.actions.push(self.bars.tap(cx.share));
+        }
+        draw::key(ui, at, (on, true), (cx.tokens, parts));
+        let legend = self.bars.legend(cx.share).to_uppercase();
+        parts.reword(ui.ctx(), "4 BARS", &legend);
+        let active = cx.share != Share::Idle || self.bars.has(None) || r.has_focus();
+        draw::legend(ui, at, Side::Under, ("4 BARS", active), parts);
+        if r.has_focus() {
+            draw::focus(ui, at, cx.tokens);
+        }
     }
 }
 

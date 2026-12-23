@@ -86,7 +86,7 @@ impl Sheet {
             }
             Part::Key(Key::Repeat) => (key(444.25, KEY), square),
             Part::Key(Key::Arp) => (key(527.5, KEY), square),
-            Part::Keep => (key(610.75, KEY), square),
+            Part::Share => (key(610.75, KEY), square),
             Part::SceneA => (key(694.0, 40.0), square),
             Part::Fader => (key(734.0, 150.0), square),
             Part::SceneB => {
@@ -215,7 +215,7 @@ pub fn key(
         Part::Key(Key::Fill) => (Text::Fill.name(), 15.0),
         Part::Key(Key::Repeat) => ("Repeat", 15.0),
         Part::Key(Key::Arp) => ("Arp", 15.0),
-        Part::Keep => (Text::KeepTake.name(), 15.0),
+        Part::Share => (Text::ShareTake.name(), 15.0),
         Part::SceneA => ("A", 18.0),
         Part::SceneB => ("B", 18.0),
         Part::Stick | Part::Tempo | Part::Swing | Part::Fader => return,
@@ -292,7 +292,7 @@ pub fn legend(
 ) {
     let place = sheet.place(part).0;
     let at = place.center();
-    let on_key = matches!(part, Part::Key(_));
+    let on_key = matches!(part, Part::Key(_) | Part::Share);
     let at = match side {
         Side::Over => place.center_top() - vec2(0.0, BESIDE),
         Side::Under if on_key => place.center_bottom() + vec2(0.0, BESIDE),

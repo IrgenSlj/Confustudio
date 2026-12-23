@@ -10,6 +10,9 @@
 //                                         beside the running edit queue
 //   {type: 'underrun', count}             the device played without audio
 //   {type: 'recycle', buffer}             a status buffer back to the pool
+//   {type: 'capture', bars}               a take of the next bars, from a bar
+//                                         line on; 0 ends it early
+//   {type: 'captured', buffer}            a take's buffer back to its pool
 //   {type: 'close'}                       the page is done with it: it
 //                                         stops, and its engine goes with it
 // Messages to the page:
@@ -24,6 +27,11 @@
 //   {type: 'status', buffer, at}          about 30 a second; `at` is the
 //                                         context frame after the block
 //   {type: 'warning', text}               at most once a second
+//   {type: 'captured', buffer?, frames, bars, over, short}
+//                                         interleaved stereo of the take, the
+//                                         frames in it bars begin at, whether
+//                                         it is over, and whether that is as
+//                                         the page fell behind
 //
 // The scope has no TextEncoder or TextDecoder, and in most engines no
 // `performance`: text crosses as bytes, and load timing falls back to
@@ -49,6 +57,11 @@ const STATUS_BUFFERS = 4;
 /** `status::LEN` (crates/confu-engine/src/status.rs): all of it goes to the page. */
 const STATUS_LEN = 2156;
 const STATUS_PER_SECOND = 30;
+/** Frames a buffer of a take holds (`CAPTURE_FRAMES` in host.js), and
+ * the buffers: the page may be busy for 2.7 s at 48 kHz. */
+const CAPTURE_FRAMES = 4096;
+const CAPTURE_BUFFERS = 32;
+const NO_BAR = 0xffffffff;
 
 /** Seconds on the best clock the scope has, for load timing only (B10). */
 const now = globalThis.performance ? () => performance.now() / 1000 : () => Date.now() / 1000;
@@ -90,6 +103,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
     if (buffer === this.buffer) return;
     this.buffer = buffer;
     this.memory = new Uint8Array(buffer);
+    this.words = new Uint32Array(buffer);
+    this.floats = new Float32Array(buffer);
     this.outputs = [];
     for (let c = 0; ; c++) {
       const at = this.x.confu_output(this.web, c);
@@ -133,7 +148,47 @@ class ConfuProcessor extends AudioWorkletProcessor {
       for (let i = Math.min(m.count >>> 0, 64); i > 0; i--) this.x.confu_underrun(this.web, 0);
     } else if (m.type === 'recycle' && m.buffer.byteLength === STATUS_LEN && this.pool.length < STATUS_BUFFERS) {
       this.pool.push(m.buffer);
+    } else if (m.type === 'capture') {
+      this.x.confu_capture(this.web, m.bars);
+      this.views();
+      if (m.bars) this.capture = { pool: Array.from({ length: CAPTURE_BUFFERS }, () => new Float32Array(2 * CAPTURE_FRAMES)), frames: 0, bars: [] };
+    } else if (m.type === 'captured') {
+      this.capture?.pool.push(new Float32Array(m.buffer));
     }
+  }
+
+  /** Adds what the block gave the take to the buffer under way, and posts
+   * one that is full, or the last. A page that holds them all ends it. */
+  listen() {
+    const take = this.capture;
+    if (!take) return;
+    const at = this.x.confu_captured(this.web) >> 2;
+    const samples = this.words[at] >> 2;
+    const frames = this.words[at + 1];
+    const bar = this.words[at + 2];
+    if (take.frames + frames > CAPTURE_FRAMES) this.hand(false);
+    const to = take.pool[0];
+    if (!to) {
+      this.x.confu_capture(this.web, 0);
+      this.capture = undefined;
+      this.port.postMessage({ type: 'captured', frames: 0, bars: [], over: true, short: true });
+      return;
+    }
+    if (bar !== NO_BAR) take.bars.push(take.frames + bar);
+    for (let i = 0; i < 2 * frames; i++) to[2 * take.frames + i] = this.floats[samples + i];
+    take.frames += frames;
+    if (this.words[at + 3]) {
+      this.hand(true);
+      this.capture = undefined;
+    }
+  }
+
+  hand(over) {
+    const take = this.capture;
+    const { buffer } = take.pool.shift();
+    this.port.postMessage({ type: 'captured', buffer, frames: take.frames, bars: take.bars, over, short: false }, [buffer]);
+    take.frames = 0;
+    take.bars = [];
   }
 
   enqueue(m) {
@@ -268,6 +323,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const start = now();
     const n = this.x.confu_process(this.web, frames);
     this.x.confu_timed(this.web, now() - start);
+    this.listen();
     for (let c = 0; c < out.length; c++) {
       const from = this.outputs[c];
       const to = out[c];

@@ -98,7 +98,7 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
         let keys = [
             REPEAT,
             "Arp UP 1/16",
-            "Keep",
+            "Share 4 bars",
             "Scene A",
             "Crossfader",
             "Scene B",
@@ -110,7 +110,7 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
             assert!(near(key.center().y, fill.center().y) && near(key.height(), 56.0));
             right = key.right();
         }
-        assert!(fill.width() >= 44.0 && near(fill.width(), at("Keep").width()));
+        assert!(fill.width() >= 44.0 && near(fill.width(), at("Share 4 bars").width()));
         // All of it on one line, halfway from the screen to the pads.
         assert!(near(stick.center().y, fill.center().y));
         // The stick stands under the transport's keys.

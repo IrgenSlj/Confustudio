@@ -7,6 +7,8 @@ import { WORDS, fill } from './words.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
 export const PROTOCOL = 26;
+/** Frames a buffer of a take holds. */
+export const CAPTURE_FRAMES = 4096;
 /** The longest a status waits for its sound, in milliseconds. */
 const HEARD_MS = 250;
 /** Edits in flight before the host stops sending and asks for a resync. */
@@ -264,6 +266,10 @@ export class Audio {
       this.uploading = undefined;
       if (m.bytes) upload.reject(new Refused(text(m.bytes)));
       else upload.resolve();
+    } else if (m.type === 'captured') {
+      this.capturing = !m.over;
+      this.oncaptured?.({ ...m, samples: m.buffer && new Float32Array(m.buffer) });
+      if (m.buffer) node.port.postMessage({ type: 'captured', buffer: m.buffer }, [m.buffer]);
     } else if (m.type === 'overflow') {
       this.behind = true;
     } else if (m.type === 'warning') {
@@ -381,6 +387,15 @@ export class Audio {
     });
   }
 
+  /** Takes the next `bars` bars of what plays, from a bar line on, or
+   * with 0 ends that early: `oncaptured` gets `{samples, frames, bars, over,
+   * short}` as they come, the samples only until it returns. A processor
+   * that is replaced ends the take, `short`. */
+  capture(bars) {
+    if (bars) this.capturing = true;
+    this.node?.port.postMessage({ type: 'capture', bars });
+  }
+
   /** Keeps one selected take for recovery. The caller can switch its
    * patch only once these pages are resident in the current processor. */
   async prepareTake(bytes, select) {
@@ -422,6 +437,8 @@ export class Audio {
     this.stopWatching();
     if (this.node) retire(this.node);
     this.node = undefined;
+    if (this.capturing) this.oncaptured?.({ frames: 0, bars: [], over: true, short: true });
+    this.capturing = false;
     this.uploading?.reject(new Error(WORDS.TAKE_AGAIN));
     this.uploading = undefined;
     // The page's state holds what the loads in flight would have made.

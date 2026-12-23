@@ -34,6 +34,7 @@ const stress = read('stress.json').toString('utf8');
  * that follow broken sound 5,200, the page's words as a file 1,200, the
  * page's MIDI, which this left out until then, 1,600, the song as sound,
  * without the parts fetched on demand, 2,300,
+ * SHARE, its key, its sheet and the engine's ear, 3,800,
  * the settings' five pages, with the consoles in small to order, add and
  * delete, 8,500, the paper tapes, the scale's light and the screen's three columns with
  * their digital knobs 10,500, the song's key and scale, with their dials and folded rows,
@@ -46,7 +47,7 @@ const stress = read('stress.json').toString('utf8');
  * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_313_300;
+const FIRST_LOAD_BYTES = 2_317_100;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

@@ -15,6 +15,8 @@
 //!             t = clock; confu_process(web, frames); confu_timed(web, clock - t)
 //!             read channel c of the block at confu_output(web, c)
 //!           confu_callback(web, frames, clock - start of the callback)
+//! a take of what plays: confu_capture(web, bars), then each block
+//!             what it gave at confu_captured(web)
 //! on a dropout the page heard of: confu_underrun(web, frames)
 //! now and then: status at confu_status(web), status::LEN bytes
 //! ```
@@ -28,8 +30,8 @@
 //! built (B2): the worklet's clock is too coarse to time a budget, and one
 //! module is the smallest step there is.
 //!
-//! `confu_create`, `confu_input`, `confu_load`, `confu_stage` and `confu_take`
-//! can allocate.
+//! `confu_create`, `confu_input`, `confu_load`, `confu_stage`, `confu_take`
+//! and `confu_capture` can allocate.
 //! The memory `confu_create` reserves holds the loads of any demo; one
 //! beyond it grows the memory, which detaches every view on it: the
 //! worklet makes its views again after those calls. Nothing else
@@ -37,8 +39,10 @@
 
 #![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
 
+mod capture;
 mod take;
 
+pub use capture::{Captured, NO_BAR, confu_capture, confu_captured};
 pub use confu_engine::status;
 pub use take::confu_take;
 
@@ -61,6 +65,8 @@ pub const RESERVE_SECONDS: f32 = 256.0;
 pub struct Web {
     engine: Engine,
     take: take::Take,
+    capture: capture::Capture,
+    captured: Captured,
     stager: Stager,
     /// The load being built.
     staging: Option<Staging>,
@@ -112,6 +118,8 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         collector,
         engine,
         take: take::Take::default(),
+        capture: capture::Capture::default(),
+        captured: Captured::default(),
         sample_rate,
         outputs: vec![vec![0.0; block]; channels],
         monitor: [vec![0.0; block], vec![0.0; block]],
@@ -314,6 +322,10 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     for (peak, side) in web.peak.iter_mut().zip([&*left, &*right]) {
         *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
     }
+    let engine = &web.engine;
+    let line = (engine.last_bar_offset(n), engine.latency());
+    web.capture
+        .hear([left, right], (engine.frame(), engine.playing()), line);
     if monitoring {
         left.copy_from_slice(&phones_l[..n]);
         right.copy_from_slice(&phones_r[..n]);

@@ -47,7 +47,7 @@ const INTERFACE: Wasm = Wasm {
 
 const TAKE: Wasm = Wasm {
     file: "confu_take.wasm",
-    caller: "the take importer and the export",
+    caller: "the take importer, the export and SHARE",
     exports: &[
         "memory",
         "take_input",
@@ -55,7 +55,9 @@ const TAKE: Wasm = Wasm {
         "take_output",
         "wav_begin",
         "wav_push",
+        "wav_cue",
         "wav_finish",
+        "wav_trailer",
         "wav_bytes",
     ],
     size: "crates/confu-web/take-wasm-size.txt",
@@ -76,6 +78,8 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_apply",
     "confu_process",
     "confu_output",
+    "confu_capture",
+    "confu_captured",
     "confu_latency",
     "confu_timed",
     "confu_callback",
@@ -234,6 +238,8 @@ fn build(what: For) -> Result<PathBuf> {
         "take.js",
         "settings.js",
         "export.js",
+        "share.js",
+        "wav.js",
         "render.js",
         "mirror.js",
         "stopwatch.js",

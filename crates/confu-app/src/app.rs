@@ -44,6 +44,7 @@ use crate::mixer;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
 use crate::panel::Panels;
+use crate::perform::Share;
 use crate::play::{self, Function, Guide, Modes, Sound, Sounding};
 use crate::product::{Change, Product, Set};
 use crate::pull::{self, Pulls};
@@ -93,6 +94,7 @@ macro_rules! cx {
             slop: SLOP / $app.scale,
             trips: &$app.trips,
             export: $app.export,
+            share: $app.share,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
                 .map(|(status, _)| status),
@@ -164,6 +166,8 @@ pub struct App {
     ask: Option<Ask>,
     /// How far the page is with the song as sound.
     export: Export,
+    /// How far it is with the take SHARE asked for.
+    share: Share,
     /// What the engine hears for the take.
     recording: Recording,
     /// The MIDI devices that are there.
@@ -315,6 +319,7 @@ impl App {
             prepared: None,
             ask: None,
             export: Export::Idle,
+            share: Share::Idle,
             recording: Recording::default(),
             rig: Devices::default(),
             moves: moves::Moves::default(),

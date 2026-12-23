@@ -11,6 +11,7 @@ use crate::app::{Action, Export};
 use crate::control::Locks;
 use crate::mixer;
 use crate::panel::{self, Panels};
+use crate::perform::Share;
 use crate::play::{Modes, Sounding};
 use crate::seq::{self, Focus};
 use crate::settings::Settings;
@@ -75,6 +76,8 @@ pub struct Cx<'a> {
     pub trips: &'a Trips,
     /// How far the song is as sound.
     pub export: Export,
+    /// How far the take SHARE asked for is.
+    pub share: Share,
 }
 
 impl Cx<'_> {
@@ -361,6 +364,7 @@ pub(crate) mod tests {
                 slop: confu_surface::SLOP,
                 trips: &Trips::default(),
                 export: self.export,
+                share: Share::Idle,
             };
             let mut asks = Asks {
                 held: self.held.clone(),

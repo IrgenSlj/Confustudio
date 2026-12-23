@@ -63,6 +63,7 @@
 {"kind": "text", "control": "1/16T", "x": -48.0, "y": -11, "w": 96, "h": 22, "text": {"content": "1/16T", "font": "Saira", "weight": 800, "size": 14, "letter_spacing": "0.8px", "align": "center", "color": "var(--ink)"}},
 {"kind": "text", "control": "1/32", "x": -48.0, "y": -11, "w": 96, "h": 22, "text": {"content": "1/32", "font": "Saira", "weight": 800, "size": 14, "letter_spacing": "0.8px", "align": "center", "color": "var(--ink)"}},
 {"kind": "text", "control": "1/32T", "x": -48.0, "y": -11, "w": 96, "h": 22, "text": {"content": "1/32T", "font": "Saira", "weight": 800, "size": 14, "letter_spacing": "0.8px", "align": "center", "color": "var(--ink)"}},
+{"kind": "text", "control": "4 BARS", "x": -48.0, "y": -11, "w": 96, "h": 22, "text": {"content": "4 BARS", "font": "Saira", "weight": 800, "size": 14, "letter_spacing": "0.8px", "align": "center", "color": "var(--ink)"}},
 {"kind": "text", "control": "PITCH", "x": -11, "y": -48, "w": 22, "h": 96, "transform": "rotate(-90deg)", "text": {"content": "PITCH", "font": "Saira", "weight": 800, "size": 14, "letter_spacing": "0.8px", "align": "center", "color": "var(--ink)"}},
 {"kind": "text", "control": "FILTER", "x": -11, "y": -48, "w": 22, "h": 96, "transform": "rotate(-90deg)", "text": {"content": "FILTER", "font": "Saira", "weight": 800, "size": 14, "letter_spacing": "0.8px", "align": "center", "color": "var(--ink)"}}
 ]

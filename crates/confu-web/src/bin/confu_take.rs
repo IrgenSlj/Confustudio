@@ -12,7 +12,7 @@ mod page {
 
     use std::sync::Mutex;
 
-    use confu_media::wav::{Encoder, Encoding, Spec};
+    use confu_media::wav::{Cue, Encoder, Encoding, Spec};
 
     struct Buffers {
         input: Vec<u8>,
@@ -67,6 +67,9 @@ mod page {
         encoder: Encoder,
         samples: Vec<f32>,
         bytes: Vec<u8>,
+        cues: Vec<Cue>,
+        /// What follows the samples, once the WAV has ended.
+        trailer: Vec<u8>,
     }
 
     static WAV: Mutex<Option<Wav>> = Mutex::new(None);
@@ -84,6 +87,8 @@ mod page {
             encoder,
             samples: vec![0.0; 2 * frames as usize],
             bytes: Vec::new(),
+            cues: Vec::new(),
+            trailer: Vec::new(),
         });
         wav.samples.as_mut_ptr()
     }
@@ -100,18 +105,32 @@ mod page {
         wav.bytes.len() as u32
     }
 
+    /// Marks `frame`, counted from the first, and numbers the mark from 1.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_cue(frame: u32) {
+        if let Some(wav) = WAV.lock().unwrap().as_mut() {
+            let label = (wav.cues.len() + 1).to_string();
+            wav.cues.push(Cue { frame, label });
+        }
+    }
+
     /// Ends the WAV; the length of the header, which goes first in the
-    /// file. Whole 24-bit stereo frames without cues need nothing after
-    /// them. 0 when the file is too long.
+    /// file. 0 when the file is too long.
     #[unsafe(no_mangle)]
     extern "C" fn wav_finish() -> u32 {
         let mut wav = WAV.lock().unwrap();
         let Some(wav) = wav.as_mut() else { return 0 };
-        wav.bytes = wav
-            .encoder
-            .finish(&[])
-            .map(|(header, _)| header)
-            .unwrap_or_default();
+        (wav.bytes, wav.trailer) = wav.encoder.finish(&wav.cues).unwrap_or_default();
+        wav.bytes.len() as u32
+    }
+
+    /// After the end, the length of what goes last in the file, the marks:
+    /// it takes the header's place.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_trailer() -> u32 {
+        let mut wav = WAV.lock().unwrap();
+        let Some(wav) = wav.as_mut() else { return 0 };
+        wav.bytes = core::mem::take(&mut wav.trailer);
         wav.bytes.len() as u32
     }
 

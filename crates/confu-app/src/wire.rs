@@ -18,6 +18,7 @@ use confu_surface::{FINGER, Phase, Point, Touch};
 use crate::app::{Export, Frame};
 use crate::link::Message;
 use crate::midi::Port;
+use crate::perform::Share;
 use crate::stats::Timing;
 
 /// The slots of the status card's lines, in the order it shows them.
@@ -88,6 +89,10 @@ pub mod input {
     /// How far the page is with the song as sound: `state, percent: u32`,
     /// the state 0 for none, 1 while it renders and 2 once it can be saved.
     pub const EXPORT: u16 = 19;
+    /// How far the page is with a take: `state, n: u32`, the state 0 for
+    /// none, 1 while it waits, 2 while it takes bar `n`, and 3 once it is
+    /// there, `n` then 1 where the browser can hand it to other apps.
+    pub const SHARE: u16 = 20;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -183,6 +188,10 @@ pub mod output {
     pub const STOP_EXPORT: u16 = 21;
     /// Save the sound rendered.
     pub const SAVE_EXPORT: u16 = 22;
+    /// Take `bars: u32` of what plays, or with 0 end the take under way.
+    pub const SHARE: u16 = 23;
+    /// Send the take on: `to: u32` (see [`crate::perform::To`]).
+    pub const SEND_TAKE: u16 = 24;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -258,6 +267,8 @@ pub enum Host {
     Press(Timing),
     /// How far an export is, for [`crate::App::exported`].
     Export(Export),
+    /// How far a take is, for [`crate::App::shared`].
+    Share(Share),
 }
 
 impl Page {
@@ -396,6 +407,13 @@ impl Page {
                 (0, _) => Export::Idle,
                 (1, percent) => Export::Running(percent.min(100)),
                 (2, _) => Export::Ready,
+                _ => return None,
+            })),
+            input::SHARE => host.push(Host::Share(match (f.u32()?, f.u32()?) {
+                (0, _) => Share::Idle,
+                (1, _) => Share::Waiting,
+                (2, bar) => Share::Bar(bar),
+                (3, n) => Share::Ready { sheet: n != 0 },
                 _ => return None,
             })),
             input::PRESS => host.push(Host::Press(Timing {
