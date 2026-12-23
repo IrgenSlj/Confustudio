@@ -17,6 +17,7 @@ use confu_surface::{FINGER, Phase, Point, Touch};
 
 use crate::app::Frame;
 use crate::link::Message;
+use crate::midi::Port;
 
 /// The slots of the status card's lines, in the order it shows them.
 pub mod note {
@@ -80,6 +81,9 @@ pub mod input {
     pub const PRESS: u16 = 16;
     /// Whether the primary pointer is coarse: `coarse: u32`.
     pub const COARSE: u16 = 17;
+    /// The MIDI ports there are, each time they change: for each
+    /// `input, port: u32`, then its device's name as a length and text.
+    pub const PORTS: u16 = 18;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -238,6 +242,8 @@ pub enum Host {
     Reader(bool),
     /// A line the page says in a slot, for [`crate::App::note`].
     Note(u32, String),
+    /// The MIDI ports there are, for [`crate::App::ports`].
+    Ports(Vec<Port>),
     /// A press sounded this long after it, whole or a floor, for
     /// [`crate::App::press`].
     Press(f32, bool),
@@ -376,6 +382,17 @@ impl Page {
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
             input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),
             input::PRESS => host.push(Host::Press(f.f32()?, f.u32()? != 0)),
+            input::PORTS => {
+                let mut ports = Vec::new();
+                while !f.0.is_empty() {
+                    ports.push(Port {
+                        input: f.u32()? != 0,
+                        port: u8::try_from(f.u32()?).ok()?,
+                        name: f.str()?.to_owned(),
+                    });
+                }
+                host.push(Host::Ports(ports));
+            }
             _ => {}
         }
         Some(())

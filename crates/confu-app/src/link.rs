@@ -29,6 +29,7 @@ use confu_song::{
     BlockId, EngineOp, Patch, carried_changes, changes, descriptor, module_descriptor,
 };
 
+use crate::midi::Inputs;
 use crate::perform::Performance;
 use crate::play::{Live, Shape};
 
@@ -165,6 +166,8 @@ pub struct Link {
     clicking: Option<(bool, Click)>,
     /// Whether it was told to meter before the faders; `None` when it was not.
     prefader: Option<bool>,
+    /// What each MIDI input does.
+    inputs: Inputs,
     /// The slot it was told to watch; `None` when it was not told.
     watching: Option<Option<u16>>,
     /// The slot the engine looks at for the screen, and whether as a
@@ -190,6 +193,7 @@ impl Default for Link {
             selected: None,
             clicking: None,
             prefader: None,
+            inputs: Inputs::default(),
             watching: None,
             looking: None,
             loudness: false,
@@ -451,6 +455,24 @@ impl Link {
         }
     }
 
+    /// Tells the engine what each MIDI input does; sends only a change. A
+    /// port the engine was told nothing of first lets go of its notes, as
+    /// the page has it do when the device leaves.
+    pub fn inputs(&mut self, next: Inputs, out: &mut Outbox) {
+        for (port, (was, next)) in self.inputs.iter_mut().zip(next).enumerate() {
+            if let Some((notes, auto)) = next.filter(|_| next != *was) {
+                let port = port as u8;
+                out.records(|e| {
+                    if was.is_none() {
+                        e.midi_input(port, false, None);
+                    }
+                    e.midi_input(port, notes, auto);
+                });
+            }
+            *was = next;
+        }
+    }
+
     /// Tells the engine whose spectrum shows; sends only a change.
     pub fn watch(&mut self, block: Option<BlockId>, out: &mut Outbox) {
         let slots = self.held.as_ref().map(|patch| &patch.slots);
@@ -513,6 +535,7 @@ impl Link {
         self.selected = None;
         self.clicking = None;
         self.prefader = None;
+        self.inputs = Inputs::default();
         self.watching = None;
         self.looking = None;
         self.measuring = false;

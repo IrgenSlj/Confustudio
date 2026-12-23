@@ -58,7 +58,7 @@ pub(super) fn pages(
         Page::Colours { group, of } => {
             let consoles = device.set.row().count();
             let tall = colours::tall((inside.width(), consoles), (row, gap), keys.point);
-            scrolled(ui, inside, keys, tall, |ui, at| {
+            scrolled(ui, inside, keys, tall, &mut |ui, at| {
                 let area = Rect::from_min_size(at, vec2(inside.width(), tall));
                 colours::colours(ui, area, device, (keys, (group, of)), actions);
             });
@@ -66,9 +66,10 @@ pub(super) fn pages(
         Page::Keyboard { listening } => {
             keyboard::keyboard(ui, inside, device, (keys, listening), actions);
         }
+        Page::Midi => midi::midi(ui, inside, device, keys, actions),
         Page::Decks { asks } => {
             let tall = decks::tall((row, gap), keys.point);
-            scrolled(ui, inside, keys, tall, |ui, at| {
+            scrolled(ui, inside, keys, tall, &mut |ui, at| {
                 decks::decks(ui, (at, inside.width()), device, (keys, asks), actions);
             });
         }
@@ -126,7 +127,13 @@ fn tabs(ui: &Ui, rect: Rect, (keys, page): (&Keys<'_>, Page), actions: &mut Vec<
 
 /// Shows something `tall` in `body`, from the corner it is handed, and
 /// scrolls it when it is taller than that.
-fn scrolled(ui: &mut Ui, body: Rect, keys: &Keys<'_>, tall: f32, add: impl FnOnce(&mut Ui, Pos2)) {
+pub(super) fn scrolled(
+    ui: &mut Ui,
+    body: Rect,
+    keys: &Keys<'_>,
+    tall: f32,
+    add: &mut dyn FnMut(&mut Ui, Pos2),
+) {
     let gap = keys.tokens.sizes.space_3 * keys.point;
     // Room for a focus ring over the first row, and a shadow around all.
     let over = 2.0 * ON_RING * keys.point;
@@ -151,12 +158,12 @@ pub(super) fn rows(
     body: Rect,
     keys: &Keys<'_>,
     count: usize,
-    mut row: impl FnMut(&mut Ui, usize, Rect),
+    row: &mut dyn FnMut(&mut Ui, usize, Rect),
 ) {
     let s = &keys.tokens.sizes;
     let (tall, gap) = (s.touch_min * keys.point, s.space_3 * keys.point);
     let all = count as f32 * (tall + gap) - gap;
-    scrolled(ui, body, keys, all, |ui, first| {
+    scrolled(ui, body, keys, all, &mut |ui, first| {
         for i in 0..count {
             let at = first + vec2(0.0, i as f32 * (tall + gap));
             row(ui, i, Rect::from_min_size(at, vec2(body.width(), tall)));
@@ -168,7 +175,7 @@ pub(super) fn rows(
 fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: &mut Vec<Action>) {
     let now = device.settings;
     let mut next = now.clone();
-    rows(ui, body, keys, ROWS, |ui, i, rect| {
+    rows(ui, body, keys, ROWS, &mut |ui, i, rect| {
         let switch = |text, on: &mut bool| {
             if keys.key(ui, rect, text, Some(*on)).clicked() {
                 *on = !*on;
@@ -230,7 +237,7 @@ fn metronome(
 ) {
     let now = device.settings.metronome;
     let mut next = now;
-    rows(ui, body, keys, METRONOME_ROWS, |ui, i, rect| match i {
+    rows(ui, body, keys, METRONOME_ROWS, &mut |ui, i, rect| match i {
         0 => {
             if keys.key(ui, rect, Text::Click, Some(now.on)).clicked() {
                 next.on = !now.on;
@@ -322,7 +329,7 @@ pub(super) fn stepped(
     );
     painter.text(words.right_center(), Align2::RIGHT_CENTER, value, font, ink);
     let r = ui.interact(words, ui.make_persistent_id(name), Sense::hover());
-    let label = format!("{name}: {value}");
+    let label = format!("{}: {value}", keys.said(name));
     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
     let by = |key, text| f32::from(u8::from(keys.key(ui, key, text, None).clicked()));
     by(raise, more) - by(lower, less)

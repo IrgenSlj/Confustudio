@@ -86,7 +86,7 @@ pub(super) fn show(
                 .param_index(id)
                 .map(|i| descriptor.params[i].name)
         };
-        laid(ui, body, keys, count, |ui, i, rect| {
+        laid(ui, body, keys, count, &mut |ui, i, rect| {
             let Some(&way) = Way::ALL.get(i) else {
                 if keys.key(ui, rect, Text::StickReset, None).clicked() && track.stick.is_some() {
                     actions.push(set(None));
@@ -110,7 +110,7 @@ pub(super) fn show(
     let mut next = stick(track);
     let now = next.0[way as usize].take();
     let mut picked = now.clone();
-    laid(ui, body, keys, count, |ui, i, rect| {
+    laid(ui, body, keys, count, &mut |ui, i, rect| {
         if i == 0 {
             let amount = now.as_ref().map_or(0.0, |push| push.amount);
             let ends = [Text::Less, Text::More];

@@ -39,6 +39,7 @@ use crate::control::{Control, Held, Sideways};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
 use crate::look::Looks;
+use crate::midi::{Devices, Port};
 use crate::mixer;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
@@ -154,6 +155,8 @@ pub struct App {
     ask: Option<Ask>,
     /// What the engine hears for the take.
     recording: Recording,
+    /// The MIDI devices that are there.
+    rig: Devices,
     /// The controls a hand turns while a take is on.
     moves: moves::Moves,
     /// The kernel's holds on what the views drag themselves.
@@ -299,6 +302,7 @@ impl App {
             prepared: None,
             ask: None,
             recording: Recording::default(),
+            rig: Devices::default(),
             moves: moves::Moves::default(),
             pulls: Pulls::default(),
             strokes: Vec::new(),
@@ -361,7 +365,8 @@ impl App {
 
     /// Takes the device's settings from the text the page kept of them.
     pub fn settings(&mut self, text: &str) {
-        let settings = Settings::read(text);
+        let mut settings = Settings::read(text);
+        self.rig.welcome(&mut settings.midi);
         let recoloured = settings.colours != self.settings.colours;
         self.settings = settings;
         if recoloured {
@@ -370,8 +375,7 @@ impl App {
         self.ctx.request_repaint();
     }
 
-    /// What a settings file holds, as JSON: the look and the settings. The
-    /// page adds what it keeps itself.
+    /// What a settings file holds, as JSON: the look and the settings.
     pub fn settings_file(&self) -> String {
         format!(
             r#"{{"confustudio":"settings","look":"{}","settings":{}}}"#,
@@ -630,6 +634,7 @@ impl App {
                 let pixel = (&self.looks.all.tokens, 1.0 / scale);
                 let device = sheet::Device {
                     settings: &self.settings,
+                    midi: (&self.rig, self.notes.midi()),
                     stats: &self.stats,
                     engine: fresh.map(|(status, _)| status),
                     project: self.session.project(),

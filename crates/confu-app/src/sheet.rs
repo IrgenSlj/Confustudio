@@ -21,6 +21,7 @@ use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 use crate::app::Action;
 use crate::keys::Command;
 use crate::look::Looks;
+use crate::midi::Devices;
 use crate::perform::Throw;
 use crate::product::Set;
 use crate::settings::Settings;
@@ -31,6 +32,7 @@ mod colours;
 mod decks;
 mod glass;
 mod keyboard;
+mod midi;
 mod settings;
 mod stick;
 
@@ -63,18 +65,21 @@ pub enum Page {
     /// The consoles and their order; `asks` whether to delete the one in
     /// hand.
     Decks { asks: bool },
+    /// The MIDI devices.
+    Midi,
 }
 
 impl Page {
     /// The key list, no key awaited.
     pub const KEYBOARD: Self = Self::Keyboard { listening: None };
     /// The pages as their tabs open them, left to right.
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
         Self::Metronome,
         Self::Colours { group: 0, of: None },
         Self::KEYBOARD,
         Self::Decks { asks: false },
+        Self::Midi,
     ];
 
     /// Its tab's name.
@@ -85,6 +90,7 @@ impl Page {
             Self::Colours { .. } => Text::Colours,
             Self::Keyboard { .. } => Text::Keyboard,
             Self::Decks { .. } => Text::DecksView,
+            Self::Midi => Text::Midi,
         }
     }
 }
@@ -112,6 +118,8 @@ const MUTED: f32 = 0.6;
 /// What a sheet shows of the device.
 pub struct Device<'a> {
     pub settings: &'a Settings,
+    /// The MIDI devices, and what the page says of them.
+    pub midi: (&'a Devices, &'a str),
     pub stats: &'a Stats,
     /// The engine's last report, while it is fresh.
     pub engine: Option<Status>,
@@ -185,7 +193,11 @@ pub fn show(
                 ui.add(egui::Label::new(title).selectable(false));
             });
             let close = Rect::from_min_max(pos2(head.right() - px(CLOSE), head.top()), head.max);
-            let keys = Keys { tokens, point };
+            let keys = Keys {
+                tokens,
+                point,
+                whose: "",
+            };
             let closed = keys.key(ui, close, Text::Close, None).clicked();
             let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + gap), inner.max);
             match sheet {
@@ -194,7 +206,7 @@ pub fn show(
                     stick::show(ui, body, device.project, (track, way), &keys, actions);
                 }
                 Sheet::Throw { mix, now } => {
-                    settings::rows(ui, body, &keys, Throw::ALL.len(), |ui, i, rect| {
+                    settings::rows(ui, body, &keys, Throw::ALL.len(), &mut |ui, i, rect| {
                         let throw = Throw::ALL[i];
                         let on = Some(throw == now);
                         if keys.key(ui, rect, throw.text(), on).clicked() {
@@ -227,9 +239,21 @@ pub fn show(
 struct Keys<'a> {
     tokens: &'a Tokens,
     point: f32,
+    /// Whose they are, said before each name where a sheet has several of
+    /// one name; else empty.
+    whose: &'a str,
 }
 
 impl Keys<'_> {
+    /// `name` as a screen reader says it.
+    fn said(&self, name: &str) -> String {
+        if self.whose.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{}: {name}", self.whose)
+        }
+    }
+
     /// A key named `text` over `rect`: a plain key, or a switch showing
     /// whether it is `on` at its right end. It sinks while pressed, and a
     /// switch that is on stays down, ringed.
@@ -256,16 +280,44 @@ impl Keys<'_> {
 
     /// A line of words over `rect`, wrapped in it.
     fn note(&self, ui: &Ui, rect: Rect, text: Text) {
+        self.words(ui, rect, text.name());
+    }
+
+    /// The same for words that are no one's own text.
+    fn words(&self, ui: &Ui, rect: Rect, text: &str) {
         let size = self.tokens.styles.label_11.size * self.point;
         let font = FontId::new(size, FontFamily::Proportional);
         let ink = colour(self.tokens.colours.ink);
-        let mut job = LayoutJob::simple(text.name().to_owned(), font, ink, rect.width());
+        let mut job = LayoutJob::simple(text.to_owned(), font, ink, rect.width());
         job.halign = egui::Align::Center;
         let words = ui.painter().layout_job(job);
         let top = rect.center().y - words.size().y / 2.0;
         ui.painter().galley(pos2(rect.center().x, top), words, ink);
         let r = ui.interact(rect, ui.make_persistent_id(text), Sense::hover());
-        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text.name()));
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, self.said(text)));
+    }
+
+    /// A key for what is not built yet, greyed, with the value it keeps.
+    fn later(&self, ui: &Ui, rect: Rect, (text, value): (Text, Text)) {
+        let (c, s) = (&self.tokens.colours, &self.tokens.sizes);
+        let size = self.tokens.styles.label_11.size * self.point;
+        let font = FontId::new(size, FontFamily::Proportional);
+        let ink = colour(c.ink_muted).gamma_multiply(0.6);
+        let painter = ui.painter();
+        let line = Stroke::new(s.stroke * self.point, ink);
+        let corner = round(s.radius_edge * self.point);
+        painter.rect_stroke(rect, corner, line, StrokeKind::Inside);
+        let inside = rect.shrink2(vec2(s.space_3 * self.point, 0.0));
+        for (at, align, words) in [
+            (inside.left_center(), Align2::LEFT_CENTER, text),
+            (inside.right_center(), Align2::RIGHT_CENTER, value),
+        ] {
+            painter.text(at, align, words.name().to_uppercase(), font.clone(), ink);
+        }
+        let r = ui.interact(rect, ui.make_persistent_id(text), Sense::hover());
+        let label = format!("{}: {}", self.said(text.name()), value.name());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, false, &label));
+        tip(r, text);
     }
 
     /// A key by a `name` the sheet has once.
@@ -279,15 +331,16 @@ impl Keys<'_> {
         let (c, s) = (&self.tokens.colours, &self.tokens.sizes);
         let px = |v: f32| v * self.point;
         let r = ui.interact(rect, ui.make_persistent_id(name), Sense::click());
+        let said = self.said(name);
         r.widget_info(|| match (on, value) {
             (Some(on), value) => WidgetInfo {
                 current_text_value: value.map(str::to_owned),
-                ..WidgetInfo::selected(Role::CheckBox, true, on, name)
+                ..WidgetInfo::selected(Role::CheckBox, true, on, &said)
             },
             (None, Some(value)) => {
-                WidgetInfo::labeled(Role::Button, true, format!("{name}: {value}"))
+                WidgetInfo::labeled(Role::Button, true, format!("{said}: {value}"))
             }
-            (None, None) => WidgetInfo::labeled(Role::Button, true, name),
+            (None, None) => WidgetInfo::labeled(Role::Button, true, &said),
         });
         in_sight(&r);
         let pressed = r.is_pointer_button_down_on();

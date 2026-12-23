@@ -12,6 +12,7 @@ use confu_widgets::tokens::PALETTE;
 
 use crate::keys::Keymap;
 use crate::look::{GROUPS, Motion, Pick};
+use crate::midi::Setups;
 use crate::presets::Preset;
 
 /// The version this build writes. A change to a field's meaning bumps it
@@ -69,6 +70,8 @@ pub struct Settings {
     pub colours: Vec<Pick>,
     /// How much the device moves.
     pub motion: Motion,
+    /// What each MIDI device does.
+    pub midi: Setups,
 }
 
 impl Default for Settings {
@@ -85,6 +88,7 @@ impl Default for Settings {
             presets: Vec::new(),
             colours: Vec::new(),
             motion: Motion::System,
+            midi: Setups::default(),
         }
     }
 }
@@ -142,6 +146,9 @@ impl Settings {
             settings.motion = (Motion::ALL.into_iter())
                 .find(|m| m.id() == motion)
                 .unwrap_or_default();
+        }
+        if let Some(midi) = value.get("midi") {
+            settings.midi = Setups::read(midi);
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -219,6 +226,9 @@ impl Settings {
         }
         if self.motion != Motion::System {
             text.push_str(&format!(",\"motion\":\"{}\"", self.motion.id()));
+        }
+        if let Some(midi) = self.midi.value() {
+            text.push_str(&format!(",\"midi\":{midi}"));
         }
         text.push('}');
         text

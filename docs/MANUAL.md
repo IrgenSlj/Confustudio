@@ -118,7 +118,10 @@ From top to bottom:
   it again to show or hide the returns.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
-- **Settings** sit behind the orange gear on the side of the device.
+- **Settings** sit behind the orange gear on the side of the device. Their
+  **MIDI** page lists the keyboards and gear you plug in by name: tap one
+  to have its notes play or not, and pick the one channel it plays, or
+  all. Each is remembered when it comes back.
 
 <!-- more -->
 

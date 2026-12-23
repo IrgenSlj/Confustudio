@@ -262,6 +262,27 @@ impl App {
         changed
     }
 
+    /// The page lists the MIDI `ports` there are: each time a device comes
+    /// or goes.
+    pub fn ports(&mut self, ports: Vec<Port>) {
+        let midi = self.rig.list(ports, &self.settings.midi);
+        self.set(Settings {
+            midi,
+            ..self.settings.clone()
+        });
+        let names: Vec<&str> = (self.rig.devices())
+            .filter(|d| d.input.is_some())
+            .map(|d| self.rig.name(d.key))
+            .collect();
+        let line = if names.is_empty() {
+            String::new()
+        } else {
+            Text::MidiIs.with(names.join(", "))
+        };
+        self.note(crate::wire::note::MIDI.into(), line);
+        self.ctx.request_repaint();
+    }
+
     /// Brings the device home at `now_ms`: fitted, the focus let go and a
     /// greeting said, dealt from the stopped or the playing deck. The song
     /// and the sound stay as they are.

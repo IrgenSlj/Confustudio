@@ -594,3 +594,87 @@ fn perform_capture_notes_writes_what_nothing_recorded() {
     play(&mut d, 2);
     assert!(!shown(&d), "recorded since");
 }
+
+/// A MIDI keyboard records as hard as it is played. Its held notes end
+/// where they are when another track is picked, on the track they play, and
+/// when it is pulled out.
+#[test]
+fn perform_midi_input_records_velocity_releases_held() {
+    let port = confu_app::midi::Port {
+        input: true,
+        port: 0,
+        name: "Keys".to_owned(),
+    };
+    let mut d = Driver::with(empty(), vec2(1440.0, 900.0));
+    d.focus_track("Bass");
+    d.app.ports(vec![port.clone()]);
+    d.frame(Vec::new());
+    let before = d.app.session().project().to_json();
+    let key = |d: &mut Driver, note: u8, velocity: u8| {
+        let status = if velocity > 0 { 0x90 } else { 0x80 };
+        let now = d.engine.frame();
+        d.engine.receive_midi(0, now, &[status, note, velocity]);
+    };
+    roll(&mut d);
+    for (note, velocity) in [(36, 100), (38, 30)] {
+        key(&mut d, note, velocity);
+        play(&mut d, 1);
+        key(&mut d, note, 0);
+        play(&mut d, 1);
+    }
+    let written = steps(&d, "Bass");
+    let [(0, hard), (2, soft)] = written.as_slice() else {
+        panic!("{written:?}");
+    };
+    for (step, velocity) in [(hard, 100.0), (soft, 30.0)] {
+        assert!((step.velocity - velocity / 127.0).abs() < 0.01, "{step:?}");
+    }
+
+    // Another track is picked with a key down.
+    key(&mut d, 40, 100);
+    play(&mut d, 2);
+    d.focus_track("Lead");
+    play(&mut d, 1);
+    key(&mut d, 60, 80);
+    play(&mut d, 1);
+    key(&mut d, 60, 0);
+    key(&mut d, 40, 0);
+    play(&mut d, 1);
+    assert_eq!(places(&d, "Bass"), [0, 2, 4]);
+    let held = steps(&d, "Bass")[2].1.length.expect("held");
+    assert!((held - 2.0).abs() < 0.3, "to the change: {held}");
+    assert_eq!(places(&d, "Lead"), [7], "the next plays the picked one");
+
+    // The device is pulled out with a key down: the page ends its notes.
+    let at = places(&d, "Lead").len();
+    key(&mut d, 64, 90);
+    play(&mut d, 2);
+    d.engine.set_midi_input(0, false, None);
+    d.app.ports(Vec::new());
+    play(&mut d, 1);
+    let lead = steps(&d, "Lead");
+    assert_eq!(lead.len(), at + 1, "{lead:?}");
+    let pulled = lead.iter().find(|(n, _)| *n != 7).expect("the held one");
+    let held = pulled.1.length.expect("held");
+    assert!((held - 2.0).abs() < 0.1, "to the pull: {held}");
+    d.tap(Text::Stop.name());
+    // The echo dies away.
+    play(&mut d, 64);
+    assert!((0..4).all(|_| d.hear(1_500) < 0.001), "nothing hangs");
+    d.app.ports(vec![port]);
+    d.frame(Vec::new());
+    key(&mut d, 60, 100);
+    play(&mut d, 1);
+    d.focus_track("Bass");
+    play(&mut d, 64);
+    assert!((0..4).any(|_| d.hear(1_500) > 0.001), "back, it plays on");
+    // Let go under another track than its own.
+    key(&mut d, 60, 0);
+    play(&mut d, 64);
+    assert!((0..4).all(|_| d.hear(1_500) < 0.001), "it ends");
+
+    // One undo a track.
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.app.session().project().to_json(), before);
+}

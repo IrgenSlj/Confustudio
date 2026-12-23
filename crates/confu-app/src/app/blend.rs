@@ -30,6 +30,8 @@ impl App {
         self.link
             .click(metronome.on, metronome.click, &mut self.out);
         self.link.prefader(self.settings.prefader, &mut self.out);
+        let inputs = self.rig.inputs(&self.settings.midi);
+        self.link.inputs(inputs, &mut self.out);
         let live = self.settings.live;
         let now = (self.session.rev(), self.session.cue(), live);
         let controls = self.views.faces.blend_controls();

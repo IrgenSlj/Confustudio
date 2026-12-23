@@ -910,6 +910,18 @@ strings! {
     ShowSequencer: "Sequencer";
     Hints: "Show the key hints";
     ConsoleView: "Console", "Go to the console in hand alone.";
+    MidiIs: "MIDI: {}";
+    NoMidi: "Plug in a MIDI device and it plays";
+    PlaysNotes: "Plays notes";
+    NoNotes: "Notes off";
+    MidiChannel: "Channel";
+    EveryChannel: "All";
+    ChannelBefore: "Ch down";
+    ChannelAfter: "Ch up";
+    MidiOutIs: "MIDI out {}";
+    MidiClock: "Clock", "Sending and following a clock comes later.";
+    ClockIn: "In";
+    ClockOut: "Out";
     DecksView: "Decks", "All the decks and the mixer, side by side.";
     ShowConsole: "Show {}";
     SwitchTo: "Switch to {}";

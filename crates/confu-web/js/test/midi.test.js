@@ -1,12 +1,13 @@
 // MIDI in on the real engine (`cargo xtask web test`): devices a test plugs
-// in and pulls out, over the stand-in for Web Audio. Tests that check a
+// in and pulls out, over the stand-in for Web Audio. What each device does
+// is the interface's (crates/confu-app/tests/app/midi.rs). Tests that check a
 // ledger row are named by its id.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Audio } from '../host.js';
+import { Audio, records } from '../host.js';
 import { Midi, PORTS, WHY } from '../midi.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 
@@ -69,6 +70,7 @@ class Access {
   constructor(now = () => 0) {
     this.now = now;
     this.inputs = new Map();
+    this.outputs = new Map();
     this.onstatechange = null;
   }
 
@@ -83,12 +85,6 @@ class Access {
     input.state = 'disconnected';
     this.onstatechange?.({ port: input });
   }
-}
-
-/** Kept setups, as the page's storage keeps them. */
-function storage() {
-  let text;
-  return { get: () => text, set: (t) => (text = t) };
 }
 
 async function start(t) {
@@ -116,14 +112,15 @@ async function run(context, seconds) {
 }
 
 /** The page's MIDI over `audio`, with every record it sends. */
-function midi(audio, access, store = storage()) {
+function midi(audio, access) {
   const sent = [];
+  const told = [];
   const m = new Midi(access, {
     send: (bytes) => (sent.push(new Uint8Array(bytes).slice()), audio.edit(bytes)),
     frameAt: (timeStamp) => audio.frameAt(timeStamp),
-    store,
+    onports: (ports) => told.push(ports),
   });
-  return { m, sent };
+  return { m, sent, told };
 }
 
 /** Below it, the song's tails; a key plays well above it. */
@@ -148,11 +145,10 @@ async function sounds(context, audio, input) {
     const { context, audio } = await start(t);
     context.clock = 1000;
     const access = new Access(() => context.clock);
-    const { sent } = midi(audio, access);
+    const { sent, told } = midi(audio, access);
     const keys = new Input('Keys');
     access.plug(keys);
-    await settle();
-    assert.equal(sent.length, 1, 'its port hears its setup');
+    assert.deepEqual(told, [[], [{ input: true, port: 0, name: 'Keys' }]]);
 
     // A message plays a block after it was made; one the page held up
     // longer than that plays as soon as it can.
@@ -173,38 +169,22 @@ async function sounds(context, audio, input) {
     assert.equal(sent.length, before);
   });
 
-  test(`${id}: a device's setup is kept, and comes back with it and after a reload`, async (t) => {
-    const { context, audio } = await start(t);
+  test(`${id}: the page lists its ports both ways, and a device keeps its number`, async (t) => {
+    const { audio } = await start(t);
     const access = new Access();
-    const store = storage();
-    const { m } = midi(audio, access, store);
-    const keys = new Input('Keys');
+    const { m, told } = midi(audio, access);
+    const synth = Object.assign(new Input('Synth'), { now: access.now });
+    access.outputs.set('Synth', synth);
+    const [keys, pads] = [new Input('Keys'), new Input('', 'pads-id')];
     access.plug(keys);
-    const [{ key, port }] = m.list();
-    assert.deepEqual(m.setup(key), { notes: true, auto: null }, 'a new device plays every channel');
-    m.set(key, { notes: false, auto: null });
-    assert.equal(await sounds(context, audio, keys), false, 'set to play no notes');
-
+    access.plug(pads);
+    const [k, p] = [{ input: true, port: 0, name: 'Keys' }, { input: true, port: 1, name: 'pads-id' }];
+    const out = { input: false, port: 0, name: 'Synth' };
+    assert.deepEqual(m.list(), [k, p, out]);
     access.pull(keys);
-    assert.deepEqual(m.list(), []);
+    assert.deepEqual(m.list(), [p, out]);
     access.plug(keys);
-    assert.deepEqual(m.list(), [{ key, name: 'Keys', port }]);
-    assert.equal(await sounds(context, audio, keys), false, 'its setup came back with it');
-
-    // A reload: the page starts again from the kept setups.
-    access.onstatechange = null;
-    const again = midi(audio, access, store).m;
-    assert.deepEqual(again.setup(key), { notes: false, auto: null });
-    again.set(key, { notes: true, auto: 0 });
-    assert.equal(await sounds(context, audio, keys), true, 'channel 1 is its auto channel');
-    await run(context, 0.5);
-    await keys.play(0x91, 60, 100);
-    await run(context, 0.2);
-    assert.ok(level(audio) < QUIET, 'channel 2 is not');
-    // A settings file brings every setup at once.
-    again.restore({ [key]: { notes: false, auto: null } });
-    assert.equal(await sounds(context, audio, keys), false, 'the loaded setup plays no notes');
-    assert.deepEqual(JSON.parse(store.get()), { [key]: { notes: false, auto: null } });
+    assert.deepEqual(told.at(-1), [p, k, out]);
   });
 }
 
@@ -224,24 +204,23 @@ async function sounds(context, audio, input) {
     assert.ok(level(audio) < QUIET, 'no note hangs');
   });
 
-  test(`${id}: two devices with one label stay apart, each with its own port and setup`, async (t) => {
+  test(`${id}: two devices with one label stay apart, each with its own port`, async (t) => {
     const { context, audio } = await start(t);
     const access = new Access();
     const { m } = midi(audio, access);
     const [left, right] = [new Input('Keys', 'a'), new Input('Keys', 'b')];
     access.plug(left);
     access.plug(right);
-    const list = m.list();
-    assert.deepEqual(list.map((d) => d.port), [0, 1]);
-    assert.notEqual(list[0].key, list[1].key);
-    m.set(list[1].key, { notes: false, auto: null });
-    assert.equal(await sounds(context, audio, left), true);
-    assert.equal(await sounds(context, audio, right), false);
+    assert.deepEqual(m.list().map((d) => d.port), [0, 1]);
+    // The first is set to play no notes, as the interface would.
+    audio.edit(records.midiInput(0, false, null));
+    assert.equal(await sounds(context, audio, left), false);
+    assert.equal(await sounds(context, audio, right), true);
 
-    // The first one goes: the second keeps its name, port and setup.
+    // It goes: the second keeps its port.
     access.pull(left);
-    assert.deepEqual(m.list(), [list[1]]);
-    assert.equal(await sounds(context, audio, right), false);
+    assert.deepEqual(m.list(), [{ input: true, port: 1, name: 'Keys' }]);
+    assert.equal(await sounds(context, audio, right), true);
   });
 
   test(`${id}: past the engine's ports a device waits for one to free`, async (t) => {

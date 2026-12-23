@@ -134,11 +134,11 @@ test('the device\'s settings reach the page to keep, and come back at the next s
   ui.onsettings = (text) => kept.push(text);
   let time = 0;
   ui.frame(time);
-  // U opens Settings; Tab goes round its keys: Close, the five pages, then
+  // U opens Settings; Tab goes round its keys: Close, the six pages, then
   // the first switch.
   time = press(ui, 'KeyU', 'u', time);
   ui.frame((time += 16));
-  for (let i = 0; i < 7; i++) time = press(ui, 'Tab', 'Tab', time);
+  for (let i = 0; i < 8; i++) time = press(ui, 'Tab', 'Tab', time);
   press(ui, 'Space', ' ', time);
   assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 2, status: false, metronome: { on: false } }]);
   const next = open();

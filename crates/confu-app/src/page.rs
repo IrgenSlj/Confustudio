@@ -210,6 +210,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Reader(on) => app.reader(on),
             Host::Note(slot, text) => app.note(slot, text),
             Host::Press(ms, whole) => app.press(ms, whole),
+            Host::Ports(ports) => app.ports(ports),
         }
     }
     let mut frame = app.frame(input);

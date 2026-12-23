@@ -67,6 +67,11 @@ impl Notes {
         self.0[usize::from(note::TOLD)].clear();
     }
 
+    /// What the page says of MIDI.
+    pub fn midi(&self) -> &str {
+        &self.0[usize::from(note::MIDI)]
+    }
+
     fn told(&self) -> &str {
         &self.0[usize::from(note::TOLD)]
     }

@@ -730,6 +730,7 @@ mod keyboard;
 mod keys;
 mod link;
 mod master;
+mod midi;
 mod mixer;
 mod moves;
 mod pads;

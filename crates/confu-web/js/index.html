@@ -66,7 +66,6 @@ const tell = (text) => {
   speech.say(text);
 };
 let audio;
-let midi;
 
 const takeInput = $('take');
 let loadingTake = false;
@@ -87,14 +86,13 @@ takeInput.addEventListener('change', async () => {
   }
 });
 
-// The settings as a file: the look, the settings and the MIDI devices'
-// setups go out together and come back together.
-const MIDI = 'confu.midi';
+// The settings as a file: the look and the settings go out together and
+// come back together.
 const settingsInput = $('settings');
 const saveSettings = async (text) => {
   try {
     const { pack, save } = await import('./settings.js');
-    save(pack(text, midi?.setups ?? JSON.parse(kept(MIDI) ?? '{}')));
+    save(pack(text));
     tell('Settings saved to confustudio-settings.json.');
   } catch (error) {
     tell(`The settings were not saved. ${error.message}`);
@@ -108,8 +106,6 @@ settingsInput.addEventListener('change', async () => {
     const { open } = await import('./settings.js');
     const held = await open(file);
     ui.wear(held.look, held.settings);
-    if (midi) midi.restore(held.midi);
-    else keep(MIDI)(JSON.stringify(held.midi));
     tell(`Settings loaded from ${file.name}.`);
   } catch (error) {
     tell(`${file.name} was not loaded. ${error.message}`);
@@ -133,8 +129,8 @@ const lacking = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
 // A browser that lacks what the engine and the interface need hears it in
 // one plain sentence, before either is tried.
 const unable = unsupported();
-// The browser keeps what the device chose: its look, its settings and its
-// MIDI devices' setups, never song data. Storage can be refused; then a
+// The browser keeps what the device chose: its look and its settings,
+// never song data. Storage can be refused; then a
 // choice lasts the visit.
 const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
 const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
@@ -205,15 +201,9 @@ const begin = async () => {
         + `Dropouts ${s.xruns}. Late events ${s.lateEvents}.`);
     };
     audio.onheard = (bytes) => ui.status(bytes);
-    audio.onresync = () => {
-      ui.resync();
-      midi?.restate();
-    };
+    audio.onresync = () => ui.resync();
     audio.oninterrupted = (on) => on && tell('The device took the audio. Tap anywhere to resume.');
-    audio.onrebuild = (reason) => {
-      tell(`Recovered: ${reason}.`);
-      midi?.restate();
-    };
+    audio.onrebuild = (reason) => tell(`Recovered: ${reason}.`);
     audio.onfailure = (error) => tell(`The audio stopped: ${error.message}. Reload the page.`);
     audio.onwarning = tell;
     audio.onpress = (ms, whole) => {
@@ -234,12 +224,8 @@ const begin = async () => {
     Midi.open(navigator, {
       send: (bytes) => audio.edit(bytes),
       frameAt: (timeStamp) => audio.frameAt(timeStamp),
-      store: { get: () => kept(MIDI), set: keep(MIDI) },
-      onchange: (names) => line('midi', NOTE.MIDI)(names.length ? `MIDI: ${names.join(', ')}.` : ''),
-    }).then((opened) => {
-      midi = opened.midi;
-      if (opened.why) line('midi', NOTE.MIDI)(opened.why);
-    });
+      onports: (ports) => ui.ports(ports),
+    }).then(({ why }) => why && line('midi', NOTE.MIDI)(why));
   } catch (error) {
     tell(`The engine did not start: ${error.message}`);
     early.length = 0;
