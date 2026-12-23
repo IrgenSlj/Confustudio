@@ -39,6 +39,23 @@ impl Entry {
     }
 }
 
+/// What a change did to the history, as the journal tells it (C10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    /// A new step, of the live take named here if any.
+    Step(Option<u64>),
+    /// A gesture's next value, in the step it opened, or that take's next
+    /// note in its step.
+    More(Option<u64>),
+    /// The step was undone.
+    Undo,
+    /// The step was redone.
+    Redo,
+    /// The step was taken back as if never made. The two around it are one
+    /// again when `joined`.
+    Drop { joined: bool },
+}
+
 /// Undo/redo for one song. The song itself is owned by the caller and
 /// passed in, so the history never holds a stale copy.
 #[derive(Clone, Debug, Default)]
@@ -79,7 +96,12 @@ impl History {
         // Patterns are shared, so the snapshot and the comparison cost only
         // the song's small parts.
         let before = project.clone();
-        let undo = command.clone().admit(project)?;
+        let undo = match &command {
+            // The device's own, for a song started afresh: the registry
+            // knows no client command for it.
+            Command::RestoreProject(_) => command.clone().apply(project)?,
+            _ => command.clone().admit(project)?,
+        };
         if *project == before {
             return Ok(None);
         }
@@ -120,50 +142,138 @@ impl History {
     }
 
     /// Ends the gesture writing step `serial`: a gesture that ends where it
-    /// started leaves no step.
-    pub(crate) fn close(&mut self, project: &Project, serial: u64) {
+    /// started leaves no step. Returns whether it removed one.
+    pub(crate) fn close(&mut self, project: &Project, serial: u64) -> bool {
         let Some(at) = self.find(serial) else {
-            return;
+            return false;
         };
         let mut probe = project.clone();
-        if self.past[at].undo.clone().apply(&mut probe).is_ok() && probe == *project {
+        let idle = self.past[at].undo.clone().apply(&mut probe).is_ok() && probe == *project;
+        if idle {
+            self.past.remove(at);
+        }
+        idle
+    }
+
+    /// Removes step `serial`, which a gesture closed where it began.
+    pub(crate) fn forget(&mut self, serial: u64) {
+        if let Some(at) = self.find(serial) {
             self.past.remove(at);
         }
     }
 
+    /// Does again what a journal says was done: `command`, as it was
+    /// applied, to step `serial`. Every inverse is computed afresh. A step
+    /// made before the journal began is unknown here: its command still
+    /// brings the song along, and once it is undone, what stood on it can no
+    /// longer be redone.
+    pub(crate) fn replay(
+        &mut self,
+        project: &mut Project,
+        serial: u64,
+        mark: Mark,
+        command: Command,
+    ) -> Result<(), ProjectError> {
+        let known = |entry: Option<&Entry>| entry.is_some_and(|e| e.serial == serial);
+        match mark {
+            Mark::Step(take) => {
+                let changed = match take {
+                    Some(take) => self.record(project, command, take)?,
+                    None => self.apply(project, command)?,
+                };
+                if changed && let Some(entry) = self.past.back_mut() {
+                    entry.serial = serial;
+                    self.next = self.next.max(serial + 1);
+                }
+                return Ok(());
+            }
+            Mark::More(Some(take)) if known(self.past.back()) => {
+                self.open = true;
+                self.record(project, command, take)?;
+                return Ok(());
+            }
+            Mark::More(None) if self.find(serial).is_some() => {
+                self.extend(project, serial, command)?;
+                return Ok(());
+            }
+            Mark::More(_) => {
+                command.admit(project)?;
+            }
+            Mark::Undo => {
+                let redo = command.apply(project)?;
+                if known(self.past.back()) {
+                    self.future
+                        .extend(self.past.pop_back().map(|e| Entry { redo, ..e }));
+                } else {
+                    self.future.clear();
+                }
+                self.open = false;
+            }
+            Mark::Redo => {
+                let undo = command.apply(project)?;
+                if known(self.future.last()) {
+                    self.past
+                        .extend(self.future.pop().map(|e| Entry { undo, ..e }));
+                }
+                self.open = false;
+            }
+            Mark::Drop { joined } => {
+                command.apply(project)?;
+                let at = self.find(serial);
+                if let Some(at) = at {
+                    self.past.remove(at);
+                    self.join(at);
+                }
+                // The older half of the two is unknown, and so is the whole.
+                if joined && at.unwrap_or(0) == 0 {
+                    self.past.pop_front();
+                }
+            }
+        }
+        checked(project);
+        Ok(())
+    }
+
+    /// The serial of the newest step.
+    pub(crate) fn newest(&self) -> Option<u64> {
+        self.past.back().map(|e| e.serial)
+    }
+
     /// Takes back step `serial` as if it never happened, and returns the
-    /// command that did so, or `None` when the step is no longer kept.
+    /// command that did so and whether the steps around it became one, or
+    /// `None` when the step is no longer kept.
     pub(crate) fn discard(
         &mut self,
         project: &mut Project,
         serial: u64,
-    ) -> Result<Option<Command>, ProjectError> {
+    ) -> Result<Option<(Command, bool)>, ProjectError> {
         let Some(at) = self.find(serial) else {
             return Ok(None);
         };
         let undo = self.past[at].undo.clone();
         undo.clone().apply(project)?;
         self.past.remove(at);
-        self.join(at);
+        let joined = self.join(at);
         checked(project);
-        Ok(Some(undo))
+        Ok(Some((undo, joined)))
     }
 
     /// Joins the step at `at` to the one before when one take wrote both and
-    /// only a step since discarded stood between them.
-    fn join(&mut self, at: usize) {
+    /// only a step since discarded stood between them. Returns whether it did.
+    fn join(&mut self, at: usize) -> bool {
         let take = |at: usize| self.past.get(at).and_then(|e| e.take);
         if at == 0 || take(at).is_none() || take(at) != take(at - 1) {
-            return;
+            return false;
         }
         let Some(newer) = self.past.remove(at) else {
-            return;
+            return false;
         };
         if let (Command::Batch(undo), Command::Batch(redo)) = (newer.undo, newer.redo) {
             for (before, after) in undo.into_iter().zip(redo) {
                 self.past[at - 1].absorb(before, after);
             }
         }
+        true
     }
 
     fn find(&self, serial: u64) -> Option<usize> {
@@ -370,7 +480,10 @@ mod tests {
 
         let s = h.step(&mut project, tempo(90.0)).unwrap().unwrap();
         h.extend(&mut project, s, tempo(95.0)).unwrap();
-        assert_eq!(h.discard(&mut project, s).unwrap(), Some(tempo(122.0)));
+        assert_eq!(
+            h.discard(&mut project, s).unwrap(),
+            Some((tempo(122.0), false))
+        );
         assert_eq!(project, start);
         assert!(!h.can_undo());
     }

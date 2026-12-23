@@ -169,10 +169,19 @@ or undone.
   validly or not at all.
 
 **C10 Crash journal.**
-- Records are length-prefixed and checksummed. Replay recomputes the
-  inverses.
-- Autosave every 2 minutes or 200 commands, keeping a ring of 10 backups.
-- In the browser, journal appends are relaxed and saves are strict.
+- `Session::journal` gives out what each frame changed, and the host stores
+  it. Records are length-prefixed and checksummed. Replay goes through the
+  history, so it recomputes the inverses and undo works after a reload.
+- A segment opens with a checkpoint, the whole song. The next starts after
+  200 undo steps, 256 KiB or 2 minutes, with the first edit after that;
+  a ring of 10 is kept. The newest two are read, for more undo.
+- In the browser both live in IndexedDB (`songs.js`), not in files: one
+  transaction holds a segment and the edit that began it, and it needs no
+  worker. Appends are relaxed and segments strict.
+- One tab writes (H5). The newest tab gets the song; the one before it
+  plays on read-only, and takes the song back at a key. Nothing stored is
+  written over: a tab that takes the song starts the next segment.
+- A song this build cannot read stays as it is, and the page keeps nothing.
 - Undo history is not saved in `.confu`.
 - Check: killing the app at every write step, including a torn last
   record, then reopening gives the last durable document.
@@ -426,8 +435,8 @@ section, and no code spans.
 
 Saving and reading:
 - Native save writes a temp file in the same folder, syncs, renames, then
-  syncs the folder. In a browser it is an atomic OPFS write, or a worker
-  temp file and a move where the atomic write is missing.
+  syncs the folder. In a browser a `.confu` file is a download; the song
+  itself is kept by the journal (C10).
 - A newer file opens read-only with a notice.
 - Missing media relinks by digest, then size, then name.
 - Check: every legacy song opens and saves losslessly.
@@ -627,8 +636,8 @@ and OSC 1.0 come after parity with the native host.
   for cross-origin isolation, wake lock, media session and MIDI in.
 - M5: Pointer Events 3; the WAI-ARIA 1.2 DOM mirror (D6) is our own, as
   the accessibility-tree library has no web adapter.
-- M7 records takes. M8 keeps songs in origin-private storage with
-  `persist()` and uses Web Locks and `BroadcastChannel` for one journal writer.
+- M7 records takes. M8 keeps songs in IndexedDB (C10) and their media in
+  origin-private storage, with `persist()`, and uses Web Locks and `BroadcastChannel` for one journal writer.
 - M10 keeps takes there too and adds browser input with echo cancellation, noise suppression and
   gain control off.
 

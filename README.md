@@ -7,9 +7,9 @@ one chassis and one engine: **GB-1** (CONFUgroover), a groovebox in which
 you write a whole track; **PL-1** (CONFUplayer), a DJ player; and **MX-1**
 (CONFUmixer), a DJ mixer.
 
-> **Work in progress: a preview, for testing only.** It does not save songs
-> yet: close or reload the page and what you made is gone. Things change
-> from day to day.
+> **Work in progress: a preview, for testing only.** It keeps your song in
+> this browser, but cannot save it to a file yet, and clearing the browser's
+> data takes it. Things change from day to day.
 
 **Try the preview: https://irgenslj.github.io/Confustudio/next/** or open it
 [with a five-section example song](https://irgenslj.github.io/Confustudio/next/?demo=full).

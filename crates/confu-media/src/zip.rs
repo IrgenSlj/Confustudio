@@ -96,7 +96,8 @@ const CRC_TABLE: [u32; 256] = {
     table
 };
 
-fn crc32(data: &[u8]) -> u32 {
+/// The CRC-32 a zip keeps of an entry's data.
+pub fn crc32(data: &[u8]) -> u32 {
     !data.iter().fold(!0, |crc, &byte| {
         (crc >> 8) ^ CRC_TABLE[usize::from(crc as u8 ^ byte)]
     })

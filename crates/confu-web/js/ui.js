@@ -4,10 +4,11 @@
 // The record layouts live in crates/confu-app/src/wire.rs.
 
 import { Mirror } from './mirror.js';
+import { joined } from './songs.js';
 import { stamped, stopwatch } from './stopwatch.js';
 import { WORDS, fill } from './words.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
@@ -15,6 +16,7 @@ export const OUT = {
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
+  SEGMENT: 25, JOURNAL: 26, REOPEN: 27,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -301,13 +303,36 @@ function program(gl, vertex, fragment) {
 /** The interface module: the app and its session, fed input records and
  * returning a frame's output records. */
 export class Module {
-  /** Opens `song` (JSON) in the module's `exports`. */
-  constructor(exports, song, songMode = false) {
+  /** The module in `exports`, with `song` (JSON) open if there is one. */
+  constructor(exports, song, songMode) {
     this.x = exports;
     this.ui = exports.ui_create();
+    if (song !== undefined) this.open(song, songMode);
+  }
+
+  /** Opens the song whose journal's newest `segments` the page stored,
+   * oldest first; false when they hold none. Throws when this build cannot
+   * read it. */
+  reopen(segments) {
+    const framed = segments.flatMap((s) => [new Uint8Array(new Uint32Array([s.length]).buffer), s]);
+    const bytes = joined(framed);
+    this.input(bytes);
+    const refused = this.x.ui_reopen(this.ui, bytes.length);
+    if (refused > 1) throw new Error(this.text(refused));
+    return refused === 0;
+  }
+
+  /** From here on the frames give out the song's journal: from its next edit
+   * on, or whole and at once when `now`. */
+  keep(now = false) {
+    this.x.ui_keep(this.ui, Number(now));
+  }
+
+  /** Opens `song` (JSON). */
+  open(song, songMode = false) {
     const bytes = new TextEncoder().encode(song);
     this.input(bytes);
-    const refused = exports.ui_open(this.ui, bytes.length, Number(songMode));
+    const refused = this.x.ui_open(this.ui, bytes.length, Number(songMode));
     if (refused) throw new Error(fill(WORDS.NO_SONG, this.text(refused)));
   }
 
@@ -392,7 +417,9 @@ export class Interface {
    * page kept, taking its input. Its controls are mirrored in `mirror`,
    * an element over the canvas, and what it says goes to `speech`, the
    * page's live region (mirror.js). */
-  static async start(canvas, { wasm, song, songMode, theme, settings, mirror, speech }) {
+  /** Starts the interface in `wasm` on `canvas`; `open` opens a song in its
+   * module. */
+  static async start(canvas, { wasm, open, theme, settings, mirror, speech }) {
     const response = await fetch(wasm, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
     // Compiled as it downloads, and kept compiled by the browser, where the
@@ -401,7 +428,8 @@ export class Interface {
     const { instance } = await (streams
       ? WebAssembly.instantiateStreaming(response, {})
       : WebAssembly.instantiate(await response.arrayBuffer(), {}));
-    const module = new Module(instance.exports, song, songMode);
+    const module = new Module(instance.exports);
+    await open(module);
     if (theme && !module.theme(theme)) console.warn(fill(WORDS.NO_THEME, theme));
     if (settings) module.settings(settings);
     const ui = new Interface(canvas, module);
@@ -534,6 +562,12 @@ export class Interface {
     this.far(IN.SHARE, state, n);
   }
 
+  /** Another tab has the song from here on. */
+  elsewhere() {
+    this.records.push(IN.ELSEWHERE, 0, () => {});
+    this.request();
+  }
+
   far(kind, state, n) {
     this.records.push(kind, 8, (v, at) => {
       v.setUint32(at, state, true);
@@ -653,6 +687,9 @@ export class Interface {
         case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
         case OUT.SHARE: this.onshare?.(v.getUint32(at, true)); break;
         case OUT.SEND_TAKE: this.onsend?.(v.getUint32(at, true)); break;
+        case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;
+        case OUT.JOURNAL: this.onjournal?.(bytes().slice()); break;
+        case OUT.REOPEN: this.onreopen?.(); break;
         case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

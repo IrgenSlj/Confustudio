@@ -512,7 +512,7 @@ fn lamp_key(
 }
 
 /// Where the key for the song as sound stands in the foot.
-const SOUND: usize = 2;
+const SOUND: usize = 3;
 
 /// The bar at the foot: the project's files, whose keys wait for theirs,
 /// undo and redo, then the look, the keys and the settings.
@@ -525,6 +525,7 @@ fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
         Export::Ready => (Text::SaveExport, Ask::SaveSound),
     };
     let keys = [
+        (Text::StartAfresh, Some(Action::Afresh)),
         (Text::ImportSong, None),
         (Text::ExportSong, None),
         (sound, Some(Action::Page(ask))),

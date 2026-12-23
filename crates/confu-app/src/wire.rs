@@ -93,6 +93,8 @@ pub mod input {
     /// none, 1 while it waits, 2 while it takes bar `n`, and 3 once it is
     /// there, `n` then 1 where the browser can hand it to other apps.
     pub const SHARE: u16 = 20;
+    /// Another tab has the song from here on.
+    pub const ELSEWHERE: u16 = 21;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -192,6 +194,13 @@ pub mod output {
     pub const SHARE: u16 = 23;
     /// Send the take on: `to: u32` (see [`crate::perform::To`]).
     pub const SEND_TAKE: u16 = 24;
+    /// Start a segment of the song's journal with these bytes (see
+    /// [`confu_session::Recovered`]).
+    pub const SEGMENT: u16 = 25;
+    /// Append these bytes to the newest segment.
+    pub const JOURNAL: u16 = 26;
+    /// Open the song in this tab, and take it from the one that has it.
+    pub const REOPEN: u16 = 27;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -269,6 +278,8 @@ pub enum Host {
     Export(Export),
     /// How far a take is, for [`crate::App::shared`].
     Share(Share),
+    /// Another tab has the song.
+    Elsewhere,
 }
 
 impl Page {
@@ -409,6 +420,7 @@ impl Page {
                 (2, _) => Export::Ready,
                 _ => return None,
             })),
+            input::ELSEWHERE => host.push(Host::Elsewhere),
             input::SHARE => host.push(Host::Share(match (f.u32()?, f.u32()?) {
                 (0, _) => Share::Idle,
                 (1, _) => Share::Waiting,

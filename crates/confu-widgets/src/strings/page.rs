@@ -93,6 +93,15 @@ pub const PAGE: &[(&str, &str)] = &[
         "TAKE_SHORT",
         "The take ended early, as the browser fell behind.",
     ),
+    // The song kept in the browser.
+    (
+        "UNKEPT",
+        "Your song is not being kept: a reload loses it. {}",
+    ),
+    (
+        "UNOPENED",
+        "Your last song is safe but does not open here, so this one is not kept. {}",
+    ),
     // The settings as a file.
     ("SAVED", "Settings saved to {}."),
     ("UNSAVED", "The settings were not saved. {}"),

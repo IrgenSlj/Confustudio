@@ -34,7 +34,7 @@ fn saved_as(version: u32, min_reader: u32) -> String {
 
 #[test]
 fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
-    for v in 18..VERSION {
+    for v in 18..=VERSION {
         let text = read(&format!("v{v}.json"));
         let version = confu_json::parse(&text)
             .unwrap()

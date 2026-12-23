@@ -307,6 +307,7 @@ dependencies = [
  "confu-graph",
  "confu-json",
  "confu-legacy",
+ "confu-media",
  "confu-modules",
  "confu-sdk",
  "confu-song",

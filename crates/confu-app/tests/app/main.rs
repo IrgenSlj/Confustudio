@@ -42,6 +42,8 @@ struct Driver {
     /// Times the page was asked to switch full screen.
     fulls: u32,
     kept: Vec<String>,
+    /// The song's journal as the page stores it, a segment an entry.
+    stored: Vec<Vec<u8>>,
     /// The window, in the page's pixels.
     window: Vec2,
     /// The notes sent the engine: slot, on, pitch, velocity.
@@ -102,6 +104,7 @@ impl Driver {
             themes: Vec::new(),
             fulls: 0,
             kept: Vec::new(),
+            stored: Vec::new(),
             window,
             notes: Vec::new(),
             shapes: Vec::new(),
@@ -147,6 +150,12 @@ impl Driver {
         self.themes.extend(frame.theme);
         self.fulls += u32::from(frame.full);
         self.kept.extend(frame.settings);
+        let saved = self.app.saved();
+        self.stored.extend(saved.segment);
+        if !saved.journal.is_empty() {
+            let newest = self.stored.last_mut().expect("a segment first");
+            newest.extend(saved.journal);
+        }
         for message in self.app.messages() {
             match message {
                 Message::Load(text) => {
@@ -749,6 +758,7 @@ mod reach;
 mod recording;
 mod returns;
 mod roll;
+mod saving;
 mod scenes;
 mod screen;
 mod settings;

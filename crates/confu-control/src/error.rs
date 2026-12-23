@@ -198,6 +198,7 @@ impl Error {
             SessionError::Untargeted | SessionError::Retargeted => {
                 Self::new(Code::InvalidParams, e.to_string()).at(at)
             }
+            SessionError::ReadOnly => Self::new(Code::Disabled, e.to_string()).at(at),
         }
     }
 

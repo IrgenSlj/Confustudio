@@ -1,0 +1,117 @@
+//! The song outlives the page (C10): what the app hands the page to store,
+//! and what a page that stored it opens.
+
+use super::*;
+use confu_app::Ask;
+use confu_session::Session;
+
+/// The app a page opens on the newest two segments it stored.
+fn reopened(d: &Driver) -> App {
+    let last = &d.stored[d.stored.len().saturating_sub(2)..];
+    let last: Vec<&[u8]> = last.iter().map(Vec::as_slice).collect();
+    let found = Session::recover(&last, Project::from_json).expect("our format");
+    let found = found.expect("a checkpoint");
+    assert!(found.whole);
+    App::reopen(found.session)
+}
+
+#[test]
+fn pattern_c10_a_page_opens_the_song_and_its_undo_as_they_were() {
+    let mut d = Driver::new();
+    d.tap_at(d.pad(1));
+    d.app.keep(false);
+    d.idle(500.0);
+    assert!(d.stored.is_empty(), "a song nobody touches is not written");
+    d.tap_at(d.pad(2));
+    d.idle(500.0);
+    d.tap_at(d.pad(4));
+    assert_eq!(d.stored.len(), 1);
+
+    let song = d.app.session().project().clone();
+    d.app = reopened(&d);
+    assert_eq!(d.app.session().project(), &song);
+    d.frame(Vec::new());
+    for _ in 0..2 {
+        assert!(d.can_undo());
+        d.key("KeyZ", Modifiers::COMMAND);
+    }
+    assert!(d.step_at(2).is_none() && d.step_at(1).is_some());
+    assert!(!d.can_undo(), "the first pad was before the page kept it");
+
+    // Storing failed: the page asks for all of it again.
+    d.app.keep(true);
+    d.frame(Vec::new());
+    assert_eq!(d.stored.len(), 2);
+}
+
+/// A new segment every 200 undo steps or 2 minutes, but only with an edit
+/// to store: the ring of backups never fills with one song.
+#[test]
+fn pattern_c10_a_segment_starts_every_two_hundred_steps_or_two_minutes() {
+    let mut d = Driver::new();
+    d.app.keep(false);
+    let steps = |d: &Driver| d.app.session().journaled().expect("kept").0;
+    while steps(&d) < 199 {
+        d.tap_at(d.pad(2));
+    }
+    // The 200th step ends the segment, and the next edit opens another.
+    while steps(&d) != 0 {
+        assert_eq!(d.stored.len(), 1);
+        d.tap_at(d.pad(2));
+    }
+    assert_eq!(d.stored.len(), 1);
+    edit(&mut d);
+    assert_eq!(d.stored.len(), 2);
+    d.time += 121.0;
+    d.idle(500.0);
+    assert_eq!(d.stored.len(), 2, "time alone writes nothing");
+    edit(&mut d);
+    edit(&mut d);
+    assert_eq!(d.stored.len(), 3);
+    let song = d.app.session().project();
+    assert_eq!(reopened(&d).session().project(), song);
+}
+
+/// Taps a pad until the song changes: a quick second tap picks the step.
+fn edit(d: &mut Driver) {
+    let rev = d.app.session().rev();
+    while d.app.session().rev() == rev {
+        d.tap_at(d.pad(2));
+    }
+}
+
+/// Another tab took the song: it says so, nothing changes it here or is
+/// stored, and a key asks the page for it back.
+#[test]
+fn proto_single_writer_a_tab_without_the_song_only_plays() {
+    let mut d = Driver::new();
+    d.app.keep(false);
+    d.app.elsewhere();
+    d.idle(50.0);
+    d.node(Text::GoOnHere.name());
+    let before = d.app.session().project().clone();
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.keys().contains(&Text::GoOnHere.name().to_owned()));
+    d.tap_at(d.pad(2));
+    d.idle(50.0);
+    assert_eq!(d.app.session().project(), &before);
+    assert!(d.stored.is_empty());
+    // The edit it refused asked again.
+    d.tap(Text::GoOnHere.name());
+    assert_eq!(d.app.asks(), Some(Ask::Reopen));
+}
+
+/// New puts the first song in this one's place, in one undo step.
+#[test]
+fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {
+    let mut d = Driver::new();
+    let before = d.app.session().project().clone();
+    d.tap(Text::ShowProject.name());
+    d.tap(Text::StartAfresh.name());
+    assert!(d.app.session().project() == &Project::factory());
+    // Undo's key wakes in the next frame.
+    d.frame(Vec::new());
+    d.tap(Text::UndoEdit.name());
+    assert!(d.app.session().project() == &before);
+}

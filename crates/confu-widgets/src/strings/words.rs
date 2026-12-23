@@ -555,6 +555,8 @@ strings! {
     SceneCopied: "Scene {} copied";
     HeldByFinger: "Another finger is changing this";
     HeldByClient: "Someone connected is changing this";
+    OpenElsewhere: "Open in another tab";
+    GoOnHere: "Go on here", "Open the song in this tab, as the other one left it.";
 
     // The function keys beside the pads, and the keys the pads become.
     PadFunctions: "Pad functions";
@@ -714,6 +716,7 @@ strings! {
     BarCount: "{} bars";
     BarsInAll: "{} bars in all";
     SongEmpty: "A song is a chain of patterns, each for a number of bars";
+    StartAfresh: "Start over", "Put the first song in this one's place. Undo brings yours back.";
     ImportSong: "Import", "Open a song file. Not built yet.";
     ExportSong: "Export", "Save the song to a file. Not built yet.";
     ExportSound: "Export WAV", "Turn the whole song into a sound file, its last echoes too. The music plays on.";

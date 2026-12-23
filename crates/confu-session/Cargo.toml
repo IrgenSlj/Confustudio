@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 confu-json.workspace = true
+confu-media.workspace = true
 confu-song.workspace = true
 
 [lints]

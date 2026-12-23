@@ -1,0 +1,86 @@
+//! The song kept as it is played (C10): every frame hands the page what the
+//! frame changed, and the page stores it.
+
+use super::*;
+
+/// Undo steps, bytes and milliseconds a segment of the journal holds before
+/// the next one starts. The bytes bound what opening the song replays.
+const STEPS: usize = 200;
+const BYTES: usize = 256 << 10;
+const LASTS_MS: f64 = 120_000.0;
+
+/// What the page stores of the song after a frame, the segment first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saved {
+    /// The first bytes of a new segment: the song as it was.
+    pub segment: Option<Vec<u8>>,
+    /// Bytes to append to the newest segment.
+    pub journal: Vec<u8>,
+}
+
+/// How the song is kept, once the page can store it.
+#[derive(Debug, Default)]
+pub(super) struct Saving {
+    /// A segment's first bytes, written with the first edit after them, so
+    /// that a song nobody touches makes no backup.
+    next: Option<Vec<u8>>,
+    /// When the newest segment started.
+    since: f64,
+    /// The bytes the last frame left for the page.
+    due: Saved,
+}
+
+impl App {
+    /// Opens a song read back from what the page stored.
+    pub fn reopen(session: Session) -> Self {
+        Self::on(session)
+    }
+
+    /// Hands the page the song to store from here on: with its next edit,
+    /// or `now` where storing the last one failed.
+    pub fn keep(&mut self, now: bool) {
+        let next = self.session.checkpoint();
+        let mut saving = Saving::default();
+        if now {
+            saving.due.segment = Some(next);
+        } else {
+            saving.next = Some(next);
+        }
+        self.saving = Some(saving);
+    }
+
+    /// What the last frame left for the page to store.
+    pub fn saved(&mut self) -> Saved {
+        (self.saving.as_mut()).map_or_else(Saved::default, |s| core::mem::take(&mut s.due))
+    }
+
+    /// Another tab has the song from here on: this one shows and plays it,
+    /// and stores nothing.
+    pub fn elsewhere(&mut self) {
+        self.session.read_only(true);
+        self.saving = None;
+        self.sheet = Some(Sheet::Elsewhere);
+        self.ctx.request_repaint();
+    }
+
+    /// Collects what this frame changed, and starts the next segment once
+    /// this one is full or old.
+    pub(super) fn store(&mut self, now_ms: f64) {
+        let Some(saving) = &mut self.saving else {
+            return;
+        };
+        let bytes = self.session.journal();
+        if bytes.is_empty() {
+            return;
+        }
+        if let Some(segment) = saving.next.take() {
+            saving.due.segment = Some(segment);
+            saving.since = now_ms;
+        }
+        saving.due.journal.extend(bytes);
+        let full = (self.session.journaled()).is_none_or(|(n, size)| n >= STEPS || size >= BYTES);
+        if full || now_ms - saving.since >= LASTS_MS {
+            saving.next = Some(self.session.checkpoint());
+        }
+    }
+}

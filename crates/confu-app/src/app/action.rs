@@ -26,6 +26,8 @@ pub enum Ask {
     EndShare,
     /// Send the take there.
     SendTake(To),
+    /// Take the song back from the tab that has it, and open it here.
+    Reopen,
 }
 
 /// What a view asks of the session.
@@ -37,6 +39,8 @@ pub enum Action {
     Set(Change),
     /// A song edit: one undo step.
     Edit(Command),
+    /// The first song in this one's place: one undo step too.
+    Afresh,
     /// A step of a view's stroke `key`: the steps of one stroke are one
     /// gesture (D2), and one undo step, until the view ends it.
     Stroke {

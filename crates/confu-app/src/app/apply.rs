@@ -157,10 +157,14 @@ impl App {
     }
 
     /// Says why the session refused an edit, once while it shows: another
-    /// hand holds a place it writes. Other refusals stay quiet: the view
-    /// drew a state the song does not allow, and the next frame redraws
-    /// it. Returns whether it said anything.
+    /// hand holds a place it writes, or another tab has the song. Other
+    /// refusals stay quiet: the view drew a state the song does not allow,
+    /// and the next frame redraws it. Returns whether it said anything.
     pub(super) fn refused(&mut self, e: &SessionError, now_ms: f64) -> bool {
+        if *e == SessionError::ReadOnly && self.sheet.is_none() {
+            self.sheet = Some(Sheet::Elsewhere);
+            return true;
+        }
         let SessionError::Held { holder } = e else {
             return false;
         };
@@ -186,6 +190,10 @@ impl App {
                     Some(hold) => self.session.update(Actor::User, hold, command, now_ms),
                     None => self.session.apply(Actor::User, None, command, now_ms),
                 }
+            }
+            Action::Afresh => {
+                let first = Command::RestoreProject(Box::new(Project::factory()));
+                self.session.apply(Actor::User, None, first, now_ms)
             }
             Action::Stroke { key, command } => {
                 if self.refusing.contains(&key) {
@@ -451,6 +459,7 @@ impl App {
             Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
             Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             Action::Edit(_)
+            | Action::Afresh
             | Action::Stroke { .. }
             | Action::StrokeEnd(_)
             | Action::StrokeCancel(_)

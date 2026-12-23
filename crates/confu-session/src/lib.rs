@@ -1,6 +1,6 @@
 //! One open song and what surrounds it but is never saved: the revisioned
 //! log of changes, the undo history, the transport and record state
-//! machine, the selection, the clipboard, the mutes and the gestures under
+//! machine, the crash journal, the selection, the clipboard, the mutes and the gestures under
 //! way.
 //!
 //! `no_std` (with `alloc`): the host passes in its clock, so the session
@@ -15,6 +15,7 @@ mod capture;
 mod clipboard;
 mod cue;
 mod history;
+mod journal;
 mod mutes;
 mod recorder;
 mod selection;
@@ -23,6 +24,7 @@ mod transport;
 
 pub use clipboard::{Clip, clear};
 pub use history::{History, LIMIT};
+pub use journal::Recovered;
 pub use mutes::Mutes;
 pub use recorder::Heard;
 pub use selection::{Picks, Select, Selection};

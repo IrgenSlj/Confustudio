@@ -2,6 +2,8 @@
 
 mod blocks;
 mod common;
+mod journal;
 mod midi;
 mod properties;
+mod random;
 mod recording;

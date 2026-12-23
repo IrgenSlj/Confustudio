@@ -12,6 +12,8 @@
 //! ```text
 //! const ui = ui_create();
 //! write the song's JSON at ui_input(ui, n); ui_open(ui, n, song_mode)  0: opened
+//! write the song's journal at ui_input(ui, n); ui_reopen(ui, n) 0: opened
+//! ui_keep(ui, 0): from here on the frames give out the journal
 //! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
 //! write the kept settings at ui_input(ui, n); ui_settings(ui, n) 1: taken
 //! write a face file's name, a line feed and the file at ui_input(ui, n);
@@ -24,6 +26,7 @@
 
 #![allow(unsafe_code, reason = "the C ABI the page calls, over a raw handle")]
 
+use confu_session::Session;
 use confu_song::Project;
 
 use crate::app::{App, Ask};
@@ -99,6 +102,54 @@ pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32, song_mode: u32) -> u32 {
             ui.output = why.into_bytes();
             u32::try_from(ui.output.len()).unwrap_or(u32::MAX).max(1)
         }
+    }
+}
+
+/// Opens the song in the first `len` input bytes, segments of its journal
+/// as this interface gave them out, oldest first, each after its length as
+/// a `u32`. 0 when it opened; 1 when they hold no song; otherwise the length
+/// of the reason at [`ui_output`]: this build cannot read it, and the page
+/// must not write over it.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_reopen(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 1;
+    };
+    let mut rest = ui.input.get(..len as usize).unwrap_or_default();
+    let mut segments = Vec::new();
+    while let Some((length, after)) = rest.split_first_chunk::<4>() {
+        let at = (u32::from_le_bytes(*length) as usize).min(after.len());
+        let (segment, next) = after.split_at(at);
+        segments.push(segment);
+        rest = next;
+    }
+    match Session::recover(&segments, Project::from_json) {
+        Ok(Some(found)) => {
+            ui.app = Some(App::reopen(found.session));
+            0
+        }
+        Ok(None) => 1,
+        Err(why) => {
+            ui.output = why.to_string().into_bytes();
+            u32::try_from(ui.output.len()).unwrap_or(u32::MAX).max(2)
+        }
+    }
+}
+
+/// The page can store the song: each frame gives out what it changed, from
+/// the next edit on, or whole and at once when `now` is nonzero.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_keep(ui: *mut Ui, now: u32) {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    if let Some(app) = (unsafe { ui.as_mut() }).and_then(|ui| ui.app.as_mut()) {
+        app.keep(now != 0);
     }
 }
 
@@ -213,10 +264,20 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Ports(ports) => app.ports(ports),
             Host::Export(export) => app.exported(export),
             Host::Share(share) => app.shared(share, seconds * 1000.0),
+            Host::Elsewhere => app.elsewhere(),
         }
     }
     let mut frame = app.frame(input);
     ui.page_records.clear();
+    let saved = app.saved();
+    for (kind, bytes) in [
+        (wire::output::SEGMENT, saved.segment.unwrap_or_default()),
+        (wire::output::JOURNAL, saved.journal),
+    ] {
+        if !bytes.is_empty() {
+            wire::record(&mut ui.page_records, kind, |b| b.extend(bytes));
+        }
+    }
     if let Some(update) = frame.platform.accesskit_update.take()
         && let Some(due) = ui.mirror.write(
             &update,
@@ -261,6 +322,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
                 b.extend((to as u32).to_le_bytes());
             });
         }
+        Some(Ask::Reopen) => wire::record(&mut ui.page_records, wire::output::REOPEN, |_| {}),
         None => {}
     }
     wire::write(frame, &app.messages(), &ui.page_records, &mut ui.output);

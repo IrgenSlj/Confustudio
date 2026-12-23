@@ -46,6 +46,7 @@ import { Audio } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
+import { Songs } from './songs.js';
 import { Interface, NOTE, TRANSPORT } from './ui.js';
 import { WORDS, fill } from './words.js';
 
@@ -175,8 +176,8 @@ const lacking = lacks.length ? fill(WORDS.LACKS, lacks.join(', ')) : '';
 // A browser that lacks what the engine and the interface need hears it in
 // one plain sentence, before either is tried.
 const unable = unsupported();
-// The browser keeps what the device chose: its look and its settings,
-// never song data. Storage can be refused; then a
+// The browser keeps what the device chose, its look and its settings, here,
+// and the song in a database (songs.js). Storage can be refused; then a
 // choice lasts the visit.
 const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
 const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
@@ -191,15 +192,52 @@ else try {
   const SETTINGS = 'confu.settings';
   const theme = query.get('theme') ?? kept(LOOK);
   const songMode = query.get('demo') === 'full';
-  const file = songMode ? 'full-track.json' : 'song.json';
-  const response = await fetch(file, { cache: 'no-cache' });
-  if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
-  const song = await response.text();
-  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, songMode, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
+  const fresh = async () => {
+    const file = songMode ? 'full-track.json' : 'song.json';
+    const response = await fetch(file, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
+    return response.text();
+  };
+  // The demo is a demo: only the device's own song is kept.
+  let songs = songMode ? undefined : new Songs({
+    onlost: () => ui?.elsewhere(),
+    // A tab that plays plays on: its key takes the song back.
+    onfree: () => audio?.status?.playing || location.reload(),
+    onfail: (error) => tell(fill(WORDS.UNKEPT, error.message)),
+    onretry: () => {
+      ui.module.keep(true);
+      ui.request();
+    },
+  });
+  const unkept = (words) => (error) => {
+    songs = undefined;
+    tell(fill(words, error.message));
+  };
+  const stored = songs?.open().catch(unkept(WORDS.UNKEPT));
+  // Downloads beside the interface's module, and only when nothing is kept.
+  const first = Promise.resolve(stored).then((segments) => (segments?.length ? undefined : fresh()));
+  first.catch(() => {});
+  const open = async (module) => {
+    const segments = await stored;
+    try {
+      if (segments?.length && module.reopen(segments)) return;
+    } catch (error) {
+      unkept(WORDS.UNOPENED)(error);
+    }
+    module.open((await first) ?? (await fresh()), songMode);
+  };
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', open, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontake = () => {
     if (!audio) tell(WORDS.TAKE_EARLY);
     else if (!loadingTake) takeInput.click();
   };
+  if (songs) {
+    ui.onsegment = (bytes) => songs.start(bytes);
+    ui.onjournal = (bytes) => songs.append(bytes);
+    if (songs.lost) ui.elsewhere();
+    else ui.module.keep();
+  }
+  ui.onreopen = () => location.reload();
   ui.onsave = saveSettings;
   ui.onexport = onexport;
   ui.onshare = onshare;

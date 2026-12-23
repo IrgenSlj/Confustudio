@@ -162,7 +162,12 @@ notes stop. A pen works as a precise finger.
 
 - **Undo and redo** reach back 200 moves. Slide along the dot display,
   or use Ctrl Z and Ctrl Shift Z.
-- **Saving is automatic.** Every change is kept as you make it.
+- **Saving is automatic.** Every change is kept as you make it, in this
+  browser: close the page or lose power, and your song and its undo are
+  there when you come back. **START OVER**, on the PROJECT tab, puts the
+  first song in its place, one undo away.
+- **One tab has the song.** Open GB-1 in a second tab and the song goes on
+  there; the first one still plays, and **GO ON HERE** brings it back.
 - **Stop twice** silences everything: every tail, echo and held repeat.
 - **A pedal that misbehaves switches itself off** and flashes red. Switch
   it back on and it returns with its last good settings, blinking green.

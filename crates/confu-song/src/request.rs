@@ -15,8 +15,8 @@ use crate::scale::Scale;
 use crate::stick::Stick;
 use crate::write::{self, id, int, object};
 use crate::{
-    Block, Chain, Command, End, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, ProjectError,
-    SCENES, STEPS, Scene, SongId, StepEdit, TopologyEdit,
+    Block, Chain, Command, End, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, Project,
+    ProjectError, SCENES, STEPS, Scene, SongId, StepEdit, TopologyEdit,
 };
 
 impl Command {
@@ -26,6 +26,13 @@ impl Command {
     /// numeric block and track IDs throughout.
     pub fn from_value(value: &Value) -> Result<Self, ProjectError> {
         registry::check(value)?;
+        Reader::strict(value, read)
+    }
+
+    /// Decodes a command this device wrote down itself, such as one in a
+    /// journal: unlike a client's it may restore a whole project, as an
+    /// undo does.
+    pub fn from_log(value: &Value) -> Result<Self, ProjectError> {
         Reader::strict(value, read)
     }
 
@@ -924,6 +931,11 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
                 .map(read)
                 .collect::<Result<_, _>>()?,
         )),
+        // Only a log holds it: the registry, which every client's command
+        // meets first, does not know it.
+        "restoreProject" => Ok(Command::RestoreProject(Box::new(Project::from_value(
+            &r.field("project")?.keep(),
+        )?))),
         _ => Err(kind.error("unknown command type")),
     }
 }

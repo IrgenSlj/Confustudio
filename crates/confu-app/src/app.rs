@@ -113,6 +113,7 @@ mod host;
 mod locking;
 mod moves;
 mod perform;
+mod saving;
 mod scene;
 mod sound;
 mod touch;
@@ -122,6 +123,7 @@ pub(crate) use sound::tempo;
 
 pub use action::{Action, Ask};
 pub(crate) use fonts::{dress, fonts};
+pub use saving::Saved;
 
 /// One frame for the host to show.
 pub struct Frame {
@@ -151,6 +153,8 @@ pub struct Frame {
 /// The open project, its interface and its engine link.
 pub struct App {
     session: Session,
+    /// What of the song goes to the page's store, once it has one.
+    saving: Option<saving::Saving>,
     ctx: Context,
     /// The design the views draw with.
     looks: Looks,
@@ -291,6 +295,10 @@ impl App {
         if song_mode {
             session.cue_to(Cue::arrangement(session.project()));
         }
+        Self::on(session)
+    }
+
+    fn on(session: Session) -> Self {
         let ctx = Context::default();
         ctx.enable_accesskit();
         // The stage zooms the device whole; egui's own zoom would reflow
@@ -309,6 +317,7 @@ impl App {
         let font = Font::built_in().expect("the built-in dot font reads");
         let mut app = Self {
             session,
+            saving: None,
             ctx,
             looks,
             icons: Icons::built_in().expect("the built-in icons read"),
@@ -700,6 +709,7 @@ impl App {
         self.sync();
         self.settle();
         (self.recording).follow(&mut self.session, &self.link, &mut self.out);
+        self.store(now_ms);
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);
         self.link.measure(asks.loudness, &mut self.out);

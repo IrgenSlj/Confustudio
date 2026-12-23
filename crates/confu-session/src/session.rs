@@ -11,6 +11,8 @@ use confu_song::{BlockId, Command, Cue, Project, ProjectError, Target};
 use crate::State;
 use crate::capture::Capture;
 use crate::cue::Cued;
+use crate::history::Mark;
+use crate::journal::Journal;
 use crate::recorder::{Heard, Recorder};
 use crate::{Clip, Effect, History, Input, Mutes, Select, Selection, Transport};
 
@@ -64,6 +66,8 @@ pub enum SessionError {
     Untargeted,
     /// A gesture's value names another target than its first one.
     Retargeted,
+    /// The song is only looked at here ([`Session::read_only`]).
+    ReadOnly,
 }
 
 impl From<ProjectError> for SessionError {
@@ -84,6 +88,7 @@ impl core::fmt::Display for SessionError {
                 f.write_str("a gesture edits one target, and this command names none")
             }
             Self::Retargeted => f.write_str("a gesture keeps to the target it began on"),
+            Self::ReadOnly => f.write_str("this song is open for reading only"),
         }
     }
 }
@@ -108,8 +113,8 @@ struct Gesture {
 /// change exactly once and the selection is fitted after each.
 #[derive(Clone, Debug)]
 pub struct Session {
-    project: Project,
-    history: History,
+    pub(crate) project: Project,
+    pub(crate) history: History,
     rev: u64,
     /// The newest changes, oldest first; revisions are consecutive and the
     /// last one is `rev`.
@@ -117,7 +122,7 @@ pub struct Session {
     transport: Transport,
     /// The take being recorded, numbered from 1.
     take: Option<u64>,
-    takes: u64,
+    pub(crate) takes: u64,
     /// The notes heard in the newest take.
     recorder: Recorder,
     /// What was played outside any take.
@@ -129,6 +134,9 @@ pub struct Session {
     clipboard: Option<Clip>,
     mutes: Mutes,
     gestures: Vec<Gesture>,
+    /// What the host has yet to store, once it asked for a journal.
+    pub(crate) journal: Option<Journal>,
+    read_only: bool,
 }
 
 impl Session {
@@ -149,6 +157,27 @@ impl Session {
             recorder: Recorder::default(),
             capture: Capture::default(),
             gestures: Vec::new(),
+            journal: None,
+            read_only: false,
+        }
+    }
+
+    /// This session's song, history and take count, and all else as new:
+    /// what a journal gives back.
+    pub(crate) fn reopened(self) -> Self {
+        Self {
+            history: self.history,
+            takes: self.takes,
+            ..Self::new(self.project)
+        }
+    }
+
+    /// Whether every edit is refused from here on: another writer has the
+    /// song. It plays on, and gestures under way end where they are.
+    pub fn read_only(&mut self, on: bool) {
+        self.read_only = on;
+        while on && !self.gestures.is_empty() {
+            self.close(0);
         }
     }
 
@@ -302,10 +331,17 @@ impl Session {
     ) -> Result<bool, SessionError> {
         let places = self.admit(actor, &command, now_ms)?;
         let logged = command.clone();
+        let before = self.history.newest();
         let changed = self.history.record(&mut self.project, command, take)?;
         if changed {
             self.seal(places.as_deref());
-            self.append(actor, logged);
+            let step = self.history.newest();
+            let mark = if step == before {
+                Mark::More
+            } else {
+                Mark::Step
+            };
+            self.append(actor, logged, step, mark(Some(take)));
         }
         Ok(changed)
     }
@@ -439,12 +475,12 @@ impl Session {
         self.check(base)?;
         let places = self.admit(actor, &command, now_ms)?;
         let logged = command.clone();
-        let changed = self.history.apply(&mut self.project, command)?;
-        if changed {
+        let step = self.history.step(&mut self.project, command)?;
+        if step.is_some() {
             self.seal(places.as_deref());
-            self.append(actor, logged);
+            self.append(actor, logged, step, Mark::Step(None));
         }
-        Ok(changed)
+        Ok(step.is_some())
     }
 
     /// Starts gesture `id` of `actor` with its first value: however many
@@ -530,8 +566,8 @@ impl Session {
             return Ok(false);
         };
         match self.history.discard(&mut self.project, step)? {
-            Some(undo) => {
-                self.append(actor, undo);
+            Some((undo, joined)) => {
+                self.append(actor, undo, Some(step), Mark::Drop { joined });
                 Ok(true)
             }
             None => Ok(false),
@@ -571,26 +607,37 @@ impl Session {
     /// Undoes the newest step. Returns whether there was one. Open
     /// gestures go on, each in a new step.
     pub fn undo(&mut self, actor: Actor) -> Result<bool, SessionError> {
+        self.writable()?;
         let Some(applied) = self.history.next_undo().cloned() else {
             return Ok(false);
         };
         self.seal(None);
         self.recorder.turn(self.take);
+        let step = self.history.newest();
         self.history.undo(&mut self.project)?;
-        self.append(actor, applied);
+        self.append(actor, applied, step, Mark::Undo);
         Ok(true)
     }
 
     /// Redoes the newest undone step. Returns whether there was one.
     pub fn redo(&mut self, actor: Actor) -> Result<bool, SessionError> {
+        self.writable()?;
         let Some(applied) = self.history.next_redo().cloned() else {
             return Ok(false);
         };
         self.seal(None);
         self.recorder.turn(self.take);
         self.history.redo(&mut self.project)?;
-        self.append(actor, applied);
+        let step = self.history.newest();
+        self.append(actor, applied, step, Mark::Redo);
         Ok(true)
+    }
+
+    fn writable(&self) -> Result<(), SessionError> {
+        if self.read_only {
+            return Err(SessionError::ReadOnly);
+        }
+        Ok(())
     }
 
     fn check(&self, base: Option<u64>) -> Result<(), SessionError> {
@@ -611,6 +658,7 @@ impl Session {
         command: &Command,
         now_ms: f64,
     ) -> Result<Option<Vec<Target>>, SessionError> {
+        self.writable()?;
         self.expire(now_ms);
         let places = command.places();
         if let Some(places) = &places
@@ -643,8 +691,11 @@ impl Session {
     }
 
     fn close(&mut self, at: usize) {
-        if let Some(step) = self.gestures.remove(at).step {
-            self.history.close(&self.project, step);
+        if let Some(step) = self.gestures.remove(at).step
+            && self.history.close(&self.project, step)
+            && let Some(journal) = &mut self.journal
+        {
+            journal.close(step);
         }
     }
 
@@ -655,6 +706,7 @@ impl Session {
         command: Command,
         now_ms: f64,
     ) -> Result<bool, SessionError> {
+        self.writable()?;
         let target = command.target().ok_or(SessionError::Untargeted)?;
         let at = self.find(actor, id);
         if let Some(at) = at
@@ -677,11 +729,13 @@ impl Session {
                 .extend(&mut self.project, step, command.clone())?,
             None => None,
         };
+        let mut mark = Mark::More(None);
         let (changed, step) = match extended {
             Some(changed) => (changed, open),
             // New, sealed, or dropped by the history's limit.
             None => {
                 let step = self.history.step(&mut self.project, command)?;
+                mark = Mark::Step(None);
                 (step.is_some(), step)
             }
         };
@@ -700,13 +754,14 @@ impl Session {
             }),
         }
         if changed {
-            self.append(actor, logged);
+            self.append(actor, logged, step, mark);
         }
         Ok(changed)
     }
 
     /// Replaces the song (opening another one). Its history starts empty;
-    /// the log carries on, so watchers see the new song as one change.
+    /// the log carries on, so watchers see the new song as one change. Its
+    /// journal ends: another song is another document.
     pub fn load(&mut self, actor: Actor, project: Project) {
         self.history.clear();
         self.gestures.clear();
@@ -717,7 +772,9 @@ impl Session {
         self.selection = Selection::new(&self.project);
         self.cued = Cued::new(&self.project);
         self.mutes.clear();
-        self.append(actor, Command::RestoreProject(Box::new(project)));
+        self.journal = None;
+        let whole = Command::RestoreProject(Box::new(project));
+        self.append(actor, whole, None, Mark::Step(None));
     }
 
     /// The changes after revision `rev`, oldest first: replayed on the song
@@ -731,7 +788,12 @@ impl Session {
         Some(self.log.iter().skip((rev - oldest) as usize))
     }
 
-    fn append(&mut self, actor: Actor, command: Command) {
+    /// Counts and logs a change that went to undo step `step` as `mark`
+    /// says.
+    fn append(&mut self, actor: Actor, command: Command, step: Option<u64>, mark: Mark) {
+        if let (Some(journal), Some(step)) = (&mut self.journal, step) {
+            journal.change(step, mark, &command);
+        }
         self.selection.fit(&self.project);
         self.cued.fit(&self.project);
         self.mutes.keep(&self.project);

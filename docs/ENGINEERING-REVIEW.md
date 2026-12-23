@@ -56,15 +56,10 @@ The batches to the switch:
 11. **Saving:** the archive, the store, the journal and one writer.
 12. **The switch:** the owner's checks in one sitting, then the root.
 
-**One open song format.** The browser app writes no songs until batch 11,
-so every change to the saved shape before then goes into one next format
-version with one migration, and batch 11 freezes it. Until then a file
-saved by the command line may not open in a later build: keep only
-throwaway songs in it. Songs in released formats must always open.
-
-When saving lands, prove the three passing rows that say "through reload"
-in a real browser: the melodic step's chord, the acid bass and the saved
-sound preset.
+**Format 23 is frozen.** Browsers keep songs in it since the journal (C10).
+The next change to the saved shape is format 24 with a migration; the page
+must then open its stored journal through `confu-legacy`. Songs in released
+formats must always open.
 
 ## Where time goes
 

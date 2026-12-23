@@ -436,6 +436,52 @@ const press = (page, name) => page.eval(`(() => {
 /** Waits until the mirror holds `name`, or no longer holds it. */
 const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.stringify(name)}) === ${held}`, what);
 
+/** The song and its undo outlive a reload; a second tab, here a frame of
+ * the same site, takes the song as it stands, and the first says so, plays
+ * on, and opens it again at a key, or by itself while stopped once the
+ * second is gone. */
+async function outlives(page, url, mod) {
+  // How many steps of the first track are on, as the mirror says it.
+  const steps = (frame = 'globalThis') => `[...${frame}.document.querySelectorAll('#mirror *')].map((el) => el.getAttribute('aria-label') ?? el.textContent).find((name) => /^\\d+\\/\\d+ steps$/.test(name))`;
+  const reads = async (count, what, frame) => page.until(`${steps(frame)} === '${count}'`, what, 10_000);
+  await page.key('Digit1', '1');
+  const before = await page.eval(steps());
+  // The first arrow only shows where the hand is.
+  for (const key of ['ArrowRight', 'ArrowRight', 'Enter']) await page.key(key, key);
+  await page.until(`${steps()} !== '${before}'`, 'a step goes on or off');
+  const after = await page.eval(steps());
+  await boot(page, url);
+  await page.key('Digit1', '1');
+  await reads(after, 'the reloaded page has the step as it was put');
+  await page.key('KeyZ', 'z', mod);
+  await reads(before, 'and its undo');
+
+  const elsewhere = async () => {
+    await page.eval(`(() => {
+      globalThis.__left = true;
+      const tab = document.createElement('iframe');
+      tab.id = 'tab';
+      tab.width = tab.height = 900;
+      tab.src = ${JSON.stringify(url)};
+      document.body.append(tab);
+    })()`);
+    await holds(page, 'Go on here', true, 'the first tab says the song is open in another');
+    await reads(before, 'the second tab opens the song', `document.getElementById('tab').contentWindow`);
+  };
+  const back = `!globalThis.__left && ${RUNNING}`;
+  await elsewhere();
+  await page.until(PLAYING, 'the first tab plays on');
+  await press(page, 'Go on here');
+  await page.until(back, 'its key opens the song in it again', 10_000);
+  await reads(before, 'as it was');
+  await elsewhere();
+  await page.eval(`document.getElementById('tab').remove()`);
+  await page.until(back, 'a stopped tab opens the song by itself when the other is gone', 10_000);
+  await reads(before, 'as it was');
+  await boot(page, url);
+  return `${before}, ${after} and back`;
+}
+
 /** The set's bar: the PL-1 and MX-1 faces, fetched once the page is idle, show
  * and take their controls from GB-1's; a deck comes and goes; GB-1
  * comes back. */
@@ -793,6 +839,7 @@ try {
       await boot(page, url);
       return `before the reload: ${dropouts} dropouts, ${late} late events`;
     });
+    await journey('the song and its undo outlive a reload, and one tab at a time has it', () => outlives(page, url, mod));
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
     if (!webkit) {
       await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));

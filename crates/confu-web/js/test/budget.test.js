@@ -43,11 +43,12 @@ const stress = read('stress.json').toString('utf8');
  * roll's letters 3,000, and the height the panels share on a tall screen,
  * the setup's zoom and the digital slider 2,000, and the scenes' format
  * and commands 1,300, and the automation view, with its fourteen dials, and
- * the project's dark keys 20,900. Nearly half of the interface is egui and its text
+ * the project's dark keys 20,900, and the song kept in the browser, which reads
+ * every command back from its journal, 28,800. Nearly half of the interface is egui and its text
  * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_317_100;
+const FIRST_LOAD_BYTES = 2_345_900;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;
@@ -131,7 +132,7 @@ async function play(context, audio, seconds) {
 }
 
 test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
-  const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'song.json'];
+  const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'song.json'];
   const bytes = files.reduce((n, f) => n + gzipSync(read(f)).length, MAC_PACKS_SMALLER);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);

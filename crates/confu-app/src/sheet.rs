@@ -50,6 +50,8 @@ pub enum Sheet {
     Throw { mix: Chain, now: Throw },
     /// Where the take goes, to other `apps` too where the browser can.
     Take { apps: bool },
+    /// The song is open in another tab, and can go on here.
+    Elsewhere,
 }
 
 /// A page of the settings, each behind its tab.
@@ -166,6 +168,7 @@ pub fn show(
         }
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
+        Sheet::Elsewhere => (Text::OpenElsewhere, list(1)),
         Sheet::Stats => (Text::Stats, px(glass::GLASS)),
     };
     let size = if let Sheet::Settings(_) = sheet {
@@ -222,6 +225,13 @@ pub fn show(
                     settings::rows(ui, body, &keys, to.len(), &mut |ui, i, rect| {
                         if keys.key(ui, rect, to[i].text(), None).clicked() {
                             actions.push(Action::Page(Ask::SendTake(to[i])));
+                        }
+                    });
+                }
+                Sheet::Elsewhere => {
+                    settings::rows(ui, body, &keys, 1, &mut |ui, _, rect| {
+                        if keys.key(ui, rect, Text::GoOnHere, None).clicked() {
+                            actions.push(Action::Page(Ask::Reopen));
                         }
                     });
                 }
