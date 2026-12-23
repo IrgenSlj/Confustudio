@@ -319,6 +319,31 @@ fn an_insert_that_makes_bad_audio_switches_off_and_passes_its_input() {
     }
 }
 
+/// A trip stands in eight reports with the params it goes back to, then
+/// the next takes its place; a report with nothing new repeats the last.
+#[test]
+fn each_trip_is_told_for_long_enough_to_be_read() {
+    let (mut engine, mode) = guarded(1);
+    block(&mut engine);
+    assert_eq!(engine.trip(), trip::Trip::default(), "none yet");
+    mode.store(1, Ordering::Relaxed);
+    block(&mut engine);
+    let first = trip::Trip::new(1, 1, engine.clean_params(1));
+    assert!(!first.clean().is_empty());
+    assert_eq!(engine.trip(), first, "told at once");
+    assert!(engine.set_bypass(1, BypassMode::Active));
+    block(&mut engine);
+    assert_eq!(engine.trips(), 2);
+    for n in 2..=8 {
+        assert_eq!(engine.trip(), first, "report {n}");
+    }
+    let second = engine.trip();
+    assert_eq!((second.number, second.slot), (2, 1));
+    for _ in 0..20 {
+        assert_eq!(engine.trip(), second, "nothing new");
+    }
+}
+
 #[test]
 fn a_source_that_makes_bad_audio_restores_clean_params_and_holds_silent() {
     let (mut engine, mode) = guarded(0);

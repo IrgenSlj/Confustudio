@@ -56,6 +56,7 @@ use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::Stats;
 use crate::strip::{self, Strip};
+use crate::trips::Trips;
 use crate::view::{self, Asks, Bench, Glass, Middle, Voice};
 use crate::wheel;
 
@@ -90,6 +91,7 @@ macro_rules! cx {
             held: None,
             scene: $app.locking.map(|(scene, _)| scene),
             slop: SLOP / $app.scale,
+            trips: &$app.trips,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
                 .map(|(status, _)| status),
@@ -228,6 +230,8 @@ pub struct App {
     moded: Option<BlockId>,
     /// The engine's last status, and when it came.
     engine: Option<(Status, f64)>,
+    /// What made broken sound of late.
+    trips: Trips,
     /// What the page says about itself, for the status card.
     notes: Notes,
     /// The device's settings; their text, changed since the last frame;
@@ -346,6 +350,7 @@ impl App {
             kept: None,
             sheet: None,
             stats: Stats::default(),
+            trips: Trips::default(),
             less: false,
             still: false,
         };
@@ -556,6 +561,7 @@ impl App {
             now_ms - at < STALE_MS && s.flags & confu_engine::status::PLAYING != 0
         });
         let rest = self.rests(now_ms, rolling);
+        (self.trips).follow(self.session.project(), now_ms, self.still);
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         let fresh = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
         let engine = fresh.filter(|_| self.settings.status || self.views.mixer.meters.sounds());
@@ -565,6 +571,7 @@ impl App {
         let wake = (self.speaker.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .chain(rest)
+            .chain(self.trips.wake())
             .min_by(f64::total_cmp);
         let playing = cx!(self, now_ms).playing();
         let pages = self.session.selection().pages(self.session.project());
@@ -813,7 +820,12 @@ impl App {
             Ok(changed) => changed,
             Err(e) => self.refused(&e, now_ms),
         };
-        if changed {
+        let mend = (self.trips).heard(self.session.project(), &status.trip, now_ms);
+        let mended = mend.is_some_and(|edit| {
+            let done = self.session.apply(Actor::User, None, edit, now_ms);
+            done.unwrap_or_else(|e| self.refused(&e, now_ms))
+        });
+        if changed || mended {
             self.ctx.request_repaint();
         }
     }

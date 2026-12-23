@@ -57,6 +57,7 @@ pub mod speaker;
 pub mod stage;
 mod stats;
 mod strip;
+mod trips;
 mod tune;
 mod view;
 mod wheel;

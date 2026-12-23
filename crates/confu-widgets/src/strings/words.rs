@@ -929,6 +929,7 @@ strings! {
     MuteSaid: "{} mute";
     SoloSaid: "{} solo";
     OnSaid: "{} on";
+    BrokenSound: "Made broken sound";
     AddTrack: "Add a track";
     RenameTrack: "Rename the track";
     Delete: "Delete the selection";

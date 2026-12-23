@@ -180,10 +180,13 @@ impl App {
     /// and quiet, until its view ends it.
     pub(super) fn apply(&mut self, action: Action, now_ms: f64) -> Outcome {
         Outcome::of(match action {
-            Action::Edit(command) => match self.joins(&command) {
-                Some(hold) => self.session.update(Actor::User, hold, command, now_ms),
-                None => self.session.apply(Actor::User, None, command, now_ms),
-            },
+            Action::Edit(command) => {
+                let command = (self.trips).mend(self.session.project(), command, now_ms);
+                match self.joins(&command) {
+                    Some(hold) => self.session.update(Actor::User, hold, command, now_ms),
+                    None => self.session.apply(Actor::User, None, command, now_ms),
+                }
+            }
             Action::Stroke { key, command } => {
                 if self.refusing.contains(&key) {
                     return Outcome::Same;

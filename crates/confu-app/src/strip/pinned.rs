@@ -14,6 +14,7 @@ use egui::{Color32, Id, Painter, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit,
 use super::draw::{self, INSET, INSET_BOTTOM, KEY, STRIPE, STRIPE_IN};
 use super::{Key, Rail, SPACE, Strip, VISIBLE, places};
 use crate::app::Action;
+use crate::trips::{self, Lamp};
 use crate::view::{self, Asks};
 use crate::{chains, keys};
 
@@ -120,7 +121,14 @@ pub(super) fn show(
         asks.strip.push((id.value(), rect, key));
         let returns = pin == Pin::Master && !project.topology().returns.is_empty();
         let opens = returns.then_some(strip.open);
-        let focused = control(ui, (rect, id), (key, &name, tip), (on, opens), asks);
+        // The master's key stands for the returns while they are shut.
+        let lamp = strip.lamp(|chain| match (pin, chain) {
+            (Pin::Return(send), chain) => chain == Chain::Return(send),
+            (Pin::Master, Chain::Return(_)) => !strip.open,
+            (Pin::Master, chain) => chain == Chain::Master,
+            (Pin::Gather, _) => false,
+        });
+        let focused = control(ui, (rect, id), (key, &name, tip), (on, opens, lamp), asks);
         match pin {
             Pin::Gather => {
                 let words = ("+", &*Text::GroupKey.name().to_uppercase());
@@ -137,16 +145,18 @@ pub(super) fn show(
                 black(&painter, (rect, MASTER), words, (on, focused, 1.0), tokens);
             }
         }
+        draw::fault(&painter, rect, lamp, tokens);
     }
 }
 
 /// A mix's key for keys and assistive tools: `on` while it is in hand, and
-/// open or shut where a second press does that. Whether it has the focus.
+/// open or shut where a second press does that, and its light for broken
+/// sound. Whether it has the focus.
 pub(super) fn control(
     ui: &Ui,
     (rect, id): (Rect, Id),
     (key, name, tip): (Key, &str, Option<Text>),
-    (on, open): (bool, Option<bool>),
+    (on, open, lamp): (bool, Option<bool>, Option<Lamp>),
     asks: &mut Asks,
 ) -> bool {
     let r = ui.interact(rect, id, Sense::focusable_noninteractive());
@@ -159,6 +169,9 @@ pub(super) fn control(
         node.add_action(accesskit::Action::Click);
         if let Some(open) = open {
             node.set_expanded(open);
+        }
+        if let Some(said) = trips::said(lamp) {
+            node.set_description(said);
         }
     });
     let asked = ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));

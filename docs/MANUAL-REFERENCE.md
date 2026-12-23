@@ -14,8 +14,11 @@ first to the last. Each has a sound menu for presets.
 - A chain takes as many pedals as you like, two of a kind too. Only your
   computer's load sets a limit; the device's screen shows it.
 - **Bad audio stays out.** If a pedal ever produces broken audio, it
-  switches itself off and its light flashes red. Switching it on again
-  restores its last clean settings, with three green blinks.
+  switches itself off, and its light flashes red and stays dim. Switching
+  it on again restores its last clean settings, with three green blinks.
+  While the pedal is out of sight, its track's key wears a small red
+  light, and so does **FX** while the rack is closed. An instrument plays
+  on from its last clean settings, and its key flashes.
 
 ### Fabulous EQ
 

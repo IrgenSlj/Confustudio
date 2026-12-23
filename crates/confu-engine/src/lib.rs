@@ -39,6 +39,7 @@ mod stage;
 pub mod status;
 mod tap;
 mod transport;
+pub mod trip;
 mod watch;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
@@ -206,6 +207,8 @@ pub struct Engine {
     /// Events lost to full queues since the engine was created.
     dropped_events: u64,
     trips: u32,
+    /// The trip the status reports ([`Engine::trip`]).
+    report: trip::Report,
     samples: Vec<(Key, Arc<Sample>)>,
     /// Runtime click and count-in, beside the program.
     metronome: metronome::Metronome,
@@ -263,6 +266,7 @@ impl Engine {
             scheduled: Vec::with_capacity(MAX_SCHEDULED),
             dropped_events: 0,
             trips: 0,
+            report: trip::Report::default(),
             samples: Vec::new(),
             metronome: metronome::Metronome::new(sample_rate, max_block.max(1)),
             meter: Meter::default(),

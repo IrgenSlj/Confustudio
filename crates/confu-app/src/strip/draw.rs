@@ -24,6 +24,7 @@ use crate::chains;
 use crate::keys;
 use crate::look;
 use crate::seq::light;
+use crate::trips::{self, Lamp};
 use crate::view::{self, Asks};
 use crate::wheel;
 
@@ -65,6 +66,8 @@ const ADD_LINE: f32 = 1.5;
 const RING: f32 = 2.0;
 const FOCUS: f32 = 2.0;
 const FOCUS_GAP: f32 = 2.0;
+/// The fault light's middle, from the key's top right.
+const FAULT: egui::Vec2 = vec2(-13.0, 23.0);
 /// A lifted key's shadow, under its own.
 const LIFT: Layer = Layer {
     inset: false,
@@ -88,6 +91,8 @@ struct Face<'a> {
     lifted: bool,
     /// Picked for a group.
     picked: bool,
+    /// Its light for broken sound.
+    fault: Option<Lamp>,
 }
 
 /// Lays the rail in `band`, the device drawn at `scale` pixels a point,
@@ -221,6 +226,7 @@ pub fn show(
             off: mutes.silenced(track.seq),
             lifted: up(at),
             picked: strip.picked.contains(&track.seq),
+            fault: strip.lamp(|chain| chain == Chain::Voice(track.target)),
         };
         let focused = control(ui, rect, &face, (&strip.places, strip.play), asks);
         if shows {
@@ -277,8 +283,15 @@ fn group_key(
     let count = places::members(project, group).count();
     let off = places::members(project, group).all(|t| mutes.silenced(t.seq));
     let name = Text::GroupOf.with(&named.name);
+    // A folded group's key stands for its tracks' too.
+    let lamp = strip.lamp(|chain| match chain {
+        Chain::Voice(id) => {
+            !open && (project.topology().voice(id)).is_some_and(|v| v.group == Some(group))
+        }
+        chain => chain == Chain::Group(group),
+    });
     let key = (Zone::Group(group, 0), &*name, Some(Text::GroupOf));
-    let focused = pinned::control(ui, (rect, id(group)), key, (on, Some(open)), asks);
+    let focused = pinned::control(ui, (rect, id(group)), key, (on, Some(open), lamp), asks);
     if focused {
         walk(ui, id(group), (&strip.places, strip.play), asks);
     }
@@ -291,6 +304,7 @@ fn group_key(
         let words = (&*top, &*named.name.to_uppercase());
         let ink = if off { OFF } else { 1.0 };
         pinned::black(painter, (rect, KEY), words, (on, focused, ink), tokens);
+        fault(painter, rect, lamp, tokens);
     }
 }
 
@@ -354,7 +368,9 @@ fn control(
         info
     });
     ui.ctx().accesskit_node_builder(r.id, |node| {
-        if face.picked {
+        if let Some(said) = trips::said(face.fault) {
+            node.set_description(said);
+        } else if face.picked {
             node.set_description(Text::Picked.name());
         } else if face.off {
             node.set_description(Text::Muted.name());
@@ -470,6 +486,15 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         vec2(KIND, KIND),
     );
     icon.paint(painter, kind, ink);
+    fault(painter, rect, face.fault, tokens);
+}
+
+/// The little light for broken sound on the key at `rect`, if it has one:
+/// at its right, under the track's light.
+pub(super) fn fault(painter: &Painter, rect: Rect, lamp: Option<Lamp>, tokens: &Tokens) {
+    if let Some(lamp) = lamp {
+        lamp.paint(painter, rect.right_top() + FAULT, tokens);
+    }
 }
 
 /// A key's body, legend and light, for a track or a return lit in `led`:
@@ -589,6 +614,7 @@ mod tests {
                     off,
                     lifted: false,
                     picked: false,
+                    fault: None,
                 };
                 let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(80.0, 72.0));
                 draw(ui.painter(), rect, &face, false, (&tokens, &icons));

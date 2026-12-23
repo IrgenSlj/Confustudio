@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (1828 now)       |
+//! | 0      | `u16` length of the status in bytes (2156 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -61,6 +61,11 @@
 //! | 1444   | [`HEARD`] × `u8` pattern, `u8` step, `u8` 1 when the |
 //! |        | engine made it, `u8` zero, `u32` step count, `f32`   |
 //! |        | time, pitch, velocity, length; the rest 0            |
+//! | 1828   | `u16` number of the newest trip told, 0 none         |
+//! |        | ([`crate::trip`]); `u16` its slot                    |
+//! | 1832   | `u16` params, at most [`trip::PARAMS`]; `u16` zero   |
+//! | 1836   | [`trip::PARAMS`] × `f32` its params that last played |
+//! |        | clean, in the module's order; the rest 0             |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -79,9 +84,10 @@ pub use confu_dsp::loudness::SILENCE_LUFS;
 
 use crate::Step;
 use crate::counters::Counters;
+use crate::trip::{self, Trip};
 
 /// Bytes in this version of the status.
-pub const LEN: usize = HEARD_AT + 8 + HEARD * HEARD_LEN;
+pub const LEN: usize = TRIP_AT + trip::LEN;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -135,6 +141,9 @@ pub const HEARD: usize = 16;
 /// its slot, then the notes, and the bytes of each.
 const HEARD_AT: usize = SIGHT_AT + 8 + SCOPE_COLUMNS * 2;
 const HEARD_LEN: usize = 24;
+
+/// Where the trip told is.
+const TRIP_AT: usize = HEARD_AT + 8 + HEARD * HEARD_LEN;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -464,6 +473,8 @@ pub struct Status {
     pub sight: Option<Sight>,
     /// What the player was heard to play, while the page records.
     pub heard: HeardNotes,
+    /// The last slot the guard silenced, as told so far.
+    pub trip: Trip,
 }
 
 impl Status {
@@ -568,6 +579,7 @@ impl Status {
                 put(at + 8 + k * 4, &value.to_le_bytes());
             }
         }
+        self.trip.encode(|at, bytes| put(TRIP_AT + at, bytes));
         b
     }
 
@@ -687,6 +699,7 @@ impl Status {
             loudness,
             sight,
             heard,
+            trip: Trip::decode(&b[TRIP_AT..]),
         })
     }
 }
@@ -743,6 +756,7 @@ mod tests {
                 slot: 0x0708,
                 notes: notes(2),
             },
+            trip: Trip::new(0x0301, 0x0405, &[0.5, -2.0]),
         }
     }
 

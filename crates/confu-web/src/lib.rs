@@ -441,6 +441,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
     }
     let mut heard = HeardNotes::default();
     web.engine.heard(&mut heard);
+    let trip = web.engine.trip();
     let e = &web.engine;
     let flags = if e.playing() { status::PLAYING } else { 0 }
         | if e.counting_in() {
@@ -476,6 +477,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         loudness,
         sight,
         heard,
+        trip,
     }
     .encode();
     web.status.as_ptr()

@@ -14,6 +14,7 @@ use crate::panel::{self, Panels};
 use crate::play::{Modes, Sounding};
 use crate::seq::{self, Focus};
 use crate::settings::Settings;
+use crate::trips::Trips;
 use crate::view::Asks;
 
 /// A view in the middle or in a drawer. `Self` is its own state.
@@ -70,6 +71,8 @@ pub struct Cx<'a> {
     pub scene: Option<usize>,
     /// Points a finger goes before it slides rather than taps.
     pub slop: f32,
+    /// What made broken sound of late, for the lights.
+    pub trips: &'a Trips,
 }
 
 impl Cx<'_> {
@@ -351,6 +354,7 @@ pub(crate) mod tests {
                 held: None,
                 scene: None,
                 slop: confu_surface::SLOP,
+                trips: &Trips::default(),
             };
             let mut asks = Asks {
                 held: self.held.clone(),

@@ -82,7 +82,7 @@ impl Effects {
     }
 
     /// The chain whose pedals show.
-    fn chain(&self, session: &Session) -> Option<Chain> {
+    pub fn chain(&self, session: &Session) -> Option<Chain> {
         match self.opening {
             Some(send) => Some(Chain::Return(send)),
             None => chains::current(session),

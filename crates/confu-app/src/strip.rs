@@ -30,8 +30,10 @@ pub use places::Place;
 
 use core::ops::Range;
 
-use confu_song::{BlockId, Project};
+use confu_song::{BlockId, Chain, Project};
 use egui::{Pos2, Rect, pos2, vec2};
+
+use crate::trips::Lamp;
 
 /// Keys the rail shows at once: the mixer's strips line up with them.
 pub const VISIBLE: usize = 9;
@@ -242,6 +244,8 @@ pub struct Strip {
     pub folded: Vec<BlockId>,
     /// The tracks picked for a group.
     pub picked: Vec<BlockId>,
+    /// The chains whose keys wear a light for broken sound.
+    pub faults: Vec<(Chain, Lamp)>,
     /// What stands on the rail as last laid, and each group's part of it.
     places: Vec<Place>,
     groups: Vec<(BlockId, Range<usize>)>,
@@ -262,6 +266,13 @@ pub struct Strip {
 }
 
 impl Strip {
+    /// The light for broken sound on the key that stands for the chains
+    /// `of` picks out.
+    fn lamp(&self, of: impl Fn(Chain) -> bool) -> Option<Lamp> {
+        let lit = self.faults.iter().rfind(|(chain, _)| of(*chain));
+        lit.map(|&(_, lamp)| lamp)
+    }
+
     /// Lets go of the picked tracks: whether there were any.
     pub fn unpick(&mut self) -> bool {
         !core::mem::take(&mut self.picked).is_empty()

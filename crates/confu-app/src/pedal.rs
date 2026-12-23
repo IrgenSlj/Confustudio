@@ -27,6 +27,7 @@ pub(crate) mod screen;
 use crate::app::Action;
 use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::mode::Cx;
+use crate::trips;
 use crate::view::{Asks, pressed, steer};
 
 /// A pedal's width, in the rack's units.
@@ -404,8 +405,12 @@ pub fn show(
     }
     let lit = !block.bypass;
     let led = Rect::from_min_size(place(face.led[0], face.led[1]), vec2(LED, LED) * u);
-    let light = if lit { c.led_red } else { c.led_socket };
-    painter.circle_filled(led.center(), LED / 2.0 * u, colour(light));
+    let fault = cx.trips.of(block.id);
+    let light = match fault {
+        Some(lamp) => lamp.ink(tokens),
+        None => colour(if lit { c.led_red } else { c.led_socket }),
+    };
+    painter.circle_filled(led.center(), LED / 2.0 * u, light);
     let state = match face.footswitch {
         None => Text::AlwaysOn,
         Some(_) if lit => Text::On,
@@ -447,6 +452,9 @@ pub fn show(
         let r = ui.interact(switch.intersect(clip), id, Sense::click());
         let label = Text::OnSaid.with(name);
         r.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, true, lit, &label));
+        if let Some(said) = trips::said(fault.filter(|_| !lit)) {
+            (ui.ctx()).accesskit_node_builder(r.id, |node| node.set_description(said));
+        }
         if pressed(ui, &r) {
             asks.actions
                 .push(Action::Edit(Command::Topology(TopologyEdit::SetBypass {

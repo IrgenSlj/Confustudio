@@ -384,10 +384,12 @@ pub fn show(
                 middle.views.mixer.folded.clone_from(&keys.folded);
                 middle.views.effects.folded.clone_from(&keys.folded);
                 (middle.views.shown()).show(&cx, ui, chassis.middle, asks);
+                let shown = open.effects.then(|| middle.views.effects.chain(session));
+                keys.faults = cx.trips.chains(session.project(), shown.flatten());
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
                 crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
-                    let state = (middle.views.area, open);
+                    let state = (middle.views.area, open, cx.trips.rack());
                     crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
                 };
                 // Above a drawer's veil, so the tabs stay in reach.

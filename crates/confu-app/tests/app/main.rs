@@ -542,6 +542,7 @@ impl Driver {
         status.loudness = self.engine.loudness();
         status.sight = self.engine.sight();
         self.engine.heard(&mut status.heard);
+        status.trip = self.engine.trip();
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak
@@ -758,4 +759,5 @@ mod tape;
 mod track_play;
 mod tracks;
 mod transport;
+mod trips;
 mod zoom;

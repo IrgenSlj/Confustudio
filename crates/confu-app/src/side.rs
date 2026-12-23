@@ -25,6 +25,7 @@ use crate::mode::Area;
 use crate::panel::Panels;
 use crate::product::{Change, Set};
 use crate::stage::Shows;
+use crate::trips::{self, Lamp};
 use crate::view::{pressed, tip};
 
 /// The tabs, top to bottom, and the view each brings up.
@@ -68,13 +69,15 @@ const TALLEST: f32 = 0.96;
 const DIM: f32 = 0.45;
 const GLOW: f32 = 0.09;
 const GLOW_WIDE: f32 = 2.0;
+/// The fault light on the effects key: how far down.
+const FAULT: f32 = 12.0;
 
 /// Draws the side tabs; a tab pressed brings up its view, the FX key
 /// opens or shuts the rack. Returns the FX key's id.
 pub fn show(
     ui: &Ui,
     chassis: &Chassis,
-    (area, open): (Area, Panels),
+    (area, open, fault): (Area, Panels, Option<Lamp>),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) -> egui::Id {
@@ -84,7 +87,8 @@ pub fn show(
             actions.push(Action::Area(view));
         }
     }
-    let r = fx(ui, keys[SIDE - 1], open.effects, tokens);
+    let fault = fault.filter(|_| !open.effects);
+    let r = fx(ui, keys[SIDE - 1], (open.effects, fault), tokens);
     if pressed(ui, &r) {
         actions.push(Action::Panels(Panels {
             effects: !open.effects,
@@ -340,8 +344,9 @@ pub(crate) fn ink(face: Rgba, tokens: &Tokens) -> Rgba {
     }
 }
 
-/// The effects key, pressed while the rack is `open`.
-fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
+/// The effects key, pressed while the rack is `open`, with the light of a
+/// pedal in it that switched itself off.
+fn fx(ui: &Ui, rect: Rect, (open, fault): (bool, Option<Lamp>), tokens: &Tokens) -> egui::Response {
     let c = &tokens.colours;
     let r = ui.interact(
         reach(rect, tokens),
@@ -350,6 +355,9 @@ fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
     );
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, Text::Fx.name()));
     let r = tip(r, Text::Fx);
+    if let Some(said) = trips::said(fault) {
+        (ui.ctx()).accesskit_node_builder(r.id, |node| node.set_description(said));
+    }
     if !ui.is_rect_visible(rect) {
         return r;
     }
@@ -363,6 +371,9 @@ fn fx(ui: &Ui, rect: Rect, open: bool, tokens: &Tokens) -> egui::Response {
         let font = FontId::proportional(LETTER);
         let galley = painter.layout_no_wrap(letter.to_owned(), font, Color32::WHITE);
         painter.galley(at - galley.size() / 2.0, galley, Color32::WHITE);
+    }
+    if let Some(lamp) = fault {
+        lamp.paint(painter, rect.center_top() + vec2(0.0, FAULT), tokens);
     }
     ring(ui, &r, (rect, CORNERS), tokens);
     r
