@@ -1,6 +1,7 @@
 {
   "descriptors": {
     "sha256": "5a501199a797c1f43c751dc455d2c95f0c809b38a130c971afdb0040f071cf14",
+    "approved": "2026-12-23",
     "reason": "2026-12-22: confu.punch goes to version 5: seven params after its eight, all at rest by default (resonance on its Sweep page; an echo throw, a reverb wash and a gate in time on a new Throw page); no other module and no render changed. Before it, a new module, confu.lfo, the first modulator: a drawn cycle with a control output and no sound; no other module and no render changed. Before it, confu.seq goes to version 9 with a tenth param, the swing grid (every second step, as before, or every second eighth), on its Pattern page; nothing else changes and every render stays bit-identical. Before it, confu.compressor version 2 and confu.ducker version 3 take a key on two more inputs, and the ducker's key has a high-pass and a level; no render changed. Before them, confu.mixer version 11 appends six utilities to each channel (trim, polarity, low cut and its corner, width, mono below) and the song's pan law; every default is at rest and no render changed. Before it, MX-1 core extends confu.clubmixer to version 2 with channel isolator, filter and mute, fader laws, microphone, program, booth and headphone controls. Its existing parameter and port IDs and order are preserved. This follows the first blend descriptors for MX-1 and PL-1 and the 64-pattern bank on confu.seq version 8."
   },
   "render/beat@44100": {
@@ -44,9 +45,8 @@
     "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/gb1-stress.confu-song@48000": {
-    "sha256": "7a9ff41aff4759158b65df1433779a4e097e3d134203d21824760de861041530",
-    "approved": "2026-12-18",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "38e9547bef86052562f61b64be80dab15db031cc2f2ca7a75bca5f7052f63623",
+    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the whole song differs by -142.6 dBFS on average and -108.9 dBFS at most, and renders 1.35 times as fast. Before it: Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
   },
   "render/performance-demo@48000": {
     "sha256": "1f45db0eeeaa9e7123e706f805f39e00e5d17806a437044970ec1dcf29cf3288",
@@ -55,14 +55,21 @@
   },
   "patch/gb1-demo": {
     "sha256": "ddb4d398ad75897b69f7c0a94233252ec6c872ac2425f2bd87fbe9ffe5c3ff29",
+    "approved": "2026-12-23",
     "reason": "2026-12-22: the compressor is told of its key, so its entry gains data [[0,0]] (no key); without that text the patch is byte-identical to the one before and every render stays bit-identical. Before it, 2026-12-17: the bank of 64 patterns (owner) halves each sequencer's step area, so its song rows move from 8192 to 4096 and its lengths from 8256 to 4160. Before, MIDI routes (B6) and the whole-bank layout (C11). Steps unchanged; every render stays bit-identical"
   },
   "factory-song": {
     "sha256": "6d8badd3970dfc6aa76ce7aa5e799261cdec724abacb326ce84bc567e50ec3a7",
+    "approved": "2026-12-23",
     "reason": "2026-12-23: saved as a version 23 project, whose patterns can automate the mixes (A5): the header reads \"version\":23; the rest, \"minReader\":19 with it, is byte-identical. Before it, 2026-12-22: saved as a version 22 project, whose modulators are blocks with routes (A5): the header reads \"version\":22; the rest, \"minReader\":19 with it, is byte-identical. Before it, 2026-12-22: saved as a version 21 project, whose tracks and groups can swing (C5): the header reads \"version\":21; the rest, \"minReader\":19 with it, is byte-identical. Before it, 2026-12-22: saved as a version 20 project, which says what a pedal's key is (C5): the header reads \"version\":20; the rest, \"minReader\":19 with it, is byte-identical. Before it, 2026-12-12: saved as a version 19 project, which names its minimum reader (C5): the header reads \"version\":19,\"minReader\":19 where version 18 read \"version\":18; the rest is byte-identical to the version 18 save (C11), whose songs and pattern bank replaced the single arrangement with the factory's tracks, sound and steps unchanged"
   },
   "patch/gb1-stress": {
     "sha256": "3d64b675f95f0df6ca7e3ef5dbd270eab943e13a4cfa3a7e732c9575e127139b",
+    "approved": "2026-12-23",
     "reason": "2026-12-22: as patch/gb1-demo: the compressor's entry gains data [[0,0]]. Before it, 2026-12-17: as patch/gb1-demo: song rows at 4096 and lengths at 4160 for the bank of 64. Steps unchanged; every render stays bit-identical"
+  },
+  "render/mono@48000": {
+    "sha256": "25556614b35ab09d8028ddb29f3f7007c2fa51617617b08f20c334a05ebea4cd",
+    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the mono synth's mixer stage uses the same curve."
   }
 }

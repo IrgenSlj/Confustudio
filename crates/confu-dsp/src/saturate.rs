@@ -3,6 +3,7 @@
 //! [`Saturator`] runs its curve at 4× through [`Oversampler4x`] and removes the
 //! DC that asymmetric curves produce.
 
+use crate::ln_cosh::ln_cosh;
 use crate::math;
 use crate::oversample::Oversampler4x;
 
@@ -36,14 +37,7 @@ impl Antiderivative for Tanh {
         libm::tanh(x)
     }
     fn big_f(x: f64) -> f64 {
-        // ln cosh x = |x| + ln(1 + e^{-2|x|}) − ln 2, stable for large |x|.
-        // From |x| = 17 the middle term is under half an ulp of |x|, so the
-        // sum is |x| exactly: skip the two calls (a driven clip lives there).
-        let a = x.abs();
-        if a >= 17.0 {
-            return a - core::f64::consts::LN_2;
-        }
-        a + libm::log1p(libm::exp(-2.0 * a)) - core::f64::consts::LN_2
+        ln_cosh(x)
     }
 }
 
@@ -365,17 +359,6 @@ mod tests {
             slow.zeros = 0; // never settles: always runs the filters
             let b = slow.tick(x);
             assert_eq!(a.to_bits(), b.to_bits(), "sample {n}");
-        }
-    }
-
-    #[test]
-    fn ln_cosh_early_out_is_exact() {
-        // Past the threshold the full formula rounds to the same f64.
-        for i in 0..200_000 {
-            let a = 17.0 + f64::from(i) * 0.000_731;
-            let full = a + libm::log1p(libm::exp(-2.0 * a)) - core::f64::consts::LN_2;
-            assert_eq!(Tanh::big_f(a).to_bits(), full.to_bits(), "{a}");
-            assert_eq!(Tanh::big_f(-a).to_bits(), full.to_bits(), "{a}");
         }
     }
 

@@ -281,6 +281,41 @@ mod tests {
         }
     }
 
+    /// Every law of the mixer's faders ends at 0 dB, so its mark stands at
+    /// the top of the slot, in a window of any height.
+    #[test]
+    fn the_mixers_zero_marks_stand_where_its_faders_end() {
+        for channels in 1..=4 {
+            let product = Product::Mx1(channels);
+            let board = board(product).unwrap();
+            for grown in [0.0, REACH] {
+                let tall = board.grown(&Stretch::new(&of(product, grown)));
+                let faders =
+                    (tall.controls.iter().enumerate()).filter(|(_, name)| name.ends_with("_fader"));
+                let mut marks = 0;
+                for (fader, _) in faders {
+                    let boxes = || {
+                        (tall.looks.iter())
+                            .filter(|p| p.control.map(usize::from) == Some(fader) && p.state == 0)
+                            .map(|p| p.bounds)
+                    };
+                    // Three channels are four without the last, whose name stays.
+                    let Some(slot) =
+                        boxes().find(|b| (b.width() - 12.0).abs() < 0.1 && b.height() > 200.0)
+                    else {
+                        continue;
+                    };
+                    for mark in boxes().filter(|b| (b.size() - vec2(18.0, 4.0)).length() < 0.1) {
+                        let off = mark.center().y - slot.top();
+                        assert!(off.abs() < 0.5, "{product:?} at {grown}: {off} points off");
+                        marks += 1;
+                    }
+                }
+                assert_eq!(marks, 2 * (usize::from(channels) + 1));
+            }
+        }
+    }
+
     #[test]
     fn the_mixers_filters_stay_over_the_cue_keys_and_its_knobs_spread() {
         for channels in 1..=4 {

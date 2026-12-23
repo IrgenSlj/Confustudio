@@ -19,6 +19,7 @@ pub mod fader;
 pub mod filter;
 pub mod interp;
 pub mod isolator;
+mod ln_cosh;
 pub mod loudness;
 pub mod matched;
 pub mod math;
