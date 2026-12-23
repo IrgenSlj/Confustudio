@@ -29,9 +29,10 @@ pub enum Ask {
     /// Open the song the page stores in this tab, from another tab or after
     /// one that is only for reading.
     Reopen,
-    /// Save the song to a file ([`crate::App::song_file`]).
-    SaveSong,
-    /// Choose a song's file, and open it.
+    /// Save the song to a file ([`crate::App::song_file`]), or only this
+    /// track.
+    SaveSong(Option<BlockId>),
+    /// Choose the file of a song or a track, and open it.
     OpenSong,
 }
 

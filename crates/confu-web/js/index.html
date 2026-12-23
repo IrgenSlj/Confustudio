@@ -155,10 +155,11 @@ songInput.addEventListener('change', async () => {
   songInput.value = '';
   if (!file) return;
   try {
-    const { open } = await import('./song.js');
-    const { newer, song } = await open(file);
-    ui.import(song, newer);
-    tell(fill(newer ? WORDS.SONG_NEWER : WORDS.SONG_OPENED, file.name));
+    const { open, WHAT } = await import('./song.js');
+    const { what, song } = await open(file);
+    ui.import(song, what);
+    const words = { [WHAT.NEWER]: WORDS.SONG_NEWER, [WHAT.TRACK]: WORDS.TRACK_ADDED };
+    tell(fill(words[what] ?? WORDS.SONG_OPENED, file.name));
   } catch (error) {
     tell(fill(WORDS.UNLOADED, file.name, error.message));
   }

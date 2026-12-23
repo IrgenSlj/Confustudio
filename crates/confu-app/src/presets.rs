@@ -17,13 +17,15 @@ use egui::{Align2, FontId, Id, Key, Rect, Sense, TextEdit, Ui, WidgetInfo, pos2,
 
 use crate::actions::key;
 use crate::app::Action;
+use crate::panel::INSIDE;
 use crate::settings::Settings;
 use crate::view::Asks;
 
 /// The most characters a preset's name keeps.
 pub const NAME: usize = 40;
 
-/// The arrow keys' and Save's widths, and the gap between keys.
+/// The arrow keys' and Save's widths, and the gap between keys, in a row
+/// [`INSIDE`] wide.
 const ARROW: f32 = 40.0;
 const SAVE: f32 = 72.0;
 const GAP: f32 = 8.0;
@@ -163,14 +165,15 @@ impl Bar {
             .filter(|p| p.module == block.module)
             .collect();
         let at = mine.iter().position(|p| p.matches(project, block));
+        let u = row.width() / INSIDE;
         let left =
             |x: f32, width: f32| Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
-        let save = left(row.right() - SAVE, SAVE);
-        let back = left(row.left(), ARROW);
-        let next = left(save.left() - GAP - ARROW, ARROW);
+        let save = left(row.right() - SAVE * u, SAVE * u);
+        let back = left(row.left(), ARROW * u);
+        let next = left(save.left() - (GAP + ARROW) * u, ARROW * u);
         let screen = Rect::from_min_max(
-            pos2(back.right() + GAP, row.top()),
-            pos2(next.left() - GAP, row.bottom()),
+            pos2(back.right() + GAP * u, row.top()),
+            pos2(next.left() - GAP * u, row.bottom()),
         );
         let count = mine.len();
         let step = |by: isize| -> Option<usize> {
@@ -244,11 +247,12 @@ impl Bar {
             return;
         };
         let c = &tokens.colours;
+        let u = row.width() / INSIDE;
         let left =
             |x: f32, width: f32| Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
-        let cancel = left(row.right() - SAVE, SAVE);
-        let save = left(cancel.left() - GAP - SAVE, SAVE);
-        let field = Rect::from_min_max(row.min, pos2(save.left() - GAP, row.bottom()));
+        let cancel = left(row.right() - SAVE * u, SAVE * u);
+        let save = left(cancel.left() - (GAP + SAVE) * u, SAVE * u);
+        let field = Rect::from_min_max(row.min, pos2(save.left() - GAP * u, row.bottom()));
         let edit = TextEdit::singleline(draft)
             .id(Id::unique("preset name"))
             .char_limit(NAME)

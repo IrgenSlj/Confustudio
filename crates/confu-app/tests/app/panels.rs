@@ -383,3 +383,30 @@ fn side_panels_open_on_their_keys_and_close_on_the_key_or_their_x() {
     assert!(!d.can_undo(), "the pad under the panel stays dark");
     assert!(d.shows(instrument));
 }
+
+/// The keys of the instrument panel's rows keep their share of it in a
+/// phone's drawer, whose words are as large as the desk's.
+#[test]
+fn panels_the_track_keys_grow_with_a_phones_drawer() {
+    let shares = |window| {
+        let mut d = Driver::sized(window);
+        d.tap(Text::InstrumentKey.name());
+        d.idle(500.0);
+        let width = |name: &str| {
+            let b = d.node(name).bounds().expect("bounds");
+            b.x1 - b.x0
+        };
+        let whole = width(Text::ReplaceInstrument.name());
+        [
+            Text::TrackName.name().to_owned(),
+            Text::TrackColourOf.with("Auto"),
+            Text::SavePreset.with("Kick"),
+        ]
+        .map(|name| width(&name) / whole)
+    };
+    let desk = shares(vec2(1440.0, 900.0));
+    let phone = shares(vec2(393.0, 852.0));
+    for (d, p) in desk.into_iter().zip(phone) {
+        assert!((d - p).abs() < 0.05, "{desk:?} {phone:?}");
+    }
+}

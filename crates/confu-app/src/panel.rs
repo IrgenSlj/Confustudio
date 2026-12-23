@@ -21,7 +21,7 @@ use egui::text::LayoutJob;
 use egui::{FontFamily, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
 use crate::actions::{self, Actions, Press};
-use crate::app::Action;
+use crate::app::{Action, Ask};
 use crate::bar::word;
 use crate::chains;
 use crate::control::{Held, Locks, Param};
@@ -487,15 +487,24 @@ impl Instrument {
         let s = &cx.tokens.sizes;
         let replace = Rect::from_min_size(
             pos2(rect.left(), rect.top() + s.space_3),
-            vec2(rect.width(), s.touch_min),
+            vec2((rect.width() - s.space_2) / 2.0, s.touch_min),
         );
+        let export = replace.translate(vec2(replace.width() + s.space_2, 0.0));
+        let words = ("export track", Text::ExportTrack.name());
+        if actions::key(ui, export, words, (true, false), cx.tokens).clicked() {
+            let ask = Ask::SaveSong(Some(focus.track.seq));
+            asks.actions.push(Action::Page(ask));
+        }
         let words = ("replace instrument", Text::ReplaceInstrument.name());
         if actions::key(ui, replace, words, (true, false), cx.tokens).clicked() {
             self.picker.replace();
             self.roll = Roll::default();
             return;
         }
-        let row = replace.translate(vec2(0.0, s.touch_min));
+        let row = Rect::from_min_size(
+            pos2(rect.left(), replace.bottom()),
+            vec2(rect.width(), s.touch_min),
+        );
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !self.presets.escape() {
             self.actions.escape();
         }

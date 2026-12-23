@@ -5,6 +5,9 @@ use super::*;
 use confu_app::Ask;
 use confu_session::Session;
 
+/// Room for the drawer beside the device.
+const WIDE: egui::Vec2 = vec2(1440.0, 900.0);
+
 /// The app a page opens on the newest two segments it stored.
 fn reopened(d: &Driver) -> App {
     let last = &d.stored[d.stored.len().saturating_sub(2)..];
@@ -124,8 +127,8 @@ fn project_exports_current_song_imports_separate_copy() {
     d.app.keep(false);
     d.tap(Text::ShowProject.name());
     d.tap(Text::ExportSong.name());
-    assert_eq!(d.app.asks(), Some(Ask::SaveSong));
-    let (name, song) = d.app.song_file();
+    assert_eq!(d.app.asks(), Some(Ask::SaveSong(None)));
+    let (name, song) = d.app.song_file(None).unwrap();
     assert_eq!(name, "Song 1.confu");
     assert_eq!(&song, &d.app.session().project().to_json());
     d.tap(Text::ImportSong.name());
@@ -166,4 +169,79 @@ fn pattern_e1_a_newer_file_opens_for_reading() {
     assert!(d.app.import(Project::factory(), false).is_err());
     d.tap(Text::BackToMine.name());
     assert_eq!(d.app.asks(), Some(Ask::Reopen));
+}
+
+/// Export track in the instrument panel hands the page the track alone,
+/// and Import in the picker adds it with its sound and its face, focused,
+/// in one undo step.
+#[test]
+fn project_track_exported_from_instrument_panel_imports() {
+    let mut from = Project::factory();
+    let mono = from.tracks().last().unwrap().clone();
+    let swap = confu_song::TopologyEdit::ReplaceInstrument {
+        block: mono.target,
+        module: "confu.mono",
+    };
+    let glide = Command::SetParam {
+        block: mono.target,
+        id: "glide".into(),
+        value: Some(0.5),
+    };
+    for command in [Command::Topology(swap), glide] {
+        command.apply(&mut from).unwrap();
+    }
+    let mut d = Driver::with(from.clone(), WIDE);
+    d.focus_track(&mono.name);
+    d.tap(Text::InstrumentKey.name());
+    d.idle(300.0);
+    d.tap(Text::ExportTrack.name());
+    assert_eq!(d.app.asks(), Some(Ask::SaveSong(Some(mono.seq))));
+    let (name, file) = d.app.song_file(Some(mono.seq)).unwrap();
+    assert_eq!(name, format!("{}.confu", mono.name));
+
+    let mut d = Driver::sized(WIDE);
+    let before = d.app.session().project().clone();
+    d.tap(Text::AddTrack.name());
+    d.idle(300.0);
+    d.tap(Text::ImportTrack.name());
+    assert_eq!(d.app.asks(), Some(Ask::OpenSong));
+    let file = Project::from_json(&file).unwrap();
+    d.app.import_track(&file).unwrap();
+    d.idle(50.0);
+    let song = d.app.session().project();
+    assert_eq!(song.tracks().len(), before.tracks().len() + 1);
+    let new = song.tracks().last().unwrap();
+    assert_eq!(new.name, "Lead 2");
+    let voice = song.topology().voice(new.target).unwrap();
+    assert_eq!(voice.instrument.module, "confu.mono");
+    assert_eq!(song.param(new.target, "glide"), Some(0.5));
+    let sound = song.params().get(&new.target);
+    assert_eq!(sound, from.params().get(&mono.target));
+    assert_eq!(d.app.session().selection().track(), Some(new.seq));
+    d.key("Z", Modifiers::COMMAND);
+    d.idle(50.0);
+    assert!(d.app.session().project() == &before, "one undo step");
+}
+
+/// A track's file finds no room in a song whose mixer channels are all
+/// taken, and none in a song that is only for listening; both say why and
+/// change nothing.
+#[test]
+fn project_a_track_without_room_is_refused() {
+    let mut d = Driver::sized(WIDE);
+    let factory = d.app.session().project().clone();
+    let file = factory.alone(factory.tracks()[0].seq).unwrap();
+    while d.app.session().project().free_channel().is_some() {
+        d.app.import_track(&file).unwrap();
+    }
+    let full = d.app.session().project().clone();
+    let why = d.app.import_track(&file).unwrap_err();
+    assert_eq!(why, "Every mixer channel is taken.");
+    assert!(d.app.session().project() == &full);
+
+    let mut d = Driver::sized(WIDE);
+    d.app.import(factory.clone(), true).unwrap();
+    let why = d.app.import_track(&file).unwrap_err();
+    assert_eq!(why, format!("{}.", Text::NotHere.name()));
+    assert!(d.app.session().project() == &factory);
 }

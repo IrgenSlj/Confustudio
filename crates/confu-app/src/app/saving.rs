@@ -83,12 +83,37 @@ impl App {
         Ok(())
     }
 
-    /// The song as a file: its name, and the song as JSON for the page to
-    /// pack.
-    pub fn song_file(&self) -> (String, String) {
+    /// Adds the track of a file, a song of that track alone, and shows it,
+    /// in one undo step.
+    ///
+    /// # Errors
+    /// The song cannot be changed, or has no room for a track.
+    pub fn import_track(&mut self, file: &Project) -> Result<(), String> {
+        let now_ms = self.ctx.input(|i| i.time) * 1000.0;
+        self.ctx.request_repaint();
+        let grafted =
+            (file.tracks().first()).and_then(|track| self.session.project().graft(file, track.seq));
+        let (command, seq) = grafted.ok_or(format!("{}.", Text::NoChannel.name()))?;
+        if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
+            self.refused(&why, now_ms);
+            return Err(format!("{}.", Text::NotHere.name()));
+        }
+        self.apply(Action::Select(Select::Track(seq)), now_ms);
+        Ok(())
+    }
+
+    /// The song, or `track` alone, as a file: its name, and the song as JSON
+    /// for the page to pack. None for a track that is gone.
+    pub fn song_file(&self, track: Option<BlockId>) -> Option<(String, String)> {
         let project = self.session.project();
-        let name = export::file_name(&project.songs()[0].name, "confu");
-        (name, project.to_json())
+        let (name, song) = match track {
+            Some(seq) => {
+                let song = project.alone(seq)?;
+                (song.tracks()[0].name.clone(), song.to_json())
+            }
+            None => (project.songs()[0].name.clone(), project.to_json()),
+        };
+        Some((export::file_name(&name, "confu"), song))
     }
 
     /// Nothing changes the song from here on, or stores it; `sheet` says

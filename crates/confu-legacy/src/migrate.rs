@@ -25,7 +25,7 @@ const V17_PATTERNS: usize = 16;
 const _: () = assert!(V17_PATTERNS <= MAX_PATTERNS);
 
 /// The legacy factory song as v17 saved it: v1 files fill it in.
-const FACTORY_V17: &str = include_str!("legacy-factory-v17.json");
+pub(crate) const FACTORY_V17: &str = include_str!("legacy-factory-v17.json");
 
 /// Brings a value of any known version to the current format. A newer
 /// value passes unchanged: [`Project::from_value`] reads it when its

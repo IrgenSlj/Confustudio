@@ -103,8 +103,12 @@ pub const PAGE: &[(&str, &str)] = &[
         "Your last song is safe but does not open here, so this one is not kept. {}",
     ),
     // The song as a file.
+    (
+        "TRACK_ADDED",
+        "The track of {} is added. Undo takes it out.",
+    ),
     ("SONG_SAVED", "{} is saved."),
-    ("SONG_UNSAVED", "The song was not saved. {}"),
+    ("SONG_UNSAVED", "The file was not saved. {}"),
     (
         "SONG_OPENED",
         "{} is open. Undo brings back the song before it.",

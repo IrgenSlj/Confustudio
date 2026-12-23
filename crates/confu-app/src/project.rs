@@ -527,7 +527,7 @@ fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
     let keys = [
         (Text::StartAfresh, Some(Action::Afresh)),
         (Text::ImportSong, Some(Action::Page(Ask::OpenSong))),
-        (Text::ExportSong, Some(Action::Page(Ask::SaveSong))),
+        (Text::ExportSong, Some(Action::Page(Ask::SaveSong(None)))),
         (sound, Some(Action::Page(ask))),
         (
             Text::UndoEdit,
@@ -672,7 +672,7 @@ mod tests {
             (Text::UndoEdit, vec![Action::Undo]),
             (Text::SwitchLook, vec![Action::Look]),
             (Text::AllSettings, vec![settings]),
-            (Text::ExportSong, vec![Action::Page(Ask::SaveSong)]),
+            (Text::ExportSong, vec![Action::Page(Ask::SaveSong(None))]),
         ] {
             let click = h.click(text.name());
             assert_eq!(h.frame_in(&mut view, MIDDLE, click), asked, "{text:?}");

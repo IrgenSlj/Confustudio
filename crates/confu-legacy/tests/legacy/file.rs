@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use confu_legacy::file::{self, MIMETYPE};
+use confu_legacy::file::{self, Kind, MIMETYPE, Opened};
 use confu_media::zip::{Archive, Writer};
-use confu_song::{Project, VERSION};
+use confu_song::{Project, TrackKind, VERSION};
 
 /// Every frozen save there is, the songs of the first version too.
 fn saves() -> Vec<(String, String)> {
@@ -44,12 +44,16 @@ fn pattern_e1_every_save_goes_into_a_file_and_back_unchanged() {
         };
         let plain = file::open(text.as_bytes()).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(plain.project == project && !plain.newer, "{name} as it is");
-        let packed = file::pack(&project).unwrap();
+        let packed = file::pack(Kind::Song, &project).unwrap();
         assert!(
             file::open(&packed).unwrap().project == project,
             "{name} packed"
         );
-        assert_eq!(packed, file::pack(&project).unwrap(), "{name}: equal bytes");
+        assert_eq!(
+            packed,
+            file::pack(Kind::Song, &project).unwrap(),
+            "{name}: equal bytes"
+        );
         opened += 1;
     }
     assert!(opened > 12, "{opened} saves");
@@ -60,7 +64,7 @@ fn pattern_e1_every_save_goes_into_a_file_and_back_unchanged() {
 #[test]
 fn pattern_e1_a_file_says_what_it_is() {
     let project = Project::factory();
-    let packed = file::pack(&project).unwrap();
+    let packed = file::pack(Kind::Song, &project).unwrap();
     assert_eq!(&packed[38..38 + MIMETYPE.len()], MIMETYPE.as_bytes());
     let archive = Archive::read(&packed).unwrap();
     let names: Vec<_> = archive.entries().iter().map(|e| e.name).collect();
@@ -80,7 +84,7 @@ fn pattern_e1_a_file_says_what_it_is() {
 #[test]
 fn pattern_e1_a_cut_or_changed_file_never_opens_as_another_song() {
     let project = Project::factory();
-    let packed = file::pack(&project).unwrap();
+    let packed = file::pack(Kind::Song, &project).unwrap();
     for end in 0..packed.len() {
         assert!(file::open(&packed[..end]).is_err(), "cut at {end}");
     }
@@ -101,28 +105,28 @@ fn pattern_e1_a_cut_or_changed_file_never_opens_as_another_song() {
 fn pattern_e1_another_kind_of_file_is_refused_by_name() {
     let song = Project::factory().to_json();
     let why = |bytes: &[u8]| file::open(bytes).unwrap_err().to_string();
-    let track = r#"{"kind":"track"}"#;
+    let kit = r#"{"kind":"kit"}"#;
     for (bytes, reason) in [
         (
             b"RIFF\0\0\0\0WAVE".to_vec(),
-            "This is not a CONFUstudio song.",
+            "This is not a CONFUstudio song or track.",
         ),
-        (b"{}".to_vec(), "This is not a CONFUstudio song."),
+        (b"{}".to_vec(), "This is not a CONFUstudio song or track."),
         (
             br#"{"version":99,"minReader":99}"#.to_vec(),
             "song: saved by a newer version; needs format 99",
         ),
         (
             zip(&[("song.json", &song)]),
-            "This is not a CONFUstudio song.",
+            "This is not a CONFUstudio song or track.",
         ),
         (
             zip(&[
                 ("mimetype", MIMETYPE),
-                ("manifest.json", track),
+                ("manifest.json", kit),
                 ("song.json", &song),
             ]),
-            "This file holds a track, not a song.",
+            "This file holds a kit, not a song or a track.",
         ),
         (
             zip(&[
@@ -153,4 +157,63 @@ fn pattern_e1_a_newer_file_opens_and_says_so() {
     let song = song.replace(&now, r#""version":99"#);
     let opened = file::open(song.as_bytes()).unwrap();
     assert!(opened.newer && opened.project == Project::factory());
+}
+
+/// A track goes out as the song of it alone and comes back as a track.
+#[test]
+fn project_track_file_holds_the_track_alone() {
+    let song = Project::full_track();
+    for track in song.tracks() {
+        let alone = song.alone(track.seq).unwrap();
+        let opened = file::open(&file::pack(Kind::Track, &alone).unwrap()).unwrap();
+        assert_eq!(opened.kind, Kind::Track);
+        assert!(opened.project == alone, "{}", track.name);
+    }
+}
+
+/// The first version's track files open as its own reader took them.
+#[test]
+fn project_track_file_of_the_first_version_opens() {
+    let open = |text: &str| file::open(text.as_bytes());
+    let rhino = r#"{"format":"confustudio-track","version":1,"name":"Rhino",
+        "machine":{"kind":"melodic","root":-1,"rows":[0,1,2],"gate":0.75},
+        "module":"confu.mono","moduleVersion":1,"params":{"glide":1e9,"gone":1}}"#;
+    let Opened { kind, project, .. } = open(rhino).unwrap();
+    let [track] = project.tracks() else {
+        panic!("one track");
+    };
+    assert_eq!((kind, track.name.as_str()), (Kind::Track, "Rhino"));
+    let TrackKind::Melodic { root, rows, gate } = &track.kind else {
+        panic!("{:?}", track.kind);
+    };
+    assert_eq!(
+        (*root, rows.as_slice(), *gate),
+        (-1.0, &[0.0, 1.0, 2.0][..], 0.75)
+    );
+    assert_eq!(
+        project
+            .topology()
+            .voice(track.target)
+            .unwrap()
+            .instrument
+            .module,
+        "confu.mono"
+    );
+    let glide = project.param(track.target, "glide").unwrap();
+    assert!(glide > 0.0 && glide < 1e9, "{glide}");
+    assert_eq!(project.param(track.target, "gone"), None);
+
+    let snare = r#"{"format":"confustudio-track","version":1,"name":"Snare",
+        "machine":{"kind":"drum","note":1},"module":"confu.drums","params":{}}"#;
+    let project = open(snare).unwrap().project;
+    assert_eq!(project.tracks()[0].kind, TrackKind::Drum { note: 1 });
+
+    for (from, to) in [
+        ("confu.mono", "confu.nothing"),
+        ("confu.mono", "confu.echo"),
+        ("confu.mono", "confu.drums"),
+        ("melodic", "other"),
+    ] {
+        assert!(open(&rhino.replace(from, to)).is_err(), "{to}");
+    }
 }

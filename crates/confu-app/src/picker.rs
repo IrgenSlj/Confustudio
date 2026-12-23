@@ -8,7 +8,7 @@
 //! off, and a lane sharing its drum kit picks only another drum voice.
 
 use confu_song::{
-    Block, BlockId, Command, Project, TRACK_NAME, TopologyEdit, Track, TrackKind, Voice, descriptor,
+    Block, BlockId, Command, Project, TopologyEdit, Track, TrackKind, Voice, descriptor,
 };
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -18,7 +18,7 @@ use egui::accesskit::Role;
 use egui::epaint::StrokeKind;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use crate::app::Action;
+use crate::app::{Action, Ask};
 use crate::chains;
 use crate::face::Kit;
 use crate::pedal::{font, ring};
@@ -60,6 +60,8 @@ const LINE: f32 = 24.0;
 /// What a tile is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pick {
+    /// A track from a file.
+    Import,
     /// An instrument on a melodic track: its module, its name on a new
     /// track, its print if it has one, and its lane.
     Melodic {
@@ -190,7 +192,7 @@ const TILES: [Tile; 9] = [
         name: Some(Text::ImportTrack),
         icon: |i| &i.import,
         note: Some(Text::InstrumentOrTrack),
-        pick: Pick::Proposed,
+        pick: Pick::Import,
     },
 ];
 
@@ -407,7 +409,7 @@ impl Picker {
                     let x = i as f32 * (TILE[0] + GAP);
                     let rect = Rect::from_min_size(place(x, y), vec2(TILE[0], tall) * u);
                     let enabled = match (tile.pick, target) {
-                        (Pick::Proposed, _) | (Pick::Return, Some(_)) => false,
+                        (Pick::Proposed, _) | (Pick::Return | Pick::Import, Some(_)) => false,
                         (Pick::Return, None) => free.is_some(),
                         (Pick::Melodic { module, .. }, Some(track)) => {
                             let playing = project.topology().voice(track.target);
@@ -421,6 +423,10 @@ impl Picker {
                             Pick::Drums => self.drums = true,
                             Pick::Return => {
                                 asks.actions.extend(free.map(Action::Return));
+                                self.open = false;
+                            }
+                            Pick::Import => {
+                                asks.actions.push(Action::Page(Ask::OpenSong));
                                 self.open = false;
                             }
                             Pick::Proposed => {}
@@ -667,17 +673,7 @@ fn add(
     let channel = project.free_channel()?;
     let mut ids = project.fresh_ids();
     let (seq, instrument) = (ids.next()?, ids.next()?);
-    let taken = |n: &str| project.tracks().iter().any(|t| t.name == n);
-    let mut named = name.to_owned();
-    for n in 2.. {
-        if !taken(&named) {
-            break;
-        }
-        let ending = format!(" {n}");
-        let keep = TRACK_NAME.saturating_sub(ending.len());
-        named = name.chars().take(keep).collect::<String>() + &ending;
-    }
-    let track = Track::empty(seq, named, instrument, kind);
+    let track = Track::empty(seq, project.free_track_name(name), instrument, kind);
     let insert = Command::Topology(TopologyEdit::InsertTrack {
         index: project.tracks().len(),
         track: Box::new(track),

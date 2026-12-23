@@ -27,6 +27,7 @@ mod compile;
 mod edit;
 mod error;
 mod full;
+mod graft;
 mod key;
 mod layout;
 mod lights;

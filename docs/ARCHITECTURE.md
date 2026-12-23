@@ -443,6 +443,10 @@ Saving and reading:
 - A newer file opens read-only with a notice, is not kept in the browser,
   and is never written over.
 - An import puts the file's song in the open one's place, in one undo step.
+- A track's file holds a song of that track alone (`Project::alone`), so it
+  opens through the same migrations, and joins a song by `Project::graft`:
+  instrument, pedals and modulators with their settings, without steps,
+  scenes or a place in the mix.
 - Check: every legacy song opens and saves losslessly.
 
 **E2 Asset store.**

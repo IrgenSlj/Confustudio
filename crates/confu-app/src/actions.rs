@@ -15,9 +15,11 @@ use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInf
 
 use crate::app::Action;
 use crate::colour::Picker;
+use crate::panel::INSIDE;
 use crate::view::Asks;
 
-/// The name field's and the colour key's widths, and the gap between.
+/// The name field's and the colour key's widths, and the gap between, in a
+/// row [`INSIDE`] wide.
 const NAME: f32 = 112.0;
 const KEY: f32 = 104.0;
 const GAP: f32 = 8.0;
@@ -88,11 +90,15 @@ impl Actions {
         if pressed == Some(Press::Rename) {
             self.name.take(ui, name_id(), (track.seq, &track.name));
         }
-        let name = Rect::from_min_size(row.min, vec2(NAME, row.height()));
+        let u = row.width() / INSIDE;
+        let name = Rect::from_min_size(row.min, vec2(NAME * u, row.height()));
         self.name(ui, name, track, tokens, asks);
-        let key = Rect::from_min_size(pos2(name.right() + GAP, row.top()), vec2(KEY, row.height()));
+        let key = Rect::from_min_size(
+            pos2(name.right() + GAP * u, row.top()),
+            vec2(KEY * u, row.height()),
+        );
         self.colour.show(ui, (key, room), track, tokens, asks);
-        let delete = Rect::from_min_max(pos2(key.right() + GAP, row.top()), row.max);
+        let delete = Rect::from_min_max(pos2(key.right() + GAP * u, row.top()), row.max);
         let pressed = pressed == Some(Press::Delete);
         self.delete(ui, (delete, pressed), (project, track), tokens, asks);
     }

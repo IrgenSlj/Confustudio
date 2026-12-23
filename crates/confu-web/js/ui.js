@@ -329,10 +329,11 @@ export class Module {
   }
 
   /** Puts `song`, JSON bytes in the current format, in the open one's place
-   * as one undo step; for reading only when a `newer` build saved it. */
-  import(song, newer) {
+   * as one undo step, or its track in the open song: `what` it is, song.js
+   * numbers. */
+  import(song, what) {
     this.input(song);
-    const refused = this.x.ui_import(this.ui, song.length, Number(newer));
+    const refused = this.x.ui_import(this.ui, song.length, what);
     if (refused) throw new Error(this.text(refused));
   }
 
@@ -462,8 +463,8 @@ export class Interface {
   }
 
   /** Opens a song file's `song`; see `Module.import`. */
-  import(song, newer) {
-    this.module.import(song, newer);
+  import(song, what) {
+    this.module.import(song, what);
     this.request();
   }
 

@@ -12,7 +12,7 @@ mod page {
 
     use std::sync::Mutex;
 
-    use confu_legacy::file;
+    use confu_legacy::file::{self, Kind};
 
     /// No song is near this long.
     const LONGEST: usize = 64 << 20;
@@ -39,25 +39,31 @@ mod page {
         buffers.input.as_mut_ptr()
     }
 
-    /// Opens the file put here. The output is a byte, 1 when a newer build
-    /// saved it, and the song's JSON; a negative length leaves the reason
-    /// there instead.
+    /// Opens the file put here. The output is a byte and the song's JSON: 0
+    /// for a song, 1 for a newer build's, 2 for a track, whose song holds it
+    /// alone. A negative length leaves the reason there instead.
     #[unsafe(no_mangle)]
     extern "C" fn file_open() -> i32 {
         answer(|input| {
             let opened = file::open(input).map_err(|why| why.to_string())?;
-            let mut out = vec![u8::from(opened.newer)];
+            let what = match opened.kind {
+                Kind::Song => u8::from(opened.newer),
+                Kind::Track => 2,
+            };
+            let mut out = vec![what];
             out.extend(opened.project.to_json().into_bytes());
             Ok(out)
         })
     }
 
-    /// Packs the song put here; as [`file_open`] otherwise.
+    /// Packs the song put here, as a track's when `track` is nonzero; a
+    /// negative length as [`file_open`]'s.
     #[unsafe(no_mangle)]
-    extern "C" fn file_pack() -> i32 {
+    extern "C" fn file_pack(track: u32) -> i32 {
+        let kind = if track == 0 { Kind::Song } else { Kind::Track };
         answer(|input| {
             let opened = file::open(input).map_err(|why| why.to_string())?;
-            file::pack(&opened.project).map_err(|why| why.to_string())
+            file::pack(kind, &opened.project).map_err(|why| why.to_string())
         })
     }
 

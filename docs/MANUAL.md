@@ -170,6 +170,9 @@ notes stop. A pen works as a precise finger.
   keep, move or send, and **IMPORT** opens one in this
   song's place, one undo away. Files of every earlier version open; one
   from a newer version plays, and **BACK TO MY SONG** returns to yours.
+- **So is a track.** **Export track**, in the instrument panel, saves one
+  with its sound and its pedals; **Import**, among the instruments you can
+  add, puts it in any song.
 - **One tab has the song.** Open GB-1 in a second tab and the song goes on
   there; the first one still plays, and **GO ON HERE** brings it back.
 - **Stop twice** silences everything: every tail, echo and held repeat.

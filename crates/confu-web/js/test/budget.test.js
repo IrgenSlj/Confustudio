@@ -44,11 +44,12 @@ const stress = read('stress.json').toString('utf8');
  * the setup's zoom and the digital slider 2,000, and the scenes' format
  * and commands 1,300, and the automation view, with its fourteen dials, and
  * the project's dark keys 20,900, and the song kept in the browser, which reads
- * every command back from its journal, 28,800. Nearly half of the interface is egui and its text
- * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
- * limit sits just above today's figure, so the next growth shows: raise it
- * knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_347_800;
+ * every command back from its journal, 28,800, and a track's own file
+ * 2,900. Nearly half of the interface is egui and its text shaping. PL-1's
+ * and MX-1's faces are fetched at idle, outside this. The limit sits just
+ * above today's figure, so the next growth shows: raise it knowingly, with
+ * what grew. */
+const FIRST_LOAD_BYTES = 2_350_500;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

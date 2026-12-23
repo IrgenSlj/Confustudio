@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, Write as _};
 use std::path::Path;
 
+use confu_legacy::file::Kind;
 use confu_song::Project;
 
 /// Reads the song at `path`: a `.confu` file, or its JSON in any format.
@@ -29,7 +30,7 @@ pub fn write(path: &Path, project: &Project) -> Result<(), String> {
     {
         return Err(says("a newer version saved the file there".to_owned()));
     }
-    let bytes = confu_legacy::file::pack(project).map_err(|e| says(e.to_string()))?;
+    let bytes = confu_legacy::file::pack(Kind::Song, project).map_err(|e| says(e.to_string()))?;
     replace(path, &bytes, &mut |_| Ok(())).map_err(|e| says(e.to_string()))
 }
 
@@ -111,7 +112,7 @@ mod tests {
             (Step::SyncFolder, &new),
         ] {
             write(&path, &old).unwrap();
-            let bytes = confu_legacy::file::pack(&new).unwrap();
+            let bytes = confu_legacy::file::pack(Kind::Song, &new).unwrap();
             let stopped = replace(&path, &bytes, &mut |step| {
                 if step == stop {
                     return Err(io::ErrorKind::StorageFull.into());

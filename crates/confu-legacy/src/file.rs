@@ -4,9 +4,13 @@
 //! - `manifest.json` says what is inside without the song being read;
 //! - `song.json` is the project as [`Project::to_json`] writes it.
 //!
+//! A track's file holds a song of that track alone ([`Project::alone`]), so
+//! every format it was ever saved in opens as the song would.
+//!
 //! The same project is the same bytes: nothing in a file tells when or
 //! where it was saved. A reader passes over entries and fields it does not
-//! know. [`open`] also reads a song saved as plain JSON, in any format.
+//! know. [`open`] also reads a song saved as plain JSON, in any format, and the first version's
+//! track files.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -20,8 +24,31 @@ use confu_song::{Project, ProjectError, VERSION};
 pub const MIMETYPE: &str = "application/vnd.confustudio";
 const MANIFEST: &str = "manifest.json";
 const SONG: &str = "song.json";
+/// How the first version marked a track's file.
+const TRACK_V1: &str = "confustudio-track";
 /// The first bytes of every zip.
 const ZIP: &[u8] = b"PK\x03\x04";
+
+/// What a file holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A song, or several that share their patterns and sound.
+    Song,
+    /// A track with its instrument, pedals and settings.
+    Track,
+}
+
+impl Kind {
+    const ALL: [Self; 2] = [Self::Song, Self::Track];
+
+    /// Its name in the manifest.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Song => "song",
+            Self::Track => "track",
+        }
+    }
+}
 
 /// Why a file could not be written or opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,8 +68,8 @@ pub enum FileError {
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotASong => write!(f, "This is not a CONFUstudio song."),
-            Self::Kind(kind) => write!(f, "This file holds a {kind}, not a song."),
+            Self::NotASong => write!(f, "This is not a CONFUstudio song or track."),
+            Self::Kind(kind) => write!(f, "This file holds a {kind}, not a song or a track."),
             Self::Empty => write!(f, "The file has no song in it."),
             Self::Zip(why) => write!(f, "The file cannot be read: {why}."),
             Self::Song(why) => write!(f, "{why}"),
@@ -52,18 +79,22 @@ impl fmt::Display for FileError {
 
 impl core::error::Error for FileError {}
 
-/// `project` as a `.confu` file.
-pub fn pack(project: &Project) -> Result<Vec<u8>, FileError> {
+/// `project` as a `.confu` file; for a track, the song of it alone.
+pub fn pack(kind: Kind, project: &Project) -> Result<Vec<u8>, FileError> {
     let song = project.to_value();
     let same = |name: &str| song.get(name).cloned().unwrap_or(Value::Null);
     let first = &project.songs()[0];
+    let title = match kind {
+        Kind::Song => &first.name,
+        Kind::Track => &project.tracks()[0].name,
+    };
     let manifest = Value::Object(
         [
-            ("kind", Value::from("song")),
+            ("kind", Value::from(kind.name())),
             ("formatVersion", same("version")),
             ("minReader", same("minReader")),
             ("app", Value::from(env!("CARGO_PKG_VERSION"))),
-            ("title", Value::from(first.name.as_str())),
+            ("title", Value::from(title.as_str())),
             ("tempo", Value::Number(first.tempo)),
         ]
         .map(|(name, value)| (name.to_string(), value))
@@ -80,41 +111,50 @@ pub fn pack(project: &Project) -> Result<Vec<u8>, FileError> {
     file.finish().map_err(FileError::Zip)
 }
 
-/// A song read from a file.
+/// What a file held.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
-    /// The song.
+    /// Whether it is a song or a track.
+    pub kind: Kind,
+    /// The song, or the song of the track alone.
     pub project: Project,
     /// A newer build saved it, for readers as old as this one too (C5). It is
     /// for reading only: a save would take it back a format.
     pub newer: bool,
 }
 
-/// The song in `bytes`: a `.confu` file, or its JSON in any format.
+/// The song or track in `bytes`: a `.confu` file, or its JSON in any format.
 pub fn open(bytes: &[u8]) -> Result<Opened, FileError> {
     if !bytes.starts_with(ZIP) {
-        return song(bytes);
+        let saved = json(bytes)?;
+        return match saved.get("format") {
+            Some(Value::String(format)) if format == TRACK_V1 => {
+                song(Kind::Track, &track_v1(&saved).ok_or(FileError::NotASong)?)
+            }
+            _ => song(Kind::Song, &saved),
+        };
     }
     let file = Archive::read(bytes).map_err(FileError::Zip)?;
     if file.get("mimetype") != Some(MIMETYPE.as_bytes()) {
         return Err(FileError::NotASong);
     }
     let manifest = json(file.get(MANIFEST).ok_or(FileError::NotASong)?)?;
-    match manifest.get("kind") {
-        Some(Value::String(kind)) if kind == "song" => {}
-        Some(Value::String(kind)) => return Err(FileError::Kind(kind.clone())),
-        _ => return Err(FileError::NotASong),
-    }
-    song(file.get(SONG).ok_or(FileError::Empty)?)
+    let Some(Value::String(name)) = manifest.get("kind") else {
+        return Err(FileError::NotASong);
+    };
+    let kind = (Kind::ALL.into_iter())
+        .find(|kind| kind.name() == name)
+        .ok_or_else(|| FileError::Kind(name.clone()))?;
+    song(kind, &json(file.get(SONG).ok_or(FileError::Empty)?)?)
 }
 
-fn song(bytes: &[u8]) -> Result<Opened, FileError> {
-    let saved = json(bytes)?;
+fn song(kind: Kind, saved: &Value) -> Result<Opened, FileError> {
     let Some(Value::Number(version)) = saved.get("version") else {
         return Err(FileError::NotASong);
     };
-    let project = crate::migrate(&saved).and_then(|song| Project::from_value(&song));
+    let project = crate::migrate(saved).and_then(|song| Project::from_value(&song));
     Ok(Opened {
+        kind,
         project: project.map_err(FileError::Song)?,
         newer: *version > f64::from(VERSION),
     })
@@ -123,4 +163,78 @@ fn song(bytes: &[u8]) -> Result<Opened, FileError> {
 fn json(bytes: &[u8]) -> Result<Value, FileError> {
     let text = core::str::from_utf8(bytes).map_err(|_| FileError::NotASong)?;
     confu_json::parse(text).map_err(|_| FileError::NotASong)
+}
+
+/// A track file of the first version as a song of its last format: the
+/// factory song with that track alone. None for one that makes no sense;
+/// settings the instrument does not have are dropped, the rest brought into
+/// their range, as that version did.
+fn track_v1(file: &Value) -> Option<Value> {
+    let Some(Value::String(module)) = file.get("module") else {
+        return None;
+    };
+    let design = confu_song::descriptor(module)?;
+    let machine = file.get("machine")?;
+    let drum = machine.get("kind") == Some(&Value::from("drum"));
+    if drum != (design.id == "confu.drums") {
+        return None;
+    }
+    let mut song = confu_json::parse(crate::migrate::FACTORY_V17).ok()?;
+    let Some(Value::Array(lanes)) = song.get("tracks") else {
+        return None;
+    };
+    let mut lane = (lanes.iter())
+        .find(|lane| lane.get("kind") == machine.get("kind"))?
+        .clone();
+    let Some(Value::Number(id)) = lane.get("instrument").cloned() else {
+        return None;
+    };
+    for key in ["note", "root", "rows", "gate"] {
+        if let Some(value) = machine.get(key) {
+            set(&mut lane, key, value.clone())?;
+        }
+    }
+    set(&mut lane, "name", file.get("name")?.clone())?;
+    let instrument = [
+        ("id", Value::Number(id)),
+        ("module", Value::from(design.id)),
+    ];
+    let voice = [
+        ("channel", Value::Number(0.0)),
+        ("instrument", object(instrument)),
+        ("effects", Value::Array(Vec::new())),
+    ];
+    let mut routing = song.get("routing")?.clone();
+    set(&mut routing, "voices", Value::Array([object(voice)].into()))?;
+    set(&mut song, "routing", routing)?;
+    set(&mut song, "tracks", Value::Array([lane].into()))?;
+    let sound = match file.get("params") {
+        Some(Value::Object(values)) => (values.iter())
+            .filter_map(|(id, value)| {
+                let param = design.params.iter().find(|p| p.id == id)?;
+                let Value::Number(value) = value else {
+                    return None;
+                };
+                let value = value.clamp(param.min.into(), param.max.into());
+                Some((id.clone(), Value::Number(value)))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let sound = [(id.to_string(), Value::Object(sound))];
+    set(&mut song, "params", Value::Object(sound.into()))?;
+    Some(song)
+}
+
+fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Object(fields.map(|(k, v)| (k.to_string(), v)).into())
+}
+
+/// Puts `value` in the field `key` that `of`, an object, has.
+fn set(of: &mut Value, key: &str, value: Value) -> Option<()> {
+    let Value::Object(fields) = of else {
+        return None;
+    };
+    fields.iter_mut().find(|(k, _)| k == key)?.1 = value;
+    Some(())
 }

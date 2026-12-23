@@ -2,6 +2,7 @@
 
 mod blend;
 mod chains;
+mod graft;
 mod hits;
 mod live;
 mod mixes;
