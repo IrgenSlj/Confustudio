@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use confu_session::{Select, Session};
-use confu_song::{BlockId, Chain, Command, TopologyEdit, Track, TrackKind};
+use confu_session::{Mutes, Select, Session};
+use confu_song::{BlockId, Chain, Project, Track, TrackKind};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -18,7 +18,7 @@ use egui::{
     Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 
-use super::{Key as Place, Rail, Strip, pinned};
+use super::{Key as Zone, Place, Rail, SPACE, Strip, pinned, places};
 use crate::app::Action;
 use crate::chains;
 use crate::keys;
@@ -58,7 +58,7 @@ const KIND_GAP: f32 = 4.0;
 /// A name takes two lines at most.
 const NAME_ROWS: usize = 2;
 /// A muted key's legend opacity: the key itself stays solid.
-const OFF: f32 = 0.45;
+pub(super) const OFF: f32 = 0.45;
 /// The add place's outline.
 const ADD_LINE: f32 = 1.5;
 /// A lifted key's ring in its light, and the focus ring and its gap.
@@ -86,6 +86,8 @@ struct Face<'a> {
     current: bool,
     off: bool,
     lifted: bool,
+    /// Picked for a group.
+    picked: bool,
 }
 
 /// Lays the rail in `band`, the device drawn at `scale` pixels a point,
@@ -99,17 +101,18 @@ pub fn lay(
     strip: &mut Strip,
     mixer: Option<Rect>,
 ) {
+    let project = session.project();
+    let current = match chains::current(session) {
+        Some(Chain::Group(group)) => Some(group),
+        _ => session.selection().track(),
+    };
+    let current = strip.stand(project, current);
     let rail = Rail {
-        pinned: pinned(session.project(), strip.open).len(),
+        pinned: pinned(project, strip.open, !strip.picked.is_empty()).len(),
         ..Rail::of(band)
     };
-    let tracks = session.project().tracks();
-    let selected = session.selection().track();
-    let current = (tracks.iter())
-        .position(|t| Some(t.seq) == selected)
-        .map(|i| (tracks[i].seq, i));
     // The keys, and after them the key that adds a track.
-    let keys = tracks.len() + 1;
+    let keys = strip.places.len() + 1;
     strip.fit(rail, keys, current);
     // A lifted key keeps the rail where its finger has it; at either end
     // the wheel goes on.
@@ -146,49 +149,149 @@ pub fn show(
         c.recess,
         &tokens.shadows.well,
     );
-    let tracks = session.project().tracks();
+    let project = session.project();
+    let tracks = project.tracks();
     // The track gives way to a mix in hand: one key is pressed at a time.
-    let voice = matches!(chains::current(session), Some(Chain::Voice(_)));
+    let chosen = chains::current(session);
+    let voice = matches!(chosen, Some(Chain::Voice(_)));
     let selected = session.selection().track().filter(|_| voice);
     let (scroll, view) = (strip.scroll, rail.tracks());
     let lifted = strip.lifted();
     let mutes = session.mutes();
     let painter = clip(ui, view);
-    let mut on_top = None;
-    for (index, track) in tracks.iter().enumerate() {
+    let up = |at: usize| lifted.as_ref().is_some_and(|l| l.from.contains(&at));
+    let stands = |at: usize| {
+        let by = match &lifted {
+            Some(l) if up(at) => l.dx,
+            Some(l) => rail.aside(at, &l.from, l.to),
+            None => 0.0,
+        };
+        rail.key(at, scroll).translate(vec2(by, 0.0))
+    };
+    let frames = |over: bool| {
+        for (_, span) in strip.groups.iter().filter(|(_, s)| up(s.start) == over) {
+            // A track lifted out of it leaves it; one held over it stands in.
+            let held = (span.clone().filter(|&at| over || !up(at))).map(stands);
+            if let Some(held) = held.reduce(Rect::union) {
+                frame(ui, (rail.well, view), held, KEY, tokens);
+            }
+        }
+    };
+    frames(false);
+    // What is lifted draws last, over the others.
+    let order = (0..strip.places.len()).filter(|&at| !up(at));
+    let raised = (0..strip.places.len()).filter(|&at| up(at));
+    let mut framed = lifted.is_none();
+    for at in order.chain(raised) {
+        if up(at) && !framed {
+            frames(true);
+            framed = true;
+        }
+        let rect = stands(at);
+        let shows = rect.intersects(view);
+        let index = match strip.places[at] {
+            Place::Group(group, _) => {
+                let on = chosen == Some(Chain::Group(group));
+                let place = (rect, &painter, shows);
+                group_key(
+                    ui,
+                    place,
+                    (project, strip, group),
+                    (on, mutes),
+                    tokens,
+                    asks,
+                );
+                if shows && !up(at) {
+                    let zone = (
+                        id(group).value(),
+                        rect.intersect(view),
+                        Zone::Group(group, at),
+                    );
+                    asks.strip.push(zone);
+                }
+                continue;
+            }
+            Place::Track(_, index) => index,
+        };
+        let track = &tracks[index];
         let face = Face {
             track,
             index,
             current: Some(track.seq) == selected,
             off: mutes.silenced(track.seq),
-            lifted: lifted.is_some_and(|l| l.track == track.seq),
+            lifted: up(at),
+            picked: strip.picked.contains(&track.seq),
         };
-        let key = rail.key(index, scroll);
-        let rect = match lifted {
-            Some(l) if face.lifted => key.translate(vec2(l.dx, 0.0)),
-            Some(l) => key.translate(vec2(rail.aside(index, l.from, l.to), 0.0)),
-            None => key,
-        };
-        let focused = control(ui, rect, &face, (tracks, strip.play), asks);
-        if face.lifted {
-            on_top = Some((rect, face, focused));
-            continue;
-        }
-        if rect.intersects(view) {
+        let focused = control(ui, rect, &face, (&strip.places, strip.play), asks);
+        if shows {
             draw(&painter, rect, &face, focused, (tokens, icons));
-            let owner = id(track.seq).value();
+        }
+        if shows && !up(at) {
+            let zone = Zone::Track(track.seq, at);
             asks.strip
-                .push((owner, rect.intersect(view), Place::Track(track.seq, index)));
+                .push((id(track.seq).value(), rect.intersect(view), zone));
         }
     }
-    let add = rail.key(tracks.len(), scroll);
+    let add = rail.key(strip.places.len(), scroll);
     if lifted.is_none() && add.intersects(view) {
         adder(ui, (add, view), &painter, (tokens, icons), asks);
     }
-    if let Some((rect, face, focused)) = on_top {
-        draw(&painter, rect, &face, focused, (tokens, icons));
-    }
     pinned::show(ui, (session, tokens), (strip, rail), asks);
+}
+
+/// Paints the black frame that holds a group's keys or strips, `held`, cut
+/// where the rail's `view` ends in the well `well`.
+pub(crate) fn frame(
+    ui: &Ui,
+    (well, view): (Rect, Rect),
+    held: Rect,
+    inner: CornerRadius,
+    tokens: &Tokens,
+) {
+    if !held.intersects(view) {
+        return;
+    }
+    let well = well.with_max_x(view.right() + SPACE);
+    let ends = CornerRadius {
+        ne: inner.ne + SPACE as u8,
+        se: inner.se + SPACE as u8,
+        ..inner
+    };
+    pinned::bezel(ui, well, (held, inner), ends, tokens);
+}
+
+/// The key of `group`, before its tracks: how many it holds, its name, and
+/// open while its tracks show.
+fn group_key(
+    ui: &Ui,
+    (rect, painter, shows): (Rect, &Painter, bool),
+    (project, strip, group): (&Project, &Strip, BlockId),
+    (on, mutes): (bool, &Mutes),
+    tokens: &Tokens,
+    asks: &mut Asks,
+) {
+    let Some(named) = project.topology().group(group) else {
+        return;
+    };
+    let open = !strip.folded.contains(&group);
+    let count = places::members(project, group).count();
+    let off = places::members(project, group).all(|t| mutes.silenced(t.seq));
+    let name = Text::GroupOf.with(&named.name);
+    let key = (Zone::Group(group, 0), &*name, Some(Text::GroupOf));
+    let focused = pinned::control(ui, (rect, id(group)), key, (on, Some(open)), asks);
+    if focused {
+        walk(ui, id(group), (&strip.places, strip.play), asks);
+    }
+    if shows {
+        let top = if open {
+            Text::GroupShort.name().to_owned()
+        } else {
+            Text::GroupHides.with(count)
+        };
+        let words = (&*top, &*named.name.to_uppercase());
+        let ink = if off { OFF } else { 1.0 };
+        pinned::black(painter, (rect, KEY), words, (on, focused, ink), tokens);
+    }
 }
 
 /// The key after the tracks: a press opens the machine picker.
@@ -222,9 +325,9 @@ fn adder(
     }
 }
 
-/// The key of the track whose sequencer is `seq`.
-pub(crate) fn id(seq: BlockId) -> Id {
-    Id::unique(("track key", seq))
+/// The key of the track or the group `key`.
+pub(crate) fn id(key: BlockId) -> Id {
+    Id::unique(("track key", key))
 }
 
 /// The key as a control for keys and assistive tools, read as a button
@@ -234,7 +337,7 @@ fn control(
     ui: &Ui,
     rect: Rect,
     face: &Face<'_>,
-    (tracks, play): (&[Track], bool),
+    (places, play): (&[Place], bool),
     asks: &mut Asks,
 ) -> bool {
     let seq = face.track.seq;
@@ -251,26 +354,20 @@ fn control(
         info
     });
     ui.ctx().accesskit_node_builder(r.id, |node| {
-        if face.off {
+        if face.picked {
+            node.set_description(Text::Picked.name());
+        } else if face.off {
             node.set_description(Text::Muted.name());
         }
         node.add_action(accesskit::Action::Click);
     });
     let clicks = ui.input(|i| i.num_accesskit_action_requests(r.id, accesskit::Action::Click));
     let focused = r.has_focus();
-    let (step, presses) = if focused {
-        let filter = EventFilter {
-            horizontal_arrows: true,
-            ..EventFilter::default()
-        };
-        ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
-        ui.input_mut(|i| {
-            let mut n = |key| i64::try_from(keys::take(i, Modifiers::NONE, key)).unwrap_or(0);
-            let step = n(Key::ArrowRight) - n(Key::ArrowLeft);
-            (step, keys::presses(i))
-        })
+    let presses = if focused {
+        walk(ui, r.id, (places, play), asks);
+        ui.input_mut(keys::presses)
     } else {
-        (0, 0)
+        0
     };
     if clicks + presses > 0 {
         asks.actions.push(if play {
@@ -279,22 +376,33 @@ fn control(
             Action::Select(Select::Track(seq))
         });
     }
-    let beside = usize::try_from(face.index as i64 + step).ok();
-    if let Some(next) = beside.and_then(|i| tracks.get(i)).filter(|_| step != 0) {
-        if !play {
-            asks.actions.push(Action::Select(Select::Track(next.seq)));
-        }
-        ui.memory_mut(|m| m.request_focus(id(next.seq)));
-    }
     focused
 }
 
-/// Moves the track whose sequencer is `track` to `to`, one undo step.
-pub fn move_to(track: BlockId, to: usize) -> Action {
-    Action::Edit(Command::Topology(TopologyEdit::MoveTrack {
-        track,
-        index: to,
-    }))
+/// The arrows on the focused key `from` step the focus along the rail; in
+/// Select they take in hand what they reach.
+fn walk(ui: &Ui, from: Id, (places, play): (&[Place], bool), asks: &mut Asks) {
+    let filter = EventFilter {
+        horizontal_arrows: true,
+        ..EventFilter::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(from, filter));
+    let step = ui.input_mut(|i| {
+        let mut n = |key| keys::take(i, Modifiers::NONE, key) as isize;
+        n(Key::ArrowRight) - n(Key::ArrowLeft)
+    });
+    let at = places.iter().position(|p| id(p.id()) == from);
+    let next = (at.filter(|_| step != 0)).and_then(|at| places.get(at.checked_add_signed(step)?));
+    let Some(&next) = next else {
+        return;
+    };
+    if !play {
+        asks.actions.push(Action::Select(match next {
+            Place::Track(seq, _) => Select::Track(seq),
+            Place::Group(strip, _) => Select::Block(strip),
+        }));
+    }
+    ui.memory_mut(|m| m.request_focus(id(next.id())));
 }
 
 /// Paints a key: its well-lit face, the level light, the number and kind,
@@ -323,7 +431,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
         shadow.insert(0, LIFT);
     }
     paint::rounded_box(painter, rect, KEY, fill, &shadow);
-    if face.lifted {
+    if face.lifted || face.picked {
         let ring = Stroke::new(RING, colour(own));
         painter.rect_stroke(rect, KEY, ring, StrokeKind::Outside);
     }
@@ -480,6 +588,7 @@ mod tests {
                     current: false,
                     off,
                     lifted: false,
+                    picked: false,
                 };
                 let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(80.0, 72.0));
                 draw(ui.painter(), rect, &face, false, (&tokens, &icons));

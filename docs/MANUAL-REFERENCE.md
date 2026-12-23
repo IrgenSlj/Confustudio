@@ -290,15 +290,25 @@ loud parts out of the red.
 ### Groups
 
 A group gathers tracks onto one fader with its own pedals: all the drums on
-one strip, for instance. Its key opens its page, where you can rename it,
-fold it or delete it. Deleting a group keeps its tracks.
+one strip, for instance. Hold a track's key and tap others to pick them,
+then tap **Group**. The group gets a black key of its own, in a frame with
+its tracks. Tap it to take the group in hand, and again to fold its tracks
+away or show them. The effects rack then has its name, **Fold** and
+**Ungroup**, which keeps the tracks.
 
 <!-- more -->
 
 There are four group buses. A track's sends still go straight to the
 returns, unaffected by the group's pedals, and follow the group's fader
-and mute. Hold a group's key to move the whole group. A group with no
-pedals and its fader at zero sounds exactly like the tracks on their own.
+and mute. A group with no pedals and its fader at zero sounds exactly like
+the tracks on their own.
+
+Hold a group's key and drag it to move the whole group. Drag a track in
+between a group's keys and it joins; drag it clear and it leaves. Drums of
+one kit go in and out together. With a mouse, Ctrl and a click picks tracks.
+**+ Group** in the effects rack puts the track in hand in a new group.
+Delete on the mixer's master strip removes the group in hand with its
+tracks. It asks first.
 
 ### Returns
 
@@ -598,6 +608,7 @@ them.
 | F2 | Rename the track |
 | Delete | Delete the selection |
 | Alt and arrows | Move the selected track or group |
+| Ctrl G | Group the picked tracks, or the one in hand |
 | Ctrl Shift E | Export the song file |
 
 ### Words

@@ -411,7 +411,7 @@ impl State {
             .font(FontId::proportional(tokens.styles.ui_13.size))
             .text_color(colour(c.ink))
             .align(Align2::LEFT_CENTER);
-        let r = ui.put(field.shrink2(vec2(0.0, tokens.sizes.space_2)), edit);
+        let r = crate::actions::field(ui, field, edit, tokens);
         ui.ctx()
             .accesskit_node_builder(r.id, |node| node.set_label(label));
         let entered = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));

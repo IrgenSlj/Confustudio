@@ -1,11 +1,10 @@
 //! The pages the SHIFT key turns: every channel's fader gives its place to
 //! its tone knobs, then to a knob for each return's send, then comes back.
 
-use confu_song::Slot;
 use confu_widgets::strings::Text;
 use egui::{Rect, Ui};
 
-use super::{Desk, Knob, SOLO, Strip, draw, param};
+use super::{Desk, Knob, Lane, SOLO, Strip, draw};
 use crate::chains;
 use crate::strip::SPACE;
 use crate::view::Asks;
@@ -45,13 +44,13 @@ impl Page {
 }
 
 impl Desk<'_> {
-    /// The knobs of the page on the `channel` called `name`, from the top:
+    /// The knobs of the page on `lane`, from the top:
     /// more than a column of sends stand in two.
     pub(super) fn knobs(
         &self,
         ui: &Ui,
         (strip, rect): (&Strip<'_>, Rect),
-        (channel, name): (usize, &str),
+        lane: &Lane<'_>,
         asks: &mut Asks,
     ) {
         let project = self.cx.session.project();
@@ -87,8 +86,7 @@ impl Desk<'_> {
         let top = SOLO - 2.0 * SPACE;
         let high = (rect.height() - SPACE - top) / ROWS as f32;
         for (n, (what, word)) in knobs.iter().enumerate() {
-            let Some(param) = param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1))
-            else {
+            let Some(param) = lane.param(project, what) else {
                 continue;
             };
             let side = sides[n / ROWS % 2];
@@ -97,7 +95,7 @@ impl Desk<'_> {
             let knob = Knob {
                 param,
                 tip: None,
-                name: &format!("{name} {word}"),
+                name: &format!("{} {word}", lane.name),
                 caption: word,
                 close: true,
             };

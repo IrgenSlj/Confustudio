@@ -1,6 +1,13 @@
 //! Sound and the transport: playing, auditioning, muting, tempo and the playhead.
 
 use super::*;
+use crate::banks::BankId;
+
+/// The tempo of the song that is cued.
+pub(crate) fn tempo(session: &Session) -> f64 {
+    let song = session.project().song(session.cue().song);
+    song.map_or(DEFAULT_TEMPO, |s| s.tempo)
+}
 
 impl App {
     /// What the `key`th key plays on the focused track: its note, or its
@@ -223,8 +230,7 @@ impl App {
 
     /// The song's tempo, as the engine plays it.
     pub(super) fn tempo(&self) -> f64 {
-        let project = self.session.project();
-        (project.song(self.session.cue().song)).map_or(DEFAULT_TEMPO, |s| s.tempo)
+        tempo(&self.session)
     }
 
     /// Copies into the device's clipboard, not the system's: the key on
@@ -283,14 +289,17 @@ impl App {
         self.ctx.request_repaint();
     }
 
-    /// Brings the device home at `now_ms`: fitted, the focus let go and a
-    /// greeting said, dealt from the stopped or the playing deck. The song
+    /// Brings the device home at `now_ms`: fitted, the groups open, the
+    /// strip at its first key, the sliders on the first bank, a synth's
+    /// cutoff, the focus let go and a greeting said, dealt from the stopped or the playing deck. The song
     /// and the sound stay as they are.
     pub(super) fn home(&mut self, now_ms: f64) -> bool {
         self.view(self.stage.refit());
         self.views.area = Area::default();
         self.views.mixer.unask();
         self.views.panels = Panels::default();
+        self.views.wheel.bank = BankId::default();
+        self.strip.home();
         let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
         self.speaker.say(text.name(), now_ms);
         self.ctx.memory_mut(|m| {

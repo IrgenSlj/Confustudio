@@ -2,6 +2,7 @@
 //! every screen, and the returns it opens before it.
 
 use super::*;
+use confu_song::TopologyEdit;
 
 const TABLET: Vec2 = vec2(1180.0, 820.0);
 
@@ -38,7 +39,8 @@ fn the_masters_key_stays_at_the_right_end() {
     let master = Text::MasterKey.name();
     let (at, kick) = (place(&d, master), place(&d, "Kick"));
     let pitch = place(&d, "Snare").left() - kick.left();
-    assert!((at.left() - kick.left() - 8.0 * pitch).abs() < 0.5, "{at}");
+    // Before the kick stands its group's key.
+    assert!((at.left() - kick.left() - 7.0 * pitch).abs() < 0.5, "{at}");
     for view in ["KeyW", "KeyE", "KeyQ"] {
         d.key(view, Modifiers::NONE);
         d.frame(Vec::new());
@@ -125,7 +127,12 @@ fn the_masters_key_opens_and_folds_the_returns() {
 /// before the first return. Folded, there is none.
 #[test]
 fn the_open_returns_and_the_master_stand_in_one_bezel() {
-    let mut d = heavy();
+    // Without the song's group, whose frame is as black.
+    let mut song = heavy().app.session().project().clone();
+    let group = song.topology().groups[0].strip.id;
+    let ungroup = Command::Topology(TopologyEdit::Ungroup(group));
+    ungroup.apply(&mut song).expect("no group");
+    let mut d = Driver::with(song, TABLET);
     d.key("KeyE", Modifiers::NONE);
     let master = Text::MasterKey.name();
     press(&mut d, master);

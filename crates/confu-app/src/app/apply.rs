@@ -76,20 +76,7 @@ impl App {
                 };
                 Action::Select(Select::Track(tracks.get(to)?.seq))
             }
-            K::MoveTrackLeft | K::MoveTrackRight => {
-                let tracks = self.session.project().tracks();
-                let focused = self.ctx.memory(|m| m.focused());
-                let track = (tracks.iter().map(|t| t.seq))
-                    .find(|&seq| focused == Some(strip::id(seq)))
-                    .or(self.session.selection().track())?;
-                let at = tracks.iter().position(|t| t.seq == track)?;
-                let to = match command {
-                    K::MoveTrackRight => at + 1,
-                    _ => at.checked_sub(1)?,
-                };
-                tracks.get(to)?;
-                strip::move_to(track, to)
-            }
+            K::MoveTrackLeft | K::MoveTrackRight => self.step_key(command == K::MoveTrackRight)?,
             K::Hints => match self.sheet {
                 Some(Sheet::Settings(Page::Keyboard { .. })) => Action::Sheet(None),
                 _ => Action::Sheet(Some(Sheet::Settings(Page::KEYBOARD))),
@@ -141,6 +128,7 @@ impl App {
                 _ => return None,
             },
             K::Master => Action::MixKey(strip::Key::Master),
+            K::Group => Action::MixKey(strip::Key::Gather),
             // Not built yet.
             K::Save | K::Export => return None,
         })
@@ -317,6 +305,8 @@ impl App {
             Action::Return(send) => self.open_return(send, now_ms),
             Action::Master => self.take_master(now_ms),
             Action::MixKey(key) => self.mix_key(key, now_ms),
+            Action::Fold(strip) => self.fold(strip, now_ms),
+            Action::Unpick => self.strip.unpick(),
             Action::Delete(step) => self.delete(step, now_ms),
             Action::Shift => {
                 self.views.mixer.turn();
@@ -576,10 +566,15 @@ impl App {
         true
     }
 
-    /// The strip's key of the master or a return: the first tap takes that
-    /// mix in hand, and another on the master's shows the returns before
-    /// it or hides them.
+    /// The strip's key of the master, a return or a group: the first tap
+    /// takes that mix in hand, and another on the master's shows the
+    /// returns before it or hides them, on a group's its tracks.
     pub(super) fn mix_key(&mut self, key: strip::Key, now_ms: f64) -> bool {
+        match key {
+            strip::Key::Gather => return self.gather(now_ms),
+            strip::Key::Group(strip, _) => return self.group_key(strip, now_ms),
+            _ => {}
+        }
         let topology = self.session.project().topology();
         if let strip::Key::Return(send) = key {
             let pedal = (topology.return_on(send)).and_then(|back| back.effects.first());

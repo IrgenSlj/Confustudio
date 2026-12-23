@@ -61,7 +61,7 @@ impl App {
             self.rest();
             // And wakes the screen, unless it taps the Band.
             self.saver.stir(now_ms);
-            if !self.saver.covers(at / self.scale) && self.saver.wake(None, now_ms) {
+            if !self.saver.covers(at / self.scale) && self.saver.stirred(now_ms) {
                 self.ctx.request_repaint();
             }
             // The console it lands on is the one in hand, where it stands.

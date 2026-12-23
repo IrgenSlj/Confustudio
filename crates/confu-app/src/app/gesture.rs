@@ -28,10 +28,12 @@ impl App {
                             strip::Key::Track(track, _) if self.strip.playing() => {
                                 changed |= self.play_track(track, 0, Some(hold.0), now_ms);
                             }
-                            strip::Key::Track(track, from) => {
-                                self.strip.down(hold.0, track, from, at, now_ms);
+                            strip::Key::Track(key, from) | strip::Key::Group(key, from)
+                                if !self.strip.playing() =>
+                            {
+                                self.strip.down(hold.0, key, from, at, now_ms);
                             }
-                            key => self.strip.pin(hold.0, key, at),
+                            key => self.strip.pin(hold.0, key, at, now_ms),
                         }
                         continue;
                     }
@@ -216,26 +218,6 @@ impl App {
         changed |= self.follow();
         self.perform();
         changed
-    }
-
-    /// Does what a finger on the track strip asks: select, mute at the
-    /// next bar or at once, or move a track in one undo step. Returns
-    /// whether anything changed.
-    fn strip_ask(&mut self, ask: Option<strip::Ask>, now_ms: f64) -> bool {
-        match ask {
-            None => false,
-            Some(strip::Ask::Select(track)) => self.session.select(Select::Track(track)),
-            Some(strip::Ask::Mix(key)) => self.mix_key(key, now_ms),
-            Some(strip::Ask::Mute { track, now }) => self.mute(&[track], false, now, now_ms),
-            Some(strip::Ask::Move { track, to }) => {
-                let Action::Edit(command) = strip::move_to(track, to) else {
-                    return false;
-                };
-                (self.session)
-                    .apply(Actor::User, None, command, now_ms)
-                    .unwrap_or(false)
-            }
-        }
     }
 
     /// Brings the page's `events` to points at the scale of the frame they

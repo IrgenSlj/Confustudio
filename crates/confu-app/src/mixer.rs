@@ -4,7 +4,8 @@
 //!
 //! A strip is a mixer channel. Tracks that play one instrument share its
 //! channel, so they share one strip as wide as their keys: the kit. One
-//! that stands apart from the others shows where its strip is.
+//! that stands apart from the others shows where its strip is. A group has a
+//! strip of its own before its tracks', and a frame round them all.
 //!
 //! A finger that goes sideways anywhere on the strips slides the rail,
 //! and moves nothing else; a fader or a knob goes up and down. The mute
@@ -12,6 +13,7 @@
 
 pub mod draw;
 mod fixed;
+mod group;
 pub mod meters;
 mod pages;
 
@@ -29,7 +31,7 @@ use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
-use crate::strip::{Rail, SPACE, VISIBLE, bezel, pinned};
+use crate::strip::{Pin, Place, Rail, SPACE, VISIBLE, bezel, frame, pinned, places};
 use crate::view::{self, Asks};
 use crate::{chains, clear, keys, pedal};
 use draw::{Dial, Under};
@@ -52,6 +54,10 @@ pub struct State {
     pub scroll: f32,
     /// Whether the returns' strips show before the master's.
     pub open: bool,
+    /// Whether tracks are picked for a group, whose key takes a place.
+    pub picked: bool,
+    /// The groups whose tracks' strips are folded away.
+    pub folded: Vec<BlockId>,
     /// What the strips' lights show.
     pub meters: Meters,
     /// The fader to take the focus, asked for once the strips are drawn:
@@ -118,35 +124,79 @@ struct Strip<'a> {
     places: Range<usize>,
 }
 
+impl Strip<'_> {
+    /// Whether it is a mix's black one: the master's or a group's.
+    fn dark(&self) -> bool {
+        matches!(self.kind, Kind::Master | Kind::Group(_))
+    }
+}
+
 enum Kind<'a> {
     /// A mixer channel, its number and the tracks that play through it.
     Channel(usize, usize, Vec<&'a Track>),
     /// A track apart from the others on its channel, its number, and the
     /// number of the strip they share.
     Apart(&'a Track, usize, usize),
+    /// A group, by its strip.
+    Group(BlockId),
+    /// The place under which a key groups the picked tracks.
+    Bare,
     /// A return, by its send.
     Return(usize),
     Master,
 }
 
-/// The strips above the tracks' keys, in the tracks' order.
-fn channels(project: &Project) -> Vec<Strip<'_>> {
+/// A strip's own params, its name, and what tells its keys from others'.
+struct Lane<'a> {
+    block: BlockId,
+    prefix: String,
+    name: &'a str,
+    key: BlockId,
+}
+
+impl<'a> Lane<'a> {
+    /// The mixer channel of the tracks called `name`, `key` one of them.
+    fn channel(channel: usize, name: &'a str, key: BlockId) -> Self {
+        Self {
+            block: Slot::MIXER,
+            prefix: format!("ch{}_", channel + 1),
+            name,
+            key,
+        }
+    }
+
+    fn param(&self, project: &Project, what: &str) -> Option<Param> {
+        Param::of(project, self.block, &format!("{}{what}", self.prefix))
+    }
+}
+
+/// The strips above the keys in `places`.
+fn channels<'a>(project: &'a Project, places: &[Place]) -> Vec<Strip<'a>> {
     let tracks = project.tracks();
     let mut strips = Vec::new();
     let mut at = 0;
-    while let Some(track) = tracks.get(at) {
+    while let Some(&place) = places.get(at) {
+        let Place::Track(_, index) = place else {
+            strips.push(Strip {
+                kind: Kind::Group(place.id()),
+                places: at..at + 1,
+            });
+            at += 1;
+            continue;
+        };
+        let track = &tracks[index];
         let shares = |t: &&Track| t.target == track.target;
         let first = tracks.iter().take_while(|t| !shares(t)).count();
         let Some(voice) = project.topology().voice(track.target) else {
             at += 1;
             continue;
         };
-        let (kind, end) = if first == at {
-            let run = tracks[at..].iter().take_while(shares).count();
+        let (kind, end) = if first == index {
+            let run = tracks[index..].iter().take_while(shares).count();
             let all = tracks.iter().filter(shares).collect();
-            (Kind::Channel(voice.channel, at + 1, all), at + run)
+            (Kind::Channel(voice.channel, index + 1, all), at + run)
         } else {
-            (Kind::Apart(track, at + 1, first + 1), at + 1)
+            (Kind::Apart(track, index + 1, first + 1), at + 1)
         };
         strips.push(Strip {
             kind,
@@ -158,14 +208,15 @@ fn channels(project: &Project) -> Vec<Strip<'_>> {
 }
 
 /// The strips fixed over the rail's last places, above their keys.
-fn fixed(project: &Project, open: bool) -> Vec<Strip<'_>> {
-    let chains = pinned(project, open);
-    let first = VISIBLE - chains.len();
-    (chains.into_iter().zip(first..))
-        .map(|(chain, at)| Strip {
-            kind: match chain {
-                Chain::Return(send) => Kind::Return(send),
-                _ => Kind::Master,
+fn fixed(project: &Project, open: bool, picked: bool) -> Vec<Strip<'_>> {
+    let pins = pinned(project, open, picked);
+    let first = VISIBLE - pins.len();
+    (pins.into_iter().zip(first..))
+        .map(|(pin, at)| Strip {
+            kind: match pin {
+                Pin::Gather => Kind::Bare,
+                Pin::Return(send) => Kind::Return(send),
+                Pin::Master => Kind::Master,
             },
             places: at..at + 1,
         })
@@ -176,7 +227,7 @@ impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let project = cx.session.project();
         let rail = Rail {
-            pinned: pinned(project, self.open).len(),
+            pinned: pinned(project, self.open, self.picked).len(),
             ..Rail::of(rect)
         };
         let parts = Parts::kept(
@@ -206,11 +257,17 @@ impl Mode for State {
         );
         let mut under = ui.new_child(UiBuilder::new().max_rect(room));
         under.set_clip_rect(room.intersect(ui.clip_rect()));
-        for strip in channels(project) {
+        let places = places::places(project, &self.folded);
+        for (_, span) in places::spans(project, &places) {
+            let key = |at| rail.key(at, self.scroll);
+            let held = key(span.start).union(key(span.end - 1));
+            frame(&under, (rect, rail.tracks()), held, draw::KEY, cx.tokens);
+        }
+        for strip in channels(project, &places) {
             desk.strip(&under, &strip, asks);
         }
         desk.scroll = None;
-        let fixed = fixed(project, self.open);
+        let fixed = fixed(project, self.open, self.picked);
         if let [first, .., last] = &fixed[..] {
             let [first, last] = [first, last].map(|s| rail.key(s.places.start, 0.0));
             let held = (first.union(last), draw::KEY);
@@ -339,9 +396,8 @@ impl Desk<'_> {
                     draw::screen(ui.painter(), &sheet, (&number, under), self.cx.tokens);
                 }
                 self.select(ui, (strip, rect), (name, tracks), asks);
-                let param =
-                    |what| param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1));
-                if let Some(param) = param("pan") {
+                let lane = Lane::channel(*channel, name, tracks[0].seq);
+                if let Some(param) = lane.param(project, "pan") {
                     let pan = Knob {
                         param,
                         tip: Some(Text::Pan),
@@ -352,10 +408,10 @@ impl Desk<'_> {
                     let place = (sheet.knob(false), (NAME, PAN));
                     self.knob(ui, (strip, rect), place, pan, asks);
                 }
-                self.silence(ui, (strip, rect), (*channel, name, tracks), asks);
+                self.silence(ui, (strip, rect), (&lane, tracks), asks);
                 if self.page != Page::Fader {
-                    self.knobs(ui, (strip, rect), (*channel, name), asks);
-                } else if let Some(gain) = param("gain") {
+                    self.knobs(ui, (strip, rect), &lane, asks);
+                } else if let Some(gain) = lane.param(project, "gain") {
                     let from = Source::Channel(Slot::MIXER, *channel as u8);
                     let lights = (from, light.unwrap_or(self.cx.tokens.colours.led));
                     self.fader(ui, (strip, rect), (gain, name), lights, asks);
@@ -373,6 +429,8 @@ impl Desk<'_> {
                 }
                 self.select(ui, (strip, rect), (&track.name, &[track]), asks);
             }
+            Kind::Group(group) => self.group(ui, (strip, rect), *group, asks),
+            Kind::Bare => {}
             Kind::Return(send) => self.back(ui, (strip, rect), *send, asks),
             Kind::Master => self.main(ui, (strip, rect), asks),
         }
@@ -425,7 +483,7 @@ impl Desk<'_> {
         &mut self,
         ui: &Ui,
         at: (&Strip<'_>, Rect),
-        (channel, name, tracks): (usize, &str, &[&Track]),
+        (lane, tracks): (&Lane<'_>, &[&Track]),
         asks: &mut Asks,
     ) {
         let project = self.cx.session.project();
@@ -433,8 +491,8 @@ impl Desk<'_> {
         let all: Vec<BlockId> = tracks.iter().map(|t| t.seq).collect();
         let sheet = draw::Sheet::of(at.1);
         for solo in [false, true] {
-            let id = format!("ch{}_{}", channel + 1, if solo { "solo" } else { "mute" });
-            let saved = param(project, Slot::MIXER, &id).filter(|p| p.value(project) >= 0.5);
+            let saved = (lane.param(project, if solo { "solo" } else { "mute" }))
+                .filter(|p| p.value(project) >= 0.5);
             let live = if solo {
                 all.iter().any(|&t| mutes.soloed(t))
             } else {
@@ -456,8 +514,8 @@ impl Desk<'_> {
                 ((PAN, MUTE), Text::MuteOf, Text::Mute)
             };
             let key = Key {
-                id: Id::unique(("mixer key", solo, all[0])),
-                name: of.with(name),
+                id: Id::unique(("mixer key", solo, lane.key)),
+                name: of.with(lane.name),
                 tip: Some(tip),
                 on: Some(on),
             };
@@ -540,12 +598,13 @@ impl Desk<'_> {
         let locked = param.in_scene(project);
         let value = draw::minus(param.reads(param.value(project)));
         let (painter, tokens) = (ui.painter(), self.cx.tokens);
+        let look = (tokens, at.0.dark());
         if !knob.close {
-            draw::under(painter, dial, (knob.caption, &value, locked), tokens);
+            draw::under(painter, dial, (knob.caption, &value, locked), look);
         } else if asks.reads(&r) {
-            draw::close(painter, dial, (&value, true, locked), tokens);
+            draw::close(painter, dial, (&value, true, locked), look);
         } else {
-            draw::close(painter, dial, (knob.caption, false, locked), tokens);
+            draw::close(painter, dial, (knob.caption, false, locked), look);
         }
         if r.has_focus() {
             let knob = dial.rect();
@@ -573,27 +632,27 @@ impl Desk<'_> {
         if !ui.clip_rect().intersects(at.1) {
             return;
         }
-        let master = matches!(at.0.kind, Kind::Master);
+        let dark = at.0.dark();
         let (tokens, painter) = (self.cx.tokens, ui.painter());
         let unity = draw::unity(param.descriptor);
-        draw::slot(painter, &sheet, (unity, master), tokens);
+        draw::slot(painter, &sheet, (unity, dark), tokens);
         let lights = self.meters.of(from, self.cx.engine.is_some());
-        draw::lights(painter, &sheet, (lights, light, master), tokens);
+        draw::lights(painter, &sheet, (lights, light, dark), tokens);
         let travel = param.travel(project) as f32;
         let held = r.is_pointer_button_down_on();
-        let cap = draw::cap(ui, &sheet, (travel, master, held), self.parts);
+        let cap = draw::cap(ui, &sheet, (travel, dark, held), self.parts);
         draw::level(
             painter,
             &sheet,
             (
                 &draw::minus(param.reads(param.value(project))),
-                master,
+                dark,
                 param.in_scene(project),
             ),
             tokens,
         );
         if r.has_focus() {
-            draw::ring(painter, cap, draw::cap_corners(master), tokens);
+            draw::ring(painter, cap, draw::cap_corners(dark), tokens);
         }
     }
 

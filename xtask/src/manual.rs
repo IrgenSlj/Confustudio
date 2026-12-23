@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 const MORE: &str = "<!-- more -->";
 const MANUAL: &str = "docs/MANUAL.md";
 const REFERENCE: &str = "docs/MANUAL-REFERENCE.md";
-const STRINGS: &str = "crates/confu-widgets/src/strings.rs";
+const STRINGS: &str = "crates/confu-widgets/src/strings/words.rs";
 
 pub fn check() -> Result {
     let read = |path: &str| {
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn pattern_d7_the_strings_link_to_short_sections() {
         let manual = load().unwrap();
-        let table = include_str!("../../crates/confu-widgets/src/strings.rs");
+        let table = include_str!("../../crates/confu-widgets/src/strings/words.rs");
         assert_eq!(table_problems(&manual, table), Vec::<String>::new());
         let manual = "# T\n## A\nshort\n## B\n<!-- more -->\nfull\n";
         let table = |row: &str| format!("x\nstrings! {{\n{row}\n}}\n[c](#none)\n");

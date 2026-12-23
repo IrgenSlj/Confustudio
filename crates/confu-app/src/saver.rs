@@ -5,6 +5,9 @@
 //! note sounds, nods on the beat and glances along the bar; resting
 //! members doze. Stopped, one member at a time blinks, looks, stretches,
 //! hops, yawns or waves, and now and then two neighbours play a gag.
+//! At a party, thrown by a hold of the master's key, the whole Band jumps
+//! on every beat, the tempo's while the music is stopped, and only the key
+//! or a tap on the glass ends it.
 //! Reduced motion holds everyone still and lights a bar a hit. Any input
 //! wakes the screen; a tap on a member wakes it on that member's track.
 
@@ -45,6 +48,8 @@ const ACT_S: f64 = 3.2;
 /// A section banner's life, and how long it fades at the end.
 const BANNER_MS: f64 = 3_200.0;
 const BANNER_FADE_MS: f64 = 400.0;
+/// How long a leap lasts at a party.
+const JUMP_MS: f32 = 300.0;
 /// The ember ring a waking tap sends out.
 const RIPPLE_MS: f64 = 420.0;
 /// The most hits a sequencer plays between two reports.
@@ -107,6 +112,8 @@ pub struct Saver {
     last: f64,
     /// It takes the keyboard when it next draws.
     focus: bool,
+    /// It shows for a party.
+    party: bool,
     /// Where it lay in the last frame, in points.
     rect: Option<Rect>,
     /// Each track's sequencer, its hit count and when its last hit came.
@@ -163,9 +170,39 @@ impl Saver {
     /// `focus`.
     pub fn show(&mut self, now: f64, focus: bool) {
         self.shown = Some(now);
+        self.party = false;
         self.focus = focus;
         self.banner = None;
         self.ripple = None;
+    }
+
+    /// The Band's party begins at `now`, or ends: whether it is on.
+    pub fn party(&mut self, now: f64) -> bool {
+        let on = !(self.shows() && self.party);
+        if on {
+            self.show(now, false);
+            self.party = true;
+        } else {
+            self.wake(None, now);
+        }
+        on
+    }
+
+    /// Input beside the Band at `now` wakes the screen, but ends no party.
+    /// Returns whether the Band had the glass.
+    pub fn stirred(&mut self, now: f64) -> bool {
+        !self.party && self.wake(None, now)
+    }
+
+    /// The beat to dance to at `now`, and when it began: the song's while
+    /// it plays, else one at `tempo` since the Band came.
+    fn dance(&self, now: f64, playing: bool, tempo: f64) -> (u64, f64) {
+        let Some(from) = self.shown.filter(|_| !playing) else {
+            return self.beat;
+        };
+        let long = 60_000.0 / tempo.max(1.0);
+        let beat = ((now - from).max(0.0) / long).floor();
+        (beat as u64, from + beat * long)
     }
 
     /// Wakes the screen, a ring going out from `at` if a tap woke it.
@@ -173,6 +210,7 @@ impl Saver {
     pub fn wake(&mut self, at: Option<Pos2>, now: f64) -> bool {
         self.last = now;
         self.ripple = at.map(|at| (at, now));
+        self.party = false;
         self.shown.take().is_some()
     }
 
@@ -269,7 +307,11 @@ pub fn show(
     let id = id();
     let r = ui.interact(rect, id, Sense::click());
     let tips = if playing { TIPS_PLAYING } else { TIPS_STOPPED };
-    let tip = tips[((now - from).max(0.0) / TIP_MS) as usize % tips.len()];
+    let tip = if saver.party {
+        Text::PartyTip
+    } else {
+        tips[((now - from).max(0.0) / TIP_MS) as usize % tips.len()]
+    };
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::WakeScreen.name()));
     ui.ctx()
         .accesskit_node_builder(id, |node| node.set_description(tip.name()));
@@ -382,6 +424,19 @@ fn arc(t: f32, a: f32, b: f32) -> f32 {
     }
 }
 
+/// A member's leap at a party `since` milliseconds after the beat: sets
+/// its pose, neighbours leaning apart by `side`, and returns its lift.
+fn jump(pose: &mut Pose, since: f32, side: usize) -> f32 {
+    let left = 1.0 - (since / JUMP_MS).clamp(0.0, 1.0);
+    let side = if side.is_multiple_of(2) { -1.0 } else { 1.0 };
+    pose.tilt = side * 0.15 * left;
+    pose.look = side;
+    pose.blink = false;
+    pose.nod = false;
+    pose.act = (left > 0.0).then_some(Frame::Hop);
+    (left * std::f32::consts::PI).sin()
+}
+
 /// One member of a gag's pair `t` through the slot: sets its pose and
 /// returns its lift. `left` is the pair's left member.
 fn gag_pose(gag: Gag, left: bool, t: f32, pose: &mut Pose, c: f32) -> f32 {
@@ -471,12 +526,17 @@ fn paint(
         x0,
         ..
     } = *band;
-    let (beat_count, beat_at) = saver.beat;
+    let party = saver.party;
+    let (beat_count, beat_at) = if party {
+        saver.dance(now, playing, crate::app::tempo(session))
+    } else {
+        saver.beat
+    };
     let beat = (beat_count % 4) as usize;
     // Four beat lights, beat one larger, with an ember ring as each lands.
     let ring = ((now - beat_at) / 300.0) as f32;
     for i in 0..4 {
-        let on = playing && beat == i;
+        let on = (playing || party) && beat == i;
         let radius = if i == 0 { 7.0 } else { 5.0 };
         let at = pos2(
             stage.center().x - 54.0 + i as f32 * 36.0,
@@ -506,7 +566,7 @@ fn paint(
     let actor = slot % n;
     let act = ACTS[(slot / n) % ACTS.len()];
     let progress = ((seconds % ACT_S) / 1.4) as f32;
-    let gag_slot = !calm && n > 1 && slot % (if playing { 7 } else { 3 }) == 2;
+    let gag_slot = !calm && !party && n > 1 && slot % (if playing { 7 } else { 3 }) == 2;
     let gag = gag_slot.then(|| GAGS[(slot / 3) % GAGS.len()]);
     let pair = (slot / 3) % (n - 1).max(1);
     let gag_t = ((seconds % ACT_S) / ACT_S) as f32;
@@ -578,6 +638,9 @@ fn paint(
                 // The others look toward the middle.
                 pose.look = (i as f32 - (n as f32 - 1.0) / 2.0) / -((n as f32 - 1.0).max(1.0));
             }
+        }
+        if party && !calm && !muted {
+            lift += jump(&mut pose, (now - beat_at) as f32, i + beat) * 9.0 * c;
         }
         let in_gag = gag.filter(|_| (i == pair || i == pair + 1) && !muted);
         if let Some(gag) = in_gag {

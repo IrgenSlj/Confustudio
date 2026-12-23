@@ -380,6 +380,9 @@ pub fn show(
                 crate::strip::lay(ui, (chassis.strip, bench.scale), session, keys, above);
                 middle.views.mixer.scroll = keys.scroll();
                 middle.views.mixer.open = keys.open;
+                middle.views.mixer.picked = !keys.picked.is_empty();
+                middle.views.mixer.folded.clone_from(&keys.folded);
+                middle.views.effects.folded.clone_from(&keys.folded);
                 (middle.views.shown()).show(&cx, ui, chassis.middle, asks);
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
                 crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);

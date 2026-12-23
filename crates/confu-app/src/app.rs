@@ -102,11 +102,13 @@ mod apply;
 mod blend;
 mod fonts;
 mod gesture;
+mod groups;
 mod locking;
 mod moves;
 mod perform;
 mod scene;
 mod sound;
+pub(crate) use sound::tempo;
 mod touch;
 
 pub use action::{Action, Ask};
@@ -458,7 +460,7 @@ impl App {
         }
         let mut held = Vec::new();
         (self.views).tick(&cx!(self, now_ms), now_ms, &mut held);
-        let picked = self.run(held, now_ms) | self.strip.tick(now_ms);
+        let picked = self.run(held, now_ms) | self.strip.tick(now_ms) | self.party(now_ms);
         let sounded = self.sound(now_ms);
         // Losing the focus takes the fingers away: each hold cancels.
         if (input.events.iter()).any(|e| matches!(e, Event::WindowFocused(false))) {
@@ -530,6 +532,8 @@ impl App {
         let asked = self.views.mixer.asked(&self.session).is_some();
         if escaped && asked {
             asks.actions.push(Action::Delete(Step::Cancel));
+        } else if escaped && !self.strip.picked.is_empty() {
+            asks.actions.push(Action::Unpick);
         } else if escaped && self.views.panels.any() {
             asks.actions.push(Action::Panels(Panels::default()));
             // The focus goes back to the key of the panel it was in.
@@ -745,7 +749,7 @@ impl App {
                 _ => continue,
             };
             self.saver.stir(now_ms);
-            if !on_band && self.saver.wake(None, now_ms) {
+            if !on_band && self.saver.stirred(now_ms) {
                 self.views.wheel.focus = focused;
                 self.ctx.request_repaint();
             }

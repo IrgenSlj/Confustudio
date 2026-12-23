@@ -79,8 +79,12 @@ impl Meters {
         self.at = now_ms;
 
         // The blocks whose channels are strips, by their engine slots.
-        let blocks = [Slot::MIXER, project.topology().bus];
-        let slots = blocks.map(|block| slot_of(project, block));
+        let mut blocks = vec![Slot::MIXER, project.topology().bus];
+        blocks.extend(project.topology().groups.iter().map(|g| g.strip.id));
+        let slots: Vec<_> = blocks
+            .iter()
+            .map(|&block| slot_of(project, block))
+            .collect();
         let levels = status.levels.as_slice().iter().filter_map(|at| {
             let slot = Some(u32::from(at.slot));
             let block = slots.iter().position(|s| *s == slot)?;

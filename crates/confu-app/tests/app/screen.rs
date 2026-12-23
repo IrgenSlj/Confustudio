@@ -258,3 +258,54 @@ fn the_dot_display_slides_through_the_history_and_a_tap_plays_the_track() {
     d.tap(display);
     assert_eq!(d.sent(), [(slot, true, pitch(note), played)], "the pick's");
 }
+
+/// The master's key held throws the Band a party on the whole glass: every
+/// member hops on the beat, the tempo's while nothing plays, and playing on
+/// does not end it. The key held again does, and so does a tap on the
+/// glass. A tap on the key still takes the mix in hand.
+#[test]
+fn screen_holding_master_throws_band_party() {
+    let mut d = Driver::new();
+    let (wake, party) = (Text::WakeScreen.name(), Text::PartyTip.name());
+    let hold = |d: &mut Driver| {
+        let at = d.centre(Text::MasterKey.name());
+        d.fingers(&[(5, Phase::Down, at)]);
+        d.idle(600.0);
+        let early = d.said();
+        d.idle(200.0);
+        let said = d.said();
+        d.fingers(&[(5, Phase::Up, at)]);
+        d.frame(Vec::new());
+        (early, said)
+    };
+    let (early, said) = hold(&mut d);
+    assert_ne!(early.as_deref(), Some(Text::Party.name()), "not yet");
+    assert_eq!(said.as_deref(), Some(Text::Party.name()));
+    assert_eq!(tip(&d).as_deref(), Some(party));
+    assert!(d.app.session().selection().track().is_some(), "no tap");
+
+    // Stopped at 122 beats a minute they still leap, and land.
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        d.frame(Vec::new());
+        seen.push(drawn(&d));
+    }
+    seen.dedup();
+    assert!(seen.len() > 20, "they move: {}", seen.len());
+
+    // Pads, keys and the transport go on under it.
+    d.key("Space", Modifiers::NONE);
+    d.tap("Snare");
+    d.hear(24_000);
+    assert!(d.playing() && d.shows(wake), "the party goes on");
+
+    let (_, said) = hold(&mut d);
+    assert_eq!(said.as_deref(), Some(Text::PartyOver.name()));
+    assert!(!d.shows(wake));
+
+    hold(&mut d);
+    assert!(d.shows(wake));
+    d.tap(wake);
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "a tap on the glass ends it too");
+}

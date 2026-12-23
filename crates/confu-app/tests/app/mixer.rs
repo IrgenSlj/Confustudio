@@ -7,8 +7,8 @@ use super::*;
 const TABLET: Vec2 = vec2(1180.0, 820.0);
 const PHONE: Vec2 = vec2(412.0, 915.0);
 
-/// The heaviest demo: twelve tracks, each on its own channel, and two
-/// returns, which show.
+/// The heaviest demo: twelve tracks, each on its own channel, in groups
+/// that stand open, and two returns, which show.
 fn heavy(window: Vec2) -> Driver {
     let song = include_str!("../../../../examples/gb1-stress.confu-song.json");
     let song = confu_legacy::open(song).expect("the heaviest demo opens");
@@ -34,12 +34,28 @@ fn channel(d: &Driver, name: &str, what: &str) -> f32 {
     d.mixer(&format!("ch{}_{what}", voice.channel + 1))
 }
 
+/// The first six strips of the heaviest demo, by the names of their keys:
+/// a group's before its first track.
+fn six(d: &Driver) -> Vec<String> {
+    let (project, mut names) = (d.app.session().project(), Vec::new());
+    let topology = project.topology();
+    for track in project.tracks() {
+        let group = topology.voice(track.target).and_then(|v| v.group);
+        let group = group.and_then(|strip| topology.group(strip));
+        let group = group.map(|group| Text::GroupOf.with(&group.name));
+        names.extend(group.filter(|name| !names.contains(name)));
+        names.push(track.name.clone());
+    }
+    names.truncate(6);
+    names
+}
+
 /// The labels of the nine strips' faders as the heaviest demo opens.
 fn nine(d: &Driver) -> Vec<String> {
     let master = Text::Level.with(Text::Master.name());
     let returns = ["Delay", "Reverb"].map(|r| Text::Level.with(Text::ReturnOf.with(r)));
-    (0..6)
-        .map(|n| d.level(n))
+    (six(d).into_iter())
+        .map(|name| Text::Level.with(name))
         .chain(returns)
         .chain([master])
         .collect()
@@ -67,8 +83,8 @@ fn nine_whole_strips_show_and_the_keyboard_reaches_the_rest() {
             assert!(at.width() >= 23.0 && at.height() > 150.0, "{label}: {at}");
             assert!(at.right() <= window.x && at.bottom() <= window.y, "{at}");
             if n < 6 {
-                let name = d.app.session().project().tracks()[n].name.clone();
-                let key = place(&d, &name).center().x;
+                let name = &six(&d)[n];
+                let key = place(&d, name).center().x;
                 assert!((at.center().x - key).abs() < 0.5, "{name} over its key");
             }
             last = Some(at);
@@ -249,7 +265,7 @@ fn every_mixer_control_takes_a_finger() {
     let least = Tokens::built_in(STUDIO).expect("tokens").sizes.touch_min;
     let faders = nine(&d);
     let edge = place(&d, &faders[6]).left();
-    let name = place(&d, &Text::SelectTrack.with("Kick"));
+    let name = place(&d, &Text::GroupStrip.with("Drums"));
     let middle = Rect::from_min_max(name.min, place(&d, &faders[8]).max).expand(0.1);
     let mut seen: Vec<(String, Rect)> = Vec::new();
     for (_, node) in &d.nodes {
@@ -257,7 +273,7 @@ fn every_mixer_control_takes_a_finger() {
             continue;
         };
         let at = place(&d, &name);
-        let scrolled = (6..12).any(|n| name.contains(d.strip(n)));
+        let scrolled = (5..12).any(|n| name.contains(d.strip(n)));
         if !middle.contains_rect(at) || scrolled && at.left() >= edge - 0.1 {
             continue;
         }

@@ -4,7 +4,7 @@
 //! gives a deleted track back as it was: its place, its steps in every
 //! pattern, its voice.
 
-use confu_song::{Command, Project, TRACK_NAME, Track};
+use confu_song::{BlockId, Command, Project, TRACK_NAME, Track};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -34,12 +34,12 @@ pub enum Press {
 /// The track's actions, and what they hold between frames.
 #[derive(Default)]
 pub struct Actions {
-    /// The name being typed, and the track it names.
-    typing: Option<(confu_song::BlockId, String)>,
+    /// The name field.
+    name: Field,
     /// The track Delete track asks to confirm.
-    deleting: Option<confu_song::BlockId>,
+    deleting: Option<BlockId>,
     /// The action a key command pressed, and the track it is for.
-    pressed: Option<(confu_song::BlockId, Press)>,
+    pressed: Option<(BlockId, Press)>,
     /// The colour key and its window.
     colour: Picker,
 }
@@ -64,7 +64,7 @@ impl Actions {
 
     /// Presses an action of `track`, as the row next shows. A delete asked
     /// that was not `seen` asks again.
-    pub fn press(&mut self, track: confu_song::BlockId, press: Press, seen: bool) {
+    pub fn press(&mut self, track: BlockId, press: Press, seen: bool) {
         if !seen {
             self.deleting = None;
         }
@@ -86,7 +86,7 @@ impl Actions {
             .filter(|&(seq, _)| seq == track.seq)
             .map(|(_, press)| press);
         if pressed == Some(Press::Rename) {
-            self.rename(ui, track);
+            self.name.take(ui, name_id(), (track.seq, &track.name));
         }
         let name = Rect::from_min_size(row.min, vec2(NAME, row.height()));
         self.name(ui, name, track, tokens, asks);
@@ -97,54 +97,16 @@ impl Actions {
         self.delete(ui, (delete, pressed), (project, track), tokens, asks);
     }
 
-    /// Puts the keyboard in the name field with the whole name picked, so
-    /// that typing replaces it.
-    fn rename(&mut self, ui: &Ui, track: &Track) {
-        let id = name_id();
-        let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
-        let all = CCursorRange::select_all_str(&track.name);
-        state.cursor.set_char_range(Some(all));
-        state.store(ui.ctx(), id);
-        self.typing = Some((track.seq, track.name.clone()));
-        ui.memory_mut(|m| m.request_focus(id));
-    }
-
-    /// The name field: Enter or a tap away renames the track; Escape, or
-    /// a name left empty, keeps the name it had.
+    /// The name field: what is typed there renames the track.
     fn name(&mut self, ui: &mut Ui, rect: Rect, track: &Track, tokens: &Tokens, asks: &mut Asks) {
-        let c = &tokens.colours;
-        if self
-            .typing
-            .as_ref()
-            .is_none_or(|(seq, _)| *seq != track.seq)
-        {
-            self.typing = Some((track.seq, track.name.clone()));
-        }
-        let Some((_, draft)) = self.typing.as_mut() else {
-            return;
-        };
-        let edit = TextEdit::singleline(draft)
-            .id(name_id())
-            .char_limit(TRACK_NAME)
-            .font(FontId::proportional(tokens.styles.ui_13.size))
-            .text_color(colour(c.ink))
-            .align(egui::Align2::LEFT_CENTER);
-        let r = ui.put(rect.shrink2(vec2(0.0, tokens.sizes.space_2)), edit);
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_label(Text::TrackName.name());
-        });
-        if !r.lost_focus() {
-            return;
-        }
-        let kept = ui.input(|i| i.key_pressed(Key::Escape));
-        let name = draft.trim().to_owned();
-        if !kept && !name.is_empty() && name != track.name {
+        let field = (name_id(), Text::TrackName, TRACK_NAME);
+        let typed = (self.name).show(ui, rect, field, (track.seq, &track.name), tokens);
+        if let Some(name) = typed {
             asks.actions.push(Action::Edit(Command::SetTrackName {
                 track: track.seq,
                 name,
             }));
         }
-        self.typing = None;
     }
 
     /// Delete track, `pressed` by its key command or here: the first press
@@ -185,6 +147,68 @@ impl Actions {
         self.deleting = None;
         let command = Command::Batch(crate::clear::remove(project, &[track]));
         asks.actions.push(Action::Edit(command));
+    }
+}
+
+/// Puts the text field `edit` in `rect` less its margins, as high as the
+/// keys beside it.
+pub fn field(ui: &mut Ui, rect: Rect, edit: TextEdit<'_>, tokens: &Tokens) -> egui::Response {
+    let rect = rect.shrink2(vec2(0.0, tokens.sizes.space_2));
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = rect.height();
+        ui.put(rect, edit)
+    })
+    .inner
+}
+
+/// A field for the name of a track or a group: the name being typed, and
+/// what it names.
+#[derive(Default)]
+pub struct Field(Option<(BlockId, String)>);
+
+impl Field {
+    /// Puts the keyboard in the field `id` with the whole `name` picked, so
+    /// that typing replaces it.
+    fn take(&mut self, ui: &Ui, id: Id, (of, name): (BlockId, &str)) {
+        let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        let all = CCursorRange::select_all_str(name);
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+        self.0 = Some((of, name.to_owned()));
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+
+    /// The field `id`, read as `label`, for up to `limit` letters of the
+    /// `name` of `of`: Enter or a tap away gives the new name; Escape, or a
+    /// name left empty, keeps the one it had.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        (id, label, limit): (Id, Text, usize),
+        (of, name): (BlockId, &str),
+        tokens: &Tokens,
+    ) -> Option<String> {
+        self.0 = self.0.take().filter(|(was, _)| *was == of);
+        let (_, draft) = self.0.get_or_insert_with(|| (of, name.to_owned()));
+        let edit = TextEdit::singleline(draft)
+            .id(id)
+            .char_limit(limit)
+            .font(FontId::proportional(tokens.styles.ui_13.size))
+            .text_color(colour(tokens.colours.ink))
+            .align(egui::Align2::LEFT_CENTER);
+        let r = field(ui, rect, edit, tokens);
+        ui.ctx().accesskit_node_builder(r.id, |node| {
+            node.set_label(label.name());
+        });
+        if !r.lost_focus() {
+            // Untouched, it follows the name.
+            self.0 = self.0.take().filter(|_| r.has_focus());
+            return None;
+        }
+        let kept = ui.input(|i| i.key_pressed(Key::Escape));
+        let typed = self.0.take().map(|(_, draft)| draft.trim().to_owned())?;
+        (!kept && !typed.is_empty() && typed != name).then_some(typed)
     }
 }
 

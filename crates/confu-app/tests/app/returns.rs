@@ -93,13 +93,19 @@ fn a_returns_screen_opens_its_pedal_and_the_rack_follows() {
     let bus = d.app.session().project().topology().bus;
     assert_eq!(d.app.session().selection().block(), Some(bus));
     press(&mut d, track);
-    assert_eq!(turned(&d), keys(&[track, master], track));
+    assert_eq!(
+        turned(&d),
+        keys(&[track, Text::AddGroup.name(), master], track)
+    );
 
     // It follows what is chosen on the device.
     press(&mut d, &Text::OpenReturn.with('B'));
     assert_eq!(turned(&d), keys(&[track, "Return B", master], "Return B"));
     press(&mut d, &Text::SelectTrack.with("Bass"));
-    assert_eq!(turned(&d), keys(&[track, master], track));
+    assert_eq!(
+        turned(&d),
+        keys(&[track, Text::AddGroup.name(), master], track)
+    );
     assert!(!d.can_undo(), "none of it is an edit");
 }
 

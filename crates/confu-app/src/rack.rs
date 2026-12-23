@@ -14,6 +14,10 @@ use confu_widgets::style::colour;
 use egui::accesskit::Role;
 use egui::{Align2, FontId, Id, Rect, Ui, pos2, vec2};
 
+mod group;
+
+use group::Row;
+
 use crate::actions;
 use crate::app::Action;
 use crate::board::{self, Board};
@@ -22,6 +26,7 @@ use crate::mode::{Cx, Mode};
 use crate::panel::{INSET, INSIDE, Roll};
 use crate::pedal::{self, eq, missing};
 use crate::seq::Focus;
+use crate::strip::{self, places};
 use crate::view::{Asks, pressed};
 
 /// A pedal's left in the inside, and the board above the first, between
@@ -43,6 +48,10 @@ pub struct Effects {
     /// The send whose return is being opened, until something else is
     /// selected: a return with no pedal has nothing to select.
     opening: Option<usize>,
+    /// The groups folded on the strip.
+    pub folded: Vec<BlockId>,
+    /// The group's name being typed, and its Ungroup key's question.
+    group: Row,
     /// The band each EQ's knobs turn, once one was touched.
     bands: BTreeMap<BlockId, usize>,
 }
@@ -50,7 +59,7 @@ pub struct Effects {
 impl Effects {
     /// Whether Escape is the rack's own: it shuts the picker.
     pub fn hold_escape(&self) -> bool {
-        self.board.is_open()
+        self.board.is_open() || self.group.asks()
     }
 
     /// Turns the rack to the return on `send`: to its pedal, once that is
@@ -95,7 +104,7 @@ impl Effects {
         if let Some(track) = track {
             let on = matches!(chain, Chain::Voice(_));
             let words = Text::TargetTrack.name().to_owned();
-            tabs.push((words, on, Some(Select::Track(track.seq))));
+            tabs.push((words, on, Some(Action::Select(Select::Track(track.seq)))));
         }
         if let Chain::Return(send) = chain {
             tabs.push((Text::SlReturn.with(chains::letter(send)), true, None));
@@ -107,10 +116,15 @@ impl Effects {
         if let Some(strip) = group {
             let on = chain == Chain::Group(strip);
             let words = Text::TargetGroup.name().to_owned();
-            tabs.push((words, on, Some(Select::Block(strip))));
+            tabs.push((words, on, Some(Action::Select(Select::Block(strip)))));
+        } else if matches!(chain, Chain::Voice(_)) && places::room(cx.session.project()) {
+            // One finger's way to a group: the track in hand, then others
+            // dragged in.
+            let words = Text::AddGroup.name().to_owned();
+            tabs.push((words, false, Some(Action::MixKey(strip::Key::Gather))));
         }
         let words = Text::Master.name().to_owned();
-        let to = Some(Select::Block(topology.bus));
+        let to = Some(Action::Select(Select::Block(topology.bus)));
         tabs.push((words, chain == Chain::Master, to));
         let target = Text::RackTarget.name();
         crate::sliders::node(ui, row, "rack target", (Role::RadioGroup, target));
@@ -124,7 +138,7 @@ impl Effects {
                 continue;
             }
             self.board.close();
-            asks.actions.extend(to.map(Action::Select));
+            asks.actions.extend(to);
         }
     }
 
@@ -165,8 +179,9 @@ impl Effects {
         let Some(chain) = self.chain(cx.session) else {
             return;
         };
-        if self.board.is_open() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if self.hold_escape() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.board.close();
+            self.group.unask();
         }
         let project = cx.session.project();
         let topology = project.topology();
@@ -181,6 +196,12 @@ impl Effects {
             && topology.return_on(send).is_some()
         {
             self.chip(ui, row.translate(vec2(0.0, s.touch_min)), (cx, send), asks);
+            under += s.touch_min;
+        }
+        if let Chain::Group(group) = chain {
+            let row = row.translate(vec2(0.0, s.touch_min));
+            let shut = self.folded.contains(&group);
+            self.group.show(ui, row, (cx, group, shut), asks);
             under += s.touch_min;
         }
         let rect = Rect::from_min_max(pos2(rect.left(), under + s.space_2), rect.max);

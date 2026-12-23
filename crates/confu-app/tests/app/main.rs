@@ -724,6 +724,7 @@ mod automation;
 mod deck;
 mod edits;
 mod faders;
+mod groups;
 mod hand;
 mod held;
 mod home;

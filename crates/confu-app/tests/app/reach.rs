@@ -473,7 +473,7 @@ fn a_finger_on_a_key_scrolls_the_panel_it_is_in() {
 #[test]
 fn sixteen_pixels_of_glide_step_a_knob_or_a_fader() {
     let named = [
-        ("mixer", "Bass level"),
+        ("mixer", "Open level"),
         ("effects", "Band 4 Q"),
         ("MIXER", "Crossfader"),
     ];

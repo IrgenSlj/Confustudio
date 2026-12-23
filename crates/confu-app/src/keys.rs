@@ -72,6 +72,8 @@ pub enum Command {
     MoveTrackLeft,
     /// One place right.
     MoveTrackRight,
+    /// Group the picked tracks, or the selected one.
+    Group,
     /// Mute the selected track.
     Mute,
     /// Solo the selected track.
@@ -239,6 +241,12 @@ pub const TABLE: &[Binding] = &[
         Text::MoveTrackRight,
         Text::Tracks,
         &["Alt+ArrowRight"],
+    ),
+    row(
+        Command::Group,
+        Text::GroupTracks,
+        Text::Tracks,
+        &["Mod+KeyG"],
     ),
     row(
         Command::Mute,

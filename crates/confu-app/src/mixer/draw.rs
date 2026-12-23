@@ -363,10 +363,10 @@ pub fn under(
     painter: &Painter,
     dial: Dial,
     (name, value, locked): (&str, &str, bool),
-    tokens: &Tokens,
+    look: (&Tokens, bool),
 ) {
-    line(painter, dial, (35.5, name, false, false), tokens);
-    line(painter, dial, (49.5, value, true, locked), tokens);
+    line(painter, dial, (35.5, name, false, false), look);
+    line(painter, dial, (49.5, value, true, locked), look);
 }
 
 /// One line under a knob that has no room for two: its name, or its value.
@@ -374,9 +374,9 @@ pub fn close(
     painter: &Painter,
     dial: Dial,
     (words, value, locked): (&str, bool, bool),
-    tokens: &Tokens,
+    look: (&Tokens, bool),
 ) {
-    line(painter, dial, (CLOSE, words, value, locked), tokens);
+    line(painter, dial, (CLOSE, words, value, locked), look);
 }
 
 /// The pill of `fill` under `job`'s words centred at `at`.
@@ -385,14 +385,16 @@ fn pill(painter: &Painter, at: Pos2, job: LayoutJob, fill: Color32) {
     painter.rect_filled(Rect::from_center_size(at, size), 2.0, fill);
 }
 
-/// `words` centred `y` under a knob's middle, a value in the digits' type.
+/// `words` centred `y` under a knob's middle, a value in the digits' type,
+/// light on a `dark` strip.
 fn line(
     painter: &Painter,
     dial: Dial,
     (y, words, value, locked): (f32, &str, bool, bool),
-    tokens: &Tokens,
+    (tokens, dark): (&Tokens, bool),
 ) {
-    let fill = colour(tokens.colours.ink);
+    let c = &tokens.colours;
+    let fill = colour(if dark { c.milk_50 } else { c.ink });
     let ink = if locked { against(fill, tokens) } else { fill };
     let size = (10.5 * dial.scale).max(LEAST_TYPE);
     let job = if value {
@@ -607,17 +609,12 @@ pub fn lights(
     }
 }
 
-/// The fader's cap at `travel`, the master's the light one: where it
+/// The fader's cap at `travel`, a `dark` strip's the light one: where it
 /// stands.
-pub fn cap(
-    ui: &Ui,
-    sheet: &Sheet,
-    (travel, master, held): (f32, bool, bool),
-    parts: &Parts,
-) -> Rect {
+pub fn cap(ui: &Ui, sheet: &Sheet, (travel, dark, held): (f32, bool, bool), parts: &Parts) -> Rect {
     let centre = pos2(sheet.slot().center().x, sheet.stop(travel));
     let cap = Rect::from_center_size(centre, CAP);
-    let look = match (master, held) {
+    let look = match (dark, held) {
         (true, false) => "master",
         (true, true) => "master-held",
         (false, false) => "cap",
@@ -627,10 +624,10 @@ pub fn cap(
     cap
 }
 
-/// A cap's corners, the master's rounder at the lower right.
-pub fn cap_corners(master: bool) -> CornerRadius {
+/// A cap's corners, the light one's rounder at the lower right.
+pub fn cap_corners(dark: bool) -> CornerRadius {
     CornerRadius {
-        se: if master { 9 } else { 5 },
+        se: if dark { 9 } else { 5 },
         ..CornerRadius::same(5)
     }
 }
