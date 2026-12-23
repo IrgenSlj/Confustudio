@@ -334,12 +334,12 @@ No standard governs project files; standards apply at the edges (audio,
 MIDI, metadata, licence tags). CONFU owns its format and meets other apps
 through exports.
 
-**`.confu` is one zip container** for everything saved or shared (media
-stored, text compressed):
+**`.confu` is one zip container** for everything saved or shared, its
+entries stored as they are:
 - `manifest.json`: kind (project, kit, preset set, face, module, set
   recording), format and engine versions, required packages by digest,
   title, credits, SPDX licence, signature;
-- the document as JSON (`project.json`: its songs, pattern bank and
+- the document as JSON (`song.json`: its songs, pattern bank and
   shared sound), migrated by Rust;
 - `media/<digest>.flac`, lossless and content-addressed, so a sample used
   twice is stored once and a project can reference media it does not

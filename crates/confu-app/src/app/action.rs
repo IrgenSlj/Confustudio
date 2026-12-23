@@ -26,8 +26,13 @@ pub enum Ask {
     EndShare,
     /// Send the take there.
     SendTake(To),
-    /// Take the song back from the tab that has it, and open it here.
+    /// Open the song the page stores in this tab, from another tab or after
+    /// one that is only for reading.
     Reopen,
+    /// Save the song to a file ([`crate::App::song_file`]).
+    SaveSong,
+    /// Choose a song's file, and open it.
+    OpenSong,
 }
 
 /// What a view asks of the session.

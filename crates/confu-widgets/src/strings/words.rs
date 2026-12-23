@@ -557,6 +557,9 @@ strings! {
     HeldByClient: "Someone connected is changing this";
     OpenElsewhere: "Open in another tab";
     GoOnHere: "Go on here", "Open the song in this tab, as the other one left it.";
+    FromNewer: "From a newer version";
+    NotHere: "The open song cannot be changed here";
+    BackToMine: "Back to my song", "This one is for listening only. Yours is as you left it.";
 
     // The function keys beside the pads, and the keys the pads become.
     PadFunctions: "Pad functions";
@@ -717,8 +720,8 @@ strings! {
     BarsInAll: "{} bars in all";
     SongEmpty: "A song is a chain of patterns, each for a number of bars";
     StartAfresh: "Start over", "Put the first song in this one's place. Undo brings yours back.";
-    ImportSong: "Import", "Open a song file. Not built yet.";
-    ExportSong: "Export", "Save the song to a file. Not built yet.";
+    ImportSong: "Import", "Open a song file in this one's place. Undo brings yours back.";
+    ExportSong: "Export", "Save the song to a file, to keep, move or send.";
     ExportSound: "Export WAV", "Turn the whole song into a sound file, its last echoes too. The music plays on.";
     StopExport: "Stop the export", "The song is being turned into a sound file. A press stops it.";
     SaveExport: "Save WAV", "The sound file is ready, as the song was when you exported it.";

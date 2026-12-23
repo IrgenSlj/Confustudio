@@ -52,6 +52,8 @@ pub enum Sheet {
     Take { apps: bool },
     /// The song is open in another tab, and can go on here.
     Elsewhere,
+    /// The song is a newer build's, for reading only.
+    Newer,
 }
 
 /// A page of the settings, each behind its tab.
@@ -169,6 +171,7 @@ pub fn show(
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
         Sheet::Elsewhere => (Text::OpenElsewhere, list(1)),
+        Sheet::Newer => (Text::FromNewer, list(1)),
         Sheet::Stats => (Text::Stats, px(glass::GLASS)),
     };
     let size = if let Sheet::Settings(_) = sheet {
@@ -228,9 +231,14 @@ pub fn show(
                         }
                     });
                 }
-                Sheet::Elsewhere => {
+                Sheet::Elsewhere | Sheet::Newer => {
+                    let back = if sheet == Sheet::Newer {
+                        Text::BackToMine
+                    } else {
+                        Text::GoOnHere
+                    };
                     settings::rows(ui, body, &keys, 1, &mut |ui, _, rect| {
-                        if keys.key(ui, rect, Text::GoOnHere, None).clicked() {
+                        if keys.key(ui, rect, back, None).clicked() {
                             actions.push(Action::Page(Ask::Reopen));
                         }
                     });

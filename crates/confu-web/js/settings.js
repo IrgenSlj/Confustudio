@@ -1,5 +1,6 @@
 // The device's settings as one file. Loaded on demand.
 
+import { download } from './files.js';
 import { WORDS } from './words.js';
 
 const MAX_BYTES = 1024 * 1024;
@@ -32,9 +33,5 @@ export async function open(file) {
 
 /** Hands `text` to the browser to save as a file. */
 export function save(text) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  link.download = 'confustudio-settings.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  download(new File([text], 'confustudio-settings.json', { type: 'application/json' }));
 }

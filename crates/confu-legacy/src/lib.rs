@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+pub mod file;
 mod lfos;
 mod migrate;
 

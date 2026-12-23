@@ -16,7 +16,7 @@ export const OUT = {
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
-  SEGMENT: 25, JOURNAL: 26, REOPEN: 27,
+  SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -328,6 +328,14 @@ export class Module {
     this.x.ui_keep(this.ui, Number(now));
   }
 
+  /** Puts `song`, JSON bytes in the current format, in the open one's place
+   * as one undo step; for reading only when a `newer` build saved it. */
+  import(song, newer) {
+    this.input(song);
+    const refused = this.x.ui_import(this.ui, song.length, Number(newer));
+    if (refused) throw new Error(this.text(refused));
+  }
+
   /** Opens `song` (JSON). */
   open(song, songMode = false) {
     const bytes = new TextEncoder().encode(song);
@@ -450,6 +458,12 @@ export class Interface {
     this.mirror?.reader(reading(settings));
     this.onsettings?.(settings);
     if (look && this.module.theme(look)) this.ontheme?.(look);
+    this.request();
+  }
+
+  /** Opens a song file's `song`; see `Module.import`. */
+  import(song, newer) {
+    this.module.import(song, newer);
     this.request();
   }
 
@@ -690,6 +704,8 @@ export class Interface {
         case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;
         case OUT.JOURNAL: this.onjournal?.(bytes().slice()); break;
         case OUT.REOPEN: this.onreopen?.(); break;
+        case OUT.SAVE_SONG: this.onsong?.(bytes().slice()); break;
+        case OUT.OPEN_SONG: this.onopen?.(); break;
         case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

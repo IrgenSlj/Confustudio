@@ -1,7 +1,7 @@
 // The song as a sound file: starts its render, stops it, and hands the
 // file on. Loaded on demand.
 
-import { download } from './wav.js';
+import { hand } from './files.js';
 
 /** The record the interface wrote (`App::export_job`), read apart. */
 export function read(bytes) {
@@ -51,17 +51,6 @@ export class Export {
   /** Hands the file to the phone's share sheet, or saves it. It stays
    * ready when the sheet was closed without a choice. */
   async save() {
-    const phone = globalThis.matchMedia?.('(pointer: coarse)').matches;
-    if (phone && navigator.canShare?.({ files: [this.file] })) {
-      try {
-        await navigator.share({ files: [this.file] });
-      } catch (error) {
-        if (error.name === 'AbortError') return;
-        download(this.file);
-      }
-    } else {
-      download(this.file);
-    }
-    this.onstate(0, 0);
+    if (await hand(this.file)) this.onstate(0, 0);
   }
 }

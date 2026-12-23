@@ -2,7 +2,8 @@
 // bar, and sends the file on. Loaded on demand.
 
 import { CAPTURE_FRAMES } from './host.js';
-import { Wav, download } from './wav.js';
+import { download } from './files.js';
+import { Wav } from './wav.js';
 import { WORDS } from './words.js';
 
 /** How far a take is and where it goes, as the interface numbers them

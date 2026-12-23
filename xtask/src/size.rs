@@ -84,6 +84,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "confu_rt",
             "confu_web",
             "confu_take",
+            "confu_file",
             "libm",
         ],
     ),

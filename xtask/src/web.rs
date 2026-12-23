@@ -34,6 +34,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_open",
         "ui_reopen",
         "ui_keep",
+        "ui_import",
         "ui_theme",
         "ui_settings",
         "ui_board",
@@ -65,7 +66,20 @@ const TAKE: Wasm = Wasm {
     size: "crates/confu-web/take-wasm-size.txt",
 };
 
-const MODULES: [&Wasm; 3] = [&ENGINE, &INTERFACE, &TAKE];
+const FILE: Wasm = Wasm {
+    file: "confu_file.wasm",
+    caller: "Import and Export of songs",
+    exports: &[
+        "memory",
+        "file_input",
+        "file_open",
+        "file_pack",
+        "file_output",
+    ],
+    size: "crates/confu-web/file-wasm-size.txt",
+};
+
+const MODULES: [&Wasm; 4] = [&ENGINE, &INTERFACE, &TAKE, &FILE];
 
 const ENGINE_EXPORTS: &[&str] = &[
     "memory",
@@ -243,6 +257,8 @@ fn build(what: For) -> Result<PathBuf> {
         "share.js",
         "songs.js",
         "wav.js",
+        "files.js",
+        "song.js",
         "render.js",
         "mirror.js",
         "stopwatch.js",

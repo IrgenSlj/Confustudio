@@ -162,7 +162,7 @@ impl App {
     /// and the next frame redraws it. Returns whether it said anything.
     pub(super) fn refused(&mut self, e: &SessionError, now_ms: f64) -> bool {
         if *e == SessionError::ReadOnly && self.sheet.is_none() {
-            self.sheet = Some(Sheet::Elsewhere);
+            self.sheet.clone_from(&self.locked);
             return true;
         }
         let SessionError::Held { holder } = e else {

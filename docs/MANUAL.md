@@ -166,6 +166,10 @@ notes stop. A pen works as a precise finger.
   browser: close the page or lose power, and your song and its undo are
   there when you come back. **START OVER**, on the PROJECT tab, puts the
   first song in its place, one undo away.
+- **A song is also a file.** On the PROJECT tab, **EXPORT** saves it to
+  keep, move or send, and **IMPORT** opens one in this
+  song's place, one undo away. Files of every earlier version open; one
+  from a newer version plays, and **BACK TO MY SONG** returns to yours.
 - **One tab has the song.** Open GB-1 in a second tab and the song goes on
   there; the first one still plays, and **GO ON HERE** brings it back.
 - **Stop twice** silences everything: every tail, echo and held repeat.

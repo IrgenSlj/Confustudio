@@ -44,6 +44,8 @@ preview can take its place.
 - **Mixer:** faders, equalizers, sends, returns, mutes and solos, with a
   loudness meter and a true-peak limiter, **FireFighter**, at the end.
 - **Undo** for every edit of the song, step by step.
+- **Saving:** the song and its undo stay in the browser by themselves, go out
+  and come back as a `.confu` file, and go out as a WAV.
 
 **PL-1 and MX-1** are early. Their faces are drawn and their controls move.
 You can load a WAV on the player, cue it in the headphones and fade it into
@@ -53,9 +55,8 @@ what GB-1 plays.
 
 ## Planned
 
-- Saving songs, importing and exporting them, and opening the first
-  version's songs.
-- Automation lanes, a sampler, MIDI clock, and export to WAV.
+- Opening the songs the first version kept in the browser.
+- Automation lanes, a sampler and MIDI clock.
 - PL-1's jog wheel, loops, hot cues and key lock, and MX-1's effects.
 
 [Products](./docs/PRODUCTS.md) and the

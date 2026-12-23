@@ -115,3 +115,55 @@ fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {
     d.tap(Text::UndoEdit.name());
     assert!(d.app.session().project() == &before);
 }
+
+/// Export hands the page the song and a name for its file; Import puts
+/// the song of a file in this one's place, in one undo step.
+#[test]
+fn project_exports_current_song_imports_separate_copy() {
+    let mut d = Driver::new();
+    d.app.keep(false);
+    d.tap(Text::ShowProject.name());
+    d.tap(Text::ExportSong.name());
+    assert_eq!(d.app.asks(), Some(Ask::SaveSong));
+    let (name, song) = d.app.song_file();
+    assert_eq!(name, "Song 1.confu");
+    assert_eq!(&song, &d.app.session().project().to_json());
+    d.tap(Text::ImportSong.name());
+    assert_eq!(d.app.asks(), Some(Ask::OpenSong));
+
+    let before = d.app.session().project().clone();
+    let copy = Project::full_track();
+    d.app.import(copy.clone(), false).unwrap();
+    d.idle(50.0);
+    assert!(d.app.session().project() == &copy);
+    assert_eq!(d.stored.len(), 1, "it is kept");
+    assert!(reopened(&d).session().project() == &copy);
+    d.tap(Text::UndoEdit.name());
+    assert!(d.app.session().project() == &before);
+}
+
+/// A newer build's song plays and changes nothing, on the screen or in the
+/// browser, and a key opens one's own again.
+#[test]
+fn pattern_e1_a_newer_file_opens_for_reading() {
+    let mut d = Driver::new();
+    d.app.keep(false);
+    let newer = Project::full_track();
+    d.app.import(newer.clone(), true).unwrap();
+    // A write that failed before is tried again, and must not store it.
+    d.app.keep(true);
+    d.idle(50.0);
+    d.node(Text::BackToMine.name());
+    d.key("Escape", Modifiers::NONE);
+    d.idle(50.0);
+    d.tap(Text::Play.name());
+    d.idle(50.0);
+    assert!(d.playing());
+    d.tap_at(d.pad(2));
+    d.idle(50.0);
+    assert!(d.app.session().project() == &newer);
+    assert!(d.stored.is_empty());
+    assert!(d.app.import(Project::factory(), false).is_err());
+    d.tap(Text::BackToMine.name());
+    assert_eq!(d.app.asks(), Some(Ask::Reopen));
+}

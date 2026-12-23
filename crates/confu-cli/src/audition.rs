@@ -16,11 +16,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (wav, destination, song) = match args {
         [wav, destination] => (wav, destination, None),
         [wav, destination, song] => (wav, destination, Some(song)),
-        _ => return Err("Usage: confu audition-blend TAKE.wav OUT-DIR [SONG.json]".to_owned()),
+        _ => return Err("Usage: confu audition-blend TAKE.wav OUT-DIR [SONG]".to_owned()),
     };
     let project = if let Some(song) = song {
-        let json = fs::read_to_string(song).map_err(|why| format!("Read {song}: {why}"))?;
-        confu_legacy::open(&json).map_err(|why| why.to_string())?
+        crate::song::read(Path::new(song))?
     } else {
         Project::factory()
     };

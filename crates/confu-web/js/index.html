@@ -34,6 +34,7 @@
 <button type="button" id="retry-faces" hidden></button>
 <input id="take" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
+<input id="song" type="file" hidden>
 <footer hidden>
   <span id="state"></span>
   <span id="told"></span>
@@ -132,6 +133,32 @@ settingsInput.addEventListener('change', async () => {
     const held = await open(file);
     ui.wear(held.look, held.settings);
     tell(fill(WORDS.LOADED, file.name));
+  } catch (error) {
+    tell(fill(WORDS.UNLOADED, file.name, error.message));
+  }
+});
+
+// The song as a file. A phone would grey out a file of ours in a chooser
+// that lists types, so this one takes any, and the module says what it is.
+const songInput = $('song');
+const onsong = async (record) => {
+  try {
+    const { save } = await import('./song.js');
+    const name = await save(record);
+    if (name) tell(fill(WORDS.SONG_SAVED, name));
+  } catch (error) {
+    tell(fill(WORDS.SONG_UNSAVED, error.message));
+  }
+};
+songInput.addEventListener('change', async () => {
+  const file = songInput.files[0];
+  songInput.value = '';
+  if (!file) return;
+  try {
+    const { open } = await import('./song.js');
+    const { newer, song } = await open(file);
+    ui.import(song, newer);
+    tell(fill(newer ? WORDS.SONG_NEWER : WORDS.SONG_OPENED, file.name));
   } catch (error) {
     tell(fill(WORDS.UNLOADED, file.name, error.message));
   }
@@ -238,6 +265,8 @@ else try {
     else ui.module.keep();
   }
   ui.onreopen = () => location.reload();
+  ui.onsong = onsong;
+  ui.onopen = () => songInput.click();
   ui.onsave = saveSettings;
   ui.onexport = onexport;
   ui.onshare = onshare;

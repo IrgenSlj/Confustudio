@@ -155,6 +155,8 @@ pub struct App {
     session: Session,
     /// What of the song goes to the page's store, once it has one.
     saving: Option<saving::Saving>,
+    /// Why the song cannot be changed here, as the sheet that says so.
+    locked: Option<Sheet>,
     ctx: Context,
     /// The design the views draw with.
     looks: Looks,
@@ -318,6 +320,7 @@ impl App {
         let mut app = Self {
             session,
             saving: None,
+            locked: None,
             ctx,
             looks,
             icons: Icons::built_in().expect("the built-in icons read"),

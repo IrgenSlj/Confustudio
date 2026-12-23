@@ -16,9 +16,16 @@ path = "src/bin/confu_take.rs"
 test = false
 bench = false
 
+[[bin]]
+name = "confu_file"
+path = "src/bin/confu_file.rs"
+test = false
+bench = false
+
 [dependencies]
 confu-assets.workspace = true
 confu-engine.workspace = true
+confu-legacy.workspace = true
 confu-media.workspace = true
 confu-modules.workspace = true
 confu-rt.workspace = true

@@ -1,22 +1,17 @@
 // A WAV file as it is made: its samples go through the encoder of the take
 // importer's module and wait as parts of a blob. Loaded on demand.
 
+import { load } from './files.js';
 import { WORDS } from './words.js';
 
 /** Bytes a part of the file has. */
 const PART = 384 * 1024;
 
-export async function load(file) {
-  const response = await fetch(file);
-  if (!response.ok) throw new Error(WORDS.NO_EXPORT);
-  return (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance.exports;
-}
-
 /** One 24-bit stereo file. */
 export class Wav {
   /** Begins one at `rate`, for up to `most` frames a push. */
   static async begin(rate, most) {
-    return new Wav(await load('confu_take.wasm'), rate, most);
+    return new Wav(await load('confu_take.wasm', WORDS.NO_EXPORT), rate, most);
   }
 
   constructor(w, rate, most) {
@@ -63,13 +58,4 @@ export class Wav {
     const last = this.copy(this.w.wav_trailer());
     return new Blob([first, ...this.parts, ...this.part, last], { type: 'audio/wav' });
   }
-}
-
-/** Hands `file` to the browser to save. */
-export function download(file) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }

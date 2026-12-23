@@ -436,13 +436,15 @@ const press = (page, name) => page.eval(`(() => {
 /** Waits until the mirror holds `name`, or no longer holds it. */
 const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.stringify(name)}) === ${held}`, what);
 
+/** How many steps of the first track are on, as the mirror of `frame` says
+ * it. */
+const steps = (frame = 'globalThis') => `[...${frame}.document.querySelectorAll('#mirror *')].map((el) => el.getAttribute('aria-label') ?? el.textContent).find((name) => /^\\d+\\/\\d+ steps$/.test(name))`;
+
 /** The song and its undo outlive a reload; a second tab, here a frame of
  * the same site, takes the song as it stands, and the first says so, plays
  * on, and opens it again at a key, or by itself while stopped once the
  * second is gone. */
 async function outlives(page, url, mod) {
-  // How many steps of the first track are on, as the mirror says it.
-  const steps = (frame = 'globalThis') => `[...${frame}.document.querySelectorAll('#mirror *')].map((el) => el.getAttribute('aria-label') ?? el.textContent).find((name) => /^\\d+\\/\\d+ steps$/.test(name))`;
   const reads = async (count, what, frame) => page.until(`${steps(frame)} === '${count}'`, what, 10_000);
   await page.key('Digit1', '1');
   const before = await page.eval(steps());
@@ -587,6 +589,60 @@ async function faceControls(page) {
     observer.observe(${fader}, { attributes: true });
     setTimeout(() => { observer.disconnect(); done(true); }, 300);
   })`);
+}
+
+/** The song goes out as a file; after an edit the file brings it back in
+ * one undo step, also through a reload, and another file changes nothing. */
+async function songFile(page, url, mod) {
+  const reads = (count, what) => page.until(`${steps()} === '${count}'`, what, 10_000);
+  const choose = (file) => page.eval(`(() => {
+    const input = document.getElementById('song');
+    const chosen = new DataTransfer();
+    chosen.items.add(${file});
+    input.files = chosen.files;
+    input.dispatchEvent(new Event('change'));
+  })()`);
+  const told = (words, what) => page.until(`document.getElementById('told').textContent.includes(${JSON.stringify(words)})`, what, 10_000);
+  await page.key('Digit1', '1');
+  const before = await page.eval(steps());
+  await page.eval(`(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      HTMLAnchorElement.prototype.click = click;
+      fetch(this.href).then((r) => r.blob()).then((b) => (globalThis.__song = new File([b], this.download)));
+    };
+    document.getElementById('song').addEventListener('click', (event) => {
+      event.preventDefault();
+      globalThis.__chooseSong = true;
+    }, { once: true });
+  })()`);
+  await press(page, 'Project');
+  await holds(page, 'Export', true, 'the Project screen can export the song');
+  await press(page, 'Export');
+  await page.until(`globalThis.__song?.name.endsWith('.confu')`, 'Export saves a .confu file', 10_000);
+  await press(page, 'Import');
+  await page.until('globalThis.__chooseSong', 'Import opens the file chooser');
+  await press(page, 'Sequencer');
+  await reads(before, 'the steps show again');
+  await page.key('Digit1', '1');
+  for (const key of ['ArrowRight', 'ArrowRight', 'Enter']) await page.key(key, key);
+  await page.until(`(${steps()} ?? '${before}') !== '${before}'`, 'a step goes on or off');
+  const after = await page.eval(steps());
+  await choose(`new File(['RIFF'], 'other.wav')`);
+  await told('other.wav was not loaded', 'another file is refused with a reason');
+  await reads(after, 'and changes nothing');
+  await choose('globalThis.__song');
+  await told('Undo brings back', 'the file opens');
+  await reads(before, 'the song is as it went out');
+  await page.key('KeyZ', 'z', mod);
+  await reads(after, 'one undo brings the other back');
+  await choose('globalThis.__song');
+  await reads(before, 'the file opens again');
+  const bytes = await page.eval('globalThis.__song.size');
+  await boot(page, url);
+  await page.key('Digit1', '1');
+  await reads(before, 'the imported song is kept');
+  return `${bytes} bytes`;
 }
 
 /** Loads a distinct prepared tone while GB-1 plays, then listens to each
@@ -840,6 +896,7 @@ try {
       return `before the reload: ${dropouts} dropouts, ${late} late events`;
     });
     await journey('the song and its undo outlive a reload, and one tab at a time has it', () => outlives(page, url, mod));
+    await journey('pattern.E1: the song goes out as a file and comes back in one undo step', () => songFile(page, url, mod));
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
     if (!webkit) {
       await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));

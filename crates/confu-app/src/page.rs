@@ -140,6 +140,34 @@ pub unsafe extern "C" fn ui_reopen(ui: *mut Ui, len: u32) -> u32 {
     }
 }
 
+/// Puts the song in the first `len` input bytes, JSON in the current
+/// format, in the open one's place, in one undo step; for reading only when
+/// `newer` is nonzero. 0 when it is there, otherwise the length of the
+/// reason at [`ui_output`].
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_import(ui: *mut Ui, len: u32, newer: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let bytes = ui.input.get(..len as usize).unwrap_or_default();
+    let project = Project::from_json(&String::from_utf8_lossy(bytes)).map_err(|e| e.to_string());
+    let put = project.and_then(|project| match &mut ui.app {
+        Some(app) => app.import(project, newer != 0),
+        None => Ok(()),
+    });
+    match put {
+        Ok(()) => 0,
+        Err(why) => {
+            ui.output = why.into_bytes();
+            u32::try_from(ui.output.len()).unwrap_or(u32::MAX).max(1)
+        }
+    }
+}
+
 /// The page can store the song: each frame gives out what it changed, from
 /// the next edit on, or whole and at once when `now` is nonzero.
 ///
@@ -321,6 +349,17 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             wire::record(&mut ui.page_records, wire::output::SEND_TAKE, |b| {
                 b.extend((to as u32).to_le_bytes());
             });
+        }
+        Some(Ask::SaveSong) => {
+            let (name, song) = app.song_file();
+            wire::record(&mut ui.page_records, wire::output::SAVE_SONG, |b| {
+                b.extend((name.len() as u32).to_le_bytes());
+                b.extend(name.as_bytes());
+                b.extend(song.as_bytes());
+            });
+        }
+        Some(Ask::OpenSong) => {
+            wire::record(&mut ui.page_records, wire::output::OPEN_SONG, |_| {});
         }
         Some(Ask::Reopen) => wire::record(&mut ui.page_records, wire::output::REOPEN, |_| {}),
         None => {}

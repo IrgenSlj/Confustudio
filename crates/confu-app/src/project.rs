@@ -514,7 +514,7 @@ fn lamp_key(
 /// Where the key for the song as sound stands in the foot.
 const SOUND: usize = 3;
 
-/// The bar at the foot: the project's files, whose keys wait for theirs,
+/// The bar at the foot: the project's files,
 /// undo and redo, then the look, the keys and the settings.
 fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
     let session = cx.session;
@@ -526,8 +526,8 @@ fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
     };
     let keys = [
         (Text::StartAfresh, Some(Action::Afresh)),
-        (Text::ImportSong, None),
-        (Text::ExportSong, None),
+        (Text::ImportSong, Some(Action::Page(Ask::OpenSong))),
+        (Text::ExportSong, Some(Action::Page(Ask::SaveSong))),
         (sound, Some(Action::Page(ask))),
         (
             Text::UndoEdit,
@@ -672,7 +672,7 @@ mod tests {
             (Text::UndoEdit, vec![Action::Undo]),
             (Text::SwitchLook, vec![Action::Look]),
             (Text::AllSettings, vec![settings]),
-            (Text::ExportSong, Vec::new()),
+            (Text::ExportSong, vec![Action::Page(Ask::SaveSong)]),
         ] {
             let click = h.click(text.name());
             assert_eq!(h.frame_in(&mut view, MIDDLE, click), asked, "{text:?}");

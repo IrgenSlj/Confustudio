@@ -39,6 +39,9 @@ impl App {
     /// Hands the page the song to store from here on: with its next edit,
     /// or `now` where storing the last one failed.
     pub fn keep(&mut self, now: bool) {
+        if self.locked.is_some() {
+            return;
+        }
         let next = self.session.checkpoint();
         let mut saving = Saving::default();
         if now {
@@ -57,9 +60,44 @@ impl App {
     /// Another tab has the song from here on: this one shows and plays it,
     /// and stores nothing.
     pub fn elsewhere(&mut self) {
+        self.lock(Sheet::Elsewhere);
+    }
+
+    /// Puts the song of a file in this one's place, in one undo step. One a
+    /// `newer` build saved is for reading only, and is not stored: the page
+    /// still has one's own.
+    ///
+    /// # Errors
+    /// The song here cannot be changed, which the screen says too.
+    pub fn import(&mut self, project: Project, newer: bool) -> Result<(), String> {
+        let now_ms = self.ctx.input(|i| i.time) * 1000.0;
+        let song = Command::RestoreProject(Box::new(project));
+        self.ctx.request_repaint();
+        if let Err(why) = self.session.apply(Actor::User, None, song, now_ms) {
+            self.refused(&why, now_ms);
+            return Err(format!("{}.", Text::NotHere.name()));
+        }
+        if newer {
+            self.lock(Sheet::Newer);
+        }
+        Ok(())
+    }
+
+    /// The song as a file: its name, and the song as JSON for the page to
+    /// pack.
+    pub fn song_file(&self) -> (String, String) {
+        let project = self.session.project();
+        let name = export::file_name(&project.songs()[0].name, "confu");
+        (name, project.to_json())
+    }
+
+    /// Nothing changes the song from here on, or stores it; `sheet` says
+    /// why, now and at every edit.
+    fn lock(&mut self, sheet: Sheet) {
         self.session.read_only(true);
         self.saving = None;
-        self.sheet = Some(Sheet::Elsewhere);
+        self.locked = Some(sheet);
+        self.sheet = Some(sheet);
         self.ctx.request_repaint();
     }
 

@@ -108,11 +108,7 @@ struct Running {
 pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let options = Options::parse(wire, args)?;
     let project = match &options.song {
-        Some(path) => {
-            let text = fs::read_to_string(path)
-                .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-            confu_legacy::open(&text).map_err(|e| format!("{}: {e}", path.display()))?
-        }
+        Some(path) => crate::song::read(path)?,
         None => Project::factory(),
     };
     let random = std::collections::hash_map::RandomState::new();

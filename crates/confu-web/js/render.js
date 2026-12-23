@@ -6,7 +6,8 @@
 // three in frames and samples a second, the rest as bytes.
 // Messages to the page: {percent}, {wav} or {error}.
 
-import { Wav, load } from './wav.js';
+import { load } from './files.js';
+import { Wav } from './wav.js';
 import { WORDS, fill } from './words.js';
 
 /** Frames a call of the engine. */
@@ -14,7 +15,7 @@ const BLOCK = 1024;
 
 /** The WAV of a job as a blob; `progress` hears each new percent. */
 export async function render(job, progress) {
-  const [x, wav] = await Promise.all([load('confu_web.wasm'), Wav.begin(job.rate, BLOCK)]);
+  const [x, wav] = await Promise.all([load('confu_web.wasm', WORDS.NO_EXPORT), Wav.begin(job.rate, BLOCK)]);
   const web = x.confu_create(job.rate, BLOCK);
   const put = (bytes) => {
     const at = x.confu_input(web, bytes.length);

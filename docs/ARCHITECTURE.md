@@ -422,10 +422,12 @@ section, and no code spans.
 
 ## E. Files and assets
 
-**E1 `.confu` container**, a zip:
+**E1 `.confu` container**, a zip of stored entries, written and read by
+`confu_legacy::file`. The same song is the same bytes. Media, credits,
+signature and view join with the parts that need them.
 - A stored first entry `mimetype` names the format, so readers can sniff it.
 - `manifest.json`:
-  - kind (song, track, preset or kit), `format_version`, `min_reader`;
+  - kind (song, track, preset or kit), `formatVersion`, `minReader`;
   - app and engine version, sample rate, tempo, key, length, title;
   - credits, SPDX licence, packages by digest, optional signature.
 - `song.json` in canonical JSON.
@@ -435,16 +437,19 @@ section, and no code spans.
 
 Saving and reading:
 - Native save writes a temp file in the same folder, syncs, renames, then
-  syncs the folder. In a browser a `.confu` file is a download; the song
-  itself is kept by the journal (C10).
-- A newer file opens read-only with a notice.
-- Missing media relinks by digest, then size, then name.
+  syncs the folder. In a browser a `.confu` file is a download, packed and
+  opened by a module of its own (`confu_file.wasm`) fetched when first
+  needed; the song itself is kept by the journal (C10).
+- A newer file opens read-only with a notice, is not kept in the browser,
+  and is never written over.
+- An import puts the file's song in the open one's place, in one undo step.
 - Check: every legacy song opens and saves losslessly.
 
 **E2 Asset store.**
 - Two digests per file: the original file (relink, import dedupe) and the
   canonical PCM (storage key).
 - Native rate is kept; resampling happens at load.
+- Missing media relinks by digest, then size, then name.
 - Files are reference-counted, decoded lazily in a worker, and kept under a
   memory budget with least-recently-used eviction (never audible PCM).
 - The browser asks for persistent storage and shows the answer.

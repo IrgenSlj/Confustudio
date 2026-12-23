@@ -89,7 +89,7 @@ impl App {
         play.play();
         stop.stop();
         for part in [
-            file_name(&song.name).as_bytes(),
+            file_name(&song.name, "wav").as_bytes(),
             &play.bytes,
             &stop.bytes,
             patch.as_bytes(),
@@ -101,9 +101,10 @@ impl App {
     }
 }
 
-/// `name` as a WAV file's, without what a file system refuses.
-fn file_name(name: &str) -> String {
+/// `name` as the name of a file of this `kind`, without what a file system
+/// refuses.
+pub(super) fn file_name(name: &str, kind: &str) -> String {
     let safe = |c: char| if r#"/\:*?"<>|"#.contains(c) { '-' } else { c };
     let name: String = name.chars().map(safe).collect();
-    format!("{}.wav", name.trim_matches(['.', ' ']))
+    format!("{}.{kind}", name.trim_matches(['.', ' ']))
 }

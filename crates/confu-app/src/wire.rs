@@ -201,6 +201,11 @@ pub mod output {
     pub const JOURNAL: u16 = 26;
     /// Open the song in this tab, and take it from the one that has it.
     pub const REOPEN: u16 = 27;
+    /// Save the song to a file: its name's length as a `u32`, its name, then
+    /// the song's JSON.
+    pub const SAVE_SONG: u16 = 28;
+    /// Choose a song's file, for `ui_import`.
+    pub const OPEN_SONG: u16 = 29;
 }
 
 /// The page's state between frames: its size and the pointer egui

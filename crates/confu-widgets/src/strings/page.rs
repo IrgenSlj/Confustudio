@@ -102,6 +102,22 @@ pub const PAGE: &[(&str, &str)] = &[
         "UNOPENED",
         "Your last song is safe but does not open here, so this one is not kept. {}",
     ),
+    // The song as a file.
+    ("SONG_SAVED", "{} is saved."),
+    ("SONG_UNSAVED", "The song was not saved. {}"),
+    (
+        "SONG_OPENED",
+        "{} is open. Undo brings back the song before it.",
+    ),
+    (
+        "SONG_NEWER",
+        "{} is from a newer version: you can listen to it.",
+    ),
+    ("LONG_SONG", "It is too long for a song."),
+    (
+        "NO_SONG_FILES",
+        "The part that reads song files is unavailable.",
+    ),
     // The settings as a file.
     ("SAVED", "Settings saved to {}."),
     ("UNSAVED", "The settings were not saved. {}"),

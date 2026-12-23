@@ -1,6 +1,6 @@
 [package]
 name = "confu-legacy"
-description = "Opens every song format the first version wrote."
+description = "Opens every file and format a song was ever saved in, and writes the .confu file."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 confu-json.workspace = true
+confu-media.workspace = true
 confu-modules.workspace = true
 confu-song.workspace = true
 libm.workspace = true

@@ -7,19 +7,22 @@ mod audition;
 mod jobs;
 mod json;
 mod serve;
+mod song;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_media::wav::{Encoding, Spec};
 use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
 use confu_sdk::{PPQ, PrepareContext};
+use confu_song::Project;
 
 const USAGE: &str = "\
 confu — CONFUstudio command line
 
 USAGE:
-    confu render [PATCH.json | SONG.json] [--out PATH] [--seconds S] [--sample-rate HZ]
+    confu render [PATCH.json | SONG] [--out PATH] [--seconds S] [--sample-rate HZ]
                  [--bits 16|24|32] [--freq HZ] [--level 0..1]
                  [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
         Render a patch, or a saved song (any version), playing from the
@@ -33,7 +36,7 @@ USAGE:
         tape-stop gestures. The default 16-second render includes all four
         presses.
 
-    confu export SONG.json [--out PATH.wav] [--tail S] [--bits 16|24|32]
+    confu export SONG [--out PATH.wav] [--tail S] [--bits 16|24|32]
                  [--sample-rate HZ]
         Render a saved song from its first row to its end, and its last
         echoes, to a stereo WAV (24-bit unless --bits), as the studio's
@@ -43,11 +46,11 @@ USAGE:
         Print the factory project as JSON, e.g. to edit by hand and render;
         with full, the web playtest arrangement.
 
-    confu open FILE.json
-        Open a saved project (any version, migrating older ones) and print
-        it in the current format.
+    confu open SONG [--out SONG.confu]
+        Open a saved song, a .confu file or JSON of any version, and print
+        it as JSON in the current format, or save it as a .confu file.
 
-    confu compile FILE.json [--song-mode]
+    confu compile SONG [--song-mode]
         Print the first song as a patch. With --song-mode, play the
         arrangement instead of repeating its first pattern.
 
@@ -61,7 +64,7 @@ USAGE:
         Print every module descriptor as JSON. The web app's schemas and
         controls are generated from this output.
 
-    confu serve [--song FILE.json] [--root DIR] [--grant SCOPES] [--write]
+    confu serve [--song FILE] [--root DIR] [--grant SCOPES] [--write]
         Answer the control protocol on standard input and output, one JSON
         line each way, over a project (the factory one without --song).
         Renders go into --root (default: the song's folder). The caller may
@@ -69,11 +72,11 @@ USAGE:
         files.write, assets.import. Edits stay in memory unless --write saves the song
         after each. At the end of input, the jobs asked for finish first.
 
-    confu mcp [--song FILE.json] [--root DIR] [--grant SCOPES] [--write]
+    confu mcp [--song FILE] [--root DIR] [--grant SCOPES] [--write]
         The same for agents, as MCP tools. An agent may only read until
         --grant gives it more.
 
-    confu audition-blend TAKE.wav OUT-DIR [SONG.json]
+    confu audition-blend TAKE.wav OUT-DIR [SONG]
         Hear a resident take in cue first, then fade it into the groovebox.
         Writes separate stereo program and cue, plus a wired split WAV.
 
@@ -159,25 +162,31 @@ fn export(args: &[String]) -> Result<(), String> {
         };
         params.push((field.to_string(), parse::<f64>(value()?, flag)?));
     }
-    let project = confu_legacy::open(&read_file("export", song.as_slice())?);
-    let made = jobs::export(project.map_err(|e| e.to_string())?, &out, &params)?;
+    let project = read_song("export", song.as_slice())?;
+    let made = jobs::export(project, &out, &params)?;
     println!("{made}");
     Ok(())
 }
 
-/// The one file argument of `confu <command> FILE.json`, read.
-fn read_file(command: &str, args: &[String]) -> Result<String, String> {
+/// The song in the one file argument of `confu <command> SONG`.
+fn read_song(command: &str, args: &[String]) -> Result<Project, String> {
     let [path] = args else {
-        return Err(format!("usage: confu {command} FILE.json"));
+        return Err(format!("usage: confu {command} SONG"));
     };
-    std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))
+    song::read(Path::new(path))
 }
 
 fn open_project(args: &[String]) -> Result<(), String> {
-    let text = read_file("open", args)?;
-    let project = confu_legacy::open(&text).map_err(|e| e.to_string())?;
-    println!("{}", project.to_json());
-    Ok(())
+    match args {
+        [from, flag, to] if flag == "--out" => {
+            let project = song::read(Path::new(from))?;
+            song::write(Path::new(to), &project)
+        }
+        _ => {
+            println!("{}", read_song("open", args)?.to_json());
+            Ok(())
+        }
+    }
 }
 
 fn compile_song(args: &[String]) -> Result<(), String> {
@@ -185,20 +194,19 @@ fn compile_song(args: &[String]) -> Result<(), String> {
         Some((last, files)) if last == "--song-mode" => (true, files),
         _ => (false, args),
     };
-    println!("{}", song_patch(&read_file("compile", args)?, song_mode)?);
+    println!("{}", song_patch(&read_song("compile", args)?, song_mode));
     Ok(())
 }
 
 /// The patch a saved project of any version compiles to, as JSON: its
 /// first song, cued at its first pattern or in song mode.
-fn song_patch(text: &str, song_mode: bool) -> Result<String, String> {
-    let project = confu_legacy::open(text).map_err(|e| e.to_string())?;
+fn song_patch(project: &Project, song_mode: bool) -> String {
     let cue = if song_mode {
-        confu_song::Cue::arrangement(&project)
+        confu_song::Cue::arrangement(project)
     } else {
-        confu_song::Cue::first(&project)
+        confu_song::Cue::first(project)
     };
-    Ok(confu_song::compile(&project, cue).to_json())
+    confu_song::compile(project, cue).to_json()
 }
 
 /// The patch `confu render` uses without a patch file: one oscillator.
@@ -268,13 +276,16 @@ fn render(args: &[String]) -> Result<(), String> {
         let factory = confu_song::compile(&project, confu_song::Cue::first(&project)).to_json();
         Patch::from_json(&factory, &confu_modules::MODULES)?
     } else if let Some(path) = patch_path {
-        let text =
-            std::fs::read_to_string(&path).map_err(|why| format!("cannot read {path}: {why}"))?;
-        // A saved song has a `version`; anything else is a patch.
-        let text = if confu_engine::json::parse(&text)?.get("version").is_some() {
-            song_patch(&text, false)?
-        } else {
-            text
+        let bytes = std::fs::read(&path).map_err(|why| format!("cannot read {path}: {why}"))?;
+        // JSON without a `version` is a patch; anything else is a song.
+        let text = match String::from_utf8(bytes) {
+            Ok(text)
+                if confu_engine::json::parse(&text).is_ok_and(|v| v.get("version").is_none()) =>
+            {
+                text
+            }
+            Ok(text) => song_patch(&song::parse(Path::new(&path), text.as_bytes())?, false),
+            Err(bytes) => song_patch(&song::parse(Path::new(&path), bytes.as_bytes())?, false),
         };
         let patch = Patch::from_json(&text, &confu_modules::MODULES)?;
         if patch
