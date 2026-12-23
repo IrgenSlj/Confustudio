@@ -250,3 +250,46 @@ fn sounds_as_its_value(patch: &Patch) {
     assert!(set == pushed);
     assert!(set != play(&|_| {}, &|_| {}));
 }
+
+/// A hand that holds a param wins over the host's value, a step's lock and a
+/// lane; a modulator still moves it, and letting go brings back what the
+/// host set last.
+#[test]
+fn perform_scene_locks_beat_step_locks_a_held_param_wins_until_let_go() {
+    let osc = confu_modules::REGISTRY.iter().find(|d| d.id == "confu.osc");
+    let k = osc.unwrap().param_index("level").unwrap();
+    let own = |engine: &Engine| engine.params(1).unwrap()[k];
+    let mut engine = start(&patch("", "", "").unwrap());
+    let rest = own(&engine);
+    assert!(engine.hold_param(1, k, Some(0.25)));
+    assert!(engine.hold_param(1, k, Some(0.75)));
+    assert_eq!(own(&engine), 0.75);
+    // The host's value goes beneath the hand.
+    assert!(engine.set_param(1, k, 0.125));
+    render(&mut engine, 256, 64);
+    assert_eq!(own(&engine), 0.75);
+    assert!(engine.hold_param(1, k, None) && engine.hold_param(1, k, None));
+    assert_eq!(own(&engine), 0.125);
+    assert!(rest != 0.125);
+    assert!(!engine.hold_param(1, k, Some(f32::NAN)), "no number");
+    assert!(!engine.hold_param(1, 99, Some(0.5)), "no such param");
+    assert!(!engine.hold_param(9, k, Some(0.5)), "no such slot");
+
+    // Over a lane that keeps the level at a tenth, through a live edit.
+    let lane = r#"{"param": "level", "seq": 0,
+        "lanes": [{"pattern": 0, "points": [[0, 0.1, 0]]}]}"#;
+    let patch = patch(lane, "", "").unwrap();
+    let mut engine = start(&patch);
+    render(&mut engine, 64, 64);
+    let drawn = level(&engine);
+    assert!(engine.hold_param(1, k, Some(0.75)));
+    render(&mut engine, 64, 64);
+    assert_eq!(level(&engine), 0.75);
+    engine.replace(&patch, &[(0, 0), (1, 1)]);
+    render(&mut engine, 64, 64);
+    assert_eq!(level(&engine), 0.75);
+    assert!(engine.hold_param(1, k, None));
+    render(&mut engine, 64, 64);
+    assert_eq!(level(&engine), drawn);
+    assert!(drawn < 0.5);
+}

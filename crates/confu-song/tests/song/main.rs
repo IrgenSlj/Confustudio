@@ -8,5 +8,6 @@ mod recorded;
 mod rich;
 mod routing;
 mod scale;
+mod scenes;
 mod signature;
 mod swing;

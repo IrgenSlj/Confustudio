@@ -91,6 +91,9 @@ struct Slot {
     module: Box<dyn Module>,
     /// Base param values, as the host set them.
     params: Vec<f32>,
+    /// For each param the player holds ([`Engine::hold_param`]), the value
+    /// beneath the one held in `params`, which comes back.
+    beneath: Vec<Option<f32>>,
     /// Per-param overrides from `Lock` events, until `Unlock`.
     locks: Vec<Option<f32>>,
     /// `params` with `locks` applied: what the module sees.
@@ -457,7 +460,7 @@ impl Engine {
         };
         match s.module.descriptor().params.get(index) {
             Some(p) => {
-                s.params[index] = p.clamp(value);
+                *s.base(index) = p.clamp(value);
                 self.scheduled
                     .retain(|pending| pending.slot != slot || usize::from(pending.param) != index);
                 true
@@ -634,6 +637,33 @@ impl Engine {
             .is_some_and(|s| param < s.params.len() && s.pushes.set(param, offset))
     }
 
+    /// Holds a param at `value` until told otherwise, over the value the
+    /// host sets, step locks and lanes; `None` lets go, and what they say
+    /// plays again. Modulators and pushes still move it. It stays with the
+    /// module through a live [`Patch::carry`]. Returns false for no such
+    /// param or no number.
+    pub fn hold_param(&mut self, slot: usize, param: usize, value: Option<f32>) -> bool {
+        let Some(s) = self.slot_mut(slot) else {
+            return false;
+        };
+        let Some(p) = s.module.descriptor().params.get(param) else {
+            return false;
+        };
+        match value {
+            Some(value) if value.is_nan() => return false,
+            Some(value) => {
+                let was = core::mem::replace(&mut s.params[param], p.clamp(value));
+                s.beneath[param].get_or_insert(was);
+            }
+            None => {
+                if let Some(own) = s.beneath[param].take() {
+                    s.params[param] = own;
+                }
+            }
+        }
+        true
+    }
+
     /// Writes module data (see [`Module::write_data`]).
     pub fn write_data(&mut self, slot: usize, offset: usize, data: &[f32]) -> bool {
         self.slot_mut(slot)
@@ -767,13 +797,18 @@ impl Slot {
         });
     }
 
+    /// Where the host's value of param `k` goes: beneath the hand on it.
+    fn base(&mut self, k: usize) -> &mut f32 {
+        self.beneath[k].as_mut().unwrap_or(&mut self.params[k])
+    }
+
     /// The params in force are the ones the module last heard.
     fn hears_its_params(&self) -> bool {
         let d = self.module.descriptor().params;
         self.heard.iter().enumerate().all(|(k, &h)| {
             let now = match self.locks[k] {
-                Some(v) => d[k].clamp(v),
-                None => self.params[k],
+                Some(v) if self.beneath[k].is_none() => d[k].clamp(v),
+                _ => self.params[k],
             };
             now.to_bits() == h.to_bits()
         })

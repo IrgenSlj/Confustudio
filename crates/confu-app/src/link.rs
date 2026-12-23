@@ -173,10 +173,9 @@ pub struct Link {
     /// The loudness has been on show, and the engine was told so.
     loudness: bool,
     measuring: bool,
-    /// What the strip holds, as last told; whether the song's values went
-    /// over its params since, and a load over its repeat.
+    /// What the strip holds, as last told, and whether a load may have
+    /// dropped it since.
     live: Performance,
-    covered: bool,
     renew: bool,
 }
 
@@ -196,7 +195,6 @@ impl Default for Link {
             loudness: false,
             measuring: false,
             live: Performance::default(),
-            covered: false,
             renew: false,
         }
     }
@@ -224,7 +222,6 @@ impl Link {
             self.looking = None;
             self.renew = true;
         }
-        self.covered = true;
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
             Some(held) if held.same_graph(&next) => out.ops(&changes(&held, &next)),
@@ -319,7 +316,6 @@ impl Link {
     /// where it is.
     pub fn resync(&mut self, out: &mut Outbox) {
         self.forget();
-        self.live.params.clear();
         let Some(held) = &self.held else { return };
         out.load(self.performed(held).to_live_value(&[]).to_string());
         out.records(|e| match self.told {
@@ -361,54 +357,51 @@ impl Link {
     }
 
     /// Brings the engine to what the performance strip holds: its params over
-    /// the song's values, which come back as it lets go, its pushes on top
-    /// of them, and its repeat.
-    /// Sends only what changes, and again what a sync went over.
+    /// the song's values, step locks and lanes, which come back as it lets
+    /// go, its pushes on top of them, and its repeat.
+    /// Sends only what changes, and all of it again after a load.
     pub fn perform(&mut self, next: Performance, out: &mut Outbox) {
         let Some(patch) = &self.held else {
-            // The first load carries it.
+            // The first load brings it.
             self.live = next;
             return;
         };
         let was = core::mem::replace(&mut self.live, next);
         let next = &self.live;
         let slot = |block| patch.slots.get(&block).copied();
-        // Where a param is, and the song's own value of it.
+        // Where a param is.
         let param = |(block, id): (BlockId, &str)| {
             let module = (patch.modules.iter()).find(|m| Some(m.slot) == slot(block))?;
-            let descriptor = module_descriptor(module);
-            let index = descriptor.param_index(id)?;
-            let rest = f64::from(descriptor.params[index].default);
-            let song = module.params.get(id).copied().unwrap_or(rest);
-            Some((wire(module.slot), wire(index as u32), song as f32))
+            let index = module_descriptor(module).param_index(id)?;
+            Some((wire(module.slot), wire(index as u32)))
         };
         out.records(|e| {
             for &key in was.params.keys() {
                 if !next.params.contains_key(&key)
-                    && let Some((slot, index, song)) = param(key)
+                    && let Some((slot, index)) = param(key)
                 {
-                    e.set_param(slot, index, song);
+                    e.hold(slot, index, None);
                 }
             }
             for key in was.pushes.keys() {
                 if !next.pushes.contains_key(key)
-                    && let Some((slot, index, _)) = param(*key)
+                    && let Some((slot, index)) = param(*key)
                 {
                     e.push(slot, index, 0.0);
                 }
             }
             for (&key, &by) in &next.pushes {
                 if (self.renew || was.pushes.get(&key) != Some(&by))
-                    && let Some((slot, index, _)) = param(key)
+                    && let Some((slot, index)) = param(key)
                 {
                     e.push(slot, index, by);
                 }
             }
             for (&key, &value) in &next.params {
-                if (self.covered || was.params.get(&key) != Some(&value))
-                    && let Some((slot, index, _)) = param(key)
+                if (self.renew || was.params.get(&key) != Some(&value))
+                    && let Some((slot, index)) = param(key)
                 {
-                    e.set_param(slot, index, value);
+                    e.hold(slot, index, Some(value));
                 }
             }
             let block = next.repeat.map(|r| r.block);
@@ -424,7 +417,6 @@ impl Link {
                 e.repeat(wire(slot), now.ticks, now.pattern);
             }
         });
-        self.covered = false;
         self.renew = false;
     }
 
@@ -535,7 +527,7 @@ impl Link {
         self.held.as_ref()
     }
 
-    /// `patch` with the silent sequencers muted and what the strip holds.
+    /// `patch` with the silent sequencers muted.
     fn performed(&self, patch: &Patch) -> Patch {
         let mut patch = patch.clone();
         for seq in &self.silent {
@@ -544,12 +536,9 @@ impl Link {
                 m.params.insert(MUTE.to_owned(), 1.0);
             }
         }
-        for (&(block, id), &value) in &self.live.params {
-            let slot = patch.slots.get(&block).copied();
-            if let Some(m) = patch.modules.iter_mut().find(|m| Some(m.slot) == slot) {
-                m.params.insert(id.to_owned(), f64::from(value));
-            }
-        }
         patch
     }
 }
+
+#[cfg(test)]
+mod tests;

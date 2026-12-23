@@ -40,9 +40,17 @@ fn records_round_trip() {
         .look(None, true)
         .meter(&meter)
         .click_as(click)
-        .push(9, 4, -0.5);
+        .push(9, 4, -0.5)
+        .hold(9, 5, Some(0.5))
+        .hold(9, 5, None);
     let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-    assert_eq!(ops.len(), 30);
+    assert_eq!(ops.len(), 32);
+    let hold = |value| Op::Hold {
+        slot: 9,
+        param: 5,
+        value,
+    };
+    assert_eq!(ops[30..], [hold(Some(0.5)), hold(None)]);
     let push = Op::Push {
         slot: 9,
         param: 4,

@@ -276,6 +276,7 @@ impl Engine {
             let Slot {
                 module,
                 params,
+                beneath,
                 locks,
                 effective,
                 outputs,
@@ -320,10 +321,12 @@ impl Engine {
                         }
                         EventKind::Set { param, value } => {
                             let i = usize::from(param);
-                            if let (Some(p), Some(d)) =
-                                (params.get_mut(i), descriptor.params.get(i))
-                            {
-                                *p = d.clamp(value);
+                            if let (Some(p), Some(own), Some(d)) = (
+                                params.get_mut(i),
+                                beneath.get_mut(i),
+                                descriptor.params.get(i),
+                            ) {
+                                *own.as_mut().unwrap_or(p) = d.clamp(value);
                             }
                         }
                         _ => {}
@@ -332,8 +335,8 @@ impl Engine {
                 let mut end = param_events.peek().map_or(n, |e| e.offset as usize);
                 for (k, e) in effective.iter_mut().enumerate() {
                     *e = match locks[k] {
-                        Some(v) => descriptor.params[k].clamp(v),
-                        None => params[k],
+                        Some(v) if beneath[k].is_none() => descriptor.params[k].clamp(v),
+                        _ => params[k],
                     };
                 }
                 if !modulation.is_empty() {
@@ -362,7 +365,7 @@ impl Engine {
                     end = end.min(start + to_grid);
                     for live in modulation.iter_mut() {
                         let k = live.spec.param;
-                        let locked = locks[k].is_some();
+                        let locked = locks[k].is_some() || beneath[k].is_some();
                         effective[k] = live.apply(descriptor, effective[k], locked, pushes.of(k));
                         live.shown = effective[k];
                     }

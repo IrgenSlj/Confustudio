@@ -5,7 +5,7 @@
 import { Output } from './output.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
-export const PROTOCOL = 24;
+export const PROTOCOL = 25;
 /** The longest a status waits for its sound, in milliseconds. */
 const HEARD_MS = 250;
 /** Edits in flight before the host stops sending and asks for a resync. */

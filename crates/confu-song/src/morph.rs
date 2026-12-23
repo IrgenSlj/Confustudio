@@ -4,6 +4,8 @@ use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use confu_sdk::{Curve, ParamDescriptor, Unit, fader_gain};
+
 use crate::BlockId;
 use crate::project::{Project, Scene};
 
@@ -15,6 +17,8 @@ pub type Morphed = (BlockId, &'static str, f32);
 /// to) its song value, and at the other end it is left out: the song's own
 /// plays. Interpolation runs along each param's control curve, so a cutoff
 /// sweeps evenly in pitch and a stepped param steps through its positions.
+/// A level that one side has off or full fades with equal power instead
+/// ([`faded`]), so two tracks that trade places never dip on the way.
 /// Out-of-range scene indices count as empty scenes.
 pub fn morph(project: &Project, [a, b]: [usize; 2], x: f32) -> Vec<Morphed> {
     let x = if x.is_finite() {
@@ -40,10 +44,35 @@ pub fn morph(project: &Project, [a, b]: [usize; 2], x: f32) -> Vec<Morphed> {
             let own = project.param(block, id);
             own.unwrap_or_else(|| project.parameter_default(block, p))
         };
-        let [na, nb] = locks.map(|lock| p.to_normalized(lock.unwrap_or_else(song) as f32));
-        Some((block, p.id, p.from_normalized(na + (nb - na) * x)))
+        let ends = locks.map(|lock| p.clamp(lock.unwrap_or_else(song) as f32));
+        let value = if p.curve == Curve::Fader && ends.iter().any(|&v| v <= p.min || v >= p.max) {
+            faded(p, ends, x)
+        } else {
+            let [na, nb] = ends.map(|v| p.to_normalized(v));
+            p.from_normalized(na + (nb - na) * x)
+        };
+        Some((block, p.id, value))
     };
     held.into_iter().filter_map(morphed).collect()
+}
+
+/// The level `p` at `x` from one of its values to the other, by a quarter
+/// turn: each side's gain follows a cosine or a sine, whose squares add up
+/// to one, and their powers add.
+fn faded(p: &ParamDescriptor, [a, b]: [f32; 2], x: f32) -> f32 {
+    if x <= 0.0 || x >= 1.0 {
+        return if x <= 0.0 { a } else { b };
+    }
+    let db = p.unit == Unit::Db;
+    let gain = |v| if db { fader_gain(v) } else { v };
+    let turn = x * core::f32::consts::FRAC_PI_2;
+    let (from, to) = (gain(a) * libm::cosf(turn), gain(b) * libm::sinf(turn));
+    let level = libm::sqrtf(from * from + to * to);
+    p.clamp(if db {
+        20.0 * libm::log10f(level)
+    } else {
+        level
+    })
 }
 
 #[cfg(test)]
@@ -95,6 +124,41 @@ mod tests {
         // Only scene params move, and two empty scenes move none.
         assert_eq!(at(0.3).len(), 3);
         assert!(morph(&project, [5, 6], 0.5).is_empty());
+    }
+
+    #[test]
+    fn perform_scene_level_fade_a_level_off_or_full_fades_with_equal_power() {
+        let mut project = Project::factory();
+        let gain = |db: f64| 10.0_f64.powf(db / 20.0);
+        // Each side's gain a quarter of the way: cosine and sine of 22.5°.
+        let (near, far) = (0.923_879_5, 0.382_683_4);
+        let own = project.param(Slot::MIXER, "ch1_gain").unwrap_or(0.0);
+        for (id, from, to, want) in [
+            ("ch1_gain", None, Some(-60.0), gain(own) * near),
+            ("ch2_gain", Some(-60.0), Some(-6.0), gain(-6.0) * far),
+            ("ch3_gain", Some(12.0), Some(-60.0), gain(12.0) * near),
+            ("ch1_send_a", Some(0.0), Some(0.5), 0.5 * far),
+            ("ch2_send_b", Some(1.0), Some(0.0), near),
+        ] {
+            for (index, value) in [(0, from), (1, to)] {
+                (lock(index, Slot::MIXER, id, value).admit(&mut project)).unwrap();
+            }
+            let at = |x| f64::from(value(&morph(&project, [0, 1], x), Slot::MIXER, id).unwrap());
+            let heard = at(0.25);
+            let heard = if id.ends_with("gain") {
+                gain(heard)
+            } else {
+                heard
+            };
+            assert!((heard - want).abs() < 1e-3, "{id}: {heard}, not {want}");
+            assert_eq!(at(1.0), to.unwrap(), "{id}");
+        }
+        // Between two levels that both sound, the fader's own travel.
+        for (index, db) in [(0, -10.0), (1, 0.0)] {
+            (lock(index, Slot::MIXER, "ch4_gain", Some(db)).admit(&mut project)).unwrap();
+        }
+        let half = value(&morph(&project, [0, 1], 0.5), Slot::MIXER, "ch4_gain").unwrap();
+        assert!((half + 5.0).abs() < 1e-3, "{half}");
     }
 
     #[test]

@@ -32,6 +32,7 @@
 //! | 22   | `Meter`     | up to 64 runs of `u16 bars, u8 beats, u8 unit`   |
 //! | 23   | `ClickAs`   | `f32 level dB, u8 sound, u8 accent, u8 clicks, 0`|
 //! | 24   | `Push`      | `u16 slot, u16 param, f32 offset` (0 lets go)    |
+//! | 25   | `Hold`      | `u16 slot, u16 param, f32 value` (NaN lets go)   |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -160,6 +161,16 @@ pub enum Op<'a> {
         /// How much of its range to add; 0 lets go.
         offset: f32,
     },
+    /// Hold a param at a value over the song's, its locks and its lanes
+    /// ([`Engine::hold_param`]).
+    Hold {
+        /// Slot.
+        slot: u16,
+        /// Param index.
+        param: u16,
+        /// The value; `None` lets go.
+        value: Option<f32>,
+    },
     /// A MIDI 1.0 channel message from an input port
     /// ([`Engine::receive_midi`]).
     Midi {
@@ -219,7 +230,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::PUSH;
+pub const VERSION: u16 = code::HOLD;
 
 /// Record type codes.
 pub mod code {
@@ -271,6 +282,8 @@ pub mod code {
     pub const CLICK_AS: u16 = 23;
     /// `Push`.
     pub const PUSH: u16 = 24;
+    /// `Hold`.
+    pub const HOLD: u16 = 25;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -391,6 +404,11 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     param: u16_at(p, 2),
                     offset: f32_at(p, 4),
                 },
+                (code::HOLD, 8) => Op::Hold {
+                    slot: u16_at(p, 0),
+                    param: u16_at(p, 2),
+                    value: Some(f32_at(p, 4)).filter(|v| !v.is_nan()),
+                },
                 (code::MIDI, 12) => Op::Midi {
                     port: p[0],
                     frame: u64_at(p, 4),
@@ -488,6 +506,9 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 offset,
             } => {
                 engine.push_param(slot.into(), param.into(), offset);
+            }
+            Op::Hold { slot, param, value } => {
+                engine.hold_param(slot.into(), param.into(), value);
             }
             Op::Repeat {
                 slot,
@@ -713,6 +734,16 @@ impl Encoder {
         self.bytes.extend_from_slice(&slot.to_le_bytes());
         self.bytes.extend_from_slice(&param.to_le_bytes());
         self.bytes.extend_from_slice(&offset.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Hold` (`None` lets go).
+    pub fn hold(&mut self, slot: u16, param: u16, value: Option<f32>) -> &mut Self {
+        self.header(code::HOLD, 8);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&param.to_le_bytes());
+        let value = value.unwrap_or(f32::NAN);
+        self.bytes.extend_from_slice(&value.to_le_bytes());
         self
     }
 

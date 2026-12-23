@@ -480,7 +480,9 @@ A song has 16 scenes. While you hold A or B the pads show them, lit where
 a scene holds a lock: tap one to put it on that side. The fader moves every locked knob at once, so one move
 can open filters, push sends and change the drive together. A knob locked
 in one scene only moves between that value and the song's own. Switches and
-modes step along the fader; an on/off one flips in the middle. While the
+modes step along the fader; an on/off one flips in the middle. A track or
+a send that one scene has off keeps its loudness on the way, so two tracks
+trade places without a dip. While the
 fader is off its ends, it wins over the steps' own locks.
 
 **Scene mute** plays the song's own values without moving the fader: hold
