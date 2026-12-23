@@ -40,17 +40,17 @@ const TRACKING: f32 = 0.04;
 /// Round a pill's name, and how tall it is.
 const PILL_SIDE: f32 = 7.0;
 const PILL_TALL: f32 = 20.0;
-/// A knob's well, its ring of segments and the gap between two, in turns
-/// of a circle from its lower left, clockwise.
-pub(super) const KNOB: f32 = 64.0;
-const RING: [f32; 2] = [20.0, 28.5];
+/// A knob's well, as wide as a slider's, its ring of segments and the gap
+/// between two, in turns of a circle from its lower left, clockwise.
+pub(super) const KNOB: f32 = super::COLUMN;
+const RING: [f32; 2] = [21.5, 33.0];
 const SEGMENTS: usize = 12;
 const SWEEP: f32 = 0.75;
 const FROM: f32 = 0.375;
-const BETWEEN: f32 = 0.009;
+const BETWEEN: f32 = 0.012;
 /// A knob's pointer: from and to its middle, and its width.
-const POINTER: [f32; 2] = [4.0, 16.0];
-const POINTER_WIDE: f32 = 3.0;
+const POINTER: [f32; 2] = [3.0, 18.0];
+const POINTER_WIDE: f32 = 5.0;
 
 /// The height a slider's travel spans in `well`.
 pub(crate) fn reach(well: Rect) -> f32 {
@@ -62,9 +62,10 @@ fn segments(well: Rect) -> usize {
     ((well.height() - FOOT) / EVERY) as usize
 }
 
-/// The colour of a segment `up` its scale: `ink` at the foot, amber on top.
-fn rises(c: &Colours, ink: Rgba, up: f32) -> Rgba {
-    mix(ink, c.led, up)
+/// The colour of a segment `up` its scale, which goes from `foot` to `top`:
+/// grey while its `light` is out, so a slider at rest still looks like one.
+fn segment(c: &Colours, [foot, top]: [Rgba; 2], up: f32, light: f32) -> Rgba {
+    mix(c.ink_600, mix(foot, top, up), light)
 }
 
 /// How much of segment `n` of `count` is lit at `travel`: whole ones up to
@@ -82,12 +83,13 @@ fn lit(n: usize, count: usize, travel: f32, bipolar: bool) -> f32 {
     }
 }
 
-/// A slider's well, lit up to `travel`, or from its middle.
+/// A slider's well, its segments lit up to `travel`, or from its middle,
+/// in colours that rise from the `scale`'s first to its last.
 pub(crate) fn slider(
     painter: &Painter,
     well: Rect,
     (travel, bipolar): (f32, bool),
-    (ink, fade): (Rgba, f32),
+    (scale, fade): ([Rgba; 2], f32),
     tokens: &Tokens,
 ) {
     let c = &tokens.colours;
@@ -98,17 +100,16 @@ pub(crate) fn slider(
     let mut glows = Rect::NOTHING;
     for n in 0..count {
         let share = lit(n, count, travel, bipolar);
-        if share <= 0.0 {
-            continue;
-        }
         let bottom = foot - n as f32 * EVERY;
         let rect = Rect::from_x_y_ranges(
             well.left() + SIDE..=well.right() - SIDE,
             bottom - TALL..=bottom,
         );
-        glows = glows.union(rect);
+        if share > 0.0 {
+            glows = glows.union(rect);
+        }
         let up = n as f32 / (count - 1).max(1) as f32;
-        let ink = colour(rises(c, ink, up)).gamma_multiply(share * fade);
+        let ink = colour(segment(c, scale, up, share)).gamma_multiply(fade);
         mesh.add_colored_rect(rect, ink);
     }
     if glows.is_positive() {
@@ -118,8 +119,8 @@ pub(crate) fn slider(
             blur: GLOW,
             spread: 0.0,
             colour: Rgba {
-                a: (f32::from(ink.a) * GLOW_OPACITY * fade) as u8,
-                ..ink
+                a: (f32::from(scale[0].a) * GLOW_OPACITY * fade) as u8,
+                ..scale[0]
             },
         };
         paint::rounded_box(painter, glows, CornerRadius::ZERO, c.ink_900, &[glow]);
@@ -133,12 +134,12 @@ pub(crate) fn slider(
 }
 
 /// A digital knob round `centre`: its ring lit up to `travel`, or from the
-/// gap at its top, and a pointer.
+/// gap at its top, and a pointer in the same colour.
 pub(super) fn knob(
     painter: &Painter,
     centre: Pos2,
     (travel, bipolar): (f32, bool),
-    (ink, fade): (Rgba, f32),
+    (scale, fade): ([Rgba; 2], f32),
     tokens: &Tokens,
 ) {
     let c = &tokens.colours;
@@ -158,14 +159,14 @@ pub(super) fn knob(
         let from = n as f32 * each + BETWEEN / 2.0;
         let share = lit(n, SEGMENTS, travel, bipolar);
         let up = n as f32 / (SEGMENTS - 1) as f32;
-        let ink = mix(c.screen_tile, rises(c, ink, up), share * fade);
+        let ink = colour(segment(c, scale, up, share)).gamma_multiply(fade);
         // Four sides follow the ring closely enough.
         let sides = 3u32;
         let first = mesh.vertices.len() as u32;
         for i in 0..=sides {
             let to = along(from + (each - BETWEEN) * i as f32 / sides as f32);
             for r in RING {
-                mesh.colored_vertex(centre + to * r, colour(ink));
+                mesh.colored_vertex(centre + to * r, ink);
             }
             if i > 0 {
                 let at = first + 2 * i;
@@ -177,7 +178,7 @@ pub(super) fn knob(
     painter.add(mesh);
     let to = along(travel * SWEEP);
     let ends = [centre + to * POINTER[0], centre + to * POINTER[1]];
-    let ink = colour(c.screen_ink).gamma_multiply(fade);
+    let ink = colour(scale[0]).gamma_multiply(fade);
     painter.line_segment(ends, Stroke::new(POINTER_WIDE, ink));
 }
 
@@ -246,6 +247,24 @@ pub(super) fn chevron(painter: &Painter, centre: Pos2, by: f32, ink: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A segment that is off still shows on its well, and one that is on
+    /// stands out from it.
+    #[test]
+    fn a_slider_at_rest_still_shows_its_segments() {
+        let tokens = Tokens::built_in(confu_widgets::tokens::STUDIO).unwrap();
+        let c = &tokens.colours;
+        for ink in [c.led, c.marine_led, c.band_low] {
+            let off = segment(c, [ink, c.led], 0.5, 0.0);
+            let on = segment(c, [ink, c.led], 0.5, 1.0);
+            assert!(
+                off.contrast(c.ink_900) > 1.25,
+                "{}",
+                off.contrast(c.ink_900)
+            );
+            assert!(on.contrast(off) > 1.8, "{}", on.contrast(off));
+        }
+    }
 
     #[test]
     fn segments_light_from_the_foot_or_both_ways_from_the_middle() {

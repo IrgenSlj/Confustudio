@@ -237,3 +237,35 @@ fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     d.app.clock(96_000, 48_000.0, true);
     assert_eq!(state(&d), State::Playing);
 }
+
+/// A screen key that is on keeps its dark face and takes a white outline
+/// round itself: never a white face.
+#[test]
+fn a_screen_key_that_is_on_is_outlined_not_filled() {
+    // Large enough for the outline to have a solid middle.
+    let mut d = Driver::sized(vec2(1600.0, 1600.0));
+    // Whether white is painted within three pixels of the key's edge, and
+    // whether its face beside the glyph is white.
+    let white = |d: &Driver, text: Text| {
+        let b = d.node(text.name()).bounds().expect("bounds");
+        let y = (b.y0 + b.y1) as f32 / 2.0;
+        let white = |x: f32| {
+            let c = d.colour_at(pos2(b.x0 as f32 + x, y));
+            c.r().min(c.g()).min(c.b()) > 225
+        };
+        let edge = (2..12).any(|quarter| white(quarter as f32 / 4.0));
+        [edge, white(0.1 * (b.x1 - b.x0) as f32)]
+    };
+    assert_eq!(white(&d, Text::Play), [false, false], "off");
+    d.tap("Play");
+    d.frame(Vec::new());
+    assert_eq!(white(&d, Text::Pause), [true, false], "playing");
+    assert_eq!(
+        white(&d, Text::Stop),
+        [false, false],
+        "its neighbour is off"
+    );
+    d.tap(Text::Record.name());
+    d.frame(Vec::new());
+    assert_eq!(white(&d, Text::Record), [true, false], "armed");
+}

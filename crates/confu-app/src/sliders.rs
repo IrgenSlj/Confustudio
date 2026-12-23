@@ -264,11 +264,12 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
         steer(ui, &r, param, travel, Sideways::Banks, asks);
         let stands = (travel as f32, param.bipolar());
         let slides = matches!(shape, Shape::Tall | Shape::Short);
+        let scale = [hue, tokens.colours.led];
         let reach = if slides {
-            draw::slider(&painter, body, stands, (hue, fade), tokens);
+            draw::slider(&painter, body, stands, (scale, fade), tokens);
             draw::reach(body)
         } else {
-            draw::knob(&painter, body.center(), stands, (hue, fade), tokens);
+            draw::knob(&painter, body.center(), stands, (scale, fade), tokens);
             TURN
         };
         if r.has_focus() {

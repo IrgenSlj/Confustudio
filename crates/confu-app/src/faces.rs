@@ -16,6 +16,7 @@ use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
 use confu_widgets::tokens::Tokens;
 
+use crate::seq::mix;
 use crate::sliders;
 use crate::view::Asks;
 
@@ -43,6 +44,10 @@ const DOTS: usize = 21;
 
 /// How wide a knob's dot is at most, in points.
 const DOT: f32 = 10.0;
+
+/// How much lighter a digital slider is at its top, as the lit keys round
+/// it are at their middles.
+const LIGHTER: f32 = 0.5;
 
 /// The key that plays and pauses, and the switch of the wheel's vinyl
 /// mode, in which a hand on top holds the record.
@@ -914,10 +919,11 @@ pub fn show(
             painter.extend(moved(cap, vec2(0.0, if down { PRESS } else { 0.0 })));
         }
     }
-    let milk = tokens.colours.milk_100;
+    let c = &tokens.colours;
+    let scale = [c.marine_led, mix(c.marine_led, c.milk_100, LIGHTER)];
     for (slide, &t) in live.slides.iter().zip(places.iter()) {
         if let Some(well) = slide.well {
-            sliders::slider(painter, well, (1.0 - t, false), (milk, 1.0), tokens);
+            sliders::slider(painter, well, (1.0 - t, false), (scale, 1.0), tokens);
         }
         let by = slide.travel.offset(t);
         if by != Vec2::ZERO {

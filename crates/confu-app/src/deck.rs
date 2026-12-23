@@ -106,7 +106,7 @@ pub fn show(
         return;
     }
     let last = keys.len() - 1;
-    let ink = tile(ui.painter(), keys[last], last, (Tone::Red, true), tokens);
+    let [_, ink] = tile(ui.painter(), keys[last], last, (Tone::Red, false), tokens);
     let sans = FontId::new(66.0, FontFamily::Proportional);
     (ui.painter()).text(
         keys[last].center(),

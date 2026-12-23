@@ -209,6 +209,31 @@ impl Driver {
         (drawn, opaque.iter().map(|v| v.color).collect())
     }
 
+    /// The last plain colour the last frame painted opaque at `p`: words
+    /// and pictures, which come from a texture, do not count.
+    fn colour_at(&self, p: Pos2) -> Color32 {
+        let side = |a: Pos2, b: Pos2| (b - a).rot90().dot(p - a);
+        (self.painted.iter())
+            .filter_map(|c| match &c.primitive {
+                egui::epaint::Primitive::Mesh(m) if c.clip_rect.contains(p) => Some(m),
+                _ => None,
+            })
+            .flat_map(|m| {
+                m.indices
+                    .chunks(3)
+                    .map(|t| [0, 1, 2].map(|i| m.vertices[t[i] as usize]))
+            })
+            .filter(|t| {
+                t.iter()
+                    .all(|v| v.color.a() == 255 && v.uv == egui::epaint::WHITE_UV)
+            })
+            .rfind(|[a, b, c]| {
+                let s = [side(a.pos, b.pos), side(b.pos, c.pos), side(c.pos, a.pos)];
+                s.iter().all(|&s| s >= 0.0) || s.iter().all(|&s| s <= 0.0)
+            })
+            .map_or(Color32::TRANSPARENT, |[a, ..]| a.color)
+    }
+
     /// The control named `label`, by its own label or a visible label
     /// beside it.
     fn node(&self, label: &str) -> &Node {

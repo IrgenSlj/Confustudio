@@ -195,6 +195,34 @@ fn every_light_of_the_mixer_lies_in_its_row() {
     assert!(matches!(act("ch1_cue"), Act::Light { row: None, .. }));
 }
 
+/// The keys that switch the effects on wear, while off, the same white as
+/// the effects' own keys, their legends as dark.
+#[test]
+fn an_effects_switch_off_is_as_white_as_the_keys_beside_it() {
+    let board = crate::product::board(crate::product::Product::Mx1(2), false).unwrap();
+    let off = |name: &str| {
+        let control = board.control(name).unwrap();
+        let states = &board.kind(control).unwrap().states;
+        let state = states.iter().position(|s| &**s == "off").expect(name) + 1;
+        let own = || {
+            (board.looks.iter())
+                .filter(|p| p.control == Some(control) && usize::from(p.state) == state)
+        };
+        let fills = own().find_map(|p| match &p.look {
+            Look::Box(b) => Some(format!("{:?}", b.fills)),
+            _ => None,
+        });
+        let words = own().find_map(|p| match &p.look {
+            Look::Text(t) => Some((format!("{:?}", t.ink), t.glow.len())),
+            _ => None,
+        });
+        (fills.unwrap(), words.unwrap())
+    };
+    let delay = off("bfx_delay");
+    assert_eq!(off("bfx_on"), delay);
+    assert_eq!(off("sr_on"), delay);
+}
+
 /// The beat effects' level is a digital slider: it starts where its bar
 /// does, and a finger going up its well raises it as far.
 #[test]
