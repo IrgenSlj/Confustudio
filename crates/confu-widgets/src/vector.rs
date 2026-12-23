@@ -110,28 +110,13 @@ impl Icon {
         painter.extend(self.shapes(rect, colour, feather));
     }
 
-    /// Draws the filled outlines' edges with `pen`, where `paint` sets
-    /// them in `rect`.
-    pub fn outline(&self, painter: &Painter, rect: Rect, pen: Stroke) {
-        let place = self.placed(rect).1;
-        painter.extend(self.outlines.iter().map(|outline| {
-            let points = outline.iter().map(|&p| place(p)).collect();
-            Shape::closed_line(points, pen)
-        }));
-    }
-
-    /// How much larger the icon is in `rect`, and where a point of it goes.
-    fn placed(&self, rect: Rect) -> (f32, impl Fn(Pos2) -> Pos2) {
-        let scale = (rect.width() / self.view.width()).min(rect.height() / self.view.height());
-        let at = rect.center() - self.view.size() * scale / 2.0;
-        let from = self.view.min;
-        (scale, move |p: Pos2| at + (p - from) * scale)
-    }
-
     /// The shapes that draw the icon filling `rect`, keeping its
     /// proportions, centred, its fills' edges feathered over `feather`.
     pub fn shapes(&self, rect: Rect, colour: Color32, feather: f32) -> Vec<Shape> {
-        let (scale, place) = self.placed(rect);
+        let scale = (rect.width() / self.view.width()).min(rect.height() / self.view.height());
+        let size = self.view.size() * scale;
+        let at = rect.center() - size / 2.0;
+        let place = |p: Pos2| at + (p - self.view.min) * scale;
         let mut mesh = Mesh::default();
         for outline in &self.outlines {
             let points: Vec<Pos2> = outline.iter().map(|&p| place(p)).collect();

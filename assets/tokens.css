@@ -107,6 +107,7 @@
   --band-high: var(--pal-amber-led);
   --screen-key-on: var(--pal-linen);
   --screen-key-on-ink: var(--pal-ink);
+  --screen-key-on-line: var(--pal-socket);
   --screen-key-rec: var(--pal-red);
   --screen-key-fixed: var(--pal-red);
   --red-tile-line: var(--pal-salmon);
@@ -309,6 +310,7 @@
   --band-high: var(--pal-amber-led);
   --screen-key-on: var(--pal-linen);
   --screen-key-on-ink: var(--pal-ink);
+  --screen-key-on-line: var(--pal-socket);
   --screen-key-rec: var(--pal-red);
   --screen-key-fixed: var(--pal-red);
   --red-tile-line: var(--pal-salmon);

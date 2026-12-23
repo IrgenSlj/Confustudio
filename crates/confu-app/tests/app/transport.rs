@@ -1,5 +1,7 @@
 //! Tests of transport: play, tap, tempo, mute, record and pattern cues.
 
+use confu_widgets::style::colour;
+
 use super::*;
 
 #[test]
@@ -238,34 +240,71 @@ fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     assert_eq!(state(&d), State::Playing);
 }
 
-/// A screen key that is on keeps its dark face and takes a white outline
-/// round itself: never a white face.
-#[test]
-fn a_screen_key_that_is_on_is_outlined_not_filled() {
-    // Large enough for the outline to have a solid middle.
-    let mut d = Driver::sized(vec2(1600.0, 1600.0));
-    // Whether white is painted within three pixels of the key's edge, and
-    // whether its face beside the glyph is white.
-    let white = |d: &Driver, text: Text| {
-        let b = d.node(text.name()).bounds().expect("bounds");
-        let y = (b.y0 + b.y1) as f32 / 2.0;
-        let white = |x: f32| {
-            let c = d.colour_at(pos2(b.x0 as f32 + x, y));
-            c.r().min(c.g()).min(c.b()) > 225
-        };
-        let edge = (2..12).any(|quarter| white(quarter as f32 / 4.0));
-        [edge, white(0.1 * (b.x1 - b.x0) as f32)]
+/// What a screen key shows: the line at its left edge, and its face and
+/// icon on a grid inside that line.
+fn key_paint(d: &Driver, text: Text) -> (Color32, Vec<Color32>) {
+    let b = d.node(text.name()).bounds().expect("bounds");
+    let at = |x: f64, y: f64| {
+        d.colour_at(pos2(
+            (b.x0 + x * (b.x1 - b.x0)) as f32,
+            (b.y0 + y * (b.y1 - b.y0)) as f32,
+        ))
     };
-    assert_eq!(white(&d, Text::Play), [false, false], "off");
-    d.tap("Play");
+    let steps = || (3..=17).map(|i| f64::from(i) / 20.0);
+    let inside = steps().flat_map(|y| steps().map(move |x| (x, y)));
+    let line = d.colour_at(pos2(b.x0 as f32 + 1.0, (b.y0 + b.y1) as f32 / 2.0));
+    (line, inside.map(|(x, y)| at(x, y)).collect())
+}
+
+/// A screen key that is on, or held, takes a grey line round itself and
+/// keeps its icon as it was. Record's line and icon go the same red. The
+/// player's keys are the groovebox's.
+#[test]
+fn a_screen_key_that_is_on_has_a_grey_line_and_its_own_icon() {
+    // Large enough for the line to have a solid middle.
+    let mut d = Driver::sized(vec2(1600.0, 1600.0));
+    let c = d.app.tokens().colours.clone();
+    let [grey, red] = [c.screen_key_on_line, c.screen_key_rec].map(colour);
+    let icons = |inside: &[Color32]| {
+        inside
+            .iter()
+            .filter(|&&p| p == colour(c.screen_icon))
+            .count()
+    };
+
+    let (off, stop) = key_paint(&d, Text::Stop);
+    assert!(off != grey && icons(&stop) > 20, "off: {off:?}");
+    let at = d.centre(Text::Stop.name());
+    d.down(at);
+    assert_eq!(key_paint(&d, Text::Stop), (grey, stop.clone()), "held");
+    d.up(at);
     d.frame(Vec::new());
-    assert_eq!(white(&d, Text::Pause), [true, false], "playing");
-    assert_eq!(
-        white(&d, Text::Stop),
-        [false, false],
-        "its neighbour is off"
-    );
+    assert_eq!(key_paint(&d, Text::Stop), (off, stop), "let go");
+
+    d.tap(Text::Play.name());
+    d.frame(Vec::new());
+    let (line, pause) = key_paint(&d, Text::Pause);
+    assert_eq!(line, grey, "playing");
+    assert!(icons(&pause) > 20, "its icon stays light");
+
+    let (_, record) = key_paint(&d, Text::Record);
     d.tap(Text::Record.name());
     d.frame(Vec::new());
-    assert_eq!(white(&d, Text::Record), [true, false], "armed");
+    let (line, armed) = key_paint(&d, Text::Record);
+    assert_eq!(line, red, "armed");
+    let reddened: Vec<_> = (record.iter())
+        .map(|&p| if p == colour(c.screen_icon) { red } else { p })
+        .collect();
+    assert_eq!(armed, reddened, "the same icon, red");
+
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    let (_, browse) = key_paint(&d, Text::BrowsePage);
+    d.tap(Text::BrowsePage.name());
+    d.frame(Vec::new());
+    assert_eq!(
+        key_paint(&d, Text::BrowsePage),
+        (grey, browse),
+        "the player"
+    );
 }

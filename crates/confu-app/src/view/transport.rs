@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The white line round a key that is on, and round its icon.
+/// The line round a key that is on.
 const OUTLINE: f32 = 2.0;
 
 /// One of the screen's keys: its icon and name, outlined when `on`.
@@ -18,7 +18,7 @@ pub(crate) struct Button<'a> {
 pub(crate) enum Tone {
     /// Dark with a light icon.
     Glass,
-    /// Its icon red while on: Record.
+    /// Its icon and its line red while on: Record.
     Record,
     /// Red with a light icon, on or not: the instrument key.
     Red,
@@ -92,8 +92,8 @@ pub(super) fn transport(
     instrument
 }
 
-/// A transport key: a dark tile with a light icon in its [`Tone`]; while
-/// held or on, a white outline round the tile and round its icon.
+/// A transport key: a dark tile with a light icon in its [`Tone`], and a
+/// grey line round the tile while held or on.
 pub(crate) fn transport_key(
     ui: &mut Ui,
     rect: Rect,
@@ -120,21 +120,13 @@ pub(crate) fn transport_key(
     }
     let lit = on || r.is_pointer_button_down_on();
     let painter = ui.painter();
-    let [face, ink] = tile(painter, rect, index, (tone, lit), tokens);
+    let [line, ink] = tile(painter, rect, index, (tone, lit), tokens);
     let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
     let view = icon.view;
     let size = vec2(tall * view.width() / view.height(), tall);
     let at = Rect::from_center_size(rect.center(), size);
-    // The pen's inner half goes under what the icon is filled with.
-    if lit {
-        icon.outline(painter, at, Stroke::new(2.0 * OUTLINE, colour(c.milk_50)));
-    }
-    let fill = match (lit, tone) {
-        (false, _) => ink,
-        (true, Tone::Record) => colour(c.screen_key_rec),
-        (true, _) => face,
-    };
-    icon.paint(painter, at, fill);
+    let red = lit && tone == Tone::Record;
+    icon.paint(painter, at, if red { line } else { ink });
     if r.has_focus() {
         let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
         painter.rect_stroke(rect.expand(3.0), corners(index), ring, StrokeKind::Outside);
@@ -162,8 +154,8 @@ fn corners(index: usize) -> CornerRadius {
     }
 }
 
-/// The screen's key `index` bare, outlined when `lit`. Returns its face's
-/// colour and its icon's.
+/// The screen's key `index` bare, with its thicker line when `lit`.
+/// Returns its line's colour and its icon's.
 pub(crate) fn tile(
     painter: &egui::Painter,
     rect: Rect,
@@ -188,13 +180,14 @@ pub(crate) fn tile(
         face,
         foot,
     );
-    let line = if lit {
-        Stroke::new(OUTLINE, colour(c.milk_50))
-    } else {
-        Stroke::new(1.0, colour(edge))
+    let (wide, line) = match (lit, tone) {
+        (false, _) => (1.0, edge),
+        (true, Tone::Record) => (OUTLINE, c.screen_key_rec),
+        (true, _) => (OUTLINE, c.screen_key_on_line),
     };
+    let line = Stroke::new(wide, colour(line));
     painter.rect_stroke(rect, corners, line, StrokeKind::Inside);
-    [round, colour(ink)]
+    [line.color, colour(ink)]
 }
 
 /// Fills `rect` from `top` down to `foot`.
