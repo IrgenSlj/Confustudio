@@ -29,7 +29,7 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
    whole step. Commit the green step to `main`, push, read `gh run list`
    once and continue from fresh status. Keep unrelated work out of the commit.
 6. When the milestone and all earlier ones are complete, review the
-   [milestone gates](docs/ARCHITECTURE.md#rewrite), run
+   [milestone gates](docs/REWRITE.md), run
    `cargo xtask mutants --all`, then `cargo xtask milestone M<n>`.
 
 A question only the owner can answer goes in `rewrite/state.json` under
@@ -97,4 +97,4 @@ flags in `CONFU_BROWSER_FLAGS`; CI takes both from repository variables.
 ## Knob design challenge
 
 Design, test and share a cap for the GB-1 knob library. Follow the
-[knob design guide](./docs/KNOB-DESIGN.md).
+[knob design guide](./docs/INSTRUMENTS.md#your-own-knob).

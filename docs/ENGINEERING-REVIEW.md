@@ -33,16 +33,26 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **Storage under strain:** a full disk, and two tabs that edit one song.
-2. **The sampler,** designed with the owner before any of it is built: the
+1. **No edit may lose a song** (`project.every-edit-reopens`,
+   `project.falls-back-to-a-backup`). Give the demo song's piano a drum and
+   the song plays on, but neither the browser nor its `.confu` file opens it
+   again. `TopologyEdit::ReplaceTrackMachine` clears the notes and leaves the
+   chords, and a new root can push notes out of range; `history::checked`
+   looks only in debug builds. Of a million tried edits a run, no other
+   command did this, and undoing a whole chain always gave back the first
+   song. Start from that test: chains of random edits with undo, save and
+   reopen. It never got `setScene` or `setShape` accepted: give those two
+   valid values.
+2. **Storage under strain:** a full disk, and two tabs that edit one song.
+3. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.
-3. **The first version's songs,** which need the asset store: its library
+4. **The first version's songs,** which need the asset store: its library
    opens, and stays as it is.
-4. **Offline renders:** B12's helper threads, if a measurement asks for
+5. **Offline renders:** B12's helper threads, if a measurement asks for
    them, and the arrangement's WAV against its row.
-5. **Timing on the floor device,** with the owner's phone.
-6. **The switch:** the owner's checks in one sitting, then the root.
+6. **Timing on the floor device,** with the owner's phone.
+7. **The switch:** the owner's checks in one sitting, then the root.
 
 Project, Automation, the groups' look, the fault light and SHARE's sheet
 are drafts from today's tokens and parts, for the owner to fine-tune. Only
@@ -94,6 +104,60 @@ formats must always open.
 - **Measure progress by what plays.** A handoff gives the last green
   commit, what now works, any measured regression and the first remaining
   risk.
+
+## Engineering, beside the rows
+
+Take one when a step already opens that code; none is a step of its own.
+Counts are from 2026-12-23.
+
+- **Long functions.** 57 are over the lint's 100 lines. First
+  `Command::run` in `confu-song/src/command/apply.rs` (757 lines), then
+  `command/request.rs` (393 and 300), `edit.rs` (390) and
+  `confu-engine/src/process.rs` (377; measure before and after). A command's
+  own function holds its check, its edit and its inverse side by side: the
+  fault above hid in a long match.
+- **One place for tests.** 16 of 19 crates mix tests in the file, in a file
+  of their own and in `tests/`. New ones follow this: a private rule beside
+  its code; everything seen from outside in the crate's one program,
+  `tests/NAME/main.rs`, a file a feature. `confu-web` still has four
+  programs; make them one unless `memory.rs` needs its own process. 29 tests
+  are longer than 80 lines: split one when it fails.
+- **Slow tests.** The suite takes 68 s; eight tests take 16 to 29 s each
+  (`render` hostile, quality_dynamic and silence, `zipper`, the piano's
+  stiffness, `app` reach). Share their lists over the cores as
+  `support::on_every_core` does, or move the widest sweep to the night and
+  keep a small one in the gate.
+- **Strings cut by byte** in 65 places, outside tests: use `get(..n)` or
+  `split_at_checked` where the text comes from a person or a file.
+- **Public but unused:** 33 of 3,011 items, six by nobody at all.
+  `agora check` will list them.
+- **Files near the limit:** `board.rs`, `acid.rs` and `faces.rs` are at 982 to
+  996 lines. Split by responsibility at the next change.
+- **Two ways to save a song file.** `confu-cli/src/song.rs` does it whole.
+  `save` in `serve.rs` uses one fixed temporary name, may follow a link left
+  there and does not sync the folder: call the first from both. Neither keeps
+  the file's rights, so a private song becomes readable by others.
+- **One lint is red as advice:** a needless `clone` at
+  `confu-app/src/app/apply.rs:134`.
+- **Links out of `--root`:** `confu-cli/src/jobs.rs` keeps an agent's files
+  inside a folder by their path. Test a link in it that points outside, and
+  refuse it if it gets through.
+
+## Open research
+
+One note each, before the code it decides.
+
+- **The sampler's first use,** with the owner: a sound a track or a bank, and
+  what a song carries. Its brief is written.
+- **The saved format's last open parts:** media in FLAC, what a newer file may
+  keep that an older app does not know, a file too large to read. One
+  standard is shared with the owner's other products; this product's part is
+  [E1 and E2](ARCHITECTURE.md#e-files-and-assets).
+- **Stem separation:** quality, licence and phone cost, before any model.
+- **Four decks on screen** at 60 frames a second on the oldest phone: the test
+  screen (`studio.screen-spike`) answers it.
+- **Real devices.** What the phone and the floor device do under load is
+  measured nowhere else; without it the native budgets are a guess.
 
 ## What should decide quality
 

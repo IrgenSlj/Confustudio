@@ -1,9 +1,61 @@
-# Instrument acoustics and calibration
+# Instruments: faces, acoustics, tape and knobs
 
-[Architecture](ARCHITECTURE.md#rewrite) sets the work order. This note records the acoustic targets, test method and the parts
+How the instruments look and what their sound is measured against. Making an effect or an instrument:
+[AUDIO-ARCHITECTURE](AUDIO-ARCHITECTURE.md).
+
+## Faces
+
+Selecting an instrument shows its controls in the left rack. On touch layouts,
+**Sound** opens that rack. Tap the track name at the top to hear its sound
+with the transport stopped.
+Sections stack vertically in the narrow panel and scroll at their normal
+control size. The faces share the pedal rack's enclosure, inset plates, screws
+and Confu name decals.
+
+| Face | Module | Control layout |
+| --- | --- | --- |
+| AcidLove Bass synth | `confu.acid` | Voice and voicing, a large cutoff knob and filter preview, accent and output |
+| MonoCeros Mono synth | `confu.mono` | Controllers, three oscillator rows, mixer, filter and loudness contours, output and modulation strip |
+| PolyPragmon Polyphonic synth | `confu.poly` | Short faders for modulation, oscillator mix and envelope, with selectors for chorus and voice mode |
+| Piano | `confu.piano` | Tone controls, including Bridge Coupling, and sustain pedal |
+
+Blank areas on a face are deliberate grab areas for panning when zoomed
+in. Keep them clear of controls ([Touch](TOUCH.md#navigation-zoom-and-pan)).
+
+Hold a lit pad to select its step, then move an instrument control to save a
+step lock. Use **Remove a step lock** to restore the sound's value for one
+control, or **Done** to return to editing the sound. AcidLove's **Accent Note**
+switch marks the selected step as accented.
+
+### Implementation
+
+The first version, which the egui faces port:
+
+- [Face layout](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/faces.ts) maps module IDs to sections, rows
+  and presentation. Each control binds to a descriptor parameter. The layout
+  test checks parameter coverage. Generic controls remain available for other
+  instruments.
+- [InstrumentFace](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/InstrumentFace.svelte) renders the face and
+  [InstrumentPanel](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/InstrumentPanel.svelte) wires it to track
+  edits, presets and step locks. Shared controls handle drag, wheel and keyboard
+  input and expose the descriptor name to assistive technology.
+- [Face CSS](../assets/faces/face-kits.css) defines the material
+  and texture of each face. Use the shared rack and pedal tokens for spacing
+  and typography. Preserve clear labels and reachable controls while scrolling.
+
+The [face browser tests](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/e2e/faces.spec.ts) cover desktop and touch
+entry points, edits and reload. Use the
+[browser profiling procedure](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/BROWSER-AUDIO.md#browser-interaction-profile)
+for layout changes during playback. Physical audio acceptance and instrument
+listening are tracked in the ledger (`rewrite/ledger.json`) and the
+[acoustic calibration notes](#acoustics-and-calibration).
+
+## Acoustics and calibration
+
+[Architecture](REWRITE.md) sets the work order. This note records the acoustic targets, test method and the parts
 of the models that still need measurements.
 
-## Grand piano
+### Grand piano
 
 A grand is a coupled instrument. A weighted hammer compresses felt against one
 to three stiff strings. The strike point gives the spectrum a spatial pattern,
@@ -13,7 +65,7 @@ and changes the strings' frequencies and losses through its mechanical
 admittance. A room or stereo pickup shapes the recording after that interaction.
 [Chabassier, Chaigne and Joly, 2013](https://doi.org/10.1121/1.4809649)
 
-### What the current model does
+#### What the current model does
 
 The engine has eight sounding notes with bounded steals, each with up to three
 detuned delay loops. A first-order allpass tunes the fundamental, four allpasses
@@ -39,7 +91,7 @@ by −11.30 dB. The raw stress chord run peaks at −1.94 dBFS at 65% and
 the model. A measured grand and matched listening are needed to select a
 calibrated default or fit per-register bridge losses.
 
-### Implementation sequence
+#### Implementation sequence
 
 | Increment | Method | Evidence |
 | --- | --- | --- |
@@ -64,7 +116,7 @@ Recordings and performance files stay outside the shipped instrument. Check
 source terms before obtaining or redistributing material. [Aligned performance
 dataset and license](https://magenta.withgoogle.com/datasets/maestro)
 
-## AcidLove
+### AcidLove
 
 The sound goal is a single bass oscillator with a strongly interactive
 sequencer, diode ladder and accent circuit. AcidLove now offers Circuit
@@ -92,7 +144,7 @@ accent circuit notes](https://www.firstpr.com.au/rwi/dfish/303-unique.html),
 [Whittle's slide timing notes](https://www.firstpr.com.au/rwi/dfish/303-slide.html),
 [Stinchcombe's filter and coupling analysis](https://www.timstinchcombe.co.uk/index.php?pge=diode2)
 
-## Compatibility and audio review
+### Compatibility and audio review
 
 Keep existing patch parameter indices and defaults. Expose a real descriptor
 control for each changed voicing or coupling amount. The piano keeps the same
@@ -103,7 +155,7 @@ sample rate for before/after renders. Report integrated loudness and true peak
 alongside spectra, so level differences do not decide the listening comparison.
 Native and WASM must agree on both the established and new sounds.
 
-### Current comparison renders
+#### Current comparison renders
 
 For AcidLove, use the same `examples/acid.json` score twice and set
 `voicing: 1` on slot 1 in the second patch. For piano, compare
@@ -114,3 +166,70 @@ each within 0.02 LU. The true peaks were −12.40 and −12.53 dBTP for
 AcidLove, and −12.43 and −11.80 dBTP for piano. The files are for
 listening to this model change. Calibrated recordings and listening
 judgments remain pending.
+
+## Tape bench
+
+Run from the repo root.
+
+```sh
+cargo run --release --locked -p confu-render --example tape_lab
+```
+
+The example writes float WAVs under `target/tape-lab/`. It renders the same
+drum pattern and bass tone through the aligned dry path, a soft clip, and
+two widths of a normalized Jiles–Atherton hysteresis stage. The integrator
+uses RK4 on linear field segments at 4× with the existing half-band filters.
+The lab varies loop width with fixed reversible fraction and coupling.
+This isolates magnetization so AC bias, record/play head coloration and
+flutter do not influence the choice. [Chowdhury, DAFx 2019](https://dafx.de/paper-archive/2019/DAFx2019_paper_3.pdf)
+
+### Initial results at 48 kHz
+
+All program renders are matched to −17.26 dBFS RMS. The 128-frame stereo
+p95 is a native ARM64 release benchmark of the prototype. The overload
+probe is a 307 Hz sine at +6.02 dBFS into 8× input drive, before output trim.
+
+| Model | Program peak | Overload peak | Stereo p95 | 7013 Hz alias + noise at 1× / 4× | 9973 Hz alias + noise at 1× / 4× |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Soft clip | −8.47 dBFS | +0.57 dBFS | 29 µs | −38.0 / −116.0 dB | −20.0 / −113.8 dB |
+| Narrow loop | −8.39 dBFS | −0.44 dBFS | 138 µs | −12.6 / −75.2 dB | −10.7 / −63.7 dB |
+| Wide loop | −7.02 dBFS | −0.49 dBFS | 151 µs | −15.0 / −69.4 dB | −12.5 / −63.6 dB |
+
+Alias plus noise excludes in-band harmonics, DC and the fundamental. The wide
+loop crosses zero field at −0.134 and +0.134 normalized magnetization. The
+10 ms aligned bypass fades settle to exactly the dry path and had a maximum
+adjacent sample difference of 0.002 during the tested transitions. The dry
+signal is continuously oversampled in this bench, which makes the timing
+comparison reproducible. The production footswitch path still needs its own
+phase, transient and CPU checks.
+
+### Voicing decision
+
+Keep the narrow loop and soft clip for the first blind comparison. The wide
+loop used more CPU, had higher matched peaks, and had no alias advantage at
+the test frequencies. Listen to the matched WAVs on bass, percussion and a
+full mix before choosing the stock control ranges. Verify true peaks and
+mobile WASM render cost with the actual pedal and bypass path. Use the
+prototype measurements as baselines for that comparison.
+
+## Your own knob
+
+Design a cap you'd want to turn on a real instrument. Try a favourite object, a material that catches the light, or a shape you can recognise at a glance.
+
+### Make the artwork
+
+1. Start with a square transparent canvas. Use 256 × 256 pixels and centre the shaft at (128, 128).
+2. Keep the cap silhouette inside the middle 66% of the canvas (about 168 pixels across at 256 × 256). The app draws the ring and keeps the full control available for touch, keys, and scrolling.
+3. Draw the pointer at twelve o'clock. Make it stand out from the cap by at least 3:1. On the instrument, the art turns through 270° with the value.
+4. Save a PNG at up to 512 × 512 pixels and under 180 KB. The filename becomes the library label.
+5. In GB-1, open **Settings**, then **Swap knobs**. Choose BPM, Swing, or one of four Instrument source knobs and use **Import design**. Turn it, try a different cap on the next slot, and check both Studio and Stage themes. The knob retains its value and behaviour.
+
+### Share your design
+
+Select the imported cap and use **Share file** to download a `.confu-cap.json` file. Another player can import that file directly from the same library. The format is `confu.cap-art/1` with a `name`, an optional `author`, and the square PNG as a base64 `artwork` data URL. These files contain the cap only. Assignments live in local app preferences.
+
+For the contributor challenge, open a pull request with your shared cap file, an instrument screenshot showing it beside another cap, and a short note describing what inspired it. Include a CC0-1.0 or CC-BY-4.0 declaration for your original artwork. With CC-BY, include the name to credit.
+
+### Built-in designs
+
+The design collection in [the cap directory](../assets/caps/) contains the original `confu.cap/1` recipes and the supplied cap portraits, with their reference LED rings removed. Use those recipes and the included [schema](../assets/caps/cap.schema.json) if you also want to submit a material or geometry recipe. The browser library uses the portrait artwork.

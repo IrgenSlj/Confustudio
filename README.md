@@ -114,10 +114,10 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
 - [Control protocol](./docs/CONTROL-PROTOCOL.md): editing by every caller,
   the assistant included. [Touch](./docs/TOUCH.md): finger and navigation
   rules.
-- [Instrument faces](./docs/INSTRUMENT-FACES.md),
-  [instrument acoustics](./docs/INSTRUMENT-ACOUSTICS.md),
-  [sampler](./docs/SAMPLER.md), [tape lab](./docs/TAPE-LAB.md) and
-  [knob design](./docs/KNOB-DESIGN.md).
+- [Instrument faces](./docs/INSTRUMENTS.md#faces),
+  [instrument acoustics](./docs/INSTRUMENTS.md#acoustics-and-calibration),
+  [sampler](./docs/SAMPLER.md), [tape lab](./docs/INSTRUMENTS.md#tape-bench) and
+  [knob design](./docs/INSTRUMENTS.md#your-own-knob).
 
 ## License
 

@@ -2,7 +2,7 @@
 
 Where CONFU goes after GB-1: one Rust core on every host, a family of
 products, studio and DJ I/O, sources, files and the community. The
-[rewrite](ARCHITECTURE.md#rewrite) comes first; each step here earns its
+[rewrite](REWRITE.md) comes first; each step here earns its
 place with a measurement. Editing by every caller is specified in
 [Control protocol](CONTROL-PROTOCOL.md), which includes the assistant.
 Fingers and navigation are in [Touch](TOUCH.md).
@@ -18,7 +18,7 @@ Fingers and navigation are in [Touch](TOUCH.md).
 - **All in Rust.** The interface is egui drawn with today's art, fonts
   and layout. The browser keeps only its unavoidable glue: page loader,
   worklet shim, service worker. Svelte stays in the legacy app. The
-  rewrite and its order are in [Architecture](ARCHITECTURE.md#rewrite).
+  rewrite and its order are in [Architecture](REWRITE.md).
 - **One core, two kinds of host.** Features live in Rust. The browser is
   the instant, no-install path and keeps GB-1 fully featured. The native
   app (desktop, then phones) is the full studio: multichannel interfaces,
@@ -334,18 +334,11 @@ No standard governs project files; standards apply at the edges (audio,
 MIDI, metadata, licence tags). CONFU owns its format and meets other apps
 through exports.
 
-**`.confu` is one zip container** for everything saved or shared, its
-entries stored as they are:
-- `manifest.json`: kind (project, kit, preset set, face, module, set
-  recording), format and engine versions, required packages by digest,
-  title, credits, SPDX licence, signature;
-- the document as JSON (`song.json`: its songs, pattern bank and
-  shared sound), migrated by Rust;
-- `media/<digest>.flac`, lossless and content-addressed, so a sample used
-  twice is stored once and a project can reference media it does not
-  carry;
-- `cache/` (analysis, waveforms), always rebuildable;
-- a cover image and a short audio preview.
+**`.confu` is one container** for everything saved or shared: a song, a
+track, a kit, presets, a face, a module or a set's recording. Its layout,
+versions and saving are in [E1](ARCHITECTURE.md#e-files-and-assets). A
+sample used twice is stored once, and a song can name media it does not
+carry. A cover and a short audio preview can travel with it.
 
 It also exists as a plain folder for git. A recipe project without
 recorded audio weighs a few KB and renders identically everywhere, so a
@@ -369,7 +362,7 @@ covers wired sync, and CONFU devices sync over the control protocol.
 
 | Package | Content | Runs code |
 | --- | --- | --- |
-| Faces | Knob, fader, pad and pedal art: layers plus a manifest mapping them to `confu-surface` roles and tokens; geometry from [Knob design](KNOB-DESIGN.md) | No |
+| Faces | Knob, fader, pad and pedal art: layers plus a manifest mapping them to `confu-surface` roles and tokens; geometry from [Knob design](INSTRUMENTS.md#your-own-knob) | No |
 | Sounds | Presets, kits, samples, scenes, songs, templates | No |
 | Modules | Effects and instruments as WASM built against `confu-sdk` | Yes, sandboxed |
 
@@ -405,7 +398,7 @@ royalties**, and it grows as they share back.
 
 ## After parity
 
-The rewrite to parity is the [build order](ARCHITECTURE.md#rewrite).
+The rewrite to parity is the [build order](REWRITE.md).
 Then, one product at a time:
 
 | Step | Ships | Acceptance |

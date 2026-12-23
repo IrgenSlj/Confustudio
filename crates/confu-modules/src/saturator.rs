@@ -53,7 +53,7 @@ const FADE_MS: f32 = 10.0;
 
 /// Tape: field per unit of driven input, the field clamp, the reversible
 /// fraction, the mean-field coupling and the loop width (the bench's narrow
-/// loop; see `docs/TAPE-LAB.md`).
+/// loop; see `docs/INSTRUMENTS.md`).
 const TAPE_FIELD: f32 = 0.5;
 const FIELD_LIMIT: f32 = 8.0;
 const REVERSIBLE: f32 = 0.35;
