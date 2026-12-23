@@ -61,6 +61,9 @@
 {"type":"renameSong","song":1,"name":"Opener"}
 {"type":"moveSong","song":1,"at":0}
 {"type":"setScene","index":7,"params":{"3":{"cutoff":0.25}}}
+{"type":"lockScene","index":15,"block":3,"param":"cutoff","value":0.25}
+{"type":"lockScene","index":0,"block":3,"param":"cutoff","value":null}
+{"type":"assignScene","end":"b","index":15}
 {"type":"insertBlock","chain":{"kind":"voice","instrument":3},"index":0,"block":{"id":40,"module":"confu.overdrive","bypass":true,"trails":true}}
 {"type":"insertBlock","chain":{"kind":"master"},"index":1,"block":{"id":41,"module":"confu.ducker","key":{"notes":0}}}
 {"type":"removeBlock","block":40}

@@ -34,7 +34,8 @@ use crate::write;
 /// input and saves [`MIN_READER`]; v20 says what a pedal's key is; v21 lets
 /// a track and a group swing, and a song swing on eighths, and gives songs
 /// and rows their time signature; v22 makes a track's LFOs modulators with
-/// routes and gives a track its stick and a song its scale; see `migrate`.
+/// routes, gives a track its stick and a song its scale, and holds sixteen
+/// scenes and which sit on A and B; see `migrate`.
 pub const VERSION: u32 = 22;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
@@ -49,8 +50,8 @@ const KEYED: u32 = 20;
 /// The format whose readers know every level of swing, its grid, time
 /// signatures and played hits.
 const CLOCKED: u32 = 21;
-/// The format whose readers know modulators, routes, the stick and a
-/// song's scale.
+/// The format whose readers know modulators, routes, the stick, a song's
+/// scale, scenes past the eighth and which sit on A and B.
 const MODULATED: u32 = 22;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
@@ -66,8 +67,6 @@ pub const RETIRED: [(&str, &[&str]); 2] = [
 pub const INPUTS: u8 = 32;
 /// MIDI channels a track can claim: 1 to 16.
 pub const MIDI_CHANNELS: u8 = 16;
-/// Scenes per project.
-pub const SCENES: usize = 8;
 /// Steps a sequence holds; a track plays the first [`Sequence::length`].
 pub const STEPS: usize = seq::STEPS;
 /// Velocity of a fresh or reset step.
@@ -465,17 +464,10 @@ pub use clock::SwingGrid;
 mod hits;
 pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
+mod scenes;
+pub use scenes::{End, SCENES, Scene};
 mod track;
 pub use track::{Input, TRACK_COLOURS, Track, check_colour, check_midi_channel};
-
-/// A scene: param values for some blocks (block ID → param ID →
-/// value). Morphing between two scenes moves exactly the params either one
-/// holds; the rest keep their song value.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Scene {
-    /// Block ID → param ID → value. Never holds an empty map.
-    pub params: BTreeMap<u32, BTreeMap<String, f64>>,
-}
 
 /// A stored sample assignment. PCM lives in the project's asset store.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -505,6 +497,8 @@ pub struct Project {
     pub(crate) samples: BTreeMap<BlockId, SampleRef>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
+    /// The scenes on A and B, each `< SCENES`.
+    pub(crate) ends: [usize; 2],
     /// Data other tools keep in the project, an object this build never
     /// reads: kept as it is, so a save does not lose it.
     pub(crate) extensions: Option<Value>,
@@ -576,6 +570,11 @@ impl Project {
     /// The scenes ([`SCENES`] of them; unused ones are empty).
     pub fn scenes(&self) -> &[Scene] {
         &self.scenes
+    }
+
+    /// The scenes on A and B, by index: what the fader goes between.
+    pub fn ends(&self) -> [usize; 2] {
+        self.ends
     }
 
     /// A param's override, if the song sets one.

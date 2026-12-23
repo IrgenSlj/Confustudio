@@ -179,6 +179,7 @@ impl Project {
             params,
             samples: BTreeMap::new(),
             scenes: vec![Scene::default(); SCENES],
+            ends: [0, 1],
             extensions: None,
         }
     }

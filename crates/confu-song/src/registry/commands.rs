@@ -483,11 +483,35 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setScene",
-        "Replace a scene (capture, clear).",
+        "Replace a scene (paste, clear).",
         Undo::Merge,
         &[
             field("index", index(SCENES), "Scene, from 0."),
             field("params", Type::Def(&PARAMS_DEF), "The values it recalls."),
+        ],
+    ),
+    spec(
+        "lockScene",
+        "Set a param's value in a scene, or let it play the song's.",
+        Undo::Merge,
+        &[
+            field("index", index(SCENES), "Scene, from 0."),
+            BLOCK,
+            field("param", Type::Param, "The param."),
+            field(
+                "value",
+                Type::Nullable(&ANY),
+                "A value in the param's range; `null` lets it go.",
+            ),
+        ],
+    ),
+    spec(
+        "assignScene",
+        "Put a scene on A or B, the ends of the scenes' fader.",
+        Undo::Merge,
+        &[
+            field("end", Type::Choice(&End::NAMES), "Which end."),
+            field("index", index(SCENES), "Scene, from 0."),
         ],
     ),
     spec(

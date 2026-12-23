@@ -19,9 +19,9 @@ use crate::error::ProjectError;
 use crate::modulators::{Route, check_shape};
 use crate::pages::PAGE_STEPS;
 use crate::project::{
-    DEFAULT_TEMPO, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pattern, PatternId,
-    Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song, SongId, Step, Steps,
-    TEMPO_RANGE, Track, check_name, check_range,
+    DEFAULT_TEMPO, End, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pattern,
+    PatternId, Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song, SongId,
+    Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
 use crate::project::{Input, SwingGrid, check_midi_channel};
 use crate::scale::Scale;
@@ -297,12 +297,30 @@ pub enum Command {
         /// Its new place.
         at: usize,
     },
-    /// One scene, whole (capture, clear).
+    /// One scene, whole (paste, clear).
     SetScene {
         /// Scene index, `< SCENES`.
         index: usize,
         /// The scene.
         scene: Box<Scene>,
+    },
+    /// One param's value in a scene.
+    LockScene {
+        /// Scene index, `< SCENES`.
+        index: usize,
+        /// The block.
+        block: BlockId,
+        /// The param.
+        id: String,
+        /// Its value there; none lets it play the song's.
+        value: Option<f64>,
+    },
+    /// Which scene sits on A or B.
+    AssignScene {
+        /// Where.
+        end: End,
+        /// Scene index, `< SCENES`.
+        index: usize,
     },
     /// An edit to the signal chains or sequencer lanes.
     Topology(TopologyEdit),
@@ -390,6 +408,13 @@ fn params_target(commands: &[Command]) -> Option<Target> {
     Some(Target::Params(at?, ids))
 }
 
+/// The target of a batch that only edits one scene.
+fn scene_target(commands: &[Command]) -> Option<Target> {
+    let first = commands.first()?.target()?;
+    let same = |c: &Command| c.target().as_ref() == Some(&first);
+    (matches!(first, Target::Scene(_)) && commands.iter().all(same)).then_some(first)
+}
+
 /// What a command assigns to. Two commands with the same target overwrite
 /// each other, which is what lets a gesture hold it and keep its values
 /// as one undo step.
@@ -445,6 +470,8 @@ pub enum Target {
     SongName(SongId),
     /// One scene.
     Scene(usize),
+    /// Which scene sits on A or B.
+    SceneEnd(End),
 }
 
 impl Target {
@@ -558,12 +585,15 @@ impl Command {
             Self::SetRows { song, .. } => Target::Rows(*song),
             Self::RenamePattern { pattern, .. } => Target::PatternName(*pattern),
             Self::RenameSong { song, .. } => Target::SongName(*song),
-            Self::SetScene { index, .. } => Target::Scene(*index),
+            Self::SetScene { index, .. } | Self::LockScene { index, .. } => Target::Scene(*index),
+            Self::AssignScene { end, .. } => Target::SceneEnd(*end),
             // A lock dragged across picked steps, or a handle that moves two
-            // params: one batch per move, all one gesture while they touch
-            // the same places.
+            // params, in the song or a scene: one batch per move, all one
+            // gesture while they touch the same places.
             Self::Batch(commands) => {
-                return steps_target(commands).or_else(|| params_target(commands));
+                return steps_target(commands)
+                    .or_else(|| params_target(commands))
+                    .or_else(|| scene_target(commands));
             }
             Self::SetSample { .. }
             | Self::SetBar { .. }

@@ -1,144 +1,172 @@
 //! Morphing between two scenes with one control.
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::project::Project;
-use crate::sync::EngineOp;
+use crate::BlockId;
+use crate::project::{Project, Scene};
 
-/// The param values at morph position `x` (`0` = scene `a`, `1` = scene
-/// `b`), as engine ops. Only params that either scene holds move; one that
-/// only one scene holds morphs from (or to) its song value. Interpolation
-/// runs along each param's control curve, so a cutoff sweeps evenly in pitch
-/// and a stepped param steps through its positions. Out-of-range scene indices count as
-/// empty scenes.
-pub fn morph(project: &Project, a: usize, b: usize, x: f64) -> Vec<EngineOp> {
+/// A param the fader moves: its block, its name and its value now.
+pub type Morphed = (BlockId, &'static str, f32);
+
+/// What the fader at `x` (`0` = scene `a`, `1` = scene `b`) makes of the
+/// params either scene holds. One that only one scene holds morphs from (or
+/// to) its song value, and at the other end it is left out: the song's own
+/// plays. Interpolation runs along each param's control curve, so a cutoff
+/// sweeps evenly in pitch and a stepped param steps through its positions.
+/// Out-of-range scene indices count as empty scenes.
+pub fn morph(project: &Project, [a, b]: [usize; 2], x: f32) -> Vec<Morphed> {
     let x = if x.is_finite() {
-        x.clamp(0.0, 1.0) as f32
+        x.clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let slots = crate::compile::slots(project);
-    let empty = BTreeMap::new();
-    let scene = |i: usize| project.scenes.get(i).map_or(&empty, |s| &s.params);
-    let (pa, pb) = (scene(a), scene(b));
-    let targets: BTreeSet<(u32, &String)> = [pa, pb]
+    let empty = Scene::default();
+    let [from, to] = [a, b].map(|i| project.scenes.get(i).unwrap_or(&empty));
+    let held: BTreeSet<(BlockId, &String)> = [from, to]
         .into_iter()
-        .flat_map(|m| {
-            m.iter()
-                .flat_map(|(block, ids)| ids.keys().map(|id| (*block, id)))
-        })
+        .flat_map(|scene| &scene.params)
+        .flat_map(|(block, ids)| ids.keys().map(|id| (*block, id)))
         .collect();
-    let mut ops = Vec::with_capacity(targets.len());
-    for (block, id) in targets {
-        let Some(d) = project.block_descriptor(block) else {
-            continue;
+    let morphed = |(block, id): (BlockId, &String)| {
+        let d = project.block_descriptor(block)?;
+        let p = &d.params[d.param_index(id)?];
+        let locks = [from, to].map(|scene| scene.lock(block, id));
+        if (x == 0.0 && locks[0].is_none()) || (x == 1.0 && locks[1].is_none()) {
+            return None;
+        }
+        let song = || {
+            let own = project.param(block, id);
+            own.unwrap_or_else(|| project.parameter_default(block, p))
         };
-        let Some(index) = d.param_index(id) else {
-            continue;
-        };
-        let p = &d.params[index];
-        let base = project
-            .param(block, id)
-            .unwrap_or_else(|| project.parameter_default(block, p)) as f32;
-        let at = |m: &BTreeMap<u32, BTreeMap<String, f64>>| {
-            m.get(&block)
-                .and_then(|ids| ids.get(id))
-                .map_or(base, |&v| v as f32)
-        };
-        let (na, nb) = (p.to_normalized(at(pa)), p.to_normalized(at(pb)));
-        let value = p.from_normalized(na + (nb - na) * x);
-        ops.push(EngineOp::Param {
-            slot: slots[&block],
-            index: index as u32,
-            value: f64::from(value),
-        });
-    }
-    ops
+        let [na, nb] = locks.map(|lock| p.to_normalized(lock.unwrap_or_else(song) as f32));
+        Some((block, p.id, p.from_normalized(na + (nb - na) * x)))
+    };
+    held.into_iter().filter_map(morphed).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Command, Scene, Slot};
+    use crate::{Command, End, SCENES, Slot};
     use alloc::borrow::ToOwned;
-    use alloc::boxed::Box;
 
-    fn scene(pairs: &[(u32, &str, f64)]) -> Box<Scene> {
-        let mut s = Scene::default();
-        for &(slot, id, v) in pairs {
-            s.params.entry(slot).or_default().insert(id.to_owned(), v);
+    fn lock(index: usize, block: BlockId, id: &str, value: Option<f64>) -> Command {
+        Command::LockScene {
+            index,
+            block,
+            id: id.to_owned(),
+            value,
         }
-        Box::new(s)
     }
 
-    /// The morphed value of block `block`'s param `id`, found at the
-    /// engine slot the song compiles that block to.
-    fn value(ops: &[EngineOp], block: u32, id: &str) -> f64 {
-        let project = Project::factory();
-        let slot = crate::compile::slots(&project)[&block];
-        let d = project.block_descriptor(block).unwrap();
-        let index = d.param_index(id).unwrap() as u32;
-        ops.iter()
-            .find_map(|op| match op {
-                EngineOp::Param {
-                    slot: s,
-                    index: i,
-                    value,
-                } if *s == slot && *i == index => Some(*value),
-                _ => None,
-            })
-            .unwrap()
+    /// The value of `block`'s param `id`, if the fader moves it.
+    fn value(moved: &[Morphed], block: BlockId, id: &str) -> Option<f32> {
+        (moved.iter())
+            .find(|m| (m.0, m.1) == (block, id))
+            .map(|m| m.2)
     }
 
     #[test]
     fn morph_moves_along_the_curve_from_scene_to_scene() {
         let mut project = Project::factory();
-        let set = |index, scene| Command::SetScene { index, scene };
-        set(
-            0,
-            scene(&[(Slot::BASS, "cutoff", 100.0), (Slot::DELAY, "time", 0.0)]),
-        )
-        .apply(&mut project)
-        .unwrap();
-        set(
-            1,
-            scene(&[(Slot::BASS, "cutoff", 1_600.0), (Slot::REVERB, "size", 1.0)]),
-        )
-        .apply(&mut project)
-        .unwrap();
-        let at = |x| morph(&project, 0, 1, x);
-        // Ends are the scenes; the song's value fills what a scene lacks.
-        assert!((value(&at(0.0), Slot::BASS, "cutoff") - 100.0).abs() < 1e-3);
-        assert!((value(&at(1.0), Slot::BASS, "cutoff") - 1_600.0).abs() < 0.1);
-        assert_eq!(value(&at(0.0), Slot::REVERB, "size"), 0.7f32 as f64);
-        assert_eq!(value(&at(1.0), Slot::DELAY, "time"), 2.0);
+        for command in [
+            lock(0, Slot::BASS, "cutoff", Some(100.0)),
+            lock(0, Slot::DELAY, "time", Some(0.0)),
+            lock(1, Slot::BASS, "cutoff", Some(1_600.0)),
+            lock(1, Slot::REVERB, "size", Some(1.0)),
+        ] {
+            command.admit(&mut project).unwrap();
+        }
+        let at = |x| morph(&project, [0, 1], x);
+        let cutoff = |x| value(&at(x), Slot::BASS, "cutoff").unwrap();
+        // The ends are the scenes.
+        assert!((cutoff(0.0) - 100.0).abs() < 1e-3);
+        assert!((cutoff(1.0) - 1_600.0).abs() < 0.1);
         // Exponential cutoff: half way is the geometric mean (400 Hz).
-        assert!((value(&at(0.5), Slot::BASS, "cutoff") - 400.0).abs() < 1.0);
-        // Only scene params move.
+        assert!((cutoff(0.5) - 400.0).abs() < 1.0);
+        // The song's value fills what one scene lacks, and at that scene's
+        // end the param is the song's again.
+        let size = |x| value(&at(x), Slot::REVERB, "size");
+        assert!((size(0.5).unwrap() - 0.85).abs() < 1e-3);
+        assert_eq!((size(0.0), size(1.0)), (None, Some(1.0)));
+        assert_eq!(value(&at(1.0), Slot::DELAY, "time"), None);
+        // Only scene params move, and two empty scenes move none.
         assert_eq!(at(0.3).len(), 3);
-        assert!(morph(&project, 5, 6, 0.5).is_empty());
+        assert!(morph(&project, [5, 6], 0.5).is_empty());
     }
 
     #[test]
-    fn scenes_are_validated_and_undoable() {
+    fn a_lock_sets_one_value_of_a_scene_and_undoes_whole() {
         let mut project = Project::factory();
-        let bad = Command::SetScene {
-            index: 0,
-            scene: scene(&[(Slot::DRUMS, "nope", 1.0)]),
-        };
-        assert!(bad.apply(&mut project).is_err());
-        let c = Command::SetScene {
-            index: 7,
-            scene: scene(&[(Slot::MIXER, "ch1_gain", -6.0)]),
-        };
-        let inverse = c.apply(&mut project).unwrap();
-        assert_eq!(
-            Project::from_json(&project.to_json()).as_ref(),
-            Ok(&project)
+        assert!(
+            lock(0, Slot::DRUMS, "nope", Some(1.0))
+                .apply(&mut project)
+                .is_err()
         );
-        inverse.apply(&mut project).unwrap();
+        assert!(
+            lock(SCENES, Slot::MIXER, "ch1_gain", Some(0.0))
+                .apply(&mut project)
+                .is_err()
+        );
+        // A client keeps to the param's range.
+        assert!(
+            lock(0, Slot::MIXER, "ch1_gain", Some(1e6))
+                .admit(&mut project)
+                .is_err()
+        );
+        let first = lock(15, Slot::MIXER, "ch1_gain", Some(-6.0));
+        let undo = first.admit(&mut project).unwrap();
+        lock(15, Slot::BASS, "cutoff", Some(500.0))
+            .admit(&mut project)
+            .unwrap();
+        assert_eq!(
+            project.scenes()[15].lock(Slot::MIXER, "ch1_gain"),
+            Some(-6.0)
+        );
+        assert_eq!(project.param(Slot::MIXER, "ch1_gain"), {
+            Project::factory().param(Slot::MIXER, "ch1_gain")
+        });
+        project.validate().unwrap();
+        // Letting the last one go leaves nothing behind.
+        let mut bare = project.clone();
+        for (block, id) in [(Slot::MIXER, "ch1_gain"), (Slot::BASS, "cutoff")] {
+            lock(15, block, id, None).admit(&mut bare).unwrap();
+        }
+        assert_eq!(bare, Project::factory());
+        // The first lock's undo takes back every lock since, so a hold's
+        // locks are one step.
+        undo.apply(&mut project).unwrap();
         assert_eq!(project, Project::factory());
+    }
+
+    #[test]
+    fn sixteen_scenes_and_the_two_on_the_fader_are_saved_when_used() {
+        let mut project = Project::factory();
+        let plain = project.to_json();
+        assert_eq!((project.scenes().len(), project.ends()), (16, [0, 1]));
+        // What the first formats could say is said as they said it.
+        assert!(!plain.contains("sceneEnds"));
+        assert_eq!(plain.matches(r#"{"params":{}}"#).count(), 8);
+        let assign = |end, index| Command::AssignScene { end, index };
+        assert!(assign(End::A, SCENES).apply(&mut project).is_err());
+        let undo = assign(End::B, 15).admit(&mut project).unwrap();
+        lock(15, Slot::BASS, "cutoff", Some(500.0))
+            .admit(&mut project)
+            .unwrap();
+        let saved = project.to_json();
+        assert!(saved.contains(r#""minReader":22"#));
+        assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project));
+        assert_eq!(project.ends(), [0, 15]);
+        undo.apply(&mut project).unwrap();
+        assert_eq!(project.ends(), [0, 1]);
+        for (was, now) in [
+            (r#""sceneEnds":[0,15]"#, r#""sceneEnds":[0]"#),
+            (r#""sceneEnds":[0,15]"#, r#""sceneEnds":[0,16]"#),
+        ] {
+            assert!(saved.contains(was));
+            assert!(Project::from_json(&saved.replace(was, now)).is_err());
+        }
     }
 }

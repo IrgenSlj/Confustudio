@@ -719,6 +719,41 @@ impl Command {
                 core::mem::swap(&mut project.scenes[index], &mut *scene);
                 Ok(Self::SetScene { index, scene })
             }
+            Self::LockScene {
+                index,
+                block,
+                id,
+                value,
+            } => {
+                let Some(scene) = project.scenes.get(index) else {
+                    return Err(not_found(format!("no scene {index}")));
+                };
+                let was = scene.clone();
+                project
+                    .check_param(block, &id, value.unwrap_or(0.0))
+                    .map_err(invalid)?;
+                if client
+                    && let Some(v) = value
+                    && was.lock(block, &id) != Some(v)
+                    && let Some(d) = project.block_descriptor(block)
+                {
+                    check_range(d, &id, v).map_err(out_of_range)?;
+                }
+                project.scenes[index].set(block, id, value);
+                // The whole scene, as a step's edits put back the whole
+                // step: a gesture may lock one param after another.
+                Ok(Self::SetScene {
+                    index,
+                    scene: Box::new(was),
+                })
+            }
+            Self::AssignScene { end, index } => {
+                if index >= SCENES {
+                    return Err(not_found(format!("no scene {index}")));
+                }
+                let was = core::mem::replace(&mut project.ends[end.index()], index);
+                Ok(Self::AssignScene { end, index: was })
+            }
             Self::Topology(edit) => {
                 let mut next = project.clone();
                 edit.apply(&mut next)?;

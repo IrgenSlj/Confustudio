@@ -57,13 +57,13 @@ pub use lights::{StepLight, TrigKind, step_lights};
 pub use morph::morph;
 pub use pages::{PAGE_STEPS, Pages};
 pub use project::{
-    CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY, HIT_LENGTH, HIT_TIME,
-    Hit, INPUTS, Input, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS, MAX_PATTERNS, MAX_RATCHET,
-    MAX_SONGS, MICRO_RANGE, MIDI_CHANNELS, MIN_READER, NOTE_LENGTH, PATTERN_NAME, Pattern,
-    PatternId, Project, RETIRED, Reader, Row, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS, STEPS,
-    SampleRef, Scene, Sequence, Song, SongId, Step, Steps, SwingGrid, TEMPO_RANGE, TRACK_COLOURS,
-    TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION, check_midi_channel, check_param_value,
-    condition_is_valid, descriptor, topology_value,
+    CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY, End, HIT_LENGTH,
+    HIT_TIME, Hit, INPUTS, Input, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS, MAX_PATTERNS,
+    MAX_RATCHET, MAX_SONGS, MICRO_RANGE, MIDI_CHANNELS, MIN_READER, NOTE_LENGTH, PATTERN_NAME,
+    Pattern, PatternId, Project, RETIRED, Reader, Row, SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS,
+    STEPS, SampleRef, Scene, Sequence, Song, SongId, Step, Steps, SwingGrid, TEMPO_RANGE,
+    TRACK_COLOURS, TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION, check_midi_channel,
+    check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use scale::{Scale, Shape};
 pub use sync::{EngineOp, EngineState, carried_changes, changes, diff};

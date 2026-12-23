@@ -103,6 +103,12 @@
       "$ref": "#/$defs/setScene"
     },
     {
+      "$ref": "#/$defs/lockScene"
+    },
+    {
+      "$ref": "#/$defs/assignScene"
+    },
+    {
       "$ref": "#/$defs/insertBlock"
     },
     {
@@ -1567,7 +1573,7 @@
       "additionalProperties": false
     },
     "setScene": {
-      "description": "Replace a scene (capture, clear).",
+      "description": "Replace a scene (paste, clear).",
       "type": "object",
       "properties": {
         "type": {
@@ -1577,7 +1583,7 @@
           "description": "Scene, from 0.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 7
+          "maximum": 15
         },
         "params": {
           "description": "The values it recalls.",
@@ -1588,6 +1594,79 @@
         "type",
         "index",
         "params"
+      ],
+      "additionalProperties": false
+    },
+    "lockScene": {
+      "description": "Set a param's value in a scene, or let it play the song's.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "lockScene"
+        },
+        "index": {
+          "description": "Scene, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "block": {
+          "description": "The block, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "param": {
+          "description": "The param.",
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "description": "A value in the param's range; `null` lets it go.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "index",
+        "block",
+        "param",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "assignScene": {
+      "description": "Put a scene on A or B, the ends of the scenes' fader.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "assignScene"
+        },
+        "end": {
+          "description": "Which end.",
+          "enum": [
+            "a",
+            "b"
+          ]
+        },
+        "index": {
+          "description": "Scene, from 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "required": [
+        "type",
+        "end",
+        "index"
       ],
       "additionalProperties": false
     },

@@ -15,8 +15,8 @@ use crate::scale::Scale;
 use crate::stick::Stick;
 use crate::write::{self, id, int, object};
 use crate::{
-    Block, Chain, Command, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, ProjectError, SCENES,
-    STEPS, Scene, SongId, StepEdit, TopologyEdit,
+    Block, Chain, Command, End, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, ProjectError,
+    SCENES, STEPS, Scene, SongId, StepEdit, TopologyEdit,
 };
 
 impl Command {
@@ -318,6 +318,27 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
                 ("params", write::params(&scene.params)),
             ],
         ),
+        Command::LockScene {
+            index: at,
+            block,
+            id: param,
+            value,
+        } => (
+            "lockScene",
+            vec![
+                ("index", index(*at)),
+                ("block", id(*block)),
+                ("param", Value::from(param.as_str())),
+                ("value", nullable(value.map(num))),
+            ],
+        ),
+        Command::AssignScene { end, index: at } => (
+            "assignScene",
+            vec![
+                ("end", Value::from(End::NAMES[end.index()])),
+                ("index", index(*at)),
+            ],
+        ),
         Command::Topology(edit) => topology_fields(edit),
         Command::RestoreProject(project) => {
             ("restoreProject", vec![("project", project.to_value())])
@@ -520,6 +541,7 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
     let song = || Ok(SongId(r.field("song")?.index(MAX_SONGS)?));
     let name = || Ok(r.field("name")?.string()?.to_owned());
     let at = |len| Ok(r.field("at")?.index(len)? as usize);
+    let scene = || Ok(r.field("index")?.index(SCENES)? as usize);
     let copy = |len| r.optional("copy").map(|c| c.index(len)).transpose();
     let index = || Ok(r.field("index")?.integer_in(0, MAX_BLOCKS as u32)? as usize);
     let chain = || {
@@ -770,11 +792,30 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             at: at(MAX_SONGS)?,
         }),
         "setScene" => Ok(Command::SetScene {
-            index: r.field("index")?.index(SCENES)? as usize,
+            index: scene()?,
             scene: Box::new(Scene {
                 params: r.field("params")?.params(|_, _, _| Ok(()))?,
             }),
         }),
+        "lockScene" => Ok(Command::LockScene {
+            index: scene()?,
+            block: id("block")?,
+            id: r.field("param")?.string()?.to_owned(),
+            value: r
+                .field("value")?
+                .non_null()
+                .map(|v| v.number())
+                .transpose()?,
+        }),
+        "assignScene" => {
+            let name = r.field("end")?;
+            let end = End::NAMES.iter().position(|n| name.string() == Ok(n));
+            let end = end.ok_or_else(|| name.error("expected a or b"))?;
+            Ok(Command::AssignScene {
+                end: End::ALL[end],
+                index: scene()?,
+            })
+        }
         "insertBlock" => topology(TopologyEdit::InsertBlock {
             chain: chain()?,
             index: index()?,

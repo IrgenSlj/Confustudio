@@ -71,7 +71,13 @@ impl Project {
             || self.topology.groups.iter().any(|g| g.swing != 0.0)
             || self.songs.iter().any(own)
             || (self.tracks.iter()).any(|t| self.hits_of(t.seq) > 0);
-        let moved = !self.topology.modulators.is_empty()
+        let used = |s: &Scene| !s.params.is_empty();
+        let later = self.scenes.iter().skip(scenes::FIRST).any(used);
+        let written = if later { SCENES } else { scenes::FIRST };
+        let assigned = self.ends != [0, 1];
+        let moved = later
+            || assigned
+            || !self.topology.modulators.is_empty()
             || self.tracks.iter().any(|t| t.stick.is_some())
             || self.songs.iter().any(|s| s.scale.is_some());
         let min_reader = if moved {
@@ -105,11 +111,16 @@ impl Project {
                 Value::Array(
                     self.scenes
                         .iter()
+                        .take(written)
                         .map(|s| write::object(vec![("params", write::params(&s.params))]))
                         .collect(),
                 ),
             ),
         ];
+        if assigned {
+            let ends = self.ends.map(|scene| write::int(scene as u32));
+            fields.push(("sceneEnds", Value::Array(ends.into())));
+        }
         if sampler {
             fields.push((
                 "samples",
@@ -153,6 +164,7 @@ impl Project {
             params: BTreeMap::new(),
             samples: BTreeMap::new(),
             scenes: Vec::new(),
+            ends: [0, 1],
             extensions: r
                 .optional("extensions")
                 .map(|e| match e.value {
@@ -194,10 +206,20 @@ impl Project {
             .iter()
             .map(|s| s.scene(&project))
             .collect::<Result<_, _>>()?;
-        if project.scenes.len() != SCENES {
+        let first = scenes::FIRST;
+        if ![first, SCENES].contains(&project.scenes.len()) {
             return Err(r
                 .field("scenes")?
-                .error(&format!("expected {SCENES} scenes")));
+                .error(&format!("expected {first} or {SCENES} scenes")));
+        }
+        project.scenes.resize(SCENES, Scene::default());
+        // Written only once a scene has moved to A or B (absent: the first two).
+        if let Some(ends) = r.optional("sceneEnds") {
+            let [a, b] = &ends.items()?[..] else {
+                return Err(ends.error("expected two scenes"));
+            };
+            let scene = |end: &Reader<'_>| end.index(SCENES).map(|i| i as usize);
+            project.ends = [scene(a)?, scene(b)?];
         }
         Ok(project)
     }

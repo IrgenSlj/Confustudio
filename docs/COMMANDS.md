@@ -51,7 +51,9 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`removeSong`](#removesong) | step | Remove a song; the project keeps at least one. |
 | [`renameSong`](#renamesong) | merge | Rename a song. |
 | [`moveSong`](#movesong) | step | Move a song among the songs. |
-| [`setScene`](#setscene) | merge | Replace a scene (capture, clear). |
+| [`setScene`](#setscene) | merge | Replace a scene (paste, clear). |
+| [`lockScene`](#lockscene) | merge | Set a param's value in a scene, or let it play the song's. |
+| [`assignScene`](#assignscene) | merge | Put a scene on A or B, the ends of the scenes' fader. |
 | [`insertBlock`](#insertblock) | structural | Insert an effect into a chain. |
 | [`removeBlock`](#removeblock) | structural | Remove an effect from its chain, or a modulator and its routes. |
 | [`addModulator`](#addmodulator) | structural | Add a modulator, such as an LFO. |
@@ -401,12 +403,32 @@ Move a song among the songs. Undo: step.
 
 ## `setScene`
 
-Replace a scene (capture, clear). Undo: merge.
+Replace a scene (paste, clear). Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `index` | integer in [0, 7] | Scene, from 0. |
+| `index` | integer in [0, 15] | Scene, from 0. |
 | `params` | [params](#params) | The values it recalls. |
+
+## `lockScene`
+
+Set a param's value in a scene, or let it play the song's. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `index` | integer in [0, 15] | Scene, from 0. |
+| `block` | ID | The block, by ID. |
+| `param` | param ID | The param. |
+| `value` | number or `null` | A value in the param's range; `null` lets it go. |
+
+## `assignScene`
+
+Put a scene on A or B, the ends of the scenes' fader. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `end` | `"a"` or `"b"` | Which end. |
+| `index` | integer in [0, 15] | Scene, from 0. |
 
 ## `insertBlock`
 

@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 use confu_json::Value;
 use confu_song::{
-    Command, Cue, EngineOp, Patch, PatternId, Project, Row, Scene, Slot, SongId, Step, compile,
-    morph,
+    Command, Cue, Patch, PatternId, Project, Row, Scene, Slot, SongId, Step, compile, morph,
+    slot_of,
 };
 
 fn dir() -> PathBuf {
@@ -186,21 +186,33 @@ fn rich_song_and_patch() {
 #[test]
 fn rich_song_morph() {
     let project = rich_song();
+    let ends = project.ends();
+    let held = morph(&project, ends, 0.5);
     let rows: Vec<Value> = [0.0, 0.25, 0.5, 1.0]
         .iter()
         .map(|&x| {
-            let ops = morph(&project, 0, 1, x)
-                .into_iter()
-                .map(|op| match op {
-                    EngineOp::Param { slot, index, value } => Value::Array(vec![
-                        f64::from(slot).into(),
-                        f64::from(index).into(),
-                        value.into(),
-                    ]),
-                    other => panic!("morph only sets params: {other:?}"),
+            let moved = morph(&project, ends, x);
+            let ops = (held.iter())
+                .map(|&(block, id, _)| {
+                    let d = project.block_descriptor(block).unwrap();
+                    let index = d.param_index(id).unwrap();
+                    let p = &d.params[index];
+                    // The legacy app sent the song's own value at an end
+                    // that holds none; now the fader leaves the param alone.
+                    let own = || {
+                        let own = project.param(block, id);
+                        let own = own.unwrap_or_else(|| project.parameter_default(block, p));
+                        p.from_normalized(p.to_normalized(own as f32))
+                    };
+                    let at = moved.iter().find(|m| (m.0, m.1) == (block, id));
+                    Value::Array(vec![
+                        f64::from(slot_of(&project, block).unwrap()).into(),
+                        (index as f64).into(),
+                        f64::from(at.map_or_else(own, |m| m.2)).into(),
+                    ])
                 })
                 .collect();
-            Value::Array(vec![x.into(), Value::Array(ops)])
+            Value::Array(vec![f64::from(x).into(), Value::Array(ops)])
         })
         .collect();
     check("rich-morph.json", &Value::Array(rows).to_string());
