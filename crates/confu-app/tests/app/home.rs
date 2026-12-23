@@ -151,12 +151,10 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     d.tap("Mixer: Q. Change");
     d.key("Escape", Modifiers::NONE);
     assert!(d.shows("Mixer: Q. Change"), "Escape keeps the key");
-    // Escape again goes back to the settings, then closes them.
-    d.key("Escape", Modifiers::NONE);
-    assert!(d.shows(Text::StatusOnScreen.name()));
+    // Escape again closes the settings.
     d.key("Escape", Modifiers::NONE);
     d.frame(Vec::new());
-    assert!(!d.shows(Text::StatusOnScreen.name()));
+    assert!(!d.shows("Mixer: Q. Change"));
     d.key("Q", Modifiers::NONE);
     assert!(d.on(mixer), "Q shows the mixer now");
     let kept = d.kept.last().expect("the keys kept").clone();

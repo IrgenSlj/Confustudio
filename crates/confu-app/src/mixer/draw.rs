@@ -14,6 +14,7 @@ use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Layer, Rgba, Tokens};
+use egui::emath::GuiRounding as _;
 use egui::epaint::{CornerRadius, Shape, StrokeKind};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{Color32, FontFamily, Painter, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
@@ -68,8 +69,8 @@ const LEAST_TYPE: f32 = 9.0;
 const CAP: Vec2 = vec2(48.0, 30.0);
 const END: f32 = 15.0;
 /// The name screen's line, in from its sides and down from the strip's top:
-/// 0 dB of a channel's EQ, in the middle of what the number leaves. How far the curve goes up from it for the
-/// most a band gives, and its points.
+/// 0 dB of a channel's EQ, in the middle of what the number leaves. How far
+/// the curve goes up from it for the most a band gives, and its points.
 const ZERO: [f32; 2] = [4.0, 45.0];
 const CURVE: f32 = 18.0;
 const POINTS: usize = 51;
@@ -77,6 +78,8 @@ const POINTS: usize = 51;
 /// highest notes heard.
 const RATE: f32 = 48_000.0;
 const HEARD: [f32; 2] = [20.0, 20_000.0];
+/// The mark where a fader reads 0 dB: its left, its length and how thick.
+const MARK: [f32; 3] = [3.0, 14.0, 4.0];
 /// The fader's ticks, and how wide a light beside it is.
 const TICKS: usize = 9;
 const LIGHT: f32 = 6.5;
@@ -570,8 +573,10 @@ pub fn slot(painter: &Painter, sheet: &Sheet, (unity, dark): (f32, bool), tokens
         painter.rect_filled(sheet.part(9.0, y, 6.0, 1.39), 0.0, tick);
     }
     let zero = sheet.stop(unity) - sheet.at.y;
-    let mark = sheet.part(7.0, zero - 1.25, 9.0, 2.5);
-    painter.rect_filled(mark, 0.0, colour(c.red));
+    // On whole pixels, so it is as bold on every strip.
+    let mark = sheet.part(MARK[0], zero - MARK[2] / 2.0, MARK[1], MARK[2]);
+    let mark = mark.round_to_pixels(painter.pixels_per_point());
+    painter.rect_filled(mark, 1.0, colour(c.zero_mark));
 }
 
 /// The lights beside a fader, the clip's at the top: lit in `led`, or in

@@ -37,8 +37,8 @@ impl App {
                 ..self.views.panels
             }),
             K::Show(keys::View::Settings) => match self.sheet {
-                Some(Sheet::Settings) => Action::Sheet(None),
-                _ => Action::Sheet(Some(Sheet::Settings)),
+                Some(Sheet::Settings(_)) => Action::Sheet(None),
+                _ => Action::Sheet(Some(Sheet::Settings(Page::General))),
             },
             K::AddTrack => Action::Pick,
             K::Track(n) => {
@@ -89,8 +89,8 @@ impl App {
                 strip::move_to(track, to)
             }
             K::Hints => match self.sheet {
-                Some(Sheet::Keyboard { .. }) => Action::Sheet(None),
-                _ => Action::Sheet(Some(Sheet::Keyboard { listening: None })),
+                Some(Sheet::Settings(Page::Keyboard { .. })) => Action::Sheet(None),
+                _ => Action::Sheet(Some(Sheet::Settings(Page::KEYBOARD))),
             },
             // The rest edit what a sheet would cover.
             _ if self.sheet.is_some() => return None,
@@ -444,7 +444,7 @@ impl App {
                     }
                 };
                 self.speaker.say(&said, now_ms);
-                self.sheet = Some(Sheet::Keyboard { listening: None });
+                self.sheet = Some(Sheet::Settings(Page::KEYBOARD));
                 self.set(settings);
                 true
             }

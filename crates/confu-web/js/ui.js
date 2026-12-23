@@ -647,16 +647,25 @@ export class Interface {
   listen() {
     const c = this.canvas;
     c.style.touchAction = 'none';
-    // Some phones still zoom the page on a quick second tap, whatever the
-    // touch action says: two fast notes on a pad are no zoom. Pointers
-    // carry every press, so the touch's own default is never needed.
-    c.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
     // With a mirror, Tab walks its elements and leaves the page after the
     // last; the canvas still takes the focus a press gives it.
     const mirror = this.mirror?.root;
     c.tabIndex = mirror ? -1 : 0;
+    // Switched on for a screen reader, the mirror's elements lie over the
+    // canvas: a finger on one plays the control under it all the same.
+    const touched = mirror ? [c, mirror] : [c];
+    // Some phones still zoom the page on a quick second tap and drag it
+    // along, whatever the touch action says, and two fingers at once may
+    // open a menu: two fast notes on a pad are neither. Pointers carry
+    // every press, so the touch's own default is never needed.
+    const own = (e) => e.preventDefault();
+    for (const el of touched) {
+      for (const type of ['touchmove', 'touchend', 'contextmenu']) el.addEventListener(type, own, { passive: false });
+    }
     const pointer = (e) => {
       const phase = PHASE[e.type];
+      // The canvas holds the pointer from its press, so it hears the end.
+      if (phase !== PHASE.pointermove) this.mirror?.press(phase === PHASE.pointerdown && e.target !== c);
       if (e.type === 'pointerdown') {
         c.setPointerCapture?.(e.pointerId);
         c.focus({ preventScroll: true });
@@ -675,7 +684,9 @@ export class Interface {
       if (phase === PHASE.pointermove) this.request();
       else this.pump(e);
     };
-    for (const type of Object.keys(PHASE)) c.addEventListener(type, pointer);
+    for (const el of touched) for (const type of Object.keys(PHASE)) el.addEventListener(type, pointer);
+    // A press on the mirror leaves the focus with the canvas.
+    mirror?.addEventListener('mousedown', own);
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.records.push(IN.WHEEL, 16, (v, at) => {

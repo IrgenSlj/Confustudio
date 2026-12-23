@@ -17,7 +17,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 
-import { BUDGETS, judge } from './press.js';
+import { budgetsFor, judge } from './press.js';
 
 const site = process.env.CONFU_SITE;
 const webkit = process.env.CONFU_ENGINE === 'webkit';
@@ -659,6 +659,11 @@ async function loadOver(page) {
  * pace, and holds each press to its two budgets. */
 async function pressBudgets(page, url) {
   await boot(page, `${url}?demo=full`);
+  const budgets = budgetsFor(await page.eval(`(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const told = gl?.getExtension('WEBGL_debug_renderer_info');
+    return told ? gl.getParameter(told.UNMASKED_RENDERER_WEBGL) : '';
+  })()`));
   await page.slow(SLOWDOWN);
   try {
     const at = await page.eval(`(() => {
@@ -674,8 +679,8 @@ async function pressBudgets(page, url) {
       await mouse('mouseReleased');
       await new Promise((done) => setTimeout(done, 60));
     }
-    const { took, over } = judge(presses);
-    const said = Object.entries(took).map(([name, ms]) => `${name} in ${ms.toFixed(1)} of ${BUDGETS[name]} ms`).join(', ');
+    const { took, over } = judge(presses, budgets);
+    const said = Object.entries(took).map(([name, ms]) => `${name} in ${ms.toFixed(1)} of ${budgets[name]} ms`).join(', ');
     if (over.length) throw new Error(said);
     return said;
   } finally {

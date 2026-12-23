@@ -153,6 +153,7 @@ groups! {
         ink_700: Colour = "ink-700",
         ink_600: Colour = "ink-600",
         red: Colour = "red",
+        zero_mark: Colour = "zero-mark",
         project_tab: Colour = "project-tab",
         kit_piano: Colour = "kit-piano",
         kit_polypragmon: Colour = "kit-polypragmon",

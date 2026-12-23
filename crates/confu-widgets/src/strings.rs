@@ -315,6 +315,13 @@ strings! {
     PerformanceFx: "Performance FX";
 
     // The settings sheet.
+    General: "General", "What the device shows, and how it plays.";
+    DecksHelp: "Tap a console to take it in hand, drag it to move it";
+    DecksFull: "Four decks at most";
+    MixerStays: "The mixer has a channel for each deck, and stays";
+    LastDeckStays: "The last deck stays";
+    MoveLeft: "Move left", "Move the console in hand one place to the left.";
+    MoveRight: "Move right", "Move the console in hand one place to the right.";
     StatusOnScreen: "Status on screen", "Show the engine's load on the screen. A tap on the screen's foot opens the rest. [More](#settings)";
     CloseStatus: "Close the status";
     StatusLines: "Status lines";

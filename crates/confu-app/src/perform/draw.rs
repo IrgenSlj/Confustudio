@@ -40,13 +40,14 @@ const CAP: [f32; 4] = [745.0, 36.0, 28.0, 32.0];
 const LIGHT: [f32; 2] = [15.5, 7.0];
 /// How far a finger's A and B reach over the fader's ends.
 const OVER_END: f32 = 8.0;
-/// The legends' type; their middles, under the round parts and, on a key,
-/// from its middle, over and under its name.
-const LEGEND: f32 = 10.0;
+/// The legends' type; their middles, under the round parts, and over and
+/// under the keys, from their edges.
+const LEGEND: f32 = 14.0;
 const FOOT: f32 = 106.5;
-const BESIDE: f32 = 15.5;
-/// What does nothing now, and a legend at rest, shows this strong.
+const BESIDE: f32 = 11.0;
+/// How strong shows what does nothing now, and a legend at rest.
 const FAINT: f32 = 0.4;
+const REST: f32 = 0.7;
 
 /// Where the strip's parts lie.
 #[derive(Clone, Copy)]
@@ -127,9 +128,18 @@ impl Sheet {
 
 /// `ui`, or a fainter one where nothing can be done.
 fn shown(ui: &mut Ui, enabled: bool) -> Ui {
+    at_least(ui, enabled, FAINT)
+}
+
+/// `ui` for a legend, less strong while it rests.
+fn worded(ui: &mut Ui, active: bool) -> Ui {
+    at_least(ui, active, REST)
+}
+
+fn at_least(ui: &mut Ui, full: bool, strength: f32) -> Ui {
     let mut ui = ui.new_child(UiBuilder::new());
-    if !enabled {
-        ui.multiply_opacity(FAINT);
+    if !full {
+        ui.multiply_opacity(strength);
     }
     ui
 }
@@ -202,12 +212,12 @@ pub fn key(
         parts.stand(ui, look, rect.min, 1.0);
     }
     let (name, size) = match part {
-        Part::Key(Key::Fill) => (Text::Fill.name(), 14.0),
-        Part::Key(Key::Repeat) => ("Repeat", 14.0),
-        Part::Key(Key::Arp) => ("Arp", 14.0),
-        Part::Keep => (Text::KeepTake.name(), 14.0),
-        Part::SceneA => ("A", 15.0),
-        Part::SceneB => ("B", 15.0),
+        Part::Key(Key::Fill) => (Text::Fill.name(), 15.0),
+        Part::Key(Key::Repeat) => ("Repeat", 15.0),
+        Part::Key(Key::Arp) => ("Arp", 15.0),
+        Part::Keep => (Text::KeepTake.name(), 15.0),
+        Part::SceneA => ("A", 18.0),
+        Part::SceneB => ("B", 18.0),
         Part::Stick | Part::Tempo | Part::Swing | Part::Fader => return,
     };
     let ink = colour(tokens.colours.ink);
@@ -248,8 +258,8 @@ pub fn cap(ui: &mut Ui, sheet: Sheet, (x, plays): (f32, bool), parts: &Parts) {
     parts.stand(&shown(ui, plays), "cap", sheet.cap(x).min, 1.0);
 }
 
-/// The number `n` under the name of the key `part`, as a legend: clear
-/// while it is `active`.
+/// The number `n` under the key `part`, as a legend: clear while it is
+/// `active`.
 pub fn number(
     ui: &mut Ui,
     (sheet, part): (Sheet, Part),
@@ -259,8 +269,8 @@ pub fn number(
     let (rect, _) = sheet.place(part);
     let ink = colour(tokens.colours.ink);
     let job = word(&n.to_string(), FontFamily::Proportional, LEGEND, 0.0, ink);
-    let under = rect.translate(vec2(0.0, BESIDE));
-    centred(shown(ui, active).painter(), under, job, ink);
+    let under = rect.translate(vec2(0.0, rect.height() / 2.0 + BESIDE));
+    centred(worded(ui, active).painter(), under, job, ink);
 }
 
 /// Where a legend stands by its control.
@@ -272,7 +282,7 @@ pub enum Side {
 }
 
 /// The legend `name` on a `side` of `part`, always there: clear while it is
-/// `active`, faint at rest. A key carries its own over and under its name.
+/// `active`, faint at rest.
 pub fn legend(
     ui: &mut Ui,
     (sheet, part): (Sheet, Part),
@@ -280,19 +290,65 @@ pub fn legend(
     (name, active): (&str, bool),
     parts: &Parts,
 ) {
-    let at = sheet.place(part).0.center();
+    let place = sheet.place(part).0;
+    let at = place.center();
     let on_key = matches!(part, Part::Key(_));
     let at = match side {
-        Side::Over => at - vec2(0.0, BESIDE),
-        Side::Under if on_key => at + vec2(0.0, BESIDE),
+        Side::Over => place.center_top() - vec2(0.0, BESIDE),
+        Side::Under if on_key => place.center_bottom() + vec2(0.0, BESIDE),
         Side::Under => pos2(at.x, sheet.0.y + FOOT),
         Side::Left => at - vec2(WELL / 2.0 + 8.0, 0.0),
     };
-    parts.stand(&shown(ui, active), name, at, 1.0);
+    parts.stand(&worded(ui, active), name, at, 1.0);
+}
+
+/// The one word that stands by the stick for a param's `name`: its last,
+/// unless another says more or that one is too long.
+pub fn one_word(name: &str) -> &str {
+    match name {
+        "Accent Note" => "Accent",
+        "Arpeggio" => "Arp",
+        "Bend Filter" | "Bend Range" | "Pitch Bend" => "Bend",
+        "Bridge Coupling" => "Bridge",
+        "Env Amount" | "Env Mod" | "Env Polarity" => "Env",
+        "Felt Hardness" => "Felt",
+        "Filter LFO" => "Wobble",
+        "High-pass" => "Highpass",
+        "Key Track" => "Track",
+        "Mod Amount" | "Mod Mix" | "Mod Osc" | "Mod Source A" | "Mod Source B" => "Mod",
+        "Noise Color" => "Noise",
+        "Osc LFO" => "Vibrato",
+        "PWM Source" => "Pulse",
+        "Resonance" => "Reso",
+        "Retrigger" => "Trigger",
+        "Soundboard" => "Board",
+        "Waveform" => "Wave",
+        _ => name.rsplit(' ').next().unwrap_or(name),
+    }
 }
 
 /// The focus ring round `part`.
 pub fn focus(ui: &Ui, (sheet, part): (Sheet, Part), tokens: &Tokens) {
     let (rect, corners) = sheet.place(part);
     ring(ui.painter(), rect, corners, tokens);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the stick moves, one short word stands by it.
+    #[test]
+    fn the_stick_is_named_in_one_word() {
+        let voices = ["synth", "drums", "acid", "mono", "poly", "piano", "sampler"];
+        for voice in voices {
+            let id = format!("confu.{voice}");
+            let params = confu_song::descriptor(&id).expect("a voice").params;
+            for param in params {
+                let word = one_word(param.name);
+                let short = !word.contains(' ') && (2..=8).contains(&word.len());
+                assert!(short, "{id}: {} is {word}", param.name);
+            }
+        }
+    }
 }

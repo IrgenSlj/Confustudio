@@ -26,7 +26,7 @@ use crate::app::Action;
 use crate::clear::Target;
 use crate::seq::light;
 use crate::settings::Settings;
-use crate::sheet::Sheet;
+use crate::sheet::{Page, Sheet};
 use crate::sliders;
 use crate::view::{Press, tip};
 
@@ -386,7 +386,7 @@ fn click(ui: &Ui, rect: Rect, settings: &Settings, tokens: &Tokens, actions: &mu
             actions.push(Action::Settings(next));
         }
         Some(Press::Hold) => {
-            let sheet = Sheet::Metronome { inside: false };
+            let sheet = Sheet::Settings(Page::Metronome);
             actions.push(Action::Sheet(Some(sheet)));
         }
         None => {}

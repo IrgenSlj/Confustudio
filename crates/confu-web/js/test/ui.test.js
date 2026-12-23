@@ -134,11 +134,11 @@ test('the device\'s settings reach the page to keep, and come back at the next s
   ui.onsettings = (text) => kept.push(text);
   let time = 0;
   ui.frame(time);
-  // U opens Settings; Tab goes round its keys: Close, then the switch.
+  // U opens Settings; Tab goes round its keys: Close, the five pages, then
+  // the first switch.
   time = press(ui, 'KeyU', 'u', time);
   ui.frame((time += 16));
-  time = press(ui, 'Tab', 'Tab', time);
-  time = press(ui, 'Tab', 'Tab', time);
+  for (let i = 0; i < 7; i++) time = press(ui, 'Tab', 'Tab', time);
   press(ui, 'Space', ' ', time);
   assert.deepEqual(kept.map((text) => JSON.parse(text)), [{ version: 2, status: false, metronome: { on: false } }]);
   const next = open();
@@ -588,6 +588,7 @@ function page(t) {
   t.after(() => (globalThis.ResizeObserver = was));
   const doc = new Document();
   const canvas = doc.createElement('canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0 });
   const root = doc.createElement('div');
   doc.body.appendChild(canvas);
   doc.body.appendChild(root);
@@ -711,6 +712,63 @@ test('pattern.D6: a hidden button switches a screen reader\'s touch through the 
   button.click();
   ui.frame(48);
   assert.match(tune.style.cssText, /pointer-events:none/);
+});
+
+test('with the screen reader on or off, a finger plays the control and the page neither zooms, scrolls nor opens a menu', async (t) => {
+  const { ui, doc, canvas, root } = page(t);
+  const button = doc.body.children.find((el) => el.textContent === 'Screen reader');
+  let time = 0;
+  const frame = () => ui.frame((time += 16));
+  frame();
+  frame();
+  const pad = () => named(root, 'Step 2').getAttribute('aria-pressed');
+  for (const reader of [false, true]) {
+    if (reader) button.click();
+    // Apart from the last tap, or two would be a double tap.
+    time += 1000;
+    frame();
+    const [x, y, w, h] = named(root, 'Step 2').style.cssText.match(/[\d.]+/g).map(Number);
+    const el = reader ? named(root, 'Step 2') : canvas;
+    const at = { pointerId: 7, pointerType: 'touch', button: 0, clientX: x + w / 2, clientY: y + h / 2, pressure: 0.5 };
+    const was = pad();
+    el.dispatch('pointerdown', { ...at, timeStamp: time });
+    frame();
+    // The canvas captured the pointer: its end goes there.
+    canvas.dispatch('pointerup', { ...at, timeStamp: time });
+    // The browser's own click of the same press adds nothing.
+    if (reader) el.click();
+    frame();
+    assert.notEqual(pad(), was, `a tap presses the pad once, reader ${reader}`);
+    for (const type of ['touchmove', 'touchend', 'contextmenu']) assert.equal(el.dispatch(type), true, `${type}, reader ${reader}`);
+  }
+  // The press over, the screen reader's own click counts again.
+  await new Promise((done) => setTimeout(done, 5));
+  time += 1000;
+  frame();
+  const was = pad();
+  named(root, 'Step 2').click();
+  // The click reaches the pad on one frame and shows on the next.
+  frame();
+  frame();
+  assert.notEqual(pad(), was, 'an assistive click after a finger');
+  // A finger's press and the click the browser makes of it are one press.
+  const looks = [];
+  ui.ontheme = (name) => looks.push(name);
+  const look = named(root, 'studio');
+  const [x, y, w, h] = look.style.cssText.match(/[\d.]+/g).map(Number);
+  const at = { pointerId: 8, pointerType: 'mouse', button: 0, clientX: x + w / 2, clientY: y + h / 2, pressure: 0.5 };
+  time += 1000;
+  look.dispatch('pointerdown', { ...at, timeStamp: time });
+  frame();
+  canvas.dispatch('pointerup', { ...at, timeStamp: time });
+  look.click();
+  for (let i = 0; i < 4; i++) frame();
+  assert.equal(looks.length, 1, 'one press, one change of look');
+});
+
+test('the page gives no touch to the browser', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /body, body \* \{ touch-action: none;/);
 });
 
 test('instruments.synth-sections-and-bend: section roles and Bend reach the browser mirror', (t) => {

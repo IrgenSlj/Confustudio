@@ -746,7 +746,7 @@ impl State {
         let sides = [("PITCH", Side::Left), ("VIBRATO", Side::Under)];
         for ((part, side), name) in sides.into_iter().zip(names) {
             if let Some(name) = name {
-                parts.reword(ui.ctx(), part, &name.to_uppercase());
+                parts.reword(ui.ctx(), part, &draw::one_word(name).to_uppercase());
                 draw::legend(ui, at, side, (part, active), parts);
             }
         }

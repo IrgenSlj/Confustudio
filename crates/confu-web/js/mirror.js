@@ -5,7 +5,9 @@
 //
 // The mirror takes no pointer until the screen reader is switched on, in
 // Settings or by a "Screen reader" button only a screen reader finds: then
-// its touch reaches the elements, and through them the controls. Keys on a
+// its touch reaches the elements, and through them the controls. A finger
+// or a mouse on an element plays the canvas under it (`ui.js`), so both
+// ways work with it on. Keys on a
 // mirrored control go to the interface as the canvas's do, except Tab,
 // which the browser walks through the elements in the tree's order and
 // out of the page after the last. Focus follows both ways.
@@ -100,6 +102,9 @@ export class Mirror {
     this.nodes = new Map();
     this.focus = 0;
     this.reading = false;
+    // While a pointer on an element plays the canvas, and its click comes.
+    this.pressed = false;
+    this.ended = 0;
     // Out of Tab's walk, so only a screen reader finds it.
     const button = (this.switch = this.doc.createElement('button'));
     button.type = 'button';
@@ -115,6 +120,15 @@ export class Mirror {
       const id = Number(e.target.dataset?.id);
       if (id && !this.moving) this.act(id, ACT.FOCUS, 0);
     });
+  }
+
+  /** A pointer goes down on an element, or is over: the canvas has the
+   * press, so the click and the value the browser makes of it, which come
+   * right after its end, do not count. */
+  press(down) {
+    clearTimeout(this.ended);
+    if (down) this.pressed = true;
+    else this.ended = setTimeout(() => (this.pressed = false), 0);
   }
 
   /** Whether a screen reader's touch reaches the elements. */
@@ -160,11 +174,11 @@ export class Mirror {
     if (role) el.setAttribute('role', role);
     if (tag === 'button') {
       el.type = 'button';
-      el.addEventListener('click', () => this.act(n.id, ACT.CLICK, 0));
+      el.addEventListener('click', () => this.pressed || this.act(n.id, ACT.CLICK, 0));
     }
     if (n.kind === KIND.RANGE) {
       el.type = 'range';
-      el.addEventListener('input', () => this.act(n.id, ACT.SET, Number(el.value)));
+      el.addEventListener('input', () => this.pressed || this.act(n.id, ACT.SET, Number(el.value)));
     }
     return el;
   }

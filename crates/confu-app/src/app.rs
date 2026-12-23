@@ -50,7 +50,7 @@ use crate::recording::Recording;
 use crate::saver::{self, Saver};
 use crate::seq::{self, Focus, Kicks};
 use crate::settings::Settings;
-use crate::sheet::{self, Sheet};
+use crate::sheet::{self, Page, Sheet};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::Stats;
@@ -457,14 +457,14 @@ impl App {
             Some(_) => Keyboard::Control,
         };
         // A key awaited on the key list is that command's.
-        if let Some(Sheet::Keyboard {
+        if let Some(Sheet::Settings(Page::Keyboard {
             listening: Some(command),
-        }) = self.sheet
+        })) = self.sheet
             && let Some(combo) = keys::listen(&mut input.events)
         {
             asks.actions.push(
                 if combo == keys::Combo::of(Key::Escape, egui::Modifiers::NONE) {
-                    Action::Sheet(Some(Sheet::Keyboard { listening: None }))
+                    Action::Sheet(Some(Sheet::Settings(Page::KEYBOARD)))
                 } else {
                     Action::Bind(command, combo)
                 },
@@ -609,6 +609,8 @@ impl App {
                     stats: &self.stats,
                     engine: fresh.map(|(status, _)| status),
                     project: self.session.project(),
+                    set: &self.set,
+                    console: Stage::FIT.device(self.window).size() / scale,
                 };
                 sheet::show(ui, open, &device, pixel, &mut asks.actions);
             }

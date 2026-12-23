@@ -1,18 +1,146 @@
-//! The settings' rows, and the metronome's own.
+//! The settings: their tabs, and the rows of the general page and the
+//! metronome's.
 
 use super::*;
+use crate::look::Motion;
 use crate::settings::{Metronome, TAPES};
 use confu_engine::metronome::{LEVEL, MAX_CLICKS, Sound};
+use egui::Pos2;
 
 /// How many rows the settings have, and the metronome.
-pub(super) const ROWS: usize = 11;
-pub(super) const METRONOME_ROWS: usize = 6;
+const ROWS: usize = 7;
+const METRONOME_ROWS: usize = 6;
 /// What a press on the level's keys adds, in dB.
 const LEVEL_STEP: f32 = 3.0;
 /// The width of each of those keys, in pixels.
 const STEP_KEY: f32 = 72.0;
 /// The most bars a count-in has.
 const MOST_BARS: u16 = 2;
+
+/// How tall the tabs are, in pixels, the line along the chosen one's top,
+/// and the room at each side of the page.
+const TAB: f32 = 40.0;
+const TAB_LINE: f32 = 3.0;
+
+/// The tabs along the top of `body`, and `page` under them.
+pub(super) fn pages(
+    ui: &mut Ui,
+    body: Rect,
+    device: &Device<'_>,
+    (keys, page): (&Keys<'_>, Page),
+    actions: &mut Vec<Action>,
+) {
+    let tokens = keys.tokens;
+    let s = &tokens.sizes;
+    let px = |v: f32| v * keys.point;
+    let (row, gap) = (px(s.touch_min), px(s.space_3));
+    tabs(
+        ui,
+        body.with_max_y(body.top() + px(TAB)),
+        (keys, page),
+        actions,
+    );
+    let sheet = body.with_min_y(body.top() + px(TAB));
+    let foot = round(px(s.radius_edge));
+    let corners = CornerRadius {
+        nw: 0,
+        ne: 0,
+        sw: foot,
+        se: foot,
+    };
+    ui.painter()
+        .rect_filled(sheet, corners, colour(tokens.colours.well));
+    let inside = sheet.shrink(gap);
+    ui.push_id(page.text(), |ui| match page {
+        Page::General => list(ui, inside, device, keys, actions),
+        Page::Metronome => metronome(ui, inside, device, keys, actions),
+        Page::Colours { group } => {
+            let tall = colours::tall(inside.width(), (row, gap), keys.point);
+            scrolled(ui, inside, keys, tall, |ui, at| {
+                let area = Rect::from_min_size(at, vec2(inside.width(), tall));
+                colours::colours(ui, area, device, (keys, group), actions);
+            });
+        }
+        Page::Keyboard { listening } => {
+            keyboard::keyboard(ui, inside, device, (keys, listening), actions);
+        }
+        Page::Decks { asks } => {
+            let tall = decks::tall((row, gap), keys.point);
+            scrolled(ui, inside, keys, tall, |ui, at| {
+                decks::decks(ui, (at, inside.width()), device, (keys, asks), actions);
+            });
+        }
+    });
+}
+
+/// The pages' tabs over `rect`, each as wide as its name asks: the chosen
+/// one runs into its page.
+fn tabs(ui: &Ui, rect: Rect, (keys, page): (&Keys<'_>, Page), actions: &mut Vec<Action>) {
+    let (c, s) = (&keys.tokens.colours, &keys.tokens.sizes);
+    let px = |v: f32| v * keys.point;
+    let font = FontId::new(
+        px(keys.tokens.styles.label_11.size),
+        FontFamily::Proportional,
+    );
+    let painter = ui.painter();
+    let names = Page::ALL.map(|page| {
+        let name = page.text().name().to_uppercase();
+        painter.layout_no_wrap(name, font.clone(), colour(c.ink))
+    });
+    let words: f32 = names.iter().map(|name| name.size().x).sum();
+    let spare = (rect.width() - words) / names.len() as f32;
+    let mut left = rect.left();
+    for (to, name) in Page::ALL.into_iter().zip(names) {
+        let on = to.text() == page.text();
+        let tab = Rect::from_x_y_ranges(left..=left + name.size().x + spare, rect.y_range());
+        left = tab.right();
+        let r = ui.interact(tab, ui.make_persistent_id(to.text()), Sense::click());
+        r.widget_info(|| WidgetInfo::selected(Role::Tab, true, on, to.text().name()));
+        let r = tip(r, to.text());
+        let top = round(px(s.radius_edge));
+        let corners = CornerRadius {
+            nw: top,
+            ne: top,
+            sw: 0,
+            se: 0,
+        };
+        if on {
+            painter.rect_filled(tab, corners, colour(c.well));
+            let line = tab.with_max_y(tab.top() + px(TAB_LINE));
+            painter.rect_filled(line, corners, colour(c.accent));
+        }
+        let at = tab.center() - name.size() / 2.0;
+        let ink = colour(if on { c.ink } else { c.ink_muted });
+        painter.galley_with_override_text_color(at, name, ink);
+        if r.has_focus() {
+            let ring = Stroke::new(px(s.stroke_bold), colour(c.focus));
+            painter.rect_stroke(tab, corners, ring, StrokeKind::Inside);
+        }
+        if r.clicked() && !on {
+            actions.push(Action::Sheet(Some(Sheet::Settings(to))));
+        }
+    }
+}
+
+/// Shows something `tall` in `body`, from the corner it is handed, and
+/// scrolls it when it is taller than that.
+fn scrolled(ui: &mut Ui, body: Rect, keys: &Keys<'_>, tall: f32, add: impl FnOnce(&mut Ui, Pos2)) {
+    let gap = keys.tokens.sizes.space_3 * keys.point;
+    // Room for a focus ring over the first row, and a shadow around all.
+    let over = 2.0 * ON_RING * keys.point;
+    let around = Rect::from_min_max(body.min - vec2(gap, over), body.max + vec2(gap, gap));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(around), |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(around.height())
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                let size = vec2(ui.available_width(), over + tall + gap);
+                let (all, _) = ui.allocate_exact_size(size, Sense::hover());
+                add(ui, all.min + vec2(gap, over));
+            });
+    });
+}
 
 /// Lays `count` rows out from the top of `body`, scrolled when they are
 /// taller than it.
@@ -25,35 +153,17 @@ pub(super) fn rows(
 ) {
     let s = &keys.tokens.sizes;
     let (tall, gap) = (s.touch_min * keys.point, s.space_3 * keys.point);
-    // Room for a focus ring over the first row, and a shadow around all.
-    let over = 2.0 * ON_RING * keys.point;
-    let around = Rect::from_min_max(body.min - vec2(gap, over), body.max + vec2(gap, gap));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(around), |ui| {
-        egui::ScrollArea::vertical()
-            .max_height(around.height())
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-                let height = over + count as f32 * (tall + gap);
-                let size = vec2(ui.available_width(), height);
-                let (all, _) = ui.allocate_exact_size(size, Sense::hover());
-                let first = all.min + vec2(gap, over);
-                for i in 0..count {
-                    let at = first + vec2(0.0, i as f32 * (tall + gap));
-                    row(ui, i, Rect::from_min_size(at, vec2(body.width(), tall)));
-                }
-            });
+    let all = count as f32 * (tall + gap) - gap;
+    scrolled(ui, body, keys, all, |ui, first| {
+        for i in 0..count {
+            let at = first + vec2(0.0, i as f32 * (tall + gap));
+            row(ui, i, Rect::from_min_size(at, vec2(body.width(), tall)));
+        }
     });
 }
 
-/// The device's settings.
-pub(super) fn list(
-    ui: &mut Ui,
-    body: Rect,
-    device: &Device<'_>,
-    keys: &Keys<'_>,
-    actions: &mut Vec<Action>,
-) {
+/// The general page.
+fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: &mut Vec<Action>) {
     let now = device.settings;
     let mut next = now.clone();
     rows(ui, body, keys, ROWS, |ui, i, rect| {
@@ -75,42 +185,15 @@ pub(super) fn list(
                 }
             }
             4 => {
-                if keys.key(ui, rect, Text::Metronome, None).clicked() {
-                    let sheet = Sheet::Metronome { inside: true };
-                    actions.push(Action::Sheet(Some(sheet)));
-                }
-            }
-            5 => {
                 let key = (Text::TapeOnStop, Some(&*beats(now.tape)));
                 if keys.keyed(ui, rect, key, None).clicked() {
                     next.tape = after(&TAPES, now.tape);
                 }
             }
-            6 => {
-                let named = if keys.tokens.theme == STAGE {
-                    Text::ThemeStage
-                } else {
-                    Text::ThemeStudio
-                };
-                if keys.choice(ui, rect, Text::Theme, named).clicked() {
-                    actions.push(Action::Look);
-                }
-            }
-            7 => {
+            5 => {
                 let named = now.motion.text();
                 if keys.choice(ui, rect, Text::Motion, named).clicked() {
                     next.motion = after(&Motion::ALL, now.motion);
-                }
-            }
-            8 => {
-                if keys.key(ui, rect, Text::Colours, None).clicked() {
-                    actions.push(Action::Sheet(Some(Sheet::Colours { group: 0 })));
-                }
-            }
-            9 => {
-                if keys.key(ui, rect, Text::Keyboard, None).clicked() {
-                    let keyboard = Sheet::Keyboard { listening: None };
-                    actions.push(Action::Sheet(Some(keyboard)));
                 }
             }
             _ => {
@@ -126,7 +209,7 @@ pub(super) fn list(
 }
 
 /// How the metronome clicks.
-pub(super) fn metronome(
+fn metronome(
     ui: &mut Ui,
     body: Rect,
     device: &Device<'_>,
@@ -258,4 +341,16 @@ fn sound(sound: Sound) -> Text {
 fn after<T: Copy + PartialEq>(all: &[T], now: T) -> T {
     let at = all.iter().position(|&v| v == now).unwrap_or(0);
     all[(at + 1) % all.len()]
+}
+
+/// The names of the pedals live playing holds back, each once.
+fn held_back(project: &Project) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for block in confu_song::held_back(project) {
+        let name = confu_song::descriptor(block.module).map_or(block.module, |d| d.name);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
 }

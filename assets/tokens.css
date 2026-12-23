@@ -89,6 +89,7 @@
   --ink-700: var(--pal-ink-700);
   --ink-600: var(--pal-ink-600);
   --red: var(--pal-red);
+  --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
   --kit-piano: var(--pal-red);
   --kit-polypragmon: var(--pal-poly-gold);
@@ -291,6 +292,7 @@
   --ink-700: var(--pal-ink-700);
   --ink-600: var(--pal-ink-600);
   --red: var(--pal-red);
+  --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
   --kit-piano: var(--pal-red);
   --kit-polypragmon: var(--pal-poly-gold);

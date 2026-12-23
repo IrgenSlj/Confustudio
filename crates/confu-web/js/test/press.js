@@ -8,6 +8,14 @@
  * runner room and still catches a press that waits. */
 export const BUDGETS = { drawn: 40, queued: 38 };
 
+/** The same where the browser has no graphics chip and draws in software,
+ * as CI's runners do: 303.8 and 302.9 measured there, and half as much
+ * again. They catch a press that got much slower, no more. */
+export const SOFTWARE = { drawn: 460, queued: 455 };
+
+/** The budgets for a browser whose graphics are drawn by `renderer`. */
+export const budgetsFor = (renderer) => (/swiftshader|llvmpipe|software/i.test(renderer) ? SOFTWARE : BUDGETS);
+
 const median = (all) => all.toSorted((a, b) => a - b)[all.length >> 1];
 
 /** Judges presses measured as `{drawn, queued}`, each by its median.

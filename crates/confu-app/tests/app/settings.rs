@@ -205,7 +205,7 @@ fn settings_recolour_the_device_over_both_themes() {
     d.tap(Text::ResetColours.name());
     assert_eq!(d.app.tokens().colours, studio, "the theme's own");
 
-    open(&mut d, Text::Close.name());
+    open(&mut d, Text::General.name());
     d.tap(&format!(
         "{}: {}",
         Text::Motion.name(),
@@ -216,6 +216,7 @@ fn settings_recolour_the_device_over_both_themes() {
             .last()
             .is_some_and(|k| k.ends_with(r#""motion":"less"}"#))
     );
+    open(&mut d, Text::Colours.name());
     d.tap(&format!(
         "{}: {}",
         Text::Theme.name(),
@@ -302,17 +303,17 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
         met,
         [
             "Close",
+            "General",
+            "Metronome",
+            "Colours",
+            "Keyboard",
+            "Decks",
             "Status on screen",
             "Screen reader",
             "Meters before the fader",
             "Live playing",
-            "Metronome",
             "Tape stop on Stop: 0.5 beats",
-            "Theme: Studio",
-            "Motion: As system",
-            "Colours",
-            "Keyboard",
-            "Preview screensaver"
+            "Motion: As system"
         ]
     );
     d.tap_at(play);
@@ -331,4 +332,70 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     assert!(!d.shows(Text::StatusOnScreen.name()), "Escape closes");
     d.tap(Text::Play.name());
     assert!(d.playing(), "the device works again");
+}
+
+/// The settings' last tab sets up the decks: a tap on a small console takes
+/// it in hand, the keys and a drag move it along the row, a new deck comes
+/// beside the one in hand, and a deck goes only when Delete is confirmed.
+/// The mixer stays.
+#[test]
+fn settings_decks_order_add_and_delete_the_consoles() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.key("KeyU", Modifiers::NONE);
+    d.frame(Vec::new());
+    // Other keys under the sheet have the same names: by their roles.
+    let find = |d: &Driver, role: Role, name: &str| {
+        let named = |n: &Node| n.role() == role && d.name(n).as_deref() == Some(name);
+        let (_, node) = d.nodes.iter().find(|(_, n)| named(n)).expect(name);
+        let b = node.bounds().expect("bounds");
+        pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0) * d.scale()
+    };
+    let at = find(&d, Role::Tab, "Decks");
+    d.tap_at(at);
+    d.frame(Vec::new());
+    let row = |d: &Driver| {
+        let kinds = ["GROOVER", "MIXER", "PLAYER"];
+        let small = |n: &Node| {
+            let name = d.name(n).unwrap_or_default();
+            n.role() == Role::RadioButton && kinds.iter().any(|k| name.starts_with(k))
+        };
+        let mut row: Vec<_> = (d.nodes.iter())
+            .filter(|(_, n)| small(n))
+            .map(|(_, n)| (n.bounds().expect("bounds").x0, d.name(n).expect("a name")))
+            .collect();
+        row.sort_by(|a, b| a.0.total_cmp(&b.0));
+        row.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    let does = |d: &mut Driver, name: &str| {
+        d.tap(name);
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    assert_eq!(row(&d), ["GROOVER", "MIXER", "PLAYER"]);
+    does(&mut d, Text::MoveRight.name());
+    assert_eq!(row(&d), ["MIXER", "GROOVER", "PLAYER"]);
+    let (from, to) = (
+        find(&d, Role::RadioButton, "GROOVER"),
+        find(&d, Role::RadioButton, "MIXER"),
+    );
+    d.down(from);
+    for part in [0.3, 0.7, 1.0] {
+        d.moved(from + (to - vec2(20.0, 0.0) - from) * part);
+    }
+    d.up(to - vec2(20.0, 0.0));
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert_eq!(row(&d), ["GROOVER", "MIXER", "PLAYER"]);
+    let mixer = find(&d, Role::RadioButton, "MIXER");
+    d.tap_at(mixer);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::MixerStays.name()));
+    does(&mut d, "+ PLAYER");
+    assert_eq!(row(&d), ["GROOVER", "MIXER", "PLAYER 2", "PLAYER 1"]);
+    does(&mut d, "Delete PLAYER 2");
+    does(&mut d, Text::Cancel.name());
+    assert_eq!(row(&d).len(), 4, "Cancel keeps it");
+    does(&mut d, "Delete PLAYER 2");
+    does(&mut d, "Confirm delete: PLAYER 2");
+    assert_eq!(row(&d), ["GROOVER", "MIXER", "PLAYER"]);
 }

@@ -38,7 +38,7 @@ use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
 use crate::setup::{Console, Setup};
-use crate::sheet::Sheet;
+use crate::sheet::{Page, Sheet};
 use crate::speaker::Slide;
 use crate::stage::{Shows, Stage};
 use crate::strip::Strip;
@@ -895,7 +895,7 @@ fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
         painter.circle_stroke(centre, GEAR.tip + 2.0 + s.stroke_bold / 2.0, ring);
     }
     let sheet = match press(ui, &r) {
-        Some(Press::Tap) => Sheet::Settings,
+        Some(Press::Tap) => Sheet::Settings(Page::General),
         Some(Press::Hold) => Sheet::Stats,
         None => return,
     };
