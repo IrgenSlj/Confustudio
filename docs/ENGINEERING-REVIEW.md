@@ -42,8 +42,10 @@ What is left before the switch, in this order:
 3. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.
-4. **The first version's songs,** which need the asset store: its library
-   opens, and stays as it is.
+4. **An empty start** (owner, 2026-12-23): the new app doesn't bring the
+   first version's browser library over. It never touches that library
+   either, which the first version keeps opening at `/legacy`. An old song
+   saved as a file still opens.
 5. **Offline renders:** B12's helper threads, if a measurement asks for
    them, and the arrangement's WAV against its row.
 6. **Timing on the floor device,** with the owner's phone.
@@ -175,8 +177,9 @@ What each layer is for, and what changes:
 | Rebuild of the first version (2 rows) | the frozen hashes can be made again | Of no use to today's app. It goes with the root switch, below. |
 | Browser journeys | loading, focus, storage, real audio | About ten. Page logic belongs in Node. |
 
-186 of the 368 rows name the first version. In 167 it is only where the
-idea came from, and 19 test old songs. The branch `legacy` is gone; the tag
+On 2026-12-23, 186 of the 368 rows named the first version. In 167 it is only where the
+idea came from, and 19 test old songs. Two of those have since gone: the
+browser library is not brought over. The branch `legacy` is gone; the tag
 `legacy-final` stays while the site root is built from it.
 
 When a file is next changed: fold a crate's extra test programs into one,
@@ -230,8 +233,8 @@ Build storage and job contracts before their consumers. Cancel jobs
 within 100 ms. Preserve native sample rates and test lossless PCM round
 trips. Pin audible pages during eviction. Recover the last durable edit
 at every interrupted write, including a torn journal record. Test a full
-disk, a schema upgrade and writer handover across tabs. Keep the old
-library read-only and verify it is unchanged after importing and saving.
+disk, a schema upgrade and writer handover across tabs. Verify
+that the first version's library is unchanged after the new app has saved.
 
 Reopen a song, an exported track and a sampler WAV.
 
@@ -243,8 +246,7 @@ A browser that omits output latency can only give a lower bound.
 
 Before changing the root, inspect every open row through M9. Only the
 switch and subsequent rebase should remain. Resolve owner questions and
-proposals. Get the owner's library playback and screen-reader checks on
-the actual devices. Verify both routes and rehearse the one-revert
+proposals. Get the owner's screen-reader check on the actual devices. Verify both routes and rehearse the one-revert
 rollback. Keep the rebase in its own following commit.
 
 ### M10 · Complete the scheduled upgrades
