@@ -9,14 +9,15 @@
 //! its style. The stick pushes what the selected track sends its four ways
 //! to ([`Track::pushed`]), or throws the selected mix into an effect
 //! ([`Throw`]), and springs back. A tap in its middle opens what the ways
-//! move, or the effects.
+//! move, or the effects. A and B hold the scenes the fader goes between
+//! ([`Scenes`]).
 
 use std::collections::BTreeMap;
 
 use confu_sdk::PPQ;
 use confu_session::Session;
 use confu_song::stick::Way;
-use confu_song::{BlockId, Chain, Project, Track};
+use confu_song::{BlockId, Chain, End, Project, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use egui::accesskit;
@@ -33,10 +34,12 @@ use crate::sheet::Sheet as Over;
 use crate::view::{self, Asks};
 
 mod draw;
+mod scenes;
 mod taps;
 mod throw;
 
 use draw::{Sheet, Side};
+use scenes::{Lifted, Scenes};
 use taps::Taps;
 pub use throw::Throw;
 
@@ -76,6 +79,15 @@ const ZONES: [Part; 8] = [
 impl Part {
     fn id(self) -> Id {
         Id::unique(("performance", self))
+    }
+
+    /// The end of the fader it holds.
+    fn end(self) -> Option<End> {
+        match self {
+            Part::SceneA => Some(End::A),
+            Part::SceneB => Some(End::B),
+            _ => None,
+        }
     }
 }
 
@@ -197,6 +209,8 @@ pub struct State {
     mix: Option<Chain>,
     /// What the stick throws each mix into; one left out filters.
     throws: Vec<(Chain, Throw)>,
+    /// A, B and their fader.
+    scenes: Scenes,
     /// The tempo tapped on its knob.
     pub taps: Taps,
     sheet: Sheet,
@@ -215,6 +229,7 @@ impl Default for State {
             on: None,
             mix: None,
             throws: Vec::new(),
+            scenes: Scenes::default(),
             taps: Taps::default(),
             sheet: Sheet(Pos2::ZERO),
             parts: None,
@@ -266,6 +281,8 @@ impl State {
         self.follow(session);
         let project = session.project();
         let mut live = Performance::default();
+        // Under all that is held: a fill or a throw wins over the fader.
+        live.params.extend(self.scenes.values(project));
         if self.holds(Key::Fill) {
             let fill = |track: &Track| ((track.seq, "fill"), 1.0);
             live.params.extend(project.tracks().iter().map(fill));
@@ -322,6 +339,24 @@ impl State {
         self.presses.clear();
         self.push = None;
         self.arrows.clear();
+        self.scenes.release();
+    }
+
+    /// The end held, and the scene on it.
+    pub fn scene(&self, project: &Project) -> Option<(End, usize)> {
+        let end = self.scenes.end()?;
+        Some((end, project.ends()[end.index()]))
+    }
+
+    /// The scene held was put to use, so the hold is no tap.
+    pub fn used(&mut self) {
+        self.scenes.used();
+    }
+
+    /// Mutes the scenes, or lets them play again; what says which.
+    pub fn mute_scenes(&mut self) -> &'static str {
+        let muted = self.scenes.mute();
+        [Text::ScenesPlay, Text::ScenesMuted][usize::from(muted)].name()
     }
 
     /// Takes the strip's keys from this frame's `events`: F, G and H, and
@@ -360,10 +395,24 @@ impl State {
                 egui::Key::Enter | egui::Key::Space => focused,
                 _ => played(key).map(Part::Key),
             };
-            if let Some(Part::Key(part)) = part {
-                if !repeat {
-                    self.press(cx.session, part, Source::Key(key), out);
+            match part {
+                Some(Part::Key(part)) => {
+                    if !repeat {
+                        self.press(cx.session, part, Source::Key(key), out);
+                    }
+                    return false;
                 }
+                Some(part) if part.end().is_some() || part == Part::Fader => {
+                    match part.end() {
+                        _ if repeat => {}
+                        Some(end) => self.scenes.latch(end),
+                        None => out.push(Action::MuteScenes),
+                    }
+                    return false;
+                }
+                _ => {}
+            }
+            if focused == Some(Part::Fader) && self.slides(key) {
                 return false;
             }
             match (way(key), focused) {
@@ -379,6 +428,19 @@ impl State {
             }
             false
         });
+    }
+
+    /// Moves the focused fader as `key` asks; whether it asks anything.
+    fn slides(&mut self, key: egui::Key) -> bool {
+        match (key, way(key)) {
+            (egui::Key::Home, _) => self.scenes.set(0.0),
+            (egui::Key::End, _) => self.scenes.set(1.0),
+            (egui::Key::PageUp, _) => self.scenes.step(10.0),
+            (egui::Key::PageDown, _) => self.scenes.step(-10.0),
+            (_, Some(way)) => self.scenes.step(way.x + way.y),
+            _ => return false,
+        }
+        true
     }
 
     /// Follows the selection: another mix, or a track, lets go of REPEAT
@@ -529,6 +591,9 @@ impl Mode for State {
             self.key(cx, &mut group, key, &parts, asks);
         }
         self.waits(cx, &mut group, &parts, asks);
+        for part in [Part::SceneA, Part::Fader, Part::SceneB] {
+            self.scene_part(cx, &mut group, part, &parts, asks);
+        }
         self.parts = Some(parts);
     }
 
@@ -539,6 +604,7 @@ impl Mode for State {
     fn has(&self, hold: u64) -> bool {
         self.push.as_ref().is_some_and(|thumb| thumb.hold == hold)
             || self.presses.iter().any(|p| p.hold == hold)
+            || self.scenes.has(hold)
     }
 
     fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
@@ -568,10 +634,20 @@ impl Mode for State {
                             self.press(cx.session, key, Source::Finger(hold), out);
                         }
                     }
-                    _ => {}
+                    Some(Part::Fader) => {
+                        let cap = at.x - self.sheet.cap(self.scenes.x()).center().x;
+                        self.scenes.grab(hold, (at.x, cap), now_ms);
+                    }
+                    Some(part) => {
+                        if let Some(end) = part.end() {
+                            self.scenes.press(hold, end, now_ms);
+                        }
+                    }
+                    None => {}
                 }
             }
             Finger::Move { hold, at } => {
+                self.scenes.moved(hold, at.x, cx.slop);
                 if let Some(thumb) = self.push.as_mut().filter(|t| t.hold == hold) {
                     thumb.push = self.sheet.push(at);
                     thumb.tap = thumb
@@ -599,6 +675,10 @@ impl Mode for State {
                 }
             }
             Finger::Up { hold } | Finger::Cancel { hold } => {
+                let called_off = matches!(finger, Finger::Cancel { .. });
+                if self.scenes.lift(hold, called_off, now_ms) == Lifted::Mute {
+                    out.push(Action::MuteScenes);
+                }
                 if let Some(thumb) = self.push.take_if(|t| t.hold == hold) {
                     let tap = matches!(finger, Finger::Up { .. })
                         && thumb.tap.is_some_and(|(_, from)| now_ms - from <= TAP_MS);
@@ -618,7 +698,7 @@ impl Mode for State {
     }
 
     fn idle(&self) -> bool {
-        self.push.is_none() && self.presses.is_empty()
+        self.push.is_none() && self.presses.is_empty() && self.scenes.idle()
     }
 }
 
@@ -762,30 +842,27 @@ impl State {
         }
     }
 
-    /// The keys that wait for what they work on: KEEP for recording, A, B
-    /// and their fader for the scenes.
+    /// KEEP, which waits for recording.
     fn waits(&self, cx: &Cx, ui: &mut Ui, parts: &Parts, asks: &mut Asks) {
-        for (part, name) in [
-            (Part::Keep, Text::KeepTake),
-            (Part::SceneA, Text::SceneA),
-            (Part::Fader, Text::MixerCrossfader),
-            (Part::SceneB, Text::SceneB),
-        ] {
-            let (rect, _) = self.sheet.place(part);
-            let r = view::tip(ui.interact(rect, part.id(), Sense::hover()), name);
-            r.widget_info(|| match part {
-                Part::Fader => WidgetInfo::slider(false, 0.0, name.name()),
-                _ => WidgetInfo::labeled(egui::Role::Button, false, name.name()),
-            });
-            asks.zones.push((r.id.value(), rect));
-            draw::key(ui, (self.sheet, part), (false, false), (cx.tokens, parts));
-        }
+        let (part, name) = (Part::Keep, Text::KeepTake);
+        let (rect, _) = self.sheet.place(part);
+        let r = view::tip(ui.interact(rect, part.id(), Sense::hover()), name);
+        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, false, name.name()));
+        asks.zones.push((r.id.value(), rect));
+        draw::key(ui, (self.sheet, part), (false, false), (cx.tokens, parts));
     }
+}
+
+/// Whether the part with this owner is held while other fingers play.
+pub fn holds(owner: u64) -> bool {
+    [Part::SceneA, Part::SceneB, Part::Key(Key::Fill)]
+        .iter()
+        .any(|part| part.id().value() == owner)
 }
 
 /// A part that takes fingers as a zone and the focus.
 fn zone(ui: &Ui, (sheet, part): (Sheet, Part), tip: Text, asks: &mut Asks) -> Response {
-    let (rect, _) = sheet.place(part);
+    let rect = sheet.reach(part);
     asks.zones.push((part.id().value(), rect));
     let r = ui.interact(rect, part.id(), Sense::focusable_noninteractive());
     view::tip(r, tip)

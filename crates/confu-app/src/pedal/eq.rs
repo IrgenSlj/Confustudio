@@ -101,7 +101,8 @@ impl Band {
         let of = |id: &str| {
             let id = format!("b{}_{id}", band + 1);
             let at = DESCRIPTOR.param_index(&id)?;
-            Param::of(cx.session.project(), block.id, DESCRIPTOR.params[at].id)
+            let param = Param::of(cx.session.project(), block.id, DESCRIPTOR.params[at].id)?;
+            Some(param.within(cx.scene))
         };
         Some(Self {
             on: of("on")?,
@@ -171,7 +172,10 @@ pub fn show(
     );
     let (project, tokens) = (cx.session.project(), cx.tokens);
     let settings: Option<Vec<f32>> = (DESCRIPTOR.params.iter())
-        .map(|p| Param::of(project, block.id, p.id).map(|p| p.value(project) as f32))
+        .map(|p| {
+            let param = Param::of(project, block.id, p.id)?.within(cx.scene);
+            Some(param.value(project) as f32)
+        })
         .collect();
     let bands: Option<Vec<Band>> = (0..BANDS).map(|n| Band::of(cx, block, n)).collect();
     let (Some(settings), Some(bands), true) = (settings, bands, glass.intersects(clip)) else {
@@ -310,7 +314,7 @@ pub fn show(
             words: format!("{}", n + 1),
             label: Text::BandOn.with(n + 1),
             on,
-            edit: Some(band.on.set(f64::from(u8::from(!on)))),
+            edit: Some(band.on.press(project, f64::from(u8::from(!on)))),
         };
         let id = Id::unique(("eq band", block.id, n));
         let look = (light, ink, tokens);

@@ -119,13 +119,19 @@ pub enum Action {
         /// The wheel's turn on this control, if it is one.
         turn: Option<u64>,
     },
-    /// Copy the picked steps, or else the shown bar of every track, into
+    /// Copy the held scene, or else the picked steps, or else the shown bar of every track, into
     /// the device's own clipboard.
     Copy,
-    /// Paste the device's last copy where the selection points.
+    /// Paste the device's last copy into the held scene, or else where the
+    /// selection points.
     Paste,
-    /// Empty the picked steps, or else the pattern of every track.
+    /// Empty the held scene, or else the picked steps, or else the pattern
+    /// of every track.
     Clear,
+    /// Put this scene on A or B, whichever is held.
+    Assign(usize),
+    /// Mute the scenes, or let them play.
+    MuteScenes,
     /// A function key beside the pads.
     Function(Function),
     /// Play the `n`th key, from the top left, for a tap's length: a key

@@ -191,7 +191,8 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     ui.host.clear();
     // The page wrote these records: one it cannot read is a bug there, and
     // the frame goes on with the records before it.
-    let (mut input, _) = ui.page.read(bytes, seconds, &mut ui.host);
+    let rests = |at| app.rests_on(at);
+    let (mut input, _) = ui.page.read(bytes, seconds, &rests, &mut ui.host);
     for record in ui.host.drain(..) {
         match record {
             Host::Clock {

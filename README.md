@@ -36,7 +36,7 @@ takes over. The [full-track playtest](https://irgenslj.github.io/Confustudio/nex
   - **chords**: up to six notes from one step, with 17 qualities on the step
     screen and chord entry from the chromatic pads.
 - **Arrangement:** song mode, with per-track patterns in every section.
-- **Automation:** lanes and LFOs for every track, and eight scenes with an
+- **Automation:** lanes and LFOs for every track, and sixteen scenes with an
   A↔B morph fader.
 - **Editing:** a piano roll for melodic tracks.
 

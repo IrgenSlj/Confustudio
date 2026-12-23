@@ -70,6 +70,8 @@ const WHEEL_ZOOM: f32 = 0.01;
 /// A host reports its engine many times a second: a status older than
 /// this is from an engine that stopped, and shows nothing.
 const STALE_MS: f64 = 1000.0;
+/// How often a latched scene's gesture is renewed, well within its lease.
+const RENEW_MS: f64 = 1000.0;
 
 /// What the modes read, borrowed field by field from the App `$app`, so
 /// a mode's own state may change beside it.
@@ -83,6 +85,7 @@ macro_rules! cx {
             sounding: &$app.sounding,
             settings: &$app.settings,
             held: None,
+            scene: $app.locking.map(|(scene, _)| scene),
             slop: SLOP / $app.scale,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
@@ -96,6 +99,7 @@ mod apply;
 mod blend;
 mod fonts;
 mod gesture;
+mod locking;
 mod perform;
 mod scene;
 mod sound;
@@ -157,6 +161,9 @@ pub struct App {
     zones: Vec<Zone>,
     /// The kernel's holds on controls.
     grips: Vec<Grip>,
+    /// The scene held on the performance strip, and the gesture that every
+    /// lock of the hold goes on.
+    locking: Option<(usize, u64)>,
     /// The last gesture ID given out: presses and holds share one count,
     /// so they never meet in the session.
     gesture: u64,
@@ -236,6 +243,9 @@ struct Grip {
     start: Point,
     /// When the first finger landed.
     since: f64,
+    /// The locks the held scene had on the control, if one is held: they
+    /// come back when the finger is called off.
+    locks: Option<[Option<f64>; 2]>,
     /// Which way the finger goes on a control that tells the two apart, once it has
     /// shown it: across moves what the swipe does.
     across: Option<bool>,
@@ -285,6 +295,7 @@ impl App {
             controls: Vec::new(),
             zones: Vec::new(),
             grips: Vec::new(),
+            locking: None,
             gesture: 0,
             speaker: Speaker::new(font, grille.cols),
             panel: Panel::new(grille),
@@ -410,7 +421,8 @@ impl App {
         for grip in &self.grips {
             self.session.hold(Actor::User, grip.gesture, now_ms);
         }
-        for &(_, gesture) in &self.strokes {
+        let strokes = self.strokes.iter().map(|s| s.1);
+        for gesture in strokes.chain(self.locking.map(|l| l.1)) {
             self.session.hold(Actor::User, gesture, now_ms);
         }
         let mut held = Vec::new();
@@ -647,7 +659,12 @@ impl App {
         let again = if acted || resting {
             Some(0.0)
         } else {
-            [waits, due, turned].into_iter().flatten().reduce(f64::min)
+            // A latched scene keeps its gesture.
+            let latched = self.locking.map(|_| RENEW_MS);
+            [waits, due, turned, latched]
+                .into_iter()
+                .flatten()
+                .reduce(f64::min)
         };
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
@@ -704,6 +721,7 @@ impl App {
         let held = !self.pulls.idle()
             || !self.grips.is_empty()
             || !self.strokes.is_empty()
+            || self.locking.is_some()
             || !self.views.idle()
             || !self.strip.idle();
         if held {

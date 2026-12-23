@@ -23,7 +23,7 @@ use egui::{
 
 use crate::app::Action;
 use crate::banks::{self, Bank, BankId, Shape};
-use crate::control::{Control, Held, Param, Sideways, Target};
+use crate::control::{Control, Held, Locks, Param, Sideways, Target};
 use crate::pull;
 use crate::seq::light;
 use crate::view::{Asks, pressed, steer};
@@ -93,13 +93,20 @@ pub struct Wheel {
 pub const WIDE: f32 = 16.0 + 3.0 * COLUMN + 2.0 * COLUMN_GAP + PAD;
 
 /// Draws the wheel over `rect` for the selected track; `mixer` while the
-/// mixer shows. While a step is `held`, the instrument's sliders lock it.
+/// mixer shows. While a step is `held`, the instrument's sliders lock it,
+/// and while a `scene` is, every one locks into that.
 /// What a finger turns, `touched`, stands out.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     session: &Session,
-    (wheel, mixer, held, touched): (Wheel, bool, Option<usize>, Option<&Control>),
+    (wheel, mixer, held, scene, touched): (
+        Wheel,
+        bool,
+        Option<usize>,
+        Option<usize>,
+        Option<&Control>,
+    ),
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
@@ -150,6 +157,7 @@ pub fn show(
         swipe: wheel.swipe,
         rests,
         held: held.map(|h| (h, track.target)),
+        scene,
         touched,
     };
     sliders(&mut group, well, &on, led, tokens, asks);
@@ -165,6 +173,8 @@ struct Columns<'a> {
     rests: bool,
     /// The step held and the instrument whose params it locks.
     held: Option<(Held, BlockId)>,
+    /// The scene held, which every setting locks into.
+    scene: Option<usize>,
     /// What a finger turns.
     touched: Option<&'a Control>,
 }
@@ -220,17 +230,22 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             (slider.target.param()).is_some_and(|p| p.block == instrument)
         });
         let param = match (slider.target, lock) {
-            (Target::Param(p), Some((h, _))) => Target::Param(Param { lock: Some(h), ..p }),
+            (Target::Param(p), Some((h, _))) => Target::Param(Param {
+                lock: Some(Locks::Step(h)),
+                ..p
+            }),
             (target, _) => target,
-        };
-        let locked = param.locked(project).is_some();
+        }
+        .within(on.scene);
+        let scene = param.param().is_some_and(|p| p.in_scene(project));
+        let said = param.param().and_then(|p| p.lock_said(project));
         let mut label = slider.label.to_uppercase();
-        if locked {
+        if said.is_some() {
             label = Text::SlLocked.with(label);
         }
         let name = match lock {
-            Some(_) => Text::StepLockOf.with(&slider.name),
-            None => slider.name.clone(),
+            Some(_) if on.scene.is_none() => Text::StepLockOf.with(&slider.name),
+            _ => slider.name.clone(),
         };
         let (column, shape) = bank.place(i);
         let stays = on.rests && i + 1 == bank.sliders.len();
@@ -248,7 +263,7 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             draw::words(&painter, (at, COLUMN), words, (ink, on), solid);
         };
         words(name_at, label, held);
-        words(value_at, param.reads(project, value), false);
+        words(value_at, param.reads(project, value), scene);
         let id = Id::unique(("screen slider", i));
         let hit = body.expand2(vec2((COLUMN + COLUMN_GAP - body.width()) / 2.0, 0.0));
         let r = ui.interact(hit, id, Sense::focusable_noninteractive());
@@ -257,8 +272,8 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_orientation(accesskit::Orientation::Vertical);
             node.set_value(param.reads(project, value));
-            if locked {
-                node.set_description(Text::StepLocked.name());
+            if let Some(said) = said {
+                node.set_description(said);
             }
         });
         steer(ui, &r, param, travel, Sideways::Banks, asks);

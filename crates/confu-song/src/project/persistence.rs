@@ -112,7 +112,7 @@ impl Project {
                     self.scenes
                         .iter()
                         .take(written)
-                        .map(|s| write::object(vec![("params", write::params(&s.params))]))
+                        .map(|s| write::object(vec![("params", s.to_value())]))
                         .collect(),
                 ),
             ),

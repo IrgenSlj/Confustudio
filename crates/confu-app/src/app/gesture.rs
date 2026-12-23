@@ -44,18 +44,27 @@ impl App {
                         continue;
                     };
                     let control = control.clone();
+                    self.follow();
+                    let control = control.within(self.locking.map(|(scene, _)| scene));
                     let from = control.from(self.session.project());
                     let Some(target) = control.to(from, at, at).target() else {
                         continue;
                     };
                     // The finger holds its control from the moment it
                     // lands; one someone else holds stays theirs.
-                    let gesture = self.next_gesture();
-                    if self
-                        .session
-                        .grab(Actor::User, gesture, target, now_ms)
-                        .is_ok()
+                    // With a scene held it locks into that hold's gesture.
+                    let hold_on = (self.locking)
+                        .filter(|&(scene, _)| target == confu_song::Target::Scene(scene));
+                    let gesture = hold_on.map_or_else(|| self.next_gesture(), |(_, joined)| joined);
+                    let locks = hold_on.map(|_| control.locks(self.session.project()));
+                    if locks.is_some()
+                        || (self.session)
+                            .grab(Actor::User, gesture, target, now_ms)
+                            .is_ok()
                     {
+                        if locks.is_some() {
+                            self.views.perform.used();
+                        }
                         self.grips.push(Grip {
                             hold,
                             gesture,
@@ -63,6 +72,7 @@ impl App {
                             from,
                             start: at,
                             since: now_ms,
+                            locks,
                             across: None,
                         });
                     }
@@ -141,15 +151,25 @@ impl App {
                     let Some(g) = self.release(hold) else {
                         continue;
                     };
+                    let locked = g.locks.unwrap_or_default().iter().any(Option::is_some);
                     // After a swipe the sound stays as it was.
                     if g.across == Some(true) {
                         // Past its reach it turns the bank.
                         let swipe = core::mem::take(&mut self.views.wheel.swipe);
-                        self.session.cancel(Actor::User, g.gesture).ok();
+                        if g.locks.is_none() {
+                            self.session.cancel(Actor::User, g.gesture).ok();
+                        }
                         if swipe.abs() * self.scale > SWIPE {
                             self.turn_bank(if swipe < 0.0 { 1 } else { -1 });
                         }
                         changed = true;
+                    } else if g.locks.is_some() {
+                        // A tap on what the held scene locks lets it go.
+                        if g.across.is_none() && locked {
+                            let free = g.control.relock([None; 2]);
+                            let done = self.session.update(Actor::User, g.gesture, free, now_ms);
+                            changed |= done.unwrap_or(false);
+                        }
                     } else {
                         self.session.end(Actor::User, g.gesture);
                         let tempo = Target::Song(Dial::Tempo(self.session.cue().song));
@@ -161,7 +181,15 @@ impl App {
                 Out::Cancel { hold } => {
                     if let Some(g) = self.release(hold) {
                         changed |= core::mem::take(&mut self.views.wheel.swipe) != 0.0;
-                        changed |= self.session.cancel(Actor::User, g.gesture).unwrap_or(false);
+                        let done = match g.locks {
+                            // The hold's other locks stay.
+                            Some(locks) => {
+                                let back = g.control.relock(locks);
+                                self.session.update(Actor::User, g.gesture, back, now_ms)
+                            }
+                            None => self.session.cancel(Actor::User, g.gesture),
+                        };
+                        changed |= done.unwrap_or(false);
                     }
                 }
                 Out::View { pan, zoom, about } => {
@@ -179,6 +207,7 @@ impl App {
                 }
             }
         }
+        changed |= self.follow();
         self.perform();
         changed
     }
@@ -280,13 +309,20 @@ impl App {
     fn swipe(&mut self, hold: Hold, at: Point) -> Option<bool> {
         let g = self.grips.iter_mut().find(|g| g.hold == hold)?;
         let sideways = g.control.sideways;
-        if sideways == Sideways::Turns {
+        let turns = sideways == Sideways::Turns;
+        if turns && g.locks.is_none() {
             return None;
         }
         let d = vec2(at.x - g.start.x, at.y - g.start.y);
         if g.across.is_none() {
             let (across, along) = (d.x.abs(), d.y.abs());
-            if sideways == Sideways::Banks && across >= SLOP && across > 2.0 * along {
+            if turns {
+                // A tap lets a scene's lock go, so a turn begins after it.
+                if d.length() >= SLOP {
+                    g.across = Some(false);
+                    g.start = at;
+                }
+            } else if sideways == Sideways::Banks && across >= SLOP && across > 2.0 * along {
                 g.across = Some(true);
             } else if along >= SLOP {
                 g.across = Some(false);
@@ -337,6 +373,11 @@ impl App {
     /// gesture while the wheel stays on the control and keeps turning, or
     /// else begins a new one. Returns whether the song changed.
     pub(super) fn turn(&mut self, id: u64, command: Command, now_ms: f64) -> bool {
+        if let Some(hold) = self.joins(&command) {
+            self.rest();
+            let done = self.session.update(Actor::User, hold, command, now_ms);
+            return done.unwrap_or(false);
+        }
         let gesture = match self.turning {
             Some((on, gesture, at)) if on == id && now_ms - at < wheel::REST_MS => gesture,
             _ => {

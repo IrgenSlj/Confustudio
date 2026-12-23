@@ -36,7 +36,7 @@ pub fn show(
     asks: &mut Asks,
 ) {
     let (project, tokens) = (cx.session.project(), cx.tokens);
-    let of = |id| Param::of(project, block.id, id);
+    let of = |id| Some(Param::of(project, block.id, id)?.within(cx.scene));
     let (Some(mode), Some(heads)) = (of("mode"), of("heads")) else {
         return;
     };
@@ -58,7 +58,7 @@ pub fn show(
         words: (*words).to_owned(),
         label: (*words).to_owned(),
         on: n == picked,
-        edit: (n != picked).then(|| mode.set(n as f64)),
+        edit: (n != picked || mode.in_scene(project)).then(|| mode.press(project, n as f64)),
     });
     let playing = (0..3).map(|head| {
         let next = set ^ (1 << head);

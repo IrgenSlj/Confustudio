@@ -329,7 +329,7 @@ impl Desk<'_> {
                 let ring = light.filter(|_| self.held(tracks));
                 if seen {
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
-                    let under = Under::Eq(eq(project, *channel));
+                    let under = Under::Eq(eq(project, *channel, self.cx.scene));
                     let number = format!("{number:02}");
                     draw::screen(ui.painter(), &sheet, (&number, under), self.cx.tokens);
                 }
@@ -523,7 +523,7 @@ impl Desk<'_> {
         asks: &mut Asks,
     ) {
         let project = self.cx.session.project();
-        let param = knob.param;
+        let param = knob.param.within(self.cx.scene);
         let per_point = -1.0 / f64::from(asks.turn.unwrap_or(pedal::TURN));
         let r = self.slider(ui, at, span, (param, knob.tip, knob.name), per_point, asks);
         if !ui.clip_rect().intersects(at.1) {
@@ -532,14 +532,15 @@ impl Desk<'_> {
         let held = r.is_pointer_button_down_on();
         let turned = (param.travel(project) as f32, param.bipolar(), held);
         draw::knob(ui, dial, turned, (self.cx.tokens, self.parts));
+        let locked = param.in_scene(project);
         let value = draw::minus(param.reads(param.value(project)));
         let (painter, tokens) = (ui.painter(), self.cx.tokens);
         if !knob.close {
-            draw::under(painter, dial, (knob.caption, &value), tokens);
+            draw::under(painter, dial, (knob.caption, &value, locked), tokens);
         } else if asks.reads(&r) {
-            draw::close(painter, dial, (&value, true), tokens);
+            draw::close(painter, dial, (&value, true, locked), tokens);
         } else {
-            draw::close(painter, dial, (knob.caption, false), tokens);
+            draw::close(painter, dial, (knob.caption, false, locked), tokens);
         }
         if r.has_focus() {
             let knob = dial.rect();
@@ -558,6 +559,7 @@ impl Desk<'_> {
         asks: &mut Asks,
     ) {
         let project = self.cx.session.project();
+        let param = param.within(self.cx.scene);
         let sheet = draw::Sheet::of(at.1);
         let per_point = -1.0 / f64::from(sheet.throw());
         let name = Text::Level.with(name);
@@ -578,7 +580,11 @@ impl Desk<'_> {
         draw::level(
             painter,
             &sheet,
-            (&draw::minus(param.reads(param.value(project))), master),
+            (
+                &draw::minus(param.reads(param.value(project))),
+                master,
+                param.in_scene(project),
+            ),
             tokens,
         );
         if r.has_focus() {
@@ -611,6 +617,9 @@ impl Desk<'_> {
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_orientation(accesskit::Orientation::Vertical);
             node.set_value(target.reads(project, value));
+            if let Some(said) = param.lock_said(project) {
+                node.set_description(said);
+            }
         });
         self.reveal(&r, strip, asks);
         let travel = target.travel(project);
@@ -669,11 +678,12 @@ fn param(project: &Project, block: BlockId, id: &str) -> Option<Param> {
     Param::of(project, block, id)
 }
 
-/// The EQ and the filter of the mixer's `channel`, as the song has them.
-pub fn eq(project: &Project, channel: usize) -> EqSettings {
+/// The EQ and the filter of the mixer's `channel`, as the song or the
+/// `scene` held has them.
+pub fn eq(project: &Project, channel: usize, scene: Option<usize>) -> EqSettings {
     let read = |what, flat: f32| {
         let param = param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1));
-        param.map_or(flat, |p| p.value(project) as f32)
+        param.map_or(flat, |p| p.within(scene).value(project) as f32)
     };
     let flat = EqSettings::FLAT;
     EqSettings {

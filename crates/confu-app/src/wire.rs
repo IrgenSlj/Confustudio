@@ -243,11 +243,13 @@ impl Page {
     /// Reads `bytes` into one frame's input at `time` seconds, and the
     /// records for the app itself into `host`. A malformed record ends the read, and
     /// its byte offset comes back with the input the records before it
-    /// made.
+    /// made. A finger that lands where `rests` says a key is held while
+    /// others play leaves egui's pointer to the next one.
     pub fn read(
         &mut self,
         bytes: &[u8],
         time: f64,
+        rests: &dyn Fn(Point) -> bool,
         host: &mut Vec<Host>,
     ) -> (RawInput, Option<usize>) {
         let mut events = Vec::new();
@@ -258,7 +260,7 @@ impl Page {
                 let kind = u16::from_le_bytes([head[0], head[1]]);
                 let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
                 let body = bytes.get(at + 8..at + 8 + len)?;
-                self.record(kind, &mut Fields(body), &mut events, host)?;
+                self.record(kind, &mut Fields(body), &mut events, (rests, host))?;
                 Some(len)
             });
             let Some(len) = body else {
@@ -285,7 +287,7 @@ impl Page {
         kind: u16,
         f: &mut Fields<'_>,
         events: &mut Vec<Event>,
-        host: &mut Vec<Host>,
+        (rests, host): (&dyn Fn(Point) -> bool, &mut Vec<Host>),
     ) -> Option<()> {
         match kind {
             input::RESIZE => {
@@ -293,7 +295,7 @@ impl Page {
                 self.size = Rect::from_min_size(Pos2::ZERO, vec2(w, h));
                 self.pixels_per_point = ppp;
             }
-            input::POINTER => self.pointer(f, events, host)?,
+            input::POINTER => self.pointer(f, events, (rests, host))?,
             input::WHEEL => {
                 let unit = match f.u32()? {
                     0 => MouseWheelUnit::Point,
@@ -379,7 +381,7 @@ impl Page {
         &mut self,
         f: &mut Fields<'_>,
         events: &mut Vec<Event>,
-        host: &mut Vec<Host>,
+        (rests, host): (&dyn Fn(Point) -> bool, &mut Vec<Host>),
     ) -> Option<()> {
         let (phase, id, kind, button) = (f.u32()?, f.u32()?, f.u32()?, f.u32()?);
         let pos = pos2(f.f32()?, f.f32()?);
@@ -414,7 +416,8 @@ impl Page {
                 });
             }
         }
-        if phase == input::DOWN && self.primary.is_none() {
+        let rests = kind != input::MOUSE && rests(Point::new(pos.x, pos.y));
+        if phase == input::DOWN && self.primary.is_none() && !rests {
             self.primary = Some(id);
         }
         // A mouse hovers with no button down; any other pointer drives

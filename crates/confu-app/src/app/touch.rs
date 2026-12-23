@@ -99,6 +99,12 @@ impl App {
         }
     }
 
+    /// Whether a finger landing `at`, in the page's pixels, holds a key while
+    /// others play: it then leaves egui's pointer to them.
+    pub(crate) fn rests_on(&self, at: Point) -> bool {
+        landing(&self.zones, at, FINGER).is_some_and(|zone| crate::perform::holds(zone.owner))
+    }
+
     /// Whether `touch` lands the second of two quick taps on bare space. A
     /// tap that slides is none, nor is one while another finger is down.
     fn tapped_twice(&mut self, touch: Touch, now_ms: f64) -> bool {

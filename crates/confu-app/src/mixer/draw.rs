@@ -22,7 +22,7 @@ use super::meters::{self, Lights};
 use crate::bar::{centred, word};
 use crate::chassis;
 use crate::parts::Parts;
-use crate::pedal::SWEEP;
+use crate::pedal::{SWEEP, against};
 use crate::seq::mix;
 use crate::strip::{self, SPACE};
 
@@ -354,20 +354,43 @@ pub fn knob(
     }
 }
 
-/// A knob's name and its value under it.
-pub fn under(painter: &Painter, dial: Dial, (name, value): (&str, &str), tokens: &Tokens) {
-    line(painter, dial, (35.5, name, false), tokens);
-    line(painter, dial, (49.5, value, true), tokens);
+/// A knob's name and its value under it, inverted while `locked` in the
+/// held scene.
+pub fn under(
+    painter: &Painter,
+    dial: Dial,
+    (name, value, locked): (&str, &str, bool),
+    tokens: &Tokens,
+) {
+    line(painter, dial, (35.5, name, false, false), tokens);
+    line(painter, dial, (49.5, value, true, locked), tokens);
 }
 
 /// One line under a knob that has no room for two: its name, or its value.
-pub fn close(painter: &Painter, dial: Dial, (words, value): (&str, bool), tokens: &Tokens) {
-    line(painter, dial, (CLOSE, words, value), tokens);
+pub fn close(
+    painter: &Painter,
+    dial: Dial,
+    (words, value, locked): (&str, bool, bool),
+    tokens: &Tokens,
+) {
+    line(painter, dial, (CLOSE, words, value, locked), tokens);
+}
+
+/// The pill of `fill` under `job`'s words centred at `at`.
+fn pill(painter: &Painter, at: Pos2, job: LayoutJob, fill: Color32) {
+    let size = painter.layout_job(job).size() + vec2(6.0, 2.0);
+    painter.rect_filled(Rect::from_center_size(at, size), 2.0, fill);
 }
 
 /// `words` centred `y` under a knob's middle, a value in the digits' type.
-fn line(painter: &Painter, dial: Dial, (y, words, value): (f32, &str, bool), tokens: &Tokens) {
-    let ink = colour(tokens.colours.ink);
+fn line(
+    painter: &Painter,
+    dial: Dial,
+    (y, words, value, locked): (f32, &str, bool, bool),
+    tokens: &Tokens,
+) {
+    let fill = colour(tokens.colours.ink);
+    let ink = if locked { against(fill, tokens) } else { fill };
     let size = (10.5 * dial.scale).max(LEAST_TYPE);
     let job = if value {
         word(words, FontFamily::Monospace, size, 0.0, ink)
@@ -376,6 +399,9 @@ fn line(painter: &Painter, dial: Dial, (y, words, value): (f32, &str, bool), tok
         word(&words.to_uppercase(), sans, size, 0.07, ink)
     };
     let at = dial.centre + vec2(0.0, y) * dial.scale;
+    if locked {
+        pill(painter, at, job.clone(), fill);
+    }
     centred(
         painter,
         Rect::from_center_size(at, vec2(74.0, 17.0)),
@@ -612,12 +638,21 @@ fn reading(value: &str, ink: Color32) -> LayoutJob {
     word(value, FontFamily::Monospace, 11.0, 0.0, ink)
 }
 
-/// The level at a strip's foot.
-pub fn level(painter: &Painter, sheet: &Sheet, (value, dark): (&str, bool), tokens: &Tokens) {
+/// The level at a strip's foot, inverted while `locked` in the held scene.
+pub fn level(
+    painter: &Painter,
+    sheet: &Sheet,
+    (value, dark, locked): (&str, bool, bool),
+    tokens: &Tokens,
+) {
     let c = &tokens.colours;
-    let ink = colour(if dark { c.milk_50 } else { c.ink });
+    let fill = colour(if dark { c.milk_50 } else { c.ink });
+    let ink = if locked { against(fill, tokens) } else { fill };
     let y = sheet.foot - sheet.at.y - 15.0;
     let line = sheet.part(0.0, y, READING.x, READING.y);
+    if locked {
+        pill(painter, line.center(), reading(value, ink), fill);
+    }
     centred(painter, line, reading(value, ink), ink);
 }
 

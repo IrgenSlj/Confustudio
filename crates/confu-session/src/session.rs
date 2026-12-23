@@ -250,6 +250,15 @@ impl Session {
         Some(json)
     }
 
+    /// Copies scene `index` ([`Clip::Scene`]), if there is one, and returns
+    /// it as [`Self::copy`] does.
+    pub fn copy_scene(&mut self, index: usize) -> Option<String> {
+        let clip = Clip::Scene(self.project.scenes().get(index)?.clone());
+        let json = clip.to_json();
+        self.clipboard = Some(clip);
+        Some(json)
+    }
+
     /// The last copy, if any.
     pub fn clip(&self) -> Option<&Clip> {
         self.clipboard.as_ref()

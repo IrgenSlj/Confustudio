@@ -3,6 +3,11 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 
+use confu_json::Value;
+
+use super::Project;
+use crate::write;
+
 /// Scenes per project.
 pub const SCENES: usize = 16;
 /// The scenes every save writes, all that formats before v22 had. The
@@ -24,6 +29,11 @@ impl Scene {
         self.params.get(&block)?.get(id).copied()
     }
 
+    /// Its locks as the song file writes them.
+    pub fn to_value(&self) -> Value {
+        write::params(&self.params)
+    }
+
     /// Locks `block`'s param `id` at `value`, or lets it go.
     pub(crate) fn set(&mut self, block: u32, id: String, value: Option<f64>) {
         match value {
@@ -39,6 +49,18 @@ impl Scene {
                 }
             }
         }
+    }
+}
+
+impl Project {
+    /// `scene` with the locks this song has a param for.
+    pub fn fitting(&self, scene: &Scene) -> Scene {
+        let mut params = scene.params.clone();
+        for (&block, held) in &mut params {
+            held.retain(|id, value| self.check_param(block, id, *value).is_ok());
+        }
+        params.retain(|_, held| !held.is_empty());
+        Scene { params }
     }
 }
 

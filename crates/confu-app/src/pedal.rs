@@ -25,7 +25,7 @@ pub mod missing;
 pub(crate) mod screen;
 
 use crate::app::Action;
-use crate::control::{Control, Param, Sideways, Target};
+use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::mode::Cx;
 use crate::view::{Asks, pressed, steer};
 
@@ -371,6 +371,7 @@ pub fn show(
             place(knob.at[0], knob.at[1]),
             vec2(knob.size, knob.size) * u,
         );
+        let param = param.within(cx.scene);
         // The knob in one place is one knob, whichever band it turns.
         let id = Id::unique(("pedal knob", block.id, knob.at.map(f32::to_bits)));
         turn(
@@ -648,7 +649,7 @@ pub(crate) fn turn(
     }
     let r = ui.interact(shown, id, Sense::drag() | Sense::focusable_noninteractive());
     r.widget_info(|| {
-        if param.lock.is_some() {
+        if matches!(param.lock, Some(Locks::Step(_))) {
             WidgetInfo::slider(true, value, Text::StepLockOf.with(name))
         } else {
             WidgetInfo::slider(true, value, name)
@@ -656,16 +657,18 @@ pub(crate) fn turn(
     });
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_value(target.reads(project, value));
-        if target.locked(project).is_some() {
-            node.set_description(Text::StepLocked.name());
+        if let Some(said) = param.lock_said(project) {
+            node.set_description(said);
         }
     });
     steer(ui, &r, target, f64::from(travel), Sideways::Turns, asks);
     ring(ui, &r, tokens);
+    let inverted = param.in_scene(project);
     if legend && asks.reads(&r) {
-        under(&painter, (body, &target.reads(project, value)), u, ink);
+        let words = target.reads(project, value);
+        legend_of(&painter, (body, &words, inverted), u, (ink, tokens));
     } else if legend {
-        under(&painter, (body, name), u, ink);
+        legend_of(&painter, (body, name, inverted), u, (ink, tokens));
     }
     asks.controls.push(Control {
         owner: r.id.value(),
@@ -677,6 +680,45 @@ pub(crate) fn turn(
         sideways: Sideways::Turns,
         layer: r.layer_id,
     });
+}
+
+/// `words` as the legend of `body`: `inverted` on a pill of its own ink
+/// while the held scene has a lock on it.
+pub(crate) fn legend_of(
+    painter: &Painter,
+    (body, words, inverted): (Rect, &str, bool),
+    u: f32,
+    (ink, tokens): (Color32, &Tokens),
+) {
+    if !inverted {
+        return under(painter, (body, words), u, ink);
+    }
+    let at = pos2(
+        body.center().x,
+        body.bottom() + (LEGEND_GAP + LEGEND / 2.0) * u,
+    );
+    self::inverted(painter, (at, words), u, (ink, tokens));
+}
+
+/// What reads on a fill of `ink`.
+pub(crate) fn against(ink: Color32, tokens: &Tokens) -> Color32 {
+    let light = egui::Rgba::from(ink).intensity() > 0.5;
+    let c = &tokens.colours;
+    colour(if light { c.ink_900 } else { c.milk_50 })
+}
+
+/// `words` centred at `at` on a pill of `ink`: locked in the held scene.
+pub(crate) fn inverted(
+    painter: &Painter,
+    (at, words): (Pos2, &str),
+    u: f32,
+    (ink, tokens): (Color32, &Tokens),
+) {
+    let on = against(ink, tokens);
+    let text = painter.layout_no_wrap(words.to_owned(), font(LEGEND_TYPE * u), on);
+    let pill = Rect::from_center_size(at, text.size() + vec2(2.0 * DECAL_PAD, 1.0) * u);
+    painter.rect_filled(pill, round(2.0 * u), ink);
+    painter.galley(at - text.size() / 2.0, text, on);
 }
 
 /// `words` under `body`, as a knob's legend.

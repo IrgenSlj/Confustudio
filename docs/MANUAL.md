@@ -474,14 +474,17 @@ morph between the two scenes.
 
 <!-- more -->
 
-A song has 16 scenes. Hold A or B and tap a pad from 1 to 16 to put that
-scene on its side. The fader moves every locked knob at once, so one move
+Double tap A or B to keep it held, and tap it to let go.
+
+A song has 16 scenes. While you hold A or B the pads show them, lit where
+a scene holds a lock: tap one to put it on that side. The fader moves every locked knob at once, so one move
 can open filters, push sends and change the drive together. A knob locked
 in one scene only moves between that value and the song's own. Switches and
 modes step along the fader; an on/off one flips in the middle. While the
 fader is off its ends, it wins over the steps' own locks.
 
-**Scene mute** plays the song's own values without moving the fader.
+**Scene mute** plays the song's own values without moving the fader: hold
+A or B and tap the fader, or press the key that mutes a track.
 Copy, paste and clear work on a held scene. Double tap the fader's cap to
 centre it. A second finger on the fader takes over smoothly. Locking knobs
 is an edit, so one hold's locks undo together; moving the fader is a

@@ -70,6 +70,8 @@ const GLOW_BLUR: f32 = 18.0;
 /// A lit pad's light shows at `GLOW_LEAST + GLOW_VELOCITY · velocity`.
 const GLOW_LEAST: f32 = 0.22;
 const GLOW_VELOCITY: f32 = 0.78;
+/// The velocity whose light a scene that holds a lock shows.
+const SCENE_LIGHT: f64 = 0.6;
 /// An accent's ring.
 const ACCENT_RING: f32 = 3.0;
 
@@ -487,6 +489,10 @@ impl Mode for State {
                 let Some(&(.., step)) = self.zones.iter().find(|z| z.0 == owner) else {
                     return;
                 };
+                if cx.scene.is_some() {
+                    out.push(Action::Assign(step));
+                    return;
+                }
                 if self.keys {
                     out.push(Action::Strike {
                         finger: hold,

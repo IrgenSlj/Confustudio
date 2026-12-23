@@ -44,7 +44,7 @@ pub fn show(
         vec2(SCREEN[2], SCREEN[3]) * u,
     );
     let project = cx.session.project();
-    let of = |id| Param::of(project, block.id, id);
+    let of = |id| Some(Param::of(project, block.id, id)?.within(cx.scene));
     let settings: Option<Vec<f32>> = (DESCRIPTOR.params.iter())
         .map(|p| of(p.id).map(|p| p.value(project) as f32))
         .collect();
@@ -131,7 +131,7 @@ fn handles(
     asks: &mut Asks,
 ) {
     let project = cx.session.project();
-    let of = |id| Param::of(project, block.id, id);
+    let of = |id| Some(Param::of(project, block.id, id)?.within(cx.scene));
     let (Some(depth), Some(hold), Some(release), Some(bend), Some(mix)) = (
         of("depth"),
         of("hold"),

@@ -1,5 +1,5 @@
-//! Copy, paste and clear (C9). A clip is typed: steps of one track, or one
-//! bar of every track. Its JSON, for the system clipboard and for agents,
+//! Copy, paste and clear (C9). A clip is typed: steps of one track, one bar
+//! of every track, or a scene. Its JSON, for the system clipboard and for agents,
 //! names the song format its steps are written in. A clip of another
 //! format is refused with "copy it again": a clipboard never lives long
 //! enough to be worth migrating. Pasting fits each step to the track it
@@ -14,8 +14,8 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_song::{
-    BlockId, Command, MAX_BLOCKS, PatternId, Project, ProjectError, Reader, STEPS, Sequence, Step,
-    Steps, Track, VERSION,
+    BlockId, Command, MAX_BLOCKS, PatternId, Project, ProjectError, Reader, STEPS, Scene, Sequence,
+    Step, Steps, Track, VERSION,
 };
 
 use crate::Selection;
@@ -28,6 +28,8 @@ pub enum Clip {
     Steps(Vec<(usize, Option<Step>)>),
     /// The shown bar of every track, by track.
     Bar(Vec<(BlockId, Box<[Option<Step>]>)>),
+    /// A scene's locks. It lands on a scene, never on the pattern.
+    Scene(Scene),
 }
 
 impl Clip {
@@ -101,6 +103,7 @@ impl Clip {
                     .collect();
                 (!commands.is_empty()).then_some(Command::Batch(commands))
             }
+            Self::Scene(_) => None,
         }
     }
 
@@ -108,39 +111,44 @@ impl Clip {
     pub fn to_json(&self) -> String {
         let number = |n: f64| Value::Number(n);
         let (kind, key, items) = match self {
+            Self::Scene(scene) => ("scene", "params", scene.to_value()),
             Self::Steps(steps) => (
                 "steps",
                 "steps",
-                (steps.iter())
-                    .map(|(at, step)| {
-                        let mut fields = vec![("at".into(), number(*at as f64))];
-                        if let Some(step) = step {
-                            fields.push(("step".into(), step.to_value()));
-                        }
-                        Value::Object(fields)
-                    })
-                    .collect(),
+                Value::Array(
+                    (steps.iter())
+                        .map(|(at, step)| {
+                            let mut fields = vec![("at".into(), number(*at as f64))];
+                            if let Some(step) = step {
+                                fields.push(("step".into(), step.to_value()));
+                            }
+                            Value::Object(fields)
+                        })
+                        .collect(),
+                ),
             ),
             Self::Bar(bars) => (
                 "bar",
                 "tracks",
-                (bars.iter())
-                    .map(|(id, steps)| {
-                        let steps = steps
-                            .iter()
-                            .map(|s| s.as_ref().map_or(Value::Null, Step::to_value));
-                        Value::Object(vec![
-                            ("track".into(), number(f64::from(*id))),
-                            ("steps".into(), Value::Array(steps.collect())),
-                        ])
-                    })
-                    .collect(),
+                Value::Array(
+                    (bars.iter())
+                        .map(|(id, steps)| {
+                            let steps = steps
+                                .iter()
+                                .map(|s| s.as_ref().map_or(Value::Null, Step::to_value));
+                            Value::Object(vec![
+                                ("track".into(), number(f64::from(*id))),
+                                ("steps".into(), Value::Array(steps.collect())),
+                            ])
+                        })
+                        .collect(),
+                ),
             ),
         };
         Value::Object(vec![
             ("clip".into(), Value::String(kind.into())),
             ("format".into(), number(f64::from(VERSION))),
-            (key.into(), Value::Array(items)),
+            (key.into(), items),
         ])
         .to_string()
     }
@@ -197,7 +205,11 @@ impl Clip {
                     }
                     Ok(Self::Bar(bars))
                 }
-                other => Err(kind.error(&format!("no clip `{other}`; steps or bar"))),
+                // What the song it lands in lacks is left out there.
+                "scene" => Ok(Self::Scene(Scene {
+                    params: r.field("params")?.params(|_, _, _| Ok(()))?,
+                })),
+                other => Err(kind.error(&format!("no clip `{other}`; steps, bar or scene"))),
             }
         })
     }
@@ -293,6 +305,35 @@ mod tests {
             session.select(Select::Pick(step, true));
         }
         (session, lead)
+    }
+
+    /// A copied scene reads back from its JSON and lands only on a scene, with
+    /// the locks the song has a param for.
+    #[test]
+    fn perform_scene_copy_paste_clear_a_scene_clip_lands_on_scenes_only() {
+        let mut session = Session::new(Project::factory());
+        let lead = named(&session, "Lead");
+        let track = track(session.project(), lead).unwrap();
+        let (block, param) = (track.target, track.target_descriptor().params[0]);
+        let lock = Command::LockScene {
+            index: 2,
+            block,
+            id: param.id.into(),
+            value: Some(f64::from(param.max)),
+        };
+        session.apply(Actor::User, None, lock, 0.0).unwrap();
+        let json = session.copy_scene(2).unwrap();
+        assert!(session.copy_scene(16).is_none());
+        let Clip::Scene(scene) = Clip::from_json(&json).unwrap() else {
+            panic!("{json}");
+        };
+        assert_eq!(scene, session.project().scenes()[2]);
+        assert_eq!(session.paste(Actor::User, Some(&json), 0.0), Ok(false));
+        assert_eq!(session.project().fitting(&scene), scene);
+        let mut other = scene.clone();
+        other.params.insert(9_999, scene.params[&block].clone());
+        (other.params.get_mut(&block).unwrap()).insert("no such param".into(), 1.0);
+        assert_eq!(session.project().fitting(&other), scene);
     }
 
     /// C9: a clip reads back from its own JSON, and a clip this build would

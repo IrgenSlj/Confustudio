@@ -24,7 +24,7 @@ use crate::actions::{self, Actions, Press};
 use crate::app::Action;
 use crate::bar::word;
 use crate::chains;
-use crate::control::{Held, Param};
+use crate::control::{Held, Locks, Param};
 use crate::face;
 use crate::mode::{Area, Cx, Mode, Views};
 use crate::order;
@@ -508,7 +508,11 @@ impl Instrument {
         let well = Rect::from_min_max(pos2(rect.left(), bar.bottom() + s.space_3), rect.max);
         let Some(face) = face::face(block.module) else {
             let order = cx.settings.order(block.module);
-            let sections = order::ordered(plain::sections(project, focus.track), |s| s.id, order);
+            let mut sections =
+                order::ordered(plain::sections(project, focus.track), |s| s.id, order);
+            for knob in sections.iter_mut().flat_map(|s| &mut s.knobs) {
+                *knob = knob.within(cx.scene);
+            }
             let inside = well.shrink2(vec2(s.space_3, 0.0));
             let tall = plain::height(&sections, inside.width());
             let scroll = self.roll.roll(ui, well, (tall + END, 1.0), asks);
@@ -532,8 +536,14 @@ impl Instrument {
         let at = pos2(well.left(), well.top() - scroll * u);
         let order = cx.settings.order(block.module);
         let look = (project, block, face);
-        if let Some(order) = face::show(ui, (at, u, well), look, (order, cx.held), cx.tokens, asks)
-        {
+        if let Some(order) = face::show(
+            ui,
+            (at, u, well),
+            look,
+            (order, cx.locks()),
+            cx.tokens,
+            asks,
+        ) {
             let mut settings = cx.settings.clone();
             settings.orders.insert(block.module.to_owned(), order);
             asks.actions.push(Action::Settings(settings));
@@ -605,7 +615,7 @@ fn step_controls(
             if crate::view::pressed(ui, &key) {
                 asks.actions.push(Action::Edit(
                     Param {
-                        lock: Some(held),
+                        lock: Some(Locks::Step(held)),
                         ..param
                     }
                     .unset(),

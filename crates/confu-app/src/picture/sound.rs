@@ -20,7 +20,7 @@ use super::{
 };
 use crate::app::Action;
 use crate::banks::{self, Page};
-use crate::control::{Held, Param, Target};
+use crate::control::{Locks, Param, Target};
 use crate::seq::Focus;
 use crate::sliders::node;
 use crate::view::{Asks, pressed};
@@ -100,7 +100,7 @@ struct Voice<'a> {
     project: &'a Project,
     track: &'a Track,
     module: &'static ModuleDescriptor,
-    held: Option<Held>,
+    held: Option<Locks>,
 }
 
 impl Voice<'_> {
@@ -157,12 +157,12 @@ fn kept(
     })
 }
 
-/// Shows `view` in `rect`, locking `held` if a step is held.
+/// Shows `view` in `rect`, locking `held`, a step or a scene, if one is held.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     scene: &Scene,
-    (focus, view, held): (&Focus, View, Option<Held>),
+    (focus, view, held): (&Focus, View, Option<Locks>),
     ink: Color32,
     asks: &mut Asks,
 ) {

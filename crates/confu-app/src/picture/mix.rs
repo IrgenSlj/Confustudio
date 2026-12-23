@@ -55,13 +55,16 @@ pub fn eq(
         painter.vline(across(plot, *hz), plot.y_range(), rule);
     }
     let y = |db: f32| plot.center().y - (db / EQ_DB).clamp(-1.0, 1.0) * plot.height() / 2.0;
-    let settings = crate::mixer::eq(project, at);
+    let settings = crate::mixer::eq(project, at, scene.locking);
     let curve: Vec<_> = (heard().zip(settings.response_curve(heard(), RATE)))
         .map(|(hz, db)| pos2(across(plot, hz), y(db)))
         .collect();
     painter.line(curve.clone(), Stroke::new(2.0, colour(c.milk_50)));
 
-    let param = |what: &str| Param::of(project, Slot::MIXER, &format!("ch{}_{what}", at + 1));
+    let param = |what: &str| {
+        let param = Param::of(project, Slot::MIXER, &format!("ch{}_{what}", at + 1))?;
+        Some(param.within(scene.locking))
+    };
     let octave = plot.width() / (HZ[1] / HZ[0]).log2();
     let mut points = Vec::new();
     let mut named: Vec<f32> = Vec::new();
@@ -156,7 +159,10 @@ pub fn sends(
     let project = scene.session.project();
     let c = &scene.tokens.colours;
     let ink = colour(crate::seq::light(track, c)[1]);
-    let (_, sends, pan) = banks::mix(project, track);
+    let (_, mut sends, mut pan) = banks::mix(project, track);
+    for slider in sends.iter_mut().chain(&mut pan) {
+        slider.target = slider.target.within(scene.locking);
+    }
     let plot = rect.shrink2(vec2(GAP, 0.0));
     let ui = node(ui, rect, "sends", (Role::Image, Text::SendsPreview.name()));
     let painter = ui.painter();

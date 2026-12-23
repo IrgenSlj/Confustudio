@@ -50,6 +50,7 @@ impl App {
                 let at = usize::from(n).checked_sub(1)?;
                 Action::Select(Select::Track(self.session.project().tracks().get(at)?.seq))
             }
+            K::Mute if self.locking.is_some() => Action::MuteScenes,
             // From the keyboard at once, as the strip with Shift.
             K::Mute | K::Solo => {
                 let tracks = vec![self.session.selection().track()?];
@@ -120,6 +121,7 @@ impl App {
                 })
             }
             K::Rename => Action::Press(Press::Rename),
+            K::Delete if self.locking.is_some() => Action::Clear,
             // The picked steps, else the cursor's, else the track, which
             // asks once more.
             K::Delete => match self.views.area {
@@ -151,7 +153,7 @@ impl App {
     /// Applies the views' actions, then ends the presses the frame no
     /// longer reports. Returns whether anything changed.
     pub(super) fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
-        let changed = self.run(actions, now_ms);
+        let changed = self.run(actions, now_ms) | self.follow();
         self.session.expire(now_ms);
         changed
     }
@@ -194,7 +196,10 @@ impl App {
     /// and quiet, until its view ends it.
     pub(super) fn apply(&mut self, action: Action, now_ms: f64) -> Outcome {
         Outcome::of(match action {
-            Action::Edit(command) => self.session.apply(Actor::User, None, command, now_ms),
+            Action::Edit(command) => match self.joins(&command) {
+                Some(hold) => self.session.update(Actor::User, hold, command, now_ms),
+                None => self.session.apply(Actor::User, None, command, now_ms),
+            },
             Action::Stroke { key, command } => {
                 if self.refusing.contains(&key) {
                     return Outcome::Same;
@@ -229,8 +234,9 @@ impl App {
                 self.rest();
                 self.session.redo(Actor::User)
             }
-            Action::Paste => self.session.paste(Actor::User, None, now_ms),
-            Action::Clear => self.session.clear(Actor::User, now_ms),
+            Action::Paste => self.paste(now_ms),
+            Action::Clear => self.clear(now_ms),
+            Action::Assign(scene) => self.assign(scene, now_ms),
             action => Ok(self.device(action, now_ms)),
         })
     }
@@ -362,7 +368,12 @@ impl App {
                 every,
                 turn,
             } => self.length(length, every, turn, now_ms),
-            Action::Copy => self.copy(now_ms),
+            Action::Copy => self.copy_scene(now_ms) || self.copy(now_ms),
+            Action::MuteScenes => {
+                let said = self.views.perform.mute_scenes();
+                self.speaker.say(said, now_ms);
+                true
+            }
             Action::Function(function) => self.function(function, now_ms),
             Action::Tap(key) => self.views.seq.keys && self.strike(None, key, now_ms),
             Action::Strike { finger, key, at } => {
@@ -453,7 +464,8 @@ impl App {
             | Action::Undo
             | Action::Redo
             | Action::Paste
-            | Action::Clear => unreachable!("applied by the session"),
+            | Action::Clear
+            | Action::Assign(_) => unreachable!("applied by the session"),
         }
     }
 

@@ -8,7 +8,7 @@ const STICK: &str = "Expression";
 
 impl Driver {
     /// Where the control named `label` lies, in the device's points.
-    fn place(&self, label: &str) -> Rect {
+    pub(super) fn place(&self, label: &str) -> Rect {
         let b = self.node(label).bounds().expect("bounds");
         Rect::from_min_max(
             pos2(b.x0 as f32, b.y0 as f32),

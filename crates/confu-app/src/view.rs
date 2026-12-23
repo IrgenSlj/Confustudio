@@ -297,6 +297,7 @@ pub fn show(
                         engine: glass.engine.as_ref(),
                         area: middle.views.area,
                         held: middle.views.seq.held.filter(|_| !mixer),
+                        locking: middle.cx.scene,
                         bank: middle.views.wheel.bank,
                         touched: glass.touched,
                         hit: &hit,
@@ -323,7 +324,8 @@ pub fn show(
                         crate::picture::show(ui, body, &scene, asks);
                     }
                     let held = middle.views.seq.held.filter(|_| !mixer);
-                    let state = (middle.views.wheel, mixer, held, glass.touched);
+                    let scene = middle.cx.scene;
+                    let state = (middle.views.wheel, mixer, held, scene, glass.touched);
                     let wheel = screen::wheel(chassis.glass());
                     crate::sliders::show(ui, wheel, session, state, tokens, asks);
                     if asked.is_none() {

@@ -37,6 +37,10 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, c);
     functions::show(ui, &grid, (&focus, bar), modes, (tokens, light[1]), asks);
+    if let Some(held) = cx.scene {
+        scenes(ui, &grid, (cx, held), light, state, asks);
+        return;
+    }
     asks.keys = modes.keys(focus.track);
     if asks.keys {
         let scale = modes.lit(focus.scale);
@@ -79,6 +83,42 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         if pad.within {
             asks.pads.push((id(i).value(), rect, step));
         }
+    }
+}
+
+/// The pads while a scene is held: the sixteen scenes, those that hold a
+/// lock lit, the `held` one ringed as a playing step is. A press puts that one on the end held.
+fn scenes(
+    ui: &Ui,
+    grid: &Grid,
+    (cx, held): (&Cx, usize),
+    light: [Rgba; 2],
+    state: &mut State,
+    asks: &mut Asks,
+) {
+    let full = Step::on_note(SCENE_LIGHT, 0);
+    let all = cx.session.project().scenes().iter();
+    for (i, (&rect, scene)) in grid.pads.iter().zip(all).enumerate() {
+        let r = ui.interact(rect, id(i), Sense::focusable_noninteractive());
+        let label = Text::SceneIs.with(i + 1);
+        r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, i == held, &label));
+        (ui.ctx()).accesskit_node_builder(r.id, |n| n.add_action(accesskit::Action::Click));
+        if presses(ui, &r, i, PAGE).0 > 0 {
+            asks.actions.push(Action::Assign(i));
+        }
+        let pad = Pad {
+            index: i,
+            step: i,
+            paged: true,
+            within: true,
+            beat: None,
+            on: (!scene.params.is_empty()).then_some(&full),
+            picked: false,
+            pressed: None,
+            now: i == held,
+        };
+        draw(ui, rect, &pad, light, cx.tokens, &mut state.faces);
+        asks.pads.push((r.id.value(), rect, i));
     }
 }
 

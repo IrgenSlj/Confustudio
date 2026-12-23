@@ -14,9 +14,9 @@ use egui::accesskit::Role;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
-use crate::control::{Control, Param, Sideways, Target};
+use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::order;
-use crate::pedal::{Cap, decal, font, print_ink, ring, screw, turn, under};
+use crate::pedal::{Cap, decal, font, inverted, legend_of, print_ink, ring, screw, turn};
 use crate::view::{Asks, pressed, steer};
 
 mod preview;
@@ -532,7 +532,7 @@ pub fn show(
     ui: &mut Ui,
     (at, u, clip): (egui::Pos2, f32, Rect),
     (project, block, face): (&Project, &Block, &Face),
-    (order, held): (&[String], Option<crate::control::Held>),
+    (order, held): (&[String], Option<Locks>),
     tokens: &Tokens,
     asks: &mut Asks,
 ) -> Option<Vec<String>> {
@@ -703,7 +703,8 @@ pub fn show(
             // A switch's name under its last key, and a lamp's under it.
             let last = |i: u8| usize::from(i) + 1 == param.descriptor.labels.len();
             if matches!(item.kind, Kind::Lamp) || matches!(item.kind, Kind::Option(i) if last(i)) {
-                under(&painter, (at, param.descriptor.name), u, ink);
+                let words = (at, param.descriptor.name, param.in_scene(project));
+                legend_of(&painter, words, u, (ink, tokens));
             }
         }
     }
@@ -751,13 +752,12 @@ fn fader(
         Stroke::new(2.0 * u, colour(c.milk_50)),
     );
     let below = pos2(x, legend + LEGEND / 2.0 * u);
-    painter.text(
-        below,
-        Align2::CENTER_CENTER,
-        name,
-        font(LEGEND_TYPE * u),
-        ink,
-    );
+    if param.in_scene(project) {
+        inverted(&painter, (below, name), u, (ink, tokens));
+    } else {
+        let font = font(LEGEND_TYPE * u);
+        painter.text(below, Align2::CENTER_CENTER, name, font, ink);
+    }
     let shown = rect.intersect(clip);
     if !shown.is_positive() {
         return;
@@ -814,7 +814,8 @@ fn option(
     let r = ui.interact(shown, id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, &label));
     if pressed(ui, &r) {
-        asks.actions.push(Action::Edit(target.set(setting)));
+        asks.actions
+            .push(Action::Edit(param.press(project, setting)));
     }
     focus(ui, &r, u, tokens);
 }
@@ -848,8 +849,8 @@ fn lamp(
     let r = ui.interact(shown, id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
     if pressed(ui, &r) {
-        asks.actions
-            .push(Action::Edit(target.set(if on { min } else { max })));
+        let to = if on { min } else { max };
+        asks.actions.push(Action::Edit(param.press(project, to)));
     }
     ring(ui, &r, tokens);
 }

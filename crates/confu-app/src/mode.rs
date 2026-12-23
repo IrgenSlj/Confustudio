@@ -8,6 +8,7 @@ use confu_widgets::tokens::Tokens;
 use egui::{Pos2, Rect, Ui};
 
 use crate::app::Action;
+use crate::control::Locks;
 use crate::mixer;
 use crate::panel::{self, Panels};
 use crate::play::{Modes, Sounding};
@@ -60,11 +61,20 @@ pub struct Cx<'a> {
     pub settings: &'a Settings,
     /// The playing step selected for editing on the instrument panel.
     pub held: Option<crate::control::Held>,
+    /// The scene held on the performance strip: every knob locks into it.
+    pub scene: Option<usize>,
     /// Points a finger goes before it slides rather than taps.
     pub slop: f32,
 }
 
 impl Cx<'_> {
+    /// What the instrument's knobs lock while it is held: the scene, or
+    /// else the step.
+    pub fn locks(&self) -> Option<Locks> {
+        let step = self.held.map(Locks::Step);
+        self.scene.map(Locks::Scene).or(step)
+    }
+
     /// The step under the focused track's playhead, in the pattern shown.
     pub fn playing(&self) -> Option<usize> {
         let (focus, status) = Focus::of(self.session).zip(self.engine)?;
@@ -326,6 +336,7 @@ pub(crate) mod tests {
                 engine: None,
                 settings: &self.settings,
                 held: None,
+                scene: None,
                 slop: confu_surface::SLOP,
             };
             let mut asks = Asks {

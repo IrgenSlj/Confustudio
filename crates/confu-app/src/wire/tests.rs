@@ -35,7 +35,7 @@ impl Records {
 
 fn read(page: &mut Page, records: &Records) -> (RawInput, Vec<Host>, Option<usize>) {
     let mut host = Vec::new();
-    let (input, malformed) = page.read(&records.0, 1.5, &mut host);
+    let (input, malformed) = page.read(&records.0, 1.5, &|at| at.x > 900.0, &mut host);
     (input, host, malformed)
 }
 
@@ -118,6 +118,24 @@ fn every_finger_is_a_touch_and_the_first_drives_the_pointer() {
     assert!(
         gone < pressed,
         "a lifted finger leaves before the next lands"
+    );
+}
+
+/// A finger that holds a key leaves the pointer to the one that plays.
+#[test]
+fn a_finger_that_rests_on_a_key_leaves_the_pointer_to_the_next() {
+    let mut page = Page::default();
+    let mut r = Records::default();
+    r.pointer(input::DOWN, 7, input::TOUCH, 950.0, 20.0)
+        .pointer(input::DOWN, 8, input::TOUCH, 50.0, 20.0)
+        .pointer(input::UP, 8, input::TOUCH, 50.0, 20.0);
+    let (first, host, _) = read(&mut page, &r);
+    assert_eq!(contacts(&host).len(), 3, "the kernel gets both");
+    assert_eq!(presses(&first), [true, false]);
+    assert!(
+        !first
+            .events
+            .contains(&Event::PointerMoved(pos2(950.0, 20.0)))
     );
 }
 

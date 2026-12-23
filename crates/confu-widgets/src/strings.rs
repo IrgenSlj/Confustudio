@@ -122,8 +122,12 @@ strings! {
     ArpAt: "Arp {}", "As Repeat, one note at a time. Drag it up or down for the rate, sideways for the style.";
     NeedsPunch: "ADD PUNCH FX TO THIS MIX";
     KeepTake: "Keep", "Records the next bars. It comes with recording.";
-    SceneA: "Scene A", "Stores a scene to fade from. It comes with the scenes.";
-    SceneB: "Scene B", "Stores a scene to fade to. It comes with the scenes.";
+    SceneA: "Scene A", "Hold it and turn knobs to lock them in this scene, or tap a pad for another scene. [More](#scenes-and-the-fader)";
+    SceneB: "Scene B", "Hold it and turn knobs to lock them in this scene, or tap a pad for another scene. [More](#scenes-and-the-fader)";
+    SceneIs: "Scene {}";
+    ScenesMuted: "Scenes muted";
+    ScenesPlay: "Scenes play";
+    SceneLocked: "Locked in this scene";
     LoadTake: "Load take", "Open a prepared mono or stereo WAV on the player.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";
@@ -537,6 +541,7 @@ strings! {
     BarCopied: "Bar {} copied";
     StepCopied: "Step copied";
     StepsCopied: "{} steps copied";
+    SceneCopied: "Scene {} copied";
     HeldByFinger: "Another finger is changing this";
     HeldByClient: "Someone connected is changing this";
 

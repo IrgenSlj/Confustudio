@@ -7,6 +7,7 @@ use confu_widgets::tokens::Tokens;
 use egui::epaint::CornerRadius;
 use egui::{FontFamily, Pos2, Rect, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 
+use super::scenes::THROW;
 use super::{Key, Part};
 use crate::bar::{centred, word};
 use crate::mixer::draw::{HELD, lit, ring, round};
@@ -31,6 +32,12 @@ const POINTER_WIDTH: f32 = 5.1;
 /// The keys' block: its top, its height, and each key's left and width.
 const BLOCK: [f32; 2] = [22.0, 56.0];
 const KEY: f32 = 83.25;
+/// The fader's cap at A: its left, its top, its width and height; and the
+/// light over A or B, from its key's corner.
+const CAP: [f32; 4] = [745.0, 34.0, 28.0, 32.0];
+const LIGHT: [f32; 2] = [15.5, 7.0];
+/// How far a finger's A and B reach over the fader's ends.
+const OVER_END: f32 = 8.0;
 /// The legends' middles, over and under the band.
 const OVER: f32 = 7.0;
 const UNDER: f32 = 99.0;
@@ -46,7 +53,7 @@ impl Sheet {
         Rect::from_min_size(self.0 + vec2(x, y), vec2(w, h))
     }
 
-    /// Where a finger takes `part`, and its corners.
+    /// Where `part` lies, and its corners.
     pub fn place(self, part: Part) -> (Rect, CornerRadius) {
         let [top, tall] = BLOCK;
         let key = |x: f32, w: f32| self.part(x, top, w, tall);
@@ -86,6 +93,23 @@ impl Sheet {
                 (key(884.0, 40.0), corners)
             }
         }
+    }
+
+    /// Where a finger takes `part`: A and B reach over the ends of
+    /// the fader, where its cap never goes.
+    pub fn reach(self, part: Part) -> Rect {
+        let (rect, _) = self.place(part);
+        match part {
+            Part::SceneA => rect.with_max_x(rect.right() + OVER_END),
+            Part::Fader => rect.shrink2(vec2(OVER_END, 0.0)),
+            Part::SceneB => rect.with_min_x(rect.left() - OVER_END),
+            _ => rect,
+        }
+    }
+
+    /// Where the fader's cap lies at `x`, from A to B.
+    pub fn cap(self, x: f32) -> Rect {
+        self.part(CAP[0] + x * THROW, CAP[1], CAP[2], CAP[3])
     }
 
     /// The stick's push, up and right positive, within a circle of one,
@@ -191,6 +215,53 @@ pub fn key(
         ink,
     );
     centred(shown(ui, enabled).painter(), rect, job, ink);
+}
+
+/// A or B: sunk while it is `held`, its light on while its scene plays.
+pub fn end(
+    ui: &mut Ui,
+    (sheet, part): (Sheet, Part),
+    (held, lit): (bool, bool),
+    (tokens, parts): (&Tokens, &Parts),
+) {
+    let (rect, _) = sheet.place(part);
+    if held {
+        let look = if part == Part::SceneA {
+            "down-a"
+        } else {
+            "down-b"
+        };
+        parts.stand(ui, look, rect.min, 1.0);
+    }
+    if lit {
+        parts.stand(ui, "light", rect.min + Vec2::from(LIGHT), 1.0);
+    }
+    key(ui, (sheet, part), (false, true), (tokens, parts));
+}
+
+/// The fader's cap at `x`, faint while the scenes do not play.
+pub fn cap(ui: &mut Ui, sheet: Sheet, (x, plays): (f32, bool), parts: &Parts) {
+    parts.stand(&shown(ui, plays), "cap", sheet.cap(x).min, 1.0);
+}
+
+/// `words` under `part`, as a legend.
+pub fn said(ui: &Ui, (sheet, part): (Sheet, Part), words: &str, tokens: &Tokens) {
+    let (rect, _) = sheet.place(part);
+    let ink = colour(tokens.colours.ink);
+    let at = pos2(rect.center().x, sheet.0.y + UNDER);
+    let job = word(
+        &words.to_uppercase(),
+        FontFamily::Proportional,
+        11.0,
+        0.04,
+        ink,
+    );
+    centred(
+        ui.painter(),
+        Rect::from_center_size(at, vec2(90.0, 16.0)),
+        job,
+        ink,
+    );
 }
 
 /// Where a legend stands by its control.

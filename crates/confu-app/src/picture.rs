@@ -21,7 +21,7 @@ use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, Ui,
 
 use crate::banks::{self, Bank, BankId, Page};
 use crate::chains;
-use crate::control::{Control, Field, Held, Param};
+use crate::control::{Control, Field, Held, Locks, Param};
 use crate::locks::Lock;
 use crate::mixer::meters::{Meters, Source};
 use crate::mode::Area;
@@ -83,6 +83,8 @@ pub struct Scene<'a> {
     pub area: Area,
     /// The step held.
     pub held: Option<usize>,
+    /// The scene held.
+    pub locking: Option<usize>,
     /// The sliders beside it.
     pub bank: BankId,
     /// What a finger turns now.
@@ -99,8 +101,8 @@ pub struct Scene<'a> {
 
 /// What the sliders beside the picture shape.
 enum Shows {
-    /// The instrument's sound, locked by the held step.
-    Sound(View, Option<Held>),
+    /// The instrument's sound, locked by the held step or scene.
+    Sound(View, Option<Locks>),
     /// The channel's EQ.
     Eq(usize),
     /// Its pan and its sends, from this one on.
@@ -146,7 +148,10 @@ impl Scene<'_> {
         if page == Page::Main && quiet {
             return None;
         }
-        View::of(project, track, page).map(|view| Shows::Sound(view, held))
+        View::of(project, track, page).map(|view| {
+            let scene = self.locking.map(Locks::Scene);
+            Shows::Sound(view, scene.or(held.map(Locks::Step)))
+        })
     }
 }
 

@@ -79,6 +79,33 @@ impl Control {
         self
     }
 
+    /// The control as it is while `scene` is held: what it moves locks
+    /// into that scene.
+    #[must_use]
+    pub fn within(mut self, scene: Option<usize>) -> Self {
+        self.target = self.target.within(scene);
+        if let Some(also) = &mut self.also {
+            also.target = also.target.within(scene);
+        }
+        self
+    }
+
+    /// The locks on what it moves.
+    pub fn locks(&self, project: &Project) -> [Option<f64>; 2] {
+        let also = self.also.and_then(|also| also.target.locked(project));
+        [self.target.locked(project), also]
+    }
+
+    /// The edit that puts `locks` back on what it moves.
+    pub fn relock(&self, locks: [Option<f64>; 2]) -> Command {
+        let targets = [Some(self.target), self.also.map(|also| also.target)];
+        let put = |(target, lock): (Option<Target>, Option<f64>)| {
+            let target = target?;
+            Some(target.param()?.put(lock))
+        };
+        Command::Batch(targets.into_iter().zip(locks).filter_map(put).collect())
+    }
+
     /// Whether a finger on it moves `target`, held step or not.
     pub fn moves(&self, target: &Target) -> bool {
         let same = |own: &Target| match (own.param(), target.param()) {
@@ -136,7 +163,16 @@ impl Target {
         }
     }
 
-    /// The held step's lock on it, if it is a param and locked.
+    /// It, locking into `scene` while that is held.
+    #[must_use]
+    pub fn within(self, scene: Option<usize>) -> Self {
+        match self {
+            Target::Param(p) => Target::Param(p.within(scene)),
+            other => other,
+        }
+    }
+
+    /// The held step's or scene's lock on it, if it is a param and locked.
     pub fn locked(&self, project: &Project) -> Option<f64> {
         match self {
             Target::Param(p) => p.locked(project),
@@ -437,8 +473,17 @@ pub struct Param {
     pub block: BlockId,
     /// The param.
     pub descriptor: &'static ParamDescriptor,
-    /// The held step its edits lock instead, if any.
-    pub lock: Option<Held>,
+    /// What is held, whose lock its edits set instead, if anything is.
+    pub lock: Option<Locks>,
+}
+
+/// What takes the locks while it is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Locks {
+    /// A step: the change plays only there.
+    Step(Held),
+    /// A scene, by its index: the change plays as the fader nears it.
+    Scene(usize),
 }
 
 /// A held step: while one is held, its instrument's params edit its
@@ -480,17 +525,57 @@ impl Param {
         })
     }
 
-    /// Its value in `project`: the held step's lock, the song's, or its
-    /// default when unset.
+    /// It, locking into `scene` while that is held.
+    #[must_use]
+    pub fn within(self, scene: Option<usize>) -> Self {
+        let lock = scene.map(Locks::Scene);
+        // Drawn under a hold that is over, it is the song's again.
+        let lock = lock.or(self.lock.filter(|l| matches!(l, Locks::Step(_))));
+        Self { lock, ..self }
+    }
+
+    /// Whether the held scene has a lock on it: it shows inverted.
+    pub fn in_scene(&self, project: &Project) -> bool {
+        matches!(self.lock, Some(Locks::Scene(_))) && self.locked(project).is_some()
+    }
+
+    /// What a screen reader says of its lock, if it has one.
+    pub fn lock_said(&self, project: &Project) -> Option<&'static str> {
+        self.locked(project)?;
+        Some(match self.lock? {
+            Locks::Step(_) => Text::StepLocked.name(),
+            Locks::Scene(_) => Text::SceneLocked.name(),
+        })
+    }
+
+    /// The edit a press on a key that sets it to `value` makes: while a
+    /// scene is held, a press on what is locked there lets it go.
+    pub fn press(&self, project: &Project, value: f64) -> Command {
+        let two = self.descriptor.max - self.descriptor.min <= 1.0;
+        let again = |lock: f64| two || (lock - value).abs() < 0.5;
+        if self.in_scene(project) && self.locked(project).is_some_and(again) {
+            return self.unset();
+        }
+        self.set(value)
+    }
+
+    /// Its value in `project`: the held step's or scene's lock, the song's,
+    /// or its default when unset.
     pub fn value(&self, project: &Project) -> f64 {
         (self.locked(project))
             .or_else(|| project.param(self.block, self.descriptor.id))
             .unwrap_or_else(|| project.parameter_default(self.block, self.descriptor))
     }
 
-    /// The held step's lock on it, if it has one.
+    /// The held step's or scene's lock on it, if it has one.
     pub fn locked(&self, project: &Project) -> Option<f64> {
-        let held = self.lock?;
+        let held = match self.lock? {
+            Locks::Step(held) => held,
+            Locks::Scene(scene) => {
+                let scene = project.scenes().get(scene)?;
+                return scene.lock(self.block, self.descriptor.id);
+            }
+        };
         let sequence = project.sequence(held.track, held.pattern)?;
         let step = sequence.steps.get(held.step)?.as_ref()?;
         let id = self.descriptor.id;
@@ -505,14 +590,14 @@ impl Param {
         f64::from(self.descriptor.to_normalized(self.value(project) as f32))
     }
 
-    /// The edit that sets it to `value`: the held step's lock, if one is
-    /// held.
+    /// The edit that sets it to `value`: the held step's or scene's lock,
+    /// if one is held.
     pub fn set(&self, value: f64) -> Command {
         self.put(Some(value))
     }
 
-    /// The edit that takes its value away: the held step's lock goes, or
-    /// else the param goes back to its default.
+    /// The edit that takes its value away: the held step's or scene's lock
+    /// goes, or else the param goes back to its default.
     pub fn unset(&self) -> Command {
         self.put(None)
     }
@@ -520,7 +605,7 @@ impl Param {
     fn put(&self, value: Option<f64>) -> Command {
         let id = self.descriptor.id.into();
         match self.lock {
-            Some(held) => Command::EditStep {
+            Some(Locks::Step(held)) => Command::EditStep {
                 track: held.track,
                 pattern: held.pattern,
                 step: held.step,
@@ -529,6 +614,12 @@ impl Param {
                 } else {
                     StepEdit::Lock(id, value)
                 },
+            },
+            Some(Locks::Scene(index)) => Command::LockScene {
+                index,
+                block: self.block,
+                id,
+                value,
             },
             None => Command::SetParam {
                 block: self.block,

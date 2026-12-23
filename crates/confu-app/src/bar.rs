@@ -17,7 +17,7 @@
 //! a lock of the step held or picked last and turns it on every picked
 //! step that plays, as a slider like the steps screen.
 
-use confu_session::Session;
+use confu_session::{Clip, Session};
 use confu_song::{Command, Pages, STEPS};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
@@ -257,7 +257,7 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
 
     let paste = session
         .clip()
-        .is_some()
+        .is_some_and(|clip| matches!(clip, Clip::Scene(_)) == cx.scene.is_some())
         .then_some((Text::Paste, Action::Paste));
     let tools = [
         Some((Text::Copy, Action::Copy)),
