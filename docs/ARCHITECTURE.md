@@ -137,6 +137,10 @@ returns what the engine must do. Nothing in it is saved.
   no longer than its pattern and ended by a bar of rest, a stop or another
   track. Played while the song stood, it starts on the first step, in time
   at the tempo it was played. One undo step.
+- A control of the track's instrument turned during a take is written as
+  automation when it is let go, one curve a control, in the take's undo
+  step. The hand is heard over the curve and the step locks meanwhile;
+  the control's own value stays. Only the steps the hand was on change.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
 

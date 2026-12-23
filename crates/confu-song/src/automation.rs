@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_sdk::ModuleDescriptor;
+use confu_sdk::curve::{self, Point};
 
 use crate::error::ProjectError;
 use crate::project::{Reader, STEPS};
@@ -16,6 +17,11 @@ use crate::write;
 
 /// Most lanes in a sequence.
 pub const LANES: usize = 4;
+/// How far a recorded path may be off once it is a lane: a hundredth of the
+/// param's range.
+const TOLERANCE: f64 = 0.01;
+/// Steps a recorded jump takes: under 4 ms at 120 BPM.
+const STEEP: f64 = 1.0 / 32.0;
 /// Most breakpoints in a lane or a modulator's shape.
 pub const MAX_POINTS: usize = 32;
 
@@ -110,6 +116,134 @@ pub fn simplify(path: &[Breakpoint], tolerance: f64) -> Vec<Breakpoint> {
         }
     }
     kept.into_iter().map(|i| path[i]).collect()
+}
+
+/// A lane's value at `at` as the engine plays it, none for no points.
+#[must_use]
+pub fn lane_at(points: &[Breakpoint], at: f64) -> Option<f64> {
+    if points.is_empty() {
+        return None;
+    }
+    let points: Vec<Point> = (points.iter())
+        .map(|p| Point {
+            at: p.at,
+            value: p.value as f32,
+            tension: p.tension as f32,
+        })
+        .collect();
+    Some(f64::from(curve::held_at(&points, at)))
+}
+
+/// A knob's `path`, recorded over a loop of `length` steps, written into
+/// the lane `old`: the steps the hand was on give up what they had and the
+/// others keep it. `path` is sorted by `at`, straight between its points
+/// and runs on past the loop's end; of more than a loop the newest counts.
+///
+/// With no lane before, the param plays `rest` until the hand came, and
+/// what it left until the loop ends, as was heard.
+#[must_use]
+pub fn overdub(old: &[Breakpoint], path: &[Breakpoint], length: f64, rest: f64) -> Vec<Breakpoint> {
+    let flat = |at, value| Breakpoint {
+        at,
+        value,
+        tension: 0.0,
+    };
+    let Some(&last) = path.last() else {
+        return old.to_vec();
+    };
+    let start = path[0].at.max(last.at - length + STEEP);
+    let first = path.partition_point(|p| p.at < start);
+    let lap = libm::floor(start / length) * length;
+    let mut path: Vec<_> = (path.iter()).map(|p| flat(p.at - lap, p.value)).collect();
+    if first > 0 {
+        // The loop came round between two points: it is cut there.
+        path.drain(..first - 1);
+        path[0].value = between(path[0], path[1], start - lap);
+        path[0].at = start - lap;
+    }
+    let (from, to) = (path[0].at, path[path.len() - 1].at);
+
+    // The loop's end cuts the path in two.
+    let split = path.partition_point(|p| p.at < length);
+    let (mut head, mut tail) = (path[..split].to_vec(), path[split..].to_vec());
+    if let Some(next) = tail.first() {
+        let end = head[split - 1];
+        let value = between(end, *next, length);
+        if length - STEEP > end.at {
+            head.push(flat(length - STEEP, value));
+        }
+        if next.at > length {
+            tail.insert(0, flat(length, value));
+        }
+        for p in &mut tail {
+            p.at -= length;
+        }
+    }
+    // The steps the hand was not on: before it came and after it left, or
+    // between the two when the loop turned under it.
+    let stretches = if to >= length {
+        [(to - length + STEEP, from - STEEP), (0.0, 0.0)]
+    } else {
+        [(0.0, from - STEEP), (to + STEEP, f64::INFINITY)]
+    };
+    let mut kept: Vec<Breakpoint> = Vec::new();
+    for (lo, hi) in stretches.into_iter().filter(|(lo, hi)| lo < hi) {
+        if old.is_empty() {
+            let value = if to < length { rest } else { last.value };
+            if hi < length {
+                kept.extend([flat(lo, value), flat(hi, value)]);
+            }
+            continue;
+        }
+        let edge = |at: f64| {
+            let inside = at > 0.0 && at < length;
+            Some(flat(at, lane_at(old, at).filter(|_| inside)?))
+        };
+        kept.extend(edge(lo));
+        for (i, p) in old.iter().enumerate() {
+            let next = old.get(i + 1).map_or(p.at, |n| n.at);
+            if lo <= p.at && next <= hi {
+                kept.push(*p);
+                continue;
+            }
+            // A bend cut short is another curve: a few lines follow it.
+            let (a, b) = (lo.max(p.at), hi.min(next));
+            if a < b {
+                let count = libm::ceil((b - a) * 8.0);
+                let part: Vec<_> = (0..count as u32)
+                    .map(|n| a + (b - a) * f64::from(n) / count)
+                    .filter_map(|at| Some(flat(at, lane_at(old, at)?)))
+                    .collect();
+                kept.extend(simplify(&part, TOLERANCE));
+            }
+        }
+        kept.extend(edge(hi));
+    }
+    let (before, after) = kept.split_at(kept.partition_point(|p| p.at < from));
+    let join = |head: &[Breakpoint], tail: &[Breakpoint]| {
+        let mut all = [tail, before, head, after].concat();
+        all.dedup_by(|b, a| b.at <= a.at);
+        all
+    };
+    let room = MAX_POINTS.saturating_sub(kept.len());
+    if room < 4 {
+        return simplify(&join(&head, &tail), TOLERANCE);
+    }
+    // As close as the points left allow.
+    let mut tolerance = TOLERANCE;
+    let (head, tail) = loop {
+        let [head, tail] = [&head, &tail].map(|part| simplify(part, tolerance));
+        if head.len() + tail.len() <= room {
+            break (head, tail);
+        }
+        tolerance *= 1.25;
+    };
+    join(&head, &tail)
+}
+
+/// The value at `at` on the straight line from `a` to `b`.
+fn between(a: Breakpoint, b: Breakpoint, at: f64) -> f64 {
+    a.value + (b.value - a.value) * (at - a.at) / (b.at - a.at)
 }
 
 /// The point between `from` and `to` furthest from the line that joins them,

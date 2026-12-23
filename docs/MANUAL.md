@@ -269,6 +269,11 @@ the knobs under the screen edit its step:
   the steps it lasts over. The next time round you can play over it
   again. Undo takes back the whole take; going to another track or
   pattern begins a new one.
+- **Turning controls.** Turn a control of the track's sound while
+  recording and the turn plays back in the loop, as a curve in the
+  Automation view. The control itself returns to where it was. Turn it
+  again to write over just the steps you turn it on. A pattern holds four
+  curves a track.
 - **Capture.** Played something good without recording? CAPTURE, over the
   pads (Shift C), writes your last phrase into the pattern: on the steps
   you played it on, or from the first step if the song was stopped. Undo

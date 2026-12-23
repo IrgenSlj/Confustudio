@@ -78,14 +78,16 @@ impl Engine {
             .map_or((0, 0), |s| s.module.voices())
     }
 
-    /// Where each sequencer is at the last frame rendered, or at the
+    /// Where each sequencer is in the last frame heard, the program latency
+    /// behind the last one rendered (as [`Engine::playhead`]), or at the
     /// parked position while stopped, in slot order (see
     /// [`Module::loop_at`]). Those past `out`'s room go unreported.
     pub fn playheads(&self, out: &mut status::Playheads) {
         out.clear();
         let t = &self.transport;
-        let tick = if t.playing && self.frame > t.anchor_frame {
-            t.tick_at(self.frame - 1)
+        let heard = self.frame.saturating_sub(self.latency as u64);
+        let tick = if t.playing && heard > t.anchor_frame {
+            t.tick_at(heard - 1)
         } else {
             t.anchor_tick
         };

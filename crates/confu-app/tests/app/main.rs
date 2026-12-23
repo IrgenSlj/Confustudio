@@ -51,6 +51,8 @@ struct Driver {
     /// The note repeats sent: slot, ticks, pattern; and the songs loaded.
     repeated: Vec<(u16, f32, u16)>,
     loads: usize,
+    /// How many songs were loaded as each held param was let go.
+    freed: Vec<usize>,
     /// The selected tracks the engine was told, in order.
     selected: Vec<Option<u32>>,
     /// Hears what the engine plays, once a test sets it.
@@ -105,6 +107,7 @@ impl Driver {
             shapes: Vec::new(),
             repeated: Vec::new(),
             loads: 0,
+            freed: Vec::new(),
             selected: Vec::new(),
             meter: None,
             painted: Vec::new(),
@@ -173,6 +176,9 @@ impl Driver {
                                 interval,
                                 pattern,
                             } => self.repeated.push((slot, interval, pattern)),
+                            protocol::Op::Hold { value: None, .. } => {
+                                self.freed.push(self.loads);
+                            }
                             _ => {}
                         }
                     }
@@ -525,7 +531,7 @@ impl Driver {
             } else {
                 0
             },
-            ticks: self.engine.position(),
+            ticks: self.engine.playhead(),
             peak: [peak; 2],
             ..Status::default()
         };
@@ -725,6 +731,7 @@ mod keys;
 mod link;
 mod master;
 mod mixer;
+mod moves;
 mod pads;
 mod panels;
 mod pedals;

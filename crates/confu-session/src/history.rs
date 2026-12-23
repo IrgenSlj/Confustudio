@@ -4,7 +4,7 @@ use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_song::{BlockId, Command, PatternId, Project, ProjectError, Steps};
+use confu_song::{BlockId, Command, PatternId, Project, ProjectError};
 
 /// Most undo steps kept.
 pub const LIMIT: usize = 200;
@@ -16,8 +16,27 @@ struct Entry {
     redo: Command,
     undo: Command,
     /// The live take this entry records, if any: then `undo` and `redo`
-    /// are batches of whole patterns, one per pattern the take wrote.
+    /// are batches of whole patterns' steps and lanes, one of each that the
+    /// take wrote.
     take: Option<u64>,
+}
+
+impl Entry {
+    /// Takes in what its take did next: `before` and `after` are all the
+    /// steps, or all the lanes, of one pattern.
+    fn absorb(&mut self, before: Command, after: Command) {
+        let (Command::Batch(undo), Command::Batch(redo)) = (&mut self.undo, &mut self.redo) else {
+            return;
+        };
+        let place = after.target();
+        match redo.iter_mut().find(|c| c.target() == place) {
+            Some(newest) => *newest = after,
+            None => {
+                undo.push(before);
+                redo.push(after);
+            }
+        }
+    }
 }
 
 /// Undo/redo for one song. The song itself is owned by the caller and
@@ -125,8 +144,26 @@ impl History {
         let undo = self.past[at].undo.clone();
         undo.clone().apply(project)?;
         self.past.remove(at);
+        self.join(at);
         checked(project);
         Ok(Some(undo))
+    }
+
+    /// Joins the step at `at` to the one before when one take wrote both and
+    /// only a step since discarded stood between them.
+    fn join(&mut self, at: usize) {
+        let take = |at: usize| self.past.get(at).and_then(|e| e.take);
+        if at == 0 || take(at).is_none() || take(at) != take(at - 1) {
+            return;
+        }
+        let Some(newer) = self.past.remove(at) else {
+            return;
+        };
+        if let (Command::Batch(undo), Command::Batch(redo)) = (newer.undo, newer.redo) {
+            for (before, after) in undo.into_iter().zip(redo) {
+                self.past[at - 1].absorb(before, after);
+            }
+        }
     }
 
     fn find(&self, serial: u64) -> Option<usize> {
@@ -137,57 +174,41 @@ impl History {
     /// take writes is one undo step, which puts back each pattern it touched
     /// as it was before. However long the take, the step holds two copies
     /// of each pattern at most, and patterns are shared, so it costs little.
-    /// A command that is not a step edit is an ordinary one.
+    /// A command that edits neither steps nor lanes is an ordinary one.
     pub fn record(
         &mut self,
         project: &mut Project,
         command: Command,
         take: u64,
     ) -> Result<bool, ProjectError> {
-        let (Command::SetStep { track, pattern, .. } | Command::EditStep { track, pattern, .. }) =
-            command
-        else {
-            return self.apply(project, command);
+        let whole: fn(&Project, BlockId, PatternId) -> Option<Command> = match command {
+            Command::SetStep { .. } | Command::EditStep { .. } => steps_of,
+            Command::SetLanes { .. } => lanes_of,
+            _ => return self.apply(project, command),
         };
-        let before = pattern_of(project, track, pattern);
+        let (Command::SetStep { track, pattern, .. }
+        | Command::EditStep { track, pattern, .. }
+        | Command::SetLanes { track, pattern, .. }) = command
+        else {
+            unreachable!("matched above");
+        };
+        let before = whole(project, track, pattern);
         command.admit(project)?;
-        let (Some(before), Some(after)) = (before, pattern_of(project, track, pattern)) else {
-            unreachable!("an admitted step edit names a pattern");
+        let (Some(before), Some(after)) = (before, whole(project, track, pattern)) else {
+            unreachable!("an admitted edit names a pattern");
         };
         if before == after {
             return Ok(false);
         }
         self.future.clear();
-        let whole = |steps| Command::SetSteps {
-            track,
-            pattern,
-            steps,
-        };
         let open = self.open;
         match self.past.back_mut() {
-            Some(Entry {
-                undo: Command::Batch(undo),
-                redo: Command::Batch(redo),
-                take: Some(last),
-                ..
-            }) if open && *last == take => {
-                let same = |c: &Command| {
-                    matches!(c, Command::SetSteps { track: t, pattern: p, .. }
-                        if *t == track && *p == pattern)
-                };
-                match redo.iter_mut().find(|c| same(c)) {
-                    Some(newest) => *newest = whole(after),
-                    None => {
-                        undo.push(whole(before));
-                        redo.push(whole(after));
-                    }
-                }
-            }
+            Some(entry) if open && entry.take == Some(take) => entry.absorb(before, after),
             _ => {
                 self.push(Entry {
                     serial: 0,
-                    redo: Command::Batch(vec![whole(after)]),
-                    undo: Command::Batch(vec![whole(before)]),
+                    redo: Command::Batch(vec![after]),
+                    undo: Command::Batch(vec![before]),
                     take: Some(take),
                 });
             }
@@ -273,8 +294,22 @@ impl History {
     }
 }
 
-fn pattern_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Steps> {
-    Some(project.sequence(track, pattern)?.steps.clone())
+/// All the steps of a pattern, as the command that sets them.
+fn steps_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Command> {
+    Some(Command::SetSteps {
+        track,
+        pattern,
+        steps: project.sequence(track, pattern)?.steps.clone(),
+    })
+}
+
+/// All the lanes of a pattern, as the command that sets them.
+fn lanes_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Command> {
+    Some(Command::SetLanes {
+        track,
+        pattern,
+        lanes: project.sequence(track, pattern)?.lanes.clone(),
+    })
 }
 
 /// Every transition leaves a valid song. Debug builds check it after each

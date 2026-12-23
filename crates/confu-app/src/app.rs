@@ -102,6 +102,7 @@ mod blend;
 mod fonts;
 mod gesture;
 mod locking;
+mod moves;
 mod perform;
 mod scene;
 mod sound;
@@ -153,6 +154,8 @@ pub struct App {
     ask: Option<Ask>,
     /// What the engine hears for the take.
     recording: Recording,
+    /// The controls a hand turns while a take is on.
+    moves: moves::Moves,
     /// The kernel's holds on what the views drag themselves.
     pulls: Pulls,
     /// The views' strokes under way, each with its gesture.
@@ -296,6 +299,7 @@ impl App {
             prepared: None,
             ask: None,
             recording: Recording::default(),
+            moves: moves::Moves::default(),
             pulls: Pulls::default(),
             strokes: Vec::new(),
             refusing: Vec::new(),
@@ -659,11 +663,13 @@ impl App {
             panned = self.view(stage);
         }
         self.map(&mut asks, scale);
-        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
+        let traced = self.trace(now_ms);
+        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned || traced;
         if acted {
             self.ctx.request_repaint();
         }
         self.sync();
+        self.settle();
         (self.recording).follow(&mut self.session, &self.link, &mut self.out);
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);

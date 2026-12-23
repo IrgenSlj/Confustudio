@@ -18,6 +18,8 @@ impl App {
             live.params.insert((block, "tape"), 1.0);
             live.params.insert((block, "tape_time"), time as f32);
         }
+        // A hand on a control has the last word.
+        live.params.extend(self.moves.held());
         self.link.perform(live, &mut self.out);
     }
 

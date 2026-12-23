@@ -869,6 +869,9 @@ fn the_playheads_say_where_each_sequencer_is() {
     const STEP: usize = 3_840;
     let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &kick_patch(1));
     let mut heads = Playheads::default();
+    // What is heard lags what is rendered by this much.
+    let lag = e.latency();
+    assert!(lag > 0);
     // With the hits it has played: step 1 holds the pattern's one.
     let at = |step, hits| {
         Some(Playhead {
@@ -882,13 +885,9 @@ fn the_playheads_say_where_each_sequencer_is() {
     e.playheads(&mut heads);
     assert_eq!(heads.of(0), at(0, 0), "about to start");
     assert_eq!(heads.as_slice().len(), 1, "the drums have none");
-    render_sliced(&mut e, 5 * STEP, 128);
+    render_sliced(&mut e, 5 * STEP + lag, 128);
     e.playheads(&mut heads);
-    assert_eq!(
-        heads.of(0),
-        at(4, 1),
-        "the last frame rendered was in step 4"
-    );
+    assert_eq!(heads.of(0), at(4, 1), "the last frame heard was in step 4");
     render_sliced(&mut e, 1, 1);
     e.playheads(&mut heads);
     assert_eq!(heads.of(0), at(5, 1));

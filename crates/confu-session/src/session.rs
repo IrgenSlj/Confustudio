@@ -242,6 +242,21 @@ impl Session {
         }
     }
 
+    /// Writes what a hand did to a control while the newest take was on into
+    /// that take, which stays open to it as it does to its last notes
+    /// ([`Self::hear`]).
+    pub fn trace(
+        &mut self,
+        actor: Actor,
+        command: Command,
+        now_ms: f64,
+    ) -> Result<bool, SessionError> {
+        match self.recorder.take() {
+            Some(take) => self.write(actor, command, take, now_ms),
+            None => Ok(false),
+        }
+    }
+
     /// Keeps a note heard on `track` while nothing records, for
     /// [`Session::capture`].
     pub fn keep(&mut self, track: BlockId, heard: Heard) {

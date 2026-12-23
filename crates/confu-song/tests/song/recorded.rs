@@ -2,7 +2,7 @@
 
 use confu_engine::{Engine, Patch};
 use confu_modules::MODULES;
-use confu_song::automation::{Breakpoint, Lane, MAX_POINTS, simplify};
+use confu_song::automation::{Breakpoint, Lane, MAX_POINTS, lane_at, overdub, simplify};
 use confu_song::{Command, Cue, Project, compile};
 
 const TOLERANCE: f64 = 0.01;
@@ -134,5 +134,89 @@ fn pattern_a5_a_still_hand_needs_no_more_than_its_ends() {
     };
     for (readings, kept) in [(0, 0), (1, 1), (2, 2), (16, 2)] {
         assert_eq!(simplify(&still(readings), 0.0).len(), kept);
+    }
+}
+
+/// Whatever the lane held, wherever the hand came and left and however
+/// often the loop went round, the steps it was on play its newest pass and
+/// the others play on as they did.
+#[test]
+fn perform_record_knob_moves_go_over_the_lane_only_where_the_hand_was() {
+    let point = |at, value, tension| Breakpoint { at, value, tension };
+    let olds = [
+        vec![],
+        vec![point(0.0, 0.5, 0.0)],
+        vec![point(1.0, 0.1, 0.0), point(9.0, 0.9, 0.0)],
+        vec![
+            point(0.0, 0.2, 0.7),
+            point(8.0, 1.0, -0.6),
+            point(15.0, 0.0, 0.0),
+        ],
+    ];
+    let rest = 0.35;
+    // A slow wave, read 60 times a second at 120 BPM.
+    let wave = |at: f64| 0.5 + 0.4 * (at * 0.6).sin();
+    let edge = 2.0 / 32.0;
+    for old in &olds {
+        for (from, lasts) in [
+            (0.0, 3.0),
+            (4.3, 5.0),
+            (9.0, 4.0),
+            (4.3, 11.69),
+            (12.6, 6.0),
+            (13.0, 15.8),
+            (3.0, 40.0),
+            (15.99, 0.2),
+            (7.0, 0.0),
+        ] {
+            let count = (lasts / 0.133) as u32;
+            let mut path: Vec<_> = (0..=count)
+                .map(|n| from + f64::from(n) * 0.133)
+                .map(|at| point(at, wave(at), 0.0))
+                .collect();
+            let to = path[path.len() - 1].at;
+            path.dedup_by(|b, a| b.at <= a.at);
+            let lane = overdub(old, &path, 16.0, rest);
+            let case = format!("{from} for {lasts} over {old:?}: {lane:?}");
+            assert!(lane.len() <= MAX_POINTS, "{case}");
+            assert!(lane.windows(2).all(|w| w[0].at < w[1].at), "{case}");
+            assert!(
+                lane[0].at >= 0.0 && lane[lane.len() - 1].at < 16.0,
+                "{case}"
+            );
+            for n in 0..512 {
+                let at = f64::from(n) / 32.0;
+                // The newest time the hand was on this step.
+                let on = (0..4).rev().map(|lap| at + 16.0 * f64::from(lap));
+                let on = on.clone().find(|&t| t <= to).filter(|&t| t >= from);
+                let near = |t: f64| (t - at).rem_euclid(16.0);
+                let edges = [near(from), near(to)];
+                if edges.iter().any(|&d| d <= edge || d >= 16.0 - edge) || at >= 15.9 {
+                    continue;
+                }
+                let expected = match on {
+                    Some(t) => wave(t),
+                    None => lane_at(old, at).unwrap_or(if at < from && to < 16.0 {
+                        rest
+                    } else {
+                        path[path.len() - 1].value
+                    }),
+                };
+                let plays = lane_at(&lane, at).unwrap();
+                let most = if on.is_some() { 0.012 } else { 0.02 };
+                assert!(
+                    (plays - expected).abs() < most,
+                    "{plays} for {expected} at {at}: {case}"
+                );
+            }
+        }
+    }
+    assert_eq!(overdub(&olds[2], &[], 16.0, rest), olds[2]);
+    // At rest for more than a loop: every step plays where it stood.
+    let still = [point(5.0, 0.8, 0.0), point(45.0, 0.8, 0.0)];
+    let lane = overdub(&olds[2], &still, 16.0, rest);
+    for n in 0..16 {
+        let plays = lane_at(&lane, f64::from(n)).unwrap();
+        assert!((plays - 0.8).abs() < 1e-6, "{plays} at {n}: {lane:?}");
     }
 }

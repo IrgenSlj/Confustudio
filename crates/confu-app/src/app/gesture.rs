@@ -110,11 +110,14 @@ impl App {
                         continue;
                     }
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
-                        let to = g.control.to(g.from, g.start, at);
-                        changed |= self
-                            .session
-                            .update(Actor::User, g.gesture, to, now_ms)
-                            .unwrap_or(false);
+                        let (gesture, to) = (g.gesture, g.control.to(g.from, g.start, at));
+                        let (moved, picked) = self.drive(gesture, to, now_ms);
+                        changed |= moved;
+                        let grip = self.grips.iter_mut().find(|g| g.hold == hold);
+                        if let Some(g) = grip.filter(|_| picked) {
+                            g.from = g.control.from(self.session.project());
+                            g.start = at;
+                        }
                     }
                 }
                 // A key lets go: latched under Hold; called off, never.
@@ -171,7 +174,7 @@ impl App {
                             changed |= done.unwrap_or(false);
                         }
                     } else {
-                        self.session.end(Actor::User, g.gesture);
+                        changed |= self.finish(g.gesture, now_ms);
                         let tempo = Target::Song(Dial::Tempo(self.session.cue().song));
                         if g.across.is_none() && g.control.target == tempo {
                             changed |= self.tap_tempo(g.since, now_ms);
@@ -187,7 +190,10 @@ impl App {
                                 let back = g.control.relock(locks);
                                 self.session.update(Actor::User, g.gesture, back, now_ms)
                             }
-                            None => self.session.cancel(Actor::User, g.gesture),
+                            None => {
+                                self.moves.drop(g.gesture);
+                                self.session.cancel(Actor::User, g.gesture)
+                            }
                         };
                         changed |= done.unwrap_or(false);
                     }
@@ -386,14 +392,14 @@ impl App {
             }
         };
         self.turning = Some((id, gesture, now_ms));
-        (self.session.update(Actor::User, gesture, command, now_ms)).unwrap_or(false)
+        self.drive(gesture, command, now_ms).0
     }
 
     /// Ends the wheel's turn, if one is under way: its steps are one undo
     /// step, and its control is free for fingers and keys.
     pub(super) fn rest(&mut self) {
-        if let Some((_, gesture, _)) = self.turning.take() {
-            self.session.end(Actor::User, gesture);
+        if let Some((_, gesture, at)) = self.turning.take() {
+            self.finish(gesture, at);
         }
     }
 

@@ -191,7 +191,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 };
 
 /// Ticks per step for the `rate` param: 1/8, 1/16, 1/32.
-fn step_ticks(rate: f32) -> f64 {
+pub fn step_ticks(rate: f32) -> f64 {
     match libm::roundf(rate) as i32 {
         i32::MIN..=0 => PPQ / 2.0,
         1 => PPQ / 4.0,
