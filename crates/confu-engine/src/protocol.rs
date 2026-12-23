@@ -33,6 +33,7 @@
 //! | 23   | `ClickAs`   | `f32 level dB, u8 sound, u8 accent, u8 clicks, 0`|
 //! | 24   | `Push`      | `u16 slot, u16 param, f32 offset` (0 lets go)    |
 //! | 25   | `Hold`      | `u16 slot, u16 param, f32 value` (NaN lets go)   |
+//! | 26   | `Hear`      | `u16 on, u16 slot, u16 sequencer slot, u16 0`    |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -64,6 +65,12 @@ pub enum Op<'a> {
         pitch: f32,
         /// `0..=1`.
         velocity: f32,
+    },
+    /// Report the notes one instrument is heard to play against a
+    /// sequencer's steps, or no more of them ([`Engine::hear`]).
+    Hear {
+        /// The instrument's slot and the sequencer's.
+        slots: Option<(u16, u16)>,
     },
     /// Start the transport.
     Play,
@@ -230,7 +237,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::HOLD;
+pub const VERSION: u16 = code::HEAR;
 
 /// Record type codes.
 pub mod code {
@@ -284,6 +291,8 @@ pub mod code {
     pub const PUSH: u16 = 24;
     /// `Hold`.
     pub const HOLD: u16 = 25;
+    /// `Hear`.
+    pub const HEAR: u16 = 26;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -409,6 +418,9 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     param: u16_at(p, 2),
                     value: Some(f32_at(p, 4)).filter(|v| !v.is_nan()),
                 },
+                (code::HEAR, 8) => Op::Hear {
+                    slots: (u16_at(p, 0) != 0).then(|| (u16_at(p, 2), u16_at(p, 4))),
+                },
                 (code::MIDI, 12) => Op::Midi {
                     port: p[0],
                     frame: u64_at(p, 4),
@@ -507,6 +519,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             } => {
                 engine.push_param(slot.into(), param.into(), offset);
             }
+            Op::Hear { slots } => engine.hear(slots.map(|(i, s)| (i.into(), s.into()))),
             Op::Hold { slot, param, value } => {
                 engine.hold_param(slot.into(), param.into(), value);
             }
@@ -734,6 +747,16 @@ impl Encoder {
         self.bytes.extend_from_slice(&slot.to_le_bytes());
         self.bytes.extend_from_slice(&param.to_le_bytes());
         self.bytes.extend_from_slice(&offset.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Hear`: an instrument's slot and its sequencer's.
+    pub fn hear(&mut self, slots: Option<(u16, u16)>) -> &mut Self {
+        self.header(code::HEAR, 8);
+        let (instrument, seq) = slots.unwrap_or_default();
+        for half in [slots.is_some().into(), instrument, seq, 0] {
+            self.bytes.extend_from_slice(&half.to_le_bytes());
+        }
         self
     }
 

@@ -46,6 +46,7 @@ use crate::panel::Panels;
 use crate::play::{self, Function, Guide, Modes, Sound, Sounding};
 use crate::product::{Change, Product, Set};
 use crate::pull::{self, Pulls};
+use crate::recording::Recording;
 use crate::saver::{self, Saver};
 use crate::seq::{self, Focus, Kicks};
 use crate::settings::Settings;
@@ -148,6 +149,8 @@ pub struct App {
     synced: Option<(u64, Cue, bool)>,
     prepared: Option<confu_song::SampleRef>,
     choose_take: bool,
+    /// What the engine hears for the take.
+    recording: Recording,
     /// The kernel's holds on what the views drag themselves.
     pulls: Pulls,
     /// The views' strokes under way, each with its gesture.
@@ -288,6 +291,7 @@ impl App {
             synced: None,
             prepared: None,
             choose_take: false,
+            recording: Recording::default(),
             pulls: Pulls::default(),
             strokes: Vec::new(),
             refusing: Vec::new(),
@@ -638,6 +642,7 @@ impl App {
             self.ctx.request_repaint();
         }
         self.sync();
+        (self.recording).follow(&self.session, &self.link, &mut self.out);
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);
         self.link.measure(asks.loudness, &mut self.out);
@@ -767,6 +772,13 @@ impl App {
         (self.views.mixer.meters).hear(self.session.project(), &status, now_ms);
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);
+        let changed = match (self.recording).heard(&mut self.session, &status, now_ms) {
+            Ok(changed) => changed,
+            Err(e) => self.refused(&e, now_ms),
+        };
+        if changed {
+            self.ctx.request_repaint();
+        }
     }
 
     /// How long the page spent running and painting the last frame, for
@@ -837,6 +849,7 @@ impl App {
     /// queues the whole song as a live load.
     pub fn resync(&mut self) {
         self.views.perform.release();
+        self.recording = Recording::default();
         self.link.resync(&mut self.out);
     }
 
@@ -845,6 +858,7 @@ impl App {
     /// selected track.
     pub fn patch(&mut self) -> Option<String> {
         self.ctx.request_repaint();
+        self.recording = Recording::default();
         self.link.fresh()
     }
 

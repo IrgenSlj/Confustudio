@@ -21,6 +21,7 @@ pub mod bypass;
 pub mod counters;
 pub mod guard;
 pub mod heap_guard;
+mod heard;
 pub mod hello;
 mod latency;
 mod later;
@@ -218,43 +219,14 @@ pub struct Engine {
     listeners: Option<Box<tap::Listeners>>,
     /// Per slot: how late its output is against the sequencers' clock.
     arrival: Vec<usize>,
-    /// The notes note repeat played, newest last (see [`Engine::repeat_hits`]).
-    repeat_log: Box<[RepeatHit; REPEAT_LOG]>,
-    /// Hits ever logged; the newest is at `(repeat_logged - 1) % REPEAT_LOG`.
-    repeat_logged: u64,
+    /// What the player is heard to play, for recording ([`Engine::hear`]).
+    ear: Box<heard::Ear>,
     /// MIDI for host ports until the host drains it, in frame order (H2).
     midi: midi::MidiQueue,
     /// Live notes waiting for their frame.
     live: live::LiveQueue,
     /// Which tracks MIDI in plays, and where its held notes went.
     receive: receive::Receive,
-}
-
-/// Grid-line notes the engine remembers for recording.
-pub const REPEAT_LOG: usize = 1024;
-
-/// One note a slot's note repeat played on a grid line.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RepeatHit {
-    /// The instrument's slot.
-    pub slot: u32,
-    /// Engine frame of the note's start.
-    pub frame: u64,
-    /// Pitch in octaves, as the host plays it.
-    pub pitch: f32,
-    /// Velocity 0–1.
-    pub velocity: f32,
-}
-
-/// A [`RepeatHit`] placed on its sequencer step.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RecordedHit {
-    /// The note.
-    pub hit: RepeatHit,
-    /// Pattern index of the step.
-    pub pattern: u8,
-    /// Step index.
-    pub step: u8,
 }
 
 impl Engine {
@@ -298,8 +270,7 @@ impl Engine {
             watch: None,
             listeners: None,
             arrival: Vec::new(),
-            repeat_log: Box::new([RepeatHit::default(); REPEAT_LOG]),
-            repeat_logged: 0,
+            ear: Box::default(),
             midi: midi::MidiQueue::new(),
             live: live::LiveQueue::new(),
             receive: receive::Receive::new(),

@@ -64,7 +64,7 @@ mod transport;
 pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
 pub use meter::{Bar, MAX_RUNS, Meter, Signature};
 pub use taps::{TapPoint, Taps};
-pub use transport::{CONTROL_GRID, PPQ, Transport};
+pub use transport::{CONTROL_GRID, PPQ, Placed, Transport};
 
 /// Everything a module sees during one `process` call.
 ///
@@ -156,8 +156,9 @@ pub trait Module: Send {
     /// Bind an immutable asset between host render calls.
     fn bind_sample(&mut self, _sample: Arc<Sample>) {}
 
-    /// Quantized recording destination at an already rendered engine frame.
-    fn record_target(&self, _frame: u64) -> Option<(u8, u8)> {
+    /// The step a note played at `tick` belongs to, once the block with
+    /// that tick has rendered.
+    fn record_target(&self, _tick: f64) -> Option<Placed> {
         None
     }
 

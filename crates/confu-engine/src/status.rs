@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (1436 now)       |
+//! | 0      | `u16` length of the status in bytes (1828 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
 //! | 4      | `u32` guard trips                                    |
@@ -55,6 +55,12 @@
 //! | 1116   | the picture: [`SCOPE_COLUMNS`] × 2 × `i8`, each      |
 //! |        | column's lowest and highest sample in 127ths, or     |
 //! |        | [`SPECTRUM_BANDS`] × `u8` as at 1028; the rest 0     |
+//! | 1436   | `u16` notes heard ([`Heard`]), at most [`HEARD`];    |
+//! |        | `u16` 1 while the engine listens, or has some left   |
+//! | 1440   | `u16` slot of the instrument heard; `u16` zero       |
+//! | 1444   | [`HEARD`] × `u8` pattern, `u8` step, `u8` 1 when the |
+//! |        | engine made it, `u8` zero, `u32` step count, `f32`   |
+//! |        | time, pitch, velocity, length; the rest 0            |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -75,7 +81,7 @@ use crate::Step;
 use crate::counters::Counters;
 
 /// Bytes in this version of the status.
-pub const LEN: usize = SIGHT_AT + 8 + SCOPE_COLUMNS * 2;
+pub const LEN: usize = HEARD_AT + 8 + HEARD * HEARD_LEN;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -121,6 +127,15 @@ const LOUDNESS_AT: usize = BANDS_AT + 4 + SPECTRUM_BANDS;
 /// Where what the screen shows is: its slot, kind and RMS, then the picture.
 const SIGHT_AT: usize = LOUDNESS_AT + 16;
 
+/// Most notes heard that one status reports: 480 a second at the host's 30
+/// reports, over the 360 of six notes repeated in 1/32 triplets at 300 BPM.
+pub const HEARD: usize = 16;
+
+/// Where the notes heard are: their count, whether the engine listens and
+/// its slot, then the notes, and the bytes of each.
+const HEARD_AT: usize = SIGHT_AT + 8 + SCOPE_COLUMNS * 2;
+const HEARD_LEN: usize = 24;
+
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
 
@@ -144,6 +159,39 @@ pub fn step_number(step: Step) -> u32 {
 #[must_use]
 pub fn step_flags(step: Step) -> u16 {
     (step_number(step) as u16) << STEP_SHIFT
+}
+
+/// A note a player was heard to play, against the steps of its sequencer
+/// ([`crate::Engine::hear`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Heard {
+    /// The pattern the sequencer played.
+    pub pattern: u8,
+    /// The step of it the note belongs to.
+    pub step: u8,
+    /// Note repeat or an arpeggio made it, on the engine's clock.
+    pub made: bool,
+    /// The step counted from tick zero, which tells laps apart.
+    pub count: u32,
+    /// When it started, in steps from where the step plays.
+    pub time: f32,
+    /// Pitch in octaves, as the host plays it.
+    pub pitch: f32,
+    /// Velocity 0–1.
+    pub velocity: f32,
+    /// How long it sounded, in steps.
+    pub length: f32,
+}
+
+/// The notes heard since the last report.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeardNotes {
+    /// The engine listens, or still has notes to hand out.
+    pub hearing: bool,
+    /// The slot of the instrument it listens to.
+    pub slot: u16,
+    /// The notes, as many as fit; the rest come with the next report.
+    pub notes: Few<Heard, HEARD>,
 }
 
 /// Where a sequencer is: the pattern it plays and that pattern's step
@@ -403,6 +451,8 @@ pub struct Status {
     pub loudness: Option<Loudness>,
     /// What the screen shows of a module, while the page has it watched.
     pub sight: Option<Sight>,
+    /// What the player was heard to play, while the page records.
+    pub heard: HeardNotes,
 }
 
 impl Status {
@@ -493,6 +543,19 @@ impl Status {
                 }
             }
         }
+        let heard = self.heard.notes.as_slice();
+        put(HEARD_AT, &(heard.len() as u16).to_le_bytes());
+        put(HEARD_AT + 2, &u16::from(self.heard.hearing).to_le_bytes());
+        put(HEARD_AT + 4, &self.heard.slot.to_le_bytes());
+        for (i, note) in heard.iter().enumerate() {
+            let at = HEARD_AT + 8 + i * HEARD_LEN;
+            put(at, &[note.pattern, note.step, note.made.into()]);
+            put(at + 4, &note.count.to_le_bytes());
+            let values = [note.time, note.pitch, note.velocity, note.length];
+            for (k, value) in values.iter().enumerate() {
+                put(at + 8 + k * 4, &value.to_le_bytes());
+            }
+        }
         b
     }
 
@@ -562,6 +625,25 @@ impl Status {
             rms: f32_at(SIGHT_AT + 4),
             picture,
         });
+        let mut heard = HeardNotes {
+            hearing: b[HEARD_AT + 2] != 0,
+            slot: u16::from_le_bytes([b[HEARD_AT + 4], b[HEARD_AT + 5]]),
+            ..HeardNotes::default()
+        };
+        let count = usize::from(u16::from_le_bytes([b[HEARD_AT], b[HEARD_AT + 1]]));
+        for i in 0..count.min(HEARD) {
+            let at = HEARD_AT + 8 + i * HEARD_LEN;
+            heard.notes.push(Heard {
+                pattern: b[at],
+                step: b[at + 1],
+                made: b[at + 2] != 0,
+                count: u32_at(at + 4),
+                time: f32_at(at + 8),
+                pitch: f32_at(at + 12),
+                velocity: f32_at(at + 16),
+                length: f32_at(at + 20),
+            });
+        }
         Some(Self {
             flags: u16::from_le_bytes([b[2], b[3]]),
             counters: Counters {
@@ -590,6 +672,7 @@ impl Status {
             bands,
             loudness,
             sight,
+            heard,
         })
     }
 }
@@ -641,7 +724,46 @@ mod tests {
                 rms: 0.125,
                 picture: Picture::wave(&core::array::from_fn(|i| i as f32 / 300.0 - 0.5)),
             }),
+            heard: HeardNotes {
+                hearing: true,
+                slot: 0x0708,
+                notes: notes(2),
+            },
         }
+    }
+
+    fn notes(count: u8) -> Few<Heard, HEARD> {
+        let mut notes = Few::default();
+        for i in 0..count {
+            assert!(notes.push(Heard {
+                pattern: i,
+                step: 63 - i,
+                made: i % 2 == 1,
+                count: 0x0001_0203 + u32::from(i),
+                time: -0.25,
+                pitch: f32::from(i) / 12.0,
+                velocity: 0.75,
+                length: 1.5,
+            }));
+        }
+        notes
+    }
+
+    #[test]
+    fn the_notes_heard_keep_to_their_room() {
+        let mut full = notes(HEARD as u8);
+        assert!(!full.push(Heard::default()), "full");
+        let status = Status {
+            heard: HeardNotes {
+                notes: full,
+                ..HeardNotes::default()
+            },
+            ..Status::default()
+        };
+        // A count past the room reads as many as fit.
+        let mut bytes = status.encode();
+        bytes[HEARD_AT] = 0xff;
+        assert_eq!(Status::decode(&bytes), Some(status));
     }
 
     fn gains(list: &[(u16, f32)]) -> Gains {

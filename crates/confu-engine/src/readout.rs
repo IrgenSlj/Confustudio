@@ -2,7 +2,7 @@
 //! playheads, telemetry and counters. Every read-out is a plain read that
 //! never allocates.
 
-use crate::{Activity, Engine, REPEAT_LOG, RecordedHit, Step, counters, status};
+use crate::{Activity, Engine, Step, counters, status};
 use confu_sdk::EventKind;
 
 impl Engine {
@@ -28,68 +28,6 @@ impl Engine {
                 .iter()
                 .any(|event| matches!(event.kind, EventKind::NoteOn { .. }))
         })
-    }
-
-    /// Quantized recording destination in a sequencer's rendered history.
-    /// A note struck up to an eighth before a count-in's downbeat records
-    /// on the downbeat: players lean into the first note. The player plays
-    /// to what they hear, so a press records the program latency earlier.
-    pub fn record_target(&self, slot: usize, frame: u64) -> Option<(u8, u8)> {
-        let eighth = (30.0 / self.transport.tempo * f64::from(self.sample_rate)) as u64;
-        let frame = frame.saturating_sub(self.latency as u64);
-        let frame = match self.metronome.last_start() {
-            Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {
-                start
-            }
-            _ => frame,
-        };
-        self.slot(slot)?.module.record_target(frame)
-    }
-
-    /// The notes `slot`'s note repeat played after `since` (an engine
-    /// frame), oldest first, each on the step of sequencer `seq` it records
-    /// to (as [`Engine::record_target`] places a press). Stops at the first
-    /// note whose step is not decided yet: ask again once more has rendered,
-    /// with `since` the last frame returned. Notes the sequencer no longer
-    /// remembers are passed over. Returns how many of `out` it filled.
-    pub fn repeat_hits(
-        &self,
-        slot: usize,
-        seq: usize,
-        since: u64,
-        out: &mut [RecordedHit],
-    ) -> usize {
-        let oldest = self.repeat_logged.saturating_sub(REPEAT_LOG as u64);
-        let recent = self
-            .frame
-            .saturating_sub(u64::from(self.sample_rate as u32 / 2));
-        let mut n = 0;
-        for index in oldest..self.repeat_logged {
-            let hit = self.repeat_log[(index % REPEAT_LOG as u64) as usize];
-            if hit.slot as usize != slot || hit.frame <= since {
-                continue;
-            }
-            let Some(entry) = out.get_mut(n) else {
-                // Full: hand back only whole frames, so a chord split here
-                // is asked for again from the frame before it.
-                let last = out[n - 1].hit.frame;
-                if hit.frame == last && out[0].hit.frame != last {
-                    while out[n - 1].hit.frame == last {
-                        n -= 1;
-                    }
-                }
-                break;
-            };
-            match self.record_target(seq, hit.frame) {
-                Some((pattern, step)) => {
-                    *entry = RecordedHit { hit, pattern, step };
-                    n += 1;
-                }
-                None if hit.frame >= recent => break,
-                None => {}
-            }
-        }
-        n
     }
 
     /// Fundamental frequency of the monitored module.

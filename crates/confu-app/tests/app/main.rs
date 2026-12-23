@@ -535,6 +535,7 @@ impl Driver {
         status.bands = self.engine.bands();
         status.loudness = self.engine.loudness();
         status.sight = self.engine.sight();
+        self.engine.heard(&mut status.heard);
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak
@@ -731,6 +732,7 @@ mod picture;
 mod pinned;
 mod rack;
 mod reach;
+mod recording;
 mod returns;
 mod roll;
 mod scenes;

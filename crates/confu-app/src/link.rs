@@ -464,6 +464,20 @@ impl Link {
         }
     }
 
+    /// Has the engine hear the instrument and the sequencer of a track, or
+    /// end that. Returns whether it holds them.
+    pub fn hear(&self, track: Option<[BlockId; 2]>, out: &mut Outbox) -> bool {
+        let slot = |id: BlockId| Some(wire(*self.held.as_ref()?.slots.get(&id)?));
+        let slots = track.and_then(|[instrument, seq]| slot(instrument).zip(slot(seq)));
+        if track.is_some() && slots.is_none() {
+            return false;
+        }
+        out.records(|e| {
+            e.hear(slots);
+        });
+        true
+    }
+
     /// Tells the engine what the screen's picture is of, and whether it is
     /// the spectrum; sends only a change.
     pub fn look(&mut self, at: Option<(BlockId, bool)>, out: &mut Outbox) {

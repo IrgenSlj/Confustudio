@@ -22,6 +22,24 @@ pub const PPQ: f64 = 960.0;
 /// same values (A5). Smoothers interpolate between them.
 pub const CONTROL_GRID: u64 = 32;
 
+/// Where a note belongs in what a sequencer plays
+/// ([`crate::Module::record_target`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Placed {
+    /// The pattern.
+    pub pattern: u8,
+    /// The step of the pattern.
+    pub step: u8,
+    /// The step counted from tick zero, which tells laps apart.
+    pub count: u32,
+    /// The tick the step plays at, swing included.
+    pub at: f64,
+    /// How long after that the note is, in steps; before it, negative.
+    pub time: f64,
+    /// Ticks a step lasts.
+    pub steps: f64,
+}
+
 /// The transport state for one block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transport {

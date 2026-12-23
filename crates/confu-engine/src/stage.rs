@@ -172,6 +172,8 @@ impl Engine {
     /// Makes `graph` current; `graph` keeps the old one. The caller checked
     /// [`Engine::fits`].
     fn switch(&mut self, graph: &mut Graph) {
+        self.ear
+            .follow(|slot| graph.new_for_old.get(slot).copied().flatten());
         for c in &mut graph.carried {
             let Some(mut slot) = self.slots[c.from].take() else {
                 continue;

@@ -5,7 +5,7 @@
 import { Output } from './output.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
-export const PROTOCOL = 25;
+export const PROTOCOL = 26;
 /** The longest a status waits for its sound, in milliseconds. */
 const HEARD_MS = 250;
 /** Edits in flight before the host stops sending and asks for a resync. */
@@ -18,7 +18,7 @@ export const STALL_MS = 1000;
 const HELLO_LEN = 28;
 /** The status's length in this version: the page reads its counters and
  * timing, the interface the playheads and the levels. */
-const STATUS_LEN = 1436;
+const STATUS_LEN = 1828;
 
 /** The hello's fields (crates/confu-engine/src/hello.rs). */
 export function decodeHello(buffer) {

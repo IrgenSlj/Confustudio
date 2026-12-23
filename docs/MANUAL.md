@@ -262,7 +262,11 @@ the knobs under the screen edit its step:
   finger. On a keyboard, the left and right arrows move
   the selected step and Enter switches it on or off.
 - **Recording.** Arm Record (Shift R) and press Play: after a bar of
-  count-in, what you play on the pads is written into the steps.
+  count-in, what you play on the selected track is written into its
+  steps. Notes and chords land on the nearest step; what REPEAT and ARP
+  make of them keeps its own time, triplets and all. A step played on
+  gives up its old notes and keeps its sound locks. The next time round
+  you can play over it again. Undo takes back the whole take.
 
 ### Sound locks
 

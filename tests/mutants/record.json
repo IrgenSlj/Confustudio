@@ -110,7 +110,7 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block 17721dec8f3c9470",
+    "process_block d9cc0d916d4b1b4f",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs 6e031d3e2c3e170d"
@@ -119,9 +119,7 @@
     "emitted_note_on ee3ae5eaaa2e2aa8",
     "gains 0e70b461d2f7e63c",
     "modulated 14e440d27dae7e90",
-    "playheads 1094a9f26a94d9c9",
-    "record_target c80cb9fe3d2f1fb3",
-    "repeat_hits 84582d0ca66746dd"
+    "playheads 1094a9f26a94d9c9"
   ],
   "crates/confu-engine/src/receive.rs": [
     "forget f523645cfb9bb721",

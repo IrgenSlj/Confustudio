@@ -7,7 +7,7 @@ use confu_song::{Chain, TopologyEdit};
 
 /// Runs the engine `frames` on and reports its clock to the app, as the
 /// page does. Returns the loudest sample of them.
-fn run(d: &mut Driver, frames: usize) -> f32 {
+pub(super) fn run(d: &mut Driver, frames: usize) -> f32 {
     let peak = d.hear(frames);
     let (frame, playing) = (d.engine.frame(), d.engine.playing());
     d.app.clock(frame, 48_000.0, playing);

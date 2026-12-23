@@ -46,7 +46,7 @@ use confu_engine::counters::{HostCounters, LOAD_BINS};
 use confu_engine::load::{Load, Overload, Timed, Timing};
 use confu_engine::{Engine, Graph, Patch, Stager, Staging, hello, protocol};
 use confu_rt::trash::{self, Collector, Trash};
-use status::{Gains, Levels, Playheads, Status};
+use status::{Gains, HeardNotes, Levels, Playheads, Status};
 
 /// The largest block a host may ask for.
 pub const MAX_BLOCK: u32 = 1 << 14;
@@ -439,6 +439,8 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
     if peak[0].max(peak[1]) >= 1.0 {
         web.clips = status::next_clip(web.clips);
     }
+    let mut heard = HeardNotes::default();
+    web.engine.heard(&mut heard);
     let e = &web.engine;
     let flags = if e.playing() { status::PLAYING } else { 0 }
         | if e.counting_in() {
@@ -473,6 +475,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         bands,
         loudness,
         sight,
+        heard,
     }
     .encode();
     web.status.as_ptr()

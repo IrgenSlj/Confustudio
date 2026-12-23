@@ -54,7 +54,7 @@
 
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, NoteId,
-    PPQ, Page, ParamDescriptor, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
+    PPQ, Page, ParamDescriptor, Placed, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 mod hits;
@@ -265,13 +265,6 @@ struct Decision {
     lap: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct RecordStep {
-    first: u64,
-    pattern: u8,
-    step: u8,
-}
-
 /// The sequencer.
 #[derive(Debug)]
 pub struct Seq {
@@ -295,8 +288,11 @@ pub struct Seq {
     /// In song mode, playing the arrangement's place rather than joining it
     /// at the current pattern's loop end.
     following: bool,
-    /// Ticks per step and the `length` param, as the last block saw them.
+    /// Ticks per step, the `swing`, `grid` and `length` params, as the last
+    /// block saw them.
     st: f64,
+    swing: f64,
+    eighths: bool,
     param_len: u64,
     /// The tick playback last started or resumed from: earlier hits are
     /// not played, so a resume never repeats the step under the playhead.
@@ -308,9 +304,6 @@ pub struct Seq {
     song: [(u8, u32); SONG_ROWS],
     /// The step under the playhead at the end of the last block, if playing.
     now: Option<Decision>,
-    record_steps: [RecordStep; MEMORY],
-    record_count: usize,
-    record_end: u64,
     /// Hits played since it was built, wrapping ([`Module::hits`]).
     hits: u16,
 }
@@ -343,15 +336,14 @@ impl Seq {
             origin: 0,
             following: false,
             st: step_ticks(PARAMS[RATE].default),
+            swing: 0.0,
+            eighths: false,
             param_len: PARAMS[LENGTH].default as u64,
             from_tick: 0.0,
             decided_until: 0,
             memory: [Decision::default(); MEMORY],
             song: [(0, 0); SONG_ROWS],
             now: None,
-            record_steps: [RecordStep::default(); MEMORY],
-            record_count: 0,
-            record_end: 0,
             hits: 0,
         }
     }
@@ -533,21 +525,6 @@ impl Seq {
         }
     }
 
-    fn remember_record_step(&mut self, first: u64, decision: Decision) {
-        if self.record_count > 0 {
-            let previous = self.record_steps[(self.record_count - 1) % MEMORY];
-            if (previous.pattern, previous.step) == (decision.pattern, decision.index) {
-                return;
-            }
-        }
-        self.record_steps[self.record_count % MEMORY] = RecordStep {
-            first,
-            pattern: decision.pattern,
-            step: decision.index,
-        };
-        self.record_count += 1;
-    }
-
     /// A step this run decided (memory from before a seek is stale).
     fn remembered_decision(&self, k: u64) -> Option<Decision> {
         let d = self.memory[(k % MEMORY as u64) as usize];
@@ -610,42 +587,33 @@ impl Module for Seq {
         self.following = false;
         self.decided_until = 0;
         self.now = None;
-        self.record_count = 0;
     }
 
-    /// The step nearest `frame`: a note played just ahead of a step lands
-    /// on it, as players lean into the beat. Boundaries are the rendered
-    /// steps' own frames, so swing and tempo changes move them too. `None`
-    /// when the frame is not rendered yet, or is past the middle of the last
-    /// rendered step (the next one decides; ask again once it renders).
-    fn record_target(&self, frame: u64) -> Option<(u8, u8)> {
-        if frame >= self.record_end {
+    /// The step that plays nearest `tick`, so a note just ahead of a step
+    /// lands on it, as players lean into the beat; halfway, the one before.
+    /// Swing moves the steps it is measured from. None before the run's
+    /// first step and for steps too old or too new to be remembered.
+    fn record_target(&self, tick: f64) -> Option<Placed> {
+        if tick < 0.0 {
             return None;
         }
-        let oldest = self.record_count.saturating_sub(MEMORY);
-        let index = (oldest..self.record_count)
-            .rev()
-            .find(|&index| self.record_steps[index % MEMORY].first <= frame)?;
-        let here = self.record_steps[index % MEMORY];
-        let target = if index + 1 < self.record_count {
-            let next = self.record_steps[(index + 1) % MEMORY];
-            if 2 * (frame - here.first) >= next.first - here.first {
-                next
-            } else {
-                here
-            }
-        } else if index > oldest {
-            // The newest rendered step: its length is not known yet, so
-            // judge by the step before it.
-            let previous = self.record_steps[(index - 1) % MEMORY];
-            if 2 * (frame - here.first) >= here.first - previous.first {
-                return None;
-            }
-            here
-        } else {
-            here
-        };
-        Some((target.pattern, target.step))
+        let under = libm::floor(tick / self.st) as u64;
+        self.remembered_decision(under)?;
+        (under.saturating_sub(1)..=under + 1)
+            .filter_map(|k| {
+                let d = self.remembered_decision(k)?;
+                let at = k as f64 * self.st
+                    + lean(self.swing, self.eighths, usize::from(d.index), self.st);
+                Some(Placed {
+                    pattern: d.pattern,
+                    step: d.index,
+                    count: k as u32,
+                    at,
+                    time: (tick - at) / self.st,
+                    steps: self.st,
+                })
+            })
+            .min_by(|a, b| a.time.abs().total_cmp(&b.time.abs()))
     }
 
     /// The decision rendered for the step under `tick`; before the first
@@ -741,7 +709,6 @@ impl Module for Seq {
         // through every step since tick zero.
         if !t.playing || t.restarted || self.decided_until == 0 {
             self.release_all(ctx);
-            self.record_count = 0;
             let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
             self.start_at(now, per_eighth, song_mode, param);
             self.from_tick = t.tick_at(t.frame);
@@ -753,6 +720,7 @@ impl Module for Seq {
         let (first, end) = (t.frame, t.frame + ctx.frames as u64);
         let swing = f64::from(ctx.params[SWING]);
         let eighths = ctx.params[GRID] >= 0.5;
+        (self.swing, self.eighths) = (swing, eighths);
         let transpose = ctx.params[TRANSPOSE] / 12.0;
         let seed = ctx.params[SEED] as u32;
         let fill = ctx.params[FILL] >= 0.5;
@@ -800,7 +768,13 @@ impl Module for Seq {
                 let leads = next_hit == first_hit;
                 next_hit = next;
                 let late = f64::from(step.micro) + f64::from(hit.time);
-                let tick = (k as f64 * st + shift + snap(late.max(-1.0) * st)).max(0.0);
+                let tick = snap(k as f64 * st + shift + late.max(-1.0) * st);
+                // Hits ahead of the song's start move onto it together, but
+                // go when the step has others: they are the last lap's end.
+                if tick < 0.0 && self.played.last(first_hit) + step.micro >= 0.0 {
+                    continue;
+                }
+                let tick = tick.max(0.0);
                 let at = t.frame_of(tick);
                 if at < first || at >= end || tick < self.from_tick {
                     continue;
@@ -847,19 +821,7 @@ impl Module for Seq {
             }
         }
 
-        // Save grid transitions, using the same sample boundary as the
-        // sequencer scheduler. Most blocks extend the latest entry only.
-        let first_step = libm::floor(t0 / st).max(0.0) as u64;
         let last_step = libm::floor(t.tick_at(end - 1) / st).max(0.0) as u64;
-        for k in first_step..=last_step {
-            if let Some(decision) = self.remembered_decision(k) {
-                self.remember_record_step(
-                    t.frame_of(k as f64 * st).clamp(first, end - 1),
-                    decision,
-                );
-            }
-        }
-        self.record_end = end;
         self.now = self.remembered_decision(last_step);
 
         // Releases due in this block (after the steps, which release a held

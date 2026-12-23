@@ -76,21 +76,74 @@ fn recording_uses_rendered_short_lane_decisions_at_sample_boundaries() {
             }
             p
         });
-        assert_eq!(seq.record_target(0), Some((0, 0)));
+        // A step is a quarter of a beat.
+        let on = |steps: f64| seq.record_target(steps * PPQ / 4.0);
+        let step = |steps| on(steps).map(|p| (p.pattern, p.step));
+        assert_eq!(step(0.0), Some((0, 0)));
         // Nearest step: just ahead of a step is that step.
-        assert_eq!(seq.record_target(STEP_FRAMES / 2 - 1), Some((0, 0)));
-        assert_eq!(seq.record_target(STEP_FRAMES / 2), Some((0, 1)));
-        assert_eq!(seq.record_target(STEP_FRAMES - 1), Some((0, 1)));
-        assert_eq!(seq.record_target(STEP_FRAMES), Some((0, 1)));
-        assert_eq!(seq.record_target(3 * STEP_FRAMES - 1), Some((2, 0)));
-        assert_eq!(seq.record_target(3 * STEP_FRAMES), Some((2, 0)));
-        // The newest step's second half waits for the step after it.
-        assert_eq!(seq.record_target(4 * STEP_FRAMES + 100), Some((2, 1)));
-        assert_eq!(seq.record_target(5 * STEP_FRAMES - 1), None);
-        assert_eq!(seq.record_target(5 * STEP_FRAMES), None);
+        assert_eq!(step(0.5), Some((0, 0)));
+        assert_eq!(step(0.51), Some((0, 1)));
+        assert_eq!(step(1.0), Some((0, 1)));
+        assert_eq!(step(2.9), Some((2, 0)));
+        assert_eq!(step(3.0), Some((2, 0)));
+        assert_eq!(step(4.1), Some((2, 1)));
+        // The step after the last block's end is known, later ones are not.
+        assert_eq!(step(4.9), Some((2, 2)));
+        assert_eq!(step(7.0), None);
+        assert_eq!(step(-0.1), None, "before the first");
+        let placed = on(3.75).expect("a step");
+        assert_eq!((placed.count, placed.at, placed.time), (4, 960.0, -0.25));
+        assert_eq!(placed.steps, 240.0);
         seq.reset(&params());
-        assert_eq!(seq.record_target(3 * STEP_FRAMES), None);
+        assert_eq!(seq.record_target(3.0 * PPQ / 4.0), None);
     }
+}
+
+/// Swing moves the steps a note is measured from, up to half a step.
+#[test]
+fn pattern_a3_a_note_belongs_to_the_step_that_plays_nearest() {
+    let mut seq = Seq::new();
+    run(&mut seq, 4 * STEP_FRAMES, 128, |_| {
+        let mut p = params();
+        p[SWING] = 1.0;
+        p
+    });
+    let on = |steps: f64| {
+        let p = seq.record_target(steps * PPQ / 4.0).expect("a step");
+        (p.count, p.time)
+    };
+    // The steps play at 0, 1.5, 2 and 3.5.
+    assert_eq!(on(0.75), (0, 0.75), "halfway is the one before");
+    assert_eq!(on(1.0), (1, -0.5));
+    assert_eq!(on(1.75), (1, 0.25));
+    assert_eq!(on(2.5), (2, 0.5));
+    assert_eq!(on(3.0), (3, -0.5));
+}
+
+/// Hits recorded at a loop's end belong ahead of its first step: they sound
+/// there from the second lap on, not all at once at the start. A step that
+/// has only such hits still plays them.
+#[test]
+fn seq_played_hits_a_loops_end_is_not_heard_at_its_start() {
+    let frames = |hits: &[[f32; HIT_FIELDS]]| {
+        let mut fields = [0.0f32; FIELDS];
+        fields[..5].copy_from_slice(&[0.0, 0.8, 1.0, 0.0, 0.5]);
+        for k in 0..LOCKS {
+            fields[7 + 2 * k] = -1.0;
+        }
+        let mut seq = step(&fields);
+        assert!(seq.write_data(HITS_BASE, hits.as_flattened()));
+        let two = |_| {
+            let mut p = params();
+            p[LENGTH] = 2.0;
+            p
+        };
+        ons(&run(&mut seq, 3 * STEP_FRAMES, 128, two))
+    };
+    let (early, on) = ([-0.5, 0.0, 1.0, 0.1], [0.0, 0.0, 1.0, 0.1]);
+    let lap = 2 * STEP_FRAMES;
+    assert_eq!(frames(&[early, on]), [0, lap - STEP_FRAMES / 2, lap]);
+    assert_eq!(frames(&[early]), [0, lap - STEP_FRAMES / 2]);
 }
 
 fn ons(events: &[(u64, EventKind)]) -> Vec<u64> {

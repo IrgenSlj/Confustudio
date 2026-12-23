@@ -12,12 +12,6 @@
     "reason": "s * 0.0 is a signed zero or NaN, so adding or subtracting it leaves the probe NaN exactly when some sample was NaN or infinite."
   },
   {
-    "file": "crates/confu-engine/src/readout.rs",
-    "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
-    "change": "< → <=",
-    "reason": "A note struck exactly on the downbeat frame records there through either arm."
-  },
-  {
     "file": "crates/confu-engine/src/lib.rs",
     "line": "if capacity > 1 {",
     "change": "> → >=",
@@ -52,12 +46,6 @@
     "line": "if fading && (self.close_input || self.trails || self.trail_pos != 0) {",
     "change": "&& → ||",
     "reason": "This line runs only while the dry signal is held. Not fading there means settled on, where every input gain is exactly 1, or stopped, where the module does not run and the output comes from the held dry copy. More work, the same samples."
-  },
-  {
-    "file": "crates/confu-engine/src/readout.rs",
-    "line": "Some(start) if self.transport.playing && frame < start && start - frame <= eighth => {",
-    "change": "< → <=",
-    "reason": "A press on the start frame records on the start either way."
   },
   {
     "file": "crates/confu-sdk/src/curve.rs",

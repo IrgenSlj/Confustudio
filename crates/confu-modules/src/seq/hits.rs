@@ -76,6 +76,15 @@ impl Hits {
         self.pool.get(usize::from(place)).copied()
     }
 
+    /// When the last hit of the chain from `place` plays, in steps.
+    pub fn last(&self, mut place: u16) -> f32 {
+        let mut time = f32::NEG_INFINITY;
+        while let Some((hit, next)) = self.at(place) {
+            (time, place) = (hit.time, next);
+        }
+        time
+    }
+
     /// Gives the step at `offset` the hits in `data`, [`HIT_FIELDS`] values
     /// each; anything else leaves it none. False when they do not fit.
     pub fn write(&mut self, offset: usize, data: &[f32]) -> bool {

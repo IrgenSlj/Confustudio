@@ -140,30 +140,30 @@ impl Engine {
                 }
             });
 
-        // Note repeat retriggers join the host notes of this block; their
-        // starts are logged, so recording writes what was heard.
+        // Note repeat retriggers join the host notes of this block. The ear
+        // hears both, so recording writes what was heard.
         for (index, slot) in self.slots.iter_mut().enumerate() {
             let Some(slot) = slot else { continue };
+            let hears = self.ear.hears(index);
             let before = slot.host_events.as_slice().len();
+            if hears {
+                let pressed = slot.host_events.as_slice().iter();
+                for event in pressed.filter(|e| e.flags.has(Flags::LIVE)) {
+                    let at = frame + u64::from(event.offset);
+                    self.ear.event(&transport, at, &event.kind, None);
+                }
+            }
             if !slot
                 .repeat
                 .render(&transport, frame, n, &mut slot.host_events)
             {
                 self.dropped_events += 1;
             }
-            for event in &slot.host_events.as_slice()[before..] {
-                if let EventKind::NoteOn {
-                    pitch, velocity, ..
-                } = event.kind
-                {
-                    self.repeat_log[(self.repeat_logged % REPEAT_LOG as u64) as usize] =
-                        RepeatHit {
-                            slot: index as u32,
-                            frame: frame + u64::from(event.offset),
-                            pitch,
-                            velocity,
-                        };
-                    self.repeat_logged += 1;
+            if hears {
+                let grid = Some(slot.repeat.interval());
+                for event in slot.host_events.as_slice().iter().skip(before) {
+                    let at = frame + u64::from(event.offset);
+                    self.ear.event(&transport, at, &event.kind, grid);
                 }
             }
         }
@@ -502,6 +502,7 @@ impl Engine {
         if let Some(listeners) = &mut self.listeners {
             listeners.advance(n);
         }
+        self.place_heard();
         self.frame += n as u64;
     }
 }

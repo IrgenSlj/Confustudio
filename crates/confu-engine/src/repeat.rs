@@ -148,6 +148,11 @@ impl NoteRepeat {
         }
     }
 
+    /// The grid in ticks; 0 is off.
+    pub fn interval(&self) -> f64 {
+        self.interval
+    }
+
     /// Forgets the held notes and the sounding arpeggio note, keeping the
     /// grid and the pattern (a panic: the voices are cleared with them).
     pub fn forget(&mut self) {

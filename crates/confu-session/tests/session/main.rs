@@ -4,3 +4,4 @@ mod blocks;
 mod common;
 mod midi;
 mod properties;
+mod recording;

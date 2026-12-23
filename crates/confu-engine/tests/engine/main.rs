@@ -3,6 +3,7 @@
 mod buses;
 mod counters;
 mod graph;
+mod heard;
 mod lanes;
 mod live;
 mod meter;

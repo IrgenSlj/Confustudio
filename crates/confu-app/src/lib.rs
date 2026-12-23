@@ -41,6 +41,7 @@ pub mod product;
 mod project;
 mod pull;
 mod rack;
+mod recording;
 mod roll;
 mod saver;
 mod screen;

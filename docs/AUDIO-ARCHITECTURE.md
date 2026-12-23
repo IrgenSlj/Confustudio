@@ -39,7 +39,7 @@
   with overflow and late counters at zero.
 
 **A3 Record what was heard.** Recording taps the event stream after repeat
-and arpeggiator; sequencer playback carries `dont_record`, so overdubs never
+and arpeggiator, where sequencer playback never passes, so overdubs never
 double. The session writes notes as they are played, so the next loop
 sounds them, and a take is one undo step. Pads are quantized per the
 owner setting; notes a repeat or arpeggio made keep their own time. Those
