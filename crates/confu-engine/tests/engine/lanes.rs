@@ -164,3 +164,65 @@ fn pattern_a5_a_lane_drawn_live_plays_as_it_renders_offline() {
     assert!(apart(drawn + 4_800) < 1e-4, "a tenth of a second later");
     assert_eq!(apart(2 * BAR), 0.0);
 }
+
+/// Two sequencers behind the effect they place: it stands first and hears
+/// no events. Pattern 2 loops over 16 steps on slot 1 and 8 on slot 2,
+/// pattern 5 the other way round, and each lane names the longer one.
+fn mix() -> Patch {
+    let seq = |slot: u32, two: u32, five: u32| {
+        format!(
+            r#"{{"slot": {slot}, "type": "confu.seq", "params": {{"song": 1, "pattern": 2}},
+                "data": [[{}, {two}], [{}, {five}], [{SONG_BASE}, 2, 1], [{}, 5, 1]]}}"#,
+            LENGTH_BASE + 2,
+            LENGTH_BASE + 5,
+            SONG_BASE + 1,
+        )
+    };
+    Patch::from_json(
+        &format!(
+            r#"{{"tempo": 120, "modules": [
+                {{"slot": 0, "type": "confu.osc"}},
+                {{"slot": 1, "type": "confu.osc", "params": {{"level": 0.8}},
+                  "modulation": [{{"param": "level", "lanes": [
+                      {{"pattern": 2, "seq": 2, "points": [[0, 0, 0], [16, 1, 0]]}},
+                      {{"pattern": 5, "seq": 3, "points": [[0, 1, 0], [16, 0, 0]]}}]}}]}},
+                {}, {}], "cables": [], "output": [1, "out"]}}"#,
+            seq(2, 16, 8),
+            seq(3, 8, 16),
+        ),
+        &confu_modules::MODULES,
+    )
+    .unwrap()
+}
+
+#[test]
+fn perform_record_held_effects_a_lane_follows_the_sequencer_it_names() {
+    let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &mix());
+    e.play();
+    let mut at = 0;
+    for (frame, expected) in [
+        (4 * STEP, 0.25),
+        (12 * STEP, 0.75),
+        (BAR + 4 * STEP, 0.75),
+        (BAR + 12 * STEP, 0.25),
+        (2 * BAR + 12 * STEP, 0.75),
+    ] {
+        let got = level_at(&mut e, &mut at, frame);
+        assert!((got - expected).abs() < 0.01, "{frame}: {got}");
+    }
+}
+
+/// The sequencers run before the effect wherever they stand, or the first
+/// block of a row would still read the row before it.
+#[test]
+fn perform_record_held_effects_a_named_sequencer_runs_first() {
+    let whole = |block: usize| {
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, block, &mix());
+        e.play();
+        render(&mut e, 3 * BAR, block)
+    };
+    let reference = whole(32);
+    for block in [37, 128, 1024] {
+        assert!(whole(block) == reference, "blocks of {block}");
+    }
+}

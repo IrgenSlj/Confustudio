@@ -121,6 +121,17 @@ pub fn bypass_code(module: &str, bypass: bool, trails: bool) -> u16 {
     }
 }
 
+/// A pattern's lane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lane {
+    /// The pattern.
+    pub pattern: u8,
+    /// Slot of the sequencer that places it, if not the modulation's.
+    pub seq: Option<u32>,
+    /// `at` in steps from the pattern's loop start.
+    pub points: Vec<[f64; 3]>,
+}
+
 /// The modulation of one param: points are `[at, value, tension]`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Modulation {
@@ -128,9 +139,8 @@ pub struct Modulation {
     pub param: String,
     /// Slot of the sequencer whose pattern picks and places the lanes.
     pub seq: Option<u32>,
-    /// `(pattern, points)` in pattern order, `at` in steps from the
-    /// pattern's loop start.
-    pub lanes: Vec<(u8, Vec<[f64; 3]>)>,
+    /// In pattern order.
+    pub lanes: Vec<Lane>,
     /// Control outputs added to the value, each by an amount, `-1..=1`.
     pub sources: Vec<(Endpoint, f64)>,
 }
@@ -347,11 +357,11 @@ fn modulation_value(list: &[Modulation]) -> Value {
                     fields.push(("seq", Value::Number(f64::from(seq))));
                 }
                 if !m.lanes.is_empty() {
-                    let lanes = m.lanes.iter().map(|(pattern, lane)| {
-                        object(vec![
-                            ("pattern", Value::Number(f64::from(*pattern))),
-                            ("points", points(lane)),
-                        ])
+                    let lanes = m.lanes.iter().map(|lane| {
+                        let mut fields = vec![("pattern", n(lane.pattern.into()))];
+                        fields.extend(lane.seq.map(|seq| ("seq", n(seq))));
+                        fields.push(("points", points(&lane.points)));
+                        object(fields)
                     });
                     fields.push(("lanes", Value::Array(lanes.collect())));
                 }

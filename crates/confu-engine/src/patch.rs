@@ -30,7 +30,8 @@
 //!   "lanes": [{ "pattern": 0..255, "points": [[step, normalized, tension],
 //!   ...] }, ...], "sources": [{ "from": [slot, port], "amount": -1..1 }] }]`
 //!   (see [`crate::modulation`]). Lanes need `seq`, a slot that sends this
-//!   one events. It always comes from the new patch, carried or not.
+//!   one events, or a `seq` each, any sequencer. It always comes from the new
+//!   patch, carried or not.
 //! - `output` names a slot and one or two output ports (one is copied to both
 //!   channels). Optional `cue` and `record` use the same syntax. A missing
 //!   cue is silent and a missing record route follows program.
@@ -46,7 +47,9 @@
 //!   [`crate::receive`]). `track` is the host's name for the track, unique;
 //!   `channel` and `pitch` are optional.
 
-use confu_sdk::{MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, PortKind, Signature};
+use confu_sdk::{
+    MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, ModuleKind, PortKind, Signature,
+};
 
 use crate::BypassMode;
 use crate::bypass::Bypass;
@@ -109,10 +112,11 @@ pub enum Cable {
         /// The slot that listens.
         to: usize,
     },
-    /// A param of `to` takes `from` as a source of its modulation. Drawn from
-    /// the modules' modulation, so every source runs before what it moves.
+    /// A param of `to` takes `from` as a source of its modulation, or as the
+    /// sequencer that places a lane. Drawn from the modules' modulation, so
+    /// each runs before what it moves.
     Control {
-        /// The modulator.
+        /// The modulator or sequencer.
         from: usize,
         /// What it moves.
         to: usize,
@@ -540,10 +544,22 @@ fn parse_module(
 }
 
 /// Each modulation names as its sequencer a slot that sends it events, so
-/// the sequencer renders first and knows the block's steps.
+/// the sequencer renders first and knows the block's steps; a lane's own is
+/// any sequencer, and [`control_cables`] has it render first.
 fn check_sequencers(modules: &[PatchModule], cables: &[Cable]) -> Result<(), String> {
+    let sequencer = |slot: usize| {
+        let m = modules.iter().find(|m| m.slot == slot);
+        m.is_some_and(|m| m.descriptor.kind == ModuleKind::Sequencer)
+    };
     for m in modules {
         for spec in &m.modulation {
+            let mut named = spec.lanes.iter().filter_map(|lane| lane.seq);
+            if let Some(seq) = named.find(|&seq| seq == m.slot || !sequencer(seq)) {
+                return Err(format!(
+                    "slot {}: a lane follows slot {seq}, which is no other sequencer",
+                    m.slot
+                ));
+            }
             let Some(seq) = spec.seq else { continue };
             let events = Cable::Events {
                 from: seq,
@@ -560,15 +576,15 @@ fn check_sequencers(modules: &[PatchModule], cables: &[Cable]) -> Result<(), Str
     Ok(())
 }
 
-/// One cable for each pair of slots a source joins.
+/// One cable for each pair of slots a source or a lane's sequencer joins.
 pub(super) fn control_cables(modules: &[PatchModule]) -> Vec<Cable> {
     let mut cables = Vec::new();
     for m in modules {
-        for source in m.modulation.iter().flat_map(|spec| &spec.sources) {
-            let cable = Cable::Control {
-                from: source.slot,
-                to: m.slot,
-            };
+        let sources = m.modulation.iter().flat_map(|spec| &spec.sources);
+        let lanes = m.modulation.iter().flat_map(|spec| &spec.lanes);
+        let sources = sources.map(|source| source.slot);
+        for from in sources.chain(lanes.filter_map(|lane| lane.seq)) {
+            let cable = Cable::Control { from, to: m.slot };
             if !cables.contains(&cable) {
                 cables.push(cable);
             }
@@ -699,7 +715,7 @@ fn parse_modulation(
             return Err("at most one lane per pattern".to_owned());
         }
         for lane in list {
-            known(lane, "a lane", &["pattern", "points"])?;
+            known(lane, "a lane", &["pattern", "seq", "points"])?;
             let pattern = lane
                 .get("pattern")
                 .and_then(Value::as_f64)
@@ -707,6 +723,7 @@ fn parse_modulation(
                 .ok_or("a lane's `pattern` must be an integer in 0..=255")?;
             lanes.push(Lane {
                 pattern: pattern as u8,
+                seq: lane.get("seq").map(|s| slot_number(Some(s))).transpose()?,
                 points: points(lane.get("points"))?,
             });
         }

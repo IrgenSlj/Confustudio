@@ -202,10 +202,11 @@ pub enum Command {
         /// Steps.
         length: u32,
     },
-    /// A sequence's automation lanes, whole (they are small; drawing a
-    /// curve replaces them, and a drag is one gesture).
+    /// A sequence's automation lanes, or a mix's in a pattern, whole (they
+    /// are small; drawing a curve replaces them, and a drag is one gesture).
     SetLanes {
-        /// Stable track ID.
+        /// Stable track ID, or that of a mix's Punch FX, or the mixer for
+        /// [`FILL`](crate::FILL).
         track: BlockId,
         /// The pattern.
         pattern: PatternId,

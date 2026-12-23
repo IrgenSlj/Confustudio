@@ -18,6 +18,7 @@ fn pattern_c4_a_song_refuses_keys_no_reader_reads() {
         "patterns.0.colour",
         "patterns.1.tracks.5.mute",
         "patterns.1.tracks.5.lanes.0.shape",
+        "patterns.1.mixes.0.param",
         "patterns.1.tracks.0.steps.3.probability",
         "tracks.0.mute",
         "routing.modulators.0.sync",

@@ -72,8 +72,16 @@ pub fn check_lanes(lanes: &[Lane], instrument: &ModuleDescriptor) -> Result<(), 
     if lanes.len() > LANES {
         return Err(format!("a sequence has at most {LANES} automation lanes"));
     }
+    check(lanes, |id| param(instrument, id))
+}
+
+/// Checks lanes on what has the params `param` lets pass.
+pub(crate) fn check(
+    lanes: &[Lane],
+    param: impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
     for (i, lane) in lanes.iter().enumerate() {
-        param(instrument, &lane.param)?;
+        param(&lane.param)?;
         if lanes[..i].iter().any(|other| other.param == lane.param) {
             return Err(format!("`{}` has two lanes", lane.param));
         }
@@ -239,6 +247,60 @@ pub fn overdub(old: &[Breakpoint], path: &[Breakpoint], length: f64, rest: f64) 
         tolerance *= 1.25;
     };
     join(&head, &tail)
+}
+
+/// As [`overdub`], for a switch or a choice, which holds each value until
+/// the next: `path` says when it took which, and its last point when the
+/// hand let go. A lane that changes too often for its points loses what it
+/// held for the shortest time.
+#[must_use]
+pub fn overdub_held(
+    old: &[Breakpoint],
+    path: &[Breakpoint],
+    length: f64,
+    rest: f64,
+) -> Vec<Breakpoint> {
+    let (Some(first), Some(last)) = (path.first(), path.last()) else {
+        return old.to_vec();
+    };
+    let held = |points: &[Breakpoint], at: f64| {
+        let before = points.iter().rev().find(|p| p.at <= at);
+        before.or(points.first()).map(|p| p.value)
+    };
+    let (from, to) = (first.at.max(last.at - length), last.at);
+    // When the hand was at `at`, if it was: once at most in a loop.
+    let hand = |at: f64| {
+        let at = from + (at - from).rem_euclid(length);
+        (at < to).then_some(at)
+    };
+    let value = |at: f64| match hand(at) {
+        Some(at) => held(path, at),
+        None => held(old, at),
+    };
+    let path_at = path
+        .iter()
+        .map(|p| p.at.max(from).min(to).rem_euclid(length));
+    let old_at = old.iter().map(|p| p.at).filter(|&at| at < length);
+    let mut at: Vec<f64> = core::iter::once(0.0).chain(path_at).chain(old_at).collect();
+    at.sort_by(f64::total_cmp);
+    let mut points: Vec<Breakpoint> = Vec::new();
+    for at in at {
+        let value = value(at).unwrap_or(rest);
+        if points.last().is_none_or(|p| p.value != value) {
+            points.push(Breakpoint {
+                at,
+                value,
+                tension: 0.0,
+            });
+        }
+    }
+    while points.len() > MAX_POINTS {
+        let lasts = |i: usize| points.get(i + 1).map_or(length, |p| p.at) - points[i].at;
+        let shortest = (1..points.len()).min_by(|&a, &b| lasts(a).total_cmp(&lasts(b)));
+        points.remove(shortest.unwrap_or(1));
+        points.dedup_by(|b, a| b.value == a.value);
+    }
+    points
 }
 
 /// The value at `at` on the straight line from `a` to `b`.

@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use confu_sdk::PPQ;
 use confu_session::Session;
 use confu_song::stick::Way;
-use confu_song::{BlockId, Chain, End, Project, Track};
+use confu_song::{BlockId, Chain, End, FILL, Project, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use egui::accesskit;
@@ -124,6 +124,9 @@ pub struct Performance {
     /// Params pushed on top of all that moves them, by how much of their
     /// range.
     pub pushes: BTreeMap<(BlockId, &'static str), f32>,
+    /// Those of `params` a hand holds on a mix, which a take keeps; FILL is
+    /// one on the mixer.
+    pub held: BTreeMap<(BlockId, &'static str), f32>,
     /// What repeats the notes played on one instrument.
     pub repeat: Option<Repeat>,
 }
@@ -287,6 +290,7 @@ impl State {
         if self.holds(Key::Fill) {
             let fill = |track: &Track| ((track.seq, "fill"), 1.0);
             live.params.extend(project.tracks().iter().map(fill));
+            live.held.insert((project.topology().mixer, FILL), 1.0);
         }
         let push = self.pushed();
         if push != Vec2::ZERO {
@@ -302,7 +306,7 @@ impl State {
                 }
                 Some(Stick::Mix(block)) => {
                     let params = self.throw(session).params(push);
-                    (live.params).extend(params.map(|(param, v)| ((block, param), v)));
+                    (live.held).extend(params.map(|(param, v)| ((block, param), v)));
                 }
                 None => {}
             }
@@ -313,13 +317,15 @@ impl State {
         {
             // ARP's rate while both are held.
             let rate = RATES[self.rates[usize::from(arp)]].2;
-            live.params.insert((block, "repeat"), 1.0);
-            live.params.insert((block, "repeat_div"), rate);
+            live.held.insert((block, "repeat"), 1.0);
+            live.held.insert((block, "repeat_div"), rate);
             if arp {
                 let style = (self.style + 1).min(MASTER_STYLES) as f32;
-                live.params.insert((block, "arp"), style);
+                live.held.insert((block, "arp"), style);
             }
         }
+        let on_mix = live.held.iter().filter(|((_, id), _)| *id != FILL);
+        live.params.extend(on_mix.map(|(&at, &v)| (at, v)));
         live.repeat = (self.on.filter(|_| self.mix.is_none()))
             .zip(selected(session))
             .map(|(key, t)| {

@@ -136,6 +136,7 @@ impl Project {
         let pattern = Pattern {
             id: PatternId(0),
             name: "P1".to_owned(),
+            mixes: BTreeMap::new(),
             tracks: tracks
                 .iter()
                 .zip(steps)

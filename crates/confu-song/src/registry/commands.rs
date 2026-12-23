@@ -364,10 +364,15 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setLanes",
-        "Replace a track's automation lanes in a pattern.",
+        "Replace a track's automation lanes in a pattern, or a mix's.",
         Undo::Merge,
         &[
-            TRACK,
+            field(
+                "track",
+                ID,
+                "Stable track ID; for a mix that of its Punch FX, or the mixer, \
+                 whose one lane is `fill`.",
+            ),
             AT_PATTERN,
             field("lanes", Type::Def(&LANES_DEF), "The lanes."),
         ],

@@ -35,11 +35,14 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
+    if version == f64::from(V22) {
+        return Ok(renumbered(value, VERSION));
+    }
     if version == f64::from(V21) {
-        return v21_to_v22(value);
+        return Ok(renumbered(&v21_to_v22(value)?, VERSION));
     }
     if version == f64::from(V20) {
-        return v21_to_v22(&v20_to_v21(value));
+        return Ok(renumbered(&v21_to_v22(&renumbered(value, V21))?, VERSION));
     }
     let v19 = if version == f64::from(V19) {
         value.clone()
@@ -48,24 +51,29 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     } else {
         v18_to_v19(&v17_to_v18(&to_v17(value, version)?)?)
     };
-    v21_to_v22(&v20_to_v21(&v19_to_v20(&v19)))
+    let v22 = v21_to_v22(&renumbered(&v19_to_v20(&v19), V21))?;
+    Ok(renumbered(&v22, VERSION))
 }
+
+/// The format before a pattern had lanes on the mixes (absent: none).
+const V22: u32 = 22;
 
 /// The last format with LFOs in its tracks.
 const V21: u32 = 21;
 
-/// The format that said what a pedal's key is.
+/// The format that said what a pedal's key is. v21 added a track's and a
+/// group's own swing (absent: none) and the note a song's swing leans on
+/// (absent: a sixteenth), and a song's and a row's time signature (absent:
+/// 4/4, and the song's).
 const V20: u32 = 20;
 
-/// v21 added a track's and a group's own swing (absent: none) and the note
-/// a song's swing leans on (absent: a sixteenth), and a song's and a row's
-/// time signature (absent: 4/4, and the song's).
-fn v20_to_v21(value: &Value) -> Value {
+/// `value` as the format `version`, which only added what may be absent.
+fn renumbered(value: &Value, version: u32) -> Value {
     let Value::Object(fields) = value else {
         return value.clone();
     };
     let fields = fields.iter().map(|(name, field)| match name.as_str() {
-        "version" => (name.clone(), Value::Number(21.0)),
+        "version" => (name.clone(), Value::Number(version.into())),
         _ => (name.clone(), field.clone()),
     });
     Value::Object(fields.collect())

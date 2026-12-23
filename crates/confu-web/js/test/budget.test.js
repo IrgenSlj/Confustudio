@@ -27,7 +27,8 @@ const stress = read('stress.json').toString('utf8');
  * 11,400, a tape and a plus on every console, which drag it along the row,
  * and the strip's own looks 8,500, each console's own colours and skin 4,700,
  * three more sets of keys, the settings' file, 15 scales and ten chords 3,300,
- * what recording hears, keeps and writes 26,000,
+ * what recording hears, keeps and writes 28,000, what a pattern automates
+ * on the mixes, saved and played, 4,500,
  * the MIDI devices' page and their setups 8,500,
  * the settings' five pages, with the consoles in small to order, add and
  * delete, 8,500, the paper tapes, the scale's light and the screen's three columns with
@@ -41,7 +42,7 @@ const stress = read('stress.json').toString('utf8');
  * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_284_600;
+const FIRST_LOAD_BYTES = 2_291_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

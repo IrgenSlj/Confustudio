@@ -34,6 +34,9 @@ pub const MAX_PUSHES: usize = 4;
 pub struct Lane {
     /// The pattern it automates.
     pub pattern: u8,
+    /// The slot of the sequencer that picks and places it, if not the
+    /// modulation's own: a mix has none, and follows a track of each pattern.
+    pub seq: Option<usize>,
     /// Sorted by `at`, at or after the loop's start.
     pub points: Vec<Point>,
 }
@@ -55,7 +58,7 @@ pub struct Modulation {
     /// Param index in the module's descriptor.
     pub param: usize,
     /// The slot of the sequencer that plays this one, which picks and places
-    /// the lanes; needed when there are lanes.
+    /// the lanes; needed by lanes that name none themselves.
     pub seq: Option<usize>,
     /// Set the value while their pattern plays: sorted by pattern, at most
     /// one each.
@@ -72,7 +75,7 @@ impl Modulation {
             .get(self.param)
             .map(|p| p.id)
             .ok_or_else(|| format!("{} has no param {}", descriptor.id, self.param))?;
-        if !self.lanes.is_empty() && self.seq.is_none() {
+        if self.seq.is_none() && self.lanes.iter().any(|l| l.seq.is_none()) {
             return Err(format!("lanes on `{name}` have no sequencer"));
         }
         if !self.lanes.windows(2).all(|w| w[0].pattern < w[1].pattern) {
@@ -130,13 +133,22 @@ impl Live {
         }
     }
 
-    /// Evaluates: `place` is the pattern the sequencer plays and the steps
-    /// since its loop began, `output` what a source puts out now.
-    pub fn evaluate(&mut self, place: Option<(u8, f64)>, output: impl Fn(&Source) -> f32) {
-        let lanes = &self.spec.lanes;
-        self.lane = place.and_then(|(pattern, x)| {
-            let i = lanes.binary_search_by_key(&pattern, |l| l.pattern).ok()?;
-            Some(lanes[i].at(x))
+    /// Evaluates: `place` is the pattern the sequencer in a slot plays and the
+    /// steps since its loop began, `output` what a source puts out now.
+    pub fn evaluate(
+        &mut self,
+        place: impl Fn(usize) -> Option<(u8, f64)>,
+        output: impl Fn(&Source) -> f32,
+    ) {
+        // Neighbouring lanes mostly share a sequencer: it is asked once.
+        let mut asked = (None, None);
+        self.lane = self.spec.lanes.iter().find_map(|lane| {
+            let seq = lane.seq.or(self.spec.seq);
+            if asked.0 != seq {
+                asked = (seq, seq.and_then(&place));
+            }
+            let (pattern, x) = asked.1?;
+            (pattern == lane.pattern).then(|| lane.at(x))
         });
         let sources = self.spec.sources.iter();
         self.added = sources.map(|s| s.amount * output(s)).sum();
@@ -244,6 +256,7 @@ mod tests {
         };
         let lane = |pattern| Lane {
             pattern,
+            seq: None,
             points: points(64.0, 0.0),
         };
         let edge = Modulation {
@@ -297,6 +310,7 @@ mod tests {
     fn a_lane_interpolates_and_holds() {
         let lane = Lane {
             pattern: 0,
+            seq: None,
             points: vec![point(4.0, 0.2, 0.0), point(8.0, 0.8, 0.0)],
         };
         assert_eq!(lane.at(0.0), 0.2, "holds the first value before it");
@@ -306,6 +320,7 @@ mod tests {
         // the segment before it, which can round a step away.
         let lane = Lane {
             pattern: 0,
+            seq: None,
             points: vec![
                 point(0.0, 0.15, 0.0),
                 point(4.0, 0.7, 0.0),
@@ -327,6 +342,7 @@ mod tests {
         let p = &osc.params[level];
         let flat = |pattern, value| Lane {
             pattern,
+            seq: None,
             points: vec![point(0.0, value, 0.0)],
         };
         let mut live = Live::new(Modulation {
@@ -345,12 +361,12 @@ mod tests {
             (Some((255, 1.0)), None),
             (None, None),
         ] {
-            live.evaluate(place, |_| 0.0);
+            live.evaluate(|_| place, |_| 0.0);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
             assert_eq!(live.apply(osc, base, false, 0.0), want, "{place:?}");
         }
         // A lock wins over the lane.
-        live.evaluate(Some((2, 0.0)), |_| 0.0);
+        live.evaluate(|_| Some((2, 0.0)), |_| 0.0);
         assert_eq!(live.apply(osc, base, true, 0.0), base);
     }
 
@@ -382,7 +398,7 @@ mod tests {
         assert_eq!(live.apply(osc, base, false, 0.0), base);
         // Half of one full output less a quarter of the other: a quarter of
         // the range up from the middle.
-        live.evaluate(None, |_| 1.0);
+        live.evaluate(|_| None, |_| 1.0);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false, 0.0) - want).abs() < 1e-3 * want);

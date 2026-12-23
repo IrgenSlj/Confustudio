@@ -668,8 +668,8 @@ impl App {
             panned = self.view(stage);
         }
         self.map(&mut asks, scale);
-        let traced = self.trace(now_ms);
-        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned || traced;
+        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
+        let acted = self.trace(now_ms) || acted;
         if acted {
             self.ctx.request_repaint();
         }

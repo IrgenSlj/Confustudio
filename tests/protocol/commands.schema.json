@@ -1187,14 +1187,14 @@
       "additionalProperties": false
     },
     "setLanes": {
-      "description": "Replace a track's automation lanes in a pattern.",
+      "description": "Replace a track's automation lanes in a pattern, or a mix's.",
       "type": "object",
       "properties": {
         "type": {
           "const": "setLanes"
         },
         "track": {
-          "description": "The track, by ID.",
+          "description": "Stable track ID; for a mix that of its Punch FX, or the mixer, whose one lane is `fill`.",
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295
@@ -2954,7 +2954,7 @@
       "additionalProperties": false
     },
     "lanes": {
-      "description": "Lanes drawn on the track's instrument params, for one pattern.",
+      "description": "Lanes on a track's instrument, at most four, or on a mix, for one pattern.",
       "type": "array",
       "items": {
         "type": "object",
@@ -2999,8 +2999,7 @@
           "points"
         ],
         "additionalProperties": false
-      },
-      "maxItems": 4
+      }
     },
     "shape": {
       "description": "One cycle as breakpoints `[at, value, tension]`, ascending in `at`; tension bends the segment after it.",

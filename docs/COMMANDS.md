@@ -39,7 +39,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setSteps`](#setsteps) | merge | Replace all the steps of one track in a pattern (paste, clear). |
 | [`setBar`](#setbar) | step | Replace a bar of a track in a pattern, or a part of one; the rest is kept. |
 | [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
-| [`setLanes`](#setlanes) | merge | Replace a track's automation lanes in a pattern. |
+| [`setLanes`](#setlanes) | merge | Replace a track's automation lanes in a pattern, or a mix's. |
 | [`setShape`](#setshape) | merge | Draw a modulator's wave. |
 | [`setRoute`](#setroute) | merge | Let a modulator move a param. |
 | [`setRows`](#setrows) | merge | Replace a song's rows. |
@@ -289,11 +289,11 @@ Set how many steps a track plays in a pattern; steps past it are kept. Undo: mer
 
 ## `setLanes`
 
-Replace a track's automation lanes in a pattern. Undo: merge.
+Replace a track's automation lanes in a pattern, or a mix's. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `track` | ID | The track, by ID. |
+| `track` | ID | Stable track ID; for a mix that of its Punch FX, or the mixer, whose one lane is `fill`. |
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
 | `lanes` | [lanes](#lanes) | The lanes. |
 
@@ -783,9 +783,9 @@ A sample file in the song's media, by content hash.
 
 ### lanes
 
-Lanes drawn on the track's instrument params, for one pattern.
+Lanes on a track's instrument, at most four, or on a mix, for one pattern.
 
-Type: list: at most 4 × object.
+Type: list: any number × object.
 
 ### shape
 

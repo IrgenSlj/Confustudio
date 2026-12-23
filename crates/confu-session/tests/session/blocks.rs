@@ -746,8 +746,10 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         .unwrap();
     assert_eq!(synth.modulation.len(), 2);
     assert_eq!(
-        synth.modulation[0].lanes,
-        [(0, vec![[0.0, 0.1, 0.0], [8.0, 0.8, 0.5]])],
+        (synth.modulation[0].lanes.iter())
+            .map(|l| (l.pattern, l.seq, l.points.clone()))
+            .collect::<Vec<_>>(),
+        [(0, None, vec![[0.0, 0.1, 0.0], [8.0, 0.8, 0.5]])],
         "the pattern's lane, in steps"
     );
     assert_eq!(

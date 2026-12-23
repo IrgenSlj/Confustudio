@@ -345,14 +345,13 @@ impl Engine {
                     let frame = transport.frame + start as u64;
                     if frame.is_multiple_of(CONTROL_GRID) || *stale_modulation {
                         let tick = transport.position(frame);
-                        // The sequencer feeding the slot ran first (it is
-                        // an event source), so it knows this block's steps.
+                        // The sequencer that places a lane ran first, so it
+                        // knows this block's steps.
                         for live in modulation.iter_mut() {
-                            let place = live
-                                .spec
-                                .seq
-                                .and_then(|s| self.slots.get(s)?.as_ref())
-                                .and_then(|s| s.module.loop_at(tick));
+                            let place = |seq: usize| {
+                                let seq = self.slots.get(seq)?.as_ref()?;
+                                seq.module.loop_at(tick)
+                            };
                             // A modulator ran before what it moves.
                             live.evaluate(place, |s| {
                                 let slot = self.slots.get(s.slot).and_then(Option::as_ref);

@@ -8,7 +8,8 @@
 use confu_song::automation::{Breakpoint, Lane};
 use confu_song::modulators::Modulator;
 use confu_song::{
-    Block, Command, Input, PatternId, Project, Row, Scene, Slot, SongId, Step, TopologyEdit,
+    Block, Chain, Command, FILL, Input, PatternId, Project, Row, Scene, Slot, SongId, Step,
+    TopologyEdit,
 };
 
 const P1: PatternId = PatternId(0);
@@ -33,6 +34,21 @@ fn rich() -> Project {
         id: id.into(),
         value: Some(value),
     };
+    let master = project.topology().chain(Chain::Master).unwrap();
+    let punch = master
+        .iter()
+        .find(|b| b.module == "confu.punch")
+        .unwrap()
+        .id;
+    let mix = |track, param: &str, points| Command::SetLanes {
+        track,
+        pattern: P2,
+        lanes: vec![Lane {
+            param: param.into(),
+            points,
+        }],
+    };
+    let mixer = project.topology().mixer;
     let mut scene = Scene::default();
     for (slot, id, value) in [(Slot::BASS, "cutoff", 2_400.0), (Slot::REVERB, "size", 1.0)] {
         scene
@@ -94,6 +110,12 @@ fn rich() -> Project {
                 points: vec![point(0.0, 0.2, 0.0), point(8.0, 0.8, -0.5)],
             }],
         },
+        mix(punch, "gate", vec![point(4.0, 0.7, 0.2)]),
+        mix(
+            mixer,
+            FILL,
+            vec![point(0.0, 0.0, 0.0), point(12.0, 1.0, 0.0)],
+        ),
         Command::Topology(TopologyEdit::AddModulator(Modulator {
             block: Block::new(wave, "confu.lfo"),
             track: lead,

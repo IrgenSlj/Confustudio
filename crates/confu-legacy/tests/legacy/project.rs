@@ -47,19 +47,40 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
+/// v23 lets a pattern automate the mixes: a v22 save automates none, and
+/// nothing else changes.
+#[test]
+fn perform_record_held_effects_a_v22_save_automates_no_mix() {
+    let mut expected = current();
+    let bank: Vec<_> = (expected.patterns().iter())
+        .flat_map(|p| p.mixes.keys().map(|&track| (track, p.id)))
+        .collect();
+    assert_eq!(bank.len(), 2, "rich.json automates two mixes");
+    for (track, pattern) in bank {
+        let lanes = Vec::new();
+        let clear = Command::SetLanes {
+            track,
+            pattern,
+            lanes,
+        };
+        clear.apply(&mut expected).unwrap();
+    }
+    assert_eq!(confu_legacy::open(&read("v22.json")), Ok(expected));
+}
+
 /// v20 says what a key is: a v19 ducker's key track is one whose notes it
 /// follows, and nothing else changes.
 #[test]
 fn mixer_sidechain_key_a_v19_key_track_is_its_notes() {
     let v19 = confu_legacy::open(&read("v19.json")).unwrap();
-    // The ducker has the ID the wave takes in the current save, so the wave
+    // The ducker has the ID the wave takes in the later save, so the wave
     // took the next.
-    let mut text = read("rich.json");
+    let mut text = read("v22.json");
     for key in [r#""id":20,"#, r#""20":{"#, r#""from":20,"#] {
         assert_eq!(text.matches(key).count(), 1, "{key}");
         text = text.replace(key, &key.replace("20", "21"));
     }
-    let mut expected = Project::from_json(&text).unwrap();
+    let mut expected = confu_legacy::open(&text).unwrap();
     let kick = expected.tracks()[0].seq;
     let insert = TopologyEdit::InsertBlock {
         chain: Chain::Master,
@@ -79,14 +100,14 @@ fn mixer_sidechain_key_a_v19_key_track_is_its_notes() {
 #[test]
 fn song_track_routing_a_v18_track_follows_the_selection() {
     let v18 = confu_legacy::open(&read("v18.json")).unwrap();
-    let mut expected = current();
+    let mut expected = confu_legacy::open(&read("v22.json")).unwrap();
     let routed: Vec<_> = expected
         .tracks()
         .iter()
         .filter(|t| t.midi_channel.is_some() || t.input.is_some())
         .map(|t| t.seq)
         .collect();
-    assert!(!routed.is_empty(), "rich.json routes a track");
+    assert!(!routed.is_empty(), "v22.json routes a track");
     for track in routed {
         let clear = [
             Command::SetTrackMidiChannel {

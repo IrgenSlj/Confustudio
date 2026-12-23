@@ -58,7 +58,7 @@ impl Driver {
     }
 
     /// `key` going down or up, and nothing else.
-    fn keyed(&mut self, key: Key, pressed: bool) {
+    pub(super) fn keyed(&mut self, key: Key, pressed: bool) {
         self.frame(vec![Event::Key {
             key,
             physical_key: Some(key),

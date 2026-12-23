@@ -308,7 +308,7 @@ fn lanes_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Com
     Some(Command::SetLanes {
         track,
         pattern,
-        lanes: project.sequence(track, pattern)?.lanes.clone(),
+        lanes: project.lanes(track, pattern)?.to_vec(),
     })
 }
 

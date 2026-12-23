@@ -23,6 +23,9 @@ impl App {
         self.moves.pushes.clear();
         let pushes = live.pushes.iter().map(|(&at, &by)| (at, by));
         self.moves.pushes.extend(pushes);
+        self.moves.holds.clear();
+        let holds = live.held.iter().map(|(&at, &v)| (at, v));
+        self.moves.holds.extend(holds);
         self.link.perform(live, &mut self.out);
     }
 

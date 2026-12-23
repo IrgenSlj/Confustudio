@@ -44,6 +44,10 @@
 //! `length` param. A requested pattern starts when the current one
 //! completes a loop, so a change always lands on its downbeat.
 //!
+//! **Fills** a pattern plays by itself: `write_data(FILL_BASE + pattern,
+//! [steps in the loop, step, step...])` names the steps that play as if
+//! `fill` were on, of a loop that may be longer than the pattern is here.
+//!
 //! **Song mode** (`song` = 1): the pattern comes from an arrangement of up
 //! to [`SONG_ROWS`] rows, each `[pattern, bars, eighths in a bar]` written
 //! at `SONG_BASE + row`, the last left out in 4/4; a row with 0 bars ends
@@ -57,9 +61,11 @@ use confu_sdk::{
     PPQ, Page, ParamDescriptor, Placed, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
+mod fills;
 mod hits;
 mod step;
 
+use fills::Fills;
 pub use hits::Hit;
 use hits::Hits;
 use step::OFF;
@@ -86,6 +92,8 @@ pub const SONG_BASE: usize = PATTERNS * STEPS;
 pub const LENGTH_BASE: usize = SONG_BASE + SONG_ROWS;
 /// Data offset of the hits of pattern 0's first step.
 pub const HITS_BASE: usize = LENGTH_BASE + PATTERNS;
+/// Data offset of pattern 0's fills.
+pub const FILL_BASE: usize = HITS_BASE + PATTERNS * STEPS;
 /// Values a hit is written as.
 pub const HIT_FIELDS: usize = 4;
 /// Most hits a step keeps: six notes, repeated in 1/32 triplets over a step
@@ -263,6 +271,8 @@ struct Decision {
     index: u8,
     /// Loops of this pattern completed since it started.
     lap: u64,
+    /// The pattern plays it as a fill.
+    fill: bool,
 }
 
 /// The sequencer.
@@ -273,6 +283,7 @@ pub struct Seq {
     played: Hits,
     /// Each pattern's loop in steps; 0 plays the `length` param.
     lengths: [u8; PATTERNS],
+    fills: [Fills; PATTERNS],
     held: [Held; MAX_HELD],
     held_len: usize,
     /// Next note id to mint.
@@ -283,6 +294,9 @@ pub struct Seq {
     /// row's first step in song mode), which laps count from.
     current: u8,
     started_at: u64,
+    /// The step its fills count from: the same, but for a start within a
+    /// loop longer than its own.
+    filled_from: u64,
     /// First step playback decides after it starts or seeks.
     origin: u64,
     /// In song mode, playing the arrangement's place rather than joining it
@@ -327,12 +341,14 @@ impl Seq {
             steps: vec![OFF; PATTERNS * STEPS].into_boxed_slice(),
             played: Hits::new(),
             lengths: [0; PATTERNS],
+            fills: [Fills::default(); PATTERNS],
             held: [Held::default(); MAX_HELD],
             held_len: 0,
             next_id: 0,
             locked: [None; LOCKS],
             current: 0,
             started_at: 0,
+            filled_from: 0,
             origin: 0,
             following: false,
             st: step_ticks(PARAMS[RATE].default),
@@ -396,11 +412,14 @@ impl Seq {
         if let Some((pattern, row)) = self.song_at(now, per_eighth, song_mode) {
             self.current = pattern;
             self.started_at = row;
+            self.filled_from = row;
             self.origin = now.saturating_sub(LOOKBACK);
             self.following = true;
         } else {
             self.current = param;
             self.started_at = now - now % self.len_of(param);
+            let fills = u64::from(self.fills[usize::from(param)].steps);
+            self.filled_from = now - now % fills.max(self.len_of(param));
             self.origin = self.started_at;
             self.following = false;
         }
@@ -546,12 +565,14 @@ impl Seq {
                     self.following = true;
                     self.current = pattern;
                     self.started_at = row;
+                    self.filled_from = row;
                 }
             } else {
                 self.following = false;
                 if looped && param != self.current {
                     self.current = param;
                     self.started_at = j;
+                    self.filled_from = j;
                 }
             }
             let since = j.saturating_sub(self.started_at);
@@ -561,6 +582,7 @@ impl Seq {
                 pattern: self.current,
                 index: (since % len) as u8,
                 lap: since / len,
+                fill: self.fills[usize::from(self.current)].at(j.saturating_sub(self.filled_from)),
             };
             self.decided_until += 1;
         }
@@ -583,6 +605,7 @@ impl Module for Seq {
         self.locked = [None; LOCKS];
         self.current = (params[PATTERN] as usize).min(PATTERNS - 1) as u8;
         self.started_at = 0;
+        self.filled_from = 0;
         self.origin = 0;
         self.following = false;
         self.decided_until = 0;
@@ -662,6 +685,10 @@ impl Module for Seq {
                 };
             }
             return true;
+        }
+        if offset >= FILL_BASE {
+            let fills = self.fills.get_mut(offset - FILL_BASE);
+            return fills.map(|f| *f = Fills::decode(data)).is_some();
         }
         if offset >= HITS_BASE {
             return self.played.write(offset - HITS_BASE, data);
@@ -756,7 +783,7 @@ impl Module for Seq {
             let mut plays = || {
                 *decided.get_or_insert_with(|| {
                     !muted
-                        && step.condition.passes(d.lap, fill)
+                        && step.condition.passes(d.lap, fill || d.fill)
                         && roll(seed, d.lap, index) < step.probability
                 })
             };

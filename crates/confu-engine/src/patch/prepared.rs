@@ -146,7 +146,9 @@ impl Patch {
                 w.word(modulation.seq.unwrap_or(NONE))?;
                 w.word(modulation.lanes.len())?;
                 for lane in &modulation.lanes {
-                    w.word(lane.pattern.into())?;
+                    // The pattern, and above it the slot it names, from 1.
+                    let seq = lane.seq.map_or(0, |seq| seq + 1);
+                    w.word(usize::from(lane.pattern) | seq << 8)?;
                     w.points(&lane.points)?;
                 }
                 w.word(modulation.sources.len())?;
@@ -286,8 +288,10 @@ impl Patch {
                 };
                 let len = r.word()?;
                 let lanes = r.list(len, usize::from(u8::MAX) + 1, 8, |r| {
+                    let word = r.word()?;
                     Ok(Lane {
-                        pattern: u8::try_from(r.word()?).map_err(|_| BAD)?,
+                        pattern: (word & 0xff) as u8,
+                        seq: (word >> 8).checked_sub(1),
                         points: r.points()?,
                     })
                 })?;
@@ -645,5 +649,35 @@ mod tests {
                 ..p.modules[0].modulation[0].clone()
             }];
         }));
+    }
+
+    /// A lane's own sequencer sends its slot nothing, renders first all the
+    /// same, and is no other thing than a sequencer, in both forms.
+    #[test]
+    fn perform_record_held_effects_a_lane_names_any_sequencer() {
+        let json = |seq: &str| {
+            format!(
+                r#"{{"modules":[{{"slot":0,"type":"confu.osc","modulation":[{{"param":"level",
+                "lanes":[{{"pattern":7,"points":[[0,0,0]]{seq}}}]}}]}},
+                {{"slot":1,"type":"confu.seq"}},{{"slot":2,"type":"confu.osc"}}],"cables":[]}}"#
+            )
+        };
+        let patch = Patch::from_json(&json(r#","seq":1"#), &MODULES).unwrap();
+        let bytes = patch.to_prepared(&MODULES).unwrap();
+        let decoded = Patch::from_prepared(&bytes, &MODULES).unwrap();
+        assert_eq!(decoded.order, [1, 0, 2]);
+        let modulation = &decoded.patch.modules[0].modulation;
+        assert_eq!(modulation, &patch.modules[0].modulation);
+        assert_eq!(modulation[0].lanes[0].seq, Some(1));
+        assert_eq!(modulation[0].lanes[0].pattern, 7);
+        for seq in ["", r#","seq":0"#, r#","seq":2"#, r#","seq":9"#] {
+            assert!(Patch::from_json(&json(seq), &MODULES).is_err(), "{seq}");
+        }
+        for seq in [None, Some(0), Some(2), Some(9)] {
+            let mut patch = patch.clone();
+            patch.modules[0].modulation[0].lanes[0].seq = seq;
+            let bytes = patch.to_prepared(&MODULES).unwrap();
+            assert!(Patch::from_prepared(&bytes, &MODULES).is_err(), "{seq:?}");
+        }
     }
 }

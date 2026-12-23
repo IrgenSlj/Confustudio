@@ -16,7 +16,7 @@ use confu_json::Value;
 use confu_sdk::Family;
 
 use crate::ProjectError;
-use crate::automation::{LANES, MAX_POINTS};
+use crate::automation::MAX_POINTS;
 use crate::pages::PAGE_STEPS;
 use crate::project::{
     CHORD_SPAN, CONDITIONS, End, HIT_LENGTH, HIT_TIME, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS,
@@ -571,7 +571,7 @@ pub const CHAIN_DEF: Def = Def {
 /// A sequence's automation lanes.
 pub const LANES_DEF: Def = Def {
     name: "lanes",
-    doc: kept("Lanes drawn on the track's instrument params, for one pattern."),
+    doc: kept("Lanes on a track's instrument, at most four, or on a mix, for one pattern."),
     ty: Type::List {
         item: &Type::Object(&[
             field("param", Type::Param, "The param, unique among lanes."),
@@ -591,7 +591,7 @@ pub const LANES_DEF: Def = Def {
             ),
         ]),
         min: 0,
-        max: Some(LANES),
+        max: None,
     },
 };
 

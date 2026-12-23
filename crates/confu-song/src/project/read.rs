@@ -495,8 +495,12 @@ impl<'a> Reader<'a> {
 
     /// The pattern bank: 1 to [`MAX_PATTERNS`] patterns with unique IDs,
     /// each holding a sequence for every one of `tracks` (a track the save
-    /// leaves out plays the default).
-    pub(super) fn patterns(&self, tracks: &[Track]) -> Result<Vec<Pattern>, ProjectError> {
+    /// leaves out plays the default), and lanes on the mixes of `topology`.
+    pub(super) fn patterns(
+        &self,
+        tracks: &[Track],
+        topology: &Topology,
+    ) -> Result<Vec<Pattern>, ProjectError> {
         let items = self.items()?;
         if items.is_empty() || items.len() > MAX_PATTERNS {
             return Err(self.error(&format!("expected 1 to {MAX_PATTERNS} patterns")));
@@ -527,10 +531,24 @@ impl<'a> Reader<'a> {
             for track in tracks {
                 sequences.entry(track.seq).or_default();
             }
+            // Written only by a pattern that automates a mix.
+            let mut mixes = BTreeMap::new();
+            let written = p.optional("mixes").map(|m| m.items()).transpose()?;
+            for entry in written.unwrap_or_default() {
+                let block = entry.field("block")?.block_id()?;
+                let field = entry.field("lanes")?;
+                let lanes = automation::read_lanes(&field)?;
+                pattern::check_mix(topology, block, &lanes).map_err(|m| field.error(&m))?;
+                if lanes.is_empty() || mixes.last_key_value().is_some_and(|(&b, _)| b >= block) {
+                    return Err(entry.error("mixes need lanes and ascending IDs"));
+                }
+                mixes.insert(block, lanes);
+            }
             patterns.push(Pattern {
                 id: pattern_id,
                 name: p.field("name")?.name(PATTERN_NAME)?,
                 tracks: sequences,
+                mixes,
             });
         }
         Ok(patterns)

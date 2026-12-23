@@ -670,6 +670,9 @@ fn forget_params(project: &mut Project, id: BlockId) {
     for scene in &mut project.scenes {
         scene.params.remove(&id);
     }
+    for pattern in &mut project.patterns {
+        pattern.mixes.remove(&id);
+    }
 }
 
 fn copy_params(project: &mut Project, from: BlockId, to: BlockId) {

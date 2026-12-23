@@ -190,11 +190,21 @@ pub(crate) fn pattern(pattern: &Pattern) -> Value {
             object(fields)
         })
         .collect();
-    object(vec![
+    let mut fields = vec![
         ("id", int(pattern.id.0)),
         ("name", Value::from(pattern.name.as_str())),
         ("tracks", Value::Array(tracks)),
-    ])
+    ];
+    if !pattern.mixes.is_empty() {
+        let mixes = pattern.mixes.iter().map(|(&block, lanes)| {
+            object(vec![
+                ("block", id(block)),
+                ("lanes", automation::lanes_value(lanes)),
+            ])
+        });
+        fields.push(("mixes", Value::Array(mixes.collect())));
+    }
+    object(fields)
 }
 
 /// A param map, `block ID → param ID → value`.

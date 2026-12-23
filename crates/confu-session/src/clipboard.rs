@@ -216,8 +216,8 @@ impl Clip {
 }
 
 /// The edit Clear makes: the picked steps emptied, else the steps of every
-/// track in the pattern in focus. None when it would change nothing it
-/// could name.
+/// track in the pattern in focus, with what it automates on the mixes. None
+/// when it would change nothing it could name.
 pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
     let pattern = selection.pattern();
     let picks = selection.picks();
@@ -233,13 +233,21 @@ pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
             steps,
         });
     }
-    let commands: Vec<_> = (project.tracks().iter())
+    let mut commands: Vec<_> = (project.tracks().iter())
         .map(|track| Command::SetSteps {
             track: track.seq,
             pattern,
             steps: Steps::default(),
         })
         .collect();
+    for &track in project.pattern(pattern)?.mixes.keys() {
+        let lanes = Vec::new();
+        commands.push(Command::SetLanes {
+            track,
+            pattern,
+            lanes,
+        });
+    }
     (!commands.is_empty()).then_some(Command::Batch(commands))
 }
 

@@ -1,6 +1,8 @@
 use super::*;
 use confu_sdk::EventQueue;
 
+mod fills;
+
 const SR: f64 = 48_000.0;
 /// At 187.5 BPM a frame is exactly 1/16 tick and a 1/16 step is 3840
 /// frames.
@@ -892,5 +894,5 @@ fn played_hits_fit_while_one_full_song_replaces_another() {
     }
     let many = vec![0.0; (STEP_HITS + 1) * HIT_FIELDS];
     assert!(!seq.write_data(HITS_BASE, &many), "too many for a step");
-    assert!(!seq.write_data(HITS_BASE + PATTERNS * STEPS, &[0.0; 4]));
+    assert!(!seq.write_data(FILL_BASE + PATTERNS, &[0.0; 4]));
 }

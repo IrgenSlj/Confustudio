@@ -278,6 +278,10 @@ the knobs under the screen edit its step:
   again to write over just the steps you turn it on. The stick is kept
   the same way on a track, and springs back where you let it go. A pattern
   holds four curves a track.
+- **Performing a mix.** With the master or a group selected, what you do
+  with the stick, REPEAT and ARP while recording plays back on that mix,
+  and so does FILL. It loops with the pattern's longest track. Undo takes
+  it back; CLEAR empties it with the pattern's steps.
 - **Capture.** Played something good without recording? CAPTURE, over the
   pads (Shift C), writes your last phrase into the pattern: on the steps
   you played it on, or from the first step if the song was stopped. Undo

@@ -142,7 +142,9 @@ returns what the engine must do. Nothing in it is saved.
   step. The hand is heard over the curve and the step locks meanwhile;
   the control's own value stays. Only the steps the hand was on change.
   The strip's stick on a track is kept the same way: its push, laid over
-  the curve or value it pushed, springing back where it was let go.
+  the curve or value it pushed, springing back where it was let go. What
+  the strip holds on a mix (the stick, REPEAT, ARP) becomes lanes on that
+  mix's Punch FX, and FILL a lane on the mixer for every track.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
 
@@ -201,7 +203,8 @@ played on it: songs are made of patterns, patterns of track sequences.
   that plays it and has its own, else the song's.
   Removing a pattern removes the rows that play it.
 - Saved as `{"version","minReader","songs":[{"id","name","tempo","swing","rows"}],
-  "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}]}],
+  "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}],
+  "mixes":[{"block","lanes"}]}],
   "tracks",…}`. Version 17 migrates: every pattern up to the last one a
   track or row uses keeps its number ("P1"…), a row that gave tracks
   patterns of their own becomes one pattern per distinct combination
@@ -226,7 +229,9 @@ played on it: songs are made of patterns, patterns of track sequences.
 - A lane belongs to one pattern and runs in steps over its loop. The
   sequencer that feeds the track's instrument says which pattern plays
   and where in its loop; while the pattern has no lane, the param plays
-  its own value.
+  its own value. A mix's lanes run over the loop of the pattern's longest
+  track (of equals, the lowest ID), and a switch or a choice holds each
+  value until its next point.
 - The selection names a song and a pattern, fitted like tracks (C9); a
   take records into the pattern it plays.
 - Check: random bank, song and step edits keep every reference valid and

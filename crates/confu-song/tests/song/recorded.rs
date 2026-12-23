@@ -2,7 +2,9 @@
 
 use confu_engine::{Engine, Patch};
 use confu_modules::MODULES;
-use confu_song::automation::{Breakpoint, Lane, MAX_POINTS, lane_at, overdub, simplify};
+use confu_song::automation::{
+    Breakpoint, Lane, MAX_POINTS, lane_at, overdub, overdub_held, simplify,
+};
 use confu_song::{Command, Cue, Project, compile};
 
 const TOLERANCE: f64 = 0.01;
@@ -219,4 +221,59 @@ fn perform_record_knob_moves_go_over_the_lane_only_where_the_hand_was() {
         let plays = lane_at(&lane, f64::from(n)).unwrap();
         assert!((plays - 0.8).abs() < 1e-6, "{plays} at {n}: {lane:?}");
     }
+}
+
+/// A switch's or a choice's `path` over `old` in a loop of 16, as
+/// `(at, value)`.
+fn held(old: &[(f64, f64)], path: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let points = |list: &[(f64, f64)]| -> Vec<_> {
+        let flat = |&(at, value)| Breakpoint {
+            at,
+            value,
+            tension: 0.0,
+        };
+        list.iter().map(flat).collect()
+    };
+    let lane = overdub_held(&points(old), &points(path), 16.0, 0.0);
+    lane.iter().map(|p| (p.at, p.value)).collect()
+}
+
+/// What is held for a time plays for that time, over what was there, and
+/// jumps: no value between two is ever written.
+#[test]
+fn perform_record_held_effects_a_held_choice_keeps_its_values() {
+    let on = [(4.0, 1.0), (6.0, 1.0)];
+    assert_eq!(held(&[], &on), [(0.0, 0.0), (4.0, 1.0), (6.0, 0.0)]);
+    let old = [(0.0, 0.0), (5.0, 0.4), (10.0, 0.0)];
+    let over = [(0.0, 0.0), (4.0, 1.0), (6.0, 0.4), (10.0, 0.0)];
+    assert_eq!(held(&old, &on), over);
+    // A change while it is held.
+    let two = [(4.0, 0.2), (5.0, 0.8), (6.0, 0.8)];
+    let both = [(0.0, 0.0), (4.0, 0.2), (5.0, 0.8), (6.0, 0.0)];
+    assert_eq!(held(&[], &two), both);
+    // Over the loop's end, and for longer than the loop: the newest counts.
+    let round = [(14.0, 1.0), (18.0, 1.0)];
+    assert_eq!(held(&[], &round), [(0.0, 1.0), (2.0, 0.0), (14.0, 1.0)]);
+    let long = [(4.0, 1.0), (10.0, 0.5), (30.0, 0.5)];
+    assert_eq!(held(&[], &long), [(0.0, 0.5)]);
+    let late = [(4.0, 1.0), (18.0, 0.5), (24.0, 0.5)];
+    assert_eq!(held(&[], &late), [(0.0, 1.0), (2.0, 0.5), (8.0, 1.0)]);
+    assert_eq!(held(&old, &[]), old);
+    // A lane that starts late holds its first value from the loop's start.
+    assert_eq!(held(&[(8.0, 1.0)], &on), [(0.0, 1.0)]);
+}
+
+/// More changes than a lane has points: the shortest go, the rest stay.
+#[test]
+fn perform_record_held_effects_a_flutter_fits_a_lane() {
+    let mut path = Vec::new();
+    for i in 0..20 {
+        let at = f64::from(i) * 0.75;
+        let on = if i == 7 { 0.01 } else { 0.3 };
+        path.extend([(at, 1.0), (at + on, 0.0)]);
+    }
+    let lane = held(&[], &path);
+    assert!(lane.len() <= MAX_POINTS, "{}", lane.len());
+    assert!(!lane.iter().any(|p| p.0 == 7.0 * 0.75), "{lane:?}");
+    assert!(lane.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 != w[1].1));
 }

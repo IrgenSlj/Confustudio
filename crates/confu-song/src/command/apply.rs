@@ -1,7 +1,9 @@
 //! Command execution, range checks and exact inverses.
 
 use super::*;
-use crate::project::hits_in;
+use alloc::collections::BTreeMap;
+
+use crate::project::{check_mix, hits_in};
 
 fn check_swing(swing: f64) -> Result<(), ProjectError> {
     if (0.0..=1.0).contains(&swing) {
@@ -449,12 +451,24 @@ impl Command {
                 pattern,
                 lanes,
             } => {
-                let (t, sequence) = sequence_mut(project, track, pattern)?;
-                check_lanes(&lanes, t.target_descriptor()).map_err(invalid)?;
+                let old = if project.tracks.iter().any(|t| t.seq == track) {
+                    let (t, sequence) = sequence_mut(project, track, pattern)?;
+                    check_lanes(&lanes, t.target_descriptor()).map_err(invalid)?;
+                    core::mem::replace(&mut sequence.lanes, lanes)
+                } else {
+                    check_mix(&project.topology, track, &lanes).map_err(invalid)?;
+                    let index = pattern_index(project, pattern)?;
+                    let mixes = &mut project.patterns[index].mixes;
+                    let old = mixes.remove(&track);
+                    if !lanes.is_empty() {
+                        mixes.insert(track, lanes);
+                    }
+                    old.unwrap_or_default()
+                };
                 Ok(Self::SetLanes {
                     track,
                     pattern,
-                    lanes: core::mem::replace(&mut sequence.lanes, lanes),
+                    lanes: old,
                 })
             }
             Self::SetShape { block, shape } => {
@@ -540,31 +554,29 @@ impl Command {
                 if at > project.patterns.len() {
                     return Err(not_found(format!("no place {at} in the bank")));
                 }
-                let tracks = match copy {
+                let added = match copy {
                     // The copy shares its steps until either side writes.
-                    Some(source) => project
-                        .pattern(source)
-                        .ok_or_else(|| not_found(format!("no pattern {source}")))?
-                        .tracks
-                        .clone(),
-                    None => project
-                        .tracks
-                        .iter()
-                        .map(|t| (t.seq, Sequence::default()))
-                        .collect(),
+                    Some(source) => Pattern {
+                        id: pattern,
+                        name,
+                        ..(project.pattern(source))
+                            .ok_or_else(|| not_found(format!("no pattern {source}")))?
+                            .clone()
+                    },
+                    None => Pattern {
+                        id: pattern,
+                        name,
+                        tracks: (project.tracks.iter())
+                            .map(|t| (t.seq, Sequence::default()))
+                            .collect(),
+                        mixes: BTreeMap::new(),
+                    },
                 };
-                for (&track, sequence) in &tracks {
+                for (&track, sequence) in &added.tracks {
                     let new = hits_in(sequence.steps.iter());
                     project.check_track_hits(track, 0, new).map_err(invalid)?;
                 }
-                project.patterns.insert(
-                    at,
-                    Pattern {
-                        id: pattern,
-                        name,
-                        tracks,
-                    },
-                );
+                project.patterns.insert(at, added);
                 Ok(Self::RemovePattern(pattern))
             }
             Self::RemovePattern(pattern) => {

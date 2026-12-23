@@ -35,8 +35,9 @@ use crate::write;
 /// a track and a group swing, and a song swing on eighths, and gives songs
 /// and rows their time signature; v22 makes a track's LFOs modulators with
 /// routes, gives a track its stick and a song its scale, and holds sixteen
-/// scenes and which sit on A and B; see `migrate`.
-pub const VERSION: u32 = 22;
+/// scenes and which sit on A and B; v23 lets a pattern automate the mixes'
+/// Punch FX and FILL; see `migrate`.
+pub const VERSION: u32 = 23;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -53,6 +54,8 @@ const CLOCKED: u32 = 21;
 /// The format whose readers know modulators, routes, the stick, a song's
 /// scale, scenes past the eighth and which sit on A and B.
 const MODULATED: u32 = 22;
+/// The format whose readers know a pattern's lanes on the mixes.
+const MIXED: u32 = 23;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -364,56 +367,6 @@ impl<'a> IntoIterator for &'a mut Steps {
     }
 }
 
-/// What one track plays in one pattern.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Sequence {
-    /// Steps played before the sequence loops, `1..=STEPS`. Sequences of
-    /// different lengths run as polymeters.
-    pub length: u32,
-    /// The steps, [`STEPS`] of them.
-    pub steps: Steps,
-    /// Drawn automation of the track instrument's params over the loop.
-    pub lanes: Vec<Lane>,
-}
-
-impl Default for Sequence {
-    fn default() -> Self {
-        Self {
-            length: DEFAULT_LENGTH,
-            steps: Steps::default(),
-            lanes: Vec::new(),
-        }
-    }
-}
-
-impl Sequence {
-    /// Whether this is what a new track or pattern starts with (and what
-    /// a save leaves out).
-    pub fn is_default(&self) -> bool {
-        self.length == DEFAULT_LENGTH && self.lanes.is_empty() && self.steps.is_empty()
-    }
-}
-
-/// A pattern: one sequence for every track of the project. The tracks'
-/// sound (instrument, routing, params) is the project's; a pattern varies
-/// it only through step locks and lanes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pattern {
-    /// Identity.
-    pub id: PatternId,
-    /// Display name, 1 to [`PATTERN_NAME`] characters.
-    pub name: String,
-    /// Track ID → its sequence; every track of the project has one.
-    pub tracks: BTreeMap<BlockId, Sequence>,
-}
-
-impl Pattern {
-    /// `track`'s sequence.
-    pub fn sequence(&self, track: BlockId) -> Option<&Sequence> {
-        self.tracks.get(&track)
-    }
-}
-
 /// A song: patterns in order, each played for some bars, at one tempo.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Song {
@@ -464,6 +417,9 @@ pub use clock::SwingGrid;
 mod hits;
 pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
+mod pattern;
+pub(crate) use pattern::check_mix;
+pub use pattern::{FILL, Pattern, Sequence};
 mod scenes;
 pub use scenes::{End, SCENES, Scene};
 mod track;
@@ -528,6 +484,18 @@ impl Project {
     /// What `track` plays in `pattern`.
     pub fn sequence(&self, track: BlockId, pattern: PatternId) -> Option<&Sequence> {
         self.pattern(pattern)?.sequence(track)
+    }
+
+    /// The automation of `owner` in `pattern`: a track's lanes, or a mix's.
+    pub fn lanes(&self, owner: BlockId, pattern: PatternId) -> Option<&[Lane]> {
+        let pattern = self.pattern(pattern)?;
+        match pattern.tracks.get(&owner) {
+            Some(sequence) => Some(&sequence.lanes),
+            None if pattern::mixes(&self.topology, owner).is_some() => {
+                Some(pattern.mixes.get(&owner).map_or(&[], |lanes| lanes))
+            }
+            None => None,
+        }
     }
 
     /// The smallest pattern ID no pattern uses, if the bank has room.

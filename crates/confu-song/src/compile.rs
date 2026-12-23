@@ -7,12 +7,13 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{lfo, mixer, seq};
-use confu_sdk::{Meter, ModuleFactory, Signature};
+use confu_sdk::{Curve, Meter, ModuleFactory, Signature};
 
 pub use confu_graph::{
-    Endpoint, HELD, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
+    Endpoint, HELD, Lane, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
 };
 
+use crate::automation::Breakpoint;
 use crate::key::KeySource;
 use crate::project::{
     MAX_LOCKS, Pattern, PatternId, Project, Row, SONG_ROWS, Song, SongId, Step, SwingGrid, Track,
@@ -74,8 +75,28 @@ impl Cue {
     }
 }
 
+/// The points of a mix's lane as the engine follows them over a loop of
+/// `length` steps. What a param holds in steps, a switch or a choice, stays
+/// until the next point: the engine would pass all that lies between.
+fn followed(points: &[Breakpoint], length: f64, stepped: bool) -> Vec<[f64; 3]> {
+    /// Steps a jump takes, shorter than the engine looks.
+    const JUMP: f64 = 1e-6;
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for p in points.iter().filter(|p| p.at < length) {
+        if stepped
+            && let Some(&[at, held, _]) = out.last()
+            && at < p.at - JUMP
+        {
+            out.push([p.at - JUMP, held, 0.0]);
+        }
+        out.push([p.at, p.value, if stepped { 0.0 } else { p.tension }]);
+    }
+    out
+}
+
 /// What modulates each slot's params: every pattern's lanes on a track's
-/// instrument, which the track's sequencer picks and places, and the routes.
+/// instrument, which the track's sequencer picks and places, its lanes on
+/// the mixes, which its longest track places, and the routes.
 /// A param automated by two tracks of a shared kit keeps the first track's
 /// lanes.
 fn modulation(
@@ -84,7 +105,7 @@ fn modulation(
     slots: &BTreeMap<BlockId, u32>,
 ) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
-    let point = |p: &crate::automation::Breakpoint, scale: f64| [p.at * scale, p.value, p.tension];
+    let mixer = project.topology.mixer;
     for t in &project.tracks {
         let entries = out.entry(slots[&t.target]).or_default();
         let mut mine: Vec<Modulation> = Vec::new();
@@ -116,18 +137,56 @@ fn modulation(
                     .points
                     .iter()
                     .filter(|p| p.at < length)
-                    .map(|p| point(p, 1.0))
+                    .map(|p| [p.at, p.value, p.tension])
                     .collect();
                 if let (false, Some(i)) =
                     (points.is_empty(), entry(entries, &mut mine, &lane.param))
                 {
-                    let id = u8::try_from(pattern.id.0).expect("pattern IDs fit the sequencer");
                     mine[i].seq = Some(slots[&t.seq]);
-                    mine[i].lanes.push((id, points));
+                    mine[i].lanes.push(Lane {
+                        pattern: pattern_index(pattern),
+                        seq: None,
+                        points,
+                    });
                 }
             }
         }
         entries.extend(mine);
+    }
+    for pattern in bank {
+        let Some(clock) = pattern.clock() else {
+            continue;
+        };
+        let length = f64::from(pattern.tracks[&clock].length);
+        for (block, lanes) in &pattern.mixes {
+            // The mixer's lane is FILL, which the sequencers play.
+            let Some(d) = (project.block_descriptor(*block)).filter(|_| *block != mixer) else {
+                continue;
+            };
+            let entries = out.entry(slots[block]).or_default();
+            for lane in lanes {
+                let param = d.params.iter().find(|p| p.id == lane.param);
+                let stepped = param.is_some_and(|p| matches!(p.curve, Curve::Stepped(_)));
+                let points = followed(&lane.points, length, stepped);
+                if points.is_empty() {
+                    continue;
+                }
+                let lane_of = Lane {
+                    pattern: pattern_index(pattern),
+                    seq: Some(slots[&clock]),
+                    points,
+                };
+                match entries.iter_mut().find(|m| m.param == lane.param) {
+                    Some(entry) => entry.lanes.push(lane_of),
+                    None => entries.push(Modulation {
+                        param: lane.param.clone(),
+                        seq: None,
+                        lanes: vec![lane_of],
+                        sources: Vec::new(),
+                    }),
+                }
+            }
+        }
     }
     for route in &project.topology.routes {
         // A missing pedal has no slot.
@@ -148,6 +207,32 @@ fn modulation(
     }
     out.retain(|_, entries| !entries.is_empty());
     out
+}
+
+/// A pattern's number in the sequencers.
+fn pattern_index(pattern: &Pattern) -> u8 {
+    u8::try_from(pattern.id.0).expect("pattern IDs fit the sequencer")
+}
+
+/// The fills `pattern` plays by itself, as every sequencer takes them: the
+/// steps of its longest loop on which its lane holds FILL.
+fn fills(project: &Project, pattern: &Pattern) -> Option<(u32, Vec<f64>)> {
+    let [lane] = &pattern.mixes.get(&project.topology.mixer)?[..] else {
+        return None;
+    };
+    let length = pattern.tracks[&pattern.clock()?].length;
+    let held = |step: &u32| {
+        let at = |p: &Breakpoint| p.at <= f64::from(*step);
+        // What it is before its first point it is from there on.
+        let point = lane.points.iter().rev().find(|p| at(p));
+        point
+            .or(lane.points.first())
+            .is_some_and(|p| p.value >= 0.5)
+    };
+    let steps: Vec<f64> = (0..length).filter(held).map(f64::from).collect();
+    let data = core::iter::once(f64::from(length)).chain(steps.iter().copied());
+    let offset = seq::FILL_BASE as u32 + pattern.id.0;
+    (!steps.is_empty()).then(|| (offset, data.collect()))
 }
 
 /// The registry descriptor a compiled module was made from.
@@ -302,7 +387,9 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                 slot: slots[&t.seq],
                 kind: "confu.seq",
                 params,
-                data: steps.chain([lengths]).chain(rows).chain(hits).collect(),
+                data: (steps.chain([lengths]).chain(rows).chain(hits))
+                    .chain(bank.iter().filter_map(|p| fills(project, p)))
+                    .collect(),
                 modulation: Vec::new(),
                 bypass: 0,
             }
