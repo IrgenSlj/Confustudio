@@ -116,8 +116,27 @@ returns what the engine must do. Nothing in it is saved.
 - A tape stop ends on an engine frame, never a host timer. The transport
   stops under the run-down tape, which holds 0.4 s so tails die under it.
 - Armed, Play counts in as many bars as Settings asks, one at first, or
-  records at once; recording is armed while playing. A live
-  take is one undo step, which restores each pattern it touched.
+  records at once; recording is armed while playing.
+
+  | State | Record key | Play | Stop |
+  |---|---|---|---|
+  | stopped | armed | playing | stopped, silent |
+  | armed | stopped | counting in | armed, silent |
+  | counting in | counts on, then plays | armed | armed |
+  | recording | playing | armed | stopping |
+  | stopping (the tape) | stops, not armed | counting in | armed |
+
+- A take is one track's and one undo step, which restores each pattern the
+  song went through. Another track, a pattern the person cues, a lost
+  window or a new graph ends it, with every held note; the key stays lit
+  and the next note begins another take.
+- A held key takes the notes off each step it is held at least half
+  through; a pad held on a drum plays one hit and takes none.
+- The engine listens to the selected track all the time. Outside a take
+  the session keeps the last 4,096 notes; CAPTURE writes the newest phrase,
+  no longer than its pattern and ended by a bar of rest, a stop or another
+  track. Played while the song stood, it starts on the first step, in time
+  at the tempo it was played. One undo step.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
 

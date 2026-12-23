@@ -171,6 +171,15 @@ pub struct Heard {
     pub step: u8,
     /// Note repeat or an arpeggio made it, on the engine's clock.
     pub made: bool,
+    /// No note of its own: a key still held passed over this step, so the
+    /// step gives up what it played before. Only the place, the pitch and
+    /// who made the note count.
+    pub passed: bool,
+    /// Played while the song stood: it is on no step of a pattern. Its
+    /// count and time are in sixteenths at the tempo it was played, from
+    /// when the engine began, so only what lies between two such notes
+    /// tells anything.
+    pub free: bool,
     /// The step counted from tick zero, which tells laps apart.
     pub count: u32,
     /// When it started, in steps from where the step plays.
@@ -186,8 +195,10 @@ pub struct Heard {
 /// The notes heard since the last report.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HeardNotes {
-    /// The engine listens, or still has notes to hand out.
-    pub hearing: bool,
+    /// Which time it was told to listen, from 1, while it listens or still
+    /// has notes to hand out; else 0. What it heard before the newest time
+    /// bears an older number.
+    pub ear: u16,
     /// The slot of the instrument it listens to.
     pub slot: u16,
     /// The notes, as many as fit; the rest come with the next report.
@@ -545,11 +556,12 @@ impl Status {
         }
         let heard = self.heard.notes.as_slice();
         put(HEARD_AT, &(heard.len() as u16).to_le_bytes());
-        put(HEARD_AT + 2, &u16::from(self.heard.hearing).to_le_bytes());
+        put(HEARD_AT + 2, &self.heard.ear.to_le_bytes());
         put(HEARD_AT + 4, &self.heard.slot.to_le_bytes());
         for (i, note) in heard.iter().enumerate() {
             let at = HEARD_AT + 8 + i * HEARD_LEN;
-            put(at, &[note.pattern, note.step, note.made.into()]);
+            let how = u8::from(note.made) | u8::from(note.passed) << 1 | u8::from(note.free) << 2;
+            put(at, &[note.pattern, note.step, how]);
             put(at + 4, &note.count.to_le_bytes());
             let values = [note.time, note.pitch, note.velocity, note.length];
             for (k, value) in values.iter().enumerate() {
@@ -626,7 +638,7 @@ impl Status {
             picture,
         });
         let mut heard = HeardNotes {
-            hearing: b[HEARD_AT + 2] != 0,
+            ear: u16::from_le_bytes([b[HEARD_AT + 2], b[HEARD_AT + 3]]),
             slot: u16::from_le_bytes([b[HEARD_AT + 4], b[HEARD_AT + 5]]),
             ..HeardNotes::default()
         };
@@ -636,7 +648,9 @@ impl Status {
             heard.notes.push(Heard {
                 pattern: b[at],
                 step: b[at + 1],
-                made: b[at + 2] != 0,
+                made: b[at + 2] & 1 != 0,
+                passed: b[at + 2] & 2 != 0,
+                free: b[at + 2] & 4 != 0,
                 count: u32_at(at + 4),
                 time: f32_at(at + 8),
                 pitch: f32_at(at + 12),
@@ -725,7 +739,7 @@ mod tests {
                 picture: Picture::wave(&core::array::from_fn(|i| i as f32 / 300.0 - 0.5)),
             }),
             heard: HeardNotes {
-                hearing: true,
+                ear: 0x0201,
                 slot: 0x0708,
                 notes: notes(2),
             },
@@ -739,6 +753,8 @@ mod tests {
                 pattern: i,
                 step: 63 - i,
                 made: i % 2 == 1,
+                passed: i % 3 == 1,
+                free: i % 2 == 0,
                 count: 0x0001_0203 + u32::from(i),
                 time: -0.25,
                 pitch: f32::from(i) / 12.0,

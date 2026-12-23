@@ -45,6 +45,8 @@ pub enum Command {
     Restart,
     /// Arm or disarm recording.
     Arm,
+    /// Writes the last phrase played while nothing recorded.
+    Capture,
     /// The metronome on or off.
     Metronome,
     /// Bring up a view.
@@ -144,6 +146,12 @@ pub const TABLE: &[Binding] = &[
         &["Shift+Space"],
     ),
     row(Command::Arm, Text::Arm, Text::Transport, &["Shift+KeyR"]),
+    row(
+        Command::Capture,
+        Text::Capture,
+        Text::Transport,
+        &["Shift+KeyC"],
+    ),
     row(
         Command::Metronome,
         Text::Metronome,

@@ -2,7 +2,8 @@
 //! that folds to the scale, the song's key and scale, the focused track's
 //! length and its bars, and the copy, paste and clear keys over the
 //! function column. Paste shows only once something is copied; till then
-//! the other two share its place.
+//! the other two share its place. While a phrase was played that nothing
+//! recorded, a key that writes it comes beside the dots.
 //!
 //! The step keys move the length by one, the preset keys to the next of
 //! [`presets`]; Shift with any of them, or a held preset key, sets every
@@ -56,12 +57,13 @@ const DRAG_STEP: f32 = 8.0;
 /// Around and between the bar's parts, as in the tray beside the pads.
 const GAP: f32 = KEY_SPACE;
 /// Widths: the fold key, the key's and the scale's screens, a preset key,
-/// the steps screen.
+/// the steps screen, the capture key.
 const FOLD: f32 = 56.0;
 const KEY: f32 = 52.0;
 const SCALE: f32 = 68.0;
 const PRESET: f32 = 64.0;
 const SCREEN: f32 = 72.0;
+const CAPTURE: f32 = 76.0;
 /// The bar's corners and a key's.
 const BAR_CORNER: u8 = 8;
 const KEY_CORNER: u8 = 5;
@@ -116,14 +118,16 @@ pub struct Layout {
     dots: Rect,
     /// A dot's width in them.
     dot: f32,
+    /// Between the dots and the tools, while a phrase waits.
+    capture: Option<Rect>,
     tools: Rect,
 }
 
 impl Layout {
     /// The parts in `grid`'s bar, with a dot for each of `bars`, four at the
-    /// least. Every key is as tall as the bar's
+    /// least, and room for the capture key if a phrase `waits`. Every key is as tall as the bar's
     /// inside, a finger's width at the least.
-    pub fn of(grid: &Grid, bars: usize) -> Self {
+    pub fn of(grid: &Grid, bars: usize, waits: bool) -> Self {
         let row = grid.bar.shrink(GAP);
         let key = row.height();
         let mut x = row.left();
@@ -135,7 +139,9 @@ impl Layout {
         let (fold, tonic, scale) = (next(FOLD), next(KEY), next(SCALE));
         let (less, shorter) = (next(PRESET), next(key));
         let (screen, longer, more) = (next(SCREEN), next(key), next(PRESET));
-        let end = grid.pads[COLUMNS - 1].right();
+        let right = grid.pads[COLUMNS - 1].right();
+        let capture = waits.then(|| Rect::from_x_y_ranges(right - CAPTURE..=right, row.y_range()));
+        let end = capture.map_or(right, |r| r.left() - GAP);
         let bars = bars.max(4) as f32;
         let dot = key.min((end - more.right() - GAP) / bars);
         let dots = Rect::from_x_y_ranges(end - bars * dot..=end, row.y_range());
@@ -152,6 +158,7 @@ impl Layout {
             more,
             dots,
             dot,
+            capture,
             tools,
         }
     }
@@ -234,7 +241,7 @@ pub(crate) struct Shown<'a> {
 pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut Asks) {
     let (session, tokens) = (cx.session, cx.tokens);
     let pages = session.selection().pages(session.project());
-    let layout = Layout::of(grid, pages.count(STEPS));
+    let layout = Layout::of(grid, pages.count(STEPS), session.can_capture());
     let corners = CornerRadius::same(BAR_CORNER);
     let fill = tokens.colours.key_bar;
     paint::rounded_box(ui.painter(), layout.bar, corners, fill, &[]);
@@ -255,6 +262,13 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
     }
     dots(ui, &layout, session, (focus, playing), &look, asks);
 
+    if let Some(rect) = layout.capture {
+        let face = Text::Capture.name().to_uppercase();
+        let at = (rect, Id::unique("capture"));
+        if key(ui, at, (Text::Capture, &face), true, &look).clicked() {
+            asks.actions.push(Action::Capture);
+        }
+    }
     let paste = session
         .clip()
         .is_some_and(|clip| matches!(clip, Clip::Scene(_)) == cx.scene.is_some())
@@ -779,7 +793,7 @@ mod tests {
 
     #[test]
     fn the_bar_keeps_every_key_a_finger_wide_and_its_parts_apart() {
-        let (g, l) = (grid(), Layout::of(&grid(), 4));
+        let (g, l) = (grid(), Layout::of(&grid(), 4, false));
         let keys = [
             l.fold,
             l.key,

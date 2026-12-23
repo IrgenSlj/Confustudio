@@ -133,6 +133,8 @@ pub enum Action {
     /// Copy the held scene, or else the picked steps, or else the shown bar of every track, into
     /// the device's own clipboard.
     Copy,
+    /// Write the last phrase played while nothing recorded.
+    Capture,
     /// Paste the device's last copy into the held scene, or else where the
     /// selection points.
     Paste,

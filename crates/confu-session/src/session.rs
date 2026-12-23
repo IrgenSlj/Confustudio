@@ -8,6 +8,8 @@ use alloc::vec::Vec;
 
 use confu_song::{BlockId, Command, Cue, Project, ProjectError, Target};
 
+use crate::State;
+use crate::capture::Capture;
 use crate::cue::Cued;
 use crate::recorder::{Heard, Recorder};
 use crate::{Clip, Effect, History, Input, Mutes, Select, Selection, Transport};
@@ -118,6 +120,8 @@ pub struct Session {
     takes: u64,
     /// The notes heard in the newest take.
     recorder: Recorder,
+    /// What was played outside any take.
+    capture: Capture,
     selection: Selection,
     cued: Cued,
     /// The last copy. It outlives a load, since pasting checks it against
@@ -143,6 +147,7 @@ impl Session {
             take: None,
             takes: 0,
             recorder: Recorder::default(),
+            capture: Capture::default(),
             gestures: Vec::new(),
         }
     }
@@ -166,17 +171,33 @@ impl Session {
     /// the engine must do. A take opens when recording starts and closes
     /// when it stops.
     pub fn transport_step(&mut self, input: Input) -> Vec<Effect> {
+        let moving = |t: &Transport| t.state() == State::Playing;
+        let was = moving(&self.transport);
         let effects = self.transport.step(input);
+        if moving(&self.transport) != was {
+            self.capture.turn();
+        }
         match (self.take, self.transport.recording()) {
             (None, true) => {
                 self.takes += 1;
                 self.take = Some(self.takes);
                 self.recorder = Recorder::open(self.takes);
+                self.capture.clear();
             }
             (Some(_), false) => self.take = None,
             _ => {}
         }
         effects
+    }
+
+    /// Ends the take being recorded: what is played from here on is another
+    /// one, and another undo step. The record key stays as it is.
+    pub fn cut_take(&mut self) {
+        if self.take.is_some() {
+            self.takes += 1;
+            self.take = Some(self.takes);
+            self.recorder = Recorder::open(self.takes);
+        }
     }
 
     /// Writes a played note: while recording, into the open take, which is
@@ -196,7 +217,9 @@ impl Session {
 
     /// Writes a note the engine heard on the track of sequencer `track`
     /// into the newest take, which stays open to its last notes after
-    /// recording stops, until an undo or another song.
+    /// recording stops, until an undo or another song. The first note on
+    /// another pattern the person cued cuts the take; the song's own way
+    /// from pattern to pattern does not.
     pub fn hear(
         &mut self,
         actor: Actor,
@@ -204,6 +227,12 @@ impl Session {
         heard: Heard,
         now_ms: f64,
     ) -> Result<bool, SessionError> {
+        if heard.free {
+            return Ok(false);
+        }
+        if self.recorder.moves(&heard) && !self.cue().song_mode {
+            self.cut_take();
+        }
         let Some(take) = self.recorder.take() else {
             return Ok(false);
         };
@@ -211,6 +240,41 @@ impl Session {
             Some(command) => self.write(actor, command, take, now_ms),
             None => Ok(false),
         }
+    }
+
+    /// Keeps a note heard on `track` while nothing records, for
+    /// [`Session::capture`].
+    pub fn keep(&mut self, track: BlockId, heard: Heard) {
+        self.capture.keep(track, heard);
+    }
+
+    /// Whether [`Session::capture`] has a phrase to write: the selected
+    /// track was the last one played, and not into a take.
+    pub fn can_capture(&self) -> bool {
+        let track = self.capture.track();
+        self.take.is_none() && track.is_some() && track == self.selection.track()
+    }
+
+    /// Writes the last phrase played while nothing recorded, as a take
+    /// would have: on the steps it was played over, or, played while the
+    /// song stood, from the first step of the selected pattern. One undo
+    /// step. The phrase is then forgotten. Returns whether that changed the
+    /// song.
+    pub fn capture(&mut self, actor: Actor, now_ms: f64) -> Result<bool, SessionError> {
+        let Some(track) = self.capture.track().filter(|_| self.can_capture()) else {
+            return Ok(false);
+        };
+        let phrase = (self.capture).phrase(&self.project, self.selection.pattern());
+        self.capture.clear();
+        self.takes += 1;
+        let mut recorder = Recorder::open(self.takes);
+        let mut changed = false;
+        for heard in phrase {
+            if let Some(command) = recorder.write(&self.project, track, heard) {
+                changed |= self.write(actor, command, self.takes, now_ms)?;
+            }
+        }
+        Ok(changed)
     }
 
     /// Applies `command` as part of `take`.
@@ -633,6 +697,7 @@ impl Session {
         self.gestures.clear();
         self.take = None;
         self.recorder = Recorder::default();
+        self.capture.clear();
         self.project = project.clone();
         self.selection = Selection::new(&self.project);
         self.cued = Cued::new(&self.project);

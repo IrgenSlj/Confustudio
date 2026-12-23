@@ -29,9 +29,16 @@ fn listening(swing: f32, more: &str, output: &str) -> Engine {
     engine
 }
 
+/// The notes heard up to `frame`, without the steps they were held over.
+fn until(engine: &mut Engine, frame: u64) -> Vec<Heard> {
+    let mut found = reports(engine, frame);
+    found.retain(|h| !h.passed);
+    found
+}
+
 /// Renders to `frame` in blocks of 128, collecting what is heard as a host
 /// does, some thirty times a second.
-fn until(engine: &mut Engine, frame: u64) -> Vec<Heard> {
+fn reports(engine: &mut Engine, frame: u64) -> Vec<Heard> {
     let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
     let (mut found, mut out) = (Vec::new(), HeardNotes::default());
     while engine.frame() < frame {
@@ -39,7 +46,7 @@ fn until(engine: &mut Engine, frame: u64) -> Vec<Heard> {
         engine.process(&mut l[..n], &mut r[..n]);
         if engine.frame() % 1_600 < 128 || engine.frame() == frame {
             engine.heard(&mut out);
-            assert!(out.hearing);
+            assert_ne!(out.ear, 0);
             found.extend_from_slice(out.notes.as_slice());
         }
     }
@@ -215,7 +222,7 @@ fn pattern_a3_the_end_of_a_take_hands_out_what_still_sounds() {
         let [note] = out.notes.as_slice() else {
             panic!("{out:?}");
         };
-        assert!(out.hearing && note.step == 2);
+        assert!(out.ear == 1 && note.step == 2);
         let late = engine.latency() as f32 / STEP as f32;
         assert!((note.length + late - 2.0).abs() < 1e-3, "{}", note.length);
         engine.heard(&mut out);
@@ -226,7 +233,7 @@ fn pattern_a3_the_end_of_a_take_hands_out_what_still_sounds() {
         .load(&Patch::from_json(r#"{"modules":[],"cables":[]}"#, &confu_modules::MODULES).unwrap());
     let mut out = HeardNotes::default();
     engine.heard(&mut out);
-    assert!(!out.hearing);
+    assert_eq!(out.ear, 0);
 }
 
 /// Neither the sequencer's own notes, another instrument's, nor a note
@@ -244,7 +251,8 @@ fn pattern_a3_only_what_the_player_plays_in_the_song_is_heard() {
     let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
     engine.hear(Some((SYNTH, SEQ)));
     play(&mut engine, 0.0, 100, 200);
-    assert!(until(&mut engine, STEP).is_empty(), "the song stands");
+    let still = until(&mut engine, STEP);
+    assert!(still.iter().all(|n| n.free), "the song stands: {still:?}");
     engine.play();
     let id = NoteId::live(0.5);
     let on = EventKind::NoteOn {
@@ -284,7 +292,7 @@ fn pattern_a3_a_new_graph_keeps_the_ear_on_its_modules() {
     engine.replace(&patch, &[]);
     let mut out = HeardNotes::default();
     engine.heard(&mut out);
-    assert!(!out.hearing, "its modules left");
+    assert_eq!(out.ear, 0, "its modules left");
 }
 
 /// A key let go between two lines ends its repeat there, not on a line.
@@ -301,4 +309,59 @@ fn pattern_a3_a_repeat_ends_where_its_key_lets_go() {
     assert_eq!((press.count, line.count, line.time), (0, 4, 0.0));
     let late = engine.latency() as f32 / STEP as f32;
     assert!((line.length - late - 3.0).abs() < 1e-3, "{}", line.length);
+}
+
+/// A held key tells each step it is held at least half through, swung or
+/// straight, as it goes and before the note itself; round the pattern it
+/// stops at its own step.
+#[test]
+fn perform_record_button_a_held_key_tells_the_steps_it_passes() {
+    for swing in [0.0, 0.6] {
+        let mut engine = listening(swing, "", "1,\"out\"");
+        engine.play();
+        // Past half of step 7, not half of step 12.
+        play(&mut engine, 0.0, 4 * STEP, 7 * STEP + 5 * STEP / 6);
+        play(&mut engine, 0.5, 9 * STEP, 12 * STEP + STEP / 3);
+        play(&mut engine, 1.0, 14 * STEP, 40 * STEP);
+        let early = reports(&mut engine, 6 * STEP + 5 * STEP / 6 + 2_000);
+        let places = |found: &[Heard], pitch| -> Vec<_> {
+            let of = found.iter().filter(|h| h.pitch == pitch);
+            of.map(|h| (h.passed, h.count)).collect()
+        };
+        assert_eq!(places(&early, 0.0), [(true, 5), (true, 6)], "as it goes");
+        let rest = reports(&mut engine, 42 * STEP);
+        assert_eq!(places(&rest, 0.0), [(true, 7), (false, 4)]);
+        assert_eq!(places(&rest, 0.5), [(true, 10), (true, 11), (false, 9)]);
+        let round: Vec<_> = (15..30).map(|k| (true, k)).collect();
+        assert_eq!(places(&rest, 1.0)[..15], round, "up to its own step");
+        assert_eq!(places(&rest, 1.0)[15..], [(false, 14)]);
+        let step = rest.iter().find(|h| h.count == 17).expect("passed");
+        assert_eq!((step.pattern, step.step), (0, 1));
+    }
+}
+
+/// While the song stands notes come by their time alone, in sixteenths at
+/// the tempo they were played; one held while it starts stays such a note.
+/// A new ear bears a new number.
+#[test]
+fn perform_capture_notes_played_while_the_song_stands_keep_their_time() {
+    let mut engine = listening(0.0, "", "1,\"out\"");
+    play(&mut engine, 0.0, 1_000, 1_000 + STEP);
+    play(&mut engine, 0.5, 1_000 + 5 * STEP / 2, 1_000 + 3 * STEP);
+    let from = 1_000 + 4 * STEP;
+    play(&mut engine, 1.0, from, from + 4 * STEP);
+    let mut heard = until(&mut engine, from + STEP);
+    engine.play();
+    heard.extend(until(&mut engine, from + 5 * STEP));
+    assert!(heard.iter().all(|n| n.free && !n.made && n.velocity == 0.8));
+    let at = |n: &Heard| f64::from(n.count) + f64::from(n.time);
+    let notes: Vec<_> = heard
+        .iter()
+        .map(|n| [at(n) - at(&heard[0]), n.length.into()].map(|x| (x * 1e3).round() / 1e3))
+        .collect();
+    assert_eq!(notes, [[0.0, 1.0], [2.5, 0.5], [4.0, 4.0]]);
+    engine.hear(Some((SYNTH, SEQ)));
+    let mut out = HeardNotes::default();
+    engine.heard(&mut out);
+    assert_eq!(out.ear, 2);
 }

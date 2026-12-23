@@ -1,6 +1,6 @@
 //! What the player heard of their own notes ([`Engine::hear`], A3): each
 //! press, and each note repeat or an arpeggio made of it, on the step it
-//! belongs to. The sequencer's own notes never pass here, so an overdub
+//! belongs to, or by its time while the song stands. The sequencer's own notes never pass here, so an overdub
 //! doubles nothing.
 //!
 //! A player plays to what they hear, so a press counts the program latency
@@ -8,7 +8,7 @@
 //!
 //! Realtime-safe: fixed storage, no allocation.
 
-use confu_sdk::{EventKind, NoteId, Placed, Transport};
+use confu_sdk::{EventKind, NoteId, PPQ, Placed, Transport};
 
 use crate::Engine;
 use crate::status::{Heard, HeardNotes};
@@ -36,6 +36,35 @@ struct Note {
     to: Option<Moment>,
     /// The step it belongs to, once playback rendered it.
     on: Option<Placed>,
+    /// The newest step it was held over; first its own.
+    over: Option<Placed>,
+    /// Played while the song stood.
+    free: bool,
+}
+
+impl Note {
+    /// The next step it was held over, once `held`, in ticks, is half
+    /// through it: a key let go a little late takes nothing away. None once
+    /// it comes round to its own step.
+    fn next(&self, held: f64, place: impl Fn(f64) -> Option<Placed>) -> Option<Placed> {
+        let (on, last) = self.on.zip(self.over)?;
+        let next = place(last.at + last.steps)?;
+        let own = (next.pattern, next.step) == (on.pattern, on.step);
+        (next.count > last.count && !own && held >= next.at + next.steps / 2.0).then_some(next)
+    }
+
+    /// What tells the host it passed over `step`.
+    fn passing(&self, step: Placed) -> Heard {
+        Heard {
+            pattern: step.pattern,
+            step: step.step,
+            made: self.made,
+            passed: true,
+            count: step.count,
+            pitch: self.pitch,
+            ..Heard::default()
+        }
+    }
 }
 
 /// The notes of one instrument, heard against one sequencer.
@@ -45,6 +74,8 @@ pub(crate) struct Ear {
     slots: Option<(usize, usize)>,
     /// No more notes: it hands out what it has, then stops.
     closing: bool,
+    /// How many times it was told to listen, never 0 once it was.
+    count: u16,
     notes: [Note; KEPT],
     len: usize,
 }
@@ -54,6 +85,7 @@ impl Default for Ear {
         Self {
             slots: None,
             closing: false,
+            count: 0,
             notes: [Note::default(); KEPT],
             len: 0,
         }
@@ -130,6 +162,8 @@ impl Ear {
             from: now,
             to: None,
             on: None,
+            over: None,
+            free: false,
         };
         self.len += 1;
         true
@@ -165,6 +199,7 @@ impl Engine {
         if slots.is_some() {
             self.ear.clear();
             self.ear.slots = slots;
+            self.ear.count = self.ear.count.checked_add(1).unwrap_or(1);
         } else {
             self.ear.close(&self.transport, self.frame);
         }
@@ -186,9 +221,16 @@ impl Engine {
         let module = self.slots.get(seq).and_then(Option::as_ref);
         let frame = self.frame;
         self.ear.retain(|note| {
-            if !transport.playing && !counting {
-                // A stop ends every note, whatever the fingers do.
-                note.to.get_or_insert(Moment { frame, tick: None });
+            if !transport.playing && !counting && !note.free {
+                if note.from.tick.is_none() && note.on.is_none() {
+                    note.free = true;
+                } else {
+                    // A stop ends every note, whatever the fingers do.
+                    note.to.get_or_insert(Moment { frame, tick: None });
+                }
+            }
+            if note.free {
+                return true;
             }
             if note.on.is_some() || (counting && note.from.tick.is_none()) {
                 return true;
@@ -209,24 +251,52 @@ impl Engine {
             note.on = tick
                 .filter(|_| transport.playing)
                 .and_then(|tick| module?.module.record_target(tick));
+            note.over = note.on;
             note.on.is_some()
         });
     }
 
     /// Hands out the notes heard to their end since the last call, as many
     /// as fit. A press ahead of its step waits until the step has begun: a
-    /// note written there sooner would sound twice.
+    /// note written there sooner would sound twice. Before a note come the
+    /// steps it passed over, each as soon as it was held through half of it.
     pub fn heard(&mut self, out: &mut HeardNotes) {
         *out = HeardNotes::default();
-        let Some((slot, _)) = self.ear.slots else {
+        let Some((slot, seq)) = self.ear.slots else {
             return;
         };
         out.slot = slot as u16;
-        out.hearing = true;
+        out.ear = self.ear.count;
         let transport = self.transport;
         let now = transport.position(self.frame);
         let closing = self.ear.closing;
+        let late = self.latency as f64 * transport.ticks_per_frame();
+        let module = self.slots.get(seq).and_then(Option::as_ref);
         self.ear.retain(|note| {
+            if note.free {
+                let Some(to) = note.to else {
+                    return true;
+                };
+                let steps = |frames: u64| frames as f64 * transport.ticks_per_frame() * 4.0 / PPQ;
+                let from = steps(note.from.frame);
+                return !out.notes.push(Heard {
+                    free: true,
+                    made: note.made,
+                    count: from as u32,
+                    time: (from - f64::from(from as u32)) as f32,
+                    pitch: note.pitch,
+                    velocity: note.velocity,
+                    length: steps(to.frame - note.from.frame) as f32,
+                    ..Heard::default()
+                });
+            }
+            let held = note.to.map_or(now, |to| to.tick.unwrap_or(now)) - late;
+            while let Some(step) = note.next(held, |tick| module?.module.record_target(tick)) {
+                if !out.notes.push(note.passing(step)) {
+                    return true;
+                }
+                note.over = Some(step);
+            }
             let (Some(on), Some(to)) = (note.on, note.to) else {
                 // The transport stopped before its step was known.
                 return !closing;
@@ -245,6 +315,8 @@ impl Engine {
                 step: on.step,
                 count: on.count,
                 made: note.made,
+                passed: false,
+                free: false,
                 time: on.time as f32,
                 pitch: note.pitch,
                 velocity: note.velocity,

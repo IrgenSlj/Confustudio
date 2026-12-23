@@ -1,5 +1,6 @@
 //! Writes the notes a player was heard to play into the song (A3).
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use confu_song::{
@@ -23,6 +24,12 @@ pub struct Heard {
     /// REPEAT or ARP made it: it keeps its own time. A press goes on the
     /// step.
     pub made: bool,
+    /// No note: a key still held passed over this step, which gives up
+    /// what it played before.
+    pub passed: bool,
+    /// Played while the song stood: `count` and `time` say when, from an
+    /// origin all such notes share, and it is on no step yet.
+    pub free: bool,
     /// When it started, in steps from where the step plays.
     pub time: f64,
     /// Semitones from the track's root; a drum's are 0.
@@ -33,12 +40,28 @@ pub struct Heard {
     pub length: f64,
 }
 
+/// A step a take wrote or passed over.
+#[derive(Clone, Debug)]
+struct Lap {
+    track: BlockId,
+    pattern: PatternId,
+    step: usize,
+    /// Which time round.
+    count: u32,
+    /// The notes heard on it, none when it was only passed over.
+    notes: Vec<Heard>,
+    /// The accent and the locks of the step before.
+    kept: (bool, Vec<(String, f64)>),
+}
+
 /// The newest take, and the steps it wrote last.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Recorder {
     take: Option<u64>,
-    /// The notes heard on each step, the newest step last.
-    steps: Vec<(BlockId, Vec<Heard>)>,
+    /// The newest step last.
+    steps: Vec<Lap>,
+    /// The pattern of the newest step, and its count.
+    newest: Option<(PatternId, u32)>,
 }
 
 impl Recorder {
@@ -46,8 +69,14 @@ impl Recorder {
     pub(crate) fn open(take: u64) -> Self {
         Self {
             take: Some(take),
-            steps: Vec::new(),
+            ..Self::default()
         }
+    }
+
+    /// Whether `heard` is on another pattern than all before it. A note
+    /// held over the change belongs to what it began in.
+    pub(crate) fn moves(&self, heard: &Heard) -> bool {
+        (self.newest).is_some_and(|(p, count)| heard.pattern != p && heard.count > count)
     }
 
     /// The take the notes belong to.
@@ -58,53 +87,88 @@ impl Recorder {
     /// The song went back or forward in its history: what comes next goes
     /// to the take still open, if any, and joins no note heard before.
     pub(crate) fn turn(&mut self, open: Option<u64>) {
-        self.take = open;
-        self.steps.clear();
+        *self = Self {
+            take: open,
+            ..Self::default()
+        };
     }
 
     /// The edit that writes `heard` on `track`, with the notes heard on the
     /// same step in the same lap. What the step played before goes; the
-    /// locks of its sound stay. None for a step the song no longer has, or
-    /// one a later lap wrote.
+    /// accent and the locks of its sound stay. A step a held key passed over
+    /// goes whole, unless this lap wrote it. None for a step the song no
+    /// longer has, or one a later lap wrote.
     pub(crate) fn write(
         &mut self,
         project: &Project,
         track: BlockId,
         heard: Heard,
     ) -> Option<Command> {
-        let Heard { pattern, step, .. } = heard;
+        let Heard {
+            pattern,
+            step,
+            count,
+            made,
+            passed,
+            ..
+        } = heard;
         let lane = project.tracks().iter().find(|t| t.seq == track)?;
         let sequence = project.sequence(track, pattern)?;
-        if step >= sequence.length as usize {
+        // A pad held on a drum plays one hit, however long.
+        let holds = made || matches!(lane.kind, TrackKind::Melodic { .. });
+        if step >= sequence.length as usize || (passed && !holds) {
             return None;
         }
-        let same = |(t, notes): &(BlockId, Vec<Heard>)| {
-            *t == track && (notes[0].pattern, notes[0].step) == (pattern, step)
-        };
-        let at = match self.steps.iter().position(same) {
-            Some(at) if self.steps[at].1[0].count > heard.count => return None,
-            Some(at) if self.steps[at].1[0].count == heard.count => at,
+        if self.newest.is_none_or(|(_, newest)| count > newest) {
+            self.newest = Some((pattern, count));
+        }
+        let same = |l: &Lap| (l.track, l.pattern, l.step) == (track, pattern, step);
+        let at = self.steps.iter().position(same);
+        let last = at.map(|at| &self.steps[at]);
+        if last.is_some_and(|l| !l.notes.is_empty() && l.count + u32::from(passed) > count) {
+            return None;
+        }
+        let before = sequence.steps[step].as_ref();
+        if passed && before.is_none() {
+            return None;
+        }
+        let at = match at {
+            Some(at) if self.steps[at].count >= count => at,
             older => {
-                if let Some(old) = older.or((self.steps.len() == STEPS).then_some(0)) {
-                    self.steps.remove(old);
+                // A step passed over earlier in the take keeps its locks for
+                // a note that comes to it.
+                let last = older.map(|at| self.steps.remove(at).kept);
+                if self.steps.len() == STEPS {
+                    self.steps.remove(0);
                 }
-                self.steps.push((track, Vec::new()));
+                let now = before.map(|s| (s.accent, s.locks.clone()));
+                self.steps.push(Lap {
+                    track,
+                    pattern,
+                    step,
+                    count,
+                    notes: Vec::new(),
+                    kept: now.or(last).unwrap_or_default(),
+                });
                 self.steps.len() - 1
             }
         };
-        let notes = &mut self.steps[at].1;
-        notes.push(heard);
-        let before = sequence.steps[step].as_ref();
-        let written = Step {
-            accent: before.is_some_and(|s| s.accent),
-            locks: before.map(|s| s.locks.clone()).unwrap_or_default(),
-            ..played(lane, notes)
-        };
+        let lap = &mut self.steps[at];
+        let value = (!passed).then(|| {
+            lap.count = count;
+            lap.notes.push(heard);
+            let (accent, locks) = lap.kept.clone();
+            Step {
+                accent,
+                locks,
+                ..played(lane, &lap.notes)
+            }
+        });
         Some(Command::SetStep {
             track,
             pattern,
             step,
-            value: Some(written),
+            value,
         })
     }
 }

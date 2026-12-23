@@ -61,7 +61,7 @@ pub enum Phase {
     Counting,
     /// Armed and playing.
     Recording,
-    /// Armed and stopped: Play counts in.
+    /// Armed, and stopped or stopping: Play counts in.
     Armed,
     /// Playing.
     Playing,
@@ -77,7 +77,7 @@ impl Phase {
         let playing = matches!(state, State::Playing | State::TapeStopping { .. });
         match state {
             State::CountingIn => Self::Counting,
-            _ if transport.armed() && playing => Self::Recording,
+            _ if transport.recording() => Self::Recording,
             _ if transport.armed() => Self::Armed,
             _ if playing => Self::Playing,
             _ => Self::Stopped,

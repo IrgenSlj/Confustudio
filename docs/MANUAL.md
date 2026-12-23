@@ -265,8 +265,14 @@ the knobs under the screen edit its step:
   count-in, what you play on the selected track is written into its
   steps. Notes and chords land on the nearest step; what REPEAT and ARP
   make of them keeps its own time, triplets and all. A step played on
-  gives up its old notes and keeps its sound locks. The next time round
-  you can play over it again. Undo takes back the whole take.
+  gives up its old notes and keeps its sound locks; a key you hold clears
+  the steps it lasts over. The next time round you can play over it
+  again. Undo takes back the whole take; going to another track or
+  pattern begins a new one.
+- **Capture.** Played something good without recording? CAPTURE, over the
+  pads (Shift C), writes your last phrase into the pattern: on the steps
+  you played it on, or from the first step if the song was stopped. Undo
+  takes it back.
 
 ### Sound locks
 

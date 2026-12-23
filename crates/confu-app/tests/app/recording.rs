@@ -43,9 +43,13 @@ fn empty() -> Project {
 
 /// The steps of the track named `name`, by place.
 fn steps(d: &Driver, name: &str) -> Vec<(usize, Step)> {
+    steps_in(d, name, PatternId(0))
+}
+
+fn steps_in(d: &Driver, name: &str, pattern: PatternId) -> Vec<(usize, Step)> {
     let project = d.app.session().project();
     let track = project.tracks()[d.track(name)].seq;
-    let sequence = project.sequence(track, PatternId(0)).expect("a sequence");
+    let sequence = project.sequence(track, pattern).expect("a sequence");
     let steps = sequence.steps.iter().enumerate();
     steps.filter_map(|(n, s)| Some((n, s.clone()?))).collect()
 }
@@ -147,7 +151,12 @@ fn pattern_a3_the_take_follows_the_selected_track() {
     );
     d.tap(Text::Stop.name());
     play(&mut d, 4);
-    d.key("KeyZ", Modifiers::COMMAND);
+    // A take is one track's, and ends with the graph it was played on.
+    for kicks in [&[0, 4][..], &[0], &[]] {
+        d.key("KeyZ", Modifiers::COMMAND);
+        assert_eq!(places(&d, "Kick"), kicks);
+        assert!(places(&d, "Snare").is_empty());
+    }
     assert_eq!(d.app.session().project().to_json(), before);
 }
 
@@ -168,4 +177,420 @@ fn pattern_a3_a_new_engine_is_asked_to_listen_again() {
     d.fingers(&[(1, Phase::Up, kick)]);
     play(&mut d, 1);
     assert_eq!(places(&d, "Kick"), [4]);
+}
+
+/// Where recording stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Now {
+    Stopped,
+    Playing,
+    Armed,
+    Counting,
+    Recording,
+    /// The tape runs down, the record key lit or not.
+    Stopping(bool),
+}
+
+impl Now {
+    fn of(d: &Driver) -> Self {
+        let transport = d.app.session().transport();
+        match (transport.state(), transport.armed()) {
+            (State::CountingIn, _) => Self::Counting,
+            (State::Playing, true) => Self::Recording,
+            (State::Playing, false) => Self::Playing,
+            (State::TapeStopping { .. }, armed) => Self::Stopping(armed),
+            (_, true) => Self::Armed,
+            (_, false) => Self::Stopped,
+        }
+    }
+}
+
+/// What can happen to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Does {
+    Record,
+    Play,
+    Stop,
+    Track,
+    Pattern,
+    Blur,
+    Graph,
+}
+
+/// The states the table starts from; the last two hold a key down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum From {
+    Stopped,
+    Armed,
+    Counting,
+    Recording,
+    Held,
+    Stopping,
+}
+
+/// The written table (C8): from each state, what each input leads to, and
+/// how many takes there are once a note was played, one held if it could
+/// be, the input came and another note followed.
+#[test]
+fn perform_record_button_every_state_meets_every_input() {
+    use Does::*;
+    #[rustfmt::skip]
+    type Row = (From, [(Does, Now, usize); 7]);
+    let table: &[Row] = &[
+        (
+            From::Stopped,
+            [
+                (Record, Now::Armed, 0),
+                (Play, Now::Playing, 0),
+                (Stop, Now::Stopped, 0),
+                (Track, Now::Stopped, 0),
+                (Pattern, Now::Stopped, 0),
+                (Blur, Now::Stopped, 0),
+                (Graph, Now::Stopped, 0),
+            ],
+        ),
+        (
+            From::Armed,
+            [
+                (Record, Now::Stopped, 0),
+                (Play, Now::Counting, 1),
+                (Stop, Now::Armed, 0),
+                (Track, Now::Armed, 0),
+                (Pattern, Now::Armed, 0),
+                (Blur, Now::Armed, 0),
+                (Graph, Now::Armed, 0),
+            ],
+        ),
+        (
+            From::Counting,
+            [
+                (Record, Now::Counting, 0),
+                (Play, Now::Armed, 0),
+                (Stop, Now::Armed, 0),
+                (Track, Now::Counting, 1),
+                (Pattern, Now::Counting, 1),
+                (Blur, Now::Counting, 1),
+                (Graph, Now::Counting, 1),
+            ],
+        ),
+        (
+            From::Recording,
+            [
+                (Record, Now::Playing, 1),
+                (Play, Now::Armed, 1),
+                (Stop, Now::Stopping(true), 1),
+                (Track, Now::Recording, 2),
+                (Pattern, Now::Recording, 2),
+                (Blur, Now::Recording, 2),
+                (Graph, Now::Recording, 2),
+            ],
+        ),
+        (
+            From::Held,
+            [
+                (Record, Now::Playing, 1),
+                (Play, Now::Armed, 1),
+                (Stop, Now::Stopping(true), 1),
+                (Track, Now::Recording, 2),
+                (Pattern, Now::Recording, 2),
+                (Blur, Now::Recording, 2),
+                (Graph, Now::Recording, 2),
+            ],
+        ),
+        (
+            From::Stopping,
+            [
+                (Record, Now::Stopping(false), 1),
+                (Play, Now::Counting, 2),
+                (Stop, Now::Armed, 1),
+                (Track, Now::Stopping(true), 1),
+                (Pattern, Now::Stopping(true), 1),
+                (Blur, Now::Stopping(true), 1),
+                (Graph, Now::Stopping(true), 1),
+            ],
+        ),
+    ];
+    // Old notes under everything that will be played.
+    let mut project = empty();
+    let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
+    let old = Step {
+        note: Some(12),
+        ..bass.default_step()
+    };
+    let mut steps = confu_song::Sequence::default().steps;
+    steps[..16].fill(Some(old));
+    let add = Command::AddPattern {
+        pattern: PatternId(1),
+        name: "P2".into(),
+        copy: None,
+        at: 1,
+    };
+    let fill = Command::SetSteps {
+        track: bass.seq,
+        pattern: PatternId(0),
+        steps,
+    };
+    for command in [add, fill] {
+        command.apply(&mut project).expect("applied");
+    }
+    std::thread::scope(|scope| {
+        for (from, row) in table {
+            let project = &project;
+            scope.spawn(move || {
+                for (does, then, takes) in row {
+                    meets(project.clone(), *from, *does, (*then, *takes));
+                }
+            });
+        }
+    });
+}
+
+fn meets(project: Project, from: From, does: Does, (then, takes): (Now, usize)) {
+    let case = format!("{from:?}, {does:?}");
+    let mut d = Driver::with(project, vec2(1440.0, 900.0));
+    d.focus_track("Bass");
+    d.tap(Text::ChromaticPads.name());
+    let before = d.app.session().project().to_json();
+    let pads = d.pads();
+    let (low, high) = (pads[12], pads[13]);
+    let strike = |d: &mut Driver, at| {
+        d.fingers(&[(1, Phase::Down, at)]);
+        play(d, 1);
+        d.fingers(&[(1, Phase::Up, at)]);
+    };
+    if from != From::Stopped {
+        d.tap(Text::Record.name());
+    }
+    if !matches!(from, From::Stopped | From::Armed) {
+        d.tap(Text::Play.name());
+        play(&mut d, 2);
+    }
+    let held = matches!(from, From::Held | From::Stopping);
+    if held || from == From::Recording {
+        play(&mut d, 15);
+        strike(&mut d, low);
+        play(&mut d, 2);
+    }
+    // Down on step 4, for three steps so far.
+    if held {
+        d.fingers(&[(1, Phase::Down, low)]);
+        play(&mut d, 3);
+    }
+    if from == From::Stopping {
+        d.tap(Text::Stop.name());
+    }
+    match does {
+        Does::Record => d.tap(Text::Record.name()),
+        Does::Play if d.playing() || Now::of(&d) == Now::Counting => d.tap("Pause"),
+        Does::Play => d.tap(Text::Play.name()),
+        Does::Stop => d.tap(Text::Stop.name()),
+        Does::Track => d.focus_track("Lead"),
+        Does::Pattern => d.key("BracketRight", Modifiers::NONE),
+        Does::Blur => d.frame(vec![Event::WindowFocused(false)]),
+        Does::Graph => d.app.resync(),
+    }
+    d.frame(Vec::new());
+    assert_eq!(Now::of(&d), then, "{case}");
+    play(&mut d, 2);
+    if held {
+        d.fingers(&[(1, Phase::Up, low)]);
+    }
+    play(&mut d, 16);
+    strike(&mut d, high);
+    play(&mut d, 2);
+    if d.app.session().transport().armed() {
+        d.tap(Text::Record.name());
+    }
+    play(&mut d, 1);
+    while d.app.session().transport().state() != State::Stopped {
+        d.tap(Text::Stop.name());
+        play(&mut d, 1);
+    }
+
+    // No note is stuck, and none doubled.
+    let written = d.app.session().project();
+    let slots = ["Bass", "Lead"].map(|name| {
+        let target = written.tracks()[d.track(name)].target;
+        confu_song::slot_of(written, target).expect("a slot") as usize
+    });
+    play(&mut d, 8);
+    assert_eq!(slots.map(|slot| d.engine.voices(slot).0), [0, 0], "{case}");
+    if held {
+        let bass = steps(&d, "Bass");
+        let at = |n| bass.iter().find(|s| s.0 == n).map(|s| &s.1);
+        assert!([5, 6].iter().all(|&n| at(n).is_none()), "{case}: {bass:?}");
+        if does != Does::Graph {
+            let kept = at(4).expect("the held key");
+            assert_ne!(kept.note, Some(12), "{case}");
+            assert!(kept.chord.is_empty() && kept.hits.is_empty(), "{case}");
+        }
+    }
+    let mut undone = 0;
+    while d.can_undo() {
+        d.key("KeyZ", Modifiers::COMMAND);
+        undone += 1;
+    }
+    assert_eq!(undone, takes, "{case}: undo steps");
+    assert_eq!(d.app.session().project().to_json(), before, "{case}");
+}
+
+/// In Song mode a take goes into the pattern the song plays, whatever the
+/// pads show. A chord of pads is one step's; REPEAT and ARP give every
+/// note they made, on its own line. Each is one undo.
+#[test]
+fn perform_record_pattern_gestures_in_song_mode() {
+    let (first, second) = (PatternId(0), PatternId(1));
+    let mut project = empty();
+    let row = |pattern| confu_song::Row {
+        pattern,
+        bars: 1,
+        signature: None,
+    };
+    let add = Command::AddPattern {
+        pattern: second,
+        name: "P2".into(),
+        copy: None,
+        at: 1,
+    };
+    let rows = Command::SetRows {
+        song: confu_song::SongId(0),
+        rows: vec![row(first), row(second), row(first)],
+    };
+    for command in [add, rows] {
+        command.apply(&mut project).expect("applied");
+    }
+    let [repeat, arp] = ["Repeat 1/16", "Arp UP 1/16"];
+    // Each step's hits: when, in steps, and the semitones over the root.
+    type Hits = Vec<(usize, Vec<(f64, i32)>)>;
+    // Straight, over a song whose odd steps swing a tenth of a step late.
+    let lines = |notes: [i32; 3]| -> Hits {
+        let steps = [(9, -0.1), (10, 0.0), (11, -0.1)].into_iter().zip(notes);
+        steps.map(|((n, at), note)| (n, vec![(at, note)])).collect()
+    };
+    for (key, both) in [(None, true), (Some(repeat), false), (Some(arp), true)] {
+        let mut d = Driver::with(project.clone(), vec2(1440.0, 900.0));
+        d.focus_track("Bass");
+        d.tap(Text::ShowProject.name());
+        d.frame(Vec::new());
+        d.tap(Text::SongModeOf.name());
+        d.tap(Text::ShowSequencer.name());
+        d.frame(Vec::new());
+        let pads = d.pads();
+        d.tap(Text::ChromaticPads.name());
+        if let Some(key) = key {
+            d.tap(key);
+        }
+        let before = d.app.session().project().to_json();
+        let keys = [(1, pads[12]), (2, pads[13])];
+        let keys = &keys[..if both { 2 } else { 1 }];
+        let all = |phase| {
+            keys.iter()
+                .map(|&(id, at)| (id, phase, at))
+                .collect::<Vec<_>>()
+        };
+        roll(&mut d);
+        // Through the first row, to the third beat of the second.
+        play(&mut d, 16 + 8);
+        assert_eq!(d.app.session().selection().pattern(), first);
+        d.fingers(&all(Phase::Down));
+        play(&mut d, 3);
+        run(&mut d, 3_000);
+        d.fingers(&all(Phase::Up));
+        play(&mut d, 1);
+        d.tap(Text::Record.name());
+        play(&mut d, 1);
+        assert!(steps_in(&d, "Bass", first).is_empty(), "{key:?}");
+        let written = steps_in(&d, "Bass", second);
+        assert_eq!(written[0].0, 8, "{key:?}: {written:?}");
+        let chord = if both { &[1][..] } else { &[] };
+        let root = written[0].1.note.expect("a note");
+        if key.is_none() {
+            let [(_, step)] = written.as_slice() else {
+                panic!("{written:?}");
+            };
+            assert_eq!(step.chord, chord);
+            assert!((step.length.expect("held") - 3.5).abs() < 0.1, "{step:?}");
+        } else {
+            let made: Hits = (written[1..].iter())
+                .map(|(n, s)| {
+                    let low = s.note.expect("a note") - root;
+                    let hits = s
+                        .hits
+                        .iter()
+                        .map(|h| ((h.time * 1e3).round() / 1e3, low + h.note));
+                    (*n, hits.collect())
+                })
+                .collect();
+            let heard = if both { [0, 1, 0] } else { [0; 3] };
+            assert_eq!(made, lines(heard), "{key:?}");
+        }
+        d.key("KeyZ", Modifiers::COMMAND);
+        assert_eq!(d.app.session().project().to_json(), before, "{key:?}");
+        assert!(!d.can_undo(), "{key:?}: one undo");
+    }
+}
+
+/// What was played with nothing recording waits behind a key over the
+/// pads: it writes the phrase where it was heard, or from the first step
+/// if the song stood, in one undo. A take begun forgets it.
+#[test]
+fn perform_capture_notes_writes_what_nothing_recorded() {
+    let capture = Text::Capture.name();
+    let shown = |d: &Driver| {
+        d.nodes
+            .iter()
+            .any(|(_, n)| d.name(n) == Some(capture.into()))
+    };
+    for playing in [true, false] {
+        let mut d = Driver::with(empty(), vec2(1440.0, 900.0));
+        d.focus_track("Bass");
+        d.tap(Text::ChromaticPads.name());
+        let before = d.app.session().project().to_json();
+        let pads = d.pads();
+        if playing {
+            d.tap(Text::Play.name());
+        }
+        play(&mut d, 6);
+        assert!(!shown(&d), "nothing was played");
+        for (at, rest) in [(12, 3), (13, 1), (12, 1)] {
+            d.fingers(&[(1, Phase::Down, pads[at])]);
+            play(&mut d, 1);
+            d.fingers(&[(1, Phase::Up, pads[at])]);
+            play(&mut d, rest);
+        }
+        assert_eq!(d.app.session().project().to_json(), before, "only kept");
+        assert!(shown(&d));
+        // The key, and the keyboard's.
+        if playing {
+            d.tap(capture);
+        } else {
+            d.key("KeyC", Modifiers::SHIFT);
+        }
+        d.frame(Vec::new());
+        let written = steps(&d, "Bass");
+        let first = if playing { 6 } else { 0 };
+        let places = [0, 4, 6].map(|n| first + n);
+        assert_eq!(written.iter().map(|s| s.0).collect::<Vec<_>>(), places);
+        let notes: Vec<_> = written.iter().map(|s| s.1.note.unwrap()).collect();
+        assert_eq!(notes, [notes[0], notes[0] + 1, notes[0]]);
+        assert!(!shown(&d), "written once");
+        d.key("KeyZ", Modifiers::COMMAND);
+        assert_eq!(d.app.session().project().to_json(), before);
+        assert!(!d.can_undo());
+    }
+    let mut d = Driver::with(empty(), vec2(1440.0, 900.0));
+    d.focus_track("Kick");
+    d.tap("Track pad play mode");
+    d.frame(Vec::new());
+    let kick = d.centre("Kick");
+    d.fingers(&[(1, Phase::Down, kick)]);
+    play(&mut d, 1);
+    d.fingers(&[(1, Phase::Up, kick)]);
+    play(&mut d, 1);
+    assert!(shown(&d));
+    roll(&mut d);
+    play(&mut d, 1);
+    d.tap(Text::Record.name());
+    play(&mut d, 2);
+    assert!(!shown(&d), "recorded since");
 }

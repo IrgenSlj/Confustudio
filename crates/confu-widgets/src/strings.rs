@@ -728,6 +728,7 @@ strings! {
     PlayOrPause: "Play or pause";
     Restart: "Stop, or play from the start";
     Arm: "Arm recording";
+    Capture: "Capture", "Write what you just played into the pattern, though nothing was recording.";
     Metronome: "Metronome", "How the click sounds, and the count-in. [More](#settings)";
     // The piano roll.
     RollNotes: "Notes";

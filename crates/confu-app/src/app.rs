@@ -457,6 +457,7 @@ impl App {
             let mut out = Vec::new();
             self.surface.cancel_all(&mut out);
             self.views.perform.release();
+            self.session.cut_take();
             self.grip(out, now_ms);
         }
         let mut asks = Asks {
@@ -663,7 +664,7 @@ impl App {
             self.ctx.request_repaint();
         }
         self.sync();
-        (self.recording).follow(&self.session, &self.link, &mut self.out);
+        (self.recording).follow(&mut self.session, &self.link, &mut self.out);
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);
         self.link.measure(asks.loudness, &mut self.out);

@@ -14,6 +14,7 @@ impl App {
             K::PlayPause => Action::Transport(Input::PlayPause),
             K::Restart => Action::Transport(Input::Restart),
             K::Arm => Action::Transport(Input::Arm(!self.session.transport().armed())),
+            K::Capture => Action::Capture,
             K::Metronome => {
                 let mut settings = self.settings.clone();
                 settings.metronome.on = !settings.metronome.on;
@@ -228,6 +229,10 @@ impl App {
             Action::Redo => {
                 self.rest();
                 self.session.redo(Actor::User)
+            }
+            Action::Capture => {
+                self.rest();
+                self.session.capture(Actor::User, now_ms)
             }
             Action::Paste => self.paste(now_ms),
             Action::Clear => self.clear(now_ms),
@@ -458,6 +463,7 @@ impl App {
             | Action::StrokeCancel(_)
             | Action::Undo
             | Action::Redo
+            | Action::Capture
             | Action::Paste
             | Action::Clear
             | Action::Assign(_) => unreachable!("applied by the session"),
