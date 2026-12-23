@@ -173,6 +173,32 @@ test('pattern.C10: storing fails, says so once, and the whole song goes in when 
   assert.equal(back.patch(), patch());
 });
 
+test('pattern.C10: the song is called kept once its last edit is stored, and not while storing fails', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const disk = new Disk();
+  const { songs, key } = await tab(t, disk);
+  assert.equal(await songs.kept(), true, 'nothing to lose yet');
+  let write;
+  disk.before = () => new Promise((done) => (write = done));
+  await key(STEP);
+  let said;
+  songs.kept().then((kept) => (said = kept));
+  await settled();
+  assert.equal(said, undefined, 'the edit is still on its way');
+  write();
+  await settled();
+  assert.equal(said, true);
+  disk.before = () => { throw new Error('the disk is full'); };
+  await key(STEP);
+  assert.equal(await songs.kept(), false);
+  disk.before = () => {};
+  t.mock.timers.tick(5_000);
+  await key(NEXT);
+  assert.equal(await songs.kept(), true, 'stored again');
+  songs.lose();
+  assert.equal(await songs.kept(), false, 'another tab has it');
+});
+
 test('proto.single-writer: the newest tab gets the song, and the one before it when that goes', async (t) => {
   const disk = new Disk();
   const { locks } = navigator;

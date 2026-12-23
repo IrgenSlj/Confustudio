@@ -955,7 +955,7 @@ strings! {
     AddTrack: "Add a track";
     RenameTrack: "Rename the track";
     Delete: "Delete the selection";
-    Save: "Save now";
+    Save: "See that the song is kept";
     Export: "Export the song file";
     PreviousStep: "Previous step";
     NextStep: "Next step";

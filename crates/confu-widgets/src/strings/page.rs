@@ -94,6 +94,7 @@ pub const PAGE: &[(&str, &str)] = &[
         "The take ended early, as the browser fell behind.",
     ),
     // The song kept in the browser.
+    ("KEPT", "Your song is kept in this browser."),
     (
         "UNKEPT",
         "Your song is not being kept: a reload loses it. {}",

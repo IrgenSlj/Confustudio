@@ -129,8 +129,11 @@ impl App {
             K::Master => Action::MixKey(strip::Key::Master),
             K::Group => Action::MixKey(strip::Key::Gather),
             K::Export => Action::Page(Ask::SaveSong(None)),
-            // The song keeps itself: nothing to do.
-            K::Save => return None,
+            // The song keeps itself, and the page knows whether it could.
+            K::Save => match &self.locked {
+                Some(why) => Action::Sheet(Some(why.clone())),
+                None => Action::Page(Ask::Kept),
+            },
         })
     }
 

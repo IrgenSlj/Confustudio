@@ -206,6 +206,8 @@ pub mod output {
     pub const SAVE_SONG: u16 = 28;
     /// Choose the file of a song or a track, for `ui_import`.
     pub const OPEN_SONG: u16 = 29;
+    /// Say whether the song is stored.
+    pub const KEPT: u16 = 30;
 }
 
 /// The page's state between frames: its size and the pointer egui

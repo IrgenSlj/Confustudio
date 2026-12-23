@@ -365,6 +365,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         Some(Ask::OpenSong) => {
             wire::record(&mut ui.page_records, wire::output::OPEN_SONG, |_| {});
         }
+        Some(Ask::Kept) => wire::record(&mut ui.page_records, wire::output::KEPT, |_| {}),
         Some(Ask::Reopen) => wire::record(&mut ui.page_records, wire::output::REOPEN, |_| {}),
         None => {}
     }

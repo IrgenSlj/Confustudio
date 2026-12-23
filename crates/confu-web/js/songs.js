@@ -225,6 +225,14 @@ export class Songs {
     }
   }
 
+  /** Whether the song is stored, once what is on its way has been written. */
+  async kept() {
+    // The frame that asks may hand over an edit first.
+    await undefined;
+    await this.writing;
+    return Boolean(this.mine && !this.told);
+  }
+
   fail(error) {
     this.failed = true;
     this.queue = [];

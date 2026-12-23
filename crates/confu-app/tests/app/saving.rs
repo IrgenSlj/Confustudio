@@ -105,6 +105,28 @@ fn proto_single_writer_a_tab_without_the_song_only_plays() {
     assert_eq!(d.app.asks(), Some(Ask::Reopen));
 }
 
+/// The song keeps itself, so the key for saving asks the page whether it is
+/// kept; where another tab has it, the sheet says so again.
+#[test]
+fn pattern_c10_the_save_key_asks_whether_the_song_is_kept() {
+    let mut d = Driver::new();
+    d.app.keep(false);
+    d.key("S", Modifiers::COMMAND);
+    assert_eq!(d.app.asks(), Some(Ask::Kept));
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    d.key("S", Modifiers::COMMAND);
+    assert_eq!(d.app.asks(), Some(Ask::Kept), "with any console in hand");
+    d.app.elsewhere();
+    d.idle(50.0);
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.key("S", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), None);
+    d.node(Text::GoOnHere.name());
+}
+
 /// New puts the first song in this one's place, in one undo step.
 #[test]
 fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {

@@ -590,7 +590,7 @@ them.
 | Shift R | Arm recording |
 | Shift K | Metronome |
 | Ctrl Z, Ctrl Shift Z | Undo, redo (⌘ on a Mac) |
-| Ctrl S | Save now |
+| Ctrl S | See that the song is kept |
 | Q W E R T Y U I | Sequencer, roll, mixer, automation, effects, project, settings, instrument |
 | 1 to 9, 0 | Select a track, the master |
 | Up, down | Previous or next track |

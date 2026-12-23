@@ -32,6 +32,8 @@ pub enum Ask {
     /// Save the song to a file ([`crate::App::song_file`]), or only this
     /// track.
     SaveSong(Option<BlockId>),
+    /// Whether the song is stored, for the person to read.
+    Kept,
     /// Choose the file of a song or a track, and open it.
     OpenSong,
 }

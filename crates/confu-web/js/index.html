@@ -265,6 +265,7 @@ else try {
     if (songs.lost) ui.elsewhere();
     else ui.module.keep();
   }
+  ui.onkept = async () => tell((await songs?.kept()) ? WORDS.KEPT : fill(WORDS.UNKEPT, '').trim());
   ui.onreopen = () => location.reload();
   ui.onsong = onsong;
   ui.onopen = () => songInput.click();
