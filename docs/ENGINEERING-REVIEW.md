@@ -34,7 +34,8 @@ to play at `/next`.
 What is left before the switch, in this order:
 
 1. **The trailer** (`project.trailer`): one built-in song that shows the most
-   the studio can do, and grows with it. `Project::full_track` is its start;
+   the studio can do, and grows with it. The owner's pick (2026-12-23): keep
+   today's acid and house groove and grow it to a full song of 2 to 3 minutes. `Project::full_track` is its start;
    no screen offers it yet. It is also the song for demonstrations, stress
    and mix checks, so the owner hears each step in it.
 2. **Storage under strain:** a full disk, and two tabs that edit one song.
@@ -159,6 +160,28 @@ several ways to isolate it. Use the smallest relevant one while editing.
 The edit budget uses a provisional slowdown factor of eight. Get the
 steady load requested in state before calibrating it. A native edit
 benchmark cannot establish the oldest device's audio headroom.
+
+## The tests, judged on 2026-12-23
+
+The suite fits the architecture; no layer is to be added or thrown away.
+What each layer is for, and what changes:
+
+| Layer | Holds | Verdict |
+| --- | --- | --- |
+| Tests in the crates (1,665) | one rule each, at the lowest level that shows the fault | Keep. They missed the worst fault of the review, because each starts from a clean song. |
+| Chains of edits, saved, reopened and undone | everything rows do to each other | The pattern for whatever edits a song. A new kind of edit joins the chain in the same change. |
+| Sound hashes (20) | nothing audible changes unseen | Keep. A hash cannot say better or worse: pair a wanted change with a measured property. |
+| Songs of the first version (`tests/legacy`, `confu-legacy`) | songs in released formats open | Keep for good: this is the format's promise, not the old app. |
+| Rebuild of the first version (2 rows) | the frozen hashes can be made again | Of no use to today's app. It goes with the root switch, below. |
+| Browser journeys | loading, focus, storage, real audio | About ten. Page logic belongs in Node. |
+
+186 of the 368 rows name the first version. In 167 it is only where the
+idea came from, and 19 test old songs. The branch `legacy` is gone; the tag
+`legacy-final` stays while the site root is built from it.
+
+When a file is next changed: fold a crate's extra test programs into one,
+and make sure a test without a visible check has one (33 were listed; many
+check through a helper).
 
 ## Delivery by milestone
 
