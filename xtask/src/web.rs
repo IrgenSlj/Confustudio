@@ -81,35 +81,66 @@ const LINKER_EXPORTS: &[&str] = &["__data_end", "__heap_base"];
 /// fails.
 const SIZE_GROWTH: f64 = 0.05;
 
+/// What a build is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum For {
+    /// The site as it ships, each module held to its recorded size.
+    Site,
+    /// The same, recording the sizes.
+    Record,
+    /// A look at the page: built in seconds after an edit, larger and
+    /// slower to run, so its size is not judged.
+    Draft,
+}
+
+impl For {
+    /// The cargo profile, which also names the folder the linker writes to.
+    fn profile(self) -> &'static str {
+        match self {
+            Self::Site | Self::Record => "web",
+            Self::Draft => "draft",
+        }
+    }
+}
+
 pub fn cli(args: &[&str]) -> Result {
     match args {
-        [] => build(false).map(drop),
-        ["--record"] => build(true).map(drop),
+        [] => build(For::Site).map(drop),
+        ["--record"] => build(For::Record).map(drop),
+        ["draft"] => build(For::Draft).map(drop),
         ["test"] => test(None),
         ["test", row] => test(Some(row)),
         ["browser"] => browser(false),
         ["browser", "phone"] => browser(true),
         ["size"] => weigh(),
         _ => Err(
-            "usage: cargo xtask web [--record | test [<row id>] | browser [phone] | size]".into(),
+            "usage: cargo xtask web [--record | draft | test [<row id>] | browser [phone] | size]"
+                .into(),
         ),
     }
+}
+
+/// Builds the site for the gate, whose Rust tests run meanwhile: the modules
+/// compile in folders of their own.
+pub fn ready() -> Result {
+    build(For::Site).map(drop)
 }
 
 /// Builds the site, then says where each module's bytes come from.
 fn weigh() -> Result {
     let root = root();
-    build(false)?;
+    build(For::Site)?;
     let fonts = crate::size::fonts(&root.join("assets/fonts"))?;
     for m in MODULES {
-        crate::size::report(m.file, &read(&built(&root, m))?, &fonts)?;
+        crate::size::report(m.file, &read(&built(&root, For::Site, m))?, &fonts)?;
     }
     Ok(())
 }
 
 /// Where the linker leaves `m`, with its function names.
-fn built(root: &Path, m: &Wasm) -> PathBuf {
-    root.join("target/wasm32-unknown-unknown/web").join(m.file)
+fn built(root: &Path, what: For, m: &Wasm) -> PathBuf {
+    let folder = root.join("target/wasm32-unknown-unknown");
+    folder.join(what.profile()).join(m.file)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
@@ -145,7 +176,7 @@ const BOARDS: [&str; 6] = [
 
 /// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
-fn build(record: bool) -> Result<PathBuf> {
+fn build(what: For) -> Result<PathBuf> {
     let root = root();
     let flags = link_flags();
     let args = [
@@ -160,16 +191,18 @@ fn build(record: bool) -> Result<PathBuf> {
         "--target",
         "wasm32-unknown-unknown",
         "--profile",
-        "web",
+        what.profile(),
     ];
     run(&root, "cargo", &args)?;
     let site = root.join("target/site/next");
     std::fs::create_dir_all(&site).map_err(|e| format!("{}: {e}", site.display()))?;
     for m in MODULES {
-        let built = read(&built(&root, m))?;
+        let built = read(&built(&root, what, m))?;
         let bytes = Module::parse(&built)?.served(&built);
         audit(m, &bytes)?;
-        size(&root, m, bytes.len(), record)?;
+        if what != For::Draft {
+            size(&root, m, bytes.len(), what == For::Record)?;
+        }
         write(&site.join(m.file), &bytes)?;
         println!("web: {} is {} bytes", m.file, bytes.len());
     }
@@ -220,7 +253,7 @@ fn build(record: bool) -> Result<PathBuf> {
 /// of which there must be one at least.
 fn test(row: Option<&str>) -> Result {
     let root = root();
-    let site = build(false)?;
+    let site = build(For::Site)?;
     let demo = site.join("full-track.json");
     let demo = demo.to_string_lossy();
     let demo_patch = output(
@@ -300,7 +333,7 @@ fn browser(phone: bool) -> Result {
     if !phone && std::env::var_os("CONFU_BROWSER").is_none() {
         return Err("set CONFU_BROWSER to a browser that speaks the debugging protocol".into());
     }
-    let site = build(false)?;
+    let site = build(For::Site)?;
     let status = std::process::Command::new("node")
         .arg(root.join("crates/confu-web/js/test/browser.js"))
         .env("CONFU_SITE", &site)

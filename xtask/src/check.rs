@@ -1,7 +1,7 @@
 //! `cargo xtask check`: exactly what CI runs.
 
 use crate::json::{self, Fields, Value};
-use crate::{Result, layers, ledger, manual, mutants, output, realtime, root, run};
+use crate::{Result, layers, ledger, manual, mutants, output, realtime, root, run, tests, web};
 use std::process::Command;
 
 /// Licences a dependency may use (one alternative of an `OR` is enough).
@@ -42,8 +42,8 @@ const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
     ),
 ];
 
-/// What one run covers. CI runs the three parts side by side; together they
-/// are the whole gate.
+/// What one run covers. CI runs the three parts side by side, with the web
+/// host's tests beside them; together they are the whole gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     All,
@@ -73,8 +73,9 @@ impl Part {
             Self::Render => &["-p", RENDER],
             Self::Lints => return None,
         };
-        // One failing suite does not hide the results of the rest.
-        let flags = ["--locked", "--no-fail-fast", "-q"];
+        // Documentation tests wait for the strict run: no crate has one, and
+        // looking takes a second a crate.
+        let flags = ["--locked", "--tests", "-q"];
         Some([&["test"], which, &flags].concat())
     }
 
@@ -123,12 +124,46 @@ pub fn all(part: Part, fast: bool, strict: bool) -> Result {
         if part.covers(Part::Lints) {
             note(&mut advice, strict, step("clippy", clippy))?;
         }
-        if let Some(tests) = part.tests() {
-            step("tests", || run(&root, "cargo", &tests))?;
+        let run_tests = || {
+            step("tests", || {
+                part.tests().map(|args| tests::run(&args)).transpose()
+            })
+        };
+        let held = if part == Part::All {
+            // CI's web job, which holds the first download to its budget.
+            // Its own tests time the engine, so they wait for the rest.
+            let (held, built) = std::thread::scope(|scope| {
+                let built = scope.spawn(|| step("web build", web::ready));
+                let held = run_tests();
+                (held, built.join().expect("the web build does not panic"))
+            });
+            let held = held?;
+            built?;
+            step("web tests", || web::cli(&["test"]))?;
+            held
+        } else {
+            run_tests()?
+        };
+        if strict && part.covers(Part::Tests) {
+            step("documentation tests", || {
+                run(
+                    &root,
+                    "cargo",
+                    &["test", "--workspace", "--doc", "--locked", "-q"],
+                )
+            })?;
         }
         if part.covers(Part::Lints) {
             note(&mut advice, strict, step("loom", loom))?;
-            step("test count", test_count)?;
+            // The number of tests may never drop (G5). The whole gate has
+            // just run them all; the lints alone ask the programs.
+            step("test count", || {
+                let count = match held {
+                    Some(count) => count,
+                    None => tests::count(&Part::All.tests().expect("the whole gate runs tests"))?,
+                };
+                ledger::ratchet_tests(count)
+            })?;
         }
     }
     for line in &advice {
@@ -164,7 +199,7 @@ fn note(advice: &mut Vec<String>, strict: bool, result: Result) -> Result {
 
 /// Runs one stage. A stage that takes a second or more prints its time, so a
 /// slow check shows where the time goes.
-fn step(name: &str, f: impl FnOnce() -> Result) -> Result {
+fn step<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let start = std::time::Instant::now();
     let result = f().map_err(|e| format!("{name}: {e}"));
     let secs = start.elapsed().as_secs_f64();
@@ -454,30 +489,8 @@ fn loom() -> Result {
     }
 }
 
-/// The number of tests may never drop (G5).
-fn test_count() -> Result {
-    let list = output(
-        &root(),
-        "cargo",
-        &[
-            "test",
-            "--workspace",
-            "--locked",
-            "--",
-            "--list",
-            "--format",
-            "terse",
-        ],
-    )?;
-    let count = String::from_utf8_lossy(&list)
-        .lines()
-        .filter(|l| l.ends_with(": test"))
-        .count() as u64;
-    ledger::ratchet_tests(count)
-}
-
 #[cfg(test)]
-mod tests {
+mod test {
     use super::*;
 
     /// CI's parts leave no crate's tests out.

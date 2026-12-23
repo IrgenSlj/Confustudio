@@ -1,6 +1,6 @@
 {
   "milestone": "M5",
-  "tests": 1482,
+  "tests": 1488,
   "blocked": [
     {
       "row": "studio.home-screen",

@@ -14,6 +14,7 @@ mod oracle;
 mod realtime;
 use confu_assets::sha256;
 mod size;
+mod tests;
 mod touched;
 mod wasm;
 mod web;
@@ -51,9 +52,10 @@ cargo xtask <task>
   loom                   test the real-time primitives, then model-check them
   art                    the face art in its shipped sizes, in target/art, with a
                          page that compares each to its master (CONFU_BROWSER, cwebp)
-  web [--record | test [ROW]]
+  web [--record | draft | test [ROW]]
                          build the engine for the browser, audit its imports, exports and
                          size (--record: accept the size), assemble target/site/next;
+                         draft: the same in seconds, to look at, its size not judged;
                          test: run the host's tests (those named by ROW) on it
   web browser [phone]    the journeys in CONFU_BROWSER, or (phone) in the phone engine";
 

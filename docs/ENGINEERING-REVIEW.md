@@ -24,8 +24,10 @@ a test setup and end in something to play at `/next`.
 2. **Proof first.** Write one named test per row, sharing one setup. Run
    them against today's app and build only what fails. Break the
    behaviour once to see a test that passed at once go red.
-3. **Check once.** Run the focused crate tests while editing, then
-   `ledger pass` on the slice's ids, one full gate and one push.
+3. **Check once.** While editing, run the one crate's tests and look at
+   screens in a draft build (`cargo xtask web draft`). Then `ledger pass`
+   on the slice's ids, one full gate and one push. The gate holds
+   everything a push can fail on but the oracle and the journeys.
 4. **Plan near, not far.** Cut only the next batch into slices, when it
    starts. A slice whose gate fails twice is cut again.
 
@@ -68,6 +70,16 @@ sound preset.
 
 `cargo xtask status` counts the rows.
 
+- **Building, not testing.** Over two days of work (to 2026-12-22) test
+  commands took 198 minutes, 24 of them running tests. So the crate edited
+  most, `confu-app`, builds lightly for tests and drafts: an edit reaches
+  its test in 6 s, not 40, and a picture in 3 s, not 50. Keep every other
+  crate at full optimisation: the tests that render or time need it, and
+  the document crates gain nothing.
+- **The gate** runs test programs two at a time, the timed ones alone at
+  the end, and builds the web modules beside them. Four of the five red CI
+  runs of 2026-12-22 were the first download over its budget, which
+  the gate now weighs.
 - **Deploy.** Only CI gates `/next`: the gate's three parts and the JS
   tests, side by side ([Checks](../CONTRIBUTING.md#checks)). In one job
   they took 470 s on 2026-12-22, 126 s of it the render tests.

@@ -131,7 +131,24 @@ opt-level = 2
 [profile.web.package.confu-web]
 opt-level = "s"
 
+# A look at the page (`cargo xtask web draft`): no whole-program pass, so an
+# edit to the app builds in 3 s instead of 50 (2026-12-23). Never shipped or
+# measured.
+[profile.draft]
+inherits = "web"
+lto = "off"
+codegen-units = 16
+incremental = true
+[profile.draft.package.confu-app]
+opt-level = 1
+
 # The DSP tests render minutes of audio, so test builds are optimised.
 # Results keep their bits: Rust never reassociates or fuses float math.
 [profile.test]
 opt-level = 3
+
+# The interface renders no audio and is edited most: an edit reaches its
+# test in 6 s instead of 40, and its 226 tests take 17 s instead of 15.5
+# (2026-12-23).
+[profile.test.package.confu-app]
+opt-level = 1

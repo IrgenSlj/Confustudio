@@ -25,10 +25,12 @@ cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
 cargo xtask check --strict        # lints, mutants and loom fail (nightly)
 cargo xtask check --part render   # one of CI's parts: tests, render, lints
 cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
+cargo test -p confu-app --test app NAME  # one interface test, no window needed
 cargo xtask ledger pass <id>...   # run each distinct check once for these rows
 cargo xtask ledger verify [debug|release|browser|oracle|phone] [--since REV]  # rerun rows' checks
 cargo xtask ledger fmt            # rewrite the ledger one row per line
 cargo xtask web                   # build the browser WASM modules into target/site/next
+cargo xtask web draft             # the same in seconds, to look at: never weighed or shipped
 cargo xtask web test [ROW]        # the browser host's JS tests
 cargo xtask web browser [phone]   # the journeys in CONFU_BROWSER, or the phone engine (macOS)
 cargo xtask art                   # face art in its shipped sizes, target/art/compare.html
@@ -39,10 +41,10 @@ cargo deny check                  # advisories, licences, sources (deny.toml)
 cargo run -p confu-cli -- help    # render, measure, compile, serve, mcp, commands
 ```
 
-`check` runs neither `cargo deny`, the oracle nor `ledger verify`; the
-workflows do ([Checks](CONTRIBUTING.md#checks)). Run `oracle diff all`
-before pushing a change to sound, descriptors or saved shape (including
-`factory-song`), and `web test` when `crates/confu-web/js/` changes.
+`check` runs the web tests too, but neither `cargo deny`, the oracle nor
+`ledger verify`; the workflows do ([Checks](CONTRIBUTING.md#checks)). Run
+`oracle diff all` before pushing a change to sound, descriptors or saved
+shape (including `factory-song`).
 
 ## How the pieces connect
 
@@ -61,6 +63,16 @@ before pushing a change to sound, descriptors or saved shape (including
   interface plus the session, each one import-free WASM module with a
   size budget. A separate import-free module decodes WAV on demand.
   The JS glue lives in `crates/confu-web/js/`.
+- A screen's look comes from data. `assets/boards/*.json` hold each
+  face's paint list and `*-controls.json` its controls' styles, one look
+  per state; `confu-widgets` parses and paints them (`board/`), with the
+  colours and sizes of `assets/tokens.css`. `confu-app` puts the live
+  controls on top (`faces.rs` for PL-1 and MX-1, `view/` for GB-1) and
+  `zones.rs` says what grows in a tall window: move a control on a board
+  and its zone moves too.
+- Interface tests (`crates/confu-app/tests/app/`) drive the real app
+  without a window: `Driver` sends touches, finds controls by their
+  accessible names and reads what was painted.
 - Each Cargo.toml states its layer (0–7), which `xtask/src/layers.rs`
   enforces; layers 0–5 must also build for wasm32. An approved external
   crate needs a reasoned entry in

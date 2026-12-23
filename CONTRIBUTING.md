@@ -39,9 +39,11 @@ A question only the owner can answer goes in `rewrite/state.json` under
 
 `cargo xtask check` is the gate: format, layers, ledger shape,
 the manual, dependency and font licences, no ignored tests, a brand-name
-scan, clippy with warnings denied and the test suite. `--fast` skips clippy
+scan, clippy with warnings denied, the test suite and the web host's
+tests, which hold the first download to its budget. `--fast` skips clippy
 and tests. Clippy, the mutants record and loom only advise until the
-product ships; `--strict`, run nightly, makes them fail.
+product ships; `--strict`, run nightly, makes them fail and looks for
+documentation tests.
 
 The workflows:
 
