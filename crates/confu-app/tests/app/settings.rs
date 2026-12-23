@@ -399,3 +399,65 @@ fn settings_decks_order_add_and_delete_the_consoles() {
     does(&mut d, "Confirm delete: PLAYER 2");
     assert_eq!(row(&d), ["GROOVER", "MIXER", "PLAYER"]);
 }
+
+/// A colour picked for one console is that console's alone and is kept
+/// with it; one picked for all goes over what each had, and Reset gives
+/// back the chosen console's or everyone's.
+#[test]
+fn settings_colour_all_the_consoles_or_one() {
+    let mut d = Driver::new();
+    let open = |d: &mut Driver, label: &str| {
+        d.tap(label);
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    let has =
+        |d: &Driver, name: &str| (d.nodes.iter()).any(|(_, n)| d.name(n).as_deref() == Some(name));
+    // The tapes under the sheet have the consoles' names too.
+    let whose = |d: &mut Driver, name: &str| {
+        let key = |n: &Node| n.role() == Role::CheckBox && d.name(n).as_deref() == Some(name);
+        let (_, node) = d.nodes.iter().find(|(_, n)| key(n)).expect(name);
+        let b = node.bounds().expect("bounds");
+        let at = pos2((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0) * d.scale();
+        d.tap_at(at);
+        d.frame(Vec::new());
+    };
+    let kept = |d: &Driver| {
+        let text = d.kept.last().expect("kept");
+        let at = text.find(",\"colours\"").or(text.find(",\"consoles\""));
+        at.map_or(String::new(), |at| text[at..].to_owned())
+    };
+    let studio = d.app.tokens().colours.clone();
+    open(&mut d, Text::ShowSettings.name());
+    open(&mut d, Text::Colours.name());
+    assert!(has(&d, Text::ColourBackground.name()));
+    whose(&mut d, "PLAYER");
+    assert!(
+        !has(&d, Text::ColourBackground.name()),
+        "the bench is no console's"
+    );
+    d.tap(Text::ColourPads.name());
+    d.frame(Vec::new());
+    d.tap("abyss");
+    assert_eq!(kept(&d), r#","consoles":{"pl1":{"pads":"pal-abyss"}}}"#);
+    assert_eq!(d.app.tokens().colours, studio, "the others stay");
+
+    let mut again = Driver::new();
+    again.app.settings(d.kept.last().expect("kept"));
+    assert_eq!(again.app.tokens().colours, studio);
+
+    whose(&mut d, Text::AllConsoles.name());
+    d.tap("linen");
+    assert_eq!(kept(&d), r#","colours":{"pads":"pal-linen"}}"#);
+    whose(&mut d, "PLAYER");
+    d.tap("abyss");
+    d.tap(Text::ResetColours.name());
+    assert_eq!(
+        kept(&d),
+        r#","colours":{"pads":"pal-linen"}}"#,
+        "one's own go"
+    );
+    whose(&mut d, Text::AllConsoles.name());
+    d.tap(Text::ResetColours.name());
+    assert_eq!(kept(&d), "", "and everyone's");
+}

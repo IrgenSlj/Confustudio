@@ -44,11 +44,16 @@ pub trait Mode {
 }
 
 /// What a mode reads: the song and what plays it.
+#[derive(Clone, Copy)]
 pub struct Cx<'a> {
     /// The song, its selection and its transport.
     pub session: &'a Session,
     /// The look.
     pub tokens: &'a Tokens,
+    /// Another for every other look, [`Look::id`].
+    ///
+    /// [`Look::id`]: crate::look::Look
+    pub look: u64,
     /// The icons.
     pub icons: &'a confu_widgets::vector::Icons,
     /// The function keys' modes.
@@ -330,6 +335,7 @@ pub(crate) mod tests {
             let cx = Cx {
                 session: &self.session,
                 tokens: &self.tokens,
+                look: 0,
                 icons: &self.icons,
                 modes: &self.modes,
                 sounding: &self.sounding,

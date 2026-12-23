@@ -33,7 +33,7 @@ pub(super) fn decks(
     let s = &keys.tokens.sizes;
     let (row, gap) = (s.touch_min * point, s.space_3 * point);
     let picture = Rect::from_min_size(at, vec2(width, (TALL + NAME) * point));
-    consoles(ui, picture, set, keys, actions);
+    consoles(ui, picture, device, keys, actions);
     let line = |i: f32| {
         let top = picture.bottom() + gap + i * (row + gap);
         Rect::from_min_size(pos2(at.x, top), vec2(width, row))
@@ -96,7 +96,8 @@ pub(super) fn decks(
 
 /// The consoles in small, in their order: a tap takes one in hand, a drag
 /// along the row moves it.
-fn consoles(ui: &Ui, rect: Rect, set: &Set, keys: &Keys<'_>, actions: &mut Vec<Action>) {
+fn consoles(ui: &Ui, rect: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: &mut Vec<Action>) {
+    let set = device.set;
     let px = |v: f32| v * keys.point;
     let row: Vec<u8> = set.row().collect();
     let shape = |tab: u8| {
@@ -136,7 +137,12 @@ fn consoles(ui: &Ui, rect: Rect, set: &Set, keys: &Keys<'_>, actions: &mut Vec<A
         } else {
             ui.painter().clone().with_layer_id(layer)
         };
-        small(&painter, seat, (set, tab), keys.tokens);
+        small(
+            &painter,
+            seat,
+            (set, tab),
+            &device.looks.of(set, tab).tokens,
+        );
         let corners = CornerRadius::same(round(CORNER * tall));
         let ring = Stroke::new(px(ON_RING), colour(keys.tokens.colours.focus));
         if on || r.has_focus() {
@@ -170,9 +176,8 @@ fn small(painter: &egui::Painter, rect: Rect, (set, tab): (&Set, u8), tokens: &T
     let tall = rect.height();
     let u = tall * MARGIN;
     let corners = CornerRadius::same(round(tall * CORNER));
-    let body = crate::look::body(set.skin_at(tab), tokens);
     let edge = Stroke::new(tall * 0.008, colour(c.ink).gamma_multiply(0.4));
-    painter.rect_filled(rect, corners, colour(body));
+    painter.rect_filled(rect, corners, colour(c.body));
     painter.rect_stroke(rect, corners, edge, StrokeKind::Inside);
     let inside = rect.shrink(u);
     let product = set.product_at(tab);

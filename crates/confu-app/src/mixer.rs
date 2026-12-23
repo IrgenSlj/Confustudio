@@ -28,7 +28,7 @@ use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::mode::{Cx, Finger, Mode};
-use crate::parts::Parts;
+use crate::parts::{List, Parts};
 use crate::strip::{Rail, SPACE, VISIBLE, bezel, pinned};
 use crate::view::{self, Asks};
 use crate::{chains, clear, keys, pedal};
@@ -179,7 +179,12 @@ impl Mode for State {
             pinned: pinned(project, self.open).len(),
             ..Rail::of(rect)
         };
-        let parts = Parts::kept(self.parts.take(), ui.ctx(), draw::LIST, cx.tokens);
+        let parts = Parts::kept(
+            self.parts.take(),
+            ui.ctx(),
+            List::Mixer,
+            (cx.tokens, cx.look),
+        );
         draw::well(ui.painter(), rect, cx.tokens);
         let mut desk = Desk {
             cx,

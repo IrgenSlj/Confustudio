@@ -90,9 +90,11 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   whole setup shows no such key. On GB-1 the other, beside the track
   keys, is SELECT / PLAY, shared out the same way.
 - **Skins.** A second console of a kind takes the next letter or number and
-  the next skin, a body colour for the bright look and one for the dark
-  (`look::SKINS`), and keeps it while it stays in the set. The first of a
-  kind wears the look's own body, which the player can recolour.
+  the next skin, a sheet of colours for the bright look and one for the
+  dark (`assets/skins/`), and keeps it while it stays in the set. The
+  second is cream and ochre in the bright look, deep green in the dark.
+  The player recolours all the consoles at once or one alone; one's own
+  colours win over those for all, and those over its skin.
 - **Views.** One key beside ZOOM IN and FIT, named for where it goes,
   switches between two:
   - *Console*: one device fits the screen, the bar picks which, and a

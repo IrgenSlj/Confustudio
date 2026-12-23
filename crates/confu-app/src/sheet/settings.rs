@@ -54,11 +54,12 @@ pub(super) fn pages(
     ui.push_id(page.text(), |ui| match page {
         Page::General => list(ui, inside, device, keys, actions),
         Page::Metronome => metronome(ui, inside, device, keys, actions),
-        Page::Colours { group } => {
-            let tall = colours::tall(inside.width(), (row, gap), keys.point);
+        Page::Colours { group, of } => {
+            let consoles = device.set.row().count();
+            let tall = colours::tall((inside.width(), consoles), (row, gap), keys.point);
             scrolled(ui, inside, keys, tall, |ui, at| {
                 let area = Rect::from_min_size(at, vec2(inside.width(), tall));
-                colours::colours(ui, area, device, (keys, group), actions);
+                colours::colours(ui, area, device, (keys, (group, of)), actions);
             });
         }
         Page::Keyboard { listening } => {

@@ -28,12 +28,13 @@ use crate::chains;
 use crate::control::{Control, Dial, Sideways, Swing, Target};
 use crate::keys;
 use crate::mode::{Cx, Finger, Mode};
-use crate::parts::Parts;
+use crate::parts::{List, Parts};
 use crate::pedal;
 use crate::sheet::Sheet as Over;
 use crate::view::{self, Asks};
 
 mod draw;
+pub(crate) use draw::LIST;
 mod scenes;
 mod taps;
 mod throw;
@@ -570,7 +571,12 @@ impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         self.follow(cx.session);
         self.sheet = Sheet(rect.min);
-        let mut parts = Parts::kept(self.parts.take(), ui.ctx(), draw::LIST, cx.tokens);
+        let mut parts = Parts::kept(
+            self.parts.take(),
+            ui.ctx(),
+            List::Strip,
+            (cx.tokens, cx.look),
+        );
         let mut group = ui.new_child(
             UiBuilder::new()
                 .max_rect(rect)

@@ -256,7 +256,7 @@ impl App {
             let recoloured = settings.colours != self.settings.colours;
             self.settings = settings;
             if recoloured {
-                self.theme(&self.tokens.theme.clone());
+                self.theme(&self.tokens().theme.clone());
             }
         }
         changed

@@ -9,7 +9,7 @@
 use confu_widgets::paint::{self, hang};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::{Layer, Rgba, Tokens};
+use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
 use egui::epaint::{CornerRadius, PathShape, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
@@ -323,7 +323,7 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
             painter,
             rect,
             key.enabled,
-            (mix(c.dark_key, led, LIT), &shadow),
+            (lit_cap(c, led), &shadow),
             c.fn_column,
         );
     } else {
@@ -373,6 +373,30 @@ pub(crate) fn latched(led: Rgba) -> [Layer; 2] {
     [inside(0.0, LIT_RING, led), inside(LIT_GLOW, 0.0, glow)]
 }
 
+/// The cap of a key that is on, lit by `led`.
+fn lit_cap(c: &Colours, led: Rgba) -> Rgba {
+    mix(c.dark_key, led, LIT)
+}
+
+/// The cap of a disabled key, `fill` faded into the tray's `column`.
+fn idle_cap(column: Rgba, fill: Rgba) -> Rgba {
+    mix(column, fill, IDLE)
+}
+
+/// The keys' caps that are no token's colour but a mix of two, always in
+/// the same order.
+pub(crate) fn caps(c: &Colours) -> [Rgba; 6] {
+    let lit = |led| lit_cap(c, led);
+    [
+        idle_cap(c.fn_column, c.dark_key),
+        lit(c.on_led),
+        lit(c.focus_led),
+        lit(c.accent_led),
+        lit(c.led),
+        lit(c.track_ice_led),
+    ]
+}
+
 /// A key's cap and its shadow. A disabled key fades as one, into the
 /// tray: faded shape by shape, its shadow would show through its cap.
 fn body(
@@ -386,7 +410,7 @@ fn body(
         paint::rounded_box(painter, rect, CORNERS, fill, shadow);
         return;
     }
-    let fill = mix(column, fill, IDLE);
+    let fill = idle_cap(column, fill);
     let shadow: Vec<Layer> = (shadow.iter())
         .map(|l| Layer {
             colour: Rgba {

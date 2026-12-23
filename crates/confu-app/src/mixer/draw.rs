@@ -28,7 +28,7 @@ use crate::seq::mix;
 use crate::strip::{self, SPACE};
 
 /// The sheet's paint list, less its plain parts.
-pub const LIST: &str = include_str!("../../../../assets/boards/gb1-mixer.json");
+pub static LIST: &str = include_str!("../../../../assets/boards/gb1-mixer.json");
 
 /// The corners of the well, of a strip and its keys, and of the screen.
 pub const WELL: CornerRadius = CornerRadius::same(10);

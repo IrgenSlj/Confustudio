@@ -55,6 +55,12 @@ macro_rules! groups {
                     }
                 }
 
+                /// This group's colours, to change them.
+                #[allow(dead_code, reason = "only the roles' are changed")]
+                pub(super) fn colours_mut(&mut self) -> impl Iterator<Item = &mut Rgba> {
+                    [$(<$kind as Kind>::rgba_mut(&mut self.$field),)*].into_iter().flatten()
+                }
+
                 /// The shadow token `--css` names, if this group has it.
                 #[allow(dead_code, reason = "a board's shadows are the theme's")]
                 #[allow(unreachable_patterns, reason = "a group may hold no shadow")]
@@ -177,6 +183,7 @@ groups! {
         red_tile_line: Colour = "red-tile-line",
         key_strip: Colour = "key-strip",
         key_strip_side: Colour = "key-strip-side",
+        key_lip: Colour = "key-lip",
         knob_cap: Colour = "knob-cap",
         knob_cap_top: Colour = "knob-cap-top",
         knob_cap_side: Colour = "knob-cap-side",

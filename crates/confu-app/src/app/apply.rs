@@ -269,7 +269,7 @@ impl App {
                 false
             }
             Action::Look => {
-                let next = if self.tokens.theme == STAGE {
+                let next = if self.tokens().theme == STAGE {
                     STUDIO
                 } else {
                     STAGE

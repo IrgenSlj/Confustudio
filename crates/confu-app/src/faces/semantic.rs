@@ -455,10 +455,12 @@ mod tests {
         ] {
             for theme in [STUDIO, STAGE] {
                 let board = product::board(product, theme == STAGE).unwrap();
-                let tokens = Tokens::built_in(theme).unwrap();
+                let looks = crate::look::Looks::new(theme, &[]);
+                let look = looks.unwrap().all;
+                let tokens = &look.tokens;
                 let ctx = Context::default();
                 ctx.enable_accesskit();
-                crate::app::dress(&ctx, &tokens, true);
+                crate::app::dress(&ctx, tokens, true);
                 let mut state = super::super::State::default();
                 let corner = vec2(12.0, 24.0);
                 let mut frame = |corner| {
@@ -470,10 +472,10 @@ mod tests {
                         ..RawInput::default()
                     };
                     let mut output = ctx.run_ui(raw, |ui| {
-                        let live = product::face(ui, &tokens, (1.0, 0.0), product);
+                        let live = product::face(ui, &look, (1.0, 0.0), (product, 0));
                         crate::faces::show(
                             ui,
-                            &tokens,
+                            tokens,
                             (Some(1), corner),
                             live,
                             &mut state,

@@ -711,14 +711,19 @@ fn two_of_a_kind_side_by_side_wear_two_bodies() {
         d.tap(kind);
         d.frame(Vec::new());
     }
-    // Where the second body's colour is painted, across, in pixels.
+    // Where the second body's colour is painted, across, in pixels: the one
+    // drawn to be repeated may be a few steps of 255 off it.
     let second = Color32::from_rgb(0xf7, 0xe0, 0xb5);
+    let body = |c: Color32| {
+        let off = |i: usize| c.to_array()[i].abs_diff(second.to_array()[i]);
+        (0..4).all(|i| off(i) <= 3)
+    };
     let across = |d: &Driver| {
         let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
             _ => None,
         });
-        let drawn = meshes.flatten().filter(|v| v.color == second);
+        let drawn = meshes.flatten().filter(|v| body(v.color));
         let scale = d.scale();
         drawn.fold(egui::Rangef::NOTHING, |r, v| {
             let x = v.pos.x * scale;

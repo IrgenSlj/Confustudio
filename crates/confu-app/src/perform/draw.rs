@@ -15,7 +15,7 @@ use crate::parts::Parts;
 use crate::pedal::SWEEP;
 
 /// The strip's paint list.
-pub const LIST: &str = include_str!("../../../../assets/boards/gb1-strip.json");
+pub static LIST: &str = include_str!("../../../../assets/boards/gb1-strip.json");
 
 /// The stick's well, and its ball's reach from the middle and size.
 const WELL: f32 = 88.0;

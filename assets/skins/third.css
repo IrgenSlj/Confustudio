@@ -1,0 +1,7 @@
+/* The third console of a kind. */
+[data-theme="studio"] {
+  --body: var(--pal-stage-pad);
+}
+[data-theme="stage"] {
+  --body: var(--pal-umber);
+}

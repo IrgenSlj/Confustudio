@@ -38,7 +38,7 @@ use crate::clear::{Step, Target};
 use crate::control::{Control, Held, Sideways};
 use crate::keys::{self, Keyboard};
 use crate::link::{Link, Message, Outbox};
-use crate::look;
+use crate::look::Looks;
 use crate::mixer;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
 use crate::pads::{COLUMNS, PAGE};
@@ -80,7 +80,8 @@ macro_rules! cx {
     ($app:ident, $now_ms:expr) => {
         Cx {
             session: &$app.session,
-            tokens: &$app.tokens,
+            tokens: &$app.looks.all.tokens,
+            look: $app.looks.all.id,
             icons: &$app.icons,
             modes: &$app.modes,
             sounding: &$app.sounding,
@@ -139,7 +140,7 @@ pub struct App {
     session: Session,
     ctx: Context,
     /// The design the views draw with.
-    tokens: Tokens,
+    looks: Looks,
     icons: Icons,
     link: Link,
     out: Outbox,
@@ -273,8 +274,10 @@ impl App {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         ctx.set_fonts(fonts());
         // The built-in sheets read in every theme: pattern_d5 proves it.
-        let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
-        dress(&ctx, &tokens, false);
+        let looks = Looks::new(STUDIO, &[]);
+        let looks = looks.expect("the built-in tokens read");
+        let tokens = &looks.all.tokens;
+        dress(&ctx, tokens, false);
         let grille = Grille {
             pitch: tokens.sizes.speaker_pitch,
             ..Grille::WIDE
@@ -283,7 +286,7 @@ impl App {
         let mut app = Self {
             session,
             ctx,
-            tokens,
+            looks,
             icons: Icons::built_in().expect("the built-in icons read"),
             link: Link::default(),
             out: Outbox::default(),
@@ -342,11 +345,11 @@ impl App {
     /// Wears the built-in `theme`; false, and the look stays, when there is
     /// no such theme.
     pub fn theme(&mut self, theme: &str) -> bool {
-        let Ok(tokens) = look::tokens(theme, &self.settings.colours) else {
+        let Ok(looks) = Looks::new(theme, &self.settings.colours) else {
             return false;
         };
-        dress(&self.ctx, &tokens, self.still);
-        self.tokens = tokens;
+        dress(&self.ctx, &looks.all.tokens, self.still);
+        self.looks = looks;
         self.ctx.request_repaint();
         true
     }
@@ -357,14 +360,14 @@ impl App {
         let recoloured = settings.colours != self.settings.colours;
         self.settings = settings;
         if recoloured {
-            self.theme(&self.tokens.theme.clone());
+            self.theme(&self.tokens().theme.clone());
         }
         self.ctx.request_repaint();
     }
 
-    /// The theme the interface wears.
+    /// What the bench and everything the consoles share wear.
     pub fn tokens(&self) -> &Tokens {
-        &self.tokens
+        &self.looks.all.tokens
     }
 
     /// Runs one frame: lays out and draws the views from the session as it
@@ -576,7 +579,7 @@ impl App {
                 dots,
                 status,
                 ring: self.speaker.ring(now_ms),
-                swell: self.speaker.swell(now_ms, &self.tokens.motion),
+                swell: self.speaker.swell(now_ms, &self.looks.all.tokens.motion),
             };
             let middle = Middle {
                 views: &mut self.views,
@@ -585,7 +588,7 @@ impl App {
             view::show(
                 ui,
                 &self.session,
-                &self.tokens,
+                &self.looks,
                 &self.icons,
                 bench,
                 (
@@ -603,13 +606,14 @@ impl App {
                 &mut asks,
             );
             if let Some(open) = self.sheet {
-                let pixel = (&self.tokens, 1.0 / scale);
+                let pixel = (&self.looks.all.tokens, 1.0 / scale);
                 let device = sheet::Device {
                     settings: &self.settings,
                     stats: &self.stats,
                     engine: fresh.map(|(status, _)| status),
                     project: self.session.project(),
                     set: &self.set,
+                    looks: &self.looks,
                     console: Stage::FIT.device(self.window).size() / scale,
                 };
                 sheet::show(ui, open, &device, pixel, &mut asks.actions);
@@ -835,7 +839,7 @@ impl App {
         }
         self.still = still;
         self.speaker.hold_still(still, now_ms);
-        dress(&self.ctx, &self.tokens, still);
+        dress(&self.ctx, &self.looks.all.tokens, still);
         self.ctx.request_repaint();
     }
 

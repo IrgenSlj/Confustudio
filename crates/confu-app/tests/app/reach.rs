@@ -472,12 +472,16 @@ fn a_finger_on_a_key_scrolls_the_panel_it_is_in() {
 /// step a line.
 #[test]
 fn sixteen_pixels_of_glide_step_a_knob_or_a_fader() {
-    for view in ["mixer", "effects", "MIXER"] {
+    let named = [
+        ("mixer", "Bass level"),
+        ("effects", "Band 4 Q"),
+        ("MIXER", "Crossfader"),
+    ];
+    for (view, name) in named {
         let turned = |by: Vec2, unit| {
             let mut d = open(DESK, view, 0);
-            let all = turning(&d);
-            let t = all.iter().find(|t| t.travel > 0.2 && t.travel < 0.8);
-            let t = t.expect("one in its middle").clone();
+            let t = find(&turning(&d), name).expect(name);
+            assert!(t.travel < 0.9, "{name} has room to turn");
             d.wheel_in(t.at.center(), by, unit);
             d.frame(Vec::new());
             find(&turning(&d), &t.name).expect("still there").travel - t.travel

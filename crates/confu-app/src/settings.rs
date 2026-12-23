@@ -11,7 +11,7 @@ use confu_json::Value;
 use confu_widgets::tokens::PALETTE;
 
 use crate::keys::Keymap;
-use crate::look::{GROUPS, Motion};
+use crate::look::{GROUPS, Motion, Pick};
 use crate::presets::Preset;
 
 /// The version this build writes. A change to a field's meaning bumps it
@@ -65,8 +65,8 @@ pub struct Settings {
     pub orders: BTreeMap<String, Vec<String>>,
     /// The player's sound presets, each module's in their order.
     pub presets: Vec<Preset>,
-    /// The player's colours: a palette name by colour group.
-    pub colours: BTreeMap<String, String>,
+    /// The player's colours, for all the consoles and for one.
+    pub colours: Vec<Pick>,
     /// How much the device moves.
     pub motion: Motion,
 }
@@ -83,7 +83,7 @@ impl Default for Settings {
             reader: false,
             orders: BTreeMap::new(),
             presets: Vec::new(),
-            colours: BTreeMap::new(),
+            colours: Vec::new(),
             motion: Motion::System,
         }
     }
@@ -130,16 +130,13 @@ impl Settings {
         if let Some(Value::Array(presets)) = value.get("presets") {
             settings.presets = presets.iter().filter_map(Preset::read).collect();
         }
-        if let Some(Value::Object(colours)) = value.get("colours") {
-            let known = |group: &str, name: &str| {
-                GROUPS.iter().any(|g| g.id == group) && PALETTE.contains(&name)
-            };
-            settings.colours = (colours.iter())
-                .filter_map(|(group, name)| {
-                    let name = name.as_str()?;
-                    known(group, name).then(|| (group.clone(), name.to_owned()))
-                })
-                .collect();
+        if let Some(own) = value.get("colours") {
+            picks(own, None, &mut settings.colours);
+        }
+        if let Some(Value::Object(consoles)) = value.get("consoles") {
+            for (console, own) in consoles {
+                picks(own, Some(console), &mut settings.colours);
+            }
         }
         if let Some(motion) = value.get("motion").and_then(Value::as_str) {
             settings.motion = (Motion::ALL.into_iter())
@@ -211,12 +208,17 @@ impl Settings {
             let each = Value::Array(self.presets.iter().map(Preset::value).collect());
             text.push_str(&format!(",\"presets\":{each}"));
         }
-        if !self.colours.is_empty() {
-            let each = (self.colours.iter()).map(|(group, name)| format!("\"{group}\":\"{name}\""));
-            text.push_str(&format!(
-                ",\"colours\":{{{}}}",
-                each.collect::<Vec<_>>().join(",")
-            ));
+        if self.colours.iter().any(|p| p.of.is_none()) {
+            text.push_str(&format!(",\"colours\":{}", self.picked(None)));
+        }
+        let mut consoles: Vec<(String, Value)> = Vec::new();
+        for of in self.colours.iter().filter_map(|p| p.of.as_ref()) {
+            if !consoles.iter().any(|(console, _)| console == of) {
+                consoles.push((of.clone(), self.picked(Some(of))));
+            }
+        }
+        if !consoles.is_empty() {
+            text.push_str(&format!(",\"consoles\":{}", Value::Object(consoles)));
         }
         if self.motion != Motion::System {
             text.push_str(&format!(",\"motion\":\"{}\"", self.motion.id()));
@@ -225,10 +227,52 @@ impl Settings {
         text
     }
 
+    /// The settings with `group` in the palette colour `name`: for the
+    /// console kept as `of`, or for all, each console's own pick let go.
+    pub fn recoloured(&self, of: Option<&str>, group: &'static str, name: &'static str) -> Self {
+        let mut next = self.clone();
+        let over = |p: &Pick| p.group == group && (of.is_none() || p.of.as_deref() == of);
+        next.colours.retain(|p| !over(p));
+        let of = of.map(str::to_owned);
+        next.colours.push(Pick { of, group, name });
+        next
+    }
+
+    /// The settings without the colours of the console kept as `of`, or
+    /// without any.
+    pub fn plain(&self, of: Option<&str>) -> Self {
+        let mut next = self.clone();
+        (next.colours).retain(|p| of.is_some() && p.of.as_deref() != of);
+        next
+    }
+
+    /// The value that keeps the picks for `of`.
+    fn picked(&self, of: Option<&str>) -> Value {
+        let own = self.colours.iter().filter(|p| p.of.as_deref() == of);
+        let each = own.map(|p| (p.group.to_owned(), Value::String(p.name.to_owned())));
+        Value::Object(each.collect())
+    }
+
     /// The order the player gave `module`'s sections; empty for its own.
     pub fn order(&self, module: &str) -> &[String] {
         self.orders.get(module).map_or(&[], Vec::as_slice)
     }
+}
+
+/// Adds the picks `value` keeps for `of`, those of known groups and
+/// colours, to `picks`.
+fn picks(value: &Value, of: Option<&String>, picks: &mut Vec<Pick>) {
+    let Value::Object(colours) = value else {
+        return;
+    };
+    picks.extend(colours.iter().filter_map(|(group, name)| {
+        let name = name.as_str()?;
+        Some(Pick {
+            of: of.cloned(),
+            group: GROUPS.iter().find(|g| g.id == group)?.id,
+            name: PALETTE.iter().find(|p| **p == name)?,
+        })
+    }));
 }
 
 /// `value` as this version writes it, one step a version.

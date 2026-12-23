@@ -259,7 +259,7 @@ pub fn show(
                     node(ui, rect, region, (role, region))
                 };
                 ui.set_min_size(rect.size());
-                body(ui, rect, bench.body, cx.tokens);
+                body(ui, rect, cx.tokens.colours.body, cx.tokens);
                 let title = match side {
                     Side::Instrument => chains::track(cx.session),
                     Side::Effects => views.effects.title(cx.session),

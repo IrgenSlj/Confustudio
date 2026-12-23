@@ -39,7 +39,7 @@ impl App {
             switch: bare,
             product,
             set: self.set,
-            body: look::body(self.set.skin_at(self.set.on()), &self.tokens),
+            tab: self.set.on(),
         }
     }
 

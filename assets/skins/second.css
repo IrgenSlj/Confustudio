@@ -1,0 +1,67 @@
+/* The second console of a kind. Bright: creamy plastic and warm panelling
+   of the 1970s with flat pop colours, and no grays. Dark: one deep green,
+   every panel a shade up or down from it. */
+[data-theme="studio"] {
+  --body: var(--pal-cream);
+  --faceplate: #fbeccd;
+  --raised: #fff4dc;
+  --raised-side: #e6c487;
+  --pad: #fff4dc;
+  --pad-ink: #3a2216;
+  --well: var(--pal-ochre);
+  --recess: #c78a2c;
+  --key-bar: #3a2216;
+  --dark-key: var(--pal-umber);
+  --ink: #3a2216;
+  --ink-muted: #6b4327;
+  --edge: #8a5a2b;
+  --landmark: #3a2216;
+  --speaker-face: #c78a2c;
+  --speaker-hole: #3a2216;
+  --speaker-lip: #8a5a2b;
+  --shade: #4b33254d;
+  --track-ice: #8a5a2b;
+  --key-strip: #fbeccd;
+  --key-strip-side: #e6c487;
+  --key-lip: #d8a95c;
+  --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #4b33250f, 0 4px 0 #e6c487, 0 5px 0 #4b332529, 0 14px 20px -9px #4b332573;
+  --shadow-press: inset 0 2px 0 #ffffff80, 0 1px 0 #e6c487, 0 2px 5px -1px #4b332547;
+  --knob-cap: var(--pal-confu-orange);
+  --knob-cap-top: var(--pal-orange-led);
+  --knob-cap-side: var(--pal-kiln);
+  --knob-pointer: #fff4dc;
+  --fn-column: #3a2216;
+  --tab: #c78a2c;
+  --add-line: #8a5a2b;
+  --strip-dark: #3a2216;
+  --chip-dark: #3a2216;
+  --hatch-shade: #4b332538;
+  --pad-dot: #4b332529;
+}
+[data-theme="stage"] {
+  --body: var(--pal-green-deep);
+  --faceplate: #004a2c;
+  --raised: #0b6b45;
+  --raised-side: #054a2f;
+  --pad: #b9d3b4;
+  --pad-ink: #00170d;
+  --well: #002818;
+  --recess: #001f12;
+  --key-bar: #001f12;
+  --dark-key: #052e1d;
+  --ink-muted: #a3c0a0;
+  --edge: #3f7a5c;
+  --led-socket: #0a4a31;
+  --speaker-face: #001f12;
+  --speaker-hole: #000c07;
+  --speaker-lip: #0a4a31;
+  --track-ice: #3f7a5c;
+  --key-strip: #0a4a31;
+  --key-lip: #0a4a31;
+  --shadow-raise: inset 0 2px 0 #ffffff1c, inset 0 -2px 0 #00000059, 0 4px 0 #0a4a31, 0 5px 0 #000000, 0 14px 20px -9px #000000d9;
+  --shadow-press: inset 0 2px 0 #ffffff12, 0 1px 0 #0a4a31, 0 2px 5px -1px #000000b3;
+  --fn-column: #001f12;
+  --tab: #002818;
+  --strip-dark: #001f12;
+  --chip-dark: #00170d;
+}

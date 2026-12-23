@@ -20,6 +20,7 @@ use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 
 use crate::app::Action;
 use crate::keys::Command;
+use crate::look::Looks;
 use crate::perform::Throw;
 use crate::product::Set;
 use crate::settings::Settings;
@@ -55,7 +56,7 @@ pub enum Page {
     /// How the metronome clicks.
     Metronome,
     /// The player's colours, with the group the palette recolours.
-    Colours { group: usize },
+    Colours { group: usize, of: Option<u8> },
     /// Which key runs which command; while `listening`, the next key
     /// pressed goes to that command.
     Keyboard { listening: Option<Command> },
@@ -71,7 +72,7 @@ impl Page {
     const ALL: [Self; 5] = [
         Self::General,
         Self::Metronome,
-        Self::Colours { group: 0 },
+        Self::Colours { group: 0, of: None },
         Self::KEYBOARD,
         Self::Decks { asks: false },
     ];
@@ -117,6 +118,8 @@ pub struct Device<'a> {
     pub project: &'a Project,
     /// The consoles.
     pub set: &'a Set,
+    /// What each wears.
+    pub looks: &'a Looks,
     /// How large one stands, in points.
     pub console: egui::Vec2,
 }

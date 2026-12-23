@@ -25,7 +25,7 @@ const stress = read('stress.json').toString('utf8');
  * the piano roll 16,000, PL-1's three screens, the decks' skins and the
  * rows that slide 15,300, the scenes in hand, with A, B and their fader,
  * 11,400, a tape and a plus on every console, which drag it along the row,
- * and the strip's own looks 8,500, what recording hears and writes 8,300,
+ * and the strip's own looks 8,500, each console's own colours and skin 4,700, what recording hears and writes 8,300,
  * the settings' five pages, with the consoles in small to order, add and
  * delete, 8,500, the paper tapes, the scale's light and the screen's three columns with
  * their digital knobs 10,500, the song's key and scale, with their dials and folded rows,
@@ -37,7 +37,7 @@ const stress = read('stress.json').toString('utf8');
  * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_229_500;
+const FIRST_LOAD_BYTES = 2_234_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

@@ -29,7 +29,7 @@ use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS, PAD};
 use crate::control::{Control, Dial, Sideways, Target};
-use crate::look;
+use crate::look::{Look, Looks};
 use crate::mode::{Area, Cx, Mode as _, Views};
 use crate::panel::Panels;
 use crate::product::{self, Product, Set};
@@ -186,8 +186,8 @@ pub struct Bench {
     pub product: Product,
     /// The set it is one of.
     pub set: Set,
-    /// The device's body.
-    pub(crate) body: Rgba,
+    /// The tab of the console on the bench: its look is by it.
+    pub(crate) tab: u8,
 }
 
 impl Bench {
@@ -255,12 +255,13 @@ impl Voice<'_> {
 pub fn show(
     ui: &mut Ui,
     session: &Session,
-    tokens: &Tokens,
+    looks: &Looks,
     icons: &Icons,
     bench: Bench,
     (mut voice, glass, middle, keys): (Voice<'_>, Glass<'_>, Middle<'_>, &mut Strip),
     asks: &mut Asks,
 ) {
+    let tokens = &looks.all.tokens;
     let c = &tokens.colours;
     let bench = product::carried(ui, bench);
     egui::CentralPanel::default()
@@ -275,19 +276,30 @@ pub fn show(
             room.paint(ui.painter(), all, c.room_dot, bench.room.min);
             middle.views.faces.begin();
             let selected = bench.set.slot();
-            let mut draw = |ui: &mut Ui, bench: Bench, slot| {
+            let mut draw = |ui: &mut Ui, bench: Bench, slot, look: &Look| {
+                let tokens = &look.tokens;
+                let cx = Cx {
+                    tokens,
+                    look: look.id,
+                    ..middle.cx
+                };
                 let chassis = Chassis::of(bench.device);
                 let row = egui::Layout::left_to_right(egui::Align::Center);
                 let head = chassis.head;
                 let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
                 if bench.product != Product::Gb1 {
-                    shell(ui.painter(), &chassis, bench.body, tokens);
+                    shell(ui.painter(), &chassis, tokens.colours.body, tokens);
                     // Reuse the board at its layout and zoom, and move it here.
                     let corner = bench.device.min.to_vec2();
                     let faces = &mut middle.views.faces;
                     paint::moved(ui, TSTransform::from_translation(corner), |ui| {
                         let at = (bench.zoom, bench.grown);
-                        let live = product::face(ui, tokens, at, bench.product);
+                        let live = product::face(
+                            ui,
+                            look,
+                            at,
+                            (bench.product, bench.set.skin_at(bench.tab)),
+                        );
                         crate::faces::show(ui, tokens, (slot, corner), live, faces, asks);
                     });
                     if let (Product::Pl1, Some(slot)) = (bench.product, slot) {
@@ -296,7 +308,7 @@ pub fn show(
                         crate::deck::show(ui, &chassis, (tokens, icons), (slot, number));
                     }
                 } else {
-                    body(ui, &chassis, bench.body, tokens);
+                    body(ui, &chassis, tokens.colours.body, tokens);
                 }
                 band(ui, head, row, |ui| {
                     wordmark(ui, tokens, &mut asks.actions);
@@ -362,13 +374,13 @@ pub fn show(
                     }
                     saver.ripple(ui, now, still);
                 }
-                (middle.views.perform).show(&middle.cx, ui, chassis.under, asks);
+                (middle.views.perform).show(&cx, ui, chassis.under, asks);
                 // The mixer's strips and the track keys move as one.
                 let above = (middle.views.area == Area::Mixer).then_some(chassis.middle);
                 crate::strip::lay(ui, (chassis.strip, bench.scale), session, keys, above);
                 middle.views.mixer.scroll = keys.scroll();
                 middle.views.mixer.open = keys.open;
-                (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
+                (middle.views.shown()).show(&cx, ui, chassis.middle, asks);
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
                 crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
@@ -387,13 +399,13 @@ pub fn show(
                     side(ui)
                 };
                 let keys = (&icons.close, [instrument, fx]);
-                crate::panel::show(ui, (&mut *middle.views, &middle.cx), bench, keys, asks);
+                crate::panel::show(ui, (&mut *middle.views, &cx), bench, keys, asks);
             };
             if let Some(setup) = bench.setup {
-                let picked = bench::draw_setup(ui, bench, setup, tokens, draw);
+                let picked = bench::draw_setup(ui, bench, setup, looks, draw);
                 asks.actions.extend(picked);
             } else {
-                draw(ui, bench, selected);
+                draw(ui, bench, selected, &looks.of(&bench.set, bench.tab));
             }
             // One voice and one gear, however many consoles show.
             let [speaks, turns] = bench.fronts(ui.clip_rect());

@@ -14,9 +14,9 @@ use confu_widgets::board::{Board, Faces};
 use confu_widgets::stretch::Stretch;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 
 use crate::faces::{self, Live};
+use crate::look::Look;
 use crate::stage::DEVICE;
 
 mod tape;
@@ -100,7 +100,7 @@ pub struct Deck {
     /// Its own place for its controls' states while it stays in the set,
     /// below [`DECKS`].
     pub id: u8,
-    /// Its colours, its own among its kind: see [`crate::look::body`].
+    /// Its colours, its own among its kind: see [`crate::look::Look`].
     pub skin: u8,
 }
 
@@ -197,6 +197,20 @@ impl Set {
     /// The skin of the console in tab `at`: the mixer has the first.
     pub(crate) fn skin_at(&self, at: u8) -> u8 {
         (self.decks().get(usize::from(at))).map_or(0, |deck| deck.skin)
+    }
+
+    /// What the settings keep the console in tab `at` as: its kind and,
+    /// past the first of it, its skin's place.
+    pub(crate) fn key_at(&self, at: u8) -> String {
+        let kind = match Kind::of(self.product_at(at)) {
+            Kind::Groover => "gb1",
+            Kind::Player => "pl1",
+            Kind::Mixer => "mx1",
+        };
+        match self.skin_at(at) {
+            0 => kind.to_owned(),
+            skin => format!("{kind}-{}", skin + 1),
+        }
     }
 
     /// The number of the player whose controls stand in `slot`, from 1.
@@ -448,7 +462,8 @@ type ReadFace = Result<Arc<Board>, ()>;
 #[derive(Default)]
 struct Delivery {
     files: [Option<Box<str>>; FILES.len()],
-    faces: [Option<ReadFace>; 10],
+    /// The faces read, by product and look, the last to be read last.
+    faces: Vec<(Product, u64, ReadFace)>,
     /// The faces painted so far.
     painted: u64,
 }
@@ -465,14 +480,8 @@ pub fn give(name: &str, text: &str) -> bool {
     DELIVERY.with_borrow_mut(|delivery| {
         if delivery.files[at].as_deref() != Some(text) {
             delivery.files[at] = Some(text.into());
-            let affected = match at {
-                0 | 1 => 0..2,
-                2 => 2..4,
-                3 => 4..6,
-                4 => 6..10,
-                _ => 2..10,
-            };
-            delivery.faces[affected].fill(None);
+            (delivery.faces)
+                .retain(|&(product, ..)| files(product).is_none_or(|f| !f.contains(&at)));
         }
     });
     true
@@ -485,8 +494,23 @@ pub fn painted() -> u64 {
 
 /// Whether any face already requested could not be read.
 pub(crate) fn board_failed() -> bool {
-    DELIVERY.with_borrow(|delivery| delivery.faces.iter().flatten().any(Result::is_err))
+    DELIVERY.with_borrow(|delivery| delivery.faces.iter().any(|(.., face)| face.is_err()))
 }
+
+/// The files the face of `product` is read from: its paint list and its
+/// control sheet, by their places in [`FILES`].
+fn files(product: Product) -> Option<[usize; 2]> {
+    match product {
+        Product::Pl1 => Some([0, 1]),
+        Product::Mx1(1) => Some([2, 5]),
+        Product::Mx1(2) => Some([3, 5]),
+        Product::Mx1(3 | 4) => Some([4, 5]),
+        _ => None,
+    }
+}
+
+/// The most faces kept: every console's in a full set, in either look.
+const KEPT_FACES: usize = 2 * (DECKS as usize + 1);
 
 impl Delivery {
     fn file(&self, at: usize) -> Option<&str> {
@@ -505,41 +529,36 @@ impl Delivery {
         given
     }
 
-    fn face(&mut self, product: Product, stage: bool) -> Option<ReadFace> {
-        let (at, json, sheet) = match product {
-            Product::Pl1 => (0, 0, 1),
-            Product::Mx1(1) => (2, 2, 5),
-            Product::Mx1(2) => (4, 3, 5),
-            Product::Mx1(3) => (6, 4, 5),
-            Product::Mx1(4) => (8, 4, 5),
-            _ => return None,
-        };
-        let at = at + usize::from(stage);
-        if let Some(face) = &self.faces[at] {
+    fn face(&mut self, product: Product, look: &Look) -> Option<ReadFace> {
+        let [json, sheet] = files(product)?;
+        let mut kept = self.faces.iter();
+        if let Some((.., face)) = kept.find(|(p, id, _)| (*p, *id) == (product, look.id)) {
             return Some(face.clone());
         }
         let board = if product == Product::Mx1(3) {
-            self.face(Product::Mx1(4), stage)?
+            self.face(Product::Mx1(4), look)?
                 .and_then(|four| four.without_channel(4).map(Arc::new).ok_or(()))
         } else {
             let (json, sheet) = (self.file(json)?, self.file(sheet)?);
-            Tokens::built_in(if stage { STAGE } else { STUDIO })
-                .map_err(|_| ())
-                .and_then(|tokens| {
-                    Board::parse_with(json, sheet, &tokens)
-                        .map(Arc::new)
-                        .map_err(|_| ())
-                })
+            let board = Board::parse_with(json, sheet, &look.tokens);
+            board.map(Arc::new).map_err(|_| ())
         };
-        self.faces[at] = Some(board.clone());
+        if self.faces.len() == KEPT_FACES {
+            drop(self.faces.remove(0));
+        }
+        self.faces.push((product, look.id, board.clone()));
         Some(board)
     }
 }
 
 #[cfg(test)]
 pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
+    use confu_widgets::tokens::{STAGE, STUDIO};
+    let theme = if stage { STAGE } else { STUDIO };
+    let looks = crate::look::Looks::new(theme, &[]);
+    let look = looks.expect("a built-in theme").all;
     DELIVERY
-        .with_borrow_mut(|delivery| delivery.face(product, stage))
+        .with_borrow_mut(|delivery| delivery.face(product, &look))
         .and_then(Result::ok)
 }
 
@@ -547,7 +566,7 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
 #[derive(Clone)]
 struct Painted {
     /// The look, explicit zoom and how far the device grew.
-    key: (bool, f32, f32),
+    key: (u64, f32, f32),
     /// The density at which the labels were rasterized.
     density: f32,
     /// How full the font atlas stood once its words were laid out: less
@@ -565,10 +584,16 @@ struct Painted {
 /// chassis, which GB-1's own code draws, less the controls a finger
 /// works, which it hands back to draw as they stand. Grown `grown` points
 /// taller as its zones say. Resizing within a layout can change label
-/// density without rebuilding the board geometry or its hit areas.
-pub fn face(ui: &Ui, tokens: &Tokens, (zoom, grown): (f32, f32), product: Product) -> Arc<Live> {
-    let stage = tokens.theme == STAGE;
-    let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, stage));
+/// density without rebuilding the board geometry or its hit areas. Each
+/// skin of a product keeps a painted face of its own.
+pub fn face(
+    ui: &Ui,
+    look: &Look,
+    (zoom, grown): (f32, f32),
+    (product, skin): (Product, u8),
+) -> Arc<Live> {
+    let tokens = &look.tokens;
+    let face = DELIVERY.with_borrow_mut(|delivery| delivery.face(product, look));
     let board = match face {
         Some(Ok(board)) => board,
         loading => {
@@ -596,8 +621,8 @@ pub fn face(ui: &Ui, tokens: &Tokens, (zoom, grown): (f32, f32), product: Produc
             return Arc::default();
         }
     };
-    let key = (stage, zoom, grown);
-    let id = Id::unique(("board face", product));
+    let key = (look.id, zoom, grown);
+    let id = Id::unique(("board face", product, skin));
     let density = ui.ctx().pixels_per_point();
     let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui

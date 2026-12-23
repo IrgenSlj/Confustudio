@@ -113,6 +113,7 @@
   --red-tile-line: var(--pal-salmon);
   --key-strip: var(--pal-chalk);
   --key-strip-side: var(--pal-console);
+  --key-lip: var(--pal-room);
   --knob-cap: var(--pal-linen);
   --knob-cap-top: var(--pal-paper);
   --knob-cap-side: var(--pal-edge);
@@ -316,6 +317,7 @@
   --red-tile-line: var(--pal-salmon);
   --key-strip: var(--pal-stage-socket);
   --key-strip-side: var(--pal-stage-plate);
+  --key-lip: var(--pal-stage-socket);
   --knob-cap: var(--pal-linen);
   --knob-cap-top: var(--pal-paper);
   --knob-cap-side: var(--pal-edge);

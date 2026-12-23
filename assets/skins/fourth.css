@@ -1,0 +1,7 @@
+/* The fourth console of a kind. */
+[data-theme="studio"] {
+  --body: var(--pal-milk);
+}
+[data-theme="stage"] {
+  --body: var(--pal-ink-700);
+}

@@ -4,9 +4,7 @@ use super::*;
 use crate::look::{self, GROUPS};
 use egui::Vec2;
 
-/// The colour groups' keys a row, and the gap between palette tiles, in
-/// pixels.
-const GROUP_COLUMNS: f32 = 3.0;
+/// The gap between palette tiles, in pixels.
 const TILE_GAP: f32 = 4.0;
 /// The ink dot in a palette tile's corner, and its inset.
 const INK_DOT: f32 = 6.0;
@@ -30,31 +28,52 @@ fn tiles(width: f32, point: f32) -> (usize, Vec2) {
     (columns, vec2(wide, wide.min(TILE_TALL * point)))
 }
 
-/// How tall the colours are across `width`, with row keys `row` tall and
-/// `gap` apart.
-pub(super) fn tall(width: f32, (row, gap): (f32, f32), point: f32) -> f32 {
-    let (columns, tile) = tiles(width, point);
-    let groups = (GROUPS.len() as f32 / GROUP_COLUMNS).ceil() * (GROUP * point + gap);
-    row + gap + groups + (PALETTE.len() / columns) as f32 * (tile.y + TILE_GAP * point)
+/// The least width of a small key, in pixels.
+const SMALL: f32 = 84.0;
+
+/// How many of `count` small keys stand in a row `width` wide.
+fn abreast(width: f32, count: usize, (gap, point): (f32, f32)) -> usize {
+    let fit = ((width + gap) / (SMALL * point + gap)) as usize;
+    count.min(fit.max(1))
 }
 
-/// The theme and Reset to theme, then the colour groups as keys, each over
-/// a bar of its colour, the chosen one down; under them the palette, each
-/// tile with a dot of the ink it wears and the chosen group's colour
-/// ringed.
+/// How tall the colours are across `width` in a set of so many `consoles`,
+/// with row keys `row` tall and `gap` apart.
+pub(super) fn tall((width, consoles): (f32, usize), (row, gap): (f32, f32), point: f32) -> f32 {
+    let (columns, tile) = tiles(width, point);
+    let rows = |count: usize| count.div_ceil(abreast(width, count, (gap, point)));
+    let small = (rows(consoles + 1) + rows(GROUPS.len())) as f32;
+    let palette = (PALETTE.len() / columns) as f32 * (tile.y + TILE_GAP * point);
+    row + gap + small * (GROUP * point + gap) + palette
+}
+
+/// The theme and Reset to theme, then whose colours show, all the
+/// consoles' or one's, then the colour groups as keys, each over a bar of
+/// its colour, the chosen one down; under them the palette, each tile with
+/// a dot of the ink it wears and the chosen group's colour ringed.
 pub(super) fn colours(
     ui: &Ui,
     body: Rect,
     device: &Device<'_>,
-    (keys, chosen): (&Keys<'_>, usize),
+    (keys, (chosen, of)): (&Keys<'_>, (usize, Option<u8>)),
     actions: &mut Vec<Action>,
 ) {
     let tokens = keys.tokens;
     let (c, s) = (&tokens.colours, &tokens.sizes);
+    // Whose colours they are: a console's, while the set has it.
+    let set = device.set;
+    let of = of.filter(|&tab| set.row().any(|t| t == tab));
+    let key = of.map(|tab| set.key_at(tab));
+    let look = of.map_or_else(|| device.looks.all.clone(), |tab| device.looks.of(set, tab));
+    let worn = &look.tokens.colours;
     let px = |v: f32| v * keys.point;
     let (row, gap) = (px(s.touch_min), px(s.space_3));
-    let wide = (body.width() - (GROUP_COLUMNS - 1.0) * gap) / GROUP_COLUMNS;
-    let columns = GROUP_COLUMNS as usize;
+    // So many small keys in a row, and how wide each is.
+    let fit = |count: usize| {
+        let across = abreast(body.width(), count, (gap, keys.point));
+        let wide = (body.width() - (across as f32 - 1.0) * gap) / across as f32;
+        (across, wide)
+    };
     let named = if tokens.theme == STAGE {
         Text::ThemeStage
     } else {
@@ -68,15 +87,35 @@ pub(super) fn colours(
     }
     let reset = first.with_min_x(first.right() - half);
     if keys.key(ui, reset, Text::ResetColours, None).clicked() {
-        actions.push(Action::Settings(Settings {
-            colours: Default::default(),
-            ..device.settings.clone()
-        }));
+        actions.push(Action::Settings(device.settings.plain(key.as_deref())));
     }
+    let page = |group, of| Action::Sheet(Some(Sheet::Settings(Page::Colours { group, of })));
+    let (across, wide) = fit(set.row().count() + 1);
     let from = pos2(body.left(), first.bottom() + gap);
     let mut bottom = from.y;
-    for (i, group) in GROUPS.iter().enumerate() {
-        let (column, line) = ((i % columns) as f32, (i / columns) as f32);
+    for (i, to) in [None].into_iter().chain(set.row().map(Some)).enumerate() {
+        let at = vec2((i % across) as f32, (i / across) as f32);
+        let at = from + at * vec2(wide + gap, px(GROUP) + gap);
+        let rect = Rect::from_min_size(at, vec2(wide, px(GROUP)));
+        bottom = rect.bottom();
+        let on = to == of;
+        let clicked = if let Some(tab) = to {
+            keys.named(ui, rect, (&set.name_at(tab), None), Some(on))
+                .clicked()
+        } else {
+            keys.keyed(ui, rect, (Text::AllConsoles, None), Some(on))
+                .clicked()
+        };
+        if clicked {
+            // The bench is no console's own.
+            actions.push(page(if to.is_some() { chosen.max(1) } else { chosen }, to));
+        }
+    }
+    let from = pos2(body.left(), bottom + gap);
+    let (columns, wide) = fit(GROUPS.len());
+    let groups = GROUPS.iter().enumerate().skip(usize::from(of.is_some()));
+    for (place, (i, group)) in groups.enumerate() {
+        let (column, line) = ((place % columns) as f32, (place / columns) as f32);
         let at = from + vec2(column * (wide + gap), line * (px(GROUP) + gap));
         let rect = Rect::from_min_size(at, vec2(wide, px(GROUP)));
         bottom = rect.bottom();
@@ -84,9 +123,7 @@ pub(super) fn colours(
             .keyed(ui, rect, (group.text, None), Some(i == chosen))
             .clicked()
         {
-            actions.push(Action::Sheet(Some(Sheet::Settings(Page::Colours {
-                group: i,
-            }))));
+            actions.push(page(i, of));
         }
         let bar = Rect::from_min_max(
             pos2(rect.left() + gap, rect.bottom() - px(BAR[0])),
@@ -94,10 +131,10 @@ pub(super) fn colours(
         );
         let corners = CornerRadius::same(round(px(s.radius_sm)));
         ui.painter()
-            .rect_filled(bar, corners, colour((group.of)(c)));
+            .rect_filled(bar, corners, colour((group.of)(worn)));
     }
     let group = &GROUPS[chosen.min(GROUPS.len() - 1)];
-    let now = (group.of)(c);
+    let now = (group.of)(worn);
     let (across, tile) = tiles(body.width(), keys.point);
     let step = tile + Vec2::splat(px(TILE_GAP));
     let top = bottom + gap;
@@ -125,12 +162,8 @@ pub(super) fn colours(
             painter.rect_stroke(rect, corners, ring, StrokeKind::Outside);
         }
         if r.clicked() {
-            let mut picks = device.settings.colours.clone();
-            picks.insert(group.id.to_owned(), (*name).to_owned());
-            actions.push(Action::Settings(Settings {
-                colours: picks,
-                ..device.settings.clone()
-            }));
+            let next = device.settings.recoloured(key.as_deref(), group.id, name);
+            actions.push(Action::Settings(next));
         }
     }
 }
