@@ -2,121 +2,66 @@
 
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT_OR_Apache--2.0-blue.svg)](#license)
 
-**An original, boutique studio.** Three instruments share one chassis and
-one engine: **GB-1** (CONFUgroover), a groovebox in which you write a whole
-track, with drums, basses, leads and chords from your own synths, a
-pedalboard of printed effect pedals, a console mixer with group buses, a
-performance strip and an arrangement; **PL-1** (CONFUplayer), a DJ player;
-and **MX-1** (CONFUmixer), a DJ mixer. Make it on GB-1, play it on PL-1,
-mix it on MX-1.
+**An original, boutique studio in the browser.** Three instruments share
+one chassis and one engine: **GB-1** (CONFUgroover), a groovebox in which
+you write a whole track; **PL-1** (CONFUplayer), a DJ player; and **MX-1**
+(CONFUmixer), a DJ mixer.
 
-**Play it: https://irgenslj.github.io/Confustudio/**
+> **Work in progress: a preview, for testing only.** It does not save songs
+> yet: close or reload the page and what you made is gone. Things change
+> from day to day.
 
-The site serves the first version of GB-1 (Rust engine in an AudioWorklet,
-Svelte interface), kept on the `legacy` branch and the `legacy-final` tag.
-This branch builds the studio in Rust with an egui interface for web and
-native hosts. The [engineering review](./docs/ENGINEERING-REVIEW.md)
-explains the remaining work, how to test the sound and how the new app
-takes over. The [full-track playtest](https://irgenslj.github.io/Confustudio/next/?demo=full) opens a five-section arrangement in song mode.
+**Try the preview: https://irgenslj.github.io/Confustudio/next/** or open it
+[with a five-section example song](https://irgenslj.github.io/Confustudio/next/?demo=full).
 
-![GB-1: the touchscreen with the master EQ and meters, the performance strip, the mixer with a group bus, and the pedalboard](./docs/images/gb1.jpg)
+![GB-1 in its stage look, playing a bass pattern: the touchscreen with the sound's filter curve and three sliders, the performance strip with the scene fader, sixteen pads and the track keys](./docs/images/console.webp)
 
-## GB-1, the groovebox
+The preview is written in Rust, sound and screen alike. The first version
+of GB-1, which does save songs, stays at the
+[site's front page](https://irgenslj.github.io/Confustudio/) until the
+preview can take its place.
 
-### Sequencer
+## What works today
 
-- **Steps:** 16 patterns per track and up to 64 steps per pattern. Each
-  track has its own length.
-- **Per step:**
-  - micro-timing, chance, trig conditions (fill, first, "2nd of 4" …) and
-    ratchets;
-  - per-note lengths, where a note longer than its step slides into the next;
-  - accents;
-  - sound locks: any parameter changed for one step, sample-exactly;
-  - **chords**: up to six notes from one step, with 17 qualities on the step
-    screen and chord entry from the chromatic pads.
-- **Arrangement:** song mode, with per-track patterns in every section.
-- **Automation:** lanes and LFOs for every track, and sixteen scenes with an
-  A↔B morph fader.
-- **Editing:** a piano roll for melodic tracks.
+**GB-1, the groovebox**
 
-### Instruments
+- **Sequencer:** sixteen pads, up to 64 steps a pattern, and a length of its
+  own for each track. A step can have its own timing, chance, condition,
+  ratchet, accent, note length, chord and up to four locked sound controls.
+- **Playing:** pads as chromatic keys or chords, in the song's scale; note
+  repeat and arpeggiator; a stick for bends and effects; MIDI keyboards.
+- **Recording:** what you play goes into the steps, repeats and arpeggios as
+  you heard them, and one undo takes back the take.
+- **Scenes:** sixteen of them, two on the A and B keys, with a fader between.
+- **Arrangement:** patterns, songs and sections, each with its own time
+  signature, and a piano roll.
+- **Instruments:** a synthesized drum kit, a synth, **AcidLove** (acid bass),
+  **MonoCeros** (three-oscillator mono), **PolyPragmon** (six-voice poly
+  with chorus) and a modelled piano.
+- **Pedals:** any number on a track, a group, a return or the master, among
+  them **Partizan** (compressor), **RonaldDuck** (ducker), **Fabulous EQ**,
+  **BadDog** (overdrive), **BatCat** (distortion) and **Marsattacks** (echo).
+- **Mixer:** faders, equalizers, sends, returns, mutes and solos, with a
+  loudness meter and a true-peak limiter, **FireFighter**, at the end.
+- **Undo** for every edit of the song, step by step.
 
-| Machine | What it is |
-|---|---|
-| **Drums** | A synthesized kit: kick, snare, hat, open hat, clap. |
-| **Synth** | Eight voices, two oscillators each, a ladder filter, glide, bend and vibrato. |
-| **AcidLove** | A bass voice into a zero-delay diode ladder. Accents charge a sweep that climbs with resonance, and overlapping notes slide. |
-| **MonoCeros** | Three oscillators with footage ranges and six shapes, plus noise and a feedback loop that overdrives the mixer. Then a transistor ladder that self-oscillates in tune. Filter and loudness contours, glide, key priority, a modulation section (oscillator 3, contour, noise, LFO, sample-and-hold) and velocity. |
-| **PolyPragmon** | Six voices, one digital-clock oscillator each (saw, pulse with PWM, sub, noise), into an OTA four-pole filter and a stereo bucket-brigade chorus (I, II, I+II). Poly, unison and mono modes, and an arpeggiator locked to the song that turns a chord step into a figure. |
-| **Piano** | An eight-note modelled grand with velocity-dependent felt, stiff strings, a shared soundboard and a sustain pedal. |
+**PL-1 and MX-1** are early. Their faces are drawn and their controls move.
+You can load a WAV on the player, cue it in the headphones and fade it into
+what GB-1 plays.
 
-The named instruments use playable faces in the left Instrument rack.
+![The decks view: GB-1, MX-1 and PL-1 side by side, GB-1 playing](./docs/images/decks.webp)
 
-### Pedals and mix
+## Planned
 
-- **Pedals:** every voice, group and the master has an effect chain with a
-  bypass footswitch. Each pedal wears its own printed face:
-  - **Partizan**, a compressor with two regimes;
-  - **RonaldDuck**, a ducker whose curve you draw, keyed by the beat, a
-    track or a return;
-  - **Fabulous EQ**, eight analog-matched bands over a live spectrum;
-  - **BadDog**, an overdrive;
-  - **BatCat**, a distortion;
-  - **Marsattacks**, a tape or bucket-brigade echo.
-- **Mixer:** a 16-channel console, nine strips in view, with EQ, pan,
-  level meters (peak hold, a latching clip light, a −18 dB reference
-  mark), and mutes and solos quantized to the bar. It also has:
-  - up to eight return channels, each with any pedal;
-  - four group buses with their own inserts. A group's key opens its page,
-    where you can rename it, fold it or delete it while its tracks stay.
-- **Master:** ends in the **FireFighter** true-peak limiter. The master bar
-  deletes the selected track, group or return. On the master it resets the
-  mix to neutral while the music keeps playing; both are one undo away.
-- **Bad audio stays out:** a pedal that produces broken audio switches off
-  and flashes red. Turning it on again restores its last clean settings.
-- **Performance strip:** Fill, Repeat, Tape stop, Share (capture what you
-  just played and send it on), a filter/crush pad, tap tempo and swing.
+- Saving songs, importing and exporting them, and opening the first
+  version's songs.
+- Automation lanes, a sampler, MIDI clock, and export to WAV.
+- PL-1's jog wheel, loops, hot cues and key lock, and MX-1's effects.
 
-### Screen and workflow
+[Products](./docs/PRODUCTS.md) and the
+[engineering review](./docs/ENGINEERING-REVIEW.md) say what comes when.
 
-- **The screen:** live engine telemetry drives a scope, meters, a spectrum,
-  gain reduction and each sound's own filter and envelope curves.
-- **Undo:** exact undo and redo for every edit.
-- **Saving:** songs autosave to the browser (IndexedDB). Every older save
-  migrates forward.
-- **Interchange:** export and import song files, and render the arrangement to a
-  24-bit stereo WAV.
-- **Presets:** sound presets with import and export, and a knob-cap library
-  where you can [design your own cap](./docs/KNOB-DESIGN.md).
-- **Notices:** messages pop up over the device. They go after a few
-  seconds, when the problem clears, or with a tap.
-- **Layouts:** phone and desktop, keyboard reachable. Hold any track key to
-  drag it; hold a group key to move the whole group.
-
-## PL-1, the player, and MX-1, the mixer
-
-**PL-1** (CONFUplayer) is a DJ player built on the sampler and the
-engine. **MX-1** (CONFUmixer) is a DJ mixer with one to four channels,
-built from GB-1's mixer parts. Their faces and controls are built; their
-sound comes next, every control starting at rest, so a take recorded on
-GB-1 plays on PL-1 and mixes on MX-1 straight away. Their own parts are in
-[PL-1](./docs/PL-1.md) and [MX-1](./docs/MX-1.md).
-
-## The studio
-
-The three share one chassis, one engine and one recipe
-([Products](./docs/PRODUCTS.md)). The studio opens on GB-1; the bar above
-the device is a row of tabs: one brings up PL-1 or MX-1, **+** adds a
-deck and **×** takes one away after asking, up to
-four GB-1s and PL-1s, each on a channel of MX-1. Two views:
-- **Console.** One device fills the screen. Built.
-- **Decks.** The whole set side by side; the first zoom shows a console as
-  large as it is alone, and a swipe goes along the row. Built.
-
-![Set-ups. A: GB-1 with a one-channel MX-1 beside it. B: GB-1 left, PL-1 right, a two-channel MX-1 in the middle. C: two PL-1s around a four-channel MX-1, each switching between two decks](./docs/images/set-ups.webp)
-
-## How the rewrite works
+## How it is built
 
 - `rewrite/ledger.json` lists every behaviour: kept, changed, dropped or
   new, with its milestone and the check that proves it. A row passes only
