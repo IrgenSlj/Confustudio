@@ -226,6 +226,35 @@ fn the_glass_shows_the_playing_pattern_until_the_track_switches() {
     assert!(!d.shows(Text::Playback.name()));
 }
 
+/// In song mode the song goes from section to section by itself: the glass
+/// names the pattern that plays and calls none queued.
+#[test]
+fn the_glass_calls_nothing_queued_while_the_song_plays_its_sections() {
+    let mut d = Driver::with(Project::full_track(), vec2(1400.0, 900.0));
+    d.tap(Text::ShowProject.name());
+    if !d.app.session().cue().song_mode {
+        d.tap(Text::SongModeOf.name());
+    }
+    assert!(d.app.session().cue().song_mode);
+    d.tap(Text::Play.name());
+    let first = d.app.session().cue().pattern;
+    let first = d.app.session().project().pattern(first).unwrap();
+    let first = Text::PlayingIs.with(&first.name);
+    let reads = |d: &Driver| {
+        let node = d.node(Text::Playback.name());
+        node.value().unwrap_or_default().to_owned()
+    };
+    let mut others = 0;
+    for _ in 0..24 {
+        d.hear(48_000);
+        let now = reads(&d);
+        let queued = Text::QueuedIs.with("");
+        assert!(!now.contains(queued.trim()), "{now}");
+        others += usize::from(now != first);
+    }
+    assert!(others > 0, "it never left its first section");
+}
+
 #[test]
 fn an_armed_count_in_ends_when_the_engines_clock_plays() {
     let mut d = Driver::new();

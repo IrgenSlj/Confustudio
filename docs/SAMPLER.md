@@ -1,6 +1,10 @@
 # Sampler (R5)
 
-## S1 test release
+## S1, the first version's sampler
+
+This section describes the first version. In the new app a track can hold a
+sampler and the engine plays its PCM, but nothing loads a sample until the
+asset store ([E2](ARCHITECTURE.md)) is built.
 
 Add a **Sampler** track and select **Load WAV** in its instrument panel.
 **Audition sample** plays the loaded sound. Sequence it with the pads or

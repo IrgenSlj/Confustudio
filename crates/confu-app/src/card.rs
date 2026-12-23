@@ -211,8 +211,11 @@ fn playing(session: &Session, engine: &Status) -> Option<(String, String)> {
         let bar = usize::from(head.step) / pages.bar() + 1;
         shown.push(Text::BarNow.with(format!("{bar} of {bars}")));
     }
-    let cued = session.cue().pattern;
-    if let Some(queued) = (cued != plays).then(|| name(cued)).flatten() {
+    // In song mode the sections choose the pattern, not the cue.
+    let cue = session.cue();
+    let sections = cue.song_mode && project.song(cue.song).is_some_and(|s| !s.rows.is_empty());
+    let queued = (!sections && cue.pattern != plays).then(|| name(cue.pattern));
+    if let Some(queued) = queued.flatten() {
         let words = Text::QueuedIs.with(queued);
         shown.push(words.clone());
         heard.push(words);

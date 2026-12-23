@@ -365,3 +365,32 @@ fn perform_capture_notes_played_while_the_song_stands_keep_their_time() {
     engine.heard(&mut out);
     assert_eq!(out.ear, 2);
 }
+
+/// Repeats made while the song stands belong to no step, and those that go
+/// on once it plays to theirs; a repeat on another instrument is not heard.
+#[test]
+fn pattern_a3_repeats_made_while_the_song_stands_take_no_step() {
+    let mut engine = listening(0.0, "", "1,\"out\"");
+    assert!(engine.set_repeat(SYNTH, (PPQ / 4.0) as f32, Pattern::Repeat));
+    play(&mut engine, 0.0, 100, 9 * STEP);
+    let still = until(&mut engine, 4 * STEP);
+    let made: Vec<_> = still.iter().filter(|n| n.made).collect();
+    assert!(!made.is_empty(), "{still:?}");
+    assert!(still.iter().all(|n| n.free), "{still:?}");
+    engine.play();
+    let on = until(&mut engine, 12 * STEP);
+    let placed: Vec<_> = on.iter().filter(|n| !n.free).collect();
+    assert!(!placed.is_empty(), "{on:?}");
+    assert!(placed.iter().all(|n| n.made && n.time == 0.0), "{placed:?}");
+
+    let mut engine = listening(0.0, r#",{"slot":2,"type":"confu.synth"}"#, "1,\"out\"");
+    assert!(engine.set_repeat(2, (PPQ / 4.0) as f32, Pattern::Repeat));
+    engine.play();
+    let on = EventKind::NoteOn {
+        id: NoteId::live(0.5),
+        pitch: 0.5,
+        velocity: 0.8,
+    };
+    assert!(engine.live(2, 100, on));
+    assert!(until(&mut engine, 4 * STEP).is_empty());
+}

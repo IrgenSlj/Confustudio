@@ -375,9 +375,9 @@ drawn from the design hand-off by the board painter in
   devices. It is view state too: moving a device never moves its mixer
   channel, which goes with its id.
 - The bench draws one gear, on the device nearest the middle, and one
-  speaker talks, the one of the device in hand (`Bench::fronts`). The modules, the rack, the set clock and the loop
-  from GB-1's takes to PL-1 are in [Products](PRODUCTS.md), with the
-  recipe every product follows.
+  speaker talks, the one of the device in hand (`Bench::fronts`). The
+  modules, the rack, the set clock and the loop from GB-1's takes to PL-1
+  are in [Products](PRODUCTS.md), with the recipe every product follows.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is our own hidden DOM

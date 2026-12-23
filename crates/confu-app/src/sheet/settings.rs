@@ -22,6 +22,14 @@ const MOST_BARS: u16 = 2;
 /// and the room at each side of the page.
 const TAB: f32 = 40.0;
 const TAB_LINE: f32 = 3.0;
+/// The least room between two tabs' words, in pixels.
+const APART: f32 = 8.0;
+
+/// How much of its size the tabs' type keeps for `count` words, `words`
+/// wide together, to stand `apart` from each other over `width`.
+fn kept(words: f32, count: usize, width: f32, apart: f32) -> f32 {
+    ((width - count as f32 * apart) / words).clamp(0.0, 1.0)
+}
 
 /// The tabs along the top of `body`, and `page` under them.
 pub(super) fn pages(
@@ -81,16 +89,22 @@ pub(super) fn pages(
 fn tabs(ui: &Ui, rect: Rect, (keys, page): (&Keys<'_>, Page), actions: &mut Vec<Action>) {
     let (c, s) = (&keys.tokens.colours, &keys.tokens.sizes);
     let px = |v: f32| v * keys.point;
-    let font = FontId::new(
-        px(keys.tokens.styles.label_11.size),
-        FontFamily::Proportional,
-    );
     let painter = ui.painter();
-    let names = Page::ALL.map(|page| {
-        let name = page.text().name().to_uppercase();
-        painter.layout_no_wrap(name, font.clone(), colour(c.ink))
-    });
-    let words: f32 = names.iter().map(|name| name.size().x).sum();
+    let laid = |share: f32| {
+        let size = px(keys.tokens.styles.label_11.size) * share;
+        let font = FontId::new(size, FontFamily::Proportional);
+        let names = Page::ALL.map(|page| {
+            let name = page.text().name().to_uppercase();
+            painter.layout_no_wrap(name, font.clone(), colour(c.ink))
+        });
+        let words: f32 = names.iter().map(|name| name.size().x).sum();
+        (names, words)
+    };
+    let (mut names, mut words) = laid(1.0);
+    let share = kept(words, names.len(), rect.width(), px(APART));
+    if share < 1.0 {
+        (names, words) = laid(share);
+    }
     let spare = (rect.width() - words) / names.len() as f32;
     let mut left = rect.left();
     for (to, name) in Page::ALL.into_iter().zip(names) {
@@ -372,4 +386,21 @@ fn held_back(project: &Project) -> String {
         }
     }
     names.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Six words that would touch give way until they stand apart; with
+    /// room to spare they keep their size.
+    #[test]
+    fn the_tabs_words_stand_apart_on_a_phone() {
+        for width in [270.0, 345.0, 380.0] {
+            let share = kept(338.0, 6, width, APART);
+            assert!(share < 1.0, "{width}");
+            assert!((width - 338.0 * share) / 6.0 >= APART - 1e-3, "{width}");
+        }
+        assert_eq!(kept(338.0, 6, 464.0, APART), 1.0);
+    }
 }

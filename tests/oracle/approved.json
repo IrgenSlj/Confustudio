@@ -70,6 +70,6 @@
   },
   "render/mono@48000": {
     "sha256": "25556614b35ab09d8028ddb29f3f7007c2fa51617617b08f20c334a05ebea4cd",
-    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the mono synth's mixer stage uses the same curve."
+    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the mono synth's mixer stage uses the same curve, and its 16 seconds differ by -147.4 dBFS on average and -126.4 dBFS at the highest peak."
   }
 }

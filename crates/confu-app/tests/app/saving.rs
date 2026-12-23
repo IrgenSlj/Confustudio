@@ -131,6 +131,19 @@ fn project_exports_current_song_imports_separate_copy() {
     let (name, song) = d.app.song_file(None).unwrap();
     assert_eq!(name, "Song 1.confu");
     assert_eq!(&song, &d.app.session().project().to_json());
+    // Its key does the same in every view, whichever console is in hand.
+    let both = Modifiers::COMMAND | Modifiers::SHIFT;
+    for view in [Text::ShowProject, Text::ShowMixer] {
+        d.tap(view.name());
+        d.key("E", both);
+        assert_eq!(d.app.asks(), Some(Ask::SaveSong(None)), "{view:?}");
+    }
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    d.key("E", both);
+    assert_eq!(d.app.asks(), Some(Ask::SaveSong(None)));
+    d.tap("GROOVER");
+    d.tap(Text::ShowProject.name());
     d.tap(Text::ImportSong.name());
     assert_eq!(d.app.asks(), Some(Ask::OpenSong));
 

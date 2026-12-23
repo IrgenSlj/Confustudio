@@ -8,8 +8,8 @@ you write a whole track; **PL-1** (CONFUplayer), a DJ player; and **MX-1**
 (CONFUmixer), a DJ mixer.
 
 > **Work in progress: a preview, for testing only.** It keeps your song in
-> this browser, but cannot save it to a file yet, and clearing the browser's
-> data takes it. Things change from day to day.
+> this browser, and clearing the browser's data takes it: export the song to
+> a file to be safe. Things change from day to day.
 
 **Try the preview: https://irgenslj.github.io/Confustudio/next/** or open it
 [with a five-section example song](https://irgenslj.github.io/Confustudio/next/?demo=full).
@@ -31,7 +31,8 @@ preview can take its place.
 - **Playing:** pads as chromatic keys or chords, in the song's scale; note
   repeat and arpeggiator; a stick for bends and effects; MIDI keyboards.
 - **Recording:** what you play goes into the steps, repeats and arpeggios as
-  you heard them, and one undo takes back the take.
+  you heard them, a control you turn becomes a curve, and one undo takes back
+  the take.
 - **Scenes:** sixteen of them, two on the A and B keys, with a fader between.
 - **Arrangement:** patterns, songs and sections, each with its own time
   signature, and a piano roll.
@@ -44,8 +45,9 @@ preview can take its place.
 - **Mixer:** faders, equalizers, sends, returns, mutes and solos, with a
   loudness meter and a true-peak limiter, **FireFighter**, at the end.
 - **Undo** for every edit of the song, step by step.
-- **Saving:** the song and its undo stay in the browser by themselves, go out
-  and come back as a `.confu` file, and go out as a WAV.
+- **Saving:** the song and its undo stay in the browser by themselves. A song
+  or a single track goes out and comes back as a `.confu` file, the whole song
+  goes out as a WAV, and SHARE records the next bars of what you hear.
 
 **PL-1 and MX-1** are early. Their faces are drawn and their controls move.
 You can load a WAV on the player, cue it in the headphones and fade it into
@@ -56,7 +58,7 @@ what GB-1 plays.
 ## Planned
 
 - Opening the songs the first version kept in the browser.
-- Automation lanes, a sampler and MIDI clock.
+- A sampler you can load, stems and MIDI clock.
 - PL-1's jog wheel, loops, hot cues and key lock, and MX-1's effects.
 
 [Products](./docs/PRODUCTS.md) and the

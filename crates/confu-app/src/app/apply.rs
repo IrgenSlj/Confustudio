@@ -3,8 +3,7 @@
 use super::*;
 
 impl App {
-    /// What a key command asks of the session. Commands whose view is
-    /// not built yet ask nothing.
+    /// What a key command asks of the session, if anything here.
     pub(super) fn keyed(&self, command: keys::Command) -> Option<Action> {
         use keys::Command as K;
         if self.set.product() != Product::Gb1 && !command.shared() {
@@ -129,8 +128,9 @@ impl App {
             },
             K::Master => Action::MixKey(strip::Key::Master),
             K::Group => Action::MixKey(strip::Key::Gather),
-            // Not built yet.
-            K::Save | K::Export => return None,
+            K::Export => Action::Page(Ask::SaveSong(None)),
+            // The song keeps itself: nothing to do.
+            K::Save => return None,
         })
     }
 
