@@ -33,10 +33,12 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **Samples:** the asset store (E2), then a sound of one's own in the
-   sampler, which is silent until then, and songs that carry their media.
-2. **The first version's songs:** its library opens, and stays as it is.
-3. **Storage under strain:** a full disk, and two tabs that edit one song.
+1. **Storage under strain:** a full disk, and two tabs that edit one song.
+2. **The sampler,** designed with the owner before any of it is built: the
+   asset store (E2), a sound of one's own, and songs that carry their
+   media. Until then a sampler track is silent.
+3. **The first version's songs,** which need the asset store: its library
+   opens, and stays as it is.
 4. **Offline renders:** B12's helper threads, if a measurement asks for
    them, and the arrangement's WAV against its row.
 5. **Timing on the floor device,** with the owner's phone.

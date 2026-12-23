@@ -3,6 +3,14 @@
   "tests": 1656,
   "blocked": [
     {
+      "row": "pattern.E2",
+      "question": "The sampler is designed together with the owner before any of it is built (decided 2026-12-23). What is it for first, and does a song hold one sample a track or a bank?"
+    },
+    {
+      "row": "sampler.engine-primitives",
+      "question": "As pattern.E2: designed with the owner first."
+    },
+    {
       "row": "studio.home-screen",
       "question": "The Home Screen icon comes from the owner's next design round (decided 2026-12-22). Is it back?"
     }
