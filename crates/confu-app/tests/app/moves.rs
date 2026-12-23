@@ -8,7 +8,7 @@ use confu_song::automation::{Breakpoint, Lane, lane_at};
 const BEAT: usize = 1_600;
 
 /// The factory song at 120 BPM, with the bass's lanes as `lanes`.
-fn song(lanes: Vec<Lane>) -> Project {
+pub(super) fn song(lanes: Vec<Lane>) -> Project {
     let mut project = Project::factory();
     let song = confu_song::SongId(0);
     let tempo = Command::SetTempo { song, tempo: 120.0 };
@@ -24,7 +24,7 @@ fn song(lanes: Vec<Lane>) -> Project {
     project
 }
 
-fn lanes(d: &Driver) -> Vec<Lane> {
+pub(super) fn lanes(d: &Driver) -> Vec<Lane> {
     let project = d.app.session().project();
     let bass = project.tracks()[d.track("Bass")].seq;
     let sequence = project.sequence(bass, PatternId(0));
@@ -32,13 +32,13 @@ fn lanes(d: &Driver) -> Vec<Lane> {
 }
 
 /// Steps from the song's start.
-fn step(d: &Driver) -> f64 {
+pub(super) fn step(d: &Driver) -> f64 {
     d.engine.position() / 240.0
 }
 
 /// The cutoff the engine plays, of its range; none unless a curve or
 /// something else moves it.
-fn plays(d: &Driver) -> Option<f64> {
+pub(super) fn plays(d: &Driver) -> Option<f64> {
     let project = d.app.session().project();
     let bass = &project.tracks()[d.track("Bass")];
     let slot = confu_song::slot_of(project, bass.target)? as usize;
@@ -51,7 +51,7 @@ fn plays(d: &Driver) -> Option<f64> {
 }
 
 /// Where the song has the cutoff's own value, of its range.
-fn base(d: &Driver) -> f64 {
+pub(super) fn base(d: &Driver) -> f64 {
     let project = d.app.session().project();
     let bass = &project.tracks()[d.track("Bass")];
     let descriptor = bass.target_descriptor();
@@ -64,7 +64,7 @@ fn base(d: &Driver) -> f64 {
 /// The engine runs for two frames of the screen, `finger` moves as they
 /// pass, and the engine reports. The app's clock and the engine's agree
 /// at the finger, as they do on a page.
-fn beat(d: &mut Driver, finger: Option<(Phase, Pos2)>) {
+pub(super) fn beat(d: &mut Driver, finger: Option<(Phase, Pos2)>) {
     let (mut left, mut right) = ([0.0; 32], [0.0; 32]);
     for _ in 0..BEAT / 32 {
         d.engine.process(&mut left, &mut right);
@@ -76,7 +76,7 @@ fn beat(d: &mut Driver, finger: Option<(Phase, Pos2)>) {
     d.hear(0);
 }
 
-fn until(d: &mut Driver, end: f64) {
+pub(super) fn until(d: &mut Driver, end: f64) {
     assert!(d.engine.playing());
     while step(d) < end {
         beat(d, None);
@@ -84,7 +84,7 @@ fn until(d: &mut Driver, end: f64) {
 }
 
 /// Arms, plays and counts in: a bar later the song is at its start.
-fn roll(d: &mut Driver) {
+pub(super) fn roll(d: &mut Driver) {
     d.focus_track("Bass");
     d.tap(Text::Record.name());
     d.tap(Text::Play.name());

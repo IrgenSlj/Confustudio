@@ -141,6 +141,8 @@ returns what the engine must do. Nothing in it is saved.
   automation when it is let go, one curve a control, in the take's undo
   step. The hand is heard over the curve and the step locks meanwhile;
   the control's own value stays. Only the steps the hand was on change.
+  The strip's stick on a track is kept the same way: its push, laid over
+  the curve or value it pushed, springing back where it was let go.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
 

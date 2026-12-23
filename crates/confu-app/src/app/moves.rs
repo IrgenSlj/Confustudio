@@ -22,6 +22,8 @@ const REPORT_MS: f64 = 500.0;
 const CLOSE: f64 = 1.0 / 64.0;
 /// Standing still for longer than this, in steps, is a rest.
 const REST: f64 = 0.5;
+/// Steps the stick takes to spring back: under 4 ms at 120 BPM.
+const SPRING: f64 = 1.0 / 32.0;
 
 /// Where a sequencer is.
 #[derive(Clone, Copy, Debug)]
@@ -36,14 +38,17 @@ struct Place {
 /// One param a hand is turning.
 #[derive(Debug)]
 struct Turn {
-    gesture: u64,
+    /// The gesture that turns it; none for the strip's stick, which pushes
+    /// it off what plays.
+    gesture: Option<u64>,
     /// The sequencer whose pattern the curve belongs to.
     track: BlockId,
     block: BlockId,
     param: &'static ParamDescriptor,
     /// Its value before, of its range.
     rest: f64,
-    /// Where it stands, in its unit.
+    /// Where it stands, in its unit; how far the stick pushes it, of its
+    /// range.
     value: f64,
     pattern: PatternId,
     length: f64,
@@ -59,29 +64,40 @@ pub(super) struct Moves {
     turns: Vec<Turn>,
     /// Let go, and held till the engine has their curves.
     settling: Vec<(BlockId, &'static str, f64)>,
+    /// What the stick pushes now.
+    pub(super) pushes: Vec<((BlockId, &'static str), f32)>,
 }
 
 impl Moves {
     fn has(&self, gesture: u64) -> bool {
-        self.turns.iter().any(|t| t.gesture == gesture)
+        self.turns.iter().any(|t| t.gesture == Some(gesture))
     }
 
     /// The params the hands hold, each at its value.
     pub(super) fn held(&self) -> impl Iterator<Item = ((BlockId, &'static str), f32)> {
         let settling = self.settling.iter().map(|&(b, id, v)| ((b, id), v as f32));
-        let turning = self.turns.iter();
+        let turning = self.turns.iter().filter(|t| t.gesture.is_some());
         settling.chain(turning.map(|t| ((t.block, t.param.id), t.value as f32)))
+    }
+
+    /// How far the stick pushes `param`, of its range.
+    fn pushed(&self, param: (BlockId, &str)) -> f64 {
+        let push = self.pushes.iter().find(|p| p.0 == param);
+        push.map_or(0.0, |p| p.1.into())
     }
 
     /// Forgets what `gesture` did: it was called off.
     pub(super) fn drop(&mut self, gesture: u64) {
-        self.turns.retain(|t| t.gesture != gesture);
+        self.turns.retain(|t| t.gesture != Some(gesture));
     }
 }
 
 impl Turn {
     fn share(&self) -> f64 {
-        f64::from(self.param.to_normalized(self.value as f32))
+        match self.gesture {
+            Some(_) => self.param.to_normalized(self.value as f32).into(),
+            None => self.value,
+        }
     }
 
     /// Notes where it stands at `place`, of the same pattern. Frames come
@@ -138,6 +154,35 @@ fn flat(at: f64, value: f64) -> Breakpoint {
     }
 }
 
+/// The path of a param that `pushes` moved off the curve `old`, or off
+/// `rest` without one: the newest loop of `length` steps of it.
+fn over(old: &[Breakpoint], pushes: &[Breakpoint], length: f64, rest: f64) -> Vec<Breakpoint> {
+    let (Some(first), Some(last)) = (pushes.first(), pushes.last()) else {
+        return Vec::new();
+    };
+    let (from, to) = (first.at.max(last.at - length), last.at);
+    // Where either turns, with the jump as the loop comes round; a bend is
+    // followed in quarters of a step.
+    let mut at: Vec<f64> = pushes.iter().map(|p| p.at).collect();
+    at.push(from);
+    if !old.is_empty() {
+        let laps = (from / length).floor() as i32..=(to / length).floor() as i32;
+        for lap in laps.map(|lap| f64::from(lap) * length) {
+            at.push(lap - SPRING);
+            at.extend(old.iter().map(|p| lap + p.at));
+        }
+        at.extend((0..=(4.0 * (to - from)) as u32).map(|n| from + f64::from(n) / 4.0));
+    }
+    at.retain(|at| (from..=to).contains(at));
+    at.sort_by(f64::total_cmp);
+    at.dedup();
+    let value = |at: f64| {
+        let under = lane_at(old, at.rem_euclid(length)).unwrap_or(rest);
+        (under + lane_at(pushes, at).unwrap_or(0.0)).clamp(0.0, 1.0)
+    };
+    at.into_iter().map(|at| flat(at, value(at))).collect()
+}
+
 /// Each `SetParam` in `command`, if it holds nothing else.
 fn params(command: &Command) -> Option<Vec<(BlockId, &str, f64)>> {
     match command {
@@ -183,14 +228,14 @@ impl App {
     /// The params `command` turns whose moves a take can keep, each with
     /// its value; none unless it can keep them all. Says so when the
     /// pattern has no curve left for one.
-    fn kept(&mut self, command: &Command, now_ms: f64) -> Vec<Turn> {
+    fn kept(&mut self, params: Option<Vec<(BlockId, &str, f64)>>, now_ms: f64) -> Vec<Turn> {
         if !self.session.transport().recording() {
             return Vec::new();
         }
         let project = self.session.project();
         let track = self.session.selection().track();
         let track = track.and_then(|seq| project.tracks().iter().find(|t| t.seq == seq));
-        let (Some(track), Some(params)) = (track, params(command)) else {
+        let (Some(track), Some(params)) = (track, params) else {
             return Vec::new();
         };
         let Some(place) = self.place(track.seq, now_ms) else {
@@ -198,7 +243,12 @@ impl App {
         };
         let lanes = (project.sequence(track.seq, place.pattern)).map_or(&[][..], |s| &s.lanes);
         let descriptor = track.target_descriptor();
-        let mut room = LANES - lanes.len();
+        // A control under a hand has its curve to come.
+        let coming = self.moves.turns.iter().filter(|t| {
+            let here = (t.track, t.pattern) == (track.seq, place.pattern);
+            here && !lanes.iter().any(|l| l.param == t.param.id)
+        });
+        let mut room = LANES.saturating_sub(lanes.len() + coming.count());
         let mut turns = Vec::new();
         for (block, id, value) in params {
             let Some(index) = descriptor.param_index(id).filter(|_| block == track.target) else {
@@ -221,7 +271,7 @@ impl App {
             let was = (project.param(block, id))
                 .unwrap_or_else(|| project.parameter_default(block, param));
             turns.push(Turn {
-                gesture: 0,
+                gesture: None,
                 track: track.seq,
                 block,
                 param,
@@ -248,9 +298,9 @@ impl App {
     ) -> (bool, bool) {
         let mut picked = false;
         if !self.moves.has(gesture) {
-            let mut turns = self.kept(&command, now_ms);
+            let mut turns = self.kept(params(&command), now_ms);
             for turn in &mut turns {
-                turn.gesture = gesture;
+                turn.gesture = Some(gesture);
                 let place = self.place(turn.track, now_ms);
                 let lane = self.lane(turn);
                 let plays = place.and_then(|p| lane_at(&lane?.points, p.at));
@@ -275,7 +325,12 @@ impl App {
             self.moves.turns.extend(turns);
         }
         let values = params(&command).unwrap_or_default();
-        for turn in self.moves.turns.iter_mut().filter(|t| t.gesture == gesture) {
+        for turn in self
+            .moves
+            .turns
+            .iter_mut()
+            .filter(|t| t.gesture == Some(gesture))
+        {
             let to = values
                 .iter()
                 .find(|v| (v.0, v.1) == (turn.block, turn.param.id));
@@ -308,7 +363,7 @@ impl App {
             self.mark(now_ms);
         }
         let turns = core::mem::take(&mut self.moves.turns).into_iter();
-        let (done, rest): (Vec<_>, _) = turns.partition(|t| t.gesture == gesture);
+        let (done, rest): (Vec<_>, _) = turns.partition(|t| t.gesture == Some(gesture));
         self.moves.turns = rest;
         self.session.cancel(Actor::User, gesture).ok();
         for turn in &done {
@@ -328,7 +383,11 @@ impl App {
         let mut lanes = sequence.lanes.clone();
         let at = lanes.iter().position(|l| l.param == turn.param.id);
         let old = at.map_or(&[][..], |at| &lanes[at].points);
-        let points = overdub(old, &turn.path(), turn.length, turn.rest);
+        let path = match turn.gesture {
+            Some(_) => turn.path(),
+            None => over(old, &turn.path(), turn.length, turn.rest),
+        };
+        let points = overdub(old, &path, turn.length, turn.rest);
         if points.is_empty() {
             return;
         }
@@ -352,12 +411,54 @@ impl App {
     /// Notes where the controls under a hand stand now, or ends their
     /// moves with the take. Returns whether the song changed.
     pub(super) fn trace(&mut self, now_ms: f64) -> bool {
+        let mut changed = self.lean(now_ms);
         if self.session.transport().recording() {
-            return self.mark(now_ms);
+            return self.mark(now_ms) || changed;
         }
-        let mut changed = false;
-        while let Some(gesture) = self.moves.turns.first().map(|t| t.gesture) {
+        while let Some(gesture) = self.moves.turns.iter().find_map(|t| t.gesture) {
             changed |= self.leave(gesture, now_ms);
+        }
+        changed
+    }
+
+    /// Follows the stick: writes what it pushed and pushes no more, or no
+    /// longer in a take, and takes up what it newly pushes. Returns whether
+    /// the song changed.
+    fn lean(&mut self, now_ms: f64) -> bool {
+        let recording = self.session.transport().recording();
+        let pushes = &self.moves.pushes;
+        if self.moves.turns.is_empty() && (!recording || pushes.is_empty()) {
+            return false;
+        }
+        let track = self.session.selection().track();
+        let stays = |t: &Turn| {
+            let held = pushes.iter().any(|p| p.0 == (t.block, t.param.id));
+            t.gesture.is_some() || recording && held && track == Some(t.track)
+        };
+        let turns = core::mem::take(&mut self.moves.turns);
+        let (stay, gone): (Vec<_>, Vec<_>) = turns.into_iter().partition(stays);
+        self.moves.turns = stay;
+        let mut changed = false;
+        for mut turn in gone.into_iter().filter(|t| !t.path.is_empty()) {
+            changed = true;
+            let place = self.place(turn.track, now_ms);
+            if let Some(place) = place.filter(|p| p.pattern == turn.pattern) {
+                turn.note(place);
+            }
+            // It springs back to what plays there.
+            turn.path = turn.path();
+            turn.until += SPRING;
+            turn.path.push(flat(turn.until, 0.0));
+            self.write(&turn, now_ms);
+        }
+        if recording {
+            for (at, by) in self.moves.pushes.clone() {
+                let mut turns = self.moves.turns.iter();
+                if by != 0.0 && !turns.any(|t| (t.block, t.param.id) == at) {
+                    let turns = self.kept(Some(vec![(at.0, at.1, 0.0)]), now_ms);
+                    self.moves.turns.extend(turns);
+                }
+            }
         }
         changed
     }
@@ -378,6 +479,9 @@ impl App {
                 turn.path.clear();
                 turn.pattern = place.pattern;
                 changed = true;
+            }
+            if turn.gesture.is_none() {
+                turn.value = self.moves.pushed((turn.block, turn.param.id));
             }
             turn.note(place);
         }

@@ -275,8 +275,9 @@ the knobs under the screen edit its step:
 - **Turning controls.** Turn a control of the track's sound while
   recording and the turn plays back in the loop, as a curve in the
   Automation view. The control itself returns to where it was. Turn it
-  again to write over just the steps you turn it on. A pattern holds four
-  curves a track.
+  again to write over just the steps you turn it on. The stick is kept
+  the same way on a track, and springs back where you let it go. A pattern
+  holds four curves a track.
 - **Capture.** Played something good without recording? CAPTURE, over the
   pads (Shift C), writes your last phrase into the pattern: on the steps
   you played it on, or from the first step if the song was stopped. Undo

@@ -4,7 +4,7 @@
 use super::*;
 
 const REPEAT: &str = "Repeat 1/16";
-const STICK: &str = "Expression";
+pub(super) const STICK: &str = "Expression";
 
 impl Driver {
     /// Where the control named `label` lies, in the device's points.
@@ -43,7 +43,7 @@ impl Driver {
 
     /// What pushes the selected track's params in the engine, by how much
     /// of their range.
-    fn pushes(&self) -> Vec<(&'static str, f32)> {
+    pub(super) fn pushes(&self) -> Vec<(&'static str, f32)> {
         let (track, slot) = self.instrument();
         (track.target_descriptor().params.iter().enumerate())
             .map(|(k, p)| (p.id, self.engine.pushed(slot, k)))

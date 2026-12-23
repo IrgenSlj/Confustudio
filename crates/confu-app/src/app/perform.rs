@@ -20,6 +20,9 @@ impl App {
         }
         // A hand on a control has the last word.
         live.params.extend(self.moves.held());
+        self.moves.pushes.clear();
+        let pushes = live.pushes.iter().map(|(&at, &by)| (at, by));
+        self.moves.pushes.extend(pushes);
         self.link.perform(live, &mut self.out);
     }
 
