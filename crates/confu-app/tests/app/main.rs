@@ -724,6 +724,7 @@ mod acid;
 mod automation;
 mod deck;
 mod edits;
+mod exports;
 mod faders;
 mod groups;
 mod hand;

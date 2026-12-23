@@ -1,72 +1,12 @@
 //! `confu serve` and `confu mcp` as a client sees them: a child process
 //! spoken to one line at a time.
 
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+mod support;
+
+use std::path::PathBuf;
 
 use confu_json::Value;
-
-struct Client {
-    child: Child,
-    input: Option<ChildStdin>,
-    output: BufReader<ChildStdout>,
-}
-
-impl Client {
-    fn start(args: &[&str], folder: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_confu"))
-            .args(args)
-            .current_dir(folder)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let input = child.stdin.take();
-        let output = BufReader::new(child.stdout.take().unwrap());
-        Self {
-            child,
-            input,
-            output,
-        }
-    }
-
-    fn send(&mut self, line: &str) {
-        let input = self.input.as_mut().unwrap();
-        writeln!(input, "{line}").unwrap();
-        input.flush().unwrap();
-    }
-
-    fn read(&mut self) -> Value {
-        let mut line = String::new();
-        assert!(self.output.read_line(&mut line).unwrap() > 0, "no reply");
-        confu_json::parse(&line).unwrap()
-    }
-
-    fn ask(&mut self, line: &str) -> Value {
-        self.send(line);
-        self.read()
-    }
-
-    /// Closes the input; the lines still to come, and whether it exited 0.
-    fn close(mut self) -> (Vec<Value>, bool) {
-        drop(self.input.take());
-        let rest = self
-            .output
-            .lines()
-            .map(|l| confu_json::parse(&l.unwrap()).unwrap())
-            .collect();
-        (rest, self.child.wait().unwrap().success())
-    }
-}
-
-/// An empty folder of the test's own.
-fn folder(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("confu-stdio-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
-}
+use support::{Client, at, folder, text, until_done};
 
 const META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}"#;
 const TASKS_META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}"#;
@@ -81,19 +21,6 @@ fn tool(id: u32, name: &str, arguments: &str) -> String {
         "tools/call",
         &format!(r#","name":"{name}","arguments":{arguments}"#),
     )
-}
-
-fn at<'a>(value: &'a Value, path: &str) -> &'a Value {
-    path.split('.').fold(value, |v, key| match v {
-        Value::Array(items) => &items[key.parse::<usize>().unwrap()],
-        _ => v
-            .get(key)
-            .unwrap_or_else(|| panic!("no `{path}` in {value}")),
-    })
-}
-
-fn text(value: &Value, path: &str) -> String {
-    at(value, path).as_str().unwrap().to_owned()
 }
 
 #[test]
@@ -287,4 +214,65 @@ fn serve_passes_the_conformance_files() {
         assert!(rest.is_empty() && ok, "{}", file.display());
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+/// The studio's four long jobs, asked for over the protocol: each tells how
+/// far it is and what it made, and leaves the song as it was.
+#[test]
+fn pattern_e3_render_export_analysis_and_import_are_jobs() {
+    let dir = folder("kinds");
+    let mut c = Client::start(&["serve"], &dir);
+    c.ask(r#"{"id":1,"method":"session.hello","params":{"client":"test"}}"#);
+    let mut run = |method: &str, params: &str| {
+        let asked = c.ask(&format!(
+            r#"{{"id":2,"method":"{method}","params":{params}}}"#
+        ));
+        assert_eq!(text(&asked, "result.state"), "queued", "{asked}");
+        let (told, done) = until_done(&mut c, &text(&asked, "result.job"));
+        assert!(told.is_sorted(), "{method}: {told:?}");
+        assert_eq!(told.last(), Some(&1.0), "{method}");
+        assert_eq!(text(&done, "result.state"), "succeeded", "{done}");
+        done
+    };
+
+    let mix = run("render", r#"{"path":"mix.wav","seconds":2}"#);
+    assert_eq!(text(&mix, "result.kind"), "mix");
+
+    // The whole arrangement, or the pattern once, then the tail.
+    let whole = run("export", r#"{"path":"song.wav","tail":1}"#);
+    assert_eq!(text(&whole, "result.kind"), "export");
+    let project = confu_song::Project::factory();
+    let ticks = confu_song::Cue::arrangement(&project).ticks(&project);
+    let frames = (ticks / 960.0 * 60.0 / project.songs()[0].tempo * 48_000.0).round() + 48_000.0;
+    assert_eq!(at(&whole, "result.result.frames").as_f64(), Some(frames));
+    let song = std::fs::read(dir.join("song.wav")).unwrap();
+    assert_eq!(song.len(), 68 + frames as usize * 6, "24-bit stereo");
+
+    let ears = run("analyze", r#"{"seconds":2}"#);
+    assert_eq!(text(&ears, "result.kind"), "analyze");
+    let number = |name: &str| {
+        at(&ears, &format!("result.result.{name}"))
+            .as_f64()
+            .unwrap()
+    };
+    assert!((-40.0..0.0).contains(&number("integratedLufs")));
+    assert!(number("truePeakDb") >= number("peakDb") - 0.1);
+    assert!((number("crestDb") - (number("peakDb") - number("rmsDb"))).abs() < 0.11);
+    assert_eq!(
+        number("peakDb"),
+        at(&mix, "result.result.peakDb").as_f64().unwrap(),
+        "it hears what the render writes"
+    );
+
+    let taken = run("import", r#"{"path":"mix.wav"}"#);
+    assert_eq!(text(&taken, "result.kind"), "import");
+    assert_eq!(at(&taken, "result.result.frames").as_f64(), Some(96_000.0));
+    assert_eq!(text(&taken, "result.result.sample").len(), 64);
+
+    let inspected = c.ask(r#"{"id":3,"method":"doc.inspect","params":{"path":"songs.0.name"}}"#);
+    assert_eq!(at(&inspected, "result.revision").as_f64(), Some(0.0));
+    let refused = c.ask(r#"{"id":4,"method":"import","params":{"path":"../mix.wav"}}"#);
+    assert_eq!(text(&refused, "error.path"), "path");
+    assert!(c.close().1);
+    std::fs::remove_dir_all(dir).unwrap();
 }

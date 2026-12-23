@@ -82,6 +82,10 @@ pub const PAGE: &[(&str, &str)] = &[
     ("TAKE_CLOSED", "The audio closed during the take upload."),
     ("TAKE_SIZE", "WAV exceeds the 16 MiB import limit."),
     ("NO_IMPORTER", "The take importer is unavailable."),
+    // The song as sound.
+    ("EXPORTED", "{} is ready. Press Save WAV."),
+    ("UNEXPORTED", "The song was not exported. {}"),
+    ("NO_EXPORT", "The exporter is unavailable."),
     // The settings as a file.
     ("SAVED", "Settings saved to {}."),
     ("UNSAVED", "The settings were not saved. {}"),

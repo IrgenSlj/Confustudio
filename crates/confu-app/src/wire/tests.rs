@@ -207,6 +207,7 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             ]
             .concat(),
         )
+        .push(input::EXPORT, &[1_u32, 42].map(u32::to_le_bytes).concat())
         .push(
             input::PRESS,
             &[990.0, 256.0, 48_000.0, 0.5, 1000.0, 0.012_f64]
@@ -242,6 +243,7 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             Host::Reader(true),
             Host::Note(2, "MIDI: Keys.".to_owned()),
             Host::Ports(vec![port(true, 3, "Keys"), port(false, 0, "")]),
+            Host::Export(Export::Running(42)),
             Host::Press(Timing {
                 pressed: 990.0,
                 frame: 256.0,

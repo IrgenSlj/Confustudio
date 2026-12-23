@@ -1,4 +1,4 @@
-//! Long work. A render runs as a job the host executes, one at a time, on
+//! Long work. A [`Task`] runs as a job the host executes, one at a time, on
 //! the project as it was when the job was asked for, so later edits never
 //! reach it. Jobs never change the document.
 
@@ -8,9 +8,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_song::{Cue, Project};
+use confu_song::Project;
 
-use crate::{Code, Error};
+use crate::{Code, Error, Task};
 
 /// The most jobs waiting to run.
 pub const MAX_QUEUED: usize = 16;
@@ -53,21 +53,7 @@ impl JobState {
     }
 }
 
-/// A checked render: a song from its first pattern, to a WAV file.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Render {
-    /// The song and the pattern it starts on.
-    pub cue: Cue,
-    /// The length, in seconds.
-    pub seconds: f64,
-    /// Samples per second.
-    pub sample_rate: u32,
-    /// 16 (dithered), 24 or 32 (float).
-    pub bits: u16,
-}
-
-/// A job for the host to run now: render `render` from `project` to `path`,
-/// a relative path the host resolves inside the root it granted.
+/// A job for the host to run now.
 #[derive(Clone, Debug)]
 pub struct Work {
     /// The job.
@@ -76,10 +62,8 @@ pub struct Work {
     pub revision: u64,
     /// The project as it was when the job was asked for.
     pub project: Project,
-    /// Where the WAV goes.
-    pub path: String,
-    /// What to render.
-    pub render: Render,
+    /// What to do.
+    pub task: Task,
 }
 
 pub(crate) struct Job {
@@ -89,8 +73,7 @@ pub(crate) struct Job {
     revision: u64,
     pub created_ms: f64,
     pub updated_ms: f64,
-    path: String,
-    render: Render,
+    task: Task,
     /// Held until the host takes the job.
     project: Option<Project>,
     cancel: bool,
@@ -109,24 +92,13 @@ impl Job {
 
     /// The job as `jobs.get` gives it.
     pub fn to_value(&self) -> Value {
-        let render = &self.render;
         let mut fields = vec![
             ("job", Value::from(self.id.as_str())),
-            ("kind", Value::from("mix")),
+            ("kind", Value::from(self.task.kind())),
             ("state", Value::from(self.state.name())),
             ("progress", Value::from(self.progress)),
             ("revision", Value::from(self.revision as f64)),
-            (
-                "params",
-                object(vec![
-                    ("path", Value::from(self.path.as_str())),
-                    ("song", Value::from(f64::from(render.cue.song.0))),
-                    ("pattern", Value::from(f64::from(render.cue.pattern.0))),
-                    ("seconds", Value::from(render.seconds)),
-                    ("sampleRate", Value::from(f64::from(render.sample_rate))),
-                    ("bits", Value::from(f64::from(render.bits))),
-                ]),
-            ),
+            ("params", self.task.params()),
         ];
         fields.extend(self.result.clone().map(|r| ("result", r)));
         fields.extend(self.error.as_deref().map(|e| ("error", Value::from(e))));
@@ -134,7 +106,7 @@ impl Job {
     }
 }
 
-fn object(fields: Vec<(&str, Value)>) -> Value {
+pub(crate) fn object(fields: Vec<(&str, Value)>) -> Value {
     Value::Object(
         fields
             .into_iter()
@@ -151,15 +123,7 @@ pub(crate) struct Jobs {
 
 impl Jobs {
     /// Queues a job, unless the queue or the table is full.
-    pub fn add(
-        &mut self,
-        id: String,
-        revision: u64,
-        project: Project,
-        path: String,
-        render: Render,
-        now_ms: f64,
-    ) -> Result<&Job, Error> {
+    pub fn add(&mut self, work: Work, now_ms: f64) -> Result<&Job, Error> {
         self.prune(now_ms);
         let queued = self
             .list
@@ -185,15 +149,14 @@ impl Jobs {
             ));
         }
         self.list.push(Job {
-            id,
+            id: work.id,
             state: JobState::Queued,
             progress: 0.0,
-            revision,
+            revision: work.revision,
             created_ms: now_ms,
             updated_ms: now_ms,
-            path,
-            render,
-            project: Some(project),
+            task: work.task,
+            project: Some(work.project),
             cancel: false,
             result: None,
             error: None,
@@ -237,8 +200,7 @@ impl Jobs {
             id: job.id.clone(),
             revision: job.revision,
             project: job.project.take().expect("a queued job holds its project"),
-            path: job.path.clone(),
-            render: job.render,
+            task: job.task.clone(),
         })
     }
 
@@ -303,26 +265,14 @@ fn busy(message: String, retry_after_ms: f64) -> Error {
 mod tests {
     use super::*;
 
-    fn render() -> Render {
-        let project = Project::factory();
-        Render {
-            cue: Cue::first(&project),
-            seconds: 1.0,
-            sample_rate: 48_000,
-            bits: 24,
-        }
-    }
-
     fn add(jobs: &mut Jobs, id: &str, now: f64) -> Result<(), Error> {
-        jobs.add(
-            id.into(),
-            0,
-            Project::factory(),
-            "a.wav".into(),
-            render(),
-            now,
-        )
-        .map(|_| ())
+        let work = Work {
+            id: id.into(),
+            revision: 0,
+            project: Project::factory(),
+            task: Task::Import("a.wav".into()),
+        };
+        jobs.add(work, now).map(|_| ())
     }
 
     #[test]

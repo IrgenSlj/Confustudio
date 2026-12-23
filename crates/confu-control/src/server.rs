@@ -13,11 +13,12 @@ use confu_session::{Actor, LOG_LIMIT, Session};
 
 use crate::error::join;
 use confu_song::registry::{self, COMMANDS, Spec, Undo};
-use confu_song::{Command, Cue, PatternId, Project, SongId};
+use confu_song::{Command, Project};
 
 use crate::diff::diff;
 use crate::envelope::{self, Params, Request};
-use crate::jobs::{Jobs, Render, Work};
+use crate::jobs::{Jobs, Work};
+use crate::task::Task;
 use crate::{
     Caller, Code, Error, JobState, MAX_BATCH, MAX_ID, MAX_QUEUED, MAX_REPLY, MAX_REQUEST,
     MAX_STRING, Scopes,
@@ -28,9 +29,6 @@ pub const PROTOCOL: u32 = 1;
 
 /// The most registry rows a query returns with their schemas.
 const MAX_MATCHES: usize = 8;
-
-/// The longest render, in seconds.
-const MAX_SECONDS: f64 = 600.0;
 
 /// A method: who may call it and what it does.
 struct Method {
@@ -49,7 +47,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-const METHODS: [Method; 14] = [
+const METHODS: [Method; 17] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -122,6 +120,25 @@ const METHODS: [Method; 14] = [
         false,
         "Starts a job that renders a song from its first pattern to a WAV file at `path`, \
          inside the granted root.",
+    ),
+    method(
+        "export",
+        Scopes::RENDER.with(Scopes::FILES_WRITE),
+        false,
+        "Starts a job that renders a song from its first row to its end, with a tail of `tail` \
+         seconds, to a WAV file at `path`, inside the granted root.",
+    ),
+    method(
+        "analyze",
+        Scopes::RENDER,
+        false,
+        "Starts a job that renders `seconds` of a song and measures its loudness and its peaks.",
+    ),
+    method(
+        "import",
+        Scopes::RENDER.with(Scopes::ASSETS_IMPORT),
+        false,
+        "Starts a job that reads the WAV file at `path`, inside the granted root, as a sample.",
     ),
     method("jobs.list", Scopes::RENDER, false, "Every job still kept."),
     method("jobs.get", Scopes::RENDER, false, "The job called `job`."),
@@ -257,7 +274,7 @@ impl Server {
             "doc.undo" => self.step(actor, params, true),
             "doc.redo" => self.step(actor, params, false),
             "doc.log" => self.log(params),
-            "render" => self.render(params, now_ms),
+            "render" | "export" | "analyze" | "import" => self.start(method, params, now_ms),
             "jobs.list" => {
                 Params::new(params, &[])?;
                 self.jobs.prune(now_ms);
@@ -553,69 +570,22 @@ impl Server {
         }
     }
 
-    fn render(&mut self, params: &[(String, Value)], now_ms: f64) -> Result<Value, Error> {
-        let p = Params::new(
-            params,
-            &["path", "song", "pattern", "seconds", "sampleRate", "bits"],
-        )?;
-        let path = Params::need("path", p.string("path")?)?;
-        relative_wav(path).map_err(|why| Error::params("path", why))?;
+    /// Queues the job `method` asks for.
+    fn start(
+        &mut self,
+        method: &str,
+        params: &[(String, Value)],
+        now_ms: f64,
+    ) -> Result<Value, Error> {
         let project = self.session.project();
-        let first = Cue::first(project);
-        let song = match p.integer("song", u64::from(u32::MAX))? {
-            Some(id) => SongId(id as u32),
-            None => first.song,
+        let task = Task::parse(method, params, project)?;
+        let work = Work {
+            id: (self.ids)(),
+            revision: self.session.rev(),
+            project: project.clone(),
+            task,
         };
-        if project.song(song).is_none() {
-            return Err(Error::new(Code::NotFound, format!("no song {}", song.0)).at("song"));
-        }
-        let pattern = match p.integer("pattern", u64::from(u32::MAX))? {
-            Some(id) => PatternId(id as u32),
-            None => first.pattern,
-        };
-        if project.pattern(pattern).is_none() {
-            return Err(
-                Error::new(Code::NotFound, format!("no pattern {}", pattern.0)).at("pattern"),
-            );
-        }
-        let seconds = p.number("seconds")?.unwrap_or(8.0);
-        if !(seconds > 0.0 && seconds <= MAX_SECONDS) {
-            return Err(Error::new(
-                Code::OutOfRange,
-                format!("more than 0 and at most {MAX_SECONDS} seconds"),
-            )
-            .at("seconds"));
-        }
-        let sample_rate = p
-            .integer("sampleRate", u64::from(u32::MAX))?
-            .unwrap_or(48_000);
-        if ![44_100, 48_000, 96_000].contains(&sample_rate) {
-            return Err(Error::new(Code::OutOfRange, "44100, 48000 or 96000").at("sampleRate"));
-        }
-        let bits = p.integer("bits", 64)?.unwrap_or(24);
-        if ![16, 24, 32].contains(&bits) {
-            return Err(Error::new(Code::OutOfRange, "16, 24 or 32").at("bits"));
-        }
-        let render = Render {
-            cue: Cue {
-                song,
-                pattern,
-                song_mode: false,
-            },
-            seconds,
-            sample_rate: sample_rate as u32,
-            bits: bits as u16,
-        };
-        let id = (self.ids)();
-        let job = self.jobs.add(
-            id,
-            self.session.rev(),
-            project.clone(),
-            path.to_string(),
-            render,
-            now_ms,
-        )?;
-        Ok(job.to_value())
+        self.jobs.add(work, now_ms).map(|job| job.to_value())
     }
 
     fn job(
@@ -857,26 +827,6 @@ fn at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
         }
         _ => None,
     })
-}
-
-/// Checks a render path: relative, plain names joined by `/`, ending in
-/// `.wav`. The host still resolves it against its root and refuses any
-/// link that leads out.
-fn relative_wav(path: &str) -> Result<(), &'static str> {
-    if !path.ends_with(".wav") {
-        return Err("a path ending in .wav");
-    }
-    let plain = |name: &str| {
-        !name.is_empty()
-            && name != "."
-            && name != ".."
-            && !name.contains(['\\', ':'])
-            && !name.starts_with('.')
-    };
-    if path.starts_with('/') || !path.split('/').all(plain) {
-        return Err("a path inside the root: names joined by `/`, none empty, hidden, `.` or `..`");
-    }
-    Ok(())
 }
 
 fn object(fields: Vec<(&str, Value)>) -> Value {

@@ -3,9 +3,9 @@
 //! their own thread and renders run on a worker, so requests are answered
 //! while a job runs; the main thread owns the server and alone writes.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::hash::BuildHasher;
-use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,11 +13,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use confu_control::{Caller, Connection, JobState, MAX_REQUEST, Scopes, Server, Work, mcp};
-use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_json::Value;
-use confu_media::wav::{Encoder, Encoding, Spec};
 use confu_session::{Actor, Session};
 use confu_song::Project;
+
+use crate::jobs;
 
 /// What the lines speak.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,9 +27,6 @@ pub enum Wire {
     /// MCP, whose tools map onto the control protocol.
     Mcp,
 }
-
-/// Frames rendered between checks for cancellation.
-const CHUNK: usize = 4096;
 
 struct Options {
     song: Option<PathBuf>,
@@ -102,7 +99,8 @@ enum Event {
 struct Running {
     id: String,
     cancel: Arc<AtomicBool>,
-    path: PathBuf,
+    /// The file it writes, if it writes one.
+    path: Option<PathBuf>,
 }
 
 /// Serves `wire` until the caller closes its input and every job it asked
@@ -165,7 +163,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
             running = Some(Running {
                 id: work.id.clone(),
                 cancel: cancel.clone(),
-                path: options.root.join(&work.path),
+                path: work.task.writes().map(|path| options.root.join(path)),
             });
             jobs.send((work, cancel))
                 .map_err(|_| "the render worker stopped".to_string())?;
@@ -220,8 +218,8 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                 let job = running.take().filter(|r| r.id == id);
                 let state = server.finish_job(&id, outcome, now_ms());
                 // Cancelled after the worker finished: the file goes too.
-                if let (Some(job), Some(JobState::Cancelled)) = (job, state) {
-                    let _ = fs::remove_file(job.path);
+                if let (Some(path), Some(JobState::Cancelled)) = (job.and_then(|j| j.path), state) {
+                    let _ = fs::remove_file(path);
                 }
                 while let Some(at) = waiting.iter().position(|(job, _)| *job == id) {
                     let (_, request) = waiting.remove(at);
@@ -291,125 +289,11 @@ fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &Sender<Event>, root:
                 let _ = events.send(Event::Progress(job.id.clone(), done));
             }
         };
-        let outcome = render(&job, root, &cancel, progress);
+        let outcome = jobs::run(&job, root, &cancel, progress);
         if events.send(Event::Done(job.id.clone(), outcome)).is_err() {
             return;
         }
     }
-}
-
-/// Renders a job's song to its WAV inside `root`. The file is written
-/// beside its place and renamed in when whole, so no one reads half a
-/// file and a failed or cancelled job leaves none.
-fn render(
-    job: &Work,
-    root: &Path,
-    cancel: &AtomicBool,
-    progress: impl FnMut(f64),
-) -> Result<Value, String> {
-    let target = root.join(&job.path);
-    let (Some(folder), Some(name)) = (target.parent(), target.file_name()) else {
-        return Err("path: a file inside the root".into());
-    };
-    let folder = folder
-        .canonicalize()
-        .map_err(|_| format!("{}: no such folder in the root", job.path))?;
-    if !folder.starts_with(root) {
-        return Err(format!("{}: outside the root", job.path));
-    }
-    let target = folder.join(name);
-    let partial = folder.join(format!(".{}.part", name.to_string_lossy()));
-    let written = write_wav(job, &partial, cancel, progress).and_then(|peak| {
-        fs::rename(&partial, &target).map_err(|e| e.to_string())?;
-        Ok(peak)
-    });
-    let peak = match written {
-        Ok(peak) => peak,
-        Err(why) => {
-            let _ = fs::remove_file(&partial);
-            return Err(why);
-        }
-    };
-    let bytes = fs::metadata(&target).map_or(0, |m| m.len());
-    Ok(Value::Object(vec![
-        ("path".into(), Value::from(job.path.as_str())),
-        ("bytes".into(), Value::from(bytes as f64)),
-        (
-            "peakDb".into(),
-            Value::from((20.0 * f64::from(peak.max(1e-10)).log10() * 10.0).round() / 10.0),
-        ),
-    ]))
-}
-
-/// Writes the job's WAV to `path`, which must not exist; returns its peak.
-fn write_wav(
-    job: &Work,
-    path: &Path,
-    cancel: &AtomicBool,
-    mut progress: impl FnMut(f64),
-) -> Result<f32, String> {
-    let r = &job.render;
-    let patch = confu_song::compile(&job.project, r.cue).to_json();
-    let patch = Patch::from_json(&patch, &confu_modules::MODULES)?;
-    if patch
-        .modules
-        .iter()
-        .any(|m| m.descriptor.id == "confu.sampler" && !m.data.is_empty())
-    {
-        return Err("this song plays samples, which the command line cannot load yet".into());
-    }
-    let encoding = match r.bits {
-        16 => Encoding::Pcm16,
-        24 => Encoding::Pcm24,
-        _ => Encoding::Float32,
-    };
-    let mut encoder =
-        Encoder::new(Spec::new(r.sample_rate, 2, encoding)).map_err(|e| e.to_string())?;
-    let mut engine = Engine::with_patch(
-        &confu_modules::MODULES,
-        r.sample_rate as f32,
-        DEFAULT_MAX_BLOCK,
-        &patch,
-    );
-    engine.reset();
-    engine.play();
-    let io = |e: io::Error| e.to_string();
-    // `create_new` never follows a link someone left at the name.
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(io)?;
-    file.write_all(&vec![0; encoder.header_len()]).map_err(io)?;
-    let frames = (r.seconds * f64::from(r.sample_rate)).round() as usize;
-    let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
-    let mut interleaved = Vec::with_capacity(2 * CHUNK);
-    let mut bytes = Vec::new();
-    let mut peak = 0.0_f32;
-    let mut done = 0;
-    while done < frames {
-        if cancel.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
-        let n = CHUNK.min(frames - done);
-        engine.process(&mut left[..n], &mut right[..n]);
-        interleaved.clear();
-        for (&l, &r) in left[..n].iter().zip(&right[..n]) {
-            peak = peak.max(l.abs()).max(r.abs());
-            interleaved.extend([l, r]);
-        }
-        bytes.clear();
-        encoder.push(&interleaved, &mut bytes);
-        file.write_all(&bytes).map_err(io)?;
-        done += n;
-        progress(done as f64 / frames as f64);
-    }
-    let (header, trailer) = encoder.finish(&[]).map_err(|e| e.to_string())?;
-    file.write_all(&trailer).map_err(io)?;
-    file.seek(SeekFrom::Start(0)).map_err(io)?;
-    file.write_all(&header).map_err(io)?;
-    file.sync_all().map_err(io)?;
-    Ok(peak)
 }
 
 /// Replaces the song file whole: written beside it, then renamed over it.

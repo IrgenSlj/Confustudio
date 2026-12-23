@@ -211,6 +211,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Note(slot, text) => app.note(slot, text),
             Host::Press(timing) => app.press(&timing),
             Host::Ports(ports) => app.ports(ports),
+            Host::Export(export) => app.exported(export),
         }
     }
     let mut frame = app.frame(input);
@@ -235,6 +236,18 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         }
         Some(Ask::LoadSettings) => {
             wire::record(&mut ui.page_records, wire::output::LOAD_SETTINGS, |_| {});
+        }
+        Some(Ask::ExportSound) => {
+            let job = app.export_job();
+            wire::record(&mut ui.page_records, wire::output::EXPORT, |b| {
+                b.extend(job)
+            });
+        }
+        Some(Ask::StopSound) => {
+            wire::record(&mut ui.page_records, wire::output::STOP_EXPORT, |_| {});
+        }
+        Some(Ask::SaveSound) => {
+            wire::record(&mut ui.page_records, wire::output::SAVE_EXPORT, |_| {});
         }
         None => {}
     }

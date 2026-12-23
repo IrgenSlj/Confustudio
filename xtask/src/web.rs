@@ -47,8 +47,17 @@ const INTERFACE: Wasm = Wasm {
 
 const TAKE: Wasm = Wasm {
     file: "confu_take.wasm",
-    caller: "the prepared take importer",
-    exports: &["memory", "take_input", "take_decode", "take_output"],
+    caller: "the take importer and the export",
+    exports: &[
+        "memory",
+        "take_input",
+        "take_decode",
+        "take_output",
+        "wav_begin",
+        "wav_push",
+        "wav_finish",
+        "wav_bytes",
+    ],
     size: "crates/confu-web/take-wasm-size.txt",
 };
 
@@ -67,6 +76,7 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_apply",
     "confu_process",
     "confu_output",
+    "confu_latency",
     "confu_timed",
     "confu_callback",
     "confu_underrun",
@@ -223,6 +233,8 @@ fn build(what: For) -> Result<PathBuf> {
         "ui.js",
         "take.js",
         "settings.js",
+        "export.js",
+        "render.js",
         "mirror.js",
         "stopwatch.js",
         "words.js",
@@ -271,6 +283,18 @@ fn test(row: Option<&str>) -> Result {
         "cargo",
         // Two bars: a shorter excerpt of a bass-heavy song averages off zero.
         &cli_args(&["render", &patch, "--seconds", "4", "--out", &native]),
+    )?;
+    let exported = site.join("native-export.wav");
+    let exported = exported.to_string_lossy();
+    run(
+        &root,
+        "cargo",
+        &cli_args(&[
+            "export",
+            &site.join("song.json").to_string_lossy(),
+            "--out",
+            &exported,
+        ]),
     )?;
     // The heaviest demo, for the memory budget (F4).
     let stress = root.join("examples/gb1-stress.confu-song.json");

@@ -19,6 +19,7 @@ bench = false
 [dependencies]
 confu-assets.workspace = true
 confu-engine.workspace = true
+confu-media.workspace = true
 confu-modules.workspace = true
 confu-rt.workspace = true
 

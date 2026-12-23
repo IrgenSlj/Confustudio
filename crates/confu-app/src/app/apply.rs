@@ -281,7 +281,7 @@ impl App {
             Action::Fit => self.view(self.stage.refit()),
             Action::SwitchBench(shows) => self.switch_bench(shows),
             Action::Page(ask) => {
-                self.ask = Some(ask);
+                self.ask_page(ask, now_ms);
                 true
             }
             Action::Set(change) => self.change_set(change),

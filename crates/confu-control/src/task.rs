@@ -1,0 +1,238 @@
+//! What a job does, checked whole when it is asked for.
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use confu_json::Value;
+use confu_song::{Cue, PatternId, Project, SongId};
+
+use crate::envelope::Params;
+use crate::jobs::object;
+use crate::{Code, Error};
+
+/// The longest stretch a render or an analysis covers, in seconds; also the
+/// longest tail of an export.
+const MAX_SECONDS: f64 = 600.0;
+/// The longest song an export takes, its tail included, in seconds.
+const MAX_EXPORT: f64 = 3600.0;
+/// The tail an export has unless it is asked for another, in seconds: time
+/// for echoes and rooms to fade.
+pub const TAIL: f64 = 4.0;
+
+/// What a job does. Its paths are relative: the host resolves them inside
+/// the root it granted.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Task {
+    /// Renders some seconds of a song to a WAV file.
+    Render(Render, File),
+    /// Renders a song from its first row to its end, with a tail, to a WAV
+    /// file.
+    Export(Render, File),
+    /// Renders some seconds of a song and measures them.
+    Analyze(Render),
+    /// Reads the WAV file at this path as a sample.
+    Import(String),
+}
+
+/// A stretch of a song.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Render {
+    /// The song and the pattern it starts on.
+    pub cue: Cue,
+    /// How long it plays, in seconds.
+    pub seconds: f64,
+    /// How long it rings on once it has stopped, in seconds.
+    pub tail: f64,
+    /// Samples per second.
+    pub sample_rate: u32,
+}
+
+/// The WAV file a job writes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct File {
+    /// Where it goes.
+    pub path: String,
+    /// 16 (dithered), 24 or 32 (float).
+    pub bits: u16,
+}
+
+impl Task {
+    /// The task the protocol's `method` (`render`, `export`, `analyze` or
+    /// `import`) asks for with `params`, on `project`.
+    pub fn parse(
+        method: &str,
+        params: &[(String, Value)],
+        project: &Project,
+    ) -> Result<Self, Error> {
+        let fields: &[&str] = match method {
+            "render" => &["path", "song", "pattern", "seconds", "sampleRate", "bits"],
+            "export" => &["path", "song", "tail", "sampleRate", "bits"],
+            "analyze" => &["song", "pattern", "seconds", "sampleRate"],
+            _ => &["path"],
+        };
+        let p = Params::new(params, fields)?;
+        let path = || -> Result<String, Error> {
+            let path = Params::need("path", p.string("path")?)?;
+            relative_wav(path).map_err(|why| Error::params("path", why))?;
+            Ok(path.to_string())
+        };
+        let task = match method {
+            "render" => Self::Render(stretch(&p, project)?, file(&p, path()?)?),
+            "export" => Self::Export(whole(&p, project)?, file(&p, path()?)?),
+            "analyze" => Self::Analyze(stretch(&p, project)?),
+            _ => Self::Import(path()?),
+        };
+        Ok(task)
+    }
+
+    /// The kind `jobs.get` names.
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Render(..) => "mix",
+            Self::Export(..) => "export",
+            Self::Analyze(_) => "analyze",
+            Self::Import(_) => "import",
+        }
+    }
+
+    /// The path it writes, if it writes one.
+    pub fn writes(&self) -> Option<&str> {
+        match self {
+            Self::Render(_, file) | Self::Export(_, file) => Some(&file.path),
+            _ => None,
+        }
+    }
+
+    /// Everything it was asked for, what was left out included.
+    pub(crate) fn params(&self) -> Value {
+        let (render, file, path) = match self {
+            Self::Render(render, file) | Self::Export(render, file) => {
+                (Some(render), Some(file), Some(&file.path))
+            }
+            Self::Analyze(render) => (Some(render), None, None),
+            Self::Import(path) => (None, None, Some(path)),
+        };
+        let mut fields = Vec::new();
+        fields.extend(path.map(|p| ("path", Value::from(p.as_str()))));
+        if let Some(r) = render {
+            fields.push(("song", Value::from(f64::from(r.cue.song.0))));
+            if !matches!(self, Self::Export(..)) {
+                fields.push(("pattern", Value::from(f64::from(r.cue.pattern.0))));
+            }
+            fields.push(("seconds", Value::from(r.seconds)));
+            if matches!(self, Self::Export(..)) {
+                fields.push(("tail", Value::from(r.tail)));
+            }
+            fields.push(("sampleRate", Value::from(f64::from(r.sample_rate))));
+        }
+        fields.extend(file.map(|f| ("bits", Value::from(f64::from(f.bits)))));
+        object(fields)
+    }
+}
+
+fn song(p: &Params, project: &Project) -> Result<SongId, Error> {
+    let song = match p.integer("song", u64::from(u32::MAX))? {
+        Some(id) => SongId(id as u32),
+        None => Cue::first(project).song,
+    };
+    match project.song(song) {
+        Some(_) => Ok(song),
+        None => Err(Error::new(Code::NotFound, format!("no song {}", song.0)).at("song")),
+    }
+}
+
+fn sample_rate(p: &Params) -> Result<u32, Error> {
+    let rate = p
+        .integer("sampleRate", u64::from(u32::MAX))?
+        .unwrap_or(48_000);
+    if ![44_100, 48_000, 96_000].contains(&rate) {
+        return Err(Error::new(Code::OutOfRange, "44100, 48000 or 96000").at("sampleRate"));
+    }
+    Ok(rate as u32)
+}
+
+fn file(p: &Params, path: String) -> Result<File, Error> {
+    let bits = p.integer("bits", 64)?.unwrap_or(24);
+    if ![16, 24, 32].contains(&bits) {
+        return Err(Error::new(Code::OutOfRange, "16, 24 or 32").at("bits"));
+    }
+    let bits = bits as u16;
+    Ok(File { path, bits })
+}
+
+/// `seconds` of a song from its `pattern`.
+fn stretch(p: &Params, project: &Project) -> Result<Render, Error> {
+    let song = song(p, project)?;
+    let pattern = match p.integer("pattern", u64::from(u32::MAX))? {
+        Some(id) => PatternId(id as u32),
+        None => Cue::first(project).pattern,
+    };
+    if project.pattern(pattern).is_none() {
+        return Err(Error::new(Code::NotFound, format!("no pattern {}", pattern.0)).at("pattern"));
+    }
+    let seconds = p.number("seconds")?.unwrap_or(8.0);
+    if !(seconds > 0.0 && seconds <= MAX_SECONDS) {
+        return Err(Error::new(
+            Code::OutOfRange,
+            format!("more than 0 and at most {MAX_SECONDS} seconds"),
+        )
+        .at("seconds"));
+    }
+    Ok(Render {
+        cue: Cue {
+            song,
+            pattern,
+            song_mode: false,
+        },
+        seconds,
+        tail: 0.0,
+        sample_rate: sample_rate(p)?,
+    })
+}
+
+/// A song from its first row to its end, and its tail.
+fn whole(p: &Params, project: &Project) -> Result<Render, Error> {
+    let cue = Cue {
+        song: song(p, project)?,
+        ..Cue::arrangement(project)
+    };
+    let tail = p.number("tail")?.unwrap_or(TAIL);
+    if !(0.0..=MAX_SECONDS).contains(&tail) {
+        return Err(Error::new(Code::OutOfRange, format!("0 to {MAX_SECONDS} seconds")).at("tail"));
+    }
+    let seconds = cue.seconds(project);
+    if seconds + tail > MAX_EXPORT {
+        return Err(Error::new(
+            Code::OutOfRange,
+            format!("the song and its tail last more than {MAX_EXPORT} seconds"),
+        )
+        .at("song"));
+    }
+    Ok(Render {
+        cue,
+        seconds,
+        tail,
+        sample_rate: sample_rate(p)?,
+    })
+}
+
+/// Checks a render path: relative, plain names joined by `/`, ending in
+/// `.wav`. The host still resolves it against its root and refuses any
+/// link that leads out.
+fn relative_wav(path: &str) -> Result<(), &'static str> {
+    if !path.ends_with(".wav") {
+        return Err("a path ending in .wav");
+    }
+    let plain = |name: &str| {
+        !name.is_empty()
+            && name != "."
+            && name != ".."
+            && !name.contains(['\\', ':'])
+            && !name.starts_with('.')
+    };
+    if path.starts_with('/') || !path.split('/').all(plain) {
+        return Err("a path inside the root: names joined by `/`, none empty, hidden, `.` or `..`");
+    }
+    Ok(())
+}

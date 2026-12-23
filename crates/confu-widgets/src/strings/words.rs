@@ -707,7 +707,10 @@ strings! {
     SongEmpty: "A song is a chain of patterns, each for a number of bars";
     ImportSong: "Import", "Open a song file. Not built yet.";
     ExportSong: "Export", "Save the song to a file. Not built yet.";
-    ExportSound: "Export WAV", "Save the song as sound. Not built yet.";
+    ExportSound: "Export WAV", "Turn the whole song into a sound file, its last echoes too. The music plays on.";
+    StopExport: "Stop the export", "The song is being turned into a sound file. A press stops it.";
+    SaveExport: "Save WAV", "The sound file is ready, as the song was when you exported it.";
+    SongTooLong: "Song is over 30 minutes";
     UndoEdit: "Undo edit", "Take back the last edit. [More](#you-cannot-break-it)";
     RedoEdit: "Redo edit", "Put back what Undo took.";
     SwitchLook: "Look", "Switch between the day and the stage look.";

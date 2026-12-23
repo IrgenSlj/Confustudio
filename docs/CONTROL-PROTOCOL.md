@@ -245,7 +245,10 @@ feedback, but the Rust check is the one that counts.
 | `doc.undo`, `doc.redo` | yes | edit | Need `expectedRevision`. |
 | `doc.log` | no | read | Applied requests since a revision: request key, caller, command names, resulting revision. |
 | `transport.*` | no | perform | `play`, `stop`, `locate`, `state`. Never saved, never undone. |
-| `render` | no | render | Starts a job: offline render of a range, a mix or stems. |
+| `render` | no | render, files.write | Starts a job: some seconds of a pattern as a WAV. |
+| `export` | no | render, files.write | Starts a job: a whole song and its tail as a WAV. |
+| `analyze` | no | render | Starts a job: the loudness and peaks of some seconds of a pattern. |
+| `import` | no | assets.import | Starts a job: reads a WAV as a sample. |
 | `jobs.list`, `jobs.get`, `jobs.cancel` | no | render | Job state. |
 | `watch`, `unwatch` | no | read | Event streams. |
 | `ui.inspect` | no | ui | The semantic tree. |
@@ -280,18 +283,28 @@ resent automatically. After a lost connection, a caller without keys reads
 ### Jobs
 
 ```json
-{"method": "render", "params": {"kind": "mix", "range": {"bars": [1, 9]}, "format": "wav48k24"}}
-→ {"ok": true, "result": {"job": "j-91", "state": "queued", "revision": 412}}
+{"method": "export", "params": {"path": "night.wav", "tail": 4, "bits": 24}}
+→ {"ok": true, "result": {"job": "j1", "state": "queued", "revision": 412, ...}}
 ```
 
+| Method | Takes, all but `path` optional | `result` once it succeeded |
+| --- | --- | --- |
+| `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb` |
+| `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits` | the same |
+| `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb` |
+| `import` | `path` | `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds` |
+
+- `export` plays the song's rows once, or without rows its first pattern
+  once. With its tail it lasts an hour at most.
+- A file starts on the first beat: what the engine lags is left out.
+- Paths are relative to the root and end in `.wav`.
 - States: `queued` → `running` → `succeeded` | `failed` | `cancelled`.
-- `progress` runs from 0 to 1. `result` lists artifacts by ID and digest.
-- A job renders the revision it started at. Later edits do not affect it.
-  The engine version and seed are recorded, so the render is reproducible.
-- One running job per kind. At most 16 queued, then `busy`.
+- `progress` runs from 0 to 1.
+- A job renders the revision it was asked for at. Later edits do not affect it.
+- One job runs at a time. At most 16 wait, then `busy`.
 - Jobs never change the document. A cancelled or failed job leaves no
-  artifact.
-- `render` answers at once with the queued job, and `jobs.get` polls it.
+  file. A cancel takes effect within 100 ms.
+- Each method answers at once with the queued job, and `jobs.get` polls it.
   Over MCP, a client without the tasks extension gets its reply when the
   job ends, and requests sent meanwhile are answered first.
 

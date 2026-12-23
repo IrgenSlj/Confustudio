@@ -1,0 +1,117 @@
+// The song as a sound file: what the page renders is the file the command
+// line writes, and the export can be stopped, saved and shared.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Export } from '../export.js';
+import { records } from '../host.js';
+import { render } from '../render.js';
+
+const site = process.env.CONFU_SITE;
+assert.ok(site, 'run through `cargo xtask web test`');
+const read = (name) => readFileSync(join(site, name));
+const RATE = 48_000;
+const TAIL = 4 * RATE;
+
+test('capture.exports-arrangement-stereo-24-bit-wav: the page writes the native export byte for byte', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(read(file)));
+  const native = read('native-export.wav');
+  const v = new DataView(native.buffer, native.byteOffset, native.byteLength);
+  const tag = (at) => native.toString('latin1', at, at + 4);
+  let data = 12;
+  while (tag(data) !== 'data') data += 8 + v.getUint32(data + 4, true);
+  const frames = v.getUint32(data + 4, true) / 6;
+  const told = [];
+  const wav = await render(
+    {
+      play: frames - TAIL,
+      tail: TAIL,
+      rate: RATE,
+      start: new Uint8Array(records.play()),
+      stop: new Uint8Array(records.stop()),
+      patch: new Uint8Array(read('patch.json')),
+    },
+    (percent) => told.push(percent),
+  );
+  const ours = Buffer.from(await wav.arrayBuffer());
+  assert.equal(ours.length, native.length);
+  const first = ours.findIndex((byte, i) => byte !== native[i]);
+  assert.equal(first, -1, `differs from byte ${first}`);
+  assert.ok(native.subarray(data + 8).some((byte) => byte !== 0), 'the reference is not silence');
+  assert.deepEqual(told, told.toSorted((a, b) => a - b));
+  assert.equal(new Set(told).size, told.length, 'each percent once');
+  assert.ok(told.at(-1) >= 99);
+});
+
+/** `App::export_job`, as crates/confu-app/src/app/export.rs lays it out. */
+function job(name) {
+  const parts = [new TextEncoder().encode(name), Uint8Array.of(1), Uint8Array.of(2), Uint8Array.of(3, 4)];
+  const u32 = (n) => new Uint8Array(Uint32Array.of(n).buffer);
+  const all = [u32(10), u32(20), u32(RATE), ...parts.flatMap((part) => [u32(part.length), part])];
+  return new Uint8Array(Buffer.concat(all));
+}
+
+function started(name) {
+  const worker = {
+    postMessage(message) { this.job = message; },
+    terminate() { this.ended = true; },
+  };
+  const heard = { states: [], errors: [] };
+  const sound = new Export(job(name), {
+    onstate: (...state) => heard.states.push(state),
+    onerror: (why) => heard.errors.push(why),
+    worker: () => worker,
+  });
+  return { sound, worker, heard };
+}
+
+test('an export hands its worker the job, counts, and can be stopped', () => {
+  const { sound, worker, heard } = started('Night.wav');
+  assert.deepEqual(worker.job, {
+    play: 10, tail: 20, rate: RATE,
+    start: Uint8Array.of(1), stop: Uint8Array.of(2), patch: Uint8Array.of(3, 4),
+  });
+  assert.equal(sound.name, 'Night.wav');
+  worker.onmessage({ data: { percent: 7 } });
+  assert.deepEqual(heard.states, [[1, 7]]);
+  sound.stop();
+  assert.ok(worker.ended);
+});
+
+test('an export that fails says why and is over', () => {
+  const { worker, heard } = started('Night.wav');
+  worker.onmessage({ data: { error: 'No.' } });
+  assert.deepEqual(heard, { states: [[0, 0]], errors: ['No.'] });
+  assert.ok(worker.ended);
+});
+
+test('a phone shares the file, which stays ready when the sheet is dismissed', async (t) => {
+  const { sound, worker, heard } = started('Night.wav');
+  worker.onmessage({ data: { wav: new Blob(['x']) } });
+  assert.deepEqual(heard.states, [[2, 100]]);
+  let answer = () => Promise.reject(new DOMException('', 'AbortError'));
+  const shared = [];
+  // Not `t.mock.property`: on `navigator` it never ends (Node 26).
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const phone = {
+    canShare: () => true,
+    share: ({ files }) => {
+      shared.push(files[0].name);
+      return answer();
+    },
+  };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: phone });
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    Object.defineProperty(globalThis, 'navigator', own);
+    delete globalThis.matchMedia;
+  });
+  await sound.save();
+  assert.equal(heard.states.length, 1, 'still ready');
+  answer = () => Promise.resolve();
+  await sound.save();
+  assert.deepEqual(shared, ['Night.wav', 'Night.wav']);
+  assert.deepEqual(heard.states.at(-1), [0, 0]);
+});

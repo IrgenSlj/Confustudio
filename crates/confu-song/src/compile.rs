@@ -7,7 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{lfo, mixer, seq};
-use confu_sdk::{Curve, Meter, ModuleFactory, Signature};
+use confu_sdk::{Curve, Meter, ModuleFactory, PPQ, Signature};
 
 pub use confu_graph::{
     Endpoint, HELD, Lane, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
@@ -62,6 +62,24 @@ impl Cue {
         } else {
             song.signature_of(pattern.id).into()
         }
+    }
+
+    /// How long it plays before it starts over, in ticks: the song's rows in
+    /// song mode, else the pattern's longest track.
+    pub fn ticks(self, project: &Project) -> f64 {
+        let (song, pattern) = self.resolve(project);
+        if self.song_mode && !song.rows.is_empty() {
+            let bar = |row: &Row| row.signature.unwrap_or(song.signature).bar_ticks();
+            let long = |row: &Row| f64::from(row.bars) * bar(row);
+            return song.rows.iter().map(long).sum();
+        }
+        let steps = pattern.tracks.values().map(|s| s.length).max();
+        f64::from(steps.unwrap_or(1)) * seq::step_ticks(1.0)
+    }
+
+    /// [`Self::ticks`] in seconds, at the song's tempo.
+    pub fn seconds(self, project: &Project) -> f64 {
+        self.ticks(project) * 60.0 / (PPQ * self.resolve(project).0.tempo)
     }
 
     /// The song and the pattern's sequences; a song or pattern no longer in

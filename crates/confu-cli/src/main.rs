@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod audition;
+mod jobs;
 mod json;
 mod serve;
 
@@ -32,6 +33,12 @@ USAGE:
         tape-stop gestures. The default 16-second render includes all four
         presses.
 
+    confu export SONG.json [--out PATH.wav] [--tail S] [--bits 16|24|32]
+                 [--sample-rate HZ]
+        Render a saved song from its first row to its end, and its last
+        echoes, to a stereo WAV (24-bit unless --bits), as the studio's
+        Export WAV does.
+
     confu song [full]
         Print the factory project as JSON, e.g. to edit by hand and render;
         with full, the web playtest arrangement.
@@ -59,7 +66,7 @@ USAGE:
         line each way, over a project (the factory one without --song).
         Renders go into --root (default: the song's folder). The caller may
         do everything unless --grant names its scopes: read, edit, render,
-        files.write. Edits stay in memory unless --write saves the song
+        files.write, assets.import. Edits stay in memory unless --write saves the song
         after each. At the end of input, the jobs asked for finish first.
 
     confu mcp [--song FILE.json] [--root DIR] [--grant SCOPES] [--write]
@@ -80,6 +87,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => render(&args[1..]),
+        Some("export") => export(&args[1..]),
         Some("measure") => measure_command(&args[1..]),
         Some("song") => match args.get(1).map(String::as_str) {
             None => {
@@ -127,6 +135,34 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn export(args: &[String]) -> Result<(), String> {
+    let (mut song, mut out) = (None, "song.wav".to_string());
+    let mut params = Vec::new();
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
+        let field = match flag.as_str() {
+            "--out" => {
+                out = value()?.clone();
+                continue;
+            }
+            "--tail" => "tail",
+            "--bits" => "bits",
+            "--sample-rate" => "sampleRate",
+            path if !path.starts_with('-') && song.is_none() => {
+                song = Some(path.to_owned());
+                continue;
+            }
+            other => return Err(format!("unknown flag `{other}`")),
+        };
+        params.push((field.to_string(), parse::<f64>(value()?, flag)?));
+    }
+    let project = confu_legacy::open(&read_file("export", song.as_slice())?);
+    let made = jobs::export(project.map_err(|e| e.to_string())?, &out, &params)?;
+    println!("{made}");
+    Ok(())
 }
 
 /// The one file argument of `confu <command> FILE.json`, read.

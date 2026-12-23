@@ -14,6 +14,12 @@ pub enum Ask {
     SaveSettings,
     /// Choose such a file, and take its settings.
     LoadSettings,
+    /// Render the song as sound.
+    ExportSound,
+    /// Stop doing so.
+    StopSound,
+    /// Save the sound it rendered.
+    SaveSound,
 }
 
 /// What a view asks of the session.

@@ -1,6 +1,6 @@
 [package]
 name = "confu-cli"
-description = "CONFUstudio command line: render, measure, export descriptors."
+description = "CONFUstudio command line: render, export and measure songs, and serve the control protocol."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

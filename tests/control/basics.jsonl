@@ -1,5 +1,5 @@
 {"send":{"id":1,"method":"doc.inspect","params":{}},"expect":{"id":1,"ok":false,"error":{"code":"unauthenticated","retry":"never"}}}
-{"send":{"id":2,"method":"session.hello","params":{"client":"conformance"}},"expect":{"id":2,"ok":true,"result":{"protocol":1,"server":"<any>","registry":4,"sessionId":"<any>","revision":0,"scopes":["read","edit","render","files.write"],"limits":{"request":1048576,"reply":8388608,"string":4096,"batch":256,"queuedJobs":16}}}}
+{"send":{"id":2,"method":"session.hello","params":{"client":"conformance"}},"expect":{"id":2,"ok":true,"result":{"protocol":1,"server":"<any>","registry":4,"sessionId":"<any>","revision":0,"scopes":["read","edit","render","files.write","assets.import"],"limits":{"request":1048576,"reply":8388608,"string":4096,"batch":256,"queuedJobs":16}}}}
 {"send":{"id":3,"method":"methods","params":{}},"expect":{"id":3,"ok":true,"result":{"methods":"<any>"}}}
 {"send":{"id":4,"method":"commands","params":{"name":"setTempo"}},"expect":{"id":4,"ok":true,"result":{"registry":4,"commands":[{"name":"setTempo","undo":"merge","schema":"<any>"}]}}}
 {"send":{"id":5,"method":"doc.inspect","params":{"path":"songs.0.tempo"}},"expect":{"id":5,"ok":true,"result":{"revision":0,"path":"songs.0.tempo","value":122}}}
@@ -17,3 +17,6 @@
 {"send":{"id":17,"method":"jobs.get","params":{"job":"j-0"}},"expect":{"id":17,"ok":false,"error":{"code":"not_found","path":"job"}}}
 {"send":{"id":18,"method":"nope","params":{}},"expect":{"id":18,"ok":false,"error":{"code":"unknown_method"}}}
 {"send":"not json","expect":{"id":null,"ok":false,"error":{"code":"parse_error"}}}
+{"send":{"id":19,"method":"export","params":{"path":"a.wav","tail":601}},"expect":{"id":19,"ok":false,"error":{"code":"out_of_range","path":"tail"}}}
+{"send":{"id":20,"method":"analyze","params":{"path":"a.wav"}},"expect":{"id":20,"ok":false,"error":{"code":"invalid_params","path":"path"}}}
+{"send":{"id":21,"method":"import","params":{"path":"a.mp3"}},"expect":{"id":21,"ok":false,"error":{"code":"invalid_params","path":"path"}}}

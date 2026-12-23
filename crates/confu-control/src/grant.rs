@@ -22,14 +22,17 @@ impl Scopes {
     pub const RENDER: Self = Self(1 << 2);
     /// Write files inside the root the transport was given.
     pub const FILES_WRITE: Self = Self(1 << 3);
+    /// Read sample files inside that root.
+    pub const ASSETS_IMPORT: Self = Self(1 << 4);
     /// Every scope.
-    pub const ALL: Self = Self(0b1111);
+    pub const ALL: Self = Self(0b1_1111);
 
-    const NAMES: [(Self, &'static str); 4] = [
+    const NAMES: [(Self, &'static str); 5] = [
         (Self::READ, "read"),
         (Self::EDIT, "edit"),
         (Self::RENDER, "render"),
         (Self::FILES_WRITE, "files.write"),
+        (Self::ASSETS_IMPORT, "assets.import"),
     ];
 
     /// Whether every scope in `other` is in this set.
@@ -70,7 +73,10 @@ impl Scopes {
                     .find(|(_, n)| *n == name)
                     .map(|(scope, _)| set.with(*scope))
                     .ok_or_else(|| {
-                        format!("unknown scope `{name}`: read, edit, render or files.write")
+                        format!(
+                            "unknown scope `{name}`: read, edit, render, files.write or \
+                             assets.import"
+                        )
                     })
             })
     }

@@ -64,6 +64,6 @@ mod wheel;
 pub mod wire;
 mod zones;
 
-pub use app::{Action, App, Frame};
+pub use app::{Action, App, Ask, Export, Frame};
 pub use link::{Link, Message, Outbox};
 pub use stats::Timing;

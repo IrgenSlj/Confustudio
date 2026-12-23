@@ -21,7 +21,7 @@ use egui::accesskit::Role;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
-use crate::app::Action;
+use crate::app::{Action, Ask, Export};
 use crate::bar::{self, Lamp, Look};
 use crate::chassis::SPACE;
 use crate::mode::{Cx, Mode};
@@ -511,15 +511,23 @@ fn lamp_key(
     r
 }
 
+/// Where the key for the song as sound stands in the foot.
+const SOUND: usize = 2;
+
 /// The bar at the foot: the project's files, whose keys wait for theirs,
 /// undo and redo, then the look, the keys and the settings.
 fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
     let session = cx.session;
     let sheet = |page| Some(Action::Sheet(Some(Sheet::Settings(page))));
+    let (sound, ask) = match cx.export {
+        Export::Idle => (Text::ExportSound, Ask::ExportSound),
+        Export::Running(_) => (Text::StopExport, Ask::StopSound),
+        Export::Ready => (Text::SaveExport, Ask::SaveSound),
+    };
     let keys = [
         (Text::ImportSong, None),
         (Text::ExportSong, None),
-        (Text::ExportSound, None),
+        (sound, Some(Action::Page(ask))),
         (
             Text::UndoEdit,
             session.history().can_undo().then_some(Action::Undo),
@@ -539,14 +547,25 @@ fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
         let rect = Rect::from_x_y_ranges(left..=left + wide, foot.y_range());
         // The dot display has an Undo and a Redo of its own for assistive
         // tools, so these are named apart.
-        let face = match text {
-            Text::UndoEdit => Text::Undo.name(),
-            Text::RedoEdit => Text::Redo.name(),
+        let done;
+        let face = match (text, cx.export) {
+            (Text::UndoEdit, _) => Text::Undo.name(),
+            (Text::RedoEdit, _) => Text::Redo.name(),
+            (Text::StopExport, Export::Running(percent)) => {
+                done = Text::Percent.with(percent);
+                &done
+            }
             _ => text.name(),
         };
+        // One key throughout, so the keyboard stays on it.
+        let id = if i == SOUND { Text::ExportSound } else { text };
         let on = action.is_some();
-        let r = key(ui, rect, (text.name(), face), (on, false), cx.tokens);
+        let r = key(ui, rect, (id.name(), face), (on, false), cx.tokens);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, on, text.name()));
+        if text == Text::StopExport {
+            ui.ctx()
+                .accesskit_node_builder(r.id, |node| node.set_value(face));
+        }
         let r = tip(r, text);
         asks.actions.extend(action.filter(|_| r.clicked()));
     }
@@ -656,6 +675,24 @@ mod tests {
         ] {
             let click = h.click(text.name());
             assert_eq!(h.frame_in(&mut view, MIDDLE, click), asked, "{text:?}");
+            h.frame_in(&mut view, MIDDLE, Vec::new());
+        }
+    }
+
+    #[test]
+    fn project_export_wav_shows_how_far_it_is_and_then_saves() {
+        let mut h = Harness::new();
+        let mut view = State::default();
+        for (export, text, ask) in [
+            (Export::Idle, Text::ExportSound, Ask::ExportSound),
+            (Export::Running(42), Text::StopExport, Ask::StopSound),
+            (Export::Ready, Text::SaveExport, Ask::SaveSound),
+        ] {
+            h.export = export;
+            h.frame_in(&mut view, MIDDLE, Vec::new());
+            let click = h.click(text.name());
+            let asked = h.frame_in(&mut view, MIDDLE, click);
+            assert_eq!(asked, [Action::Page(ask)], "{export:?}");
             h.frame_in(&mut view, MIDDLE, Vec::new());
         }
     }

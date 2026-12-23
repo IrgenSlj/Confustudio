@@ -7,7 +7,7 @@ use confu_session::{Session, SessionError};
 use confu_widgets::tokens::Tokens;
 use egui::{Pos2, Rect, Ui};
 
-use crate::app::Action;
+use crate::app::{Action, Export};
 use crate::control::Locks;
 use crate::mixer;
 use crate::panel::{self, Panels};
@@ -73,6 +73,8 @@ pub struct Cx<'a> {
     pub slop: f32,
     /// What made broken sound of late, for the lights.
     pub trips: &'a Trips,
+    /// How far the song is as sound.
+    pub export: Export,
 }
 
 impl Cx<'_> {
@@ -301,6 +303,8 @@ pub(crate) mod tests {
         pulls: Pulls,
         /// The device's settings.
         pub(crate) settings: Settings,
+        /// How far the song is as sound.
+        pub(crate) export: Export,
         /// The newest tree's nodes.
         pub(crate) nodes: Vec<(NodeId, Node)>,
         /// The owners of the controls fingers hold, and the words drawn.
@@ -323,6 +327,7 @@ pub(crate) mod tests {
                 sounding: Sounding::default(),
                 pulls: Pulls::default(),
                 settings: Settings::default(),
+                export: Export::Idle,
                 nodes: Vec::new(),
                 held: Vec::new(),
                 words: Vec::new(),
@@ -355,6 +360,7 @@ pub(crate) mod tests {
                 scene: None,
                 slop: confu_surface::SLOP,
                 trips: &Trips::default(),
+                export: self.export,
             };
             let mut asks = Asks {
                 held: self.held.clone(),

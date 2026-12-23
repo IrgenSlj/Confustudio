@@ -112,6 +112,28 @@ settingsInput.addEventListener('change', async () => {
   }
 });
 
+// The song as sound: a render under way or a file to save.
+let sound;
+const onexport = async (what) => {
+  try {
+    if (what === 'save') return await sound?.save();
+    sound?.stop();
+    sound = undefined;
+    if (what === 'stop') return ui.exported(0, 0);
+    const { Export } = await import('./export.js');
+    sound = new Export(what, {
+      onstate: (state, percent) => {
+        ui.exported(state, percent);
+        if (state === 2) tell(fill(WORDS.EXPORTED, sound.name));
+      },
+      onerror: (why) => tell(fill(WORDS.UNEXPORTED, why)),
+    });
+  } catch (error) {
+    ui.exported(0, 0);
+    tell(fill(WORDS.UNEXPORTED, error.message));
+  }
+};
+
 const missing = {
   'output-select': WORDS.OUTPUT_SELECT,
   'audio-input': WORDS.AUDIO_INPUT,
@@ -155,6 +177,7 @@ else try {
     else if (!loadingTake) takeInput.click();
   };
   ui.onsave = saveSettings;
+  ui.onexport = onexport;
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);

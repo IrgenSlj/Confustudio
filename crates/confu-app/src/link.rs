@@ -565,7 +565,7 @@ impl Link {
     }
 
     /// `patch` with the silent sequencers muted.
-    fn performed(&self, patch: &Patch) -> Patch {
+    pub(crate) fn performed(&self, patch: &Patch) -> Patch {
         let mut patch = patch.clone();
         for seq in &self.silent {
             let slot = patch.slots.get(seq).copied();

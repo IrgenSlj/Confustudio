@@ -1,0 +1,74 @@
+//! A whole piece of music rendered a stretch at a time, so that whoever
+//! asks can write, measure, show progress and stop between two of them.
+
+use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
+
+/// A patch played from its start, stopped, and left to ring. The engine is
+/// the live one and gives the same bits (B12); what its slowest path lags is
+/// left out, so the first beat is the first sample.
+pub struct Mixdown {
+    engine: Engine,
+    /// Frames to leave out, to play and to give, all still to come.
+    skip: usize,
+    play: usize,
+    left: usize,
+    frames: usize,
+}
+
+impl Mixdown {
+    /// `play` frames of `patch` at `sample_rate`, and `tail` frames after
+    /// the stop.
+    pub fn new(patch: &Patch, sample_rate: u32, play: usize, tail: usize) -> Self {
+        let mut engine = Engine::with_patch(
+            &confu_modules::MODULES,
+            sample_rate as f32,
+            DEFAULT_MAX_BLOCK,
+            patch,
+        );
+        engine.reset();
+        engine.play();
+        Self {
+            skip: engine.latency(),
+            engine,
+            play,
+            left: play + tail,
+            frames: play + tail,
+        }
+    }
+
+    /// The frames it gives in all.
+    pub fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// How far it is, 0 to 1.
+    pub fn progress(&self) -> f64 {
+        1.0 - self.left as f64 / self.frames.max(1) as f64
+    }
+
+    /// Renders the next frames into equally long sides and says how many;
+    /// 0 once it is done.
+    pub fn next(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
+        while self.skip > 0 {
+            let n = self.skip.min(left.len());
+            self.run(&mut left[..n], &mut right[..n]);
+            self.skip -= n;
+        }
+        let n = self.left.min(left.len());
+        self.run(&mut left[..n], &mut right[..n]);
+        self.left -= n;
+        n
+    }
+
+    /// Runs the engine, which stops on its exact frame.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = self.play.min(left.len());
+        let ((l, l_after), (r, r_after)) = (left.split_at_mut(n), right.split_at_mut(n));
+        self.engine.process(l, r);
+        self.play -= n;
+        if self.play == 0 {
+            self.engine.stop();
+        }
+        self.engine.process(l_after, r_after);
+    }
+}

@@ -1,0 +1,91 @@
+//! The song as sound: the page renders it beside the music with an engine
+//! of its own, and the app says what to render and shows how far it is.
+
+use super::*;
+use confu_engine::protocol::Encoder;
+use confu_song::compile;
+
+/// Samples a second in the file.
+const RATE: f64 = 48_000.0;
+/// Seconds after the end in which echoes and rooms fade.
+const TAIL: f64 = 4.0;
+/// The longest file in seconds: a browser holds it until it is saved.
+const LONGEST: f64 = 1800.0;
+
+/// How far an export is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Export {
+    /// None is under way.
+    #[default]
+    Idle,
+    /// Rendering, this many percent done.
+    Running(u32),
+    /// Rendered, and waiting to be saved.
+    Ready,
+}
+
+impl App {
+    /// Asks the page for `ask`; a song too long to export it says so
+    /// instead.
+    pub(super) fn ask_page(&mut self, ask: Ask, now_ms: f64) {
+        if ask == Ask::ExportSound {
+            let cue = self.arranged();
+            if cue.seconds(self.session.project()) + TAIL > LONGEST {
+                self.speaker.say(Text::SongTooLong.name(), now_ms);
+                return;
+            }
+            self.export = Export::Running(0);
+        }
+        self.ask = Some(ask);
+    }
+
+    /// The page says how far the export is.
+    pub fn exported(&mut self, export: Export) {
+        self.export = export;
+        self.ctx.request_repaint();
+    }
+
+    /// The song from its first row, or without rows the pattern cued.
+    fn arranged(&self) -> Cue {
+        Cue {
+            song_mode: true,
+            ..self.session.cue()
+        }
+    }
+
+    /// Everything the page needs to render the song as it is now, the
+    /// player's mutes with it: `play, tail, rate: u32` in frames and
+    /// samples a second, then its file's name, the engine records that
+    /// start and stop it, and its patch, each as a length and bytes.
+    pub fn export_job(&self) -> Vec<u8> {
+        let project = self.session.project();
+        let cue = self.arranged();
+        let patch = self.link.performed(&compile(project, cue)).to_json();
+        let song = project.song(cue.song).unwrap_or(&project.songs()[0]);
+        let frames = |seconds: f64| (seconds * RATE).round() as u32;
+        let mut out = Vec::new();
+        for n in [frames(cue.seconds(project)), frames(TAIL), RATE as u32] {
+            out.extend(n.to_le_bytes());
+        }
+        let (mut play, mut stop) = (Encoder::default(), Encoder::default());
+        play.play();
+        stop.stop();
+        for part in [
+            file_name(&song.name).as_bytes(),
+            &play.bytes,
+            &stop.bytes,
+            patch.as_bytes(),
+        ] {
+            out.extend((part.len() as u32).to_le_bytes());
+            out.extend(part);
+        }
+        out
+    }
+}
+
+/// `name` as a WAV file's, without what a file system refuses.
+fn file_name(name: &str) -> String {
+    let safe = |c: char| if r#"/\:*?"<>|"#.contains(c) { '-' } else { c };
+    let name: String = name.chars().map(safe).collect();
+    format!("{}.wav", name.trim_matches(['.', ' ']))
+}

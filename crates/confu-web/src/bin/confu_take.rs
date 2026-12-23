@@ -1,4 +1,5 @@
-//! Decodes the file on demand, on the page rather than the audio thread.
+//! Sound files, on demand and off the audio thread: decodes a chosen take
+//! and writes an export's WAV.
 
 #![cfg_attr(target_arch = "wasm32", no_main)]
 
@@ -10,6 +11,8 @@ mod page {
     #![allow(unsafe_code, reason = "the names of the page's ABI exports")]
 
     use std::sync::Mutex;
+
+    use confu_media::wav::{Encoder, Encoding, Spec};
 
     struct Buffers {
         input: Vec<u8>,
@@ -57,5 +60,65 @@ mod page {
     #[unsafe(no_mangle)]
     extern "C" fn take_output() -> *const u8 {
         BUFFERS.lock().unwrap().output.as_ptr()
+    }
+
+    /// A 24-bit stereo WAV being written.
+    struct Wav {
+        encoder: Encoder,
+        samples: Vec<f32>,
+        bytes: Vec<u8>,
+    }
+
+    static WAV: Mutex<Option<Wav>> = Mutex::new(None);
+
+    /// Begins a WAV at `rate` samples a second. The page puts up to
+    /// `frames` interleaved stereo frames here before each push; null when
+    /// the encoder refuses the rate.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_begin(rate: u32, frames: u32) -> *mut f32 {
+        let Ok(encoder) = Encoder::new(Spec::new(rate, 2, Encoding::Pcm24)) else {
+            return core::ptr::null_mut();
+        };
+        let mut wav = WAV.lock().unwrap();
+        let wav = wav.insert(Wav {
+            encoder,
+            samples: vec![0.0; 2 * frames as usize],
+            bytes: Vec::new(),
+        });
+        wav.samples.as_mut_ptr()
+    }
+
+    /// Encodes the first `frames` put; the length of their bytes, which
+    /// follow the last ones in the file.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_push(frames: u32) -> u32 {
+        let mut wav = WAV.lock().unwrap();
+        let Some(wav) = wav.as_mut() else { return 0 };
+        let samples = wav.samples.get(..2 * frames as usize).unwrap_or_default();
+        wav.bytes.clear();
+        wav.encoder.push(samples, &mut wav.bytes);
+        wav.bytes.len() as u32
+    }
+
+    /// Ends the WAV; the length of the header, which goes first in the
+    /// file. Whole 24-bit stereo frames without cues need nothing after
+    /// them. 0 when the file is too long.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_finish() -> u32 {
+        let mut wav = WAV.lock().unwrap();
+        let Some(wav) = wav.as_mut() else { return 0 };
+        wav.bytes = wav
+            .encoder
+            .finish(&[])
+            .map(|(header, _)| header)
+            .unwrap_or_default();
+        wav.bytes.len() as u32
+    }
+
+    /// The bytes the last push or the end made.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_bytes() -> *const u8 {
+        let wav = WAV.lock().unwrap();
+        wav.as_ref().map_or(core::ptr::null(), |w| w.bytes.as_ptr())
     }
 }

@@ -1,0 +1,264 @@
+//! The jobs of `confu serve` and `confu mcp`: renders, exports, analyses
+//! and imports, each inside the granted root. A job looks at `cancel`
+//! between two stretches of work far shorter than 100 ms (E3).
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use confu_control::{File, Render, Task, Work};
+use confu_engine::Patch;
+use confu_json::Value;
+use confu_media::wav::{Encoder, Encoding, Spec};
+use confu_render::Mixdown;
+use confu_render::loudness::Meter;
+use confu_song::Project;
+
+/// Frames rendered between two looks at `cancel`: 21 ms of music.
+const CHUNK: usize = 1024;
+
+/// Runs `job` and says what it made, or why it could not.
+pub fn run(
+    job: &Work,
+    root: &Path,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(f64),
+) -> Result<Value, String> {
+    let mut go_on = |done: f64| {
+        progress(done);
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+        Ok(())
+    };
+    let made = match &job.task {
+        Task::Render(render, file) | Task::Export(render, file) => {
+            write(job, render, file, root, &mut go_on)?
+        }
+        Task::Analyze(render) => analyze(job, render, &mut go_on)?,
+        Task::Import(path) => import(path, root, &mut go_on)?,
+    };
+    let field = |(name, value): (&str, Value)| (name.to_string(), value);
+    Ok(Value::Object(made.into_iter().map(field).collect()))
+}
+
+/// Exports `project` to `out` as the protocol's `export` does with
+/// `params`; what it made, as JSON.
+pub fn export(project: Project, out: &str, params: &[(String, f64)]) -> Result<Value, String> {
+    let out = Path::new(out);
+    let name = out.file_name().ok_or("--out names a file")?;
+    let folder = out.parent().filter(|p| !p.as_os_str().is_empty());
+    let root = folder
+        .unwrap_or(Path::new("."))
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    let mut asked = vec![("path".to_string(), Value::from(&*name.to_string_lossy()))];
+    asked.extend(params.iter().map(|(k, v)| (k.clone(), Value::from(*v))));
+    let task = Task::parse("export", &asked, &project).map_err(|e| e.to_string())?;
+    let work = Work {
+        id: String::new(),
+        revision: 0,
+        project,
+        task,
+    };
+    run(&work, &root, &AtomicBool::new(false), |_| {})
+}
+
+type Made = Vec<(&'static str, Value)>;
+
+/// Called with how far a job is; an error stops it.
+type GoOn<'a> = &'a mut dyn FnMut(f64) -> Result<(), String>;
+
+/// `path`, whose folder must be there and inside `root`.
+fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let target = root.join(path);
+    let (Some(folder), Some(name)) = (target.parent(), target.file_name()) else {
+        return Err("path: a file inside the root".into());
+    };
+    let folder = folder
+        .canonicalize()
+        .map_err(|_| format!("{path}: no such folder in the root"))?;
+    if !folder.starts_with(root) {
+        return Err(format!("{path}: outside the root"));
+    }
+    Ok(folder.join(name))
+}
+
+/// The music of `render`, ready to run.
+fn mixdown(job: &Work, render: &Render) -> Result<Mixdown, String> {
+    let patch = confu_song::compile(&job.project, render.cue).to_json();
+    let patch = Patch::from_json(&patch, &confu_modules::MODULES)?;
+    if patch
+        .modules
+        .iter()
+        .any(|m| m.descriptor.id == "confu.sampler" && !m.data.is_empty())
+    {
+        return Err("this song plays samples, which the command line cannot load yet".into());
+    }
+    let frames = |seconds: f64| (seconds * f64::from(render.sample_rate)).round() as usize;
+    let (play, tail) = (frames(render.seconds), frames(render.tail));
+    Ok(Mixdown::new(&patch, render.sample_rate, play, tail))
+}
+
+/// Renders to a WAV. The file is written beside its place and renamed in
+/// when whole, so no one reads half a file and a failed or cancelled job
+/// leaves none.
+fn write(
+    job: &Work,
+    render: &Render,
+    file: &File,
+    root: &Path,
+    go_on: GoOn,
+) -> Result<Made, String> {
+    let target = inside(root, &file.path)?;
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let partial = target.with_file_name(format!(".{name}.part"));
+    let mut mix = mixdown(job, render)?;
+    let written = write_wav(&mut mix, render.sample_rate, file.bits, &partial, go_on);
+    let peak = match written.and_then(|peak| {
+        fs::rename(&partial, &target).map_err(|e| e.to_string())?;
+        Ok(peak)
+    }) {
+        Ok(peak) => peak,
+        Err(why) => {
+            let _ = fs::remove_file(&partial);
+            return Err(why);
+        }
+    };
+    let bytes = fs::metadata(&target).map_or(0, |m| m.len());
+    Ok(vec![
+        ("path", Value::from(file.path.as_str())),
+        ("bytes", Value::from(bytes as f64)),
+        ("frames", Value::from(mix.frames() as f64)),
+        ("peakDb", tenths(20.0 * f64::from(peak.max(1e-10)).log10())),
+    ])
+}
+
+/// Writes `mix` to `path`, which must not exist; returns its peak.
+fn write_wav(
+    mix: &mut Mixdown,
+    sample_rate: u32,
+    bits: u16,
+    path: &Path,
+    go_on: GoOn,
+) -> Result<f32, String> {
+    let encoding = match bits {
+        16 => Encoding::Pcm16,
+        24 => Encoding::Pcm24,
+        _ => Encoding::Float32,
+    };
+    let mut encoder =
+        Encoder::new(Spec::new(sample_rate, 2, encoding)).map_err(|e| e.to_string())?;
+    let io = |e: io::Error| e.to_string();
+    // `create_new` never follows a link someone left at the name.
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(io)?;
+    file.write_all(&vec![0; encoder.header_len()]).map_err(io)?;
+    let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
+    let mut interleaved = Vec::with_capacity(2 * CHUNK);
+    let mut bytes = Vec::new();
+    let mut peak = 0.0_f32;
+    loop {
+        go_on(mix.progress())?;
+        let n = mix.next(&mut left, &mut right);
+        if n == 0 {
+            break;
+        }
+        interleaved.clear();
+        for (&l, &r) in left[..n].iter().zip(&right[..n]) {
+            peak = peak.max(l.abs()).max(r.abs());
+            interleaved.extend([l, r]);
+        }
+        bytes.clear();
+        encoder.push(&interleaved, &mut bytes);
+        file.write_all(&bytes).map_err(io)?;
+    }
+    let (header, trailer) = encoder.finish(&[]).map_err(|e| e.to_string())?;
+    file.write_all(&trailer).map_err(io)?;
+    file.seek(SeekFrom::Start(0)).map_err(io)?;
+    file.write_all(&header).map_err(io)?;
+    file.sync_all().map_err(io)?;
+    Ok(peak)
+}
+
+/// Measures the music as a listener meets it, writing nothing.
+fn analyze(job: &Work, render: &Render, go_on: GoOn) -> Result<Made, String> {
+    let mut mix = mixdown(job, render)?;
+    let mut meter = Box::new(Meter::new(f64::from(render.sample_rate)));
+    let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
+    let (mut peak, mut squares) = (0.0_f32, 0.0_f64);
+    loop {
+        go_on(mix.progress())?;
+        let n = mix.next(&mut left, &mut right);
+        if n == 0 {
+            break;
+        }
+        meter.process(&left[..n], &right[..n]);
+        for x in left[..n].iter().chain(&right[..n]) {
+            peak = peak.max(x.abs());
+            squares += f64::from(*x) * f64::from(*x);
+        }
+    }
+    let peak = 20.0 * f64::from(peak.max(1e-10)).log10();
+    let mean = squares / (2 * mix.frames()).max(1) as f64;
+    let rms = 10.0 * mean.max(1e-20).log10();
+    Ok(vec![
+        ("frames", Value::from(mix.frames() as f64)),
+        ("integratedLufs", tenths(meter.integrated())),
+        ("shortTermLufs", tenths(meter.max_short_term())),
+        ("rangeLu", tenths(meter.range())),
+        ("truePeakDb", tenths(meter.true_peak())),
+        ("peakDb", tenths(peak)),
+        ("rmsDb", tenths(rms)),
+        ("crestDb", tenths(peak - rms)),
+    ])
+}
+
+/// Reads a WAV as a sample: its key, by which a song names it, and what it
+/// holds.
+fn import(path: &str, root: &Path, go_on: GoOn) -> Result<Made, String> {
+    let target = inside(root, path)?;
+    let target = target
+        .canonicalize()
+        .map_err(|_| format!("{path}: no such file"))?;
+    if !target.starts_with(root) {
+        return Err(format!("{path}: outside the root"));
+    }
+    let mut file = fs::File::open(&target).map_err(|e| format!("{path}: {e}"))?;
+    let long = file.metadata().map_or(0, |m| m.len()) as usize;
+    if long > confu_assets::MAX_WAV_BYTES {
+        return Err(format!("{path}: longer than 16 MB"));
+    }
+    let mut wav = Vec::with_capacity(long);
+    loop {
+        go_on(0.5 * wav.len() as f64 / long.max(1) as f64)?;
+        let before = wav.len();
+        let mut part = Read::take(&mut file, 1 << 20);
+        part.read_to_end(&mut wav).map_err(|e| e.to_string())?;
+        if wav.len() == before || wav.len() > confu_assets::MAX_WAV_BYTES {
+            break;
+        }
+    }
+    let pcm = confu_assets::decode_wav(&wav).map_err(|why| format!("{path}: {why}"))?;
+    go_on(0.75)?;
+    let header = confu_assets::Header::parse(&pcm)?;
+    let key = confu_assets::sha256::hex(&pcm);
+    go_on(1.0)?;
+    let seconds = f64::from(header.frames) / f64::from(header.rate);
+    Ok(vec![
+        ("sample", Value::from(key.as_str())),
+        ("frames", Value::from(f64::from(header.frames))),
+        ("channels", Value::from(f64::from(header.channels))),
+        ("sampleRate", Value::from(f64::from(header.rate))),
+        ("seconds", Value::from(seconds)),
+    ])
+}
+
+/// `x` to a tenth.
+fn tenths(x: f64) -> Value {
+    Value::from((x * 10.0).round() / 10.0)
+}

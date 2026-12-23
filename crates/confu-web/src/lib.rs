@@ -342,6 +342,17 @@ pub unsafe extern "C" fn confu_output(web: *mut Web, channel: u32) -> *const f32
         .map_or(core::ptr::null(), |out| out.as_ptr())
 }
 
+/// Frames the output lags the music by, on its slowest path: an export
+/// leaves them out.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_latency(web: *const Web) -> u32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    unsafe { web.as_ref() }.map_or(0, |web| web.engine.latency() as u32)
+}
+
 /// The last [`confu_process`] read `seconds` on the worklet's clock. Feeds
 /// the load (B10) and the histogram (G3), and steps the engine when the
 /// load says so. Returns the step: 0 full, 1 shed, 2 draft.

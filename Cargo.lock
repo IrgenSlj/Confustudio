@@ -338,6 +338,7 @@ version = "0.1.0"
 dependencies = [
  "confu-assets",
  "confu-engine",
+ "confu-media",
  "confu-modules",
  "confu-rt",
 ]

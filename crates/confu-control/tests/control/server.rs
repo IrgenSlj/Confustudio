@@ -1,6 +1,6 @@
 //! The protocol from outside: lines in, lines out, over the factory project.
 
-use confu_control::{Caller, Connection, JobState, Scopes, Server};
+use confu_control::{Caller, Connection, JobState, Scopes, Server, Task};
 use confu_json::Value;
 use confu_session::{Actor, Session};
 use confu_song::Project;
@@ -328,8 +328,11 @@ fn renders_run_as_jobs_the_host_executes() {
 
     let work = s.next_job(10.0).expect("the first job runs");
     assert_eq!(work.id, "job-1");
-    assert_eq!(work.path, "mix/a.wav");
-    assert_eq!(work.render.seconds, 2.0);
+    let Task::Render(render, file) = &work.task else {
+        panic!("{:?}", work.task)
+    };
+    assert_eq!(file.path, "mix/a.wav");
+    assert_eq!(render.seconds, 2.0);
     assert!(s.next_job(10.0).is_none(), "one job runs at a time");
     s.job_progress("job-1", 0.5, 20.0);
     s.job_progress("job-1", 0.25, 20.0);

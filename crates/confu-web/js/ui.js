@@ -7,14 +7,14 @@ import { Mirror } from './mirror.js';
 import { stamped, stopwatch } from './stopwatch.js';
 import { WORDS, fill } from './words.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
-  SAVE_SETTINGS: 18, LOAD_SETTINGS: 19,
+  SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -524,6 +524,15 @@ export class Interface {
     this.request();
   }
 
+  /** How far the song is as sound (`Export` in export.js). */
+  exported(state, percent) {
+    this.records.push(IN.EXPORT, 8, (v, at) => {
+      v.setUint32(at, state, true);
+      v.setUint32(at + 4, percent, true);
+    });
+    this.request();
+  }
+
   /** The page asks a control, by its mirror's number, to act (`ACT`). */
   act(id, action, value) {
     this.records.push(IN.ACT, 16, (v, at) => {
@@ -630,6 +639,9 @@ export class Interface {
         case OUT.CHOOSE_TAKE: this.ontake?.(); break;
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
         case OUT.LOAD_SETTINGS: this.onchoose?.(); break;
+        case OUT.EXPORT: this.onexport?.(bytes().slice()); break;
+        case OUT.STOP_EXPORT: this.onexport?.('stop'); break;
+        case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
         case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

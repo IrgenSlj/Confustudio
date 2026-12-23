@@ -15,7 +15,7 @@ use confu_engine::status::Status;
 use confu_session::Input;
 use confu_surface::{FINGER, Phase, Point, Touch};
 
-use crate::app::Frame;
+use crate::app::{Export, Frame};
 use crate::link::Message;
 use crate::midi::Port;
 use crate::stats::Timing;
@@ -85,6 +85,9 @@ pub mod input {
     /// The MIDI ports there are, each time they change: for each
     /// `input, port: u32`, then its device's name as a length and text.
     pub const PORTS: u16 = 18;
+    /// How far the page is with the song as sound: `state, percent: u32`,
+    /// the state 0 for none, 1 while it renders and 2 once it can be saved.
+    pub const EXPORT: u16 = 19;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -174,6 +177,12 @@ pub mod output {
     pub const SAVE_SETTINGS: u16 = 18;
     /// Open the chooser of such a file.
     pub const LOAD_SETTINGS: u16 = 19;
+    /// Render the song as sound (see [`crate::App::export_job`]).
+    pub const EXPORT: u16 = 20;
+    /// Stop rendering it.
+    pub const STOP_EXPORT: u16 = 21;
+    /// Save the sound rendered.
+    pub const SAVE_EXPORT: u16 = 22;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -247,6 +256,8 @@ pub enum Host {
     Ports(Vec<Port>),
     /// The times of a press and its sound, for [`crate::App::press`].
     Press(Timing),
+    /// How far an export is, for [`crate::App::exported`].
+    Export(Export),
 }
 
 impl Page {
@@ -381,6 +392,12 @@ impl Page {
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
             input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),
+            input::EXPORT => host.push(Host::Export(match (f.u32()?, f.u32()?) {
+                (0, _) => Export::Idle,
+                (1, percent) => Export::Running(percent.min(100)),
+                (2, _) => Export::Ready,
+                _ => return None,
+            })),
             input::PRESS => host.push(Host::Press(Timing {
                 pressed: f.f64()?,
                 frame: f.f64()?,

@@ -6,10 +6,13 @@
 
 pub mod loudness;
 pub mod measure;
+mod mixdown;
 pub mod quality;
 pub mod report;
 pub mod spectrum;
 pub mod wav;
+
+pub use mixdown::Mixdown;
 
 use confu_engine::Engine;
 use confu_sdk::{Event, EventKind, EventQueue, Module, ProcessContext, Transport};
