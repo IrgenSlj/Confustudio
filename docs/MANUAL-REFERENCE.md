@@ -425,7 +425,13 @@ this manual.
 - **Screen reader**: a screen reader always reads every control, and Tab
   walks them. Switch this on to explore them by touch too; a screen
   reader also finds a hidden **Screen reader** button that does the same.
-- **Keyboard**: rebind any command. Keys that play notes are fixed.
+- **Keyboard**: rebind any command. Keys that play notes are fixed. Four
+  sets of keys to start from: **Basic**, ours, and **Live**, **Logic** and
+  **Loop**, by the habits of three kinds of workstation. Choosing one
+  replaces every key you changed.
+- **Save settings to a file**, and **Load settings from a file**: every
+  setting, colour, key, sound of your own and MIDI device's setup, to keep
+  or to take to another device. Songs are not in it.
 - **MIDI input**: play GB-1 from a keyboard or controller.
 - **Tape stop on Stop**: off, or the length of a [tape stop](#punch-fx)
   that ends the music whenever you press Stop: half a beat at first, up to

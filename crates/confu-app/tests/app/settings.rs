@@ -1,6 +1,7 @@
 //! Tests of the settings: CPU figure, gear sheet, status card, colours and stats.
 
 use super::*;
+use confu_app::app::Ask;
 
 /// The engine's load shows small on the screen, in whole percent, while
 /// its host reports it, and goes once the reports stop.
@@ -460,4 +461,38 @@ fn settings_colour_all_the_consoles_or_one() {
     whose(&mut d, Text::AllConsoles.name());
     d.tap(Text::ResetColours.name());
     assert_eq!(kept(&d), "", "and everyone's");
+}
+
+/// R24: the settings go to a file and come back from it on another device,
+/// the look with them.
+#[test]
+fn settings_go_to_a_file_and_come_back() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.key("U", Modifiers::NONE);
+    d.frame(Vec::new());
+    d.tap(Text::Keyboard.name());
+    d.frame(Vec::new());
+    assert!(d.on(Text::KeysBasic.name()));
+    d.tap(Text::KeysLoop.name());
+    d.frame(Vec::new());
+    assert!(d.on(Text::KeysLoop.name()) && !d.on(Text::KeysBasic.name()));
+    assert_eq!(d.app.asks(), None);
+    d.tap(Text::General.name());
+    d.frame(Vec::new());
+    d.tap(Text::SaveSettings.name());
+    assert_eq!(d.app.asks(), Some(Ask::SaveSettings));
+    assert_eq!(d.app.asks(), None, "asked once");
+    d.tap(Text::LoadSettings.name());
+    assert_eq!(d.app.asks(), Some(Ask::LoadSettings));
+
+    let file = d.app.settings_file();
+    let file = confu_json::parse(&file).expect("the file is JSON");
+    let look = file.get("look").and_then(|v| v.as_str());
+    assert_eq!(look, Some(&*d.app.tokens().theme));
+    let kept = file.get("settings").expect("the settings").to_string();
+    let mut next = Driver::sized(vec2(1440.0, 900.0));
+    next.app.settings(&kept);
+    next.key("F9", Modifiers::NONE);
+    next.frame(Vec::new());
+    assert!(next.on(Text::ShowMixer.name()), "the loaded keys play");
 }

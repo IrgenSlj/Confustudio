@@ -26,7 +26,7 @@
 
 use confu_song::Project;
 
-use crate::app::App;
+use crate::app::{App, Ask};
 use crate::mirror::Mirror;
 use crate::wire::{self, Host, Page};
 
@@ -224,8 +224,18 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     {
         frame.again = Some(frame.again.map_or(due, |ms| ms.min(due)));
     }
-    if app.chooses_take() {
-        wire::record(&mut ui.page_records, wire::output::CHOOSE_TAKE, |_| {});
+    match app.asks() {
+        Some(Ask::Take) => wire::record(&mut ui.page_records, wire::output::CHOOSE_TAKE, |_| {}),
+        Some(Ask::SaveSettings) => {
+            let file = app.settings_file();
+            wire::record(&mut ui.page_records, wire::output::SAVE_SETTINGS, |b| {
+                b.extend_from_slice(file.as_bytes());
+            });
+        }
+        Some(Ask::LoadSettings) => {
+            wire::record(&mut ui.page_records, wire::output::LOAD_SETTINGS, |_| {});
+        }
+        None => {}
     }
     wire::write(frame, &app.messages(), &ui.page_records, &mut ui.output);
     u32::try_from(ui.output.len()).unwrap_or(0)

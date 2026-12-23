@@ -830,7 +830,7 @@ A key and the scale on it, for every melodic track.
 | Field | Type | Meaning |
 |---|---|---|
 | `key` | integer in [0, 11] semitones | The key's note, from C. |
-| `shape` | `"chromatic"`, `"major"`, `"minor"`, `"dorian"`, `"phrygian"`, `"lydian"`, `"mixolydian"`, `"locrian"`, `"harmonicMinor"`, `"melodicMinor"`, `"majorPentatonic"`, `"minorPentatonic"` or `"blues"` | The scale. |
+| `shape` | `"chromatic"`, `"major"`, `"minor"`, `"dorian"`, `"phrygian"`, `"lydian"`, `"mixolydian"`, `"locrian"`, `"harmonicMinor"`, `"melodicMinor"`, `"majorPentatonic"`, `"minorPentatonic"`, `"blues"`, `"harmonicMajor"`, `"phrygianDominant"`, `"lydianDominant"`, `"altered"`, `"hungarianMinor"`, `"ukrainianDorian"`, `"doubleHarmonic"`, `"wholeTone"`, `"diminishedWhole"`, `"diminishedHalf"`, `"hirajoshi"`, `"inSen"`, `"iwato"`, `"kumoi"` or `"pelog"` | The scale. |
 
 ### params
 

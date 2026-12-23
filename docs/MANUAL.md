@@ -320,10 +320,11 @@ it up or down to pick the chord, which it names:
 
 <!-- more -->
 
-Seventeen chords are on the step screen: major, minor, sus 2, sus 4,
-diminished, augmented, power, 6, minor 6, 7, major 7, minor 7,
-half-diminished, 9, major 9, minor 9 and minor 11. "No chord" takes the
-step back to one note. On a one-voice instrument such as
+Twenty-seven chords are on the step screen: major, minor, sus 2, sus 4,
+diminished, augmented, power, stacked fourths and fifths, 6, minor 6, 7,
+major 7, minor 7, half-diminished, diminished 7, minor major 7, augmented 7,
+7 sus 4, major 7 flat 5, add 9, minor add 9, 6 9, 9, major 9, minor 9 and
+minor 11. "No chord" takes the step back to one note. On a one-voice instrument such as
 [MonoCeros](#monoceros), its note priority picks which note of the chord
 sounds. On [PolyPragmon](#polypragmon) with the arpeggiator on, a chord step
 plays as a figure.
@@ -382,8 +383,11 @@ note's name on the left to hear it before you place it.
 
 A song has one key and one scale, for every melodic track. It starts
 chromatic: every note is on it. Push and drag **KEY** and **SCALE** in the
-bar over the pads and the roll to choose others: major, minor and the other modes, harmonic and melodic minor, two
-pentatonics or blues. Their notes light up in the roll, on the piano and on
+bar over the pads and the roll to choose others: major, minor and the other
+modes, harmonic and melodic minor, two pentatonics and blues; then harmonic
+major, Phrygian and Lydian dominant, altered, Hungarian minor, Ukrainian
+Dorian, double harmonic, whole tone and two diminished; and five of five
+notes, Hirajoshi, In-sen, Iwato, Kumoi and Pelog. Their notes light up in the roll, on the piano and on
 the pads in Chromatic, the key note the brightest. **FOLD** shows only the
 scale's notes: the roll's rows grow taller and keep any other note the
 pattern plays, and the pads play the scale's notes one after the other,

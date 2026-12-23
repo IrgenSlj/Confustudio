@@ -249,17 +249,17 @@ pub fn voicing(at: usize) -> (&'static str, String) {
 }
 
 /// The chord of the scale on a key `semis` from the root, `thirds` stacked
-/// on it from the seven notes the scale is part of; the root and fifth off
-/// them.
+/// on it, every second note of the scale or of the one it is part of; the root
+/// and fifth off them.
 pub fn chord(track: &Track, scale: Scale, semis: i32, thirds: usize) -> Vec<i32> {
-    let sevens = scale.shape.sevens();
+    let stack = scale.shape.stack();
     let own = midi(track, semis).map_or(0, |m| scale.degree(m));
-    let Some(degree) = sevens.iter().position(|&n| n == own) else {
+    let Some(degree) = stack.iter().position(|&n| n == own) else {
         return vec![semis, semis + 7];
     };
     let up = |by: usize| {
         let at = degree + by;
-        sevens[at % 7] - own + if at >= 7 { 12 } else { 0 }
+        stack[at % stack.len()] - own + 12 * (at / stack.len()) as i32
     };
     (0..=thirds).map(|n| semis + up(2 * n)).collect()
 }
@@ -625,6 +625,13 @@ mod tests {
         assert_eq!(on(Of::MajorPentatonic, 0), [0, 4, 7]);
         assert_eq!(on(Of::Chromatic, 2), [2, 5, 9]);
         assert_eq!(on(Of::Chromatic, 3), [3, 10], "off the major scale");
+        // Six and eight notes stack their own way, and a scale of five from
+        // the east stays in the one it is part of.
+        assert_eq!(on(Of::WholeTone, 2), [2, 6, 10], "augmented");
+        assert_eq!(on(Of::DiminishedWhole, 0), [0, 3, 6]);
+        assert_eq!(on(Of::DiminishedHalf, 10), [10, 13, 16], "wraps the octave");
+        assert_eq!(on(Of::InSen, 0), [0, 3, 7]);
+        assert_eq!(on(Of::PhrygianDominant, 0), [0, 4, 7]);
         // The key is the song's, wherever the track's root lies.
         let c = Scale {
             key: 0,

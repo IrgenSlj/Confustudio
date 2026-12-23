@@ -201,6 +201,10 @@ async function sounds(context, audio, input) {
     await keys.play(0x91, 60, 100);
     await run(context, 0.2);
     assert.ok(level(audio) < QUIET, 'channel 2 is not');
+    // A settings file brings every setup at once.
+    again.restore({ [key]: { notes: false, auto: null } });
+    assert.equal(await sounds(context, audio, keys), false, 'the loaded setup plays no notes');
+    assert.deepEqual(JSON.parse(store.get()), { [key]: { notes: false, auto: null } });
   });
 }
 

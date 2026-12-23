@@ -5,11 +5,22 @@ use crate::perform::Throw;
 use crate::stage::Shows;
 use confu_song::Chain;
 
+/// What the device asks of the page around it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Choose a prepared take for the incoming deck.
+    Take,
+    /// Save the device's settings to a file.
+    SaveSettings,
+    /// Choose such a file, and take its settings.
+    LoadSettings,
+}
+
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Choose a prepared take for the incoming deck.
-    ChooseTake,
+    /// Something only the page can do.
+    Page(Ask),
     /// Change the set, or the device of it on the bench.
     Set(Change),
     /// A song edit: one undo step.

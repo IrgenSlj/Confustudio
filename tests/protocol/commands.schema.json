@@ -3213,7 +3213,22 @@
             "melodicMinor",
             "majorPentatonic",
             "minorPentatonic",
-            "blues"
+            "blues",
+            "harmonicMajor",
+            "phrygianDominant",
+            "lydianDominant",
+            "altered",
+            "hungarianMinor",
+            "ukrainianDorian",
+            "doubleHarmonic",
+            "wholeTone",
+            "diminishedWhole",
+            "diminishedHalf",
+            "hirajoshi",
+            "inSen",
+            "iwato",
+            "kumoi",
+            "pelog"
           ]
         }
       },

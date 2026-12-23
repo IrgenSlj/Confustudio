@@ -13,6 +13,7 @@ export const OUT = {
   TEXTURE_SET: 1, TEXTURE_FREE: 2, VERTICES: 3, INDICES: 4, DRAWS: 5,
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
+  SAVE_SETTINGS: 18, LOAD_SETTINGS: 19,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -413,6 +414,16 @@ export class Interface {
     return ui;
   }
 
+  /** Wears a settings file's `settings` (JSON) and its `look`, and hands
+   * both to the page to keep. */
+  wear(look, settings) {
+    this.module.settings(settings);
+    this.mirror?.reader(reading(settings));
+    this.onsettings?.(settings);
+    if (look && this.module.theme(look)) this.ontheme?.(look);
+    this.request();
+  }
+
   /** Re-fetches preview assets without replacing the open project. */
   async loadFaces() {
     if (this.loadingFaces) return;
@@ -603,6 +614,8 @@ export class Interface {
         // The frame runs in the release's own handler, which lets the page
         // switch.
         case OUT.CHOOSE_TAKE: this.ontake?.(); break;
+        case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
+        case OUT.LOAD_SETTINGS: this.onchoose?.(); break;
         case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

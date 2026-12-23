@@ -165,6 +165,10 @@ pub mod output {
     pub const FULL_SCREEN: u16 = 16;
     /// Open the prepared take chooser.
     pub const CHOOSE_TAKE: u16 = 17;
+    /// The look and the settings as JSON, for the page to save in a file.
+    pub const SAVE_SETTINGS: u16 = 18;
+    /// Open the chooser of such a file.
+    pub const LOAD_SETTINGS: u16 = 19;
 }
 
 /// The page's state between frames: its size and the pointer egui

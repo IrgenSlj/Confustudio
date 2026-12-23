@@ -22,7 +22,7 @@ fn roll_scale_shapes_spell_what_their_names_say() {
             assert_ne!(notes, b.notes(), "{a:?} and {b:?}");
         }
         if a != Shape::Chromatic && a != Shape::Blues {
-            let within = |n: &i32| a.sevens().contains(n);
+            let within = |n: &i32| a.stack().contains(n);
             assert!(notes.iter().all(within), "{a:?} chords stay on it");
         }
     }

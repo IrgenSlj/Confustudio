@@ -160,7 +160,7 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     let kept = d.kept.last().expect("the keys kept").clone();
     assert!(kept.contains(r#""Show(Mixer)":["KeyQ"]"#), "{kept}");
 
-    // A later visit keeps them, and Reset keys puts them back.
+    // A later visit keeps them, and the basic keys put them back.
     let mut next = Driver::sized(vec2(1440.0, 900.0));
     next.app.settings(&kept);
     next.key("Q", Modifiers::NONE);
@@ -169,7 +169,7 @@ fn keys_pick_views_and_tracks_the_keyboard_page_rebinds_and_resets_them_and_a_se
     next.frame(Vec::new());
     next.tap(Text::Keyboard.name());
     next.frame(Vec::new());
-    next.tap(Text::ResetKeys.name());
+    next.tap(Text::KeysBasic.name());
     next.frame(Vec::new());
     assert!(next.shows("Mixer: E. Change") && next.shows("Sequencer: Q. Change"));
     assert_eq!(

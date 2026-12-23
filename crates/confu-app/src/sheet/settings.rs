@@ -2,13 +2,14 @@
 //! metronome's.
 
 use super::*;
+use crate::app::Ask;
 use crate::look::Motion;
 use crate::settings::{Metronome, TAPES};
 use confu_engine::metronome::{LEVEL, MAX_CLICKS, Sound};
 use egui::Pos2;
 
 /// How many rows the settings have, and the metronome.
-const ROWS: usize = 7;
+const ROWS: usize = 9;
 const METRONOME_ROWS: usize = 6;
 /// What a press on the level's keys adds, in dB.
 const LEVEL_STEP: f32 = 3.0;
@@ -197,9 +198,19 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
                     next.motion = after(&Motion::ALL, now.motion);
                 }
             }
-            _ => {
+            6 => {
                 if keys.key(ui, rect, Text::PreviewScreensaver, None).clicked() {
                     actions.push(Action::Preview);
+                }
+            }
+            7 => {
+                if keys.key(ui, rect, Text::SaveSettings, None).clicked() {
+                    actions.push(Action::Page(Ask::SaveSettings));
+                }
+            }
+            _ => {
+                if keys.key(ui, rect, Text::LoadSettings, None).clicked() {
+                    actions.push(Action::Page(Ask::LoadSettings));
                 }
             }
         }

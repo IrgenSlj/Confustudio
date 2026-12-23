@@ -333,7 +333,10 @@ strings! {
     Off: "Off";
     Close: "Close";
     Keyboard: "Keyboard", "Which key runs which command, and changing them.";
-    ResetKeys: "Reset keys", "Every key back to where it started.";
+    KeysBasic: "Basic", "Every key back to where it started. Your own changes go.";
+    KeysLive: "Live", "The keys of a clip launcher: O the metronome, 0 mute, A automation. Your own changes go.";
+    KeysLogic: "Logic", "The keys of a studio workstation: R record, K the metronome, P the roll, Return to the start. Your own changes go.";
+    KeysLoop: "Loop", "The keys of a pattern workstation: R record, F6 the sequencer, F7 the roll, F9 the mixer. Your own changes go.";
     Change: "Change";
     PressAKey: "Press a key";
     NoKey: "no key";
@@ -356,6 +359,8 @@ strings! {
     OneBeat: "1 beat";
     BeatsIs: "{} beats";
     PreviewScreensaver: "Preview screensaver", "Show the screensaver now. Any touch or key wakes the screen.";
+    SaveSettings: "Save settings to a file", "Everything set on this device in one file: keys, colours, sounds, order and MIDI. No songs.";
+    LoadSettings: "Load settings from a file", "Take every setting from a file saved here or on another device, over the ones here.";
     Theme: "Theme", "Studio, light, or Stage, dark. The wordmark's Studio switches them too.";
     ThemeStudio: "Studio";
     ThemeStage: "Stage";

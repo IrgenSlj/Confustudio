@@ -222,6 +222,7 @@ fn build(what: For) -> Result<PathBuf> {
         "worklet.js",
         "ui.js",
         "take.js",
+        "settings.js",
         "mirror.js",
         "stopwatch.js",
     ] {

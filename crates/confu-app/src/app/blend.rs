@@ -6,10 +6,6 @@ use confu_song::{SampleRef, compile, compile_live};
 use super::App;
 
 impl App {
-    pub(crate) fn chooses_take(&mut self) -> bool {
-        core::mem::take(&mut self.choose_take)
-    }
-
     pub(crate) fn select_take(&mut self, take: SampleRef) -> Result<(), String> {
         compile_blend(self.session.project(), self.session.cue(), &take)?;
         self.prepared = Some(take);

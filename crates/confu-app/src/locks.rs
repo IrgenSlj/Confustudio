@@ -37,11 +37,11 @@ pub enum Lock {
     Chord,
 }
 
-/// The chord qualities a step turns through after none, as the first
-/// version named them: the short name for the slider, the name read out,
-/// and the notes it stacks on the step's own, in semitones. A chord no
-/// quality names reads as none until it is turned.
-pub const CHORDS: [(&str, &str, &[i32]); 17] = [
+/// The chord qualities a step turns through after none: the short name for
+/// the slider, the name read out, and the notes it stacks on the step's own,
+/// in semitones. A chord no quality names reads as
+/// none until it is turned.
+pub const CHORDS: [(&str, &str, &[i32]); 27] = [
     ("MAJ", "Major", &[4, 7]),
     ("MIN", "Minor", &[3, 7]),
     ("SUS2", "Sus 2", &[2, 7]),
@@ -49,12 +49,22 @@ pub const CHORDS: [(&str, &str, &[i32]); 17] = [
     ("DIM", "Dim", &[3, 6]),
     ("AUG", "Aug", &[4, 8]),
     ("5TH", "Power", &[7, 12]),
+    ("4+4", "Stacked fourths", &[5, 10]),
+    ("5+5", "Stacked fifths", &[7, 14]),
     ("6", "6", &[4, 7, 9]),
     ("MIN6", "Minor 6", &[3, 7, 9]),
     ("7", "7", &[4, 7, 10]),
     ("MAJ7", "Major 7", &[4, 7, 11]),
     ("MIN7", "Minor 7", &[3, 7, 10]),
     ("MIN7B5", "Half-dim", &[3, 6, 10]),
+    ("DIM7", "Dim 7", &[3, 6, 9]),
+    ("MINMA7", "Minor major 7", &[3, 7, 11]),
+    ("AUG7", "Aug 7", &[4, 8, 10]),
+    ("7SUS4", "7 sus 4", &[5, 7, 10]),
+    ("MAJ7B5", "Major 7 flat 5", &[4, 6, 11]),
+    ("ADD9", "Add 9", &[4, 7, 14]),
+    ("MADD9", "Minor add 9", &[3, 7, 14]),
+    ("6/9", "6 9", &[4, 7, 9, 14]),
     ("9", "9", &[4, 7, 10, 14]),
     ("MAJ9", "Major 9", &[4, 7, 11, 14]),
     ("MIN9", "Minor 9", &[3, 7, 10, 14]),
@@ -416,6 +426,18 @@ mod tests {
             .sequence(track.seq, PatternId(0))
             .expect("its sequence");
         sequence.steps[step].clone().expect("a lit step")
+    }
+
+    /// A step keeps a chord's notes, not its name.
+    #[test]
+    fn no_two_chords_are_the_same_notes() {
+        for (i, (short, name, notes)) in CHORDS.iter().enumerate() {
+            assert!(notes.is_sorted_by(|a, b| a < b) && notes[0] > 0, "{name}");
+            for (other, also, more) in &CHORDS[i + 1..] {
+                assert!(short != other && name != also, "{name} is listed twice");
+                assert_ne!(notes, more, "{name} and {also}");
+            }
+        }
     }
 
     /// Each step's edit, in the order a batch carries them.

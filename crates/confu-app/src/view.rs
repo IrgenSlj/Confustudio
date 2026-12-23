@@ -500,7 +500,7 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
         (
             whole && bench.set.blend_slots().is_some(),
             Text::LoadTake,
-            Action::ChooseTake,
+            Action::Page(crate::app::Ask::Take),
         ),
         (bench.switch, view, Action::SwitchBench(Shows::All)),
         (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),

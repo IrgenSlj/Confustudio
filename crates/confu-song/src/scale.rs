@@ -42,14 +42,41 @@ pub enum Shape {
     MinorPentatonic,
     /// The minor pentatonic with a lowered fifth beside its fifth.
     Blues,
+    /// Major with a lowered sixth.
+    HarmonicMajor,
+    /// Phrygian with a raised third.
+    PhrygianDominant,
+    /// Lydian with a lowered seventh.
+    LydianDominant,
+    /// Locrian with a lowered fourth.
+    Altered,
+    /// Harmonic minor with a raised fourth.
+    HungarianMinor,
+    /// Dorian with a raised fourth.
+    UkrainianDorian,
+    /// Major with a lowered second and sixth.
+    DoubleHarmonic,
+    /// Six whole steps.
+    WholeTone,
+    /// Whole and half steps in turn.
+    DiminishedWhole,
+    /// Half and whole steps in turn.
+    DiminishedHalf,
+    /// Minor without its fourth and seventh.
+    Hirajoshi,
+    /// Phrygian without its third and sixth.
+    InSen,
+    /// Locrian without its third and sixth.
+    Iwato,
+    /// Dorian without its fourth and seventh.
+    Kumoi,
+    /// Phrygian without its fourth and seventh.
+    Pelog,
 }
-
-const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
-const MINOR: [i32; 7] = [0, 2, 3, 5, 7, 8, 10];
 
 impl Shape {
     /// Every shape, in the order a player turns through them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 28] = [
         Self::Chromatic,
         Self::Major,
         Self::Minor,
@@ -63,9 +90,24 @@ impl Shape {
         Self::MajorPentatonic,
         Self::MinorPentatonic,
         Self::Blues,
+        Self::HarmonicMajor,
+        Self::PhrygianDominant,
+        Self::LydianDominant,
+        Self::Altered,
+        Self::HungarianMinor,
+        Self::UkrainianDorian,
+        Self::DoubleHarmonic,
+        Self::WholeTone,
+        Self::DiminishedWhole,
+        Self::DiminishedHalf,
+        Self::Hirajoshi,
+        Self::InSen,
+        Self::Iwato,
+        Self::Kumoi,
+        Self::Pelog,
     ];
     /// Their names in a save, in the same order.
-    pub const NAMES: [&'static str; 13] = [
+    pub const NAMES: [&'static str; 28] = [
         "chromatic",
         "major",
         "minor",
@@ -79,14 +121,29 @@ impl Shape {
         "majorPentatonic",
         "minorPentatonic",
         "blues",
+        "harmonicMajor",
+        "phrygianDominant",
+        "lydianDominant",
+        "altered",
+        "hungarianMinor",
+        "ukrainianDorian",
+        "doubleHarmonic",
+        "wholeTone",
+        "diminishedWhole",
+        "diminishedHalf",
+        "hirajoshi",
+        "inSen",
+        "iwato",
+        "kumoi",
+        "pelog",
     ];
 
     /// Its notes in semitones above the key, rising.
     pub const fn notes(self) -> &'static [i32] {
         match self {
             Self::Chromatic => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-            Self::Major => &MAJOR,
-            Self::Minor => &MINOR,
+            Self::Major => &[0, 2, 4, 5, 7, 9, 11],
+            Self::Minor => &[0, 2, 3, 5, 7, 8, 10],
             Self::Dorian => &[0, 2, 3, 5, 7, 9, 10],
             Self::Phrygian => &[0, 1, 3, 5, 7, 8, 10],
             Self::Lydian => &[0, 2, 4, 6, 7, 9, 11],
@@ -97,16 +154,34 @@ impl Shape {
             Self::MajorPentatonic => &[0, 2, 4, 7, 9],
             Self::MinorPentatonic => &[0, 3, 5, 7, 10],
             Self::Blues => &[0, 3, 5, 6, 7, 10],
+            Self::HarmonicMajor => &[0, 2, 4, 5, 7, 8, 11],
+            Self::PhrygianDominant => &[0, 1, 4, 5, 7, 8, 10],
+            Self::LydianDominant => &[0, 2, 4, 6, 7, 9, 10],
+            Self::Altered => &[0, 1, 3, 4, 6, 8, 10],
+            Self::HungarianMinor => &[0, 2, 3, 6, 7, 8, 11],
+            Self::UkrainianDorian => &[0, 2, 3, 6, 7, 9, 10],
+            Self::DoubleHarmonic => &[0, 1, 4, 5, 7, 8, 11],
+            Self::WholeTone => &[0, 2, 4, 6, 8, 10],
+            Self::DiminishedWhole => &[0, 2, 3, 5, 6, 8, 9, 11],
+            Self::DiminishedHalf => &[0, 1, 3, 4, 6, 7, 9, 10],
+            Self::Hirajoshi => &[0, 2, 3, 7, 8],
+            Self::InSen => &[0, 1, 5, 7, 10],
+            Self::Iwato => &[0, 1, 5, 6, 10],
+            Self::Kumoi => &[0, 2, 3, 7, 9],
+            Self::Pelog => &[0, 1, 3, 7, 8],
         }
     }
 
-    /// The seven notes its chords are built from: its own, or those of the
-    /// major or minor scale it is part of.
-    pub fn sevens(self) -> [i32; 7] {
+    /// The notes its chords take every second one of: its own, or, with too
+    /// few of them, those of a scale it is part of.
+    pub const fn stack(self) -> &'static [i32] {
         match self {
-            Self::Chromatic | Self::MajorPentatonic => MAJOR,
-            Self::MinorPentatonic | Self::Blues => MINOR,
-            _ => self.notes().try_into().unwrap_or(MAJOR),
+            Self::Chromatic | Self::MajorPentatonic => Self::Major.notes(),
+            Self::MinorPentatonic | Self::Blues | Self::Hirajoshi => Self::Minor.notes(),
+            Self::InSen | Self::Pelog => Self::Phrygian.notes(),
+            Self::Iwato => Self::Locrian.notes(),
+            Self::Kumoi => Self::Dorian.notes(),
+            _ => self.notes(),
         }
     }
 }

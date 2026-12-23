@@ -105,6 +105,13 @@ export class Midi {
     for (const [input, held] of this.inputs) if (held.key === key) this.tell(input);
   }
 
+  /** Takes the setups of every device at once and keeps them. */
+  restore(setups) {
+    this.setups = { ...setups };
+    this.store?.set(JSON.stringify(this.setups));
+    for (const input of this.inputs.keys()) this.tell(input);
+  }
+
   /** The inputs that play: `{ key, name, port }`. */
   list() {
     return [...this.inputs].map(([input, { key, port }]) => ({ key, name: input.name, port }));

@@ -28,6 +28,21 @@ const SCALES: [(&str, &str); Shape::ALL.len()] = [
     ("MAJ5", "Major pentatonic"),
     ("MIN5", "Minor pentatonic"),
     ("BLUES", "Blues"),
+    ("H.MAJ", "Harmonic major"),
+    ("PHR.D", "Phrygian dominant"),
+    ("LYD.D", "Lydian dominant"),
+    ("ALT", "Altered"),
+    ("HUNG", "Hungarian minor"),
+    ("UKR", "Ukrainian Dorian"),
+    ("D.HRM", "Double harmonic"),
+    ("WHOLE", "Whole tone"),
+    ("DIM.W", "Diminished, whole step first"),
+    ("DIM.H", "Diminished, half step first"),
+    ("HIRA", "Hirajoshi"),
+    ("INSEN", "In-sen"),
+    ("IWATO", "Iwato"),
+    ("KUMOI", "Kumoi"),
+    ("PELOG", "Pelog"),
 ];
 /// Points of drag that turn a dial one.
 const UNIT: f32 = 14.0;

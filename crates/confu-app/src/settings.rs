@@ -196,13 +196,10 @@ impl Settings {
         }
         if !self.orders.is_empty() {
             let each = self.orders.iter().map(|(module, names)| {
-                let names: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
-                format!("\"{module}\":[{}]", names.join(","))
+                let names = names.iter().map(|n| Value::String(n.clone()));
+                (module.clone(), Value::Array(names.collect()))
             });
-            text.push_str(&format!(
-                ",\"orders\":{{{}}}",
-                each.collect::<Vec<_>>().join(",")
-            ));
+            text.push_str(&format!(",\"orders\":{}", Value::Object(each.collect())));
         }
         if !self.presets.is_empty() {
             let each = Value::Array(self.presets.iter().map(Preset::value).collect());
@@ -361,6 +358,15 @@ impl Metronome {
 mod tests {
     use super::*;
     use crate::keys::{Combo, Command, View};
+
+    /// A settings file may hold any names at all.
+    #[test]
+    fn a_name_with_a_quote_reads_back() {
+        let text = r#"{"version":2,"orders":{"a\"b":["c\\","d\"}"]}}"#;
+        let settings = Settings::read(text);
+        assert_eq!(settings.orders.len(), 1);
+        assert_eq!(Settings::read(&settings.write()), settings);
+    }
 
     #[test]
     fn settings_read_back_what_they_write() {

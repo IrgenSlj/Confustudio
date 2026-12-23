@@ -1,11 +1,13 @@
 //! The settings' key list.
 
 use super::*;
+use crate::keys::Preset;
 
 /// A heading's height, in pixels.
 const HEADING: f32 = 28.0;
 
-/// The key list over `body`, and under it Reset keys.
+/// The presets along the top of `body`, the one in use lit, and the key
+/// list under them. Pressing one puts its keys in place of all.
 pub(super) fn keyboard(
     ui: &mut Ui,
     body: Rect,
@@ -15,15 +17,26 @@ pub(super) fn keyboard(
 ) {
     let s = &keys.tokens.sizes;
     let (row, gap) = (s.touch_min * keys.point, s.space_3 * keys.point);
-    let reset = body.with_min_y(body.bottom() - row);
-    let list = body.with_max_y(reset.top() - gap);
-    key_list(ui, list, device, (keys, listening), actions);
-    if keys.key(ui, reset, Text::ResetKeys, None).clicked() {
-        actions.push(Action::Settings(Settings {
-            keys: crate::keys::Keymap::defaults(),
-            ..device.settings.clone()
-        }));
+    let count = Preset::ALL.len() as f32;
+    let wide = (body.width() - gap * (count - 1.0)) / count;
+    let worn = Preset::of(&device.settings.keys);
+    for (i, preset) in Preset::ALL.into_iter().enumerate() {
+        let at = body.min + vec2(i as f32 * (wide + gap), 0.0);
+        let on = worn == Some(preset);
+        let cap = Rect::from_min_size(at, vec2(wide, row));
+        if keys
+            .keyed(ui, cap, (preset.text(), None), Some(on))
+            .clicked()
+            && !on
+        {
+            actions.push(Action::Settings(Settings {
+                keys: preset.keymap(),
+                ..device.settings.clone()
+            }));
+        }
     }
+    let list = body.with_min_y(body.top() + row + gap);
+    key_list(ui, list, device, (keys, listening), actions);
 }
 
 /// Every command with its keys, under its group's heading, scrolled in
@@ -125,21 +138,17 @@ impl Keys<'_> {
         );
         let ink = colour(c.ink);
         let inside = face.shrink2(vec2(px(s.space_3), 0.0));
-        painter.text(
-            inside.left_center(),
-            Align2::LEFT_CENTER,
-            name.to_uppercase(),
-            font.clone(),
-            ink,
-        );
         let mono = FontId::new(px(self.tokens.styles.value_11.size), FontFamily::Monospace);
-        painter.text(
-            inside.right_center(),
-            Align2::RIGHT_CENTER,
-            keys.to_uppercase(),
-            mono,
-            ink,
-        );
+        let name = painter.layout_no_wrap(name.to_uppercase(), font, ink);
+        let keys = painter.layout_no_wrap(keys.to_uppercase(), mono, ink);
+        // Side by side, or on two lines where they would run into each other.
+        let fits = name.size().x + px(s.space_3) + keys.size().x <= inside.width();
+        let apart = |tall: f32| if fits { 0.0 } else { tall / 2.0 };
+        let left = inside.left_center() - vec2(0.0, name.size().y / 2.0 + apart(name.size().y));
+        let right =
+            inside.right_center() - vec2(keys.size().x, keys.size().y / 2.0 - apart(keys.size().y));
+        painter.galley(left, name, ink);
+        painter.galley(right, keys, ink);
         if r.has_focus() {
             let ring = Stroke::new(px(s.stroke_bold), colour(c.focus));
             painter.rect_stroke(face.expand(px(ON_RING)), corners, ring, StrokeKind::Outside);

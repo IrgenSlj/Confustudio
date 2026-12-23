@@ -107,7 +107,7 @@ mod scene;
 mod sound;
 mod touch;
 
-pub use action::Action;
+pub use action::{Action, Ask};
 pub(crate) use fonts::{dress, fonts};
 
 /// One frame for the host to show.
@@ -149,7 +149,8 @@ pub struct App {
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue, bool)>,
     prepared: Option<confu_song::SampleRef>,
-    choose_take: bool,
+    /// What the page is asked for after this frame.
+    ask: Option<Ask>,
     /// What the engine hears for the take.
     recording: Recording,
     /// The kernel's holds on what the views drag themselves.
@@ -293,7 +294,7 @@ impl App {
             tape: None,
             synced: None,
             prepared: None,
-            choose_take: false,
+            ask: None,
             recording: Recording::default(),
             pulls: Pulls::default(),
             strokes: Vec::new(),
@@ -363,6 +364,21 @@ impl App {
             self.theme(&self.tokens().theme.clone());
         }
         self.ctx.request_repaint();
+    }
+
+    /// What a settings file holds, as JSON: the look and the settings. The
+    /// page adds what it keeps itself.
+    pub fn settings_file(&self) -> String {
+        format!(
+            r#"{{"confustudio":"settings","look":"{}","settings":{}}}"#,
+            self.tokens().theme,
+            self.settings.write()
+        )
+    }
+
+    /// What the last frame asked of the page.
+    pub fn asks(&mut self) -> Option<Ask> {
+        self.ask.take()
     }
 
     /// What the bench and everything the consoles share wear.

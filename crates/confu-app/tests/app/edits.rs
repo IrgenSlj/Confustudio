@@ -274,10 +274,10 @@ fn keys_rename_and_delete_the_track_and_show_the_keys() {
 
     d.key("Slash", Modifiers::SHIFT);
     d.frame(Vec::new());
-    assert!(d.shows(Text::ResetKeys.name()), "the key list");
+    assert!(d.shows(Text::KeysBasic.name()), "the key list");
     d.key("Slash", Modifiers::SHIFT);
     d.frame(Vec::new());
-    assert!(!d.shows(Text::ResetKeys.name()));
+    assert!(!d.shows(Text::KeysBasic.name()));
 }
 
 /// A held melodic step takes a chord on its Note bank, named as the
@@ -304,7 +304,7 @@ fn a_melodic_step_takes_a_chord_from_the_step_screen() {
     let chord = "Held step chord";
     assert_eq!(d.node(chord).value(), Some("None"));
     d.focus_on(chord);
-    for _ in 0..12 {
+    for _ in 0..14 {
         d.key("ArrowUp", Modifiers::NONE);
     }
     d.frame(Vec::new());

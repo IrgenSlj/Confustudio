@@ -6,10 +6,14 @@
 //! Ctrl elsewhere. The note keys and the held performance keys are fixed:
 //! no command may take one without a modifier.
 
+mod preset;
+
 use core::fmt;
 
 use confu_widgets::strings::Text;
 use egui::{Event, InputState, Key, Modifiers};
+
+pub use preset::Preset;
 
 /// A view a key brings up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
