@@ -17,7 +17,7 @@ use confu_json::Value;
 use confu_session::{Actor, Session};
 use confu_song::Project;
 
-use crate::jobs;
+use crate::{jobs, song};
 
 /// What the lines speak.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -195,7 +195,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                 // A change is saved before the reply that confirms it.
                 if options.write && server.session().rev() != saved {
                     let path = options.song.as_deref().expect("--write needs --song");
-                    save(path, &server.session().project().to_json()).map_err(|e| {
+                    song::save(path, server.session().project()).map_err(|e| {
                         format!(
                             "cannot save {}: {e}; revision {} is not saved",
                             path.display(),
@@ -290,15 +290,4 @@ fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &Sender<Event>, root:
             return;
         }
     }
-}
-
-/// Replaces the song file whole: written beside it, then renamed over it.
-fn save(path: &Path, json: &str) -> io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let partial = path.with_file_name(format!(".{name}.part"));
-    let mut file = fs::File::create(&partial)?;
-    file.write_all(json.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&partial, path)
 }

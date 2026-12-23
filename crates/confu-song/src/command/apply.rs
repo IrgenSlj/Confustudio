@@ -21,7 +21,24 @@ impl Command {
     /// since it was saved), and keeping one is not bringing it in.
     pub fn admit(self, project: &mut Project) -> Result<Command, ProjectError> {
         crate::registry::check(&self.to_value())?;
-        self.run(project, true)
+        let rebuilds = self.rebuilds();
+        let inverse = self.run(project, true)?;
+        // A song its own reader refuses would be lost with the tab. Edits of
+        // the song's shape are rare enough to read each one back.
+        if rebuilds && let Err(why) = project.validate() {
+            inverse.apply(project)?;
+            return Err(why);
+        }
+        Ok(inverse)
+    }
+
+    /// Whether it changes which tracks, machines and pedals there are.
+    fn rebuilds(&self) -> bool {
+        match self {
+            Self::Topology(_) => true,
+            Self::Batch(all) => all.iter().any(Self::rebuilds),
+            _ => false,
+        }
     }
 
     /// Applies the command and returns its inverse. On error the project is

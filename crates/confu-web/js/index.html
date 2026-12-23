@@ -23,6 +23,7 @@
   footer { padding: 8px; }
   footer span { display: block; }
   #retry-faces { position: fixed; bottom: 1rem; right: 1rem; }
+  #spoilt { position: fixed; bottom: 1rem; left: 1rem; }
 </style>
 </head>
 <body>
@@ -32,6 +33,7 @@
 </main>
 <div id="said" class="unseen" aria-live="polite"></div>
 <button type="button" id="retry-faces" hidden></button>
+<button type="button" id="spoilt" hidden></button>
 <input id="take" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <input id="song" type="file" hidden>
@@ -245,10 +247,23 @@ else try {
   // Downloads beside the interface's module, and only when nothing is kept.
   const first = Promise.resolve(stored).then((segments) => (segments?.length ? undefined : fresh()));
   first.catch(() => {});
+  // A damaged song is the person's still: they can save it as it is.
+  const aside = (bytes) => {
+    tell(WORDS.BACKUP);
+    const button = $('spoilt');
+    button.textContent = WORDS.SPOILT;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      const { hand } = await import('./files.js');
+      if (await hand(new File([bytes], WORDS.SPOILT_NAME, { type: 'application/octet-stream' }))) button.hidden = true;
+    });
+  };
   const open = async (module) => {
     const segments = await stored;
     try {
-      if (segments?.length && module.reopen(segments)) return;
+      const { opened, spoilt } = segments ? await songs.reopen(module, segments) : {};
+      if (spoilt) aside(spoilt);
+      if (opened) return;
     } catch (error) {
       unkept(WORDS.UNOPENED)(error);
     }

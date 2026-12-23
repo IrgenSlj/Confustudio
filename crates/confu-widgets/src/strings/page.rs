@@ -28,6 +28,12 @@ pub const PAGE: &[(&str, &str)] = &[
         "A preview face is unavailable. Use Retry preview faces to try again.",
     ),
     ("RETRY_FACES", "Retry preview faces"),
+    (
+        "BACKUP",
+        "Your last song is damaged, so this is the copy kept before it. Your edits are kept again.",
+    ),
+    ("SPOILT", "Save the damaged song"),
+    ("SPOILT_NAME", "Damaged song.journal"),
     ("READER", "Screen reader"),
     // What a browser lacks.
     (

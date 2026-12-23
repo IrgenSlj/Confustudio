@@ -301,6 +301,17 @@ impl TopologyEdit {
                         if !sequence.steps.is_empty() {
                             for step in sequence.steps.iter_mut().flatten() {
                                 step.note = note;
+                                // A drum has one pitch: no chord, and of hits
+                                // that fall together the hardest.
+                                step.chord.clear();
+                                if drum {
+                                    step.hits.sort_by(|a, b| {
+                                        let harder = b.velocity.total_cmp(&a.velocity);
+                                        a.time.total_cmp(&b.time).then(harder)
+                                    });
+                                    step.hits.dedup_by(|a, b| a.time.total_cmp(&b.time).is_eq());
+                                    step.hits.iter_mut().for_each(|hit| hit.note = 0);
+                                }
                             }
                         }
                     }
@@ -310,6 +321,14 @@ impl TopologyEdit {
                 }
                 project.tracks[i].kind = kind.clone();
                 project.tracks[i].validate().map_err(invalid)?;
+                // A new root moves every note: none may leave the MIDI range.
+                let lane = &project.tracks[i];
+                for step in (project.patterns.iter())
+                    .filter_map(|p| p.tracks.get(track))
+                    .flat_map(|s| s.steps.iter().flatten())
+                {
+                    Project::check_step(lane, step).map_err(invalid)?;
+                }
             }
             Self::InsertTrack {
                 index,

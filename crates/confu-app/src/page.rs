@@ -27,7 +27,7 @@
 #![allow(unsafe_code, reason = "the C ABI the page calls, over a raw handle")]
 
 use confu_session::Session;
-use confu_song::Project;
+use confu_song::{Project, ProjectError};
 
 use crate::app::{App, Ask};
 use crate::mirror::Mirror;
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn ui_open(ui: *mut Ui, len: u32, song_mode: u32) -> u32 {
 /// as this interface gave them out, oldest first, each after its length as
 /// a `u32`. 0 when it opened; 1 when they hold no song; otherwise the length
 /// of the reason at [`ui_output`]: this build cannot read it, and the page
-/// must not write over it.
+/// must not write over it. The top bit is set when a newer build wrote it.
 ///
 /// # Safety
 /// `ui` comes from [`ui_create`] and is live.
@@ -135,7 +135,12 @@ pub unsafe extern "C" fn ui_reopen(ui: *mut Ui, len: u32) -> u32 {
         Ok(None) => 1,
         Err(why) => {
             ui.output = why.to_string().into_bytes();
-            u32::try_from(ui.output.len()).unwrap_or(u32::MAX).max(2)
+            let newer = matches!(
+                why,
+                ProjectError::Newer(_) | ProjectError::UnknownVersion(_)
+            );
+            let length = u32::try_from(ui.output.len()).unwrap_or(0).max(2);
+            length | u32::from(newer) << 31
         }
     }
 }

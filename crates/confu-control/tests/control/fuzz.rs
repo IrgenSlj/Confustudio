@@ -25,7 +25,7 @@ fn read(path: &str) -> String {
 }
 
 /// Saves of the current format and older ones, the first the richest.
-fn songs() -> &'static [String] {
+pub(crate) fn songs() -> &'static [String] {
     static SONGS: OnceLock<Vec<String>> = OnceLock::new();
     SONGS.get_or_init(|| {
         [
@@ -43,7 +43,7 @@ fn songs() -> &'static [String] {
 }
 
 /// One command of every type.
-fn commands() -> &'static [String] {
+pub(crate) fn commands() -> &'static [String] {
     static COMMANDS: OnceLock<Vec<String>> = OnceLock::new();
     COMMANDS.get_or_init(|| {
         read("tests/protocol/commands.jsonl")

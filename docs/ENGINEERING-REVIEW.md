@@ -33,16 +33,10 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **No edit may lose a song** (`project.every-edit-reopens`,
-   `project.falls-back-to-a-backup`). Give the demo song's piano a drum and
-   the song plays on, but neither the browser nor its `.confu` file opens it
-   again. `TopologyEdit::ReplaceTrackMachine` clears the notes and leaves the
-   chords, and a new root can push notes out of range; `history::checked`
-   looks only in debug builds. Of a million tried edits a run, no other
-   command did this, and undoing a whole chain always gave back the first
-   song. Start from that test: chains of random edits with undo, save and
-   reopen. It never got `setScene` or `setShape` accepted: give those two
-   valid values.
+1. **The trailer** (`project.trailer`): one built-in song that shows the most
+   the studio can do, and grows with it. `Project::full_track` is its start;
+   no screen offers it yet. It is also the song for demonstrations, stress
+   and mix checks, so the owner hears each step in it.
 2. **Storage under strain:** a full disk, and two tabs that edit one song.
 3. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
@@ -114,8 +108,8 @@ Counts are from 2026-12-23.
   `Command::run` in `confu-song/src/command/apply.rs` (757 lines), then
   `command/request.rs` (393 and 300), `edit.rs` (390) and
   `confu-engine/src/process.rs` (377; measure before and after). A command's
-  own function holds its check, its edit and its inverse side by side: the
-  fault above hid in a long match.
+  own function holds its check, its edit and its inverse side by side: a
+  fault that lost songs hid in a long match.
 - **One place for tests.** 16 of 19 crates mix tests in the file, in a file
   of their own and in `tests/`. New ones follow this: a private rule beside
   its code; everything seen from outside in the crate's one program,
@@ -133,15 +127,6 @@ Counts are from 2026-12-23.
   `agora check` will list them.
 - **Files near the limit:** `board.rs`, `acid.rs` and `faces.rs` are at 982 to
   996 lines. Split by responsibility at the next change.
-- **Two ways to save a song file.** `confu-cli/src/song.rs` does it whole.
-  `save` in `serve.rs` uses one fixed temporary name, may follow a link left
-  there and does not sync the folder: call the first from both. Neither keeps
-  the file's rights, so a private song becomes readable by others.
-- **One lint is red as advice:** a needless `clone` at
-  `confu-app/src/app/apply.rs:134`.
-- **Links out of `--root`:** `confu-cli/src/jobs.rs` keeps an agent's files
-  inside a folder by their path. Test a link in it that points outside, and
-  refuse it if it gets through.
 
 ## Open research
 

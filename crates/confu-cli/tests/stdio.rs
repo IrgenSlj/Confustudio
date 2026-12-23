@@ -164,6 +164,51 @@ fn proto_mcp_stdio_renders_are_tasks_and_a_cancel_leaves_nothing() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Links in the root that lead out of it: a folder, a file to read and a
+/// file to write over.
+#[cfg(unix)]
+#[test]
+fn proto_mcp_stdio_no_link_leads_out_of_the_root() {
+    use std::os::unix::fs::symlink;
+    let (dir, away) = (folder("links"), folder("links-away"));
+    let mut c = Client::start(&["mcp", "--grant", "read,render,files.write"], &dir);
+    c.ask(&tool(1, "render", r#"{"path":"tone.wav","seconds":0.25}"#));
+    std::fs::rename(dir.join("tone.wav"), away.join("tone.wav")).unwrap();
+    std::fs::write(away.join("mine.wav"), "mine").unwrap();
+    symlink(&away, dir.join("folder")).unwrap();
+    symlink(away.join("tone.wav"), dir.join("tone.wav")).unwrap();
+    symlink(away.join("mine.wav"), dir.join("mix.wav")).unwrap();
+
+    let through = c.ask(&tool(
+        2,
+        "render",
+        r#"{"path":"folder/mix.wav","seconds":0.25}"#,
+    ));
+    assert_eq!(at(&through, "result.isError"), &Value::Bool(true));
+    // The new file takes the link's place and leaves what it led to.
+    let over = c.ask(&tool(3, "render", r#"{"path":"mix.wav","seconds":0.25}"#));
+    assert_eq!(text(&over, "result.structuredContent.state"), "succeeded");
+    assert!(!dir.join("mix.wav").is_symlink());
+    let (rest, ok) = c.close();
+    assert!(rest.is_empty() && ok);
+
+    let mut c = Client::start(&["serve"], &dir);
+    c.ask(r#"{"id":1,"method":"session.hello","params":{"client":"test"}}"#);
+    for path in ["tone.wav", "folder/tone.wav"] {
+        let asked = format!(r#"{{"id":2,"method":"import","params":{{"path":"{path}"}}}}"#);
+        let job = text(&c.ask(&asked), "result.job");
+        let (_, done) = until_done(&mut c, &job);
+        assert_eq!(text(&done, "result.state"), "failed", "{done}");
+        assert!(done.to_string().contains("outside the root"), "{done}");
+    }
+    assert!(c.close().1);
+    assert_eq!(std::fs::read(away.join("mine.wav")).unwrap(), b"mine");
+    assert_eq!(std::fs::read_dir(&away).unwrap().count(), 2);
+    for made in [dir, away] {
+        std::fs::remove_dir_all(made).unwrap();
+    }
+}
+
 /// Whether `got` has everything `expected` names: objects may hold more
 /// keys, arrays match item by item, and `"<any>"` matches any value.
 fn matches(got: &Value, expected: &Value) -> bool {

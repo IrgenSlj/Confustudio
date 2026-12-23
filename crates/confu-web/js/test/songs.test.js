@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Songs, Taken, joined } from '../songs.js';
@@ -76,7 +77,8 @@ async function tab(t, disk, locks = null) {
   });
   t.after(() => close(songs));
   const segments = await songs.open();
-  if (!segments.length || !module.reopen(segments)) module.open(song);
+  const found = await songs.reopen(module, segments);
+  if (!found.opened) module.open(song);
   const ui = new Interface({ style: {} }, module, painter);
   ui.onsegment = (bytes) => songs.start(bytes);
   ui.onjournal = (bytes) => songs.append(bytes);
@@ -103,7 +105,7 @@ async function tab(t, disk, locks = null) {
   };
   // The first arrow only shows where the hand is.
   await key(NEXT);
-  return { songs, told, key, patch: () => (module.x.ui_resync(module.ui), module.patch()) };
+  return { songs, told, found, key, patch: () => (module.x.ui_resync(module.ui), module.patch()) };
 }
 
 /** A tab that goes, as the browser lets its lock go with it. */
@@ -147,6 +149,64 @@ test('pattern.C10: a tab that dies at any write reopens on the last edit stored'
     assert.equal(disk.parts.size, dies - 1);
     assert.equal((await tab(t, disk)).patch(), songs[dies - 1], `${dies - 1} writes`);
   }
+});
+
+/** Segment `n` in `disk` with its song changed by `spoil`: whole, but not a
+ * song this build reads. */
+function spoil(disk, n, change) {
+  const bytes = disk.segment(n);
+  const size = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + size)));
+  change(head.song);
+  const text = new TextEncoder().encode(JSON.stringify(head));
+  const out = new Uint8Array(8 + text.length);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, text.length, true);
+  v.setUint32(4, crc32(text), true);
+  out.set(text, 8);
+  for (const k of disk.parts.keys()) if (Number(k.split(' ')[0]) === n) disk.parts.delete(k);
+  disk.parts.set(`${n} 0`, out);
+  return out;
+}
+
+test('project.falls-back-to-a-backup: a song that does not open gives way to the newest that does, and is kept aside', async (t) => {
+  const disk = new Disk();
+  let kept;
+  for (let visit = 0; visit < 4; visit++) {
+    const now = await tab(t, disk);
+    await now.key(STEP);
+    kept = now.patch();
+    close(now.songs);
+  }
+  assert.equal(disk.newest, 4);
+  const wrong = (song) => (song.songs[0].tempo = -5);
+  const [older, newest] = [spoil(disk, 3, wrong), spoil(disk, 4, wrong)];
+
+  // Neither of the newest two opens: the one before does, and edits go on.
+  const saved = await tab(t, disk);
+  assert.ok(saved.found.opened);
+  assert.deepEqual(saved.found.spoilt, newest);
+  await saved.key(STEP);
+  assert.ok(await saved.songs.kept());
+  assert.equal(disk.newest, 5);
+  assert.deepEqual([disk.segment(3), disk.segment(4)], [older, newest], 'nothing is written over');
+  const after = saved.patch();
+  assert.notDeepEqual(after, kept);
+  close(saved.songs);
+
+  // From then on the new one opens, and says nothing of the old.
+  const again = await tab(t, disk);
+  assert.ok(again.found.opened);
+  assert.equal(again.found.spoilt, undefined);
+  assert.deepEqual(again.patch(), after);
+  close(again.songs);
+
+  // A newer build's song is not one to step over.
+  spoil(disk, 5, (song) => Object.assign(song, { version: 99, minReader: 99 }));
+  await assert.rejects(tab(t, disk), /newer/);
+  // And with nothing that opens, the reason is the newest one's.
+  for (let n = 1; n <= 5; n++) if (disk.segment(n).length) spoil(disk, n, (song) => Object.assign(song, { version: 23, minReader: 23, tempo: 1, songs: [] }));
+  await assert.rejects(tab(t, disk));
 });
 
 test('pattern.C10: storing fails, says so once, and the whole song goes in when it works again', async (t) => {

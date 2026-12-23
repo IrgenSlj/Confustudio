@@ -73,6 +73,13 @@ export class Shelf {
     });
   }
 
+  /** The bytes of segment `n`, none when there is none. */
+  segment(n) {
+    return this.run('readonly', 'default', (store, done) => {
+      store.getAll(IDBKeyRange.bound([n], [n, []])).onsuccess = ({ target }) => done(joined(target.result));
+    });
+  }
+
   /** Starts segment `n` with `bytes`, on the disk before it resolves, and
    * drops the oldest beyond the ring. Refused when there is one. */
   async start(n, bytes) {
@@ -99,6 +106,9 @@ export class Shelf {
 
 /** Another tab wrote a segment since. */
 export class Taken extends Error {}
+
+/** The song is a newer build's. */
+export class Newer extends Error {}
 
 /** `parts` as one array. */
 export function joined(parts) {
@@ -130,6 +140,32 @@ export class Songs {
     const { newest, segments } = await this.shelf.read();
     this.segment = newest;
     return segments;
+  }
+
+  /** Opens in `module` the song in `segments`, which `open` gave, or else the
+   * newest kept one that opens. `spoilt` is then what was stepped over, for
+   * the person to save: it stays in the ring until newer ones push it out.
+   * Throws when none opens, and for a newer build's song. */
+  async reopen(module, segments) {
+    if (!segments.length) return { opened: false };
+    let reason;
+    const tried = (bytes) => {
+      try {
+        return module.reopen(bytes);
+      } catch (error) {
+        if (error instanceof Newer) throw error;
+        reason ??= error;
+        return false;
+      }
+    };
+    if (tried(segments)) return { opened: true };
+    for (let n = this.segment; n > Math.max(0, this.segment - RING); n--) {
+      const bytes = await this.shelf.segment(n);
+      if (!bytes.length || !tried([bytes])) continue;
+      return { opened: true, spoilt: n < this.segment ? segments.at(-1) : undefined };
+    }
+    if (reason) throw reason;
+    return { opened: false };
   }
 
   async claim() {

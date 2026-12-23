@@ -1,6 +1,6 @@
 # The rewrite: state files, loop and milestone gates
 
-The legacy app is frozen on the `legacy` branch and tag `legacy-final`,
+The legacy app is frozen at the tag `legacy-final`,
 and stays live at the site root until the new app reaches parity. The new
 app deploys to `/next`. The ledger orders work on all three products. The
 [engineering review](ENGINEERING-REVIEW.md) explains the choices and
@@ -41,7 +41,7 @@ pattern ids.
 
 | Milestone | Ships | Gate |
 | --- | --- | --- |
-| M0 Freeze | `legacy` branch and tag; legacy site at root; oracle; ledger; xtask | Oracle hashes reproduce on the legacy build |
+| M0 Freeze | tag `legacy-final`; legacy site at root; oracle; ledger; xtask | Oracle hashes reproduce on the legacy build |
 | M1 Core | Workspace by layer, xtask, CI; `confu-dsp`, `confu-json`, B9 primitives, `confu-sdk` with A1 clock and A2 events | DSP goldens and metrics equal the oracle |
 | M2 Engine | `confu-modules` via `module!` (B3), `confu-engine` with B1, B2, B7, B8, B10, B11, H2; `confu-render` with H3, `confu-cli` | Every oracle render bit-exact; block-size matrix green |
 | M3 Song | `confu-song`, `confu-legacy`, `confu-session`, `confu-control`: C1–C11, D1; MCP over stdio (H4) | Every legacy song loads, validates and renders equal to the oracle; undo property tests |

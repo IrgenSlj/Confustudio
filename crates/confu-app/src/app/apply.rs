@@ -131,7 +131,7 @@ impl App {
             K::Export => Action::Page(Ask::SaveSong(None)),
             // The song keeps itself, and the page knows whether it could.
             K::Save => match &self.locked {
-                Some(why) => Action::Sheet(Some(why.clone())),
+                Some(why) => Action::Sheet(Some(*why)),
                 None => Action::Page(Ask::Kept),
             },
         })

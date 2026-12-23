@@ -1,6 +1,6 @@
 //! Songs as files on a disk (E1): any format read, `.confu` written.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 
@@ -24,13 +24,28 @@ pub fn parse(path: &Path, bytes: &[u8]) -> Result<Project, String> {
 /// Writes `project` to `path` as a `.confu` file. Refused over a newer
 /// build's file, which this one must not take back a format.
 pub fn write(path: &Path, project: &Project) -> Result<(), String> {
+    put(path, || {
+        confu_legacy::file::pack(Kind::Song, project).map_err(|e| e.to_string())
+    })
+}
+
+/// Writes `project` back to `path`, the file it came from, as what that is:
+/// text in a `.json`, else a `.confu` file. Refused as [`write`] is.
+pub fn save(path: &Path, project: &Project) -> Result<(), String> {
+    if (path.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("json")) {
+        return put(path, || Ok(project.to_json().into_bytes()));
+    }
+    write(path, project)
+}
+
+fn put(path: &Path, bytes: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<(), String> {
     let says = |why: String| format!("cannot write {}: {why}", path.display());
     if let Ok(there) = fs::read(path)
         && confu_legacy::file::open(&there).is_ok_and(|there| there.newer)
     {
         return Err(says("a newer version saved the file there".to_owned()));
     }
-    let bytes = confu_legacy::file::pack(Kind::Song, project).map_err(|e| says(e.to_string()))?;
+    let bytes = bytes().map_err(says)?;
     replace(path, &bytes, &mut |_| Ok(())).map_err(|e| says(e.to_string()))
 }
 
@@ -46,13 +61,20 @@ enum Step {
 
 /// Puts `bytes` in the file at `path`, which holds its old bytes or all of
 /// the new ones at every moment, also after a power cut: they go to a file
-/// beside it, onto the disk, and only then take its name. `before` runs
-/// ahead of each step, and an error from it stops there.
+/// beside it, onto the disk, and only then take its name. A link stays, and
+/// the file it leads to is replaced; the file keeps the rights it had.
+/// `before` runs ahead of each step, and an error from it stops there.
 fn replace(
     path: &Path,
     bytes: &[u8],
     before: &mut dyn FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
+    let (path, there) = match fs::canonicalize(path) {
+        Ok(real) => (&*real.clone(), Some(fs::metadata(&real)?.permissions())),
+        // A link that leads nowhere is not a new file's name.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => (path, None),
+        Err(e) => return Err(e),
+    };
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let folder = match path.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
@@ -64,7 +86,19 @@ fn replace(
     let beside = folder.join(beside);
     let mut write = || {
         before(Step::Create)?;
-        let mut file = File::create(&beside)?;
+        // One left by a run that was cut off may be a link by now.
+        match fs::remove_file(&beside) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&beside)?;
+        // Before the first byte, so that nobody reads a private song on the way.
+        if let Some(rights) = &there {
+            file.set_permissions(rights.clone())?;
+        }
         before(Step::Write)?;
         file.write_all(bytes)?;
         before(Step::Sync)?;
@@ -125,6 +159,44 @@ mod tests {
         }
         write(&path, &new).unwrap();
         assert!(read(&path).unwrap() == new);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_the_files_rights_its_links_and_its_kind() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let folder = folder("rights");
+        let (real, link) = (folder.join("real.confu"), folder.join("link.confu"));
+        write(&real, &Project::factory()).unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&real, &link).unwrap();
+        // A link where the part goes leads a careless writer elsewhere.
+        let (other, part) = (
+            folder.join("other"),
+            format!(".real.confu.{}.part", std::process::id()),
+        );
+        fs::write(&other, "mine").unwrap();
+        symlink(&other, folder.join(part)).unwrap();
+
+        save(&link, &Project::full_track()).unwrap();
+        assert!(link.is_symlink() && !real.is_symlink());
+        assert!(read(&real).unwrap() == Project::full_track());
+        assert!(
+            fs::read(&real).unwrap().starts_with(b"PK"),
+            "still a .confu file"
+        );
+        assert_eq!(
+            fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read(&other).unwrap(), b"mine");
+
+        let text = folder.join("song.JSON");
+        save(&text, &Project::factory()).unwrap();
+        assert!(fs::read(&text).unwrap().starts_with(b"{"));
+        symlink(folder.join("nowhere"), folder.join("dangling.confu")).unwrap();
+        assert!(save(&folder.join("dangling.confu"), &Project::factory()).is_err());
         fs::remove_dir_all(folder).unwrap();
     }
 
