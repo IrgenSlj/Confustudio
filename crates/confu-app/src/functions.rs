@@ -6,7 +6,7 @@
 //! stays on lights its LED and glows in the track's colour. Chords turns
 //! too: a push and a drag picks the chord it names under its label.
 
-use confu_widgets::paint;
+use confu_widgets::paint::{self, hang};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Layer, Rgba, Tokens};
@@ -82,17 +82,19 @@ pub fn rows(grid: &Grid) -> [Rect; 4] {
     core::array::from_fn(|row| {
         let pads = grid.pads[row * COLUMNS].y_range();
         let keys = grid.functions.y_range();
-        let y = pads.min.max(keys.min)..=pads.max.min(keys.max);
+        // A key's side hangs in the rim, as a pad's in the space under it.
+        let y = pads.min.max(keys.min)..=pads.max.min(keys.max + hang(&PAD_SHADOW));
         Rect::from_x_y_ranges(grid.functions.x_range(), y)
     })
 }
 
-/// A split row's two halves.
+/// A split row's two halves, their faces one split apart.
 fn halves(row: Rect) -> [Rect; 2] {
-    let middle = row.center().y;
+    let side = hang(&PAD_SHADOW);
+    let tall = (row.height() - side - SPLIT) / 2.0 + side;
     [
-        Rect::from_x_y_ranges(row.x_range(), row.top()..=middle - SPLIT / 2.0),
-        Rect::from_x_y_ranges(row.x_range(), middle + SPLIT / 2.0..=row.bottom()),
+        row.with_max_y(row.top() + tall),
+        row.with_min_y(row.bottom() - tall),
     ]
 }
 
@@ -512,7 +514,8 @@ mod tests {
         }
         assert_eq!(rows[0].min, grid.tray.min + vec2(SPLIT, SPLIT), "the rim");
         let [top, bottom] = halves(rows[0]);
-        assert_eq!(bottom.top() - top.bottom(), SPLIT);
+        let face = |key| paint::face_in(key, &PAD_SHADOW, &PAD_SHADOW);
+        assert_eq!(bottom.top() - face(top).bottom(), SPLIT);
         assert_eq!(top.height(), bottom.height());
         assert!(top.height() >= 44.0, "a half key is still a finger tall");
     }

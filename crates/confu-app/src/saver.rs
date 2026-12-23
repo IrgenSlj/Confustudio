@@ -1,11 +1,14 @@
 //! The screensaver: after a while with no hands on the device, the Band
-//! takes the screen's glass, a member a track, and a tip turns under it.
+//! takes the whole screen, the keys at its left too: a member a track, those
+//! the track keys show, and a tip turns under them.
 //! Playing, each member hops on its own hits, opens its mouth while its
 //! note sounds, nods on the beat and glances along the bar; resting
 //! members doze. Stopped, one member at a time blinks, looks, stretches,
 //! hops, yawns or waves, and now and then two neighbours play a gag.
 //! Reduced motion holds everyone still and lights a bar a hit. Any input
 //! wakes the screen; a tap on a member wakes it on that member's track.
+
+use core::ops::Range;
 
 use confu_engine::status::{self, Status};
 use confu_sdk::PPQ;
@@ -23,6 +26,7 @@ use egui::{
 use crate::app::Action;
 use crate::band::{self, DIM, EMBER, Frame, Mouth, Pose, SAND, WARM};
 use crate::seq::light;
+use crate::view::SCREEN_CORNER;
 
 /// The Band's widget: it takes the keyboard.
 pub fn id() -> Id {
@@ -30,8 +34,10 @@ pub fn id() -> Id {
 }
 /// Milliseconds with no input before the Band takes the glass: twice as
 /// long while the music plays.
-pub const STOPPED_MS: f64 = 30_000.0;
-pub const PLAYING_MS: f64 = 60_000.0;
+pub const STOPPED_MS: f64 = 60_000.0;
+pub const PLAYING_MS: f64 = 120_000.0;
+/// The most members on the stage at once.
+const MOST: usize = 8;
 /// Each tip shows this long.
 const TIP_MS: f64 = 8_000.0;
 /// Every slot this long, stopped, the next member acts.
@@ -114,6 +120,14 @@ pub struct Saver {
     ripple: Option<(Pos2, f64)>,
     /// The glass's faint dot grid.
     grid: Option<TextureHandle>,
+}
+
+/// Which of `tracks` tracks have a member on the stage, `first` the first
+/// the track keys show: as many as there is room for from there on, and
+/// from before it near the last.
+fn cast(tracks: usize, first: usize) -> Range<usize> {
+    let first = first.min(tracks.saturating_sub(MOST));
+    first..tracks.min(first + MOST)
 }
 
 /// The beats into the song at `ticks`.
@@ -239,11 +253,12 @@ impl Saver {
     }
 }
 
-/// The Band over `rect` at `now`, `playing` or not; `calm` holds it still.
+/// The Band over the screen at `rect` at `now`, `playing` or not, `first`
+/// the first track whose key shows; `calm` holds it still.
 /// A tap wakes the screen, on a member's track if it lands on one.
 pub fn show(
     ui: &mut Ui,
-    rect: Rect,
+    (rect, first): (Rect, usize),
     (session, tokens): (&Session, &Tokens),
     (saver, now, calm): (&mut Saver, f64, bool),
     playing: bool,
@@ -262,7 +277,7 @@ pub fn show(
         ui.memory_mut(|m| m.request_focus(id));
     }
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::ZERO, BACK);
+    painter.rect_filled(rect, CornerRadius::same(SCREEN_CORNER), BACK);
     let grid = saver.grid.get_or_insert_with(|| {
         let mut dots = ColorImage::filled([5, 5], Color32::TRANSPARENT);
         dots[(2, 2)] = colour(EMBER).gamma_multiply(0.1);
@@ -287,11 +302,12 @@ pub fn show(
     painter.galley(pos2(x, mark_y), mark, colour(EMBER));
     painter.galley(pos2(x + wide - words.size().x, y), words, colour(WARM));
     let stage = Rect::from_min_max(inner.min, pos2(inner.right(), y - 8.0));
-    let band = Band::of(stage, session.project().tracks().len());
+    let cast = cast(session.project().tracks().len(), first);
+    let band = Band::of(stage, cast.len());
     let seconds = (now - from) / 1000.0;
     paint(
         &painter,
-        &band,
+        (&band, cast.clone()),
         (session, tokens),
         saver,
         (now, seconds, playing, calm),
@@ -300,7 +316,8 @@ pub fn show(
         let pointer = r.interact_pointer_pos();
         let track = pointer
             .and_then(|at| band.member_at(at))
-            .and_then(|i| session.project().tracks().get(i).map(|t| t.seq));
+            .and_then(|i| session.project().tracks().get(cast.start + i))
+            .map(|t| t.seq);
         actions.push(Action::Wake { track, at: pointer });
     }
     if calm {
@@ -331,7 +348,7 @@ impl Band {
     fn of(stage: Rect, tracks: usize) -> Self {
         let n = tracks.max(1);
         let span = (118.0_f32).min((stage.width() - 60.0) / n as f32).max(1.0);
-        let c = (span / 17.0).clamp(2.5, 5.0);
+        let c = (span / 17.0).clamp(2.5, 6.0);
         let ground = stage.top() + stage.height() * 0.66;
         let x0 = stage.center().x - span * (n as f32 - 1.0) / 2.0;
         Self {
@@ -440,7 +457,7 @@ fn gag_pose(gag: Gag, left: bool, t: f32, pose: &mut Pose, c: f32) -> f32 {
 /// section's banner.
 fn paint(
     painter: &Painter,
-    band: &Band,
+    (band, cast): (&Band, Range<usize>),
     (session, tokens): (&Session, &Tokens),
     saver: &mut Saver,
     (now, seconds, playing, calm): (f64, f64, bool, bool),
@@ -506,7 +523,7 @@ fn paint(
     let project = session.project();
     let mutes = session.mutes();
     let names = FontId::new(11.0, FontFamily::Monospace);
-    for (i, track) in project.tracks().iter().enumerate() {
+    for (i, track) in project.tracks()[cast].iter().enumerate() {
         let member = band::member_of(track);
         let muted = mutes.silenced(track.seq);
         let led = light(track, &tokens.colours)[1];
@@ -676,6 +693,16 @@ mod tests {
         assert_eq!(saver.due(40_000.0, false), None);
         assert!(saver.wake(None, 41_000.0) && !saver.wake(None, 41_000.0));
         assert_eq!(saver.due(41_000.0, false), Some(STOPPED_MS));
+    }
+
+    #[test]
+    fn the_stage_shows_the_tracks_whose_keys_do_and_at_most_eight() {
+        assert_eq!(cast(7, 0), 0..7);
+        assert_eq!(cast(7, 3), 0..7, "all there is room for");
+        assert_eq!(cast(12, 0), 0..8);
+        assert_eq!(cast(12, 2), 2..10);
+        assert_eq!(cast(12, 9), 4..12, "eight still, at the end");
+        assert_eq!(cast(0, 0), 0..0);
     }
 
     #[test]

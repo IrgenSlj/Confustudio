@@ -98,7 +98,6 @@
   --fn-column: var(--pal-key-bar);
   --fn-ink-off: var(--pal-socket);
   --fn-marker-off: var(--pal-ink-600);
-  --screen-tile: var(--pal-ink-700);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
@@ -301,7 +300,6 @@
   --fn-column: var(--pal-key-bar);
   --fn-ink-off: var(--pal-socket);
   --fn-marker-off: var(--pal-ink-600);
-  --screen-tile: var(--pal-ink-700);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
@@ -400,8 +398,8 @@
   --room-dot-size: 2.2px;
   --pad-dot-pitch: 4px;
   --pad-dot-size: 1px;
-  --hatch-period: 3.2px;
-  --hatch-line: 0.6px;
+  --hatch-period: 6.4px;
+  --hatch-line: 1.2px;
   --dock: 84px;
   --dur-press: 50ms;
   --dur-snap: 90ms;

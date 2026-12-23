@@ -573,7 +573,6 @@ impl App {
             let voice = Voice {
                 panel: &mut self.panel,
                 neighbour: &mut self.neighbour_panel,
-                spoken: false,
                 dots,
                 status,
                 ring: self.speaker.ring(now_ms),

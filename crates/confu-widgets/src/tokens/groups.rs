@@ -162,7 +162,6 @@ groups! {
         fn_column: Colour = "fn-column",
         fn_ink_off: Colour = "fn-ink-off",
         fn_marker_off: Colour = "fn-marker-off",
-        screen_tile: Colour = "screen-tile",
         screen_tile_line: Colour = "screen-tile-line",
         screen_icon: Colour = "screen-icon",
         screen_tile_shade: Colour = "screen-tile-shade",

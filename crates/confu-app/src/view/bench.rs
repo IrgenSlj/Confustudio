@@ -18,7 +18,7 @@ pub(super) fn draw_setup(
 ) -> Option<Action> {
     let screen = ui.clip_rect();
     let visible = |console: &Console| screen.intersects(console.rect(bench.room).expand(OUTBOARD));
-    let faces = || setup.consoles().iter().filter(|c| visible(c));
+    let faces = || setup.drawn().filter(|c| visible(c));
     let groovebox = faces()
         .filter(|c| c.product == Product::Gb1)
         .max_by(|a, b| {

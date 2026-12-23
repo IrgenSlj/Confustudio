@@ -35,7 +35,12 @@ pub(crate) struct Pull {
 
 /// The pull on `r`, if a finger has it.
 pub(crate) fn of(ui: &Ui, r: &Response) -> Option<Pull> {
-    let owner = r.id.value();
+    on(ui, r.id)
+}
+
+/// The pull on the place `id`, which this frame need not have drawn yet.
+pub(crate) fn on(ui: &Ui, id: Id) -> Option<Pull> {
+    let owner = id.value();
     ui.data(|d| d.get_temp::<Shown>(shown()))?
         .into_iter()
         .find_map(|(on, pull)| (on == owner).then_some(pull))

@@ -22,6 +22,7 @@ use crate::stage::DEVICE;
 mod tape;
 
 pub use tape::bar;
+pub(crate) use tape::carried;
 
 /// One product, as the bench shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -88,6 +89,9 @@ impl Kind {
 /// The most decks a set holds: one for each of the mixer's channels.
 pub const DECKS: u8 = CHANNELS;
 
+/// The mixer's id in a set's row, past every deck's.
+const MIXER: u8 = DECKS;
+
 /// A deck: a GB-1 or a PL-1 on one of the mixer's channels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deck {
@@ -109,9 +113,9 @@ pub struct Set {
     len: u8,
     /// The device on the bench: a deck's place, or `len` for the mixer.
     on: u8,
-    /// The kinds in the order of their tapes, which the channels never
-    /// follow.
-    tapes: [Kind; 3],
+    /// The bench's order, left to right, which the channels never follow:
+    /// each deck by its id, and the mixer as [`MIXER`].
+    row: [u8; DECKS as usize + 1],
     /// The deck last on the bench of each kind of deck, by its id.
     last: [u8; 2],
 }
@@ -121,16 +125,23 @@ pub struct Set {
 pub enum Change {
     /// Put the deck at this place, or the mixer past the last, on the bench.
     Show(u8),
-    /// Add a deck of this product on a new last channel, and show it.
+    /// Add a deck of this product on a new last channel at the end of the
+    /// row, and show it.
     Add(Product),
+    /// The same, right of the console in this tab.
+    Beside(Product, u8),
     /// Take away the deck at this place, while another stays.
     Remove(u8),
-    /// Move this kind's tape to this place among those on the bar.
+    /// Move this kind's tape, and its consoles with it, to this place among
+    /// the tapes on the bar.
     Tape(Kind, u8),
+    /// Move the console in this tab to this place in the row.
+    Move(u8, u8),
 }
 
 impl Default for Set {
-    /// GB-1 on the first channel and PL-1 on the second, GB-1 shown.
+    /// GB-1 on the first channel and PL-1 on the second, the mixer between
+    /// them, GB-1 shown.
     fn default() -> Self {
         let deck = |product, id| Deck {
             product,
@@ -142,7 +153,7 @@ impl Default for Set {
             decks: [deck(Product::Gb1, 0), deck(Product::Pl1, 1), free, free],
             len: 2,
             on: 0,
-            tapes: [Kind::Groover, Kind::Player, Kind::Mixer],
+            row: [0, MIXER, 1, 0, 0],
             last: [0, 1],
         }
     }
@@ -194,6 +205,35 @@ impl Set {
         1 + players.take_while(|d| usize::from(d.id) != slot).count()
     }
 
+    /// The consoles' tabs in the bench's order.
+    pub(crate) fn row(&self) -> impl DoubleEndedIterator<Item = u8> + '_ {
+        (self.row[..=usize::from(self.len)].iter()).map(|&id| {
+            let deck = self.decks().iter().position(|deck| deck.id == id);
+            deck.map_or(self.len, |at| at as u8)
+        })
+    }
+
+    /// The id of the console in `tab`: its deck's, or the mixer's.
+    pub(crate) fn id_at(&self, tab: u8) -> u8 {
+        (self.decks().get(usize::from(tab))).map_or(MIXER, |deck| deck.id)
+    }
+
+    /// What the console in `tab` is.
+    pub(crate) fn product_at(&self, tab: u8) -> Product {
+        (self.decks().get(usize::from(tab))).map_or(self.mixer(), |deck| deck.product)
+    }
+
+    /// The row's ids, in order.
+    fn ids(&self) -> Vec<u8> {
+        self.row[..=usize::from(self.len)].to_vec()
+    }
+
+    /// Lays the row out in this order of ids.
+    fn lay(&mut self, row: &[u8]) {
+        self.row[..row.len()].copy_from_slice(row);
+        self.row[row.len()..].fill(0);
+    }
+
     /// The tapes on the bar in order: each kind the set has, and the tab
     /// its tape brings up, the one on the bench or the last that was.
     pub(crate) fn tapes(&self) -> Vec<(Kind, u8)> {
@@ -209,8 +249,15 @@ impl Set {
                 .or_else(|| decks.find(last))
                 .or(first)
         };
-        (self.tapes.iter())
-            .filter_map(|&kind| Some((kind, tab(kind)?)))
+        let mut kinds: Vec<Kind> = Vec::new();
+        for at in self.row() {
+            let kind = Kind::of(self.product_at(at));
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        (kinds.into_iter())
+            .filter_map(|kind| Some((kind, tab(kind)?)))
             .collect()
     }
 
@@ -322,18 +369,32 @@ impl Set {
         let before = *self;
         match change {
             Change::Show(at) => self.on = at.min(self.len),
-            Change::Add(product) if self.len < DECKS && product != self.mixer() => {
+            Change::Add(product) => {
+                let last = self.row().next_back().unwrap_or_default();
+                return self.change(Change::Beside(product, last));
+            }
+            Change::Beside(product, by) if self.len < DECKS && product != self.mixer() => {
                 let free = |taken: &dyn Fn(&Deck, u8) -> bool| {
                     let any = |n| self.decks().iter().any(|d| taken(d, n));
                     (0..DECKS).find(|&n| !any(n)).unwrap_or(0)
                 };
                 let id = free(&|deck, id| deck.id == id);
                 let skin = free(&|deck, skin| deck.product == product && deck.skin == skin);
+                let (mut row, by) = (self.ids(), self.id_at(by));
+                let after = row
+                    .iter()
+                    .position(|&n| n == by)
+                    .map_or(row.len(), |n| n + 1);
+                row.insert(after, id);
+                self.lay(&row);
                 self.decks[usize::from(self.len)] = Deck { product, id, skin };
                 self.on = self.len;
                 self.len += 1;
             }
             Change::Remove(at) if self.len > 1 && at < self.len => {
+                let (mut row, gone) = (self.ids(), self.id_at(at));
+                row.retain(|&id| id != gone);
+                self.lay(&row);
                 self.decks[usize::from(at)..usize::from(self.len)].rotate_left(1);
                 self.len -= 1;
                 // The bench keeps its device, or takes the one before.
@@ -342,18 +403,25 @@ impl Set {
                 }
             }
             Change::Tape(kind, to) => {
-                let shown = self.tapes();
-                let from = self.tapes.iter().position(|&k| k == kind);
-                // Past the kinds the set has none of.
-                let to = (shown.get(usize::from(to)))
-                    .and_then(|(at, _)| self.tapes.iter().position(|k| k == at));
-                if let (Some(from), Some(to)) = (from, to) {
-                    if from < to {
-                        self.tapes[from..=to].rotate_left(1);
-                    } else {
-                        self.tapes[to..=from].rotate_right(1);
-                    }
-                }
+                let of = |&id: &u8| {
+                    let deck = self.decks().iter().find(|deck| deck.id == id);
+                    Kind::of(deck.map_or(self.mixer(), |deck| deck.product))
+                };
+                let mut others = self.tapes();
+                others.retain(|&(other, _)| other != kind);
+                let next = others.get(usize::from(to)).map(|&(kind, _)| kind);
+                let (own, mut row): (Vec<u8>, Vec<u8>) =
+                    self.ids().iter().partition(|id| of(id) == kind);
+                let before = (row.iter()).position(|id| Some(of(id)) == next);
+                let before = before.unwrap_or(row.len());
+                row.splice(before..before, own);
+                self.lay(&row);
+            }
+            Change::Move(tab, to) => {
+                let (mut row, id) = (self.ids(), self.id_at(tab));
+                row.retain(|&other| other != id);
+                row.insert(usize::from(to).min(row.len()), id);
+                self.lay(&row);
             }
             _ => {}
         }
@@ -693,6 +761,29 @@ mod tests {
                 .windows(2)
                 .all(|w| w[0] != w[1])
         );
+    }
+
+    /// A console moves along the row and takes no channel with it; a deck
+    /// comes in right of the one it was asked beside.
+    #[test]
+    fn the_row_moves_and_the_channels_stay() {
+        let mut set = Set::default();
+        let row = |set: &Set| set.row().collect::<Vec<_>>();
+        assert_eq!(row(&set), [0, 2, 1], "the mixer in the middle");
+        let decks = set.decks().to_vec();
+        assert!(set.change(Change::Move(1, 0)));
+        assert_eq!(row(&set), [1, 0, 2]);
+        assert!(!set.change(Change::Move(2, 9)), "it is the last already");
+        assert_eq!(set.decks(), decks);
+        assert!(set.change(Change::Beside(Product::Pl1, 1)));
+        assert_eq!((row(&set), set.on()), (vec![1, 2, 0, 3], 2));
+        assert!(set.change(Change::Add(Product::Gb1)));
+        assert_eq!(row(&set), [1, 2, 0, 4, 3]);
+        // A kind's tape takes all of its consoles along.
+        assert!(set.change(Change::Tape(Kind::Groover, 0)));
+        assert_eq!(row(&set), [0, 3, 1, 2, 4]);
+        assert!(set.change(Change::Remove(0)));
+        assert_eq!(row(&set), [2, 0, 1, 3]);
     }
 
     /// A deck added wears the first skin none of its kind has, and keeps it

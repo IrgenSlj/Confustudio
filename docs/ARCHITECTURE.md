@@ -324,12 +324,19 @@ drawn from the design hand-off by the board painter in
   under `boards/`, the page fetches them when idle and hands each in
   through `ui_board`; native builds include them.
 - The set's bar above the device (`product::bar`) is a row of paper
-  tapes, one a kind, centred on the device: it chooses what the bench
-  shows (view state, never song data), adds decks and takes them away
-  after asking. It is never wider than a console: past that it is cropped
-  at both sides and slides. Each tape is as wide as the longest name it
-  can have, so showing another console moves none. The device and its tabs rest centred with 8 pixels of
-  bench around them. The modules, the rack, the set clock and the loop
+  tapes, one a kind, that stands on the device's top edge at every zoom:
+  it chooses what the bench shows (view state, never song data), adds
+  decks and takes them away after asking. It is never wider than a
+  console: past that it is cropped at both sides, fading where it goes on,
+  and slides. Each tape is as wide as the longest name it can have, so
+  showing another console moves none. In the decks view every device has
+  its own tape and **+** over its middle. The device and its tabs rest
+  centred with 8 pixels of bench around them.
+- The set's order (`product::Set::row`) is one order for tapes and
+  devices. It is view state too: moving a device never moves its mixer
+  channel, which goes with its id.
+- The bench draws one gear, on the device nearest the middle, and one
+  speaker talks, the one of the device in hand (`Bench::fronts`). The modules, the rack, the set clock and the loop
   from GB-1's takes to PL-1 are in [Products](PRODUCTS.md), with the
   recipe every product follows.
 

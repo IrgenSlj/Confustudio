@@ -22,6 +22,9 @@ pub const LOW_HZ: f32 = 600.0;
 pub const HIGH_HZ: f32 = 4_000.0;
 /// The coarsest level has at most this many columns: one screen tile.
 pub const TILE: usize = 2048;
+/// Frames one [`Analyser::slice`] takes: a part of a frame on the slowest
+/// device, however long the track.
+pub const SLICE: usize = 8_192;
 
 const MAGIC: &[u8; 4] = b"CFWV";
 const VERSION: u8 = 1;
@@ -60,7 +63,7 @@ pub struct Analyser {
     end: u64,
     peak: [f32; 4],
     split: [Svf; 6],
-    columns: Vec<Column>,
+    wave: Wave,
 }
 
 impl Analyser {
@@ -81,7 +84,7 @@ impl Analyser {
             end: rate.div_ceil(u64::from(COLUMNS_PER_SECOND)),
             peak: [0.0; 4],
             split: [low, low, low, high, high, high],
-            columns: Vec::new(),
+            wave: Wave::new(Vec::new()),
         }
     }
 
@@ -106,26 +109,42 @@ impl Analyser {
         }
     }
 
+    /// Adds the next [`SLICE`] frames of `track`, the whole of it each time.
+    /// Returns whether any are left, so that a long track never holds a
+    /// frame; [`Analyser::wave`] shows it growing.
+    pub fn slice(&mut self, track: &[f32]) -> bool {
+        let from = (self.frame as usize * self.channels).min(track.len());
+        let to = (from + SLICE * self.channels).min(track.len());
+        self.push(&track[from..to]);
+        track.len() - to >= self.channels
+    }
+
+    /// The wave so far, at every level.
+    pub fn wave(&self) -> &Wave {
+        &self.wave
+    }
+
     fn close(&mut self) {
         let [low, mid, high, all] = self.peak.map(|p| (p.min(1.0) * 255.0 + 0.5) as u8);
-        self.columns.push(Column {
+        self.wave.push(Column {
             low,
             mid,
             high,
             all,
         });
         self.peak = [0.0; 4];
-        let next = self.columns.len() as u64 + 1;
+        let next = self.wave.levels[0].len() as u64 + 1;
         self.end = (next * self.rate).div_ceil(u64::from(COLUMNS_PER_SECOND));
     }
 
     /// The finished wave, with a last part column if frames remain.
     pub fn finish(mut self) -> Wave {
-        let start = (self.columns.len() as u64 * self.rate).div_ceil(u64::from(COLUMNS_PER_SECOND));
+        let columns = self.wave.levels[0].len() as u64;
+        let start = (columns * self.rate).div_ceil(u64::from(COLUMNS_PER_SECOND));
         if self.frame > start {
             self.close();
         }
-        Wave::new(self.columns)
+        self.wave
     }
 }
 
@@ -147,6 +166,24 @@ impl Wave {
             levels.push(next);
         }
         Self { levels }
+    }
+
+    /// Adds a column at the end, touching one column a level.
+    fn push(&mut self, column: Column) {
+        let mut fine = 0;
+        for (n, level) in self.levels.iter_mut().enumerate() {
+            let at = if n == 0 { level.len() } else { (fine - 1) / 2 };
+            match level.get_mut(at) {
+                Some(c) => *c = c.max(column),
+                None => level.push(column),
+            }
+            fine = level.len();
+        }
+        if fine > TILE {
+            // One level more, of the tile and a column it no longer fits.
+            let more = Self::new(self.levels.pop().unwrap_or_default());
+            self.levels.extend(more.levels);
+        }
     }
 
     /// Every level, finest first; the last fits one [`TILE`].
@@ -250,6 +287,26 @@ mod tests {
         // A part column still counts; no frames, no columns.
         assert_eq!(wave(&[0.5; 101], 44_100, 1).levels()[0].len(), 2);
         assert_eq!(wave(&[], 44_100, 1).levels(), &[vec![]]);
+    }
+
+    #[test]
+    fn perf_wave_analysis_sliced_grows_level_by_level_to_the_whole() {
+        let samples = tone(300.0, 44_100, 21.0, 2);
+        let mut a = Analyser::new(44_100, 2);
+        let (mut slices, mut before) = (0, 0);
+        loop {
+            let more = a.slice(&samples);
+            slices += 1;
+            let base = a.wave().levels()[0].clone();
+            assert!(base.len() > before, "the wave fills in with each slice");
+            before = base.len();
+            assert_eq!(*a.wave(), Wave::new(base), "every level so far");
+            if !more {
+                break;
+            }
+        }
+        assert_eq!(slices, (44_100 * 21_usize).div_ceil(SLICE));
+        assert_eq!(a.finish(), wave(&samples, 44_100, 2));
     }
 
     #[test]

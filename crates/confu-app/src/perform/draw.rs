@@ -29,19 +29,23 @@ const DOTS_OUT: f32 = 41.0;
 const DOT: f32 = 5.19;
 const POINTER: [f32; 2] = [5.5, 25.3];
 const POINTER_WIDTH: f32 = 5.1;
-/// The keys' block: its top, its height, and each key's left and width.
-const BLOCK: [f32; 2] = [22.0, 56.0];
+/// Everything stands on the band's middle line: the round parts' top; the
+/// keys' block's top and height, and each key's width.
+const TOP: f32 = 8.0;
+const BLOCK: [f32; 2] = [24.0, 56.0];
 const KEY: f32 = 83.25;
 /// The fader's cap at A: its left, its top, its width and height; and the
 /// light over A or B, from its key's corner.
-const CAP: [f32; 4] = [745.0, 34.0, 28.0, 32.0];
+const CAP: [f32; 4] = [745.0, 36.0, 28.0, 32.0];
 const LIGHT: [f32; 2] = [15.5, 7.0];
 /// How far a finger's A and B reach over the fader's ends.
 const OVER_END: f32 = 8.0;
-/// The legends' middles, over and under the band.
-const OVER: f32 = 7.0;
-const UNDER: f32 = 99.0;
-/// What does nothing now shows this strong.
+/// The legends' type; their middles, under the round parts and, on a key,
+/// from its middle, over and under its name.
+const LEGEND: f32 = 10.0;
+const FOOT: f32 = 106.5;
+const BESIDE: f32 = 15.5;
+/// What does nothing now, and a legend at rest, shows this strong.
 const FAINT: f32 = 0.4;
 
 /// Where the strip's parts lie.
@@ -60,15 +64,15 @@ impl Sheet {
         let square = CornerRadius::ZERO;
         match part {
             Part::Stick => {
-                let well = self.part(17.0, 0.0, WELL, WELL);
+                let well = self.part(17.0, TOP, WELL, WELL);
                 (well, round(well))
             }
             Part::Tempo => {
-                let knob = self.part(138.0, 0.0, KNOB, KNOB);
+                let knob = self.part(138.0, TOP, KNOB, KNOB);
                 (knob, round(knob))
             }
             Part::Swing => {
-                let knob = self.part(240.0, 0.0, KNOB, KNOB);
+                let knob = self.part(240.0, TOP, KNOB, KNOB);
                 (knob, round(knob))
             }
             Part::Key(Key::Fill) => {
@@ -244,24 +248,19 @@ pub fn cap(ui: &mut Ui, sheet: Sheet, (x, plays): (f32, bool), parts: &Parts) {
     parts.stand(&shown(ui, plays), "cap", sheet.cap(x).min, 1.0);
 }
 
-/// `words` under `part`, as a legend.
-pub fn said(ui: &Ui, (sheet, part): (Sheet, Part), words: &str, tokens: &Tokens) {
+/// The number `n` under the name of the key `part`, as a legend: clear
+/// while it is `active`.
+pub fn number(
+    ui: &mut Ui,
+    (sheet, part): (Sheet, Part),
+    (n, active): (usize, bool),
+    tokens: &Tokens,
+) {
     let (rect, _) = sheet.place(part);
     let ink = colour(tokens.colours.ink);
-    let at = pos2(rect.center().x, sheet.0.y + UNDER);
-    let job = word(
-        &words.to_uppercase(),
-        FontFamily::Proportional,
-        11.0,
-        0.04,
-        ink,
-    );
-    centred(
-        ui.painter(),
-        Rect::from_center_size(at, vec2(90.0, 16.0)),
-        job,
-        ink,
-    );
+    let job = word(&n.to_string(), FontFamily::Proportional, LEGEND, 0.0, ink);
+    let under = rect.translate(vec2(0.0, BESIDE));
+    centred(shown(ui, active).painter(), under, job, ink);
 }
 
 /// Where a legend stands by its control.
@@ -272,15 +271,24 @@ pub enum Side {
     Left,
 }
 
-/// The legend `name` on a `side` of `part`, lit.
-pub fn legend(ui: &Ui, (sheet, part): (Sheet, Part), side: Side, name: &str, parts: &Parts) {
-    let (rect, _) = sheet.place(part);
+/// The legend `name` on a `side` of `part`, always there: clear while it is
+/// `active`, faint at rest. A key carries its own over and under its name.
+pub fn legend(
+    ui: &mut Ui,
+    (sheet, part): (Sheet, Part),
+    side: Side,
+    (name, active): (&str, bool),
+    parts: &Parts,
+) {
+    let at = sheet.place(part).0.center();
+    let on_key = matches!(part, Part::Key(_));
     let at = match side {
-        Side::Over => pos2(rect.center().x, sheet.0.y + OVER),
-        Side::Under => pos2(rect.center().x, sheet.0.y + UNDER),
-        Side::Left => pos2(rect.left() - 11.0, rect.center().y),
+        Side::Over => at - vec2(0.0, BESIDE),
+        Side::Under if on_key => at + vec2(0.0, BESIDE),
+        Side::Under => pos2(at.x, sheet.0.y + FOOT),
+        Side::Left => at - vec2(WELL / 2.0 + 8.0, 0.0),
     };
-    parts.stand(ui, name, at, 1.0);
+    parts.stand(&shown(ui, active), name, at, 1.0);
 }
 
 /// The focus ring round `part`.

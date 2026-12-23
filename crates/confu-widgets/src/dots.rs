@@ -469,14 +469,13 @@ impl Panel {
     }
 
     /// Draws the grille with its corner at `corner`, rounded by `corners`,
-    /// each hole's LED as `led` says, in `look`'s colours.
+    /// every LED off, in `look`'s colours.
     pub fn paint(
         &mut self,
         painter: &Painter,
         corner: Pos2,
         corners: CornerRadius,
         look: &Speaker,
-        led: impl Fn(usize, usize) -> Led,
     ) {
         let ctx = painter.ctx();
         let ppp = ctx.pixels_per_point();
@@ -514,6 +513,14 @@ impl Panel {
             uv,
             Color32::WHITE,
         );
+    }
+
+    /// Lights the LEDs of the grille last painted, its corner at `corner`,
+    /// as `led` says.
+    pub fn light(&self, painter: &Painter, corner: Pos2, led: impl Fn(usize, usize) -> Led) {
+        let Some(built) = &self.built else { return };
+        let ppp = painter.ctx().pixels_per_point();
+        let corner = (corner.to_vec2() * ppp).round() / ppp;
         let mut mesh = Mesh::with_texture(built.leds.id());
         let cell = built.sprites.side as f32;
         let atlas = vec2(1.0, 2.0) * cell * PHASES as f32;
@@ -802,7 +809,8 @@ mod tests {
                         Led::Off
                     }
                 };
-                panel.paint(ui.painter(), Pos2::ZERO, CornerRadius::ZERO, &look, led);
+                panel.paint(ui.painter(), Pos2::ZERO, CornerRadius::ZERO, &look);
+                panel.light(ui.painter(), Pos2::ZERO, led);
             });
             output.textures_delta.clear();
             let again = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;

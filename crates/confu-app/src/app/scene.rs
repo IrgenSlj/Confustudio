@@ -3,6 +3,7 @@
 use crate::chassis::REACH;
 use crate::setup::Setup;
 use crate::stage::Shows;
+use egui::{LayerId, Order};
 
 use super::*;
 
@@ -64,6 +65,20 @@ impl App {
         let product = self.set.product();
         Setup::showing(self.set, shows)
             .map_or_else(|| Stage::fit(product.size(), REACH), |setup| setup.fit())
+    }
+
+    /// The console under `at`, in points, where several show: none under a
+    /// sheet, a drawer or a tape.
+    pub(super) fn console_at(&self, at: Pos2) -> Option<u8> {
+        let setup = Setup::showing(self.set, self.stage.shows())?;
+        let over = |l: LayerId| l.order != Order::Background;
+        if self.sheet.is_some() || self.ctx.layer_id_at(at).is_some_and(over) {
+            return None;
+        }
+        let room = self.stage.device(self.window) / self.stage.scale(self.window);
+        (setup.consoles().iter())
+            .find(|c| c.rect(room).contains(at))
+            .map(|c| c.tab)
     }
 
     pub(super) fn change_set(&mut self, change: Change) -> bool {

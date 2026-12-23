@@ -64,6 +64,12 @@ impl App {
             if !self.saver.covers(at / self.scale) && self.saver.wake(None, now_ms) {
                 self.ctx.request_repaint();
             }
+            // The console it lands on is the one in hand, where it stands.
+            if let Some(tab) = self.console_at(at / self.scale)
+                && self.set.change(Change::Show(tab))
+            {
+                self.ctx.request_repaint();
+            }
             if let Some(zone) = landing(&self.zones, touch.at, touch.reach)
                 && zone.policy == Policy::Newest
                 && !zone.rect.contains(touch.at)
@@ -217,6 +223,9 @@ impl App {
                 );
             }
         }
+        // What is out of the window takes no finger.
+        self.zones
+            .retain(|z| z.rect.min.x < z.rect.max.x && z.rect.min.y < z.rect.max.y);
         self.controls.clear();
         self.controls
             .extend(asks.controls.drain(..).map(|c| c.scaled(scale)));

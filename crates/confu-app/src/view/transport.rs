@@ -16,7 +16,7 @@ pub(crate) struct Button<'a> {
 /// A screen key's colours.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Tone {
-    /// Dark with a light icon.
+    /// The screen's black with a light icon.
     Glass,
     /// Its icon and its line red while on: Record.
     Record,
@@ -92,8 +92,8 @@ pub(super) fn transport(
     instrument
 }
 
-/// A transport key: a dark tile with a light icon in its [`Tone`], and a
-/// grey line round the tile while held or on.
+/// A transport key: a tile on the screen's own black with a light icon in
+/// its [`Tone`], and a grey line round the tile while held or on.
 pub(crate) fn transport_key(
     ui: &mut Ui,
     rect: Rect,
@@ -165,21 +165,12 @@ pub(crate) fn tile(
 ) -> [egui::Color32; 2] {
     let c = &tokens.colours;
     let corners = corners(index);
-    let (face, foot, edge, ink) = if tone == Tone::Red {
-        let red = c.screen_key_fixed;
-        (red, red, c.red_tile_line, c.milk_50)
+    let (face, edge, ink) = if tone == Tone::Red {
+        (c.screen_key_fixed, c.red_tile_line, c.milk_50)
     } else {
-        let line = c.screen_tile_line;
-        (c.screen_tile, c.screen_tile_shade, line, c.screen_icon)
+        (c.screen, c.screen_tile_line, c.screen_icon)
     };
-    let round = colour(face).lerp_to_gamma(colour(foot), 0.5);
-    painter.rect_filled(rect, corners, round);
-    shaded(
-        painter,
-        rect.shrink2(vec2(1.0, f32::from(KEY_END))),
-        face,
-        foot,
-    );
+    painter.rect_filled(rect, corners, colour(face));
     let (wide, line) = match (lit, tone) {
         (false, _) => (1.0, edge),
         (true, Tone::Record) => (OUTLINE, c.screen_key_rec),
@@ -188,16 +179,4 @@ pub(crate) fn tile(
     let line = Stroke::new(wide, colour(line));
     painter.rect_stroke(rect, corners, line, StrokeKind::Inside);
     [line.color, colour(ink)]
-}
-
-/// Fills `rect` from `top` down to `foot`.
-fn shaded(painter: &egui::Painter, rect: Rect, top: Rgba, foot: Rgba) {
-    let mut mesh = egui::Mesh::default();
-    for (y, shade) in [(rect.top(), top), (rect.bottom(), foot)] {
-        mesh.colored_vertex(egui::pos2(rect.left(), y), colour(shade));
-        mesh.colored_vertex(egui::pos2(rect.right(), y), colour(shade));
-    }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 2, 3);
-    painter.add(mesh);
 }

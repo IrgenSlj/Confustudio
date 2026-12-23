@@ -585,7 +585,7 @@ impl Mode for State {
             (Part::Tempo, Dial::Tempo(song)),
             (Part::Swing, Dial::Swing(Swing::in_hand(cx.session))),
         ] {
-            self.knob(cx, &group, (part, dial), &parts, asks);
+            self.knob(cx, &mut group, (part, dial), &parts, asks);
         }
         for key in [Key::Fill, Key::Repeat, Key::Arp] {
             self.key(cx, &mut group, key, &parts, asks);
@@ -742,13 +742,12 @@ impl State {
             asks.actions.extend(self.opens(cx.session));
         }
         draw::stick(ui, self.sheet, push, enabled, parts);
-        if self.push.is_some() || push != Vec2::ZERO || r.has_focus() {
-            let sides = [("PITCH", Side::Left), ("VIBRATO", Side::Under)];
-            for ((part, side), name) in sides.into_iter().zip(names) {
-                if let Some(name) = name {
-                    parts.reword(ui.ctx(), part, &name.to_uppercase());
-                    draw::legend(ui, at, side, part, parts);
-                }
+        let active = self.push.is_some() || push != Vec2::ZERO || r.has_focus();
+        let sides = [("PITCH", Side::Left), ("VIBRATO", Side::Under)];
+        for ((part, side), name) in sides.into_iter().zip(names) {
+            if let Some(name) = name {
+                parts.reword(ui.ctx(), part, &name.to_uppercase());
+                draw::legend(ui, at, side, (part, active), parts);
             }
         }
         if r.has_focus() {
@@ -757,7 +756,14 @@ impl State {
     }
 
     /// A knob on the song or what is in hand, up and down; a tap on the tempo's counts.
-    fn knob(&self, cx: &Cx, ui: &Ui, (part, dial): (Part, Dial), parts: &Parts, asks: &mut Asks) {
+    fn knob(
+        &self,
+        cx: &Cx,
+        ui: &mut Ui,
+        (part, dial): (Part, Dial),
+        parts: &Parts,
+        asks: &mut Asks,
+    ) {
         let project = cx.session.project();
         let at = (self.sheet, part);
         let (rect, _) = self.sheet.place(part);
@@ -791,21 +797,20 @@ impl State {
         });
         let held = r.is_pointer_button_down_on();
         draw::knob(ui, at, (travel as f32, held), (cx.tokens, parts));
-        if held || r.has_focus() {
-            let name = if part == Part::Tempo {
-                "BPM · TAP"
-            } else {
-                "SWING"
-            };
-            draw::legend(ui, at, Side::Under, name, parts);
-        }
+        let name = if part == Part::Tempo {
+            "BPM · TAP"
+        } else {
+            "SWING"
+        };
+        let active = held || r.has_focus();
+        draw::legend(ui, at, Side::Under, (name, active), parts);
         if r.has_focus() {
             draw::focus(ui, at, cx.tokens);
         }
     }
 
-    /// FILL, REPEAT or ARP, sunk while it is down or on, and its rate and
-    /// style beside it then.
+    /// FILL, REPEAT or ARP, sunk while it is down or on, with its rate and
+    /// style on it.
     fn key(&mut self, cx: &Cx, ui: &mut Ui, key: Key, parts: &Parts, asks: &mut Asks) {
         let at = (self.sheet, Part::Key(key));
         let r = zone(ui, at, text(key), asks);
@@ -829,12 +834,13 @@ impl State {
         let down = self.down(key);
         draw::key(ui, at, (down, enabled), (cx.tokens, parts));
         let touched = self.presses.iter().any(|p| p.key == key);
-        if key != Key::Fill && (down || touched || r.has_focus()) {
+        if key != Key::Fill {
+            let active = down || touched || r.has_focus();
             let arp = key == Key::Arp;
             let rate = RATES[self.rates[usize::from(arp)]].0;
-            draw::legend(ui, at, Side::Under, rate, parts);
+            draw::legend(ui, at, Side::Under, (rate, active), parts);
             if arp {
-                draw::legend(ui, at, Side::Over, STYLES[self.style], parts);
+                draw::legend(ui, at, Side::Over, (STYLES[self.style], active), parts);
             }
         }
         if r.has_focus() {

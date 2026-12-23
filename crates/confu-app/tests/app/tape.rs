@@ -37,7 +37,7 @@ fn choose(d: &mut Driver, text: Text) -> String {
     shown(d)
 }
 
-/// Stop runs the tape down over two beats and only then stops at the
+/// Stop runs the tape down over half a beat and only then stops at the
 /// start, silent; Play after it is as loud as before. The settings set its
 /// length, and Off stops at once.
 #[test]
@@ -49,9 +49,9 @@ fn stop_runs_the_tape_down_for_as_long_as_the_settings_say() {
     let loud = run(&mut d, 2 * beat);
     assert!(loud > 0.1);
     d.tap(stop);
-    run(&mut d, beat);
+    run(&mut d, beat / 4);
     assert!(d.engine.playing(), "the song runs on under the tape");
-    run(&mut d, beat + 4_800);
+    run(&mut d, beat / 4 + 4_800);
     assert!(!d.engine.playing());
     assert_eq!(d.engine.position(), 0.0, "back at the start");
     assert!(run(&mut d, 4_800) < 1.0e-3, "the tape has run down");
@@ -64,7 +64,7 @@ fn stop_runs_the_tape_down_for_as_long_as_the_settings_say() {
 
     // A second Stop while it runs down cuts it.
     d.tap(stop);
-    run(&mut d, beat / 2);
+    run(&mut d, beat / 4);
     d.tap(stop);
     assert!(!d.engine.playing());
     assert_eq!(d.said().as_deref(), Some(Text::SoundOff.name()));
@@ -72,11 +72,10 @@ fn stop_runs_the_tape_down_for_as_long_as_the_settings_say() {
 
     press(&mut d, Text::ShowSettings.name());
     d.frame(Vec::new());
-    assert_eq!(
-        choose(&mut d, Text::TapeOnStop),
-        "Tape stop on Stop: 4 beats"
-    );
-    assert_eq!(choose(&mut d, Text::TapeOnStop), "Tape stop on Stop: Off");
+    for next in ["1 beat", "2 beats", "4 beats", "Off"] {
+        let shown = choose(&mut d, Text::TapeOnStop);
+        assert_eq!(shown, format!("Tape stop on Stop: {next}"));
+    }
     press(&mut d, Text::Close.name());
     let kept = d.kept.last().expect("kept").clone();
     let mut next = Driver::new();

@@ -644,6 +644,27 @@ impl Command {
         format!("{self:?}")
     }
 
+    /// Whether it is the studio's own, whichever console is in hand: the
+    /// clock, the steps back, the file, the view and the settings. The rest
+    /// is the groovebox's.
+    pub(crate) fn shared(self) -> bool {
+        matches!(
+            self,
+            Command::PlayPause
+                | Command::Restart
+                | Command::Metronome
+                | Command::Undo
+                | Command::Redo
+                | Command::Save
+                | Command::Export
+                | Command::ZoomIn
+                | Command::ZoomOut
+                | Command::Fit
+                | Command::Hints
+                | Command::Show(View::Settings)
+        )
+    }
+
     /// Whether holding its key runs it again.
     pub fn repeats(self) -> bool {
         matches!(

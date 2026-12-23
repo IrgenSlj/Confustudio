@@ -76,7 +76,7 @@ impl Default for Settings {
         Self {
             status: true,
             metronome: Metronome::default(),
-            tape: 2.0,
+            tape: 0.5,
             prefader: false,
             live: false,
             keys: Keymap::defaults(),

@@ -394,6 +394,11 @@ impl Strip {
         self.scroll
     }
 
+    /// The first track whose key shows by half or more, as last laid.
+    pub fn first(&self) -> usize {
+        (self.shown).map_or(0, |(rail, _)| (self.scroll / rail.pitch()).round() as usize)
+    }
+
     /// How far the rail scrolls as last drawn.
     fn reach(&self) -> f32 {
         self.shown.map_or(0.0, |(rail, count)| rail.reach(count))

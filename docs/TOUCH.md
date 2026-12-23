@@ -61,17 +61,27 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   as the pads do, and its wheel and tempo fader stay in the middle of
   what is left. MX-1 spreads its knobs and lengthens its meters and
   faders, its filters staying by the cue keys.
-  Past its reach it scales whole. Every product shows at the scale the
+  Its reach ends where GB-1's pads are square; past it, it scales whole and
+  the bench shows around it. Every product shows at the scale the
   widest fits, so a narrower mixer is narrower on screen, never closer.
   At rest the device itself is centred, across and down; what stands out
-  (the bar above, the side keys and gear, the zoom keys' band) only keeps
-  a small edge on screen. The zoom keys' band is kept only where ZOOM IN
-  cannot sit beside the device, so a phone on its side uses its whole
-  height. A narrower product centres where the widest would, so the bar
+  (the tapes above, the side keys and gear) only keeps a small edge on
+  screen. The zoom keys stay in a stripe of their own under it that no
+  device reaches at rest, and scale whole with it, up to a finger's height;
+  they end at the right edge of the widest device in the middle, whatever
+  shows. A narrower product centres where the widest would, so the bar
   stays put between products.
-- The bar's tapes act on the press. A deck's **×** asks first; the second
+- A tape over one device acts on the press. A deck's **×** asks first; the second
   tap of a double tap never confirms, a keyboard or assistive press does.
-  Only the grip at its left end moves a tape, so a drag never picks one.
+  Over one device only the grip at a tape's left end moves it, so a drag
+  never picks one. In the decks view a tape is its device's handle: a drag
+  anywhere on it carries the device along the row, and a tap acts as the
+  finger lifts.
+- Where several devices show, a finger or a press on one takes it in hand
+  and moves nothing: its tape lights, and the keyboard is its own. The
+  keys the studio shares (play, metronome, undo, save, the views' zoom and
+  settings) work whichever is in hand; the groovebox's note, step and track
+  keys rest while another is.
 - One finger on the bench pans while zoomed in.
 - Two fingers on the bench pinch.
 - A double tap on bare space, the bench or the face's skin but never a

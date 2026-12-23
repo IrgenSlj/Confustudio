@@ -252,10 +252,8 @@ impl State {
             }
             let lit = !muted && !project.scenes()[scene].params.is_empty();
             draw::end(ui, at, (held, lit), (cx.tokens, parts));
-            if held || r.has_focus() {
-                let said = Text::SceneIs.with(scene + 1);
-                draw::said(ui, at, &said, cx.tokens);
-            }
+            let active = held || r.has_focus();
+            draw::number(ui, at, (scene + 1, active), cx.tokens);
             if r.has_focus() {
                 draw::focus(ui, at, cx.tokens);
             }

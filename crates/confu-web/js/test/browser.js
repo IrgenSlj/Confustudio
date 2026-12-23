@@ -17,6 +17,8 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 
+import { BUDGETS, judge } from './press.js';
+
 const site = process.env.CONFU_SITE;
 const webkit = process.env.CONFU_ENGINE === 'webkit';
 const executable = process.env.CONFU_BROWSER;
@@ -36,6 +38,8 @@ const WINDOW = 2;
 /** The slowdown, and the rise in load that shows it reached the audio
  * thread: half the slowdown, and two points at least. */
 const SLOWDOWN = 4;
+/** Presses measured, their median judged. */
+const PRESSES = 41;
 
 // Taps whatever the page connects to the speakers, counts what the page
 // asks of the engine and keeps what it throws, before the page's own
@@ -64,9 +68,13 @@ if (globalThis.AudioNode) {
   globalThis.__asked = { load: 0, edit: 0 };
   MessagePort.prototype.postMessage = function (message, ...rest) {
     if (message?.type in globalThis.__asked) globalThis.__asked[message.type]++;
+    if (message?.type === 'edit' && globalThis.__press) globalThis.__press.queued ??= performance.now();
     return post.call(this, message, ...rest);
   };
-}`;
+}
+// The window hears a press before the page's own handler and again after.
+addEventListener('pointerdown', (e) => { globalThis.__press = { at: Math.min(e.timeStamp, performance.now()) }; }, true);
+addEventListener('pointerdown', () => { globalThis.__press.drawn = performance.now(); });`;
 
 const HEARD = `(() => {
   const ear = globalThis.__ear;
@@ -450,13 +458,14 @@ async function set(page) {
     await page.key('Escape', 'Escape');
     await page.until(`document.activeElement === document.getElementById('ui')`, 'the preview has the keys');
     await page.key('Space', ' ');
-    await page.eval(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-    if (!(await page.eval(PLAYING))) throw new Error('Space stopped the hidden groovebox');
+    await page.until(STOPPED, `Space stops the studio with "${shows}" in hand`);
+    await page.key('Space', ' ');
+    await page.until(PLAYING, `Space plays it again with "${shows}" in hand`);
   }
   await press(page, 'Remove PLAYER 2');
   await holds(page, 'Confirm delete: PLAYER 2', true, 'the cross asks first');
   await press(page, 'Confirm delete: PLAYER 2');
-  await holds(page, 'PLAYER 2', false, 'the cross takes the deck away');
+  await holds(page, 'Confirm delete: PLAYER 2', false, 'the cross takes the deck away');
   await press(page, 'GROOVER');
   await holds(page, 'Kick Tune', true, 'GB-1 comes back');
   await press(page, 'Decks');
@@ -521,7 +530,7 @@ async function faceControls(page) {
   await press(page, 'Remove PLAYER 2');
   await holds(page, 'Confirm delete: PLAYER 2', true, 'the cross asks first');
   await press(page, 'Confirm delete: PLAYER 2');
-  await holds(page, 'PLAYER 2', false, 'the second PL-1 has gone');
+  await holds(page, 'Confirm delete: PLAYER 2', false, 'the second PL-1 has gone');
   await press(page, 'MIXER');
   await value(fader, '75%');
   await page.eval(`new Promise((done, fail) => {
@@ -646,6 +655,34 @@ async function loadOver(page) {
   return (await page.figures()).load;
 }
 
+/** Presses FILL while the full example song plays, slowed to a phone's
+ * pace, and holds each press to its two budgets. */
+async function pressBudgets(page, url) {
+  await boot(page, `${url}?demo=full`);
+  await page.slow(SLOWDOWN);
+  try {
+    const at = await page.eval(`(() => {
+      const r = document.querySelector('#mirror [aria-label="Fill"]').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    const presses = [];
+    for (let i = 0; i < PRESSES; i++) {
+      const mouse = (type) => page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+      await mouse('mousePressed');
+      const { at: from, drawn, queued } = await page.eval('globalThis.__press');
+      presses.push({ drawn: drawn - from, queued: queued - from });
+      await mouse('mouseReleased');
+      await new Promise((done) => setTimeout(done, 60));
+    }
+    const { took, over } = judge(presses);
+    const said = Object.entries(took).map(([name, ms]) => `${name} in ${ms.toFixed(1)} of ${BUDGETS[name]} ms`).join(', ');
+    if (over.length) throw new Error(said);
+    return said;
+  } finally {
+    await page.slow(1);
+  }
+}
+
 const profile = webkit ? null : mkdtempSync(join(tmpdir(), 'confu-journeys-'));
 const server = await serve(normalize(site));
 const url = `http://127.0.0.1:${server.address().port}/`;
@@ -753,6 +790,7 @@ try {
     });
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
     if (!webkit) {
+      await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));
       await journey('instruments.landscape-touch: Release stays touch sized', () => landscapeDrawer(page, url));
     }
   }

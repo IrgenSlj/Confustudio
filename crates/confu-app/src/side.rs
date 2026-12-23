@@ -2,9 +2,9 @@
 //! Project tab beside the screen, then Sequencer, Mixer, Roll and
 //! Automation beside the strip and the pads, Automation greyed until its
 //! view comes, then the FX key, F over X on red, which opens
-//! the effects rack. Each tab is hatched in fine relief lines; the one
+//! the effects rack. Each tab is hatched in relief lines; the one
 //! whose view shows is dark with an accent line down its inner edge. Past
-//! the left edge two plates carry black keys in a well: the next deck of
+//! the left edge two dark plates, lower than the device, carry black keys: the next deck of
 //! the same kind beside the screen, and select or play beside the track
 //! keys.
 
@@ -106,12 +106,12 @@ pub fn track_pads(
     ui: &Ui,
     chassis: &Chassis,
     play: bool,
-    (body, tokens): (Rgba, &Tokens),
+    tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
     let c = &tokens.colours;
     let name = Text::PlayTrackPads;
-    let well = plate(ui.painter(), chassis, chassis.strip, (body, tokens));
+    let well = plate(ui.painter(), chassis, chassis.strip, tokens);
     let r = key(ui, ("track pads", well), well, tokens);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, play, name.name()));
     let words = [
@@ -132,14 +132,14 @@ pub fn switch(
     ui: &Ui,
     chassis: &Chassis,
     (set, pair): (&Set, bool),
-    (body, tokens): (Rgba, &Tokens),
+    tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
     let Some(to) = set.next_of_kind() else {
         return;
     };
     let c = &tokens.colours;
-    let well = plate(ui.painter(), chassis, chassis.screen, (body, tokens));
+    let well = plate(ui.painter(), chassis, chassis.screen, tokens);
     if pair {
         let r = key(ui, ("switch", well), well, tokens);
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::Minimize.name()));
@@ -183,14 +183,10 @@ pub fn switch(
     }
 }
 
-/// The plate in `body`'s colour out past the device's left edge beside
-/// `band`, as tall, and the well sunk in it: returns the well.
-fn plate(
-    painter: &Painter,
-    chassis: &Chassis,
-    band: Rect,
-    (body, tokens): (Rgba, &Tokens),
-) -> Rect {
+/// The dark plate out past the device's left edge beside `band`, as tall,
+/// and the well sunk in it: returns the well. It lies lower than the
+/// device, so no light catches its rim.
+fn plate(painter: &Painter, chassis: &Chassis, band: Rect, tokens: &Tokens) -> Rect {
     let c = &tokens.colours;
     let right = chassis.device.left();
     let plate = Rect::from_x_y_ranges(right - PLATE..=right, band.y_range());
@@ -200,11 +196,11 @@ fn plate(
         ne: 0,
         se: 0,
     };
-    paint::rounded_box(painter, plate, left(9), body, &tokens.shadows.raise);
+    painter.rect_filled(plate, left(9), colour(c.strip_dark));
     let mut well = plate.shrink(WELL);
     well.max.x = plate.max.x - 1.5;
     let round = CornerRadius::same(5);
-    paint::rounded_box(painter, well, round, c.grey_600, &tokens.shadows.well);
+    painter.rect_filled(well, round, colour(c.ink_950));
     well
 }
 

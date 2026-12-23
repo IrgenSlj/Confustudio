@@ -12,7 +12,8 @@
 //! its own press.
 
 use crate::locks::Axis;
-use egui::{Pos2, Rect, pos2, vec2};
+use egui::emath::GuiRounding;
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// Pads a page: one bar of steps.
 pub const PAGE: usize = confu_song::PAGE_STEPS;
@@ -21,6 +22,8 @@ pub const COLUMNS: usize = 4;
 const ROWS: usize = 4;
 
 use crate::chassis::SPACE;
+use crate::seq::PAD_SHADOW;
+use confu_widgets::paint::hang;
 /// Around and between the keys in the bar and in the tray.
 pub const KEY_SPACE: f32 = 4.0;
 /// The bar of keys over the pads.
@@ -51,6 +54,13 @@ pub struct Grid {
     pub functions: Rect,
 }
 
+/// How tall a middle `width` points wide is once its pads are square.
+pub const fn squares(width: f32) -> f32 {
+    let n = (COLUMNS + 1) as f32;
+    let side = (width - 2.0 * SPACE - (n - 1.0) * SPACE) / n;
+    ROWS as f32 * (side + SPACE) - SPACE + BAR + 3.0 * SPACE
+}
+
 impl Grid {
     /// The parts in the middle at `middle`.
     pub fn of(middle: Rect) -> Self {
@@ -62,11 +72,14 @@ impl Grid {
             (room.width() - (n - 1.0) * SPACE) / n,
             (room.height() - (ROWS as f32 - 1.0) * SPACE) / ROWS as f32,
         );
+        // A pad's side hangs in the space under its face, so the faces
+        // stand as far apart down as across.
+        let slot = size + vec2(0.0, hang(&PAD_SHADOW));
         let at = |col: usize, row: usize| {
             room.min + vec2(col as f32 * (size.x + SPACE), row as f32 * (size.y + SPACE))
         };
         let pads =
-            core::array::from_fn(|i| Rect::from_min_size(at(i % COLUMNS, i / COLUMNS), size));
+            core::array::from_fn(|i| Rect::from_min_size(at(i % COLUMNS, i / COLUMNS), slot));
         let tray = Rect::from_min_max(at(COLUMNS, 0), room.max);
         Self {
             bar,
@@ -75,6 +88,17 @@ impl Grid {
             functions: tray.shrink(KEY_SPACE),
         }
     }
+}
+
+/// A pad's `face` on whole pixels, `density` a point: the space after it is
+/// as many pixels wide as down, wherever the pad lies.
+pub fn on_pixels(face: Rect, density: f32) -> Rect {
+    let space = Vec2::splat(SPACE);
+    let next = (face.max + space).round_to_pixels(density);
+    Rect::from_min_max(
+        face.min.round_to_pixels(density),
+        next - space.round_to_pixels(density),
+    )
 }
 
 /// What the pads ask of the song and the selection.
@@ -325,6 +349,7 @@ impl Pads {
 mod tests {
     use super::*;
     use confu_surface::SLOP;
+    use confu_widgets::paint::face_in;
 
     #[test]
     fn a_held_lit_pad_drags_along_the_way_it_went_first() {
@@ -405,17 +430,30 @@ mod tests {
         assert_eq!(g.bar.width(), m.width() - 2.0 * SPACE);
         assert_eq!(g.pads[0].top(), g.bar.bottom() + SPACE);
         assert_eq!(g.pads[0].left(), m.left() + SPACE);
-        assert_eq!(g.pads[PAGE - 1].bottom(), m.bottom() - SPACE);
-        assert_eq!(g.pads[0].size(), vec2(180.8, 130.5));
-        let pitch = g.pads[0].size() + vec2(SPACE, SPACE);
-        assert_eq!(g.pads[5].min, g.pads[0].min + pitch);
+        // What shows is each pad's face: one space round it, both ways.
+        let face = g.pads.map(|p| face_in(p, &PAD_SHADOW, &PAD_SHADOW));
+        assert_eq!(face[PAGE - 1].bottom(), m.bottom() - SPACE);
+        assert_eq!(face[0].size(), vec2(180.8, 130.5));
+        assert_eq!(face[5].min, face[0].max + vec2(SPACE, SPACE));
+        // On the screen's pixels too, at any zoom.
+        for density in [0.9, 1.0, 1.31, 1.87, 2.0, 2.6] {
+            let on = face.map(|f| on_pixels(f, density));
+            let gap = (on[5].min - on[0].max) * density;
+            let whole = (SPACE * density).round();
+            for i in 0..PAGE - COLUMNS - 1 {
+                if i % COLUMNS < COLUMNS - 1 {
+                    let next = (on[i + COLUMNS + 1].min - on[i].max) * density;
+                    assert!((next - gap).length() < 0.01, "{density}: {next}");
+                }
+            }
+            assert!((gap - Vec2::splat(whole)).length() < 0.01, "{gap}");
+        }
+        // A finger finds one pad: the side under a face touches no other.
+        assert!(g.pads[0].bottom() < g.pads[COLUMNS].top());
         // The tray is a fifth column, as far from the pads and the edge.
         assert_eq!(g.tray.left(), g.pads[COLUMNS - 1].right() + SPACE);
         assert_eq!(g.tray.right(), m.right() - SPACE);
-        assert_eq!(
-            g.tray.y_range(),
-            g.pads[0].top()..=g.pads[PAGE - 1].bottom()
-        );
+        assert_eq!(g.tray.y_range(), face[0].top()..=face[PAGE - 1].bottom());
         assert!((g.tray.width() - g.pads[0].width()).abs() < 1e-3);
         assert_eq!(g.functions, g.tray.shrink(KEY_SPACE));
     }

@@ -111,6 +111,8 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
             right = key.right();
         }
         assert!(fill.width() >= 44.0 && near(fill.width(), at("Keep").width()));
+        // All of it on one line, halfway from the screen to the pads.
+        assert!(near(stick.center().y, fill.center().y));
         // The stick stands under the transport's keys.
         assert!((stick.center().x - at("Record").center().x).abs() <= 1.5);
         // The functions keep a column of their own beside the pads.
@@ -274,7 +276,8 @@ fn perform_stick_routes_pushes_a_synth_a_drum_and_a_mix_and_springs_back() {
     d.focus_track("Bass");
     d.key("Digit0", Modifiers::NONE);
     d.frame(Vec::new());
-    d.fingers(&[(7, Phase::Down, at - vec2(0.0, reach))]);
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Move, at - vec2(0.0, 2.0 * reach))]);
     assert_eq!(d.heard("confu.punch", "filter"), 1.0);
     assert_eq!(d.pushes(), []);
     d.fingers(&[(7, Phase::Up, at)]);
@@ -342,7 +345,8 @@ fn perform_stick_routes_its_middle_opens_what_each_way_moves() {
     d.key("Escape", Modifiers::NONE);
     d.frame(Vec::new());
     // It plays so, and the song keeps it.
-    d.fingers(&[(7, Phase::Down, at - vec2(0.0, reach))]);
+    d.fingers(&[(7, Phase::Down, at)]);
+    d.fingers(&[(7, Phase::Move, at - vec2(0.0, 2.0 * reach))]);
     let [("cutoff", by)] = d.pushes()[..] else {
         panic!("{:?}", d.pushes());
     };

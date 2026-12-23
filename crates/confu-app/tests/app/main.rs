@@ -358,7 +358,7 @@ impl Driver {
 
     /// Tabs to the control named `label`.
     fn focus_on(&mut self, label: &str) {
-        for _ in 0..100 {
+        for _ in 0..200 {
             let focused = (self.nodes.iter()).find(|(id, _)| Some(*id) == self.focus);
             if focused.is_some_and(|(_, n)| self.name(n).as_deref() == Some(label)) {
                 return;
@@ -717,6 +717,7 @@ mod acid;
 mod deck;
 mod edits;
 mod faders;
+mod hand;
 mod home;
 mod keyboard;
 mod keys;

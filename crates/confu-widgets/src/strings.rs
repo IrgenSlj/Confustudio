@@ -500,7 +500,6 @@ strings! {
     ToneKey: "EQ";
     SendKey: "Send";
     DeleteAsked: "Delete {}?";
-    DeleteThis: "DELETE?";
     ResetAsked: "Reset the mix?";
     ResetWarning: "Faders, EQ, sends and pedal settings go back to neutral; the music keeps playing";
     ReturnWarning: "Return {} and its pedal go; every send to it stops";
@@ -609,6 +608,7 @@ strings! {
     MachinePicker: "Machine picker";
     ConfirmReplace: "Confirm replace";
     Cancel: "Cancel";
+    DeleteDeck: "Delete";
     Replaced: "{} replaced";
     SharedKit: "This lane shares its drum kit: it can pick another drum voice";
     SoundSource: "Sound source";
@@ -735,6 +735,7 @@ strings! {
     FaceUnavailable: "Face unavailable";
     RemoveDeck: "Remove {}";
     AddDeck: "Add a deck";
+    AddBeside: "Add a deck beside {}";
 
     // PL-1 and MX-1 faces.
     DeckPage: "Deck page", "The track that plays, close up and whole. Tap it again for both decks.";

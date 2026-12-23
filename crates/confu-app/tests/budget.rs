@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use confu_app::{Link, Outbox};
+use confu_app::{App, Link, Outbox};
 use confu_session::{Actor, Session};
 use confu_song::{Command, Cue, Project, Slot, TopologyEdit, compile};
 
@@ -185,4 +185,60 @@ fn pattern_f4_edit_time_on_the_factory_song_and_the_heaviest_demo() {
         }
     }
     assert!(over.is_empty(), "over budget: {}", over.join("; "));
+}
+
+/// `mixer.open-30ms`: from the key to the mixer's first frame, laid out and
+/// cut into triangles, on the heaviest demo, each time from another mode.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed in a release build")]
+fn mixer_open_30ms_from_the_key_to_its_first_frame() {
+    let mut app = App::new(stress());
+    let mut time = 0.0;
+    let mut frame = |app: &mut App, code: Option<egui::Key>| {
+        time += FRAME_MS / 1000.0;
+        let events = code.map(|key| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let began = Instant::now();
+        let mut frame = app.frame(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            time: Some(time),
+            events: events.into_iter().collect(),
+            ..egui::RawInput::default()
+        });
+        let took = began.elapsed();
+        frame.textures.clear();
+        app.messages();
+        (took, frame.primitives.len())
+    };
+    let [there, back] = [egui::Key::E, egui::Key::Q];
+    for _ in 0..3 {
+        frame(&mut app, None);
+    }
+    let mut opens: Vec<Duration> = (0..TRIES)
+        .map(|_| {
+            let (first, _) = frame(&mut app, Some(there));
+            // What the key asks for may show a frame later.
+            let (second, _) = frame(&mut app, None);
+            frame(&mut app, Some(back));
+            frame(&mut app, None);
+            first + second
+        })
+        .collect();
+    let first = opens[0].as_secs_f64() * 1e3;
+    opens.sort();
+    let ms = opens[TRIES / 2].as_secs_f64() * 1e3;
+    let budget = 30.0 / FLOOR_SLOWER;
+    println!("the mixer opens in {ms:.3} ms, the first time {first:.3} (budget {budget:.3})");
+    assert!(
+        ms <= budget && first <= budget,
+        "{ms:.3} ms, first {first:.3}, of {budget:.3}"
+    );
 }

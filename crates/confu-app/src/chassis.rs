@@ -31,8 +31,9 @@ const MIDDLE_TOP: f32 = UNDER_FOOT + GAP;
 const STRIP_TOP: f32 = DEVICE.y - PAD[2] - STRIP;
 /// The middle at the design height.
 pub(crate) const MIDDLE: Vec2 = vec2(DEVICE.x - 2.0 * PAD[1], STRIP_TOP - STRIP_GAP - MIDDLE_TOP);
-/// How much taller than its design a device grows, at most.
-pub const REACH: f32 = 290.0;
+/// How much taller than its design a device grows, at most: until the
+/// groovebox's pads are square, the last of its keys to be.
+pub const REACH: f32 = GAP_GROWS + STRIP_SQUARES + SCREEN_SQUARES + PADS_SQUARE;
 /// How much taller the screen grows for its transport keys to come out
 /// square, and the strip for its track keys.
 const SCREEN_SQUARES: f32 = {
@@ -40,6 +41,8 @@ const SCREEN_SQUARES: f32 = {
     n * (TRANSPORT - 1.0 - 2.0 * KEYS_GAP) + (n + 1.0) * KEYS_GAP - SCREEN
 };
 const STRIP_SQUARES: f32 = strip::width(MIDDLE.x) + 2.0 * SPACE - STRIP;
+/// How much taller the middle grows for its pads to come out square.
+const PADS_SQUARE: f32 = crate::pads::squares(MIDDLE.x) - MIDDLE.y;
 /// The gap above the strip grows only to the margin beside it.
 const GAP_GROWS: f32 = PAD[1] - STRIP_GAP;
 
@@ -291,8 +294,11 @@ mod tests {
         // are.
         let flat = |c: &Chassis| {
             let track = strip::Rail::of(c.strip);
+            let pads = crate::pads::Grid::of(c.middle).pads;
+            // A pad's face, without its side under it.
+            let next = pads[crate::pads::COLUMNS + 1].min - pads[0].min;
             [
-                crate::pads::Grid::of(c.middle).pads[0].size(),
+                next - Vec2::splat(SPACE),
                 c.keys()[0].size(),
                 vec2(track.width, track.view.height()),
             ]
@@ -318,16 +324,17 @@ mod tests {
                 "the margin"
             );
             assert!(near(c.device.bottom() - c.strip.bottom(), PAD[2]));
-            // The track keys are square from the first quarter, the
-            // transport's at the last; the pads and the screen share alike
-            // until then.
+            // The track keys are square first, then the transport's; the
+            // pads and the screen share alike until then, and the pads are
+            // square at the end, never taller than wide.
             let [pad, transport, track] = flat(&c);
-            assert!(near(track, 0.0) && pad > 0.0, "{pad} {track}");
-            if quarter == 4 {
-                assert!(near(transport, 0.0), "{transport}");
-            } else {
-                assert!(transport > 0.0 && near(part.screen, part.pads));
+            assert!(near(track, 0.0), "{track}");
+            assert_eq!(near(pad, 0.0), quarter == 4, "{pad}");
+            assert!(pad > -0.01, "{pad}");
+            if transport > 0.01 {
+                assert!(near(part.screen, part.pads));
             }
+            assert!(quarter < 4 || near(transport, 0.0), "{transport}");
         }
     }
 

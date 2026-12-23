@@ -38,8 +38,8 @@ fn preview(d: &mut Driver) {
     d.frame(Vec::new());
 }
 
-/// Thirty seconds with no hands on the device, sixty while it plays, the
-/// Band takes the glass with a tip under it, a new one every eight
+/// A minute with no hands on the device, two while it plays, the Band
+/// takes the whole screen with a tip under it, a new one every eight
 /// seconds: how to start, stopped; what to try, playing. Its members move
 /// on their own. Any input wakes the screen, and waking never stops the
 /// music; Escape on the Band hands the keyboard to the wheel's bank.
@@ -47,12 +47,16 @@ fn preview(d: &mut Driver) {
 fn the_screensaver_teaches_stopped_and_playing_and_wakes_without_stopping() {
     let mut d = Driver::new();
     let wake = Text::WakeScreen.name();
-    d.later(29_000.0);
+    d.later(59_000.0);
     d.frame(Vec::new());
     assert!(!d.shows(wake), "not yet");
     d.later(1_500.0);
     d.frame(Vec::new());
-    assert!(d.shows(wake), "thirty seconds stopped");
+    assert!(d.shows(wake), "a minute stopped");
+    assert!(
+        d.place(wake).contains_rect(d.place(Text::Record.name())),
+        "over the screen's keys too"
+    );
     assert_eq!(tip(&d).as_deref(), Some(Text::TipPad.name()));
     assert_eq!(d.again, Some(0.0), "the Band moves");
     let before = drawn(&d);
@@ -95,14 +99,14 @@ fn the_screensaver_teaches_stopped_and_playing_and_wakes_without_stopping() {
     let bank = d.focused().expect("a focused control");
     assert!(bank.ends_with(" bank"), "{bank}");
     assert_eq!(d.node(&bank).is_selected(), Some(true), "the showing bank");
-    // Playing, it waits sixty seconds and teaches what to try.
+    // Playing, it waits two minutes and teaches what to try.
     d.tap(Text::Play.name());
     assert!(d.playing());
-    play_for(&mut d, 58_000.0);
-    assert!(!d.shows(wake), "a minute while playing");
+    play_for(&mut d, 118_000.0);
+    assert!(!d.shows(wake), "not yet while playing");
     play_for(&mut d, 3_000.0);
     d.frame(Vec::new());
-    assert!(d.shows(wake), "a minute while playing");
+    assert!(d.shows(wake), "two minutes while playing");
     assert_eq!(tip(&d).as_deref(), Some(Text::TipShare.name()));
     // Beside the Band, a click wakes it, and the music plays on.
     let corner = d.node(wake).bounds().expect("bounds");
@@ -155,6 +159,40 @@ fn tapping_a_band_member_wakes_the_screen_on_its_track() {
     assert!(embers(&d) > 0, "a ring goes out");
     d.later(500.0);
     assert_eq!(embers(&d), 0, "and fades");
+}
+
+/// The Band is the tracks whose keys show, eight at most, the master left
+/// out: scrolling the track keys wakes the screen, and the Band that comes
+/// back starts from the first key in view.
+#[test]
+fn the_band_is_the_tracks_whose_keys_show() {
+    let mut d = Driver::with(Project::full_track(), vec2(1024.0, 768.0));
+    let wake = Text::WakeScreen.name();
+    let tracks: Vec<_> = (d.app.session().project().tracks().iter())
+        .map(|t| (t.seq, t.name.clone()))
+        .collect();
+    assert_eq!(tracks.len(), 10);
+    // The first member of eight, by the width the stage gives each.
+    let first = |d: &mut Driver| {
+        let screen = d.place(wake);
+        let span = (screen.width() - 96.0) / 8.0;
+        let at = screen.center() + vec2(-3.5 * span, 0.15 * screen.height());
+        d.tap_at(at * d.scale());
+        d.frame(Vec::new());
+        assert!(!d.shows(wake));
+        d.app.session().selection().track()
+    };
+    preview(&mut d);
+    assert_eq!(first(&mut d), Some(tracks[0].0));
+    preview(&mut d);
+    let key = tracks[4].1.clone();
+    let (from, at) = (d.place(&key).left(), d.centre(&key));
+    d.wheel(at, vec2(-150.0, 0.0));
+    d.frame(Vec::new());
+    assert!(!d.shows(wake), "scrolling the keys wakes it");
+    assert!(d.place(&key).left() < from - 50.0, "and scrolls them");
+    preview(&mut d);
+    assert_eq!(first(&mut d), Some(tracks[2].0), "eight still, to the last");
 }
 
 /// A press sliding left along the dot display undoes a step each 48

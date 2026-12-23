@@ -307,7 +307,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
             "Meters before the fader",
             "Live playing",
             "Metronome",
-            "Tape stop on Stop: 2 beats",
+            "Tape stop on Stop: 0.5 beats",
             "Theme: Studio",
             "Motion: As system",
             "Colours",

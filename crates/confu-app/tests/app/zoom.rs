@@ -143,9 +143,26 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     );
     d.tap(remove);
     d.frame(Vec::new());
+    assert!(
+        !d.shows("PLAYER") && !d.shows(&Text::MoveTape.with("PLAYER")),
+        "nothing on it but its two answers"
+    );
+    let half = |d: &Driver, name: &str| d.node(name).bounds().expect("drawn");
+    let (delete, cancel) = (half(&d, confirm), half(&d, "Cancel"));
+    assert!((delete.x1 - cancel.x0).abs() < 0.1 && delete.x0 < cancel.x0);
+    assert!(
+        (delete.width() - cancel.width()).abs() < 0.1,
+        "half and half"
+    );
     d.tap(confirm);
     d.frame(Vec::new());
-    assert!(d.shows("PLAYER"), "a double tap does not confirm");
+    assert!(d.shows(confirm), "a double tap does not confirm");
+    d.idle(400.0);
+    d.tap("Cancel");
+    d.frame(Vec::new());
+    assert!(d.shows("PLAYER") && !d.shows(confirm));
+    d.tap(remove);
+    d.frame(Vec::new());
     d.idle(400.0);
     d.tap(confirm);
     d.frame(Vec::new());
@@ -290,11 +307,11 @@ fn perf_resize_keeps_face() {
     let compact_builds = painted() - built;
     assert!(d.centre("Channel 1 fader").distance(before) > 2.0);
 
-    d.window = vec2(414.0, 686.0);
+    d.window = vec2(414.0, 660.0);
     d.frame(Vec::new());
     let stretched = painted();
     let stretched_builds = stretched - built - compact_builds;
-    for height in 687..=696 {
+    for height in 661..=670 {
         d.window.y = height as f32;
         d.frame(Vec::new());
     }
@@ -610,10 +627,8 @@ fn one_pair_after_another_fits_the_bench() {
     let players = d.scale();
     d.tap("GROOVER B");
     d.frame(Vec::new());
-    assert!(
-        d.on("GROOVER A + B") && d.scale() < players,
-        "the groovers are wider"
-    );
+    assert!(d.on("GROOVER A + B"));
+    assert_eq!(d.scale(), players, "one gap between any two");
     d.tap("PLAYER 2");
     d.frame(Vec::new());
     assert!(d.on("PLAYER 1 + 2"));
@@ -623,8 +638,8 @@ fn one_pair_after_another_fits_the_bench() {
 /// At the size a console has alone, several scroll along the row and never
 /// up and down, however the wheel or the fingers stray: a swipe keeps to
 /// the row over any control, and fingers that scroll hold the size. One
-/// zoom further in, they go both ways. The tapes are as large as over one
-/// console all along.
+/// zoom further in, they go both ways. The tapes keep one size against the
+/// consoles: here, as large as over one alone.
 #[test]
 fn the_decks_view_scrolls_along_the_row_and_never_up_and_down() {
     let mut d = Driver::sized(vec2(490.0, 899.0));
@@ -637,7 +652,9 @@ fn the_decks_view_scrolls_along_the_row_and_never_up_and_down() {
     d.tap("Decks");
     d.frame(Vec::new());
     assert!(d.scale() < alone);
-    assert!((tape(&d) - paper).abs() < 0.5, "{} not {paper}", tape(&d));
+    let part = tape(&d) / paper;
+    let consoles = d.scale() / alone;
+    assert!((part - consoles).abs() < 0.03, "{part} of {consoles}");
     d.tap(Text::ZoomIn.name());
     d.frame(Vec::new());
     let held = |d: &Driver| (d.scale() - alone).abs() < 1e-4;
@@ -789,13 +806,13 @@ fn a_row_of_tapes_wider_than_the_console_slides_and_stays() {
     let (was, on) = (place(&d), d.centre("PLAYER"));
     d.fingers(&[(1, Phase::Down, on)]);
     for k in 1..=4 {
-        d.fingers(&[(1, Phase::Move, on - vec2(6.0 * k as f32, 0.0))]);
+        d.fingers(&[(1, Phase::Move, on - vec2(4.0 * k as f32, 0.0))]);
     }
-    d.fingers(&[(1, Phase::Up, on - vec2(24.0, 0.0))]);
+    d.fingers(&[(1, Phase::Up, on - vec2(16.0, 0.0))]);
     d.frame(Vec::new());
     assert!(!d.on("PLAYER"), "a slide is no tap");
     let slid = place(&d);
-    assert!((slid - was + 24.0).abs() < 1.0, "{was} to {slid}");
+    assert!((slid - was + 16.0).abs() < 1.0, "{was} to {slid}");
     for console in ["PLAYER", "MIXER"] {
         d.tap(console);
         d.frame(Vec::new());
@@ -807,4 +824,85 @@ fn a_row_of_tapes_wider_than_the_console_slides_and_stays() {
     d.frame(Vec::new());
     let (left, right) = ends(&d);
     assert!(left > 0.0, "in whole: {left} to {right}");
+}
+
+/// Where the whole set shows, each console has its tape in its middle on
+/// its top edge, at every zoom, and its own plus; the keys below stand in
+/// a band no console reaches, and one gear shows.
+#[test]
+fn each_console_of_the_decks_view_has_its_tape_and_the_keys_their_band() {
+    for window in [vec2(1920.0, 906.0), vec2(493.0, 907.0)] {
+        let mut d = Driver::sized(window);
+        d.frame(Vec::new());
+        d.tap("Decks");
+        d.frame(Vec::new());
+        for zoom in ["whole", "near"] {
+            let on = d.centre("PLAYER").x;
+            // From its first page key to its last cue: its padding inside
+            // its two edges.
+            let edge = |name: &str| d.node(name).bounds().expect("drawn");
+            let middle = (edge("Deck page").x0 + edge("Hot cue H").x1) as f32 / 2.0 * d.scale();
+            assert!((on - middle).abs() < 2.0, "{zoom}: {on} over {middle}");
+            let gears = (d.nodes.iter())
+                .filter(|(_, n)| d.name(n).as_deref() == Some(Text::ShowSettings.name()))
+                .count();
+            assert_eq!(gears, 1);
+            let keys = d.centre("Console").y;
+            let foot = d.node("Hot cue H").bounds().expect("drawn").y1 as f32 * d.scale();
+            assert!(foot + 10.0 < keys, "{zoom}: {foot} over {keys}");
+            if window.x > 500.0 {
+                // The whole set is as large here as one alone.
+                break;
+            }
+            // Its tape goes to it.
+            d.tap("PLAYER");
+            d.idle(500.0);
+        }
+    }
+}
+
+/// A tape dragged in the decks view takes its console along the row while
+/// the finger is down, past the others once it pushes over their middle;
+/// the plus beside a tape puts a deck there; an arrow moves one place.
+#[test]
+fn a_dragged_tape_takes_its_console_along() {
+    let mut d = Driver::sized(vec2(1920.0, 906.0));
+    d.frame(Vec::new());
+    d.tap("Decks");
+    d.frame(Vec::new());
+    let order = |d: &Driver, names: &[&str]| {
+        let mut at: Vec<_> = (names.iter())
+            .map(|name| (d.centre(name).x as i32, name.to_string()))
+            .collect();
+        at.sort_unstable();
+        at.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    let set = ["GROOVER", "MIXER", "PLAYER"];
+    assert_eq!(order(&d, &set), set);
+    let (from, jog) = (d.centre("PLAYER"), d.centre("Jog wheel").x);
+    d.down(from);
+    for k in 1..=4 {
+        d.moved(from - vec2(110.0 * k as f32, 0.0));
+    }
+    d.frame(Vec::new());
+    assert!(
+        (d.centre("Jog wheel").x - (jog - 440.0)).abs() < 1.0,
+        "the console goes with the finger"
+    );
+    assert_eq!(order(&d, &set), ["GROOVER", "PLAYER", "MIXER"]);
+    d.up(from - vec2(440.0, 0.0));
+    d.frame(Vec::new());
+    assert_eq!(order(&d, &set), ["GROOVER", "PLAYER", "MIXER"]);
+    assert!(d.on("GROOVER"), "a drag is no press");
+    assert!(d.centre("Channel 1 fader").x > d.centre("Jog wheel").x);
+    d.focus_on(&Text::MoveTape.with("MIXER"));
+    d.key("ArrowLeft", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert_eq!(order(&d, &set), set);
+    d.tap("Add a deck beside GROOVER");
+    d.frame(Vec::new());
+    d.tap("+ PLAYER");
+    d.frame(Vec::new());
+    let set = ["GROOVER", "PLAYER 2", "MIXER", "PLAYER 1"];
+    assert_eq!(order(&d, &set), set);
 }

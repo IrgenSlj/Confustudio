@@ -387,7 +387,7 @@ not part of a song, and you can export and import them to share.
 
 ## Settings
 
-Settings open from the yellow gear at the device's right edge, or key U.
+Settings open from the orange gear at the device's right edge, or key U.
 Close them with Close, Escape or a tap beside them. They hold the
 metronome, knob caps, the keyboard map, MIDI input, export formats and
 this manual.
@@ -428,8 +428,8 @@ this manual.
 - **Keyboard**: rebind any command. Keys that play notes are fixed.
 - **MIDI input**: play GB-1 from a keyboard or controller.
 - **Tape stop on Stop**: off, or the length of a [tape stop](#punch-fx)
-  that ends the music whenever you press Stop: half a beat to four, two at
-  first. A second Stop cuts it short. It is the master's Punch FX, so
+  that ends the music whenever you press Stop: half a beat at first, up to
+  four. A second Stop cuts it short. It is the master's Punch FX, so
   without that pedal Stop is at once.
 - **Export formats**: 24-bit WAV by default, or 32-bit float, or 16-bit
   with dither.
@@ -524,7 +524,7 @@ so the harmonics it adds do not fold back down as harsh tones.
   eight.
 - **Living hats.** Alternate high and low velocities, set Chance on a few
   off-beats, and lock Hat Decay longer on one step per bar.
-- **The ending.** Turn on Tape stop on Stop, set it to a bar, and press
+- **The ending.** Set Tape stop on Stop to four beats, a bar, and press
   Stop on the last downbeat.
 
 ### Fun facts

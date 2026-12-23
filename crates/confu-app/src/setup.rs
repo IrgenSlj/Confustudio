@@ -6,8 +6,10 @@ use crate::chassis::{REACH, SIDE_WIDTH};
 use crate::product::{DECKS, Product, Set};
 use crate::stage::{DEVICE, OUTBOARD, Shows, Stage};
 
-/// Space for a console's side controls before the next chassis.
-const GAP: f32 = OUTBOARD + 12.0;
+/// Space for a console's side controls, and those out past the next one's
+/// left edge: the same between any two, so a console that moves along the
+/// row leaves the row as wide as it was.
+const GAP: f32 = OUTBOARD + 12.0 + SIDE_WIDTH;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Console {
@@ -42,15 +44,14 @@ pub(crate) struct Setup {
     consoles: [Console; DECKS as usize + 1],
     len: usize,
     shows: Shows,
+    /// The tab a finger carries along the row: drawn over the others.
+    carried: Option<u8>,
 }
 
 impl Setup {
-    /// The whole set, the mixer in the middle.
+    /// The whole set, in the order of its row.
     pub(crate) fn new(set: Set) -> Self {
-        let decks = set.decks().len();
-        let middle = decks.div_ceil(2);
-        let mut tabs: Vec<usize> = (0..decks).collect();
-        tabs.insert(middle, decks);
+        let tabs: Vec<usize> = set.row().map(usize::from).collect();
         Self::of(set, &tabs, Shows::All)
     }
 
@@ -69,29 +70,62 @@ impl Setup {
     }
 
     fn of(set: Set, tabs: &[usize], shows: Shows) -> Self {
-        let decks = set.decks();
         let mut consoles = [Console::default(); DECKS as usize + 1];
-        let mut left = 0.0;
-        for (i, &tab) in tabs.iter().enumerate() {
-            let product = decks
-                .get(tab)
-                .map_or_else(|| set.mixer(), |deck| deck.product);
-            // GB-1 has a key out past its left edge too.
-            if i > 0 && product == Product::Gb1 {
-                left += SIDE_WIDTH;
-            }
-            consoles[i] = Console {
-                product,
-                tab: tab as u8,
-                left,
-            };
-            left += product.size().x + GAP;
+        for (console, &tab) in consoles.iter_mut().zip(tabs) {
+            console.tab = tab as u8;
+            console.product = set.product_at(tab as u8);
         }
-        Self {
+        let mut setup = Self {
             consoles,
             len: tabs.len(),
             shows,
+            carried: None,
+        };
+        setup.stand();
+        setup
+    }
+
+    /// Stands the consoles side by side in their order.
+    fn stand(&mut self) {
+        let mut left = 0.0;
+        for console in &mut self.consoles[..self.len] {
+            console.left = left;
+            left = console.right() + GAP;
         }
+    }
+
+    /// The place in the row the console in `tab` takes, `gone` points from
+    /// its own: it pushes past each one whose middle its edge has reached.
+    pub(crate) fn place(&self, tab: u8, gone: f32) -> usize {
+        let at = self.index(tab);
+        let own = self.consoles[at];
+        let (left, right) = (own.left + gone, own.right() + gone);
+        let (before, after) = (&self.consoles()[..at], &self.consoles()[at + 1..]);
+        at + after.iter().filter(|c| c.centre() < right).count()
+            - before.iter().filter(|c| c.centre() > left).count()
+    }
+
+    /// The row while a finger has the console in `tab`, `gone` points from
+    /// its place: it goes with the finger, and the others make room.
+    pub(crate) fn carry(mut self, tab: u8, gone: f32) -> Self {
+        let (at, to) = (self.index(tab), self.place(tab, gone));
+        let left = self.consoles[at].left + gone;
+        if at < to {
+            self.consoles[at..=to].rotate_left(1);
+        } else {
+            self.consoles[to..=at].rotate_right(1);
+        }
+        self.stand();
+        self.consoles[to].left = left;
+        self.carried = Some(tab);
+        self
+    }
+
+    /// The consoles in the order they are drawn, one a finger carries last.
+    pub(crate) fn drawn(&self) -> impl Iterator<Item = &Console> + Clone {
+        let held = |c: &&Console| Some(c.tab) == self.carried;
+        let rest = self.consoles().iter().filter(move |c| !held(c));
+        rest.chain(self.consoles().iter().filter(held))
     }
 
     pub(crate) fn consoles(&self) -> &[Console] {
@@ -110,8 +144,9 @@ impl Setup {
     }
 
     pub(crate) fn fit(&self) -> Stage {
-        let size = vec2(self.consoles[self.len - 1].right(), DEVICE.y);
-        Stage::setup(size, REACH, self.shows)
+        let [first, last] = [0, self.len - 1].map(|at| self.consoles[at]);
+        let ends = [first, last].map(|c| c.width() / 2.0);
+        Stage::setup(vec2(last.right(), DEVICE.y), REACH, (self.shows, ends))
     }
 
     /// One zoom in from the whole of it: to the size a console has alone,

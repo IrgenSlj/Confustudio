@@ -27,7 +27,7 @@ use egui::{
 use crate::app::Action;
 use crate::bar;
 use crate::card::Notes;
-use crate::chassis::{Chassis, KEYS};
+use crate::chassis::{Chassis, KEYS, PAD};
 use crate::control::{Control, Dial, Sideways, Target};
 use crate::look;
 use crate::mode::{Area, Cx, Mode as _, Views};
@@ -37,10 +37,10 @@ use crate::pull;
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
-use crate::setup::Setup;
+use crate::setup::{Console, Setup};
 use crate::sheet::Sheet;
 use crate::speaker::Slide;
-use crate::stage::Shows;
+use crate::stage::{Shows, Stage};
 use crate::strip::Strip;
 use crate::wheel;
 
@@ -72,7 +72,7 @@ const GRILLE_CORNERS: CornerRadius = CornerRadius {
 
 /// The device's round lower right corner, and the screen's corners.
 const DEVICE_CORNER: u8 = 48;
-const SCREEN_CORNER: u8 = 8;
+pub(crate) const SCREEN_CORNER: u8 = 8;
 
 /// The rule beside the screen's keys.
 const KEY_RULE: Rgba = Rgba::hex(0xff_ff_ff_24);
@@ -190,6 +190,26 @@ pub struct Bench {
     pub(crate) body: Rgba,
 }
 
+impl Bench {
+    /// The consoles that front the bench in the window `screen`: the one
+    /// that speaks, in hand or else in the middle, and the one in the
+    /// middle, which has the gear.
+    fn fronts(&self, screen: Rect) -> [Rect; 2] {
+        let Some(setup) = self.setup else {
+            return [self.device; 2];
+        };
+        // Of two as near, the one in hand.
+        let off = |c: &Console| {
+            let off = (c.rect(self.room).center().x - screen.center().x).abs();
+            off - f32::from(u8::from(c.tab == self.set.on()))
+        };
+        let near = (setup.consoles().iter()).min_by(|a, b| off(a).total_cmp(&off(b)));
+        let near = near.map_or(self.device, |c| c.rect(self.room));
+        let in_hand = screen.intersects(self.device);
+        [if in_hand { self.device } else { near }, near]
+    }
+}
+
 /// What the screen's glass shows: the engine's last fresh status, and
 /// the settings that choose what of it shows.
 pub struct Glass<'a> {
@@ -211,7 +231,6 @@ pub struct Voice<'a> {
     /// The grille, drilled once a density.
     pub panel: &'a mut Panel,
     pub(crate) neighbour: &'a mut Option<Panel>,
-    pub(crate) spoken: bool,
     /// The dot columns going by, and the hole the first stands over.
     pub dots: Option<(&'a [u8], i64)>,
     /// The message a status reads out.
@@ -220,6 +239,15 @@ pub struct Voice<'a> {
     pub ring: Option<f32>,
     /// The grille's size, a part of its rest size, while a kick swells it.
     pub swell: f32,
+}
+
+impl Voice<'_> {
+    /// A kick swells the grille at `insert` about its middle, the housing
+    /// still.
+    fn swelled(&self, insert: Rect) -> TSTransform {
+        let about = insert.center().to_vec2();
+        TSTransform::new(about * (1.0 - self.swell), self.swell)
+    }
 }
 
 /// Draws the bench, the device on it and every view inside, and collects
@@ -234,6 +262,7 @@ pub fn show(
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
+    let bench = product::carried(ui, bench);
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.fill(colour(c.surface)))
         .show(ui, |ui| {
@@ -274,11 +303,10 @@ pub fn show(
                 });
                 speaker(ui, &chassis, tokens, bench, &mut voice, &mut asks.actions);
                 if bench.product != Product::Gb1 {
-                    gear(ui, chassis.device, tokens, &mut asks.actions);
                     return;
                 }
                 let open = middle.views.panels;
-                // The tiles stay in reach under the screensaver: ready to play.
+                // The keys stay under the screensaver for assistive tools.
                 let tiles = (session, open);
                 let instrument = transport(ui, &chassis, tiles, tokens, icons, &mut asks.actions);
                 let (saver, now, still) = (&mut *glass.saver.0, glass.saver.1, glass.saver.2);
@@ -286,7 +314,8 @@ pub fn show(
                     let playing = (glass.engine).is_some_and(|s| s.flags & status::PLAYING != 0);
                     let at = (saver, now, still);
                     let band = (session, tokens);
-                    saver::show(ui, chassis.glass(), band, at, playing, &mut asks.actions);
+                    let stage = (chassis.screen, keys.first());
+                    saver::show(ui, stage, band, at, playing, &mut asks.actions);
                 } else {
                     let mixer = middle.views.area == Area::Mixer;
                     let asked = middle.views.mixer.asked(session);
@@ -341,8 +370,7 @@ pub fn show(
                 middle.views.mixer.open = keys.open;
                 (middle.views.shown()).show(&middle.cx, ui, chassis.middle, asks);
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
-                let plate = (bench.body, tokens);
-                crate::side::track_pads(ui, &chassis, keys.playing(), plate, &mut asks.actions);
+                crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
                     let state = (middle.views.area, open);
                     crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
@@ -358,7 +386,6 @@ pub fn show(
                 } else {
                     side(ui)
                 };
-                gear(ui, chassis.device, tokens, &mut asks.actions);
                 let keys = (&icons.close, [instrument, fx]);
                 crate::panel::show(ui, (&mut *middle.views, &middle.cx), bench, keys, asks);
             };
@@ -368,6 +395,10 @@ pub fn show(
             } else {
                 draw(ui, bench, selected);
             }
+            // One voice and one gear, however many consoles show.
+            let [speaks, turns] = bench.fronts(ui.clip_rect());
+            say(ui, &Chassis::of(speaks), &voice);
+            gear(ui, turns, tokens, &mut asks.actions);
             // A whole setup shows them all already.
             let place = match bench.setup {
                 None => Some(bench.device),
@@ -377,17 +408,13 @@ pub fn show(
             if let Some(device) = place {
                 let chassis = Chassis::of(device);
                 let (set, pair) = (&bench.set, bench.setup.is_some());
-                let first = bench.setup.map_or(set.on(), |s| s.consoles()[0].tab);
-                let body = look::body(set.skin_at(first), tokens);
                 let actions = &mut asks.actions;
-                crate::side::switch(ui, &chassis, (set, pair), (body, tokens), actions);
+                crate::side::switch(ui, &chassis, (set, pair), tokens, actions);
             }
             middle.views.faces.end();
         });
     // After the device, so the keyboard reaches the set's bar last.
-    let at = (bench.room, bench.scale);
-    let setup = bench.setup.map(|setup| setup.is_pair());
-    product::bar(ui, tokens, at, (&bench.set, setup), asks);
+    product::bar(ui, tokens, bench, asks);
     bench_keys(ui, tokens, bench, asks);
 }
 
@@ -447,8 +474,8 @@ pub(crate) fn band(ui: &mut Ui, rect: Rect, layout: egui::Layout, add: impl FnOn
     });
 }
 
-/// Fit and Zoom in, at the bench's corner below the device, at their own
-/// size in pixels whatever the zoom.
+/// Fit and Zoom in, on the bench under the consoles, at their own size in
+/// pixels whatever the zoom; they scale whole with the stripe of bench there.
 fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
     let whole = bench.setup.is_some_and(|s| !s.is_pair());
     // It names where it goes.
@@ -472,36 +499,73 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
     }
     let (c, s) = (&tokens.colours, &tokens.sizes);
     let point = 1.0 / bench.scale;
+    let screen = ui.ctx().content_rect();
+    let window = screen.size() * bench.scale;
+    let (corner, tall) = Stage::keys(window, (s.touch_min, s.space_3));
+    let top = corner.y;
+    let share = tall / s.touch_min;
     let label = &tokens.styles.label_11;
+    let size = label.size * share;
+    let word = |text: Text| {
+        let word = egui::RichText::new(text.name().to_uppercase())
+            .size(size * point)
+            .extra_letter_spacing(label.tracking * size * point)
+            .color(colour(c.milk_50));
+        egui::WidgetText::from(word).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::FontSelection::Default,
+        )
+    };
+    // From the right edge of a console in the middle; a finger takes each
+    // from the console's padding down to the window's edge, and halfway to
+    // its neighbours.
+    let mut right = screen.left() + corner.x * point;
+    let foot = Stage::FIT.device(window).bottom() - PAD[2] * Stage::FIT.scale(window);
+    let up = ((s.touch_min - tall) / 2.0).min(top - foot).max(0.0);
+    let (gap, reach) = (s.space_2 * share, egui::Rangef::new(top - up, window.y));
+    let placed: Vec<_> = (keys.into_iter().rev().filter(|k| k.0))
+        .map(|(_, text, action)| {
+            let word = word(text);
+            let wide = (word.size().x + 2.0 * s.space_4 * share * point).max(tall * point);
+            let at = screen.min + vec2(0.0, top * point);
+            let face =
+                Rect::from_min_size(egui::pos2(right - wide, at.y), vec2(wide, tall * point));
+            right = face.left() - gap * point;
+            let takes = Rect::from_x_y_ranges(
+                face.x_range().expand(gap / 2.0 * point),
+                (reach.min * point + screen.top())..=(reach.max * point + screen.top()),
+            );
+            (face, takes, word, text, action)
+        })
+        .collect();
+    let taken = placed.iter().fold(Rect::NOTHING, |all, k| all.union(k.1));
     egui::Area::new(egui::Id::unique("bench keys"))
         .order(egui::Order::Foreground)
-        .anchor(
-            egui::Align2::RIGHT_BOTTOM,
-            vec2(-s.space_4, -s.space_3) * point,
-        )
+        .fixed_pos(taken.min)
+        .default_size(taken.size())
+        .constrain(false)
         .show(ui.ctx(), |ui| {
-            ui.spacing_mut().item_spacing = vec2(s.space_2, 0.0) * point;
-            ui.spacing_mut().button_padding = vec2(s.space_4, 0.0) * point;
-            ui.horizontal(|ui| {
-                for (_, text, action) in keys.into_iter().filter(|k| k.0) {
-                    let word = egui::RichText::new(text.name().to_uppercase())
-                        .size(label.size * point)
-                        .extra_letter_spacing(label.tracking * label.size * point)
-                        .color(colour(c.milk_50));
-                    let key = egui::Button::new(word)
-                        .fill(colour(c.ink_900))
-                        .stroke(Stroke::NONE)
-                        .corner_radius(round(s.radius_round))
-                        .min_size(Vec2::splat(s.touch_min * point));
-                    let r = tip(ui.add(key), text);
-                    // Painted in capitals, read as written.
-                    ui.ctx()
-                        .accesskit_node_builder(r.id, |node| node.set_label(text.name()));
-                    if pressed(ui, &r) {
-                        asks.actions.push(action);
-                    }
+            ui.expand_to_include_rect(taken);
+            // Read from the left.
+            for (face, takes, word, text, action) in placed.into_iter().rev() {
+                let r = ui.interact(
+                    takes,
+                    egui::Id::unique(("bench key", text.name())),
+                    Sense::click(),
+                );
+                r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, text.name()));
+                let r = tip(r, text);
+                let corner = CornerRadius::same(round(s.radius_round));
+                ui.painter().rect_filled(face, corner, colour(c.ink_900));
+                let at = face.center() - word.size() / 2.0;
+                ui.painter().galley(at, word, colour(c.milk_50));
+                crate::side::ring(ui, &r, (face, corner), tokens);
+                if pressed(ui, &r) {
+                    asks.actions.push(action);
                 }
-            });
+            }
         });
 }
 
@@ -556,10 +620,50 @@ fn held(ui: &Ui, r: &Response, hold: f64) -> bool {
     since.is_some_and(|since| now - since >= hold)
 }
 
-/// The dot display at the head's right: its housing, the grille lit with
-/// what it says, a status that reads each message out, a tap that plays
-/// the focused track, and a press that slides along it stepping the edit
-/// history.
+/// The grille of the console at `chassis`, as wide as its head holds.
+fn grille(chassis: &Chassis, voice: &Voice<'_>) -> Option<Grille> {
+    let wide = voice.panel.grille();
+    let cols = chassis.grille_cols(wide.pitch)?;
+    Some(Grille { cols, ..wide })
+}
+
+/// What the dot display says, in the light of the grille of the console at
+/// `chassis`, and a status that reads each message out.
+fn say(ui: &mut Ui, chassis: &Chassis, voice: &Voice<'_>) {
+    let Some(grille) = grille(chassis, voice) else {
+        return;
+    };
+    let panel = [Some(&*voice.panel), voice.neighbour.as_ref()]
+        .into_iter()
+        .flatten()
+        .find(|panel| panel.grille() == grille);
+    let (_, insert) = chassis.speaker(grille.size());
+    let (dots, start) = voice.dots.unwrap_or((&[], 0));
+    if let Some(panel) = panel {
+        paint::moved(ui, voice.swelled(insert), |ui| {
+            panel.light(ui.painter(), insert.min, |col, row| {
+                if grille.spells(dots, start, col, row) {
+                    return Led::On;
+                }
+                match voice.ring.map(|age| grille.ring(col, row, age)) {
+                    Some(light) if light > 0.0 => Led::Glow(light),
+                    _ => Led::Off,
+                }
+            });
+        });
+    }
+    // A live region there from the first frame, so each message is news.
+    let status = ui.interact(insert, egui::Id::unique("dot status"), Sense::hover());
+    ui.ctx().accesskit_node_builder(status.id, |node| {
+        node.set_role(accesskit::Role::Status);
+        node.set_live(accesskit::Live::Polite);
+        node.set_value(voice.status.unwrap_or_default());
+    });
+}
+
+/// The dot display at the head's right: its housing and the grille, lit by
+/// [`say`], a tap that plays the focused track, and a press that slides
+/// along it stepping the edit history.
 fn speaker(
     ui: &mut Ui,
     chassis: &Chassis,
@@ -568,12 +672,12 @@ fn speaker(
     voice: &mut Voice<'_>,
     actions: &mut Vec<Action>,
 ) {
-    let wide = voice.panel.grille();
-    let Some(cols) = chassis.grille_cols(wide.pitch) else {
+    let Some(grille) = grille(chassis, voice) else {
         return;
     };
-    let grille = Grille { cols, ..wide };
-    let panel = if cols == wide.cols {
+    let (housing, insert) = chassis.speaker(grille.size());
+    let swell = voice.swelled(insert);
+    let panel = if grille == voice.panel.grille() {
         &mut *voice.panel
     } else {
         let panel = voice.neighbour.get_or_insert_with(|| Panel::new(grille));
@@ -582,7 +686,6 @@ fn speaker(
         }
         panel
     };
-    let (housing, insert) = chassis.speaker(grille.size());
     let look = &tokens.speaker;
     let painter = ui.painter();
     paint::rounded_box(
@@ -592,37 +695,10 @@ fn speaker(
         look.face,
         &tokens.shadows.well,
     );
-    let (dots, start) = voice.dots.unwrap_or((&[], 0));
-    // A kick swells the grille about its middle, the housing still.
-    let about = insert.center().to_vec2();
-    let swell = TSTransform::new(about * (1.0 - voice.swell), voice.swell);
     paint::moved(ui, swell, |ui| {
-        panel.paint(
-            ui.painter(),
-            insert.min,
-            GRILLE_CORNERS,
-            look,
-            |col, row| {
-                if grille.spells(dots, start, col, row) {
-                    return Led::On;
-                }
-                match voice.ring.map(|age| grille.ring(col, row, age)) {
-                    Some(light) if light > 0.0 => Led::Glow(light),
-                    _ => Led::Off,
-                }
-            },
-        );
+        panel.paint(ui.painter(), insert.min, GRILLE_CORNERS, look);
     });
-    // A live region there from the first frame, so each message is news.
     let id = ui.make_persistent_id("dot display");
-    if !core::mem::replace(&mut voice.spoken, true) {
-        let status = ui.interact(insert, id.with("status"), Sense::hover());
-        ui.ctx().accesskit_node_builder(status.id, |node| {
-            node.set_role(accesskit::Role::Status);
-            node.set_live(accesskit::Live::Polite);
-            node.set_value(voice.status.unwrap_or_default());
-        });
-    }
     // Its slide's two ways, for assistive tools.
     for (text, action) in [(Text::Undo, Action::Undo), (Text::Redo, Action::Redo)] {
         let r = ui.interact(insert, id.with(text.name()), Sense::hover());

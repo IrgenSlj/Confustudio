@@ -118,7 +118,7 @@ From top to bottom:
   it again to show or hide the returns.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
-- **Settings** sit behind the yellow gear on the side of the device.
+- **Settings** sit behind the orange gear on the side of the device.
 
 <!-- more -->
 

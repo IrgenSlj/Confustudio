@@ -217,6 +217,14 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
         // The tree lists them in no fixed order.
         let mut all = turning(&d);
         all.sort_by(|a, b| a.name.cmp(&b.name));
+        // A finger on one of the keys under the device does what it says.
+        let keys: Vec<Rect> = (d.nodes.iter())
+            .filter(|(_, n)| {
+                let name = d.name(n);
+                (["Decks", "Zoom in", "Fit"].iter()).any(|k| name.as_deref() == Some(*k))
+            })
+            .filter_map(|(_, n)| shows(&d, n))
+            .collect();
         for t in all {
             let hidden = under.contains(&t.id);
             let off = FINGER / 2.0;
@@ -227,7 +235,10 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
                 t.at.right_center() + vec2(off, 0.0),
             ] {
                 let shown = turning(&d);
-                if !page.contains(from) || shown.iter().any(|t| t.at.contains(from)) {
+                if !page.contains(from)
+                    || shown.iter().any(|t| t.at.contains(from))
+                    || keys.iter().any(|k| k.contains(from))
+                {
                     continue;
                 }
                 let mut before = shown.clone();
@@ -300,9 +311,10 @@ fn a_double_tap_zooms_on_bare_space_only() {
 
     let mut d = open(UPRIGHT, "sequencer", 0);
     let fitted = d.scale();
-    let bare = pos2(60.0, UPRIGHT.y - 56.0);
+    // Under the console, left of the keys.
+    let bare = pos2(60.0, UPRIGHT.y - 6.0);
     d.dab(bare, Vec2::ZERO);
-    d.dab(bare + vec2(0.0, 52.0), Vec2::ZERO);
+    d.dab(bare + vec2(52.0, 0.0), Vec2::ZERO);
     d.frame(Vec::new());
     assert_eq!(d.scale(), fitted, "two taps far apart are two fingers'");
     d.idle(400.0);

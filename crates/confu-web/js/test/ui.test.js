@@ -68,10 +68,10 @@ test('the interface opens the song, draws it, and sends the engine the patch the
   assert.ok(draws && draws[1] >= 32, 'it draws');
   // The screen's two pixels a point, times the device's fit in a narrow
   // 800 by 600 window: its height, the set's bar on it too, less the edge
-  // above and below; ZOOM IN sits beside it, so no band is kept for the keys.
+  // above and below, and the zoom keys' stripe under it.
   const [what, ppp] = log.at(-1);
   assert.equal(what, 'paint');
-  assert.ok(Math.abs(ppp - (2 * (600 - 8 - 8)) / (1340 + 36)) < 1e-4, `${ppp}`);
+  assert.ok(Math.abs(ppp - (2 * (600 - 8 - 8)) / (1340 + 36 + 44)) < 1e-4, `${ppp}`);
   assert.equal(loads.length, 1);
   assert.deepEqual(JSON.parse(loads[0]), JSON.parse(patch));
   assert.equal(ui.patch(), loads[0], 'a new engine starts from what was sent');
@@ -218,7 +218,7 @@ test('the interface draws at the pixels the canvas holds, whatever the window sa
   t.after(() => ([globalThis.ResizeObserver, globalThis.devicePixelRatio] = was));
   const ui = open(canvas);
   ui.listen();
-  const fit = (600 - 8 - 8) / (1340 + 36);
+  const fit = (600 - 8 - 8) / (1340 + 36 + 44);
   const painted = (box) => {
     resized([{ contentRect: { width: 800, height: 600 }, devicePixelContentBoxSize: box && [box] }]);
     ui.frame(0);

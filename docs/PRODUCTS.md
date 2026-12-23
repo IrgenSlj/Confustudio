@@ -75,10 +75,11 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   the codes: GROOVER, PLAYER and MIXER. Two or more of a kind are told
   apart in order, GROOVER A and B, PLAYER 1 and 2, and their tape names
   the one on show, or the last that was. A press puts it in view, and the
-  band beside the grip turns red. A deck's **×** asks *DELETE?* and takes
-  it away on a second press; **+** offers a GB-1 or a PL-1. The dotted
-  grip moves a tape past the others; the mixer's channels stay as they
-  are. What is in view is view state, never song data.
+  band beside the grip turns red. A deck's **×** turns its tape into two
+  halves, DELETE and CANCEL; **+** offers a GB-1 or a PL-1. The dotted
+  grip moves a tape past the others, and its devices along the row; the
+  mixer's channels stay as they are. What is in view is view state, never
+  song data.
 - **The left edge.** Two plates stand out past the device's left, a black
   key in each. With two or more of a kind in the set, the one beside the
   screen, as tall, reads the kind and its letters or numbers upward, the
@@ -97,11 +98,13 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   - *Console*: one device fits the screen, the bar picks which, and a
     zoom goes inside it.
   - *Decks*: the whole set side by side at one scale, MX-1 in the middle
-    with a deck on each side, as on a DJ booth. It opens at full width;
+    with a deck on each side, as on a DJ booth, until they are moved. It opens at full width;
     one zoom in shows a console as large as it is alone. There a drag or a
     swipe scrolls along the row alone and stays where it was let go, so two
-    consoles can share the screen; one zoom further it goes both ways. The
-    bar's keys go to a console, and FIT shows the whole set again. Every
+    consoles can share the screen, and ends with the last console in the
+    middle; one zoom further it goes both ways. Each console wears its own
+    tape, which carries it along the row, and a **+** that adds a deck
+    beside it. FIT shows the whole set again. Every
     face stays live, and a scroll moves the faces' shapes rather than
     rebuilding them.
   - Later: with four decks, the key at each player's left switches it

@@ -7,12 +7,7 @@ impl App {
     /// not built yet ask nothing.
     pub(super) fn keyed(&self, command: keys::Command) -> Option<Action> {
         use keys::Command as K;
-        if self.set.product() != Product::Gb1
-            && !matches!(
-                command,
-                K::ZoomIn | K::ZoomOut | K::Fit | K::Show(keys::View::Settings)
-            )
-        {
+        if self.set.product() != Product::Gb1 && !command.shared() {
             return None;
         }
         Some(match command {
