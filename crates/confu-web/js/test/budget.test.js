@@ -20,7 +20,7 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it, by CI's figure: about 2,307,700 on
+/** Gzip, as a static host serves it, by CI's figure: about 2,310,500 on
  * 2026-12-23, of which the sound's pictures and their points are 16,300,
  * the piano roll 16,000, PL-1's three screens, the decks' skins and the
  * rows that slide 15,300, the scenes in hand, with A, B and their fader,
@@ -31,7 +31,8 @@ const stress = read('stress.json').toString('utf8');
  * on the mixes, saved and played, 4,500, groups made, moved and folded on
  * the track keys, with their strips and their row in the rack, 11,000,
  * the MIDI devices' page and their setups 8,500, the lights and the edits
- * that follow broken sound 5,200,
+ * that follow broken sound 5,200, the page's words as a file 1,200, the
+ * page's MIDI, which this left out until then, 1,600,
  * the settings' five pages, with the consoles in small to order, add and
  * delete, 8,500, the paper tapes, the scale's light and the screen's three columns with
  * their digital knobs 10,500, the song's key and scale, with their dials and folded rows,
@@ -44,7 +45,7 @@ const stress = read('stress.json').toString('utf8');
  * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_308_200;
+const FIRST_LOAD_BYTES = 2_311_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;
@@ -128,7 +129,7 @@ async function play(context, audio, seconds) {
 }
 
 test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
-  const files = ['index.html', 'host.js', 'life.js', 'output.js', 'worklet.js', 'ui.js', 'mirror.js', 'stopwatch.js', 'confu_web.wasm', 'confu_app.wasm', 'song.json'];
+  const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'song.json'];
   const bytes = files.reduce((n, f) => n + gzipSync(read(f)).length, MAC_PACKS_SMALLER);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);

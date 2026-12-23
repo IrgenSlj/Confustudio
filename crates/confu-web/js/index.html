@@ -31,13 +31,12 @@
   <div id="mirror" role="region" aria-label="CONFUstudio"></div>
 </main>
 <div id="said" class="unseen" aria-live="polite"></div>
-<button type="button" id="retry-faces" hidden>Retry preview faces</button>
+<button type="button" id="retry-faces" hidden></button>
 <input id="take" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <footer hidden>
   <span id="state"></span>
   <span id="told"></span>
-  <span id="press"></span>
   <span id="midi"></span>
   <span id="engine"></span>
   <span id="host"></span>
@@ -48,6 +47,7 @@ import { Life, capabilities, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
 import { Interface, NOTE, TRANSPORT } from './ui.js';
+import { WORDS, fill } from './words.js';
 
 const $ = (id) => document.getElementById(id);
 // Each line the page says about itself, kept in the footer and shown in
@@ -78,9 +78,9 @@ takeInput.addEventListener('change', async () => {
     const { decodeTake } = await import('./take.js');
     const bytes = await decodeTake(file);
     await audio.prepareTake(bytes, () => ui.selectTake(bytes));
-    tell(`PL-1 loaded ${file.name}.`);
+    tell(fill(WORDS.TAKE_LOADED, file.name));
   } catch (error) {
-    tell(`PL-1 could not load the take. ${error.message}`);
+    tell(fill(WORDS.TAKE_REFUSED, error.message));
   } finally {
     loadingTake = false;
   }
@@ -93,9 +93,9 @@ const saveSettings = async (text) => {
   try {
     const { pack, save } = await import('./settings.js');
     save(pack(text));
-    tell('Settings saved to confustudio-settings.json.');
+    tell(fill(WORDS.SAVED, 'confustudio-settings.json'));
   } catch (error) {
-    tell(`The settings were not saved. ${error.message}`);
+    tell(fill(WORDS.UNSAVED, error.message));
   }
 };
 settingsInput.addEventListener('change', async () => {
@@ -106,21 +106,21 @@ settingsInput.addEventListener('change', async () => {
     const { open } = await import('./settings.js');
     const held = await open(file);
     ui.wear(held.look, held.settings);
-    tell(`Settings loaded from ${file.name}.`);
+    tell(fill(WORDS.LOADED, file.name));
   } catch (error) {
-    tell(`${file.name} was not loaded. ${error.message}`);
+    tell(fill(WORDS.UNLOADED, file.name, error.message));
   }
 });
 
 const missing = {
-  'output-select': 'choosing the output',
-  'audio-input': 'audio input',
-  'wake-lock': 'keeping the screen on',
-  'media-keys': 'media keys',
+  'output-select': WORDS.OUTPUT_SELECT,
+  'audio-input': WORDS.AUDIO_INPUT,
+  'wake-lock': WORDS.WAKE_LOCK,
+  'media-keys': WORDS.MEDIA_KEYS,
 };
 const can = capabilities();
 const lacks = Object.keys(missing).filter((name) => !can.includes(name)).map((name) => missing[name]);
-const lacking = lacks.length ? `This browser has no ${lacks.join(', ')}.` : '';
+const lacking = lacks.length ? fill(WORDS.LACKS, lacks.join(', ')) : '';
 
 // The interface draws at once and the engine starts behind it; its audio
 // waits for the first touch or key anywhere, as a browser asks. Records
@@ -151,23 +151,24 @@ else try {
   const song = await response.text();
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', song, songMode, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontake = () => {
-    if (!audio) tell('Wait for the audio engine to start.');
+    if (!audio) tell(WORDS.TAKE_EARLY);
     else if (!loadingTake) takeInput.click();
   };
   ui.onsave = saveSettings;
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
   ui.onsettings = keep(SETTINGS);
-  for (const id of ['state', 'told', 'press', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
+  for (const id of ['state', 'told', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
   const retryFaces = $('retry-faces');
+  retryFaces.textContent = WORDS.RETRY_FACES;
   ui.onFacesError = (failed) => {
     retryFaces.hidden = !failed;
-    if (failed) speech.say('A preview face is unavailable. Use Retry preview faces to try again.');
+    if (failed) speech.say(WORDS.NO_FACE);
   };
   retryFaces.addEventListener('click', () => ui.loadFaces());
   $('ui').focus({ preventScroll: true });
 } catch (error) {
-  tell(`The interface did not start: ${error.message}`);
+  tell(fill(WORDS.NO_INTERFACE, error.message));
 }
 if (!ui) document.querySelector('footer').hidden = false;
 
@@ -185,8 +186,9 @@ const begin = async () => {
       state: () => ui.patch(),
     });
     const h = audio.hello;
-    line('engine', NOTE.ENGINE)(`Engine ${h.engine.join('.')}, protocol ${h.protocol}, ${h.sampleRate} Hz, `
-      + `blocks of ${h.maxBlock}${h.flags & 1 ? ', SIMD' : ''}.`);
+    line('engine', NOTE.ENGINE)(
+      fill(WORDS.ENGINE, h.engine.join('.'), h.protocol, h.sampleRate, h.maxBlock, h.flags & 1 ? ', SIMD' : ''),
+    );
     const life = new Life({
       onplay: () => audio.status?.playing || ui.transport(TRANSPORT.PLAY_PAUSE),
       onstop: () => audio.status?.playing && ui.transport(TRANSPORT.PLAY_PAUSE),
@@ -196,25 +198,18 @@ const begin = async () => {
       life.playing(s.playing);
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;
-      const step = ['', ', shedding voices', ', draft quality'][s.step];
-      say(`${s.playing ? 'Playing' : 'Stopped'} at ${bar}.${beat}. Load ${Math.round(s.steady * 100)}%, peak ${Math.round(s.load * 100)}%${step}. `
-        + `Dropouts ${s.xruns}. Late events ${s.lateEvents}.`);
+      const step = ['', WORDS.SHEDDING, WORDS.DRAFT][s.step];
+      const [load, peak] = [s.steady, s.load].map((share) => Math.round(share * 100));
+      say(fill(s.playing ? WORDS.PLAYING : WORDS.STOPPED, bar, beat, load, peak, step, s.xruns, s.lateEvents));
     };
     audio.onheard = (bytes) => ui.status(bytes);
     audio.onresync = () => ui.resync();
-    audio.oninterrupted = (on) => on && tell('The device took the audio. Tap anywhere to resume.');
-    audio.onrebuild = (reason) => tell(`Recovered: ${reason}.`);
-    audio.onfailure = (error) => tell(`The audio stopped: ${error.message}. Reload the page.`);
+    audio.oninterrupted = (on) => on && tell(WORDS.INTERRUPTED);
+    audio.onrebuild = (reason) => tell(fill(WORDS.RECOVERED, reason));
+    audio.onfailure = (error) => tell(fill(WORDS.AUDIO_STOPPED, error.message));
     audio.onwarning = tell;
-    audio.onpress = (ms, whole) => {
-      ui.press(ms, whole);
-      line('press', NOTE.PRESS)(
-        whole
-          ? `Press to sound: ${Math.round(ms)} ms.`
-          : `Press to sound: at least ${Math.round(ms)} ms. This browser hides its output delay; wireless headphones add more.`,
-      );
-    };
-    ui.onload = (patch) => audio.load(patch).catch((error) => tell(`The engine refused the song: ${error.message}`));
+    audio.onpress = (times) => ui.press(times);
+    ui.onload = (patch) => audio.load(patch).catch((error) => tell(fill(WORDS.SONG_REFUSED, error.message)));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);
     const loaded = audio.load(ui.patch());
@@ -227,7 +222,7 @@ const begin = async () => {
       onports: (ports) => ui.ports(ports),
     }).then(({ why }) => why && line('midi', NOTE.MIDI)(why));
   } catch (error) {
-    tell(`The engine did not start: ${error.message}`);
+    tell(fill(WORDS.NO_ENGINE, error.message));
     early.length = 0;
     starting = false;
   }

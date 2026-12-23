@@ -729,11 +729,7 @@ test('input.press-to-sound: from the event to when the block that plays its edit
   const { context, audio } = await start(t);
   await until(context, audio.load(patch));
   const presses = [];
-  const wholes = [];
-  audio.onpress = (ms, whole) => {
-    presses.push(ms);
-    wholes.push(whole);
-  };
+  audio.onpress = (times) => presses.push(times);
   audio.measure(0);
   assert.deepEqual(audio.presses, [], 'no edit sent yet: nothing to time');
   await context.suspend();
@@ -749,24 +745,28 @@ test('input.press-to-sound: from the event to when the block that plays its edit
   context.render(1);
   await settle();
   // The block that applied the edit ends at the context's time, whose
-  // frame leaves the device at the clock plus the output latency.
+  // frame leaves the device at the clock plus the output latency; the
+  // interface works that out (`stats::Timing`).
+  const leaves = ([, frame, rate, contextTime, performanceTime]) => performanceTime + (frame / rate - contextTime) * 1000;
   const block = (context.renderQuantumSize / context.sampleRate) * 1000;
   assert.equal(presses.length, 1);
-  assert.ok(Math.abs(presses[0] - (1000 + 12 - block - 990)) < 1e-9, `${presses[0]} ms`);
-  assert.deepEqual(wholes, [true]);
+  assert.equal(presses[0].length, 6);
+  assert.equal(presses[0][0], 990);
+  assert.ok(Math.abs(leaves(presses[0]) - (1000 + 12 - block)) < 1e-9, `${leaves(presses[0])} ms`);
+  assert.equal(presses[0][5], 0.012);
   await run(context, 0.1);
   assert.equal(audio.status.playing, true);
   assert.equal(presses.length, 1);
-  // A browser that hides its output latency times only to its output:
-  // the time is a floor, and says so.
+  // A browser that hides its output latency, or has no output clock, says so.
   context.outputLatency = undefined;
+  context.getOutputTimestamp = undefined;
   audio.edit(records.stop());
   audio.measure(context.clock - 10);
   await settle();
   context.render(1);
   await settle();
   assert.equal(presses.length, 2);
-  assert.deepEqual(wholes, [true, false]);
+  assert.deepEqual(presses[1].slice(3), [NaN, NaN, NaN]);
 });
 
 test('a closed host leaves no processor running', async (t) => {

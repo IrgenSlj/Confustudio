@@ -12,6 +12,8 @@
 // which the browser walks through the elements in the tree's order and
 // out of the page after the last. Focus follows both ways.
 
+import { WORDS } from './words.js';
+
 /** Record kinds, app to page. */
 export const MIRROR = { NODE: 13, GONE: 14, FOCUS: 15 };
 /** What a node is (`mirror::kind`). */
@@ -109,7 +111,7 @@ export class Mirror {
     const button = (this.switch = this.doc.createElement('button'));
     button.type = 'button';
     button.tabIndex = -1;
-    button.textContent = 'Screen reader';
+    button.textContent = WORDS.READER;
     button.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;margin:0;padding:0;opacity:0;pointer-events:auto';
     button.setAttribute('aria-pressed', 'false');
     button.addEventListener('click', () => onreader?.(!this.reading));

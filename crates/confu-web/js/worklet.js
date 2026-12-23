@@ -59,7 +59,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const { module, bytes, block } = options.processorOptions;
     this.x = new WebAssembly.Instance(module ?? new WebAssembly.Module(bytes), {}).exports;
     this.web = this.x.confu_create(sampleRate, block);
-    if (!this.web) throw new Error(`the engine refused ${sampleRate} Hz in blocks of ${block}`);
+    if (!this.web) throw new Error('refused');
     this.block = block;
     this.buffer = null;
     this.views();
@@ -167,10 +167,10 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.queuedBytes += bytes.byteLength;
   }
 
-  warn(text) {
+  warn() {
     if (currentTime - this.lastWarning < 1) return;
     this.lastWarning = currentTime;
-    this.port.postMessage({ type: 'warning', text });
+    this.port.postMessage({ type: 'warning' });
   }
 
   /** Applies whole transactions in order, up to the block's budget. A
@@ -204,7 +204,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
           this.staging = m;
         }
       } else {
-        if (this.x.confu_apply(this.web, len) !== len) this.warn('A malformed audio edit was cut short.');
+        if (this.x.confu_apply(this.web, len) !== len) this.warn();
         this.ticket = Math.max(this.ticket, m.ticket);
       }
       edits++;
@@ -253,7 +253,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
         this.apply(offset);
         this.render(out, offset, Math.min(frames - offset, this.block));
       } catch (error) {
-        this.fault = error ?? new Error('the engine faulted');
+        this.fault = error ?? new Error('faulted');
         this.fade(out, offset, frames);
         break;
       }

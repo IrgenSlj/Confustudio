@@ -209,7 +209,9 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
         )
         .push(
             input::PRESS,
-            &[38.5_f32.to_le_bytes(), 0_u32.to_le_bytes()].concat(),
+            &[990.0, 256.0, 48_000.0, 0.5, 1000.0, 0.012_f64]
+                .map(f64::to_le_bytes)
+                .concat(),
         );
     let (input, host, malformed) = read(&mut page, &r);
     assert_eq!(malformed, None);
@@ -240,7 +242,14 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             Host::Reader(true),
             Host::Note(2, "MIDI: Keys.".to_owned()),
             Host::Ports(vec![port(true, 3, "Keys"), port(false, 0, "")]),
-            Host::Press(38.5, false),
+            Host::Press(Timing {
+                pressed: 990.0,
+                frame: 256.0,
+                rate: 48_000.0,
+                context: 0.5,
+                performance: 1000.0,
+                latency: 0.012,
+            }),
         ]
     );
 }

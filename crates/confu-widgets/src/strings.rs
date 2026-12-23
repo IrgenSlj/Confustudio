@@ -36,6 +36,7 @@ macro_rules! strings {
     (@tip $tip:literal) => { Some($tip) };
 }
 
+pub mod page;
 mod words;
 
 pub use words::Text;

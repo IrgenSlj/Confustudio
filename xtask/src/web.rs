@@ -225,6 +225,7 @@ fn build(what: For) -> Result<PathBuf> {
         "settings.js",
         "mirror.js",
         "stopwatch.js",
+        "words.js",
     ] {
         let from = root.join("crates/confu-web/js").join(file);
         let to = site.join(file);

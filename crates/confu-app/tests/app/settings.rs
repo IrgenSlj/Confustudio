@@ -1,6 +1,7 @@
 //! Tests of the settings: CPU figure, gear sheet, status card, colours and stats.
 
 use super::*;
+use confu_app::Timing;
 use confu_app::app::Ask;
 
 /// The engine's load shows small on the screen, in whole percent, while
@@ -226,6 +227,18 @@ fn settings_recolour_the_device_over_both_themes() {
     assert_eq!(d.app.tokens().theme, "stage");
 }
 
+/// A press whose sound leaves the device `ms` after it.
+fn timed(ms: f64, latency: f64) -> Timing {
+    Timing {
+        pressed: 1000.0,
+        frame: 48_000.0,
+        rate: 48_000.0,
+        context: 1.0,
+        performance: 1000.0 + ms,
+        latency,
+    }
+}
+
 /// A hold on the gear opens the stats, a tap Settings. The stats read the
 /// engine's report, count what went wrong, and time the interface's
 /// frames while they are open.
@@ -262,11 +275,11 @@ fn settings_gear_held_opens_the_stats() {
     // Press to sound, as the page times it (input.press-to-sound.devices).
     assert!(d.shows("Press to sound: --"), "no press yet");
     for ms in [30.0, 44.0, 37.0] {
-        d.app.press(ms, true);
+        d.app.press(&timed(ms, 0.012));
     }
     d.frame(Vec::new());
     assert!(d.shows("Press to sound: 37 ms (30-44)"));
-    d.app.press(8.0, false);
+    d.app.press(&timed(8.0, f64::NAN));
     d.frame(Vec::new());
     assert!(d.shows("Press to sound: >= 8 ms"), "a floor says so");
     report(&mut d);

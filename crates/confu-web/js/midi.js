@@ -6,14 +6,15 @@
 // clock's among them, are not sent on.
 
 import { records } from './host.js';
+import { WORDS } from './words.js';
 
 /** The engine's ports each way (`receive::MIDI_INPUTS`). */
 export const PORTS = 16;
 
 /** Why MIDI is off, and what plays instead. */
 export const WHY = {
-  missing: 'This browser has no MIDI: the pads and keys play, and a desktop browser plays a keyboard.',
-  denied: 'MIDI is blocked for this page: allow it in the site settings to play a keyboard. The pads and keys play.',
+  missing: WORDS.NO_MIDI,
+  denied: WORDS.MIDI_BLOCKED,
 };
 
 /**

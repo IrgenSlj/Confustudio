@@ -103,11 +103,11 @@ pub(super) fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): 
     // A floor says so; a whole time gives its spread.
     let pressed = stats.pressed().map_or_else(
         || "--".to_owned(),
-        |(mean, low, high)| {
-            if stats.whole {
-                format!("{mean:.0} ms ({low:.0}-{high:.0})")
+        |p| {
+            if p.floor {
+                format!(">= {:.0} ms", p.mean)
             } else {
-                format!(">= {mean:.0} ms")
+                format!("{:.0} ms ({:.0}-{:.0})", p.mean, p.low, p.high)
             }
         },
     );

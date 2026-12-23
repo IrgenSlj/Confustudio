@@ -31,7 +31,7 @@ use egui::{
 use crate::actions::Press;
 use crate::banks::{self, BankId};
 use crate::bar;
-use crate::card::Notes;
+use crate::card::{self, Notes};
 use crate::chains;
 use crate::chassis::Chassis;
 use crate::clear::{Step, Target};
@@ -54,7 +54,7 @@ use crate::settings::Settings;
 use crate::sheet::{self, Page, Sheet};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
-use crate::stats::Stats;
+use crate::stats::{Stats, Timing};
 use crate::strip::{self, Strip};
 use crate::trips::Trips;
 use crate::view::{self, Asks, Bench, Glass, Middle, Voice};
@@ -836,10 +836,13 @@ impl App {
         self.stats.work(ms);
     }
 
-    /// A press sounded `ms` after it: whole, or a floor where the browser
-    /// hides its output latency. The stats read it.
-    pub fn press(&mut self, ms: f32, whole: bool) {
-        self.stats.press(ms, whole);
+    /// A press and its sound, as the page timed them: the stats and the
+    /// status card read them.
+    pub fn press(&mut self, timing: &Timing) {
+        self.stats.press(timing);
+        if let Some(pressed) = self.stats.pressed() {
+            self.note(u32::from(crate::wire::note::PRESS), card::pressed(&pressed));
+        }
         if self.sheet == Some(Sheet::Stats) {
             self.ctx.request_repaint();
         }

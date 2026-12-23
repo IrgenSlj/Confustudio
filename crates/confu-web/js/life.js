@@ -2,6 +2,8 @@
 // (F6): the first gesture that may start audio, and a playing set kept
 // awake and on the device's media keys.
 
+import { WORDS, fill } from './words.js';
+
 /** Capability names, in the order of `confu_control::Capability`
  * (tests/protocol/capabilities.txt). Features ask for one by name. */
 export const CAPABILITIES = [
@@ -45,8 +47,8 @@ export function unsupported(scope = globalThis) {
   };
   const lacks = REQUIRED.filter((name) => !has[name]);
   if (!lacks.length) return '';
-  const names = lacks.length > 1 ? `${lacks.slice(0, -1).join(', ')} and ${lacks.at(-1)}` : lacks[0];
-  return `This browser lacks ${names}; the studio needs a browser from 2023 or later.`;
+  const names = lacks.length > 1 ? fill(WORDS.AND, lacks.slice(0, -1).join(', '), lacks.at(-1)) : lacks[0];
+  return fill(WORDS.TOO_OLD, names);
 }
 
 /** The capabilities this browser has, as names. Each comes from the API

@@ -375,6 +375,8 @@ strings! {
     MsIs: "{} ms";
     NotRunning: "Not running";
     PressToSound: "Press to sound";
+    PressIs: "Press to sound: {} ms";
+    PressAtLeast: "Press to sound: at least {} ms", "This browser hides its output delay; wireless headphones add more.";
     LateEvents: "Late events";
     DroppedEvents: "Dropped events";
     MidiDropped: "MIDI dropped";

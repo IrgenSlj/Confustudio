@@ -69,9 +69,59 @@ pub struct Stats {
     last_frame: Option<f64>,
     /// Milliseconds from a press to its sound, the newest [`PRESSES`].
     pub presses: Ring,
-    /// Whether the presses are whole: false where the browser hides its
-    /// output latency, so each is a floor.
-    pub whole: bool,
+    /// Whether the presses are floors ([`Timing::floor`]).
+    floor: bool,
+}
+
+/// What the page says of one press and its sound, on the browser's own
+/// clocks. A figure the browser does not give is not a number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timing {
+    /// The event's time stamp, in milliseconds.
+    pub pressed: f64,
+    /// The context's frame that plays the press.
+    pub frame: f64,
+    /// The context's frames a second.
+    pub rate: f64,
+    /// The context's time now leaving for the device, in seconds.
+    pub context: f64,
+    /// When that was, in milliseconds on the clock of `pressed`; 0 until
+    /// the audio runs.
+    pub performance: f64,
+    /// The delay the browser reports for its output, in seconds.
+    pub latency: f64,
+}
+
+impl Timing {
+    /// Milliseconds from the press to when its frame leaves the device;
+    /// none where the browser cannot say.
+    #[must_use]
+    pub fn ms(&self) -> Option<f32> {
+        let leaves = self.performance + (self.frame / self.rate - self.context) * 1000.0;
+        let ms = (leaves - self.pressed) as f32;
+        (self.performance > 0.0 && ms.is_finite() && ms >= 0.0).then_some(ms)
+    }
+
+    /// Whether that is the least it takes: a browser that does not report
+    /// its output's delay times only to its own output, and the device's
+    /// (wireless headphones above all) comes on top.
+    #[must_use]
+    pub fn floor(&self) -> bool {
+        !self.latency.is_finite()
+    }
+}
+
+/// The newest presses, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pressed {
+    /// Their mean.
+    pub mean: f32,
+    /// The fastest.
+    pub low: f32,
+    /// The slowest.
+    pub high: f32,
+    /// Whether they are the least it takes.
+    pub floor: bool,
 }
 
 /// The presses the stats read: enough to see the spread, few enough that
@@ -104,22 +154,20 @@ impl Stats {
         }
     }
 
-    /// Takes a press that sounded `ms` after it; one of another kind
-    /// (whole, or a floor) starts afresh, since the two cannot be mixed.
-    pub fn press(&mut self, ms: f32, whole: bool) {
-        if !ms.is_finite() || ms < 0.0 {
-            return;
-        }
-        if whole != self.whole {
+    /// Takes a press; one of another kind (whole, or a floor) starts
+    /// afresh, since the two cannot be mixed.
+    pub fn press(&mut self, timing: &Timing) {
+        let Some(ms) = timing.ms() else { return };
+        if timing.floor() != self.floor {
             self.presses.clear();
-            self.whole = whole;
+            self.floor = timing.floor();
         }
         self.presses.push(ms);
     }
 
-    /// The newest presses' mean, fastest and slowest, in milliseconds.
+    /// The newest [`PRESSES`], once there is one.
     #[must_use]
-    pub fn pressed(&self) -> Option<(f32, f32, f32)> {
+    pub fn pressed(&self) -> Option<Pressed> {
         let mean = self.presses.mean(PRESSES)?;
         let skip = self.presses.iter().count().saturating_sub(PRESSES);
         let (low, high) = self
@@ -129,7 +177,12 @@ impl Stats {
             .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| {
                 (low.min(v), high.max(v))
             });
-        Some((mean, low, high))
+        Some(Pressed {
+            mean,
+            low,
+            high,
+            floor: self.floor,
+        })
     }
 
     /// Frames a second over the newest second's worth of frames.
@@ -164,20 +217,71 @@ pub fn memory() -> Option<usize> {
 mod tests {
     use super::*;
 
+    /// A press at 990 ms whose sound, at half a second of the context's
+    /// time, leaves `ms` after it, by a browser that reports its output's
+    /// delay.
+    fn timed(ms: f64) -> Timing {
+        Timing {
+            pressed: 990.0,
+            frame: 24_000.0,
+            rate: 48_000.0,
+            context: 0.25,
+            performance: 990.0 + ms - 250.0,
+            latency: 0.012,
+        }
+    }
+
     #[test]
-    fn stats_presses_read_the_newest_and_a_floor_starts_afresh() {
+    fn audio_host_press_to_sound_in_rust() {
         let mut stats = Stats::default();
         assert_eq!(stats.pressed(), None);
         for ms in [100.0, 100.0, 40.0, 30.0, 35.0, 44.0, 38.0, 41.0, 36.0, 32.0] {
-            stats.press(ms, true);
+            stats.press(&timed(ms));
         }
-        stats.press(f32::NAN, true);
-        let (mean, low, high) = stats.pressed().expect("presses");
-        assert_eq!((low, high), (30.0, 44.0), "the two oldest are gone");
-        assert!((mean - 37.0).abs() < 1e-4, "{mean}");
-        stats.press(8.0, false);
-        assert_eq!(stats.pressed(), Some((8.0, 8.0, 8.0)));
-        assert!(!stats.whole);
+        // What cannot be timed is let go: a browser without the clocks, a
+        // context that has not run yet, a sound before its press.
+        let bare = Timing {
+            context: f64::NAN,
+            performance: f64::NAN,
+            ..timed(5.0)
+        };
+        let waiting = Timing {
+            context: 0.0,
+            performance: 0.0,
+            pressed: 0.0,
+            ..timed(5.0)
+        };
+        for timing in [bare, waiting, timed(-3.0)] {
+            assert_eq!(timing.ms(), None, "{timing:?}");
+            stats.press(&timing);
+        }
+        let of = |low, high, mean, floor| Pressed {
+            mean,
+            low,
+            high,
+            floor,
+        };
+        // The two oldest are gone.
+        assert_eq!(stats.pressed(), Some(of(30.0, 44.0, 37.0, false)));
+        // Without the output's delay the same times are the least it takes,
+        // and the two kinds never mix.
+        let hidden = |ms| Timing {
+            latency: f64::NAN,
+            ..timed(ms)
+        };
+        stats.press(&hidden(8.0));
+        assert_eq!(stats.pressed(), Some(of(8.0, 8.0, 8.0, true)));
+        stats.press(&hidden(0.0));
+        assert_eq!(stats.pressed(), Some(of(0.0, 8.0, 4.0, true)));
+        let say = |stats: &Stats| crate::card::pressed(&stats.pressed().expect("presses"));
+        assert_eq!(
+            say(&stats),
+            "Press to sound: at least 4 ms. This browser hides its output delay; \
+             wireless headphones add more."
+        );
+        stats.press(&timed(20.0));
+        assert_eq!(say(&stats), "Press to sound: 20 ms.");
+        assert_eq!(stats.pressed(), Some(of(20.0, 20.0, 20.0, false)));
     }
 
     #[test]

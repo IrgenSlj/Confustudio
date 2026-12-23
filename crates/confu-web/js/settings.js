@@ -1,5 +1,7 @@
 // The device's settings as one file. Loaded on demand.
 
+import { WORDS } from './words.js';
+
 const MAX_BYTES = 1024 * 1024;
 
 /** The file's text for what the interface wrote, laid out to be read. */
@@ -16,7 +18,7 @@ export function unpack(text) {
     file = JSON.parse(text);
   } catch { /* not ours */ }
   if (file?.confustudio !== 'settings' || !file.settings || typeof file.settings !== 'object') {
-    throw new Error('It is not a CONFUstudio settings file.');
+    throw new Error(WORDS.NOT_SETTINGS);
   }
   const look = typeof file.look === 'string' ? file.look : undefined;
   return { look, settings: JSON.stringify(file.settings) };
@@ -24,7 +26,7 @@ export function unpack(text) {
 
 /** What `file`, one the player chose, holds. */
 export async function open(file) {
-  if (file.size > MAX_BYTES) throw new Error('It is not a CONFUstudio settings file.');
+  if (file.size > MAX_BYTES) throw new Error(WORDS.NOT_SETTINGS);
   return unpack(await file.text());
 }
 

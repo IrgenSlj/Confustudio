@@ -5,6 +5,7 @@
 
 import { Mirror } from './mirror.js';
 import { stamped, stopwatch } from './stopwatch.js';
+import { WORDS, fill } from './words.js';
 
 export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
@@ -81,7 +82,7 @@ export function readRecords(bytes, each) {
   for (let at = 0; at + 8 <= bytes.length;) {
     const kind = v.getUint16(at, true);
     const len = v.getUint32(at + 4, true);
-    if (at + 8 + len > bytes.length) throw new Error(`a frame record overruns its buffer at ${at}`);
+    if (at + 8 + len > bytes.length) throw new Error(fill(WORDS.BAD_FRAME, at));
     each(kind, v, at + 8, len);
     at += 8 + Math.ceil(len / 4) * 4;
   }
@@ -144,7 +145,7 @@ export class Painter {
   /** Makes the context's program, buffers and textures, new or again. */
   setup() {
     const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
-    if (!gl) throw new Error('this browser draws no WebGL2');
+    if (!gl) throw new Error(WORDS.NO_WEBGL);
     this.gl = gl;
     this.program = program(gl, VERTEX, FRAGMENT);
     this.screen = gl.getUniformLocation(this.program, 'u_screen');
@@ -169,7 +170,7 @@ export class Painter {
   /** Sets a texture, whole or a patch of it. */
   setTexture(v, at, len) {
     const [id, x, y, w, h, whole, flags] = [0, 4, 8, 12, 16, 20, 24].map((o) => v.getUint32(at + o, true));
-    if (len < 28 + w * h * 4) throw new Error('a texture record is short');
+    if (len < 28 + w * h * 4) throw new Error(fill(WORDS.BAD_FRAME, id));
     const pixels = new Uint8Array(v.buffer, v.byteOffset + at + 28, w * h * 4);
     if (whole) {
       const shadow = { w, h, flags, pixels: pixels.slice() };
@@ -178,7 +179,7 @@ export class Painter {
       return;
     }
     const shadow = this.shadows.get(id);
-    if (!shadow || x + w > shadow.w || y + h > shadow.h) throw new Error(`a texture patch misses texture ${id}`);
+    if (!shadow || x + w > shadow.w || y + h > shadow.h) throw new Error(fill(WORDS.BAD_FRAME, id));
     for (let row = 0; row < h; row++) {
       shadow.pixels.set(pixels.subarray(row * w * 4, (row + 1) * w * 4), ((y + row) * shadow.w + x) * 4);
     }
@@ -307,7 +308,7 @@ export class Module {
     const bytes = new TextEncoder().encode(song);
     this.input(bytes);
     const refused = exports.ui_open(this.ui, bytes.length, Number(songMode));
-    if (refused) throw new Error(`the song did not open: ${this.text(refused)}`);
+    if (refused) throw new Error(fill(WORDS.NO_SONG, this.text(refused)));
   }
 
   /** Wears the built-in `theme`; false when there is none by that name. */
@@ -401,7 +402,7 @@ export class Interface {
       ? WebAssembly.instantiateStreaming(response, {})
       : WebAssembly.instantiate(await response.arrayBuffer(), {}));
     const module = new Module(instance.exports, song, songMode);
-    if (theme && !module.theme(theme)) console.warn(`No theme named ${theme}.`);
+    if (theme && !module.theme(theme)) console.warn(fill(WORDS.NO_THEME, theme));
     if (settings) module.settings(settings);
     const ui = new Interface(canvas, module);
     if (mirror) ui.mirrorTo(mirror, speech);
@@ -516,13 +517,10 @@ export class Interface {
     this.request();
   }
 
-  /** A press sounded `ms` after it, whole or, where the browser hides
-   * its output latency, a floor (`PRESS`), for the stats. */
-  press(ms, whole) {
-    this.records.push(IN.PRESS, 8, (v, at) => {
-      v.setFloat32(at, ms, true);
-      v.setUint32(at + 4, whole ? 1 : 0, true);
-    });
+  /** The times of a press and its sound (`Audio.sounded`), for the
+   * interface to work out (`stats::Timing`). */
+  press(times) {
+    this.records.push(IN.PRESS, 8 * times.length, (v, at) => times.forEach((t, i) => v.setFloat64(at + 8 * i, t, true)));
     this.request();
   }
 

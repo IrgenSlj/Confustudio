@@ -18,6 +18,7 @@ use confu_surface::{FINGER, Phase, Point, Touch};
 use crate::app::Frame;
 use crate::link::Message;
 use crate::midi::Port;
+use crate::stats::Timing;
 
 /// The slots of the status card's lines, in the order it shows them.
 pub mod note {
@@ -25,7 +26,7 @@ pub mod note {
     pub const STATE: u16 = 0;
     /// The last thing the page told, such as an engine that stopped.
     pub const TOLD: u16 = 1;
-    /// How long a press takes to sound.
+    /// How long a press takes to sound, which the app itself says.
     pub const PRESS: u16 = 2;
     /// The MIDI devices.
     pub const MIDI: u16 = 3;
@@ -76,8 +77,8 @@ pub mod input {
     /// One line of what the page says about itself, for the status card:
     /// `slot: u32` (one of [`note`]), then UTF-8 text.
     pub const NOTE: u16 = 15;
-    /// A press sounded this long after it, for the stats: `ms: f32`, then
-    /// `whole: u32`, 0 where the browser hides its output latency.
+    /// A press and its sound, for the stats: `pressed, frame, rate, context,
+    /// performance, latency: f64` ([`Timing`]).
     pub const PRESS: u16 = 16;
     /// Whether the primary pointer is coarse: `coarse: u32`.
     pub const COARSE: u16 = 17;
@@ -244,9 +245,8 @@ pub enum Host {
     Note(u32, String),
     /// The MIDI ports there are, for [`crate::App::ports`].
     Ports(Vec<Port>),
-    /// A press sounded this long after it, whole or a floor, for
-    /// [`crate::App::press`].
-    Press(f32, bool),
+    /// The times of a press and its sound, for [`crate::App::press`].
+    Press(Timing),
 }
 
 impl Page {
@@ -381,7 +381,14 @@ impl Page {
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
             input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),
-            input::PRESS => host.push(Host::Press(f.f32()?, f.u32()? != 0)),
+            input::PRESS => host.push(Host::Press(Timing {
+                pressed: f.f64()?,
+                frame: f.f64()?,
+                rate: f.f64()?,
+                context: f.f64()?,
+                performance: f.f64()?,
+                latency: f.f64()?,
+            })),
             input::PORTS => {
                 let mut ports = Vec::new();
                 while !f.0.is_empty() {

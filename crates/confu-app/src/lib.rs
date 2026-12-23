@@ -66,3 +66,4 @@ mod zones;
 
 pub use app::{Action, App, Frame};
 pub use link::{Link, Message, Outbox};
+pub use stats::Timing;

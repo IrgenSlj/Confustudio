@@ -3,6 +3,7 @@
 // its status, and rebuilds it when it fails (D8).
 
 import { Output } from './output.js';
+import { WORDS, fill } from './words.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
 export const PROTOCOL = 26;
@@ -140,8 +141,8 @@ export class Refused extends Error {}
  * - `onfailure(error)`: no new processor would start; the audio is off
  *   until the page reloads.
  * - `onwarning(text)`.
- * - `onpress(ms, whole)`: a measured edit sounds this long after its
- *   event; at least this long where `whole` is false.
+ * - `onpress(times)`: a measured edit sounds, with the times that tell how
+ *   long after its event (`sounded`).
  *
  * `output` is where the audio plays (B6).
  */
@@ -208,7 +209,7 @@ export class Audio {
     node ??= this.makeNode({ bytes: this.bytes, block });
     const hello = await new Promise((resolve, reject) => {
       node.port.onmessage = (e) => e.data.type === 'hello' && resolve(decodeHello(e.data.bytes));
-      node.onprocessorerror = () => reject(new Error('the audio processor failed to start'));
+      node.onprocessorerror = () => reject(new Error(WORDS.AUDIO_UNSTARTED));
     });
     try {
       check(hello, this.context.sampleRate);
@@ -221,7 +222,7 @@ export class Audio {
     this.presses = [];
     this.offset = undefined;
     node.port.onmessage = (e) => this.receive(node, e.data);
-    node.onprocessorerror = () => node === this.node && this.recover('the audio processor failed');
+    node.onprocessorerror = () => node === this.node && this.recover(WORDS.AUDIO_FAILED);
     node.connect(this.context.destination);
     this.node = node;
     this.watchStatus();
@@ -266,7 +267,7 @@ export class Audio {
     } else if (m.type === 'overflow') {
       this.behind = true;
     } else if (m.type === 'warning') {
-      this.onwarning?.(m.text);
+      this.onwarning?.(WORDS.CUT_SHORT);
     }
   }
 
@@ -296,27 +297,27 @@ export class Audio {
   }
 
   /** Times the edit just sent from `timeStamp`, the time of the event
-   * that made it: `onpress` gets how long after it the block that plays
-   * it leaves the device (input.press-to-sound). Not for previews, which
+   * that made it: `onpress` gets its times once the block that plays
+   * it is rendered (input.press-to-sound). Not for previews, which
    * the worklet may drop, nor while the audio waits, which is no latency. */
   measure(timeStamp) {
     const running = this.context.state === 'running';
     if (running && this.ticket && this.presses.length < WINDOW) this.presses.push({ ticket: this.ticket, timeStamp });
   }
 
-  /** `onpress` also gets whether the time is whole: a browser that does
-   * not report its output latency times only to its own output, so the
-   * device's delay (wireless headphones above all) comes on top. */
+  /** Hands on what the browser says of each press whose edit `frame`
+   * plays, asked as it plays, when the answer is most accurate; what does
+   * not exist here is NaN. The interface works out the time. */
   sounded(ticket, frame) {
-    const whole = Number.isFinite(this.context.outputLatency);
+    const { sampleRate, outputLatency = NaN } = this.context;
+    const { contextTime = NaN, performanceTime = NaN } = this.context.getOutputTimestamp?.() ?? {};
     while (this.presses[0]?.ticket <= ticket) {
-      const ms = this.leaves(frame) - this.presses.shift().timeStamp;
-      if (Number.isFinite(ms)) this.onpress?.(ms, whole);
+      this.onpress?.([this.presses.shift().timeStamp, frame, sampleRate, contextTime, performanceTime, outputLatency]);
     }
   }
 
   /** The engine frame an event at `timeStamp` (event time, the clock of
-   * `leaves`) plays on: a block past where the context rendered at that
+   * `performanceTime`) plays on: a block past where the context rendered at that
    * moment, so a key sounds a steady time after its press. One the page
    * held up longer plays on the first frame not yet rendered. 0, which
    * plays at once, until a status names the engine's frame. */
@@ -344,15 +345,6 @@ export class Audio {
     setTimeout(() => this.onheard?.(this.unheard.shift()), Math.min(late || 0, HEARD_MS));
   }
 
-  /** When context frame `frame` leaves the device, on the clock of event
-   * time stamps; NaN where the context cannot say. Asked as the frame
-   * plays, when the answer is most accurate. */
-  leaves(frame) {
-    const t = this.context.getOutputTimestamp?.();
-    if (!t?.performanceTime) return NaN;
-    return t.performanceTime + (frame / this.context.sampleRate - t.contextTime) * 1000;
-  }
-
   /** Loads patch JSON: a fresh load stops the transport at its start; a
    * patch that carries modules keeps them and the transport running. It
    * is sent at once, so it applies in order with the edits around it.
@@ -376,7 +368,7 @@ export class Audio {
       await this.send(patch);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      await this.rebuild('the engine refused a load', { playing: false, ticks: 0 });
+      await this.rebuild(WORDS.LOAD_REFUSED, { playing: false, ticks: 0 });
     }
   }
 
@@ -395,13 +387,13 @@ export class Audio {
     if (this.rebuilding) await this.rebuilding;
     const node = this.node;
     await this.sendTake(bytes);
-    if (this.node !== node) throw new Error('The audio restarted. Try loading the take again.');
+    if (this.node !== node) throw new Error(WORDS.TAKE_AGAIN);
     select();
     this.take = bytes;
   }
 
   sendTake(bytes) {
-    if (!this.node || this.uploading) throw new Error('The engine is busy loading audio.');
+    if (!this.node || this.uploading) throw new Error(WORDS.TAKE_BUSY);
     const id = this.nextLoad++;
     const copy = bytes.slice().buffer;
     return new Promise((resolve, reject) => {
@@ -430,7 +422,7 @@ export class Audio {
     this.stopWatching();
     if (this.node) retire(this.node);
     this.node = undefined;
-    this.uploading?.reject(new Error('The audio restarted. Try loading the take again.'));
+    this.uploading?.reject(new Error(WORDS.TAKE_AGAIN));
     this.uploading = undefined;
     // The page's state holds what the loads in flight would have made.
     const superseded = [...this.loads.values()];
@@ -483,7 +475,7 @@ export class Audio {
         seen = this.reports;
         quiet = 0;
       } else if (++quiet * every >= STALL_MS) {
-        this.recover('the audio processor stalled');
+        this.recover(WORDS.AUDIO_STALLED);
       }
     }, every);
   }
@@ -522,7 +514,7 @@ export class Audio {
   close() {
     this.stopWatching();
     this.output.close();
-    this.uploading?.reject(new Error('The audio closed during the take upload.'));
+    this.uploading?.reject(new Error(WORDS.TAKE_CLOSED));
     this.uploading = undefined;
     if (this.node) retire(this.node);
     this.node = undefined;
@@ -539,12 +531,12 @@ function retire(node) {
 }
 
 function check(hello, sampleRate) {
-  if (!hello) throw new Mismatch('the engine sent no hello');
+  if (!hello) throw new Mismatch(WORDS.NO_HELLO);
   if (hello.protocol < PROTOCOL) {
-    throw new Mismatch(`the engine applies records up to ${hello.protocol}, the page sends ${PROTOCOL}: reload`);
+    throw new Mismatch(fill(WORDS.OLD_ENGINE, hello.protocol, PROTOCOL));
   }
   if (hello.sampleRate !== Math.fround(sampleRate)) {
-    throw new Mismatch(`the engine renders at ${hello.sampleRate} Hz, the device plays ${sampleRate} Hz`);
+    throw new Mismatch(fill(WORDS.WRONG_RATE, hello.sampleRate, sampleRate));
   }
 }
 

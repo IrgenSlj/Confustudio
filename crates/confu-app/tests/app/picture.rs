@@ -462,3 +462,78 @@ fn points_take_a_finger_each_and_lock_a_held_step() {
     d.frame(Vec::new());
     assert_eq!(value(&d, "Release"), song, "only the step has it");
 }
+
+/// What the last frame painted within `area`, as one figure that moves
+/// with anything drawn there.
+fn inked(d: &Driver, area: Rect) -> f64 {
+    (d.painted.iter())
+        .filter_map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
+            _ => None,
+        })
+        .flat_map(|m| &m.vertices)
+        .filter(|v| area.contains(v.pos))
+        .map(|v| f64::from(v.pos.y))
+        .sum()
+}
+
+/// A strip picked in the mixer has the screen edit its channel: a turn on
+/// the screen bends the curve there and the strip's own, no other's. Then
+/// the same track's note moves in the roll.
+#[test]
+fn mixer_links_channel_screen_mixer_edits_real() {
+    let mut d = desk();
+    press(&mut d, &Text::SelectTrack.with("Bass"));
+    turn(&mut d, Text::BankEqGain.name());
+    d.idle(600.0);
+    let place = |d: &Driver, label: &str| {
+        let b = d.node(label).bounds().expect("bounds");
+        let at = |x, y| pos2(x as f32, y as f32);
+        Rect::from_min_max(at(b.x0, b.y0), at(b.x1, b.y1))
+    };
+    // The curve at the high end of the picture, and a strip's name screen.
+    let mut ends = place(&d, Text::SpectrumEq.name());
+    ends.min.x = ends.max.x - ends.width() * 0.05;
+    let strip = place(&d, &Text::SelectTrack.with("Bass"));
+    let other = place(&d, &Text::SelectTrack.with("Lead"));
+    let seen = |d: &Driver| [ends, strip, other].map(|area| inked(d, area));
+    let flat = seen(&d);
+    d.focus_on("Bass High");
+    for _ in 0..6 {
+        d.key("ArrowUp", Modifiers::NONE);
+    }
+    d.idle(600.0);
+    let high = d.node("Bass High").value().map(str::to_owned);
+    assert_ne!(high.as_deref(), Some("0.0 dB"));
+    let bent = seen(&d);
+    assert!((bent[0] - flat[0]).abs() > 1.0, "the screen's curve bends");
+    assert!((bent[1] - flat[1]).abs() > 1.0, "and the strip's");
+    assert!(
+        (bent[2] - flat[2]).abs() < 0.01,
+        "another strip keeps its own"
+    );
+
+    d.key("KeyQ", Modifiers::NONE);
+    d.focus_track("Bass");
+    press(&mut d, Text::ShowRoll.name());
+    let steps = |d: &Driver| {
+        let named = (d.nodes.iter()).filter_map(|(_, n)| d.name(n));
+        let mut on: Vec<_> = named
+            .filter_map(|n| n.split_once(", step ").map(|(_, at)| at.to_owned()))
+            .collect();
+        on.sort();
+        on
+    };
+    let before = steps(&d);
+    assert!(before.contains(&"1".to_owned()) && !before.contains(&"2".to_owned()));
+    let first = (d.nodes.iter())
+        .filter_map(|(_, n)| d.name(n))
+        .find(|n| n.ends_with(", step 1"))
+        .expect("the first note");
+    d.focus_on(&first);
+    d.key("ArrowRight", Modifiers::NONE);
+    d.frame(Vec::new());
+    let after = steps(&d);
+    assert!(after.contains(&"2".to_owned()) && !after.contains(&"1".to_owned()));
+    assert!(!d.lit(0) && d.lit(1), "in the song too");
+}

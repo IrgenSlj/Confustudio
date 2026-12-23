@@ -19,6 +19,7 @@ use egui::{FontFamily, FontId, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
 use crate::pull;
+use crate::stats::Pressed;
 use crate::view::tip;
 use crate::wheel;
 use crate::wire::note;
@@ -74,6 +75,18 @@ impl Notes {
 
     fn told(&self) -> &str {
         &self.0[usize::from(note::TOLD)]
+    }
+}
+
+/// How long a press takes to sound, as the card says it.
+#[must_use]
+pub fn pressed(pressed: &Pressed) -> String {
+    let ms = pressed.mean.round();
+    if pressed.floor {
+        let why = Text::PressAtLeast.tip().unwrap_or_default();
+        format!("{}. {why}", Text::PressAtLeast.with(ms))
+    } else {
+        format!("{}.", Text::PressIs.with(ms))
     }
 }
 
