@@ -22,12 +22,13 @@
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
 //! the engine lost its state: ui_resync(ui), then a frame
 //! a new engine starts: len = ui_patch(ui); read len bytes at ui_output(ui)
+//! another tab took the song: len = ui_song(ui); read len bytes at ui_output(ui)
 //! ```
 
 #![allow(unsafe_code, reason = "the C ABI the page calls, over a raw handle")]
 
 use confu_session::Session;
-use confu_song::{Project, ProjectError};
+use confu_song::{BlockId, Project, ProjectError};
 
 use crate::app::{App, Ask};
 use crate::mirror::Mirror;
@@ -360,12 +361,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             });
         }
         Some(Ask::SaveSong(track)) => {
-            if let Some((name, song)) = app.song_file(track) {
+            if let Some(file) = song_record(app, track) {
                 wire::record(&mut ui.page_records, wire::output::SAVE_SONG, |b| {
-                    b.extend(u32::from(track.is_some()).to_le_bytes());
-                    b.extend((name.len() as u32).to_le_bytes());
-                    b.extend(name.as_bytes());
-                    b.extend(song.as_bytes());
+                    b.extend(file)
                 });
             }
         }
@@ -462,6 +460,32 @@ pub unsafe extern "C" fn ui_patch(ui: *mut Ui) -> u32 {
     u32::try_from(ui.output.len()).unwrap_or(0)
 }
 
+/// Writes the song as [`wire::output::SAVE_SONG`] gives it at [`ui_output`],
+/// for the page to keep aside; returns its length, 0 with no song open.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_song(ui: *mut Ui) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let song = ui.app.as_ref().and_then(|app| song_record(app, None));
+    ui.output = song.unwrap_or_default();
+    u32::try_from(ui.output.len()).unwrap_or(0)
+}
+
+/// The song, or `track` alone, as [`wire::output::SAVE_SONG`] says.
+fn song_record(app: &App, track: Option<BlockId>) -> Option<Vec<u8>> {
+    let (name, song) = app.song_file(track)?;
+    let mut b = u32::from(track.is_some()).to_le_bytes().to_vec();
+    b.extend((name.len() as u32).to_le_bytes());
+    b.extend(name.as_bytes());
+    b.extend(song.as_bytes());
+    Some(b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +517,7 @@ mod tests {
             assert_eq!(ui_open(none, 0, 0), 0);
             assert_eq!(ui_frame(none, 0, 0.0), 0);
             assert_eq!(ui_patch(none), 0);
+            assert_eq!(ui_song(none), 0);
         }
     }
 

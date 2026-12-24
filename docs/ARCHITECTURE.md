@@ -180,7 +180,13 @@ or undone.
   worker. Appends are relaxed and segments strict.
 - One tab writes (H5). The newest tab gets the song; the one before it
   plays on read-only, and takes the song back at a key. Nothing stored is
-  written over: a tab that takes the song starts the next segment.
+  written over: a tab that takes the song starts the next segment. If the
+  tab that loses it may have edits nobody read (a full disk, or a frozen
+  tab that wakes), it keeps its whole song in a copy beside the ring, which
+  the page offers as a file until it is saved. Nothing is merged.
+- When storing fails the page says so and tries again every 5 seconds, with
+  the whole song and in place of the older backups; it says too when that
+  worked. Undo then reaches back to that point after a reload.
 - A song this build cannot read stays as it is, and the page keeps nothing.
 - Undo history is not saved in `.confu`.
 - Check: killing the app at every write step, including a torn last

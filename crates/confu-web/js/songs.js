@@ -2,7 +2,8 @@
 // which the interface gives out, in a database of its own; and the one tab
 // that writes them. Nothing stored is ever written over: a tab that takes the
 // song starts a segment after the newest, and a tab that lost it finds the
-// newest is not its own.
+// newest is not its own. What that tab could not store goes in a copy beside
+// the journal, for the person to save.
 
 const NAME = 'confu.studio';
 const STORE = 'journal';
@@ -13,7 +14,8 @@ const RING = 10;
 const YIELDS = 1_000;
 const AGAIN = 5_000;
 
-/** The database: bytes under `[segment, part]`, part 0 a segment's first. */
+/** The database: bytes under `[segment, part]`, part 0 a segment's first. The
+ * copies are under `[n, 0]` with `n` below 0. */
 export class Shelf {
   /** The open database, opened again after another version closed it. */
   db() {
@@ -56,7 +58,7 @@ export class Shelf {
   read() {
     return this.run('readonly', 'default', (store, done) => {
       done({ newest: 0, segments: [] });
-      store.openKeyCursor(null, 'prev').onsuccess = ({ target }) => {
+      store.openKeyCursor(IDBKeyRange.lowerBound([0]), 'prev').onsuccess = ({ target }) => {
         if (!target.result) return;
         const newest = target.result.key[0];
         const range = IDBKeyRange.bound([newest - 1], [newest, []]);
@@ -86,7 +88,7 @@ export class Shelf {
     try {
       await this.run('readwrite', 'strict', (store) => {
         store.add(bytes, [n, 0]);
-        store.delete(IDBKeyRange.upperBound([n - RING, []]));
+        if (n > RING) store.delete(IDBKeyRange.bound([0], [n - RING, []]));
       });
     } catch (error) {
       throw error?.name === 'ConstraintError' ? new Taken() : error;
@@ -95,12 +97,39 @@ export class Shelf {
 
   /** Drops every segment before `n`. */
   trim(n) {
-    return this.run('readwrite', 'strict', (store) => store.delete(IDBKeyRange.upperBound([n])));
+    return this.run('readwrite', 'strict', (store) => store.delete(IDBKeyRange.bound([0], [n])));
   }
 
-  /** Writes part `part` of segment `n`. */
-  append(n, part, bytes) {
-    return this.run('readwrite', 'relaxed', (store) => store.put(bytes, [n, part]));
+  /** Writes part `part` of segment `n`. Refused, once written where nobody
+   * reads it, when another tab has started a newer one. */
+  async append(n, part, bytes) {
+    const newer = await this.run('readwrite', 'relaxed', (store, done) => {
+      store.put(bytes, [n, part]);
+      store.count(IDBKeyRange.lowerBound([n + 1])).onsuccess = ({ target }) => done(target.result);
+    });
+    if (newer) throw new Taken();
+  }
+
+  /** The copies, the newest first: each its number and bytes. */
+  copies() {
+    return this.run('readonly', 'default', (store, done) => {
+      const range = IDBKeyRange.upperBound([0], true);
+      const keys = store.getAllKeys(range);
+      store.getAll(range).onsuccess = ({ target }) => done(target.result.map((bytes, i) => ({ n: keys.result[i][0], bytes })));
+    });
+  }
+
+  /** Keeps `bytes` as a copy; its number. */
+  async copy(bytes) {
+    const [newest] = await this.copies();
+    const n = (newest?.n ?? 0) - 1;
+    await this.run('readwrite', 'strict', (store) => store.add(bytes, [n, 0]));
+    return n;
+  }
+
+  /** Drops copy `n`. */
+  drop(n) {
+    return this.run('readwrite', 'relaxed', (store) => store.delete([n, 0]));
   }
 }
 
@@ -121,12 +150,14 @@ export function joined(parts) {
   return all;
 }
 
-/** This tab's hold on the song. `onlost` when another tab takes it, `onfree`
- * when that one is gone, `onfail` with an error, once, when storing fails and
- * `onretry` when it is time to hand over the whole song again. */
+/** This tab's hold on the song. `onlost` when another tab takes it, with a
+ * copy of the song, which `file` gives, if its last edits may not be stored;
+ * `onfree` when that one is gone, `onfail` with an error, once, when storing fails,
+ * `onretry` when it is time to hand over the whole song again and `onback`
+ * when it is stored again. */
 export class Songs {
-  constructor({ shelf = new Shelf(), locks = navigator.locks, onlost, onfree, onfail, onretry }) {
-    Object.assign(this, { shelf, locks, onlost, onfree, onfail, onretry });
+  constructor({ shelf = new Shelf(), locks = navigator.locks, file, onlost, onfree, onfail, onretry, onback }) {
+    Object.assign(this, { shelf, locks, file, onlost, onfree, onfail, onretry, onback });
     this.segment = 0;
     this.part = 0;
     this.queue = [];
@@ -190,7 +221,7 @@ export class Songs {
         // Refused, or stolen later: then `refused` says nothing any more.
         .catch((error) => {
           refused(error);
-          if (this.mine) this.lose();
+          if (this.mine) this.lose(true);
         });
     });
   }
@@ -204,15 +235,36 @@ export class Songs {
     free();
   }
 
-  lose() {
+  /** The song is another tab's now, and was `stolen` when that one did not
+   * wait for the last writes: it may have read before them. */
+  lose(stolen = false) {
     if (!this.mine) return;
+    const unsure = this.writing || this.told || (stolen && this.recent);
+    const song = unsure ? this.file?.() : undefined;
     this.mine = false;
     this.lost = true;
     this.queue = [];
     clearTimeout(this.timer);
-    this.onlost?.();
+    this.onlost?.(song && this.aside(song));
     // Granted when every tab before this one is gone.
     this.locks?.request(NAME, () => this.onfree?.());
+  }
+
+  /** Keeps `bytes` in a copy: `stored` says whether it could, and `drop`
+   * lets it go once the person has it. */
+  aside(bytes) {
+    const n = this.shelf.copy(bytes).catch(() => undefined);
+    return {
+      bytes,
+      stored: n.then((n) => n !== undefined),
+      drop: async () => (await n) !== undefined && this.shelf.drop(await n),
+    };
+  }
+
+  /** The copies that wait for the person, as `onlost` gives one. */
+  async copies() {
+    const all = await this.shelf.copies();
+    return all.map(({ n, bytes }) => ({ bytes, stored: Promise.resolve(true), drop: () => this.shelf.drop(n) }));
   }
 
   /** Starts a segment with `bytes`. */
@@ -249,11 +301,14 @@ export class Songs {
           await this.shelf.start(this.segment + 1, bytes);
           this.segment += 1;
           this.part = 0;
+          if (this.told) this.onback?.();
           this.told = false;
         } else {
           await this.shelf.append(this.segment, this.part + 1, bytes);
           this.part += 1;
         }
+        clearTimeout(this.recent);
+        this.recent = setTimeout(() => (this.recent = undefined), YIELDS);
       } catch (error) {
         if (error instanceof Taken) return this.lose();
         this.fail(error);

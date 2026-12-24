@@ -32,6 +32,11 @@ pub const PAGE: &[(&str, &str)] = &[
         "BACKUP",
         "Your last song is damaged, so this is the copy kept before it. Your edits are kept again.",
     ),
+    (
+        "COPY",
+        "Your last edits may not be in the tab that has the song now. They are in a copy you can save.",
+    ),
+    ("SAVE_COPY", "Save the copy"),
     ("SPOILT", "Save the damaged song"),
     ("SPOILT_NAME", "Damaged song.journal"),
     ("READER", "Screen reader"),
@@ -105,6 +110,7 @@ pub const PAGE: &[(&str, &str)] = &[
         "UNKEPT",
         "Your song is not being kept: a reload loses it. {}",
     ),
+    ("NO_ROOM", "The browser has no room left."),
     (
         "UNOPENED",
         "Your last song is safe but does not open here, so this one is not kept. {}",

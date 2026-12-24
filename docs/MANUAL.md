@@ -179,6 +179,8 @@ notes stop. A pen works as a precise finger.
   add, puts it in any song.
 - **One tab has the song.** Open GB-1 in a second tab and the song goes on
   there; the first one still plays, and **GO ON HERE** brings it back.
+  Should its last edits not have been stored in time, it offers them as a
+  file: **Save the copy**. The song in the other tab stays as it is.
 - **Stop twice** silences everything: every tail, echo and held repeat.
 - **A pedal that misbehaves switches itself off** and flashes red. Switch
   it back on and it returns with its last good settings, blinking green.

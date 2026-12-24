@@ -17,7 +17,9 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 
+import { FRAME, HEARD, NAMES, PLAYING, RUNNING, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
 import { budgetsFor, judge } from './press.js';
+import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
 
 const site = process.env.CONFU_SITE;
 const webkit = process.env.CONFU_ENGINE === 'webkit';
@@ -30,8 +32,7 @@ if (!site || !(webkit ? driver : executable)) {
 /** The journeys' names say which engine ran them. */
 const ROW = webkit ? 'audio-host.browser-journeys-phone-engine' : 'audio-host.browser-journeys';
 
-/** A peak the ear calls sound, and one it calls silence (-60 dB). */
-const SOUND = 0.01;
+/** The peak the ear calls silence (-60 dB). */
 const SILENCE = 0.001;
 /** Seconds of play each load reading covers. */
 const WINDOW = 2;
@@ -76,14 +77,6 @@ if (globalThis.AudioNode) {
 addEventListener('pointerdown', (e) => { globalThis.__press = { at: Math.min(e.timeStamp, performance.now()) }; }, true);
 addEventListener('pointerdown', () => { globalThis.__press.drawn = performance.now(); });`;
 
-const HEARD = `(() => {
-  const ear = globalThis.__ear;
-  if (!ear) return 0;
-  const block = new Float32Array(ear.fftSize);
-  ear.getFloatTimeDomainData(block);
-  return block.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0);
-})()`;
-
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
 
 function serve(root) {
@@ -107,6 +100,9 @@ function launch(profile) {
   const flags = (process.env.CONFU_BROWSER_FLAGS ?? '').split(/\s+/).filter(Boolean);
   const child = spawn(executable, [
     '--headless',
+    // The journeys hear the page's own output; the person at the computer
+    // need not.
+    '--mute-audio',
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`,
     '--no-first-run',
@@ -349,33 +345,6 @@ async function journey(name, run) {
   }
 }
 
-const RUNNING = `document.getElementById('engine').textContent !== ''`;
-const PLAYING = `document.getElementById('state').textContent.startsWith('Playing')`;
-const STOPPED = `document.getElementById('state').textContent.startsWith('Stopped')`;
-const UNHURT = `document.getElementById('told').textContent === ''`;
-
-/** The canvas's box, which frames the device. */
-const FRAME = `(() => { const r = document.getElementById('ui').getBoundingClientRect(); return r.width + 'x' + r.height; })()`;
-
-/** Opens the page, starts the audio with a press, and plays: the sound
- * reaches the speakers, and the device's frame holds still. */
-async function boot(page, url) {
-  // The page before this one never passes for it.
-  await page.eval('globalThis.__left = true');
-  await page.go(url);
-  await page.until(`!globalThis.__left && ${RUNNING}`, 'the engine starts behind the interface, with no window to press', 10_000);
-  const frame = await page.eval(FRAME);
-  // The first key both starts the audio and plays.
-  await page.key('Space', ' ');
-  await page.until(PLAYING, 'Space plays');
-  await page.until(`${HEARD} > ${SOUND}`, 'the song reaches the speakers');
-  // The longer line under the device never moves it.
-  await page.until(`/Load \\d/.test(document.getElementById('state').textContent)`, 'the status reads the load');
-  await page.until(`!!document.querySelector('#mirror [aria-label="All the status"]')`, 'the status opens from the screen');
-  const playing = await page.eval(FRAME);
-  if (playing !== frame) throw new Error(`the device's frame moved from ${frame} to ${playing} when the song played`);
-}
-
 /** A live edit while the song plays, and its undo: each reaches the
  * engine, the song keeps sounding, and nothing recovers or fails. */
 async function editAndUndo(page, mod) {
@@ -421,67 +390,6 @@ async function tabOut(page) {
   const back = await page.eval(FOCUSED);
   if (back !== controls.at(-1) && !(past !== null && back === null)) throw new Error(`Shift+Tab went to "${back}"`);
   return `${controls.length} controls, then ${past === null ? 'out of the page' : 'round to the first'}`;
-}
-
-/** The names of the controls the mirror holds, in Tab order. */
-const NAMES = `[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`;
-
-/** Presses the mirrored control named `name`, as a screen reader does. */
-const press = (page, name) => page.eval(`(() => {
-  const named = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === ${JSON.stringify(name)});
-  named?.click();
-  return !!named;
-})()`);
-
-/** Waits until the mirror holds `name`, or no longer holds it. */
-const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.stringify(name)}) === ${held}`, what);
-
-/** How many steps of the first track are on, as the mirror of `frame` says
- * it. */
-const steps = (frame = 'globalThis') => `[...${frame}.document.querySelectorAll('#mirror *')].map((el) => el.getAttribute('aria-label') ?? el.textContent).find((name) => /^\\d+\\/\\d+ steps$/.test(name))`;
-
-/** The song and its undo outlive a reload; a second tab, here a frame of
- * the same site, takes the song as it stands, and the first says so, plays
- * on, and opens it again at a key, or by itself while stopped once the
- * second is gone. */
-async function outlives(page, url, mod) {
-  const reads = async (count, what, frame) => page.until(`${steps(frame)} === '${count}'`, what, 10_000);
-  await page.key('Digit1', '1');
-  const before = await page.eval(steps());
-  // The first arrow only shows where the hand is.
-  for (const key of ['ArrowRight', 'ArrowRight', 'Enter']) await page.key(key, key);
-  await page.until(`${steps()} !== '${before}'`, 'a step goes on or off');
-  const after = await page.eval(steps());
-  await boot(page, url);
-  await page.key('Digit1', '1');
-  await reads(after, 'the reloaded page has the step as it was put');
-  await page.key('KeyZ', 'z', mod);
-  await reads(before, 'and its undo');
-
-  const elsewhere = async () => {
-    await page.eval(`(() => {
-      globalThis.__left = true;
-      const tab = document.createElement('iframe');
-      tab.id = 'tab';
-      tab.width = tab.height = 900;
-      tab.src = ${JSON.stringify(url)};
-      document.body.append(tab);
-    })()`);
-    await holds(page, 'Go on here', true, 'the first tab says the song is open in another');
-    await reads(before, 'the second tab opens the song', `document.getElementById('tab').contentWindow`);
-  };
-  const back = `!globalThis.__left && ${RUNNING}`;
-  await elsewhere();
-  await page.until(PLAYING, 'the first tab plays on');
-  await press(page, 'Go on here');
-  await page.until(back, 'its key opens the song in it again', 10_000);
-  await reads(before, 'as it was');
-  await elsewhere();
-  await page.eval(`document.getElementById('tab').remove()`);
-  await page.until(back, 'a stopped tab opens the song by itself when the other is gone', 10_000);
-  await reads(before, 'as it was');
-  await boot(page, url);
-  return `${before}, ${after} and back`;
 }
 
 /** The set's bar: the PL-1 and MX-1 faces, fetched once the page is idle, show
@@ -896,6 +804,10 @@ try {
       return `before the reload: ${dropouts} dropouts, ${late} late events`;
     });
     await journey('the song and its undo outlive a reload, and one tab at a time has it', () => outlives(page, url, mod));
+    await journey('project.retries-full-storage-save-cached-connection: a full disk is told, and the song goes in once there is room', () =>
+      fullStorage(page, url).finally(() => page.eval('globalThis.__full = false')));
+    await journey('project.recovers-second-two-tab-edits-without: a tab that loses the song before its edits are stored keeps them in a copy', () => lastEdits(page, url));
+    await journey('project.next-keeps-legacy-library-intact: the first version\'s library stays byte for byte', () => legacyLibrary(page, url));
     await journey('pattern.E1: the song goes out as a file and comes back in one undo step', () => songFile(page, url, mod));
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
     if (!webkit) {

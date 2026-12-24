@@ -33,22 +33,19 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **Storage under strain:** a full disk, and two tabs that edit one song.
-2. **Automation, made anew** (owner, 2026-12-24): one model for people and
+1. **Automation, made anew** (owner, 2026-12-24): one model for people and
    agents that covers instruments, pedals, the mixer, the master's effects
    and FILL. Curves loop with a pattern or run across the whole song.
    Research first, then a design the owner agrees to, then the build.
-3. **The sampler,** designed with the owner before any of it is built: the
+2. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.
-4. **An empty start** (owner, 2026-12-23): the new app doesn't bring the
-   first version's browser library over. It never touches that library
-   either, which the first version keeps opening at `/legacy`. An old song
-   saved as a file still opens.
-5. **Offline renders:** B12's helper threads, if a measurement asks for
+3. **Offline renders:** B12's helper threads, if a measurement asks for
    them, and the arrangement's WAV against its row.
-6. **Timing on the floor device,** with the owner's phone.
-7. **The switch:** the owner's checks in one sitting, then the root.
+4. **Timing on the floor device,** with the owner's phone.
+5. **The switch:** the owner's checks in one sitting, then the root. The
+   first version's browser library stays untouched and opens at `/legacy`;
+   an old song saved as a file still opens.
 
 Project, Automation, the groups' look, the fault light and SHARE's sheet
 are drafts from today's tokens and parts, for the owner to fine-tune. Only

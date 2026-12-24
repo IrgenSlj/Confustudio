@@ -42,6 +42,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_frame",
         "ui_output",
         "ui_resync",
+        "ui_song",
         "ui_patch",
         "ui_select_take",
     ],

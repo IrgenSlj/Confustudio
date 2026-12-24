@@ -22,8 +22,11 @@
   footer, footer * { padding: 0; touch-action: auto; -webkit-user-select: text; user-select: text; }
   footer { padding: 8px; }
   footer span { display: block; }
-  #retry-faces { position: fixed; bottom: 1rem; right: 1rem; }
-  #spoilt { position: fixed; bottom: 1rem; left: 1rem; }
+  /* The page's own keys, for what the interface cannot do itself: shaped as
+     the device's, and a finger high. */
+  body > button { position: fixed; bottom: 1rem; min-height: 44px; padding: 0 1rem; border: 0; border-radius: 4px 4px 14px; background: #fdfcfa; color: #111; box-shadow: 0 3px #b9b5b0; font: 700 12px system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
+  #retry-faces { right: 1rem; }
+  #offer { left: 1rem; }
 </style>
 </head>
 <body>
@@ -33,7 +36,7 @@
 </main>
 <div id="said" class="unseen" aria-live="polite"></div>
 <button type="button" id="retry-faces" hidden></button>
-<button type="button" id="spoilt" hidden></button>
+<button type="button" id="offer" hidden></button>
 <input id="take" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <input id="song" type="file" hidden>
@@ -228,12 +231,55 @@ else try {
     if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
     return response.text();
   };
+  // What the person can save, one at a time: `act` says whether it is done.
+  const offers = [];
+  const offered = $('offer');
+  const offer = (words, act) => {
+    offers.push([words, act]);
+    show();
+  };
+  const show = () => {
+    offered.hidden = !offers.length;
+    offered.textContent = offers[0]?.[0] ?? '';
+  };
+  offered.addEventListener('click', async () => {
+    try {
+      const [at] = offers;
+      if (!(await at[1]())) return;
+      // Pressed twice, it is still one offer.
+      if (offers[0] === at) offers.shift();
+      show();
+    } catch (error) {
+      tell(fill(WORDS.SONG_UNSAVED, error.message));
+    }
+  });
+  /** A copy of the song that is nowhere but in this tab. */
+  let only;
+  const rescue = (copy) => {
+    tell(WORDS.COPY);
+    offer(WORDS.SAVE_COPY, async () => {
+      const { save } = await import('./song.js');
+      if (!(await save(copy.bytes))) return false;
+      await copy.drop();
+      if (only === copy) only = undefined;
+      return true;
+    });
+  };
   // The demo is a demo: only the device's own song is kept.
   let songs = query.has('demo') ? undefined : new Songs({
-    onlost: () => ui?.elsewhere(),
-    // A tab that plays plays on: its key takes the song back.
-    onfree: () => audio?.status?.playing || location.reload(),
-    onfail: (error) => tell(fill(WORDS.UNKEPT, error.message)),
+    file: () => ui?.module.file(),
+    onlost: (copy) => {
+      ui?.elsewhere();
+      if (!copy) return;
+      only = copy;
+      copy.stored.then((stored) => stored && (only = undefined));
+      rescue(copy);
+    },
+    // A tab that plays plays on: its key takes the song back. So does one
+    // that has the only copy of an edit.
+    onfree: () => audio?.status?.playing || only || location.reload(),
+    onfail: (error) => tell(fill(WORDS.UNKEPT, error.name === 'QuotaExceededError' ? WORDS.NO_ROOM : error.message)),
+    onback: () => tell(WORDS.KEPT),
     onretry: () => {
       ui.module.keep(true);
       ui.request();
@@ -250,12 +296,9 @@ else try {
   // A damaged song is the person's still: they can save it as it is.
   const aside = (bytes) => {
     tell(WORDS.BACKUP);
-    const button = $('spoilt');
-    button.textContent = WORDS.SPOILT;
-    button.hidden = false;
-    button.addEventListener('click', async () => {
+    offer(WORDS.SPOILT, async () => {
       const { hand } = await import('./files.js');
-      if (await hand(new File([bytes], WORDS.SPOILT_NAME, { type: 'application/octet-stream' }))) button.hidden = true;
+      return hand(new File([bytes], WORDS.SPOILT_NAME, { type: 'application/octet-stream' }));
     });
   };
   const open = async (module) => {
@@ -277,11 +320,12 @@ else try {
   if (songs) {
     ui.onsegment = (bytes) => songs.start(bytes);
     ui.onjournal = (bytes) => songs.append(bytes);
+    songs.copies().then((copies) => copies.forEach(rescue), () => {});
     if (songs.lost) ui.elsewhere();
     else ui.module.keep();
   }
   ui.onkept = async () => tell((await songs?.kept()) ? WORDS.KEPT : fill(WORDS.UNKEPT, '').trim());
-  ui.onreopen = () => location.reload();
+  ui.onreopen = () => (only ? offered.click() : location.reload());
   ui.onsong = onsong;
   ui.onopen = () => songInput.click();
   ui.ontrailer = async () => {

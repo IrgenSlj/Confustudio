@@ -20,7 +20,7 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it, by CI's figure: about 2,363,500 on
+/** Gzip, as a static host serves it, by CI's figure: about 2,364,800 on
  * 2026-12-24, of which the sound's pictures and their points are 16,300,
  * the piano roll 16,000, PL-1's three screens, the decks' skins and the
  * rows that slide 15,300, the scenes in hand, with A, B and their fader,
@@ -48,11 +48,12 @@ const stress = read('stress.json').toString('utf8');
  * and the engine's table for its drive curves 5,900, and an older copy
  * opened in a damaged song's place, with the checks of a new instrument's
  * notes, 2,300, and the trailer, which a first visit opens, 4,400 more than
- * the starting groove, with its key 400. Nearly half of the
+ * the starting groove, with its key 400, and a full disk told and tried
+ * again, with a second tab's edits kept as a copy, 1,300. Nearly half of the
  * interface is egui and its text shaping. PL-1's and MX-1's faces are
  * fetched at idle, outside this. The limit sits just above today's figure,
  * so the next growth shows: raise it knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_363_700;
+const FIRST_LOAD_BYTES = 2_365_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

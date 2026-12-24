@@ -411,6 +411,12 @@ export class Module {
     return this.text(this.x.ui_patch(this.ui));
   }
 
+  /** The song as `OUT.SAVE_SONG` gives it; nothing when none is open. */
+  file() {
+    const n = this.x.ui_song(this.ui);
+    return n ? this.output(n).slice() : undefined;
+  }
+
   /** The engine lost what it was sent: the next frame sends the song. */
   resync() {
     this.x.ui_resync(this.ui);

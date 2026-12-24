@@ -21,6 +21,8 @@ const song = readFileSync(join(site, 'song.json'), 'utf8');
 class Disk {
   constructor() {
     this.parts = new Map();
+    /** The copies of what tabs could not store. */
+    this.asides = new Map();
     /** Runs before each write with its number; throwing makes it fail. */
     this.before = () => {};
     this.writes = 0;
@@ -51,8 +53,22 @@ class Disk {
     await this.write(`${n} 0`, bytes);
   }
 
-  append(n, part, bytes) {
-    return this.write(`${n} ${part}`, bytes);
+  async append(n, part, bytes) {
+    await this.write(`${n} ${part}`, bytes);
+    if (this.newest > n) throw new Taken();
+  }
+
+  async copy(bytes) {
+    this.asides.set(this.asides.size + 1, bytes);
+    return this.asides.size;
+  }
+
+  async copies() {
+    return [...this.asides].map(([n, bytes]) => ({ n, bytes }));
+  }
+
+  async drop(n) {
+    this.asides.delete(n);
   }
 
   async trim(n) {
@@ -65,15 +81,20 @@ const painter = { setTexture() {}, freeTexture() {}, geometry() {}, paint() {} }
 /** A tab: the interface on the song in `disk`, kept there. Without `locks`
  * it is alone. */
 async function tab(t, disk, locks = null) {
-  const told = { lost: 0, free: 0, failed: [] };
+  const told = { lost: 0, free: 0, failed: [], back: 0, copy: undefined };
   const module = new Module(new WebAssembly.Instance(app, {}).exports);
   const songs = new Songs({
     shelf: disk,
     locks,
-    onlost: () => (told.lost += 1),
+    file: () => module.file(),
+    onlost: (copy) => {
+      told.lost += 1;
+      told.copy = copy;
+    },
     onfree: () => (told.free += 1),
     onfail: (error) => told.failed.push(error.message),
     onretry: () => module.keep(true),
+    onback: () => (told.back += 1),
   });
   t.after(() => close(songs));
   const segments = await songs.open();
@@ -105,7 +126,11 @@ async function tab(t, disk, locks = null) {
   };
   // The first arrow only shows where the hand is.
   await key(NEXT);
-  return { songs, told, found, key, patch: () => (module.x.ui_resync(module.ui), module.patch()) };
+  const file = () => {
+    const bytes = module.file();
+    return new TextDecoder().decode(bytes.subarray(8 + new DataView(bytes.buffer).getUint32(4, true)));
+  };
+  return { songs, told, found, key, song: file, patch: () => (module.x.ui_resync(module.ui), module.patch()) };
 }
 
 /** A tab that goes, as the browser lets its lock go with it. */
@@ -115,6 +140,7 @@ function close(songs) {
   songs.free?.();
   songs.channel?.close();
   clearTimeout(songs.timer);
+  clearTimeout(songs.recent);
 }
 
 /** Every write that can end has ended. */
@@ -228,7 +254,9 @@ test('pattern.C10: storing fails, says so once, and the whole song goes in when 
   t.mock.timers.tick(5_000);
   await key(NEXT);
   assert.equal(disk.newest, 2);
+  assert.equal(told.back, 1, 'and says that it is kept again');
   await key(STEP);
+  assert.equal(told.back, 1, 'once');
   const back = await tab(t, disk);
   assert.equal(back.patch(), patch());
 });
@@ -267,6 +295,7 @@ test('proto.single-writer: the newest tab gets the song, and the one before it w
   const two = await tab(t, disk, locks);
   assert.equal(one.told.lost, 1);
   assert.equal(two.patch(), one.patch(), 'as the first left it');
+  assert.equal(one.told.copy, undefined, 'all of it was stored');
 
   // The first tab's edits go nowhere now; the second's are stored.
   const { writes } = disk;
@@ -299,4 +328,70 @@ test('proto.single-writer: a frozen tab loses the song, and cannot write over it
   assert.equal(one.told.lost, 1);
   assert.equal(disk.newest, 2);
   assert.deepEqual(disk.segment(2), kept);
+});
+
+/** The song in the copies kept in `disk`, as JSON. */
+const copied = async (disk) => {
+  const [{ bytes }, ...more] = await disk.copies();
+  assert.equal(more.length, 0, 'one copy');
+  const v = new DataView(bytes.buffer, bytes.byteOffset);
+  return JSON.parse(new TextDecoder().decode(bytes.subarray(8 + v.getUint32(4, true))));
+};
+
+test('project.recovers-second-two-tab-edits-without: a frozen tab wakes and edits: the edit goes to a copy, not over the other tab', async (t) => {
+  const disk = new Disk();
+  const { locks } = navigator;
+  const one = await tab(t, disk, locks);
+  await one.key(STEP);
+  one.songs.channel.onmessage = null;
+  one.songs.lose = () => {};
+  const two = await tab(t, disk, locks);
+  await two.key(NEXT);
+  await two.key(STEP);
+  const [theirs, kept] = [two.patch(), disk.segment(2)];
+  // It wakes, and its next edit comes before the word that the lock is gone.
+  delete one.songs.lose;
+  await one.key(NEXT);
+  await one.key(STEP);
+  assert.equal(one.told.lost, 1);
+  assert.deepEqual(disk.segment(2), kept);
+  const song = await copied(disk);
+  assert.deepEqual(song, JSON.parse(one.song()));
+  close(one.songs);
+  close(two.songs);
+
+  const back = await tab(t, disk, locks);
+  assert.equal(back.patch(), theirs, 'the song is the one of the tab that had it');
+  const [copy] = await back.songs.copies();
+  await copy.drop();
+  assert.equal(disk.asides.size, 0, 'saved, it is offered no more');
+});
+
+test('project.recovers-second-two-tab-edits-without: edits a full disk refused go to a copy when another tab takes the song', async (t) => {
+  const disk = new Disk();
+  const { locks } = navigator;
+  const one = await tab(t, disk, locks);
+  await one.key(STEP);
+  disk.before = () => { throw new Error('the disk is full'); };
+  await one.key(NEXT);
+  await one.key(STEP);
+  assert.equal(one.told.failed.length, 1);
+  disk.before = () => {};
+  const two = await tab(t, disk, locks);
+  assert.notEqual(two.patch(), one.patch());
+  assert.deepEqual(await copied(disk), JSON.parse(one.song()));
+  assert.equal(await one.told.copy.stored, true);
+});
+
+test('project.recovers-second-two-tab-edits-without: a copy that has no room either is offered from the tab itself', async (t) => {
+  const disk = new Disk();
+  const { locks } = navigator;
+  const one = await tab(t, disk, locks);
+  disk.before = () => { throw new Error('the disk is full'); };
+  disk.copy = () => Promise.reject(new Error('the disk is full'));
+  await one.key(STEP);
+  await tab(t, disk, locks);
+  assert.equal(await one.told.copy.stored, false);
+  assert.ok(one.told.copy.bytes.length);
+  await one.told.copy.drop();
 });
