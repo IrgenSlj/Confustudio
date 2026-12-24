@@ -1,6 +1,8 @@
 //! The song kept as it is played (C10): every frame hands the page what the
 //! frame changed, and the page stores it.
 
+use confu_song::SampleRef;
+
 use super::*;
 
 /// Undo steps, bytes and milliseconds a segment of the journal holds before
@@ -16,6 +18,17 @@ pub struct Saved {
     pub segment: Option<Vec<u8>>,
     /// Bytes to append to the newest segment.
     pub journal: Vec<u8>,
+}
+
+/// A recording named as its file is, without the ending.
+fn titled(mut file: SampleRef) -> SampleRef {
+    let name = file.name.rsplit_once('.').map_or(&*file.name, |(n, _)| n);
+    let name = name.chars().filter(|c| !c.is_control());
+    file.name = name.take(confu_song::SAMPLE_NAME).collect();
+    if file.name.trim().is_empty() {
+        file.name = Text::Sampler.name().to_owned();
+    }
+    file
 }
 
 /// How the song is kept, once the page can store it.
@@ -120,7 +133,7 @@ impl App {
     ///
     /// # Errors
     /// The song cannot be changed, has no room, or lost that sampler.
-    pub fn load_sound(&mut self, mut file: confu_song::SampleRef) -> Result<(), String> {
+    pub fn load_sound(&mut self, file: SampleRef) -> Result<(), String> {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
         self.ctx.request_repaint();
         let project = self.session.project();
@@ -131,17 +144,49 @@ impl App {
         let Some(sampler) = sampler else {
             return Err(format!("{}.", Text::SamplerGone.name()));
         };
-        let name = file.name.rsplit_once('.').map_or(&*file.name, |(n, _)| n);
-        let name = name.chars().filter(|c| !c.is_control());
-        file.name = name.take(confu_song::SAMPLE_NAME).collect();
-        if file.name.trim().is_empty() {
-            file.name = Text::Sampler.name().to_owned();
-        }
-        let command = project.load(sampler, file)?;
+        let command = project.load(sampler, titled(file))?;
         if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
             self.refused(&why, now_ms);
             return Err(format!("{}.", Text::NotHere.name()));
         }
+        Ok(())
+    }
+
+    /// Has a sampler track play all of `take`, which the page keeps, and
+    /// shows it, in one undo step: the track in hand while it is a sampler
+    /// without a sound, or else a new one.
+    ///
+    /// # Errors
+    /// The song cannot be changed, or has no room.
+    pub fn take_on_track(&mut self, mut take: SampleRef) -> Result<(), String> {
+        let now_ms = self.ctx.input(|i| i.time) * 1000.0;
+        self.ctx.request_repaint();
+        let project = self.session.project();
+        take.name = project.free_track_name(Text::TakeName.name());
+        let free = Focus::of(&self.session).map(|f| f.track).filter(|t| {
+            (project.topology().voice(t.target))
+                .is_some_and(|v| crate::sound::plays(v.instrument.module))
+                && project.sound_of(t.target).is_none()
+        });
+        let (command, seq) = match free {
+            Some(track) => (project.load(track.target, take)?, track.seq),
+            None => {
+                let added = crate::picker::add_sampler(project, &take.name);
+                let (add, seq) = added.ok_or(format!("{}.", Text::NoChannel.name()))?;
+                let mut then = project.clone();
+                (add.clone().apply(&mut then)).map_err(|why| why.to_string())?;
+                let track = then.tracks().iter().find(|t| t.seq == seq);
+                let block = track
+                    .ok_or(format!("{}.", Text::SamplerGone.name()))?
+                    .target;
+                (Command::Batch(vec![add, then.load(block, take)?]), seq)
+            }
+        };
+        if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
+            self.refused(&why, now_ms);
+            return Err(format!("{}.", Text::NotHere.name()));
+        }
+        self.apply(Action::Select(Select::Track(seq)), now_ms);
         Ok(())
     }
 

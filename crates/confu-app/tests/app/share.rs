@@ -67,6 +67,7 @@ fn capture_share_bars_count_and_a_second_tap_ends_them_early() {
 fn capture_share_bars_go_to_a_file_pl1_or_another_app() {
     let mut d = Driver::sized(vec2(1024.0, 768.0));
     let places = [
+        (Text::TakeToTrack, To::Track),
         (Text::TakeToFile, To::File),
         (Text::TakeToPlayer, To::Player),
         (Text::TakeToApps, To::Apps),

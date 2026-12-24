@@ -655,7 +655,7 @@ export class Interface {
   }
 
   /** Gives the song a recording, as `Sounds.import` tells it: `to` 0 the
-   * player, 1 the sampler that asked for one. */
+   * player, 1 the sampler that asked for one, 2 a sampler track. */
   take(sound, to) {
     this.module.take(sound, to);
     this.request();

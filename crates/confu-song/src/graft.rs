@@ -20,10 +20,12 @@ use crate::project::{Project, TRACK_NAME, Track};
 use crate::topology::{Block, BlockId, Voice};
 
 impl Project {
-    /// `name`, or numbered after it when a track has that.
+    /// `name` as far as a track's goes, or numbered after it when a track
+    /// has that.
     pub fn free_track_name(&self, name: &str) -> String {
         let taken = |n: &str| self.tracks().iter().any(|t| t.name == n);
-        let mut named = name.to_owned();
+        let short: String = name.chars().take(TRACK_NAME).collect();
+        let mut named = short.trim_end().to_owned();
         for n in 2.. {
             if !taken(&named) {
                 break;

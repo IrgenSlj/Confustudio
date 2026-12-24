@@ -385,8 +385,8 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
 }
 
 /// Takes a recording by its key, its canonical byte length and its name:
-/// the player when `to` is 0, whose engine has it already, or with 1 the
-/// sampler [`Ask::Sound`] was for. Returns zero on success or the reason's
+/// the player when `to` is 0, whose engine has it already, with 1 the
+/// sampler [`Ask::Sound`] was for, or with 2 a sampler track. Returns zero on success or the reason's
 /// length at `ui_output`.
 ///
 /// # Safety
@@ -410,10 +410,10 @@ pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
             name: String::from_utf8_lossy(name).into_owned(),
         };
         let app = ui.app.as_mut().ok_or("Open a song first.")?;
-        if to == 1 {
-            app.load_sound(take)
-        } else {
-            app.select_take(take)
+        match to {
+            1 => app.load_sound(take),
+            2 => app.take_on_track(take),
+            _ => app.select_take(take),
         }
     })();
     if let Err(why) = result {

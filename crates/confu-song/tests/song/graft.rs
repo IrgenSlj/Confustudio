@@ -209,3 +209,17 @@ fn track_keeps_the_sound_it_plays() {
         assert_eq!((song.sounds().len(), song.recordings().len()), (1, 2));
     }
 }
+
+/// A name longer than a track's is cut to fit, with its number too.
+#[test]
+fn project_track_a_new_tracks_name_always_fits() {
+    let mut project = Project::factory();
+    let track = project.tracks()[0].seq;
+    for want in ["Midnight", "Midnig 2"] {
+        let name = project.free_track_name("Midnight choir");
+        assert_eq!(name, want);
+        let rename = Command::SetTrackName { track, name };
+        rename.apply(&mut project).expect("the name fits");
+    }
+    assert_eq!(project.free_track_name("Tape of rain"), "Tape of");
+}

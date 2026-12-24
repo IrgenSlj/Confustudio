@@ -76,3 +76,45 @@ fn pattern_e2_a_file_for_a_sampler_that_went_is_refused() {
     assert_eq!(why, format!("{}.", Text::SamplerGone.name()));
     assert!(d.app.session().project() == &project);
 }
+
+/// A take goes on a sampler track of its own, in hand and in one undo step;
+/// or on the track in hand while that is a sampler with nothing to play.
+#[test]
+fn capture_share_bars_a_take_plays_on_a_sampler_track() {
+    let mut d = Driver::sized(WIDE);
+    let before = d.app.session().project().clone();
+    d.app.take_on_track(file("CONFUstudio take.wav")).unwrap();
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    let project = d.app.session().project();
+    assert_eq!(project.tracks().len(), before.tracks().len() + 1);
+    let track = project.tracks().last().unwrap();
+    assert_eq!(track.name, "Take");
+    let sound = &project.sounds()[&project.sound_of(track.target).unwrap()];
+    assert_eq!(sound.regions, [Region::whole(None, 0)]);
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    assert!(
+        d.shows("Take") && d.shows(Text::LoadSound.name()),
+        "in hand"
+    );
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.idle(50.0);
+    assert!(d.app.session().project() == &before, "one step");
+
+    let (mut d, sampler) = driver(WIDE);
+    let tracks = d.app.session().project().tracks().len();
+    d.app.take_on_track(file("Take.wav")).unwrap();
+    let project = d.app.session().project();
+    assert_eq!(project.tracks().len(), tracks);
+    assert!(project.sound_of(sampler).is_some());
+    // That one plays something now, so the next take gets its own.
+    for name in ["Take", "Take 2"] {
+        d.app.take_on_track(file("Take.wav")).unwrap();
+        assert_eq!(
+            d.app.session().project().tracks().last().unwrap().name,
+            name
+        );
+    }
+    assert_eq!(d.app.session().project().tracks().len(), tracks + 2);
+}

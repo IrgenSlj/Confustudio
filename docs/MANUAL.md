@@ -571,8 +571,8 @@ performance and never changes the song.
 
 Press **SHARE** and GB-1 records the next bars of exactly what you hear
 into a WAV file, starting on the next bar line. Drag SHARE up or down
-first to choose how many bars. Then send the take on: download it, play
-it on PL-1, or share it with another app.
+first to choose how many bars. Then send the take on: play it
+on a sampler track or on PL-1, download it, or share it with another app.
 
 <!-- more -->
 

@@ -674,6 +674,16 @@ fn melodic(lane: Lane) -> TrackKind {
     }
 }
 
+/// The edit that adds a sampler track named `name`, as [`add`] does.
+pub(crate) fn add_sampler(project: &Project, name: &str) -> Option<(Command, BlockId)> {
+    TILES.iter().find_map(|tile| match tile.pick {
+        Pick::Melodic { module, lane, .. } if crate::sound::plays(module) => {
+            add(project, module, name, melodic(lane))
+        }
+        _ => None,
+    })
+}
+
 /// The edit that adds a track playing `module` on a voice of its own,
 /// last, on the first free mixer channel, named `name` or, when a track
 /// has that, numbered after it; and the new track's ID. None when every

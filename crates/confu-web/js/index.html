@@ -102,14 +102,16 @@ const loadTake = loader(async (file, decode) => {
 // plays one.
 let store;
 const sounds = async () => (store ??= new (await import('./sounds.js')).Sounds());
-/** On the sampler that asked. */
-const loadSound = loader(async (file, decode) => {
+/** In this browser and the song: `to` as `ui.take` has it. */
+const loadsSound = (to) => loader(async (file, decode) => {
   const sound = await (await sounds()).import(file, decode);
   // It is the only copy the song has: the browser should not clear it.
   navigator.storage?.persist?.().catch(() => {});
   audio?.found(sound.hash);
-  ui.take(sound, 1);
+  ui.take(sound, to);
 }, WORDS.SOUND_LOADED, WORDS.SOUND_REFUSED);
+/** On the sampler that asked, and on a sampler track. */
+const [loadSound, keepTake] = [loadsSound(1), loadsSound(2)];
 let chosen = loadTake;
 /** Asks for a file for `load`. */
 const choose = (load) => {
@@ -134,6 +136,7 @@ const onshare = async (bars) => {
       onstate: (state, n) => ui.shared(state, n),
       onerror: (why) => tell(fill(WORDS.UNSHARED, why)),
       play: loadTake,
+      keep: keepTake,
     });
   } catch (error) {
     ui.shared(0, 0);

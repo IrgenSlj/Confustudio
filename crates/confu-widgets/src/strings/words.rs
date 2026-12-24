@@ -86,6 +86,7 @@ strings! {
     ArpAt: "Arp {}", "As Repeat, one note at a time. Drag it up or down for the rate, sideways for the style.";
     NeedsPunch: "ADD PUNCH FX TO THIS MIX";
     ShareTake: "Share", "Records the next bars you hear to a WAV. Drag it for how many; tap it again to end early. [More](#share)";
+    TakeName: "Take";
     TakeWaits: "Wait";
     TakeBar: "bar {}";
     TakeReady: "Ready";
@@ -93,6 +94,7 @@ strings! {
     ShareTheTake: "Share the take";
     TakeToFile: "Download";
     TakeToPlayer: "Play on PL-1";
+    TakeToTrack: "On a sampler track";
     TakeToApps: "Another app";
     TakeAway: "Throw it away";
     SceneA: "Scene A", "Hold it and turn knobs to lock them in this scene, or tap a pad for another scene. [More](#scenes-and-the-fader)";

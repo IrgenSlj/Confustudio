@@ -9,13 +9,14 @@ import { WORDS } from './words.js';
 /** How far a take is and where it goes, as the interface numbers them
  * (`wire::input::SHARE`, `perform::To`). */
 export const STATE = { IDLE: 0, WAITING: 1, BAR: 2, READY: 3 };
-export const TO = { FILE: 0, PLAYER: 1, APPS: 2, NOWHERE: 3 };
+export const TO = { FILE: 0, PLAYER: 1, APPS: 2, NOWHERE: 3, TRACK: 4 };
 
 /** One take of `bars` bars of what `audio` plays. `onstate` hears
- * `(state, n)`; `play` takes the file to PL-1 and says whether it went. */
+ * `(state, n)`; `play` takes the file to PL-1 and `keep` to a sampler
+ * track, and each says whether it went. */
 export class Take {
-  constructor(bars, audio, { onstate, onerror, play }) {
-    Object.assign(this, { audio, onstate, onerror, play });
+  constructor(bars, audio, { onstate, onerror, play, keep }) {
+    Object.assign(this, { audio, onstate, onerror, play, keep });
     this.bar = 0;
     onstate(STATE.WAITING, 0);
     this.begun = this.begin(bars).catch((error) => this.fail(error.message));
@@ -71,6 +72,7 @@ export class Take {
     if (!this.file) return;
     if (to === TO.FILE) download(this.file);
     if (to === TO.PLAYER && !(await this.play(this.file))) return;
+    if (to === TO.TRACK && !(await this.keep(this.file))) return;
     if (to === TO.APPS) {
       try {
         await navigator.share({ files: [this.file] });

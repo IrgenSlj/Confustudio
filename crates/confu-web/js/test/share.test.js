@@ -77,8 +77,11 @@ test('capture.share-bars: whole bars from a bar line, 24-bit, a mark at each', a
   assert.equal(cues[0], 0);
   assert.ok(Math.abs(frames - 2 * cues[1]) <= 1, `${frames} frames, the second bar at ${cues[1]}`);
 
-  // It plays on PL-1, and stays while that refuses it.
+  // It goes on a sampler track or PL-1, and stays while that refuses it.
   let takes = false;
+  take.keep = async (file) => file === take.file && takes;
+  await take.send(TO.TRACK);
+  assert.equal(states.at(-1)[0], STATE.READY);
   take.play = async (file) => file === take.file && takes;
   await take.send(TO.PLAYER);
   assert.equal(states.at(-1)[0], STATE.READY);

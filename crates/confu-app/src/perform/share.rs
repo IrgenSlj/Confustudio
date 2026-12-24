@@ -42,14 +42,22 @@ pub enum To {
     Apps = 2,
     /// Nowhere: it is let go.
     Nowhere = 3,
+    /// A sampler track of this song.
+    Track = 4,
 }
 
 impl To {
     /// Those there are, in the order the sheet lists them.
     pub fn all(apps: bool) -> impl Iterator<Item = Self> {
-        [Self::File, Self::Player, Self::Apps, Self::Nowhere]
-            .into_iter()
-            .filter(move |&to| apps || to != Self::Apps)
+        [
+            Self::Track,
+            Self::Player,
+            Self::File,
+            Self::Apps,
+            Self::Nowhere,
+        ]
+        .into_iter()
+        .filter(move |&to| apps || to != Self::Apps)
     }
 
     /// What its key says.
@@ -59,6 +67,7 @@ impl To {
             Self::Player => Text::TakeToPlayer,
             Self::Apps => Text::TakeToApps,
             Self::Nowhere => Text::TakeAway,
+            Self::Track => Text::TakeToTrack,
         }
     }
 }
