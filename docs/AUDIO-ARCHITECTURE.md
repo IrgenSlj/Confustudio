@@ -65,6 +65,10 @@ only to unramped changes.
 expression are sources in one matrix per target: base + sum of mods in the
 normalized domain, clamped to the descriptor range, per voice where the
 target is per voice. Automation is saved; live modulation is runtime only.
+- **The hand has the last word.** A control the player turns goes on from
+  where its curve has it, and the curve waits: until BACK, the next PLAY,
+  undo of the turn or an edit of the curve. Step locks, LFOs and pushes
+  go on. The hand is never saved, and a render plays the curves.
 - **Modulators are modules**, a kind beside instruments and pedals:
   descriptor, params, face, presets and migrations, so packages add them
   (F7). A modulator has no audio out (an envelope follower takes a side

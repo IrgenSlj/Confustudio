@@ -217,7 +217,7 @@ impl Bar {
             }
         }
         if let Some(command) = pick.and_then(|i| mine[i].load(project, block)) {
-            asks.actions.push(Action::Edit(command));
+            asks.actions.push(Action::Load(command));
         }
         let r = key(
             ui,
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(shown(&h), Text::CustomSound.name());
         let next = h.click(&Text::NextPreset.with("Bass"));
         let actions = h.frame_in(&mut panel, TALL, next);
-        let [Action::Edit(load)] = &actions[..] else {
+        let [Action::Load(load)] = &actions[..] else {
             panic!("asked {actions:?}");
         };
         (h.session.apply(Actor::User, None, load.clone(), 0.0)).expect("the preset loads");

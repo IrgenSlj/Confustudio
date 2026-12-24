@@ -14,6 +14,7 @@ mod chassis;
 mod clear;
 mod colour;
 pub mod control;
+mod curved;
 mod deck;
 mod dial;
 mod face;

@@ -751,6 +751,10 @@ strings! {
     AutomationNeedsTrack: "Pick a track";
     AutomationCurve: "Curve";
     AutomationPoint: "Point {}";
+    CurveMoves: "A curve moves it";
+    CurveWaits: "In your hand: its curve waits";
+    BackToCurves: "Back to the curves", "Lets the curves go on that wait since you turned their controls. PLAY does it too. [More](#automation-and-lfos)";
+    BackKey: "BACK";
     AddLane: "Add a lane", "Draws how one control of the track moves over its loop, up to four a track. [More](#automation-and-lfos)";
     AddLfo: "Add an LFO", "A wave that repeats and moves one control, up to two a track. [More](#automation-and-lfos)";
     LaneOf: "Lane: {}";

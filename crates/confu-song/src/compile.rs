@@ -52,6 +52,13 @@ impl Cue {
         }
     }
 
+    /// The pattern it starts with: the first row's in song mode, else its own.
+    pub fn starts(self, project: &Project) -> PatternId {
+        let (song, pattern) = self.resolve(project);
+        let row = song.rows.first().filter(|_| self.song_mode);
+        row.map_or(pattern.id, |row| row.pattern)
+    }
+
     /// The signatures it plays through: the rows' in song mode, else the
     /// pattern's.
     pub fn meter(self, project: &Project) -> Meter {

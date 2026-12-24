@@ -238,14 +238,14 @@ impl Target {
         }
     }
 
-    /// Its full name and its value, as the screen reads them.
-    pub fn says(&self, project: &Project) -> String {
+    /// Its full name and `value`, as the screen reads them.
+    pub fn says(&self, project: &Project, value: f64) -> String {
         let name = match self {
             Target::Param(p) => p.descriptor.name,
             Target::Step(f) => f.lock.held().name(),
             Target::Song(d) => d.name().name(),
         };
-        format!("{name} {}", self.reads(project, self.value(project)))
+        format!("{name} {}", self.reads(project, value))
     }
 
     /// `value` as the screen reads it.

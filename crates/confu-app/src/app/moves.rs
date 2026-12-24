@@ -31,12 +31,12 @@ const SPRING: f64 = 1.0 / 32.0;
 
 /// Where a sequencer is.
 #[derive(Clone, Copy, Debug)]
-struct Place {
-    pattern: PatternId,
+pub(super) struct Place {
+    pub(super) pattern: PatternId,
     /// Steps into its loop.
-    at: f64,
+    pub(super) at: f64,
     /// Steps the loop has.
-    length: f64,
+    pub(super) length: f64,
 }
 
 /// What turns a param.
@@ -229,42 +229,60 @@ fn params(command: &Command) -> Option<Vec<(BlockId, &str, f64)>> {
 }
 
 impl App {
-    /// Where the loop of `owner`'s curves is, as heard at `now_ms`: a
-    /// track's own, and for a mix that of the longest track in the pattern
-    /// it plays.
+    /// Where the loop of `owner`'s curves is while the song plays; see
+    /// [`Self::stands`].
     fn place(&self, owner: BlockId, now_ms: f64) -> Option<Place> {
+        let (status, at) = self.engine.as_ref()?;
+        let plays = status.flags & PLAYING != 0 && now_ms - at <= REPORT_MS;
+        self.stands(owner, now_ms).filter(|_| plays)
+    }
+
+    /// Where the loop of `owner`'s curves is, as heard at `now_ms`, or
+    /// parked: a track's own, and for a mix that of the longest track in
+    /// the pattern it plays.
+    pub(super) fn stands(&self, owner: BlockId, now_ms: f64) -> Option<Place> {
         let project = self.session.project();
         if project.tracks().iter().any(|t| t.seq == owner) {
-            return self.track_place(owner, now_ms);
+            return self.track_stands(owner, now_ms);
         }
         project.tracks().iter().find_map(|track| {
-            let place = self.track_place(track.seq, now_ms)?;
+            let place = self.track_stands(track.seq, now_ms)?;
             let clock = project.pattern(place.pattern)?.clock();
             (clock == Some(track.seq)).then_some(place)
         })
     }
 
     /// Where the sequencer `track` is: the engine's last report, and the
-    /// time since at the song's tempo.
-    fn track_place(&self, track: BlockId, now_ms: f64) -> Option<Place> {
-        let (status, at) = self.engine.as_ref()?;
-        let since = now_ms - at;
-        if status.flags & PLAYING == 0 || since > REPORT_MS {
-            return None;
-        }
+    /// time since at the song's tempo while it plays; or, before the first,
+    /// the start of what is cued.
+    fn track_stands(&self, track: BlockId, now_ms: f64) -> Option<Place> {
         let project = self.session.project();
-        let head = (status.playheads).of(u16::try_from(slot_of(project, track)?).ok()?)?;
-        let pattern = PatternId(head.pattern.into());
+        let slot = u16::try_from(slot_of(project, track)?).ok()?;
+        let report = self.engine.as_ref().and_then(|(status, at)| {
+            let head = status.playheads.of(slot)?;
+            Some((status, head, now_ms - at))
+        });
+        let (pattern, at) = match report {
+            Some((status, head, since)) => {
+                let rate = project.param(track, "rate").unwrap_or(1.0);
+                let step = step_ticks(rate as f32);
+                let within = if status.flags & PLAYING != 0 {
+                    // The report names the step the last frame was on; the
+                    // position is the next frame's, so a hair before it.
+                    let gone = since.clamp(0.0, REPORT_MS) / 60_000.0 * self.tempo();
+                    (status.ticks / step - 1e-3).rem_euclid(1.0) + gone * PPQ / step
+                } else {
+                    (status.ticks / step).rem_euclid(1.0)
+                };
+                let pattern = PatternId(head.pattern.into());
+                (pattern, f64::from(head.step) + within)
+            }
+            None => (self.session.cue().starts(project), 0.0),
+        };
         let length = f64::from(project.sequence(track, pattern)?.length);
-        let rate = project.param(track, "rate").unwrap_or(1.0);
-        let step = step_ticks(rate as f32);
-        // The report names the step the last frame was on; the position is
-        // the next frame's, so a hair before it.
-        let within = (status.ticks / step - 1e-3).rem_euclid(1.0);
-        let gone = since.max(0.0) / 60_000.0 * self.tempo() * PPQ / step;
         Some(Place {
             pattern,
-            at: (f64::from(head.step) + within + gone).rem_euclid(length),
+            at: at.rem_euclid(length),
             length,
         })
     }
@@ -355,41 +373,26 @@ impl App {
         })
     }
 
-    /// Moves `gesture` to `command`. The first move of one a take keeps
-    /// starts from where the curve that plays has the control, so the sound
-    /// does not jump. Returns whether the song changed, and whether the
-    /// control went elsewhere than `command` says.
+    /// Moves `gesture` to `command`. The first move of a control a curve has
+    /// starts from there ([`Self::pick_up`]); a take keeps the moves, or else
+    /// the hand takes the control over. Returns whether the song changed, and
+    /// whether the control went elsewhere than `command` says.
     pub(super) fn drive(
         &mut self,
         gesture: u64,
         mut command: Command,
         now_ms: f64,
-    ) -> (bool, bool) {
+    ) -> (Result<bool, SessionError>, bool) {
         let mut picked = false;
+        let mut hands = Vec::new();
         if !self.moves.has(gesture) {
+            picked = self.pick_up(gesture, &mut command, now_ms);
             let mut turns = self.kept(params(&command), now_ms);
             for turn in &mut turns {
                 turn.hand = Hand::Gesture(gesture);
-                let place = self.place(turn.owner, now_ms);
-                let lane = self.lane(turn);
-                let plays = place.and_then(|p| lane_at(&lane?.points, p.at));
-                if let Some(plays) = plays {
-                    let share = (plays + turn.share() - turn.rest).clamp(0.0, 1.0);
-                    turn.value = f64::from(turn.param.from_normalized(share as f32));
-                    picked = true;
-                }
             }
-            if picked {
-                let sets = turns.iter().map(|t| Command::SetParam {
-                    block: t.block,
-                    id: t.param.id.into(),
-                    value: Some(t.value),
-                });
-                let mut sets: Vec<_> = sets.collect();
-                command = match command {
-                    Command::Batch(_) => Command::Batch(sets),
-                    _ => sets.remove(0),
-                };
+            if turns.is_empty() {
+                hands = self.takes(Some(gesture), &mut command, now_ms);
             }
             self.moves.turns.extend(turns);
         }
@@ -406,14 +409,15 @@ impl App {
             turn.value = to.map_or(turn.value, |v| v.2);
         }
         let done = (self.session).update(Actor::User, gesture, command, now_ms);
-        if done.is_err() {
-            self.moves.drop(gesture);
+        match done {
+            Ok(_) => self.hands.take(hands),
+            Err(_) => self.moves.drop(gesture),
         }
         if !self.moves.turns.is_empty() {
             self.mark(now_ms);
             self.perform();
         }
-        (done.unwrap_or(false), picked)
+        (done, picked)
     }
 
     /// The curve `turn`'s pattern has for its param.
@@ -425,6 +429,7 @@ impl App {
     /// Ends `gesture`: its one undo step, or the take's.
     pub(super) fn finish(&mut self, gesture: u64, now_ms: f64) -> bool {
         if !self.moves.has(gesture) {
+            self.hands.end(gesture);
             self.session.end(Actor::User, gesture);
             return false;
         }
@@ -434,7 +439,7 @@ impl App {
         let turns = core::mem::take(&mut self.moves.turns).into_iter();
         let (done, rest): (Vec<_>, _) = turns.partition(|t| t.hand == Hand::Gesture(gesture));
         self.moves.turns = rest;
-        self.session.cancel(Actor::User, gesture).ok();
+        self.call_off(gesture).ok();
         for turn in &done {
             self.write(turn, now_ms);
             let held = (turn.block, turn.param.id, turn.value);

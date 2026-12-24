@@ -362,7 +362,7 @@ impl Link {
 
     /// Brings the engine to what the performance strip holds: its params over
     /// the song's values, step locks and lanes, which come back as it lets
-    /// go, its pushes on top of them, and its repeat.
+    /// go, its pushes on top of them, the lanes that wait, and its repeat.
     /// Sends only what changes, and all of it again after a load.
     pub fn perform(&mut self, next: Performance, out: &mut Outbox) {
         let Some(patch) = &self.held else {
@@ -399,6 +399,20 @@ impl Link {
                     && let Some((slot, index)) = param(key)
                 {
                     e.push(slot, index, by);
+                }
+            }
+            for &key in &was.hands {
+                if !next.hands.contains(&key)
+                    && let Some((slot, index)) = param(key)
+                {
+                    e.hand(slot, index, false);
+                }
+            }
+            for &key in &next.hands {
+                if (self.renew || !was.hands.contains(&key))
+                    && let Some((slot, index)) = param(key)
+                {
+                    e.hand(slot, index, true);
                 }
             }
             for (&key, &value) in &next.params {

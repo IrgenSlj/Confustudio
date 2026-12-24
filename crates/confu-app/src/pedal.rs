@@ -627,7 +627,8 @@ pub(crate) fn turn(
     let painter = ui.painter_at(clip);
     let target = Target::Param(param);
     let value = target.value(project);
-    let travel = target.travel(project) as f32;
+    let travel = target.travel(project);
+    let (reads, stands) = asks.curves.shown(&target, project);
     let centre = body.center();
     let radius = body.width() / 2.0;
     painter.circle_filled(centre, radius, Color32::from_black_alpha(46));
@@ -638,7 +639,7 @@ pub(crate) fn turn(
         fill,
         Stroke::new(u, colour(tokens.pedal.chrome_edge)),
     );
-    let angle = -SWEEP + 2.0 * SWEEP * travel;
+    let angle = -SWEEP + 2.0 * SWEEP * stands as f32;
     let way = vec2(angle.sin(), -angle.cos());
     // The pointer is light on a dark cap and dark on a light one.
     let light = egui::Rgba::from(fill).intensity() < 0.5;
@@ -647,6 +648,7 @@ pub(crate) fn turn(
         [centre + way * cap * 0.35, centre + way * cap * 0.9],
         Stroke::new(2.0 * u, pointer),
     );
+    asks.curves.mark(&painter, body, u, ink, &target);
     let name = param.descriptor.name;
     let shown = body.intersect(clip);
     if !shown.is_positive() {
@@ -669,11 +671,11 @@ pub(crate) fn turn(
             node.set_description(said);
         }
     });
-    steer(ui, &r, target, f64::from(travel), Sideways::Turns, asks);
+    steer(ui, &r, target, travel, Sideways::Turns, asks);
     ring(ui, &r, tokens);
     let inverted = param.in_scene(project);
     if legend && asks.reads(&r) {
-        let words = target.reads(project, value);
+        let words = target.reads(project, reads);
         legend_of(&painter, (body, &words, inverted), u, (ink, tokens));
     } else if legend {
         legend_of(&painter, (body, name, inverted), u, (ink, tokens));

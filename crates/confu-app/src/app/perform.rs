@@ -20,6 +20,7 @@ impl App {
         }
         // A hand on a control has the last word.
         live.params.extend(self.moves.held());
+        live.hands.extend(self.hands.all());
         self.moves.pushes.clear();
         let pushes = live.pushes.iter().map(|(&at, &by)| (at, by));
         self.moves.pushes.extend(pushes);
@@ -39,13 +40,17 @@ impl App {
         })
     }
 
-    /// Keeps the tape the transport has running, for the next
-    /// [`Self::perform`].
-    pub(super) fn run_tape(&mut self, effects: &[Effect]) {
+    /// Keeps what the transport's `effects` do to the strip's sound, for
+    /// the next [`Self::perform`]: the tape it has running, and the curves
+    /// that go on as it plays.
+    pub(super) fn follow_transport(&mut self, effects: &[Effect]) {
         for effect in effects {
             match *effect {
                 Effect::TapeStop { block, beats } => self.tape = Some(Tape { block, beats }),
                 Effect::TapeRelease { .. } => self.tape = None,
+                Effect::Play | Effect::CountIn { .. } => {
+                    self.hands.back();
+                }
                 _ => {}
             }
         }

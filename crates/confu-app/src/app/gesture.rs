@@ -114,7 +114,7 @@ impl App {
                     if let Some(g) = self.grips.iter().find(|g| g.hold == hold) {
                         let (gesture, to) = (g.gesture, g.control.to(g.from, g.start, at));
                         let (moved, picked) = self.drive(gesture, to, now_ms);
-                        changed |= moved;
+                        changed |= moved.unwrap_or(false);
                         let grip = self.grips.iter_mut().find(|g| g.hold == hold);
                         if let Some(g) = grip.filter(|_| picked) {
                             g.from = g.control.from(self.session.project());
@@ -192,10 +192,7 @@ impl App {
                                 let back = g.control.relock(locks);
                                 self.session.update(Actor::User, g.gesture, back, now_ms)
                             }
-                            None => {
-                                self.moves.drop(g.gesture);
-                                self.session.cancel(Actor::User, g.gesture)
-                            }
+                            None => self.call_off(g.gesture),
                         };
                         changed |= done.unwrap_or(false);
                     }
@@ -357,9 +354,9 @@ impl App {
         Some(self.grips.remove(at))
     }
 
-    /// A step of the wheel's turn on control `id`: it goes on the turn's
-    /// gesture while the wheel stays on the control and keeps turning, or
-    /// else begins a new one. Returns whether the song changed.
+    /// A step of the wheel's or a key's turn on control `id`: it goes on the
+    /// turn's gesture while the turn stays on the control and keeps going, or
+    /// else begins a new one. Returns whether anything changed.
     pub(super) fn turn(&mut self, id: u64, command: Command, now_ms: f64) -> bool {
         if let Some(hold) = self.joins(&command) {
             self.rest();
@@ -374,7 +371,8 @@ impl App {
             }
         };
         self.turning = Some((id, gesture, now_ms));
-        self.drive(gesture, command, now_ms).0
+        let done = self.drive(gesture, command, now_ms).0;
+        done.unwrap_or_else(|e| self.refused(&e, now_ms))
     }
 
     /// Ends the wheel's turn, if one is under way: its steps are one undo

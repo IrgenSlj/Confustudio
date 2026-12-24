@@ -705,6 +705,8 @@ pub fn show(
             if matches!(item.kind, Kind::Lamp) || matches!(item.kind, Kind::Option(i) if last(i)) {
                 let words = (at, param.descriptor.name, param.in_scene(project));
                 legend_of(&painter, words, u, (ink, tokens));
+                let target = Target::Param(param);
+                asks.curves.mark(&painter, at, u, ink, &target);
             }
         }
     }
@@ -723,7 +725,8 @@ fn fader(
     let painter = ui.painter_at(clip);
     let target = Target::Param(param);
     let value = target.value(project);
-    let travel = target.travel(project) as f32;
+    let travel = target.travel(project);
+    let stands = asks.curves.shown(&target, project).1 as f32;
     let name = param.descriptor.name;
     let legend = rect.bottom() - LEGEND * u;
     let reach = (legend - rect.top() - CAP[1] * u).max(u);
@@ -734,7 +737,7 @@ fn fader(
     );
     painter.rect_filled(slot, round(2.0 * u), colour(c.ink_900));
     let cap = Rect::from_min_size(
-        pos2(x - CAP[0] / 2.0 * u, rect.top() + (1.0 - travel) * reach),
+        pos2(x - CAP[0] / 2.0 * u, rect.top() + (1.0 - stands) * reach),
         vec2(CAP[0], CAP[1]) * u,
     );
     painter.rect(
@@ -751,6 +754,7 @@ fn fader(
         ],
         Stroke::new(2.0 * u, colour(c.milk_50)),
     );
+    asks.curves.mark(&painter, rect, u, ink, &target);
     let below = pos2(x, legend + LEGEND / 2.0 * u);
     if param.in_scene(project) {
         inverted(&painter, (below, name), u, (ink, tokens));
@@ -768,7 +772,7 @@ fn fader(
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_value(target.reads(project, value));
     });
-    steer(ui, &r, target, f64::from(travel), Sideways::Turns, asks);
+    steer(ui, &r, target, travel, Sideways::Turns, asks);
     if r.has_focus() {
         let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
         ui.painter().rect_stroke(
@@ -800,7 +804,7 @@ fn option(
 ) {
     let target = Target::Param(param);
     let setting = f64::from(param.descriptor.min) + f64::from(index);
-    let on = (target.value(project) - setting).abs() < 0.5;
+    let on = (asks.curves.shown(&target, project).0 - setting).abs() < 0.5;
     let words = (param.descriptor.labels.get(usize::from(index)))
         .copied()
         .unwrap_or_default();
@@ -813,6 +817,7 @@ fn option(
     let id = Id::unique(("face option", param.block, param.descriptor.id, index));
     let r = ui.interact(shown, id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, &label));
+    asks.curves.say(ui, &r, &target);
     if pressed(ui, &r) {
         asks.actions
             .push(Action::Edit(param.press(project, setting)));
@@ -831,7 +836,7 @@ fn lamp(
     let c = &tokens.colours;
     let target = Target::Param(param);
     let (min, max) = target.range();
-    let on = target.value(project) > min;
+    let on = asks.curves.shown(&target, project).0 > min;
     let painter = ui.painter_at(clip);
     let light = if on { c.led_red } else { c.led_socket };
     painter.circle(
@@ -848,6 +853,7 @@ fn lamp(
     let id = Id::unique(("face lamp", param.block, name));
     let r = ui.interact(shown, id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name));
+    asks.curves.say(ui, &r, &target);
     if pressed(ui, &r) {
         let to = if on { min } else { max };
         asks.actions.push(Action::Edit(param.press(project, to)));

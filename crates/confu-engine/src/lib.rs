@@ -96,6 +96,9 @@ struct Slot {
     /// For each param the player holds ([`Engine::hold_param`]), the value
     /// beneath the one held in `params`, which comes back.
     beneath: Vec<Option<f32>>,
+    /// The params the player's hand has, whose lanes wait
+    /// ([`Engine::hand_param`]).
+    hands: Vec<bool>,
     /// Per-param overrides from `Lock` events, until `Unlock`.
     locks: Vec<Option<f32>>,
     /// `params` with `locks` applied: what the module sees.
@@ -637,6 +640,15 @@ impl Engine {
             }
         }
         true
+    }
+
+    /// Puts the player's hand on a param, or takes it off: under it the
+    /// param plays what the host sets, and its lanes wait. Step locks and all
+    /// that moves the param go on. It stays with the module through a live
+    /// [`Patch::carry`]. Returns false for no such param.
+    pub fn hand_param(&mut self, slot: usize, param: usize, on: bool) -> bool {
+        let hand = self.slot_mut(slot).and_then(|s| s.hands.get_mut(param));
+        hand.map(|hand| *hand = on).is_some()
     }
 
     /// Writes module data (see [`Module::write_data`]).

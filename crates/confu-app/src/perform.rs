@@ -130,6 +130,8 @@ pub struct Performance {
     /// Those of `params` a hand holds on a mix, which a take keeps; FILL is
     /// one on the mixer.
     pub held: BTreeMap<(BlockId, &'static str), f32>,
+    /// Params the hand took over from their curves, which wait.
+    pub hands: Vec<(BlockId, &'static str)>,
     /// What repeats the notes played on one instrument.
     pub repeat: Option<Repeat>,
 }

@@ -15,7 +15,7 @@ impl App {
             playing,
         };
         let effects = self.session.transport_step(Input::Clock(clock));
-        self.run_tape(&effects);
+        self.follow_transport(&effects);
         self.link.effects(&effects, None, &mut self.out);
     }
 

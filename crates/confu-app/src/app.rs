@@ -109,6 +109,7 @@ mod export;
 mod fonts;
 mod gesture;
 mod groups;
+mod hand;
 mod host;
 mod locking;
 mod moves;
@@ -180,6 +181,8 @@ pub struct App {
     rig: Devices,
     /// The controls a hand turns while a take is on.
     moves: moves::Moves,
+    /// Those it took over from their curves.
+    hands: hand::Hands,
     /// The kernel's holds on what the views drag themselves.
     pulls: Pulls,
     /// The views' strokes under way, each with its gesture.
@@ -335,6 +338,7 @@ impl App {
             recording: Recording::default(),
             rig: Devices::default(),
             moves: moves::Moves::default(),
+            hands: hand::Hands::default(),
             pulls: Pulls::default(),
             strokes: Vec::new(),
             refusing: Vec::new(),
@@ -452,6 +456,7 @@ impl App {
                         ..
                     }
                     | Event::Key { pressed: true, .. }
+                    | Event::AccessKitActionRequest(_)
                     | Event::Text(_)
                     | Event::WindowFocused(false)
             )
@@ -503,6 +508,7 @@ impl App {
         let mut asks = Asks {
             turn: stage::phone(self.window).then(|| THUMB_TURN / scale),
             held: self.grips.iter().map(|g| g.control.owner).collect(),
+            curves: self.curved(now_ms),
             ..Asks::default()
         };
         // Keys go by what had the keyboard as the frame began: a field
@@ -706,6 +712,7 @@ impl App {
         self.map(&mut asks, scale);
         let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
         let acted = self.trace(now_ms) || acted;
+        let acted = self.yield_to(now_ms) || acted;
         if acted {
             self.ctx.request_repaint();
         }

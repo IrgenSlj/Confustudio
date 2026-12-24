@@ -17,7 +17,7 @@ const WELL: CornerRadius = CornerRadius {
     se: 8,
 };
 /// A pill's corners round a name, and a bank's tab's.
-pub(super) const PILL: CornerRadius = CornerRadius {
+pub(crate) const PILL: CornerRadius = CornerRadius {
     nw: 2,
     ne: 2,
     sw: 2,
@@ -184,7 +184,7 @@ pub(super) fn knob(
 
 /// `words` in the sliders' face, centred at `at` and no wider than `wide`;
 /// `solid`, on a pill of its own colour.
-pub(super) fn words(
+pub(crate) fn words(
     painter: &Painter,
     (at, wide): (Pos2, f32),
     words: String,
@@ -228,7 +228,7 @@ pub(super) fn spaced(
 }
 
 /// The ring round what the keys move.
-pub(super) fn focus(painter: &Painter, rect: Rect, corners: CornerRadius, ink: Color32) {
+pub(crate) fn focus(painter: &Painter, rect: Rect, corners: CornerRadius, ink: Color32) {
     let ring = Stroke::new(2.0, ink);
     painter.rect_stroke(rect.expand(2.0), corners, ring, StrokeKind::Outside);
 }

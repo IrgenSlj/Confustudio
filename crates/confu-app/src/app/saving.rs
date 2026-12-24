@@ -77,6 +77,7 @@ impl App {
             self.refused(&why, now_ms);
             return Err(format!("{}.", Text::NotHere.name()));
         }
+        self.hands = hand::Hands::default();
         if newer {
             self.lock(Sheet::Newer);
         }

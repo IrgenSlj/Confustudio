@@ -49,11 +49,13 @@ const stress = read('stress.json').toString('utf8');
  * opened in a damaged song's place, with the checks of a new instrument's
  * notes, 2,300, and the trailer, which a first visit opens, 4,400 more than
  * the starting groove, with its key 400, and a full disk told and tried
- * again, with a second tab's edits kept as a copy, 1,300. Nearly half of the
- * interface is egui and its text shaping. PL-1's and MX-1's faces are
- * fetched at idle, outside this. The limit sits just above today's figure,
- * so the next growth shows: raise it knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_365_000;
+ * again, with a second tab's edits kept as a copy, 1,300, and the hand that
+ * takes a control over from its curve, with the controls that move with
+ * theirs, 7,000. Nearly half of the interface is egui and its text shaping.
+ * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
+ * just above today's figure, so the next growth shows: raise it knowingly,
+ * with what grew. */
+const FIRST_LOAD_BYTES = 2_372_300;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

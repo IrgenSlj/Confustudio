@@ -70,6 +70,14 @@ fn by(target: Target, project: &Project, step: f64) -> Command {
     target.to((target.travel(project) + step).clamp(0.0, 1.0))
 }
 
+/// A step of handle `r`'s turn along its `way`: each is a turn of its own.
+fn turn(r: &Response, way: usize, command: Command) -> Action {
+    Action::Turn {
+        id: r.id.with(way).value(),
+        command,
+    }
+}
+
 /// Where a finger takes a pedal's handle at `at`.
 pub fn reach(at: Pos2, u: f32) -> Rect {
     Rect::from_center_size(at, vec2(REACH, REACH) * 2.0 * u)
@@ -129,6 +137,10 @@ impl Handle<'_> {
         painter.circle(self.at, self.dot * u, fill, Stroke::new(1.5 * u, edge));
         let type_ = super::font(MARK * u);
         painter.text(self.at, Align2::CENTER_CENTER, words, type_, edge);
+        let corner = Rect::from_center_size(self.at, vec2(2.0, 2.0) * self.dot * u);
+        for way in self.ways.iter().flatten() {
+            asks.curves.mark(&painter, corner, u, light, &way.target);
+        }
         let shown = self.room.intersect(clip);
         if !shown.is_positive() {
             return None;
@@ -161,17 +173,14 @@ impl Handle<'_> {
                 )
             });
             if let Some((target, step)) = self.turns.filter(|_| !plain && arrows[1] != 0) {
-                asks.actions.push(Action::Edit(by(
-                    target,
-                    project,
-                    -f64::from(arrows[1]) * step,
-                )));
+                let command = by(target, project, -f64::from(arrows[1]) * step);
+                asks.actions.push(turn(&r, self.ways.len(), command));
             }
-            for (way, pressed) in self.ways.iter().zip(arrows) {
+            for (n, (way, pressed)) in self.ways.iter().zip(arrows).enumerate() {
                 if let Some(way) = way.filter(|_| pressed != 0 && plain) {
                     let step = f64::from(pressed) * way.steps[coarse] * way.per_point.signum();
                     asks.actions
-                        .push(Action::Edit(by(way.target, project, step)));
+                        .push(turn(&r, n, by(way.target, project, step)));
                 }
             }
             if ui.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
@@ -196,21 +205,14 @@ impl Handle<'_> {
                 set.last(),
             )
         });
-        if asked != 0 {
-            let step = f64::from(asked) * lead.steps[0];
-            asks.actions
-                .push(Action::Edit(by(lead.target, project, step)));
-        }
         if let Some(v) = set_to {
             asks.actions.push(Action::Edit(lead.target.set(v)));
         }
-        let turned = wheel::turns(ui, &r);
-        if turned != 0 {
-            let step = f64::from(turned) * lead.steps[0];
-            asks.actions.push(Action::Turn {
-                id: r.id.value(),
-                command: by(lead.target, project, step),
-            });
+        for steps in [asked, wheel::turns(ui, &r)] {
+            if steps != 0 {
+                let command = by(lead.target, project, f64::from(steps) * lead.steps[0]);
+                asks.actions.push(turn(&r, self.leads, command));
+            }
         }
 
         let (min, max) = lead.target.range();

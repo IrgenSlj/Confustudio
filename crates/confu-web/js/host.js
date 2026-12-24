@@ -6,7 +6,7 @@ import { Output } from './output.js';
 import { WORDS, fill } from './words.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
-export const PROTOCOL = 26;
+export const PROTOCOL = 27;
 /** Frames a buffer of a take holds. */
 export const CAPTURE_FRAMES = 4096;
 /** The longest a status waits for its sound, in milliseconds. */

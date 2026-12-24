@@ -48,8 +48,14 @@ pub enum Action {
     Page(Ask),
     /// Change the set, or the device of it on the bench.
     Set(Change),
-    /// A song edit: one undo step.
+    /// A song edit: one undo step. A param it sets is the hand's from then
+    /// on, and its curve waits.
     Edit(Command),
+    /// A song edit that is no hand on a control, whose curves go on: a sound
+    /// loaded, the mix reset.
+    Load(Command),
+    /// Let the curves go on that wait for the hand.
+    Back,
     /// The first song in this one's place: one undo step too.
     Afresh,
     /// A step of a view's stroke `key`: the steps of one stroke are one

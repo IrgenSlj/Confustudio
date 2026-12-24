@@ -28,7 +28,7 @@ use crate::pull;
 use crate::seq::light;
 use crate::view::{Asks, pressed, steer};
 
-mod draw;
+pub(crate) mod draw;
 
 pub(crate) use draw::{reach, slider};
 
@@ -254,6 +254,7 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
         let column = Rect::from_min_size(pos2(x, area.top()), vec2(COLUMN, area.height()));
         let (name_at, body, value_at) = parts(column, shape);
         let value = param.value(project);
+        let (reads, stands) = asks.curves.shown(&param, project);
         let hue = hue(bank, i, led, &tokens.colours);
         let ink = colour(hue).gamma_multiply(fade);
         let painter = ui.painter_at(area);
@@ -263,7 +264,7 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             draw::words(&painter, (at, COLUMN), words, (ink, on), solid);
         };
         words(name_at, label, held);
-        words(value_at, param.reads(project, value), scene);
+        words(value_at, param.reads(project, reads), scene);
         let id = Id::unique(("screen slider", i));
         let hit = body.expand2(vec2((COLUMN + COLUMN_GAP - body.width()) / 2.0, 0.0));
         let r = ui.interact(hit, id, Sense::focusable_noninteractive());
@@ -277,7 +278,7 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             }
         });
         steer(ui, &r, param, travel, Sideways::Banks, asks);
-        let stands = (travel as f32, param.bipolar());
+        let stands = (stands as f32, param.bipolar());
         let slides = matches!(shape, Shape::Tall | Shape::Short);
         let scale = [hue, tokens.colours.led];
         let reach = if slides {
@@ -287,6 +288,7 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             draw::knob(&painter, body.center(), stands, (scale, fade), tokens);
             TURN
         };
+        asks.curves.mark(&painter, body, 1.0, ink, &param);
         if r.has_focus() {
             let round = if slides { 4 } else { draw::KNOB as u8 / 2 };
             draw::focus(&painter, body, CornerRadius::same(round), ink);

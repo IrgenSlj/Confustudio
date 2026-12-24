@@ -44,9 +44,11 @@ fn records_round_trip() {
         .hold(9, 5, Some(0.5))
         .hold(9, 5, None)
         .hear(Some((9, 2)))
-        .hear(None);
+        .hear(None)
+        .hand(9, 6, true)
+        .hand(9, 6, false);
     let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-    assert_eq!(ops.len(), 34);
+    assert_eq!(ops.len(), 36);
     let hold = |value| Op::Hold {
         slot: 9,
         param: 5,
@@ -54,7 +56,13 @@ fn records_round_trip() {
     };
     assert_eq!(ops[30..32], [hold(Some(0.5)), hold(None)]);
     let hear = |slots| Op::Hear { slots };
-    assert_eq!(ops[32..], [hear(Some((9, 2))), hear(None)]);
+    assert_eq!(ops[32..34], [hear(Some((9, 2))), hear(None)]);
+    let hand = |on| Op::Hand {
+        slot: 9,
+        param: 6,
+        on,
+    };
+    assert_eq!(ops[34..], [hand(true), hand(false)]);
     let push = Op::Push {
         slot: 9,
         param: 4,

@@ -29,6 +29,7 @@ use crate::bar;
 use crate::card::Notes;
 use crate::chassis::{Chassis, KEYS, PAD};
 use crate::control::{Control, Dial, Sideways, Target};
+use crate::curved::Curves;
 use crate::look::{Look, Looks};
 use crate::mode::{Area, Cx, Mode as _, Views};
 use crate::panel::Panels;
@@ -115,6 +116,8 @@ pub struct Asks {
     pub turn: Option<f32>,
     /// The owners of the controls fingers hold.
     pub held: Vec<u64>,
+    /// The controls curves have a say in now.
+    pub curves: Curves,
     /// The controls fingers can land on.
     pub controls: Vec<Control>,
     /// What controls lie on over the device, a panel or its scrolled part,
@@ -351,8 +354,13 @@ pub fn show(
                         engine: glass.engine.as_ref(),
                         notes: glass.notes,
                         on: glass.settings.status,
-                        touched: (glass.touched).map(|t| t.target.says(session.project())),
+                        touched: (glass.touched).map(|t| {
+                            let project = session.project();
+                            let value = asks.curves.shown(&t.target, project).0;
+                            t.target.says(project, value)
+                        }),
                         hint: crate::picture::hint(&scene),
+                        waits: asks.curves.wait(),
                     };
                     if let Some(target) = asked {
                         screen::warn(ui, display, (target, session.project()), tokens);
@@ -360,7 +368,7 @@ pub fn show(
                         let place = (glass.engine.as_ref(), glass.settings);
                         let actions = &mut asks.actions;
                         screen::show(ui, chassis.glass(), session, place, tokens, actions);
-                        crate::card::lines(ui, display, &foot, tokens);
+                        crate::card::lines(ui, display, &foot, tokens, actions);
                         let body = screen::body(chassis.glass());
                         crate::picture::show(ui, body, &scene, asks);
                     }
@@ -826,8 +834,14 @@ pub(crate) fn steer(
     });
     let step = param.key_step();
     let at = |steps: i32| (travel + f64::from(steps) * step).clamp(0.0, 1.0);
+    let mut turn = |steps| {
+        asks.actions.push(Action::Turn {
+            id: r.id.value(),
+            command: param.to(at(steps)),
+        });
+    };
     if steps != 0 {
-        asks.actions.push(Action::Edit(param.to(at(steps))));
+        turn(steps);
     }
     let turned = match sideways {
         // A tempo is set by the beat, so the wheel takes a line for each.
@@ -836,10 +850,7 @@ pub(crate) fn steer(
         _ => wheel::turns(ui, r),
     };
     if turned != 0 {
-        asks.actions.push(Action::Turn {
-            id: r.id.value(),
-            command: param.to(at(turned)),
-        });
+        turn(turned);
     }
     if let Some(v) = set_to {
         asks.actions.push(Action::Edit(param.set(v)));
@@ -856,6 +867,7 @@ pub(crate) fn steer(
             node.add_action(accesskit::Action::Decrement);
         }
     });
+    asks.curves.say(ui, r, &param);
 }
 
 /// Presses up less presses down.

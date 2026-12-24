@@ -7,7 +7,9 @@
 //!   ([`confu_sdk::Module::loop_at`]), so a lane follows its pattern through
 //!   switches, songs and rate changes. While the playing pattern has no lane
 //!   the param is left alone. A step lock on the same param wins while it
-//!   holds, as the more specific edit.
+//!   holds, as the more specific edit, and so does the player's hand on the
+//!   control: the lane waits till it is told to go on
+//!   ([`crate::Engine::hand_param`]).
 //! - A **source** adds `amount × output` to the normalized value: a control
 //!   output of another slot, a modulator, which runs first in the same block.
 //! - A **push** is the player's hand on the param, live and never saved: an
@@ -154,17 +156,12 @@ impl Live {
         self.added = sources.map(|s| s.amount * output(s)).sum();
     }
 
-    /// The value the module sees: `base` (the param, or the step lock when
-    /// `locked`) with everything that modulates it applied, and `pushed` on
-    /// top. Unmodulated values pass through untouched, bit for bit.
-    pub fn apply(
-        &self,
-        descriptor: &ModuleDescriptor,
-        base: f32,
-        locked: bool,
-        pushed: f32,
-    ) -> f32 {
-        let lane = if locked { None } else { self.lane };
+    /// The value the module sees: `base` (the param or its step lock) with
+    /// everything that modulates it applied, all but the lane when it
+    /// `waits`, and `pushed` on top. Unmodulated values pass through
+    /// untouched, bit for bit.
+    pub fn apply(&self, descriptor: &ModuleDescriptor, base: f32, waits: bool, pushed: f32) -> f32 {
+        let lane = if waits { None } else { self.lane };
         match descriptor.params.get(self.spec.param) {
             Some(p) => moved(p, base, lane, self.added + pushed),
             None => base,

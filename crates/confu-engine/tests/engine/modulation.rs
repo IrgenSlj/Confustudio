@@ -293,3 +293,71 @@ fn perform_scene_locks_beat_step_locks_a_held_param_wins_until_let_go() {
     assert_eq!(level(&engine), drawn);
     assert!(drawn < 0.5);
 }
+
+/// The player's hand on a control keeps its lane waiting: the param plays
+/// what the host sets and what else moves it, through a live edit too, and
+/// taking the hand off brings the lane back where it is by then.
+#[test]
+fn automation_hand_on_a_control_keeps_its_lane_waiting() {
+    let osc = confu_modules::REGISTRY.iter().find(|d| d.id == "confu.osc");
+    let osc = osc.unwrap();
+    let k = osc.param_index("level").unwrap();
+    // A lane that climbs over the pattern's 1,920 ticks, under a wave that
+    // stands still, a quarter up.
+    let moved = |seq: &str| {
+        format!(
+            r#"{{"param": "level"{seq},
+                "sources": [{{"from": [2, "out"], "amount": 0.5}}]}}"#
+        )
+    };
+    let lane = r#", "seq": 0, "lanes": [{"pattern": 0,
+        "points": [[0, 0.1, 0], [1920, 0.4, 0]]}]"#;
+    let still = r#", {"slot": 2, "type": "confu.lfo", "data": [[0, 0, 0.25, 0]]}"#;
+    let drawn = patch(&moved(lane), still, "").unwrap();
+    let plain = patch(&moved(""), still, "").unwrap();
+    let mut engine = start(&drawn);
+    let mut reference = start(&drawn);
+    let mut knob = start(&plain);
+    let mut all = |engine: &mut Engine, hand: bool| {
+        for e in [&mut *engine, &mut reference, &mut knob] {
+            render(e, 6_400, 128);
+        }
+        let by = if hand { &knob } else { &reference };
+        assert_eq!(level(engine), level(by));
+        (level(&reference), level(&knob))
+    };
+    let (lane, own) = all(&mut engine, false);
+    assert_ne!(lane, own);
+    // The hand: what the knob says, the wave still on top.
+    assert!(engine.hand_param(1, k, true));
+    all(&mut engine, true);
+    // It stays with the module through a live edit.
+    engine.replace(&drawn, &[(0, 0), (1, 1), (2, 2)]);
+    all(&mut engine, true);
+    // Off again, the lane is where it would have been.
+    assert!(engine.hand_param(1, k, false));
+    let (later, own) = all(&mut engine, false);
+    assert!(later > lane, "the lane went on beneath the hand");
+    assert!(!engine.hand_param(1, osc.params.len(), true), "no param");
+    assert!(!engine.hand_param(9, 0, true), "no slot");
+    // A step's lock plays over the hand too, and leaves it on: step 1 locks
+    // the level till step 4 plays.
+    let mut both = [start(&drawn), start(&drawn)];
+    for e in &mut both {
+        let step = [0.0, 1.0, 1.0, 0.0, 0.5, 0.0, 1.0, k as f32, 0.25];
+        assert!(e.write_data(0, 1, &step));
+    }
+    assert!(both[0].hand_param(1, k, true));
+    let mut levels = |frames| {
+        let [handed, plain] = &mut both;
+        [handed, plain].map(|e| {
+            render(e, frames, 128);
+            level(e)
+        })
+    };
+    let [handed, plain] = levels(6_400);
+    assert_eq!(handed, plain, "the lock");
+    let [handed, plain] = levels(12_800);
+    assert_eq!(handed, own);
+    assert_ne!(plain, own);
+}

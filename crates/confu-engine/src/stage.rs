@@ -520,6 +520,7 @@ impl Slot {
             module,
             params: m.params.clone(),
             beneath: vec![None; m.params.len()],
+            hands: vec![false; m.params.len()],
             locks: vec![None; m.params.len()],
             effective: m.params.clone(),
             outputs: vec![vec![0.0; prepare.max_block]; d.outputs.len()],

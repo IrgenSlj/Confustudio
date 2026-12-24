@@ -277,6 +277,7 @@ impl Engine {
                 module,
                 params,
                 beneath,
+                hands,
                 locks,
                 effective,
                 outputs,
@@ -364,8 +365,8 @@ impl Engine {
                     end = end.min(start + to_grid);
                     for live in modulation.iter_mut() {
                         let k = live.spec.param;
-                        let locked = locks[k].is_some() || beneath[k].is_some();
-                        effective[k] = live.apply(descriptor, effective[k], locked, pushes.of(k));
+                        let waits = hands[k] || locks[k].is_some() || beneath[k].is_some();
+                        effective[k] = live.apply(descriptor, effective[k], waits, pushes.of(k));
                         live.shown = effective[k];
                     }
                 }

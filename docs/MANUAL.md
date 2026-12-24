@@ -448,6 +448,11 @@ drag to move it, double tap to remove it.
   that dial to pick another. The five waves are shapes to start from.
 - VALUE, PLACE and BEND are the picked point's. **− POINT** takes it away,
   **− LANE** or **− LFO** the whole curve.
+- A control goes with its curve on the screen, and has a **dot**. Turn it
+  and your hand takes over, from where the curve had it: you hear what you
+  turn, the curve waits, and the dot becomes a **ring**.
+- **BACK**, at the foot of the screen while a curve waits, lets the curves
+  go on. So do the next PLAY, undoing the turn and editing the curve.
 - An LFO can run freely from the start of the song, restart on every bar,
   or restart on every note.
 - A drag is stored once, when you let go, so one gesture is one undo step.

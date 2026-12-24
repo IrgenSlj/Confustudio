@@ -187,14 +187,21 @@ impl App {
     /// and quiet, until its view ends it.
     pub(super) fn apply(&mut self, action: Action, now_ms: f64) -> Outcome {
         Outcome::of(match action {
-            Action::Edit(command) => {
+            Action::Edit(mut command) => {
+                let hands = self.takes(None, &mut command, now_ms);
                 let command = (self.trips).mend(self.session.project(), command, now_ms);
-                match self.joins(&command) {
+                let done = match self.joins(&command) {
                     Some(hold) => self.session.update(Actor::User, hold, command, now_ms),
                     None => self.session.apply(Actor::User, None, command, now_ms),
+                };
+                if done.is_ok() {
+                    self.hands.take(hands);
                 }
+                done
             }
+            Action::Load(command) => self.session.apply(Actor::User, None, command, now_ms),
             Action::Afresh => {
+                self.hands = hand::Hands::default();
                 let first = Command::RestoreProject(Box::new(Project::factory()));
                 self.session.apply(Actor::User, None, first, now_ms)
             }
@@ -226,11 +233,11 @@ impl App {
             },
             Action::Undo => {
                 self.rest();
-                self.session.undo(Actor::User)
+                self.history(Session::undo)
             }
             Action::Redo => {
                 self.rest();
-                self.session.redo(Actor::User)
+                self.history(Session::redo)
             }
             Action::Capture => {
                 self.rest();
@@ -253,12 +260,13 @@ impl App {
                 true
             }
             Action::Turn { id, command } => self.turn(id, command, now_ms),
+            Action::Back => self.hands.back(),
             Action::TapTempo => self.tap_tempo(now_ms, now_ms),
             Action::Transport(input) => {
                 self.session.set_tape(self.tape_stop());
                 (self.session).set_count_in(self.settings.metronome.count_in);
                 let effects = self.session.transport_step(input);
-                self.run_tape(&effects);
+                self.follow_transport(&effects);
                 let playhead = self.playhead(now_ms);
                 self.link.effects(&effects, playhead, &mut self.out);
                 if effects.contains(&Effect::Silence) {
@@ -462,6 +470,7 @@ impl App {
             Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
             Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             Action::Edit(_)
+            | Action::Load(_)
             | Action::Afresh
             | Action::Stroke { .. }
             | Action::StrokeEnd(_)
@@ -671,7 +680,7 @@ impl App {
             return true;
         }
         if let Some(command) = command
-            && let Outcome::Refused(e) = self.apply(Action::Edit(command), now_ms)
+            && let Outcome::Refused(e) = self.apply(Action::Load(command), now_ms)
         {
             return self.refused(&e, now_ms);
         }

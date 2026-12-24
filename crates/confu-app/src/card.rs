@@ -15,12 +15,13 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit;
-use egui::{FontFamily, FontId, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{FontFamily, FontId, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use crate::app::Action;
 use crate::pull;
+use crate::sliders::draw;
 use crate::stats::Pressed;
-use crate::view::tip;
+use crate::view::{self, tip};
 use crate::wheel;
 use crate::wire::note;
 
@@ -44,6 +45,9 @@ const EDGE: f32 = 12.0;
 const LINES: [f32; 2] = [36.0, 21.0];
 const TYPE: f32 = 13.0;
 const DIM: f32 = 0.75;
+/// The key at their end while curves wait: its room, and its face.
+const BACK: f32 = 64.0;
+const PILL: Vec2 = vec2(52.0, 20.0);
 
 /// The page's lines, by slot ([`note`]).
 #[derive(Clone, Debug, Default)]
@@ -104,6 +108,8 @@ pub struct Foot<'a> {
     pub touched: Option<String>,
     /// What the picture's points do.
     pub hint: Option<Text>,
+    /// Whether curves wait for the hand.
+    pub waits: bool,
 }
 
 impl Foot<'_> {
@@ -119,9 +125,19 @@ fn open_id(ui: &Ui) -> egui::Id {
     ui.make_persistent_id("status open")
 }
 
-/// Draws the two lines under the picture.
-pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens) {
+/// Draws the two lines under the picture and, while curves wait for the
+/// hand, the key at their end that lets them go on.
+pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens, actions: &mut Vec<Action>) {
     let c = &tokens.colours;
+    let reach = tokens.sizes.touch_min;
+    let whole = Rect::from_x_y_ranges(
+        display.x_range(),
+        display.bottom() + EDGE - reach..=display.bottom() + EDGE,
+    );
+    let (rows, key) = match foot.waits {
+        true => whole.split_left_right_at_x(whole.right() - BACK),
+        false => (whole, Rect::NOTHING),
+    };
     let font = FontId::new(TYPE, FontFamily::Monospace);
     let [upper, lower] = LINES.map(|up| pos2(display.left(), display.bottom() + EDGE - up));
     let line = |at: egui::Pos2, words: &str, ink| {
@@ -129,7 +145,7 @@ pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens) {
             ui.painter(),
             words.to_owned(),
             (font.clone(), ink),
-            display.width(),
+            rows.width(),
         );
         let rect = Rect::from_min_size(at - vec2(0.0, galley.size().y / 2.0), galley.size());
         ui.painter().galley(rect.min, galley, ink);
@@ -164,21 +180,19 @@ pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens) {
         let name = name.map_or("", |p| p.name.as_str());
         line(lower, &Text::StoppedAt.with(name), grey);
     }
+    if foot.waits && back(ui, key, tokens) {
+        actions.push(Action::Back);
+    }
     if foot.opens() {
-        let reach = tokens.sizes.touch_min;
-        let hit = Rect::from_x_y_ranges(
-            display.x_range(),
-            display.bottom() + EDGE - reach..=display.bottom() + EDGE,
-        );
         let id = open_id(ui);
-        let r = ui.interact(hit, id.with("key"), Sense::click());
+        let r = ui.interact(rows, id.with("key"), Sense::click());
         let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let label = Text::AllStatus.name();
         r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, label));
         if r.has_focus() {
             let ring = Stroke::new(tokens.sizes.stroke_bold, colour(c.focus_led));
             ui.painter()
-                .rect_stroke(hit.shrink(4.0), 2.0, ring, egui::StrokeKind::Inside);
+                .rect_stroke(rows.shrink(4.0), 2.0, ring, egui::StrokeKind::Inside);
         }
         let r = tip(r, Text::AllStatus);
         if r.clicked() {
@@ -186,6 +200,28 @@ pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens) {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// The key that lets the curves go on, amber as what is the whole song's.
+fn back(ui: &Ui, rect: Rect, tokens: &Tokens) -> bool {
+    let c = &tokens.colours;
+    let r = ui.interact(rect, ui.make_persistent_id("back"), Sense::click());
+    let name = Text::BackToCurves.name();
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name));
+    let pill = Rect::from_center_size(pos2(rect.right() - PILL.x / 2.0, rect.center().y), PILL);
+    let ink = colour(c.led);
+    let words = Text::BackKey.name().to_owned();
+    draw::words(
+        ui.painter(),
+        (pill.center(), PILL.x),
+        words,
+        (ink, colour(c.screen)),
+        true,
+    );
+    if r.has_focus() {
+        draw::focus(ui.painter(), pill, draw::PILL, ink);
+    }
+    view::pressed(ui, &tip(r, Text::BackToCurves))
 }
 
 /// While the engine plays, the pattern the selected track plays and its

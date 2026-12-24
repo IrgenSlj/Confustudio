@@ -275,7 +275,7 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         let actions = h.frame_in(&mut panel, TALL, vec![page]);
-        let [Action::Edit(command)] = &actions[..] else {
+        let [Action::Turn { command, .. }] = &actions[..] else {
             panic!("asked {actions:?}");
         };
         (h.session.apply(Actor::User, None, command.clone(), 0.0)).expect("glide goes up");

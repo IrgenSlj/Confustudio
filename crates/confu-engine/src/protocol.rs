@@ -34,6 +34,7 @@
 //! | 24   | `Push`      | `u16 slot, u16 param, f32 offset` (0 lets go)    |
 //! | 25   | `Hold`      | `u16 slot, u16 param, f32 value` (NaN lets go)   |
 //! | 26   | `Hear`      | `u16 on, u16 slot, u16 sequencer slot, u16 0`    |
+//! | 27   | `Hand`      | `u16 slot, u16 param, u16 on, u16 0`             |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -178,6 +179,16 @@ pub enum Op<'a> {
         /// The value; `None` lets go.
         value: Option<f32>,
     },
+    /// Put the player's hand on a param, whose lanes wait, or take it off
+    /// ([`Engine::hand_param`]).
+    Hand {
+        /// Slot.
+        slot: u16,
+        /// Param index.
+        param: u16,
+        /// `true` while the lanes wait.
+        on: bool,
+    },
     /// A MIDI 1.0 channel message from an input port
     /// ([`Engine::receive_midi`]).
     Midi {
@@ -237,7 +248,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::HEAR;
+pub const VERSION: u16 = code::HAND;
 
 /// Record type codes.
 pub mod code {
@@ -293,6 +304,8 @@ pub mod code {
     pub const HOLD: u16 = 25;
     /// `Hear`.
     pub const HEAR: u16 = 26;
+    /// `Hand`.
+    pub const HAND: u16 = 27;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -421,6 +434,11 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::HEAR, 8) => Op::Hear {
                     slots: (u16_at(p, 0) != 0).then(|| (u16_at(p, 2), u16_at(p, 4))),
                 },
+                (code::HAND, 8) => Op::Hand {
+                    slot: u16_at(p, 0),
+                    param: u16_at(p, 2),
+                    on: u16_at(p, 4) != 0,
+                },
                 (code::MIDI, 12) => Op::Midi {
                     port: p[0],
                     frame: u64_at(p, 4),
@@ -522,6 +540,9 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             Op::Hear { slots } => engine.hear(slots.map(|(i, s)| (i.into(), s.into()))),
             Op::Hold { slot, param, value } => {
                 engine.hold_param(slot.into(), param.into(), value);
+            }
+            Op::Hand { slot, param, on } => {
+                engine.hand_param(slot.into(), param.into(), on);
             }
             Op::Repeat {
                 slot,
@@ -767,6 +788,15 @@ impl Encoder {
         self.bytes.extend_from_slice(&param.to_le_bytes());
         let value = value.unwrap_or(f32::NAN);
         self.bytes.extend_from_slice(&value.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Hand`.
+    pub fn hand(&mut self, slot: u16, param: u16, on: bool) -> &mut Self {
+        self.header(code::HAND, 8);
+        for half in [slot, param, on.into(), 0] {
+            self.bytes.extend_from_slice(&half.to_le_bytes());
+        }
         self
     }
 

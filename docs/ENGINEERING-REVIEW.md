@@ -35,8 +35,11 @@ What is left before the switch, in this order:
 
 1. **Automation, made anew** (owner, 2026-12-24): one model for people and
    agents that covers instruments, pedals, the mixer, the master's effects
-   and FILL. Curves loop with a pattern or run across the whole song.
-   Research first, then a design the owner agrees to, then the build.
+   and FILL. A curve loops with its pattern or belongs to a section of
+   the song; where nothing is drawn, the knob rules. The design is agreed.
+   Next, in this order: the saved shape with one command for every curve
+   and room for a pattern per track in a section, every control of every
+   module, the song's sections, recording, the page, agents.
 2. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.
