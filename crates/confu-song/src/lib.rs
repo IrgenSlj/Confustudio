@@ -68,7 +68,7 @@ pub use project::{
     check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use scale::{Scale, Shape};
-pub use sync::{EngineOp, EngineState, carried_changes, changes, diff};
+pub use sync::{EngineOp, EngineState, carried_changes, changes, diff, redrawn};
 pub use tap::Tap;
 pub use topology::{
     Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MAX_RETURNS, MISSING, Return,

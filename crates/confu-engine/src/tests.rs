@@ -562,14 +562,22 @@ fn order_is_topological_and_survives_cycles() {
         to: (b, 0),
     };
     // 2 → 0 → 1, and 3 alone.
-    let order = execution_order(4, &[audio(2, 0), audio(0, 1)], |_| true);
+    let order = execution_order(4, &[audio(2, 0), audio(0, 1)], |_| true, |_| false);
     assert_eq!(order, [2, 0, 1, 3]);
     // 0 ⇄ 1 is a cycle; 2 feeds it and runs first.
-    let order = execution_order(3, &[audio(0, 1), audio(1, 0), audio(2, 0)], |_| true);
+    let order = execution_order(
+        3,
+        &[audio(0, 1), audio(1, 0), audio(2, 0)],
+        |_| true,
+        |_| false,
+    );
     assert_eq!(order, [2, 0, 1]);
     // Empty slots are skipped.
-    let order = execution_order(3, &[], |i| i != 1);
+    let order = execution_order(3, &[], |i| i != 1, |_| false);
     assert_eq!(order, [0, 2]);
+    // A sequencer nothing feeds runs before the rest, whatever its slot.
+    let order = execution_order(4, &[audio(1, 0), audio(0, 3)], |_| true, |i| i >= 2);
+    assert_eq!(order, [2, 1, 0, 3]);
     // Parallel edges count separately, and a self-edge reads the
     // previous block without excluding its slot from the ready heap.
     let cables = [
@@ -581,7 +589,8 @@ fn order_is_topological_and_survives_cycles() {
         audio(6, 5),
         audio(6, 2),
     ];
-    assert_eq!(execution_order(7, &cables, |i| i != 4), [3, 0, 1, 2, 5, 6]);
+    let order = execution_order(7, &cables, |i| i != 4, |_| false);
+    assert_eq!(order, [3, 0, 1, 2, 5, 6]);
 }
 
 /// Wraps a real module: writes 1.0 on every output at the first frame it

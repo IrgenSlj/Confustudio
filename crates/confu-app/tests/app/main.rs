@@ -159,10 +159,9 @@ impl Driver {
         for message in self.app.messages() {
             match message {
                 Message::Load(text) => {
-                    let patch = Patch::from_json(&text, &confu_modules::MODULES).expect("a patch");
-                    self.engine.load(&patch);
+                    let patch = self.engine.receive(&text).expect("a patch");
                     self.loads += 1;
-                    self.loaded = Some(patch);
+                    self.loaded = patch.or(self.loaded.take());
                 }
                 Message::Records(bytes) => {
                     for op in protocol::decode(&bytes).flatten() {

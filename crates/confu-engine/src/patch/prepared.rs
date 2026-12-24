@@ -194,14 +194,20 @@ impl Patch {
             w.float(route.pitch.unwrap_or(0.0));
         }
         let mut occupied = [false; MAX_SLOTS];
+        let mut sequencers = [false; MAX_SLOTS];
         let mut span = 0;
         for m in &self.modules {
             *occupied.get_mut(m.slot).ok_or(BAD)? = true;
+            sequencers[m.slot] = m.descriptor.kind == confu_sdk::ModuleKind::Sequencer;
             span = span.max(m.slot + 1);
         }
-        let order = crate::execution_order(span, &self.cables, |slot| {
-            occupied.get(slot).copied().unwrap_or(false)
-        });
+        let held = |slots: &[bool], slot| slots.get(slot).copied().unwrap_or(false);
+        let order = crate::execution_order(
+            span,
+            &self.cables,
+            |slot| held(&occupied, slot),
+            |slot| held(&sequencers, slot),
+        );
         w.word(order.len())?;
         for slot in order {
             w.word(slot)?;

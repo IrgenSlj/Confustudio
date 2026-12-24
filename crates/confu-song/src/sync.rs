@@ -4,12 +4,16 @@
 //! moving from one song to another sends only the records that differ. Undo,
 //! redo and song switches use this, so they work while playing.
 
+use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_sdk::Meter;
+use confu_graph::Modulation;
+use confu_json::Value;
+use confu_sdk::{Meter, ModuleKind};
 
 use crate::compile::{Module, Patch, module_descriptor};
 
@@ -176,6 +180,60 @@ pub fn changes(prev: &Patch, next: &Patch) -> Vec<EngineOp> {
         &EngineState::with(prev, differ().map(|(a, _)| a)),
         &EngineState::with(next, differ().map(|(_, b)| b)),
     )
+}
+
+/// The curves that move an engine holding `prev` to `next`'s, as the text of
+/// the engine's `Redraw`: [`changes`] has the rest. `None` when the graph
+/// itself differs, or a curve would follow a sequencer that something runs
+/// before: that takes a load.
+pub fn redrawn(prev: &Patch, next: &Patch) -> Option<String> {
+    if !prev.same_wiring(next) {
+        return None;
+    }
+    let sequencer = |m: &Module| module_descriptor(m).kind == ModuleKind::Sequencer;
+    // A sequencer nothing feeds runs before every other module.
+    let first = |slot: u32| {
+        let m = next.modules.iter().find(|m| m.slot == slot);
+        m.is_some_and(|m| sequencer(m) && m.modulation.is_empty())
+            && next.cables.iter().all(|(_, to)| to.0 != slot)
+    };
+    let mut curves = Vec::new();
+    let pairs = prev.modules.iter().zip(&next.modules);
+    for (was, now) in pairs.filter(|(a, b)| a.modulation != b.modulation) {
+        if sequencer(now) {
+            return None;
+        }
+        let of = |m: &Module, param: &str| {
+            let found = m.modulation.iter().find(|spec| spec.param == param);
+            found.cloned().unwrap_or_else(|| Modulation {
+                param: param.to_owned(),
+                seq: None,
+                lanes: Vec::new(),
+                sources: Vec::new(),
+            })
+        };
+        let gone = (was.modulation.iter())
+            .filter(|spec| now.modulation.iter().all(|other| other.param != spec.param));
+        for spec in now.modulation.iter().chain(gone) {
+            let (old, mut new) = (of(was, &spec.param), of(now, &spec.param));
+            if old == new {
+                continue;
+            }
+            let mut follows = new.lanes.iter().filter_map(|lane| lane.seq.or(new.seq));
+            if old.sources != new.sources || !follows.all(first) {
+                return None;
+            }
+            new.sources.clear();
+            curves.push(Value::Object(vec![
+                ("slot".to_owned(), Value::from(f64::from(now.slot))),
+                ("type".to_owned(), Value::from(now.kind)),
+                ("modulation".to_owned(), new.to_value()),
+            ]));
+        }
+    }
+    let empty = curves.is_empty();
+    let text = || Value::Object(vec![("curves".to_owned(), Value::Array(curves))]).to_string();
+    (!empty).then(text)
 }
 
 /// The records that move an engine holding `prev`, once it swapped in

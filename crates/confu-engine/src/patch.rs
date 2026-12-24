@@ -407,7 +407,7 @@ fn meter_run(bars: usize, beats: usize, unit: usize) -> Option<(u32, Signature)>
     Some((bars.into(), signature))
 }
 
-fn slot_number(v: Option<&Value>) -> Result<usize, String> {
+pub(crate) fn slot_number(v: Option<&Value>) -> Result<usize, String> {
     let n = v.and_then(Value::as_f64).ok_or("slot must be a number")?;
     if n.fract() != 0.0 || n < 0.0 || n >= MAX_SLOTS as f64 {
         return Err(format!("slot {n} must be an integer in 0..{MAX_SLOTS}"));
@@ -692,7 +692,7 @@ fn known(v: &Value, what: &str, keys: &[&str]) -> Result<(), String> {
     }
 }
 
-fn parse_modulation(
+pub(crate) fn parse_modulation(
     v: &Value,
     descriptor: &ModuleDescriptor,
     output: &dyn Fn(usize, &str) -> Result<usize, String>,

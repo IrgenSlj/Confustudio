@@ -2,7 +2,8 @@
 //!
 //! Once a frame, after the frame's commands, the app compiles the song if
 //! it changed and hands the patch to [`Link::sync`], which sends only what
-//! differs: values as protocol records, and a changed graph as a live patch
+//! differs: values as protocol records, a drawn curve by itself, and a
+//! changed graph as a live patch
 //! whose carried modules are bare entries, so they keep their state and the
 //! transport keeps playing. Undo, redo, scenes and song switches are edits
 //! like any other and take the same path.
@@ -26,7 +27,7 @@ use confu_sdk::Expr;
 use confu_session::Effect;
 use confu_song::blend::Blend;
 use confu_song::{
-    BlockId, EngineOp, Patch, carried_changes, changes, descriptor, module_descriptor,
+    BlockId, EngineOp, Patch, carried_changes, changes, descriptor, module_descriptor, redrawn,
 };
 
 use crate::midi::Inputs;
@@ -37,7 +38,8 @@ use crate::play::{Live, Shape};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     /// Patch JSON. A fresh one stops the transport at its start; a live
-    /// one names `carry` and keeps it running.
+    /// one names `carry` and keeps it running, as does one of curves alone
+    /// (`confu_engine::Redraw`).
     Load(String),
     /// Protocol records, in order.
     Records(Vec<u8>),
@@ -221,7 +223,7 @@ impl Link {
         // A sequencer the song lost has no mute to keep.
         self.silent.retain(|seq| next.slots.contains_key(seq));
         // A load may move the module it watches.
-        if !(self.held.as_ref()).is_some_and(|held| held.same_graph(&next)) {
+        if !(self.held.as_ref()).is_some_and(|held| held.same_wiring(&next)) {
             self.watching = None;
             self.looking = None;
             self.renew = true;
@@ -229,6 +231,10 @@ impl Link {
         match self.held.take() {
             None => out.load(self.performed(&next).to_json()),
             Some(held) if held.same_graph(&next) => out.ops(&changes(&held, &next)),
+            Some(held) if let Some(curves) = redrawn(&held, &next) => {
+                out.load(curves);
+                out.ops(&changes(&held, &next));
+            }
             Some(held) => {
                 let mut carry = held.carry(&next);
                 if let (Some(old), Some(new)) = (self.blend, blend) {

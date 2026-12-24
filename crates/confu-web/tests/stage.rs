@@ -195,3 +195,42 @@ fn the_status_carries_the_channels_levels_and_starts_them_again() {
     assert!(peak > 0.1, "it sounds: {peak}");
     assert_eq!(kick(&read()), None, "no block since the last report");
 }
+
+#[test]
+fn a_curve_alone_is_in_place_at_once_and_a_strange_one_changes_nothing() {
+    let host = Host::new();
+    assert_eq!(host.load(BEAT), 0);
+    host.stage();
+    host.play();
+    let peak = |blocks: usize| (0..blocks).map(|_| host.block()).fold(0.0, f32::max);
+    let loud = peak(800);
+    assert!(loud > 0.01, "the beat sounds");
+    let curve = |slot: usize, kind: &str, lanes: &str| {
+        format!(
+            "{{\"curves\":[{{\"slot\":{slot},\"type\":\"{kind}\",\
+             \"modulation\":{{\"param\":\"gain\"{lanes}}}}}]}}"
+        )
+    };
+    let down = ",\"seq\":0,\"lanes\":[{\"pattern\":0,\"points\":[[0,0,0]]}]";
+    // Another module's, and one that follows no sequencer.
+    assert_ne!(host.load(&curve(9, "confu.master", down)), 0);
+    assert_ne!(
+        host.load(&curve(
+            11,
+            "confu.master",
+            &down.replace("\"seq\":0", "\"seq\":9")
+        )),
+        0
+    );
+    assert!(peak(800) > loud * 0.5, "refused whole");
+    // The master's gain drawn down to nothing, while a load still builds.
+    assert_eq!(host.load(&live(&[3, 7])), 0);
+    assert_eq!(host.load(&curve(11, "confu.master", down)), 0);
+    assert_eq!(host.stage(), 0, "nothing is built");
+    peak(400);
+    assert!(peak(800) < loud * 0.01, "turned down");
+    // Taken away, the knob rules again.
+    assert_eq!(host.load(&curve(11, "confu.master", "")), 0);
+    let (playing, _) = host.transport();
+    assert!(playing && peak(1_200) > loud * 0.5, "it sounds again");
+}

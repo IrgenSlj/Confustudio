@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use confu_app::{Link, Message, Outbox};
 use confu_engine::{Engine, Patch, protocol};
 use confu_session::{Actor, Effect, Session};
+use confu_song::automation::{Breakpoint, kept};
 use confu_song::{
     Block, Chain, Command, Cue, Project, Slot, SongId, TopologyEdit, compile as compile_song,
 };
@@ -56,9 +57,9 @@ fn deliver(engine: &mut Engine, messages: Vec<Message>) -> (bool, bool) {
     for message in messages {
         match message {
             Message::Load(text) => {
-                loaded = true;
-                live &= text.contains("\"carry\"");
-                engine.load(&parse(&text));
+                let patch = engine.receive(&text).expect("the link's patch");
+                loaded |= patch.is_some();
+                live &= patch.is_none_or(|patch| patch.carry.is_some());
             }
             Message::Records(bytes) => {
                 let applied = protocol::apply(engine, &bytes);
@@ -473,4 +474,63 @@ fn the_watched_block_is_named_again_after_a_load_that_moves_it() {
     link.look(None, &mut out);
     deliver(&mut engine, out.take());
     assert_eq!(engine.looking(), None);
+}
+
+#[test]
+fn a_drawn_curve_travels_alone_and_sounds_as_a_load_of_the_song() {
+    let mut session = Session::new(Project::legacy_factory());
+    let (mut link, mut out) = (Link::default(), Outbox::default());
+    let mut engine = Engine::new(&confu_modules::MODULES, RATE, BLOCK);
+    link.sync(compile(session.project()), &mut out);
+    deliver(&mut engine, out.take());
+    engine.play();
+    render(&mut engine, 12_800);
+
+    let project = session.project();
+    let song = compile(project).to_json().len();
+    let pattern = project.patterns()[0].id;
+    let voice = Slot::BASS;
+    let control = project.drawable(voice, "cutoff").expect("a control");
+    let point = |at: f64, value: f64| Breakpoint {
+        at,
+        value,
+        tension: 0.0,
+    };
+    // Drawn, moved, thinned, gone, drawn again.
+    let edits = [
+        Some(vec![point(0.0, 0.2), point(8.0, 0.9)]),
+        Some(vec![point(0.0, 0.7), point(8.0, 0.1)]),
+        Some(vec![point(2.0, 0.5)]),
+        None,
+        Some(vec![point(0.0, 0.3), point(4.0, 0.6), point(12.0, 0.4)]),
+    ];
+    let mut sounds = Vec::new();
+    for points in edits {
+        let set = Command::SetCurve {
+            block: voice,
+            param: "cutoff".to_owned(),
+            pattern,
+            points: points.map(|points| kept(control, &points)),
+        };
+        assert!(session.apply(Actor::User, None, set, 0.0).unwrap());
+        link.sync(compile(session.project()), &mut out);
+        let messages = out.take();
+        let bytes: usize = (messages.iter())
+            .map(|m| match m {
+                Message::Load(text) => text.len(),
+                Message::Records(bytes) => bytes.len(),
+            })
+            .sum();
+        assert!(bytes < 600 && bytes * 20 < song, "{bytes} bytes of {song}");
+        let (loaded, _) = deliver(&mut engine, messages);
+        assert!(!loaded, "the graph stays");
+        assert!(engine.playing());
+        render(&mut engine, 6_400);
+        let patch = parse(&compile(session.project()).to_json());
+        let mut fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &patch);
+        let (a, b) = (from_the_top(&mut engine), from_the_top(&mut fresh));
+        assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+        sounds.push(a);
+    }
+    assert!(sounds.windows(2).all(|pair| pair[0] != pair[1]), "it moves");
 }

@@ -34,6 +34,7 @@ pub mod patch;
 pub mod protocol;
 mod readout;
 mod receive;
+mod redraw;
 pub mod repeat;
 mod stage;
 pub mod status;
@@ -66,6 +67,7 @@ use repeat::NoteRepeat;
 pub use confu_json as json;
 pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
 pub use receive::{MIDI_HELD, MIDI_INPUTS, Route};
+pub use redraw::{MISFIT, Redraw};
 pub use stage::{Graph, Refused, Stager, Staging};
 pub use tap::Tapped;
 
@@ -817,10 +819,17 @@ fn slot_span(patch: &Patch) -> usize {
     patch.modules.iter().map(|m| m.slot + 1).max().unwrap_or(0)
 }
 
-/// Topological order of occupied slots (Kahn's algorithm, lowest slot first
-/// among ready ones, so the order is deterministic). Slots on cycles are
+/// Topological order of occupied slots (Kahn's algorithm, sequencers first
+/// among ready ones, then the lowest slot, so the order is deterministic and
+/// any module can start to follow any sequencer). Slots on cycles are
 /// appended in slot order; their back edges read the previous block.
-fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> bool) -> Vec<usize> {
+fn execution_order(
+    len: usize,
+    cables: &[Cable],
+    occupied: impl Fn(usize) -> bool,
+    sequencer: impl Fn(usize) -> bool,
+) -> Vec<usize> {
+    let turn = |slot| Reverse((!sequencer(slot), slot));
     // Each source links to its outgoing edges in a single allocation.
     let mut first_edge = vec![None; len];
     let mut edges = Vec::with_capacity(cables.len());
@@ -836,17 +845,17 @@ fn execution_order(len: usize, cables: &[Cable], occupied: impl Fn(usize) -> boo
     ready.extend(
         (0..len)
             .filter(|&i| occupied(i) && indegree[i] == 0)
-            .map(Reverse),
+            .map(turn),
     );
     let mut order = Vec::with_capacity(len);
-    while let Some(Reverse(slot)) = ready.pop() {
+    while let Some(Reverse((_, slot))) = ready.pop() {
         order.push(slot);
         let mut edge = first_edge[slot];
         while let Some(index) = edge {
             let (dst, next) = edges[index];
             indegree[dst] -= 1;
             if indegree[dst] == 0 {
-                ready.push(Reverse(dst));
+                ready.push(turn(dst));
             }
             edge = next;
         }

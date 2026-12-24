@@ -52,12 +52,13 @@ const stress = read('stress.json').toString('utf8');
  * again, with a second tab's edits kept as a copy, 1,300, and the hand that
  * takes a control over from its curve, with the controls that move with
  * theirs, 7,000, and curves saved by block and param in the control's own
- * unit, with holds and gaps, 8,300. Nearly half of the interface is egui and
- * its text shaping.
+ * unit, with holds and gaps, 8,300, and a drawn curve sent and taken up by
+ * itself, not with the whole song, 3,000. Nearly half of the interface is
+ * egui and its text shaping.
  * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
  * just above today's figure, so the next growth shows: raise it knowingly,
  * with what grew. */
-const FIRST_LOAD_BYTES = 2_380_900;
+const FIRST_LOAD_BYTES = 2_383_900;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

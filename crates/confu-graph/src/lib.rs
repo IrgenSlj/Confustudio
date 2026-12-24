@@ -172,6 +172,12 @@ impl Patch {
     /// changes alone, without installing a new graph. MIDI routes travel
     /// with the graph.
     pub fn same_graph(&self, other: &Self) -> bool {
+        let mut pairs = self.modules.iter().zip(&other.modules);
+        self.same_wiring(other) && pairs.all(|(a, b)| a.modulation == b.modulation)
+    }
+
+    /// Whether the two differ in params, data and modulation alone.
+    pub fn same_wiring(&self, other: &Self) -> bool {
         self.slots == other.slots
             && self.cables == other.cables
             && self.output == other.output
@@ -310,18 +316,12 @@ impl Patch {
     }
 }
 
-/// What a module must keep for a patch to stay the same graph.
-type Shape<'a> = (
-    u32,
-    &'static str,
-    &'a [Modulation],
-    Option<&'a [(u32, Vec<f64>)]>,
-    bool,
-);
+/// What a module must keep for a patch to keep its wiring.
+type Shape<'a> = (u32, &'static str, Option<&'a [(u32, Vec<f64>)]>, bool);
 
 fn shape(m: &Module) -> Shape<'_> {
     let held = m.bypass == HELD;
-    (m.slot, m.kind, &m.modulation, resident_asset(m), held)
+    (m.slot, m.kind, resident_asset(m), held)
 }
 
 fn resident_asset(m: &Module) -> Option<&[(u32, Vec<f64>)]> {
@@ -341,42 +341,36 @@ fn object(fields: Vec<(&str, Value)>) -> Value {
 }
 
 fn modulation_value(list: &[Modulation]) -> Value {
-    let points = |points: &[[f64; 3]]| {
-        Value::Array(
-            points
-                .iter()
-                .map(|p| Value::Array(p.iter().map(|&x| Value::Number(x)).collect()))
-                .collect(),
-        )
-    };
-    Value::Array(
-        list.iter()
-            .map(|m| {
-                let mut fields = vec![("param", Value::from(m.param.as_str()))];
-                if let Some(seq) = m.seq {
-                    fields.push(("seq", Value::Number(f64::from(seq))));
-                }
-                if !m.lanes.is_empty() {
-                    let lanes = m.lanes.iter().map(|lane| {
-                        let mut fields = vec![("pattern", n(lane.pattern.into()))];
-                        fields.extend(lane.seq.map(|seq| ("seq", n(seq))));
-                        fields.push(("points", points(&lane.points)));
-                        object(fields)
-                    });
-                    fields.push(("lanes", Value::Array(lanes.collect())));
-                }
-                if !m.sources.is_empty() {
-                    let sources = m.sources.iter().map(|&((slot, port), amount)| {
-                        let from = vec![n(slot), Value::from(port)];
-                        object(vec![
-                            ("from", Value::Array(from)),
-                            ("amount", Value::Number(amount)),
-                        ])
-                    });
-                    fields.push(("sources", Value::Array(sources.collect())));
-                }
+    Value::Array(list.iter().map(Modulation::to_value).collect())
+}
+
+impl Modulation {
+    /// The modulation as a patch writes it.
+    pub fn to_value(&self) -> Value {
+        let points = |points: &[[f64; 3]]| {
+            let point = |p: &[f64; 3]| Value::Array(p.iter().map(|&x| Value::Number(x)).collect());
+            Value::Array(points.iter().map(point).collect())
+        };
+        let mut fields = vec![("param", Value::from(self.param.as_str()))];
+        fields.extend(self.seq.map(|seq| ("seq", n(seq))));
+        if !self.lanes.is_empty() {
+            let lanes = self.lanes.iter().map(|lane| {
+                let mut fields = vec![("pattern", n(lane.pattern.into()))];
+                fields.extend(lane.seq.map(|seq| ("seq", n(seq))));
+                fields.push(("points", points(&lane.points)));
                 object(fields)
-            })
-            .collect(),
-    )
+            });
+            fields.push(("lanes", Value::Array(lanes.collect())));
+        }
+        if !self.sources.is_empty() {
+            let sources = self.sources.iter().map(|&((slot, port), amount)| {
+                object(vec![
+                    ("from", Value::Array(vec![n(slot), Value::from(port)])),
+                    ("amount", Value::Number(amount)),
+                ])
+            });
+            fields.push(("sources", Value::Array(sources.collect())));
+        }
+        object(fields)
+    }
 }

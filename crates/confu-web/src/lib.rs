@@ -48,7 +48,7 @@ pub use take::confu_take;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};
 use confu_engine::load::{Load, Overload, Timed, Timing};
-use confu_engine::{Engine, Graph, Patch, Stager, Staging, hello, protocol};
+use confu_engine::{Engine, Graph, MISFIT, Patch, Redraw, Stager, Staging, hello, protocol};
 use confu_rt::trash::{self, Collector, Trash};
 use status::{Gains, HeardNotes, Levels, Playheads, Status};
 
@@ -195,6 +195,7 @@ pub unsafe extern "C" fn confu_input(web: *mut Web, len: u32) -> *mut u8 {
 
 /// Begins loading the patch JSON in the first `len` input bytes; then
 /// [`confu_stage`] builds it. A fresh load stops the transport at tick 0.
+/// Curves alone ([`Redraw`]) are in place at once.
 /// 0 when the patch was good; otherwise the length of the reason at
 /// [`confu_error`], and the engine plays on as it was. A load still being
 /// built is finished first. Allocates.
@@ -212,10 +213,23 @@ pub unsafe extern "C" fn confu_load(web: *mut Web, len: u32) -> u32 {
         .get(..len as usize)
         .ok_or_else(|| "the patch is longer than the input".to_owned())
         .and_then(|b| core::str::from_utf8(b).map_err(|e| format!("the patch is not UTF-8: {e}")));
-    match text.and_then(|t| Patch::from_json(t, &confu_modules::MODULES)) {
-        Ok(patch) => {
+    let curves = text.as_ref().is_ok_and(|text| Redraw::is(text));
+    let begun = if curves {
+        let redraw = text.and_then(|t| Redraw::from_json(t, &confu_modules::MODULES));
+        redraw.and_then(|mut redraw| {
+            web.install();
+            let fits = web.engine.redraw(&mut redraw);
+            fits.then_some(()).ok_or_else(|| MISFIT.to_owned())
+        })
+    } else {
+        let patch = text.and_then(|t| Patch::from_json(t, &confu_modules::MODULES));
+        patch.map(|patch| {
             web.install();
             web.staging = Some(web.stager.begin(patch));
+        })
+    };
+    match begun {
+        Ok(()) => {
             web.error.clear();
             0
         }

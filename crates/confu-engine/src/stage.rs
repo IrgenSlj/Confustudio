@@ -371,6 +371,7 @@ impl Stager {
         let len = slot_span(&patch);
         let mut kinds = vec![None; len];
         let mut ports = vec![0; len];
+        let mut sequencers = vec![false; len];
         for m in &patch.modules {
             let d = m.descriptor;
             assert!(
@@ -380,6 +381,7 @@ impl Stager {
             );
             kinds[m.slot] = Some(d.id);
             ports[m.slot] = d.inputs.len();
+            sequencers[m.slot] = d.kind == ModuleKind::Sequencer;
         }
         let mut wiring: Vec<Wiring> = ports
             .iter()
@@ -430,13 +432,15 @@ impl Stager {
                     to: m.slot,
                     id: m.descriptor.id,
                     wiring: core::mem::take(&mut wiring[m.slot]),
-                    modulation: m.modulation.iter().cloned().map(Live::new).collect(),
+                    modulation: Slot::modulated(m.descriptor, &m.modulation),
                     bypass: m.bypass,
                 })
             })
             .collect();
-        let order =
-            order.unwrap_or_else(|| execution_order(len, &patch.cables, |i| kinds[i].is_some()));
+        let order = order.unwrap_or_else(|| {
+            let sequencer = |i| sequencers[i];
+            execution_order(len, &patch.cables, |i| kinds[i].is_some(), sequencer)
+        });
         self.kinds = kinds;
         Staging {
             factory: self.factory,
@@ -538,7 +542,7 @@ impl Slot {
                 &m.params,
                 prepare.sample_rate,
             ),
-            modulation: m.modulation.iter().cloned().map(Live::new).collect(),
+            modulation: Slot::modulated(m.descriptor, &m.modulation),
             pushes: Pushes::default(),
             stale_modulation: true,
             bypass: (d.kind == ModuleKind::Effect || m.bypass == BypassMode::Held)

@@ -10,7 +10,7 @@ mod support;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use confu_engine::{Cable, Engine, Graph, Patch, Refused};
+use confu_engine::{Cable, Engine, Graph, Patch, Redraw, Refused};
 use confu_rt::{ring, trash};
 
 const SR: f32 = 48_000.0;
@@ -329,4 +329,63 @@ fn pattern_b2_a_full_trash_hands_the_graph_back() {
     };
     assert_eq!(collector.collect(), 1);
     engine.install(graph, &mut trash).unwrap();
+}
+
+/// The support allocator fails it too when a curve touches the heap on its
+/// way in.
+#[test]
+fn a_curve_alone_goes_in_between_blocks_and_sounds_as_a_live_load() {
+    let curve = |lanes: &str| {
+        let text = format!(
+            "{{\"curves\":[{{\"slot\":10,\"type\":\"confu.reverb\",\
+             \"modulation\":{{\"param\":\"mix\",\"seq\":4{lanes}}}}}]}}"
+        );
+        Redraw::from_json(&text, &confu_modules::MODULES).unwrap()
+    };
+    let lanes =
+        |share: f32| format!(",\"lanes\":[{{\"pattern\":0,\"points\":[[0,{share},0],[8,1,0.5]]}}]");
+    let patch = |lanes: &str| {
+        let mut patch = beat();
+        if !lanes.is_empty() {
+            let text = include_str!("../../../examples/beat.json");
+            let at = text.find("\"confu.reverb\"").unwrap() + "\"confu.reverb\"".len();
+            let lanes = lanes.replace("{\"pattern\"", "{\"seq\":4,\"pattern\"");
+            let modulation = format!(",\"modulation\":[{{\"param\":\"mix\"{lanes}}}]");
+            let text = format!("{}{modulation}{}", &text[..at], &text[at..]);
+            patch = Patch::from_json(&text, &confu_modules::MODULES).unwrap();
+        }
+        live(&beat(), patch, &[], &[])
+    };
+    // Drawn, moved, gone, drawn again.
+    let steps = [lanes(0.0), lanes(0.4), String::new(), lanes(0.9)];
+    let play = |alone: bool, steps: &[String]| {
+        let mut engine = Engine::with_patch(&confu_modules::MODULES, SR, BLOCK, &beat());
+        engine.play();
+        let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+        let mut out = Vec::new();
+        for lanes in steps {
+            for _ in 0..EVERY {
+                engine.process(&mut l, &mut r);
+                out.extend_from_slice(&l);
+                out.extend_from_slice(&r);
+            }
+            if alone {
+                assert!(engine.redraw(&mut curve(lanes)));
+            } else {
+                engine.load(&patch(lanes));
+            }
+        }
+        engine.process(&mut l, &mut r);
+        out.extend_from_slice(&l);
+        out
+    };
+    let alone = play(true, &steps);
+    assert!(
+        alone == play(false, &steps),
+        "a curve alone differs from a load"
+    );
+    assert!(
+        alone != play(true, &[const { String::new() }; 4]),
+        "it is heard"
+    );
 }
