@@ -29,7 +29,8 @@
 //! - Optional `modulation` on a module: `[{ "param": "cutoff", "seq": slot,
 //!   "lanes": [{ "pattern": 0..255, "points": [[step, normalized, tension],
 //!   ...] }, ...], "sources": [{ "from": [slot, port], "amount": -1..1 }] }]`
-//!   (see [`crate::modulation`]). Lanes need `seq`, a slot that sends this
+//!   (see [`crate::modulation`]; a lane's tension may also be 2, hold, or 3,
+//!   let go). Lanes need `seq`, a slot that sends this
 //!   one events, or a `seq` each, any sequencer. It always comes from the new
 //!   patch, carried or not.
 //! - `output` names a slot and one or two output ports (one is copied to both

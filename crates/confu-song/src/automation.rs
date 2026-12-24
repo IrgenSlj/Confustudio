@@ -139,7 +139,7 @@ pub fn lane_at(points: &[Breakpoint], at: f64) -> Option<f64> {
             tension: p.tension as f32,
         })
         .collect();
-    Some(f64::from(curve::held_at(&points, at)))
+    curve::held_at(&points, at).map(f64::from)
 }
 
 /// A knob's `path`, recorded over a loop of `length` steps, written into

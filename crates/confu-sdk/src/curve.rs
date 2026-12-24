@@ -12,9 +12,15 @@ pub struct Point {
     pub at: f64,
     /// Lane: normalized value, `0..1`. Shape: `-1..1`.
     pub value: f32,
-    /// `-1..1`.
+    /// `-1..1`; in a lane also [`HOLD`] or [`REST`].
     pub tension: f32,
 }
+
+/// The tension of a lane's point that holds its value until the next one.
+pub const HOLD: f32 = 2.0;
+/// The tension of a lane's point that lets go: until the next one the lane
+/// sets nothing, and the point's value means nothing.
+pub const REST: f32 = 3.0;
 
 /// `x` modulo `m`, in `0..m`.
 pub fn wrap(x: f64, m: f64) -> f64 {
@@ -32,6 +38,11 @@ fn bend(u: f32, tension: f32) -> f32 {
     u / ((1.0 / b - 2.0) * (1.0 - u) + 1.0)
 }
 
+/// Whether a lane's point lets go.
+fn rests(point: &Point) -> bool {
+    point.tension == REST
+}
+
 fn segment(from: Point, to_value: f32, u: f64) -> f32 {
     let t = bend(u as f32, from.tension);
     from.value + (to_value - from.value) * t
@@ -40,25 +51,39 @@ fn segment(from: Point, to_value: f32, u: f64) -> f32 {
 /// Whether `points` are strictly sorted within `0..end`, with values in
 /// `lo..=1` and bends in `-1..=1`, as the readers below need them.
 pub fn sorted(points: &[Point], end: f64, lo: f32) -> bool {
+    ordered(points, end, lo, |_| false)
+}
+
+/// Whether `points` make a lane: as [`sorted`], in `0..` and `0..=1`, where a
+/// point may also hold or let go.
+pub fn drawn(points: &[Point]) -> bool {
+    ordered(points, f64::INFINITY, 0.0, |t| t == HOLD || t == REST)
+}
+
+fn ordered(points: &[Point], end: f64, lo: f32, also: fn(f32) -> bool) -> bool {
     points.iter().all(|p| {
         p.at.is_finite()
             && (0.0..end).contains(&p.at)
             && (lo..=1.0).contains(&p.value)
-            && (-1.0..=1.0).contains(&p.tension)
+            && ((-1.0..=1.0).contains(&p.tension) || also(p.tension))
     }) && points.windows(2).all(|w| w[0].at < w[1].at)
 }
 
-/// The value at `x` of at least one [`sorted`] point: the first value before
-/// the first point, the last value after the last one.
-pub fn held_at(points: &[Point], x: f64) -> f32 {
+/// The value at `x` of at least one [`drawn`] point: the first value before
+/// the first point, the last value after the last one, and none where a point
+/// has let go. A line toward such a point holds: it has nowhere to go.
+pub fn held_at(points: &[Point], x: f64) -> Option<f32> {
     let next = points.partition_point(|p| p.at <= x);
-    if next == 0 {
-        return points[0].value;
+    let from = points[next.max(1) - 1];
+    if rests(&from) {
+        return None;
     }
-    let from = points[next - 1];
     match points.get(next) {
-        None => from.value,
-        Some(to) => segment(from, to.value, (x - from.at) / (to.at - from.at)),
+        Some(to) if next > 0 && from.tension != HOLD && !rests(to) => {
+            let u = (x - from.at) / (to.at - from.at);
+            Some(segment(from, to.value, u))
+        }
+        _ => Some(from.value),
     }
 }
 
@@ -126,9 +151,9 @@ mod tests {
     #[test]
     fn a_curve_interpolates_and_holds() {
         let points = [point(4.0, 0.2, 0.0), point(8.0, 0.8, 0.0)];
-        assert_eq!(held_at(&points, 0.0), 0.2, "holds the first value");
-        assert_eq!(held_at(&points, 6.0), 0.5);
-        assert_eq!(held_at(&points, 12.5), 0.8, "holds the last value");
+        assert_eq!(held_at(&points, 0.0), Some(0.2), "holds the first value");
+        assert_eq!(held_at(&points, 6.0), Some(0.5));
+        assert_eq!(held_at(&points, 12.5), Some(0.8), "holds the last value");
         // On a point the curve reads the point itself, not the end of the
         // segment before it, which can round a step away.
         let points = [
@@ -136,7 +161,34 @@ mod tests {
             point(4.0, 0.7, 0.0),
             point(8.0, 0.15, 0.0),
         ];
-        assert_eq!(held_at(&points, 4.0), 0.7);
+        assert_eq!(held_at(&points, 4.0), Some(0.7));
+    }
+
+    #[test]
+    fn a_lane_holds_and_lets_go_where_a_shape_may_not() {
+        let points = [
+            point(1.0, 0.25, HOLD),
+            point(2.0, 0.75, 0.5),
+            point(3.0, 0.0, REST),
+            point(4.0, 1.0, 0.0),
+        ];
+        assert!(drawn(&points));
+        assert!(!sorted(&points, 5.0, 0.0), "a shape has no gaps");
+        assert!(!drawn(&[point(0.0, 0.5, 2.5)]), "no other code");
+        for (x, value) in [
+            (0.0, Some(0.25)),
+            (1.9, Some(0.25)),
+            (2.0, Some(0.75)),
+            (2.9, Some(0.75)),
+            (3.0, None),
+            (3.9, None),
+            (4.0, Some(1.0)),
+            (9.0, Some(1.0)),
+        ] {
+            assert_eq!(held_at(&points, x), value, "at {x}");
+        }
+        // Nothing comes before a first point that lets go.
+        assert_eq!(held_at(&points[2..], 0.0), None);
     }
 
     #[test]

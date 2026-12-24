@@ -361,3 +361,46 @@ fn automation_hand_on_a_control_keeps_its_lane_waiting() {
     assert_eq!(handed, own);
     assert_ne!(plain, own);
 }
+
+#[test]
+fn automation_points_hold_or_let_go_between_the_lines() {
+    let bare = patch("", "", "").unwrap();
+    let patch = |points: &str| {
+        let lane = format!(
+            r#"{{"param": "level", "seq": 0,
+                "lanes": [{{"pattern": 0, "points": [{points}]}}]}}"#
+        );
+        patch(&lane, "", "").unwrap()
+    };
+    let osc = confu_modules::REGISTRY.iter().find(|d| d.id == "confu.osc");
+    let params = osc.unwrap().params;
+    let of = params.iter().find(|p| p.id == "level").unwrap();
+    // Nothing till step 1, a hold to step 2, a line to step 3, then nothing.
+    // A step is 240 ticks of 16 frames.
+    let song = patch("[0, 0, 3], [1, 0.25, 2], [2, 0.75, 0], [3, 0, 3]");
+    let mut engine = start(&song);
+    let mut at = 0;
+    for (step, expected) in [
+        (0.5, None),
+        (1.5, Some(0.25)),
+        (1.99, Some(0.25)),
+        // A line toward a point that lets go has nowhere to go: it holds.
+        (2.5, Some(0.75)),
+        (3.5, None),
+        (7.0, None),
+    ] {
+        let to = (step * 3_840.0) as usize;
+        render(&mut engine, to - at, 128);
+        at = to;
+        let expected = expected.map_or(0.5, |travel| of.from_normalized(travel));
+        assert_eq!(level(&engine), expected, "at step {step}");
+    }
+    let whole = render(&mut start(&song), 48_000, 512);
+    for block in [1, 31, 128] {
+        let other = render(&mut start(&song), 48_000, block);
+        assert!(whole == other, "blocks of {block}");
+    }
+    // The knob's own value, bit for bit, where nothing is drawn at all.
+    let none = render(&mut start(&patch("[0, 0, 3]")), 48_000, 128);
+    assert!(none == render(&mut start(&bare), 48_000, 128));
+}

@@ -84,6 +84,9 @@ target is per voice. Automation is saved; live modulation is runtime only.
   stays in module ports.
 - **One shape.** Lanes, LFO shapes and recorded paths are one breakpoint
   curve (position, value, tension) with one editor.
+- **Lines, holds and gaps.** From a lane's point follows a line, a hold or
+  nothing: where a lane has let go, the control's own value rules. A line
+  toward such a point holds.
 - **First modulators:** an LFO (drawn or stock shapes, synced or free rate,
   phase, retrigger free, by bar or by a chosen track's notes, fade-in,
   slew); a treadle, the pedal under the foot (touch, MIDI CC or an

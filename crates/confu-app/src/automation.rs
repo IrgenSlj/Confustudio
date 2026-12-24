@@ -375,7 +375,7 @@ impl Place {
             .collect();
         f64::from(match self.tab {
             _ if points.is_empty() => 0.0,
-            Tab::Lane(_) => curve::held_at(&points, at),
+            Tab::Lane(_) => curve::held_at(&points, at).unwrap_or_default(),
             Tab::Lfo(_) => curve::cycle_at(&points, at),
         })
     }

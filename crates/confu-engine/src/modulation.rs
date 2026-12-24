@@ -5,8 +5,8 @@
 //!   the loop's start: it sets the param's normalized value. The sequencer
 //!   that plays the slot picks the lane by the pattern it plays and places it
 //!   ([`confu_sdk::Module::loop_at`]), so a lane follows its pattern through
-//!   switches, songs and rate changes. While the playing pattern has no lane
-//!   the param is left alone. A step lock on the same param wins while it
+//!   switches, songs and rate changes. While the playing pattern has no lane,
+//!   or its lane has let go, the param is left alone. A step lock on the same param wins while it
 //!   holds, as the more specific edit, and so does the player's hand on the
 //!   control: the lane waits till it is told to go on
 //!   ([`crate::Engine::hand_param`]).
@@ -21,7 +21,7 @@
 //! where blocks begin, so renders are identical at any block size.
 
 pub use confu_sdk::curve::Point;
-use confu_sdk::curve::{held_at, sorted};
+use confu_sdk::curve::{drawn, held_at};
 use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
 /// Most breakpoints in a lane.
@@ -87,7 +87,7 @@ impl Modulation {
         }
         for lane in &self.lanes {
             let some = (1..=MAX_POINTS).contains(&lane.points.len());
-            if !some || !sorted(&lane.points, f64::INFINITY, 0.0) {
+            if !some || !drawn(&lane.points) {
                 return Err(format!("lane on `{name}` is malformed"));
             }
         }
@@ -104,8 +104,9 @@ impl Modulation {
 
 impl Lane {
     /// The lane's value `x` steps into its loop: holds the first value
-    /// before the first point and the last value after the last one.
-    pub fn at(&self, x: f64) -> f32 {
+    /// before the first point and the last value after the last one, and none
+    /// where a point has let go.
+    pub fn at(&self, x: f64) -> Option<f32> {
         held_at(&self.points, x)
     }
 }
@@ -144,7 +145,7 @@ impl Live {
     ) {
         // Neighbouring lanes mostly share a sequencer: it is asked once.
         let mut asked = (None, None);
-        self.lane = self.spec.lanes.iter().find_map(|lane| {
+        let playing = self.spec.lanes.iter().find_map(|lane| {
             let seq = lane.seq.or(self.spec.seq);
             if asked.0 != seq {
                 asked = (seq, seq.and_then(&place));
@@ -152,6 +153,7 @@ impl Live {
             let (pattern, x) = asked.1?;
             (pattern == lane.pattern).then(|| lane.at(x))
         });
+        self.lane = playing.flatten();
         let sources = self.spec.sources.iter();
         self.added = sources.map(|s| s.amount * output(s)).sum();
     }
@@ -310,9 +312,9 @@ mod tests {
             seq: None,
             points: vec![point(4.0, 0.2, 0.0), point(8.0, 0.8, 0.0)],
         };
-        assert_eq!(lane.at(0.0), 0.2, "holds the first value before it");
-        assert_eq!(lane.at(6.0), 0.5);
-        assert_eq!(lane.at(12.5), 0.8, "holds the last value after it");
+        assert_eq!(lane.at(0.0), Some(0.2), "holds the first value before it");
+        assert_eq!(lane.at(6.0), Some(0.5));
+        assert_eq!(lane.at(12.5), Some(0.8), "holds the last value after it");
         // On a point's step the lane reads the point itself, not the end of
         // the segment before it, which can round a step away.
         let lane = Lane {
@@ -324,7 +326,7 @@ mod tests {
                 point(8.0, 0.15, 0.0),
             ],
         };
-        assert_eq!(lane.at(4.0), 0.7);
+        assert_eq!(lane.at(4.0), Some(0.7));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{lfo, mixer, seq};
+use confu_sdk::curve::HOLD;
 use confu_sdk::{Curve, Meter, ModuleFactory, PPQ, Signature};
 
 pub use confu_graph::{
@@ -101,22 +102,14 @@ impl Cue {
 }
 
 /// The points of a mix's lane as the engine follows them over a loop of
-/// `length` steps. What a param holds in steps, a switch or a choice, stays
-/// until the next point: the engine would pass all that lies between.
+/// `length` steps; the others never play. What a param holds in steps, a
+/// switch or a choice, stays until the next point: a line would pass all
+/// that lies between.
 fn followed(points: &[Breakpoint], length: f64, stepped: bool) -> Vec<[f64; 3]> {
-    /// Steps a jump takes, shorter than the engine looks.
-    const JUMP: f64 = 1e-6;
-    let mut out: Vec<[f64; 3]> = Vec::new();
-    for p in points.iter().filter(|p| p.at < length) {
-        if stepped
-            && let Some(&[at, held, _]) = out.last()
-            && at < p.at - JUMP
-        {
-            out.push([p.at - JUMP, held, 0.0]);
-        }
-        out.push([p.at, p.value, if stepped { 0.0 } else { p.tension }]);
-    }
-    out
+    let bend = |p: &Breakpoint| if stepped { HOLD.into() } else { p.tension };
+    (points.iter().filter(|p| p.at < length))
+        .map(|p| [p.at, p.value, bend(p)])
+        .collect()
 }
 
 /// What modulates each slot's params: every pattern's lanes on a track's
@@ -157,13 +150,7 @@ fn modulation(
             let sequence = &pattern.tracks[&t.seq];
             let length = f64::from(sequence.length);
             for lane in &sequence.lanes {
-                // Points past the sequence's length never play.
-                let points: Vec<_> = lane
-                    .points
-                    .iter()
-                    .filter(|p| p.at < length)
-                    .map(|p| [p.at, p.value, p.tension])
-                    .collect();
+                let points = followed(&lane.points, length, false);
                 if let (false, Some(i)) =
                     (points.is_empty(), entry(entries, &mut mine, &lane.param))
                 {
