@@ -115,6 +115,14 @@ pub const PAGE: &[(&str, &str)] = &[
         "The take ended early, as the browser fell behind.",
     ),
     ("TAKE_NONE", "no whole bar has played yet."),
+    // The microphone.
+    ("MIC_NAME", "Recording.wav"),
+    ("UNHEARD", "Nothing was recorded: {}"),
+    ("NO_MIC", "this browser gives a page no microphone."),
+    (
+        "MIC_REFUSED",
+        "the browser does not let this page use the microphone.",
+    ),
     // The song kept in the browser.
     ("KEPT", "Your song is kept in this browser."),
     (

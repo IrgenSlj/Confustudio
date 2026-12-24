@@ -211,6 +211,7 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
         )
         .push(input::EXPORT, &[1_u32, 42].map(u32::to_le_bytes).concat())
         .push(input::SHARE, &[2_u32, 3].map(u32::to_le_bytes).concat())
+        .push(input::MIC, &[2_u32, 73, 500].map(u32::to_le_bytes).concat())
         .push(input::ELSEWHERE, &[])
         .push(input::STUDIED, &[0xab; 32])
         .push(input::STUDIED, &[&[0xcd; 32][..], &study.bytes()].concat())
@@ -251,6 +252,10 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             Host::Ports(vec![port(true, 3, "Keys"), port(false, 0, "")]),
             Host::Export(Export::Running(42)),
             Host::Share(Share::Bar(3)),
+            Host::Mic(Mic::On {
+                seconds: 7.3,
+                level: 0.5,
+            }),
             Host::Elsewhere,
             Host::Studied("ab".repeat(32), None),
             Host::Studied("cd".repeat(32), Some(Box::new(study))),

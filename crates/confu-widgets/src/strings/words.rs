@@ -631,6 +631,11 @@ strings! {
     ReplaceInstrument: "Replace instrument";
     ExportTrack: "Export track";
     LoadSound: "Load sound";
+    Mic: "Mic";
+    MicTip: "Record the microphone";
+    EndMic: "End the recording";
+    MicAsked: "Asking";
+    Headphones: "USE HEADPHONES";
     RecordingOf: "Recording {}";
     PiecesOf: "{} pieces";
     OnePiece: "1 piece";

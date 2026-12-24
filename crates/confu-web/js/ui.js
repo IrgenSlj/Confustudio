@@ -8,7 +8,7 @@ import { Newer, framed } from './songs.js';
 import { stamped, stopwatch } from './stopwatch.js';
 import { WORDS, fill } from './words.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
@@ -17,7 +17,7 @@ export const OUT = {
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
   SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31, CHOOSE_SOUND: 32,
-  STUDY: 33,
+  STUDY: 33, MIC: 34,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -587,6 +587,11 @@ export class Interface {
     this.far(IN.SHARE, state, n);
   }
 
+  /** How far the microphone's recording is (`STATE` in mic.js). */
+  listening(state, tenths, level) {
+    this.far(IN.MIC, state, tenths, level);
+  }
+
   /** Another tab has the song from here on. */
   elsewhere() {
     this.records.push(IN.ELSEWHERE, 0, () => {});
@@ -603,11 +608,8 @@ export class Interface {
     this.request();
   }
 
-  far(kind, state, n) {
-    this.records.push(kind, 8, (v, at) => {
-      v.setUint32(at, state, true);
-      v.setUint32(at + 4, n, true);
-    });
+  far(kind, ...n) {
+    this.records.push(kind, 4 * n.length, (v, at) => n.forEach((x, i) => v.setUint32(at + 4 * i, x, true)));
     this.request();
   }
 
@@ -725,6 +727,7 @@ export class Interface {
         case OUT.STOP_EXPORT: this.onexport?.('stop'); break;
         case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
         case OUT.SHARE: this.onshare?.(v.getInt32(at, true)); break;
+        case OUT.MIC: this.onmic?.(v.getUint32(at, true)); break;
         case OUT.SEND_TAKE: this.onsend?.(v.getUint32(at, true)); break;
         case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;
         case OUT.JOURNAL: this.onjournal?.(bytes().slice()); break;

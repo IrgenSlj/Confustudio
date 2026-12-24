@@ -144,6 +144,29 @@ const onshare = async (bars) => {
   }
 };
 
+// The microphone's recording for a sampler. One that its sampler no longer
+// waits for gets a track of its own.
+let mic;
+let asked = 0;
+const onmic = async (on) => {
+  const ask = ++asked;
+  mic?.end();
+  if (!on) return;
+  try {
+    if (!audio) throw new Error(WORDS.TAKE_EARLY);
+    const { Mic } = await import('./mic.js');
+    if (ask !== asked) return ui.listening(0, 0, 0);
+    mic = new Mic(context, {
+      onstate: (...how) => ui.listening(...how),
+      onerror: (why) => tell(fill(WORDS.UNHEARD, why)),
+      keep: async (file) => (await loadSound(file)) || keepTake(file),
+    });
+  } catch (error) {
+    ui.listening(0, 0, 0);
+    tell(fill(WORDS.UNHEARD, error.message));
+  }
+};
+
 // The settings as a file: the look and the settings go out together and
 // come back together.
 const settingsInput = $('settings');
@@ -373,6 +396,7 @@ else try {
   ui.onsave = saveSettings;
   ui.onexport = onexport;
   ui.onshare = onshare;
+  ui.onmic = onmic;
   ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);

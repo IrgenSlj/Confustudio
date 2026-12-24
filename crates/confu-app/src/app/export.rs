@@ -2,6 +2,7 @@
 //! of its own, and the app says what to render and shows how far it is.
 
 use super::*;
+use crate::mic::Mic;
 use confu_engine::protocol::Encoder;
 use confu_song::compile;
 
@@ -40,6 +41,12 @@ impl App {
             Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,
             Ask::Sound(sampler) => self.loads = Some(sampler),
+            Ask::Mic(sampler) => {
+                (self.loads, self.mic) = (Some(sampler), Mic::Asked);
+                if cx!(self, now_ms).playing().is_some() {
+                    self.speaker.say(Text::Headphones.name(), now_ms);
+                }
+            }
             _ => {}
         }
         self.ask = Some(ask);
@@ -55,6 +62,12 @@ impl App {
             self.sheet = None;
         }
         self.share = share;
+        self.ctx.request_repaint();
+    }
+
+    /// The page says how far the microphone's recording is.
+    pub fn listening(&mut self, mic: Mic) {
+        self.mic = mic;
         self.ctx.request_repaint();
     }
 

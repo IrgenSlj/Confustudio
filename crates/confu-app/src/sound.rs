@@ -11,6 +11,7 @@ use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 use crate::actions;
 use crate::app::{Action, Ask};
 use crate::cuts::{Cuts, Way};
+use crate::mic::Mic;
 use crate::mode::Cx;
 use crate::pedal::font;
 use crate::pull;
@@ -21,32 +22,40 @@ pub fn plays(module: &str) -> bool {
     module == "confu.sampler"
 }
 
-/// The row of the sampler `block`: the sound's name, cut to its half, and
-/// Load sound, red while there is none.
+/// The row of the sampler `block`: the sound's name, cut to its third, Load
+/// sound, red while there is none, and the microphone's key.
 pub fn show(
     ui: &mut Ui,
     row: Rect,
-    (project, block): (&Project, BlockId),
+    (project, block, mic): (&Project, BlockId, Mic),
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
     let sound = (project.sound_of(block)).and_then(|id| project.sounds().get(&id));
     let name = sound.map_or(Text::NoSoundYet.name(), |s| &s.name);
     let (gap, c) = (tokens.sizes.space_2, &tokens.colours);
-    let half = vec2((row.width() - gap) / 2.0, row.height());
-    let label = Rect::from_min_size(row.min, half);
-    let ink = if sound.is_some() { c.ink } else { c.ink_muted };
-    let painter = ui.painter_at(label);
-    let words = pos2(label.left(), label.center().y);
-    let font = font(tokens.styles.ui_13.size);
-    painter.text(words, Align2::LEFT_CENTER, name, font, colour(ink));
-    crate::sliders::node(ui, label, "sound name", (Role::Label, name));
-    let key = label.translate(vec2(half.x + gap, 0.0));
-    let look = (true, sound.is_none());
+    // The microphone stands over Tap, as wide; Load sound takes a third.
+    let wide = (row.width() - 3.0 * gap) / 4.0;
+    let right = row.right() - wide - gap;
+    let load = right - row.width() / 3.0..=right;
+    let label = row.with_max_x(load.start() - gap);
+    if !mic.show(ui, label, tokens) {
+        let ink = if sound.is_some() { c.ink } else { c.ink_muted };
+        let painter = ui.painter_at(label);
+        let words = pos2(label.left(), label.center().y);
+        let font = font(tokens.styles.ui_13.size);
+        painter.text(words, Align2::LEFT_CENTER, name, font, colour(ink));
+        crate::sliders::node(ui, label, "sound name", (Role::Label, name));
+    }
+    mic.key(ui, row.with_min_x(row.right() - wide), block, tokens, asks);
+    let key = Rect::from_x_y_ranges(load, row.y_range());
+    // One recording at a time: the page brings it to the sampler that asked.
+    let free = mic == Mic::Off;
+    let look = (free, free && sound.is_none());
     let words = ("load sound", Text::LoadSound.name());
     let pressed = actions::key(ui, key, words, look, tokens);
     crate::app::near(ui, &pressed);
-    if pressed.clicked() {
+    if pressed.clicked() && free {
         asks.actions.push(Action::Page(Ask::Sound(block)));
     }
 }

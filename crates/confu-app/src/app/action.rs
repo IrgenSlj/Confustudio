@@ -24,6 +24,10 @@ pub enum Ask {
     SaveSound,
     /// Take this many bars of what plays, from the next bar line on.
     Share(u32),
+    /// Record the microphone for this sampler.
+    Mic(BlockId),
+    /// End that recording and keep it.
+    EndMic,
     /// Take the last bars that played, this many.
     Catch(u32),
     /// End the take under way, and keep what it has.

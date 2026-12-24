@@ -171,7 +171,7 @@ export class FakeAudioContext extends EventTarget {
         if (node.dead || node.done) continue;
         const block = [new Float32Array(q), new Float32Array(q)];
         try {
-          node.done = !node.processor.process([], [block], {});
+          node.done = !node.processor.process(node.inputs ?? [], [block], {});
         } catch (error) {
           node.dead = true;
           node.error = error;
@@ -191,7 +191,7 @@ export class FakeAudioContext extends EventTarget {
 
 export class FakeAudioWorkletNode {
   constructor(context, name, options) {
-    if (options.processorOptions.module && !context.cloneModules) {
+    if (options.processorOptions?.module && !context.cloneModules) {
       throw new DOMException('a WebAssembly.Module could not be cloned', 'DataCloneError');
     }
     const [page, worklet] = channel();

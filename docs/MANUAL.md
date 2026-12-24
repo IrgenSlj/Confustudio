@@ -768,7 +768,7 @@ like one: see [fun facts](MANUAL-REFERENCE.md#fun-facts).
 ### Sampler
 
 Plays your own sound. In the instrument panel, press **Load sound** and
-choose a WAV file. Play it with **Chromatic** on the pads, or sequence it
+choose a WAV file, or **Mic** and record one. Play it with **Chromatic** on the pads, or sequence it
 there and in the piano roll: C4 plays it at its original pitch.
 
 <!-- more -->

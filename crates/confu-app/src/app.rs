@@ -40,6 +40,7 @@ use crate::keys::{self, Keyboard};
 use crate::kit::{self, Kit};
 use crate::link::{Link, Message, Outbox};
 use crate::look::Looks;
+use crate::mic::Mic;
 use crate::midi::{Devices, Port};
 use crate::mixer;
 use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
@@ -100,6 +101,7 @@ macro_rules! cx {
             trips: &$app.trips,
             export: $app.export,
             share: $app.share,
+            mic: $app.mic,
             engine: ($app.engine.as_ref())
                 .filter(|&&(_, at)| $now_ms - at < STALE_MS)
                 .map(|(status, _)| status),
@@ -189,6 +191,8 @@ pub struct App {
     export: Export,
     /// How far it is with the take SHARE asked for.
     share: Share,
+    /// How far the microphone's recording is.
+    mic: Mic,
     /// What the engine hears for the take.
     recording: Recording,
     /// The MIDI devices that are there.
@@ -357,6 +361,7 @@ impl App {
             study: None,
             export: Export::Idle,
             share: Share::Idle,
+            mic: Mic::Off,
             recording: Recording::default(),
             rig: Devices::default(),
             moves: moves::Moves::default(),

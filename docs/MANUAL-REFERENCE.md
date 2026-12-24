@@ -362,6 +362,10 @@ track's little player walks to the point in your hand.
 - **Envelope**: a point each for attack, decay, sustain and release.
 - **Voice**: a drum's point goes sideways for its decay and up for its
   punch, snap or tone.
+- **Mic**: records your microphone for this sampler until you press it
+  again, 4 minutes at most, 1 on a phone. It shows how long and how loud.
+  Use headphones while the song plays, or the song gets into the recording.
+  The browser asks you first, and the microphone closes when you are done.
 - **Sampler**: the recording's wave. What plays is lit, and a point at each
   end moves **Start** and **Length**. The instrument panel cuts it into
   pieces, a pad each: **Hits** at its strongest hits, 16 at most at first,

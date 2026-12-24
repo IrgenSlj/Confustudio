@@ -262,6 +262,8 @@ fn build(what: For) -> Result<PathBuf> {
         "settings.js",
         "export.js",
         "share.js",
+        "mic.js",
+        "ear.js",
         "songs.js",
         "sounds.js",
         "wav.js",

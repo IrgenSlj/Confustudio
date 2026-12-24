@@ -26,6 +26,7 @@ mod kit;
 pub mod link;
 mod locks;
 pub mod look;
+mod mic;
 pub mod midi;
 pub mod mirror;
 mod mixer;
@@ -72,5 +73,6 @@ mod zones;
 
 pub use app::{Action, App, Ask, Export, Frame, Saved};
 pub use link::{Link, Message, Outbox};
+pub use mic::Mic;
 pub use perform::{Share, To};
 pub use stats::Timing;

@@ -19,6 +19,7 @@ use confu_surface::{FINGER, Phase, Point, Touch};
 
 use crate::app::{Export, Frame};
 use crate::link::Message;
+use crate::mic::Mic;
 use crate::midi::Port;
 use crate::perform::Share;
 use crate::stats::Timing;
@@ -100,6 +101,11 @@ pub mod input {
     /// A recording studied, for [`crate::App::studied`]: its 32-byte digest
     /// and the study's bytes, or none where the page has no such recording.
     pub const STUDIED: u16 = 22;
+    /// How far the microphone's recording is, for [`crate::App::listening`]:
+    /// `state, tenths, level: u32`, the state 0 for none, 1 while the page
+    /// asks for it and 2 while it records, then for how many tenths of a
+    /// second and how loud, in thousandths of full scale.
+    pub const MIC: u16 = 23;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -219,6 +225,9 @@ pub mod output {
     pub const CHOOSE_SOUND: u16 = 32;
     /// Study the recording of this 32-byte digest, for `STUDIED`.
     pub const STUDY: u16 = 33;
+    /// Record the microphone for the sampler, for `ui_take`, or end that:
+    /// `on: u32`.
+    pub const MIC: u16 = 34;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -296,6 +305,8 @@ pub enum Host {
     Export(Export),
     /// How far a take is, for [`crate::App::shared`].
     Share(Share),
+    /// How far the microphone's recording is.
+    Mic(Mic),
     /// Another tab has the song.
     Elsewhere,
     /// A recording's digest and its study, for [`crate::App::studied`].
@@ -454,6 +465,15 @@ impl Page {
                 (1, _) => Share::Waiting,
                 (2, bar) => Share::Bar(bar),
                 (3, n) => Share::Ready { sheet: n != 0 },
+                _ => return None,
+            })),
+            input::MIC => host.push(Host::Mic(match (f.u32()?, f.u32()?, f.u32()?) {
+                (0, ..) => Mic::Off,
+                (1, ..) => Mic::Asked,
+                (2, tenths, level) => Mic::On {
+                    seconds: tenths as f32 / 10.0,
+                    level: level as f32 / 1000.0,
+                },
                 _ => return None,
             })),
             input::PRESS => host.push(Host::Press(Timing {

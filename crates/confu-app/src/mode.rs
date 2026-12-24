@@ -9,6 +9,7 @@ use egui::{Pos2, Rect, Ui};
 
 use crate::app::{Action, Export};
 use crate::control::Locks;
+use crate::mic::Mic;
 use crate::mixer;
 use crate::panel::{self, Panels};
 use crate::perform::Share;
@@ -84,6 +85,8 @@ pub struct Cx<'a> {
     pub export: Export,
     /// How far the take SHARE asked for is.
     pub share: Share,
+    /// How far the microphone's recording is.
+    pub mic: Mic,
 }
 
 impl Cx<'_> {
@@ -373,6 +376,7 @@ pub(crate) mod tests {
                 trips: &Trips::default(),
                 export: self.export,
                 share: Share::Idle,
+                mic: Mic::Off,
             };
             let mut asks = Asks {
                 held: self.held.clone(),

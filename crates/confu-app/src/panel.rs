@@ -519,7 +519,7 @@ impl Instrument {
         let mut top = bar.bottom();
         if sound::plays(block.module) {
             let row = bar.translate(vec2(0.0, s.touch_min));
-            sound::show(ui, row, (project, block.id), cx.tokens, asks);
+            sound::show(ui, row, (project, block.id, cx.mic), cx.tokens, asks);
             top = row.bottom();
             if let Some(cuts) = Cuts::of(project, focus.track, cx.modes) {
                 let rows = row.size() * vec2(1.0, sound::CUT_ROWS);

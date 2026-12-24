@@ -1,7 +1,7 @@
 //! Tests of a sound loaded on a track.
 
 use super::*;
-use confu_app::Ask;
+use confu_app::{Ask, Mic};
 use confu_assets::study::Study;
 use confu_song::{BlockId, Place, Region, SampleRef};
 
@@ -56,6 +56,35 @@ fn pattern_e2_a_file_plays_on_the_sampler_that_asked() {
         d.key("KeyZ", Modifiers::COMMAND);
         d.idle(50.0);
         assert!(d.app.session().project() == &before, "{size}");
+    }
+}
+
+/// Mic asks the page to record, shows how long it has, and a second tap ends
+/// it: the recording plays on that sampler as a file does.
+#[test]
+fn sampler_microphone_records_for_the_sampler_that_asked() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = driver(size);
+        d.tap(Text::MicTip.name());
+        assert_eq!(d.app.asks(), Some(Ask::Mic(sampler)));
+        d.frame(Vec::new());
+        assert!(d.shows(Text::MicAsked.name()));
+        d.app.listening(Mic::On {
+            seconds: 67.4,
+            level: 0.5,
+        });
+        d.frame(Vec::new());
+        assert!(d.shows("1:07") && !d.shows(Text::NoSoundYet.name()));
+        d.tap(Text::LoadSound.name());
+        assert_eq!(d.app.asks(), None, "one at a time");
+        d.tap(Text::EndMic.name());
+        assert_eq!(d.app.asks(), Some(Ask::EndMic));
+        d.app.listening(Mic::Off);
+        d.app.load_sound(file("Recording.wav")).unwrap();
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+        assert!(d.shows("Recording") && d.shows(Text::MicTip.name()));
+        assert!(d.app.session().project().sound_of(sampler).is_some());
     }
 }
 
