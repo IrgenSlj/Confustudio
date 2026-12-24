@@ -99,11 +99,11 @@ fn an_asset_is_published_once_per_key_within_the_project_budget() {
 }
 
 #[test]
-fn the_engine_holds_one_asset_per_slot_at_most() {
+fn the_engine_holds_the_recordings_of_a_whole_song() {
     let patch = Patch::from_json(SOURCE, &confu_modules::MODULES).unwrap();
     let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 64, &patch);
     let sample = || Sample::from_canonical(&source(&[0.5; 8], &[0.5; 8])).unwrap();
-    for k in 0..confu_engine::MAX_SLOTS {
+    for k in 0..confu_assets::MAX_PROJECT_SAMPLES {
         assert!(engine.install_sample([k as u8; 32], sample()), "asset {k}");
     }
     let mut another = [0; 32];

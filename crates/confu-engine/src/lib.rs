@@ -46,7 +46,7 @@ mod watch;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 
-use confu_assets::{Key, MAX_PROJECT_BYTES, Sample};
+use confu_assets::{Key, MAX_PROJECT_BYTES, MAX_PROJECT_SAMPLES, Sample};
 
 use confu_sdk::{
     Event, EventKind, EventQueue, Expr, Flags, Meter, Module, ModuleDescriptor, ModuleFactory,
@@ -353,7 +353,8 @@ impl Engine {
         if self.has_sample(&key) {
             return true;
         }
-        if self.samples.len() >= MAX_SLOTS || !self.can_install_sample(sample.header().pcm_bytes())
+        if self.samples.len() >= MAX_PROJECT_SAMPLES
+            || !self.can_install_sample(sample.header().pcm_bytes())
         {
             return false;
         }

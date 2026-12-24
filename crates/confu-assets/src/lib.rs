@@ -16,6 +16,8 @@ pub const HEADER_BYTES: usize = 16;
 pub const MAX_SAMPLE_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum canonical PCM bytes referenced by one project.
 pub const MAX_PROJECT_BYTES: usize = 32 * 1024 * 1024;
+/// Most assets one project keeps, and so the engine holds.
+pub const MAX_PROJECT_SAMPLES: usize = 256;
 /// Maximum file bytes inspected by the importer, including metadata.
 pub const MAX_WAV_BYTES: usize = 16 * 1024 * 1024;
 

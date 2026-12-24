@@ -9,8 +9,8 @@ use crate::Command;
 
 /// Most sounds a song's bank holds.
 pub const SOUNDS: usize = 128;
-/// Most recordings a song keeps.
-pub const RECORDINGS: usize = 512;
+/// Most recordings a song keeps: the engine holds them all.
+pub const RECORDINGS: usize = confu_assets::MAX_PROJECT_SAMPLES;
 /// The pads a sound has, and so the regions it may be cut into.
 pub const PADS: usize = confu_modules::sampler::REGIONS;
 /// Range of a region's own tune, in semitones.

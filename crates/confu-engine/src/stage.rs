@@ -463,7 +463,7 @@ impl Stager {
                 meter: patch.meter,
                 live: patch.carry.is_some(),
                 routes: core::mem::take(&mut patch.midi),
-                samples: Vec::with_capacity(MAX_SLOTS),
+                samples: Vec::with_capacity(confu_assets::MAX_PROJECT_SAMPLES),
             }),
             patch,
         }

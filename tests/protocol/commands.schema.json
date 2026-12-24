@@ -196,7 +196,7 @@
           "description": "The recording, by number.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 511
+          "maximum": 255
         },
         "value": {
           "description": "Its file; `null` takes it out.",
@@ -3143,7 +3143,7 @@
           "description": "The recording, by number.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 511
+          "maximum": 255
         },
         "start": {
           "description": "Its first frame; absent is the recording's first. In frames.",

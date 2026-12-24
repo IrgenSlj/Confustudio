@@ -86,7 +86,7 @@ Keep a recording in the song, in place of another, or take one out that no sound
 
 | Field | Type | Meaning |
 |---|---|---|
-| `recording` | integer in [0, 511] | The recording, by number. |
+| `recording` | integer in [0, 255] | The recording, by number. |
 | `value` | [sample](#sample) or `null` | Its file; `null` takes it out. |
 
 ## `setSound`
@@ -824,7 +824,7 @@ A piece of a recording, on a pad or over the keys.
 | Field | Type | Meaning |
 |---|---|---|
 | `pad` | integer in [0, 63] (optional) | The pad that plays it; absent plays it over the keys, at pitch from C4. |
-| `recording` | integer in [0, 511] | The recording, by number. |
+| `recording` | integer in [0, 255] | The recording, by number. |
 | `start` | integer in [0, 2097151] frames (optional) | Its first frame; absent is the recording's first. |
 | `end` | integer in [1, 2097152] frames (optional) | The frame it ends before; absent is the recording's end. |
 | `tune` | number in [-48, 48] semitones (optional) | From the pitch it was recorded at. |

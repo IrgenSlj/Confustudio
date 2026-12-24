@@ -143,7 +143,7 @@ capture and exact whole-bar extraction for Share → pad.
 
 ```
  Project (format 26; each list is saved only when the song has any)
- ├─ recordings: [ { id < 512, hash, name, bytes } ]    each file once
+ ├─ recordings: [ { id < 256, hash, name, bytes } ]    each file once
  ├─ sounds:     [ { id < 128, name, regions } ]        the bank
  │    region { pad?: 0..63, recording, start?, end?, tune?, gain? }
  │    absent: no pad = over the keys from C4; all of the recording, as it is
