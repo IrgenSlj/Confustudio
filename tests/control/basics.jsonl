@@ -20,3 +20,5 @@
 {"send":{"id":19,"method":"export","params":{"path":"a.wav","tail":601}},"expect":{"id":19,"ok":false,"error":{"code":"out_of_range","path":"tail"}}}
 {"send":{"id":20,"method":"analyze","params":{"path":"a.wav"}},"expect":{"id":20,"ok":false,"error":{"code":"invalid_params","path":"path"}}}
 {"send":{"id":21,"method":"import","params":{"path":"a.mp3"}},"expect":{"id":21,"ok":false,"error":{"code":"invalid_params","path":"path"}}}
+{"send":{"id":22,"method":"doc.controls","params":{"module":"confu.ducker","query":"source"}},"expect":{"id":22,"ok":true,"result":{"module":"confu.ducker","controls":[{"id":"source","min":0,"max":1,"default":0,"choices":[{"value":0,"name":"Beat"},{"value":1,"name":"Key"}]}],"more":0}}}
+{"send":{"id":23,"method":"doc.controls","params":{"module":"confu.nope"}},"expect":{"id":23,"ok":false,"error":{"code":"not_found","path":"module"}}}

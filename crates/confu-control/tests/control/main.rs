@@ -1,6 +1,7 @@
 //! The crate's tests, one binary for a quick link.
 
 mod chains;
+mod controls;
 mod fuzz;
 mod mcp;
 mod moves;

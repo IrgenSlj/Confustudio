@@ -46,7 +46,9 @@ fn proto_mcp_stdio_tools_edit_the_song_and_render_into_the_root() {
     let names: Vec<_> = tools.iter().map(|t| text(t, "name")).collect();
     assert_eq!(
         names,
-        ["inspect", "find", "moves", "propose", "apply", "render"]
+        [
+            "inspect", "find", "controls", "moves", "propose", "apply", "render"
+        ]
     );
 
     let applied = c.ask(&tool(

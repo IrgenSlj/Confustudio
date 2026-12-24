@@ -1,6 +1,6 @@
 {
   "milestone": "M5",
-  "tests": 1724,
+  "tests": 1730,
   "blocked": [
     {
       "row": "pattern.E2",

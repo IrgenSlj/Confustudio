@@ -203,6 +203,7 @@ version = "0.1.0"
 dependencies = [
  "confu-json",
  "confu-legacy",
+ "confu-sdk",
  "confu-session",
  "confu-song",
  "proptest",

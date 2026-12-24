@@ -15,6 +15,7 @@ use crate::error::join;
 use confu_song::registry::{self, COMMANDS, Spec, Undo};
 use confu_song::{BlockId, Command, Project};
 
+use crate::controls::{block_id, controls};
 use crate::diff::diff;
 use crate::envelope::{self, Params, Request};
 use crate::jobs::{Jobs, Work};
@@ -48,7 +49,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-const METHODS: [Method; 18] = [
+const METHODS: [Method; 19] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -74,6 +75,14 @@ const METHODS: [Method; 18] = [
         Scopes::READ,
         false,
         "The project in its saved form, or the part of it at the dotted `path`.",
+    ),
+    method(
+        "doc.controls",
+        Scopes::READ,
+        false,
+        "What can be set on `block`, with the `value` each control stands at, or on any block of \
+         `module`: ranges, units and choices; with `query`, those whose ID or name holds every \
+         word. `more` counts those left out.",
     ),
     method(
         "doc.moves",
@@ -278,6 +287,7 @@ impl Server {
             "methods" => self.methods(caller, params),
             "commands" => commands(params),
             "doc.inspect" => self.inspect(params),
+            "doc.controls" => controls(self.session.project(), self.revision(), params),
             "doc.moves" => self.moves(params),
             "doc.preview" => self.preview(params),
             "doc.execute" => self.execute(actor, params, now_ms),
@@ -387,11 +397,9 @@ impl Server {
 
     fn moves(&self, params: &[(String, Value)]) -> Result<Value, Error> {
         let p = Params::new(params, &["block", "param"])?;
-        let block = Params::need("block", p.get("block"))?.as_f64();
-        let block = block.filter(|b| b.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(b));
-        let block = block.ok_or_else(|| Error::params("block", "a block's ID"))?;
+        let block = block_id(Params::need("block", p.get("block"))?)?;
         let param = (p.string("param")?).ok_or_else(|| Error::params("param", "a param's ID"))?;
-        let mut answer = moves::moves(self.session.project(), block as BlockId, param)?;
+        let mut answer = moves::moves(self.session.project(), block, param)?;
         if let Value::Object(fields) = &mut answer {
             fields.insert(0, ("revision".to_string(), self.revision()));
         }

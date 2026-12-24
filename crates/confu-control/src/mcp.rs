@@ -394,7 +394,8 @@ fn reply_error(id: &Value, code: f64, message: &str, data: Option<Value>) -> Out
 }
 
 const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. Read it with `inspect`, \
-     look up the commands that change it with `find`, check a change with `propose`, and make \
+     look up the commands that change it with `find` and what a block can be set to with \
+     `controls`, check a change with `propose`, and make \
      it with `apply` at the revision `inspect` or `propose` gave: a stale revision is refused, \
      so read again and decide again. Where a curve moves a control its own value is not heard: \
      `moves` says what does, and `setCurve` draws. Each `apply` is one undo step for the person at the \
@@ -411,7 +412,7 @@ struct Tool {
     hints: (bool, bool, bool),
 }
 
-const TOOLS: [Tool; 6] = [
+const TOOLS: [Tool; 7] = [
     Tool {
         name: "inspect",
         title: "Read the project",
@@ -426,6 +427,15 @@ const TOOLS: [Tool; 6] = [
         method: "commands",
         doc: "The commands that change the project: all of them by name, or those matching every \
               word of `query`, or the one called `name`, with the schema each must follow.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "controls",
+        title: "List what can be set",
+        method: "doc.controls",
+        doc: "The controls of `block`, with the `value` each stands at, or of any block of \
+              `module`: the `id` that `setParam` takes, the range, the unit and the choices. \
+              `query` keeps those whose ID or name holds every word; `more` counts those left out.",
         hints: (true, false, true),
     },
     Tool {
@@ -537,6 +547,14 @@ fn input_schema(tool: &str) -> Value {
                     text("Words the command's name or description holds."),
                 ),
                 ("name", text("A command's exact name.")),
+            ],
+            &[],
+        ),
+        "controls" => (
+            vec![
+                ("block", integer("The block's id; this or `module`.")),
+                ("module", text("A module's id, as `confu.eq`.")),
+                ("query", text("Words the control's id or name holds.")),
             ],
             &[],
         ),

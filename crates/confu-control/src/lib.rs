@@ -11,6 +11,7 @@
 extern crate alloc;
 
 mod capability;
+mod controls;
 mod diff;
 mod envelope;
 mod error;

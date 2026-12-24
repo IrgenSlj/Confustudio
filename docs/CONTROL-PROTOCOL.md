@@ -239,6 +239,7 @@ feedback, but the Rust check is the one that counts.
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows. Optional `group` filter. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2.patterns.0`), with `revision`. |
+| `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |
 | `doc.preview` | no | read | Validates a command or batch against the current document and returns the diff it would make, without applying it. |
 | `doc.execute` | yes | edit | One command, with optional `gesture` and `requestKey`. `moved` in the answer, a batch's too, names each control it set that steps or curves move elsewhere. A `setRows` that leaves out the `curves` or `tracks` a song's rows have is refused: every new row names them, `{}` for none. |
@@ -408,8 +409,8 @@ process's trust.
   the conformance suite runs here. Edits stay in memory unless `--write`
   saves the song, whole and before the reply, after each change.
 - **`confu mcp`.** The same over MCP for agents: read only until `--grant`
-  says more. Six tools call the dispatcher: `inspect`, `find`
-  (`commands`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`) and
+  says more. Seven tools call the dispatcher: `inspect`, `find`
+  (`commands`), `controls` (`doc.controls`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`) and
   `render`, whose jobs are tasks for clients with the tasks extension. The
   adapter holds no logic of its own.
 - **Loopback socket.** `confu serve --listen 127.0.0.1:0` and the native
