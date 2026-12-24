@@ -100,8 +100,8 @@ pub(crate) const TOOLS: [Tool; 11] = [
         title: "Measure the sound",
         method: "analyze",
         doc: "Renders `seconds` of a song, from `pattern`, and measures them without a file: \
-              loudness (LUFS), range, true peak, peak and RMS in dB. Measure before and after a \
-              change to hear what it did.",
+              loudness (LUFS), range, true peak, peak and RMS in dB, and the loudness and peak \
+              of each track in the mix. Measure before and after a change to hear what it did.",
         hints: (true, false, true),
     },
     Tool {

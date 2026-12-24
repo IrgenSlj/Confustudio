@@ -315,6 +315,19 @@ fn pattern_e3_render_export_analysis_and_import_are_jobs() {
         "it hears what the render writes"
     );
 
+    // Each track as it joins the mix, by the name and ID a command takes.
+    let Value::Array(tracks) = at(&ears, "result.result.tracks") else {
+        panic!("a list of tracks");
+    };
+    assert_eq!(tracks.len(), project.tracks().len());
+    let level = |i: usize| at(&tracks[i], "integratedLufs").as_f64().unwrap();
+    for (told, track) in tracks.iter().zip(project.tracks()) {
+        assert_eq!(text(told, "name"), track.name);
+        assert_eq!(at(told, "track").as_f64(), Some(f64::from(track.seq)));
+        assert!(at(told, "peakDb").as_f64().unwrap() < 6.0);
+    }
+    assert!((0..tracks.len()).any(|i| level(i) > -40.0), "one is heard");
+
     let taken = run("import", r#"{"path":"mix.wav"}"#);
     assert_eq!(text(&taken, "result.kind"), "import");
     assert_eq!(at(&taken, "result.result.frames").as_f64(), Some(96_000.0));

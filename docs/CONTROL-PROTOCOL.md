@@ -294,7 +294,7 @@ resent automatically. After a lost connection, a caller without keys reads
 | --- | --- | --- |
 | `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb` |
 | `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits` | the same |
-| `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb` |
+| `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb`, and `tracks`: each one's `track`, `name`, `integratedLufs` and `peakDb` after its fader and mute (tracks on one channel share a level) |
 | `import` | `path` | `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds` |
 
 - `export` plays the song's rows once, or without rows its first pattern

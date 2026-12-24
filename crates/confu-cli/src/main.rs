@@ -6,6 +6,7 @@
 mod audition;
 mod jobs;
 mod json;
+mod parts;
 mod serve;
 mod song;
 

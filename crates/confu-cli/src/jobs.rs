@@ -15,6 +15,8 @@ use confu_render::Mixdown;
 use confu_render::loudness::Meter;
 use confu_song::Project;
 
+use crate::parts::Parts;
+
 /// Frames rendered between two looks at `cancel`: 21 ms of music.
 const CHUNK: usize = 1024;
 
@@ -187,7 +189,8 @@ fn write_wav(
 
 /// Measures the music as a listener meets it, writing nothing.
 fn analyze(job: &Work, render: &Render, go_on: GoOn) -> Result<Made, String> {
-    let mut mix = mixdown(job, render)?;
+    let mut parts = Parts::of(&job.project, f64::from(render.sample_rate));
+    let mut mix = mixdown(job, render)?.listening(&parts.points, CHUNK);
     let mut meter = Box::new(Meter::new(f64::from(render.sample_rate)));
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
     let (mut peak, mut squares) = (0.0_f32, 0.0_f64);
@@ -197,6 +200,7 @@ fn analyze(job: &Work, render: &Render, go_on: GoOn) -> Result<Made, String> {
         if n == 0 {
             break;
         }
+        parts.hear(&mix);
         meter.process(&left[..n], &right[..n]);
         for x in left[..n].iter().chain(&right[..n]) {
             peak = peak.max(x.abs());
@@ -215,6 +219,7 @@ fn analyze(job: &Work, render: &Render, go_on: GoOn) -> Result<Made, String> {
         ("peakDb", tenths(peak)),
         ("rmsDb", tenths(rms)),
         ("crestDb", tenths(peak - rms)),
+        ("tracks", parts.levels(&job.project)),
     ])
 }
 
@@ -259,6 +264,6 @@ fn import(path: &str, root: &Path, go_on: GoOn) -> Result<Made, String> {
 }
 
 /// `x` to a tenth.
-fn tenths(x: f64) -> Value {
+pub(crate) fn tenths(x: f64) -> Value {
     Value::from((x * 10.0).round() / 10.0)
 }

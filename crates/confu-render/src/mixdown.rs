@@ -1,7 +1,8 @@
 //! A whole piece of music rendered a stretch at a time, so that whoever
 //! asks can write, measure, show progress and stop between two of them.
 
-use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
+use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch, Tapped};
+use confu_sdk::TapPoint;
 
 /// A patch played from its start, stopped, and left to ring. The engine is
 /// the live one and gives the same bits (B12); what its slowest path lags is
@@ -36,6 +37,20 @@ impl Mixdown {
         }
     }
 
+    /// Listens at `points` too: [`Mixdown::tapped`] gives what each played
+    /// during a stretch of up to `stretch` frames. Before the first.
+    #[must_use]
+    pub fn listening(mut self, points: &[TapPoint], stretch: usize) -> Self {
+        self.engine.tap(points, self.skip + stretch);
+        self
+    }
+
+    /// What the point `index` played while the last stretch was rendered.
+    /// The first holds what the master's lag leaves out as well.
+    pub fn tapped(&self, index: usize) -> Option<Tapped<'_>> {
+        self.engine.tapped(index)
+    }
+
     /// The frames it gives in all.
     pub fn frames(&self) -> usize {
         self.frames
@@ -49,6 +64,7 @@ impl Mixdown {
     /// Renders the next frames into equally long sides and says how many;
     /// 0 once it is done.
     pub fn next(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
+        self.engine.clear_taps();
         while self.skip > 0 {
             let n = self.skip.min(left.len());
             self.run(&mut left[..n], &mut right[..n]);
