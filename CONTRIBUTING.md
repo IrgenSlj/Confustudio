@@ -45,6 +45,24 @@ and tests. Clippy, the mutants record and loom only advise until the
 product ships; `--strict`, run nightly, makes them fail and looks for
 documentation tests.
 
+What each kind of test catches:
+
+| Kind | The mistake it catches | Where |
+| --- | --- | --- |
+| Unit | A rule that decides wrongly | beside the code |
+| Render | Sound that changed, clicks, aliases or falls silent: golden renders and measured limits | `confu-render/tests/render` |
+| Old songs | A saved song that opens differently, each file written by its own build | `confu-legacy/tests/legacy`, `tests/legacy/songs` |
+| Random edits | An order of edits, undo, save and reopen that nobody thought of; the seed replays it | `confu-session/tests/session` |
+| Real time | An allocation, a lock or a block that takes too long | `realtime.rs`, `confu-web/tests`, the `budget.rs` programs |
+| Interface | What a press, a drag or a narrow screen does, drawn without a window | `confu-app/tests/app` |
+| Page | The page, the worker and the built site, in Node | `confu-web/js/test` |
+| Journey | The parts together in a real browser; few, for each is slow | `cargo xtask web browser` |
+| Planted mistakes | A test that passes whatever the code does | `cargo xtask mutants` |
+
+Look for the lowest row that can show the fault. The local gate runs all but
+the last two; one slow test sets the length of a run, so give it the cores
+(`on_every_core`, a thread per case).
+
 The workflows:
 
 - **CI** runs the gate in three parts (`--part tests`, `render`, `lints`)
