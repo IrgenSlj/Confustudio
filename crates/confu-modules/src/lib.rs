@@ -22,6 +22,7 @@ pub mod eq;
 pub mod fuzz;
 pub mod group;
 pub mod key;
+pub mod kit;
 pub mod lfo;
 pub mod limiter;
 pub mod master;
@@ -76,6 +77,7 @@ modules! {
     "seq" seq => seq::Seq::new();
     "synth" synth => synth::Synth::new();
     "drums" drums => drums::Drums::new();
+    "kit" kit => kit::Kit::default();
     "mixer" mixer => mixer::Mixer::new();
     "master" master => master::Master::new();
     "limiter" limiter => limiter::Limiter::new();

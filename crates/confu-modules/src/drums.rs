@@ -8,6 +8,7 @@
 
 use confu_dsp::{
     filter::{Svf, SvfMode},
+    hit::{DECLICK_MS, Decay, Declick, decay_coef},
     math,
     noise::WhiteNoise,
     oversample,
@@ -209,73 +210,9 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
-/// Exponential decay: multiplier per sample to fall 60 dB in `ms`.
-fn decay_coef(ms: f32, sr: f32) -> f32 {
-    math::pow(0.001, 1.0 / (ms * 0.001 * sr).max(1.0))
-}
-
-/// Below this an envelope snaps to zero (no denormal tails).
-const SILENT: f32 = 1.0e-5;
-
 /// A closed hat silences a ringing open hat over this time (60 dB), fast
 /// enough to read as a choke, slow enough not to click.
 const CHOKE_MS: f32 = 8.0;
-
-/// Time constant of the retrigger declick (see [`Declick`]).
-const DECLICK_MS: f32 = 2.0;
-
-/// Removes the step a retrigger would cause in a tonal voice.
-///
-/// A retriggered voice restarts its phase at zero, so its output would jump
-/// from wherever the ringing note was. The declick holds that last value as
-/// an offset and lets it decay over a few milliseconds, so the waveform
-/// stays continuous and the new attack keeps its full transient.
-#[derive(Clone, Copy, Debug, Default)]
-struct Declick {
-    offset: f32,
-    coef: f32,
-}
-
-impl Declick {
-    /// Takes over `last`, the voice's most recent output.
-    fn retrigger(&mut self, last: f32) {
-        self.offset += last;
-    }
-
-    #[inline]
-    fn tick(&mut self) -> f32 {
-        let v = self.offset;
-        self.offset *= self.coef;
-        if math::abs(self.offset) < SILENT {
-            self.offset = 0.0;
-        }
-        v
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Decay {
-    value: f32,
-    coef: f32,
-}
-
-impl Decay {
-    fn trigger(&mut self, level: f32) {
-        self.value = level;
-    }
-    #[inline]
-    fn tick(&mut self) -> f32 {
-        let v = self.value;
-        self.value *= self.coef;
-        if self.value < SILENT {
-            self.value = 0.0;
-        }
-        v
-    }
-    fn active(&self) -> bool {
-        self.value > 0.0
-    }
-}
 
 /// The drum machine.
 #[derive(Debug)]

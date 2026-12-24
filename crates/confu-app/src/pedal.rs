@@ -378,7 +378,7 @@ pub fn show(
         turn(
             ui,
             (id, body, clip, u),
-            (project, param, knob.legend),
+            (project, param, knob.legend.then_some(param.descriptor.name)),
             (ink, Cap(CAP, colour(c.ink_900)), tokens),
             asks,
         );
@@ -613,13 +613,13 @@ pub(crate) struct Cap(pub f32, pub Color32);
 /// A pedal knob's cap, inset a little over a tenth of the knob each side.
 const CAP: f32 = 1.0 - 2.0 * 0.106;
 
-/// A knob: its body, its cap with a pointer at its value, its legend
+/// A knob: its body, its cap with a pointer at its value, its `legend`
 /// below, which reads the value while the knob is in use; the kernel turns
 /// it with a finger drawn up or down.
 pub(crate) fn turn(
     ui: &mut Ui,
     (id, body, clip, u): (Id, Rect, Rect, f32),
-    (project, param, legend): (&Project, Param, bool),
+    (project, param, legend): (&Project, Param, Option<&str>),
     (ink, Cap(share, fill), tokens): (Color32, Cap, &Tokens),
     asks: &mut Asks,
 ) {
@@ -652,8 +652,8 @@ pub(crate) fn turn(
     let name = param.descriptor.name;
     let shown = body.intersect(clip);
     if !shown.is_positive() {
-        if legend {
-            under(&painter, (body, name), u, ink);
+        if let Some(legend) = legend {
+            under(&painter, (body, legend), u, ink);
         }
         return;
     }
@@ -674,11 +674,10 @@ pub(crate) fn turn(
     steer(ui, &r, target, travel, Sideways::Turns, asks);
     ring(ui, &r, tokens);
     let inverted = param.in_scene(project);
-    if legend && asks.reads(&r) {
-        let words = target.reads(project, reads);
-        legend_of(&painter, (body, &words, inverted), u, (ink, tokens));
-    } else if legend {
-        legend_of(&painter, (body, name, inverted), u, (ink, tokens));
+    if let Some(legend) = legend {
+        let value = asks.reads(&r).then(|| target.reads(project, reads));
+        let words = value.as_deref().unwrap_or(legend);
+        legend_of(&painter, (body, words, inverted), u, (ink, tokens));
     }
     asks.controls.push(Control {
         owner: r.id.value(),

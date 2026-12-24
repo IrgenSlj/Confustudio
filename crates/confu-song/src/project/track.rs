@@ -1,5 +1,7 @@
 //! Track metadata and instrument-specific step defaults.
 
+use confu_modules::kit;
+
 use super::*;
 use crate::stick::Stick;
 
@@ -97,6 +99,12 @@ pub fn check_colour(colour: &str) -> Result<(), String> {
     }
 }
 
+/// The id of a param of the drum `note` in `confu.kit`.
+fn drum(note: u32, of: fn(&kit::Pad) -> usize) -> Option<&'static str> {
+    let pad = kit::PADS.get(usize::try_from(note).ok()?)?;
+    Some(kit::DESCRIPTOR.params[of(pad)].id)
+}
+
 impl Track {
     /// Create an empty sequencer lane for an existing or newly added instrument.
     /// The document validates the sequencer settings on insertion.
@@ -160,6 +168,7 @@ impl Track {
                 2 | 3 => Some("hat_tone"),
                 _ => None,
             },
+            (TrackKind::Drum { note }, "confu.kit") => drum(*note, |pad| pad.pitch),
             _ => None,
         }
     }
@@ -175,6 +184,7 @@ impl Track {
                 4 => Some("clap_decay"),
                 _ => None,
             },
+            (TrackKind::Drum { note }, "confu.kit") => drum(*note, |pad| pad.decay),
             _ => None,
         }
     }

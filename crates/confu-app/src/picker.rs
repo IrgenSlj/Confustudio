@@ -489,7 +489,7 @@ impl Picker {
                 };
                 add(project, module, track, melodic(lane))
             }
-            Choice::Kit => add(project, "confu.drums", Text::Kit.name(), TrackKind::Kit),
+            Choice::Kit => add(project, "confu.kit", Text::Kit.name(), TrackKind::Kit),
             Choice::Drum(note) => add(
                 project,
                 "confu.drums",

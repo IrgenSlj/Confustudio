@@ -251,6 +251,32 @@ A chorus that turns one sound into a section. Pick a **Mode** and turn
 - The bass below 150 Hz stays dry and centred, so the low end survives.
 - On a return, turn **Dry** down.
 
+## The 16 drums
+
+A [kit on one track](MANUAL.md#a-kit-on-one-track) has these drums, made
+here and not recorded. Play one and its knobs are on the sliders and in the
+instrument panel.
+
+| Pads | Drum | Knobs besides Level and Pan |
+|---|---|---|
+| 1 | Deep Kick: long and round | Tune, Decay, Tone (its knock), Drive |
+| 2 | Hard Kick: short and punchy | Tune, Sweep (how far it falls), Decay, Click |
+| 3 | Snare | Tune, Wires, Decay, Body |
+| 4 | Clap | Colour, Spread (of the hands), Decay, Tail (the room) |
+| 5 to 7 | Closed, Pedal and Open Hat | a Decay each; Tune, Colour and Noise together |
+| 8 | Rim | Tune, Decay, Bite |
+| 9 to 11 | Low, Mid and High Tom | Tune, Sweep, Decay, Skin |
+| 12 | Cowbell | Tune, Decay, Colour |
+| 13 | Crash | Tune, Decay, Colour |
+| 14 | Ride | Tune, Decay, Bell |
+| 15 | Claves | Tune, Decay, Bite |
+| 16 | Shaker | Colour, Attack, Decay |
+
+- The hats are one instrument: a closed or a pedal hat stops the open one.
+- **Skin** at zero turns a tom into a conga.
+- A soft hit is not only quieter: a kick falls less far and clicks less, and
+  a snare's wires rattle less.
+
 ## The mixer
 
 ### Channel strips

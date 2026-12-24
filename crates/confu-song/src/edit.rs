@@ -273,7 +273,7 @@ impl TopologyEdit {
                     .ok_or_else(|| not_found(format!("no track {track}")))?;
                 let block = project.tracks[i].target;
                 let lane = &project.tracks[i];
-                // A drum's steps find their own pad on a kit.
+                // A drum's steps find their own pad on a kit of its sounds.
                 let pad = match &lane.kind {
                     TrackKind::Drum { note } => *note as i32,
                     _ => 0,
@@ -284,7 +284,10 @@ impl TopologyEdit {
                     TrackKind::Kit if lane.target_type == "confu.sampler" => {
                         ("confu.sampler", Some(pad), false)
                     }
-                    TrackKind::Kit => ("confu.drums", Some(pad), false),
+                    TrackKind::Kit if lane.target_type == "confu.drums" => {
+                        ("confu.drums", Some(pad), false)
+                    }
+                    TrackKind::Kit => ("confu.kit", Some(pad), false),
                 };
                 let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
                 if lane.target_type != module {

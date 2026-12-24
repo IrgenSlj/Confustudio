@@ -9,10 +9,14 @@ use confu_sdk::{ModuleFactory, ModuleKind};
 use confu_song::{Chain, Cue, FILL, SwingGrid, compile, registry};
 
 /// Modules it has no use for.
-const QUIET: [(&str, &str); 4] = [
+const QUIET: [(&str, &str); 5] = [
     ("confu.osc", "a test tone; no picker offers it"),
     ("confu.deck", "PL-1's, not a track's"),
     ("confu.sampler", "waits for its design with the owner"),
+    (
+        "confu.kit",
+        "waits for the next trailer; five drums play one track each",
+    ),
     ("confu.midi_out", "speaks to gear a listener may not have"),
 ];
 

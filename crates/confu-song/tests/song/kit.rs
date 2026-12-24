@@ -32,7 +32,7 @@ fn song() -> (Project, BlockId) {
 fn seq_kit_on_one_track_steps_hold_pads() {
     let (mut project, kit) = song();
     let track = project.tracks().last().unwrap().clone();
-    assert_eq!(track.target_descriptor().id, "confu.drums");
+    assert_eq!(track.target_descriptor().id, "confu.kit");
     let beat = Step {
         chord: vec![2, 24],
         ..Step::on_note(0.9, 0)

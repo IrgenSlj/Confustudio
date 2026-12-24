@@ -153,7 +153,7 @@ impl Modes {
     pub fn sounding<'a>(&self, track: &'a Track) -> Cow<'a, Track> {
         let pad = self.in_hand(track).and_then(|pad| u32::try_from(pad).ok());
         match pad {
-            Some(note) if track.target_descriptor().id == "confu.drums" => {
+            Some(note) if matches!(track.target_descriptor().id, "confu.drums" | "confu.kit") => {
                 let mut drum = track.clone();
                 drum.kind = TrackKind::Drum { note };
                 Cow::Owned(drum)

@@ -2,7 +2,7 @@
 //! tracks a pad, and a kit track one of its drums or pieces, the first at
 //! the lower left, as a drum kit lies.
 
-use confu_modules::sampler;
+use confu_modules::{kit, sampler};
 use confu_session::Session;
 use confu_song::{BlockId, Chain, PADS, Project, Track, TrackKind};
 use confu_widgets::strings::Text;
@@ -98,6 +98,9 @@ pub fn name(project: &Project, track: &Track, pad: i32) -> Option<String> {
         return None;
     }
     let module = project.block_descriptor(track.target).map(|d| d.id);
+    if module == Some(kit::DESCRIPTOR.id) {
+        return kit::PADS.get(pad).map(|drum| drum.name.to_owned());
+    }
     if module != Some(sampler::DESCRIPTOR.id) {
         return DRUMS.get(pad).map(|drum| drum.name().to_owned());
     }

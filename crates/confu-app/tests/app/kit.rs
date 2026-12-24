@@ -2,6 +2,7 @@
 //! tracks, or one of a kit track's sounds, the first at the lower left.
 
 use super::*;
+use confu_modules::kit::PADS;
 use confu_song::{BlockId, Region, SampleRef, Sound, TopologyEdit, TrackKind};
 
 /// `project` with its drums in a group, which is in hand.
@@ -149,7 +150,7 @@ fn names(d: &Driver, pads: &[Pos2], count: usize) -> Vec<String> {
 }
 
 /// seq.kit-on-one-track: the picker offers a kit first. It adds one track
-/// whose pads play our drums by name, on one instrument.
+/// whose pads play our 16 drums by name, on one instrument.
 #[test]
 fn seq_kit_on_one_track_the_picker_adds_a_kit_the_pads_play() {
     for size in [vec2(1440.0, 900.0), vec2(390.0, 844.0)] {
@@ -171,13 +172,13 @@ fn seq_kit_on_one_track_the_picker_adds_a_kit_the_pads_play() {
         let pads = d.pads();
         d.tap(Text::ChromaticPads.name());
         d.frame(Vec::new());
-        let drums = ["Kick", "Snare", "Hat", "Open", "Clap"].map(|n| Text::PlayNote.with(n));
-        assert_eq!(names(&d, &pads, 5), drums);
-        assert_eq!(d.keys().len(), 5);
+        let drums = PADS.map(|pad| Text::PlayNote.with(pad.name));
+        assert_eq!(names(&d, &pads, 16), drums);
+        assert_eq!(d.keys().len(), 16);
         d.fingers(&[(1, Phase::Down, pads[13])]);
         assert!(
             matches!(d.sent().as_slice(), [(_, true, note, _)] if *note == 1.0 / 12.0),
-            "the snare, a semitone up"
+            "the hard kick, a semitone up"
         );
         assert!(d.hear(4096) > 0.001);
     }
@@ -280,9 +281,9 @@ fn seq_kit_on_one_track_the_steps_are_the_struck_pads() {
     assert!(lit(&mut d).is_empty());
     d.tap_at(pads[0]);
     d.tap_at(pads[4]);
-    assert_eq!(lit(&mut d), [0, 4], "the kick, until a pad is struck");
+    assert_eq!(lit(&mut d), [0, 4], "the deep kick, until a pad is struck");
     strike(&mut d, 1);
-    assert!(lit(&mut d).is_empty(), "the snare has no steps");
+    assert!(lit(&mut d).is_empty(), "the hard kick has no steps");
     d.tap_at(pads[4]);
     d.tap_at(pads[12]);
     assert_eq!(lit(&mut d), [4, 12]);
@@ -291,7 +292,7 @@ fn seq_kit_on_one_track_the_steps_are_the_struck_pads() {
     assert_eq!(lit(&mut d), [0, 4]);
     d.tap_at(pads[4]);
     assert_eq!(lit(&mut d), [0]);
-    assert_eq!(step(&d, 4), Some(vec![1]), "the snare stays");
+    assert_eq!(step(&d, 4), Some(vec![1]), "the hard kick stays");
     strike(&mut d, 1);
     assert_eq!(lit(&mut d), [4, 12]);
     d.tap_at(pads[4]);
@@ -317,11 +318,12 @@ fn seq_kit_on_one_track_the_knobs_are_the_struck_drums() {
     };
     let knobs = |d: &Driver| {
         let all = [
-            "Kick Tune",
-            "Snare Snap",
-            "Hat Tone",
+            "Deep Kick Tune",
+            "Snare Tune",
+            "Hat Tune",
+            "Closed Hat Decay",
             "Open Hat Decay",
-            "Clap Decay",
+            "Shaker Colour",
         ];
         // Once on the glass and once in the panel.
         let named = |name: &str| {
@@ -331,13 +333,13 @@ fn seq_kit_on_one_track_the_knobs_are_the_struck_drums() {
         let shown = |name: &&str| named(name) == 2;
         all.into_iter().filter(shown).collect::<Vec<_>>()
     };
-    assert_eq!(knobs(&d), ["Kick Tune"]);
-    strike(&mut d, 1);
-    assert_eq!(knobs(&d), ["Snare Snap"]);
-    strike(&mut d, 3);
-    assert_eq!(knobs(&d), ["Hat Tone", "Open Hat Decay"]);
-    strike(&mut d, 4);
-    assert_eq!(knobs(&d), ["Clap Decay"]);
+    assert_eq!(knobs(&d), ["Deep Kick Tune"]);
+    strike(&mut d, 2);
+    assert_eq!(knobs(&d), ["Snare Tune"]);
+    strike(&mut d, 6);
+    assert_eq!(knobs(&d), ["Hat Tune", "Open Hat Decay"]);
+    strike(&mut d, 15);
+    assert_eq!(knobs(&d), ["Shaker Colour"]);
 }
 
 /// seq.kit-on-one-track: the piano roll's rows are the kit's sounds by name.
@@ -356,9 +358,9 @@ fn seq_kit_on_one_track_the_roll_writes_moves_and_takes_away_one_sound() {
     let k = d.scale();
     let corner = |x: f64, y: f64| pos2(x as f32 * k, y as f32 * k);
     let rows = Rect::from_min_max(corner(b.x0, b.y0), corner(b.x1, b.y1));
-    // The five sounds have all the rows, the kick the lowest.
+    // The 16 sounds have all the rows, the deep kick the lowest.
     let cell = |step: usize, pad: usize| {
-        let share = vec2((step as f32 + 0.5) / 16.0, 1.0 - (pad as f32 + 0.5) / 5.0);
+        let share = vec2((step as f32 + 0.5) / 16.0, 1.0 - (pad as f32 + 0.5) / 16.0);
         rows.min + rows.size() * share
     };
     let step = |d: &Driver, at: usize| Some(d.step_at(at)?.pads());
@@ -378,15 +380,15 @@ fn seq_kit_on_one_track_the_roll_writes_moves_and_takes_away_one_sound() {
     assert!(
         d.shows(
             &Text::NoteOnStep
-                .with("Kick, Snare, Clap")
+                .with("Deep Kick, Hard Kick, Closed Hat")
                 .replace("{step}", "4")
         )
     );
     touch(&mut d, cell(3, 1), cell(5, 2));
     assert_eq!(step(&d, 3), Some(vec![0, 4]));
-    assert_eq!(step(&d, 5), Some(vec![2]), "the snare is a hat there");
+    assert_eq!(step(&d, 5), Some(vec![2]), "the hard kick is a snare there");
     d.idle(1000.0);
     touch(&mut d, cell(3, 0), cell(3, 0));
     touch(&mut d, cell(3, 0), cell(3, 0));
-    assert_eq!(step(&d, 3), Some(vec![4]), "the clap stays");
+    assert_eq!(step(&d, 3), Some(vec![4]), "the hat stays");
 }

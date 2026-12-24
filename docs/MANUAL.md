@@ -593,10 +593,11 @@ recorded.
 
 ### A kit on one track
 
-Shift N, then **Kit**: a track that plays a sound for every pad. Turn
-**Chromatic** on and play the drums; turn it off and the pads are the steps
+Shift N, then **Kit**: 16 drums on one track, one to a pad. Turn
+**Chromatic** on and play them; turn it off and the pads are the steps
 of the drum you played last. Tap in its beat, then play another drum and
-tap in that one.
+tap in that one. Every knob is listed in
+[the 16 drums](MANUAL-REFERENCE.md#the-16-drums).
 
 <!-- more -->
 
@@ -612,7 +613,7 @@ tap in that one.
 
 ### Drums
 
-A synthesized five-piece kit: kick, snare, closed hat, open hat and clap.
+A track for one drum: kick, snare, closed hat, open hat or clap.
 Start with **Kick Tune** and **Kick Decay**, then **Snare Snap** for crack.
 
 <!-- more -->

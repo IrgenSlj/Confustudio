@@ -10,7 +10,7 @@ use crate::status::Few;
 
 /// Params one trip carries at most. The mixer has more, and its are
 /// not told: the engine has put them back itself.
-pub const PARAMS: usize = 80;
+pub const PARAMS: usize = 88;
 
 /// The reports a trip stands in before the next may take its place.
 const KEPT: u8 = 8;

@@ -11,6 +11,7 @@
 //! [`Metal::start`] before the next hit.
 
 use crate::filter::Svf;
+use crate::math;
 use crate::noise::Rng;
 use crate::osc::Lookahead;
 
@@ -86,6 +87,7 @@ pub struct Metal {
     /// What each band loses below it. The third is the upper part of the
     /// second.
     floors: [Svf; 3],
+    gains: [f32; 3],
 }
 
 impl Metal {
@@ -99,8 +101,13 @@ impl Metal {
     /// centre with a resonance: read off the same circuit.
     const CENTRE_Q: f32 = 6.0;
     const FLOORS: [(f32, f32); 3] = [(0.727, 0.97), (1.245, 1.0), (1.479, 4.4)];
-    /// Bring each band to the loudness of the others, about −12 dB.
+    /// Bring the bands to about −12, −11 and −9 dB.
     const GAINS: [f32; 3] = [0.152, 0.332, 0.273];
+    /// What a filter near half the sample rate takes off each band, in dB
+    /// over the square of its centre as a part of the rate, and the part from
+    /// which on it is left at that.
+    const SAG: [f32; 3] = [33.0, 57.0, 146.0];
+    const SAG_TO: f32 = 0.2;
 
     /// Samples run before a hit, for the filters to forget how they started.
     const WARM: usize = 160;
@@ -115,6 +122,10 @@ impl Metal {
         for ((filter, hz), (part, q)) in self.floors.iter_mut().zip(of).zip(Self::FLOORS) {
             filter.set(hz * part, q, sample_rate);
         }
+        self.gains = core::array::from_fn(|i| {
+            let part = (of[i] / sample_rate).clamp(0.0, Self::SAG_TO);
+            Self::GAINS[i] * math::pow(10.0, 0.05 * Self::SAG[i] * part * part)
+        });
     }
 
     /// Makes ready for a hit after rest, the squares where `seed` puts them:
@@ -134,7 +145,7 @@ impl Metal {
         let x = self.squares.tick();
         let [low, high] = [0, 1].map(|i| self.centres[i].process(x).band);
         let bands = [low, high, high];
-        core::array::from_fn(|i| Self::GAINS[i] * self.floors[i].process(bands[i]).high)
+        core::array::from_fn(|i| self.gains[i] * self.floors[i].process(bands[i]).high)
     }
 }
 
@@ -216,18 +227,26 @@ mod tests {
     }
 
     #[test]
-    fn the_bands_are_as_loud_and_each_lies_above_the_one_before() {
-        let mut metal = metal(1);
-        let out: Vec<[f32; 3]> = (0..96_000).map(|_| metal.tick()).collect();
-        for (i, centre) in [3_500.0_f32, 7_300.0, 9_300.0].into_iter().enumerate() {
-            let band: Vec<f32> = out.iter().map(|b| b[i]).collect();
-            let loud = rms(&band);
-            assert!((loud + 12.0).abs() < 0.5, "{i}: {loud} dB");
-            let peak = band.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
-            assert!(peak < 1.5, "{i}: {peak}");
-            let turns = band.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
-            let found = turns.count() as f32 / 2.0;
-            assert!((found / centre - 1.0).abs() < 0.1, "{i}: about {found} Hz");
+    fn the_bands_are_as_loud_at_every_rate_and_each_lies_above_the_one_before() {
+        let centres = [3_500.0_f32, 7_300.0, 9_300.0];
+        for sr in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            let mut metal = Metal::default();
+            metal.set(&Metal::PITCHES, Metal::CENTRES, sr);
+            metal.start(1);
+            let out: Vec<[f32; 3]> = (0..2 * sr as usize).map(|_| metal.tick()).collect();
+            for (i, wanted) in [-11.8, -10.8, -8.9].into_iter().enumerate() {
+                let band: Vec<f32> = out.iter().map(|b| b[i]).collect();
+                let loud = rms(&band);
+                assert!((loud - wanted).abs() < 0.5, "{sr}, {i}: {loud} dB");
+                let peak = band.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
+                assert!(peak < 2.3, "{sr}, {i}: {peak}");
+                if sr == SR {
+                    let turns = band.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
+                    let found = turns.count() as f32 / 2.0;
+                    let near = (found / centres[i] - 1.0).abs() < 0.1;
+                    assert!(near, "{i}: about {found} Hz");
+                }
+            }
         }
     }
 

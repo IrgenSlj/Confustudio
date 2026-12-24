@@ -25,6 +25,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.seq", 0.25),       // 0.00
     ("confu.synth", 5.0),      // 1.02, eight voices
     ("confu.drums", 3.0),      // 0.55
+    ("confu.kit", 5.5),        // 1.10, all 16 drums struck in turn (2026-12-24)
     ("confu.mixer", 6.5),      // 1.30, every EQ band on, channel meters (CI: up to 5.13)
     ("confu.master", 0.5),     // 0.03, the bus alone (2026-12-02)
     ("confu.limiter", 4.0),    // 0.24, true-peak lookahead (2026-12-10)
@@ -266,12 +267,14 @@ fn cost(id: &str, worst: &[(&str, f32)]) -> f64 {
             let frame = if b.is_multiple_of(4) { 0.0 } else { 1024.0 };
             assert!(m.write_data(confu_modules::deck::SEEK, &[frame]));
         }
-        let k = (b % 8) as f32;
+        // The drums lie from C4 up, and so do the piano's loudest notes.
+        let from_c4 = ["confu.piano", "confu.drums", "confu.kit"].contains(&id);
+        let k = (b % if id == "confu.kit" { 16 } else { 8 }) as f32;
         let events = [Event::new(
             (b % BLOCK) as u32,
             EventKind::NoteOn {
                 id: confu_sdk::NoteId(0),
-                pitch: k / 12.0 - if id == "confu.piano" { 0.0 } else { 1.0 },
+                pitch: k / 12.0 - if from_c4 { 0.0 } else { 1.0 },
                 velocity: 1.0,
             },
         )];

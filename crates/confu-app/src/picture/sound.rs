@@ -71,7 +71,8 @@ impl View {
         let module = project.topology().voice(track.target)?.instrument.module;
         let synth = module == "confu.synth";
         if let TrackKind::Drum { note } = track.kind {
-            let own = module == "confu.drums" && matches!(page, Page::Sound | Page::Amp);
+            let own = matches!(module, "confu.drums" | "confu.kit")
+                && matches!(page, Page::Sound | Page::Amp);
             return own.then_some(Self::Voice(note as i32));
         }
         let draws = synth || matches!(module, "confu.poly" | "confu.mono" | "confu.acid");
@@ -490,9 +491,10 @@ fn shape(plot: Rect, curve: &[f32]) -> Vec<Pos2> {
 }
 
 /// A drum's loudness. The point goes sideways with its decay, which takes
-/// the picture's time with it, and up with its punch, snap or tone.
+/// the picture's time with it, and up with its punch, snap or tone, or the
+/// first knob after them.
 fn drum(ui: &mut Ui, plot: Rect, (scene, _, voice): On, note: i32, ink: Color32, asks: &mut Asks) {
-    use confu_modules::drums;
+    use confu_modules::{drums, kit};
     let c = &scene.tokens.colours;
     let all = banks::sliders(voice.project, voice.track, Page::Sound);
     let own = |ends: &[&str]| {
@@ -504,12 +506,26 @@ fn drum(ui: &mut Ui, plot: Rect, (scene, _, voice): On, note: i32, ink: Color32,
         })
     };
     let decay = own(&["_decay"]);
-    let tone = own(&["_punch", "_snap", "_tone"]);
+    let ours = voice.track.target_descriptor().id == kit::DESCRIPTOR.id;
+    let tone = if ours {
+        let third = all.get(2).and_then(|s| s.target.param());
+        third.map(|&p| Param {
+            lock: voice.held,
+            ..p
+        })
+    } else {
+        own(&["_punch", "_snap", "_tone"])
+    };
     let travel = |p: Option<Param>| p.map_or(0.0, |p| voice.along(&p));
     let room = plot.width() - 2.0 * ENDS;
     let x = ENDS + travel(decay) * room;
     let values = voice.values();
-    let seconds = drums::voice_seconds(&values, note) / 1.2 * plot.width() / x;
+    let rings = if ours {
+        kit::seconds(&values, note as usize)
+    } else {
+        drums::voice_seconds(&values, note)
+    };
+    let seconds = rings / 1.2 * plot.width() / x;
     let name = Text::VoicePreview.with(span(seconds));
     let ui = node(
         ui,
@@ -523,7 +539,11 @@ fn drum(ui: &mut Ui, plot: Rect, (scene, _, voice): On, note: i32, ink: Color32,
         (voice.track.target, View::Voice(note), values),
         |values| {
             let mut main = vec![0.0; POINTS];
-            drums::voice_curve(values, note, seconds, &mut main);
+            if ours {
+                kit::curve(values, note as usize, seconds, &mut main);
+            } else {
+                drums::voice_curve(values, note, seconds, &mut main);
+            }
             let most = main.iter().fold(1.0_f32, |m, x| m.max(*x));
             main.iter_mut().for_each(|x| *x /= most);
             [main, Vec::new()]

@@ -56,7 +56,7 @@ const PREVIEW_BYTES = QUEUE_BYTES - BLOCK_BYTES;
 /** Status buffers in flight; a report waits when all are with the page. */
 const STATUS_BUFFERS = 4;
 /** `status::LEN` (crates/confu-engine/src/status.rs): all of it goes to the page. */
-const STATUS_LEN = 2156;
+const STATUS_LEN = 2188;
 const STATUS_PER_SECOND = 30;
 /** Frames a buffer of a take holds (`CAPTURE_FRAMES` in host.js), and
  * the buffers: the page may be busy for 2.7 s at 48 kHz. */

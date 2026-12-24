@@ -1,6 +1,8 @@
 //! What the roll draws: its rows, notes, velocity lane and piano, and
 //! their keys for the keyboard and assistive tools.
 
+use std::sync::Arc;
+
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -9,8 +11,8 @@ use egui::accesskit;
 use egui::emath::GuiRounding;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    Align2, Color32, EventFilter, FontFamily, FontId, Key, Modifiers, Painter, Response, Sense,
-    Stroke, Vec2, WidgetInfo,
+    Align2, Color32, EventFilter, FontFamily, FontId, Galley, Key, Modifiers, Painter, Response,
+    Sense, Stroke, Vec2, WidgetInfo,
 };
 
 use super::*;
@@ -46,6 +48,9 @@ const HEAD_DOT: f32 = 5.0;
 const LANE_INSET: f32 = 7.0;
 /// The type of the names beside the rows, and of the captions.
 const NAME: f32 = 9.0;
+/// The smallest a long name goes, and where the names begin.
+const NAME_LEAST: f32 = 6.0;
+const NAME_IN: f32 = 5.0;
 const CAPTION: f32 = 10.0;
 /// White keys in two octaves; a black key's width and height of a white's.
 const WHITES: usize = 14;
@@ -250,10 +255,32 @@ fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
         let face = if struck { look.led } else { face };
         let painter = &faded(painter, within);
         painter.rect_filled(rect, 0.0, colour(face));
-        let at = rect.left_center() + vec2(5.0, 0.0);
-        let name = called(focus, cx, note);
-        painter.text(at, Align2::LEFT_CENTER, name, mono(size), colour(ink));
+        let at = rect.left_center() + vec2(NAME_IN, 0.0);
+        let room = rect.right() - at.x - 1.0;
+        let name = fitted(painter, &called(focus, cx, note), size, room);
+        let at = at - vec2(0.0, name.size().y / 2.0);
+        painter.galley_with_override_text_color(at, name, colour(ink));
     }
+}
+
+/// `name` within `room`: whole, else its first words as their initials,
+/// else smaller too.
+fn fitted(painter: &Painter, name: &str, size: f32, room: f32) -> Arc<Galley> {
+    let lay = |name: String, size| painter.layout_no_wrap(name, mono(size), Color32::WHITE);
+    let whole = lay(name.to_owned(), size);
+    if whole.size().x <= room {
+        return whole;
+    }
+    let mut words: Vec<&str> = name.split(' ').collect();
+    let last = words.pop().unwrap_or_default();
+    let first = words.iter().filter_map(|w| w.chars().next());
+    let short: String = first.flat_map(|c| [c, '.']).chain(last.chars()).collect();
+    let galley = lay(short.clone(), size);
+    let wide = galley.size().x;
+    if wide <= room {
+        return galley;
+    }
+    lay(short, (size * room / wide).max(NAME_LEAST))
 }
 
 /// What `note`'s row is called: on a kit the sound it plays, if it has one.
@@ -589,5 +616,28 @@ fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &
                 notes: cx.modes.notes(focus.track, focus.scale, note),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row's name keeps to its column: whole, by initials, then smaller.
+    #[test]
+    fn a_long_name_fits_its_column() {
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let fit = |name: &str, room: f32| fitted(ui.painter(), name, NAME, room);
+            let wide = |name: &str| fit(name, f32::INFINITY).size().x;
+            let shown = |name: &str, room: f32| fit(name, room).text().to_owned();
+            assert_eq!(shown("Rim", wide("Rim")), "Rim");
+            assert_eq!(shown("Closed Hat", wide("Closed Hat")), "Closed Hat");
+            assert_eq!(shown("Closed Hat", wide("C.Hat")), "C.Hat");
+            let small = fit("Cowbell", wide("Cowbell") * 0.9);
+            assert_eq!(small.text(), "Cowbell");
+            assert!(small.size().x <= wide("Cowbell") * 0.92);
+        });
+        out.textures_delta.clear();
     }
 }

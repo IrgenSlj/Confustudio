@@ -693,7 +693,7 @@ pub fn show(
                         clip,
                         u,
                     ),
-                    (project, param, true),
+                    (project, param, Some(param.descriptor.name)),
                     (ink, face.kit.cap(tokens), tokens),
                     asks,
                 ),

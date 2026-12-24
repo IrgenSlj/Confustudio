@@ -17,6 +17,7 @@ pub mod env;
 pub mod eq;
 pub mod fader;
 pub mod filter;
+pub mod hit;
 pub mod interp;
 pub mod isolator;
 mod ln_cosh;

@@ -162,6 +162,15 @@ strings! {
     SlBody: "Body";
     SlWidth: "Width";
     SlPedal: "Pedal";
+    SlSweep: "Sweep";
+    SlClick: "Click";
+    SlWires: "Wires";
+    SlColour: "Colour";
+    SlSpread: "Spread";
+    SlTail: "Tail";
+    SlBite: "Bite";
+    SlSkin: "Skin";
+    SlBell: "Bell";
     SlSlide: "Slide";
     SlAccent: "Accent";
     SlSaw: "Saw";

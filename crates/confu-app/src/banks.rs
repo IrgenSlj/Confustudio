@@ -5,6 +5,7 @@
 //! channel; under the mixer the channel comes before Perform. The wheel
 //! wraps. Only params the engine has show.
 
+use confu_modules::kit;
 use confu_song::{BlockId, Project, Slot, Track, TrackKind, descriptor};
 use confu_widgets::strings::Text;
 
@@ -413,6 +414,15 @@ fn drum_or_synth(
             Page::Main | Page::Mix | Page::Step => Vec::new(),
         };
     };
+    if track.target_descriptor().id == kit::DESCRIPTOR.id {
+        let mut knobs = own_drum(note as usize, instrument);
+        match page {
+            Page::Sound => {}
+            Page::Amp => knobs.retain(|s| [SlDecay, SlLevel].iter().any(|t| s.label == t.name())),
+            _ => knobs.clear(),
+        }
+        return knobs;
+    }
     let [tune, decay, colour] = match note {
         0 => ["kick_tune", "kick_decay", "kick_punch"],
         1 => ["snare_tune", "snare_decay", "snare_snap"],
@@ -447,6 +457,36 @@ fn drum_or_synth(
             .collect(),
         Page::Main | Page::Mix | Page::Step => Vec::new(),
     }
+}
+
+/// The knobs of the drum `pad` of the 16, called by the end of their ids.
+fn own_drum(pad: usize, instrument: Named<'_>) -> Vec<Slider> {
+    use Text::*;
+    let label = |id: &str| match id.rsplit('_').next() {
+        Some("tune") => SlTune,
+        Some("decay") => SlDecay,
+        Some("tone") => SlTone,
+        Some("drive") => SlDrive,
+        Some("sweep") => SlSweep,
+        Some("click") => SlClick,
+        Some("wires") => SlWires,
+        Some("body") => SlBody,
+        Some("colour") => SlColour,
+        Some("spread") => SlSpread,
+        Some("tail") => SlTail,
+        Some("noise") => SlNoise,
+        Some("bite") => SlBite,
+        Some("skin") => SlSkin,
+        Some("bell") => SlBell,
+        Some("attack") => SlAttack,
+        Some("pan") => SlPan,
+        _ => SlLevel,
+    };
+    if pad >= kit::PADS.len() {
+        return Vec::new();
+    }
+    let ids = kit::knobs(pad).map(|i| kit::DESCRIPTOR.params[i].id);
+    ids.filter_map(|id| instrument(id, label(id))).collect()
 }
 
 /// The held step's own values, as the first version listed them: its

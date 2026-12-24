@@ -3,6 +3,7 @@
 //! source; a melodic instrument its source, filter and amp envelope, with
 //! Glide among the source's knobs and the level closing the envelope.
 
+use confu_modules::kit;
 use confu_song::{Project, Track, TrackKind};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -47,6 +48,9 @@ pub struct Section {
     pub name: Text,
     /// What its heading reads.
     pub heading: Text,
+    /// The drum of a kit it is, whose name heads it. Its knobs' legends
+    /// then leave that name out.
+    pub drum: Option<&'static str>,
     /// Its knobs.
     pub knobs: Vec<Param>,
 }
@@ -64,6 +68,7 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
             id,
             name,
             heading,
+            drum: None,
             knobs,
         })
     };
@@ -79,7 +84,15 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
     };
     let named = ("source", Text::SoundSource, heading);
     if drum {
-        return section(named, source).into_iter().collect();
+        let of = match (module, &track.kind) {
+            (Some("confu.kit"), TrackKind::Drum { note }) => kit::PADS.get(*note as usize),
+            _ => None,
+        };
+        let mut only = section(named, source);
+        if let Some(section) = &mut only {
+            section.drum = of.map(|pad| pad.name);
+        }
+        return only.into_iter().collect();
     }
     let level = |p: &Param| p.descriptor.id == "level";
     let amp = page(Page::Amp);
@@ -164,7 +177,10 @@ pub fn show(
             let name = section.name.name();
             let head = pos2(at.x, top + head_tall / 2.0);
             let font = pedal::font(HEAD_TYPE * u);
-            let words = section.heading.name().to_uppercase();
+            let words = section
+                .drum
+                .unwrap_or(section.heading.name())
+                .to_uppercase();
             let galley = painter.layout_no_wrap(words, font, ink);
             let rule = head.x + galley.size().x + 8.0 * u;
             painter.galley(pos2(head.x, head.y - galley.size().y / 2.0), galley, ink);
@@ -198,7 +214,16 @@ pub fn show(
                 if clip.intersects(body.expand(LEGEND * u)) {
                     let look = (ink, cap, tokens);
                     let id = Id::unique(("knob", param.block, param.descriptor.name));
-                    pedal::turn(ui, (id, body, clip, u), (project, param, true), look, asks);
+                    let name = param.descriptor.name;
+                    let last = section.drum.and_then(|_| name.rsplit(' ').next());
+                    let legend = Some(last.unwrap_or(name));
+                    pedal::turn(
+                        ui,
+                        (id, body, clip, u),
+                        (project, param, legend),
+                        look,
+                        asks,
+                    );
                 }
             }
         }
@@ -215,6 +240,7 @@ mod tests {
     use crate::panel::Instrument;
     use crate::settings::Settings;
     use confu_session::{Actor, Select};
+    use confu_song::{Command, TopologyEdit};
     use egui::accesskit::{self, ActionRequest, TreeId};
     use egui::{Event, Key, Modifiers};
 
@@ -321,6 +347,24 @@ mod tests {
         h.held = vec![glide.0];
         h.frame_in(&mut panel, TALL, Vec::new());
         assert_eq!(reads(&h), (0, values + 1), "in a finger's hold");
+    }
+
+    /// The 16 drums' panel is headed by the drum in hand, and its knobs
+    /// leave the drum's name out: four long names in a row would not fit.
+    #[test]
+    fn a_kits_panel_is_headed_by_its_drum() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        focus(&mut h, "Lead");
+        let track = h.session.selection().track().expect("a track");
+        let kind = TrackKind::Kit;
+        let kit = Command::Topology(TopologyEdit::ReplaceTrackMachine { track, kind });
+        (h.session.apply(Actor::User, None, kit, 0.0)).expect("a kit");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let has = |word: &str| h.words.iter().any(|w| w == word);
+        assert!(has("DEEP KICK") && !has("DRUM VOICE"));
+        assert!(has("Tune") && !has("Deep Kick Tune"));
+        assert!(h.find("Deep Kick Tune", Role::Slider).is_some());
     }
 
     /// A press of `key` with `modifiers`.
