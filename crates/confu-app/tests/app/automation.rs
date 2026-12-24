@@ -138,14 +138,13 @@ fn automation_two_fingers_draw_apart_in_one_step() {
 }
 
 #[test]
-fn automation_four_lanes_each_move_another_control() {
+fn automation_lanes_each_move_another_control() {
     let mut d = open();
-    for n in 1..=4 {
-        assert!(d.enabled(Text::AddLane.name()), "room for lane {n}");
+    for _ in 1..=4 {
         d.tap(Text::AddLane.name());
         d.frame(Vec::new());
     }
-    assert!(!d.enabled(Text::AddLane.name()));
+    assert!(d.enabled(Text::AddLane.name()), "any control can have one");
     let mut params: Vec<String> = lanes(&d).into_iter().map(|l| l.param).collect();
     d.assist(Text::CurveTarget.name(), Action::Increment, None);
     let turned: Vec<String> = lanes(&d).into_iter().map(|l| l.param).collect();
@@ -216,4 +215,205 @@ fn automation_keys_reach_every_point() {
     // What the arrows move is picked.
     d.tap(Text::RemovePoint.name());
     assert_eq!(lanes(&d)[0].points.len(), 1);
+}
+
+/// A finger that goes from `from` through `rest`, shares of the glass.
+fn draws(d: &mut Driver, from: Vec2, rest: &[Vec2]) {
+    let glass = curve(d);
+    let at = |v: Vec2| glass.min + glass.size() * v;
+    d.down(at(from));
+    let mut was = from;
+    for &to in rest {
+        for n in 1..=8 {
+            d.moved(at(was + (to - was) * (n as f32 / 8.0)));
+        }
+        was = to;
+    }
+    d.up(at(was));
+}
+
+/// What the lane says at `step`.
+fn reads(lane: &Lane, step: f64) -> f64 {
+    confu_song::automation::lane_at(&lane.points, step).expect("a line")
+}
+
+/// A drag from an empty place draws a line, tidied into a few points, and
+/// leaves the rest of the curve; a finger that comes back draws over it.
+#[test]
+fn automation_a_finger_draws_a_line() {
+    let mut d = open();
+    d.tap(Text::AddLane.name());
+    d.frame(Vec::new());
+    let before = lanes(&d);
+    let peak = [vec2(0.5, 0.05), vec2(0.6, 0.9)];
+    draws(&mut d, vec2(0.4, 0.9), &peak);
+    let lane = lanes(&d)[0].clone();
+    assert!(rising(&lane.points));
+    assert!(lane.points.len() < 12, "tidy: {}", lane.points.len());
+    assert!(reads(&lane, 8.0) > 0.9 && reads(&lane, 6.6) < 0.35);
+    for step in [1.0, 4.0, 11.0, 15.0] {
+        let (now, was) = (reads(&lane, step), reads(&before[0], step));
+        assert!((now - was).abs() < 0.01, "step {step}: {now}, not {was}");
+    }
+    undo(&mut d);
+    assert_eq!(lanes(&d), before, "one undo step");
+
+    draws(&mut d, vec2(0.3, 0.05), &[vec2(0.7, 0.05), vec2(0.5, 0.9)]);
+    let lane = lanes(&d)[0].clone();
+    assert!(reads(&lane, 5.5) > 0.9, "as first drawn");
+    assert!(reads(&lane, 8.2) < 0.4, "as last drawn");
+}
+
+/// What a point does till the next, and what the keys make of a line.
+#[test]
+fn automation_points_hold_or_let_go_and_keys_shape_the_line() {
+    let mut d = open();
+    d.tap(Text::AddLane.name());
+    d.frame(Vec::new());
+    let knob = lanes(&d)[0].points[0].value;
+    let first = point(&d, 1);
+    d.tap_at(first);
+    d.frame(Vec::new());
+    let after = Text::PointAfter.name();
+    d.assist(after, Action::Increment, None);
+    let lane = lanes(&d)[0].clone();
+    assert!((reads(&lane, 7.9) - knob).abs() < 1e-3, "it holds");
+    d.tap(Text::FlipLine.name());
+    let flipped = reads(&lanes(&d)[0], 1.0);
+    assert!((flipped - (1.0 - knob)).abs() < 1e-3);
+    d.tap(Text::ReverseLine.name());
+    assert!((reads(&lanes(&d)[0], 15.0) - flipped).abs() < 1e-3);
+    undo(&mut d);
+    undo(&mut d);
+    assert_eq!(lanes(&d)[0], lane);
+    d.tap(Text::TwiceLine.name());
+    let twice = lanes(&d)[0].clone();
+    assert_eq!(reads(&twice, 3.9), reads(&lane, 7.8));
+    assert_eq!(reads(&twice, 12.5), reads(&lane, 9.0));
+    undo(&mut d);
+    // The second point lets go: the knob rules from there.
+    d.tap_at(point(&d, 2));
+    d.frame(Vec::new());
+    d.assist(after, Action::SetValue, Some(ActionData::NumericValue(2.0)));
+    let let_go = confu_song::automation::lane_at(&lanes(&d)[0].points, 12.0);
+    assert_eq!(let_go, None);
+}
+
+/// A new lane moves the control last turned, on any part; its dials take the
+/// line to another part and control.
+#[test]
+fn automation_a_lane_takes_the_control_last_turned() {
+    let mut d = open();
+    d.wheel(d.centre("Resonance"), vec2(0.0, 40.0));
+    d.frame(Vec::new());
+    d.tap(Text::AddLane.name());
+    d.frame(Vec::new());
+    assert_eq!(lanes(&d)[0].param, "resonance");
+    let points = lanes(&d)[0].points.len();
+    d.assist(Text::CurvePart.name(), Action::Increment, None);
+    d.frame(Vec::new());
+    assert!(lanes(&d).is_empty(), "it left the sound");
+    let session = d.app.session();
+    let project = session.project();
+    let pattern = project.pattern(session.selection().pattern());
+    let curves = &pattern.expect("a pattern").curves;
+    assert_eq!(curves.len(), 1, "one curve all the same");
+    let (block, of) = curves.first_key_value().expect("it");
+    let bass = &project.tracks()[d.track("Bass")];
+    let (param, knots) = of.first_key_value().expect("it");
+    assert!(project.owns(bass, *block, param) && *block != bass.target);
+    assert_eq!(knots.len(), points);
+}
+
+/// More curves than the bar has room for: two keys turn to the rest.
+#[test]
+fn automation_every_curve_has_its_tab() {
+    let mut d = open();
+    for _ in 0..14 {
+        d.tap(Text::AddLane.name());
+        d.frame(Vec::new());
+    }
+    assert_eq!(lanes(&d).len(), 14);
+    let tabs: Vec<String> = (lanes(&d).iter())
+        .map(|l| {
+            let session = d.app.session();
+            let bass = &session.project().tracks()[d.track("Bass")];
+            let p = session.project().drawable(bass.target, &l.param);
+            Text::LaneOf.with(p.expect("a control").name)
+        })
+        .collect();
+    let on = |d: &mut Driver| {
+        let shown: Vec<_> = tabs.iter().filter(|t| d.shows(t)).cloned().collect();
+        assert!(shown.len() < tabs.len(), "no room for all");
+        let tab = shown.into_iter().find(|t| d.on(t));
+        tab.expect("a tab that is on")
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    while d.enabled(Text::CurveBefore.name()) {
+        d.tap(Text::CurveBefore.name());
+        d.frame(Vec::new());
+    }
+    loop {
+        assert!(seen.insert(on(&mut d)));
+        if !d.enabled(Text::CurveAfter.name()) {
+            break;
+        }
+        d.tap(Text::CurveAfter.name());
+        d.frame(Vec::new());
+    }
+    assert_eq!(seen.len(), 14, "each came by");
+}
+
+/// The page draws over a section of the song too: its curve goes in the
+/// section, and a loop that is pasted there goes round to its end.
+#[test]
+fn automation_draws_over_a_section_of_the_song() {
+    let mut project = Project::legacy_factory();
+    let song = project.songs()[0].clone();
+    let pattern = project.patterns()[0].id;
+    let rows = vec![
+        confu_song::Row::new(pattern, 1),
+        confu_song::Row::new(pattern, 4),
+    ];
+    let set = confu_song::Command::SetRows {
+        song: song.id,
+        rows,
+    };
+    set.apply(&mut project).expect("two sections");
+    let mut d = Driver::with(project, vec2(1024.0, 768.0));
+    d.focus_track("Bass");
+    d.tap(Text::ShowAutomation.name());
+    d.frame(Vec::new());
+    d.tap(Text::AddLane.name());
+    d.frame(Vec::new());
+    let looped = lanes(&d)[0].clone();
+    d.tap(Text::CopyLine.name());
+
+    let over = Text::CurvesOver.name();
+    d.assist(over, Action::SetValue, Some(ActionData::NumericValue(2.0)));
+    d.frame(Vec::new());
+    d.tap(Text::AddLane.name());
+    d.frame(Vec::new());
+    d.tap(Text::PasteLine.name());
+    d.frame(Vec::new());
+    assert_eq!(
+        lanes(&d),
+        std::slice::from_ref(&looped),
+        "the pattern's stays"
+    );
+    let project = d.app.session().project();
+    let bass = project.tracks()[d.track("Bass")].target;
+    let span = confu_song::Span::Section {
+        song: song.id,
+        row: 1,
+    };
+    let knots = project.curve(span, bass, "cutoff").expect("a curve");
+    let p = project.drawable(bass, "cutoff").expect("a control");
+    let points = confu_song::automation::traced(p, knots);
+    for at in [4.0, 20.0, 36.0, 52.0] {
+        let there = confu_song::automation::lane_at(&points, at).expect("a line");
+        assert!((there - reads(&looped, 4.0)).abs() < 1e-3, "at {at}");
+    }
+    assert!(points.iter().all(|p| p.at < 64.0));
+    assert!(points.last().expect("one").at > 48.0, "to the end");
 }

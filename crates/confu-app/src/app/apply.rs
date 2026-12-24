@@ -186,6 +186,12 @@ impl App {
     /// Applies one action. A stroke the session refused stays refused,
     /// and quiet, until its view ends it.
     pub(super) fn apply(&mut self, action: Action, now_ms: f64) -> Outcome {
+        if let Action::Edit(command)
+        | Action::Turn { command, .. }
+        | Action::Stroke { command, .. } = &action
+        {
+            self.views.automation.touched(&self.session, command);
+        }
         Outcome::of(match action {
             Action::Edit(mut command) => {
                 let hands = self.takes(None, &mut command, now_ms);

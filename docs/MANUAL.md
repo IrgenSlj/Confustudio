@@ -436,19 +436,31 @@ Each step holds one note in the roll; for more, give it a
 
 ### Automation and LFOs
 
-Automation (key R) draws how a sound control moves over the track's
-loop. Each track has up to four lanes and two LFOs. Tap to add a point,
-drag to move it, double tap to remove it.
+Automation (key R) draws how a control moves over the pattern's loop, or
+over a section of the song. Any control can have a lane, and each track two
+LFOs. Drag over the glass to draw a line, or tap to add a point; drag a
+point to move it, double tap to remove it.
 
 <!-- more -->
 
 - **Lanes** set a control's value along the loop. **LFOs** add a cycle
   you draw yourself on top of it.
 - The **dot** in the middle of a segment bends it into a curve.
-- **+ LANE** and **+ LFO** add a curve on the control MOVES shows; turn
-  that dial to pick another. The five waves are shapes to start from.
-- VALUE, PLACE and BEND are the picked point's. **− POINT** takes it away,
-  **− LANE** or **− LFO** the whole curve.
+- A line you draw is tidied into a few points, and the rest of the curve
+  stays as it was.
+- **OVER** is what you draw over: the pattern, or a section of the song.
+- Turn a control, then tap **+ LANE**: the new lane moves that one. ON and
+  MOVES take a curve to another part (the sound, a pedal, the mixer, a
+  mix) and control. The five waves are shapes to start from.
+- VALUE, PLACE, BEND and AFTER are the picked point's. AFTER says what
+  comes next: a line, a hold, or **let go**, where the knob rules until the
+  next point. GRID is what points fall on.
+- **− POINT** takes the picked point away, **− LANE** or **− LFO** the
+  whole curve.
+- **COPY** and **PASTE** take a line to another control or section, where a
+  loop goes round to the end. **FLIP** turns it upside down, **REVERSE**
+  plays it backwards, **TWICE** twice as fast, and **TIDY** takes away
+  points it can do without.
 - A control goes with its curve on the screen, and has a **dot**. Turn it
   and your hand takes over, from where the curve had it: you hear what you
   turn, the curve waits, and the dot becomes a **ring**.
