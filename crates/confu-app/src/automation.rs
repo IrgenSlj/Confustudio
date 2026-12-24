@@ -156,7 +156,7 @@ impl<'a> Track<'a> {
         Command::SetCurve {
             block,
             param: id.to_owned(),
-            pattern: self.focus.pattern,
+            over: self.focus.pattern.into(),
             points: points.zip(p).map(|(points, p)| kept(p, points)),
         }
     }

@@ -47,25 +47,31 @@
 //! **Fills** a pattern plays by itself: `write_data(FILL_BASE + pattern,
 //! [steps in the loop, step, step...])` names the steps that play as if
 //! `fill` were on, of a loop that may be longer than the pattern is here.
+//! The song's rows say so over their patterns: `write_data(SONG_FILL_BASE,
+//! [row, sixteenth, state, ...])` holds, in order, up to [`SONG_FILLS`]
+//! changes, each from a sixteenth of a row on: 0 off, 1 on, 2 as the pattern
+//! has it.
 //!
 //! **Song mode** (`song` = 1): the pattern comes from an arrangement of up
-//! to [`SONG_ROWS`] rows, each `[pattern, bars, eighths in a bar]` written
-//! at `SONG_BASE + row`, the last left out in 4/4; a row with 0 bars ends
-//! the arrangement, which then loops. Each row starts its pattern on the
+//! to [`SONG_ROWS`] rows, each `[pattern, bars, eighths in a bar, given]`
+//! written at `SONG_BASE + row`. The eighths are 8 when left out; `given` is
+//! the pattern the row gives the other tracks, left out when this track plays
+//! it too. A row with 0 bars ends the arrangement, which then loops. Each row starts its pattern on the
 //! row's first bar and loops it until the row ends, cut short if it runs
 //! over. What plays is a pure function of the playhead, so every sequencer
 //! agrees on it and seeking lands in the right place.
 
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, NoteId,
-    PPQ, Page, ParamDescriptor, Placed, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
+    PPQ, Page, ParamDescriptor, Placed, PrepareContext, ProcessContext, Section, Smoothing,
+    Transport, Unit,
 };
 
 mod fills;
 mod hits;
 mod step;
 
-use fills::Fills;
+use fills::{Fills, SongFills};
 pub use hits::Hit;
 use hits::Hits;
 use step::OFF;
@@ -94,6 +100,10 @@ pub const LENGTH_BASE: usize = SONG_BASE + SONG_ROWS;
 pub const HITS_BASE: usize = LENGTH_BASE + PATTERNS;
 /// Data offset of pattern 0's fills.
 pub const FILL_BASE: usize = HITS_BASE + PATTERNS * STEPS;
+/// Data offset of the song's fills.
+pub const SONG_FILL_BASE: usize = FILL_BASE + PATTERNS;
+/// Most changes of FILL in the song's rows: one write to the engine.
+pub const SONG_FILLS: usize = 128;
 /// Values a hit is written as.
 pub const HIT_FIELDS: usize = 4;
 /// Most hits a step keeps: six notes, repeated in 1/32 triplets over a step
@@ -273,6 +283,8 @@ struct Decision {
     lap: u64,
     /// The pattern plays it as a fill.
     fill: bool,
+    /// The song's sections decided it.
+    sung: bool,
 }
 
 /// The sequencer.
@@ -284,6 +296,7 @@ pub struct Seq {
     /// Each pattern's loop in steps; 0 plays the `length` param.
     lengths: [u8; PATTERNS],
     fills: [Fills; PATTERNS],
+    song_fills: SongFills,
     held: [Held; MAX_HELD],
     held_len: usize,
     /// Next note id to mint.
@@ -316,6 +329,8 @@ pub struct Seq {
     memory: [Decision; MEMORY],
     /// Arrangement: `(pattern, eighths)`; ends at the first empty row.
     song: [(u8, u32); SONG_ROWS],
+    /// The pattern each row gives the tracks without one of their own there.
+    given: [u8; SONG_ROWS],
     /// The step under the playhead at the end of the last block, if playing.
     now: Option<Decision>,
     /// Hits played since it was built, wrapping ([`Module::hits`]).
@@ -342,6 +357,7 @@ impl Seq {
             played: Hits::new(),
             lengths: [0; PATTERNS],
             fills: [Fills::default(); PATTERNS],
+            song_fills: SongFills::default(),
             held: [Held::default(); MAX_HELD],
             held_len: 0,
             next_id: 0,
@@ -359,6 +375,7 @@ impl Seq {
             decided_until: 0,
             memory: [Decision::default(); MEMORY],
             song: [(0, 0); SONG_ROWS],
+            given: [0; SONG_ROWS],
             now: None,
             hits: 0,
         }
@@ -577,12 +594,21 @@ impl Seq {
             }
             let since = j.saturating_sub(self.started_at);
             let len = self.len_of(self.current);
+            let filled = self.fills[usize::from(self.current)];
+            let sung = (self.following && !self.song_fills.is_empty())
+                .then(|| self.row_in(j / per_eighth))
+                .flatten()
+                .and_then(|(row, _, _)| {
+                    let sixteenths = since as f64 * self.st / step_ticks(1.0);
+                    self.song_fills.at(row, sixteenths as f32)
+                });
             self.memory[(j % MEMORY as u64) as usize] = Decision {
                 k: j,
                 pattern: self.current,
                 index: (since % len) as u8,
                 lap: since / len,
-                fill: self.fills[usize::from(self.current)].at(j.saturating_sub(self.filled_from)),
+                fill: sung.unwrap_or_else(|| filled.at(j.saturating_sub(self.filled_from))),
+                sung: self.following,
             };
             self.decided_until += 1;
         }
@@ -655,6 +681,24 @@ impl Module for Seq {
         Some((pattern, f64::from(index) + (at - k as f64)))
     }
 
+    fn section_at(&self, tick: f64) -> Option<Section> {
+        let tick = tick.max(0.0);
+        let k = libm::floor(tick / self.st) as u64;
+        let sung = match self.remembered_decision(k) {
+            Some(d) => d.sung,
+            None => self.following && k >= self.started_at,
+        };
+        let (row, _, from) = self.row_in((tick / EIGHTH) as u64).filter(|_| sung)?;
+        let since = tick - from as f64 * EIGHTH;
+        let pattern = self.given[row];
+        Some(Section {
+            row: row as u8,
+            at: since / step_ticks(1.0),
+            pattern,
+            step: (since / self.st) % self.len_of(pattern) as f64,
+        })
+    }
+
     fn hits(&self) -> u16 {
         self.hits
     }
@@ -686,6 +730,9 @@ impl Module for Seq {
             }
             return true;
         }
+        if offset == SONG_FILL_BASE {
+            return self.song_fills.write(data);
+        }
         if offset >= FILL_BASE {
             let fills = self.fills.get_mut(offset - FILL_BASE);
             return fills.map(|f| *f = Fills::decode(data)).is_some();
@@ -694,14 +741,17 @@ impl Module for Seq {
             return self.played.write(offset - HITS_BASE, data);
         }
         if (SONG_BASE..SONG_BASE + SONG_ROWS).contains(&offset) {
-            // One arrangement row: [pattern, bars, eighths in a bar].
+            // One arrangement row: [pattern, bars, eighths in a bar, the
+            // pattern of the tracks without one of their own].
             let row = &mut self.song[offset - SONG_BASE];
             let pattern = data.first().copied().unwrap_or(0.0);
             let bars = data.get(1).copied().unwrap_or(0.0);
             let eighths = data.get(2).copied().unwrap_or(8.0);
             let long = bars.clamp(0.0, 999.0) * eighths.clamp(0.0, 15.0);
             // A number that is none casts to 0: no row.
-            *row = (pattern.clamp(0.0, (PATTERNS - 1) as f32) as u8, long as u32);
+            let slot = |pattern: f32| pattern.clamp(0.0, (PATTERNS - 1) as f32) as u8;
+            *row = (slot(pattern), long as u32);
+            self.given[offset - SONG_BASE] = slot(data.get(3).copied().unwrap_or(pattern));
             return true;
         }
         if data.len() <= FIELDS {

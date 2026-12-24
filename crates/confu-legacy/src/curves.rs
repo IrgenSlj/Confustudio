@@ -4,6 +4,7 @@
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
@@ -276,6 +277,11 @@ pub fn command(value: &Value, project: &Project) -> Value {
     let kind = value.get("type").and_then(Value::as_str);
     let new = match kind {
         Some("setLanes") => set_lanes(&Reader::root(value), project).ok(),
+        // v24 drew only in patterns.
+        Some("setCurve") => value.get("pattern").map(|pattern| {
+            let over = Value::Object(vec![("pattern".to_owned(), pattern.clone())]);
+            with(&without(value, "pattern"), "over", over)
+        }),
         Some("batch") => value.get("commands").and_then(Value::as_array).map(|all| {
             let all = all.iter().map(|each| command(each, project)).collect();
             with(value, "commands", Value::Array(all))
@@ -332,7 +338,7 @@ fn set_lanes(r: &Reader<'_>, project: &Project) -> Result<Value, ProjectError> {
         .map(|(param, points)| Command::SetCurve {
             block,
             param,
-            pattern,
+            over: pattern.into(),
             points,
         })
         .collect();

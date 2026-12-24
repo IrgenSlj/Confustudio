@@ -39,7 +39,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setSteps`](#setsteps) | merge | Replace all the steps of one track in a pattern (paste, clear). |
 | [`setBar`](#setbar) | step | Replace a bar of a track in a pattern, or a part of one; the rest is kept. |
 | [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
-| [`setCurve`](#setcurve) | merge | Draw a control's curve in a pattern, or take it away. |
+| [`setCurve`](#setcurve) | merge | Draw a control's curve in a pattern or over a section, or take it away. |
 | [`setShape`](#setshape) | merge | Draw a modulator's wave. |
 | [`setRoute`](#setroute) | merge | Let a modulator move a param. |
 | [`setRows`](#setrows) | merge | Replace a song's rows. |
@@ -289,13 +289,16 @@ Set how many steps a track plays in a pattern; steps past it are kept. Undo: mer
 
 ## `setCurve`
 
-Draw a control's curve in a pattern, or take it away. Undo: merge.
+Draw a control's curve in a pattern or over a section, or take it away. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `block` | ID | The block with the control: an instrument, the Punch FX of a mix, or the mixer, whose one curve is `fill`. |
+| `block` | ID | The block with the control: an instrument, a pedal, an LFO, a group, the master or the mixer, which also has `fill`. |
 | `param` | param ID | The param. |
-| `pattern` | integer in [0, 63] | The pattern, by ID. |
+| `over` | object with one of: `pattern` · `row` and `song` | What it runs over: the loop of a pattern, or a section of a song. |
+| `over.pattern` | integer in [0, 63] | The pattern, by ID. |
+| `over.row` | integer in [0, 63] | The section, by its row. |
+| `over.song` | integer in [0, 63] | The song, by ID. |
 | `points` | [curve](#curve) or `null` | The curve; `null` takes it away. |
 
 ## `setShape`
@@ -784,9 +787,9 @@ A sample file in the song's media, by content hash.
 
 ### curve
 
-Points ascending in steps, with values in the control's own unit, as `setParam` takes them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends it, `[at, value, "hold"]` stays, and `[at, null]` lets go: the control's own value rules until the next point. The first value counts from the loop's start and the last to its end. Switches and choices always hold.
+Points ascending in steps, below 64 in a pattern, or in sixteenths of a whole section, with values in the control's own unit, as `setParam` takes them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends it, `[at, value, "hold"]` stays, and `[at, null]` lets go: the control's own value rules until the next point. The first value counts from the loop's start and the last to its end. Switches and choices always hold.
 
-Type: list: 1 to 256 × tuple (number in [0, 64) steps; number or `null`), tuple (number in [0, 64) steps; number; number in [-1, 1]) or tuple (number in [0, 64) steps; number; `"hold"`).
+Type: list: 1 to 256 × tuple (number in [0, 1920) steps; number or `null`), tuple (number in [0, 1920) steps; number; number in [-1, 1]) or tuple (number in [0, 1920) steps; number; `"hold"`).
 
 ### shape
 
@@ -848,6 +851,8 @@ A row of a song: a pattern played for some bars.
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
 | `bars` | integer in [1, 64] bars | Length. |
 | `signature` | `"2/4"`, `"3/4"`, `"4/4"`, `"5/4"`, `"6/4"`, `"7/4"`, `"4/8"`, `"5/8"`, `"6/8"`, `"7/8"`, `"8/8"`, `"9/8"`, `"10/8"`, `"11/8"`, `"12/8"`, `"13/8"`, `"14/8"` or `"15/8"` (optional) | Its own time signature; absent follows the song's. |
+| `tracks` | map: ID → integer in [0, 63] (optional) | The tracks that play another pattern here: track ID → pattern. |
+| `curves` | map: ID → map: param ID → [curve](#curve) (optional) | Its own curves, which play over the pattern's: block ID → param ID → curve. |
 
 ## Modules
 

@@ -456,6 +456,8 @@ drag to move it, double tap to remove it.
 - An LFO can run freely from the start of the song, restart on every bar,
   or restart on every note.
 - A drag is stored once, when you let go, so one gesture is one undo step.
+- In song mode a section can have curves of its own, over the whole of it.
+  They win over the pattern's, which go on where they stop.
 - A [sound lock](#sound-locks) wins over a lane while it holds, and LFOs
   add on top of both.
 
@@ -467,9 +469,10 @@ song mode, patterns loop while you jam.
 
 <!-- more -->
 
-Sections lock together along the top, each as wide as it is long. Under
-the selected section, a tile above each track key sets that track's
-pattern, so one section can pair the drums' fill with the bass's verse.
+Tap a section and then **TRACKS** to give a track a pattern of its own
+there, so one section can pair the drums' fill with the bass's verse: pick
+the pattern in the bank, then tap the track. Tap it again and it plays the
+section's. A section shows a lamp for each track that goes its own way.
 Every track counts the song in the same bars, so a section starts at the
 same moment for all of them.
 

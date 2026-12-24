@@ -3,7 +3,7 @@
 use super::*;
 use alloc::collections::BTreeMap;
 
-use crate::project::{hits_in, no_curve};
+use crate::project::{draw, hits_in, no_curve};
 
 fn check_swing(swing: f64) -> Result<(), ProjectError> {
     if (0.0..=1.0).contains(&swing) {
@@ -466,21 +466,27 @@ impl Command {
             Self::SetCurve {
                 block,
                 param,
-                pattern,
+                over,
                 points,
             } => {
                 let p = (project.drawable(block, &param))
                     .ok_or_else(|| not_found(no_curve(block, &param)))?;
-                let index = pattern_index(project, pattern)?;
                 let points = points.map(|points| fitted(p, points));
                 if let Some(points) = &points {
-                    check_curve(p, points).map_err(invalid)?;
+                    check_curve(p, points, over.steps()).map_err(invalid)?;
+                    check_fills(project, block, &param, over, points.len())?;
                 }
-                let points = project.patterns[index].draw(block, &param, points);
+                let curves = project.curves_mut(over).ok_or_else(|| match over {
+                    Span::Pattern(id) => not_found(format!("no pattern {id}")),
+                    Span::Section { song, row } => {
+                        not_found(format!("no row {row} in song {song}"))
+                    }
+                })?;
+                let points = draw(curves, block, &param, points);
                 Ok(Self::SetCurve {
                     block,
                     param,
-                    pattern,
+                    over,
                     points,
                 })
             }
@@ -531,7 +537,7 @@ impl Command {
                     amount: was,
                 })
             }
-            Self::SetRows { song, rows } => {
+            Self::SetRows { song, mut rows } => {
                 if rows.len() > SONG_ROWS {
                     return Err(invalid(format!("more than {SONG_ROWS} rows")));
                 }
@@ -546,6 +552,7 @@ impl Command {
                         )));
                     }
                 }
+                project.check_sections(&mut rows).map_err(invalid)?;
                 let s = song_mut(project, song)?;
                 Ok(Self::SetRows {
                     song,
@@ -603,6 +610,9 @@ impl Command {
                 project.patterns.remove(index);
                 for song in &mut project.songs {
                     song.rows.retain(|row| row.pattern != pattern);
+                    for row in &mut song.rows {
+                        row.tracks.retain(|_, own| *own != pattern);
+                    }
                 }
                 Ok(Self::RestoreProject(Box::new(before)))
             }
@@ -915,4 +925,30 @@ fn out_of_range(message: String) -> ProjectError {
         path: String::new(),
         message,
     }
+}
+
+/// Whether the song of `over` has room for `new` points of FILL there.
+fn check_fills(
+    project: &Project,
+    block: BlockId,
+    param: &str,
+    over: Span,
+    new: usize,
+) -> Result<(), ProjectError> {
+    let (Span::Section { song, row }, true) = (
+        over,
+        block == project.topology.mixer && param == crate::FILL,
+    ) else {
+        return Ok(());
+    };
+    let rows = project.song(song).map_or(&[][..], |s| &s.rows);
+    let others = (rows.iter().enumerate())
+        .filter(|&(at, _)| at != row)
+        .filter_map(|(_, r)| Some(r.curves.get(&block)?.get(param)?.len()));
+    if others.sum::<usize>() + new > SONG_FILLS {
+        return Err(invalid(format!(
+            "a song's sections draw at most {SONG_FILLS} points of `{param}`"
+        )));
+    }
+    Ok(())
 }

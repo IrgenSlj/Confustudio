@@ -209,7 +209,9 @@ played on it: songs are made of patterns, patterns of track sequences.
   written (C2).
 - 1 to 64 songs, each with a stable ID, a name of up to 32 characters, a
   tempo, a time signature, a swing and the grid it leans on, and up to 64
-  rows of (pattern, bars, a signature of its own or none). A group and a track each add a swing of their own to the song's. A
+  rows. A row is a section: a pattern, its bars, a signature of its own or
+  none, the tracks that play another pattern there, and its curves. A group
+  and a track each add a swing of their own to the song's. A
   pattern played on its own takes the selected song's tempo and swing.
 - A signature runs from 2/4 to 15/8. It says where bars and beats fall and
   how long a row lasts; it never moves a note or changes a length. One map,
@@ -217,7 +219,8 @@ played on it: songs are made of patterns, patterns of track sequences.
   count-in, mutes at the next bar, modulation that restarts each bar and
   the interface. A pattern is written in the signature of the first row
   that plays it and has its own, else the song's.
-  Removing a pattern removes the rows that play it.
+  Removing a pattern removes the rows that play it, and a track's own
+  pattern where it is that one.
 - Saved as `{"version","minReader","songs":[{"id","name","tempo","swing","rows"}],
   "patterns":[{"id","name","tracks":[{"track","length","steps"}],
   "curves":{"<block>":{"<param>":[point,…]}}}],
@@ -252,8 +255,15 @@ played on it: songs are made of patterns, patterns of track sequences.
   the longest that plays the instrument, its pedals, its LFOs or its channel
   on the mixer (of equals, the lowest ID). What the tracks share, and Punch
   FX wherever they stand, follow the pattern's longest. A curve goes, comes
-  back and is copied with its control. Where nothing is drawn, the param plays its own value. One
-  command, `setCurve`, draws, replaces and removes any curve.
+  back and is copied with its control.
+- A section's curve runs once over the section, in sixteenths from its
+  start, and moves with it. It plays over the pattern's; where it lets go
+  the pattern's goes on, and where nothing is drawn the param plays its own
+  value. In a section where some track plays its own pattern, a mix's curve
+  runs by the section's. An engine holds up to 512 curves, 128 points of
+  FILL in the sections among them.
+- One command, `setCurve`, draws, replaces and removes any curve: `over`
+  names the pattern, or the song and its row.
 - The selection names a song and a pattern, fitted like tracks (C9); a
   take records into the pattern it plays.
 - Check: random bank, song and step edits keep every reference valid and

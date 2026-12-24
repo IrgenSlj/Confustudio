@@ -25,16 +25,16 @@ fn targets_overlap_by_step_within_a_sequence() {
         (Sequence(t, p), Step(t, p, 9), true),
         (Length(t, p), Steps(t, p, vec![15]), true),
         (
-            Curve(3, "cutoff".into(), p),
-            Curve(3, "cutoff".into(), p),
+            Curve(3, "cutoff".into(), p.into()),
+            Curve(3, "cutoff".into(), p.into()),
             true,
         ),
         (
-            Curve(3, "cutoff".into(), p),
-            Curve(3, "cutoff".into(), q),
+            Curve(3, "cutoff".into(), p.into()),
+            Curve(3, "cutoff".into(), q.into()),
             false,
         ),
-        (Curve(3, "cutoff".into(), p), Length(3, p), false),
+        (Curve(3, "cutoff".into(), p.into()), Length(3, p), false),
         (Length(t, p), Length(t, q), false),
         (Param(3, "cutoff".into()), Param(3, "cutoff".into()), true),
         (Param(3, "cutoff".into()), Param(3, "q".into()), false),
@@ -111,11 +111,7 @@ fn inverse_restores_the_project() {
         },
         Command::SetRows {
             song: S0,
-            rows: vec![Row {
-                pattern: P0,
-                bars: 8,
-                signature: None,
-            }],
+            rows: vec![Row::new(P0, 8)],
         },
     ];
     for c in commands {
@@ -527,19 +523,11 @@ fn invalid_commands_are_refused() {
         drum_with_row,
         Command::SetRows {
             song: S0,
-            rows: vec![Row {
-                pattern: P0,
-                bars: 0,
-                signature: None,
-            }],
+            rows: vec![Row::new(P0, 0)],
         },
         Command::SetRows {
             song: S0,
-            rows: vec![Row {
-                pattern: PatternId(9),
-                bars: 1,
-                signature: None,
-            }],
+            rows: vec![Row::new(PatternId(9), 1)],
         },
     ];
     for c in bad {
@@ -600,11 +588,7 @@ fn pattern_c11_bank_and_song_edits_undo_exactly() {
     let mut project = base.clone();
     let p1 = PatternId(1);
     let s1 = SongId(1);
-    let row = |pattern, bars| Row {
-        pattern,
-        bars,
-        signature: None,
-    };
+    let row = |pattern, bars| Row::new(pattern, bars);
     let setup = [
         Command::AddPattern {
             pattern: p1,
@@ -655,7 +639,7 @@ fn pattern_c11_bank_and_song_edits_undo_exactly() {
         Command::SetCurve {
             block: project.tracks[5].target,
             param: "cutoff".into(),
-            pattern: p1,
+            over: p1.into(),
             points: Some(vec![crate::automation::Knot {
                 at: 0.0,
                 then: crate::automation::Then::Hold(500.0),

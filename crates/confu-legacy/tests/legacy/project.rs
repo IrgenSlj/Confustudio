@@ -10,7 +10,7 @@ use confu_session::{Actor, Session, upgraded};
 use confu_song::automation::{Breakpoint, kept};
 use confu_song::{
     Block, Chain, Command, Cue, KeySource, MIN_READER, PatternId, Project, ProjectError, RETIRED,
-    Slot, TopologyEdit, VERSION, compile,
+    Row, Slot, SongId, Span, TopologyEdit, VERSION, compile,
 };
 
 fn read(name: &str) -> String {
@@ -49,17 +49,43 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save with the curve its bass had when it was a lane of a
-/// v23 sequence.
-fn as_v23() -> Project {
+/// The current save without what its sections have of their own.
+fn as_v24() -> Project {
     let mut project = current();
+    for song in project.songs().to_vec() {
+        let rows = song.rows.into_iter().map(|row| Row {
+            tracks: [].into(),
+            curves: [].into(),
+            ..row
+        });
+        let song = song.id;
+        let rows = rows.collect();
+        let clear = Command::SetRows { song, rows };
+        clear.apply(&mut project).unwrap();
+    }
+    project
+}
+
+/// v25 lets a section have tracks and curves of its own: a v24 save's have
+/// none, and nothing else changes.
+#[test]
+fn song_section_a_v24_saves_rows_have_nothing_of_their_own() {
+    let v24 = confu_legacy::open(&read("v24.json")).unwrap();
+    assert_eq!(v24, as_v24());
+    assert_ne!(v24, current());
+}
+
+/// That save with the curve its bass had when it was a lane of a v23
+/// sequence.
+fn as_v23() -> Project {
+    let mut project = as_v24();
     let point = |at, value, tension| Breakpoint { at, value, tension };
     let lane = [point(0.0, 0.2, 0.0), point(8.0, 0.8, -0.5)];
     let cutoff = project.drawable(Slot::BASS, "cutoff").unwrap();
     let draw = Command::SetCurve {
         block: Slot::BASS,
         param: "cutoff".into(),
-        pattern: PatternId(1),
+        over: PatternId(1).into(),
         points: Some(kept(cutoff, &lane)),
     };
     draw.apply(&mut project).unwrap();
@@ -90,7 +116,7 @@ fn perform_record_held_effects_a_v22_save_automates_no_mix() {
         let clear = Command::SetCurve {
             block,
             param,
-            pattern,
+            over: pattern.into(),
             points,
         };
         clear.apply(&mut expected).unwrap();
@@ -318,4 +344,26 @@ fn pattern_c10_a_v23_journal_keeps_its_song_and_its_undo() {
     assert_eq!(steps, 6, "as the old build took back");
     let start = confu_legacy::open(&read("v23.json")).unwrap();
     assert_eq!(*both.project(), start);
+}
+
+/// v24 named the pattern a curve is drawn in outright.
+#[test]
+fn song_section_a_v24_journals_curves_are_drawn_over_their_pattern() {
+    let project = current();
+    let old = r#"{"type":"batch","commands":[{"type":"setCurve","block":8,"param":"cutoff",
+        "pattern":1,"points":[[0,900]]},{"type":"setCurve","block":8,"param":"cutoff",
+        "over":{"row":1,"song":0},"points":null}]}"#;
+    let today = confu_legacy::command(&confu_json::parse(old).unwrap(), &project);
+    let Command::Batch(all) = Command::from_value(&today).unwrap() else {
+        panic!("a batch");
+    };
+    let over = all.iter().map(|c| match c {
+        Command::SetCurve { over, .. } => *over,
+        _ => panic!("{c:?}"),
+    });
+    let section = Span::Section {
+        song: SongId(0),
+        row: 1,
+    };
+    assert_eq!(over.collect::<Vec<_>>(), [PatternId(1).into(), section]);
 }

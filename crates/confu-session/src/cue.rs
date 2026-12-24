@@ -191,11 +191,7 @@ mod tests {
         }));
         assert!(session.cue().song_mode);
         assert!(modes(&session).iter().all(Option::is_none), "no rows yet");
-        let rows = vec![Row {
-            pattern: cue.pattern,
-            bars: 2,
-            signature: None,
-        }];
+        let rows = vec![Row::new(cue.pattern, 2)];
         edit(
             &mut session,
             Command::SetRows {

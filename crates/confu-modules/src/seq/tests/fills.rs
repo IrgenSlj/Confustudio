@@ -50,7 +50,7 @@ fn perform_record_held_effects_no_fills_are_none() {
         let fill = played(16.0, Condition::Fill, fills, 0, false);
         assert!(fill.is_empty(), "{fills:?}: {fill:?}");
     }
-    assert!(!Seq::new().write_data(FILL_BASE + PATTERNS, &[16.0, 1.0]));
+    assert!(!Seq::new().write_data(SONG_FILL_BASE + 1, &[16.0, 1.0]));
 }
 
 /// The loop counts from the step a pattern starts on, in a song and when
@@ -80,4 +80,41 @@ fn perform_record_held_effects_fills_start_with_their_pattern() {
     }));
     let steps: Vec<_> = on.iter().map(|f| f / STEP_FRAMES).collect();
     assert_eq!(steps, [25], "its row begins on step 16");
+}
+
+/// A row says when FILL is held and when not, over its pattern, and leaves
+/// the rest to it; at every rate, and not outside the song.
+#[test]
+fn a_songs_rows_hold_fill_over_their_patterns() {
+    let steps = |rate: f32, song: bool| {
+        let mut seq = Seq::new();
+        for i in 0..STEPS {
+            seq.write_data(i, &[0.0, 1.0, 1.0, 0.0, 0.5, Condition::Fill.code()]);
+        }
+        seq.write_data(FILL_BASE, &[16.0, 2.0, 12.0]);
+        seq.write_data(SONG_BASE, &[0.0, 1.0]);
+        seq.write_data(SONG_BASE + 1, &[0.0, 1.0]);
+        let rows = [1.0, 4.0, 1.0, 1.0, 6.0, 0.0, 1.0, 12.0, 2.0];
+        assert!(seq.write_data(SONG_FILL_BASE, &rows));
+        let on = ons(&play(&mut seq, 0..32 * STEP_FRAMES, 512, |_| {
+            let mut p = params();
+            p[RATE] = rate;
+            p[SONG] = f32::from(u8::from(song));
+            p
+        }));
+        let at = on.iter().map(|f| *f as f64 / STEP_FRAMES as f64);
+        at.collect::<Vec<_>>()
+    };
+    // Row 0 as its pattern; row 1 from its start on, off at 6, its own at 12.
+    let own = [2.0, 12.0];
+    let row = [16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 28.0];
+    assert_eq!(steps(1.0, true), [&own[..], &row[..]].concat());
+    assert_eq!(steps(1.0, false), [2.0, 12.0, 18.0, 28.0], "no song");
+    // At eighths: steps 0, 1 and 2 of row 1 are its sixteenths 0, 2 and 4.
+    assert_eq!(steps(0.0, true), [4.0, 16.0, 18.0, 20.0]);
+
+    let mut seq = Seq::new();
+    let many = [0.0; 3 * (SONG_FILLS + 1)];
+    assert!(!seq.write_data(SONG_FILL_BASE, &many));
+    assert!(seq.write_data(SONG_FILL_BASE, &many[3..]));
 }

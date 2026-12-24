@@ -16,7 +16,7 @@ use crate::stick::Stick;
 use crate::write::{self, id, int, object};
 use crate::{
     Block, Chain, Command, End, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, Project,
-    ProjectError, SCENES, STEPS, Scene, SongId, StepEdit, TopologyEdit,
+    ProjectError, SCENES, SONG_ROWS, STEPS, Scene, SongId, Span, StepEdit, TopologyEdit,
 };
 
 impl Command {
@@ -237,20 +237,27 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         Command::SetCurve {
             block,
             param,
-            pattern: p,
+            over,
             points,
-        } => (
-            "setCurve",
-            vec![
+        } => {
+            let mut fields = vec![
                 ("block", id(*block)),
                 ("param", Value::from(param.as_str())),
-                ("pattern", pattern(*p)),
-                (
-                    "points",
-                    (points.as_ref()).map_or(Value::Null, |c| automation::curve_value(c)),
-                ),
-            ],
-        ),
+            ];
+            let over = match over {
+                Span::Pattern(p) => vec![("pattern", pattern(*p))],
+                Span::Section { song: s, row } => {
+                    vec![("row", Value::from(*row as f64)), ("song", song(*s))]
+                }
+            };
+            fields.push(("over", object(over)));
+            let points = points.as_ref();
+            fields.push((
+                "points",
+                points.map_or(Value::Null, |c| automation::curve_value(c)),
+            ));
+            ("setCurve", fields)
+        }
         Command::SetShape { block, shape } => (
             "setShape",
             vec![
@@ -749,7 +756,16 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
         "setCurve" => Ok(Command::SetCurve {
             block: id("block")?,
             param: r.field("param")?.string()?.into(),
-            pattern: pattern()?,
+            over: {
+                let over = r.field("over")?;
+                match over.optional("row") {
+                    Some(row) => Span::Section {
+                        song: SongId(over.field("song")?.index(MAX_SONGS)?),
+                        row: row.index(SONG_ROWS)? as usize,
+                    },
+                    None => Span::Pattern(PatternId(over.field("pattern")?.index(MAX_PATTERNS)?)),
+                }
+            },
             points: (r.field("points")?.non_null())
                 .map(|points| automation::read_curve(&points))
                 .transpose()?,

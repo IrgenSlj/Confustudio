@@ -482,22 +482,16 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// A pattern's curves, block → param → points, on what `topology` has.
-    fn curves(&self, topology: &Topology) -> Result<Curves, ProjectError> {
+    /// Curves, block → param → points, within `steps` on what `topology` has;
+    /// their shape alone without one.
+    fn curves(&self, topology: Option<&Topology>, steps: usize) -> Result<Curves, ProjectError> {
         let mut out = Curves::new();
         self.each(|r, block, id| {
             let mut knots = automation::read_curve(r)?;
-            let missing = |b: Block| b.id == block && b.is_missing();
-            match pattern::drawable(topology, block, id) {
-                Some(p) => {
-                    knots = automation::fitted(p, knots);
-                    automation::check_curve(p, &knots)
-                }
-                // A pedal this build doesn't know keeps what it came with.
-                None if topology.blocks().any(missing) => automation::check_places(id, &knots),
-                None => Err(no_curve(block, id)),
+            if let Some(topology) = topology {
+                automation::admit(topology, block, id, &mut knots, steps)
+                    .map_err(|m| r.error(&m))?;
             }
-            .map_err(|m| r.error(&m))?;
             out.entry(block).or_default().insert(id.to_owned(), knots);
             Ok(())
         })?;
@@ -543,8 +537,9 @@ impl<'a> Reader<'a> {
                 sequences.entry(track.seq).or_default();
             }
             // Written only by a pattern that draws one.
-            let curves = (p.optional("curves"))
-                .map_or(Ok(Curves::new()), |curves| curves.curves(topology))?;
+            let curves = (p.optional("curves")).map_or(Ok(Curves::new()), |curves| {
+                curves.curves(Some(topology), STEPS)
+            })?;
             patterns.push(Pattern {
                 id: pattern_id,
                 name: p.field("name")?.name(PATTERN_NAME)?,
@@ -563,7 +558,8 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| self.error("expected a time signature, 2/4 to 7/4 or 4/8 to 15/8"))
     }
 
-    /// Song rows, each naming one of `patterns`.
+    /// Song rows, each naming one of `patterns`; what they have of their own
+    /// is [`section::check_sections`]' to check.
     pub fn rows(&self, patterns: Option<&[Pattern]>) -> Result<Vec<Row>, ProjectError> {
         let items = self.items()?;
         if items.len() > SONG_ROWS {
@@ -577,19 +573,36 @@ impl<'a> Reader<'a> {
                 if patterns.is_some_and(|all| all.iter().all(|p| p.id != id)) {
                     return Err(pattern.error("unknown pattern"));
                 }
+                let mut tracks = BTreeMap::new();
+                if let Some(own) = row.optional("tracks") {
+                    let fields = own.value.as_object();
+                    for (key, pattern) in fields.ok_or_else(|| own.error("expected an object"))? {
+                        let pattern = own.child(key, pattern);
+                        let track = (key.parse()).map_err(|_| pattern.error("not a track ID"))?;
+                        tracks.insert(track, PatternId(pattern.index(MAX_PATTERNS)?));
+                    }
+                }
                 Ok(Row {
                     pattern: id,
                     bars: row.field("bars")?.integer_in(1, MAX_BARS)?,
                     signature: (row.optional("signature"))
                         .map(|s| s.signature())
                         .transpose()?,
+                    tracks,
+                    curves: (row.optional("curves"))
+                        .map_or(Ok(Curves::new()), |c| c.curves(None, SECTION_STEPS))?,
                 })
             })
             .collect()
     }
 
     /// The songs: 1 to [`MAX_SONGS`] with unique IDs.
-    pub(super) fn songs(&self, patterns: &[Pattern]) -> Result<Vec<Song>, ProjectError> {
+    pub(super) fn songs(
+        &self,
+        patterns: &[Pattern],
+        tracks: &[Track],
+        topology: &Topology,
+    ) -> Result<Vec<Song>, ProjectError> {
         let items = self.items()?;
         if items.is_empty() || items.len() > MAX_SONGS {
             return Err(self.error(&format!("expected 1 to {MAX_SONGS} songs")));
@@ -601,6 +614,10 @@ impl<'a> Reader<'a> {
             if songs.iter().any(|other| other.id == song_id) {
                 return Err(id.error("duplicate song ID"));
             }
+            let of = s.field("rows")?;
+            let mut rows = of.rows(Some(patterns))?;
+            section::check_sections(&mut rows, patterns, tracks, topology)
+                .map_err(|m| of.error(&m))?;
             songs.push(Song {
                 id: song_id,
                 name: s.field("name")?.name(SONG_NAME)?,
@@ -613,7 +630,7 @@ impl<'a> Reader<'a> {
                     .optional("signature")
                     .map_or(Ok(Signature::COMMON), |s| s.signature())?,
                 scale: s.optional("scale").map(|s| s.scale()).transpose()?,
-                rows: s.field("rows")?.rows(Some(patterns))?,
+                rows,
             });
         }
         Ok(songs)

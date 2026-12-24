@@ -36,6 +36,15 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
+    // v25 only added what a song's row has of its own (absent: nothing).
+    if version == f64::from(V24) {
+        return Ok(renumbered(value, VERSION));
+    }
+    Ok(renumbered(&to_v24(value, version)?, VERSION))
+}
+
+/// Brings a value older than v24 to it.
+fn to_v24(value: &Value, version: f64) -> Result<Value, ProjectError> {
     // v23 only added a pattern's lanes on the mixes (absent: none).
     if version == f64::from(V23) || version == f64::from(V22) {
         return v23_to_v24(value);
@@ -55,6 +64,9 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     };
     v23_to_v24(&v21_to_v22(&renumbered(&v19_to_v20(&v19), V21))?)
 }
+
+/// The format before a song's rows had anything of their own.
+const V24: u32 = 24;
 
 /// The last format with lanes in its sequences.
 const V23: u32 = 23;

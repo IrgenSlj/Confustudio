@@ -33,10 +33,15 @@ impl SwingGrid {
 }
 
 impl Song {
-    /// The signature of the first row that plays `pattern` and has its own.
+    /// The signature of the first row that plays `pattern` and has its own:
+    /// for every track, or else for some.
     pub fn own_signature(&self, pattern: PatternId) -> Option<Signature> {
-        let mut rows = self.rows.iter().filter(|row| row.pattern == pattern);
-        rows.find_map(|row| row.signature)
+        let of = |plays: &dyn Fn(&Row) -> bool| {
+            let mut rows = self.rows.iter().filter(|row| plays(row));
+            rows.find_map(|row| row.signature)
+        };
+        of(&|row| row.pattern == pattern)
+            .or_else(|| of(&|row| row.tracks.values().any(|&p| p == pattern)))
     }
 
     /// The signature `pattern` is written in: its rows' own, else the

@@ -37,8 +37,10 @@ use crate::write;
 /// routes, gives a track its stick and a song its scale, and holds sixteen
 /// scenes and which sit on A and B; v23 lets a pattern automate the mixes'
 /// Punch FX and FILL; v24 keeps a pattern's curves by block and param, in
-/// the control's own unit, with holds and gaps; see `migrate`.
-pub const VERSION: u32 = 24;
+/// the control's own unit, with holds and gaps; v25 lets a song's row give a
+/// track its own pattern and draw curves over the whole section; see
+/// `migrate`.
+pub const VERSION: u32 = 25;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -57,6 +59,8 @@ const CLOCKED: u32 = 21;
 const MODULATED: u32 = 22;
 /// The format whose readers know a pattern's curves.
 const DRAWN: u32 = 24;
+/// The format whose readers know what a song's section has of its own.
+const SECTIONED: u32 = 25;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -393,17 +397,6 @@ pub struct Song {
     pub rows: Vec<Row>,
 }
 
-/// A song row: a pattern played for some bars.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row {
-    /// The pattern every track plays.
-    pub pattern: PatternId,
-    /// Length in bars of its signature, `1..=MAX_BARS`.
-    pub bars: u32,
-    /// Its own time signature; `None` follows the song's.
-    pub signature: Option<Signature>,
-}
-
 /// Checks a pattern or song name: 1 to `max` characters, none of them a
 /// control character.
 pub(crate) fn check_name(name: &str, max: usize) -> Result<(), String> {
@@ -423,7 +416,10 @@ pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
 mod pattern;
 pub use pattern::{FILL, Pattern, Sequence};
+pub(crate) use pattern::{draw, drawable};
 pub(crate) use read::no_curve;
+mod section;
+pub use section::{Row, SECTION_STEPS, SONG_FILLS, Span};
 mod scenes;
 pub use scenes::{End, SCENES, Scene};
 mod track;

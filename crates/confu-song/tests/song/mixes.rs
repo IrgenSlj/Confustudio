@@ -40,7 +40,7 @@ fn set(block: BlockId, (param, points): Drawn) -> Command {
     Command::SetCurve {
         block,
         param: param.into(),
-        pattern: P1,
+        over: P1.into(),
         points: Some(points),
     }
 }

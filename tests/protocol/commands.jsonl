@@ -42,13 +42,14 @@
 {"type":"setSteps","track":0,"pattern":2,"steps":[null]}
 {"type":"setBar","track":0,"pattern":2,"step":16,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
 {"type":"setLength","track":0,"pattern":2,"length":12}
-{"type":"setCurve","block":8,"param":"cutoff","pattern":2,"points":[[0,250],[4,900,"hold"],[8,4000,-0.5],[12,null]]}
-{"type":"setCurve","block":8,"param":"cutoff","pattern":2,"points":null}
+{"type":"setCurve","block":8,"param":"cutoff","over":{"pattern":2},"points":[[0,250],[4,900,"hold"],[8,4000,-0.5],[12,null]]}
+{"type":"setCurve","block":8,"param":"cutoff","over":{"row":3,"song":0},"points":null}
 {"type":"addModulator","modulator":{"id":40,"module":"confu.lfo","track":0,"shape":[[0,1,0],[0.5,-1,0.5]]}}
 {"type":"setShape","block":40,"shape":[[0,1,0]]}
 {"type":"setRoute","from":40,"output":"out","to":7,"param":"cutoff","amount":-0.5}
 {"type":"setRoute","from":40,"output":"out","to":7,"param":"cutoff","amount":null}
 {"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4},{"pattern":15,"bars":2}]}
+{"type":"setRows","song":0,"rows":[{"pattern":0,"bars":2,"tracks":{"5":3},"curves":{"8":{"cutoff":[[0,250],[120,4000]]}}}]}
 {"type":"setRows","song":0,"rows":[]}
 {"type":"addPattern","pattern":1,"name":"Break","copy":0,"at":1}
 {"type":"addPattern","pattern":15,"name":"P16","at":0}

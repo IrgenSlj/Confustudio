@@ -21,8 +21,8 @@ use crate::pages::PAGE_STEPS;
 use crate::project::{
     CHORD_SPAN, CONDITIONS, End, HIT_LENGTH, HIT_TIME, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS,
     MAX_PATTERNS, MAX_RATCHET, MAX_SONGS, MICRO_RANGE, NOTE_LENGTH, PATTERN_NAME, Reader,
-    SAMPLE_NAME, SCENES, SONG_NAME, SONG_ROWS, STEPS, TEMPO_RANGE, TRACK_NAME, check_colour,
-    registered,
+    SAMPLE_NAME, SCENES, SECTION_STEPS, SONG_NAME, SONG_ROWS, STEPS, TEMPO_RANGE, TRACK_NAME,
+    check_colour, registered,
 };
 use crate::project::{INPUTS, MIDI_CHANNELS};
 use crate::scale::Shape;
@@ -571,13 +571,14 @@ pub const CHAIN_DEF: Def = Def {
 };
 
 /// Where a curve's point stands.
-const PLACE: Type = below(0.0, STEPS as f64, "steps");
+const PLACE: Type = below(0.0, SECTION_STEPS as f64, "steps");
 
-/// A control's curve in a pattern.
+/// A control's curve in a pattern or a section.
 pub const CURVE_DEF: Def = Def {
     name: "curve",
     doc: kept(
-        "Points ascending in steps, with values in the control's own unit, as `setParam` takes \
+        "Points ascending in steps, below 64 in a pattern, or in sixteenths of a whole \
+         section, with values in the control's own unit, as `setParam` takes \
          them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends \
          it, `[at, value, \"hold\"]` stays, and `[at, null]` lets go: the control's own value \
          rules until the next point. The first value counts from the loop's start and the last \
@@ -686,6 +687,28 @@ pub const ROW_DEF: Def = Def {
             "signature",
             SIGNATURE,
             "Its own time signature; absent follows the song's.",
+        ),
+        optional(
+            "tracks",
+            Type::Map {
+                key: Key::Id,
+                value: &PATTERN,
+                max: None,
+            },
+            "The tracks that play another pattern here: track ID → pattern.",
+        ),
+        optional(
+            "curves",
+            Type::Map {
+                key: Key::Id,
+                value: &Type::Map {
+                    key: Key::Param,
+                    value: &Type::Def(&CURVE_DEF),
+                    max: None,
+                },
+                max: None,
+            },
+            "Its own curves, which play over the pattern's: block ID → param ID → curve.",
         ),
     ]),
 };

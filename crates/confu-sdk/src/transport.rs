@@ -249,3 +249,28 @@ mod tests {
         }
     }
 }
+
+/// Where a sequencer is in the song (see [`crate::Module::section_at`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    /// The song's row that plays.
+    pub row: u8,
+    /// Sixteenths since it began, whatever the sequencer's rate.
+    pub at: f64,
+    /// The pattern the row gives the tracks without one of their own there.
+    pub pattern: u8,
+    /// The sequencer's steps since that pattern's loop would have begun.
+    pub step: f64,
+}
+
+/// What a curve is drawn over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Over {
+    /// The loop of a pattern, while its sequencer plays it.
+    #[default]
+    Pattern,
+    /// The same, while the song's section gives it to every track.
+    Shared,
+    /// A section of the song.
+    Section,
+}

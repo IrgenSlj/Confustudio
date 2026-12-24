@@ -33,7 +33,7 @@ pub(super) fn draw(project: &mut Project, block: BlockId, pattern: PatternId, la
         let set = Command::SetCurve {
             block,
             param: param.clone(),
-            pattern,
+            over: pattern.into(),
             points: Some(kept(p, points)),
         };
         set.apply(project).expect("a curve");

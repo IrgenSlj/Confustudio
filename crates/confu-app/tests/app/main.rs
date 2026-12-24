@@ -762,6 +762,7 @@ mod roll;
 mod saving;
 mod scenes;
 mod screen;
+mod sections;
 mod settings;
 mod share;
 mod signature;

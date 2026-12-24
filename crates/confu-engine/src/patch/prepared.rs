@@ -146,9 +146,11 @@ impl Patch {
                 w.word(modulation.seq.unwrap_or(NONE))?;
                 w.word(modulation.lanes.len())?;
                 for lane in &modulation.lanes {
-                    // The pattern, and above it the slot it names, from 1.
+                    // The pattern, above it the slot it names, from 1, and on
+                    // top what it is drawn over.
                     let seq = lane.seq.map_or(0, |seq| seq + 1);
-                    w.word(usize::from(lane.pattern) | seq << 8)?;
+                    let over = lane.over as usize;
+                    w.word(usize::from(lane.pattern) | seq << 8 | over << 30)?;
                     w.points(&lane.points)?;
                 }
                 w.word(modulation.sources.len())?;
@@ -293,11 +295,18 @@ impl Patch {
                     seq => Some(seq),
                 };
                 let len = r.word()?;
-                let lanes = r.list(len, usize::from(u8::MAX) + 1, 8, |r| {
+                let lanes = r.list(len, MAX_LANES, 8, |r| {
                     let word = r.word()?;
+                    let over = match word >> 30 {
+                        0 => Over::Pattern,
+                        1 => Over::Shared,
+                        2 => Over::Section,
+                        _ => return Err(BAD),
+                    };
                     Ok(Lane {
                         pattern: (word & 0xff) as u8,
-                        seq: (word >> 8).checked_sub(1),
+                        over,
+                        seq: (word >> 8 & 0x3f_ffff).checked_sub(1),
                         points: r.points()?,
                     })
                 })?;
@@ -539,6 +548,20 @@ mod tests {
             .patch;
         assert_eq!(decoded.modules[1].modulation, patch.modules[1].modulation);
 
+        // Sections' lanes come first, whatever their numbers, and a shared
+        // lane says so.
+        let mixed = r#","lanes":[{"section":200,"points":[[0,0.1,0]]},
+            {"pattern":3,"shared":true,"seq":0,"points":[[0,0.4,0]]}]"#;
+        let mixed = Patch::from_json(&json(r#","seq":0"#, mixed, cable), &MODULES).unwrap();
+        let spec = &mixed.modules[1].modulation;
+        let places = spec[0].lanes.iter().map(|l| (l.over, l.pattern, l.seq));
+        assert_eq!(
+            places.collect::<Vec<_>>(),
+            [(Over::Section, 200, None), (Over::Shared, 3, Some(0))]
+        );
+        let decoded = Patch::from_prepared(&mixed.to_prepared(&MODULES).unwrap(), &MODULES);
+        assert_eq!(&decoded.unwrap().patch.modules[1].modulation, spec);
+
         let refused = [
             // No sequencer to place them, one that sends no events, or the
             // slot itself.
@@ -565,6 +588,27 @@ mod tests {
             json(
                 r#","seq":0"#,
                 r#","lanes":[{"pattern":1.5,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            // Two owners, a section after a pattern, and one twice.
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"section":0,"pattern":0,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"section":0,"shared":true,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"pattern":0,"points":[[0,0,0]]},{"section":0,"points":[[0,0,0]]}]"#,
+                cable,
+            ),
+            json(
+                r#","seq":0"#,
+                r#","lanes":[{"section":1,"points":[[0,0,0]]},{"section":1,"points":[[0,0,0]]}]"#,
                 cable,
             ),
             // The shape before lanes were per pattern, and unknown keys.

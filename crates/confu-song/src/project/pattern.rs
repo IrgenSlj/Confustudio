@@ -72,29 +72,29 @@ impl Pattern {
     pub fn curve(&self, block: BlockId, param: &str) -> Option<&[Knot]> {
         Some(self.curves.get(&block)?.get(param)?)
     }
-
-    /// Puts `knots` in the place of the curve of `block`'s `param`, and
-    /// returns what was there.
-    pub(crate) fn draw(
-        &mut self,
-        block: BlockId,
-        param: &str,
-        knots: Option<Vec<Knot>>,
-    ) -> Option<Vec<Knot>> {
-        let Some(knots) = knots else {
-            let of = self.curves.get_mut(&block)?;
-            let old = of.remove(param);
-            if of.is_empty() {
-                self.curves.remove(&block);
-            }
-            return old;
-        };
-        let of = self.curves.entry(block).or_default();
-        of.insert(param.to_owned(), knots)
-    }
 }
 
-/// The control `param` of `block`: a pattern can draw a curve for any, and
+/// Puts `knots` in the place of the curve of `block`'s `param` in `curves`,
+/// and returns what was there.
+pub(crate) fn draw(
+    curves: &mut Curves,
+    block: BlockId,
+    param: &str,
+    knots: Option<Vec<Knot>>,
+) -> Option<Vec<Knot>> {
+    let Some(knots) = knots else {
+        let of = curves.get_mut(&block)?;
+        let old = of.remove(param);
+        if of.is_empty() {
+            curves.remove(&block);
+        }
+        return old;
+    };
+    let of = curves.entry(block).or_default();
+    of.insert(param.to_owned(), knots)
+}
+
+/// The control `param` of `block`: a curve can be drawn for any, and
 /// for [`FILL`] on the mixer.
 pub(crate) fn drawable(
     topology: &Topology,

@@ -38,6 +38,96 @@ pub(super) struct Place {
     pub(super) at: f64,
     /// Steps the loop has.
     pub(super) length: f64,
+    /// The song's section it plays, if it is in one.
+    pub(super) section: Option<Section>,
+}
+
+/// Where the song is in its section.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Section {
+    /// Its row.
+    pub(super) row: usize,
+    /// Sixteenths since it began.
+    pub(super) at: f64,
+    /// Sixteenths it has.
+    pub(super) length: f64,
+}
+
+/// Where every track is.
+#[derive(Debug)]
+pub(super) struct Places {
+    tracks: Vec<(BlockId, Place)>,
+    /// The section that plays, and the pattern it gives every track.
+    given: Option<(PatternId, Section)>,
+}
+
+impl Places {
+    /// Whether `pattern` plays, for a track or for the mixes.
+    pub(super) fn play(&self, pattern: PatternId) -> bool {
+        let given = self.given.is_some_and(|(p, _)| p == pattern);
+        given
+            || self
+                .tracks
+                .iter()
+                .any(|(_, place)| place.pattern == pattern)
+    }
+
+    /// The section that plays.
+    pub(super) fn section(&self) -> Option<Section> {
+        Some(self.given?.1)
+    }
+
+    /// Where the loop of the curve of `block`'s `param` is, in the pattern
+    /// that plays for it.
+    pub(super) fn of(&self, project: &Project, block: BlockId, param: &str) -> Option<Place> {
+        let clocks = |(track, place): &&(BlockId, Place)| {
+            project.clock(block, param, place.pattern) == Some(*track)
+        };
+        self.astray(project, block, param)
+            .or_else(|| Some(self.tracks.iter().find(clocks)?.1))
+    }
+
+    /// The same in `pattern`, if it plays for that curve.
+    pub(super) fn within(
+        &self,
+        project: &Project,
+        block: BlockId,
+        param: &str,
+        pattern: PatternId,
+    ) -> Option<Place> {
+        if let Some(place) = self.astray(project, block, param) {
+            return (place.pattern == pattern).then_some(place);
+        }
+        let clock = project.clock(block, param, pattern)?;
+        let mut here = self.tracks.iter().filter(|(_, p)| p.pattern == pattern);
+        Some(here.find(|(track, _)| *track == clock)?.1)
+    }
+
+    /// Where a mix's curve is while some track plays a pattern of its own:
+    /// it goes by the section's.
+    fn astray(&self, project: &Project, block: BlockId, param: &str) -> Option<Place> {
+        let (pattern, section) = self.given?;
+        let own = self.tracks.iter().any(|(_, p)| p.pattern != pattern);
+        let owned = || {
+            project
+                .tracks()
+                .iter()
+                .any(|t| project.owns(t, block, param))
+        };
+        if !own || owned() {
+            return None;
+        }
+        let clock = project.clock(block, param, pattern)?;
+        let rate = project.param(clock, "rate").unwrap_or(1.0);
+        let length = f64::from(project.sequence(clock, pattern)?.length);
+        let steps = section.at * step_ticks(1.0) / step_ticks(rate as f32);
+        Some(Place {
+            pattern,
+            at: steps.rem_euclid(length),
+            length,
+            section: Some(section),
+        })
+    }
 }
 
 /// What turns a param.
@@ -239,12 +329,21 @@ impl App {
     /// Where the loop of the curve of `block`'s `param` is, as heard at
     /// `now_ms`, or parked: that of its [`Project::clock`].
     pub(super) fn stands(&self, block: BlockId, param: &str, now_ms: f64) -> Option<Place> {
+        self.places(now_ms).of(self.session.project(), block, param)
+    }
+
+    /// Where every track is.
+    pub(super) fn places(&self, now_ms: f64) -> Places {
         let project = self.session.project();
-        project.tracks().iter().find_map(|track| {
-            let place = self.track_stands(track.seq, now_ms)?;
-            let clock = project.clock(block, param, place.pattern);
-            (clock == Some(track.seq)).then_some(place)
-        })
+        let tracks = project.tracks().iter();
+        let places = tracks.filter_map(|t| Some((t.seq, self.track_stands(t.seq, now_ms)?)));
+        let tracks: Vec<_> = places.collect();
+        let song = project.song(self.session.cue().song);
+        let given = tracks.iter().find_map(|(_, place)| {
+            let section = place.section?;
+            Some((song?.rows.get(section.row)?.pattern, section))
+        });
+        Places { tracks, given }
     }
 
     /// Where the sequencer `track` is: the engine's last report, and the
@@ -279,7 +378,23 @@ impl App {
             pattern,
             at: at.rem_euclid(length),
             length,
+            section: self.section(track, pattern, now_ms),
         })
+    }
+
+    /// Where the song is in its section, if `track` plays `pattern` for one:
+    /// joining the song waits for the loop's end.
+    fn section(&self, track: BlockId, pattern: PatternId, now_ms: f64) -> Option<Section> {
+        let (project, cue) = (self.session.project(), self.session.cue());
+        let ticks = self.engine.as_ref().map_or(0.0, |(status, at)| {
+            let playing = status.flags & PLAYING != 0;
+            let since = if playing { now_ms - at } else { 0.0 };
+            status.ticks + since.clamp(0.0, REPORT_MS) / 60_000.0 * self.tempo() * PPQ
+        });
+        let (row, at) = cue.section(project, ticks)?;
+        let song = project.song(cue.song)?;
+        let length = song.rows[row].ticks(song) / step_ticks(1.0);
+        (song.rows[row].plays(track) == pattern).then_some(Section { row, at, length })
     }
 
     /// The params `command` turns whose moves a take can keep, each with
@@ -467,7 +582,7 @@ impl App {
         let command = Command::SetCurve {
             block: turn.block,
             param: turn.param.id.into(),
-            pattern: turn.pattern,
+            over: turn.pattern.into(),
             points: Some(automation::kept(turn.param, &points)),
         };
         if let Err(e) = self.session.trace(Actor::User, command, now_ms) {

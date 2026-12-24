@@ -13,6 +13,7 @@ impl Live {
         let slot = |slot: usize| slots.get(slot).and_then(Option::as_ref);
         self.at(
             |seq| slot(seq)?.module.loop_at(tick),
+            |seq| slot(seq)?.module.section_at(tick),
             |s| slot(s.slot).map_or(0.0, |from| from.outputs[s.port][start]),
         )
     }

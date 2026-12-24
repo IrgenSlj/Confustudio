@@ -30,7 +30,9 @@
 //!   "lanes": [{ "pattern": 0..255, "points": [[step, normalized, tension],
 //!   ...] }, ...], "sources": [{ "from": [slot, port], "amount": -1..1 }] }]`
 //!   (see [`crate::modulation`]; a lane's tension may also be 2, hold, or 3,
-//!   let go). Lanes need `seq`, a slot that sends this
+//!   let go). A lane with `"shared": true` follows the pattern a section gives
+//!   every track, and one with `"section": row` in place of `pattern` that
+//!   row, in sixteenths. Lanes need `seq`, a slot that sends this
 //!   one events, or a `seq` each, any sequencer. It always comes from the new
 //!   patch, carried or not.
 //! - `output` names a slot and one or two output ports (one is copied to both
@@ -49,13 +51,13 @@
 //!   `channel` and `pitch` are optional.
 
 use confu_sdk::{
-    MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, ModuleKind, PortKind, Signature,
+    MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, ModuleKind, Over, PortKind, Signature,
 };
 
 use crate::BypassMode;
 use crate::bypass::Bypass;
 use crate::json::{self, Value};
-use crate::modulation::{Lane, MAX_POINTS, MAX_SOURCES, Modulation, Point, Source};
+use crate::modulation::{Lane, MAX_LANES, MAX_POINTS, MAX_SOURCES, Modulation, Point, Source};
 use crate::receive::Route;
 
 mod prepared;
@@ -712,18 +714,34 @@ pub(crate) fn parse_modulation(
     let mut lanes = Vec::new();
     if let Some(list) = v.get("lanes") {
         let list = list.as_array().ok_or("`lanes` must be an array")?;
-        if list.len() > usize::from(u8::MAX) + 1 {
-            return Err("at most one lane per pattern".to_owned());
+        if list.len() > MAX_LANES {
+            return Err("at most one lane per section and pattern".to_owned());
         }
         for lane in list {
-            known(lane, "a lane", &["pattern", "seq", "points"])?;
+            known(
+                lane,
+                "a lane",
+                &["pattern", "shared", "section", "seq", "points"],
+            )?;
+            let over = match (lane.get("section"), lane.get("shared")) {
+                (None, None) => Over::Pattern,
+                (None, Some(Value::Bool(true))) => Over::Shared,
+                (Some(_), None) if lane.get("pattern").is_none() => Over::Section,
+                _ => return Err("a lane is a section's, a pattern's or shared".to_owned()),
+            };
+            let of = if over == Over::Section {
+                "section"
+            } else {
+                "pattern"
+            };
             let pattern = lane
-                .get("pattern")
+                .get(of)
                 .and_then(Value::as_f64)
                 .filter(|n| n.fract() == 0.0 && (0.0..=f64::from(u8::MAX)).contains(n))
                 .ok_or("a lane's `pattern` must be an integer in 0..=255")?;
             lanes.push(Lane {
                 pattern: pattern as u8,
+                over,
                 seq: lane.get("seq").map(|s| slot_number(Some(s))).transpose()?,
                 points: points(lane.get("points"))?,
             });

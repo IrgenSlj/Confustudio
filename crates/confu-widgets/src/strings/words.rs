@@ -714,6 +714,9 @@ strings! {
     SongSignature: "As the song";
     SongRow: "Row {}";
     AddRow: "Add {} to the song";
+    RowTracks: "Tracks", "Let a track play another pattern in this row.";
+    TrackInRow: "{} in this row";
+    TapGives: "Tap a track to have it play {} in this row, or the row's own again";
     FewerBars: "Fewer bars";
     MoreBars: "More bars";
     RemoveRow: "Remove row";

@@ -91,18 +91,7 @@ fn rich_song() -> Project {
         },
         Command::SetRows {
             song: SongId(0),
-            rows: vec![
-                Row {
-                    pattern: p1,
-                    bars: 4,
-                    signature: None,
-                },
-                Row {
-                    pattern: p2,
-                    bars: 2,
-                    signature: None,
-                },
-            ],
+            rows: vec![Row::new(p1, 4), Row::new(p2, 2)],
         },
     ];
     let scene = |pairs: &[(u32, &str, f64)]| {

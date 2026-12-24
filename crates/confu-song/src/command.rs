@@ -20,8 +20,8 @@ use crate::modulators::{Route, check_shape};
 use crate::pages::PAGE_STEPS;
 use crate::project::{
     DEFAULT_TEMPO, End, MAX_BARS, MAX_LOCKS, MAX_PATTERNS, MAX_SONGS, PATTERN_NAME, Pattern,
-    PatternId, Project, Row, SCENES, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence, Song, SongId,
-    Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
+    PatternId, Project, Row, SCENES, SONG_FILLS, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence,
+    Song, SongId, Span, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
 use crate::project::{Input, SwingGrid, check_midi_channel};
 use crate::scale::Scale;
@@ -202,7 +202,7 @@ pub enum Command {
         /// Steps.
         length: u32,
     },
-    /// A control's curve in a pattern, whole (it is small; drawing replaces
+    /// A control's curve in a pattern or a section, whole (it is small; drawing replaces
     /// it, and a drag is one gesture).
     SetCurve {
         /// The block with the control: an instrument, a pedal, an LFO, the
@@ -210,8 +210,8 @@ pub enum Command {
         block: BlockId,
         /// Param id.
         param: String,
-        /// The pattern.
-        pattern: PatternId,
+        /// What it is drawn over.
+        over: Span,
         /// The curve; `None` takes it away.
         points: Option<Vec<Knot>>,
     },
@@ -255,8 +255,8 @@ pub enum Command {
         /// Its place in the bank's display order.
         at: usize,
     },
-    /// Remove a pattern, and every song row that plays it. The bank keeps
-    /// at least one.
+    /// Remove a pattern, and every song row that plays it; a track that
+    /// played it alone plays its row's. The bank keeps at least one.
     RemovePattern(PatternId),
     /// Rename a pattern.
     RenamePattern {
@@ -459,8 +459,8 @@ pub enum Target {
     Sequence(BlockId, PatternId),
     /// A sequence's length.
     Length(BlockId, PatternId),
-    /// A control's curve in a pattern.
-    Curve(BlockId, String, PatternId),
+    /// A control's curve in a pattern or a section.
+    Curve(BlockId, String, Span),
     /// A modulator's shape.
     Shape(BlockId),
     /// A route: a modulator's output, and the param of a block it moves.
@@ -575,11 +575,8 @@ impl Command {
             Self::SetSteps { track, pattern, .. } => Target::Sequence(*track, *pattern),
             Self::SetLength { track, pattern, .. } => Target::Length(*track, *pattern),
             Self::SetCurve {
-                block,
-                param,
-                pattern,
-                ..
-            } => Target::Curve(*block, param.clone(), *pattern),
+                block, param, over, ..
+            } => Target::Curve(*block, param.clone(), *over),
             Self::SetShape { block, .. } => Target::Shape(*block),
             Self::SetRoute {
                 from,

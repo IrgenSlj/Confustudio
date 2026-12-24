@@ -136,6 +136,13 @@ pub(crate) fn rows(rows: &[Row]) -> Value {
             .map(|row| {
                 let mut fields = vec![("pattern", int(row.pattern.0)), ("bars", int(row.bars))];
                 fields.extend((row.signature).map(|s| ("signature", signature(s))));
+                if !row.tracks.is_empty() {
+                    let own = row.tracks.iter().map(|(t, p)| (t.to_string(), int(p.0)));
+                    fields.push(("tracks", Value::Object(own.collect())));
+                }
+                if !row.curves.is_empty() {
+                    fields.push(("curves", automation::curves_value(&row.curves)));
+                }
                 object(fields)
             })
             .collect(),

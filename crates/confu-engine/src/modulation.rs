@@ -22,24 +22,28 @@
 
 pub use confu_sdk::curve::Point;
 use confu_sdk::curve::{drawn, held_at};
-use confu_sdk::{ModuleDescriptor, ParamDescriptor};
+use confu_sdk::{ModuleDescriptor, Over, ParamDescriptor, Section};
 
 /// Most breakpoints in a lane.
 pub const MAX_POINTS: usize = 256;
 /// Most sources on one param.
 pub const MAX_SOURCES: usize = 8;
+/// Most lanes on a param: one per section of the song and per pattern.
+pub const MAX_LANES: usize = 2 * (u8::MAX as usize + 1);
 /// Most params of a slot the player pushes at once.
 pub const MAX_PUSHES: usize = 4;
 
-/// A breakpoint lane over one pattern's loop.
+/// A breakpoint lane over one pattern's loop, or a section of the song.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lane {
-    /// The pattern it automates.
+    /// The pattern it automates, or the section's row.
     pub pattern: u8,
+    /// What it is drawn over.
+    pub over: Over,
     /// The slot of the sequencer that picks and places it, if not the
     /// modulation's own: a mix has none, and follows a track of each pattern.
     pub seq: Option<usize>,
-    /// Sorted by `at`, at or after the loop's start.
+    /// Sorted by `at`, at or after the loop's or the section's start.
     pub points: Vec<Point>,
 }
 
@@ -62,8 +66,8 @@ pub struct Modulation {
     /// The slot of the sequencer that plays this one, which picks and places
     /// the lanes; needed by lanes that name none themselves.
     pub seq: Option<usize>,
-    /// Set the value while their pattern plays: sorted by pattern, at most
-    /// one each.
+    /// Set the value while their section or pattern plays: the sections'
+    /// first, which play over the patterns', each sorted, at most one each.
     pub lanes: Vec<Lane>,
     /// Add to the value.
     pub sources: Vec<Source>,
@@ -80,9 +84,10 @@ impl Modulation {
         if self.seq.is_none() && self.lanes.iter().any(|l| l.seq.is_none()) {
             return Err(format!("lanes on `{name}` have no sequencer"));
         }
-        if !self.lanes.windows(2).all(|w| w[0].pattern < w[1].pattern) {
+        let place = |lane: &Lane| (lane.over != Over::Section, lane.pattern);
+        if !self.lanes.windows(2).all(|w| place(&w[0]) < place(&w[1])) {
             return Err(format!(
-                "lanes on `{name}` are not one per pattern in order"
+                "lanes on `{name}` are not one per section and pattern in order"
             ));
         }
         for lane in &self.lanes {
@@ -142,26 +147,35 @@ impl Live {
     }
 
     /// What modulates the param: `place` is the pattern the sequencer in a
-    /// slot plays and the steps since its loop began, `output` what a source
-    /// puts out then.
+    /// slot plays and the steps since its loop began, `section` where it is in
+    /// the song, `output` what a source puts out then.
     pub(crate) fn at(
         &self,
         place: impl Fn(usize) -> Option<(u8, f64)>,
+        section: impl Fn(usize) -> Option<Section>,
         output: impl Fn(&Source) -> f32,
     ) -> Now {
         // Neighbouring lanes mostly share a sequencer: it is asked once.
-        let mut asked = (None, None);
+        let (mut asked, mut sung) = ((None, None), (None, None));
+        // Where a section's curve has let go, the pattern's plays on.
         let playing = self.spec.lanes.iter().find_map(|lane| {
             let seq = lane.seq.or(self.spec.seq);
-            if asked.0 != seq {
+            if lane.over != Over::Section && asked.0 != seq {
                 asked = (seq, seq.and_then(&place));
             }
-            let (pattern, x) = asked.1?;
-            (pattern == lane.pattern).then(|| lane.at(x))
+            if lane.over != Over::Pattern && sung.0 != seq {
+                sung = (seq, seq.and_then(&section));
+            }
+            let (playing, x) = match (lane.over, sung.1) {
+                (Over::Section, section) => section.map(|s: Section| (s.row, s.at))?,
+                (Over::Shared, Some(s)) => (s.pattern, s.step),
+                _ => asked.1?,
+            };
+            (playing == lane.pattern).then(|| lane.at(x)).flatten()
         });
         let sources = self.spec.sources.iter();
         Now {
-            lane: playing.flatten(),
+            lane: playing,
             added: sources.map(|s| s.amount * output(s)).sum(),
         }
     }
@@ -275,6 +289,7 @@ mod tests {
         };
         let lane = |pattern| Lane {
             pattern,
+            over: Over::Pattern,
             seq: None,
             points: points(64.0, 0.0),
         };
@@ -329,6 +344,7 @@ mod tests {
     fn a_lane_interpolates_and_holds() {
         let lane = Lane {
             pattern: 0,
+            over: Over::Pattern,
             seq: None,
             points: vec![point(4.0, 0.2, 0.0), point(8.0, 0.8, 0.0)],
         };
@@ -339,6 +355,7 @@ mod tests {
         // the segment before it, which can round a step away.
         let lane = Lane {
             pattern: 0,
+            over: Over::Pattern,
             seq: None,
             points: vec![
                 point(0.0, 0.15, 0.0),
@@ -361,6 +378,7 @@ mod tests {
         let p = &osc.params[level];
         let flat = |pattern, value| Lane {
             pattern,
+            over: Over::Pattern,
             seq: None,
             points: vec![point(0.0, value, 0.0)],
         };
@@ -380,13 +398,62 @@ mod tests {
             (Some((255, 1.0)), None),
             (None, None),
         ] {
-            live.now = live.at(|_| place, |_| 0.0);
+            live.now = live.at(|_| place, |_| None, |_| 0.0);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
             assert_eq!(live.apply(osc, base, false, 0.0), want, "{place:?}");
         }
         // A lock wins over the lane.
-        live.now = live.at(|_| Some((2, 0.0)), |_| 0.0);
+        live.now = live.at(|_| Some((2, 0.0)), |_| None, |_| 0.0);
         assert_eq!(live.apply(osc, base, true, 0.0), base);
+    }
+
+    /// A section's curve plays over its pattern's, which goes on where it
+    /// lets go; a shared one follows the pattern the section gives.
+    #[test]
+    fn a_sections_lane_plays_over_the_patterns() {
+        let lane = |over, pattern, points| Lane {
+            pattern,
+            over,
+            seq: None,
+            points,
+        };
+        let flat = |value| vec![point(0.0, value, 0.0)];
+        let go = Point {
+            tension: 3.0,
+            ..point(8.0, 0.9, 0.0)
+        };
+        let live = |lanes| {
+            Live::new(Modulation {
+                param: 0,
+                seq: Some(0),
+                lanes,
+                sources: Vec::new(),
+            })
+        };
+        let section = |row, at| {
+            Some(Section {
+                row,
+                at,
+                pattern: 4,
+                step: 0.0,
+            })
+        };
+        let owned = live(vec![
+            lane(Over::Section, 1, vec![point(0.0, 0.9, 0.0), go]),
+            lane(Over::Pattern, 4, flat(0.1)),
+            lane(Over::Pattern, 7, flat(0.2)),
+        ]);
+        let shared = live(vec![
+            lane(Over::Shared, 4, flat(0.3)),
+            lane(Over::Shared, 7, flat(0.4)),
+        ]);
+        let at = |live: &Live, section| live.at(|_| Some((7, 0.0)), |_| section, |_| 0.0).lane;
+        assert_eq!(at(&owned, section(1, 2.0)), Some(0.9), "the section's");
+        assert_eq!(at(&owned, section(1, 9.0)), Some(0.2), "it let go");
+        assert_eq!(at(&owned, section(0, 2.0)), Some(0.2), "another section");
+        assert_eq!(at(&owned, None), Some(0.2), "no song");
+        assert_eq!(at(&shared, section(1, 2.0)), Some(0.3), "what it gives");
+        assert_eq!(at(&shared, None), Some(0.4), "the sequencer's own");
     }
 
     #[test]
@@ -417,7 +484,7 @@ mod tests {
         assert_eq!(live.apply(osc, base, false, 0.0), base);
         // Half of one full output less a quarter of the other: a quarter of
         // the range up from the middle.
-        live.now = live.at(|_| None, |_| 1.0);
+        live.now = live.at(|_| None, |_| None, |_| 1.0);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false, 0.0) - want).abs() < 1e-3 * want);

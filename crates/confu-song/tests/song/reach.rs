@@ -19,7 +19,7 @@ fn draw(block: BlockId, param: &str, points: &[(f64, f64)]) -> Command {
     Command::SetCurve {
         block,
         param: param.into(),
-        pattern: P1,
+        over: P1.into(),
         points: Some(points.iter().map(knot).collect()),
     }
 }

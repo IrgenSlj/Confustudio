@@ -710,6 +710,47 @@ fn pattern_c11_loop_at_places_a_tick_in_the_pattern_playing_there() {
     assert_eq!(s.loop_at(3.0 * st), None, "before the parked row");
 }
 
+/// A row says where the song is in sixteenths, whatever the sequencer's rate
+/// and own pattern, and where the pattern it gives every track would be.
+#[test]
+fn a_section_places_a_tick_in_its_row_and_in_the_pattern_it_gives() {
+    let st = PPQ / 4.0;
+    let mut s = Seq::new();
+    s.write_data(LENGTH_BASE + 1, &[5.0]);
+    s.write_data(SONG_BASE, &[1.0, 1.0]);
+    // Row 1: this track plays pattern 2 where the others play 1.
+    s.write_data(SONG_BASE + 1, &[2.0, 1.0, 8.0, 1.0]);
+    let mut p = params();
+    p[LENGTH] = 6.0;
+    p[SONG] = 1.0;
+    run(&mut s, 32 * STEP_FRAMES, 128, |_| p.clone());
+    let section = |row, at, pattern, step| {
+        Some(Section {
+            row,
+            at,
+            pattern,
+            step,
+        })
+    };
+    assert_eq!(s.section_at(7.5 * st), section(0, 7.5, 1, 2.5));
+    assert_eq!(s.section_at(29.0 * st), section(1, 13.0, 1, 3.0));
+    assert_eq!(s.loop_at(29.0 * st), Some((2, 1.0)), "its own goes on");
+
+    // At eighths its steps are twice as long, the section's place is not.
+    let mut slow = Seq::new();
+    slow.write_data(SONG_BASE, &[1.0, 1.0]);
+    p[RATE] = 0.0;
+    run(&mut slow, 8 * STEP_FRAMES, 128, |_| p.clone());
+    assert_eq!(slow.section_at(7.0 * st), section(0, 7.0, 1, 3.5));
+
+    // Looping a pattern is in no section.
+    p[SONG] = 0.0;
+    let mut loops = Seq::new();
+    loops.write_data(SONG_BASE, &[1.0, 1.0]);
+    run(&mut loops, 8 * STEP_FRAMES, 128, |_| p.clone());
+    assert_eq!(loops.section_at(3.0 * st), None);
+}
+
 /// Swing on the eighth grid moves the second eighth of a beat, and carries
 /// the sixteenths around it: the first beat's steps start 0, 1.5, 3 and 3.5
 /// steps in at full swing. On the step grid every second step moves half.
@@ -894,5 +935,5 @@ fn played_hits_fit_while_one_full_song_replaces_another() {
     }
     let many = vec![0.0; (STEP_HITS + 1) * HIT_FIELDS];
     assert!(!seq.write_data(HITS_BASE, &many), "too many for a step");
-    assert!(!seq.write_data(FILL_BASE + PATTERNS, &[0.0; 4]));
+    assert!(!seq.write_data(SONG_FILL_BASE + 1, &[0.0; 4]));
 }

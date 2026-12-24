@@ -74,9 +74,8 @@ impl Making {
         self.quiet();
         self.second_drop();
         let rows = SECTIONS.iter().enumerate().map(|(i, &(_, bars))| Row {
-            pattern: PatternId(i as u32),
-            bars,
             signature: (i == STOP).then(|| Signature::new(2, 4).expect("two quarters")),
+            ..Row::new(PatternId(i as u32), bars)
         });
         self.run(Command::SetRows {
             song: SONG,

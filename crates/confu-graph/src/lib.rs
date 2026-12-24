@@ -18,7 +18,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_sdk::Meter;
+use confu_sdk::{Meter, Over};
 
 /// One end of a cable: slot and port name.
 pub type Endpoint = (u32, &'static str);
@@ -124,8 +124,10 @@ pub fn bypass_code(module: &str, bypass: bool, trails: bool) -> u16 {
 /// A pattern's lane.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lane {
-    /// The pattern.
+    /// The pattern, or the section's row.
     pub pattern: u8,
+    /// What it is drawn over.
+    pub over: Over,
     /// Slot of the sequencer that places it, if not the modulation's.
     pub seq: Option<u32>,
     /// `at` in steps from the pattern's loop start.
@@ -355,7 +357,15 @@ impl Modulation {
         fields.extend(self.seq.map(|seq| ("seq", n(seq))));
         if !self.lanes.is_empty() {
             let lanes = self.lanes.iter().map(|lane| {
-                let mut fields = vec![("pattern", n(lane.pattern.into()))];
+                let of = if lane.over == Over::Section {
+                    "section"
+                } else {
+                    "pattern"
+                };
+                let mut fields = vec![(of, n(lane.pattern.into()))];
+                if lane.over == Over::Shared {
+                    fields.push(("shared", Value::Bool(true)));
+                }
                 fields.extend(lane.seq.map(|seq| ("seq", n(seq))));
                 fields.push(("points", points(&lane.points)));
                 object(fields)

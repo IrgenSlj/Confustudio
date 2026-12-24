@@ -635,11 +635,7 @@ fn pattern_c11_every_pattern_holds_every_track_and_a_removed_track_leaves_them_a
     let mut project = Project::factory();
     let bass = Slot::BASS_SEQ;
     let (p1, p2) = (PatternId(0), PatternId(1));
-    let row = |pattern, bars| Row {
-        pattern,
-        bars,
-        signature: None,
-    };
+    let row = |pattern, bars| Row::new(pattern, bars);
     let undo = Command::Batch(vec![
         Command::AddPattern {
             pattern: p2,
@@ -721,7 +717,7 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
     let draw = |param: &str| Command::SetCurve {
         block: Slot::BASS,
         param: param.into(),
-        pattern: PatternId(0),
+        over: PatternId(0).into(),
         points: Some(vec![
             knot(0.0, Then::Hold(0.1)),
             knot(8.0, Then::Line { value, bend }),

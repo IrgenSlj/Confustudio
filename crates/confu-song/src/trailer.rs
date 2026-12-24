@@ -209,7 +209,7 @@ impl Making {
             self.run(Command::SetCurve {
                 block,
                 param: param.to_owned(),
-                pattern: PatternId(section as u32),
+                over: PatternId(section as u32).into(),
                 points: Some(curve(text)),
             });
         }

@@ -72,7 +72,7 @@ fn time_signature_keys_set_the_song_and_a_row_in_one_step_each() {
     let rows = d.song().rows.len();
     d.tap(&Text::AddRow.with("A02"));
     d.frame(Vec::new());
-    let row = |d: &Driver| -> Row { d.song().rows[rows] };
+    let row = |d: &Driver| -> Row { d.song().rows[rows].clone() };
     assert_eq!(row(&d).signature, None);
     d.tap(&Text::SongRow.with(format!("{} A02, 1 bar", rows + 1)));
     d.frame(Vec::new());

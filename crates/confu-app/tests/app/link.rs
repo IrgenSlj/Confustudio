@@ -509,7 +509,7 @@ fn a_drawn_curve_travels_alone_and_sounds_as_a_load_of_the_song() {
         let set = Command::SetCurve {
             block: voice,
             param: "cutoff".to_owned(),
-            pattern,
+            over: pattern.into(),
             points: points.map(|points| kept(control, &points)),
         };
         assert!(session.apply(Actor::User, None, set, 0.0).unwrap());

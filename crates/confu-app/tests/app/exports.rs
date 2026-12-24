@@ -33,11 +33,7 @@ fn job(app: &App) -> Job {
 /// The song of two rows, two bars of 4/4 at 120: four seconds.
 fn arranged() -> Project {
     let mut project = Project::factory();
-    let row = |bars| Row {
-        pattern: PatternId(0),
-        bars,
-        signature: None,
-    };
+    let row = |bars| Row::new(PatternId(0), bars);
     let song = SongId(0);
     for command in [
         Command::SetTempo { song, tempo: 120.0 },
@@ -103,14 +99,7 @@ fn capture_exports_arrangement_stereo_24_bit_wav_without_starting_playback() {
 fn a_song_over_half_an_hour_says_so_and_is_not_exported() {
     let mut project = arranged();
     let song = SongId(0);
-    let rows = vec![
-        Row {
-            pattern: PatternId(0),
-            bars: 64,
-            signature: None,
-        };
-        15
-    ];
+    let rows = vec![Row::new(PatternId(0), 64); 15];
     for command in [
         Command::SetTempo { song, tempo: 60.0 },
         Command::SetRows { song, rows },

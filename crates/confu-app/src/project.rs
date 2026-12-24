@@ -4,7 +4,8 @@
 //! shows its pattern's keys: copy, rename, move and delete. Copy what
 //! plays puts a copy of the cued pattern in the first empty tile and cues
 //! it. The song strip picks the song, chains patterns into its rows and
-//! turns song mode on and off. The bar at the foot holds what is the whole
+//! turns song mode on and off; a row's tracks can play patterns of their
+//! own. The bar at the foot holds what is the whole
 //! project's: its files, undo and redo, the look and the settings.
 
 use confu_sdk::Signature;
@@ -35,8 +36,9 @@ mod song;
 pub const BANKS: usize = 4;
 pub const BANK: usize = 16;
 const _: () = assert!(BANKS * BANK == MAX_PATTERNS);
-/// Song rows a line of the strip.
+/// Song rows a line of the strip, and a row's tracks.
 const ROWS_A_LINE: usize = 16;
+const TRACKS_A_LINE: usize = 8;
 
 /// The height of a bar of keys, a bank's letter column, a bank tile's and a
 /// row tile's heights, the gap between tiles and a key's width.
@@ -76,6 +78,8 @@ pub struct State {
     row: Option<usize>,
     /// The time signatures are open, for the song or that row.
     signing: bool,
+    /// The tracks are open, for that row.
+    tracks: bool,
 }
 
 /// A tile's place in the bank: its bank's letter and its number there.

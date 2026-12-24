@@ -441,11 +441,7 @@ fn meets(project: Project, from: From, does: Does, (then, takes): (Now, usize)) 
 fn perform_record_pattern_gestures_in_song_mode() {
     let (first, second) = (PatternId(0), PatternId(1));
     let mut project = empty();
-    let row = |pattern| confu_song::Row {
-        pattern,
-        bars: 1,
-        signature: None,
-    };
+    let row = |pattern| confu_song::Row::new(pattern, 1);
     let add = Command::AddPattern {
         pattern: second,
         name: "P2".into(),

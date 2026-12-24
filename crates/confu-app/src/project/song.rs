@@ -1,8 +1,74 @@
 //! The song strip: the song picker, its keys and its rows.
 
-use confu_song::{Song, SwingGrid};
+use confu_song::{Song, SwingGrid, Track};
 
 use super::*;
+
+/// The radius of the lamp of a track with a pattern of its own.
+const LAMP: f32 = 2.0;
+
+/// `track`, and where the pattern is that it plays in `row`.
+fn plays(project: &Project, row: &Row, track: &Track) -> String {
+    let id = row.plays(track.seq);
+    let at = project.patterns().iter().position(|p| p.id == id);
+    format!("{} {}", track.name, at.map_or_else(String::new, place))
+}
+
+/// The tracks of a row, eight a line, each with the pattern it plays there.
+/// A tap gives it the pattern picked in the bank, or the row's again.
+fn tracks(cx: &Cx, ui: &Ui, rect: Rect, (song, row): (&Song, usize), asks: &mut Asks) {
+    let project = cx.session.project();
+    let tokens = cx.tokens;
+    let c = &tokens.colours;
+    let painter = ui.painter();
+    painter.rect_filled(rect, GLASS, colour(c.screen));
+    let picked = cx.session.selection().pattern();
+    let at = |id| project.patterns().iter().position(|p| p.id == id);
+    let foot = rect.with_min_y(rect.bottom() - 2.0 * GAP - tokens.styles.ui_13.size);
+    painter.text(
+        foot.center(),
+        Align2::CENTER_CENTER,
+        Text::TapGives.with(at(picked).map_or_else(String::new, place)),
+        FontId::proportional(tokens.styles.ui_13.size),
+        colour(c.screen_ink),
+    );
+    let rect = rect.shrink(GAP).with_max_y(foot.top());
+    let width = (rect.width() - (TRACKS_A_LINE - 1) as f32 * GAP) / TRACKS_A_LINE as f32;
+    let lines = project.tracks().len().div_ceil(TRACKS_A_LINE).max(1) as f32;
+    let high = ((rect.height() - (lines - 1.0) * GAP) / lines).min(ROW);
+    for (i, track) in project.tracks().iter().enumerate() {
+        let (line, col) = (i / TRACKS_A_LINE, i % TRACKS_A_LINE);
+        let step = vec2(col as f32 * (width + GAP), line as f32 * (high + GAP));
+        let tile = Rect::from_min_size(rect.min + step, vec2(width, high));
+        let words = plays(project, &song.rows[row], track);
+        let own = song.rows[row].tracks.get(&track.seq).copied();
+        let id = format!("row track {}", track.seq);
+        let r = lamp_key(
+            ui,
+            tile,
+            (&id, &words),
+            (true, false),
+            Some(own.is_some()),
+            tokens,
+        );
+        let label = Text::TrackInRow.with(&words);
+        r.widget_info(|| WidgetInfo::selected(Role::Button, true, own.is_some(), &label));
+        if !r.clicked() {
+            continue;
+        }
+        let mut rows = song.rows.clone();
+        let own_now = &mut rows[row].tracks;
+        if own.is_none_or(|own| own != picked) && picked != song.rows[row].pattern {
+            own_now.insert(track.seq, picked);
+        } else if own_now.remove(&track.seq).is_none() {
+            continue;
+        }
+        asks.actions.push(Action::Edit(Command::SetRows {
+            song: song.id,
+            rows,
+        }));
+    }
+}
 
 impl State {
     /// The song strip: its keys, then its rows sixteen a line and the key
@@ -19,6 +85,7 @@ impl State {
         if self.row.is_some_and(|r| r >= song.rows.len()) {
             self.row = None;
         }
+        self.tracks &= self.row.is_some();
         if let Some((Named::Song(id), _)) = self.naming {
             self.name(
                 ui,
@@ -33,7 +100,10 @@ impl State {
             self.song_keys(cx, &group, head, asks);
         }
         let lines = Rect::from_min_max(pos2(rect.left(), head.bottom() + GAP), rect.max);
-        self.rows(cx, &group, lines, asks);
+        match self.row.filter(|_| self.tracks) {
+            Some(row) => tracks(cx, &group, lines, (song, row), asks),
+            None => self.rows(cx, &group, lines, asks),
+        }
     }
 
     /// Every time signature, for the song or the selected row, which can
@@ -145,14 +215,16 @@ impl State {
             asks.actions.push(Action::Cue(Cue { song: to, ..cue }));
         }
         let x = next.right() + 2.0 * GAP;
-        let wide = (head.right() - x - 4.0 * GAP) / 5.0;
+        // A row has a key more.
+        let n = if self.row.is_some() { 6 } else { 5 };
+        let wide = (head.right() - x - (n - 1) as f32 * GAP) / n as f32;
         let k = |i: usize| left(x + i as f32 * (wide + GAP), wide);
         // The signature of the song or the selected row; it opens them all.
         let own = self.row.and_then(|row| song.rows[row].signature);
         let shown = own.unwrap_or(song.signature).to_string();
         let words = ("time signature", shown.as_str());
         let r = tip(
-            key(ui, k(4), words, (true, false), tokens),
+            key(ui, k(n - 1), words, (true, false), tokens),
             Text::TimeSignature,
         );
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, Text::SignatureOf.with(words.1)));
@@ -168,11 +240,20 @@ impl State {
                     rows,
                 })
             };
+            let words = ("row tracks", Text::RowTracks.name());
+            let r = tip(
+                lamp_key(ui, k(3), words, (true, false), Some(self.tracks), tokens),
+                Text::RowTracks,
+            );
+            r.widget_info(|| WidgetInfo::selected(Role::Button, true, self.tracks, words.1));
+            if r.clicked() {
+                self.tracks = !self.tracks;
+            }
             for (i, face, text, enabled) in [
                 (0, "− bar", Text::FewerBars, bars > 1),
                 (1, "+ bar", Text::MoreBars, bars < MAX_BARS),
                 (2, "− row", Text::RemoveRow, true),
-                (3, "Done", Text::Done, true),
+                (4, "Done", Text::Done, true),
             ] {
                 let r = key(ui, k(i), (text.name(), face), (enabled, false), tokens);
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text.name()));
@@ -311,6 +392,11 @@ impl State {
             if let Some(own) = row.signature {
                 label.push_str(&format!(", {own}"));
             }
+            let own = |track: &&Track| row.tracks.contains_key(&track.seq);
+            let own: Vec<&Track> = project.tracks().iter().filter(own).collect();
+            for track in &own {
+                label.push_str(&format!(", {}", plays(project, row, track)));
+            }
             r.widget_info(|| {
                 let mut info = WidgetInfo::labeled(Role::Button, true, &label);
                 info.selected = Some(lit);
@@ -340,6 +426,15 @@ impl State {
                 let at = inner.left_bottom();
                 painter.text(at, Align2::LEFT_BOTTOM, own.to_string(), font, colour(ink));
             }
+            // A lamp for each track that plays a pattern of its own, along
+            // the foot, as many as fit.
+            let room = (inner.width() / (3.0 * LAMP)) as usize;
+            for (n, track) in own.iter().take(room).enumerate() {
+                let at = tile.left_bottom() + vec2(s.space_2 + LAMP, -2.0 * LAMP);
+                let [_, led] = crate::seq::light(track, c);
+                let at = at + vec2(n as f32 * 3.0 * LAMP, 0.0);
+                painter.circle_filled(at, LAMP, colour(led));
+            }
             ring(ui, &r, tile, tokens);
             if r.clicked() {
                 self.row = if lit { None } else { Some(i) };
@@ -356,9 +451,8 @@ impl State {
             if r.clicked() {
                 let mut rows = song.rows.clone();
                 rows.push(Row {
-                    pattern: selected,
-                    bars: 1,
                     signature: song.own_signature(selected),
+                    ..Row::new(selected, 1)
                 });
                 asks.actions.push(Action::Edit(Command::SetRows {
                     song: song.id,

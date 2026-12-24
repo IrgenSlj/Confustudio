@@ -8,7 +8,7 @@
 use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
-    Block, Chain, Command, FILL, Input, PatternId, Project, Row, Scene, Slot, SongId, Step,
+    Block, Chain, Command, FILL, Input, PatternId, Project, Row, Scene, Slot, SongId, Span, Step,
     TopologyEdit,
 };
 
@@ -43,7 +43,7 @@ fn rich() -> Project {
     let draw = |block, param: &str, points: &[(f64, Then)]| Command::SetCurve {
         block,
         param: param.into(),
-        pattern: P2,
+        over: P2.into(),
         points: Some(points.iter().map(|&(at, then)| Knot { at, then }).collect()),
     };
     let line = |value, bend| Then::Line { value, bend };
@@ -134,22 +134,28 @@ fn rich() -> Project {
         Command::SetRows {
             song: SONG,
             rows: vec![
+                Row::new(P1, 4),
                 Row {
-                    pattern: P1,
-                    bars: 4,
-                    signature: None,
+                    tracks: [(lead, P1)].into(),
+                    ..Row::new(P2, 2)
                 },
-                Row {
-                    pattern: P2,
-                    bars: 2,
-                    signature: None,
-                },
-                Row {
-                    pattern: P1,
-                    bars: 1,
-                    signature: None,
-                },
+                Row::new(P1, 1),
             ],
+        },
+        Command::SetCurve {
+            block: Slot::REVERB,
+            param: "size".into(),
+            over: Span::Section { song: SONG, row: 1 },
+            points: Some(vec![
+                Knot {
+                    at: 0.0,
+                    then: line(0.4, 0.5),
+                },
+                Knot {
+                    at: 30.0,
+                    then: line(0.9, 0.0),
+                },
+            ]),
         },
         Command::AddSong {
             song: SongId(1),
@@ -159,11 +165,7 @@ fn rich() -> Project {
         },
         Command::SetRows {
             song: SongId(1),
-            rows: vec![Row {
-                pattern: P2,
-                bars: 8,
-                signature: None,
-            }],
+            rows: vec![Row::new(P2, 8)],
         },
         Command::SetTrackColour {
             track: lead,

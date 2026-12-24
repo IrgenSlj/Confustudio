@@ -4,7 +4,7 @@ use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use confu_song::{BlockId, Command, PatternId, Project, ProjectError};
+use confu_song::{BlockId, Command, PatternId, Project, ProjectError, Span};
 
 /// Most undo steps kept.
 pub const LIMIT: usize = 200;
@@ -296,11 +296,8 @@ impl History {
                 steps_of(project, *track, *pattern)
             }
             Command::SetCurve {
-                block,
-                param,
-                pattern,
-                ..
-            } => curve_of(project, *block, param, *pattern),
+                block, param, over, ..
+            } => curve_of(project, *block, param, *over),
             _ => None,
         };
         let Some(before) = whole(project) else {
@@ -416,14 +413,14 @@ fn steps_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Com
     })
 }
 
-/// A control's curve in a pattern, as the command that draws it.
-fn curve_of(project: &Project, block: BlockId, id: &str, pattern: PatternId) -> Option<Command> {
-    let points = project.pattern(pattern)?.curve(block, id);
+/// A control's curve in a pattern or a section, as the command that draws it.
+fn curve_of(project: &Project, block: BlockId, id: &str, over: Span) -> Option<Command> {
+    let points = project.curves(over)?.get(&block).and_then(|of| of.get(id));
     Some(Command::SetCurve {
         block,
         param: id.into(),
-        pattern,
-        points: points.map(<[_]>::to_vec),
+        over,
+        points: points.cloned(),
     })
 }
 

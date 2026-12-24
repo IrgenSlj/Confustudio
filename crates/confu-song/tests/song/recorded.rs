@@ -58,7 +58,7 @@ fn pattern_a5_a_recorded_path_plays_back_within_its_tolerance() {
     Command::SetCurve {
         block: target,
         param: "cutoff".into(),
-        pattern: project.patterns()[0].id,
+        over: project.patterns()[0].id.into(),
         points: Some(kept(cutoff, &points)),
     }
     .apply(&mut project)

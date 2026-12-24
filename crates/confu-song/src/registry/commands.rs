@@ -364,17 +364,27 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setCurve",
-        "Draw a control's curve in a pattern, or take it away.",
+        "Draw a control's curve in a pattern or over a section, or take it away.",
         Undo::Merge,
         &[
             field(
                 "block",
                 ID,
-                "The block with the control: an instrument, the Punch FX of a mix, or \
-                 the mixer, whose one curve is `fill`.",
+                "The block with the control: an instrument, a pedal, an LFO, a group, the \
+                 master or the mixer, which also has `fill`.",
             ),
             field("param", Type::Param, "The param."),
-            AT_PATTERN,
+            field(
+                "over",
+                Type::Either(&[
+                    &[AT_PATTERN],
+                    &[
+                        field("row", index(SONG_ROWS), "The section, by its row."),
+                        AT_SONG,
+                    ],
+                ]),
+                "What it runs over: the loop of a pattern, or a section of a song.",
+            ),
             field(
                 "points",
                 Type::Nullable(&Type::Def(&CURVE_DEF)),

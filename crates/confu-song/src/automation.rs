@@ -1,6 +1,7 @@
 //! Curves: a control's value drawn over time, in its own unit. A curve
-//! belongs to a pattern and loops with it; where nothing is drawn the
-//! control's own value rules. [`crate::compile`] turns them into the
+//! belongs to a pattern and loops with it, or to a section of the song and
+//! plays over the pattern's there; where nothing is drawn the control's own
+//! value rules. [`crate::compile`] turns them into the
 //! engine's modulation (`confu_engine::modulation`).
 //!
 //! What draws and records them works on the control's travel, `0..=1`:
@@ -17,8 +18,8 @@ use confu_sdk::curve::{self, HOLD, Point, REST};
 use confu_sdk::{Curve, ParamDescriptor};
 
 use crate::error::ProjectError;
-use crate::project::{Reader, STEPS};
-use crate::topology::BlockId;
+use crate::project::{Reader, drawable, no_curve};
+use crate::topology::{Block, BlockId, Topology};
 use crate::travel::{plain, travel};
 
 /// Most points in a control's curve.
@@ -46,7 +47,8 @@ pub struct Breakpoint {
 /// A point of a control's curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Knot {
-    /// Steps from the loop's start, `0..STEPS`.
+    /// Steps from the loop's start, `0..STEPS`, or sixteenths from the
+    /// section's, `0..SECTION_STEPS`.
     pub at: f64,
     /// What the control does from here to the next point.
     pub then: Then,
@@ -84,24 +86,45 @@ pub(crate) fn fitted(p: &ParamDescriptor, mut knots: Vec<Knot>) -> Vec<Knot> {
     knots
 }
 
-/// Checks the places of a curve of `id`: 1 to [`CURVE_POINTS`] in order.
-pub(crate) fn check_places(id: &str, knots: &[Knot]) -> Result<(), String> {
+/// Checks the places of a curve of `id`: 1 to [`CURVE_POINTS`] in order,
+/// within `steps`.
+pub(crate) fn check_places(id: &str, knots: &[Knot], steps: usize) -> Result<(), String> {
     if knots.is_empty() || knots.len() > CURVE_POINTS {
         return Err(format!("a curve of `{id}` has 1 to {CURVE_POINTS} points"));
     }
-    let placed = |k: &Knot| (0.0..STEPS as f64).contains(&k.at);
+    let placed = |k: &Knot| (0.0..steps as f64).contains(&k.at);
     if !knots.iter().all(placed) || !knots.windows(2).all(|w| w[0].at < w[1].at) {
         return Err(format!(
-            "the points of `{id}` need ascending places from 0 to below {STEPS} steps"
+            "the points of `{id}` need ascending places from 0 to below {steps} steps"
         ));
     }
     Ok(())
 }
 
+/// Fits a curve of `block`'s `id` within `steps` to its control and checks it.
+pub(crate) fn admit(
+    topology: &Topology,
+    block: BlockId,
+    id: &str,
+    knots: &mut Vec<Knot>,
+    steps: usize,
+) -> Result<(), String> {
+    let missing = |b: Block| b.id == block && b.is_missing();
+    match drawable(topology, block, id) {
+        Some(p) => {
+            *knots = fitted(p, core::mem::take(knots));
+            check_curve(p, knots, steps)
+        }
+        // A pedal this build doesn't know keeps what it came with.
+        None if topology.blocks().any(missing) => check_places(id, knots, steps),
+        None => Err(no_curve(block, id)),
+    }
+}
+
 /// Checks a curve of `p`: its places, and its values in range.
-pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot]) -> Result<(), String> {
+pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot], steps: usize) -> Result<(), String> {
     let id = p.id;
-    check_places(id, knots)?;
+    check_places(id, knots, steps)?;
     let within = |k: &Knot| match k.then {
         Then::Line { value, bend } => fits(p, value) && (-1.0..=1.0).contains(&bend),
         Then::Hold(value) => fits(p, value),

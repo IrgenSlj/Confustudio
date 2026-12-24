@@ -80,7 +80,10 @@ impl Project {
             || !self.topology.modulators.is_empty()
             || self.tracks.iter().any(|t| t.stick.is_some())
             || self.songs.iter().any(|s| s.scale.is_some());
-        let min_reader = if self.patterns.iter().any(|p| !p.curves.is_empty()) {
+        let sectioned = |s: &Song| s.rows.iter().any(Row::is_section);
+        let min_reader = if self.songs.iter().any(sectioned) {
+            SECTIONED
+        } else if self.patterns.iter().any(|p| !p.curves.is_empty()) {
             DRAWN
         } else if moved {
             MODULATED
@@ -157,7 +160,7 @@ impl Project {
             .check(&tracks)
             .map_err(|m| r.field("routing").unwrap().error(&m))?;
         let patterns = r.field("patterns")?.patterns(&tracks, &topology)?;
-        let songs = r.field("songs")?.songs(&patterns)?;
+        let songs = r.field("songs")?.songs(&patterns, &tracks, &topology)?;
         let mut project = Self {
             songs,
             patterns,

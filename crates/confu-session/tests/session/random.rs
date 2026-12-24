@@ -200,10 +200,18 @@ pub fn random_curve(r: &mut Rng, project: &Project) -> Command {
         }
     });
     let knots: Vec<Knot> = knots.collect();
+    let song = any_song(r, project);
+    let rows = project.song(song).unwrap().rows.len();
+    let over = if rows > 0 && r.chance(0.4) {
+        let row = r.below(rows);
+        Span::Section { song, row }
+    } else {
+        any_pattern(r, project).into()
+    };
     Command::SetCurve {
         block,
         param: param.id.to_owned(),
-        pattern: any_pattern(r, project),
+        over,
         points: r.chance(0.8).then_some(knots),
     }
 }
@@ -301,10 +309,14 @@ pub fn edit_within(r: &mut Rng, project: &Project, depth: usize) -> Command {
             let song = any_song(r, project);
             let mut rows = project.song(song).unwrap().rows.clone();
             if rows.is_empty() || (rows.len() < 64 && r.chance(0.6)) {
+                let own = |r: &mut Rng| {
+                    let track = &project.tracks()[r.below(project.tracks().len())];
+                    (track.seq, any_pattern(r, project))
+                };
                 rows.push(Row {
-                    pattern: any_pattern(r, project),
-                    bars: 1 + r.below(8) as u32,
                     signature: r.chance(0.3).then(|| any_signature(r)),
+                    tracks: (0..r.below(3)).map(|_| own(r)).collect(),
+                    ..Row::new(any_pattern(r, project), 1 + r.below(8) as u32)
                 });
             } else {
                 rows.remove(r.below(rows.len()));

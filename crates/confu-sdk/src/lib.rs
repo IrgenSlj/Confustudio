@@ -64,7 +64,7 @@ mod transport;
 pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
 pub use meter::{Bar, MAX_RUNS, Meter, Signature};
 pub use taps::{TapPoint, Taps};
-pub use transport::{CONTROL_GRID, PPQ, Placed, Transport};
+pub use transport::{CONTROL_GRID, Over, PPQ, Placed, Section, Transport};
 
 /// Everything a module sees during one `process` call.
 ///
@@ -168,6 +168,12 @@ pub trait Module: Send {
     /// Answers for the ticks of the block just rendered and, while stopped,
     /// for the parked position. Called between modules; must not allocate.
     fn loop_at(&self, _tick: f64) -> Option<(u8, f64)> {
+        None
+    }
+
+    /// Where a sequencer that plays the song's sections is at `tick`; none
+    /// while it loops a pattern. Answers for the ticks [`Self::loop_at`] does.
+    fn section_at(&self, _tick: f64) -> Option<Section> {
         None
     }
 

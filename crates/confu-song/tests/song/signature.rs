@@ -13,9 +13,8 @@ fn of(beats: u8, unit: u8) -> Signature {
 /// Pattern 0 for two bars, pattern 1 for one in 7/8, pattern 0 again.
 fn rows() -> Command {
     let row = |pattern, bars, signature| Row {
-        pattern: PatternId(pattern),
-        bars,
         signature,
+        ..Row::new(PatternId(pattern), bars)
     };
     Command::SetRows {
         song: SONG,

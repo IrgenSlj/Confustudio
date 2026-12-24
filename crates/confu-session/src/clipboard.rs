@@ -248,7 +248,7 @@ pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
         commands.extend(gone.map(|param| Command::SetCurve {
             block,
             param: param.clone(),
-            pattern,
+            over: pattern.into(),
             points: None,
         }));
     }
@@ -525,7 +525,7 @@ mod tests {
             let curve = Command::SetCurve {
                 block,
                 param: param.into(),
-                pattern: P1,
+                over: P1.into(),
                 points: Some(vec![confu_song::automation::Knot { at: 0.0, then }]),
             };
             session.apply(Actor::User, None, curve, 1e6).unwrap();

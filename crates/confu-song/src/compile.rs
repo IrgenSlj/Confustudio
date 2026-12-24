@@ -7,13 +7,13 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{lfo, mixer, seq};
-use confu_sdk::{Meter, ModuleFactory, PPQ, ParamDescriptor, Signature};
+use confu_sdk::{Meter, ModuleFactory, Over, PPQ, ParamDescriptor, Signature};
 
 pub use confu_graph::{
     Endpoint, HELD, Lane, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
 };
 
-use crate::automation::{Knot, Then, traced};
+use crate::automation::{Curves, Knot, Then, traced};
 use crate::key::KeySource;
 use crate::project::{
     FILL, MAX_LOCKS, Pattern, PatternId, Project, Row, SONG_ROWS, Song, SongId, Step, SwingGrid,
@@ -59,6 +59,24 @@ impl Cue {
         row.map_or(pattern.id, |row| row.pattern)
     }
 
+    /// The row of its song that plays at `ticks`, and the sixteenths since it
+    /// began; none outside song mode.
+    pub fn section(self, project: &Project, ticks: f64) -> Option<(usize, f64)> {
+        let (song, _) = self.resolve(project);
+        if !self.song_mode || song.rows.is_empty() {
+            return None;
+        }
+        let mut since = ticks.max(0.0) % self.ticks(project);
+        for (r, row) in song.rows.iter().enumerate() {
+            let long = row.ticks(song);
+            if since < long {
+                return Some((r, since / seq::step_ticks(1.0)));
+            }
+            since -= long;
+        }
+        None
+    }
+
     /// The signatures it plays through: the rows' in song mode, else the
     /// pattern's.
     pub fn meter(self, project: &Project) -> Meter {
@@ -76,9 +94,7 @@ impl Cue {
     pub fn ticks(self, project: &Project) -> f64 {
         let (song, pattern) = self.resolve(project);
         if self.song_mode && !song.rows.is_empty() {
-            let bar = |row: &Row| row.signature.unwrap_or(song.signature).bar_ticks();
-            let long = |row: &Row| f64::from(row.bars) * bar(row);
-            return song.rows.iter().map(long).sum();
+            return song.rows.iter().map(|row| row.ticks(song)).sum();
         }
         let steps = pattern.tracks.values().map(|s| s.length).max();
         f64::from(steps.unwrap_or(1)) * seq::step_ticks(1.0)
@@ -109,17 +125,21 @@ fn followed(p: &ParamDescriptor, knots: &[Knot], length: f64) -> Vec<[f64; 3]> {
         .collect()
 }
 
-/// What modulates each slot's params: every pattern's curves, which the
-/// track of [`Project::clock`] picks and places, and the routes.
+/// The lane, still without points, of a block's param, and how long it plays.
+type Placed<'a> = dyn Fn(BlockId, &str) -> Option<(Lane, f64)> + 'a;
+
+/// What modulates each slot's params: the curves of the sections of `song`
+/// and of every pattern, which the track of [`Project::clock`] picks and
+/// places, and the routes.
 fn modulation(
     project: &Project,
+    song: &Song,
     bank: &[&Pattern],
     slots: &BTreeMap<BlockId, u32>,
 ) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
-    // In pattern order, as the engine wants them.
-    for pattern in bank {
-        for (&block, curves) in &pattern.curves {
+    let mut draw = |curves: &Curves, place: &Placed| {
+        for (&block, curves) in curves {
             // A missing pedal has no slot.
             let Some(&slot) = slots.get(&block) else {
                 continue;
@@ -128,20 +148,15 @@ fn modulation(
             // The sequencers play FILL.
             let fill = |param: &str| block == project.topology.mixer && param == FILL;
             for (param, knots) in curves.iter().filter(|(param, _)| !fill(param)) {
-                let Some(clock) = project.clock(block, param, pattern.id) else {
+                let Some((lane, length)) = place(block, param) else {
                     continue;
                 };
-                let length = f64::from(pattern.tracks[&clock].length);
                 let points = (project.drawable(block, param))
                     .map_or(Vec::new(), |p| followed(p, knots, length));
                 if points.is_empty() {
                     continue;
                 }
-                let lane = Lane {
-                    pattern: pattern_index(pattern),
-                    seq: Some(slots[&clock]),
-                    points,
-                };
+                let lane = Lane { points, ..lane };
                 match entries.iter_mut().find(|m| m.param == *param) {
                     Some(entry) => entry.lanes.push(lane),
                     None => entries.push(Modulation {
@@ -153,6 +168,34 @@ fn modulation(
                 }
             }
         }
+    };
+    let lane = |pattern, over, clock: BlockId| Lane {
+        pattern,
+        over,
+        seq: Some(slots[&clock]),
+        points: Vec::new(),
+    };
+    // The sections first, then the patterns, each in order, as the engine
+    // wants them.
+    for (r, row) in song.rows.iter().take(SONG_ROWS).enumerate() {
+        let length = row.ticks(song) / seq::step_ticks(1.0);
+        draw(&row.curves, &|block, param| {
+            let clock = project.clock(block, param, row.pattern)?;
+            Some((lane(r as u8, Over::Section, clock), length))
+        });
+    }
+    for pattern in bank {
+        draw(&pattern.curves, &|block, param| {
+            let clock = project.clock(block, param, pattern.id)?;
+            let track = project.tracks.iter().find(|t| t.seq == clock)?;
+            // Where a section gives the clock another pattern, a mix's curve
+            // still goes by the section's.
+            let astray = |row: &Row| row.plays(clock) != row.pattern;
+            let shared = !project.owns(track, block, param) && song.rows.iter().any(astray);
+            let over = if shared { Over::Shared } else { Over::Pattern };
+            let length = f64::from(pattern.tracks[&clock].length);
+            Some((lane(pattern_index(pattern), over, clock), length))
+        });
     }
     for route in &project.topology.routes {
         // A missing pedal has no slot.
@@ -194,6 +237,23 @@ fn fills(project: &Project, pattern: &Pattern) -> Option<(u32, Vec<f64>)> {
     let data = core::iter::once(f64::from(length)).chain(steps.iter().copied());
     let offset = seq::FILL_BASE as u32 + pattern.id.0;
     (!steps.is_empty()).then(|| (offset, data.collect()))
+}
+
+/// Where the sections of `song` change FILL, as every sequencer takes it.
+fn song_fills(project: &Project, song: &Song) -> Option<(u32, Vec<f64>)> {
+    let rows = song.rows.iter().enumerate();
+    let data: Vec<f64> = rows
+        .filter_map(|(r, row)| Some((r, row.curves.get(&project.topology.mixer)?.get(FILL)?)))
+        .flat_map(|(r, knots)| knots.iter().map(move |k| (r, k)))
+        .flat_map(|(r, k)| {
+            let state = match k.then {
+                Then::Hold(v) => f64::from(u8::from(v >= 0.5)),
+                _ => 2.0,
+            };
+            [r as f64, k.at, state]
+        })
+        .collect();
+    (!data.is_empty()).then_some((seq::SONG_FILL_BASE as u32, data))
 }
 
 /// The registry descriptor a compiled module was made from.
@@ -325,10 +385,14 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                 .take(SONG_ROWS)
                 .enumerate()
                 .map(|(r, row)| {
-                    let mut values = vec![f64::from(row.pattern.0), f64::from(row.bars)];
+                    let own = row.plays(t.seq);
+                    let mut values = vec![f64::from(own.0), f64::from(row.bars)];
                     let eighths = row.signature.unwrap_or(song.signature).eighths();
-                    if eighths != Signature::COMMON.eighths() {
+                    if eighths != Signature::COMMON.eighths() || own != row.pattern {
                         values.push(eighths.into());
+                    }
+                    if own != row.pattern {
+                        values.push(f64::from(row.pattern.0));
                     }
                     (row_offset(r), values)
                 });
@@ -350,6 +414,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                 params,
                 data: (steps.chain([lengths]).chain(rows).chain(hits))
                     .chain(bank.iter().filter_map(|p| fills(project, p)))
+                    .chain(song_fills(project, song))
                     .collect(),
                 modulation: Vec::new(),
                 bypass: 0,
@@ -357,7 +422,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         })
         .collect();
     let routing = project.topology();
-    let mut modulated = modulation(project, &bank, &slots);
+    let mut modulated = modulation(project, song, &bank, &slots);
     // A missing pedal is a hole in its chain: no slot, no module.
     modules.extend(routing.blocks().filter(|b| !b.is_missing()).map(|block| {
         let mut params = project.params.get(&block.id).cloned().unwrap_or_default();

@@ -12,5 +12,6 @@ mod rich;
 mod routing;
 mod scale;
 mod scenes;
+mod sections;
 mod signature;
 mod swing;
