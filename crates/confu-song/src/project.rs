@@ -445,6 +445,7 @@ mod section;
 pub use section::{Row, SECTION_STEPS, SONG_FILLS, Span};
 mod scenes;
 pub use scenes::{End, SCENES, Scene};
+mod cut;
 mod sounds;
 pub use sounds::{PADS, RECORDINGS, REGION_GAIN, REGION_TUNE, Region, SOUNDS, SampleRef, Sound};
 mod track;

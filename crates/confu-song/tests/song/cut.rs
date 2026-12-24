@@ -1,0 +1,225 @@
+//! A recording cut into pads, and one put on a pad: what a sampler is given
+//! to play, each in one command.
+
+use std::collections::BTreeMap;
+
+use confu_song::{
+    BlockId, Command, PADS, PatternId, Project, Region, SampleRef, Step, TopologyEdit, TrackKind,
+};
+
+fn recording(digit: &str, frames: usize) -> SampleRef {
+    SampleRef {
+        hash: digit.repeat(64),
+        name: format!("take {digit}"),
+        bytes: 16 + 4 * frames,
+    }
+}
+
+fn run(project: &mut Project, command: Command) {
+    command.apply(project).unwrap();
+}
+
+/// The factory song with a sampler kit in place of its lead, no step on it,
+/// and recording 1 of a thousand frames; the sampler and its track.
+fn song() -> (Project, BlockId, BlockId) {
+    let mut project = Project::factory();
+    let track = project.tracks().last().unwrap().seq;
+    let kind = TrackKind::Kit;
+    let machine = TopologyEdit::ReplaceTrackMachine { track, kind };
+    run(&mut project, Command::Topology(machine));
+    let block = project.tracks().last().unwrap().target;
+    let module = "confu.sampler";
+    let sampler = TopologyEdit::ReplaceInstrument { block, module };
+    run(&mut project, Command::Topology(sampler));
+    let value = Some(recording("a", 1000));
+    let recording = 1;
+    run(&mut project, Command::SetRecording { recording, value });
+    let patterns: Vec<_> = project.patterns().iter().map(|p| p.id).collect();
+    for pattern in patterns {
+        for step in 0..project.pattern(pattern).unwrap().tracks[&track].steps.len() {
+            let value = None;
+            let clear = Command::SetStep {
+                track,
+                pattern,
+                step,
+                value,
+            };
+            run(&mut project, clear);
+        }
+    }
+    (project, block, track)
+}
+
+fn chop(project: &mut Project, block: BlockId, starts: &[u32]) {
+    let command = project.chop(block, 1, starts).unwrap();
+    run(project, command);
+}
+
+fn pieces(project: &Project, block: BlockId) -> &[Region] {
+    &project.sounds()[&project.sound_of(block).unwrap()].regions
+}
+
+/// The pad of each start.
+fn pads(project: &Project, block: BlockId) -> BTreeMap<u32, Option<u32>> {
+    let pieces = pieces(project, block).iter();
+    pieces.map(|r| (r.start, r.pad)).collect()
+}
+
+/// Has a step play `pad`.
+fn play(project: &mut Project, track: BlockId, pad: i32) {
+    let (pattern, step) = (PatternId(0), 0);
+    let value = Some(Step::on_note(0.9, pad));
+    run(
+        project,
+        Command::SetStep {
+            track,
+            pattern,
+            step,
+            value,
+        },
+    );
+}
+
+/// The pieces lie on the pads from the first up, in the recording's order,
+/// each to where the next starts and the last to the end; one undo.
+#[test]
+fn a_recording_is_cut_into_pads_in_one_step() {
+    let (mut project, block, _) = song();
+    let before = project.clone();
+    let command = project.chop(block, 1, &[600, 0, 250, 250]).unwrap();
+    let undo = command.apply(&mut project).unwrap();
+    let cuts: Vec<_> = (pieces(&project, block).iter())
+        .map(|r| (r.pad, r.start, r.end))
+        .collect();
+    let want = [
+        (Some(0), 0, Some(250)),
+        (Some(1), 250, Some(600)),
+        (Some(2), 600, None),
+    ];
+    assert_eq!(cuts, want);
+    let sound = project.sound_of(block).unwrap();
+    assert_eq!(project.sounds()[&sound].name, "take a");
+    undo.apply(&mut project).unwrap();
+    assert!(project == before);
+}
+
+/// A piece keeps its tune and gain while its cut moves.
+#[test]
+fn a_cut_that_moves_keeps_its_piece() {
+    let (mut project, block, _) = song();
+    chop(&mut project, block, &[0, 250, 600]);
+    let sound = project.sound_of(block).unwrap();
+    let mut value = project.sounds()[&sound].clone();
+    (value.regions[1].tune, value.regions[1].gain) = (-5.0, 0.5);
+    let value = Some(value);
+    run(&mut project, Command::SetSound { sound, value });
+    chop(&mut project, block, &[0, 100, 280, 600]);
+    let kept: Vec<_> = (pieces(&project, block).iter())
+        .map(|r| (r.start, r.tune, r.gain))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (0, 0.0, 1.0),
+            (100, 0.0, 1.0),
+            (280, -5.0, 0.5),
+            (600, 0.0, 1.0)
+        ]
+    );
+}
+
+/// Once a step plays the sound no piece changes its pad: a new one takes a
+/// free pad, and one that goes leaves its pad empty.
+#[test]
+fn pads_hold_once_a_step_plays_them() {
+    let (mut project, block, track) = song();
+    chop(&mut project, block, &[0, 250, 600]);
+    chop(&mut project, block, &[0, 100, 250, 600]);
+    let in_order = [(0, Some(0)), (100, Some(1)), (250, Some(2)), (600, Some(3))];
+    assert_eq!(pads(&project, block), BTreeMap::from(in_order));
+
+    play(&mut project, track, 2);
+    chop(&mut project, block, &[0, 100, 260, 400, 600]);
+    let mut want = BTreeMap::from([(0, Some(0)), (100, Some(1)), (260, Some(2)), (600, Some(3))]);
+    want.insert(400, Some(4));
+    assert_eq!(pads(&project, block), want);
+
+    chop(&mut project, block, &[0, 260, 600]);
+    let want = [(0, Some(0)), (260, Some(2)), (600, Some(3))];
+    assert_eq!(pads(&project, block), BTreeMap::from(want));
+}
+
+/// Pieces of another recording stay where they are, and a recording loaded
+/// over the keys makes way for its own pieces.
+#[test]
+fn a_cut_leaves_other_recordings_on_their_pads() {
+    let (mut project, block, _) = song();
+    let load = project.load(block, recording("a", 1000)).unwrap();
+    run(&mut project, load);
+    assert_eq!(pads(&project, block), BTreeMap::from([(0, None)]));
+    let put = project.put_on_pad(block, 1, recording("b", 500)).unwrap();
+    run(&mut project, put);
+    chop(&mut project, block, &[0, 500]);
+    let found: Vec<_> = (pieces(&project, block).iter())
+        .map(|r| (r.pad, r.start, &project.recordings()[&r.recording].name[..]))
+        .collect();
+    let want = [
+        (Some(0), 0, "take a"),
+        (Some(1), 0, "take b"),
+        (Some(2), 500, "take a"),
+    ];
+    assert_eq!(found, want);
+}
+
+/// A recording put on a pad takes the place of what is there, which goes
+/// from the song when nothing else is cut from it; the rest stays.
+#[test]
+fn a_recording_is_put_on_one_pad() {
+    let (mut project, block, _) = song();
+    for (pad, digit) in [(3, "b"), (0, "c"), (3, "d"), (5, "c")] {
+        let put = (project.put_on_pad(block, pad, recording(digit, 500))).unwrap();
+        let before = project.clone();
+        let undo = put.apply(&mut project).unwrap();
+        let after = project.clone();
+        let redo = undo.apply(&mut project).unwrap();
+        assert!(project == before);
+        redo.apply(&mut project).unwrap();
+        assert!(project == after);
+    }
+    let found: Vec<_> = (pieces(&project, block).iter())
+        .map(|r| (r.pad, &project.recordings()[&r.recording].name[..]))
+        .collect();
+    let want = [
+        (Some(0), "take c"),
+        (Some(3), "take d"),
+        (Some(5), "take c"),
+    ];
+    assert_eq!(found, want);
+    let names: Vec<_> = (project.recordings().values())
+        .map(|r| &r.name[..])
+        .collect();
+    assert_eq!(names.len(), 3, "a, c once, d, and no b: {names:?}");
+    assert_eq!(project.sounds().len(), 1);
+}
+
+/// What cannot be is refused, and says why.
+#[test]
+fn a_cut_that_cannot_be_is_refused() {
+    let (mut project, block, _) = song();
+    let drums = project.tracks()[0].target;
+    let many: Vec<u32> = (0..=PADS as u32).collect();
+    for (block, recording, starts) in [
+        (drums, 1, &[0][..]),
+        (block, 2, &[0]),
+        (block, 1, &[]),
+        (block, 1, &[1000]),
+        (block, 1, &many),
+    ] {
+        let why = project.chop(block, recording, starts).unwrap_err();
+        assert!(!why.is_empty());
+    }
+    let pad = PADS as u32;
+    assert!((project.put_on_pad(block, pad, recording("b", 5))).is_err());
+    chop(&mut project, block, &many[..PADS]);
+    assert_eq!(pieces(&project, block).len(), PADS);
+}
