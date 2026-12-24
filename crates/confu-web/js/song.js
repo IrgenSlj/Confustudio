@@ -2,6 +2,7 @@
 // opens one, or a song or track file of any earlier version. Loaded on demand.
 
 import { hand, load } from './files.js';
+import { KEY_BYTES } from './host.js';
 import { framed, unframed } from './songs.js';
 import { WORDS } from './words.js';
 
@@ -19,30 +20,46 @@ function run(w, call, bytes, ...rest) {
 
 const module = () => load('confu_file.wasm', WORDS.NO_SONG_FILES);
 
-/** The file in the interface's record (`wire::output::SAVE_SONG`). */
-export async function pack(record, w) {
+/** The file in the interface's record (`wire::output::SAVE_SONG`), and how
+ * many of the song's recordings `find` did not have: `{ file, lacks }`. A
+ * recording at a time is in memory. */
+export async function pack(record, find, w) {
   const v = new DataView(record.buffer, record.byteOffset, record.byteLength);
   const song = 8 + v.getUint32(4, true);
   const name = new TextDecoder().decode(record.subarray(8, song));
-  const bytes = run(w ?? (await module()), 'file_pack', record.subarray(song), v.getUint32(0, true));
+  const json = record.subarray(song);
+  w ??= await module();
+  const parts = [run(w, 'file_pack', json, v.getUint32(0, true))];
+  let lacks = 0;
+  const { recordings = [] } = JSON.parse(new TextDecoder().decode(json));
+  for (const hash of new Set(recordings.map((r) => r.hash))) {
+    const sound = await find(hash);
+    if (sound) parts.push(new Blob([run(w, 'file_add', sound.subarray(KEY_BYTES))]));
+    else lacks += 1;
+  }
+  parts.push(run(w, 'file_end', new Uint8Array()));
   // No type of ours: a phone would not know what to do with it.
-  return new File([bytes], name, { type: 'application/octet-stream' });
+  return { file: new File(parts, name, { type: 'application/octet-stream' }), lacks };
 }
 
 /** What a file holds, as the module numbers it. */
 export const WHAT = { SONG: 0, NEWER: 1, TRACK: 2 };
 
-/** Saves the song in the record; its file's name, or nothing when the
+/** Saves the song in the record: `{ name, lacks }`, or nothing when the
  * phone's sheet was closed without a choice. */
-export async function save(record) {
-  const file = await pack(record);
-  return (await hand(file)) ? file.name : undefined;
+export async function save(record, find) {
+  const { file, lacks } = await pack(record, find);
+  return (await hand(file)) ? { name: file.name, lacks } : undefined;
 }
 
 /** What `file`, one the player chose, holds: `{ what, song }`, the song
- * as JSON bytes in the current format. */
-export async function open(file, w) {
-  const out = run(w ?? (await module()), 'file_open', new Uint8Array(await file.arrayBuffer()));
+ * as JSON bytes in the current format. Each recording it carries goes to
+ * `keep` first, as its key and canonical bytes. */
+export async function open(file, keep, w) {
+  w ??= await module();
+  const out = run(w, 'file_open', new Uint8Array(await file.arrayBuffer()));
+  const next = () => run(w, 'file_sound', new Uint8Array());
+  for (let sound = next(); sound.length; sound = next()) await keep(sound);
   return { what: out[0], song: out.subarray(1) };
 }
 

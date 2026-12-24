@@ -74,7 +74,15 @@ export class Sounds {
     return sound;
   }
 
-  /** Both entries or neither. */
+  /** Keeps a sound that came in a song's file: its digest and canonical
+   * bytes. On the disk before it resolves, to its digest in letters. */
+  async keep(bytes) {
+    const hash = keyOf(bytes);
+    if (!(await this.get(PCM, (store) => store.count(hash)))) await this.put(bytes.slice(KEY_BYTES), { hash });
+    return hash;
+  }
+
+  /** Both entries or neither; the sound alone without a file's `digest`. */
   async put(pcm, sound, digest) {
     const db = await this.db();
     return new Promise((resolve, reject) => {
@@ -82,7 +90,7 @@ export class Sounds {
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
       tx.objectStore(PCM).put(pcm, sound.hash);
-      tx.objectStore(FILES).put(sound, digest);
+      if (digest) tx.objectStore(FILES).put(sound, digest);
       tx.commit();
     });
   }

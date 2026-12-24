@@ -2,9 +2,9 @@
 
 ## S1, the first version's sampler
 
-This section describes the first version. In the new app a track can hold a
-sampler and the engine plays its PCM, but nothing loads a sample until the
-asset store ([E2](ARCHITECTURE.md)) is built.
+This section describes the first version. In the new app **Load sound** opens
+a WAV on a sampler track and the song's `.confu` file carries it
+([E1](ARCHITECTURE.md)).
 
 Add a **Sampler** track and select **Load WAV** in its instrument panel.
 **Audition sample** plays the loaded sound. Sequence it with the pads or
@@ -37,7 +37,7 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
 - The current writer emits song v17. Keep migration fixtures for the
   earlier sample-bearing v15 and sample-free v13 songs.
 - The native CLI reads a bundle directly with
-  `cargo run --release --locked -p confu-cli -- render Take.confu-project --seconds 8 --out take.wav`.
+  `cargo run --release --locked -p confu-cli -- render Take.confu --seconds 8 --out take.wav`.
 - Tests cover unity stereo output, gated release across block sizes, partial
   upload silence, realtime allocation and a clean-browser portable project
   round-trip through arrangement WAV export. A 44.1 kHz stereo fixture

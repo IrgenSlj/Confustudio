@@ -1,5 +1,5 @@
 //! Song files, on demand: opens a file of any format as the current one's
-//! JSON, packs that JSON as a `.confu` file, and brings a journal that an
+//! JSON and recordings, packs those as a `.confu` file, and brings a journal that an
 //! older build kept up to date.
 
 #![cfg_attr(target_arch = "wasm32", no_main)]
@@ -13,20 +13,27 @@ mod page {
 
     use std::sync::Mutex;
 
-    use confu_legacy::file::{self, Kind};
+    use confu_legacy::file::{self, Kind, Packed, Packer};
     use confu_session::upgraded;
 
-    /// No song is near this long.
+    /// The longest file: a song and all the recordings it may keep.
     const LONGEST: usize = 64 << 20;
 
     struct Buffers {
         input: Vec<u8>,
         output: Vec<u8>,
+        /// The file being written.
+        packer: Option<Packer>,
+        /// The file last opened and its recordings not yet handed over, last
+        /// first.
+        opened: (Vec<u8>, Vec<Packed>),
     }
 
     static BUFFERS: Mutex<Buffers> = Mutex::new(Buffers {
         input: Vec::new(),
         output: Vec::new(),
+        packer: None,
+        opened: (Vec::new(), Vec::new()),
     });
 
     /// The page puts a file here to open, or a song's JSON to pack. Null
@@ -44,28 +51,69 @@ mod page {
     /// Opens the file put here. The output is a byte and the song's JSON: 0
     /// for a song, 1 for a newer build's, 2 for a track, whose song holds it
     /// alone. A negative length leaves the reason there instead.
+    /// [`file_sound`] then gives its recordings.
     #[unsafe(no_mangle)]
     extern "C" fn file_open() -> i32 {
-        answer(|input| {
-            let opened = file::open(input).map_err(|why| why.to_string())?;
+        answer(|input, buffers| {
+            let opened = file::open(&input).map_err(|why| why.to_string())?;
             let what = match opened.kind {
                 Kind::Song => u8::from(opened.newer),
                 Kind::Track => 2,
             };
+            let sounds = file::sounds(&input, &opened.project);
+            buffers.opened = (input, sounds);
             let mut out = vec![what];
             out.extend(opened.project.to_json().into_bytes());
             Ok(out)
         })
     }
 
-    /// Packs the song put here, as a track's when `track` is nonzero; a
-    /// negative length as [`file_open`]'s.
+    /// The next recording of the file last opened: its key and canonical
+    /// PCM. 0 after the last; a damaged one is passed over.
+    #[unsafe(no_mangle)]
+    extern "C" fn file_sound() -> i32 {
+        answer(|_, buffers| {
+            let (file, left) = &mut buffers.opened;
+            while let Some(packed) = left.pop() {
+                if let Some(pcm) = packed.open(file) {
+                    return Ok([&packed.key[..], &pcm].concat());
+                }
+            }
+            *file = Vec::new();
+            Ok(Vec::new())
+        })
+    }
+
+    /// Begins the file of the song put here, as a track's when `track` is
+    /// nonzero; the output is its first bytes, or a reason as
+    /// [`file_open`]'s. [`file_add`] and [`file_end`] give the rest.
     #[unsafe(no_mangle)]
     extern "C" fn file_pack(track: u32) -> i32 {
         let kind = if track == 0 { Kind::Song } else { Kind::Track };
-        answer(|input| {
-            let opened = file::open(input).map_err(|why| why.to_string())?;
-            file::pack(kind, &opened.project).map_err(|why| why.to_string())
+        answer(|input, buffers| {
+            let opened = file::open(&input).map_err(|why| why.to_string())?;
+            let packer = Packer::new(kind, &opened.project).map_err(|why| why.to_string())?;
+            Ok(buffers.packer.insert(packer).take())
+        })
+    }
+
+    /// Adds the recording put here, its canonical PCM, to the file begun;
+    /// the output is the file's next bytes, or a reason.
+    #[unsafe(no_mangle)]
+    extern "C" fn file_add() -> i32 {
+        answer(|input, buffers| {
+            let packer = buffers.packer.as_mut().ok_or("no file is begun")?;
+            packer.sound(&input).map_err(|why| why.to_string())?;
+            Ok(packer.take())
+        })
+    }
+
+    /// The last bytes of the file begun, or a reason.
+    #[unsafe(no_mangle)]
+    extern "C" fn file_end() -> i32 {
+        answer(|_, buffers| {
+            let packer = buffers.packer.take().ok_or("no file is begun")?;
+            packer.finish().map_err(|why| why.to_string())
         })
     }
 
@@ -74,8 +122,8 @@ mod page {
     /// as [`file_open`]'s.
     #[unsafe(no_mangle)]
     extern "C" fn file_upgrade() -> i32 {
-        answer(|input| {
-            let (mut rest, mut segments) = (input, Vec::new());
+        answer(|input, _| {
+            let (mut rest, mut segments) = (&input[..], Vec::new());
             while let Some((length, after)) = rest.split_first_chunk::<4>() {
                 let at = (u32::from_le_bytes(*length) as usize).min(after.len());
                 let (segment, next) = after.split_at(at);
@@ -98,10 +146,10 @@ mod page {
         BUFFERS.lock().unwrap().output.as_ptr()
     }
 
-    fn answer(f: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>) -> i32 {
+    fn answer(f: impl FnOnce(Vec<u8>, &mut Buffers) -> Result<Vec<u8>, String>) -> i32 {
         let mut buffers = BUFFERS.lock().unwrap();
         let input = core::mem::take(&mut buffers.input);
-        let (output, sign) = match f(&input) {
+        let (output, sign) = match f(input, &mut buffers) {
             Ok(output) => (output, 1),
             Err(why) => (why.into_bytes(), -1),
         };

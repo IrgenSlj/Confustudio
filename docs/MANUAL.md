@@ -11,8 +11,7 @@ how to use it. **Full** adds every control, the circuits inside, tips and a
 few fun facts, and its deepest parts sit at the bottom. If you get lost, go
 to [I want to](#i-want-to).
 
-**Not in the preview yet:** song files that carry their samples, a sampler
-cut into pieces, stems, WAV formats other than 24-bit, knob caps, and this
+**Not in the preview yet:** a sampler cut into pieces, stems, WAV formats other than 24-bit, knob caps, and this
 manual inside Settings. The text describes them as they will be.
 
 Continue with [pedals, mixing, saving, settings and reference](MANUAL-REFERENCE.md#the-pedals).
@@ -758,8 +757,9 @@ there and in the piano roll: C4 plays it at its original pitch.
 
 - Mono and stereo WAV files from 8 to 192 kHz load as they are. A sample
   can hold about 21 seconds of stereo at 48 kHz.
-- The sound is kept in this browser. A song that plays a sound this browser
-  lost stays silent there: load the same file again and it plays.
+- The sound is kept in this browser, and **Export** puts it in the song's
+  file. A song that plays a sound this browser lost stays silent there: load
+  the same file again and it plays.
 - Pitched notes stay clean: the sample is read through a high-quality
   filter that follows the speed, and C4 returns the file sample for
   sample.

@@ -2,7 +2,9 @@
 //!
 //! - `mimetype`, first, names the format where a reader can sniff it;
 //! - `manifest.json` says what is inside without the song being read;
-//! - `song.json` is the project as [`Project::to_json`] writes it.
+//! - `song.json` is the project as [`Project::to_json`] writes it;
+//! - `media/<digest>.wav` is a recording the song plays, by the digest the
+//!   song knows it by, exact to the bit.
 //!
 //! A track's file holds a song of that track alone ([`Project::alone`]), so
 //! every format it was ever saved in opens as the song would.
@@ -12,11 +14,16 @@
 //! know. [`open`] also reads a song saved as plain JSON, in any format, and the first version's
 //! track files.
 
+use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::Range;
 
+use confu_assets::{Header, Key, Sample, sha256};
 use confu_json::Value;
+use confu_media::wav::{self, Encoding, Spec};
 use confu_media::zip::{self, Archive, Writer};
 use confu_song::{Project, ProjectError, VERSION};
 
@@ -24,6 +31,7 @@ use confu_song::{Project, ProjectError, VERSION};
 pub const MIMETYPE: &str = "application/vnd.confustudio";
 const MANIFEST: &str = "manifest.json";
 const SONG: &str = "song.json";
+const MEDIA: &str = "media/";
 /// How the first version marked a track's file.
 const TRACK_V1: &str = "confustudio-track";
 /// The first bytes of every zip.
@@ -63,6 +71,8 @@ pub enum FileError {
     Zip(zip::Error),
     /// The song is.
     Song(ProjectError),
+    /// A recording cannot go into the file.
+    Sound(&'static str),
 }
 
 impl fmt::Display for FileError {
@@ -73,14 +83,99 @@ impl fmt::Display for FileError {
             Self::Empty => write!(f, "The file has no song in it."),
             Self::Zip(why) => write!(f, "The file cannot be read: {why}."),
             Self::Song(why) => write!(f, "{why}"),
+            Self::Sound(why) => write!(f, "A recording cannot be saved: {why}"),
         }
     }
 }
 
 impl core::error::Error for FileError {}
 
-/// `project` as a `.confu` file; for a track, the song of it alone.
+/// `project` as a `.confu` file without its recordings; for a track, the
+/// song of it alone.
 pub fn pack(kind: Kind, project: &Project) -> Result<Vec<u8>, FileError> {
+    Packer::new(kind, project)?.finish()
+}
+
+/// A `.confu` file being written: the song first, then each recording.
+#[derive(Debug)]
+pub struct Packer(Writer);
+
+impl Packer {
+    /// The file of `project`; for a track, the song of it alone.
+    pub fn new(kind: Kind, project: &Project) -> Result<Self, FileError> {
+        begin(kind, project).map(Self)
+    }
+
+    /// Adds a recording, once, from its canonical PCM.
+    pub fn sound(&mut self, pcm: &[u8]) -> Result<(), FileError> {
+        let sample = Sample::from_canonical(pcm).map_err(FileError::Sound)?;
+        let Header { rate, channels, .. } = sample.header();
+        let spec = Spec::new(rate, channels as u16, Encoding::Float32);
+        let (left, right) = (sample.channel(0), sample.channel(1));
+        let samples: Vec<f32> = match channels {
+            1 => left.to_vec(),
+            _ => (left.iter().zip(right))
+                .flat_map(|(&l, &r)| [l, r])
+                .collect(),
+        };
+        let file = wav::write(spec, &samples, &[]).map_err(|why| FileError::Sound(why.0))?;
+        let name = format!("{MEDIA}{}.wav", sha256::hex(pcm));
+        self.0.add(&name, &file).map_err(FileError::Zip)
+    }
+
+    /// The file's bytes since the last call, so that a long one is never
+    /// whole in memory.
+    pub fn take(&mut self) -> Vec<u8> {
+        self.0.take()
+    }
+
+    /// The file, or what of it was not yet taken.
+    pub fn finish(self) -> Result<Vec<u8>, FileError> {
+        self.0.finish().map_err(FileError::Zip)
+    }
+}
+
+/// A recording in a file, still packed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed {
+    /// The digest the song knows it by.
+    pub key: Key,
+    /// Where it lies in the file.
+    at: Range<usize>,
+}
+
+impl Packed {
+    /// Its canonical PCM, out of the file `bytes` it was found in; none when
+    /// it is not what its digest says.
+    pub fn open(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let pcm = confu_assets::decode_wav(bytes.get(self.at.clone())?).ok()?;
+        (sha256::digest(&pcm) == self.key).then_some(pcm)
+    }
+}
+
+/// The recordings `project` names that `bytes`, the file it came in, holds.
+/// A song opens without them too, and is silent there.
+pub fn sounds(bytes: &[u8], project: &Project) -> Vec<Packed> {
+    let Ok(file) = Archive::read(bytes) else {
+        return Vec::new();
+    };
+    let hashes: BTreeSet<&str> = (project.recordings().values())
+        .map(|r| r.hash.as_str())
+        .collect();
+    (hashes.into_iter())
+        .filter_map(|hash| {
+            let data = file.get(&format!("{MEDIA}{hash}.wav"))?;
+            let start = data.as_ptr().addr() - bytes.as_ptr().addr();
+            Some(Packed {
+                key: confu_assets::parse_key(hash)?,
+                at: start..start + data.len(),
+            })
+        })
+        .collect()
+}
+
+/// A file with all but its recordings.
+fn begin(kind: Kind, project: &Project) -> Result<Writer, FileError> {
     let song = project.to_value();
     let same = |name: &str| song.get(name).cloned().unwrap_or(Value::Null);
     let first = &project.songs()[0];
@@ -108,7 +203,7 @@ pub fn pack(kind: Kind, project: &Project) -> Result<Vec<u8>, FileError> {
     ] {
         file.add(name, text.as_bytes()).map_err(FileError::Zip)?;
     }
-    file.finish().map_err(FileError::Zip)
+    Ok(file)
 }
 
 /// What a file held.

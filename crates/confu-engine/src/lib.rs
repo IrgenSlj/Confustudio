@@ -347,6 +347,14 @@ impl Engine {
             )
     }
 
+    /// How many sounds the instruments ask for and do not have.
+    pub fn missing_samples(&self) -> usize {
+        (self.slots.iter().flatten())
+            .flat_map(|slot| slot.module.sample_keys())
+            .filter(|key| !self.has_sample(key))
+            .count()
+    }
+
     /// Publish an immutable asset and bind it to each matching instrument.
     /// Call between engine renders.
     pub fn install_sample(&mut self, key: Key, sample: Sample) -> bool {

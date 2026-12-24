@@ -2,11 +2,12 @@
 // into a `.confu` file and back through the real modules, in one undo step.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WHAT, open, pack } from '../song.js';
+import { WHAT, open as opened, pack as packed } from '../song.js';
 import { Module } from '../ui.js';
 import { WORDS } from '../words.js';
 
@@ -28,6 +29,10 @@ function record(name, json, track = 0) {
   bytes.set(s, 8 + n.length);
   return bytes;
 }
+
+/** A song's file and its opening, where no recording is to be had. */
+const pack = async (from, w) => (await packed(from, async () => undefined, w)).file;
+const open = (file, w) => opened(file, async () => assert.fail('no recording'), w);
 
 const text = (bytes) => new TextDecoder().decode(bytes);
 
@@ -76,4 +81,31 @@ test('project.track-exported-from-instrument-panel-imports: a track goes out as 
   const module = new Module(load('confu_app.wasm'));
   module.open(song);
   assert.doesNotThrow(() => module.import(back.song, back.what));
+});
+
+test('pattern.E1: a song takes its recordings along, one at a time, and says how many it could not', async () => {
+  const w = files();
+  /** A recording of one sample as the engine takes it: its key, then its canonical bytes. */
+  const take = (sample) => {
+    const pcm = Buffer.alloc(20);
+    pcm.write('CFP1');
+    [48_000, 1, 1].forEach((word, i) => pcm.writeUInt32LE(word, 4 + 4 * i));
+    pcm.writeFloatLE(sample, 16);
+    const key = createHash('sha256').update(pcm).digest();
+    return { hash: key.toString('hex'), bytes: new Uint8Array([...key, ...pcm]) };
+  };
+  const takes = [0.5, -1.5].map(take);
+  const gone = take(0.25);
+  const recordings = [...takes, gone].map(({ hash }, i) => ({ id: i, hash, name: `take ${i}`, bytes: 20 }));
+  const json = JSON.stringify({ ...JSON.parse(song), recordings });
+  const find = async (hash) => takes.find((t) => t.hash === hash)?.bytes;
+  const { file, lacks } = await packed(record('a.confu', json), find, w);
+  assert.equal(lacks, 1);
+
+  const kept = [];
+  const back = await opened(file, async (sound) => kept.push(sound), files());
+  assert.deepEqual(JSON.parse(text(back.song)).recordings.map((r) => r.hash).sort(), recordings.map((r) => r.hash).sort());
+  const order = (list) => list.map((b) => Buffer.from(b).toString('hex')).sort();
+  assert.deepEqual(order(kept), order(takes.map((t) => t.bytes)));
+  await assert.rejects(opened(file, async () => Promise.reject(new Error('full')), w), { message: 'full' });
 });

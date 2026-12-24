@@ -13,6 +13,7 @@ mod song;
 use std::path::Path;
 use std::process::ExitCode;
 
+use confu_assets::Sample;
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_media::wav::{Encoding, Spec};
 use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
@@ -181,7 +182,7 @@ fn open_project(args: &[String]) -> Result<(), String> {
     match args {
         [from, flag, to] if flag == "--out" => {
             let project = song::read(Path::new(from))?;
-            song::write(Path::new(to), &project)
+            song::write_from(Path::new(from), Path::new(to), &project)
         }
         _ => {
             println!("{}", read_song("open", args)?.to_json());
@@ -272,6 +273,7 @@ fn render(args: &[String]) -> Result<(), String> {
         return Err("oscillator flags only apply without a patch file".to_owned());
     }
 
+    let mut samples = Vec::new();
     let patch = if performance_demo {
         let project = confu_song::Project::factory();
         let factory = confu_song::compile(&project, confu_song::Cue::first(&project)).to_json();
@@ -279,24 +281,20 @@ fn render(args: &[String]) -> Result<(), String> {
     } else if let Some(path) = patch_path {
         let bytes = std::fs::read(&path).map_err(|why| format!("cannot read {path}: {why}"))?;
         // JSON without a `version` is a patch; anything else is a song.
-        let text = match String::from_utf8(bytes) {
-            Ok(text)
-                if confu_engine::json::parse(&text).is_ok_and(|v| v.get("version").is_none()) =>
-            {
-                text
+        let patch = (str::from_utf8(&bytes).ok())
+            .filter(|t| confu_engine::json::parse(t).is_ok_and(|v| v.get("version").is_none()));
+        let text = if let Some(patch) = patch {
+            patch.to_owned()
+        } else {
+            let project = song::parse(Path::new(&path), &bytes)?;
+            for sound in confu_legacy::file::sounds(&bytes, &project) {
+                if let Some(pcm) = sound.open(&bytes) {
+                    samples.push((sound.key, Sample::from_canonical(&pcm)?));
+                }
             }
-            Ok(text) => song_patch(&song::parse(Path::new(&path), text.as_bytes())?, false),
-            Err(bytes) => song_patch(&song::parse(Path::new(&path), bytes.as_bytes())?, false),
+            song_patch(&project, false)
         };
-        let patch = Patch::from_json(&text, &confu_modules::MODULES)?;
-        if patch
-            .modules
-            .iter()
-            .any(|m| m.descriptor.id == "confu.sampler" && !m.data.is_empty())
-        {
-            return Err("Sample audio is required. Render the .confu-project bundle.".into());
-        }
-        patch
+        Patch::from_json(&text, &confu_modules::MODULES)?
     } else {
         Patch::from_json(TONE_PATCH, &confu_modules::MODULES)?
     };
@@ -308,6 +306,17 @@ fn render(args: &[String]) -> Result<(), String> {
     );
     for (id, value) in params {
         engine.set_param_by_id(0, id, value);
+    }
+    for (key, sample) in samples {
+        if !engine.install_sample(key, sample) {
+            return Err("the song's recordings do not fit the engine".to_owned());
+        }
+    }
+    let missing = engine.missing_samples();
+    if missing > 0 {
+        return Err(format!(
+            "{missing} of the song's recordings are not in the file"
+        ));
     }
     engine.reset();
     engine.play();

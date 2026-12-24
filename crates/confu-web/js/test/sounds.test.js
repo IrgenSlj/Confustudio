@@ -92,3 +92,14 @@ test('pattern.E2: a full disk refuses a sound and keeps none of it', async () =>
   await sounds.import(file('kick.wav', 1, 2), decode);
   assert.deepEqual([...disk.stores.values()].map((store) => store.size), [1, 1]);
 });
+
+test('pattern.E2: a sound out of a song file is kept once', async () => {
+  const disk = new Disk();
+  const sounds = new Sounds(disk);
+  const pcm = [10, 20, 30];
+  const bytes = new Uint8Array([...createHash('sha256').update(new Uint8Array(pcm)).digest(), ...pcm]);
+  await sounds.keep(bytes);
+  await sounds.keep(bytes);
+  assert.deepEqual([...disk.stores.values()].map((store) => store.size), [1, 0]);
+  assert.deepEqual(await new Sounds(disk).find(Buffer.from(bytes.subarray(0, 32)).toString('hex')), bytes);
+});

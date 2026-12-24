@@ -127,6 +127,10 @@ pub const PAGE: &[(&str, &str)] = &[
         "The track of {} is added. Undo takes it out.",
     ),
     ("SONG_SAVED", "{} is saved."),
+    (
+        "SONG_SAVED_WITHOUT",
+        "{} is saved without {} of its sounds: this browser does not have them.",
+    ),
     ("SONG_UNSAVED", "The file was not saved. {}"),
     (
         "SONG_OPENED",

@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use confu_legacy::file::Kind;
+use confu_legacy::file::{self, Kind, Packer};
 use confu_song::Project;
 
 /// Reads the song at `path`: a `.confu` file, or its JSON in any format.
@@ -21,11 +21,25 @@ pub fn parse(path: &Path, bytes: &[u8]) -> Result<Project, String> {
         .project)
 }
 
-/// Writes `project` to `path` as a `.confu` file. Refused over a newer
-/// build's file, which this one must not take back a format.
+/// Writes `project` to `path` as a `.confu` file, with the recordings it
+/// plays that the file there holds. Refused over a newer build's file, which
+/// this one must not take back a format.
 pub fn write(path: &Path, project: &Project) -> Result<(), String> {
+    write_from(path, path, project)
+}
+
+/// [`write`] with the recordings that the file `from`, which `project` was
+/// read from, holds.
+pub fn write_from(from: &Path, path: &Path, project: &Project) -> Result<(), String> {
     put(path, || {
-        confu_legacy::file::pack(Kind::Song, project).map_err(|e| e.to_string())
+        let old = fs::read(from).unwrap_or_default();
+        let mut file = Packer::new(Kind::Song, project).map_err(|e| e.to_string())?;
+        for sound in file::sounds(&old, project) {
+            if let Some(pcm) = sound.open(&old) {
+                file.sound(&pcm).map_err(|e| e.to_string())?;
+            }
+        }
+        file.finish().map_err(|e| e.to_string())
     })
 }
 
@@ -197,6 +211,47 @@ mod tests {
         assert!(fs::read(&text).unwrap().starts_with(b"{"));
         symlink(folder.join("nowhere"), folder.join("dangling.confu")).unwrap();
         assert!(save(&folder.join("dangling.confu"), &Project::factory()).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Saving a song over its file, or into another, keeps the recordings
+    /// the song still plays.
+    #[test]
+    fn pattern_e1_a_save_keeps_the_recordings() {
+        let folder = folder("sounds");
+        let (path, other) = (folder.join("song.confu"), folder.join("other.confu"));
+        let mut pcm = b"CFP1".to_vec();
+        for word in [48_000_u32, 1, 1, 0.5_f32.to_bits()] {
+            pcm.extend(word.to_le_bytes());
+        }
+        let mut project = Project::factory();
+        let block = project.tracks().last().unwrap().target;
+        let module = confu_modules::sampler::DESCRIPTOR.id;
+        let edit = confu_song::TopologyEdit::ReplaceInstrument { block, module };
+        confu_song::Command::Topology(edit)
+            .apply(&mut project)
+            .unwrap();
+        let recording = confu_song::SampleRef {
+            hash: confu_assets::sha256::hex(&pcm),
+            name: "take".into(),
+            bytes: pcm.len(),
+        };
+        let load = project.load(block, recording).unwrap();
+        load.apply(&mut project).unwrap();
+        let mut file = Packer::new(Kind::Song, &project).unwrap();
+        file.sound(&pcm).unwrap();
+        fs::write(&path, file.finish().unwrap()).unwrap();
+
+        save(&path, &project).unwrap();
+        write_from(&path, &other, &project).unwrap();
+        for path in [&path, &other] {
+            let bytes = fs::read(path).unwrap();
+            let sounds = file::sounds(&bytes, &project);
+            assert_eq!(sounds[0].open(&bytes).as_ref(), Some(&pcm));
+        }
+        save(&path, &Project::factory()).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert!(file::sounds(&bytes, &project).is_empty(), "not played now");
         fs::remove_dir_all(folder).unwrap();
     }
 

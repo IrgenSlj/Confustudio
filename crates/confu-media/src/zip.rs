@@ -139,6 +139,8 @@ fn le32(record: &[u8], at: usize) -> u32 {
 #[derive(Clone, Debug, Default)]
 pub struct Writer {
     body: Vec<u8>,
+    /// Bytes of the archive already [taken](Self::take), before `body`.
+    taken: usize,
     directory: Vec<u8>,
     names: BTreeSet<String>,
 }
@@ -158,10 +160,10 @@ impl Writer {
         if self.names.len() >= MAX_ENTRIES {
             return Err(Error::TooLarge);
         }
-        let offset = field(self.body.len())?;
+        let offset = field(self.taken + self.body.len())?;
         let size = field(data.len())?;
         // The end of this entry is where the next one or the directory starts.
-        let end = (self.body.len())
+        let end = (self.taken + self.body.len())
             .checked_add(LOCAL + name.len())
             .and_then(|end| end.checked_add(data.len()))
             .ok_or(Error::TooLarge)?;
@@ -200,10 +202,17 @@ impl Writer {
         Ok(())
     }
 
-    /// The archive.
+    /// The archive's next bytes, for a caller that writes it in parts:
+    /// everything since the last call. [`finish`](Self::finish) gives the rest.
+    pub fn take(&mut self) -> Vec<u8> {
+        self.taken += self.body.len();
+        core::mem::take(&mut self.body)
+    }
+
+    /// The archive, or what of it was not yet [taken](Self::take).
     pub fn finish(self) -> Result<Vec<u8>, Error> {
         let count = u16::try_from(self.names.len()).map_err(|_| Error::TooLarge)?;
-        let offset = field(self.body.len())?;
+        let offset = field(self.taken + self.body.len())?;
         let size = field(self.directory.len())?;
         let mut out = self.body;
         out.extend_from_slice(&self.directory);
@@ -457,6 +466,18 @@ mod tests {
             }
             prop_assert_eq!(archive.get("absent/"), None);
         }
+    }
+
+    #[test]
+    fn an_archive_taken_in_parts_is_the_same() {
+        let files: [(&str, &[u8]); 3] = [("mimetype", b"song"), ("a", b""), ("b/c", b"123")];
+        let (mut writer, mut parts) = (Writer::new(), Vec::new());
+        for (name, data) in files {
+            writer.add(name, data).unwrap();
+            parts.extend(writer.take());
+        }
+        parts.extend(writer.finish().unwrap());
+        assert_eq!(parts, write(&files));
     }
 
     #[test]

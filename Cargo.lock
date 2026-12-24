@@ -247,6 +247,7 @@ version = "0.1.0"
 name = "confu-legacy"
 version = "0.1.0"
 dependencies = [
+ "confu-assets",
  "confu-engine",
  "confu-json",
  "confu-media",

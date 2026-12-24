@@ -450,7 +450,7 @@ section, and no code spans.
 ## E. Files and assets
 
 **E1 `.confu` container**, a zip of stored entries, written and read by
-`confu_legacy::file`. The same song is the same bytes. Media, credits,
+`confu_legacy::file`. The same song is the same bytes. Credits,
 signature and view join with the parts that need them.
 - A stored first entry `mimetype` names the format, so readers can sniff it.
 - `manifest.json`:
@@ -458,8 +458,11 @@ signature and view join with the parts that need them.
   - app and engine version, sample rate, tempo, key, length, title;
   - credits, SPDX licence, packages by digest, optional signature.
 - `song.json` in canonical JSON.
-- `media/<digest>`, each with its original name, format, rate, channels,
-  frames, file digest and original relative path.
+- `media/<digest>.wav`, each recording the song plays, by the digest of its
+  canonical PCM, as 32-bit float and so exact to the bit. The song holds its
+  name and size. A reader checks the digest; a song whose recording is
+  missing or damaged opens and is silent there. A page writes and reads one
+  recording at a time.
 - Optional `view.json`; `cache/`, cover and preview can always be rebuilt.
 
 Saving and reading:

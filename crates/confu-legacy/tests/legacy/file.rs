@@ -3,9 +3,10 @@
 
 use std::path::Path;
 
-use confu_legacy::file::{self, Kind, MIMETYPE, Opened};
+use confu_assets::sha256;
+use confu_legacy::file::{self, Kind, MIMETYPE, Opened, Packer};
 use confu_media::zip::{Archive, Writer};
-use confu_song::{Project, TrackKind, VERSION};
+use confu_song::{Command, Project, SampleRef, TopologyEdit, TrackKind, VERSION};
 
 /// Every frozen save there is, the songs of the first version too.
 fn saves() -> Vec<(String, String)> {
@@ -31,6 +32,103 @@ fn zip(entries: &[(&str, &str)]) -> Vec<u8> {
         writer.add(name, text.as_bytes()).unwrap();
     }
     writer.finish().unwrap()
+}
+
+/// The canonical PCM of a recording at `rate`, a list of samples a channel.
+fn pcm(rate: u32, channels: &[&[f32]]) -> Vec<u8> {
+    let mut bytes = b"CFP1".to_vec();
+    for word in [rate, channels.len() as u32, channels[0].len() as u32] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend((channels.iter().copied().flatten()).flat_map(|x| x.to_le_bytes()));
+    bytes
+}
+
+/// The factory song with its last tracks samplers, each playing one of
+/// `recordings`.
+fn sampled(recordings: &[Vec<u8>]) -> Project {
+    let mut project = Project::factory();
+    let blocks: Vec<_> = (project.tracks().iter().rev())
+        .filter(|t| !matches!(t.kind, TrackKind::Drum { .. }))
+        .map(|t| t.target)
+        .collect();
+    assert!(blocks.len() >= recordings.len());
+    for (&block, pcm) in blocks.iter().zip(recordings) {
+        let module = confu_modules::sampler::DESCRIPTOR.id;
+        let edit = TopologyEdit::ReplaceInstrument { block, module };
+        Command::Topology(edit).apply(&mut project).unwrap();
+        let recording = SampleRef {
+            hash: sha256::hex(pcm),
+            name: "take".into(),
+            bytes: pcm.len(),
+        };
+        let load = project.load(block, recording).unwrap();
+        load.apply(&mut project).unwrap();
+    }
+    project
+}
+
+/// Each recording a song plays goes into its file and comes back to the
+/// bit, whether the file is made whole or in parts. A track's file takes
+/// that track's alone, and one that is missing or not itself is left out.
+#[test]
+fn pattern_e1_a_song_carries_the_recordings_it_plays() {
+    // Louder than full scale, the least that is not silence, and an odd count.
+    let takes = [
+        pcm(44_100, &[&[0.0, 1.5, -0.1, f32::MIN_POSITIVE, -8.0]]),
+        pcm(192_000, &[&[0.25, -1.0 / 3.0], &[1.0e-9, 0.7]]),
+    ];
+    let project = sampled(&takes);
+    let mut packer = Packer::new(Kind::Song, &project).unwrap();
+    let mut whole = packer.take();
+    for take in &takes {
+        packer.sound(take).unwrap();
+        whole.extend(packer.take());
+    }
+    whole.extend(packer.finish().unwrap());
+
+    let opened = file::open(&whole).unwrap();
+    assert!(opened.project == project);
+    let carried = |bytes: &[u8], project: &Project| {
+        let mut all: Vec<_> = (file::sounds(bytes, project).iter())
+            .map(|s| s.open(bytes).ok_or(s.key))
+            .collect();
+        all.sort();
+        all
+    };
+    let mut sorted: Vec<_> = takes.iter().cloned().map(Ok).collect();
+    sorted.sort();
+    assert_eq!(carried(&whole, &project), sorted);
+
+    let seq = (project.tracks().iter())
+        .find(|t| project.sound_of(t.target).is_some())
+        .unwrap()
+        .seq;
+    let alone = project.alone(seq).unwrap();
+    assert_eq!(alone.recordings().len(), 1);
+    assert_eq!(carried(&whole, &alone).len(), 1);
+
+    let none = file::pack(Kind::Song, &project).unwrap();
+    assert!(file::open(&none).unwrap().project == project);
+    assert!(carried(&none, &project).is_empty());
+    // One recording under the other's name.
+    let archive = Archive::read(&whole).unwrap();
+    let (mut wrong, last) = (Writer::new(), archive.entries().last().unwrap());
+    for entry in archive.entries() {
+        let data = if entry.name.starts_with("media/") {
+            last.data
+        } else {
+            entry.data
+        };
+        wrong.add(entry.name, data).unwrap();
+    }
+    let wrong = wrong.finish().unwrap();
+    assert!(file::open(&wrong).unwrap().project == project);
+    let found = carried(&wrong, &project);
+    assert_eq!(
+        found,
+        [Ok(takes[1].clone()), Err(sha256::digest(&takes[0]))]
+    );
 }
 
 #[test]

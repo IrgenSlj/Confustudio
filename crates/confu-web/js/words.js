@@ -68,6 +68,7 @@ export const WORDS = {
   UNOPENED: 'Your last song is safe but does not open here, so this one is not kept. {}',
   TRACK_ADDED: 'The track of {} is added. Undo takes it out.',
   SONG_SAVED: '{} is saved.',
+  SONG_SAVED_WITHOUT: '{} is saved without {} of its sounds: this browser does not have them.',
   SONG_UNSAVED: 'The file was not saved. {}',
   SONG_OPENED: '{} is open. Undo brings back the song before it.',
   SONG_NEWER: '{} is from a newer version: you can listen to it.',
