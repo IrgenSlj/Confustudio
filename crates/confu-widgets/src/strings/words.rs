@@ -156,6 +156,7 @@ strings! {
     SlPlayback: "Playback";
     SlStart: "Start";
     SlLength: "Length";
+    SlCharacter: "Character";
     SlReverse: "Reverse";
     SlFelt: "Felt";
     SlBody: "Body";
@@ -632,6 +633,7 @@ strings! {
     LoadSound: "Load sound";
     RecordingOf: "Recording {}";
     PiecesOf: "{} pieces";
+    OnePiece: "1 piece";
     CutWhole: "Whole";
     CutHits: "Hits";
     CutEqual: "Equal";

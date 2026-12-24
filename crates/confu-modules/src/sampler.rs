@@ -21,6 +21,7 @@ const LENGTH: usize = 5;
 const ATTACK: usize = 6;
 const REVERSE: usize = 7;
 const VOICES: usize = 8;
+const CHARACTER: usize = 9;
 
 /// Pieces a sampler holds: four banks of sixteen pads.
 pub const REGIONS: usize = 64;
@@ -30,6 +31,9 @@ const POLY: usize = 8;
 const CURSORS: usize = 2 * POLY;
 /// How long a note that is cut takes to fall silent, in seconds.
 const CUT: f32 = 0.001;
+/// Samples a second that HARD and CRUNCH keep of a recording.
+const HARD_RATE: f32 = 40_000.0;
+const CRUNCH_RATE: f32 = 26_040.0;
 /// Words of a recording's key, and of an entry that says which piece.
 const KEY_WORDS: usize = 16;
 const ENTRY_WORDS: usize = KEY_WORDS + 7;
@@ -59,7 +63,7 @@ const fn plain(
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.sampler",
     name: "Sampler",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -146,6 +150,14 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Curve::Stepped(2),
             &["Many", "One"],
         ),
+        plain(
+            "character",
+            "Character",
+            Unit::None,
+            (0.0, 2.0, 0.0),
+            Curve::Stepped(3),
+            &["Clean", "Hard", "Crunch"],
+        ),
     ],
     inputs: &[],
     outputs: &[
@@ -170,7 +182,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         pages: &[
             Page {
                 name: "Sound",
-                params: &["start", "length", "tune", "reverse"],
+                params: &["start", "length", "tune", "reverse", "character"],
             },
             Page {
                 name: "Playback",
@@ -196,6 +208,94 @@ struct Region {
     gain: f32,
 }
 
+/// How a note reads its recording.
+#[derive(Debug, Default, Clone, Copy)]
+enum Character {
+    /// As it was recorded.
+    #[default]
+    Clean,
+    /// A top that closes at 40 kHz's, and 12 bits on an uneven scale: the
+    /// noise follows the sound.
+    Hard,
+    /// 26 kHz and 12 even bits, tuned by dropping or repeating samples.
+    Crunch(Crunch),
+}
+
+/// Where a note is among the samples a crunchy machine keeps, all but
+/// `grid` 32.32 fixed point.
+#[derive(Debug, Default, Clone, Copy)]
+struct Crunch {
+    /// Frames of the recording to one of the machine's.
+    grid: u64,
+    /// The machine's sample that sounds next, and how far each goes.
+    at: u64,
+    speed: u64,
+    /// How far the output is into the sample that sounds, and how much of
+    /// one each output frame lasts.
+    clock: u64,
+    tick: u64,
+    /// The sample last read, and what it holds.
+    read: Option<u64>,
+    held: [f32; 2],
+    /// The output frame before: an edge rounds the frame on either side.
+    last: [f32; 2],
+}
+
+impl Crunch {
+    fn new(recorded: f32, rate: f32, ratio: f32) -> Self {
+        let fixed = |x: f64| (x * sinc::FRAME as f64) as u64;
+        Self {
+            grid: fixed(f64::from(recorded) / f64::from(CRUNCH_RATE)),
+            speed: fixed(f64::from(ratio)),
+            clock: sinc::FRAME,
+            tick: fixed(f64::from(CRUNCH_RATE) / f64::from(rate)).min(sinc::FRAME),
+            ..Self::default()
+        }
+    }
+
+    /// The next output frame, one late. `read` gives the recording so many
+    /// 32.32 frames on. The machine holds each sample until the next; an
+    /// edge between two output frames is rounded over both, or it would
+    /// alias into tones no such machine makes.
+    #[inline]
+    fn tick(&mut self, read: impl FnOnce(u64) -> [f32; 2]) -> [f32; 2] {
+        self.clock += self.tick;
+        let (before, mut out) = (self.held, self.last);
+        self.last = before;
+        if self.clock < sinc::FRAME {
+            return out;
+        }
+        self.clock -= sinc::FRAME;
+        let sample = self.at >> 32;
+        self.at += self.speed;
+        if self.read != Some(sample) {
+            self.read = Some(sample);
+            let even = |x: f32| math::floor(f64::from(x) * 2048.0 + 0.5) as f32 / 2048.0;
+            self.held = read(sample * self.grid).map(|x| even(x.clamp(-1.0, 1.0)));
+            let since = self.clock as f32 / self.tick as f32;
+            let until = 1.0 - since;
+            for side in 0..2 {
+                let edge = 0.5 * (self.held[side] - before[side]);
+                out[side] += edge * since * since;
+                self.last[side] = self.held[side] - edge * until * until;
+            }
+        }
+        out
+    }
+}
+
+/// `x` in 12 bits on an uneven scale: a sign, three bits that say how loud
+/// and eight that say where, in 128ths of full scale at its quietest.
+#[inline]
+fn uneven(x: f32) -> f32 {
+    let x = x.clamp(-1.0, 1.0);
+    if math::abs(x) < 1.0 / 128.0 {
+        let step = 32_768.0;
+        return math::floor(f64::from(x * step) + 0.5) as f32 / step;
+    }
+    f32::from_bits((x.to_bits() + (1 << 14)) & !((1 << 15) - 1))
+}
+
 /// One note.
 #[derive(Debug, Default, Clone, Copy)]
 struct Cursor {
@@ -209,6 +309,7 @@ struct Cursor {
     increment: u64,
     /// Kernel stretch for the playback speed (see `confu_dsp::sinc`).
     stretch: f32,
+    character: Character,
     fade_phase: u64,
     fade_step: f32,
     gain: f32,
@@ -251,10 +352,10 @@ impl Cursor {
         } else {
             1.0
         };
-        let at = if self.reverse {
-            (self.end - sinc::FRAME).saturating_sub(self.phase)
-        } else {
-            self.from + self.phase
+        let (last, from, reverse) = (self.end - sinc::FRAME, self.from, self.reverse);
+        let place = |far: u64| match reverse {
+            true => last.saturating_sub(far),
+            false => from + far,
         };
         if self.release > 0.0 {
             self.gain -= self.release;
@@ -264,7 +365,14 @@ impl Cursor {
             }
         }
         let gain = self.gain * edge;
-        let [l, r] = sinc::read_fixed(channels, at, self.increment, self.stretch, draft);
+        let (at, stretch) = (place(self.phase), self.stretch);
+        // A step of 0 keeps the kernel's top closed on a whole frame too.
+        let closed = |at| sinc::read_fixed(channels, at, 0, stretch, draft);
+        let [l, r] = match &mut self.character {
+            Character::Clean => sinc::read_fixed(channels, at, self.increment, stretch, draft),
+            Character::Hard => closed(at).map(uneven),
+            Character::Crunch(machine) => machine.tick(|far| closed(place(far))),
+        };
         self.phase = self.phase.saturating_add(self.increment);
         if self.release == 0.0 {
             self.gain = (self.gain + self.rise).min(self.peak);
@@ -369,6 +477,16 @@ impl Sampler {
         } else {
             0
         };
+        let recorded = header.rate as f32;
+        let speed = (increment as f64 / sinc::FRAME as f64) as f32;
+        let (character, stretch) = match params[CHARACTER] as u8 {
+            0 => (Character::Clean, speed),
+            1 => (Character::Hard, speed.max(recorded / HARD_RATE)),
+            _ => {
+                let machine = Crunch::new(recorded, self.rate, ratio);
+                (Character::Crunch(machine), recorded / CRUNCH_RATE)
+            }
+        };
         let cut = self.rate * CUT;
         let one = params[VOICES] >= 0.5;
         for cursor in &mut self.cursors {
@@ -390,7 +508,8 @@ impl Sampler {
             phase: 0,
             length,
             increment,
-            stretch: sinc::stretch_for((increment as f64 / sinc::FRAME as f64) as f32),
+            stretch: sinc::stretch_for(stretch),
+            character,
             fade_phase,
             fade_step: 1.0 / fade_phase.max(1) as f32,
             gain: if rise > 0.0 { 0.0 } else { gain },

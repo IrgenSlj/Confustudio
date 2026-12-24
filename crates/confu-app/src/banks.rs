@@ -287,6 +287,7 @@ pub(crate) fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slide
             ("start", SlStart),
             ("length", SlLength),
             ("tune", SlTune),
+            ("character", SlCharacter),
             ("reverse", SlReverse),
             ("gate", SlPlayback),
             ("attack", SlAttack),

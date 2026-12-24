@@ -215,3 +215,108 @@ fn eight_notes_sound_and_a_ninth_takes_the_oldest() {
     heard(&mut e, 64);
     assert_eq!(e.voices(4), (8, 8));
 }
+
+/// A sampler of one recording over the keys, at `rate`.
+fn keys(rate: f32, params: &str, pcm: &[f32]) -> Engine {
+    let json = SOURCE.replace(r#""level":1"#, &format!(r#""level":1{params}"#));
+    let patch = Patch::from_json(&json, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, rate, 256, &patch);
+    let sample = Sample::from_canonical(&source(pcm, pcm)).unwrap();
+    assert!(engine.install_sample([0; 32], sample));
+    engine
+}
+
+const HARD: &str = r#","character":1"#;
+const CRUNCH: &str = r#","character":2"#;
+
+/// What is heard of a tone of `level` at `hz`: how loud it is itself, and
+/// everything else up to 10 kHz beside it, both in dB.
+fn tone(character: &str, hz: usize, level: f64) -> (f64, f64) {
+    const FRAMES: usize = 4_800;
+    let turn = |hz: usize, n: usize| std::f64::consts::TAU * ((hz * n) % 48_000) as f64 / 48e3;
+    let pcm = (0..12_000).map(|n| (level * turn(hz, n).sin()) as f32);
+    let mut e = keys(48_000.0, character, &pcm.collect::<Vec<_>>());
+    e.note(4, true, 0.0, 1.0);
+    let out = &heard(&mut e, 2 * FRAMES)[FRAMES..];
+    let size = |hz: usize| {
+        let (mut a, mut b) = (0.0, 0.0);
+        for (n, &x) in out.iter().enumerate() {
+            let (sin, cos) = turn(hz, n).sin_cos();
+            a += f64::from(x) * sin;
+            b += f64::from(x) * cos;
+        }
+        2.0 * a.hypot(b) / (FRAMES as f64 * 1_024.0)
+    };
+    let others = (10..=10_000).step_by(10).filter(|&f| f != hz);
+    let rest = others.map(|f| size(f).powi(2)).sum::<f64>().sqrt();
+    let db = |x: f64| 20.0 * x.max(1e-9).log10();
+    (db(size(hz) / level), db(rest / size(hz)))
+}
+
+/// Four output frames to each of the machine's: what it holds shows bare.
+#[test]
+fn sampler_character_crunch_holds_even_steps_and_tunes_by_repeating_them() {
+    let ramp: Vec<f32> = (0..4_000).map(|n| n as f32 / 4_096.0).collect();
+    for (pitch, holds) in [(1.0, 4), (0.0, 4), (-1.0, 8), (-2.0, 16)] {
+        let mut e = keys(104_160.0, CRUNCH, &ramp);
+        e.note(4, true, pitch, 1.0);
+        let out = heard(&mut e, 2_048);
+        for (n, held) in out[holds..].chunks_exact(holds).enumerate() {
+            // The first frame of each is the edge itself.
+            let (step, places) = (held[1], 2.0 * held[1]);
+            assert!(
+                held[1..].iter().all(|x| *x == step),
+                "{pitch} {n}: {held:?}"
+            );
+            assert_eq!(places, places.round(), "12 bits");
+            // One of the machine's frames, or two when an octave up drops
+            // every other, is so many of the ramp's.
+            let far = (n + 1) as f32 * if pitch > 0.0 { 2.0 } else { 1.0 } * 48_000.0 / 26_040.0;
+            assert!(
+                (step * 4.0 - far).abs() < 2.5 || n < 40,
+                "{pitch} {n}: {step}"
+            );
+        }
+    }
+}
+
+/// HARD's noise follows the sound down; CRUNCH's stays where it is.
+#[test]
+fn sampler_character_hard_hides_its_noise_and_crunch_does_not() {
+    let noise = |character, level| tone(character, 1_010, level).1;
+    let hard = [0.8, 0.02].map(|level| noise(HARD, level));
+    assert!(
+        hard.iter().all(|db| (-70.0..-55.0).contains(db)),
+        "{hard:.1?}"
+    );
+    let crunch = [0.8, 0.02].map(|level| noise(CRUNCH, level));
+    assert!(crunch[0] < -70.0 && crunch[1] > -50.0, "{crunch:.1?}");
+    let clean = noise("", 0.8);
+    assert!(clean < -100.0, "CLEAN adds nothing: {clean:.1}");
+}
+
+#[test]
+fn sampler_character_closes_the_top_a_little_and_a_lot() {
+    let top = |character, hz| tone(character, hz, 0.5).0;
+    let hard = [17_000, 22_000].map(|hz| top(HARD, hz));
+    assert!(hard[0] > -1.0 && hard[1] < -40.0, "{hard:.1?}");
+    let crunch = [10_000, 15_500].map(|hz| top(CRUNCH, hz));
+    assert!(crunch[0] > -5.0 && crunch[1] < -40.0, "{crunch:.1?}");
+}
+
+/// Played backwards, over the end, two octaves up: no
+/// character reads outside the piece or goes quiet.
+#[test]
+fn sampler_character_plays_every_way_a_piece_can() {
+    for character in [HARD, CRUNCH] {
+        for way in [r#","reverse":1"#, r#","tune":24"#, r#","start":0.9"#] {
+            let mut e = kit(&format!("{character}{way}"), &[piece(0, 200, 1_000)]);
+            e.note(4, true, 0.0, 1.0);
+            let out = heard(&mut e, 256);
+            assert!(
+                out[2..20].iter().all(|x| (150.0..1_024.0).contains(x)),
+                "{way}"
+            );
+        }
+    }
+}

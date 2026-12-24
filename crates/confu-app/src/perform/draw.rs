@@ -310,6 +310,7 @@ pub fn one_word(name: &str) -> &str {
         "Arpeggio" => "Arp",
         "Bend Filter" | "Bend Range" | "Pitch Bend" => "Bend",
         "Bridge Coupling" => "Bridge",
+        "Character" => "Grain",
         "Env Amount" | "Env Mod" | "Env Polarity" => "Env",
         "Felt Hardness" => "Felt",
         "Filter LFO" => "Wobble",

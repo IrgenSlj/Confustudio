@@ -256,10 +256,16 @@ capture and exact whole-bar extraction for Share → pad.
   above that the cutoff stays put. Golden metrics: a 44.1 kHz source at
   48 kHz shows images at -105 dB and no top-end loss (Hermite: -14 dB and
   1.65 dB); an octave up, a 15 kHz partial aliases at -89 dB (Hermite: -1 dB).
-- **Character** (not built) is one control per track, since the colour
-  depends on the pitch ratio. CLEAN is the interpolator above. HARD keeps
-  40 kHz and 12 bits on an uneven scale, tuned by arithmetic. CRUNCH keeps 26 kHz and 12 even
-  bits, and tunes by dropping or repeating samples.
+- **Character** (built) is one control per track, taken by each note as it
+  starts, so a step can lock its own. CLEAN is the interpolator above. HARD
+  closes the top at 40 kHz's and keeps 12 bits on an uneven scale (a sign,
+  three bits of loudness, eight of place): its noise stays about 65 dB below
+  the sound, loud or quiet. CRUNCH keeps 26 kHz and 12 even bits, and tunes
+  by dropping or repeating samples: its noise stays while the sound falls,
+  71 dB below a loud tone and 42 dB below one at 2 %. Each kept sample is
+  held until the next and its edge is rounded over two output frames, so
+  only the machine's own images are heard. Neither costs more than CLEAN two
+  octaves up.
 - Zero allocations; everything is sized in `prepare`. A missing slot or one
   still loading plays silence. The `quality` and `realtime` suites iterate
   the registry, so the generic tests get a fixture sample from a pool built
@@ -336,7 +342,7 @@ capture and exact whole-bar extraction for Share → pad.
 | **S3 resample** | Share → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
 | **S4 chop** | Slice by grid, transients or hand; play slices on pads; record them | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; kit track (saved shape done) | Onset F-measure ≥ 0.9 on our set |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
-| **S6 hi-fi + grit** | HQ playback (done: sinc reader, golden aliasing metrics); HARD and CRUNCH | Character | Aliasing metric in the golden file; HQ CPU within budget |
+| **S6 hi-fi + grit** | Done: sinc reader, golden aliasing metrics; HARD and CRUNCH | Character | Aliasing metric in the golden file; HQ CPU within budget |
 | **S7 later** | Multisample zones with round-robin; record the mic or line input; tonal stretch | Zones; worklet input with latency compensation; phase vocoder | By demand |
 
 ## 8. Risks

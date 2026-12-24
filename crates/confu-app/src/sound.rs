@@ -125,7 +125,10 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
             cut(starts);
         }
     }
-    let words = Text::PiecesOf.with(cuts.pieces.len());
+    let words = match cuts.pieces.len() {
+        1 => Text::OnePiece.name().to_owned(),
+        n => Text::PiecesOf.with(n),
+    };
     let small = font(tokens.styles.ui_13.size);
     let ink = colour(tokens.colours.ink);
     let centre = count.center();
