@@ -1,6 +1,6 @@
 //! The pads as an instrument (S1): the function column's modes, and the
 //! keyboard the pads become in Chromatic. All of it the player's, none of
-//! it the song's. A group's pads play its tracks (see [`crate::kit`]).
+//! it the song's. A group's pads play its tracks and a kit's its sounds (see [`crate::kit`]).
 //!
 //! In Chromatic the sixteen pads are keys a semitone apart from C3 plus
 //! the octave keys' offset, low notes at the bottom left, the same on every
@@ -14,7 +14,7 @@
 //! most either way, so a rocking finger sings a vibrato; left and right
 //! play it softer and harder.
 
-use confu_song::{Scale, Shape as Of, Step, Track, TrackKind};
+use confu_song::{BlockId, Scale, Shape as Of, Step, Track, TrackKind};
 use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
 
@@ -124,8 +124,10 @@ pub struct Modes {
     /// The keys' offset from C3 in semitones: whole octaves within
     /// [`REACH`].
     pub base: i32,
-    /// Which sixteen of a group's tracks the pads play (see [`crate::kit`]).
+    /// Which sixteen of a kit the pads play (see [`crate::kit`]).
     pub kit: usize,
+    /// The pad last struck on a kit track: the steps show and write it.
+    pub hand: Option<(BlockId, i32)>,
     /// The velocity key on, if one is.
     pub velocity: Option<Velocity>,
     /// How the scale guides the pads' keys and the roll.
@@ -136,6 +138,13 @@ impl Modes {
     /// Whether the pads play the notes of `track`: a drum has none.
     pub fn keys(&self, track: &Track) -> bool {
         self.chromatic && track.kind.notes().is_some()
+    }
+
+    /// The pad of a kit `track` its steps show and write, the first until
+    /// one was struck; none on another kind of track.
+    pub fn in_hand(&self, track: &Track) -> Option<i32> {
+        let struck = self.hand.filter(|(on, _)| *on == track.seq);
+        (track.kind == TrackKind::Kit).then(|| struck.map_or(0, |(_, pad)| pad))
     }
 
     /// `scale`, if its notes are lit: every note always is.
@@ -153,9 +162,6 @@ impl Modes {
     /// semitones or, folded, by the notes of `scale`.
     pub fn key(&self, track: &Track, scale: Scale, pad: usize) -> i32 {
         let up = rise(pad);
-        if track.kind == TrackKind::Kit {
-            return up as i32;
-        }
         let low = LOWEST + self.base - midi(track, 0).unwrap_or(LOWEST);
         let plain = low + up as i32;
         if !self.folded(scale) {

@@ -148,7 +148,7 @@ fn the_pads_switch_reset_and_paint_the_focused_steps() {
         Some(focus.track.default_step())
     );
     assert!(matches!(
-        focus.reset(lit),
+        focus.reset(lit, &modes),
         Command::EditStep {
             edit: StepEdit::Reset,
             ..

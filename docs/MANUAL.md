@@ -208,6 +208,8 @@ selection in place. Tap the key again for selection, mute and reorder.
   hides the returns; the up and down arrows
   step through them. Alt and the left and right arrows move the selected
   track, or the one whose key has the focus.
+- **A kit** plays many sounds from one track. See
+  [a kit on one track](#a-kit-on-one-track).
 - **Split a kit**: a drum track can give every drum its own strip, so the
   kick and the hats get their own faders and pedals.
 - **Groups** gather tracks onto one fader. See [groups](MANUAL-REFERENCE.md#groups).
@@ -272,7 +274,9 @@ the knobs under the screen edit its step:
   and down to bend the note, a tone at most either way, for a vibrato;
   slide sideways to play it softer or harder. With a
   [group](MANUAL-REFERENCE.md#groups) in hand, Chromatic gives each of its
-  tracks a pad, like a drum kit. **Chords** makes each key
+  tracks a pad, like a drum kit; on a [kit](#a-kit-on-one-track) each of
+  its sounds has a pad, and the octave keys show sixteen more. **Chords**
+  makes each key
   play a [chord](#chords); push and drag the key to pick which. **Accent** and **Vel 90** set how new steps and played
   notes land: at full velocity and accented, or at 90%. With neither,
   painted steps follow how fast you slide.
@@ -580,6 +584,22 @@ takes one of up to 16 MiB, about a minute. The metronome is never
 recorded.
 
 ## The instruments
+
+### A kit on one track
+
+Shift N, then **Kit**: a track that plays a sound for every pad. Turn
+**Chromatic** on and play the drums; turn it off and the pads are the steps
+of the drum you played last. Tap in its beat, then play another drum and
+tap in that one.
+
+<!-- more -->
+
+- The dot display names the drum in hand as you leave Chromatic. A step
+  tapped off takes that drum away and leaves the others on it.
+- A sampler's track can be a kit too: **Replace instrument**, then **Kit**.
+  Each piece of its sound has a pad, sixteen at a time.
+- All the sounds share the track's fader, pedals and sends. For a fader
+  and pedals of its own, give a drum its own track.
 
 ### Drums
 

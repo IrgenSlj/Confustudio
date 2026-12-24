@@ -37,7 +37,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let picks = session.selection().picks();
     state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, c);
-    let on = (kit.as_ref(), kit::group(session).is_some());
+    let on = (kit.as_ref(), kit::ready(session));
     let look = (tokens, light[1]);
     functions::show(ui, &grid, (&focus, bar), on, modes, look, asks);
     if let Some(held) = cx.scene {
@@ -47,19 +47,19 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     asks.keys = kit.is_some() || modes.keys(focus.track);
     if let Some(kit) = kit {
         for (i, &rect) in grid.pads.iter().enumerate() {
-            let Some(track) = kit.track(i) else {
+            let Some(pad) = kit.pad(i) else {
                 draw(ui, rect, &Pad::blank(i), light, tokens, &mut state.faces);
                 continue;
             };
             let key = Note {
                 index: i,
-                name: track.name.clone(),
+                name: pad.name.clone(),
                 chord: false,
                 scale: Some(true),
                 root: false,
                 struck: cx.sounding.struck(i),
             };
-            let light = self::light(track, c);
+            let light = self::light(pad.track, c);
             play_control(ui, rect, &key, asks);
             draw_key(ui, rect, &key, light, tokens, &mut state.faces);
             asks.pads.push((id(i).value(), rect, i));
@@ -97,7 +97,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
             paged,
             within: paged && step < focus.length(),
             beat: pages.beat(step).filter(|_| paged),
-            on: focus.step(step),
+            on: focus.lit(step, modes),
             picked: picks.contains(step),
             pressed: state.pads.pressed(step),
             now: playing == Some(step),

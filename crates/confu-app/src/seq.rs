@@ -2,7 +2,7 @@
 //! middle's well, each lit in the track's colour as bright as its step
 //! plays, and the function keys' column beside them. In Chromatic the
 //! pads of a melodic track are keys instead (see [`crate::play`]), and
-//! those of a group in hand play its tracks (see [`crate::kit`]).
+//! those of a group or kit in hand play its sounds (see [`crate::kit`]).
 //!
 //! The pads take fingers through the kernel (see [`crate::pads`]); egui
 //! gives them focus only. The focused pad is the step cursor: the arrows
@@ -191,22 +191,67 @@ impl<'a> Focus<'a> {
         self.sequence?.steps.get(step)?.as_ref()
     }
 
+    /// The step at `step`, if it is on for the pads: on a kit, if it plays
+    /// the pad in hand.
+    pub fn lit(&self, step: usize, modes: &Modes) -> Option<&'a Step> {
+        let hand = modes.in_hand(self.track);
+        self.step(step)
+            .filter(|step| hand.is_none_or(|pad| step.pads().contains(&pad)))
+    }
+
     /// Switches `step` off if it is on, else on with the track's plain
-    /// step as the velocity keys stamp it.
+    /// step as the velocity keys stamp it; on a kit for the pad in hand
+    /// alone.
     pub fn toggle(&self, step: usize, modes: &Modes) -> Command {
         Command::SetStep {
             track: self.track.seq,
             pattern: self.pattern,
             step,
-            value: match self.step(step) {
-                Some(_) => None,
-                None => Some(modes.stamp(self.track.default_step(), None)),
-            },
+            value: self.set(
+                self.step(step),
+                self.lit(step, modes).is_none(),
+                None,
+                modes,
+            ),
         }
     }
 
-    /// Gives `step` the track's plain step.
-    pub fn reset(&self, step: usize) -> Command {
+    /// `old` switched `on` or off, new steps at `velocity` if a gesture gave
+    /// one; on a kit, for the pad in hand alone. A step with no room for the
+    /// pad stays as it is.
+    fn set(
+        &self,
+        old: Option<&Step>,
+        on: bool,
+        velocity: Option<f64>,
+        modes: &Modes,
+    ) -> Option<Step> {
+        let fresh = || modes.stamp(self.track.default_step(), velocity);
+        let Some(pad) = modes.in_hand(self.track) else {
+            return on.then(fresh);
+        };
+        match (old, on) {
+            (Some(old), true) => Some(old.clone().with_pad(pad).unwrap_or_else(|_| old.clone())),
+            (Some(old), false) => old.clone().without_pad(pad),
+            (None, true) => Some(Step {
+                note: Some(pad),
+                ..fresh()
+            }),
+            (None, false) => None,
+        }
+    }
+
+    /// Gives `step` the track's plain step; on a kit, puts the pad in hand
+    /// on it and leaves the others.
+    pub fn reset(&self, step: usize, modes: &Modes) -> Command {
+        if modes.in_hand(self.track).is_some() {
+            return Command::SetStep {
+                track: self.track.seq,
+                pattern: self.pattern,
+                step,
+                value: self.set(self.step(step), true, None, modes),
+            };
+        }
         Command::EditStep {
             track: self.track.seq,
             pattern: self.pattern,
@@ -233,7 +278,7 @@ impl<'a> Focus<'a> {
         modes: &Modes,
     ) -> Command {
         if let Some(at) = steps.get_mut(step) {
-            *at = (!erase).then(|| modes.stamp(self.track.default_step(), Some(velocity)));
+            *at = self.set(at.as_ref(), !erase, Some(velocity), modes);
         }
         Command::SetSteps {
             track: self.track.seq,
@@ -485,7 +530,11 @@ impl Mode for State {
     fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
         let session = cx.session;
         let focus = Focus::of(session);
-        let lit = |step| focus.as_ref().is_some_and(|f| f.step(step).is_some());
+        let lit = |step| {
+            focus
+                .as_ref()
+                .is_some_and(|f| f.lit(step, cx.modes).is_some())
+        };
         let mut asks = Vec::new();
         match finger {
             Finger::Down { hold, owner, at } => {
@@ -550,7 +599,7 @@ impl State {
             let focus = Focus::of(session);
             let command = focus.as_ref().and_then(|f| match ask {
                 Ask::Toggle(step) => Some(f.toggle(step, modes)),
-                Ask::Reset(step) => Some(f.reset(step)),
+                Ask::Reset(step) => Some(f.reset(step, modes)),
                 Ask::Paint {
                     step,
                     erase,

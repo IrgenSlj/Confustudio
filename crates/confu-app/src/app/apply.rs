@@ -115,7 +115,7 @@ impl App {
                     Some(step) => {
                         let focus = Focus::of(&self.session)?;
                         focus.step(step)?;
-                        Action::Edit(focus.reset(step))
+                        Action::Edit(focus.reset(step, &self.modes))
                     }
                     None if self.views.area == Area::Mixer => {
                         let asked = self.views.mixer.asked(&self.session);
@@ -551,7 +551,7 @@ impl App {
                 };
                 Some(said.name().to_owned())
             }
-            Function::Chromatic if !melodic && kit::group(&self.session).is_none() => {
+            Function::Chromatic if !melodic && !kit::ready(&self.session) => {
                 return false;
             }
             // Tracks make no chords.
@@ -567,12 +567,14 @@ impl App {
             Function::Chromatic => {
                 self.modes.chromatic = !self.modes.chromatic;
                 self.modes.kit = 0;
-                let said = if self.modes.chromatic {
-                    Text::KeysSaid
-                } else {
-                    Text::StepsSaid
-                };
-                Some(said.name().to_owned())
+                // A kit's steps are those of one pad: its name says which.
+                let hand = self.modes.in_hand(track);
+                let hand = hand.and_then(|pad| kit::name(self.session.project(), track, pad));
+                Some(match hand {
+                    _ if self.modes.chromatic => Text::KeysSaid.name().to_owned(),
+                    Some(pad) => pad,
+                    None => Text::StepsSaid.name().to_owned(),
+                })
             }
             // Chords plays on the keys: it turns them on.
             Function::Chords => {

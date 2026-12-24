@@ -1,8 +1,8 @@
-//! Tests of a group on the pads: in Chromatic each pad plays one of its
-//! tracks, the first at the lower left.
+//! Tests of a kit on the pads: in Chromatic each pad plays one of a group's
+//! tracks, or one of a kit track's sounds, the first at the lower left.
 
 use super::*;
-use confu_song::{BlockId, TopologyEdit};
+use confu_song::{BlockId, Region, SampleRef, Sound, TopologyEdit, TrackKind};
 
 /// `project` with its drums in a group, which is in hand.
 fn driver(mut project: Project, size: Vec2) -> Driver {
@@ -139,4 +139,161 @@ fn a_group_of_more_than_sixteen_turns_with_the_arrows() {
     d.tap(Text::KitDown.name());
     d.frame(Vec::new());
     assert_eq!(d.keys().len(), 16);
+}
+
+/// What the first `count` keys from the lower left play.
+fn names(d: &Driver, pads: &[Pos2], count: usize) -> Vec<String> {
+    (0..count)
+        .map(|n| d.key_at(pads[(3 - n / 4) * 4 + n % 4]))
+        .collect()
+}
+
+/// seq.kit-on-one-track: the picker offers a kit first. It adds one track
+/// whose pads play our drums by name, on one instrument.
+#[test]
+fn seq_kit_on_one_track_the_picker_adds_a_kit_the_pads_play() {
+    for size in [vec2(1440.0, 900.0), vec2(390.0, 844.0)] {
+        let mut d = Driver::sized(size);
+        let before = d.app.session().project().tracks().len();
+        d.tap(Text::AddTrack.name());
+        d.frame(Vec::new());
+        d.tap(Text::Kit.name());
+        d.frame(Vec::new());
+        let track = d.app.session().project().tracks().last().unwrap().clone();
+        assert_eq!(d.app.session().project().tracks().len(), before + 1);
+        assert_eq!((track.kind, &*track.name), (TrackKind::Kit, "Kit"));
+        if size.x < 1000.0 {
+            continue;
+        }
+        assert_eq!(d.app.session().selection().track(), Some(track.seq));
+        assert!(d.enabled(Text::ChromaticPads.name()));
+        assert!(!d.enabled(Text::Chords.name()), "drums make no chords");
+        let pads = d.pads();
+        d.tap(Text::ChromaticPads.name());
+        d.frame(Vec::new());
+        let drums = ["Kick", "Snare", "Hat", "Open", "Clap"].map(|n| Text::PlayNote.with(n));
+        assert_eq!(names(&d, &pads, 5), drums);
+        assert_eq!(d.keys().len(), 5);
+        d.fingers(&[(1, Phase::Down, pads[13])]);
+        assert!(
+            matches!(d.sent().as_slice(), [(_, true, note, _)] if *note == 1.0 / 12.0),
+            "the snare, a semitone up"
+        );
+        assert!(d.hear(4096) > 0.001);
+    }
+}
+
+/// seq.kit-on-one-track: a sampler's pieces lie on the pads by number, a
+/// pad without one is blank, and more than sixteen turn with the arrows.
+#[test]
+fn seq_kit_on_one_track_a_samplers_pieces_lie_on_the_pads() {
+    let mut project = Project::factory();
+    let (seq, block) = (project.tracks().last().map(|t| (t.seq, t.target))).unwrap();
+    let recording = SampleRef {
+        hash: "ab".repeat(32),
+        name: "Break".into(),
+        bytes: 16 + 4 * 20_000,
+    };
+    let piece = |pad: u32| Region {
+        start: pad * 1000,
+        end: Some(pad * 1000 + 1000),
+        ..Region::whole(Some(pad), 0)
+    };
+    let sound = Sound {
+        name: "Break".into(),
+        regions: (0..18).filter(|&n| n != 2).map(piece).collect(),
+    };
+    for command in [
+        Command::Topology(TopologyEdit::ReplaceInstrument {
+            block,
+            module: "confu.sampler",
+        }),
+        Command::Topology(TopologyEdit::ReplaceTrackMachine {
+            track: seq,
+            kind: TrackKind::Kit,
+        }),
+        Command::SetRecording {
+            recording: 0,
+            value: Some(recording),
+        },
+        Command::SetSound {
+            sound: 0,
+            value: Some(sound),
+        },
+        Command::PlaySound {
+            block,
+            sound: Some(0),
+        },
+    ] {
+        command.apply(&mut project).unwrap();
+    }
+    let name = project.tracks().last().unwrap().name.clone();
+    let mut d = Driver::with(project, vec2(1440.0, 900.0));
+    d.focus_track(&name);
+    let pads = d.pads();
+    d.tap(Text::ChromaticPads.name());
+    d.frame(Vec::new());
+    assert_eq!(d.keys().len(), 15);
+    assert!(!d.shows(&Text::PlayNote.with("3")), "no piece there");
+    assert_eq!(d.key_at(pads[3]), Text::PlayNote.with("16"));
+    d.tap(Text::KitUp.name());
+    d.frame(Vec::new());
+    assert_eq!(d.keys().len(), 2);
+    assert_eq!(
+        names(&d, &pads, 2),
+        ["17", "18"].map(|n| Text::PlayNote.with(n))
+    );
+}
+
+/// seq.kit-on-one-track: the pad last struck is in hand. Its steps alone
+/// show and change on the pads, and the kit's other sounds stay.
+#[test]
+fn seq_kit_on_one_track_the_steps_are_the_struck_pads() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.tap(Text::AddTrack.name());
+    d.frame(Vec::new());
+    d.tap(Text::Kit.name());
+    d.frame(Vec::new());
+    let pads = d.pads();
+    let chromatic = |d: &mut Driver| {
+        d.tap(Text::ChromaticPads.name());
+        d.frame(Vec::new());
+    };
+    let strike = |d: &mut Driver, n: usize| {
+        chromatic(d);
+        d.tap_at(pads[(3 - n / 4) * 4 + n % 4]);
+        chromatic(d);
+        // Past a double tap, which leaves a step on.
+        d.idle(1000.0);
+    };
+    let lit = |d: &mut Driver| {
+        d.frame(Vec::new());
+        let on = |n: &usize| d.node(&Text::Pad.with(n + 1)).toggled() == Some(Toggled::True);
+        (0..16).filter(on).collect::<Vec<_>>()
+    };
+    let step = |d: &Driver, at: usize| {
+        let session = d.app.session();
+        let (track, pattern) = (session.selection().track(), session.selection().pattern());
+        let sequence = session.project().sequence(track.unwrap(), pattern)?;
+        Some(sequence.steps.get(at)?.as_ref()?.pads())
+    };
+    assert!(lit(&mut d).is_empty());
+    d.tap_at(pads[0]);
+    d.tap_at(pads[4]);
+    assert_eq!(lit(&mut d), [0, 4], "the kick, until a pad is struck");
+    strike(&mut d, 1);
+    assert!(lit(&mut d).is_empty(), "the snare has no steps");
+    d.tap_at(pads[4]);
+    d.tap_at(pads[12]);
+    assert_eq!(lit(&mut d), [4, 12]);
+    assert_eq!(step(&d, 4), Some(vec![0, 1]), "both on one step");
+    strike(&mut d, 0);
+    assert_eq!(lit(&mut d), [0, 4]);
+    d.tap_at(pads[4]);
+    assert_eq!(lit(&mut d), [0]);
+    assert_eq!(step(&d, 4), Some(vec![1]), "the snare stays");
+    strike(&mut d, 1);
+    assert_eq!(lit(&mut d), [4, 12]);
+    d.tap_at(pads[4]);
+    assert_eq!(step(&d, 4), None);
 }

@@ -436,6 +436,7 @@ pub use clock::SwingGrid;
 mod hits;
 pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
+mod pads;
 mod pattern;
 pub use pattern::{FILL, Pattern, Sequence};
 pub(crate) use pattern::{draw, drawable};

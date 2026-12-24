@@ -2,8 +2,8 @@
 //! that play it.
 
 use confu_song::{
-    BlockId, Command, Cue, PADS, Project, ProjectError, Region, SOUNDS, SampleRef, Sound,
-    TopologyEdit, compile,
+    BlockId, Command, Cue, PADS, PatternId, Project, ProjectError, Region, SOUNDS, SampleRef,
+    Sound, Step, TopologyEdit, TrackKind, compile,
 };
 
 fn recording(digit: &str, frames: usize) -> SampleRef {
@@ -201,4 +201,52 @@ fn pattern_e2_a_loaded_recording_takes_the_place_of_the_last() {
     assert!(project.load(drums, recording("c", 500)).is_err());
     let huge = recording("d", 1 << 30);
     assert!(project.load(block, huge).is_err());
+}
+
+/// seq.kit-on-one-track: a pad goes on a kit's step and comes off again,
+/// and the others stay, however many and far apart they are.
+#[test]
+fn seq_kit_on_one_track_a_pad_joins_and_leaves_a_step() {
+    let mut project = Project::factory();
+    let seq = project.tracks().last().unwrap().seq;
+    let kit = TopologyEdit::ReplaceTrackMachine {
+        track: seq,
+        kind: TrackKind::Kit,
+    };
+    Command::Topology(kit).apply(&mut project).unwrap();
+    let mut valid = |step: &Step| {
+        let set = Command::SetStep {
+            track: seq,
+            pattern: PatternId(0),
+            step: 0,
+            value: Some(step.clone()),
+        };
+        set.apply(&mut project).map(|_| ()).unwrap();
+    };
+    let orders: [&[i32]; 4] = [
+        &[0, 63, 31, 30, 1, 2, 3, 4, 62],
+        &[24, 0, 48, 24],
+        &[5, 4, 6, 3, 7, 2, 8, 1],
+        &[63, 0],
+    ];
+    for order in orders {
+        let mut step = Step::on_note(0.8, order[0]);
+        for (n, &pad) in order.iter().enumerate() {
+            step = step.with_pad(pad).unwrap();
+            let mut pads = order[..=n].to_vec();
+            pads.sort_unstable();
+            pads.dedup();
+            assert_eq!(step.pads(), pads);
+            valid(&step);
+        }
+        let mut left = step.pads();
+        while left.len() > 1 {
+            // The middle one, the first and the last in turn.
+            let pad = left.remove([left.len() / 2, 0, left.len() - 1][left.len() % 3]);
+            step = step.without_pad(pad).unwrap();
+            assert_eq!((step.pads(), step.velocity), (left.clone(), 0.8));
+            valid(&step);
+        }
+        assert_eq!(step.without_pad(left[0]), None);
+    }
 }

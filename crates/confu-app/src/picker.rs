@@ -21,6 +21,7 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2}
 use crate::app::{Action, Ask};
 use crate::chains;
 use crate::face::Kit;
+use crate::kit::DRUMS;
 use crate::pedal::{font, ring};
 use crate::view::{Asks, pressed};
 use confu_session::Select;
@@ -70,6 +71,8 @@ enum Pick {
         kit: Option<Kit>,
         lane: Lane,
     },
+    /// The drums, one a pad, on one track.
+    Kit,
     /// Opens the drum voices.
     Drums,
     /// Opens a return on the mixer, its pedal to choose in the rack.
@@ -112,9 +115,15 @@ struct Tile {
     pick: Pick,
 }
 
-/// The tiles in the first version's order. An instrument with a module
+/// The tiles: a kit, then the first version's order. An instrument with a module
 /// takes its name from its descriptor.
-const TILES: [Tile; 9] = [
+const TILES: [Tile; 10] = [
+    Tile {
+        name: Some(Text::Kit),
+        icon: |i| &i.drum,
+        note: None,
+        pick: Pick::Kit,
+    },
     Tile {
         name: Some(Text::Sampler),
         icon: |i| &i.sample,
@@ -196,9 +205,6 @@ const TILES: [Tile; 9] = [
     },
 ];
 
-/// The drum voices, by the note that selects each.
-const DRUMS: [Text; 5] = [Text::Kick, Text::Snare, Text::Hat, Text::Open, Text::Clap];
-
 impl Tile {
     /// What it is called.
     fn name(&self) -> &'static str {
@@ -236,10 +242,11 @@ impl Tile {
     }
 }
 
-/// What a press chose: a melodic tile, or a drum voice by its note.
+/// What a press chose: a melodic tile, a kit, or a drum voice by its note.
 #[derive(Clone, Copy)]
 enum Choice {
     Machine(&'static Tile),
+    Kit,
     Drum(u32),
 }
 
@@ -415,11 +422,13 @@ impl Picker {
                             let playing = project.topology().voice(track.target);
                             !shared && playing.is_none_or(|v| v.instrument.module != module)
                         }
+                        (Pick::Kit, Some(track)) => !shared && track.kind != TrackKind::Kit,
                         _ => true,
                     };
                     if self.tile(ui, (rect, clip, u), tile, enabled, (tokens, icons)) {
                         match tile.pick {
                             Pick::Melodic { .. } => chose = Some(Choice::Machine(tile)),
+                            Pick::Kit => chose = Some(Choice::Kit),
                             Pick::Drums => self.drums = true,
                             Pick::Return => {
                                 asks.actions.extend(free.map(Action::Return));
@@ -480,6 +489,7 @@ impl Picker {
                 };
                 add(project, module, track, melodic(lane))
             }
+            Choice::Kit => add(project, "confu.drums", Text::Kit.name(), TrackKind::Kit),
             Choice::Drum(note) => add(
                 project,
                 "confu.drums",
@@ -616,6 +626,10 @@ fn keeps(track: &Track, shared: bool, note: u32) -> bool {
 fn swap(track: &Track, choice: Choice) -> Option<Command> {
     let edit = |e| Command::Topology(e);
     match choice {
+        Choice::Kit => Some(edit(TopologyEdit::ReplaceTrackMachine {
+            track: track.seq,
+            kind: TrackKind::Kit,
+        })),
         Choice::Drum(note) => Some(edit(TopologyEdit::ReplaceTrackMachine {
             track: track.seq,
             kind: TrackKind::Drum { note },
@@ -625,7 +639,7 @@ fn swap(track: &Track, choice: Choice) -> Option<Command> {
                 return None;
             };
             let mut commands = Vec::new();
-            if matches!(track.kind, TrackKind::Drum { .. }) {
+            if !matches!(track.kind, TrackKind::Melodic { .. }) {
                 commands.push(edit(TopologyEdit::ReplaceTrackMachine {
                     track: track.seq,
                     kind: melodic(lane),
@@ -716,31 +730,50 @@ mod tests {
         let want: Vec<_> = (tiles.iter())
             .map(|t| t.get("name").and_then(Value::as_str).expect("a name"))
             .collect();
-        assert_eq!(names, want, "the first version's tiles, in its order");
-        let first = sides(tiles[0].get("box").expect("a box"));
+        assert_eq!(names[0], Text::Kit.name(), "a kit first");
+        assert_eq!(names[1..], want, "then the first version's, in its order");
+        let was = |tile: &Value, part| sides(tile.get(part).expect("a box"));
+        let (first, second) = (was(&tiles[0], "box"), was(&tiles[1], "box"));
+        let below = was(&tiles[2], "box")[1] - first[1] - first[3];
         let node = h.find(names[0], Role::Button).expect("the first tile");
         let origin = node.bounds().expect("bounds").origin();
-        for (tile, want) in TILES.iter().zip(tiles) {
+        let close = |got: f64, want: f64, what: &str, name: &str| {
+            assert!(
+                (got - want).abs() <= SLACK,
+                "{name}: {what} {got}, not {want}"
+            );
+        };
+        let mut row = [0.0, 0.0];
+        for (n, tile) in TILES.iter().enumerate() {
             let name = tile.name();
             let node = h
                 .find(name, Role::Button)
                 .unwrap_or_else(|| panic!("no tile {name}"));
-            let from = |b: [f64; 4]| [b[0] - first[0], b[1] - first[1], b[2], b[3]];
-            let place = from(sides(want.get("box").expect("a box")));
-            let got = drawn(node, origin);
-            for (g, w) in got.iter().zip(place) {
-                assert!(
-                    (g - w).abs() <= SLACK,
-                    "{name}: drawn {got:?}, was {place:?}"
-                );
+            let [x, y, w, tall] = drawn(node, origin);
+            close(x, (n % 2) as f64 * (second[0] - first[0]), "column", name);
+            close(w, first[2], "width", name);
+            // The second of a row stands level with the first; the next row
+            // starts below both.
+            if n % 2 == 1 {
+                close(y, row[0], "top", name);
+                close(tall, row[1], "height", name);
+            } else if n > 0 {
+                close(y, row[0] + row[1] + below, "top", name);
             }
-            let at = pos2(place[0] as f32, place[1] as f32);
-            let art = tile.art(at, 1.0);
-            let art = [art.left(), art.top(), art.width(), art.height()].map(f64::from);
-            let was = from(sides(want.get("art").expect("art")));
-            for (g, w) in art.iter().zip(was) {
-                assert!((g - w).abs() <= SLACK, "{name}: art {art:?}, was {was:?}");
-            }
+            row = [y, tall];
+            let art = tile.art(pos2(x as f32, y as f32), 1.0);
+            // A kit's icon lies as the sampler's does.
+            let old = &tiles[n.saturating_sub(1)];
+            let (place, picture) = (was(old, "box"), was(old, "art"));
+            close(
+                f64::from(art.left()) - x,
+                picture[0] - place[0],
+                "art",
+                name,
+            );
+            close(f64::from(art.top()) - y, picture[1] - place[1], "art", name);
+            close(f64::from(art.width()), picture[2], "art", name);
+            close(f64::from(art.height()), picture[3], "art", name);
             let proposed = tile.pick == Pick::Proposed;
             assert_eq!(node.is_disabled(), proposed, "{name}: pressable");
         }

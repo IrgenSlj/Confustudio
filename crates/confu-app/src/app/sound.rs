@@ -28,7 +28,7 @@ impl App {
         Some((sound, said.with(play::name(track, *notes.first()?)?)))
     }
 
-    /// Plays the `key`th key, a note or a group's track: held by `finger`, or for a tap's length.
+    /// Plays the `key`th key, a note or a kit's pad: held by `finger`, or for a tap's length.
     /// Returns whether it played.
     pub(super) fn strike(
         &mut self,
@@ -37,11 +37,14 @@ impl App {
         now_ms: f64,
     ) -> bool {
         if let Some(kit) = Kit::of(&self.session, &self.modes) {
-            let track = kit.track(key).map(|t| (t.seq, t.name.clone()));
-            let Some((track, said)) = track else {
+            let Some(pad) = kit.pad(key) else {
                 return false;
             };
-            let sound = self.track_sound(track, 0).map(|sound| (sound, said));
+            let (track, note, said) = (pad.track.seq, pad.note, pad.name.clone());
+            if pad.track.kind == TrackKind::Kit {
+                self.modes.hand = Some((track, note));
+            }
+            let sound = self.track_sound(track, note).map(|sound| (sound, said));
             return self.sound_key(finger, key, sound, now_ms);
         }
         let Some(focus) = Focus::of(&self.session) else {

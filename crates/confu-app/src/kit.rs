@@ -1,47 +1,132 @@
-//! A group on the pads: with one in hand and Chromatic on, each pad plays
-//! one of its tracks, the first at the lower left, as a drum kit lies.
+//! A kit on the pads, with Chromatic on: a group in hand plays one of its
+//! tracks a pad, and a kit track one of its drums or pieces, the first at
+//! the lower left, as a drum kit lies.
 
+use confu_modules::sampler;
 use confu_session::Session;
-use confu_song::{Chain, Track};
+use confu_song::{BlockId, Chain, PADS, Project, Track, TrackKind};
+use confu_widgets::strings::Text;
 
 use crate::chains;
 use crate::pads::{COLUMNS, PAGE};
 use crate::play::Modes;
 use crate::strip::places;
 
-/// The tracks on the pads.
+/// The drum voices, by the note that selects each.
+pub const DRUMS: [Text; 5] = [Text::Kick, Text::Snare, Text::Hat, Text::Open, Text::Clap];
+
+/// What one pad plays.
+pub struct Pad<'a> {
+    /// The track it sounds on.
+    pub track: &'a Track,
+    /// Its note there.
+    pub note: i32,
+    /// What it says.
+    pub name: String,
+}
+
+/// What the pads play.
 pub struct Kit<'a> {
-    /// The tracks of this turn, in order from the lower left.
-    tracks: Vec<&'a Track>,
-    /// Which sixteen of the group's they are, and how many turns it has.
+    /// This turn's, in order from the lower left; none for a pad without a
+    /// sound.
+    pads: Vec<Option<Pad<'a>>>,
+    /// Which sixteen they are, and how many turns there are.
     pub turn: usize,
     pub turns: usize,
 }
 
 impl<'a> Kit<'a> {
-    /// What the pads play, if they play a group.
+    /// What the pads play, if they play a group or a kit track.
     pub fn of(session: &'a Session, modes: &Modes) -> Option<Self> {
-        let strip = group(session).filter(|_| modes.chromatic)?;
-        let mut tracks: Vec<_> = places::members(session.project(), strip).collect();
-        let turns = tracks.len().div_ceil(PAGE).max(1);
+        if !modes.chromatic {
+            return None;
+        }
+        let project = session.project();
+        let mut pads: Vec<_> = if let Some(strip) = group(session) {
+            (places::members(project, strip))
+                .map(|track| {
+                    let name = track.name.clone();
+                    Some(Pad {
+                        track,
+                        note: 0,
+                        name,
+                    })
+                })
+                .collect()
+        } else {
+            let id = session.selection().track()?;
+            let track = (project.tracks().iter()).find(|t| t.seq == id)?;
+            let names = names(project, track)?;
+            (0..)
+                .zip(names)
+                .map(|(note, name)| {
+                    Some(Pad {
+                        track,
+                        note,
+                        name: name?,
+                    })
+                })
+                .collect()
+        };
+        let turns = pads.len().div_ceil(PAGE).max(1);
         let turn = modes.kit.min(turns - 1);
-        tracks.drain(..turn * PAGE);
-        tracks.truncate(PAGE);
-        Some(Self {
-            tracks,
-            turn,
-            turns,
-        })
+        pads.drain(..turn * PAGE);
+        pads.truncate(PAGE);
+        Some(Self { pads, turn, turns })
     }
 
-    /// The track the `pad`th pad plays, counted from the top left.
-    pub fn track(&self, pad: usize) -> Option<&'a Track> {
-        self.tracks.get(rise(pad)).copied()
+    /// What the `pad`th pad plays, counted from the top left.
+    pub fn pad(&self, pad: usize) -> Option<&Pad<'a>> {
+        self.pads.get(rise(pad))?.as_ref()
     }
 }
 
+/// The names of a kit `track`'s pads up to its last sound, none for a pad
+/// that has none; none at all for another kind of track.
+fn names(project: &Project, track: &Track) -> Option<Vec<Option<String>>> {
+    if track.kind != TrackKind::Kit {
+        return None;
+    }
+    let module = project.block_descriptor(track.target).map(|d| d.id);
+    if module != Some(sampler::DESCRIPTOR.id) {
+        return Some(DRUMS.map(|d| Some(d.name().to_owned())).into());
+    }
+    let regions =
+        (project.sound_of(track.target)).map_or(&[][..], |id| &project.sounds()[&id].regions);
+    // Pieces of one recording are numbered, and recordings have names.
+    let one = regions.windows(2).all(|r| r[0].recording == r[1].recording);
+    let mut names = vec![None; PADS];
+    for (pad, name) in names.iter_mut().enumerate() {
+        let own = regions.iter().find(|r| r.pad == Some(pad as u32));
+        let Some(region) = own.or_else(|| regions.iter().find(|r| r.pad.is_none())) else {
+            continue;
+        };
+        *name = Some(match project.recordings().get(&region.recording) {
+            Some(recording) if !one && own.is_some() => recording.name.clone(),
+            _ => (pad + 1).to_string(),
+        });
+    }
+    let last = names.iter().rposition(Option::is_some);
+    names.truncate(last.map_or(0, |last| last + 1));
+    Some(names)
+}
+
+/// The name of a kit `track`'s `pad`, if it has a sound.
+pub fn name(project: &Project, track: &Track, pad: i32) -> Option<String> {
+    let mut names = names(project, track)?;
+    let pad = names.get_mut(usize::try_from(pad).ok()?)?;
+    pad.take()
+}
+
+/// Whether the pads can play what is in hand as a kit.
+pub fn ready(session: &Session) -> bool {
+    let kit =
+        |id| (session.project().tracks().iter()).any(|t| t.seq == id && t.kind == TrackKind::Kit);
+    group(session).is_some() || session.selection().track().is_some_and(kit)
+}
+
 /// The group in hand, whose tracks the pads can play.
-pub fn group(session: &Session) -> Option<confu_song::BlockId> {
+pub fn group(session: &Session) -> Option<BlockId> {
     match chains::current(session)? {
         Chain::Group(strip) => Some(strip),
         _ => None,

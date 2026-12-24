@@ -100,13 +100,13 @@ fn halves(row: Rect) -> [Rect; 2] {
 }
 
 /// Draws the function keys for `focus`, showing `bar`, or for the `kit` on
-/// the pads, in the LED colour `led`, and asks for what they do. A `group`
-/// in hand can go on the pads.
+/// the pads, in the LED colour `led`, and asks for what they do. A kit
+/// in hand is `ready` to go on the pads.
 pub fn show(
     ui: &mut Ui,
     grid: &Grid,
     (focus, bar): (&Focus<'_>, usize),
-    (kit, group): (Option<&Kit<'_>>, bool),
+    (kit, ready): (Option<&Kit<'_>>, bool),
     modes: &Modes,
     (tokens, led): (&Tokens, Rgba),
     asks: &mut view::Asks,
@@ -196,7 +196,7 @@ pub fn show(
                 "CHROMATIC",
                 Mark::Led,
                 Some(keys),
-                melodic || group,
+                melodic || ready,
             ),
         ),
         (
