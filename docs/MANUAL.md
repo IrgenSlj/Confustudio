@@ -271,7 +271,9 @@ the knobs under the screen edit its step:
   [scale](#the-piano-roll), then only the keys on it; the key note is the
   brightest. Hold a key and rock it up
   and down to bend the note, a tone at most either way, for a vibrato;
-  slide sideways to play it softer or harder. **Chords** makes each key
+  slide sideways to play it softer or harder. With a
+  [group](MANUAL-REFERENCE.md#groups) in hand, Chromatic gives each of its
+  tracks a pad, like a drum kit. **Chords** makes each key
   play a [chord](#chords); push and drag the key to pick which. **Accent** and **Vel 90** set how new steps and played
   notes land: at full velocity and accented, or at 90%. With neither,
   painted steps follow how fast you slide.

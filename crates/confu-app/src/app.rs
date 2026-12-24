@@ -37,6 +37,7 @@ use crate::chassis::Chassis;
 use crate::clear::{Step, Target};
 use crate::control::{Control, Held, Sideways};
 use crate::keys::{self, Keyboard};
+use crate::kit::{self, Kit};
 use crate::link::{Link, Message, Outbox};
 use crate::look::Looks;
 use crate::midi::{Devices, Port};
@@ -844,10 +845,17 @@ impl App {
         core::mem::replace(&mut self.views.panels, open) != open
     }
 
+    /// Whether the pads play, a track's notes or a group's tracks, rather
+    /// than show steps.
+    fn plays(&self) -> bool {
+        Kit::of(&self.session, &self.modes).is_some()
+            || Focus::of(&self.session).is_some_and(|f| self.modes.keys(f.track))
+    }
+
     /// The step under the step cursor: the pad with the focus, while the
     /// pads are steps.
     fn cursor(&self) -> Option<usize> {
-        let focus = Focus::of(&self.session).filter(|f| !self.modes.keys(f.track))?;
+        let focus = Focus::of(&self.session).filter(|_| !self.plays())?;
         let focused = self.ctx.memory(|m| m.focused())?;
         let index = (0..PAGE).find(|&n| seq::id(n) == focused)?;
         let shown = focus.pages.steps(self.session.selection().bar());

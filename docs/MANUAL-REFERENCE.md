@@ -299,6 +299,12 @@ its tracks. Tap it to take the group in hand, and again to fold its tracks
 away or show them. The effects rack then has its name, **Fold** and
 **Ungroup**, which keeps the tracks.
 
+**A group on the pads.** Take a group in hand and tap **Chromatic**: each
+pad plays one of its tracks, the first at the lower left, in that track's
+colour. So any tracks make a kit: drums, a bass note, a chord sound. In a
+group of more than sixteen, **▲** and **▼** turn to the next pads. The
+track's own key gives the pads back to it.
+
 <!-- more -->
 
 There are four group buses. A track's sends still go straight to the

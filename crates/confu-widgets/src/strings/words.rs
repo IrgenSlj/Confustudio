@@ -565,13 +565,15 @@ strings! {
     PreviousBar: "Previous bar", "Show the bar before. In Chromatic, play an octave higher. [More](#pads-and-steps)";
     NextBar: "Next bar", "Show the next bar. In Chromatic, play an octave lower.";
     HoldNotes: "Hold notes", "Played notes keep sounding until Hold goes off. Another track turns it off.";
-    ChromaticPads: "Chromatic pads", "The pads of a melodic track play notes a semitone apart. Keys on the song's scale glow, its key note the brightest.";
+    ChromaticPads: "Chromatic pads", "The pads play a melodic track's notes, or a group's tracks. Notes on the song's scale glow, its key note the brightest.";
     Chords: "Chords", "Each key plays a chord. Push and drag up or down to pick it, from the scale or not. [More](#chords)";
     Accent: "Accent", "New steps accented at full velocity, played notes at full velocity.";
     FixedVelocity: "Fixed velocity 90%", "New steps and played notes at 90% velocity.";
     PlayNote: "Play {}";
     PlayChord: "Play {} chord";
     OffScale: "Off the scale";
+    KitUp: "Next pads", "Play the group's next sixteen tracks.";
+    KitDown: "Previous pads", "Play the group's sixteen tracks before.";
     OctaveSaid: "Oct {}";
     NoteSaid: "Note {}";
     ChordSaid: "Chord {}";

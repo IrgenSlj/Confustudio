@@ -28,7 +28,7 @@ impl App {
         Some((sound, said.with(play::name(track, *notes.first()?)?)))
     }
 
-    /// Plays the `key`th key: held by `finger`, or for a tap's length.
+    /// Plays the `key`th key, a note or a group's track: held by `finger`, or for a tap's length.
     /// Returns whether it played.
     pub(super) fn strike(
         &mut self,
@@ -36,6 +36,14 @@ impl App {
         key: usize,
         now_ms: f64,
     ) -> bool {
+        if let Some(kit) = Kit::of(&self.session, &self.modes) {
+            let track = kit.track(key).map(|t| (t.seq, t.name.clone()));
+            let Some((track, said)) = track else {
+                return false;
+            };
+            let sound = self.track_sound(track, 0).map(|sound| (sound, said));
+            return self.sound_key(finger, key, sound, now_ms);
+        }
         let Some(focus) = Focus::of(&self.session) else {
             return false;
         };
@@ -44,7 +52,7 @@ impl App {
             focus.scale,
             self.modes.key(focus.track, focus.scale, key),
         );
-        self.sound_notes(finger, key, &notes, now_ms)
+        self.sound_key(finger, key, self.played(&notes), now_ms)
     }
 
     /// Plays `notes` on the roll's key of the first, as [`Self::strike`].
@@ -59,17 +67,18 @@ impl App {
         let Some(midi) = midi.and_then(|(f, &note)| play::midi(f.track, note)) else {
             return false;
         };
-        self.sound_notes(finger, play::roll_key(midi), notes, now_ms)
+        self.sound_key(finger, play::roll_key(midi), self.played(notes), now_ms)
     }
 
-    fn sound_notes(
+    /// Strikes the `key`th key with its sound, if it has one, and says it.
+    fn sound_key(
         &mut self,
         finger: Option<(u64, [f32; 2])>,
         key: usize,
-        notes: &[i32],
+        sound: Option<(Sound, String)>,
         now_ms: f64,
     ) -> bool {
-        let Some((sound, said)) = self.played(notes) else {
+        let Some((sound, said)) = sound else {
             return false;
         };
         let velocity = self.modes.played() as f32;

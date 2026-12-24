@@ -1,6 +1,6 @@
 //! The pads as an instrument (S1): the function column's modes, and the
 //! keyboard the pads become in Chromatic. All of it the player's, none of
-//! it the song's.
+//! it the song's. A group's pads play its tracks (see [`crate::kit`]).
 //!
 //! In Chromatic the sixteen pads are keys a semitone apart from C3 plus
 //! the octave keys' offset, low notes at the bottom left, the same on every
@@ -18,6 +18,7 @@ use confu_song::{Scale, Shape as Of, Step, Track, TrackKind};
 use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
 
+use crate::kit::rise;
 use crate::locks::CHORDS;
 
 /// The lowest key's MIDI note until the octave keys move it: C3.
@@ -123,6 +124,8 @@ pub struct Modes {
     /// The keys' offset from C3 in semitones: whole octaves within
     /// [`REACH`].
     pub base: i32,
+    /// Which sixteen of a group's tracks the pads play (see [`crate::kit`]).
+    pub kit: usize,
     /// The velocity key on, if one is.
     pub velocity: Option<Velocity>,
     /// How the scale guides the pads' keys and the roll.
@@ -149,8 +152,7 @@ impl Modes {
     /// counted from the top left: rows of four rising from the bottom, by
     /// semitones or, folded, by the notes of `scale`.
     pub fn key(&self, track: &Track, scale: Scale, pad: usize) -> i32 {
-        let (row, col) = (pad / 4, pad % 4);
-        let up = (3 - row) * 4 + col;
+        let up = rise(pad);
         let low = LOWEST + self.base - midi(track, 0).unwrap_or(LOWEST);
         let plain = low + up as i32;
         if !self.folded(scale) {

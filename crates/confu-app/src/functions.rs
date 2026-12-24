@@ -18,6 +18,7 @@ use egui::{
 };
 
 use crate::app::Action;
+use crate::kit::Kit;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT};
 use crate::play::{self, Function, Modes, REACH, VOICINGS, Velocity};
 use crate::pull::{self, State};
@@ -98,20 +99,24 @@ fn halves(row: Rect) -> [Rect; 2] {
     ]
 }
 
-/// Draws the function keys for `focus`, showing `bar`, in the LED colour
-/// `led`, and asks for what they do.
+/// Draws the function keys for `focus`, showing `bar`, or for the `kit` on
+/// the pads, in the LED colour `led`, and asks for what they do. A `group`
+/// in hand can go on the pads.
 pub fn show(
     ui: &mut Ui,
     grid: &Grid,
     (focus, bar): (&Focus<'_>, usize),
+    (kit, group): (Option<&Kit<'_>>, bool),
     modes: &Modes,
     (tokens, led): (&Tokens, Rgba),
     asks: &mut view::Asks,
 ) {
-    let keys = modes.keys(focus.track);
+    let keys = kit.is_some() || modes.keys(focus.track);
     let melodic = matches!(focus.track.kind, confu_song::TrackKind::Melodic { .. });
     let bars = focus.pages.count(focus.length());
-    let (up, down) = if keys {
+    let (up, down) = if let Some(kit) = kit {
+        (kit.turn + 1 < kit.turns, kit.turn > 0)
+    } else if keys {
         (modes.base < REACH, modes.base > -REACH)
     } else {
         (bar > 0, bar + 1 < bars)
@@ -119,7 +124,12 @@ pub fn show(
     let [
         (up_text, up_face, up_mark),
         (down_text, down_face, down_mark),
-    ] = if keys {
+    ] = if kit.is_some() {
+        [
+            (Text::KitUp, "PADS", Mark::Up),
+            (Text::KitDown, "PADS", Mark::Down),
+        ]
+    } else if keys {
         [
             (Text::OctaveUp, "OCT", Mark::Up),
             (Text::OctaveDown, "OCT", Mark::Down),
@@ -174,7 +184,7 @@ pub fn show(
                     "CHORDS",
                     Mark::Pair,
                     Some(modes.chords),
-                    melodic,
+                    melodic && kit.is_none(),
                 )
             },
         ),
@@ -186,7 +196,7 @@ pub fn show(
                 "CHROMATIC",
                 Mark::Led,
                 Some(keys),
-                melodic,
+                melodic || group,
             ),
         ),
         (

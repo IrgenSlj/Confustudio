@@ -19,6 +19,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     tray(ui, &grid, c.fn_column);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
+    let kit = Kit::of(session, modes);
     let pages = session.selection().pages(session.project());
     let locks = focus.as_ref().map(|f| Lock::of(session.project(), f.track));
     let playing_bar = playing.map(|step| pages.page(step));
@@ -26,7 +27,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         focus: lit,
         held: state.held.zip(locks),
         playing: playing_bar,
-        notes: focus.as_ref().is_some_and(|f| modes.keys(f.track)),
+        notes: kit.is_none() && focus.as_ref().is_some_and(|f| modes.keys(f.track)),
     };
     bar::show(ui, &grid, cx, shown, asks);
     let Some(focus) = focus else {
@@ -36,12 +37,35 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let picks = session.selection().picks();
     state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, c);
-    functions::show(ui, &grid, (&focus, bar), modes, (tokens, light[1]), asks);
+    let on = (kit.as_ref(), kit::group(session).is_some());
+    let look = (tokens, light[1]);
+    functions::show(ui, &grid, (&focus, bar), on, modes, look, asks);
     if let Some(held) = cx.scene {
         scenes(ui, &grid, (cx, held), light, state, asks);
         return;
     }
-    asks.keys = modes.keys(focus.track);
+    asks.keys = kit.is_some() || modes.keys(focus.track);
+    if let Some(kit) = kit {
+        for (i, &rect) in grid.pads.iter().enumerate() {
+            let Some(track) = kit.track(i) else {
+                draw(ui, rect, &Pad::blank(i), light, tokens, &mut state.faces);
+                continue;
+            };
+            let key = Note {
+                index: i,
+                name: track.name.clone(),
+                chord: false,
+                scale: Some(true),
+                root: false,
+                struck: cx.sounding.struck(i),
+            };
+            let light = self::light(track, c);
+            play_control(ui, rect, &key, asks);
+            draw_key(ui, rect, &key, light, tokens, &mut state.faces);
+            asks.pads.push((id(i).value(), rect, i));
+        }
+        return;
+    }
     if asks.keys {
         let scale = modes.lit(focus.scale);
         for (i, &rect) in grid.pads.iter().enumerate() {
@@ -157,6 +181,23 @@ struct Pad<'a> {
     pressed: Option<bool>,
     /// The playhead is on it.
     now: bool,
+}
+
+impl Pad<'_> {
+    /// The `index`th pad with nothing to play.
+    fn blank(index: usize) -> Self {
+        Self {
+            index,
+            step: index,
+            paged: false,
+            within: false,
+            beat: None,
+            on: None,
+            picked: false,
+            pressed: None,
+            now: false,
+        }
+    }
 }
 
 /// The `index`th pad's id: by place, so the cursor stays put as the page
@@ -369,7 +410,7 @@ fn presses(ui: &Ui, r: &Response, index: usize, shown: usize) -> (usize, isize) 
 struct Note {
     /// Its place on the page, from the top left.
     index: usize,
-    /// The note it plays, named.
+    /// The note it plays, named, or a group's track.
     name: String,
     /// It plays a chord on that note.
     chord: bool,
@@ -429,8 +470,11 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
     // Milk reads only on the glow.
     let ink = colour(if key.struck { c.milk_50 } else { c.pad_ink });
     let font = FontId::new(KEY_NAME, FontFamily::Monospace);
-    let at = pos2(rect.left() + NAME_INSET.x, rect.bottom() - NAME_INSET.y);
-    painter.text(at, egui::Align2::LEFT_BOTTOM, &key.name, font, ink);
+    let mut job = LayoutJob::simple_singleline(key.name.clone(), font, ink);
+    job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * NAME_INSET.x);
+    let name = painter.layout_job(job);
+    let at = rect.left_bottom() + vec2(NAME_INSET.x, -NAME_INSET.y - name.size().y);
+    painter.galley(at, name, ink);
     if ui.memory(|m| m.has_focus(id(key.index))) {
         outline(painter, rect, c.focus);
     }

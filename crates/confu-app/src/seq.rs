@@ -1,7 +1,8 @@
 //! The sequencer's face (S1): the focused track's bar on the pads in the
 //! middle's well, each lit in the track's colour as bright as its step
 //! plays, and the function keys' column beside them. In Chromatic the
-//! pads of a melodic track are keys instead (see [`crate::play`]).
+//! pads of a melodic track are keys instead (see [`crate::play`]), and
+//! those of a group in hand play its tracks (see [`crate::kit`]).
 //!
 //! The pads take fingers through the kernel (see [`crate::pads`]); egui
 //! gives them focus only. The focused pad is the step cursor: the arrows
@@ -21,6 +22,7 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
 use egui::accesskit;
 use egui::epaint::{CornerRadius, StrokeKind};
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Color32, ColorImage, Context, EventFilter, FontFamily, FontId, Id, Key, Modifiers, Rect,
     Response, Sense, Stroke, TextureHandle, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, pos2,
@@ -30,6 +32,7 @@ use egui::{
 use crate::app::Action;
 use crate::banks::{BankId, Page};
 use crate::keys;
+use crate::kit::{self, Kit};
 use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};

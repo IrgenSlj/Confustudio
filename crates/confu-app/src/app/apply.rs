@@ -84,7 +84,7 @@ impl App {
             _ if self.sheet.is_some() => return None,
             K::PreviousStep | K::NextStep | K::ToggleStep => {
                 let focus = Focus::of(&self.session)?;
-                if self.views.area != Area::Sequencer || self.modes.keys(focus.track) {
+                if self.views.area != Area::Sequencer || self.plays() {
                     return None;
                 }
                 match (command, self.cursor()) {
@@ -95,7 +95,7 @@ impl App {
                 }
             }
             K::OctaveDown | K::OctaveUp => {
-                if !self.modes.keys(Focus::of(&self.session)?.track) {
+                if !self.plays() {
                     return None;
                 }
                 Action::Function(match command {
@@ -506,8 +506,17 @@ impl App {
         };
         let track = focus.track;
         let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+        let kit = Kit::of(&self.session, &self.modes).map(|kit| (kit.turn, kit.turns));
         let mut live = Vec::new();
         let said = match function {
+            Function::Up | Function::Down if let Some((turn, turns)) = kit => {
+                let to = match function {
+                    Function::Up => Some(turn + 1).filter(|&to| to < turns),
+                    _ => turn.checked_sub(1),
+                };
+                self.modes.kit = to.unwrap_or(turn);
+                return to.is_some();
+            }
             Function::Up | Function::Down if self.modes.keys(track) => {
                 if !self.modes.octave(function == Function::Up) {
                     return false;
@@ -542,7 +551,11 @@ impl App {
                 };
                 Some(said.name().to_owned())
             }
-            Function::Chromatic | Function::Chords | Function::Voicing { .. } if !melodic => {
+            Function::Chromatic if !melodic && kit::group(&self.session).is_none() => {
+                return false;
+            }
+            // Tracks make no chords.
+            Function::Chords | Function::Voicing { .. } if !melodic || kit.is_some() => {
                 return false;
             }
             Function::Voicing { at, on } => {
@@ -553,6 +566,7 @@ impl App {
             }
             Function::Chromatic => {
                 self.modes.chromatic = !self.modes.chromatic;
+                self.modes.kit = 0;
                 let said = if self.modes.chromatic {
                     Text::KeysSaid
                 } else {
@@ -577,7 +591,7 @@ impl App {
             }
         };
         // The keys play; the pick of steps they hid is let go.
-        if self.modes.chromatic && melodic {
+        if self.plays() {
             self.session.select(Select::Unpick);
         }
         self.out.notes(&live);
