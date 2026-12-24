@@ -67,12 +67,13 @@ const stress = read('stress.json').toString('utf8');
  * 4,300, and a kit played, stepped and drawn sound by sound, 4,800, and a
  * take on a sampler track, with a limit for each device, 2,300, and a
  * recording drawn, 6,300, and cut into pads, 10,200, and its pieces laid on
- * the steps and read clean, hard or crunchy, 4,400.
+ * the steps and read clean, hard or crunchy, 4,400, tapped into pads while
+ * they play, and the bars that have just played caught, 6,200.
  * Nearly half of the interface is egui and its text shaping.
  * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
  * just above today's figure, so the next growth shows: raise it knowingly,
  * with what grew. */
-const FIRST_LOAD_BYTES = 2_469_500;
+const FIRST_LOAD_BYTES = 2_475_800;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 20_000 : 0;
