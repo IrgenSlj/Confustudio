@@ -17,13 +17,16 @@ impl App {
         self.coarse_pointer || stage::narrow(self.window)
     }
 
-    pub(super) fn bench(&self) -> Bench {
+    pub(super) fn bench(&self, now_ms: f64) -> Bench {
         let scale = self.stage.scale(self.window);
         let room = self.stage.device(self.window) / scale;
         let product = self.set.product();
         let setup = Setup::showing(self.set, self.stage.shows());
         let drawer_layout = self.drawer_layout();
-        let bare = !(drawer_layout && self.views.panels.any());
+        // Zoomed in, the keys lie over the device: they make way for a finger
+        // on the pads. At fit they have the bench to themselves.
+        let aside = !self.stage.fitted() && self.aside.left(now_ms).is_some();
+        let bare = !aside && !(drawer_layout && self.views.panels.any());
         Bench {
             device: setup.map_or(room, |s| s.picked(self.set.on()).rect(room)),
             room,

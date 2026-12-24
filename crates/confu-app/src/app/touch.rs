@@ -56,6 +56,10 @@ impl App {
     /// beside anything that takes a finger they do not.
     pub fn touch(&mut self, touch: Touch, now_ms: f64) {
         let at = pos2(touch.at.x, touch.at.y);
+        let pads = touch.phase == Phase::Down
+            && landing(&self.zones, touch.at, touch.reach)
+                .is_some_and(|zone| self.views.seq.owns(zone.owner));
+        self.aside.follow(touch, pads, now_ms);
         if touch.phase == Phase::Down {
             // A finger ends the wheel's turn, as a press does.
             self.rest();

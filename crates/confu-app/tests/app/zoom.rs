@@ -585,6 +585,31 @@ fn the_switch_key_expands_to_two_consoles_and_back() {
     assert!(d.scale() == one && !d.shows(pair));
 }
 
+/// P4: zoomed in, the bench's keys lie over the device. They go while a
+/// finger plays the pads and come back a second after the last one lifts.
+#[test]
+fn the_zoom_keys_make_way_for_a_finger_on_the_pads() {
+    let mut d = Driver::sized(vec2(390.0, 664.0));
+    d.frame(Vec::new());
+    d.tap(Text::ZoomIn.name());
+    d.frame(Vec::new());
+    let keys = [Text::Fit, Text::ZoomIn, Text::DecksView].map(|t| t.name());
+    let shown = |d: &Driver| keys.map(|k| d.shows(k));
+    assert_eq!(shown(&d), [true; 3]);
+    let pad = d.centre("Step 6");
+    d.fingers(&[(1, Phase::Down, pad)]);
+    d.frame(Vec::new());
+    assert_eq!(shown(&d), [false; 3], "a finger plays");
+    d.later(3000.0);
+    assert_eq!(shown(&d), [false; 3], "for as long as it holds");
+    d.fingers(&[(1, Phase::Up, pad)]);
+    d.later(900.0);
+    assert_eq!(shown(&d), [false; 3], "between two hits");
+    d.later(200.0);
+    d.frame(Vec::new());
+    assert_eq!(shown(&d), [true; 3]);
+}
+
 /// Two side by side leave no bench beside them for DECKS and ZOOM IN: they
 /// keep a band for them below, as one alone in a narrow window does.
 #[test]

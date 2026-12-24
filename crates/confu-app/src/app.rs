@@ -105,6 +105,7 @@ macro_rules! cx {
 
 mod action;
 mod apply;
+mod aside;
 mod blend;
 mod export;
 mod fonts;
@@ -230,6 +231,8 @@ pub struct App {
     /// The last finger to land alone on the bench: when, where, and which,
     /// while it still might be a tap.
     tapped: Option<(f64, Point, u64)>,
+    /// The fingers on the pads, which the bench's keys make way for.
+    aside: aside::Aside,
     /// How far off egui sees a finger beside its control.
     nudge: touch::Nudge,
     scroll: wheel::Scroll,
@@ -364,6 +367,7 @@ impl App {
             coarse_pointer: false,
             pointer: Pos2::ZERO,
             tapped: None,
+            aside: aside::Aside::default(),
             nudge: touch::Nudge::default(),
             scroll: wheel::Scroll::default(),
             scale: 1.0,
@@ -466,7 +470,7 @@ impl App {
             self.rest();
         }
         self.stir(&input.events, now_ms);
-        let bench = self.bench();
+        let bench = self.bench(now_ms);
         let scale = bench.scale;
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
         let root = input.viewports.entry(ViewportId::ROOT).or_default();
@@ -604,6 +608,7 @@ impl App {
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .chain(rest)
             .chain(self.trips.wake())
+            .chain(self.aside.left(now_ms).filter(|ms| ms.is_finite()))
             .min_by(f64::total_cmp);
         let playing = cx!(self, now_ms).playing();
         let pages = self.session.selection().pages(self.session.project());
