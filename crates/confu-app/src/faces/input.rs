@@ -1,9 +1,9 @@
 //! Finger ownership and the live face values it changes.
 
 use super::{Act, Console, Grip, Held, State, TURN, wheel};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::mode::{Cx, Finger, Mode};
-use crate::view::Asks;
 use egui::{Rect, Ui};
 
 impl Console {

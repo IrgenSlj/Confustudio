@@ -13,10 +13,10 @@ use egui::{
 
 use super::font;
 use super::screen::{self, COLUMNS, Handle, Way};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::control::{Param, Target};
 use crate::mode::Cx;
-use crate::view::Asks;
 use crate::wheel;
 
 /// The screen: its left, top, width and height.

@@ -17,13 +17,14 @@ use egui::{
     Stroke, Ui, UiBuilder, Vec2, WidgetInfo, accesskit, pos2, vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks;
 use crate::kit::Kit;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE as SPLIT};
 use crate::play::{self, Function, Modes, REACH, VOICINGS, Velocity};
 use crate::pull::{self, State};
 use crate::seq::{CORNERS, Focus, PAD_SHADOW, mix};
-use crate::{dial, locks, view, wheel};
+use crate::{dial, locks, wheel};
 
 /// A whole key's legend stacks its mark over its label this far apart; a
 /// half key's sit side by side this far apart.
@@ -109,7 +110,7 @@ pub fn show(
     (kit, ready): (Option<&Kit<'_>>, bool),
     modes: &Modes,
     (tokens, led): (&Tokens, Rgba),
-    asks: &mut view::Asks,
+    asks: &mut asks::Asks,
 ) {
     let keys = kit.is_some() || modes.keys(focus.track);
     let melodic = matches!(focus.track.kind, confu_song::TrackKind::Melodic { .. });
@@ -251,7 +252,7 @@ pub fn show(
 
 /// Turns the chord on the Chords key: a push and a drag, the wheel, the
 /// arrows and assistive tools. Returns whether it was tapped instead.
-fn turn(ui: &Ui, r: &Response, modes: &Modes, asks: &mut view::Asks) -> bool {
+fn turn(ui: &Ui, r: &Response, modes: &Modes, asks: &mut asks::Asks) -> bool {
     let (now, last) = (modes.voicing as i32, VOICINGS as i32 - 1);
     let mut to = |at: i32, on: bool| {
         let at = at.clamp(0, last);
@@ -292,7 +293,7 @@ fn turn(ui: &Ui, r: &Response, modes: &Modes, asks: &mut view::Asks) -> bool {
     }
     by += ui.input(|i| {
         let asked = |action| i.num_accesskit_action_requests(r.id, action);
-        view::count(
+        asks::count(
             asked(accesskit::Action::Increment),
             asked(accesskit::Action::Decrement),
         )
@@ -314,7 +315,7 @@ fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgb
         Sense::hover()
     };
     let id = Id::unique("functions").with(key.text);
-    let r = view::tip(ui.interact(rect, id, sense), key.text);
+    let r = asks::tip(ui.interact(rect, id, sense), key.text);
     let name = key.text.name();
     r.widget_info(|| match key.on {
         Some(on) => WidgetInfo::selected(egui::Role::Button, key.enabled, on, name),

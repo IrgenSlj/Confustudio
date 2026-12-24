@@ -438,9 +438,9 @@ fn label(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::asks::Asks;
     use crate::mirror::Mirror;
     use crate::product::{self, Product};
-    use crate::view::Asks;
     use confu_widgets::tokens::{STAGE, STUDIO};
     use egui::{Context, RawInput, vec2};
 
@@ -460,7 +460,7 @@ mod tests {
                 let tokens = &look.tokens;
                 let ctx = Context::default();
                 ctx.enable_accesskit();
-                crate::app::dress(&ctx, tokens, true);
+                crate::fonts::dress(&ctx, tokens, true);
                 let mut state = super::super::State::default();
                 let corner = vec2(12.0, 24.0);
                 let mut frame = |corner| {

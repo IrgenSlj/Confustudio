@@ -17,11 +17,12 @@ use confu_engine::status::Status;
 use confu_session::Input;
 use confu_surface::{FINGER, Phase, Point, Touch};
 
-use crate::app::{Export, Frame};
+use crate::action::Export;
+use crate::action::Share;
+use crate::app::Frame;
 use crate::link::Message;
 use crate::mic::Mic;
 use crate::midi::Port;
-use crate::perform::Share;
 use crate::stats::Timing;
 
 /// The slots of the status card's lines, in the order it shows them.
@@ -204,7 +205,7 @@ pub mod output {
     pub const SAVE_EXPORT: u16 = 22;
     /// Take `bars: u32` of what plays, or with 0 end the take under way.
     pub const SHARE: u16 = 23;
-    /// Send the take on: `to: u32` (see [`crate::perform::To`]).
+    /// Send the take on: `to: u32` (see [`crate::action::To`]).
     pub const SEND_TAKE: u16 = 24;
     /// Start a segment of the song's journal with these bytes (see
     /// [`confu_session::Recovered`]).

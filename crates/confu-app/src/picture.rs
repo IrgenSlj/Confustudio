@@ -19,19 +19,19 @@ use egui::accesskit::Role;
 use egui::epaint::{Mesh, StrokeKind, Vertex, WHITE_UV};
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
 
+use crate::action::Area;
+use crate::asks::Asks;
 use crate::banks::{self, Bank, BankId, Page};
 use crate::chains;
 use crate::control::{Control, Field, Held, Locks, Param};
 use crate::cuts::Cuts;
 use crate::locks::Lock;
 use crate::mixer::meters::{Meters, Source};
-use crate::mode::Area;
 use crate::play::Modes;
 use crate::seq::{Focus, light};
 use crate::sliders::node;
 use crate::studies::Studies;
 use crate::taps::Taps;
-use crate::view::Asks;
 
 mod hand;
 mod mix;

@@ -20,14 +20,18 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
 use egui::{FontFamily, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use crate::actions::{self, Actions, Press};
-use crate::app::{Action, Ask};
+use crate::action::Area;
+use crate::action::Panels;
+use crate::action::Press;
+use crate::action::{Action, Ask};
+use crate::actions::{self, Actions};
+use crate::asks::{Asks, tip};
 use crate::bar::word;
 use crate::chains;
 use crate::control::{Held, Locks, Param};
 use crate::cuts::Cuts;
 use crate::face;
-use crate::mode::{Area, Cx, Mode, Views};
+use crate::mode::{Cx, Mode};
 use crate::order;
 use crate::picker::{self, Picker};
 use crate::plain;
@@ -36,7 +40,8 @@ use crate::pull;
 use crate::seq::Focus;
 use crate::sound;
 use crate::stage::OUTBOARD;
-use crate::view::{Asks, Bench, tip};
+use crate::view::Bench;
+use crate::views::Views;
 use crate::wheel;
 
 /// A panel's width, in device points.
@@ -58,22 +63,6 @@ const CROSS: f32 = 16.0;
 const DRAWER: f32 = 360.0;
 /// The veil's black, out of 255.
 const VEIL: u8 = 110;
-
-/// Which side panels are open: both may be.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Panels {
-    /// The instrument, at the device's left.
-    pub instrument: bool,
-    /// The effects rack, at its right.
-    pub effects: bool,
-}
-
-impl Panels {
-    /// Whether either is open.
-    pub fn any(self) -> bool {
-        self.instrument || self.effects
-    }
-}
 
 /// A side, and what tells it apart.
 #[derive(Clone, Copy)]
@@ -601,7 +590,7 @@ fn step_controls(
         pos2(well.right() - 2.0 * s.touch_min, well.top()),
         vec2(2.0 * s.touch_min, s.touch_min),
     );
-    if crate::view::pressed(
+    if crate::asks::pressed(
         ui,
         &actions::key(
             ui,
@@ -627,7 +616,7 @@ fn step_controls(
         (enabled, false),
         tokens,
     );
-    if enabled && crate::view::pressed(ui, &key) {
+    if enabled && crate::asks::pressed(ui, &key) {
         *remove_lock = (!open).then_some(held);
     }
     let mut bottom = done.bottom();
@@ -647,7 +636,7 @@ fn step_controls(
             key.widget_info(|| {
                 WidgetInfo::labeled(egui::Role::Button, true, Text::RemoveStepLockOf.with(name))
             });
-            if crate::view::pressed(ui, &key) {
+            if crate::asks::pressed(ui, &key) {
                 asks.actions.push(Action::Edit(
                     Param {
                         lock: Some(Locks::Step(held)),

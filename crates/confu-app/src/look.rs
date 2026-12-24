@@ -310,7 +310,8 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::product::{Change, Product};
+    use crate::action::Change;
+    use crate::product::Product;
     use confu_widgets::tokens::{STAGE, STUDIO};
 
     /// A set of four groovers and the mixer.

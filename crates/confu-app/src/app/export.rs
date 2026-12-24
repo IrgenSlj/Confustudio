@@ -13,18 +13,6 @@ const TAIL: f64 = 4.0;
 /// The longest file in seconds: a browser holds it until it is saved.
 const LONGEST: f64 = 1800.0;
 
-/// How far an export is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Export {
-    /// None is under way.
-    #[default]
-    Idle,
-    /// Rendering, this many percent done.
-    Running(u32),
-    /// Rendered, and waiting to be saved.
-    Ready,
-}
-
 impl App {
     /// Asks the page for `ask`; a song too long to export it says so
     /// instead.

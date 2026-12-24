@@ -9,12 +9,12 @@ use egui::epaint::CornerRadius;
 use egui::{Align2, Color32, Id, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::{Scene, TYPE, mono};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::band::{self, Pose};
 use crate::control::Target;
 use crate::pedal::screen::{Handle, Way};
 use crate::seq::Focus;
-use crate::view::Asks;
 use confu_song::Command;
 
 /// A point's radius, and the ring round the one in hand.

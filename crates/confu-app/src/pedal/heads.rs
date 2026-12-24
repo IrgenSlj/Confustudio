@@ -12,9 +12,9 @@ use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
 use super::key::Key;
 use super::{DECAL, LEGEND_TYPE, decal, print_ink};
+use crate::asks::Asks;
 use crate::control::Param;
 use crate::mode::Cx;
-use crate::view::Asks;
 
 /// The plate: its left, top, width and height, and its inset.
 const PLATE: [f32; 4] = [14.5, 268.5, 253.5, 94.0];

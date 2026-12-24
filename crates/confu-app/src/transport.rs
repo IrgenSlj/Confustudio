@@ -1,7 +1,22 @@
 //! Transport and tempo controls on the groovebox.
 
-use super::*;
+use confu_session::{Input, Session, State};
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::Tokens;
+use confu_widgets::vector::{Icon, Icons};
+use egui::epaint::{CornerRadius, StrokeKind};
+use egui::{Rect, Response, Sense, Stroke, Ui, WidgetInfo, vec2};
 
+use crate::action::{Action, Panels};
+use crate::asks::{pressed, tip};
+use crate::chassis::{Chassis, KEYS};
+
+/// A key's icon stands half its width tall, at most this.
+const ICON_MOST: f32 = 56.0;
+const KEY_CORNER: u8 = 2;
+/// The keys' outer corners, at the column's ends, and the rest.
+const KEY_END: u8 = 6;
 /// The line round a key that is on.
 const OUTLINE: f32 = 2.0;
 
@@ -27,7 +42,7 @@ pub(crate) enum Tone {
 /// The transport keys down the screen's left: Play or Pause, on while
 /// playing, Stop, Record, on while armed, and the instrument key.
 /// Returns the instrument key's id.
-pub(super) fn transport(
+pub(crate) fn transport(
     ui: &mut Ui,
     chassis: &Chassis,
     (session, open): (&Session, Panels),

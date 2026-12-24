@@ -1,8 +1,8 @@
 //! Tests of the settings: CPU figure, gear sheet, status card, colours and stats.
 
 use super::*;
+use confu_app::Ask;
 use confu_app::Timing;
-use confu_app::app::Ask;
 
 /// The engine's load shows small on the screen, in whole percent, while
 /// its host reports it, and goes once the reports stop.

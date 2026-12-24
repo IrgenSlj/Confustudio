@@ -13,11 +13,11 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::{Asks, pressed, steer};
 use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::order;
 use crate::pedal::{Cap, decal, font, inverted, legend_of, print_ink, ring, screw, turn};
-use crate::view::{Asks, pressed, steer};
 
 mod preview;
 

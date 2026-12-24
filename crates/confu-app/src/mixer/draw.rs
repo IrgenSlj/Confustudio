@@ -793,7 +793,7 @@ mod tests {
         assert!(second.top() > pan.bottom());
 
         let ctx = egui::Context::default();
-        ctx.set_fonts(crate::app::fonts());
+        ctx.set_fonts(crate::fonts::fonts());
         let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
             for value in ["−∞ dB", "−10.5 dB", "+12.0 dB"] {
                 let galley = ui.painter().layout_job(reading(value, Color32::BLACK));

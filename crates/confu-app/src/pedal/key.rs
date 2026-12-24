@@ -6,8 +6,8 @@ use confu_widgets::tokens::{Rgba, Tokens};
 use egui::{Align2, Color32, Id, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
 
 use super::font;
-use crate::app::Action;
-use crate::view::{Asks, pressed};
+use crate::action::Action;
+use crate::asks::{Asks, pressed};
 
 const TYPE: f32 = 12.0;
 

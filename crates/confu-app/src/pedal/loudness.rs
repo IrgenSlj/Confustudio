@@ -8,8 +8,8 @@ use confu_widgets::style::{colour, round};
 use egui::accesskit::Role;
 use egui::{Align2, FontFamily, FontId, Id, Pos2, Rect, Sense, Ui, pos2, vec2};
 
+use crate::asks::Asks;
 use crate::mode::Cx;
-use crate::view::Asks;
 
 /// The well's left, top, width and height, and its side margins.
 const WELL: [f32; 4] = [10.5, 122.0, 261.5, 96.0];

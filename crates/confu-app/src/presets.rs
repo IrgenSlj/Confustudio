@@ -17,11 +17,11 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
+use crate::action::Action;
 use crate::actions::key;
-use crate::app::Action;
+use crate::asks::Asks;
 use crate::panel::INSIDE;
 use crate::settings::Settings;
-use crate::view::Asks;
 
 /// The most characters a preset's name keeps.
 pub const NAME: usize = 40;

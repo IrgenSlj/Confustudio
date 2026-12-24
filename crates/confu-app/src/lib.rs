@@ -1,8 +1,10 @@
 //! The interface: the open song, its screens, and the link that keeps a
 //! running engine in step with it (see docs/ARCHITECTURE.md, D4 and C12).
 
+mod action;
 mod actions;
 pub mod app;
+mod asks;
 mod automation;
 mod band;
 mod banks;
@@ -20,6 +22,7 @@ mod deck;
 mod dial;
 mod face;
 mod faces;
+mod fonts;
 mod functions;
 pub mod keys;
 mod kit;
@@ -64,15 +67,17 @@ mod stats;
 mod strip;
 mod studies;
 mod taps;
+mod transport;
 mod trips;
 mod tune;
 mod view;
+mod views;
 mod wheel;
 pub mod wire;
 mod zones;
 
-pub use app::{Action, App, Ask, Export, Frame, Saved};
+pub use action::{Action, Ask, Export, Share, To};
+pub use app::{App, Frame, Saved};
 pub use link::{Link, Message, Outbox};
 pub use mic::Mic;
-pub use perform::{Share, To};
 pub use stats::Timing;

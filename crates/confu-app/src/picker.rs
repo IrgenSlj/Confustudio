@@ -18,12 +18,12 @@ use egui::accesskit::Role;
 use egui::epaint::StrokeKind;
 use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use crate::app::{Action, Ask};
+use crate::action::{Action, Ask};
+use crate::asks::{Asks, pressed};
 use crate::chains;
 use crate::face::Kit;
 use crate::kit::DRUMS;
 use crate::pedal::{font, ring};
-use crate::view::{Asks, pressed};
 use confu_session::Select;
 
 /// The picker's width in its units: two tiles and the gap between, as

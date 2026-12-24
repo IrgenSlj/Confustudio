@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui::epaint::shape_transform::adjust_colors;
 use egui::{Color32, Id, Sense, Shape, TextureId, UiBuilder};
 
-use crate::product::Change;
+use crate::action::Change;
 use crate::setup::Console;
 use crate::stage::OUTBOARD;
 

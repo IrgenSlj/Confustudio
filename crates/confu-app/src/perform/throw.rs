@@ -1,24 +1,10 @@
 //! What the stick throws a mix into: one of five effects of its Punch FX,
 //! each played on two axes. The choice is the player's, one for each mix.
 
+use crate::action::Throw;
+
 use confu_widgets::strings::Text;
 use egui::{Vec2, vec2};
-
-/// An effect the stick plays on a mix.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Throw {
-    /// Down closes a low-pass, up a high-pass; sideways it rings.
-    #[default]
-    Filter,
-    /// Further out more goes into the echo; right it repeats for longer.
-    Echo,
-    /// Further out more goes into the reverb; right it lasts longer.
-    Wash,
-    /// Up or down crushes; sideways it goes dark or thin.
-    Crush,
-    /// Further out it cuts deeper; right it cuts faster.
-    Gate,
-}
 
 /// The most the stick crushes a mix, and closes the filter with it.
 const CRUSH: f32 = 0.85;

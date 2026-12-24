@@ -12,9 +12,9 @@ use egui::{
     WidgetInfo, accesskit, vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::{Asks, count};
 use crate::control::{Also, Control, Sideways, Target};
-use crate::view::{Asks, count};
 use crate::wheel;
 
 /// The glass, its bezel's inset and its columns a curve is drawn in.

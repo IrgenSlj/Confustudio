@@ -11,10 +11,10 @@ use super::hand::{self, Point, way};
 use super::{
     EQ_DB, GAP, HZ, LINE, RATE, RULE, SPLIT, Scene, TYPE, across, bands, heard, mono, spectrum,
 };
+use crate::asks::Asks;
 use crate::banks::{self, Slider};
 use crate::control::{Param, Target};
 use crate::sliders::node;
-use crate::view::Asks;
 use confu_song::Slot;
 
 /// The level's own line stands in this much at the right.

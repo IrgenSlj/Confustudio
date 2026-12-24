@@ -10,10 +10,10 @@ use egui::{Id, Rect, Ui};
 use super::draw::{self, Face, Sheet, Under};
 use super::meters::Source;
 use super::{Desk, Key, Knob, NAME, PAN, Page, SOLO, Strip, level_id, param};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::chains;
 use crate::clear::{self, Step, Target};
-use crate::view::Asks;
 
 /// Where a finger takes the master's three keys, in points from the
 /// strip's top.

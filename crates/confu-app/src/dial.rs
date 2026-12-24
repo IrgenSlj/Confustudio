@@ -12,10 +12,12 @@ use egui::{
 };
 use std::ops::RangeInclusive;
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks;
+use crate::asks::Asks;
 use crate::bar::{self, Look};
+use crate::fonts;
 use crate::pull::{self, State};
-use crate::view::{self, Asks};
 use crate::{keys, locks, wheel};
 
 /// The height of the caption, and its size.
@@ -57,7 +59,7 @@ pub(crate) fn show(
     } else {
         Sense::hover()
     };
-    let r = view::tip(ui.interact(rect, id, sense), dial.name);
+    let r = asks::tip(ui.interact(rect, id, sense), dial.name);
     let range = &dial.range;
     let within = |v: i32| v.clamp(*range.start(), *range.end());
     if let Some(value) = dial.value {
@@ -105,7 +107,7 @@ pub(crate) fn show(
         }
         let set = ui.input(|i| {
             let asked = |action| i.num_accesskit_action_requests(r.id, action);
-            by += view::count(
+            by += asks::count(
                 asked(accesskit::Action::Increment),
                 asked(accesskit::Action::Decrement),
             );
@@ -161,7 +163,7 @@ pub(crate) fn face(painter: &Painter, rect: Rect, (caption, text): (Text, &str),
     let c = &look.tokens.colours;
     let shadow = &look.tokens.shadows.screen;
     paint::rounded_box(painter, rect, corners(look), c.screen, shadow);
-    let family = FontFamily::Name(view::DISPLAY.into());
+    let family = FontFamily::Name(fonts::DISPLAY.into());
     let display = &look.tokens.styles.display_28;
     let ink = colour(c.screen_ink);
     let top = rect.top() + INSIDE.y;

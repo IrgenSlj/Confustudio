@@ -29,7 +29,8 @@ use egui::{
     vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::banks::{BankId, Page};
 use crate::keys;
 use crate::kit::{self, Kit};
@@ -37,7 +38,6 @@ use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
 use crate::play::{self, Modes};
-use crate::view::Asks;
 use crate::{bar, functions};
 
 /// A pad's corners: round most at the lower right, as the device is.

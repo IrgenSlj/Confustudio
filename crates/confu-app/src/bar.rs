@@ -33,8 +33,13 @@ use egui::{
 };
 use std::time::Duration;
 
-use crate::app::{Action, near};
+use crate::action::Action;
+use crate::asks;
+use crate::asks::Asks;
+use crate::asks::HOLD_S;
+use crate::asks::near;
 use crate::dial::{self, Dial, arrows};
+use crate::fonts;
 use crate::functions;
 use crate::keys;
 use crate::locks::{self, Lock};
@@ -43,14 +48,10 @@ use crate::pads::{COLUMNS, Grid, KEY_SPACE};
 use crate::pull::{self, State};
 use crate::seq::{Focus, layer, mix};
 use crate::tune;
-use crate::view::{self, Asks};
 use crate::wheel;
 
 /// The longest a track plays.
 const LONGEST: u32 = STEPS as u32;
-/// A preset key held this long sets every track's length, and the gear
-/// held this long opens the stats.
-pub(crate) const HOLD_S: f64 = 0.5;
 /// Points of drag a step on the steps screen.
 const DRAG_STEP: f32 = 8.0;
 
@@ -465,7 +466,7 @@ pub(crate) fn lamp_key(
     look: &Look<'_>,
 ) -> Response {
     let sense = if on { Sense::click() } else { Sense::hover() };
-    let r = view::tip(ui.interact(rect, id, sense), text);
+    let r = asks::tip(ui.interact(rect, id, sense), text);
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, on, text.name()));
     cap(ui, &r, (rect, face), on, lamp, look);
     r
@@ -564,7 +565,7 @@ fn screen(
     asks: &mut Asks,
 ) {
     let r = ui.interact(rect, id, Sense::drag());
-    let r = view::tip(r, Text::Steps);
+    let r = asks::tip(r, Text::Steps);
     let shift = ui.input(|i| i.modifiers.shift);
     // A drag shows where it would set the length; letting go sets it.
     let pull = pull::of(ui, &r);
@@ -603,7 +604,7 @@ fn screen(
     }
     let set = ui.input(|i| {
         let asked = |action| i.num_accesskit_action_requests(r.id, action);
-        let by = view::count(
+        let by = asks::count(
             asked(accesskit::Action::Increment),
             asked(accesskit::Action::Decrement),
         );
@@ -667,7 +668,7 @@ pub(crate) fn screen_corners(edge: u8, step: u8) -> CornerRadius {
 /// smaller than its size if it would not fit across.
 pub(crate) fn figures(painter: &Painter, rect: Rect, text: &str, look: &Look<'_>) {
     let display = &look.tokens.styles.display_28;
-    let family = FontFamily::Name(view::DISPLAY.into());
+    let family = FontFamily::Name(fonts::DISPLAY.into());
     let ink = colour(look.tokens.colours.screen_ink);
     let wide = (painter.layout_job(word(
         text,
@@ -722,7 +723,7 @@ fn dots(
     let id = Id::unique("bars");
     let strip = ui.interact(layout.dots, id, Sense::CLICK | Sense::DRAG);
     strip.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, Text::Bars.name()));
-    let strip = view::tip(strip, Text::Bars);
+    let strip = asks::tip(strip, Text::Bars);
     let mut to = None;
     if let Some(pull) = pull::of(ui, &strip) {
         let i = ((pull.at.x - layout.dots.left()) / layout.dot).floor();

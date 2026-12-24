@@ -8,14 +8,15 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
 use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 
+use crate::action::{Action, Ask};
 use crate::actions;
-use crate::app::{Action, Ask, drums};
+use crate::app::drums;
+use crate::asks::Asks;
 use crate::cuts::{Cuts, Fit, Way};
 use crate::mic::Mic;
 use crate::mode::Cx;
 use crate::pedal::font;
 use crate::pull;
-use crate::view::Asks;
 
 /// Whether `module` plays sounds of the song's bank.
 pub fn plays(module: &str) -> bool {
@@ -54,7 +55,7 @@ pub fn show(
     let look = (free, free && sound.is_none());
     let words = ("load sound", Text::LoadSound.name());
     let pressed = actions::key(ui, key, words, look, tokens);
-    crate::app::near(ui, &pressed);
+    crate::asks::near(ui, &pressed);
     if pressed.clicked() && free {
         asks.actions.push(Action::Page(Ask::Sound(block)));
     }
@@ -81,7 +82,7 @@ pub fn kits(ui: &Ui, rect: Rect, block: BlockId, tokens: &Tokens, asks: &mut Ask
         let words = (Id::unique(("our kit", n)), name, tip.as_str());
         let key = Rect::from_min_size(at, size);
         let pressed = actions::sign(ui, key, words, (true, false), tokens);
-        crate::app::near(ui, &pressed);
+        crate::asks::near(ui, &pressed);
         if pressed.clicked() {
             asks.actions.push(Action::Page(Ask::OurKit(block, n)));
         }
@@ -96,7 +97,7 @@ pub fn sample_kit(ui: &Ui, row: Rect, track: BlockId, tokens: &Tokens, asks: &mu
         Text::SampleKitTip.name(),
     );
     let pressed = actions::sign(ui, row, words, (true, false), tokens);
-    crate::app::near(ui, &pressed);
+    crate::asks::near(ui, &pressed);
     if pressed.clicked() {
         asks.actions.push(Action::Page(Ask::SampleKit(track)));
     }
@@ -129,7 +130,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     let words = (id, Text::CutTap.name(), Text::CutTapTip.name());
     let look = (study.is_some(), cx.taps.is_some());
     let pressed = actions::sign(ui, place, words, look, tokens);
-    crate::app::near(ui, &pressed);
+    crate::asks::near(ui, &pressed);
     if pull::of(ui, &pressed).map_or(pressed.clicked(), |p| p.began) && study.is_some() {
         asks.actions.push(Action::TapCut);
     }
@@ -149,7 +150,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         let place = place.translate(vec2(n as f32 * (wide + gap), 0.0));
         let words = (Id::unique(("cut way", n)), name.name());
         let pressed = actions::tab(ui, place, words, now == Some(way), tokens);
-        crate::app::near(ui, &pressed);
+        crate::asks::near(ui, &pressed);
         if pressed.clicked() && now != Some(way) {
             cut(study.and_then(|s| cuts.first(s, way)));
         }
@@ -184,7 +185,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     for (n, (place, face, name, starts)) in keys.into_iter().enumerate() {
         let words = (Id::unique(("cut again", n)), face, name.name());
         let pressed = actions::sign(ui, place, words, (starts.is_some(), false), tokens);
-        crate::app::near(ui, &pressed);
+        crate::asks::near(ui, &pressed);
         if pressed.clicked() {
             cut(starts);
         }
@@ -219,7 +220,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         let words = (Id::unique(("fit", n)), face.name(), name.name());
         let look = (edit.is_some(), edit.as_ref().is_some_and(|e| e.1));
         let pressed = actions::switch(ui, place, words, look, tokens);
-        crate::app::near(ui, &pressed);
+        crate::asks::near(ui, &pressed);
         if pressed.clicked() {
             asks.actions.extend(edit.map(|(command, on)| match on {
                 true => Action::Load(command),
@@ -233,7 +234,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     if cx.taps.is_some() {
         let words = ("taps done", Text::Done.name());
         let pressed = actions::key(ui, place, words, (true, false), tokens);
-        crate::app::near(ui, &pressed);
+        crate::asks::near(ui, &pressed);
         if pressed.clicked() {
             asks.actions.push(Action::TapsDone);
         }
@@ -245,7 +246,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         Text::ToStepsTip.name(),
     );
     let pressed = actions::sign(ui, place, words, (steps.is_some(), false), tokens);
-    crate::app::near(ui, &pressed);
+    crate::asks::near(ui, &pressed);
     let Some((study, steps)) = study.zip(steps) else {
         return;
     };

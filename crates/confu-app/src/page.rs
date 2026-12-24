@@ -30,7 +30,8 @@
 use confu_session::Session;
 use confu_song::{BlockId, Project, ProjectError};
 
-use crate::app::{App, Ask};
+use crate::action::Ask;
+use crate::app::App;
 use crate::mirror::Mirror;
 use crate::wire::{self, Host, Page};
 

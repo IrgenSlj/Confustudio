@@ -15,6 +15,7 @@ use confu_widgets::stretch::Stretch;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 
+use crate::action::Change;
 use crate::faces::{self, Live};
 use crate::look::Look;
 use crate::stage::DEVICE;
@@ -118,25 +119,6 @@ pub struct Set {
     row: [u8; DECKS as usize + 1],
     /// The deck last on the bench of each kind of deck, by its id.
     last: [u8; 2],
-}
-
-/// A change to the set, from its bar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-    /// Put the deck at this place, or the mixer past the last, on the bench.
-    Show(u8),
-    /// Add a deck of this product on a new last channel at the end of the
-    /// row, and show it.
-    Add(Product),
-    /// The same, right of the console in this tab.
-    Beside(Product, u8),
-    /// Take away the deck at this place, while another stays.
-    Remove(u8),
-    /// Move this kind's tape, and its consoles with it, to this place among
-    /// the tapes on the bar.
-    Tape(Kind, u8),
-    /// Move the console in this tab to this place in the row.
-    Move(u8, u8),
 }
 
 impl Default for Set {
@@ -651,7 +633,7 @@ pub fn face(
         let faces = Faces {
             sans: FontFamily::Proportional,
             mono: FontFamily::Monospace,
-            display: FontFamily::Name(crate::view::DISPLAY.into()),
+            display: FontFamily::Name(crate::fonts::DISPLAY.into()),
         };
         // Feathering is expressed in design points at the explicit zoom,
         // so resize history cannot change the geometry of a cached face.

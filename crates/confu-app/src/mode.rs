@@ -7,19 +7,17 @@ use confu_session::{Session, SessionError};
 use confu_widgets::tokens::Tokens;
 use egui::{Pos2, Rect, Ui};
 
-use crate::app::{Action, Export};
+use crate::action::Share;
+use crate::action::{Action, Export};
+use crate::asks::Asks;
 use crate::control::Locks;
 use crate::mic::Mic;
-use crate::mixer;
-use crate::panel::{self, Panels};
-use crate::perform::Share;
 use crate::play::{Modes, Sounding};
-use crate::seq::{self, Focus};
+use crate::seq::Focus;
 use crate::settings::Settings;
 use crate::studies::Studies;
 use crate::taps::Taps;
 use crate::trips::Trips;
-use crate::view::Asks;
 
 /// A view in the middle or in a drawer. `Self` is its own state.
 pub trait Mode {
@@ -104,135 +102,6 @@ impl Cx<'_> {
     }
 }
 
-/// What the middle shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Area {
-    /// The focused track's steps on the pads.
-    #[default]
-    Sequencer,
-    /// The focused track's notes on a piano roll.
-    Roll,
-    /// A strip a track.
-    Mixer,
-    /// The pattern bank and the songs.
-    Project,
-    /// The focused track's lanes and LFOs.
-    Automation,
-}
-
-/// Every mode's state, kept while hidden and never saved, and which one
-/// the middle shows.
-#[derive(Default)]
-pub struct Views {
-    /// What the middle shows.
-    pub area: Area,
-    /// The sequencer.
-    pub seq: seq::State,
-    /// The piano roll.
-    pub roll: crate::roll::State,
-    /// The mixer.
-    pub mixer: mixer::State,
-    /// The pattern bank and the songs.
-    pub project: crate::project::State,
-    /// The lanes and LFOs.
-    pub automation: crate::automation::State,
-    /// Which side panels are open.
-    pub panels: Panels,
-    /// The keys that open them, as last drawn: a panel shut takes the
-    /// focus back to its key.
-    pub keys: Option<[egui::Id; 2]>,
-    /// The key to take the focus once its panel has shut: a drawer's
-    /// veil keeps it in the drawer while it shows.
-    pub refocus: Option<egui::Id>,
-    /// The screen's slider wheel.
-    pub wheel: crate::sliders::Wheel,
-    /// The instrument panel.
-    pub instrument: panel::Instrument,
-    /// The effects rack.
-    pub effects: crate::rack::Effects,
-    /// The board-drawn faces' controls.
-    pub faces: crate::faces::State,
-    /// The performance strip over the pads.
-    pub perform: crate::perform::State,
-}
-
-impl Views {
-    /// The mode the middle shows.
-    pub fn shown(&mut self) -> &mut dyn Mode {
-        match self.area {
-            Area::Sequencer => &mut self.seq,
-            Area::Roll => &mut self.roll,
-            Area::Mixer => &mut self.mixer,
-            Area::Project => &mut self.project,
-            Area::Automation => &mut self.automation,
-        }
-    }
-
-    fn each(&self) -> [&dyn Mode; 9] {
-        [
-            &self.seq,
-            &self.roll,
-            &self.mixer,
-            &self.project,
-            &self.automation,
-            &self.instrument,
-            &self.effects,
-            &self.faces,
-            &self.perform,
-        ]
-    }
-
-    fn all(&mut self) -> [&mut dyn Mode; 9] {
-        [
-            &mut self.seq,
-            &mut self.roll,
-            &mut self.mixer,
-            &mut self.project,
-            &mut self.automation,
-            &mut self.instrument,
-            &mut self.effects,
-            &mut self.faces,
-            &mut self.perform,
-        ]
-    }
-
-    /// Whether the zone `owner` is a mode's.
-    pub fn owns(&self, owner: u64) -> bool {
-        self.each().iter().any(|m| m.owns(owner))
-    }
-
-    /// Whether the finger `hold` is on a mode, shown or not.
-    pub fn has(&self, hold: u64) -> bool {
-        self.each().iter().any(|m| m.has(hold))
-    }
-
-    /// Gives a finger's record to the mode that owns the zone it landed
-    /// on, or that it is on.
-    pub fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
-        let takes = |m: &&mut dyn Mode| match finger {
-            Finger::Down { owner, .. } => m.owns(owner),
-            Finger::Move { hold, .. } | Finger::Up { hold } | Finger::Cancel { hold } => {
-                m.has(hold)
-            }
-        };
-        if let Some(mode) = self.all().into_iter().find(takes) {
-            mode.finger(cx, (finger, now_ms), out);
-        }
-    }
-
-    /// Time passing to `now_ms`, for every mode.
-    pub fn tick(&mut self, cx: &Cx, now_ms: f64, out: &mut Vec<Action>) {
-        for mode in self.all() {
-            mode.tick(cx, now_ms, out);
-        }
-    }
-
-    /// Whether no finger is on any mode.
-    pub fn idle(&self) -> bool {
-        self.each().iter().all(|m| m.idle())
-    }
-}
-
 /// What became of one action.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -292,6 +161,8 @@ pub enum Finger {
 pub(crate) mod tests {
     use super::*;
     use crate::pull::{self, Pulls};
+    use crate::seq;
+    use crate::views::Views;
     use confu_song::{Command, Project};
     use confu_surface::{Hold, Point};
     use confu_widgets::strings::Text;
@@ -329,7 +200,7 @@ pub(crate) mod tests {
             let ctx = Context::default();
             ctx.enable_accesskit();
             let tokens = Tokens::built_in(STUDIO).expect("the built-in tokens read");
-            crate::app::dress(&ctx, &tokens, true);
+            crate::fonts::dress(&ctx, &tokens, true);
             Self {
                 ctx,
                 session: Session::new(Project::legacy_factory()),

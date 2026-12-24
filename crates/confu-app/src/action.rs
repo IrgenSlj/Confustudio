@@ -1,10 +1,18 @@
 //! What a view asks of the session.
 
-use super::*;
+use confu_session::{Input, Select};
+use confu_song::stick::Way;
+use confu_song::{BlockId, Chain, Command, Cue};
+use egui::Pos2;
+
+use crate::banks::BankId;
 use crate::cuts::Before;
-use crate::perform::{Throw, To};
+use crate::keys;
+use crate::play::Function;
+use crate::product::{Kind, Product};
+use crate::settings::Settings;
 use crate::stage::Shows;
-use confu_song::Chain;
+use crate::strip;
 
 /// What the device asks of the page around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,4 +262,163 @@ pub enum Action {
         /// At once.
         now: bool,
     },
+}
+
+/// How far an export is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Export {
+    /// None is under way.
+    #[default]
+    Idle,
+    /// Rendering, this many percent done.
+    Running(u32),
+    /// Rendered, and waiting to be saved.
+    Ready,
+}
+
+/// What the middle shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Area {
+    /// The focused track's steps on the pads.
+    #[default]
+    Sequencer,
+    /// The focused track's notes on a piano roll.
+    Roll,
+    /// A strip a track.
+    Mixer,
+    /// The pattern bank and the songs.
+    Project,
+    /// The focused track's lanes and LFOs.
+    Automation,
+}
+
+/// A sheet over the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sheet {
+    /// The device's own settings, open at a page.
+    Settings(Page),
+    /// How the engine and the interface keep up.
+    Stats,
+    /// What the stick's ways move on `track`, and from there what one
+    /// `way` moves.
+    Stick { track: BlockId, way: Option<Way> },
+    /// The effects the stick can throw `mix` into, `now` the one picked.
+    Throw { mix: Chain, now: Throw },
+    /// Where the take goes, to other `apps` too where the browser can.
+    Take { apps: bool },
+    /// The song is open in another tab, and can go on here.
+    Elsewhere,
+    /// The song is a newer build's, for reading only.
+    Newer,
+}
+
+/// A page of the settings, each behind its tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    /// What the device shows and how it plays.
+    General,
+    /// How the metronome clicks.
+    Metronome,
+    /// The player's colours, with the group the palette recolours.
+    Colours { group: usize, of: Option<u8> },
+    /// Which key runs which command; while `listening`, the next key
+    /// pressed goes to that command.
+    Keyboard { listening: Option<keys::Command> },
+    /// The consoles and their order; `asks` whether to delete the one in
+    /// hand.
+    Decks { asks: bool },
+    /// The MIDI devices.
+    Midi,
+}
+
+/// How far a take is, as the page says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Share {
+    /// None is under way.
+    #[default]
+    Idle,
+    /// It waits for a bar line, and for Play before that.
+    Waiting,
+    /// It takes this bar, from 1.
+    Bar(u32),
+    /// It is there, and waits to be sent on.
+    Ready {
+        /// Whether the browser can hand it to other apps.
+        sheet: bool,
+    },
+}
+
+/// Where a take goes, by its number on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum To {
+    /// A file the browser saves.
+    File = 0,
+    /// PL-1.
+    Player = 1,
+    /// Another app, through the device's share sheet.
+    Apps = 2,
+    /// Nowhere: it is let go.
+    Nowhere = 3,
+    /// A sampler track of this song.
+    Track = 4,
+}
+
+/// An effect the stick plays on a mix.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Throw {
+    /// Down closes a low-pass, up a high-pass; sideways it rings.
+    #[default]
+    Filter,
+    /// Further out more goes into the echo; right it repeats for longer.
+    Echo,
+    /// Further out more goes into the reverb; right it lasts longer.
+    Wash,
+    /// Up or down crushes; sideways it goes dark or thin.
+    Crush,
+    /// Further out it cuts deeper; right it cuts faster.
+    Gate,
+}
+
+/// A change to the set, from its bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Put the deck at this place, or the mixer past the last, on the bench.
+    Show(u8),
+    /// Add a deck of this product on a new last channel at the end of the
+    /// row, and show it.
+    Add(Product),
+    /// The same, right of the console in this tab.
+    Beside(Product, u8),
+    /// Take away the deck at this place, while another stays.
+    Remove(u8),
+    /// Move this kind's tape, and its consoles with it, to this place among
+    /// the tapes on the bar.
+    Tape(Kind, u8),
+    /// Move the console in this tab to this place in the row.
+    Move(u8, u8),
+}
+
+/// An action of the track that a key command presses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    /// Type its name over.
+    Rename,
+    /// Delete track: asks, and pressed again deletes it.
+    Delete,
+}
+
+/// Which side panels are open: both may be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Panels {
+    /// The instrument, at the device's left.
+    pub instrument: bool,
+    /// The effects rack, at its right.
+    pub effects: bool,
+}
+
+impl Panels {
+    /// Whether either is open.
+    pub fn any(self) -> bool {
+        self.instrument || self.effects
+    }
 }

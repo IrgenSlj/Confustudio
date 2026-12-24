@@ -6,10 +6,10 @@ use confu_song::{BlockId, Command, GROUP_NAME, TopologyEdit};
 use confu_widgets::strings::Text;
 use egui::{Id, Rect, Ui, vec2};
 
+use crate::action::Action;
 use crate::actions::{Field, key};
-use crate::app::Action;
+use crate::asks::{Asks, pressed};
 use crate::mode::Cx;
-use crate::view::{Asks, pressed};
 
 /// The name's part of the row; the two keys share the rest.
 const NAME: f32 = 0.34;

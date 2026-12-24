@@ -7,10 +7,10 @@ use confu_widgets::strings::Text;
 use egui::{Ui, WidgetInfo, accesskit};
 
 use super::{Part, Source, State, TAP_MS, clicks, draw, zone};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::mode::Cx;
 use crate::parts::Parts;
-use crate::view::Asks;
 use crate::wheel;
 
 /// Two taps this near each other, in milliseconds, are a double tap.

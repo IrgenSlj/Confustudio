@@ -12,21 +12,22 @@ use egui::{
 };
 
 use confu_song::stick::Way;
-use confu_song::{BlockId, Chain, Project};
+use confu_song::{BlockId, Project};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 
-use crate::app::{Action, Ask};
+use crate::action::{Action, Ask};
+use crate::action::{Page, Sheet};
+use crate::action::{Throw, To};
+use crate::asks::tip;
 use crate::keys::Command;
 use crate::look::Looks;
 use crate::midi::Devices;
-use crate::perform::{Throw, To};
 use crate::product::Set;
 use crate::settings::Settings;
 use crate::stats::Stats;
-use crate::view::tip;
 
 mod colours;
 mod decks;
@@ -35,45 +36,6 @@ mod keyboard;
 mod midi;
 mod settings;
 mod stick;
-
-/// A sheet over the device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sheet {
-    /// The device's own settings, open at a page.
-    Settings(Page),
-    /// How the engine and the interface keep up.
-    Stats,
-    /// What the stick's ways move on `track`, and from there what one
-    /// `way` moves.
-    Stick { track: BlockId, way: Option<Way> },
-    /// The effects the stick can throw `mix` into, `now` the one picked.
-    Throw { mix: Chain, now: Throw },
-    /// Where the take goes, to other `apps` too where the browser can.
-    Take { apps: bool },
-    /// The song is open in another tab, and can go on here.
-    Elsewhere,
-    /// The song is a newer build's, for reading only.
-    Newer,
-}
-
-/// A page of the settings, each behind its tab.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    /// What the device shows and how it plays.
-    General,
-    /// How the metronome clicks.
-    Metronome,
-    /// The player's colours, with the group the palette recolours.
-    Colours { group: usize, of: Option<u8> },
-    /// Which key runs which command; while `listening`, the next key
-    /// pressed goes to that command.
-    Keyboard { listening: Option<Command> },
-    /// The consoles and their order; `asks` whether to delete the one in
-    /// hand.
-    Decks { asks: bool },
-    /// The MIDI devices.
-    Midi,
-}
 
 impl Page {
     /// The key list, no key awaited.

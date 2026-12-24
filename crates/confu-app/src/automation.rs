@@ -15,10 +15,10 @@ use confu_song::automation::Breakpoint;
 use confu_song::{BlockId, Command, Span};
 use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::DOUBLE_MS;
-use crate::view::Asks;
 use line::{Kind, drawn_on};
 use page::{Control, Tab, Track};
 use place::{FINE, Place, moved};

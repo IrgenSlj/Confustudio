@@ -21,13 +21,14 @@ use egui::{
     pos2, vec2,
 };
 
-use crate::app::{Action, near};
+use crate::action::Action;
+use crate::asks::near;
+use crate::asks::{Asks, pressed, steer};
 use crate::banks::{self, Bank, BankId, Shape};
 use crate::control::{Control, Held, Locks, Param, Sideways, Target};
 use crate::play::Modes;
 use crate::pull;
 use crate::seq::light;
-use crate::view::{Asks, pressed, steer};
 
 pub(crate) mod draw;
 

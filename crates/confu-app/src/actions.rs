@@ -13,25 +13,17 @@ use egui::text_edit::TextEditState;
 use egui::text_selection::CCursorRange;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::action::Press;
+use crate::asks::Asks;
 use crate::colour::Picker;
 use crate::panel::INSIDE;
-use crate::view::Asks;
 
 /// The name field's and the colour key's widths, and the gap between, in a
 /// row [`INSIDE`] wide.
 const NAME: f32 = 100.0;
 const KEY: f32 = 92.0;
 const GAP: f32 = 8.0;
-
-/// An action of the track that a key command presses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Press {
-    /// Type its name over.
-    Rename,
-    /// Delete track: asks, and pressed again deletes it.
-    Delete,
-}
 
 /// The track's actions, and what they hold between frames.
 #[derive(Default)]

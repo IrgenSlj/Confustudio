@@ -166,7 +166,7 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::product::Change;
+    use crate::action::Change;
 
     #[test]
     fn studio_views_zoom_to_a_console_as_large_as_alone() {

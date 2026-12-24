@@ -20,7 +20,8 @@ use confu_session::{Select, Session};
 use confu_song::{BlockId, Command, PatternId, Scale, Shape, Step, Steps, Track, TrackKind};
 use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::chassis::SPACE;
 use crate::kit;
 use crate::locks::Lock;
@@ -28,7 +29,6 @@ use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{DOUBLE_MS, Grid};
 use crate::play::{self, Modes};
 use crate::seq::Focus;
-use crate::view::Asks;
 
 mod draw;
 mod typing;

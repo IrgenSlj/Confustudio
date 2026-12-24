@@ -11,12 +11,12 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
 use egui::{Align2, Id, Rect, Stroke, Ui, pos2, vec2};
 
+use crate::asks::Asks;
 use crate::banks::{self, Page};
 use crate::control::Param;
 use crate::order;
 use crate::panel::INSIDE;
 use crate::pedal::{self, Cap};
-use crate::view::Asks;
 
 /// Knobs to a row.
 const ROW: usize = 4;
@@ -234,7 +234,7 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Action;
+    use crate::action::Action;
     use crate::control::Target;
     use crate::mode::tests::Harness;
     use crate::panel::Instrument;

@@ -6,11 +6,12 @@ use confu_song::{Command, Scale, Shape};
 use confu_widgets::strings::Text;
 use egui::{Id, Rect, Ui, WidgetInfo};
 
-use crate::app::{Action, near};
+use crate::action::Action;
+use crate::asks::Asks;
+use crate::asks::near;
 use crate::bar::{self, Lamp, Look};
 use crate::dial::{self, Dial};
 use crate::play::{self, Function, Guide, Modes};
-use crate::view::Asks;
 
 /// Each scale as its dial shows it and as it is read out, in
 /// [`Shape::ALL`]'s order.

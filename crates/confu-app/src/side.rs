@@ -19,14 +19,15 @@ use egui::{
     Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::action::Area;
+use crate::action::Change;
+use crate::action::Panels;
+use crate::asks::{pressed, tip};
 use crate::chassis::{Chassis, SIDE};
-use crate::mode::Area;
-use crate::panel::Panels;
-use crate::product::{Change, Set};
+use crate::product::Set;
 use crate::stage::Shows;
 use crate::trips::{self, Lamp};
-use crate::view::{pressed, tip};
 
 /// The tabs, top to bottom, and the view each brings up.
 const TABS: [(Area, Text); SIDE - 1] = [
@@ -423,7 +424,7 @@ mod tests {
         let tokens =
             Tokens::built_in(confu_widgets::tokens::STUDIO).expect("the built-in tokens read");
         let ctx = egui::Context::default();
-        ctx.set_fonts(crate::app::fonts());
+        ctx.set_fonts(crate::fonts::fonts());
         ctx.run_ui(egui::RawInput::default(), |_| {})
             .drop_without_applying_deltas();
         let key = Rect::from_min_size(egui::pos2(100.0, 100.0), vec2(25.5, 120.0));

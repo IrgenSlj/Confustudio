@@ -16,26 +16,31 @@ use confu_song::{BlockId, Command, Cue, DEFAULT_TEMPO, Project, TrackKind};
 use confu_surface::{Hold, Out, Phase, Point, Policy, SLOP, Surface, Touch, Zone};
 use confu_widgets::dots::{Font, Grille, Panel};
 use confu_widgets::strings::Text;
-use confu_widgets::style;
 use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
 use confu_widgets::vector::Icons;
-use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{
-    ClippedPrimitive, Context, Event, FontData, FontDefinitions, FontFamily, Key, MouseWheelUnit,
-    PlatformOutput, Pos2, RawInput, Rect, TextStyle, TexturesDelta, TouchPhase, Vec2, ViewportId,
-    pos2, vec2,
+    ClippedPrimitive, Context, Event, Key, MouseWheelUnit, PlatformOutput, Pos2, RawInput, Rect,
+    TexturesDelta, TouchPhase, Vec2, ViewportId, pos2, vec2,
 };
 
-use crate::actions::Press;
-use crate::banks::{self, BankId};
+use crate::action::Area;
+use crate::action::Change;
+use crate::action::Panels;
+use crate::action::Press;
+use crate::action::Share;
+use crate::action::{Action, Ask, Export};
+use crate::action::{Page, Sheet};
+use crate::asks::Asks;
+use crate::banks::{self};
 use crate::bar;
 use crate::card::{self, Notes};
 use crate::chains;
 use crate::chassis::Chassis;
 use crate::clear::{Step, Target};
 use crate::control::{Control, Held, Sideways};
+use crate::fonts::{dress, fonts};
 use crate::keys::{self, Keyboard};
 use crate::kit::{self, Kit};
 use crate::link::{Link, Message, Outbox};
@@ -43,18 +48,16 @@ use crate::look::Looks;
 use crate::mic::Mic;
 use crate::midi::{Devices, Port};
 use crate::mixer;
-use crate::mode::{Area, Cx, Finger, Mode, Outcome, Views};
+use crate::mode::{Cx, Finger, Mode, Outcome};
 use crate::pads::{COLUMNS, PAGE};
-use crate::panel::Panels;
-use crate::perform::Share;
 use crate::play::{self, Function, Guide, Modes, Sound, Sounding};
-use crate::product::{Change, Product, Set};
+use crate::product::{Product, Set};
 use crate::pull::{self, Pulls};
 use crate::recording::Recording;
 use crate::saver::{self, Saver};
 use crate::seq::{self, Focus, Kicks};
 use crate::settings::Settings;
-use crate::sheet::{self, Page, Sheet};
+use crate::sheet::{self};
 use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::{Stats, Timing};
@@ -62,11 +65,10 @@ use crate::strip::{self, Strip};
 use crate::studies::{Known, Studies};
 use crate::taps::Taps;
 use crate::trips::Trips;
-use crate::view::{self, Asks, Bench, Glass, Middle, Voice};
+use crate::view::{self, Bench, Glass, Middle, Voice};
+use crate::views::Views;
 use crate::wheel;
 
-/// Two bench taps closer than this fit the device.
-pub(crate) const DOUBLE_TAP_MS: f64 = 300.0;
 /// Points a sideways drag on a screen slider goes to turn the bank.
 const SWIPE: f32 = 36.0;
 /// How far a thumb goes on a phone to turn a knob through, in pixels, at
@@ -109,13 +111,11 @@ macro_rules! cx {
     };
 }
 
-mod action;
 mod apply;
 mod aside;
 mod blend;
 pub(crate) mod drums;
 mod export;
-mod fonts;
 mod gesture;
 mod groups;
 mod hand;
@@ -127,13 +127,9 @@ mod saving;
 mod scene;
 mod sound;
 mod touch;
-pub(crate) use touch::near;
 
-pub use export::Export;
 pub(crate) use sound::tempo;
 
-pub use action::{Action, Ask};
-pub(crate) use fonts::{dress, fonts};
 pub use saving::Saved;
 
 /// One frame for the host to show.

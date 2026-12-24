@@ -2,7 +2,7 @@
 //! metronome's.
 
 use super::*;
-use crate::app::Ask;
+use crate::action::Ask;
 use crate::look::Motion;
 use crate::settings::{Metronome, TAPES};
 use confu_engine::metronome::{LEVEL, MAX_CLICKS, Sound};

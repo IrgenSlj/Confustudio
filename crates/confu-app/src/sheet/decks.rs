@@ -2,7 +2,8 @@
 //! to and take from.
 
 use super::*;
-use crate::product::{Change, DECKS, Kind, Product, Set};
+use crate::action::Change;
+use crate::product::{DECKS, Kind, Product, Set};
 use egui::{Order, Pos2, Vec2};
 
 /// The small consoles' greatest height and the gap between two, in pixels.

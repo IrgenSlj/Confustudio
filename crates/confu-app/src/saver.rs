@@ -26,7 +26,7 @@ use egui::{
     TextureOptions, TextureWrapMode, Ui, WidgetInfo, pos2, vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
 use crate::band::{self, DIM, EMBER, Frame, Mouth, Pose, SAND, WARM};
 use crate::seq::light;
 use crate::view::SCREEN_CORNER;

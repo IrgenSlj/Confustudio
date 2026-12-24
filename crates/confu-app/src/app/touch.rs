@@ -2,9 +2,10 @@
 //! double tap that zooms, and egui kept on the control the kernel chose.
 
 use confu_surface::{FINGER, SLOP, landing};
-use egui::{Id, LayerId, Response, Ui};
+use egui::LayerId;
 
 use super::*;
+use crate::asks::{DOUBLE_TAP_MS, near_keys};
 
 /// The two taps of a double tap land this near each other, in the page's
 /// pixels: a fingertip apart.
@@ -47,21 +48,6 @@ impl Nudge {
     pub(super) fn settle(&mut self) {
         self.landed.clear();
     }
-}
-
-/// Lets a finger that lands just beside the key `r` press it: a small one
-/// that neither clears nor writes over anything.
-pub(crate) fn near(ui: &Ui, r: &Response) {
-    ui.data_mut(|d| {
-        d.get_temp_mut_or_default::<Vec<Id>>(Id::unique("near keys"))
-            .push(r.id);
-    });
-}
-
-/// The keys the last frame drew as [`near`], which the next starts anew.
-fn near_keys(ctx: &egui::Context) -> Vec<Id> {
-    let key = Id::unique("near keys");
-    ctx.data_mut(|d| d.remove_temp(key)).unwrap_or_default()
 }
 
 impl App {

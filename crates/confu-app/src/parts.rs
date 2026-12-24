@@ -122,7 +122,7 @@ fn shapes(
     let faces = Faces {
         sans: FontFamily::Proportional,
         mono: FontFamily::Monospace,
-        display: FontFamily::Name(crate::view::DISPLAY.into()),
+        display: FontFamily::Name(crate::fonts::DISPLAY.into()),
     };
     let at = (Pos2::ZERO, density, atlas);
     board.shapes(ctx, &faces, at, |_, p| p.control == Some(control))
@@ -137,7 +137,7 @@ mod tests {
     #[test]
     fn parts_follow_the_colours_of_their_look() {
         let ctx = Context::default();
-        ctx.set_fonts(crate::app::fonts());
+        ctx.set_fonts(crate::fonts::fonts());
         ctx.run_ui(Default::default(), |_| {})
             .textures_delta
             .clear();

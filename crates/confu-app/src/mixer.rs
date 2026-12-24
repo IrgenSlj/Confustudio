@@ -27,13 +27,14 @@ use confu_widgets::strings::Text;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::{Context, Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks;
+use crate::asks::Asks;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::curved::Curves;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
 use crate::strip::{Pin, Place, Rail, SPACE, VISIBLE, bezel, frame, pinned, places};
-use crate::view::{self, Asks};
 use crate::{chains, clear, keys, pedal};
 use draw::{Dial, Under};
 use meters::{Meters, Source};
@@ -552,7 +553,7 @@ impl Desk<'_> {
         let (tile, seen) = tile(ui, rect, span);
         let r = ui.interact(tile, key.id, Sense::focusable_noninteractive());
         let r = match key.tip {
-            Some(text) => view::tip(r, text),
+            Some(text) => asks::tip(r, text),
             None => r,
         };
         let (role, enabled) = (egui::Role::Button, !does.is_empty());
@@ -694,7 +695,7 @@ impl Desk<'_> {
         let id = slider_id(param.block, param.descriptor.id);
         let r = ui.interact(tile, id, Sense::drag() | Sense::focusable_noninteractive());
         let r = match tip {
-            Some(text) => view::tip(r, text),
+            Some(text) => asks::tip(r, text),
             None => r,
         };
         let value = target.value(project);
@@ -708,7 +709,7 @@ impl Desk<'_> {
         });
         self.reveal(&r, strip, asks);
         let travel = target.travel(project);
-        view::steer(ui, &r, target, travel, Sideways::Rests, asks);
+        asks::steer(ui, &r, target, travel, Sideways::Rests, asks);
         if seen {
             asks.controls.push(Control {
                 owner: r.id.value(),

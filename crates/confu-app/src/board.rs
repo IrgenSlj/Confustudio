@@ -25,10 +25,10 @@ use egui::{
     vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::{Asks, pressed};
 use crate::chains;
 use crate::pedal::{self, Face, font, print_ink, ring};
-use crate::view::{Asks, pressed};
 
 /// A card, the gap between the two columns and between rows.
 const CARD: [f32; 2] = [136.0, 133.5];
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn a_card_says_its_whole_name_and_kind() {
         let ctx = egui::Context::default();
-        ctx.set_fonts(crate::app::fonts());
+        ctx.set_fonts(crate::fonts::fonts());
         let mut drawn = ctx.run_ui(egui::RawInput::default(), |_| {});
         drawn.textures_delta.clear();
         let painter = ctx.layer_painter(egui::LayerId::background());

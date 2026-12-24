@@ -8,10 +8,10 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
 use egui::{Align2, Id, Rect, Ui};
 
+use crate::action::{Action, Ask};
 use crate::actions;
-use crate::app::{Action, Ask};
+use crate::asks::Asks;
 use crate::pedal::font;
-use crate::view::Asks;
 
 /// How far it is, as the page says.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,7 +50,7 @@ impl Mic {
         };
         let words = (Id::unique("microphone"), Text::Mic.name(), name.name());
         let pressed = actions::sign(ui, place, words, (true, under_way), tokens);
-        crate::app::near(ui, &pressed);
+        crate::asks::near(ui, &pressed);
         if pressed.clicked() {
             let ask = if under_way {
                 Ask::EndMic

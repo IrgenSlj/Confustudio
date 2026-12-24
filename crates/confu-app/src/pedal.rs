@@ -24,11 +24,11 @@ mod loudness;
 pub mod missing;
 pub(crate) mod screen;
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::{Asks, pressed, steer};
 use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::mode::Cx;
 use crate::trips;
-use crate::view::{Asks, pressed, steer};
 
 /// A pedal's width, in the rack's units.
 pub const WIDTH: f32 = 283.0;

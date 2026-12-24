@@ -11,7 +11,8 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2}
 
 use super::hand::{self, Point, way};
 use super::{GAP, LINE, PICTURE, Scene, TYPE, fact, mono, take};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::banks::Page;
 use crate::control::{Locks, Param, Target};
 use crate::cuts::{self, Cuts};
@@ -19,7 +20,6 @@ use crate::pull::{self, State};
 use crate::sliders::node;
 use crate::studies::Known;
 use crate::taps::Taps;
-use crate::view::Asks;
 
 /// A bar of the wave and the space after it.
 const BAR: f32 = 2.0;

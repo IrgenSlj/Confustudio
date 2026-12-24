@@ -1,6 +1,16 @@
 //! The device's fonts and the look of egui's own widgets.
 
-use super::*;
+use confu_widgets::style;
+use confu_widgets::tokens::Tokens;
+use egui::{Context, FontData, FontDefinitions, FontFamily, TextStyle};
+use std::sync::Arc;
+
+/// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
+/// their letters.
+pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
+
+/// The dot face the screens' figures light in.
+pub const DISPLAY: &str = "display";
 
 /// The device's faces: labels in Saira at weight 600 and width 125,
 /// values in Martian Mono 500, the screens' figures in Doto 700 with its
@@ -14,38 +24,38 @@ pub(crate) fn fonts() -> FontDefinitions {
         (
             "Saira Label",
             FontFamily::Proportional,
-            include_bytes!("../../../../assets/fonts/Saira-Label-latin.ttf"),
+            include_bytes!("../../../assets/fonts/Saira-Label-latin.ttf"),
         ),
         (
             "Saira Label Ext",
             FontFamily::Proportional,
-            include_bytes!("../../../../assets/fonts/Saira-Label-latin-ext.ttf"),
+            include_bytes!("../../../assets/fonts/Saira-Label-latin-ext.ttf"),
         ),
         (
             "Martian Mono",
             FontFamily::Monospace,
-            include_bytes!("../../../../assets/fonts/MartianMono-500-latin.ttf"),
+            include_bytes!("../../../assets/fonts/MartianMono-500-latin.ttf"),
         ),
         (
             "Martian Mono Ext",
             FontFamily::Monospace,
-            include_bytes!("../../../../assets/fonts/MartianMono-500-latin-ext.ttf"),
+            include_bytes!("../../../assets/fonts/MartianMono-500-latin-ext.ttf"),
         ),
         (
             "Doto",
-            FontFamily::Name(view::DISPLAY.into()),
-            include_bytes!("../../../../assets/fonts/Doto-700-ascii.ttf"),
+            FontFamily::Name(DISPLAY.into()),
+            include_bytes!("../../../assets/fonts/Doto-700-ascii.ttf"),
         ),
         // The wordmark's own letters only.
         (
             "Confu Wordmark Bold Italic",
-            FontFamily::Name(view::WORDMARK[0].into()),
-            include_bytes!("../../../../assets/fonts/Confu-Wordmark-BoldItalic.otf"),
+            FontFamily::Name(WORDMARK[0].into()),
+            include_bytes!("../../../assets/fonts/Confu-Wordmark-BoldItalic.otf"),
         ),
         (
             "Confu Wordmark Italic",
-            FontFamily::Name(view::WORDMARK[1].into()),
-            include_bytes!("../../../../assets/fonts/Confu-Wordmark-Italic.otf"),
+            FontFamily::Name(WORDMARK[1].into()),
+            include_bytes!("../../../assets/fonts/Confu-Wordmark-Italic.otf"),
         ),
     ];
     let mut fonts = FontDefinitions::empty();
@@ -59,12 +69,12 @@ pub(crate) fn fonts() -> FontDefinitions {
             .or_default()
             .push(name.to_owned());
     }
-    let signs = include_bytes!("../../../../assets/fonts/Saira-Signs.ttf");
+    let signs = include_bytes!("../../../assets/fonts/Saira-Signs.ttf");
     let signs = Arc::new(FontData::from_static(signs));
     fonts.font_data.insert("Saira Signs".to_owned(), signs);
     for (family, behind) in [
-        (FontFamily::Name(view::DISPLAY.into()), "Martian Mono"),
-        (FontFamily::Name(view::DISPLAY.into()), "Saira Signs"),
+        (FontFamily::Name(DISPLAY.into()), "Martian Mono"),
+        (FontFamily::Name(DISPLAY.into()), "Saira Signs"),
         (FontFamily::Monospace, "Saira Signs"),
         (FontFamily::Proportional, "Saira Signs"),
     ] {
@@ -93,6 +103,7 @@ pub(crate) fn dress(ctx: &Context, tokens: &Tokens, still: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_widgets::strings::Text;
 
     /// A value, a name and a banner write signs that no keyboard has: each
     /// has a shape in the faces that write it.

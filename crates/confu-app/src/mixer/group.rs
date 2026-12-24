@@ -10,10 +10,10 @@ use super::draw::{self, Sheet, Under};
 use super::meters::Source;
 use super::pages::Page;
 use super::{Desk, Key, Knob, Lane, NAME, PAN, Strip};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::chains;
 use crate::strip::{self, places};
-use crate::view::Asks;
 
 impl Desk<'_> {
     pub(super) fn group(

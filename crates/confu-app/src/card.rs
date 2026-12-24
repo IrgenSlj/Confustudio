@@ -17,11 +17,12 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit;
 use egui::{FontFamily, FontId, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks;
+use crate::asks::tip;
 use crate::pull;
 use crate::sliders::draw;
 use crate::stats::Pressed;
-use crate::view::{self, tip};
 use crate::wheel;
 use crate::wire::note;
 
@@ -221,7 +222,7 @@ fn back(ui: &Ui, rect: Rect, tokens: &Tokens) -> bool {
     if r.has_focus() {
         draw::focus(ui.painter(), pill, draw::PILL, ink);
     }
-    view::pressed(ui, &tip(r, Text::BackToCurves))
+    asks::pressed(ui, &tip(r, Text::BackToCurves))
 }
 
 /// While the engine plays, the pattern the selected track plays and its

@@ -16,9 +16,9 @@ use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
 use confu_widgets::tokens::Tokens;
 
+use crate::asks::Asks;
 use crate::seq::mix;
 use crate::sliders;
-use crate::view::Asks;
 
 mod blend;
 mod input;

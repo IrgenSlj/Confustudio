@@ -18,8 +18,9 @@ mod group;
 
 use group::Row;
 
+use crate::action::Action;
 use crate::actions;
-use crate::app::Action;
+use crate::asks::{Asks, pressed};
 use crate::board::{self, Board};
 use crate::chains;
 use crate::mode::{Cx, Mode};
@@ -27,7 +28,6 @@ use crate::panel::{INSET, INSIDE, Roll};
 use crate::pedal::{self, eq, missing};
 use crate::seq::Focus;
 use crate::strip::{self, places};
-use crate::view::{Asks, pressed};
 
 /// A pedal's left in the inside, and the board above the first, between
 /// two and below the last, in rack units.

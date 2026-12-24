@@ -15,9 +15,9 @@ use egui::{
     Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::seq::tone;
-use crate::view::Asks;
 
 /// A swatch's side and the gap between, the window's padding, its
 /// corners, and swatches a row.

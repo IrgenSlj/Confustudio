@@ -18,13 +18,13 @@ use super::{
     GAP, HZ, LINE, POINTS, RATE, RULE, SPLIT, Scene, TYPE, across, axis, bands, heard, mono,
     spectrum, under,
 };
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::{Asks, pressed};
 use crate::banks::{self, Page};
 use crate::control::{Locks, Param, Target};
 use crate::curved::Curves as Curved;
 use crate::seq::Focus;
 use crate::sliders::node;
-use crate::view::{Asks, pressed};
 
 /// The filter's loudest and quietest, in decibels, how far under the
 /// picture's top it passes sound whole, and how far under it a peak ends.

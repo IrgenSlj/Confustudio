@@ -13,9 +13,10 @@ use egui::{Color32, Id, Painter, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit,
 
 use super::draw::{self, INSET, INSET_BOTTOM, KEY, STRIPE, STRIPE_IN};
 use super::{Key, Rail, SPACE, Strip, VISIBLE, places};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks;
+use crate::asks::Asks;
 use crate::trips::{self, Lamp};
-use crate::view::{self, Asks};
 use crate::{chains, keys};
 
 /// The master's corners: its lower right one follows the well's.
@@ -161,7 +162,7 @@ pub(super) fn control(
 ) -> bool {
     let r = ui.interact(rect, id, Sense::focusable_noninteractive());
     let r = match tip {
-        Some(tip) => view::tip(r, tip),
+        Some(tip) => asks::tip(r, tip),
         None => r,
     };
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, name));

@@ -15,8 +15,9 @@ use egui::{
     WidgetInfo, vec2,
 };
 
+use crate::asks::pressed;
 use crate::chassis::Chassis;
-use crate::view::{Button, Tone, pressed, tile, transport_key};
+use crate::transport::{Button, Tone, tile, transport_key};
 
 mod wave;
 

@@ -22,13 +22,13 @@ use egui::accesskit::Role;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
-use crate::app::{Action, Ask, Export};
+use crate::action::{Action, Ask, Export};
+use crate::action::{Page, Sheet};
+use crate::asks::{Asks, tip};
 use crate::bar::{self, Lamp, Look};
 use crate::chassis::SPACE;
 use crate::mode::{Cx, Mode};
-use crate::sheet::{Page, Sheet};
 use crate::sliders::node;
-use crate::view::{Asks, tip};
 
 mod song;
 

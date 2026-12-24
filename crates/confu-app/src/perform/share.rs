@@ -6,8 +6,9 @@ use confu_widgets::strings::Text;
 use egui::{Pos2, vec2};
 
 use super::STEP;
-use crate::app::{Action, Ask};
-use crate::sheet::Sheet;
+use crate::action::Sheet;
+use crate::action::{Action, Ask};
+use crate::action::{Share, To};
 
 /// Most bars of a take.
 pub const MOST: u32 = 64;
@@ -15,38 +16,6 @@ pub const MOST: u32 = 64;
 const LAST: u32 = 8;
 /// The bars a press takes at first.
 const FIRST: u32 = 4;
-
-/// How far a take is, as the page says.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Share {
-    /// None is under way.
-    #[default]
-    Idle,
-    /// It waits for a bar line, and for Play before that.
-    Waiting,
-    /// It takes this bar, from 1.
-    Bar(u32),
-    /// It is there, and waits to be sent on.
-    Ready {
-        /// Whether the browser can hand it to other apps.
-        sheet: bool,
-    },
-}
-
-/// Where a take goes, by its number on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum To {
-    /// A file the browser saves.
-    File = 0,
-    /// PL-1.
-    Player = 1,
-    /// Another app, through the device's share sheet.
-    Apps = 2,
-    /// Nowhere: it is let go.
-    Nowhere = 3,
-    /// A sampler track of this song.
-    Track = 4,
-}
 
 impl To {
     /// Those there are, in the order the sheet lists them.

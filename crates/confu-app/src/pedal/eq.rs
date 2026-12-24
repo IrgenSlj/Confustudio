@@ -13,11 +13,11 @@ use egui::{Color32, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, p
 use super::key::Key;
 use super::screen::{self, COLUMNS, Handle, Way};
 use super::{Face, Knob};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks::Asks;
 use crate::control::{Param, Target};
 use crate::curved::Curves;
 use crate::mode::Cx;
-use crate::view::Asks;
 
 /// The band the knobs turn until another is touched: the second bell.
 pub const FIRST: usize = 3;

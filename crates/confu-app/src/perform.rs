@@ -23,15 +23,17 @@ use confu_widgets::strings::Text;
 use egui::accesskit;
 use egui::{Event, Id, Pos2, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2};
 
-use crate::app::Action;
+use crate::action::Action;
+use crate::action::Sheet as Over;
+use crate::action::{Share, Throw};
+use crate::asks;
+use crate::asks::Asks;
 use crate::chains;
 use crate::control::{Control, Dial, Sideways, Swing, Target};
 use crate::keys;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
 use crate::pedal;
-use crate::sheet::Sheet as Over;
-use crate::view::{self, Asks};
 
 mod draw;
 pub(crate) use draw::LIST;
@@ -43,9 +45,7 @@ mod throw;
 use draw::{Sheet, Side};
 use scenes::{Lifted, Scenes};
 use share::Bars;
-pub use share::{Share, To};
 use taps::Taps;
-pub use throw::Throw;
 
 /// A key of the strip that plays while it is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -803,7 +803,7 @@ impl State {
         let (rect, _) = self.sheet.place(part);
         let target = Target::Song(dial);
         let sense = Sense::drag() | Sense::focusable_noninteractive();
-        let r = view::tip(ui.interact(rect, part.id(), sense), dial.name());
+        let r = asks::tip(ui.interact(rect, part.id(), sense), dial.name());
         let (value, travel) = (target.value(project), target.travel(project));
         r.widget_info(|| WidgetInfo::slider(true, value, dial.name().name()));
         ui.ctx().accesskit_node_builder(r.id, |node| {
@@ -813,7 +813,7 @@ impl State {
                 node.add_action(accesskit::Action::Click);
             }
         });
-        view::steer(ui, &r, target, travel, Sideways::Rests, asks);
+        asks::steer(ui, &r, target, travel, Sideways::Rests, asks);
         if part == Part::Tempo {
             let taps = clicks(ui, &r);
             asks.actions
@@ -917,7 +917,7 @@ fn zone(ui: &Ui, (sheet, part): (Sheet, Part), tip: Text, asks: &mut Asks) -> Re
     let rect = sheet.reach(part);
     asks.zones.push((part.id().value(), rect));
     let r = ui.interact(rect, part.id(), Sense::focusable_noninteractive());
-    view::tip(r, tip)
+    asks::tip(r, tip)
 }
 
 /// Assistive clicks on `r`, and presses of Enter or Space on it.

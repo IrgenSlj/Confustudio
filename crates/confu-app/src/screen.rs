@@ -22,13 +22,14 @@ use egui::{
 };
 use std::sync::Arc;
 
-use crate::app::{Action, near};
+use crate::action::Action;
+use crate::action::{Page, Sheet};
+use crate::asks::near;
+use crate::asks::{Press, tip};
 use crate::clear::Target;
 use crate::seq::light;
 use crate::settings::Settings;
-use crate::sheet::{Page, Sheet};
 use crate::sliders;
-use crate::view::{Press, tip};
 
 /// Around the glass's content, and at least between the head's items.
 const PAD: f32 = 12.0;
@@ -381,7 +382,7 @@ fn click(ui: &Ui, rect: Rect, settings: &Settings, tokens: &Tokens, actions: &mu
     near(ui, &r);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, Text::Click.name()));
     let r = tip(r, Text::Click);
-    match crate::view::press(ui, &r) {
+    match crate::asks::press(ui, &r) {
         Some(Press::Tap) => {
             let mut next = settings.clone();
             next.metronome.on = !on;

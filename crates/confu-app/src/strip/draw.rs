@@ -19,13 +19,14 @@ use egui::{
 };
 
 use super::{Key as Zone, Place, Rail, SPACE, Strip, pinned, places};
-use crate::app::Action;
+use crate::action::Action;
+use crate::asks;
+use crate::asks::Asks;
 use crate::chains;
 use crate::keys;
 use crate::look;
 use crate::seq::light;
 use crate::trips::{self, Lamp};
-use crate::view::{self, Asks};
 use crate::wheel;
 
 /// The well's corners: the device's round one at the bottom right.
@@ -334,7 +335,7 @@ fn adder(
         let ring = Stroke::new(FOCUS, colour(c.focus));
         painter.rect_stroke(rect.expand(FOCUS_GAP), KEY, ring, StrokeKind::Outside);
     }
-    if crate::view::pressed(ui, &r) {
+    if crate::asks::pressed(ui, &r) {
         asks.actions.push(Action::Pick);
     }
 }
@@ -359,7 +360,7 @@ fn control(
     let r = if play {
         r
     } else {
-        view::tip(r, Text::TrackKey)
+        asks::tip(r, Text::TrackKey)
     };
     let name = &face.track.name;
     r.widget_info(|| {

@@ -5,9 +5,9 @@ use confu_widgets::strings::Text;
 use egui::{Rect, Ui};
 
 use super::{Desk, Knob, Lane, SOLO, Strip, draw};
+use crate::asks::Asks;
 use crate::chains;
 use crate::strip::SPACE;
-use crate::view::Asks;
 
 /// How many knobs stand one over the other in the fader's place.
 const ROWS: usize = 4;
