@@ -240,9 +240,11 @@ pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
             steps: Steps::default(),
         })
         .collect();
-    let played = |block| project.tracks().iter().any(|t| t.target == block);
     for (&block, curves) in &project.pattern(pattern)?.curves {
-        let gone = curves.keys().filter(|_| !played(block));
+        let tracks = project.tracks();
+        let gone = curves
+            .keys()
+            .filter(|id| !tracks.iter().any(|t| project.owns(t, block, id)));
         commands.extend(gone.map(|param| Command::SetCurve {
             block,
             param: param.clone(),
@@ -505,6 +507,39 @@ mod tests {
         session.select(Select::Bar(1));
         assert!(session.paste(Actor::User, Some(&steps), 8e6).unwrap());
         assert_eq!(pattern(&session, kick, P6)[PAGE_STEPS], fitted(&source[0]));
+    }
+
+    /// Clear takes the notes and what the pattern draws on its mixes; what it
+    /// draws on a track's own sound stays, on the mixer too.
+    #[test]
+    fn automation_clear_keeps_the_curves_a_track_owns() {
+        let (mut session, _) = phrase();
+        let topology = session.project().topology();
+        let (mixer, bus) = (topology.mixer, topology.bus);
+        for (block, param) in [
+            (mixer, "ch1_gain"),
+            (mixer, confu_song::FILL),
+            (bus, "gain"),
+        ] {
+            let then = confu_song::automation::Then::Hold(0.0);
+            let curve = Command::SetCurve {
+                block,
+                param: param.into(),
+                pattern: P1,
+                points: Some(vec![confu_song::automation::Knot { at: 0.0, then }]),
+            };
+            session.apply(Actor::User, None, curve, 1e6).unwrap();
+        }
+        session.select(Select::Unpick);
+        assert!(session.clear(Actor::User, 2e6).unwrap());
+        let pattern = session.project().pattern(P1).unwrap();
+        let left = [
+            (mixer, "ch1_gain"),
+            (mixer, confu_song::FILL),
+            (bus, "gain"),
+        ]
+        .map(|(block, param)| pattern.curve(block, param).is_some());
+        assert_eq!(left, [true, false, false]);
     }
 
     /// C9: any text pastes as a valid edit or is refused; the song stays

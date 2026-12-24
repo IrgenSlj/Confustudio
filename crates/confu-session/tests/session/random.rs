@@ -1,7 +1,7 @@
 //! Random edits, seeded so a failure replays.
 
 use confu_sdk::Signature;
-use confu_song::automation::Breakpoint;
+use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::{Modulator, ROUTES};
 use confu_song::*;
 
@@ -178,13 +178,45 @@ pub fn random_modulation(r: &mut Rng, project: &Project) -> Command {
     }
 }
 
+/// A curve drawn on any control of any block, or taken away.
+pub fn random_curve(r: &mut Rng, project: &Project) -> Command {
+    let blocks: Vec<Block> = project.topology().blocks().collect();
+    let block = blocks[r.below(blocks.len())].id;
+    let params = project.block_descriptor(block).unwrap().params;
+    let param = &params[r.below(params.len())];
+    let mut at = 0.0;
+    let knots = (0..1 + r.below(4)).map(|_| {
+        let value = f64::from(param.from_normalized(r.unit() as f32));
+        let bend = r.unit() * 2.0 - 1.0;
+        let then = match r.below(4) {
+            0 => Then::Hold(value),
+            1 => Then::Rest,
+            _ => Then::Line { value, bend },
+        };
+        at += 0.25 + 12.0 * r.unit();
+        Knot {
+            at: at - 0.25,
+            then,
+        }
+    });
+    let knots: Vec<Knot> = knots.collect();
+    Command::SetCurve {
+        block,
+        param: param.id.to_owned(),
+        pattern: any_pattern(r, project),
+        points: r.chance(0.8).then_some(knots),
+    }
+}
+
 /// A valid edit, as a user might make, sometimes a graph edit (grouping or
-/// modulation).
+/// modulation) or a curve.
 pub fn random_command(r: &mut Rng, project: &Project) -> Command {
     if r.chance(0.08) {
         Command::Topology(random_group_edit(r, project))
     } else if r.chance(0.08) {
         random_modulation(r, project)
+    } else if r.chance(0.12) {
+        random_curve(r, project)
     } else {
         random_edit(r, project)
     }

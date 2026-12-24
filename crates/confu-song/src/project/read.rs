@@ -486,10 +486,18 @@ impl<'a> Reader<'a> {
     fn curves(&self, topology: &Topology) -> Result<Curves, ProjectError> {
         let mut out = Curves::new();
         self.each(|r, block, id| {
-            let p = pattern::drawable(topology, block, id)
-                .ok_or_else(|| r.error(&no_curve(block, id)))?;
-            let knots = automation::fitted(p, automation::read_curve(r)?);
-            automation::check_curve(p, &knots).map_err(|m| r.error(&m))?;
+            let mut knots = automation::read_curve(r)?;
+            let missing = |b: Block| b.id == block && b.is_missing();
+            match pattern::drawable(topology, block, id) {
+                Some(p) => {
+                    knots = automation::fitted(p, knots);
+                    automation::check_curve(p, &knots)
+                }
+                // A pedal this build doesn't know keeps what it came with.
+                None if topology.blocks().any(missing) => automation::check_places(id, &knots),
+                None => Err(no_curve(block, id)),
+            }
+            .map_err(|m| r.error(&m))?;
             out.entry(block).or_default().insert(id.to_owned(), knots);
             Ok(())
         })?;

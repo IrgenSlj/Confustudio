@@ -243,13 +243,16 @@ played on it: songs are made of patterns, patterns of track sequences.
   pattern's loop end. In the song each row starts its pattern at the row's
   first bar, so what plays is a function of the playhead alone.
 - A curve is one control's value drawn over time: a block, a param and up
-  to 256 points, whatever plays the block. A point is `[at, value]` in
+  to 256 points. Every control of every block takes one: instruments, their
+  pedals and LFOs, the mixer, groups, returns and the master. A point is `[at, value]` in
   steps and the control's own unit, and says what follows it: a line
   (`[at, value, bend]` when bent), a hold (`[at, value, "hold"]`) or
   nothing (`[at, null]`). A switch or a choice only holds.
-- A pattern's curve runs over the loop of the longest track that plays the
-  block, or of the pattern's longest track when none does (of equals, the
-  lowest ID). Where nothing is drawn, the param plays its own value. One
+- A pattern's curve runs over the loop of the track that owns the control:
+  the longest that plays the instrument, its pedals, its LFOs or its channel
+  on the mixer (of equals, the lowest ID). What the tracks share, and Punch
+  FX wherever they stand, follow the pattern's longest. A curve goes, comes
+  back and is copied with its control. Where nothing is drawn, the param plays its own value. One
   command, `setCurve`, draws, replaces and removes any curve.
 - The selection names a song and a pattern, fitted like tracks (C9); a
   take records into the pattern it plays.

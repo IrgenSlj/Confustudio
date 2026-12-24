@@ -110,27 +110,28 @@ fn followed(p: &ParamDescriptor, knots: &[Knot], length: f64) -> Vec<[f64; 3]> {
 }
 
 /// What modulates each slot's params: every pattern's curves, which the
-/// longest track of the block, or of all for a mix, picks and places, and
-/// the routes.
+/// track of [`Project::clock`] picks and places, and the routes.
 fn modulation(
     project: &Project,
     bank: &[&Pattern],
     slots: &BTreeMap<BlockId, u32>,
 ) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
-    let mixer = project.topology.mixer;
     // In pattern order, as the engine wants them.
     for pattern in bank {
-        // The mixer's curve is FILL, which the sequencers play.
-        for (&block, curves) in pattern.curves.iter().filter(|&(&id, _)| id != mixer) {
+        for (&block, curves) in &pattern.curves {
             // A missing pedal has no slot.
-            let (Some(&slot), Some(clock)) = (slots.get(&block), project.clock(block, pattern.id))
-            else {
+            let Some(&slot) = slots.get(&block) else {
                 continue;
             };
-            let length = f64::from(pattern.tracks[&clock].length);
             let entries = out.entry(slot).or_default();
-            for (param, knots) in curves {
+            // The sequencers play FILL.
+            let fill = |param: &str| block == project.topology.mixer && param == FILL;
+            for (param, knots) in curves.iter().filter(|(param, _)| !fill(param)) {
+                let Some(clock) = project.clock(block, param, pattern.id) else {
+                    continue;
+                };
+                let length = f64::from(pattern.tracks[&clock].length);
                 let points = (project.drawable(block, param))
                     .map_or(Vec::new(), |p| followed(p, knots, length));
                 if points.is_empty() {

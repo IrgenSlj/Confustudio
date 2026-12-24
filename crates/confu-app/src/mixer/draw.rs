@@ -101,6 +101,11 @@ impl Dial {
     pub fn rect(&self) -> Rect {
         Rect::from_center_size(self.centre, Vec2::splat(2.0 * KNOB * self.scale))
     }
+
+    /// The knob with the ring of dots round it.
+    pub fn ringed(&self) -> Rect {
+        self.rect().expand(12.0 * self.scale)
+    }
 }
 
 /// How wide a strip's screen and its keys are: the gap between strips is
@@ -164,6 +169,12 @@ impl Sheet {
     fn scale(&self) -> (f32, f32) {
         let slot = self.slot();
         (slot.top() - self.at.y, slot.height() - 16.0)
+    }
+
+    /// The line under the fader that reads its level.
+    pub fn reading(&self) -> Rect {
+        let y = self.foot - self.at.y - 15.0;
+        self.part(0.0, y, READING.x, READING.y)
     }
 
     /// How far the cap goes, in points.
@@ -385,6 +396,12 @@ fn pill(painter: &Painter, at: Pos2, job: LayoutJob, fill: Color32) {
     painter.rect_filled(Rect::from_center_size(at, size), 2.0, fill);
 }
 
+/// What is written on a strip, light on a `dark` one.
+pub fn ink((tokens, dark): (&Tokens, bool)) -> Color32 {
+    let c = &tokens.colours;
+    colour(if dark { c.milk_50 } else { c.ink })
+}
+
 /// `words` centred `y` under a knob's middle, a value in the digits' type,
 /// light on a `dark` strip.
 fn line(
@@ -393,8 +410,7 @@ fn line(
     (y, words, value, locked): (f32, &str, bool, bool),
     (tokens, dark): (&Tokens, bool),
 ) {
-    let c = &tokens.colours;
-    let fill = colour(if dark { c.milk_50 } else { c.ink });
+    let fill = ink((tokens, dark));
     let ink = if locked { against(fill, tokens) } else { fill };
     let size = (10.5 * dial.scale).max(LEAST_TYPE);
     let job = if value {
@@ -647,11 +663,9 @@ pub fn level(
     (value, dark, locked): (&str, bool, bool),
     tokens: &Tokens,
 ) {
-    let c = &tokens.colours;
-    let fill = colour(if dark { c.milk_50 } else { c.ink });
+    let fill = ink((tokens, dark));
     let ink = if locked { against(fill, tokens) } else { fill };
-    let y = sheet.foot - sheet.at.y - 15.0;
-    let line = sheet.part(0.0, y, READING.x, READING.y);
+    let line = sheet.reading();
     if locked {
         pill(painter, line.center(), reading(value, ink), fill);
     }

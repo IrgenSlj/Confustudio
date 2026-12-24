@@ -490,15 +490,32 @@ impl Project {
         self.pattern(pattern)?.sequence(track)
     }
 
-    /// The control `param` of `block`, if a pattern can draw a curve for it.
+    /// The control `param` of `block`, for which a pattern can draw a curve.
     pub fn drawable(&self, block: BlockId, param: &str) -> Option<&'static ParamDescriptor> {
         pattern::drawable(&self.topology, block, param)
     }
 
-    /// The track whose loop the curves of `block` run over in `pattern`: the
-    /// longest that plays it, or of all for a mix.
-    pub fn clock(&self, block: BlockId, pattern: PatternId) -> Option<BlockId> {
-        let plays = |id| (self.tracks.iter()).any(|t| t.seq == id && t.target == block);
+    /// Whether the control `param` of `block` is `track`'s own: its
+    /// instrument's, its pedals', its LFOs' or its channel's on the mixer.
+    /// The rest are a mix's, as Punch FX are wherever they stand.
+    pub fn owns(&self, track: &Track, block: BlockId, param: &str) -> bool {
+        let topology = &self.topology;
+        if block == topology.mixer {
+            let channel = |p: &str| p.strip_prefix("ch")?.split_once('_')?.0.parse().ok();
+            let voice = topology.voice(track.target);
+            return voice.is_some_and(|v| channel(param) == Some(v.channel + 1));
+        }
+        let pedal = |b: &Block| b.id == block && b.module != "confu.punch";
+        track.target == block
+            || (topology.voice(track.target)).is_some_and(|v| v.effects.iter().any(pedal))
+            || (topology.modulators.iter()).any(|m| m.block.id == block && m.track == track.seq)
+    }
+
+    /// The track whose loop the curve of `block`'s `param` runs over in
+    /// `pattern`: the longest that [`Self::owns`] it, or of all for a mix.
+    pub fn clock(&self, block: BlockId, param: &str, pattern: PatternId) -> Option<BlockId> {
+        let track = |id| self.tracks.iter().find(|t| t.seq == id);
+        let plays = |id| track(id).is_some_and(|t| self.owns(t, block, param));
         let pattern = self.pattern(pattern)?;
         pattern.longest(plays).or_else(|| pattern.clock())
     }

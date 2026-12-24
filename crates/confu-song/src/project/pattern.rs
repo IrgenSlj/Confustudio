@@ -40,13 +40,13 @@ pub struct Pattern {
     pub name: String,
     /// Track ID → its sequence; every track of the project has one.
     pub tracks: BTreeMap<BlockId, Sequence>,
-    /// What it draws: block → param → curve. An instrument's loop with its
-    /// longest track, the others' with [`Self::clock`]; the mixer's is
-    /// [`FILL`], for every track. Nothing empty is kept.
+    /// What it draws: block → param → curve, each over the loop of
+    /// [`Project::clock`]. Nothing empty is kept.
     pub curves: Curves,
 }
 
-/// The one param the mixer's curve sets: whether FILL is held.
+/// What a curve on the mixer names to hold FILL, for every track; the rest
+/// of the mixer's are its own params.
 pub const FILL: &str = "fill";
 
 impl Pattern {
@@ -94,20 +94,17 @@ impl Pattern {
     }
 }
 
-/// The control `param` of `block`, if a pattern can draw a curve for it: an
-/// instrument's, a Punch FX's, and the mixer's [`FILL`].
+/// The control `param` of `block`: a pattern can draw a curve for any, and
+/// for [`FILL`] on the mixer.
 pub(crate) fn drawable(
     topology: &Topology,
     block: BlockId,
     param: &str,
 ) -> Option<&'static ParamDescriptor> {
-    let module = if block == topology.mixer {
-        (param == FILL).then_some(&seq::DESCRIPTOR)?
+    let module = if block == topology.mixer && param == FILL {
+        &seq::DESCRIPTOR
     } else {
-        let mut voices = topology.voices.iter().map(|v| &v.instrument);
-        let mut punches = topology.inserts().filter(|b| b.module == "confu.punch");
-        let on = voices.find(|b| b.id == block);
-        descriptor(on.or_else(|| punches.find(|b| b.id == block))?.module)?
+        descriptor(topology.blocks().find(|b| b.id == block)?.module)?
     };
     module.params.get(module.param_index(param)?)
 }

@@ -331,6 +331,124 @@ fn automation_hand_takes_over_and_says_so() {
     assert_eq!(says(&d), None);
 }
 
+/// A pedal's knob and the mixer's faders and knobs go with their curves too,
+/// say so, and are the hand's once it turns them.
+#[test]
+fn automation_reaches_the_mixer_and_the_pedals_on_the_screen() {
+    let mut project = Project::factory();
+    let bass = (project.tracks().iter().find(|t| t.name == "Bass"))
+        .expect("a bass")
+        .clone();
+    let voice = project.topology().voice(bass.target).expect("its voice");
+    let channel = voice.channel + 1;
+    let pedal = project.fresh_ids().next().expect("an ID");
+    let insert = Command::Topology(confu_song::TopologyEdit::InsertBlock {
+        chain: confu_song::Chain::Voice(bass.target),
+        index: 0,
+        block: confu_song::Block::new(pedal, "confu.overdrive"),
+    });
+    insert.apply(&mut project).expect("a pedal");
+    let mixer = project.topology().mixer;
+    let (gain, pan) = (format!("ch{channel}_gain"), format!("ch{channel}_pan"));
+    let half = |param: &str| Lane {
+        param: param.into(),
+        points: vec![Breakpoint {
+            at: 0.0,
+            value: 0.5,
+            tension: 0.0,
+        }],
+    };
+    let bare = project.clone();
+    super::lanes::draw(
+        &mut project,
+        mixer,
+        PatternId(0),
+        &[half(&gain), half(&pan)],
+    );
+    super::lanes::draw(&mut project, pedal, PatternId(0), &[half("drive")]);
+    let heard = |d: &Driver, block, param: &str| {
+        let slot = confu_song::slot_of(d.app.session().project(), block);
+        let slot = slot.expect("in the engine") as usize;
+        let mut pairs = [[0.0; 2]; 16];
+        let count = d.engine.modulated(slot, &mut pairs);
+        let descriptor = d.engine.descriptor(slot).expect("a module");
+        let index = descriptor.param_index(param).expect("a param");
+        let pair = pairs[..count].iter().find(|p| p[0] == index as f32);
+        descriptor.params[index].to_normalized(pair.expect("a curve on it")[1])
+    };
+    let sheet = [
+        (mixer, &*gain, "KeyE"),
+        (mixer, &*pan, "KeyE"),
+        (pedal, "drive", "KeyT"),
+    ];
+    for (block, param, key) in sheet {
+        let mut d = Driver::with(project.clone(), vec2(1440.0, 900.0));
+        // The same song before it plays its curves: the knobs as they are.
+        let mut resting = Driver::with(bare.clone(), vec2(1440.0, 900.0));
+        for d in [&mut d, &mut resting] {
+            d.focus_track("Bass");
+            d.key(key, Modifiers::NONE);
+            beat(d, None);
+            beat(d, None);
+        }
+        let says = |d: &Driver| {
+            let said = [Text::CurveMoves, Text::CurveWaits].map(|t| Some(t.name()));
+            let of = |said| {
+                d.nodes
+                    .iter()
+                    .filter(|(_, n)| n.description() == said)
+                    .count()
+            };
+            said.map(of)
+        };
+        let [moves, 0] = says(&d) else {
+            panic!("{param}: nothing waits")
+        };
+        assert!(moves > 0, "{param}: it says so");
+        let label = match param {
+            "drive" => "Drive".to_owned(),
+            p if p == gain => Text::Level.with("Bass"),
+            _ => Text::PanOf.with("Bass"),
+        };
+        let home = d.centre(&label);
+        assert_ne!(picture(&d, &label), picture(&resting, &label), "{param}");
+        assert!((heard(&d, block, param) - 0.5).abs() < 1e-3);
+        beat(&mut d, Some((Phase::Down, home)));
+        for n in 1..=6 {
+            beat(
+                &mut d,
+                Some((Phase::Move, home - vec2(0.0, 5.0 * n as f32))),
+            );
+        }
+        beat(&mut d, Some((Phase::Up, home - vec2(0.0, 30.0))));
+        beat(&mut d, None);
+        let left = heard(&d, block, param);
+        assert!(
+            (0.52..0.95).contains(&left),
+            "{param}: {left}, on from the curve"
+        );
+        assert_eq!(says(&d), [moves - 1, 1], "{param} waits");
+        d.tap(Text::BackToCurves.name());
+        beat(&mut d, None);
+        assert!((heard(&d, block, param) - 0.5).abs() < 1e-3);
+    }
+}
+
+/// Where the paint of the control called `label` lies.
+fn picture(d: &Driver, label: &str) -> Vec<[u32; 2]> {
+    let b = d.node(label).bounds().expect("bounds");
+    let from = pos2(b.x0 as f32, b.y0 as f32);
+    let at = Rect::from_min_max(from, pos2(b.x1 as f32, b.y1 as f32));
+    let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
+        egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter()),
+        _ => None,
+    });
+    let within = meshes.flatten().filter(|v| at.contains(v.pos));
+    within
+        .map(|v| [v.pos.x.to_bits(), v.pos.y.to_bits()])
+        .collect()
+}
+
 /// How much of the cutoff's slider on the glass is lit.
 fn lit(d: &Driver) -> usize {
     let b = d.node("Cutoff").bounds().expect("bounds");

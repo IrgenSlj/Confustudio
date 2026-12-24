@@ -100,7 +100,6 @@ fn perform_record_held_effects_a_mix_refuses_what_it_cannot_play() {
     let mut project = Project::factory();
     let before = project.clone();
     let (master, mixer) = (punch(&project), project.topology().mixer);
-    let returned = project.topology().chain(Chain::Return(0)).unwrap()[0].id;
     let wrong = [
         (master, line("cutoff", &[(0.0, 1.0)])),
         (master, line(FILL, &[(0.0, 1.0)])),
@@ -109,7 +108,6 @@ fn perform_record_held_effects_a_mix_refuses_what_it_cannot_play() {
         (master, line("gate", &[(1.0, 1.0), (1.0, 0.0)])),
         (master, line("gate", &[(64.0, 1.0)])),
         (mixer, line("ch1_level", &[(0.0, 1.0)])),
-        (returned, line("mix", &[(0.0, 1.0)])),
         (u32::MAX, line("gate", &[(0.0, 1.0)])),
     ];
     for (block, curve) in wrong {

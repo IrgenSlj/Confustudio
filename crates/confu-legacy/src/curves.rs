@@ -306,12 +306,12 @@ fn set_lanes(r: &Reader<'_>, project: &Project) -> Result<Value, ProjectError> {
         let sequence = project.sequence(id, pattern);
         sequence.map_or(LENGTH, |s| f64::from(s.length))
     };
-    let whole = project.clock(block, pattern).map_or(LENGTH, length);
     let mut curves: Vec<(String, Option<Vec<Knot>>)> = Vec::new();
     for (id, points) in lanes(Some(r.field("lanes")?))? {
         let p = (project.drawable(block, &id)).ok_or_else(|| r.error("an unknown param"))?;
         let knots = curve(p, &points, track.is_none());
-        let knots = track.map_or(knots.clone(), |t| repeated(knots, length(t.seq), whole));
+        let whole = || project.clock(block, &id, pattern).map_or(LENGTH, length);
+        let knots = track.map_or(knots.clone(), |t| repeated(knots, length(t.seq), whole()));
         curves.push((id, Some(knots).filter(|k| !k.is_empty())));
     }
     let drawn = project.pattern(pattern).and_then(|p| p.curves.get(&block));

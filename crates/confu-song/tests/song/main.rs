@@ -6,6 +6,7 @@ mod graft;
 mod hits;
 mod live;
 mod mixes;
+mod reach;
 mod recorded;
 mod rich;
 mod routing;

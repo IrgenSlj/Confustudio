@@ -711,7 +711,13 @@ fn forget(project: &mut Project, block: BlockId, gone: &dyn Fn(&str) -> bool) {
     }
 }
 
+/// Gives `to` the values, the scenes' and the curves of `from`.
 fn copy_params(project: &mut Project, from: BlockId, to: BlockId) {
+    for pattern in &mut project.patterns {
+        if let Some(curves) = pattern.curves.get(&from).cloned() {
+            pattern.curves.insert(to, curves);
+        }
+    }
     for params in core::iter::once(&mut project.params)
         .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {
@@ -725,13 +731,22 @@ fn copy_channel(project: &mut Project, from: usize, to: usize) {
     forget_channel(project, to);
     let mixer = project.topology.mixer;
     let (source, target) = (format!("ch{}_", from + 1), format!("ch{}_", to + 1));
+    let renamed = |id: &str| Some(format!("{target}{}", id.strip_prefix(&source)?));
+    for pattern in &mut project.patterns {
+        if let Some(curves) = pattern.curves.get_mut(&mixer) {
+            let copies: Vec<_> = (curves.iter())
+                .filter_map(|(id, knots)| Some((renamed(id)?, knots.clone())))
+                .collect();
+            curves.extend(copies);
+        }
+    }
     for params in core::iter::once(&mut project.params)
         .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {
         if let Some(overrides) = params.get_mut(&mixer) {
             let copies: alloc::vec::Vec<_> = overrides
                 .iter()
-                .filter_map(|(id, v)| Some((format!("{target}{}", id.strip_prefix(&source)?), *v)))
+                .filter_map(|(id, v)| Some((renamed(id)?, *v)))
                 .collect();
             overrides.extend(copies);
         }

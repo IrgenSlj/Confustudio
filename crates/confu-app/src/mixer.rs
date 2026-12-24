@@ -593,12 +593,16 @@ impl Desk<'_> {
             return;
         }
         let held = r.is_pointer_button_down_on();
-        let turned = (param.travel(project) as f32, param.bipolar(), held);
+        let target = Target::Param(param);
+        let (value, stands) = asks.curves.shown(&target, project);
+        let turned = (stands as f32, param.bipolar(), held);
         draw::knob(ui, dial, turned, (self.cx.tokens, self.parts));
         let locked = param.in_scene(project);
-        let value = draw::minus(param.reads(param.value(project)));
+        let value = draw::minus(param.reads(value));
         let (painter, tokens) = (ui.painter(), self.cx.tokens);
         let look = (tokens, at.0.dark());
+        let ink = draw::ink(look);
+        (asks.curves).mark(painter, dial.ringed(), dial.scale, ink, &target);
         if !knob.close {
             draw::under(painter, dial, (knob.caption, &value, locked), look);
         } else if asks.reads(&r) {
@@ -638,14 +642,23 @@ impl Desk<'_> {
         draw::slot(painter, &sheet, (unity, dark), tokens);
         let lights = self.meters.of(from, self.cx.engine.is_some());
         draw::lights(painter, &sheet, (lights, light, dark), tokens);
-        let travel = param.travel(project) as f32;
+        let target = Target::Param(param);
+        let (value, stands) = asks.curves.shown(&target, project);
         let held = r.is_pointer_button_down_on();
-        let cap = draw::cap(ui, &sheet, (travel, dark, held), self.parts);
+        let cap = draw::cap(ui, &sheet, (stands as f32, dark, held), self.parts);
+        let ink = draw::ink((tokens, dark));
+        (asks.curves).mark(
+            painter,
+            sheet.reading().expand2(vec2(4.0, 0.0)),
+            1.0,
+            ink,
+            &target,
+        );
         draw::level(
             painter,
             &sheet,
             (
-                &draw::minus(param.reads(param.value(project))),
+                &draw::minus(param.reads(value)),
                 dark,
                 param.in_scene(project),
             ),

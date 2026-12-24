@@ -84,9 +84,8 @@ pub(crate) fn fitted(p: &ParamDescriptor, mut knots: Vec<Knot>) -> Vec<Knot> {
     knots
 }
 
-/// Checks a curve of `p`: 1 to [`CURVE_POINTS`] points in order, in range.
-pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot]) -> Result<(), String> {
-    let id = p.id;
+/// Checks the places of a curve of `id`: 1 to [`CURVE_POINTS`] in order.
+pub(crate) fn check_places(id: &str, knots: &[Knot]) -> Result<(), String> {
     if knots.is_empty() || knots.len() > CURVE_POINTS {
         return Err(format!("a curve of `{id}` has 1 to {CURVE_POINTS} points"));
     }
@@ -96,6 +95,13 @@ pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot]) -> Result<(), Str
             "the points of `{id}` need ascending places from 0 to below {STEPS} steps"
         ));
     }
+    Ok(())
+}
+
+/// Checks a curve of `p`: its places, and its values in range.
+pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot]) -> Result<(), String> {
+    let id = p.id;
+    check_places(id, knots)?;
     let within = |k: &Knot| match k.then {
         Then::Line { value, bend } => fits(p, value) && (-1.0..=1.0).contains(&bend),
         Then::Hold(value) => fits(p, value),

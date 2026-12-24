@@ -205,8 +205,8 @@ pub enum Command {
     /// A control's curve in a pattern, whole (it is small; drawing replaces
     /// it, and a drag is one gesture).
     SetCurve {
-        /// The block with the control: an instrument, a mix's Punch FX, or
-        /// the mixer for [`FILL`](crate::FILL).
+        /// The block with the control: an instrument, a pedal, an LFO, the
+        /// mixer (also for [`FILL`](crate::FILL)), a group or the master.
         block: BlockId,
         /// Param id.
         param: String,

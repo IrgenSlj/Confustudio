@@ -228,22 +228,21 @@ fn params(command: &Command) -> Option<Vec<(BlockId, &str, f64)>> {
 }
 
 impl App {
-    /// Where the loop of `block`'s curves is while the song plays; see
-    /// [`Self::stands`].
-    fn place(&self, block: BlockId, now_ms: f64) -> Option<Place> {
+    /// Where the loop of the curve of `block`'s `param` is while the song
+    /// plays; see [`Self::stands`].
+    fn place(&self, block: BlockId, param: &str, now_ms: f64) -> Option<Place> {
         let (status, at) = self.engine.as_ref()?;
         let plays = status.flags & PLAYING != 0 && now_ms - at <= REPORT_MS;
-        self.stands(block, now_ms).filter(|_| plays)
+        self.stands(block, param, now_ms).filter(|_| plays)
     }
 
-    /// Where the loop of `block`'s curves is, as heard at `now_ms`, or
-    /// parked: that of the longest track that plays it, and for a mix of the
-    /// longest in the pattern.
-    pub(super) fn stands(&self, block: BlockId, now_ms: f64) -> Option<Place> {
+    /// Where the loop of the curve of `block`'s `param` is, as heard at
+    /// `now_ms`, or parked: that of its [`Project::clock`].
+    pub(super) fn stands(&self, block: BlockId, param: &str, now_ms: f64) -> Option<Place> {
         let project = self.session.project();
         project.tracks().iter().find_map(|track| {
             let place = self.track_stands(track.seq, now_ms)?;
-            let clock = project.clock(block, place.pattern);
+            let clock = project.clock(block, param, place.pattern);
             (clock == Some(track.seq)).then_some(place)
         })
     }
@@ -251,7 +250,7 @@ impl App {
     /// Where the sequencer `track` is: the engine's last report, and the
     /// time since at the song's tempo while it plays; or, before the first,
     /// the start of what is cued.
-    fn track_stands(&self, track: BlockId, now_ms: f64) -> Option<Place> {
+    pub(super) fn track_stands(&self, track: BlockId, now_ms: f64) -> Option<Place> {
         let project = self.session.project();
         let slot = u16::try_from(slot_of(project, track)?).ok()?;
         let report = self.engine.as_ref().and_then(|(status, at)| {
@@ -296,7 +295,8 @@ impl App {
         let (Some(track), Some(params)) = (track, params) else {
             return Vec::new();
         };
-        let Some(place) = self.place(track.target, now_ms) else {
+        // Every control of an instrument has the same loop.
+        let Some(place) = self.place(track.target, "", now_ms) else {
             return Vec::new();
         };
         let pattern = project.pattern(place.pattern);
@@ -349,7 +349,7 @@ impl App {
     /// param of its Punch FX, as a mix has a curve for each.
     fn holding(&self, block: BlockId, id: &'static str, now_ms: f64) -> Option<Turn> {
         let project = self.session.project();
-        let place = self.place(block, now_ms)?;
+        let place = self.place(block, id, now_ms)?;
         let descriptor = match id {
             FILL => &confu_modules::seq::DESCRIPTOR,
             _ => project.block_descriptor(block)?,
@@ -520,7 +520,7 @@ impl App {
         let mut changed = false;
         for mut turn in gone.into_iter().filter(|t| !t.path.is_empty()) {
             changed = true;
-            let place = self.place(turn.block, now_ms);
+            let place = self.place(turn.block, turn.param.id, now_ms);
             if let Some(place) = place.filter(|p| p.pattern == turn.pattern) {
                 turn.note(place);
             }
@@ -564,7 +564,7 @@ impl App {
         let mut changed = false;
         let mut turns = core::mem::take(&mut self.moves.turns);
         for turn in &mut turns {
-            let Some(place) = self.place(turn.block, now_ms) else {
+            let Some(place) = self.place(turn.block, turn.param.id, now_ms) else {
                 continue;
             };
             if place.pattern != turn.pattern {
