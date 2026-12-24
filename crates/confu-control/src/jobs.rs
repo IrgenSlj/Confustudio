@@ -270,7 +270,7 @@ mod tests {
             id: id.into(),
             revision: 0,
             project: Project::factory(),
-            task: Task::Import("a.wav".into()),
+            task: Task::Import("a.wav".into(), None),
         };
         jobs.add(work, now).map(|_| ())
     }

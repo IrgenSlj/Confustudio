@@ -48,7 +48,7 @@ fn proto_mcp_stdio_tools_edit_the_song_and_render_into_the_root() {
         names,
         [
             "outline", "inspect", "find", "controls", "moves", "propose", "apply", "render",
-            "export", "analyze", "undo"
+            "export", "analyze", "import", "load", "undo"
         ]
     );
 

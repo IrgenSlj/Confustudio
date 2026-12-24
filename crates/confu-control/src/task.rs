@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_song::{Cue, PatternId, Project, SongId};
+use confu_song::{Cue, PADS, PatternId, Project, SongId};
 
 use crate::envelope::Params;
 use crate::jobs::object;
@@ -31,8 +31,18 @@ pub enum Task {
     Export(Render, File),
     /// Renders some seconds of a song and measures them.
     Analyze(Render),
-    /// Reads the WAV file at this path as a sample.
-    Import(String),
+    /// Reads the WAV file at this path as a recording, and says where to cut
+    /// it if asked how.
+    Import(String, Option<Cut>),
+}
+
+/// How an import finds where to cut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cut {
+    /// At its hits: from 0, only the strongest, to 1, all.
+    Hits(f64),
+    /// In this many equal parts.
+    Equal(u32),
 }
 
 /// A stretch of a song.
@@ -69,7 +79,7 @@ impl Task {
             "render" => &["path", "song", "pattern", "seconds", "sampleRate", "bits"],
             "export" => &["path", "song", "tail", "sampleRate", "bits"],
             "analyze" => &["song", "pattern", "seconds", "sampleRate"],
-            _ => &["path"],
+            _ => &["path", "hits", "equal"],
         };
         let p = Params::new(params, fields)?;
         let path = || -> Result<String, Error> {
@@ -81,7 +91,7 @@ impl Task {
             "render" => Self::Render(stretch(&p, project)?, file(&p, path()?)?),
             "export" => Self::Export(whole(&p, project)?, file(&p, path()?)?),
             "analyze" => Self::Analyze(stretch(&p, project)?),
-            _ => Self::Import(path()?),
+            _ => Self::Import(path()?, cut(&p)?),
         };
         Ok(task)
     }
@@ -92,7 +102,7 @@ impl Task {
             Self::Render(..) => "mix",
             Self::Export(..) => "export",
             Self::Analyze(_) => "analyze",
-            Self::Import(_) => "import",
+            Self::Import(..) => "import",
         }
     }
 
@@ -111,7 +121,7 @@ impl Task {
                 (Some(render), Some(file), Some(&file.path))
             }
             Self::Analyze(render) => (Some(render), None, None),
-            Self::Import(path) => (None, None, Some(path)),
+            Self::Import(path, _) => (None, None, Some(path)),
         };
         let mut fields = Vec::new();
         fields.extend(path.map(|p| ("path", Value::from(p.as_str()))));
@@ -126,8 +136,27 @@ impl Task {
             }
             fields.push(("sampleRate", Value::from(f64::from(r.sample_rate))));
         }
+        if let Self::Import(_, Some(cut)) = self {
+            fields.push(match *cut {
+                Cut::Hits(amount) => ("hits", Value::from(amount)),
+                Cut::Equal(parts) => ("equal", Value::from(f64::from(parts))),
+            });
+        }
         fields.extend(file.map(|f| ("bits", Value::from(f64::from(f.bits)))));
         object(fields)
+    }
+}
+
+fn cut(p: &Params) -> Result<Option<Cut>, Error> {
+    let hits = p.number("hits")?;
+    let equal = p.integer("equal", PADS as u64)?;
+    match (hits, equal) {
+        (None, None) => Ok(None),
+        (Some(amount), None) if (0.0..=1.0).contains(&amount) => Ok(Some(Cut::Hits(amount))),
+        (Some(_), None) => Err(Error::new(Code::OutOfRange, "0 to 1").at("hits")),
+        (None, Some(0)) => Err(Error::new(Code::OutOfRange, "1 or more").at("equal")),
+        (None, Some(parts)) => Ok(Some(Cut::Equal(parts as u32))),
+        (Some(_), Some(_)) => Err(Error::params("", "give `hits` or `equal`, not both")),
     }
 }
 

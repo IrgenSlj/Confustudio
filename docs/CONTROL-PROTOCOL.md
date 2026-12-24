@@ -245,13 +245,14 @@ feedback, but the Rust check is the one that counts.
 | `doc.preview` | no | read | Validates a command or batch against the current document and returns the diff it would make, without applying it. |
 | `doc.execute` | yes | edit | One command, with optional `gesture` and `requestKey`. `moved` in the answer, a batch's too, names each control it set that steps or curves move elsewhere. A `setRows` that leaves out the `curves` or `tracks` a song's rows have is refused: every new row names them, `{}` for none. |
 | `doc.batch` | yes | edit | Up to 256 commands, atomic, one undo step. |
+| `doc.load` | yes | edit | Has `track` play `recording`, by its number in the song or as `import` gave it: over the keys, on `pad`, or cut at `starts` into pads from 0 up. The track becomes a sampler, with pads a kit. Answers with `block`, `sound` and `pads`. |
 | `doc.undo`, `doc.redo` | yes | edit | Need `expectedRevision`. |
 | `doc.log` | no | read | Applied requests since a revision: request key, caller, command names, resulting revision. |
 | `transport.*` | no | perform | `play`, `stop`, `locate`, `state`. Never saved, never undone. |
 | `render` | no | render, files.write | Starts a job: some seconds of a pattern as a WAV. |
 | `export` | no | render, files.write | Starts a job: a whole song and its tail as a WAV. |
 | `analyze` | no | render | Starts a job: the loudness and peaks of some seconds of a pattern. |
-| `import` | no | assets.import | Starts a job: reads a WAV as a sample. |
+| `import` | no | render, assets.import | Starts a job: reads a WAV as a recording, and finds where to cut it. |
 | `jobs.list`, `jobs.get`, `jobs.cancel` | no | render | Job state. |
 | `watch`, `unwatch` | no | read | Event streams. |
 | `ui.inspect` | no | ui | The semantic tree. |
@@ -295,7 +296,7 @@ resent automatically. After a lost connection, a caller without keys reads
 | `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb` |
 | `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits` | the same |
 | `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb`, and `tracks`: each one's `track`, `name`, `integratedLufs` and `peakDb` after its fader and mute (tracks on one channel share a level) |
-| `import` | `path` | `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds` |
+| `import` | `path`, and `hits` (0 to 1) or `equal` (1 to 64) | `recording` as `doc.load` takes it, `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds`, and `starts`, the frames to cut it at |
 
 - `export` plays the song's rows once, or without rows its first pattern
   once. With its tail it lasts an hour at most.

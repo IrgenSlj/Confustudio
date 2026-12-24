@@ -156,7 +156,7 @@ fn the_tool_list_is_the_same_for_every_caller() {
         names,
         [
             "outline", "inspect", "find", "controls", "moves", "propose", "apply", "render",
-            "export", "analyze", "undo"
+            "export", "analyze", "import", "load", "undo"
         ]
     );
     for tool in tools {
@@ -332,6 +332,7 @@ fn measuring_and_exporting_are_tasks_as_a_render_is() {
     for (tool, arguments) in [
         ("export", r#"{"path":"a.wav","tail":0}"#),
         ("analyze", r#"{"seconds":2}"#),
+        ("import", r#"{"path":"a.wav","hits":0.5}"#),
     ] {
         let mut s = server();
         let created = reply(call(&mut s, tool, arguments, true));

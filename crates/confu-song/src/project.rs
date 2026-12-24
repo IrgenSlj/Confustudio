@@ -433,6 +433,7 @@ pub(crate) fn check_name(name: &str, max: usize) -> Result<(), String> {
 
 mod clock;
 pub use clock::SwingGrid;
+pub use cut::Place;
 mod hits;
 pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};

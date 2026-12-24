@@ -242,7 +242,7 @@ fn call(
     };
     let outcome = server.call(caller, tool.method, arguments, now_ms);
     let job = match (tool.method, &outcome) {
-        ("render" | "export" | "analyze", Ok(job)) => job
+        ("render" | "export" | "analyze" | "import", Ok(job)) => job
             .get("job")
             .and_then(Value::as_str)
             .map(ToString::to_string),
@@ -401,7 +401,8 @@ const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` s
      so read again and decide again. Where a curve moves a control its own value is not heard: \
      `moves` says what does, and `setCurve` draws. Each `apply` is one undo step for the person at the \
      device. `undo` takes your newest back. `analyze` measures how loud it sounds; `render` writes \
-     some seconds as a WAV file and `export` the whole song.";
+     some seconds as a WAV file and `export` the whole song. `import` reads a WAV and finds its \
+     hits; `load` puts it on a track, whole or cut into the pads of a kit.";
 
 /// Unix time in ms as an ISO 8601 UTC date, to the millisecond.
 pub fn iso8601(ms: f64) -> String {

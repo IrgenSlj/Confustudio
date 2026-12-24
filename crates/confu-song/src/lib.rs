@@ -62,10 +62,10 @@ pub use project::{
     CHORD_SPAN, CONDITIONS, DEFAULT_LENGTH, DEFAULT_TEMPO, DEFAULT_VELOCITY, End, FILL, HIT_LENGTH,
     HIT_TIME, Hit, INPUTS, Input, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS, MAX_PATTERNS,
     MAX_RATCHET, MAX_SONGS, MICRO_RANGE, MIDI_CHANNELS, MIN_READER, NOTE_LENGTH, PADS,
-    PATTERN_NAME, Pattern, PatternId, Project, RECORDINGS, REGION_GAIN, REGION_TUNE, RETIRED,
-    Reader, Region, Row, SAMPLE_NAME, SCENES, SECTION_STEPS, SONG_FILLS, SONG_NAME, SONG_ROWS,
-    SOUNDS, STEPS, SampleRef, Scene, Sequence, Song, SongId, Sound, Span, Step, Steps, SwingGrid,
-    TEMPO_RANGE, TRACK_COLOURS, TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION,
+    PATTERN_NAME, Pattern, PatternId, Place, Project, RECORDINGS, REGION_GAIN, REGION_TUNE,
+    RETIRED, Reader, Region, Row, SAMPLE_NAME, SCENES, SECTION_STEPS, SONG_FILLS, SONG_NAME,
+    SONG_ROWS, SOUNDS, STEPS, SampleRef, Scene, Sequence, Song, SongId, Sound, Span, Step, Steps,
+    SwingGrid, TEMPO_RANGE, TRACK_COLOURS, TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION,
     check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use scale::{Scale, Shape};

@@ -5,6 +5,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use crate::Sample;
+
 /// The amount [`hits`] rests on.
 pub const AMOUNT: f32 = 0.5;
 
@@ -19,6 +21,42 @@ const NO_SILENCE: f32 = 0.031_6;
 const ABOVE: f32 = 4.0;
 /// And above this part of the peak, however clean the recording: -80 dB.
 const INAUDIBLE: f32 = 1e-4;
+
+/// Ways to cut a whole recording into pieces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum How {
+    /// At its [`hits`], with their amount.
+    Hits(f32),
+    /// Into this many [`equal`] parts, each cut where it is [`quiet`].
+    Equal(usize),
+}
+
+/// Seconds a cut between equal parts moves at most, to where it is quiet.
+const NUDGE: f32 = 0.002;
+
+/// The frames `sample` is cut at, ascending: every way to slice asks here,
+/// so all cut alike. Both channels are heard as one.
+pub fn starts(sample: &Sample, how: How) -> Vec<u32> {
+    let rate = sample.header().rate;
+    let (left, right) = (sample.channel(0), sample.channel(1));
+    let pcm: Vec<f32> = left.iter().zip(right).map(|(l, r)| (l + r) * 0.5).collect();
+    let mut starts = match how {
+        How::Hits(amount) => hits(&pcm, rate, amount),
+        How::Equal(n) => {
+            let reach = ((rate as f32 * NUDGE) as usize).min(pcm.len() / n.max(1) / 2);
+            let nudge = |at| if at == 0 { 0 } else { quiet(&pcm, at, reach) };
+            equal(pcm.len(), n).into_iter().map(nudge).collect()
+        }
+    };
+    // What is struck as the recording begins loses nothing of its start.
+    if let Some(first) = starts.first_mut()
+        && *first < rate as usize / 100
+    {
+        *first = 0;
+    }
+    starts.dedup();
+    starts.into_iter().map(|at| at as u32).collect()
+}
 
 fn rms(pcm: &[f32]) -> f32 {
     libm::sqrtf(pcm.iter().map(|x| x * x).sum::<f32>() / pcm.len().max(1) as f32)
@@ -381,6 +419,19 @@ mod tests {
             .collect()
     }
 
+    fn sample(channels: &[&[f32]], rate: u32) -> Sample {
+        let header = [rate, channels.len() as u32, channels[0].len() as u32];
+        let mut pcm = b"CFP1".to_vec();
+        pcm.extend(header.iter().flat_map(|x| x.to_le_bytes()));
+        pcm.extend(
+            channels
+                .iter()
+                .flat_map(|c| c.iter())
+                .flat_map(|x| x.to_le_bytes()),
+        );
+        Sample::from_canonical(&pcm).unwrap()
+    }
+
     fn mix(a: &mut [f32], b: &[f32]) {
         a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
     }
@@ -463,6 +514,27 @@ mod tests {
         for pcm in [&[][..], &[0.0; 9_000], &[0.5]] {
             assert!(hits(pcm, RATE, 1.0).len() <= 1);
         }
+    }
+
+    /// Both channels count, and an equal part starts where it is quiet.
+    #[test]
+    fn a_whole_recording_is_cut_in_one_call() {
+        let mut left = noise(0.001, 48_000);
+        let mut right = left.clone();
+        mix(&mut left[..], &noise(0.8, 6_000));
+        mix(&mut right[24_000..], &noise(0.8, 6_000));
+        let stereo = sample(&[&left, &right], RATE);
+        let hits = starts(&stereo, How::Hits(AMOUNT));
+        assert!(
+            hits.len() == 2 && hits[0] == 0 && hits[1].abs_diff(24_000) <= 48,
+            "{hits:?}"
+        );
+        // Through zero every 240 frames; a third is 1600.
+        let mono = sample(&[&tone(100.0, 0.5, 4_800)], RATE);
+        assert_eq!(starts(&mono, How::Equal(3)), [0, 1_680, 3_120]);
+        assert_eq!(starts(&mono, How::Equal(1)), [0]);
+        let tiny = sample(&[&[0.5, 0.5]], RATE);
+        assert_eq!(starts(&tiny, How::Equal(64)), [0, 1]);
     }
 
     #[test]

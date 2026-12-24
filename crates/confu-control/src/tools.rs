@@ -4,6 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
+use confu_song::PADS;
 
 use crate::envelope::{MAX_BATCH, MAX_STRING};
 use crate::server::object;
@@ -19,7 +20,7 @@ pub(crate) struct Tool {
     pub(crate) hints: (bool, bool, bool),
 }
 
-pub(crate) const TOOLS: [Tool; 11] = [
+pub(crate) const TOOLS: [Tool; 13] = [
     Tool {
         name: "outline",
         title: "See the project at a glance",
@@ -103,6 +104,24 @@ pub(crate) const TOOLS: [Tool; 11] = [
               loudness (LUFS), range, true peak, peak and RMS in dB, and the loudness and peak \
               of each track in the mix. Measure before and after a change to hear what it did.",
         hints: (true, false, true),
+    },
+    Tool {
+        name: "import",
+        title: "Read a recording",
+        method: "import",
+        doc: "Reads the WAV file at `path`, relative to the folder this server may read, and \
+              gives the `recording` that `load` takes; with `hits` or `equal`, the `starts` to \
+              cut it at too. Changes nothing in the project.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "load",
+        title: "Play a recording on a track",
+        method: "doc.load",
+        doc: "Has `track` play `recording`: over its keys, on one `pad`, or cut at `starts` into \
+              pads from 0 up. The track becomes a sampler, with pads a kit, whose steps' notes \
+              are the pads the answer lists. One undo step.",
+        hints: (false, true, false),
     },
     Tool {
         name: "undo",
@@ -265,6 +284,74 @@ fn input_schema(tool: &str) -> Value {
         "undo" => (
             vec![("expectedRevision", integer("The revision to take back."))],
             &["expectedRevision"],
+        ),
+        "import" => (
+            vec![
+                ("path", text("The WAV to read, ending in .wav.")),
+                (
+                    "hits",
+                    object(vec![
+                        ("type", Value::from("number")),
+                        ("minimum", Value::from(0.0)),
+                        ("maximum", Value::from(1.0)),
+                        (
+                            "description",
+                            Value::from(
+                                "Finds its hits: 0 only the strongest, 1 all, 0.5 a drum loop's.",
+                            ),
+                        ),
+                    ]),
+                ),
+                (
+                    "equal",
+                    integer("Or cuts it in this many equal parts, 64 at most."),
+                ),
+            ],
+            &["path"],
+        ),
+        "load" => (
+            vec![
+                (
+                    "expectedRevision",
+                    integer("The revision the change was decided on."),
+                ),
+                (
+                    "track",
+                    integer("The track's `seq`, as `outline` gives it."),
+                ),
+                (
+                    "recording",
+                    object(vec![
+                        (
+                            "type",
+                            Value::Array(vec![Value::from("object"), Value::from("integer")]),
+                        ),
+                        (
+                            "description",
+                            Value::from(
+                                "The `recording` that `import` gave, or the number of one the song has.",
+                            ),
+                        ),
+                    ]),
+                ),
+                ("pad", integer("The pad it goes on whole, 0 to 63.")),
+                (
+                    "starts",
+                    object(vec![
+                        ("type", Value::from("array")),
+                        ("minItems", Value::from(1.0)),
+                        ("maxItems", Value::from(PADS as f64)),
+                        (
+                            "description",
+                            Value::from(
+                                "The frames to cut it at; what is before the first is left out.",
+                            ),
+                        ),
+                        ("items", integer("A frame.")),
+                    ]),
+                ),
+            ],
+            &["expectedRevision", "track", "recording"],
         ),
         "export" => (
             vec![

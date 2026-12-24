@@ -20,6 +20,7 @@ use crate::diff::diff;
 use crate::envelope::{self, Params, Request};
 use crate::find;
 use crate::jobs::{Jobs, Work};
+use crate::load;
 use crate::moves;
 use crate::outline::outline;
 use crate::task::Task;
@@ -48,7 +49,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-const METHODS: [Method; 20] = [
+const METHODS: [Method; 21] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -123,6 +124,15 @@ const METHODS: [Method; 20] = [
          logged with `label`.",
     ),
     method(
+        "doc.load",
+        Scopes::EDIT,
+        true,
+        "Has `track` play `recording`, one the song has by its number or one as `import` gave \
+         it, at `expectedRevision`: over its keys, on `pad`, or cut at the frames `starts` into \
+         pads from 0 up. The track becomes a sampler, and with pads a kit, whose steps' notes \
+         are pads. Cut again, a pad that steps play keeps its number.",
+    ),
+    method(
         "doc.undo",
         Scopes::EDIT,
         true,
@@ -164,7 +174,9 @@ const METHODS: [Method; 20] = [
         "import",
         Scopes::RENDER.with(Scopes::ASSETS_IMPORT),
         false,
-        "Starts a job that reads the WAV file at `path`, inside the granted root, as a sample.",
+        "Starts a job that reads the WAV file at `path`, inside the granted root, as the \
+         `recording` that `doc.load` takes, and finds where to cut it: `starts` at its `hits`, \
+         an amount from 0, the strongest, to 1, all; or in `equal` parts.",
     ),
     method("jobs.list", Scopes::RENDER, false, "Every job still kept."),
     method("jobs.get", Scopes::RENDER, false, "The job called `job`."),
@@ -305,6 +317,7 @@ impl Server {
             "doc.preview" => self.preview(params),
             "doc.execute" => self.execute(actor, params, now_ms),
             "doc.batch" => self.batch(actor, params, now_ms),
+            "doc.load" => self.load(actor, params, now_ms),
             "doc.undo" => self.step(actor, params, true),
             "doc.redo" => self.step(actor, params, false),
             "doc.log" => self.log(params),
@@ -558,6 +571,28 @@ impl Server {
                 .push_back((self.session.rev(), label.to_string()));
         }
         Ok(self.applied(changed, &sets))
+    }
+
+    fn load(
+        &mut self,
+        actor: Actor,
+        params: &[(String, Value)],
+        now_ms: f64,
+    ) -> Result<Value, Error> {
+        let p = Params::new(params, &load::FIELDS)?;
+        let base = p.revision()?;
+        if base != self.session.rev() {
+            return Err(Error::stale(self.session.rev()));
+        }
+        let (track, command) = load::command(self.session.project(), &p)?;
+        let changed = (self.session.apply(actor, Some(base), command, now_ms))
+            .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
+        let mut answer = vec![
+            ("revision", self.revision()),
+            ("changed", Value::Bool(changed)),
+        ];
+        answer.extend(load::loaded(self.session.project(), track));
+        Ok(object(answer))
     }
 
     fn step(

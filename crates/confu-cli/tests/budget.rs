@@ -21,6 +21,7 @@ fn pattern_e3_a_cancel_takes_effect_within_100_ms() {
         ("export", r#"{"path":"b.wav","tail":600}"#),
         ("analyze", r#"{"seconds":600}"#),
         ("import", r#"{"path":"take.wav"}"#),
+        ("import", r#"{"path":"take.wav","hits":1}"#),
     ] {
         let asked = c.ask(&format!(
             r#"{{"id":2,"method":"{method}","params":{params}}}"#

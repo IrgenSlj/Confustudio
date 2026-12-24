@@ -82,6 +82,7 @@ pub fn text(value: &Value, path: &str) -> String {
 }
 
 /// Asks `job` until it ends; how far it said it was on the way, and its end.
+#[allow(dead_code)]
 pub fn until_done(c: &mut Client, job: &str) -> (Vec<f64>, Value) {
     let mut told = Vec::new();
     loop {

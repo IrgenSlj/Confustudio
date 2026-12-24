@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use confu_song::{
-    BlockId, Command, PADS, PatternId, Project, Region, SampleRef, Step, TopologyEdit, TrackKind,
+    BlockId, Command, PADS, PatternId, Place, Project, Region, SampleRef, Step, TopologyEdit,
+    TrackKind,
 };
 
 fn recording(digit: &str, frames: usize) -> SampleRef {
@@ -222,4 +223,38 @@ fn a_cut_that_cannot_be_is_refused() {
     assert!((project.put_on_pad(block, pad, recording("b", 5))).is_err());
     chop(&mut project, block, &many[..PADS]);
     assert_eq!(pieces(&project, block).len(), PADS);
+}
+
+/// Any track takes a recording: over its keys, or as a kit when pads are
+/// asked for, in one undo; a track that is ready stays as it is.
+#[test]
+fn a_track_becomes_what_plays_the_recording() {
+    let factory = Project::factory();
+    let (drums, lead) = (&factory.tracks()[0], factory.tracks().last().unwrap());
+    let take = || recording("a", 1000);
+    let played = |project: &Project, seq| {
+        let track = project.tracks().iter().find(|t| t.seq == seq).unwrap();
+        assert_eq!(track.target_descriptor().id, "confu.sampler");
+        (track.kind.clone(), pieces(project, track.target).len())
+    };
+    for track in [drums, lead] {
+        let (kind, seq) = (&track.kind, track.seq);
+        let kit = &TrackKind::Kit;
+        for (place, kind, count) in [
+            (Place::Keys, kind, 1),
+            (Place::Pad(5), kit, 1),
+            (Place::Cuts(&[0, 300, 500]), kit, 3),
+        ] {
+            let mut project = factory.clone();
+            let command = project.sampled(seq, take(), place).unwrap();
+            let undo = command.apply(&mut project).unwrap();
+            assert_eq!(played(&project, seq), (kind.clone(), count), "{place:?}");
+            // Again, on what is there now.
+            let again = project.sampled(seq, take(), Place::Cuts(&[0, 400]));
+            again.unwrap().apply(&mut project.clone()).unwrap();
+            undo.apply(&mut project).unwrap();
+            assert!(project == factory);
+        }
+    }
+    assert!(factory.sampled(9999, take(), Place::Keys).is_err());
 }

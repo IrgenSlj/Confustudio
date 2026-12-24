@@ -1,8 +1,21 @@
 //! What a sampler is given to play, each as one command: a recording over
 //! the keys, a recording on a pad, or a recording cut into pads.
 
+use confu_modules::sampler;
+
 use super::*;
-use crate::Command;
+use crate::{Command, TopologyEdit};
+
+/// Where a recording goes on a sampler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// All of it over the keys.
+    Keys,
+    /// All of it on this pad.
+    Pad(u32),
+    /// Cut at these frames, on pads from the first.
+    Cuts(&'a [u32]),
+}
 
 /// Commands tried one after the other on a copy of the song.
 struct Draft {
@@ -68,6 +81,46 @@ impl Draft {
 }
 
 impl Project {
+    /// The command that has `track` play `recording` at `place`, whatever it
+    /// played before: it becomes a sampler, and a kit when pads are asked
+    /// for. See [`Project::load`], [`Project::put_on_pad`] and
+    /// [`Project::chop`].
+    ///
+    /// # Errors
+    /// There is no such track, or what those three say.
+    pub fn sampled(
+        &self,
+        track: BlockId,
+        recording: SampleRef,
+        place: Place,
+    ) -> Result<Command, String> {
+        let mut draft = Draft::new(self);
+        let find = |project: &Self| project.tracks.iter().find(|t| t.seq == track).cloned();
+        let was = find(self).ok_or_else(|| format!("no track {track}"))?;
+        if place != Place::Keys && was.kind != TrackKind::Kit {
+            let kind = TrackKind::Kit;
+            let edit = TopologyEdit::ReplaceTrackMachine { track, kind };
+            draft.run(Command::Topology(edit))?;
+        }
+        let now = find(&draft.then).ok_or("the track went")?;
+        let block = now.target;
+        let module = sampler::DESCRIPTOR.id;
+        if now.target_type != module {
+            let edit = TopologyEdit::ReplaceInstrument { block, module };
+            draft.run(Command::Topology(edit))?;
+        }
+        let load = match place {
+            Place::Keys => draft.then.load(block, recording)?,
+            Place::Pad(pad) => draft.then.put_on_pad(block, pad, recording)?,
+            Place::Cuts(starts) => {
+                let id = draft.keep(recording)?;
+                draft.then.chop(block, id, starts)?
+            }
+        };
+        draft.run(load)?;
+        Ok(Command::Batch(draft.commands))
+    }
+
     /// The command that has the sampler `block` play all of `recording` over
     /// the keys. A sound that only it played makes way, and so do recordings
     /// nothing else is cut from; the song keeps each recording once.
@@ -157,7 +210,7 @@ impl Project {
         old.retain(|r| r.pad.is_some());
         old.sort_by_key(|r| r.start);
         if starts.len() + regions.iter().filter(|r| r.pad.is_some()).count() > PADS {
-            return Err(format!("a sound has {PADS} pads"));
+            return Err(format!("more pieces than free pads: a sound has {PADS}"));
         }
         let before: Vec<u32> = old.iter().map(|r| r.start).collect();
         let same = follow(&before, &starts);

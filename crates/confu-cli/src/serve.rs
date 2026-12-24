@@ -17,7 +17,9 @@ use confu_json::Value;
 use confu_session::{Actor, Session};
 use confu_song::Project;
 
-use crate::{jobs, song};
+use crate::jobs::{self, Host};
+use crate::media::Media;
+use crate::song;
 
 /// What the lines speak.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -107,9 +109,9 @@ struct Running {
 /// for has ended.
 pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let options = Options::parse(wire, args)?;
-    let project = match &options.song {
-        Some(path) => crate::song::read(path)?,
-        None => Project::factory(),
+    let (project, media) = match &options.song {
+        Some(path) => song::read(path)?,
+        None => (Project::factory(), Media::default()),
     };
     let random = std::collections::hash_map::RandomState::new();
     let mut count = 0_u64;
@@ -138,8 +140,12 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let reader = events.clone();
     std::thread::spawn(move || read_lines(&reader));
     let (jobs, queue) = mpsc::channel::<(Work, Arc<AtomicBool>)>();
-    let root = options.root.clone();
-    std::thread::spawn(move || work(&queue, &events, &root));
+    let host = Host {
+        root: options.root.clone(),
+        media: media.clone(),
+        text: options.write && options.song.as_deref().is_some_and(song::is_text),
+    };
+    std::thread::spawn(move || work(&queue, &events, &host));
 
     let mut out = io::stdout().lock();
     let mut send = |line: &str| -> Result<(), String> {
@@ -195,7 +201,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                 // A change is saved before the reply that confirms it.
                 if options.write && server.session().rev() != saved {
                     let path = options.song.as_deref().expect("--write needs --song");
-                    song::save(path, server.session().project()).map_err(|e| {
+                    song::save(path, server.session().project(), &media).map_err(|e| {
                         format!(
                             "cannot save {}: {e}; revision {} is not saved",
                             path.display(),
@@ -276,7 +282,7 @@ fn read_lines(events: &Sender<Event>) {
 }
 
 /// Runs the jobs it is given, one at a time.
-fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &Sender<Event>, root: &Path) {
+fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &Sender<Event>, host: &Host) {
     for (job, cancel) in queue {
         let mut reported = 0.0;
         let progress = |done: f64| {
@@ -285,7 +291,7 @@ fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &Sender<Event>, root:
                 let _ = events.send(Event::Progress(job.id.clone(), done));
             }
         };
-        let outcome = jobs::run(&job, root, &cancel, progress);
+        let outcome = jobs::run(&job, host, &cancel, progress);
         if events.send(Event::Done(job.id.clone(), outcome)).is_err() {
             return;
         }

@@ -19,7 +19,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         _ => return Err("Usage: confu audition-blend TAKE.wav OUT-DIR [SONG]".to_owned()),
     };
     let project = if let Some(song) = song {
-        crate::song::read(Path::new(song))?
+        crate::song::read(Path::new(song))?.0
     } else {
         Project::factory()
     };

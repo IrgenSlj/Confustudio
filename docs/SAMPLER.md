@@ -109,7 +109,8 @@ deleting a library blob can remove the user's only persistent copy.
   and samplers may share a sound.
 - **A pad is a piece's identity.** A step on a kit track names pads, so it
   keeps its pad when the recording is cut again, and a slice needs no lock of
-  its own. Pieces may overlap.
+  its own. Until a step plays the sound, pads follow the recording's order.
+  Pieces may overlap.
 - **A pad cuts itself, the others ring on.** Voices at One makes every note
   cut the last, so open and closed hats choke each other.
 - **Resampling is the instrument's core loop, not an export.** Record the

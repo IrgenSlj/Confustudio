@@ -7,23 +7,36 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use confu_control::{File, Render, Task, Work};
+use confu_assets::{Sample, cuts};
+use confu_control::{Cut, File, Render, Task, Work};
 use confu_engine::Patch;
 use confu_json::Value;
 use confu_media::wav::{Encoder, Encoding, Spec};
 use confu_render::Mixdown;
 use confu_render::loudness::Meter;
-use confu_song::Project;
+use confu_song::{PADS, Project, SAMPLE_NAME, SampleRef};
 
+use crate::media::Media;
 use crate::parts::Parts;
+use crate::song;
 
 /// Frames rendered between two looks at `cancel`: 21 ms of music.
 const CHUNK: usize = 1024;
 
+/// What a job may reach.
+pub struct Host {
+    /// The folder it reads and writes in.
+    pub root: PathBuf,
+    /// The recordings songs play.
+    pub media: Media,
+    /// Whether the song is saved where recordings are lost.
+    pub text: bool,
+}
+
 /// Runs `job` and says what it made, or why it could not.
 pub fn run(
     job: &Work,
-    root: &Path,
+    host: &Host,
     cancel: &AtomicBool,
     mut progress: impl FnMut(f64),
 ) -> Result<Value, String> {
@@ -36,18 +49,23 @@ pub fn run(
     };
     let made = match &job.task {
         Task::Render(render, file) | Task::Export(render, file) => {
-            write(job, render, file, root, &mut go_on)?
+            write(job, render, file, host, &mut go_on)?
         }
-        Task::Analyze(render) => analyze(job, render, &mut go_on)?,
-        Task::Import(path) => import(path, root, &mut go_on)?,
+        Task::Analyze(render) => analyze(job, render, &host.media, &mut go_on)?,
+        Task::Import(path, cut) => import(path, *cut, host, &mut go_on)?,
     };
     let field = |(name, value): (&str, Value)| (name.to_string(), value);
     Ok(Value::Object(made.into_iter().map(field).collect()))
 }
 
-/// Exports `project` to `out` as the protocol's `export` does with
+/// Exports `project`, whose recordings are in `media`, to `out` as the protocol's `export` does with
 /// `params`; what it made, as JSON.
-pub fn export(project: Project, out: &str, params: &[(String, f64)]) -> Result<Value, String> {
+pub fn export(
+    project: Project,
+    media: Media,
+    out: &str,
+    params: &[(String, f64)],
+) -> Result<Value, String> {
     let out = Path::new(out);
     let name = out.file_name().ok_or("--out names a file")?;
     let folder = out.parent().filter(|p| !p.as_os_str().is_empty());
@@ -64,7 +82,9 @@ pub fn export(project: Project, out: &str, params: &[(String, f64)]) -> Result<V
         project,
         task,
     };
-    run(&work, &root, &AtomicBool::new(false), |_| {})
+    let text = false;
+    let host = Host { root, media, text };
+    run(&work, &host, &AtomicBool::new(false), |_| {})
 }
 
 type Made = Vec<(&'static str, Value)>;
@@ -88,19 +108,12 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
 }
 
 /// The music of `render`, ready to run.
-fn mixdown(job: &Work, render: &Render) -> Result<Mixdown, String> {
+fn mixdown(job: &Work, render: &Render, media: &Media) -> Result<Mixdown, String> {
     let patch = confu_song::compile(&job.project, render.cue).to_json();
     let patch = Patch::from_json(&patch, &confu_modules::MODULES)?;
-    if patch
-        .modules
-        .iter()
-        .any(|m| m.descriptor.id == "confu.sampler" && !m.data.is_empty())
-    {
-        return Err("this song plays samples, which the command line cannot load yet".into());
-    }
     let frames = |seconds: f64| (seconds * f64::from(render.sample_rate)).round() as usize;
     let (play, tail) = (frames(render.seconds), frames(render.tail));
-    Ok(Mixdown::new(&patch, render.sample_rate, play, tail))
+    Mixdown::new(&patch, render.sample_rate, play, tail).playing(media.samples(&job.project)?)
 }
 
 /// Renders to a WAV. The file is written beside its place and renamed in
@@ -110,13 +123,13 @@ fn write(
     job: &Work,
     render: &Render,
     file: &File,
-    root: &Path,
+    host: &Host,
     go_on: GoOn,
 ) -> Result<Made, String> {
-    let target = inside(root, &file.path)?;
+    let target = inside(&host.root, &file.path)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let partial = target.with_file_name(format!(".{name}.part"));
-    let mut mix = mixdown(job, render)?;
+    let mut mix = mixdown(job, render, &host.media)?;
     let written = write_wav(&mut mix, render.sample_rate, file.bits, &partial, go_on);
     let peak = match written.and_then(|peak| {
         fs::rename(&partial, &target).map_err(|e| e.to_string())?;
@@ -188,9 +201,9 @@ fn write_wav(
 }
 
 /// Measures the music as a listener meets it, writing nothing.
-fn analyze(job: &Work, render: &Render, go_on: GoOn) -> Result<Made, String> {
+fn analyze(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Made, String> {
     let mut parts = Parts::of(&job.project, f64::from(render.sample_rate));
-    let mut mix = mixdown(job, render)?.listening(&parts.points, CHUNK);
+    let mut mix = mixdown(job, render, media)?.listening(&parts.points, CHUNK);
     let mut meter = Box::new(Meter::new(f64::from(render.sample_rate)));
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
     let (mut peak, mut squares) = (0.0_f32, 0.0_f64);
@@ -223,9 +236,13 @@ fn analyze(job: &Work, render: &Render, go_on: GoOn) -> Result<Made, String> {
     ])
 }
 
-/// Reads a WAV as a sample: its key, by which a song names it, and what it
-/// holds.
-fn import(path: &str, root: &Path, go_on: GoOn) -> Result<Made, String> {
+/// Reads a WAV as a recording: how a song names it, what it holds, and
+/// where to cut it.
+fn import(path: &str, cut: Option<Cut>, host: &Host, go_on: GoOn) -> Result<Made, String> {
+    if host.text {
+        return Err(song::NO_SOUND.into());
+    }
+    let root = &host.root;
     let target = inside(root, path)?;
     let target = target
         .canonicalize()
@@ -251,16 +268,74 @@ fn import(path: &str, root: &Path, go_on: GoOn) -> Result<Made, String> {
     let pcm = confu_assets::decode_wav(&wav).map_err(|why| format!("{path}: {why}"))?;
     go_on(0.75)?;
     let header = confu_assets::Header::parse(&pcm)?;
-    let key = confu_assets::sha256::hex(&pcm);
+    let recording = recording(&pcm, &target);
+    go_on(0.8)?;
+    let starts = match cut {
+        None => None,
+        Some(cut) => Some(starts(&Sample::from_canonical(&pcm)?, cut)?),
+    };
+    go_on(0.95)?;
+    host.media.keep(pcm)?;
     go_on(1.0)?;
     let seconds = f64::from(header.frames) / f64::from(header.rate);
-    Ok(vec![
-        ("sample", Value::from(key.as_str())),
+    let mut made = vec![
+        ("sample", Value::from(recording.hash.as_str())),
+        ("recording", named(&recording)),
         ("frames", Value::from(f64::from(header.frames))),
         ("channels", Value::from(f64::from(header.channels))),
         ("sampleRate", Value::from(f64::from(header.rate))),
         ("seconds", Value::from(seconds)),
-    ])
+    ];
+    let list = |starts: Vec<u32>| {
+        starts
+            .iter()
+            .map(|&at| Value::from(f64::from(at)))
+            .collect()
+    };
+    made.extend(starts.map(|starts| ("starts", Value::Array(list(starts)))));
+    Ok(made)
+}
+
+/// `recording` as `doc.load` takes it.
+fn named(recording: &SampleRef) -> Value {
+    let fields = [
+        ("hash", Value::from(recording.hash.as_str())),
+        ("name", Value::from(recording.name.as_str())),
+        ("bytes", Value::from(recording.bytes as f64)),
+    ];
+    Value::Object(fields.map(|(k, v)| (k.to_string(), v)).into())
+}
+
+/// How a song names the recording `pcm`, read from the file `path`: by the
+/// file's name without its ending.
+pub fn recording(pcm: &[u8], path: &Path) -> SampleRef {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let plain = stem.chars().filter(|c| !c.is_control());
+    let mut name: String = plain.take(SAMPLE_NAME).collect();
+    if name.is_empty() {
+        name.push_str("Recording");
+    }
+    SampleRef {
+        hash: confu_assets::sha256::hex(pcm),
+        name,
+        bytes: pcm.len(),
+    }
+}
+
+/// The frames to cut `sample` at, as many as there are pads at most.
+pub fn starts(sample: &Sample, cut: Cut) -> Result<Vec<u32>, String> {
+    let how = match cut {
+        Cut::Hits(amount) => cuts::How::Hits(amount as f32),
+        Cut::Equal(parts) => cuts::How::Equal(parts as usize),
+    };
+    let starts = cuts::starts(sample, how);
+    match (starts.len(), cut) {
+        (0, _) => Err("no hit is heard: cut it in equal parts, or by hand".into()),
+        (n, Cut::Hits(_)) if n > PADS => Err(format!(
+            "{n} hits, more than {PADS} pads: ask for fewer with a lower amount"
+        )),
+        _ => Ok(starts),
+    }
 }
 
 /// `x` to a tenth.

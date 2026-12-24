@@ -1,6 +1,7 @@
 //! A whole piece of music rendered a stretch at a time, so that whoever
 //! asks can write, measure, show progress and stop between two of them.
 
+use confu_assets::{Key, Sample};
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch, Tapped};
 use confu_sdk::TapPoint;
 
@@ -34,6 +35,23 @@ impl Mixdown {
             play,
             left: play + tail,
             frames: play + tail,
+        }
+    }
+
+    /// Gives the engine the recordings the patch plays. Before the first
+    /// stretch.
+    ///
+    /// # Errors
+    /// They do not fit the engine, or the patch plays more than these.
+    pub fn playing(mut self, samples: Vec<(Key, Sample)>) -> Result<Self, String> {
+        for (key, sample) in samples {
+            if !self.engine.install_sample(key, sample) {
+                return Err("the song's recordings do not fit the engine".into());
+            }
+        }
+        match self.engine.missing_samples() {
+            0 => Ok(self),
+            n => Err(format!("{n} of the song's recordings are not in its file")),
         }
     }
 

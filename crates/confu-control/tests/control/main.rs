@@ -4,6 +4,7 @@ mod chains;
 mod controls;
 mod find;
 mod fuzz;
+mod load;
 mod mcp;
 mod moves;
 mod outline;

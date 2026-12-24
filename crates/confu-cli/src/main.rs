@@ -6,6 +6,8 @@
 mod audition;
 mod jobs;
 mod json;
+mod load;
+mod media;
 mod parts;
 mod serve;
 mod song;
@@ -13,12 +15,13 @@ mod song;
 use std::path::Path;
 use std::process::ExitCode;
 
-use confu_assets::Sample;
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_media::wav::{Encoding, Spec};
 use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
 use confu_sdk::{PPQ, PrepareContext};
 use confu_song::Project;
+
+use crate::media::Media;
 
 const USAGE: &str = "\
 confu — CONFUstudio command line
@@ -43,6 +46,14 @@ USAGE:
         Render a saved song from its first row to its end, and its last
         echoes, to a stereo WAV (24-bit unless --bits), as the studio's
         Export WAV does.
+
+    confu load SONG TRACK TAKE.wav... [--pad P | --hits 0..1 | --equal N | --at F,F,...]
+               [--out SONG.confu]
+        Put a recording on a track, named or by number, which becomes a
+        sampler: over its keys, or in the pads of a kit. --pad puts it, and
+        the ones after it, on pads from P (0 when there are several); the
+        others cut it into pads: at its hits (0.5 suits a drum loop), in
+        equal parts, or at these frames. Saves into SONG unless --out.
 
     confu song [trailer]
         Print the factory project as JSON, e.g. to edit by hand and render;
@@ -93,6 +104,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("render") => render(&args[1..]),
         Some("export") => export(&args[1..]),
+        Some("load") => load::run(&args[1..]),
         Some("measure") => measure_command(&args[1..]),
         Some("song") => match args.get(1).map(String::as_str) {
             None => {
@@ -164,14 +176,14 @@ fn export(args: &[String]) -> Result<(), String> {
         };
         params.push((field.to_string(), parse::<f64>(value()?, flag)?));
     }
-    let project = read_song("export", song.as_slice())?;
-    let made = jobs::export(project, &out, &params)?;
+    let (project, media) = read_song("export", song.as_slice())?;
+    let made = jobs::export(project, media, &out, &params)?;
     println!("{made}");
     Ok(())
 }
 
-/// The song in the one file argument of `confu <command> SONG`.
-fn read_song(command: &str, args: &[String]) -> Result<Project, String> {
+/// The song, with its recordings, in the one file argument of `confu <command> SONG`.
+fn read_song(command: &str, args: &[String]) -> Result<(Project, Media), String> {
     let [path] = args else {
         return Err(format!("usage: confu {command} SONG"));
     };
@@ -181,11 +193,11 @@ fn read_song(command: &str, args: &[String]) -> Result<Project, String> {
 fn open_project(args: &[String]) -> Result<(), String> {
     match args {
         [from, flag, to] if flag == "--out" => {
-            let project = song::read(Path::new(from))?;
-            song::write_from(Path::new(from), Path::new(to), &project)
+            let (project, media) = song::read(Path::new(from))?;
+            song::write(Path::new(to), &project, &media)
         }
         _ => {
-            println!("{}", read_song("open", args)?.to_json());
+            println!("{}", read_song("open", args)?.0.to_json());
             Ok(())
         }
     }
@@ -196,7 +208,7 @@ fn compile_song(args: &[String]) -> Result<(), String> {
         Some((last, files)) if last == "--song-mode" => (true, files),
         _ => (false, args),
     };
-    println!("{}", song_patch(&read_song("compile", args)?, song_mode));
+    println!("{}", song_patch(&read_song("compile", args)?.0, song_mode));
     Ok(())
 }
 
@@ -286,12 +298,8 @@ fn render(args: &[String]) -> Result<(), String> {
         let text = if let Some(patch) = patch {
             patch.to_owned()
         } else {
-            let project = song::parse(Path::new(&path), &bytes)?;
-            for sound in confu_legacy::file::sounds(&bytes, &project) {
-                if let Some(pcm) = sound.open(&bytes) {
-                    samples.push((sound.key, Sample::from_canonical(&pcm)?));
-                }
-            }
+            let (project, media) = song::parse(Path::new(&path), &bytes)?;
+            samples = media.samples(&project)?;
             song_patch(&project, false)
         };
         Patch::from_json(&text, &confu_modules::MODULES)?

@@ -4,40 +4,36 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use confu_legacy::file::{self, Kind, Packer};
+use confu_legacy::file::{Kind, Packer};
 use confu_song::Project;
 
-/// Reads the song at `path`: a `.confu` file, or its JSON in any format.
-pub fn read(path: &Path) -> Result<Project, String> {
+use crate::media::Media;
+
+/// Reads the song at `path`, a `.confu` file or its JSON in any format, and
+/// the recordings in it.
+pub fn read(path: &Path) -> Result<(Project, Media), String> {
     let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     parse(path, &bytes)
 }
 
 /// The song in `bytes`, which `path` held.
-pub fn parse(path: &Path, bytes: &[u8]) -> Result<Project, String> {
+pub fn parse(path: &Path, bytes: &[u8]) -> Result<(Project, Media), String> {
     let opened = confu_legacy::file::open(bytes);
-    Ok(opened
+    let project = opened
         .map_err(|e| format!("{}: {e}", path.display()))?
-        .project)
+        .project;
+    let media = Media::of(bytes, &project);
+    Ok((project, media))
 }
 
-/// Writes `project` to `path` as a `.confu` file, with the recordings it
-/// plays that the file there holds. Refused over a newer build's file, which
-/// this one must not take back a format.
-pub fn write(path: &Path, project: &Project) -> Result<(), String> {
-    write_from(path, path, project)
-}
-
-/// [`write`] with the recordings that the file `from`, which `project` was
-/// read from, holds.
-pub fn write_from(from: &Path, path: &Path, project: &Project) -> Result<(), String> {
+/// Writes `project` to `path` as a `.confu` file, with the recordings of it
+/// that `media` holds. Refused over a newer build's file, which this one
+/// must not take back a format.
+pub fn write(path: &Path, project: &Project, media: &Media) -> Result<(), String> {
     put(path, || {
-        let old = fs::read(from).unwrap_or_default();
         let mut file = Packer::new(Kind::Song, project).map_err(|e| e.to_string())?;
-        for sound in file::sounds(&old, project) {
-            if let Some(pcm) = sound.open(&old) {
-                file.sound(&pcm).map_err(|e| e.to_string())?;
-            }
+        for (_, pcm) in media.played(project) {
+            file.sound(&pcm).map_err(|e| e.to_string())?;
         }
         file.finish().map_err(|e| e.to_string())
     })
@@ -45,11 +41,20 @@ pub fn write_from(from: &Path, path: &Path, project: &Project) -> Result<(), Str
 
 /// Writes `project` back to `path`, the file it came from, as what that is:
 /// text in a `.json`, else a `.confu` file. Refused as [`write`] is.
-pub fn save(path: &Path, project: &Project) -> Result<(), String> {
-    if (path.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("json")) {
+pub fn save(path: &Path, project: &Project, media: &Media) -> Result<(), String> {
+    if is_text(path) {
         return put(path, || Ok(project.to_json().into_bytes()));
     }
-    write(path, project)
+    write(path, project, media)
+}
+
+/// Why a song saved as text takes no recording.
+pub const NO_SOUND: &str =
+    "a .json holds no recordings: `confu open SONG --out SONG.confu` makes a file that does";
+
+/// Whether a song at `path` is saved as text, which holds no recordings.
+pub fn is_text(path: &Path) -> bool {
+    (path.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("json"))
 }
 
 fn put(path: &Path, bytes: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<(), String> {
@@ -138,6 +143,7 @@ fn replace(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_legacy::file;
 
     /// A folder of this test's own, empty.
     fn folder(name: &str) -> std::path::PathBuf {
@@ -159,7 +165,7 @@ mod tests {
             (Step::Rename, &old),
             (Step::SyncFolder, &new),
         ] {
-            write(&path, &old).unwrap();
+            write(&path, &old, &Media::default()).unwrap();
             let bytes = confu_legacy::file::pack(Kind::Song, &new).unwrap();
             let stopped = replace(&path, &bytes, &mut |step| {
                 if step == stop {
@@ -168,11 +174,11 @@ mod tests {
                 Ok(())
             });
             assert!(stopped.is_err(), "{stop:?}");
-            assert!(read(&path).unwrap() == *there, "{stop:?}");
+            assert!(read(&path).unwrap().0 == *there, "{stop:?}");
             assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "{stop:?}");
         }
-        write(&path, &new).unwrap();
-        assert!(read(&path).unwrap() == new);
+        write(&path, &new, &Media::default()).unwrap();
+        assert!(read(&path).unwrap().0 == new);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -182,7 +188,7 @@ mod tests {
         use std::os::unix::fs::{PermissionsExt as _, symlink};
         let folder = folder("rights");
         let (real, link) = (folder.join("real.confu"), folder.join("link.confu"));
-        write(&real, &Project::factory()).unwrap();
+        write(&real, &Project::factory(), &Media::default()).unwrap();
         fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&real, &link).unwrap();
         // A link where the part goes leads a careless writer elsewhere.
@@ -193,9 +199,9 @@ mod tests {
         fs::write(&other, "mine").unwrap();
         symlink(&other, folder.join(part)).unwrap();
 
-        save(&link, &Project::trailer()).unwrap();
+        save(&link, &Project::trailer(), &Media::default()).unwrap();
         assert!(link.is_symlink() && !real.is_symlink());
-        assert!(read(&real).unwrap() == Project::trailer());
+        assert!(read(&real).unwrap().0 == Project::trailer());
         assert!(
             fs::read(&real).unwrap().starts_with(b"PK"),
             "still a .confu file"
@@ -207,10 +213,17 @@ mod tests {
         assert_eq!(fs::read(&other).unwrap(), b"mine");
 
         let text = folder.join("song.JSON");
-        save(&text, &Project::factory()).unwrap();
+        save(&text, &Project::factory(), &Media::default()).unwrap();
         assert!(fs::read(&text).unwrap().starts_with(b"{"));
         symlink(folder.join("nowhere"), folder.join("dangling.confu")).unwrap();
-        assert!(save(&folder.join("dangling.confu"), &Project::factory()).is_err());
+        assert!(
+            save(
+                &folder.join("dangling.confu"),
+                &Project::factory(),
+                &Media::default()
+            )
+            .is_err()
+        );
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -242,14 +255,15 @@ mod tests {
         file.sound(&pcm).unwrap();
         fs::write(&path, file.finish().unwrap()).unwrap();
 
-        save(&path, &project).unwrap();
-        write_from(&path, &other, &project).unwrap();
+        let (project, media) = read(&path).unwrap();
+        save(&path, &project, &media).unwrap();
+        write(&other, &project, &media).unwrap();
         for path in [&path, &other] {
             let bytes = fs::read(path).unwrap();
             let sounds = file::sounds(&bytes, &project);
             assert_eq!(sounds[0].open(&bytes).as_ref(), Some(&pcm));
         }
-        save(&path, &Project::factory()).unwrap();
+        save(&path, &Project::factory(), &media).unwrap();
         let bytes = fs::read(&path).unwrap();
         assert!(file::sounds(&bytes, &project).is_empty(), "not played now");
         fs::remove_dir_all(folder).unwrap();
@@ -262,8 +276,8 @@ mod tests {
         let now = format!(r#""version":{}"#, confu_song::VERSION);
         let newer = (Project::factory().to_json()).replace(&now, r#""version":99"#);
         fs::write(&path, &newer).unwrap();
-        assert!(read(&path).unwrap() == Project::factory());
-        let why = write(&path, &Project::trailer()).unwrap_err();
+        assert!(read(&path).unwrap().0 == Project::factory());
+        let why = write(&path, &Project::trailer(), &Media::default()).unwrap_err();
         assert!(
             why.ends_with("a newer version saved the file there"),
             "{why}"
