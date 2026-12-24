@@ -504,8 +504,8 @@ The row under the screen is for playing, not editing:
 - **The stick on a mix**, with the master or a group selected, throws the
   whole mix into an effect. Tap its middle to pick one: **Filter**,
   **Echo throw**, **Reverb wash**, **Crush** or **Gate**.
-- **BPM** sets the tempo, from 40 to 240. Tap **TAP** in time to set it
-  by hand.
+- **BPM** sets the tempo, from 40 to 240: fine at first, faster the further
+  you slide. Tap **TAP** in time to set it by hand.
 - **SWING** sets the groove of what is selected: a track, a group, or the
   whole song on the master.
 - **FILL**, held, plays the fill steps.

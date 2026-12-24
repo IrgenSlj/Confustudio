@@ -126,8 +126,13 @@ impl Control {
     /// at `start`, with its travels at `from`, has moved to `at`.
     pub fn to(&self, from: [f64; 2], start: Point, at: Point) -> Command {
         let moved = |per_point: [f64; 2], from: f64| {
-            let gone =
-                f64::from(at.x - start.x) * per_point[0] + f64::from(at.y - start.y) * per_point[1];
+            let way = [at.x - start.x, at.y - start.y].map(f64::from);
+            // Its range is wide and one beat counts.
+            let way = match self.target {
+                Target::Song(Dial::Tempo(_)) => way.map(eased),
+                _ => way,
+            };
+            let gone = way[0] * per_point[0] + way[1] * per_point[1];
             (from + gone).clamp(0.0, 1.0)
         };
         let first = self.target.to(moved(self.per_point, from[0]));
@@ -139,6 +144,17 @@ impl Control {
             None => first,
         }
     }
+}
+
+/// The share of its way a finger's first pixel moves the tempo, and after
+/// how many pixels it moves the whole: a beat is about seven pixels at
+/// first on a phone.
+const FINE: f64 = 0.15;
+const WHOLE: f64 = 120.0;
+
+/// How far a finger that has gone `by` pixels moves the tempo.
+fn eased(by: f64) -> f64 {
+    by * (FINE + (1.0 - FINE) * by.abs() / WHOLE).min(1.0)
 }
 
 /// What a control moves: a block's param, a held step's own value, or a

@@ -550,6 +550,37 @@ fn the_tempo_and_swing_knobs_turn_the_song() {
     assert!(!d.can_undo(), "a step each");
 }
 
+/// P7: on a phone a finger's first points move the tempo a beat or two,
+/// so one exact value is easy to hit; a long slide still goes far, and the
+/// way back is the way out.
+#[test]
+fn a_finger_sets_the_tempo_finely_at_first() {
+    let mut d = Driver::sized(vec2(390.0, 664.0));
+    d.frame(Vec::new());
+    let (was, at) = (d.tempo(), d.centre("Tempo"));
+    let slop = confu_surface::SLOP;
+    d.fingers(&[(1, Phase::Down, at)]);
+    let mut to = |d: &mut Driver, up: f32| {
+        d.fingers(&[(1, Phase::Move, at - vec2(0.0, slop + up))]);
+        d.tempo() - was
+    };
+    to(&mut d, 0.0);
+    let mut last = 0.0;
+    for up in 1..=20 {
+        let now = to(&mut d, up as f32);
+        assert!(
+            (0.0..=1.0).contains(&(now - last)),
+            "a beat at a time: {now}"
+        );
+        last = now;
+    }
+    assert!((2.0..=6.0).contains(&last), "{last} beats in 20 points");
+    let far = to(&mut d, 100.0);
+    assert!(far > 40.0, "{far} beats in 100 points");
+    assert_eq!(to(&mut d, 0.0), 0.0, "back where it was");
+    d.fingers(&[(1, Phase::Up, at - vec2(0.0, slop))]);
+}
+
 /// The swing knob turns what is in hand: a track's own, its group's, or
 /// the song's on the master and on a return. Each turn is one undo step,
 /// and the three add up in what each track plays.
