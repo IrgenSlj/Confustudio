@@ -771,6 +771,12 @@ impl App {
         let waits = (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0);
         // A turn ends on time, freeing its control.
         let turned = (self.turning).map(|(_, _, at)| (at + wheel::REST_MS - now_ms).max(0.0));
+        // The mixer's parts are laid out in the first quiet frame after the
+        // app's first picture, so no key waits for them.
+        if !acted && !resting && self.ctx.cumulative_frame_nr() > 1 {
+            let all = &self.looks.all;
+            self.views.mixer.prepare(&self.ctx, (&all.tokens, all.id));
+        }
         let again = if acted || resting {
             Some(0.0)
         } else {

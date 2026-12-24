@@ -444,3 +444,35 @@ fn a_clip_light_waits_for_a_tap_on_the_master_or_play() {
     assert!(clip(&mut d, 2, 0));
     assert!(!clip(&mut d, 2, playing), "play clears it");
 }
+
+/// The mixer's parts are laid out while the app rests, not once its key is
+/// down: their colours, a picture as wide as a ramp is long, went out before.
+#[test]
+fn mixer_parts_are_ready_before_it_first_opens() {
+    let mut app = App::new(Project::legacy_factory());
+    let mut colours = |key: Option<Key>| {
+        let events = key.map(|key| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        let mut frame = app.frame(RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, TABLET)),
+            events: events.into_iter().collect(),
+            ..RawInput::default()
+        });
+        app.messages();
+        let new = core::mem::take(&mut frame.textures.set);
+        frame.textures.clear();
+        let letters = egui::TextureId::default();
+        (new.iter().filter(|(id, _)| **id != letters))
+            .flat_map(|(_, images)| images)
+            .filter(|new| new.image.width() >= 1024)
+            .count()
+    };
+    assert_eq!([None; 4].map(&mut colours), [1, 0, 1, 0], "one frame each");
+    let open = [Some(Key::E), None, None].map(&mut colours);
+    assert_eq!(open, [0; 3], "nothing is left for the key");
+}

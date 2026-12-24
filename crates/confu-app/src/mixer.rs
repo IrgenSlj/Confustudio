@@ -24,8 +24,8 @@ use confu_session::{Select, Session};
 use confu_song::{BlockId, Chain, Project, Slot, Track};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
-use confu_widgets::tokens::Rgba;
-use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
+use confu_widgets::tokens::{Rgba, Tokens};
+use egui::{Context, Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
@@ -95,6 +95,13 @@ impl State {
     /// Takes the question back: whether there was one.
     pub fn unask(&mut self) -> bool {
         self.asking.take().is_some()
+    }
+
+    /// Lays the parts out before the mixer first opens.
+    pub fn prepare(&mut self, ctx: &Context, look: (&Tokens, u64)) {
+        if self.parts.is_none() {
+            self.parts = Some(Parts::kept(None, ctx, List::Mixer, look));
+        }
     }
 
     /// Turns every channel to its next page.
