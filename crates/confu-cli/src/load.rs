@@ -67,7 +67,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let path = Path::new(take);
         let long = fs::metadata(path).map_err(|e| format!("{take}: {e}"))?;
         if long.len() > confu_assets::MAX_WAV_BYTES as u64 {
-            return Err(format!("{take}: longer than 16 MB"));
+            return Err(jobs::too_long(take));
         }
         let wav = fs::read(path).map_err(|e| format!("{take}: {e}"))?;
         let pcm = confu_media::recording::import(&wav).map_err(|why| format!("{take}: {why}"))?;
@@ -84,7 +84,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         };
         let command: Command = project.sampled(track, recording, place)?;
         command.apply(&mut project).map_err(|why| why.to_string())?;
-        media.keep(pcm)?;
+        media.keep(&pcm)?;
     }
     song::write(to, &project, &media)?;
     let field = |(name, value): (&str, Value)| (name.to_string(), value);

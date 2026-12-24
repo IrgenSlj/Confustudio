@@ -6,6 +6,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use confu_assets::{Sample, cuts};
 use confu_control::{Cut, File, Render, Task, Work};
@@ -22,6 +24,8 @@ use crate::song;
 
 /// Frames rendered between two looks at `cancel`: 21 ms of music.
 const CHUNK: usize = 1024;
+/// How often `cancel` is looked at while something else works.
+const LOOK: Duration = Duration::from_millis(20);
 
 /// What a job may reach.
 pub struct Host {
@@ -107,13 +111,41 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(folder.join(name))
 }
 
+/// Why the file `path` is not read.
+pub fn too_long(path: &str) -> String {
+    let most = confu_assets::MAX_WAV_BYTES >> 20;
+    format!("{path}: longer than {most} MB")
+}
+
+/// What `work` gives, which may take long and cannot be stopped: it runs on
+/// a thread of its own while `go_on` is asked, and once that says to stop,
+/// what it gives is dropped.
+fn apart<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    go_on: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<T, String> {
+    let (done, given) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    loop {
+        match given.recv_timeout(LOOK) {
+            Ok(made) => return made,
+            Err(RecvTimeoutError::Timeout) => go_on()?,
+            Err(RecvTimeoutError::Disconnected) => return Err("the work broke off".into()),
+        }
+    }
+}
+
 /// The music of `render`, ready to run.
-fn mixdown(job: &Work, render: &Render, media: &Media) -> Result<Mixdown, String> {
+fn mixdown(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Mixdown, String> {
     let patch = confu_song::compile(&job.project, render.cue).to_json();
     let patch = Patch::from_json(&patch, &confu_modules::MODULES)?;
     let frames = |seconds: f64| (seconds * f64::from(render.sample_rate)).round() as usize;
     let (play, tail) = (frames(render.seconds), frames(render.tail));
-    Mixdown::new(&patch, render.sample_rate, play, tail).playing(media.samples(&job.project)?)
+    let (media, project) = (media.clone(), job.project.clone());
+    let samples = apart(move || Ok(media.samples(&project)?), &mut || go_on(0.0))?;
+    Mixdown::new(&patch, render.sample_rate, play, tail).playing(samples)
 }
 
 /// Renders to a WAV. The file is written beside its place and renamed in
@@ -129,7 +161,7 @@ fn write(
     let target = inside(&host.root, &file.path)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     let partial = target.with_file_name(format!(".{name}.part"));
-    let mut mix = mixdown(job, render, &host.media)?;
+    let mut mix = mixdown(job, render, &host.media, go_on)?;
     let written = write_wav(&mut mix, render.sample_rate, file.bits, &partial, go_on);
     let peak = match written.and_then(|peak| {
         fs::rename(&partial, &target).map_err(|e| e.to_string())?;
@@ -203,7 +235,7 @@ fn write_wav(
 /// Measures the music as a listener meets it, writing nothing.
 fn analyze(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Made, String> {
     let mut parts = Parts::of(&job.project, f64::from(render.sample_rate));
-    let mut mix = mixdown(job, render, media)?.listening(&parts.points, CHUNK);
+    let mut mix = mixdown(job, render, media, go_on)?.listening(&parts.points, CHUNK);
     let mut meter = Box::new(Meter::new(f64::from(render.sample_rate)));
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
     let (mut peak, mut squares) = (0.0_f32, 0.0_f64);
@@ -253,7 +285,7 @@ fn import(path: &str, cut: Option<Cut>, host: &Host, go_on: GoOn) -> Result<Made
     let mut file = fs::File::open(&target).map_err(|e| format!("{path}: {e}"))?;
     let long = file.metadata().map_or(0, |m| m.len()) as usize;
     if long > confu_assets::MAX_WAV_BYTES {
-        return Err(format!("{path}: longer than 16 MB"));
+        return Err(too_long(path));
     }
     let mut wav = Vec::with_capacity(long);
     loop {
@@ -265,17 +297,19 @@ fn import(path: &str, cut: Option<Cut>, host: &Host, go_on: GoOn) -> Result<Made
             break;
         }
     }
-    let pcm = confu_media::recording::import(&wav).map_err(|why| format!("{path}: {why}"))?;
-    go_on(0.75)?;
-    let header = confu_assets::Header::parse(&pcm)?;
-    let recording = recording(&pcm, &target);
-    go_on(0.8)?;
-    let starts = match cut {
-        None => None,
-        Some(cut) => Some(starts(&Sample::from_canonical(&pcm)?, cut)?),
+    let media = host.media.clone();
+    let work = move || {
+        let pcm = confu_media::recording::import(&wav)?;
+        let header = confu_assets::Header::parse(&pcm)?;
+        let starts = match cut {
+            None => None,
+            Some(cut) => Some(starts(&Sample::from_canonical(&pcm)?, cut)?),
+        };
+        media.keep(&pcm)?;
+        Ok((header, recording(&pcm, &target), starts))
     };
-    go_on(0.95)?;
-    host.media.keep(pcm)?;
+    let made = apart(work, &mut || go_on(0.5));
+    let (header, recording, starts) = made.map_err(|why| format!("{path}: {why}"))?;
     go_on(1.0)?;
     let seconds = f64::from(header.frames) / f64::from(header.rate);
     let mut made = vec![

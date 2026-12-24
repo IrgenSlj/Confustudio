@@ -32,8 +32,8 @@ pub fn parse(path: &Path, bytes: &[u8]) -> Result<(Project, Media), String> {
 pub fn write(path: &Path, project: &Project, media: &Media) -> Result<(), String> {
     put(path, || {
         let mut file = Packer::new(Kind::Song, project).map_err(|e| e.to_string())?;
-        for (_, pcm) in media.played(project) {
-            file.sound(&pcm).map_err(|e| e.to_string())?;
+        for (key, packed) in media.played(project) {
+            file.packed(&key, &packed).map_err(|e| e.to_string())?;
         }
         file.finish().map_err(|e| e.to_string())
     })

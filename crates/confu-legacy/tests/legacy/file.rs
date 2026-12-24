@@ -108,6 +108,16 @@ fn pattern_e1_a_song_carries_the_recordings_it_plays() {
     sorted.sort();
     assert_eq!(carried(&whole, &project), sorted);
 
+    // Copied as they are packed, the file is the same.
+    let mut copy = Packer::new(Kind::Song, &project).unwrap();
+    for hash in project.recordings().values().map(|r| &r.hash) {
+        let key = confu_assets::parse_key(hash).unwrap();
+        let sounds = file::sounds(&whole, &project);
+        let sound = sounds.iter().find(|s| s.key == key).unwrap();
+        copy.packed(&key, sound.file(&whole).unwrap()).unwrap();
+    }
+    assert!(copy.finish().unwrap() == whole);
+
     let seq = (project.tracks().iter())
         .find(|t| project.sound_of(t.target).is_some())
         .unwrap()

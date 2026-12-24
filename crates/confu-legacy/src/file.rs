@@ -110,8 +110,19 @@ impl Packer {
     /// Adds a recording, once, from its canonical PCM.
     pub fn sound(&mut self, pcm: &[u8]) -> Result<(), FileError> {
         let (ending, file) = recording::pack(pcm).map_err(FileError::Sound)?;
-        let name = format!("{MEDIA}{}.{ending}", sha256::hex(pcm));
-        self.0.add(&name, &file).map_err(FileError::Zip)
+        self.media(&sha256::hex(pcm), ending, &file)
+    }
+
+    /// Adds a recording, once, from the file it was packed as: the one of
+    /// PCM with the digest `key`, which is not checked here.
+    pub fn packed(&mut self, key: &Key, file: &[u8]) -> Result<(), FileError> {
+        let digest: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+        self.media(&digest, recording::ending(file), file)
+    }
+
+    fn media(&mut self, digest: &str, ending: &str, file: &[u8]) -> Result<(), FileError> {
+        let name = format!("{MEDIA}{digest}.{ending}");
+        self.0.add(&name, file).map_err(FileError::Zip)
     }
 
     /// The file's bytes since the last call, so that a long one is never
@@ -139,8 +150,13 @@ impl Packed {
     /// Its canonical PCM, out of the file `bytes` it was found in; none when
     /// it is not what its digest says.
     pub fn open(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let pcm = recording::unpack(bytes.get(self.at.clone())?).ok()?;
+        let pcm = recording::unpack(self.file(bytes)?).ok()?;
         (sha256::digest(&pcm) == self.key).then_some(pcm)
+    }
+
+    /// It as it is packed in the file `bytes`, whatever that holds.
+    pub fn file<'a>(&self, bytes: &'a [u8]) -> Option<&'a [u8]> {
+        bytes.get(self.at.clone())
     }
 }
 

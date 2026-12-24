@@ -1,57 +1,69 @@
-//! The recordings of the song at hand, as canonical PCM by their digest: the
-//! ones its file holds, and those taken in since.
+//! The recordings of the song at hand, packed as a song's file keeps them:
+//! the ones it came with, and those taken in since. A save copies them, and
+//! only what plays them unpacks them.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use confu_assets::{Key, Sample, parse_key, sha256};
+use confu_media::recording;
 use confu_song::Project;
 
-/// The most it holds, in bytes: every recording of eight full songs. Undo
+/// The most it holds, in bytes: two full songs, were nothing packed. Undo
 /// brings a recording back, so none goes before the end.
-const MOST: usize = 8 * confu_assets::MAX_PROJECT_BYTES;
+const MOST: usize = 2 * confu_assets::MAX_PROJECT_BYTES;
 
-type Sounds = BTreeMap<Key, Arc<Vec<u8>>>;
+/// Recordings as files, by their digest.
+type Files = BTreeMap<Key, Arc<Vec<u8>>>;
 
 /// Shared by the thread that owns the song and the one that runs its jobs.
 #[derive(Clone, Default)]
-pub struct Media(Arc<Mutex<Sounds>>);
+pub struct Media(Arc<Mutex<Files>>);
 
 impl Media {
     /// The recordings of `project` that `bytes`, the file it came in, holds.
     pub fn of(bytes: &[u8], project: &Project) -> Self {
         let sounds = confu_legacy::file::sounds(bytes, project).into_iter();
-        let sounds = sounds.filter_map(|s| Some((s.key, Arc::new(s.open(bytes)?))));
-        Self(Arc::new(Mutex::new(sounds.collect())))
+        let files = sounds.filter_map(|s| Some((s.key, Arc::new(s.file(bytes)?.to_vec()))));
+        Self(Arc::new(Mutex::new(files.collect())))
     }
 
-    fn sounds(&self) -> MutexGuard<'_, Sounds> {
+    fn files(&self) -> MutexGuard<'_, Files> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes in a recording and gives its digest.
-    pub fn keep(&self, pcm: Vec<u8>) -> Result<Key, String> {
-        let key = sha256::digest(&pcm);
-        let mut sounds = self.sounds();
-        let held: usize = sounds.values().map(|s| s.len()).sum();
-        if !sounds.contains_key(&key) && held + pcm.len() > MOST {
+    /// Takes in a recording from its canonical PCM.
+    pub fn keep(&self, pcm: &[u8]) -> Result<(), String> {
+        let key = sha256::digest(pcm);
+        if self.files().contains_key(&key) {
+            return Ok(());
+        }
+        let (_, file) = recording::pack(pcm)?;
+        let mut files = self.files();
+        let held: usize = files.values().map(|file| file.len()).sum();
+        if held + file.len() > MOST {
             return Err(format!("more than {} MB of recordings", MOST >> 20));
         }
-        sounds.entry(key).or_insert_with(|| Arc::new(pcm));
-        Ok(key)
+        files.insert(key, Arc::new(file));
+        Ok(())
     }
 
-    /// The PCM of each recording `project` has, once, as far as it is here.
-    pub fn played(&self, project: &Project) -> Sounds {
-        let sounds = self.sounds();
+    /// The file of each recording `project` has, once, as far as it is here.
+    pub fn played(&self, project: &Project) -> Files {
+        let files = self.files();
         let keys = (project.recordings().values()).filter_map(|r| parse_key(&r.hash));
-        keys.filter_map(|key| Some((key, sounds.get(&key)?.clone())))
+        keys.filter_map(|key| Some((key, files.get(&key)?.clone())))
             .collect()
     }
 
-    /// Those recordings for an engine to play.
+    /// Those recordings for an engine to play. One that is not what its
+    /// digest says is left out.
     pub fn samples(&self, project: &Project) -> Result<Vec<(Key, Sample)>, &'static str> {
-        (self.played(project).into_iter())
+        let unpacked = (self.played(project).into_iter()).filter_map(|(key, file)| {
+            let pcm = recording::unpack(&file).ok()?;
+            (sha256::digest(&pcm) == key).then_some((key, pcm))
+        });
+        unpacked
             .map(|(key, pcm)| Ok((key, Sample::from_canonical(&pcm)?)))
             .collect()
     }

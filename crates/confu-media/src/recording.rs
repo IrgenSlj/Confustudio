@@ -45,9 +45,18 @@ pub fn pack(canonical: &[u8]) -> Result<(&'static str, Vec<u8>), &'static str> {
     Ok(("wav", file))
 }
 
-/// The canonical PCM of a file [`pack`] made, by its first bytes.
+/// The ending of the name of a file [`pack`] made, by its first bytes.
+pub fn ending(file: &[u8]) -> &'static str {
+    if file.starts_with(b"fLaC") {
+        "flac"
+    } else {
+        "wav"
+    }
+}
+
+/// The canonical PCM of a file [`pack`] made.
 pub fn unpack(file: &[u8]) -> Result<Vec<u8>, &'static str> {
-    if !file.starts_with(b"fLaC") {
+    if ending(file) == "wav" {
         return confu_assets::decode_wav(file);
     }
     let audio = flac::read(file, MAX_FRAMES).map_err(|_| "Damaged FLAC.")?;
