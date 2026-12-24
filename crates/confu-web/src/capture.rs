@@ -13,7 +13,7 @@ pub struct Captured {
     frames: u32,
     /// The frame among them a bar begins at, or [`NO_BAR`].
     bar: u32,
-    /// Whether the take is over.
+    /// Whether the take is over: 1, or 2 when it was cut short.
     over: u32,
 }
 
@@ -123,6 +123,7 @@ pub unsafe extern "C" fn confu_capture(web: *mut Web, bars: i32) {
         web.capture.asked = None;
         web.recall.ask(bars.unsigned_abs() as usize);
     } else if bars > 0 {
+        web.recall.forget();
         web.capture.ask(bars as u32, web.outputs[0].len());
     } else if !web.recall.end()
         && let Some(asked) = &mut web.capture.asked
@@ -147,7 +148,7 @@ pub unsafe extern "C" fn confu_captured(web: *mut Web) -> *const Captured {
             samples: piece.frames.as_ptr().cast(),
             frames: piece.frames.len() as u32,
             bar: if piece.bar { 0 } else { NO_BAR },
-            over: piece.over.into(),
+            over: u32::from(piece.over) + u32::from(piece.cut),
         };
         return &raw const web.captured;
     }

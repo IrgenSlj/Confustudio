@@ -57,7 +57,7 @@ export class Take {
       if (!over) return;
       this.audio.oncaptured = undefined;
       if (short) this.onerror(WORDS.TAKE_SHORT);
-      if (!this.wav.frames && this.bars < 0) this.onerror(WORDS.TAKE_NONE);
+      else if (!this.wav.frames && this.bars < 0) this.onerror(WORDS.TAKE_NONE);
       if (!this.wav.frames) return this.onstate(STATE.IDLE, 0);
       this.file = new File([this.wav.finish()], WORDS.TAKE_NAME, { type: 'audio/wav' });
       this.wav = undefined;

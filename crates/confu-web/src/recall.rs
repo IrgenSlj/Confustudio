@@ -10,6 +10,9 @@ const MOST: usize = 8;
 /// Frames handed out for a block at most: 16 times as fast as they play at
 /// 128 a block, so the reader stays ahead of what is written over.
 const HAND: u64 = 2048;
+/// Frames written before the page takes the first, at most: a bar that begins
+/// among the oldest of so many is not handed out.
+const SLACK: u64 = 8192;
 
 /// Frames on their way out.
 struct Out {
@@ -38,6 +41,8 @@ pub(crate) struct Piece<'a> {
     /// Whether a bar begins at its first frame.
     pub bar: bool,
     pub over: bool,
+    /// Whether it ends early, the rest being written over.
+    pub cut: bool,
 }
 
 impl Recall {
@@ -95,7 +100,7 @@ impl Recall {
     /// Hands out the last `bars` whole bars, or as many as there are.
     /// Allocates.
     pub(crate) fn ask(&mut self, bars: usize) {
-        let kept = self.written.saturating_sub(self.ring.len() as u64);
+        let kept = (self.written + SLACK).saturating_sub(self.ring.len() as u64);
         let (first, last) = (
             self.lines.partition_point(|&at| at < kept),
             self.lines.len(),
@@ -105,6 +110,11 @@ impl Recall {
         let to = lines.pop_back().unwrap_or(self.written);
         let at = lines.front().copied().unwrap_or(to);
         self.out = Some(Out { at, to, lines });
+    }
+
+    /// Forgets what is on its way out.
+    pub(crate) fn forget(&mut self) {
+        self.out = None;
     }
 
     /// Ends what is handed out; whether anything was.
@@ -117,7 +127,8 @@ impl Recall {
         let out = self.out.as_mut()?;
         let size = self.ring.len() as u64;
         // Written over before the page took it: it ends there.
-        if out.at + size < self.written {
+        let cut = out.at + size < self.written;
+        if cut {
             out.to = out.at;
         }
         let bar = out.lines.pop_front_if(|line| *line == out.at).is_some();
@@ -133,6 +144,60 @@ impl Recall {
             frames: &self.ring[from as usize..(from + n) as usize],
             bar: bar && n > 0,
             over,
+            cut,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLOCK: usize = 128;
+
+    /// Plays `blocks` more, a bar beginning with each of those in `lines`.
+    fn play(recall: &mut Recall, blocks: usize, lines: &[usize]) {
+        for _ in 0..blocks {
+            let n = recall.written as usize / BLOCK;
+            let sound = [n as f32; BLOCK];
+            let line = lines.contains(&n).then_some(0);
+            let now = recall.written + BLOCK as u64;
+            recall.hear([&sound; 2], (now, true), (line, 0));
+        }
+    }
+
+    /// All that is handed out: its frames, and whether it was cut short.
+    fn take(recall: &mut Recall) -> (usize, bool) {
+        let mut frames = 0;
+        while let Some(piece) = recall.next() {
+            frames += piece.frames.len();
+            if piece.over {
+                return (frames, piece.cut);
+            }
+        }
+        panic!("it ends");
+    }
+
+    /// 900 blocks are kept.
+    const RATE: f32 = 4800.0;
+
+    #[test]
+    fn capture_last_bars_leave_out_one_about_to_be_written_over() {
+        let mut recall = Recall::new(RATE);
+        play(&mut recall, 900, &[0, 400, 800]);
+        recall.ask(8);
+        // A block goes by before the page takes any.
+        play(&mut recall, 1, &[]);
+        assert_eq!(take(&mut recall), (400 * BLOCK, false));
+    }
+
+    #[test]
+    fn capture_last_bars_written_over_on_their_way_say_so() {
+        let mut recall = Recall::new(RATE);
+        play(&mut recall, 900, &[400, 600, 800]);
+        recall.ask(8);
+        assert!(recall.next().is_some_and(|piece| !piece.over));
+        play(&mut recall, 900, &[]);
+        assert_eq!(take(&mut recall), (0, true));
     }
 }

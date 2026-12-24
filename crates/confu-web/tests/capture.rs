@@ -224,6 +224,24 @@ fn capture_last_bars_are_those_heard_up_to_the_last_bar_line() {
 }
 
 #[test]
+fn capture_last_bars_give_way_to_a_take_of_the_next() {
+    let mut host = Host::new(128);
+    host.tell(|e| {
+        e.play();
+    });
+    host.run(line(2) / 128 + 20);
+    host.share(-2);
+    host.share(1);
+    host.run(2 * line(1) / 128 + 4);
+    let late = host.latency();
+    assert_eq!((host.over, host.bars.len()), (1, 1));
+    assert!(same(
+        &host.take,
+        &host.heard[line(3) + late..line(4) + late]
+    ));
+}
+
+#[test]
 fn capture_last_bars_stay_after_stop_and_are_as_many_as_there_are() {
     let mut host = Host::new(128);
     host.share(-4);

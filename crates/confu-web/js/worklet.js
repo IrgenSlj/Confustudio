@@ -181,15 +181,15 @@ class ConfuProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < 2 * frames; i++) to[2 * take.frames + i] = this.floats[samples + i];
     take.frames += frames;
     if (this.words[at + 3]) {
-      this.hand(true);
+      this.hand(true, this.words[at + 3] === 2);
       this.capture = undefined;
     }
   }
 
-  hand(over) {
+  hand(over, short = false) {
     const take = this.capture;
     const { buffer } = take.pool.shift();
-    this.port.postMessage({ type: 'captured', buffer, frames: take.frames, bars: take.bars, over, short: false }, [buffer]);
+    this.port.postMessage({ type: 'captured', buffer, frames: take.frames, bars: take.bars, over, short }, [buffer]);
     take.frames = 0;
     take.bars = [];
   }
