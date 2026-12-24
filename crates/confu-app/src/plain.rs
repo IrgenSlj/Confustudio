@@ -13,23 +13,27 @@ use egui::{Align2, Id, Rect, Stroke, Ui, pos2, vec2};
 use crate::banks::{self, Page};
 use crate::control::Param;
 use crate::order;
+use crate::panel::INSIDE;
 use crate::pedal::{self, Cap};
 use crate::view::Asks;
 
 /// Knobs to a row.
 const ROW: usize = 4;
-/// A knob's share of its column, and its widest, in points.
+/// How wide the panel is that the sizes below are for, in points: the
+/// one on the bench. A phone's drawer has more points across, each of them
+/// smaller, and everything grows with it.
+const WIDE: f32 = INSIDE - 24.0;
+/// A knob's share of its column.
 const KNOB: f32 = 0.96;
-const KNOB_MOST: f32 = 96.0;
 /// The heading's height, a row's legend under its knobs, the gap between
-/// rows and between sections, in points.
+/// rows and between sections.
 const HEAD: f32 = 20.0;
-/// The machine's name over the sections, in points.
+/// The machine's name over the sections.
 const TITLE: f32 = 24.0;
 const LEGEND: f32 = 26.0;
 const ROW_GAP: f32 = 10.0;
 const GAP: f32 = 12.0;
-/// The heading's type, in points.
+/// The heading's type.
 const HEAD_TYPE: f32 = 11.0;
 /// A knob's cap, inset a sixth of the knob each side.
 const CAP: f32 = 1.0 - 2.0 * 0.17;
@@ -103,19 +107,21 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
     .collect()
 }
 
-/// A knob's side and a row's height, in a panel `width` points wide.
-fn knob(width: f32) -> (f32, f32) {
-    let side = (width / ROW as f32 * KNOB).min(KNOB_MOST);
-    (side, side + LEGEND)
+/// A panel's points a unit, a knob's side and a row's height in it, where
+/// it is `width` points wide.
+fn measure(width: f32) -> (f32, f32, f32) {
+    let u = width / WIDE;
+    let side = width / ROW as f32 * KNOB;
+    (u, side, side + LEGEND * u)
 }
 
 /// How tall the machine's name and `sections` stand in a panel `width`
 /// points wide.
 pub fn height(sections: &[Section], width: f32) -> f32 {
-    let (_, row) = knob(width);
-    TITLE
+    let (u, _, row) = measure(width);
+    TITLE * u
         + (sections.iter())
-            .map(|s| HEAD + s.knobs.len().div_ceil(ROW) as f32 * (row + ROW_GAP) + GAP)
+            .map(|s| (HEAD + GAP) * u + s.knobs.len().div_ceil(ROW) as f32 * (row + ROW_GAP * u))
             .sum::<f32>()
 }
 
@@ -133,20 +139,21 @@ pub fn show(
     let ink = colour(c.ink);
     let cap = Cap(CAP, colour(c.grey_300));
     let painter = ui.painter_at(clip);
-    let (side, row) = knob(width);
+    let (u, side, row) = measure(width);
+    let head_tall = HEAD * u;
     let column = width / ROW as f32;
     let all = Rect::from_min_size(at, vec2(width, height(sections, width)));
     crate::sliders::node(ui, all.intersect(clip), machine, (Role::Group, machine));
     let font = pedal::font(tokens.styles.ui_13.size);
-    let title = pos2(at.x, at.y + TITLE / 2.0);
+    let title = pos2(at.x, at.y + TITLE / 2.0 * u);
     painter.text(title, Align2::LEFT_CENTER, machine, font, ink);
-    let mut top = at.y + TITLE;
+    let mut top = at.y + TITLE * u;
     let frames: Vec<Rect> = (sections.iter())
         .map(|section| {
             let rows = section.knobs.len().div_ceil(ROW) as f32;
-            let tall = HEAD + rows * (row + ROW_GAP);
+            let tall = head_tall + rows * (row + ROW_GAP * u);
             let frame = Rect::from_min_size(pos2(at.x, top), vec2(width, tall));
-            top += tall + GAP;
+            top += tall + GAP * u;
             frame
         })
         .collect();
@@ -155,20 +162,23 @@ pub fn show(
         let top = frame.top();
         if clip.intersects(frame) {
             let name = section.name.name();
-            let head = pos2(at.x, top + HEAD / 2.0);
-            let font = pedal::font(HEAD_TYPE);
+            let head = pos2(at.x, top + head_tall / 2.0);
+            let font = pedal::font(HEAD_TYPE * u);
             let words = section.heading.name().to_uppercase();
             let galley = painter.layout_no_wrap(words, font, ink);
-            let rule = head.x + galley.size().x + 8.0;
+            let rule = head.x + galley.size().x + 8.0 * u;
             painter.galley(pos2(head.x, head.y - galley.size().y / 2.0), galley, ink);
-            let grip = Rect::from_min_size(pos2(frame.right() - HEAD, top), vec2(HEAD, HEAD));
+            let grip = Rect::from_min_size(
+                pos2(frame.right() - head_tall, top),
+                vec2(head_tall, head_tall),
+            );
             let end = if sections.len() > 1 {
-                grip.left() - 4.0
+                grip.left() - 4.0 * u
             } else {
                 frame.right()
             };
             if rule < end {
-                let stroke = Stroke::new(1.0, ink.gamma_multiply(0.4));
+                let stroke = Stroke::new(u, ink.gamma_multiply(0.4));
                 painter.line_segment([pos2(rule, head.y), pos2(end, head.y)], stroke);
             }
             if sections.len() > 1 {
@@ -183,18 +193,12 @@ pub fn show(
             crate::sliders::node(ui, frame.intersect(clip), name, (Role::Group, name));
             for (i, &param) in section.knobs.iter().enumerate() {
                 let x = at.x + (i % ROW) as f32 * column + (column - side) / 2.0;
-                let y = top + HEAD + (i / ROW) as f32 * (row + ROW_GAP);
+                let y = top + head_tall + (i / ROW) as f32 * (row + ROW_GAP * u);
                 let body = Rect::from_min_size(pos2(x, y), vec2(side, side));
-                if clip.intersects(body.expand(LEGEND)) {
+                if clip.intersects(body.expand(LEGEND * u)) {
                     let look = (ink, cap, tokens);
                     let id = Id::unique(("knob", param.block, param.descriptor.name));
-                    pedal::turn(
-                        ui,
-                        (id, body, clip, 1.0),
-                        (project, param, true),
-                        look,
-                        asks,
-                    );
+                    pedal::turn(ui, (id, body, clip, u), (project, param, true), look, asks);
                 }
             }
         }

@@ -20,8 +20,8 @@ use crate::view::Asks;
 
 /// The name field's and the colour key's widths, and the gap between, in a
 /// row [`INSIDE`] wide.
-const NAME: f32 = 112.0;
-const KEY: f32 = 104.0;
+const NAME: f32 = 100.0;
+const KEY: f32 = 92.0;
 const GAP: f32 = 8.0;
 
 /// An action of the track that a key command presses.

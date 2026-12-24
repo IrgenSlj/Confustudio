@@ -410,3 +410,42 @@ fn panels_the_track_keys_grow_with_a_phones_drawer() {
         assert!((d - p).abs() < 0.05, "{desk:?} {phone:?}");
     }
 }
+
+/// A drum's panel, which has no face of its own, is as large in a phone's
+/// drawer as its keys are, and no key's words touch the key's ends.
+#[test]
+fn panels_a_drums_knobs_grow_with_a_phones_drawer() {
+    let look = |window| {
+        let mut d = Driver::sized(window);
+        d.focus_track("Kick");
+        d.tap(Text::InstrumentKey.name());
+        d.idle(500.0);
+        let of = |name: &str| {
+            let b = d.node(name).bounds().expect("bounds");
+            Rect::from_min_max(
+                pos2(b.x0 as f32, b.y0 as f32),
+                pos2(b.x1 as f32, b.y1 as f32),
+            )
+        };
+        let delete = of(Text::DeleteTrack.name());
+        // Letters are what is drawn from the font's picture.
+        let letters = (d.painted.iter())
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
+                _ => None,
+            })
+            .flatten()
+            .filter(|v| v.uv != egui::epaint::WHITE_UV && delete.contains(v.pos))
+            .map(|v| (v.pos.x - delete.center().x).abs());
+        let words = letters.fold(0.0, f32::max);
+        assert!(words > 0.0, "words on the key");
+        let room = (delete.width() / 2.0 - words) / delete.height();
+        assert!(
+            room > 0.15,
+            "{window}: Delete track has {room} of its height"
+        );
+        of("Kick Tune").width() / of(Text::ReplaceInstrument.name()).width()
+    };
+    let (desk, phone) = (look(vec2(1440.0, 900.0)), look(vec2(390.0, 664.0)));
+    assert!((desk - phone).abs() < 0.02, "a knob is {desk} and {phone}");
+}
