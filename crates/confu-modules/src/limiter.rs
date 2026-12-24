@@ -7,7 +7,7 @@
 use confu_dsp::{math, oversample::Oversampler4x};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 const CEILING: usize = 0;
@@ -174,13 +174,14 @@ impl MovingAverage {
         }
     }
 
-    /// All unity with an exact sum: a unity push leaves it the same but for
+    /// All `v` with an exact sum: a push of `v` leaves it the same but for
     /// the ring, whose position times the exact re-sum.
-    fn rests(&self) -> bool {
-        self.sum == self.len as f32 && self.values[..self.len].iter().all(|&v| v == 1.0)
+    fn rests_at(&self, v: f32) -> bool {
+        let values = &self.values[..self.len];
+        values.iter().all(|&x| x == v) && self.sum == values.iter().sum()
     }
 
-    /// `frames` unity pushes at rest.
+    /// `frames` pushes of the value it rests at.
     fn skip(&mut self, frames: usize) {
         self.pos = (self.pos + frames % self.len) % self.len;
     }
@@ -197,7 +198,6 @@ impl MovingAverage {
         self.sum / self.len as f32
     }
 
-    #[cfg(test)]
     fn mean(&self) -> f32 {
         self.sum / self.len as f32
     }
@@ -260,20 +260,42 @@ impl Lookahead {
         }
     }
 
-    /// Recovered to unity with nothing in flight: silence in gives silence
-    /// out and leaves it so.
+    /// Recovered with nothing in flight: silence in gives silence out and
+    /// leaves it so. The gain stands at unity, or where the release stalls,
+    /// a step too small for f32 short of it.
     fn rests(&self) -> bool {
-        self.fast == 1.0
-            && self.slow == 1.0
+        let fast = self.recovered(1.0);
+        let slow = self.followed(fast);
+        let envelope = fast.min(slow);
+        let smoothed = self.stages[0].mean();
+        (fast, slow) == (self.fast, self.slow)
             && self.hold_left == 0
-            && self.block_gain == 1.0
+            && self.block_gain == self.stages[1].mean().min(1.0)
             && self.hold.rests()
-            && self.stages.iter().all(MovingAverage::rests)
+            && self.stages[0].rests_at(envelope)
+            && self.stages[1].rests_at(smoothed)
             && self.detectors.iter().all(Oversampler4x::is_silent)
             && self
                 .delay
                 .iter()
                 .all(|d| d[..self.delay_len].iter().all(|&x| x == 0.0))
+    }
+
+    /// The fast stage, a release step nearer the held gain.
+    #[inline]
+    fn recovered(&self, held: f32) -> f32 {
+        self.fast + (held - self.fast) * self.fast_release
+    }
+
+    /// The slow stage, a step after the fast one.
+    #[inline]
+    fn followed(&self, fast: f32) -> f32 {
+        let rate = if fast < self.slow {
+            self.slow_attack
+        } else {
+            self.slow_release
+        };
+        self.slow + (fast - self.slow) * rate
     }
 
     /// `frames` of silence at rest.
@@ -305,14 +327,9 @@ impl Lookahead {
         } else if self.hold_left > 0 {
             self.hold_left -= 1;
         } else {
-            self.fast += (held - self.fast) * self.fast_release;
+            self.fast = self.recovered(held);
         }
-        let rate = if self.fast < self.slow {
-            self.slow_attack
-        } else {
-            self.slow_release
-        };
-        self.slow += (self.fast - self.slow) * rate;
+        self.slow = self.followed(self.fast);
         let envelope = self.fast.min(self.slow);
 
         let smoothed = self.stages[0].push(envelope);
@@ -422,7 +439,7 @@ impl Module for Limiter {
         self.glided() && self.state.rests()
     }
 
-    fn skip(&mut self, frames: usize) {
+    fn skip(&mut self, _: &Transport, frames: usize) {
         self.state.skip(frames);
     }
 
@@ -448,6 +465,36 @@ impl Module for Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The release stalls a step too small for f32 short of unity: that is
+    /// rest too, and skipping from there is exact.
+    #[test]
+    fn a_limiter_that_worked_rests_again() {
+        for sr in [24_000.0, 48_000.0, 192_000.0] {
+            let mut a = Lookahead::new(sr);
+            for i in 0..sr as usize {
+                let x = 2.0 * math::sin(0.05 * i as f32);
+                a.tick(x, -x, 0.9);
+            }
+            let quiet = (0..10 * sr as usize).position(|_| {
+                // As each block starts.
+                a.block_gain = 1.0;
+                a.tick(0.0, 0.0, 0.9);
+                a.rests()
+            });
+            assert!(quiet.is_some(), "{sr} Hz: {} and {}", a.fast, a.slow);
+            let mut b = a;
+            a.skip(1_001);
+            for _ in 0..1_001 {
+                assert_eq!(b.tick(0.0, 0.0, 0.9), (0.0, 0.0));
+            }
+            for i in 0..sr as usize {
+                let x = 1.5 * math::sin(0.03 * i as f32);
+                let (out, awake) = (a.tick(x, x, 0.9), b.tick(x, x, 0.9));
+                assert_eq!(out, awake, "{sr} Hz, sample {i} after waking");
+            }
+        }
+    }
 
     #[test]
     fn sliding_min_matches_the_last_hold_samples_across_ring_wraps() {

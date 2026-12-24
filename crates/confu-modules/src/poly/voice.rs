@@ -178,7 +178,7 @@ impl Poly {
         self.arp = Arp::IDLE;
     }
 
-    fn arp_on(&self) -> bool {
+    pub(super) fn arp_on(&self) -> bool {
         self.params[ARP] >= 0.5
     }
 
@@ -298,6 +298,23 @@ impl Poly {
         }
     }
 
+    /// Samples the chorus rings on once the voices end.
+    pub(super) fn tail(&self) -> u32 {
+        (TAIL_MS * 0.001 * self.sample_rate) as u32
+    }
+
+    /// What runs on without a voice moves on to `frame`: whether the voices
+    /// update there, and the noise.
+    #[inline]
+    pub(super) fn run_on(&mut self, transport: &Transport, frame: u64) -> (bool, f32) {
+        let update = self.control == 0;
+        self.control = (self.control + 1) % CONTROL_RATE;
+        if update {
+            self.lfo = self.lfo_tick(transport, frame, CONTROL_RATE);
+        }
+        (update, self.noise.tick())
+    }
+
     /// Advances the LFO by `samples` and returns it, `-1..=1`. Synced, its
     /// phase is read from the anchored clock while playing.
     fn lfo_tick(&mut self, transport: &Transport, frame: u64, samples: u32) -> f32 {
@@ -344,7 +361,7 @@ impl Poly {
             1.0
         };
         let unison = self.mode() == 1;
-        let tail = (TAIL_MS * 0.001 * sr) as u32;
+        let tail = self.tail();
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let [
                 pw,
@@ -363,12 +380,7 @@ impl Poly {
             if arp {
                 self.arp_tick(transport, frame);
             }
-            let update = self.control == 0;
-            self.control = (self.control + 1) % CONTROL_RATE;
-            if update {
-                self.lfo = self.lfo_tick(transport, frame, CONTROL_RATE);
-            }
-            let noise = self.noise.tick();
+            let (update, noise) = self.run_on(transport, frame);
             let makeup = 1.0 + 0.5 * resonance * OtaLadder::MAX_FEEDBACK;
             let mut sum = 0.0;
             let mut sounding = false;

@@ -15,15 +15,32 @@ use confu_sdk::{
 
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 100;
-/// Longest a tail may ring before the module rests.
-const RING: usize = 30 * SR as usize / BLOCK;
+/// Longest a tail may ring before the module rests: a delay's repeats take
+/// most of a minute to die away to exact zero.
+const RING: usize = 90 * SR as usize / BLOCK;
 /// Blocks skipped while resting.
 const SKIPPED: usize = 40;
 /// Blocks compared after waking: sound, then its tail.
 const AFTER: usize = 3 * SR as usize / BLOCK;
 
-/// Modules that rest at their defaults once their tail is out.
+/// Modules that rest at their defaults once their tail is out, whether the
+/// transport plays or not.
 const SLEEPERS: &[&str] = &[
+    "confu.drums",
+    "confu.kit",
+    "confu.synth",
+    "confu.poly",
+    "confu.piano",
+    "confu.mono",
+    "confu.acid",
+    "confu.echo",
+    "confu.reverb",
+    "confu.delay",
+    "confu.eq",
+    "confu.compressor",
+    "confu.ducker",
+    "confu.ensemble",
+    "confu.punch",
     "confu.distortion",
     "confu.overdrive",
     "confu.fuzz",
@@ -34,13 +51,17 @@ const SLEEPERS: &[&str] = &[
     "confu.group",
 ];
 
+/// Modules that rest at their defaults only while the transport is stopped:
+/// playing, they follow its clock.
+const STOPPED_SLEEPERS: &[&str] = &["confu.seq"];
+
 struct Rig {
     module: Box<dyn Module>,
     d: &'static ModuleDescriptor,
     params: Vec<f32>,
     events_out: EventQueue,
     outputs: Vec<Vec<f32>>,
-    frame: u64,
+    transport: Transport,
 }
 
 impl Rig {
@@ -58,8 +79,26 @@ impl Rig {
             params: params.to_vec(),
             events_out: EventQueue::new(),
             outputs: vec![vec![0.0; BLOCK]; d.outputs.len()],
-            frame: 0,
+            transport: Transport {
+                playing: true,
+                sample_rate: f64::from(SR),
+                ..Transport::default()
+            },
         }
+    }
+
+    /// Plays or stops at the playhead, as the engine does.
+    fn roll(&mut self, playing: bool) {
+        let t = &mut self.transport;
+        t.anchor_tick = t.position(t.frame);
+        t.anchor_frame = t.frame;
+        t.restarted = true;
+        t.playing = playing;
+    }
+
+    fn pass_time(&mut self) {
+        self.transport.frame += BLOCK as u64;
+        self.transport.restarted = false;
     }
 
     fn process(&mut self, input: &[f32], events: &[Event]) {
@@ -71,23 +110,17 @@ impl Rig {
             params: &self.params,
             events,
             events_out: &mut self.events_out,
-            transport: &Transport {
-                playing: true,
-                tempo: 120.0,
-                sample_rate: f64::from(SR),
-                frame: self.frame,
-                ..Transport::default()
-            },
+            transport: &self.transport,
             connected_inputs: (1 << self.d.inputs.len()) - 1,
             inputs: &inputs,
             outputs: &mut outputs,
         });
-        self.frame += BLOCK as u64;
+        self.pass_time();
     }
 
     fn skip(&mut self) {
-        self.module.skip(BLOCK);
-        self.frame += BLOCK as u64;
+        self.module.skip(&self.transport, BLOCK);
+        self.pass_time();
     }
 
     fn bits(&self) -> Vec<u32> {
@@ -161,11 +194,15 @@ fn param_sets(d: &ModuleDescriptor) -> Vec<Vec<f32>> {
     sets
 }
 
-/// Plays a phrase until the module rests; `None` if it never does.
-fn ring_out(a: &mut Rig) -> Option<usize> {
+/// Plays a phrase until the module rests, stopping the transport after it
+/// if `stops`; `None` if it never does.
+fn ring_out(a: &mut Rig, stops: bool) -> Option<usize> {
     for k in 0..RING {
         if k > SOUNDING && a.module.at_rest() {
             return Some(k);
+        }
+        if k == SOUNDING && stops {
+            a.roll(false);
         }
         let (input, events) = phrase(k, 0.0);
         a.process(&input, &events);
@@ -173,8 +210,9 @@ fn ring_out(a: &mut Rig) -> Option<usize> {
     None
 }
 
-/// Processes silence in both until `a` rests, checking they agree.
-fn settle(a: &mut Rig, b: &mut Rig, why: &str) {
+/// Processes silence in both until `a` rests, checking they agree; whether
+/// it does.
+fn settle(a: &mut Rig, b: &mut Rig, why: &str) -> bool {
     let silence = [0.0; BLOCK];
     // New params are heard first, as the engine runs a slot whose params
     // changed.
@@ -183,25 +221,29 @@ fn settle(a: &mut Rig, b: &mut Rig, why: &str) {
         b.process(&silence, &[]);
         assert_eq!(a.bits(), b.bits(), "{}: copies differ {why}", a.d.id);
         if a.module.at_rest() {
-            return;
+            return true;
         }
     }
-    panic!("{} never rests again {why}", a.d.id);
+    false
 }
 
 /// Param sets a module is tried at.
 const SETS: usize = 4;
 
-/// Skips a module at rest at one of its param sets; the frames its tail
-/// rings, or `None` if it never rests.
-fn skips_exactly(d: &'static ModuleDescriptor, set: usize) -> Option<usize> {
+/// Skips a module at rest at one of its param sets, with the transport
+/// playing on or stopped; the frames its tail rings, or `None` if it never
+/// rests.
+fn skips_exactly(d: &'static ModuleDescriptor, set: usize, stops: bool) -> Option<usize> {
     let sets = param_sets(d);
     let params = &sets[set];
     let mut a = Rig::new(d, params);
-    let after = ring_out(&mut a)?;
+    let after = ring_out(&mut a, stops)?;
     // A second copy plays the same to the same point.
     let mut b = Rig::new(d, params);
     for k in 0..after {
+        if k == SOUNDING && stops {
+            b.roll(false);
+        }
         let (input, events) = phrase(k, 0.0);
         b.process(&input, &events);
     }
@@ -210,7 +252,14 @@ fn skips_exactly(d: &'static ModuleDescriptor, set: usize) -> Option<usize> {
     let turned = &sets[(set + 1) % sets.len()];
     a.params.clone_from(turned);
     b.params.clone_from(turned);
-    settle(&mut a, &mut b, "after a knob turn");
+    if !settle(&mut a, &mut b, "after a knob turn") {
+        // Some settings never rest (an arpeggio, a held effect): turned back,
+        // it must.
+        a.params.clone_from(params);
+        b.params.clone_from(params);
+        let rests = settle(&mut a, &mut b, "after the knob turned back");
+        assert!(rests, "{} (set {set}) never rests again", d.id);
+    }
     let silence = [0.0; BLOCK];
     for _ in 0..SKIPPED {
         a.skip();
@@ -221,6 +270,10 @@ fn skips_exactly(d: &'static ModuleDescriptor, set: usize) -> Option<usize> {
             d.id
         );
         assert!(b.module.at_rest(), "{} (set {set}) woke on silence", d.id);
+    }
+    if stops {
+        a.roll(true);
+        b.roll(true);
     }
     for k in 0..AFTER {
         let (input, events) = phrase(k, 0.25);
@@ -240,27 +293,32 @@ fn skips_exactly(d: &'static ModuleDescriptor, set: usize) -> Option<usize> {
 fn pattern_b11_skipping_a_resting_module_is_exact() {
     let runs: Vec<_> = confu_modules::REGISTRY
         .iter()
-        .flat_map(|&d| (0..SETS).map(move |set| (d, set)))
+        .flat_map(|&d| (0..SETS).flat_map(move |set| [(d, set, false), (d, set, true)]))
         .collect();
-    let tails = support::on_every_core(&runs, |&(d, set)| skips_exactly(d, set));
-    let resting: Vec<_> = runs
-        .iter()
-        .zip(tails)
-        .filter(|((_, set), _)| *set == 0)
-        .filter_map(|((d, _), tail)| Some((d.id, tail?)))
-        .collect();
-    for id in SLEEPERS {
-        assert!(
-            resting.iter().any(|(r, _)| r == id),
-            "{id} never rests at its defaults"
-        );
+    let tails = support::on_every_core(&runs, |&(d, set, stops)| skips_exactly(d, set, stops));
+    let mut awake = Vec::new();
+    for stops in [false, true] {
+        let resting: Vec<_> = (runs.iter().zip(&tails))
+            .filter(|((_, set, s), _)| *set == 0 && *s == stops)
+            .filter_map(|((d, ..), tail)| Some((d.id, (*tail)?)))
+            .collect();
+        let more = if stops { STOPPED_SLEEPERS } else { &[] };
+        for id in SLEEPERS.iter().chain(more) {
+            if !resting.iter().any(|(r, _)| r == id) {
+                awake.push((*id, stops));
+            }
+        }
+        for (id, frames) in &resting {
+            println!(
+                "{id:<18} rests {:.2} s after its phrase (stopped: {stops})",
+                *frames as f32 / SR
+            );
+        }
     }
-    for (id, frames) in &resting {
-        println!(
-            "{id:<18} rests {:.2} s after its phrase",
-            *frames as f32 / SR
-        );
-    }
+    assert!(
+        awake.is_empty(),
+        "never rest at their defaults (name, stopped): {awake:?}"
+    );
 }
 
 /// A song that stops sleeps its idle slots and wakes them when it plays
@@ -308,7 +366,6 @@ fn pattern_b11_idle_slots_sleep_in_a_song() {
                 "block {k} (playing: {playing}) differs"
             );
             if !playing && k + 1 == blocks {
-                // The delay's feedback tail keeps the master awake.
                 let asleep = |e: &Engine, s| e.activity(s) == Some(Activity::Asleep);
                 let e = &engines[0];
                 mixer_slept = (0..e.slot_count()).any(|s| {

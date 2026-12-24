@@ -414,6 +414,8 @@ pub struct Kit {
     /// Drums whose knobs are on their way, as bits, and samples to the next
     /// step.
     moving: u32,
+    /// No drum rang at the end of the last block.
+    quiet: bool,
     wait: usize,
     places: [Place; PADS.len()],
     level: Smoother,
@@ -445,6 +447,7 @@ impl Kit {
             now: *params,
             to: *params,
             moving: 0,
+            quiet: false,
             wait: 0,
             places: core::array::from_fn(place),
             level: Smoother::new(GLIDE, params[LEVEL], sr),
@@ -690,5 +693,10 @@ impl Module for Kit {
             }
             Segment::Event(event) => self.event(event),
         });
+        self.quiet = !(0..KNOBS.len()).any(|drum| self.rings(drum));
+    }
+
+    fn at_rest(&self) -> bool {
+        self.quiet && self.moving == 0 && self.level.settled()
     }
 }

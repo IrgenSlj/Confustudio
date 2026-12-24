@@ -274,19 +274,22 @@ stays clock-free and takes a `Step` per block, so a render never sheds.
 active, tail or asleep, so idle tracks cost almost nothing.
 - A module that says `at_rest` sleeps: silence in, no events or modulation,
   the params it last heard, a steady transport and a settled footswitch.
-  Asleep, its outputs stay zero and `skip(frames)` advances only what runs
-  on in silence (a ring position).
+  Asleep, its outputs stay zero and `skip` advances only what runs on in
+  silence: a ring position, a noise source, the clock's place.
 - Rest is exact, never close: processing silence would write +0.0 and leave
   the state as it is. A smoother is settled when a step leaves it where it
   is, which may be short of its target in f32; a coefficient retuned on the
   16-frame grid matches its settled value; a nonzero steady state (tape
   remanence, a DC blocker holding its input) passes one silent frame on a
-  copy.
-- Free-running clocks (LFOs, noise) and long feedback tails keep a module
-  awake. Instruments idle at about 0.1% of a core and stay awake for now.
+  copy. A delay line rests once zeros have filled it, counted a block at a
+  time.
+- Awake stay the LFOs, whose output is not silence, a sequencer while the
+  song plays and the echo's bucket-brigade mode, whose clock wobbles.
+- Silence is not summed: a port that hears only silent sources keeps its
+  zeros.
 - A test skips each sleeper at rest, turns knobs, wakes it off the grid and
-  compares it bit for bit with a copy that never slept; a stopped song
-  renders the same with sleep on and off.
+  compares it bit for bit with a copy that never slept; a stopped song and
+  the trailer render the same with sleep on and off.
 
 **B12 Offline renders.** A render is the live engine run as fast as it
 goes: the same algorithms and the same bits at any block size, never

@@ -187,6 +187,10 @@ impl Wash {
         self.awake = false;
     }
 
+    pub fn awake(&self) -> bool {
+        self.awake
+    }
+
     /// Washes a block of `sound`, thrown by `amount` with `decay`.
     pub fn play(
         &mut self,

@@ -253,6 +253,9 @@ fn coefficient(seconds: f32, sample_rate: f32) -> f32 {
     math::exp(-1.0 / (seconds.max(1e-5) * sample_rate))
 }
 
+/// The detector's filter is off at its knob's lowest corner.
+const OPEN_HZ: f32 = 20.5;
+
 /// The compressor.
 #[derive(Debug)]
 pub struct Compressor {
@@ -380,7 +383,7 @@ impl Module for Compressor {
         // near its foot is worked out.
         let quiet = math::db_to_gain(threshold - 0.5 * KNEE_DB) * 0.999;
         let feedback = p[REGIME] >= 0.5;
-        let filtered = p[HPF] > 20.5;
+        let filtered = p[HPF] > OPEN_HZ;
         self.tune_detector(p[HPF]);
         self.output.set_target(p[OUTPUT]);
         self.mix.set_target(p[MIX]);
@@ -457,6 +460,19 @@ impl Module for Compressor {
             out_r[i] = y[1];
             self.reduction = reduction;
         }
+    }
+
+    fn at_rest(&self) -> bool {
+        // The detectors run while they hear a sound through their filter.
+        let silent = match &self.notes {
+            Some(held) => held.len == 0,
+            None => self.hpf_hz <= OPEN_HZ || self.detectors.iter().all(Svf::is_silent),
+        };
+        silent
+            && [self.fast, self.slow, self.reduction] == [0.0; 3]
+            && self.last == [0.0; 2]
+            && self.output.settled()
+            && self.mix.settled()
     }
 }
 

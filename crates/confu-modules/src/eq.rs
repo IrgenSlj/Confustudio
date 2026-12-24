@@ -707,6 +707,16 @@ impl Slot {
         true
     }
 
+    /// Holds no sound; `listens` if its detector does.
+    fn is_silent(&self, listens: bool) -> bool {
+        let playing = self.sections();
+        let silent =
+            |side: &[matched::Section; 4]| side[..playing].iter().all(matched::Section::is_silent);
+        self.state.iter().all(silent)
+            && self.envelope == 0.0
+            && (!listens || self.detector.is_silent())
+    }
+
     fn clear(&mut self) {
         self.state
             .iter_mut()
@@ -755,6 +765,8 @@ pub struct Eq {
     /// Detector attack and release factors per sample.
     attack: f32,
     release: f32,
+    /// Every band stands where its knobs put it, and is silent.
+    rests: bool,
 }
 
 impl Default for Eq {
@@ -780,6 +792,7 @@ impl Eq {
             k: 0.0,
             attack: 0.0,
             release: 0.0,
+            rests: false,
         };
         eq.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -827,6 +840,8 @@ impl Module for Eq {
             return;
         };
         let frame = ctx.transport.frame;
+        // Whether the block's last step left every band on its target.
+        let mut stands = false;
         let twins = self
             .twins
             .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);
@@ -850,6 +865,10 @@ impl Module for Eq {
                         slot.detector.set(slot.now.freq, shape, self.sample_rate);
                     }
                 }
+                let arrived = |(slot, (to, on)): (&Slot, &(Setting, f32))| {
+                    slot.now == *to && slot.fade == *on && slot.dynamic == 0.0
+                };
+                stands = !moved && self.slots.iter().zip(&targets).all(arrived);
                 if moved {
                     self.ceiling = Ceiling::new(&self.slots);
                     let level = self.ceiling.level(p[OUTPUT], &self.slots, &self.grid);
@@ -882,6 +901,12 @@ impl Module for Eq {
                 slot.state[1] = slot.state[0];
             }
         }
+        let mut bands = self.slots.iter().zip(&dynamics);
+        self.rests = stands && bands.all(|(slot, d)| slot.is_silent(d.is_some()));
+    }
+
+    fn at_rest(&self) -> bool {
+        self.rests && self.output.settled()
     }
 }
 

@@ -340,6 +340,8 @@ pub struct Seq {
     given: [u8; SONG_ROWS],
     /// The step under the playhead at the end of the last block, if playing.
     now: Option<Decision>,
+    /// If the last block was a stopped one: its `song` and `pattern` params.
+    stopped: Option<(bool, u8)>,
     /// Hits played since it was built, wrapping ([`Module::hits`]).
     hits: u16,
 }
@@ -384,6 +386,7 @@ impl Seq {
             song: [(0, 0); SONG_ROWS],
             given: [0; SONG_ROWS],
             now: None,
+            stopped: None,
             hits: 0,
         }
     }
@@ -426,6 +429,20 @@ impl Seq {
             0 => self.param_len,
             n => u64::from(n),
         }
+    }
+
+    /// Steps in an eighth.
+    fn per_eighth(&self) -> u64 {
+        libm::round(EIGHTH / self.st) as u64
+    }
+
+    /// Starts at the block's first frame.
+    fn start_from(&mut self, t: &Transport, per_eighth: u64, song_mode: bool, param: u8) {
+        let tick = t.tick_at(t.frame);
+        let now = libm::floor(tick / self.st).max(0.0) as u64;
+        self.start_at(now, per_eighth, song_mode, param);
+        self.from_tick = tick;
+        self.stopped = (!t.playing).then_some((song_mode, param));
     }
 
     /// Places playback starting at global step `now`. In song mode the
@@ -643,6 +660,7 @@ impl Module for Seq {
         self.following = false;
         self.decided_until = 0;
         self.now = None;
+        self.stopped = None;
     }
 
     /// The step that plays nearest `tick`, so a note just ahead of a step
@@ -787,20 +805,19 @@ impl Module for Seq {
         self.param_len = libm::roundf(ctx.params[LENGTH]).clamp(1.0, STEPS as f32) as u64;
         let st = step_ticks(ctx.params[RATE]);
         self.st = st;
-        let per_eighth = libm::round(EIGHTH / st) as u64;
+        let per_eighth = self.per_eighth();
         // A newly built lane can join a running transport during a live
         // graph replacement. Start on its current loop without walking
         // through every step since tick zero.
         if !t.playing || t.restarted || self.decided_until == 0 {
             self.release_all(ctx);
-            let now = libm::floor(t.tick_at(t.frame) / st).max(0.0) as u64;
-            self.start_at(now, per_eighth, song_mode, param);
-            self.from_tick = t.tick_at(t.frame);
+            self.start_from(&t, per_eighth, song_mode, param);
             if !t.playing {
                 self.now = None;
                 return;
             }
         }
+        self.stopped = None;
         let (first, end) = (t.frame, t.frame + ctx.frames as u64);
         let swing = f64::from(ctx.params[SWING]);
         let eighths = ctx.params[GRID] >= 0.5;
@@ -926,6 +943,17 @@ impl Module for Seq {
             } else {
                 i += 1;
             }
+        }
+    }
+
+    /// Stopped, with nothing held: only its place moves on.
+    fn at_rest(&self) -> bool {
+        self.stopped.is_some() && self.held_len == 0 && self.locked == [None; LOCKS]
+    }
+
+    fn skip(&mut self, transport: &Transport, _: usize) {
+        if let Some((song_mode, param)) = self.stopped {
+            self.start_from(transport, self.per_eighth(), song_mode, param);
         }
     }
 }

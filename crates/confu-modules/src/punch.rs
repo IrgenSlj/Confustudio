@@ -45,6 +45,7 @@
 use confu_dsp::{
     filter::{Svf, SvfMode},
     math,
+    rest::Stillness,
     smooth::{LinearRamp, OnePole},
 };
 use confu_sdk::{
@@ -271,12 +272,13 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 struct Ring {
     data: [Vec<f32>; 2],
     write: usize,
+    still: [Stillness; 2],
 }
 
 impl Ring {
     fn allocate(&mut self, len: usize) {
         self.data = [vec![0.0; len], vec![0.0; len]];
-        self.write = 0;
+        self.clear();
     }
 
     fn clear(&mut self) {
@@ -284,6 +286,23 @@ impl Ring {
             d.fill(0.0);
         }
         self.write = 0;
+        self.still.iter_mut().for_each(Stillness::clear);
+    }
+
+    /// After a block: whether it took in silence.
+    fn listen(&mut self, frames: usize) {
+        for (still, d) in self.still.iter_mut().zip(&self.data) {
+            still.hear(d, self.write, frames);
+        }
+    }
+
+    fn is_silent(&self) -> bool {
+        self.still.iter().all(|s| s.fills(self.len()))
+    }
+
+    /// `frames` of silence, holding only silence.
+    fn skip(&mut self, frames: usize) {
+        self.write = (self.write + frames) % self.len().max(1);
     }
 
     fn len(&self) -> usize {
@@ -903,6 +922,8 @@ impl Module for Punch {
             out_l[i] = x[0];
             out_r[i] = x[1];
         }
+        self.history.listen(ctx.frames);
+        self.tape_ring.listen(ctx.frames);
         let throw = (ctx.params[WASH], ctx.params[WASH_DECAY]);
         let around = (ctx.transport, &mut *ctx.events_out);
         self.wash
@@ -917,6 +938,29 @@ impl Module for Punch {
                 }
             }
         }
+    }
+
+    /// No effect held or ringing, and nothing to catch in its memory.
+    fn at_rest(&self) -> bool {
+        let still = |s: &OnePole| s.value() == 0.0 && s.settled();
+        !self.repeating
+            && self.slicers[self.active].len == 0
+            && !self.taping
+            && self.tape_mix.value() == 0.0
+            && self.tape_gain == 1.0
+            && [&self.crush, &self.filter, &self.cut]
+                .into_iter()
+                .all(still)
+            && !self.filtering
+            && !(self.gate.awake() || self.echo.awake() || self.wash.awake())
+            && self.history.is_silent()
+            && self.tape_ring.is_silent()
+    }
+
+    fn skip(&mut self, transport: &Transport, frames: usize) {
+        self.log_lines(transport, transport.frame, frames);
+        self.history.skip(frames);
+        self.tape_ring.skip(frames);
     }
 }
 

@@ -256,6 +256,11 @@ pub struct Section {
 }
 
 impl Section {
+    /// At rest: silence in gives silence out and leaves it at rest.
+    pub fn is_silent(&self) -> bool {
+        self.s == [0.0; 2]
+    }
+
     /// Clears the state.
     pub fn reset(&mut self) {
         self.s = [0.0; 2];

@@ -250,10 +250,12 @@ pub trait Module: Send {
 
     /// Advances what runs on in silence (a ring position, a counter) by
     /// `frames`, as `process` of that much silence would, so a woken module
-    /// continues exactly where a running one would be. O(1), called only at
-    /// rest, from the audio thread: same rules as `process`.
-    fn skip(&mut self, frames: usize) {
-        let _ = frames;
+    /// continues exactly where a running one would be. `transport` is the
+    /// block's, never one that restarted. Cheap: at most a step or two a
+    /// frame. Called only at rest, from the audio thread: same rules as
+    /// `process`.
+    fn skip(&mut self, transport: &Transport, frames: usize) {
+        let _ = (transport, frames);
     }
 
     /// Voices sounding and voices the instrument has: `(0, 0)` for modules

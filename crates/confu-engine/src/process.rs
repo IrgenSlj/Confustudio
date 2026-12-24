@@ -179,33 +179,7 @@ impl Engine {
             // whether or not the module runs.
             self.midi.take(slot.module.as_mut(), self.frame);
 
-            // Inputs: sum each port's sources, each through its delay. A
-            // source that has not run yet this block (a cycle) still holds
-            // the previous block. A sum of silent sources is +0.0 throughout.
-            let mut quiet = true;
-            for (port, sources) in slot.sources.iter_mut().enumerate() {
-                let sum = &mut slot.inputs[port][..n];
-                sum.fill(0.0);
-                for c in sources {
-                    let (buf, silent) = if c.slot == i {
-                        (&slot.outputs[c.port], slot.silent)
-                    } else if let Some(s) = self.slots[c.slot].as_ref() {
-                        (&s.outputs[c.port], s.silent)
-                    } else {
-                        continue;
-                    };
-                    let silent = silent >> c.port & 1 == 1;
-                    if c.delay.len() == 0 {
-                        for (a, b) in sum.iter_mut().zip(&buf[..n]) {
-                            *a += b;
-                        }
-                    } else {
-                        quiet &= c.delay.holds_silence();
-                        c.delay.add(&buf[..n], silent, sum);
-                    }
-                    quiet &= silent;
-                }
-            }
+            let quiet = slot.gather(i, &self.slots, n);
 
             // Events: host notes, then every event source, sorted.
             let events_in = &mut self.events_in;
@@ -264,12 +238,27 @@ impl Engine {
                 && slot.bypass.as_ref().is_none_or(Bypass::transparent)
                 && slot.module.at_rest()
                 && slot.hears_its_params(&self.slots, &transport, n);
-            let run = run && !sleep;
             if sleep {
-                slot.module.skip(n);
-                if !core::mem::replace(&mut slot.zeroed, true) {
-                    slot.outputs.iter_mut().for_each(|o| o.fill(0.0));
+                slot.sleep(&transport, n);
+                if let Some(watch) = &mut self.watch {
+                    watch.hear(i, &slot.outputs, n);
                 }
+                if let Some(listeners) = &mut self.listeners {
+                    let taps = slot.module.taps().and_then(Option::as_deref_mut);
+                    let taps = taps.map(|taps| {
+                        taps.begin(n);
+                        taps.advance(n);
+                        &*taps
+                    });
+                    listeners.hear(i, &slot.outputs, taps, n);
+                }
+                self.dropped_events += u64::from(
+                    slot.host_events.take_dropped()
+                        + self.events_in.take_dropped()
+                        + slot.events_out.take_dropped(),
+                );
+                self.slots[i] = Some(slot);
+                continue;
             }
 
             let Slot {
@@ -427,11 +416,7 @@ impl Engine {
                 outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
                 guard.count_hold(n, transport.frame + n as u64);
             }
-            let (mut level, bad, mut quiet_outputs) = if sleep {
-                ([0.0; 2], false, u64::MAX)
-            } else {
-                guard::scan(outputs, n)
-            };
+            let (mut level, bad, mut quiet_outputs) = guard::scan(outputs, n);
             if run {
                 heard.copy_from_slice(effective);
                 *zeroed = false;
@@ -457,14 +442,14 @@ impl Engine {
                 }
                 (level, _, quiet_outputs) = guard::scan(outputs, n);
                 self.trips = self.trips.wrapping_add(1);
-            } else if run || sleep {
+            } else if run {
                 guard.played(params, n);
             }
             *silent = quiet_outputs;
-            *activity = match (sleep, quiet) {
-                (true, _) => Activity::Asleep,
-                (false, true) => Activity::Tail,
-                (false, false) => Activity::Active,
+            *activity = if quiet {
+                Activity::Tail
+            } else {
+                Activity::Active
             };
             for (p, l) in peak.iter_mut().zip(level) {
                 *p = p.max(l);

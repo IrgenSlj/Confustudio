@@ -1,10 +1,13 @@
-//! What a slot's modulation gives now, and whether it moves anything: a
-//! module at rest under a curve that stands still may sleep (B11).
+//! What lets a slot sleep (B11): the silence it hears, and what its
+//! modulation gives now. A module at rest under a curve that stands still may
+//! sleep.
 
 use confu_sdk::{CONTROL_GRID, Transport};
 
-use crate::Slot;
 use crate::modulation::{Live, Now};
+use crate::{Activity, Slot};
+
+const GRID: usize = CONTROL_GRID as usize;
 
 impl Live {
     /// What modulates the param at `tick`, `start` frames into the block: a
@@ -20,9 +23,63 @@ impl Live {
 }
 
 impl Slot {
+    /// Sums each input port's sources, each through its delay, into its
+    /// buffer, and says whether all of it is silence: the slot is the one at
+    /// `index`, moved out of `slots`. A source that has not run yet this
+    /// block (a cycle) still holds the previous block. Silence adds nothing,
+    /// so it is not added: a port that hears only silence keeps its zeros.
+    pub(crate) fn gather(&mut self, index: usize, slots: &[Option<Slot>], n: usize) -> bool {
+        let mut quiet = true;
+        for (port, (sources, input)) in self.sources.iter_mut().zip(&mut self.inputs).enumerate() {
+            let mut summing = false;
+            for c in sources {
+                let (buf, silent) = if c.slot == index {
+                    (&self.outputs[c.port], self.silent)
+                } else if let Some(s) = slots[c.slot].as_ref() {
+                    (&s.outputs[c.port], s.silent)
+                } else {
+                    continue;
+                };
+                let silent = silent >> c.port & 1 == 1;
+                if silent && c.delay.holds_silence() {
+                    c.delay.rest(n);
+                    continue;
+                }
+                quiet = false;
+                let sum = &mut input[..n];
+                if !core::mem::replace(&mut summing, true) {
+                    sum.fill(0.0);
+                }
+                c.delay.add(&buf[..n], silent, sum);
+            }
+            let bit = 1 << port;
+            if summing {
+                self.still &= !bit;
+            } else if self.still & bit == 0 {
+                self.still |= bit;
+                input.fill(0.0);
+            }
+        }
+        quiet
+    }
+
+    /// Skips the module for a block of `n` frames it would have written
+    /// silence in, and leaves the slot as running it would have. The params
+    /// in force are those it last heard ([`Slot::hears_its_params`]).
+    pub(crate) fn sleep(&mut self, transport: &Transport, n: usize) {
+        self.module.skip(transport, n);
+        if !core::mem::replace(&mut self.zeroed, true) {
+            self.outputs.iter_mut().for_each(|o| o.fill(0.0));
+        }
+        self.guard.played(&self.params, n);
+        self.silent = u64::MAX;
+        self.activity = Activity::Asleep;
+    }
+
     /// Whether the module last heard the params in force in the `n` frames
     /// from `transport`'s: its own, and all that its curves and modulators
-    /// give on the way. Leaves `effective` for the block to fill in again.
+    /// give on the way. If so, the modulation has moved on by the block;
+    /// if not, `effective` is for the block to fill in again.
     pub(crate) fn hears_its_params(
         &mut self,
         slots: &[Option<Slot>],
@@ -52,12 +109,25 @@ impl Slot {
                 true => at(0),
                 false => first == 0 || stands(live.apply(descriptor, base, waits, 0.0)),
             };
-            if !begins || !(first..n).step_by(CONTROL_GRID as usize).all(at) {
+            if !begins || !(first..n).step_by(GRID).all(at) {
                 return false;
             }
             self.effective[k] = heard;
         }
         let mut both = self.effective.iter().zip(&self.heard);
-        both.all(|(now, heard)| now.to_bits() == heard.to_bits())
+        if !both.all(|(now, heard)| now.to_bits() == heard.to_bits()) {
+            return false;
+        }
+        // It holds what the block's last evaluation gave.
+        let last = (first < n).then(|| first + (n - 1 - first) / GRID * GRID);
+        if let Some(start) = last.or(self.stale_modulation.then_some(0)) {
+            let tick = transport.position(transport.frame + start as u64);
+            for live in &mut self.modulation {
+                live.now = live.sampled(slots, tick, start);
+                live.shown = self.heard[live.spec.param];
+            }
+            self.stale_modulation = false;
+        }
+        true
     }
 }

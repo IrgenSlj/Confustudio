@@ -527,6 +527,13 @@ impl Module for Piano {
             Segment::Event(event) => self.event(event),
         });
     }
+
+    fn at_rest(&self) -> bool {
+        (0..VOICES).all(|i| !self.voices[i].active() && !self.allocation.stealing(i))
+            && self.board.iter().all(Svf::is_silent)
+            && self.dc.iter().all(OnePole::is_silent)
+            && self.smoothers.iter().all(Smoother::settled)
+    }
 }
 
 #[cfg(test)]

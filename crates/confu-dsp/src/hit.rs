@@ -32,6 +32,11 @@ impl Declick {
         self.offset += last;
     }
 
+    /// Whether it has not ended.
+    pub fn active(&self) -> bool {
+        self.offset != 0.0
+    }
+
     /// One sample.
     #[inline]
     pub fn tick(&mut self) -> f32 {

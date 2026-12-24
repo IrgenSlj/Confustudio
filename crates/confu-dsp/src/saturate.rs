@@ -311,6 +311,11 @@ impl Saturator {
         self.zeros = 0;
     }
 
+    /// At rest: silence in gives silence out and leaves it at rest.
+    pub fn is_silent(&self) -> bool {
+        self.zeros >= Self::SETTLE && self.dc.is_silent()
+    }
+
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
@@ -319,7 +324,7 @@ impl Saturator {
         // blocker's tail has flushed every tick returns exactly 0.0 again.
         // Skip the 4× filters then (a drum kit rests most of the time).
         if x == 0.0 {
-            if self.zeros >= Self::SETTLE && self.dc.is_silent() {
+            if self.is_silent() {
                 return 0.0;
             }
             self.zeros = self.zeros.saturating_add(1);

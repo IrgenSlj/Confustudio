@@ -35,12 +35,13 @@ use confu_dsp::{
     filter::OnePole,
     interp, math,
     noise::Rng,
+    rest::Stillness,
     saturate::{Adaa, Tanh},
     smooth::{self, Smoother},
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 use crate::delay::DIVISIONS;
@@ -280,6 +281,7 @@ pub struct Echo {
     sample_rate: f32,
     tape: Vec<f32>,
     write: usize,
+    still: Stillness,
     /// Head-1 travel time in samples; glides like a tape changing speed.
     travel: smooth::OnePole,
     intensity: Smoother,
@@ -305,6 +307,8 @@ pub struct Echo {
     buckets: Vec<f32>,
     /// The last wet sample (BBD mode's loop is one sample behind).
     last_wet: f32,
+    /// What the filters are tuned for: travel, Tone, Wear and the mode.
+    tuned: ([u32; 3], bool),
 }
 
 impl Default for Echo {
@@ -321,6 +325,7 @@ impl Echo {
             sample_rate: 48_000.0,
             tape: Vec::new(),
             write: 0,
+            still: Stillness::default(),
             travel: smooth::OnePole::default(),
             intensity: smoother(INTENSITY),
             tone: smoother(TONE),
@@ -341,6 +346,7 @@ impl Echo {
             bbd: BbdLine::default(),
             buckets: Vec::new(),
             last_wet: 0.0,
+            tuned: ([u32::MAX; 3], false),
         };
         e.prepare(&PrepareContext {
             sample_rate: 48_000.0,
@@ -359,6 +365,10 @@ impl Echo {
     }
 
     fn tune(&mut self, travel: f32, tone: f32, wear: f32, bbd: bool) {
+        let to = ([travel, tone, wear].map(f32::to_bits), bbd);
+        if core::mem::replace(&mut self.tuned, to) == to {
+            return;
+        }
         let seconds = travel / self.sample_rate;
         let corner = if bbd {
             let clock = SPAN as f32 / seconds;
@@ -373,8 +383,9 @@ impl Echo {
         }
     }
 
-    /// Wow and flutter for the next sample, as a fraction of travel time.
-    fn modulation(&mut self, wear: f32) -> f32 {
+    /// The tape's unevenness moves on by a sample.
+    #[inline]
+    fn wander(&mut self) {
         let step = 1.0 / self.sample_rate;
         self.wow = (self.wow + WOW_HZ * step).fract();
         self.flutter = (self.flutter + FLUTTER_HZ * step).fract();
@@ -383,6 +394,12 @@ impl Echo {
             self.drift_target = self.rng.next_bipolar();
         }
         self.drift += (self.drift_target - self.drift) * (WOW_HZ * step);
+    }
+
+    /// Wow and flutter for the next sample, as a fraction of travel time.
+    #[inline]
+    fn modulation(&mut self, wear: f32) -> f32 {
+        self.wander();
         let wow = 0.7 * math::sin(math::TAU * self.wow) + 0.3 * self.drift;
         let flutter = math::sin(math::TAU * self.flutter);
         wear * (WOW * wow + FLUTTER * flutter)
@@ -407,10 +424,14 @@ impl Module for Echo {
         self.spread = Smoother::new(PARAMS[SPREAD].smoothing, PARAMS[SPREAD].default, sr);
         self.dry = Smoother::new(PARAMS[DRY].smoothing, PARAMS[DRY].default, sr);
         self.loop_hp.set(LOOP_HP_HZ, sr);
+        // A switch to the bucket line may run it before its first tuning.
+        self.bbd.set_cutoff(BBD_TOP_HZ, sr);
+        self.tuned = ([u32::MAX; 3], false);
     }
 
     fn reset(&mut self, params: &[f32]) {
         self.tape.fill(0.0);
+        self.still.clear();
         self.buckets.fill(0.0);
         self.bbd.reset();
         self.last_wet = 0.0;
@@ -544,6 +565,37 @@ impl Module for Echo {
             out_l[i] = dry * l + echo * pan_gain * wet[0];
             out_r[i] = dry * r + echo * pan_gain * wet[1];
         }
+        if !bbd {
+            self.still.hear(&self.tape, self.write, ctx.frames);
+        }
+    }
+
+    /// The bucket line's clock runs on with the wobble, sample by sample:
+    /// that mode stays awake.
+    fn at_rest(&self) -> bool {
+        let smoothers = [
+            &self.intensity,
+            &self.tone,
+            &self.wear,
+            &self.echo,
+            &self.spread,
+            &self.dry,
+        ];
+        let aims = [self.travel.value(), self.tone.value(), self.wear.value()];
+        self.tuned == (aims.map(f32::to_bits), false)
+            && self.still.fills(self.tape.len())
+            && self.record.rests_at(0.0)
+            && self.playback.iter().all(OnePole::is_silent)
+            && self.loop_hp.is_silent()
+            && self.travel.settled()
+            && smoothers.iter().all(|s| s.settled())
+    }
+
+    fn skip(&mut self, _: &Transport, frames: usize) {
+        self.write = (self.write + frames) % self.tape.len().max(1);
+        for _ in 0..frames {
+            self.wander();
+        }
     }
 }
 
@@ -596,6 +648,43 @@ mod tests {
             });
         }
         (out, right)
+    }
+
+    /// The filters are tuned every [`CHUNK`] frames; a switch to the bucket
+    /// line between two of those must not run it untuned.
+    #[test]
+    fn switching_to_the_bucket_line_off_the_tuning_grid_stays_finite() {
+        const BLOCK: usize = 128;
+        let mut params = PARAMS.map(|p| p.default);
+        let mut e = Echo::new();
+        e.prepare(&PrepareContext {
+            sample_rate: SR,
+            max_block: BLOCK,
+        });
+        e.reset(&params);
+        let input = [0.25; BLOCK];
+        let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+        for block in 0..8 {
+            params[MODE] = if block < 4 { 0.0 } else { 1.0 };
+            let transport = confu_sdk::Transport {
+                frame: (block * BLOCK + 5) as u64,
+                ..confu_sdk::Transport::default()
+            };
+            e.process(&mut ProcessContext {
+                frames: BLOCK,
+                params: &params,
+                events: &[],
+                events_out: &mut confu_sdk::EventQueue::new(),
+                transport: &transport,
+                connected_inputs: 0b11,
+                inputs: &[&input, &input],
+                outputs: &mut [&mut left, &mut right],
+            });
+            assert!(
+                left.iter().chain(&right).all(|y| y.is_finite()),
+                "block {block}"
+            );
+        }
     }
 
     fn impulse(n: usize) -> Vec<f32> {

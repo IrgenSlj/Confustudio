@@ -55,7 +55,7 @@ use confu_dsp::{
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 const MODE: usize = 0;
@@ -320,6 +320,16 @@ impl Ensemble {
         self.awake > 0
     }
 
+    /// The LFOs move on by a sample.
+    #[inline]
+    fn sweep(&mut self, rate: f32) {
+        let sr = f64::from(self.sample_rate);
+        self.slow_phase += f64::from(rate) / sr;
+        self.slow_phase -= libm::floor(self.slow_phase);
+        self.fast_phase += FAST_HZ / sr;
+        self.fast_phase -= libm::floor(self.fast_phase);
+    }
+
     fn select(&mut self, mode: usize) {
         self.mode = mode;
         let spec = &MODES[mode];
@@ -427,10 +437,7 @@ impl Module for Ensemble {
             let mix = self.mix.tick();
             let dry = self.dry.tick();
             // The LFOs run on while asleep, so waking never resets the sweep.
-            self.slow_phase += f64::from(rate) / sr;
-            self.slow_phase -= libm::floor(self.slow_phase);
-            self.fast_phase += FAST_HZ / sr;
-            self.fast_phase -= libm::floor(self.fast_phase);
+            self.sweep(rate);
             if (ctx.transport.frame + i as u64).is_multiple_of(16) {
                 self.aim_weights(width);
             }
@@ -478,6 +485,31 @@ impl Module for Ensemble {
             let w = mix * (WET + (1.0 - WET) * (1.0 - dry));
             out_l[i] = flush(g * (dry * l + w * wet[0]));
             out_r[i] = flush(g * (dry * r + w * wet[1]));
+        }
+    }
+
+    fn at_rest(&self) -> bool {
+        if self.awake > 0 {
+            return false;
+        }
+        let smoothers = [
+            &self.rate,
+            &self.depth,
+            &self.shimmer,
+            &self.width,
+            &self.mix,
+            &self.dry,
+        ];
+        let aims = weights(&MODES[self.mode], self.width.value());
+        let mut aimed = self.weights.iter().flatten().zip(aims.iter().flatten());
+        smoothers.iter().all(|s| s.settled())
+            && self.centre.settled()
+            && aimed.all(|(pole, aim)| pole.target() == *aim && pole.settled())
+    }
+
+    fn skip(&mut self, _: &Transport, frames: usize) {
+        for _ in 0..frames {
+            self.sweep(self.rate.value());
         }
     }
 }

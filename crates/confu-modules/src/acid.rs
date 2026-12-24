@@ -740,6 +740,16 @@ impl Module for Acid {
             Segment::Event(e) => self.event(e),
         });
     }
+
+    fn at_rest(&self) -> bool {
+        let accent = &self.accent_circuit;
+        let lifted = self.params[VOICING] >= 0.5 && (accent.amp != 0.0 || accent.cap > 0.0);
+        !self.gate
+            && self.amp == 0.0
+            && !lifted
+            && self.dc.is_silent()
+            && self.smoothers.iter().all(Smoother::settled)
+    }
 }
 
 #[cfg(test)]

@@ -112,4 +112,19 @@ impl Module for Poly {
             Segment::Event(e) => self.event(e),
         });
     }
+
+    fn at_rest(&self) -> bool {
+        let gate = self.gate_mode();
+        self.quiet > self.tail()
+            && !self.arp_on()
+            && (0..VOICES).all(|i| !self.voices[i].active(gate) && !self.alloc.stealing(i))
+            && self.smoothers.iter().all(Smoother::settled)
+    }
+
+    fn skip(&mut self, transport: &Transport, frames: usize) {
+        for frame in transport.frame..transport.frame + frames as u64 {
+            self.run_on(transport, frame);
+        }
+        self.quiet = self.quiet.saturating_add(frames as u32);
+    }
 }

@@ -545,6 +545,7 @@ impl Slot {
             heard: m.params.clone(),
             silent: 0,
             zeroed: false,
+            still: u64::MAX,
             activity: Activity::Active,
             step: None,
         }

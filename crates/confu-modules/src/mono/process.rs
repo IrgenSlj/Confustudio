@@ -98,4 +98,12 @@ impl Module for Mono {
             Segment::Event(e) => self.event(e),
         });
     }
+
+    fn at_rest(&self) -> bool {
+        self.amp_env.is_idle()
+            && self.last == 0.0
+            && self.dc.is_silent()
+            && self.output_level.settled()
+            && self.smoothers.iter().all(Smoother::settled)
+    }
 }

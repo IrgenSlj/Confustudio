@@ -14,11 +14,12 @@
 use confu_dsp::{
     filter::{Svf, SvfMode},
     math,
+    rest::Stillness,
     smooth::{OnePole, Smoother},
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 const SIZE: usize = 0;
@@ -196,6 +197,7 @@ struct Glide {
     /// Ring length (without the guard).
     len: usize,
     write: usize,
+    still: Stillness,
     delay: OnePole,
     /// Samples kept free beyond the longest length for `read_moved`.
     margin: f32,
@@ -214,6 +216,7 @@ impl Glide {
             buf: vec![0.0; len + GUARD],
             len,
             write: 0,
+            still: Stillness::default(),
             delay,
             margin: margin as f32,
         }
@@ -297,6 +300,22 @@ impl Glide {
     fn clear(&mut self) {
         self.buf.fill(0.0);
         self.write = 0;
+        self.still.clear();
+    }
+
+    /// After a block: whether it took in silence.
+    fn listen(&mut self, frames: usize) {
+        self.still.hear(&self.buf[..self.len], self.write, frames);
+    }
+
+    /// Holds nothing but silence, at a length that stands.
+    fn rests(&self) -> bool {
+        self.still.fills(self.len) && self.delay.settled()
+    }
+
+    /// `frames` of silence at rest.
+    fn skip(&mut self, frames: usize) {
+        self.write = (self.write + frames) % self.len.max(1);
     }
 }
 
@@ -332,10 +351,35 @@ fn drift_wave(phase: f32) -> f32 {
     4.0 * x * (1.0 - math::abs(x))
 }
 
+/// A tail that dies away becomes silence before it turns subnormal.
+#[inline]
+fn snapped(x: f32) -> f32 {
+    if math::abs(x) < 1.0e-20 { 0.0 } else { x }
+}
+
 impl Reverb {
     /// A reverb; call `prepare` before use.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn glides(&self) -> impl Iterator<Item = &Glide> {
+        (self.diffusers.iter().chain(&self.lines)).chain([&self.predelay])
+    }
+
+    fn glides_mut(&mut self) -> impl Iterator<Item = &mut Glide> {
+        (self.diffusers.iter_mut().chain(&mut self.lines)).chain([&mut self.predelay])
+    }
+
+    /// The lines' drift moves on by a sample.
+    #[inline]
+    fn wander(&mut self) {
+        for (phase, step) in self.drift.iter_mut().zip(&self.drift_step) {
+            *phase += step;
+            if *phase >= 1.0 {
+                *phase -= 1.0;
+            }
+        }
     }
 
     fn settle(&mut self) {
@@ -470,19 +514,15 @@ impl Module for Reverb {
             for (d, g) in self.diffusers.iter_mut().zip(DIFFUSION) {
                 // Schroeder all-pass.
                 let delayed = d.read();
-                let v = x + g * delayed;
+                let v = snapped(x + g * delayed);
                 d.write(v);
                 x = delayed - g * v;
             }
 
+            self.wander();
             let mut taps = [0.0_f32; LINES];
             let depth = self.drift_depth;
-            for (k, (t, line)) in taps.iter_mut().zip(&mut self.lines).enumerate() {
-                let phase = &mut self.drift[k];
-                *phase += self.drift_step[k];
-                if *phase >= 1.0 {
-                    *phase -= 1.0;
-                }
+            for ((t, line), phase) in taps.iter_mut().zip(&mut self.lines).zip(&self.drift) {
                 *t = line.read_moved(depth * (1.0 + drift_wave(*phase)));
             }
             let (mut l, mut r) = (0.0, 0.0);
@@ -503,10 +543,7 @@ impl Module for Reverb {
                 .zip(&mut self.damp_state);
             for (k, ((line, gain), s)) in lines.enumerate() {
                 let fed = (taps[k] - sum) * gain;
-                *s += (fed - *s) * damp;
-                if math::abs(*s) < 1.0e-20 {
-                    *s = 0.0;
-                }
+                *s = snapped(*s + (fed - *s) * damp);
                 let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
                 line.write(*s + sign * 0.35 * x);
             }
@@ -519,6 +556,22 @@ impl Module for Reverb {
                 out_l[i] = wet * l;
                 out_r[i] = wet * r;
             }
+        }
+        self.glides_mut().for_each(|g| g.listen(ctx.frames));
+    }
+
+    fn at_rest(&self) -> bool {
+        self.low_cut.is_silent()
+            && self.damp_state == [0.0; LINES]
+            && [&self.decay, &self.damping].iter().all(|s| s.settled())
+            && [&self.mix, &self.dry].iter().all(|s| s.settled())
+            && self.glides().all(Glide::rests)
+    }
+
+    fn skip(&mut self, _: &Transport, frames: usize) {
+        self.glides_mut().for_each(|g| g.skip(frames));
+        for _ in 0..frames {
+            self.wander();
         }
     }
 }

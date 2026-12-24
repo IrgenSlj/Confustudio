@@ -18,7 +18,7 @@ use confu_dsp::{
 use confu_sdk::{
     Block, Curve, Event, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page,
     ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Segment, Smoothing,
-    Unit, segments,
+    Transport, Unit, segments,
 };
 
 /// Semitone above C4 that triggers each voice.
@@ -561,6 +561,34 @@ impl Module for Drums {
             Segment::Render { start, end } => self.render(&mut out[start..end]),
             Segment::Event(e) => self.event(e),
         });
+    }
+
+    fn at_rest(&self) -> bool {
+        let falls = [
+            &self.kick_amp,
+            &self.snare_tone,
+            &self.snare_noise,
+            &self.closed,
+            &self.open,
+            &self.clap,
+            &self.clap_burst,
+        ];
+        !falls.iter().any(|d| d.active())
+            && self.clap_bursts_left == 0
+            && [self.kick_last, self.snare_last] == [0.0; 2]
+            && !self.kick_declick.active()
+            && !self.snare_declick.active()
+            && [&self.level, &self.kick_tune, &self.drive]
+                .iter()
+                .all(|s| s.settled())
+            && self.applied_drive == self.drive.value()
+            && self.saturator.is_silent()
+    }
+
+    fn skip(&mut self, _: &Transport, frames: usize) {
+        for _ in 0..frames {
+            self.noise.tick();
+        }
     }
 }
 

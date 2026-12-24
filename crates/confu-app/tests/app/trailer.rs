@@ -4,6 +4,7 @@
 
 use super::*;
 use confu_app::Ask;
+use confu_engine::Activity;
 use confu_modules::MODULES;
 use confu_sdk::{ModuleFactory, ModuleKind};
 use confu_song::{Chain, Cue, FILL, SwingGrid, compile, registry};
@@ -216,6 +217,55 @@ fn project_trailer_moves_what_can_be_moved() {
         voices.any(|b| b.id == id)
     };
     assert!(moves(&pedal), "a pedal");
+}
+
+/// B11 on a whole song: played from several places, stopped until every tail
+/// is out and played again, it renders the same to the bit with sleep on and
+/// off, and stopped it leaves only its modulators running.
+#[test]
+fn pattern_b11_the_trailer_sounds_the_same_asleep() {
+    const RATE: usize = 24_000;
+    const PLACES: usize = 8;
+    let song = Project::trailer();
+    let patch = compile(&song, Cue::arrangement(&song)).to_json();
+    let patch = Patch::from_json(&patch, &MODULES).unwrap();
+    let place = |n: usize| {
+        let mut engines = [true, false].map(|sleeping| {
+            let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+            engine.set_sleeping(sleeping);
+            engine.seek((n * 8 * 4 * 960) as f64);
+            engine
+        });
+        for (seconds, plays) in [(5, true), (120, false), (3, true)] {
+            for engine in &mut engines {
+                if plays { engine.play() } else { engine.stop() }
+            }
+            for block in 0..seconds * RATE / 128 {
+                let [asleep, awake] = engines.each_mut().map(|engine| {
+                    let mut out = [[0.0f32; 128]; 2];
+                    let [l, r] = &mut out;
+                    engine.process(l, r);
+                    out.map(|side| side.map(f32::to_bits))
+                });
+                assert!(asleep == awake, "place {n}, block {block} (plays: {plays})");
+            }
+            if !plays {
+                let engine = &engines[0];
+                let awake: Vec<_> = (0..engine.slot_count())
+                    .filter(|&s| engine.activity(s).is_some_and(|a| a != Activity::Asleep))
+                    .filter_map(|s| Some(engine.descriptor(s)?.id))
+                    .filter(|&id| id != "confu.lfo")
+                    .collect();
+                assert!(awake.is_empty(), "place {n}, stopped: {awake:?} run on");
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        let place = &place;
+        for n in 0..PLACES {
+            scope.spawn(move || place(n));
+        }
+    });
 }
 
 /// Release level: -16 to -14 LUFS, the range AES TD1008 gives for music, and

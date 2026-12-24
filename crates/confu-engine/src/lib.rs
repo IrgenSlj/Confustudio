@@ -146,6 +146,8 @@ struct Slot {
     silent: u64,
     /// The outputs hold +0.0 written for a skipped block.
     zeroed: bool,
+    /// Input ports whose buffers hold +0.0 throughout, one bit each.
+    still: u64,
     /// What the slot did in the last block.
     activity: Activity,
     /// The overload step last applied to the module (`None`: not yet).

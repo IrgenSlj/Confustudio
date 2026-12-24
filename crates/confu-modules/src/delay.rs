@@ -4,10 +4,10 @@
 //! right, the right feeds back into the left through a damping low-pass.
 //! Time changes glide (like tape) instead of clicking.
 
-use confu_dsp::{math, smooth::OnePole};
+use confu_dsp::{math, rest::Stillness, smooth::OnePole};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
+    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 const TIME: usize = 0;
@@ -140,6 +140,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 pub struct Delay {
     lines: [Vec<f32>; 2],
     write: usize,
+    still: [Stillness; 2],
     time: OnePole,
     feedback: OnePole,
     mix: OnePole,
@@ -199,6 +200,7 @@ impl Module for Delay {
             line.fill(0.0);
         }
         self.write = 0;
+        self.still.iter_mut().for_each(Stillness::clear);
         self.damp_state = 0.0;
         // No transport yet: start at 120 BPM; the first block glides to tempo.
         let t = self.target_samples(params, 120.0);
@@ -233,17 +235,15 @@ impl Module for Delay {
             let l = Self::read(&self.lines[0], self.write, delay);
             let r = Self::read(&self.lines[1], self.write, delay);
             self.damp_state += (r - self.damp_state) * self.damp;
-            let back = if math::abs(self.damp_state) < 1.0e-20 {
-                0.0
-            } else {
-                self.damp_state
-            };
+            if math::abs(self.damp_state) < 1.0e-20 {
+                self.damp_state = 0.0;
+            }
             let input = if stereo {
                 (left[i] + right[i]) * 0.5
             } else {
                 send[i]
             };
-            self.lines[0][self.write] = input + fb * back;
+            self.lines[0][self.write] = input + fb * self.damp_state;
             self.lines[1][self.write] = l;
             self.write = (self.write + 1) % len;
             let dry = self.dry.tick();
@@ -255,5 +255,20 @@ impl Module for Delay {
                 out_r[i] = wet * r;
             }
         }
+        for (still, line) in self.still.iter_mut().zip(&self.lines) {
+            still.hear(line, self.write, ctx.frames);
+        }
+    }
+
+    fn at_rest(&self) -> bool {
+        self.damp_state == 0.0
+            && [&self.time, &self.feedback, &self.mix, &self.dry]
+                .iter()
+                .all(|s| s.settled())
+            && self.still.iter().all(|s| s.fills(self.capacity()))
+    }
+
+    fn skip(&mut self, _: &Transport, frames: usize) {
+        self.write = (self.write + frames) % self.capacity().max(1);
     }
 }

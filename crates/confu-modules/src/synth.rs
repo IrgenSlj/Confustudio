@@ -19,7 +19,7 @@ use confu_dsp::{
 use confu_sdk::{
     Block, Curve, Event, EventKind, Expr, Family, Module, ModuleDescriptor, ModuleKind, Notch,
     NoteId, Page, ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext,
-    Segment, Smoothing, Unit, segments,
+    Segment, Smoothing, Transport, Unit, segments,
 };
 
 /// Voices.
@@ -455,6 +455,20 @@ impl Synth {
         }
     }
 
+    /// The vibrato phase advances every sample, so a note-on that forces an
+    /// early control update never speeds the wobble up.
+    #[inline]
+    fn wobble(&mut self, vibrato: f32) {
+        if vibrato > 0.0 {
+            self.vibrato_phase += VIBRATO_HZ / self.sample_rate;
+            if self.vibrato_phase >= 1.0 {
+                self.vibrato_phase -= 1.0;
+            }
+        } else {
+            self.vibrato_phase = 0.0;
+        }
+    }
+
     fn render(&mut self, out: &mut [f32]) {
         let sr = self.sample_rate;
         let detune = self.params[DETUNE] * 0.5;
@@ -463,16 +477,7 @@ impl Synth {
                 self.smoothers.each_mut().map(Smoother::tick);
             let update = self.control == 0;
             self.control = (self.control + 1) % CONTROL_RATE;
-            // The vibrato phase advances every sample, so a note-on that
-            // forces an early control update never speeds the wobble up.
-            if vibrato > 0.0 {
-                self.vibrato_phase += VIBRATO_HZ / sr;
-                if self.vibrato_phase >= 1.0 {
-                    self.vibrato_phase -= 1.0;
-                }
-            } else {
-                self.vibrato_phase = 0.0;
-            }
+            self.wobble(vibrato);
             // Expression, in octaves; exactly 0.0 at rest.
             let mut expression = 0.0;
             if update {
@@ -682,6 +687,20 @@ impl Module for Synth {
             Segment::Render { start, end } => self.render(&mut out[start..end]),
             Segment::Event(e) => self.event(e),
         });
+    }
+
+    fn at_rest(&self) -> bool {
+        self.dc.is_silent()
+            && (0..VOICES).all(|i| !self.voices[i].active() && !self.alloc.stealing(i))
+            && self.smoothers.iter().all(Smoother::settled)
+    }
+
+    fn skip(&mut self, _: &Transport, frames: usize) {
+        self.control = (self.control + frames as u32) % CONTROL_RATE;
+        let vibrato = self.smoothers[5].value();
+        for _ in 0..frames {
+            self.wobble(vibrato);
+        }
     }
 }
 

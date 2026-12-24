@@ -25,7 +25,7 @@ use confu_dsp::{
 };
 use confu_sdk::{
     Block, Curve, EventKind, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page,
-    ParamDescriptor, PrepareContext, ProcessContext, Smoothing, Unit,
+    ParamDescriptor, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
 const DEPTH: usize = 0;
@@ -275,6 +275,9 @@ impl Shape {
     }
 }
 
+/// The key's filter is off at its knob's lowest corner.
+const OPEN_HZ: f32 = 20.5;
+
 /// Finds the hits in a key's sound.
 #[derive(Debug, Default)]
 struct Hits {
@@ -301,6 +304,13 @@ impl Hits {
         self.under_way = false;
     }
 
+    /// At rest: a silent key starts no hit and leaves it at rest.
+    fn is_silent(&self) -> bool {
+        !self.under_way
+            && self.level == 0.0
+            && (self.hz <= OPEN_HZ || self.filters.iter().all(Svf::is_silent))
+    }
+
     fn tune(&mut self, hz: f32, sample_rate: f32) {
         if hz != self.hz {
             self.hz = hz;
@@ -313,7 +323,7 @@ impl Hits {
     /// Whether a hit starts at this frame of the key, by the level `at`.
     fn tick(&mut self, frame: [f32; 2], at: f32) -> bool {
         // The knob's lowest corner is off: the hit is the sound's own.
-        let filtered = self.hz > 20.5;
+        let filtered = self.hz > OPEN_HZ;
         let mut now = 0.0f32;
         for (x, f) in frame.into_iter().zip(&mut self.filters) {
             let x = if filtered {
@@ -336,6 +346,12 @@ impl Hits {
     }
 }
 
+/// How far into its period the clock's own curve is at `frame`, `0..1`.
+fn clock_phase(t: &Transport, frame: u64, period: f64) -> f64 {
+    let tick = t.tick_at(frame);
+    (tick - libm::floor(tick / period) * period) / period
+}
+
 /// The ducker.
 #[derive(Debug)]
 pub struct Ducker {
@@ -352,6 +368,10 @@ pub struct Ducker {
     /// The curve's own gain, before the mix and the fade.
     curve: f32,
     hits: Hits,
+    /// The params and whether a key's sound was cabled, as the last block had
+    /// them.
+    params: [f32; PARAMS.len()],
+    listens: bool,
     /// Gain at the end of the last block, for the display.
     gain: f32,
 }
@@ -375,6 +395,8 @@ impl Ducker {
             from: 1.0,
             curve: 1.0,
             hits: Hits::default(),
+            params: PARAMS.map(|p| p.default),
+            listens: false,
         };
         d.hits.prepare(48_000.0);
         d.engaged.set_time(ENGAGE_MS, 48_000.0);
@@ -418,6 +440,7 @@ impl Module for Ducker {
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let p = ctx.params;
         let t = ctx.transport;
+        self.params.copy_from_slice(p);
         let period = period(p);
         let period_s = period / t.ticks_per_frame() / t.sample_rate;
         let period_frames = period_s * t.sample_rate;
@@ -426,6 +449,7 @@ impl Module for Ducker {
             self.since = None;
         }
         let key = key::sound(ctx).filter(|_| keyed);
+        self.listens = key.is_some();
         self.hits.tune(p[KEY_HPF], self.sample_rate);
         let key_level = math::db_to_gain(p[KEY_LEVEL]);
         let mut events = ctx.events.iter().peekable();
@@ -470,8 +494,7 @@ impl Module for Ducker {
                     }
                 }
             } else {
-                let tick = t.tick_at(t.frame + i as u64);
-                Some((tick - libm::floor(tick / period) * period) / period)
+                Some(clock_phase(t, t.frame + i as u64, period))
             };
             let gain = if engaged == 0.0 || depth == 0.0 || mix == 0.0 {
                 self.curve = 1.0;
@@ -494,6 +517,35 @@ impl Module for Ducker {
             out_r[i] = x[1] * gain;
             self.gain = gain;
         }
+    }
+
+    /// No key's hit plays out and no knob moves. The clock's own curve runs
+    /// on, unheard.
+    fn at_rest(&self) -> bool {
+        self.since.is_none()
+            && (!self.listens || self.hits.is_silent())
+            && self.depth.settled()
+            && self.mix.settled()
+            && self.engaged.settled()
+    }
+
+    fn skip(&mut self, transport: &Transport, frames: usize) {
+        // The curve and the gain stand where the last frame has them.
+        let last = transport.frame + frames.saturating_sub(1) as u64;
+        let (depth, mix, engaged) = (self.depth.value(), self.mix.value(), self.engaged.value());
+        (self.curve, self.gain) = if engaged == 0.0 || depth == 0.0 || mix == 0.0 {
+            (1.0, 1.0)
+        } else if self.params[SOURCE] >= 0.5 {
+            (self.curve, 1.0)
+        } else {
+            let p = &self.params;
+            let period = period(p);
+            let period_s = period / transport.ticks_per_frame() / transport.sample_rate;
+            let min_attack = MIN_ATTACK_S / period_s as f32;
+            let shape = Shape::new(depth, p[ATTACK], p[HOLD], p[RELEASE], p[SHAPE], min_attack);
+            let curve = shape.gain(clock_phase(transport, last, period) as f32);
+            (curve, 1.0 - engaged * mix * (1.0 - curve))
+        };
     }
 }
 
