@@ -17,71 +17,21 @@ globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 const patch = input('patch.json').toString('utf8');
 const stress = input('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it, by CI's figure: about 2,417,700 on
- * 2026-12-24, of which the sound's pictures and their points are 16,300,
- * the piano roll 16,000, PL-1's three screens, the decks' skins and the
- * rows that slide 15,300, the scenes in hand, with A, B and their fader,
- * 11,400, a tape and a plus on every console, which drag it along the row,
- * and the strip's own looks 8,500, each console's own colours and skin 4,700,
- * three more sets of keys, the settings' file, 15 scales and ten chords 3,300,
- * what recording hears, keeps and writes 28,000, what a pattern automates
- * on the mixes, saved and played, 4,500, groups made, moved and folded on
- * the track keys, with their strips and their row in the rack, 11,000,
- * the MIDI devices' page and their setups 8,500, the lights and the edits
- * that follow broken sound 5,200, the page's words as a file 1,200, the
- * page's MIDI, which this left out until then, 1,600, the song as sound,
- * without the parts fetched on demand, 2,300,
- * SHARE, its key, its sheet and the engine's ear, 3,800,
- * the settings' five pages, with the consoles in small to order, add and
- * delete, 8,500, the paper tapes, the scale's light and the screen's three columns with
- * their digital knobs 10,500, the song's key and scale, with their dials and folded rows,
- * 6,000, the stick's five effects on a mix 5,000, two of a kind side by
- * side with the switch key 3,500, the ribbon both views share with the
- * roll's letters 3,000, and the height the panels share on a tall screen,
- * the setup's zoom and the digital slider 2,000, and the scenes' format
- * and commands 1,300, and the automation view, with its fourteen dials, and
- * the project's dark keys 20,900, and the song kept in the browser, which reads
- * every command back from its journal, 28,800, a track's own file 2,900,
- * and the engine's table for its drive curves 5,900, and an older copy
- * opened in a damaged song's place, with the checks of a new instrument's
- * notes, 2,300, and the trailer, which a first visit opens, 4,400 more than
- * the starting groove, with its key 400, and a full disk told and tried
- * again, with a second tab's edits kept as a copy, 1,300, and the hand that
- * takes a control over from its curve, with the controls that move with
- * theirs, 7,000, and curves saved by block and param in the control's own
- * unit, with holds and gaps, 8,300, and a drawn curve sent and taken up by
- * itself, not with the whole song, 3,000, and curves on pedals, groups and
- * the mixer, whose faders and pans move with them, 3,200, and a song's
- * sections with curves and patterns of their own 12,900, and takes that keep
- * every control, the Automation page's freehand line and its tools for any
- * curve, and pictures that move with theirs, 17,700, and the pads a flick
- * flies over, with panels that grow on a phone and shut for the decks, 700,
- * and a group's tracks on the pads, 1,000, and keys that take a finger
- * beside them or make way for one, a finer tempo and an honest player, 2,000,
- * and the sounds a song plays, sent to the engine as it needs them, 900, a
- * sampler of 64 pieces and eight notes, 3,400, and the bank of sounds a song
- * keeps, with tracks that are kits, 9,700, and a file loaded on a sampler,
- * 4,300, and a kit played, stepped and drawn sound by sound, 4,800, and a
- * take on a sampler track, with a limit for each device, 2,300, and a
- * recording drawn, 6,300, and cut into pads, 10,200, and its pieces laid on
- * the steps and read clean, hard or crunchy, 4,400, tapped into pads while
- * they play, and the bars that have just played caught, 6,200, and the
- * microphone recorded, on the bar too, 2,400, the 16 drums of a kit,
- * 60,000: in the engine, and in the interface, which draws them, and the
- * sampler's loop with the keys that tune, level and find it, 5,000,
- * and give back what was there, with a lost recording found again, 2,100.
- * Nearly half of the interface is egui and its text shaping.
- * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
- * just above today's figure, so the next growth shows: raise it knowingly,
- * with what grew. */
+/** Gzip, as a static host serves it, by CI's figure. The sound engine has 16
+ * drums of 60,000 bytes; nearly half of the interface is egui and its text
+ * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
+ * limit sits just above today's figure, so the next growth shows: raise it
+ * knowingly, and say in the commit what grew. */
 const FIRST_LOAD_BYTES = 2_553_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 20_000 : 0;
 /** From the interface's bytes to its first frame painted: compiling the
  * module, opening the song, laying out and shaping text into a fresh font
- * atlas. Measured 2026-12-12: 44 ms on a laptop. */
-const INTERFACE_START_MS = 400;
+ * atlas. Measured 2026-12-24: 126 ms on a laptop, and 155 to 432 ms for the
+ * same bytes on shared CI machines. So a laptop holds it before a push, and
+ * CI only catches a step of a kind. */
+const INTERFACE_START_MS = process.env.CI ? 1_000 : 250;
 /** From a cold start to the factory song's first sound, in two parts. The
  * audio part, the blocks the load and the first note take, is the same on
  * every machine at 48 kHz: measured 2026-12-12, 66.7 ms, 23 blocks to load.
