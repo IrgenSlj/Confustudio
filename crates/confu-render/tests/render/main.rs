@@ -2,6 +2,7 @@
 //! machine stay apart: `cpu` and `stage`.
 
 mod bypass;
+mod cuts;
 mod determinism;
 mod dsp_metrics;
 mod engine;

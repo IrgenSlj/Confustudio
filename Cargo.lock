@@ -179,6 +179,9 @@ dependencies = [
 [[package]]
 name = "confu-assets"
 version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "confu-cli"

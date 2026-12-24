@@ -356,3 +356,31 @@ fn the_reference_song_stays_within_budget() {
     println!("examples/beat.json {best:.2}% of a core (budget {SONG_BUDGET}%)");
     assert!(best < SONG_BUDGET, "{best:.2}%");
 }
+
+/// The Sampler's auto-chop over its longest take: 260 ms to 660 ms when it
+/// was written; the budget is what a person waits for without wondering.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
+fn four_minutes_are_chopped_before_anyone_wonders() {
+    let second = SR as usize;
+    // Eight decaying hits a second over a little hiss.
+    let mut x = 0x2545_f491_u32;
+    let pcm: Vec<f32> = (0..second * 240)
+        .map(|i| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let noise = x as f32 / 2_147_483_648.0 - 1.0;
+            noise * (0.001 + 0.8 * (-((i % (second / 8)) as f32) / 900.0).exp())
+        })
+        .collect();
+    let mut best = f64::INFINITY;
+    for _ in 0..3 {
+        let start = Instant::now();
+        let hits = confu_assets::cuts::hits(&pcm, SR as u32, confu_assets::cuts::AMOUNT);
+        best = best.min(start.elapsed().as_secs_f64());
+        assert!((1_900..=1_930).contains(&hits.len()), "{}", hits.len());
+    }
+    println!("4 minutes chopped in {:.0} ms", best * 1000.0);
+    assert!(best < 1.5, "{best:.2} s");
+}
