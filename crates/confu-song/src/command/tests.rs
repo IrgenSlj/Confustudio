@@ -24,7 +24,17 @@ fn targets_overlap_by_step_within_a_sequence() {
         (Steps(t, p, vec![0, 4]), Steps(t, p, vec![1, 2]), false),
         (Sequence(t, p), Step(t, p, 9), true),
         (Length(t, p), Steps(t, p, vec![15]), true),
-        (Lanes(t, p), Length(t, p), true),
+        (
+            Curve(3, "cutoff".into(), p),
+            Curve(3, "cutoff".into(), p),
+            true,
+        ),
+        (
+            Curve(3, "cutoff".into(), p),
+            Curve(3, "cutoff".into(), q),
+            false,
+        ),
+        (Curve(3, "cutoff".into(), p), Length(3, p), false),
         (Length(t, p), Length(t, q), false),
         (Param(3, "cutoff".into()), Param(3, "cutoff".into()), true),
         (Param(3, "cutoff".into()), Param(3, "q".into()), false),
@@ -642,17 +652,14 @@ fn pattern_c11_bank_and_song_edits_undo_exactly() {
             name: "Encore".into(),
         },
         Command::MoveSong { song: s1, at: 0 },
-        Command::SetLanes {
-            track: project.tracks[5].seq,
+        Command::SetCurve {
+            block: project.tracks[5].target,
+            param: "cutoff".into(),
             pattern: p1,
-            lanes: vec![crate::automation::Lane {
-                param: "cutoff".into(),
-                points: vec![crate::automation::Breakpoint {
-                    at: 0.0,
-                    value: 0.5,
-                    tension: 0.0,
-                }],
-            }],
+            points: Some(vec![crate::automation::Knot {
+                at: 0.0,
+                then: crate::automation::Then::Hold(500.0),
+            }]),
         },
     ];
     for c in edits {

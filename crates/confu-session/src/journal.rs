@@ -84,10 +84,7 @@ impl Session {
     /// still holds for the segment before first.
     pub fn checkpoint(&mut self) -> Vec<u8> {
         self.journal = Some(Journal::default());
-        let mut bytes = Vec::new();
-        let song = self.project().to_value();
-        frame(&mut bytes, &Value::Object(vec![("song".into(), song)]));
-        bytes
+        first(self.project())
     }
 
     /// The frames written since the last call, to append to the segment.
@@ -167,6 +164,49 @@ impl Session {
             .replay(&mut self.project, serial, mark, command)
             .ok()
     }
+}
+
+/// The segments an older build kept, oldest first, as this one would have
+/// written them, so that [`Session::recover`] reads them and undo still
+/// works. `open` reads a checkpoint's song, and `command` says what an old
+/// command is today, for the song it was applied to. As in `recover`, a
+/// segment ends at its first damaged frame.
+pub fn upgraded(
+    segments: &[&[u8]],
+    open: impl Fn(&str) -> Result<Project, ProjectError>,
+    command: impl Fn(&Value, &Project) -> Value,
+) -> Result<Vec<Vec<u8>>, ProjectError> {
+    let upgrade = |bytes: &&[u8]| {
+        let mut rest = *bytes;
+        let Some(song) = next(&mut rest).and_then(|head| head.get("song").cloned()) else {
+            return Ok(Vec::new());
+        };
+        let mut project = open(&song.to_string())?;
+        let mut out = first(&project);
+        while let Some(mut read) = next(&mut rest) {
+            // Every command written down was applied, an undo's too.
+            if let Value::Object(fields) = &mut read
+                && let Some((_, old)) = fields.iter_mut().find(|(key, _)| key == "command")
+            {
+                *old = command(old, &project);
+                let today = Command::from_log(old);
+                if today.and_then(|c| c.apply(&mut project)).is_err() {
+                    break;
+                }
+            }
+            frame(&mut out, &read);
+        }
+        Ok(out)
+    };
+    segments.iter().map(upgrade).collect()
+}
+
+/// A segment's first frame: the song as it is.
+fn first(project: &Project) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let song = project.to_value();
+    frame(&mut bytes, &Value::Object(vec![("song".into(), song)]));
+    bytes
 }
 
 /// Appends `value` as a frame. Returns its length.

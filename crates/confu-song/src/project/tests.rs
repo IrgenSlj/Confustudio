@@ -17,8 +17,8 @@ fn pattern_c4_a_song_refuses_keys_no_reader_reads() {
         "songs.0.rows.0.repeat",
         "patterns.0.colour",
         "patterns.1.tracks.5.mute",
-        "patterns.1.tracks.5.lanes.0.shape",
-        "patterns.1.mixes.0.param",
+        "patterns.1.tracks.5.lanes",
+        "patterns.1.mixes",
         "patterns.1.tracks.0.steps.3.probability",
         "tracks.0.mute",
         "routing.modulators.0.sync",
@@ -98,10 +98,11 @@ fn pattern_c6_validate_refuses_each_broken_invariant() {
         }),
         ("a row of no bars", |s| s.songs[0].rows[0].bars = 0),
         ("an empty pattern name", |s| s.patterns[0].name.clear()),
-        ("a lane on a param the instrument lacks", |s| {
-            let bass = s.tracks[5].seq;
-            let sequence = s.patterns[1].tracks.get_mut(&bass).unwrap();
-            sequence.lanes[0].param = "nope".into();
+        ("a curve on a param the instrument lacks", |s| {
+            let curves = s.patterns[1].curves.get_mut(&s.tracks[5].target);
+            let curves = curves.unwrap();
+            let cutoff = curves.remove("cutoff").unwrap();
+            curves.insert("nope".into(), cutoff);
         }),
         ("instrument that is not a block", |s| {
             s.tracks[0].target = 9999

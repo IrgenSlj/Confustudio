@@ -11,10 +11,12 @@
 
 extern crate alloc;
 
+mod curves;
 pub mod file;
 mod lfos;
 mod migrate;
 
+pub use curves::command;
 pub use migrate::migrate;
 
 use confu_song::{Project, ProjectError};

@@ -1,32 +1,38 @@
-//! Automation on a track instrument's params, in musical units: drawn
-//! breakpoint lanes, which belong to a pattern's sequence. [`crate::compile`]
-//! turns them into the engine's modulation (`confu_engine::modulation`).
+//! Curves: a control's value drawn over time, in its own unit. A curve
+//! belongs to a pattern and loops with it; where nothing is drawn the
+//! control's own value rules. [`crate::compile`] turns them into the
+//! engine's modulation (`confu_engine::modulation`).
+//!
+//! What draws and records them works on the control's travel, `0..=1`:
+//! [`traced`] and [`kept`] go there and back.
 
+use alloc::collections::BTreeMap;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_sdk::ModuleDescriptor;
-use confu_sdk::curve::{self, Point};
+use confu_sdk::curve::{self, HOLD, Point, REST};
+use confu_sdk::{Curve, ParamDescriptor};
 
 use crate::error::ProjectError;
 use crate::project::{Reader, STEPS};
-use crate::write;
+use crate::topology::BlockId;
+use crate::travel::{plain, travel};
 
-/// Most lanes in a sequence.
-pub const LANES: usize = 4;
+/// Most points in a control's curve.
+pub const CURVE_POINTS: usize = 256;
 /// How far a recorded path may be off once it is a lane: a hundredth of the
 /// param's range.
 const TOLERANCE: f64 = 0.01;
 /// Steps a recorded jump takes: under 4 ms at 120 BPM.
 const STEEP: f64 = 1.0 / 32.0;
-/// Most breakpoints in a lane or a modulator's shape.
+/// Most breakpoints in a recorded curve or a modulator's shape.
 pub const MAX_POINTS: usize = 32;
 
-/// A breakpoint: where, what, and how the segment that starts here bends
-/// (`-1..1`, 0 straight).
+/// A breakpoint on the glass: where, what, and how the segment that starts
+/// here bends (`-1..1`, 0 straight). In a curve also [`HOLD`] and [`REST`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Breakpoint {
     /// Lane: steps from the loop start, `0..STEPS`. Shape: phase, `0..1`.
@@ -37,20 +43,111 @@ pub struct Breakpoint {
     pub tension: f64,
 }
 
-/// A drawn curve that sets one param over the sequence's loop.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Lane {
-    /// Param id on the track's instrument.
-    pub param: String,
-    /// Sorted by `at`; at least one.
-    pub points: Vec<Breakpoint>,
+/// A point of a control's curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knot {
+    /// Steps from the loop's start, `0..STEPS`.
+    pub at: f64,
+    /// What the control does from here to the next point.
+    pub then: Then,
 }
 
-fn param(instrument: &ModuleDescriptor, id: &str) -> Result<(), String> {
-    instrument
-        .param_index(id)
-        .map(|_| ())
-        .ok_or_else(|| format!("{} has no param `{id}`", instrument.id))
+/// What a control does from a point on. Values are in its own unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Then {
+    /// A line to the next point's value, evenly over the control's travel.
+    Line {
+        /// Where it starts.
+        value: f64,
+        /// How it bends: `-1..=1`, 0 straight, above 0 rising late.
+        bend: f64,
+    },
+    /// Stays at this value.
+    Hold(f64),
+    /// Lets go: the control's own value rules.
+    Rest,
+}
+
+/// Curves by block and param, as a song keeps its settings.
+pub type Curves = BTreeMap<BlockId, BTreeMap<String, Vec<Knot>>>;
+
+/// `knots` as `p` can play them: what moves in steps, a switch or a choice,
+/// holds each value.
+pub(crate) fn fitted(p: &ParamDescriptor, mut knots: Vec<Knot>) -> Vec<Knot> {
+    if matches!(p.curve, Curve::Stepped(_)) {
+        for knot in &mut knots {
+            if let Then::Line { value, .. } = knot.then {
+                knot.then = Then::Hold(value);
+            }
+        }
+    }
+    knots
+}
+
+/// Checks a curve of `p`: 1 to [`CURVE_POINTS`] points in order, in range.
+pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot]) -> Result<(), String> {
+    let id = p.id;
+    if knots.is_empty() || knots.len() > CURVE_POINTS {
+        return Err(format!("a curve of `{id}` has 1 to {CURVE_POINTS} points"));
+    }
+    let placed = |k: &Knot| (0.0..STEPS as f64).contains(&k.at);
+    if !knots.iter().all(placed) || !knots.windows(2).all(|w| w[0].at < w[1].at) {
+        return Err(format!(
+            "the points of `{id}` need ascending places from 0 to below {STEPS} steps"
+        ));
+    }
+    let within = |k: &Knot| match k.then {
+        Then::Line { value, bend } => fits(p, value) && (-1.0..=1.0).contains(&bend),
+        Then::Hold(value) => fits(p, value),
+        Then::Rest => true,
+    };
+    match knots.iter().find(|k| !within(k)) {
+        Some(k) => Err(format!(
+            "the point of `{id}` at {} is outside {}..={} or its bend outside -1..=1",
+            k.at, p.min, p.max
+        )),
+        None => Ok(()),
+    }
+}
+
+fn fits(p: &ParamDescriptor, value: f64) -> bool {
+    (p.min..=p.max).contains(&(value as f32))
+}
+
+/// A curve of `p` over the control's travel, as it is drawn and played.
+#[must_use]
+pub fn traced(p: &ParamDescriptor, knots: &[Knot]) -> Vec<Breakpoint> {
+    let point = |k: &Knot| {
+        let (value, tension) = match k.then {
+            Then::Line { value, bend } => (travel(p, value), bend),
+            Then::Hold(value) => (travel(p, value), HOLD.into()),
+            Then::Rest => (0.0, REST.into()),
+        };
+        Breakpoint {
+            at: k.at,
+            value,
+            tension,
+        }
+    };
+    knots.iter().map(point).collect()
+}
+
+/// What was drawn over the travel of `p` as its curve, in its unit: played,
+/// it is `points` to the bit.
+#[must_use]
+pub fn kept(p: &ParamDescriptor, points: &[Breakpoint]) -> Vec<Knot> {
+    let knot = |b: &Breakpoint| {
+        let then = match b.tension as f32 {
+            REST => Then::Rest,
+            HOLD => Then::Hold(plain(p, b.value)),
+            _ => Then::Line {
+                value: plain(p, b.value),
+                bend: b.tension,
+            },
+        };
+        Knot { at: b.at, then }
+    };
+    fitted(p, points.iter().map(knot).collect())
 }
 
 /// 1 to [`MAX_POINTS`] points, strictly ascending in `0..end`, values in
@@ -64,35 +161,6 @@ pub(crate) fn sorted(points: &[Breakpoint], end: f64, lo: f64) -> bool {
                 && (-1.0..=1.0).contains(&p.tension)
         })
         && points.windows(2).all(|w| w[0].at < w[1].at)
-}
-
-/// Checks a sequence's lanes: at most [`LANES`], one per param, points in
-/// range and order, every param on `instrument`.
-pub fn check_lanes(lanes: &[Lane], instrument: &ModuleDescriptor) -> Result<(), String> {
-    if lanes.len() > LANES {
-        return Err(format!("a sequence has at most {LANES} automation lanes"));
-    }
-    check(lanes, |id| param(instrument, id))
-}
-
-/// Checks lanes on what has the params `param` lets pass.
-pub(crate) fn check(
-    lanes: &[Lane],
-    param: impl Fn(&str) -> Result<(), String>,
-) -> Result<(), String> {
-    for (i, lane) in lanes.iter().enumerate() {
-        param(&lane.param)?;
-        if lanes[..i].iter().any(|other| other.param == lane.param) {
-            return Err(format!("`{}` has two lanes", lane.param));
-        }
-        if !sorted(&lane.points, STEPS as f64, 0.0) {
-            return Err(format!(
-                "the `{}` lane needs 1 to {MAX_POINTS} sorted points in range",
-                lane.param
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// A knob's recorded moves as a lane: a few straight lines through `path`,
@@ -205,7 +273,14 @@ pub fn overdub(old: &[Breakpoint], path: &[Breakpoint], length: f64, rest: f64) 
         }
         let edge = |at: f64| {
             let inside = at > 0.0 && at < length;
-            Some(flat(at, lane_at(old, at).filter(|_| inside)?))
+            // At the edge of a gap the control goes on resting.
+            let value = lane_at(old, at);
+            let tension = value.map_or(REST.into(), |_| 0.0);
+            inside.then(|| Breakpoint {
+                at,
+                value: value.unwrap_or_default(),
+                tension,
+            })
         };
         kept.extend(edge(lo));
         for (i, p) in old.iter().enumerate() {
@@ -336,19 +411,64 @@ pub(crate) fn points_value(points: &[Breakpoint]) -> Value {
     )
 }
 
-/// Lanes as saved.
-pub fn lanes_value(lanes: &[Lane]) -> Value {
-    Value::Array(
-        lanes
-            .iter()
-            .map(|lane| {
-                write::object(vec![
-                    ("param", Value::from(lane.param.as_str())),
-                    ("points", points_value(&lane.points)),
-                ])
-            })
-            .collect(),
-    )
+/// A curve as saved: `[at, value]` for a straight line to the next point,
+/// `[at, value, bend]`, `[at, value, "hold"]`, and `[at, null]` to let go.
+pub(crate) fn curve_value(knots: &[Knot]) -> Value {
+    let knot = |k: &Knot| {
+        let mut all = vec![Value::Number(k.at)];
+        match k.then {
+            Then::Line { value, bend } => {
+                all.push(Value::Number(value));
+                all.extend((bend != 0.0).then_some(Value::Number(bend)));
+            }
+            Then::Hold(value) => all.extend([Value::Number(value), Value::from("hold")]),
+            Then::Rest => all.push(Value::Null),
+        }
+        Value::Array(all)
+    };
+    Value::Array(knots.iter().map(knot).collect())
+}
+
+/// A pattern's curves as saved, block → param → curve.
+#[must_use]
+pub fn curves_value(curves: &Curves) -> Value {
+    let of = curves.iter().map(|(block, params)| {
+        let params = params.iter().map(|(id, c)| (id.clone(), curve_value(c)));
+        (block.to_string(), Value::Object(params.collect()))
+    });
+    Value::Object(of.collect())
+}
+
+/// Reads a curve (its shape only; [`check_curve`] checks it).
+pub(crate) fn read_curve(r: &Reader<'_>) -> Result<Vec<Knot>, ProjectError> {
+    let knot = |p: &Reader<'_>| {
+        let items = p.items()?;
+        let (at, value, next) = match items.as_slice() {
+            [at, value] => (at, value, None),
+            [at, value, next] => (at, value, Some(next)),
+            _ => return Err(p.error("expected [at, value], [at, value, bend or \"hold\"]")),
+        };
+        let then = match (value.value, next) {
+            (Value::Null, None) => Then::Rest,
+            (_, None) => Then::Line {
+                value: value.number()?,
+                bend: 0.0,
+            },
+            (_, Some(next)) => match next.value.as_str() {
+                Some("hold") => Then::Hold(value.number()?),
+                Some(_) => return Err(next.error("expected a bend or \"hold\"")),
+                None => Then::Line {
+                    value: value.number()?,
+                    bend: next.number()?,
+                },
+            },
+        };
+        Ok(Knot {
+            at: at.number()?,
+            then,
+        })
+    };
+    r.items()?.iter().map(knot).collect()
 }
 
 pub(crate) fn read_points(r: Reader<'_>) -> Result<Vec<Breakpoint>, ProjectError> {
@@ -361,19 +481,6 @@ pub(crate) fn read_points(r: Reader<'_>) -> Result<Vec<Breakpoint>, ProjectError
                 tension: tension.number()?,
             }),
             _ => Err(p.error("expected [at, value, tension]")),
-        })
-        .collect()
-}
-
-/// Reads an array of lanes (shape only; [`check_lanes`] validates).
-pub fn read_lanes(r: &Reader<'_>) -> Result<Vec<Lane>, ProjectError> {
-    r.items()?
-        .iter()
-        .map(|lane| {
-            Ok(Lane {
-                param: lane.field("param")?.string()?.into(),
-                points: read_points(lane.field("points")?)?,
-            })
         })
         .collect()
 }

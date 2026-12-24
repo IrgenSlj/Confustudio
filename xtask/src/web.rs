@@ -74,6 +74,7 @@ const FILE: Wasm = Wasm {
         "memory",
         "file_input",
         "file_open",
+        "file_upgrade",
         "file_pack",
         "file_output",
     ],

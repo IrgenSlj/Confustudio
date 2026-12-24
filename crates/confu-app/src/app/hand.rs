@@ -6,14 +6,14 @@
 
 use super::*;
 use crate::curved::{Curved, Curves};
-use confu_sdk::{Curve, ParamDescriptor};
+use confu_sdk::ParamDescriptor;
 use confu_song::PatternId;
-use confu_song::automation::{Breakpoint, lane_at};
+use confu_song::automation::{Knot, lane_at, traced};
 
 /// A block's param.
 type Place = (BlockId, &'static str);
 /// A curve's points in one pattern.
-type Drawn<'a> = (PatternId, &'a [Breakpoint]);
+type Drawn<'a> = (PatternId, &'a [Knot]);
 
 /// A control that has a curve, and was turned.
 #[derive(Debug)]
@@ -22,7 +22,7 @@ pub(super) struct Over {
     /// Its own value before, none for the default.
     before: Option<f64>,
     /// Its curves then.
-    curves: Vec<(PatternId, Vec<Breakpoint>)>,
+    curves: Vec<(PatternId, Vec<Knot>)>,
     /// The gesture that turns it now, and whether its curve waited before
     /// that.
     turning: Option<(u64, bool)>,
@@ -106,19 +106,11 @@ fn param(project: &Project, block: BlockId, id: &str) -> Option<&'static ParamDe
     Some(&descriptor.params[descriptor.param_index(id)?])
 }
 
-/// The curves on a control, by their patterns, and whose they are: the first
-/// track's that has any there, as the engine plays them, or the mix's own.
-fn curves(project: &Project, (block, id): Place) -> Option<(BlockId, Vec<Drawn<'_>>)> {
-    let tracks = project.tracks().iter().filter(|t| t.target == block);
-    tracks.map(|t| t.seq).chain([block]).find_map(|owner| {
-        let on = project.patterns().iter().filter_map(|pattern| {
-            let mut lanes = project.lanes(owner, pattern.id)?.iter();
-            let lane = lanes.find(|l| l.param == id)?;
-            Some((pattern.id, &lane.points[..]))
-        });
-        let on: Vec<_> = on.collect();
-        (!on.is_empty()).then_some((owner, on))
-    })
+/// The curves on a control, by their patterns.
+fn curves(project: &Project, (block, id): Place) -> Vec<Drawn<'_>> {
+    let patterns = project.patterns().iter();
+    let on = patterns.filter_map(|p| Some((p.id, p.curve(block, id)?)));
+    on.collect()
 }
 
 impl App {
@@ -128,17 +120,12 @@ impl App {
         if self.hands.waits((block, param.id)) {
             return None;
         }
-        let (owner, on) = curves(self.session.project(), (block, param.id))?;
-        let place = self.stands(owner, now_ms)?;
-        let points = on.iter().find(|c| c.0 == place.pattern)?.1;
+        let place = self.stands(block, now_ms)?;
+        let pattern = self.session.project().pattern(place.pattern)?;
+        let knots = pattern.curve(block, param.id)?;
         // What is drawn past the loop's end never plays.
-        let points = &points[..points.partition_point(|p| p.at < place.length)];
-        if owner == block && matches!(param.curve, Curve::Stepped(_)) {
-            // A mix holds a switch or a choice till the next point.
-            let held = points.iter().rfind(|p| p.at <= place.at);
-            return held.or(points.first()).map(|p| p.value);
-        }
-        lane_at(points, place.at)
+        let knots = &knots[..knots.partition_point(|k| k.at < place.length)];
+        lane_at(&traced(param, knots), place.at)
     }
 
     /// Has what `gesture` begins to turn with `command` start from where the
@@ -186,9 +173,10 @@ impl App {
             if self.hands.turns(gesture, control) {
                 continue;
             }
-            let Some((_, on)) = curves(project, control) else {
+            let on = curves(project, control);
+            if on.is_empty() {
                 continue;
-            };
+            }
             let waits = self.curve(block, param, now_ms).is_some();
             if waits || gesture.is_some() {
                 all.push(Over {
@@ -242,10 +230,9 @@ impl App {
         let redo = self.session.history().can_redo();
         let was = hands.0.iter().filter(|o| o.waits).count();
         hands.0.retain_mut(|over| {
-            let same = curves(project, over.control).is_some_and(|(_, on)| {
-                let mut both = on.iter().zip(&over.curves);
-                on.len() == over.curves.len() && both.all(|(a, b)| a.0 == b.0 && a.1 == b.1)
-            });
+            let on = curves(project, over.control);
+            let mut both = on.iter().zip(&over.curves);
+            let same = on.len() == over.curves.len() && both.all(|(a, b)| a.0 == b.0 && a.1 == b.1);
             if over.turning.is_some() && !over.waits {
                 let param = param(project, over.control.0, over.control.1);
                 over.waits = param.is_some_and(|p| self.curve(over.control.0, p, now_ms).is_some());
@@ -270,22 +257,18 @@ impl App {
                 all.add(block, id, Curved::Moves(param.to_normalized(value).into()));
             }
         }
-        let tracks = project.tracks().iter().map(|t| (t.seq, t.target));
-        let mut mixes = Vec::new();
-        for &mix in project.patterns().iter().flat_map(|p| p.mixes.keys()) {
-            if !mixes.contains(&(mix, mix)) {
-                mixes.push((mix, mix));
-            }
-        }
-        for (owner, block) in tracks.chain(mixes) {
-            let lanes = (self.stands(owner, now_ms))
-                .and_then(|place| project.lanes(owner, place.pattern))
-                .unwrap_or_default();
-            for lane in lanes {
-                if let Some(param) = param(project, block, &lane.param)
-                    && let Some(at) = self.curve(block, param, now_ms)
-                {
-                    all.add(block, param.id, Curved::Moves(at));
+        for pattern in project.patterns() {
+            for (&block, on) in &pattern.curves {
+                let here = self.stands(block, now_ms);
+                if here.is_none_or(|place| place.pattern != pattern.id) {
+                    continue;
+                }
+                for id in on.keys() {
+                    if let Some(param) = param(project, block, id)
+                        && let Some(at) = self.curve(block, param, now_ms)
+                    {
+                        all.add(block, param.id, Curved::Moves(at));
+                    }
                 }
             }
         }

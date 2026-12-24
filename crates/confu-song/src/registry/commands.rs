@@ -363,18 +363,23 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
-        "setLanes",
-        "Replace a track's automation lanes in a pattern, or a mix's.",
+        "setCurve",
+        "Draw a control's curve in a pattern, or take it away.",
         Undo::Merge,
         &[
             field(
-                "track",
+                "block",
                 ID,
-                "Stable track ID; for a mix that of its Punch FX, or the mixer, \
-                 whose one lane is `fill`.",
+                "The block with the control: an instrument, the Punch FX of a mix, or \
+                 the mixer, whose one curve is `fill`.",
             ),
+            field("param", Type::Param, "The param."),
             AT_PATTERN,
-            field("lanes", Type::Def(&LANES_DEF), "The lanes."),
+            field(
+                "points",
+                Type::Nullable(&Type::Def(&CURVE_DEF)),
+                "The curve; `null` takes it away.",
+            ),
         ],
     ),
     spec(

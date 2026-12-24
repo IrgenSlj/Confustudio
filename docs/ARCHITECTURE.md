@@ -78,8 +78,9 @@ The steps live in confu-legacy and never call the current writer.
   save that first uses it names that version. A reader opens a newer
   save whose `minReader` it meets, read-only (E1), and refuses the rest
   naming the format needed.
-- Persisted commands are versioned by the registry: the journal (C10)
-  records its version and migrates older steps. The clipboard is
+- A stored journal (C10) of an older format is written again as today's:
+  its song migrates, and `confu-legacy` says what each old command is now,
+  so its undo steps stay. The clipboard is
   transient: a clip from another format is refused.
 
 **C6 Invariants.** One rule, the reader's: a song is valid when it reads
@@ -143,8 +144,8 @@ returns what the engine must do. Nothing in it is saved.
   the control's own value stays. Only the steps the hand was on change.
   The strip's stick on a track is kept the same way: its push, laid over
   the curve or value it pushed, springing back where it was let go. What
-  the strip holds on a mix (the stick, REPEAT, ARP) becomes lanes on that
-  mix's Punch FX, and FILL a lane on the mixer for every track.
+  the strip holds on a mix (the stick, REPEAT, ARP) becomes curves on that
+  mix's Punch FX, and FILL a curve on the mixer for every track.
 - Check: the transition table, and every path of six inputs against a
   model engine (in step, tape always let go).
 
@@ -196,14 +197,14 @@ or undone.
 played on it: songs are made of patterns, patterns of track sequences.
 - The sound is shared by the whole project: tracks (name, colour, kind,
   instrument), routing, modulators, params, samples and scenes. A pattern varies
-  it only through its steps' locks and its lanes; scenes are recalled by
+  it only through its steps' locks and its curves; scenes are recalled by
   hand. No kit per pattern: one sound keeps every switch instant and lets
   any pattern follow any other.
 - The pattern bank holds 1 to 64 patterns in display order.
   Each has a stable ID (smallest free first), a name of up to 8
-  characters and a sequence per track: length, steps and automation
-  lanes. A track a pattern does not hold rests there; that default
-  (16 empty steps, no lanes) is never stored. Patterns never share
+  characters, a sequence per track (length and steps) and its curves. A
+  track a pattern does not hold rests there; that default (16 empty
+  steps) is never stored. Patterns never share
   sequences: a duplicate is a copy, whose steps are shared only until
   written (C2).
 - 1 to 64 songs, each with a stable ID, a name of up to 32 characters, a
@@ -218,8 +219,8 @@ played on it: songs are made of patterns, patterns of track sequences.
   that plays it and has its own, else the song's.
   Removing a pattern removes the rows that play it.
 - Saved as `{"version","minReader","songs":[{"id","name","tempo","swing","rows"}],
-  "patterns":[{"id","name","tracks":[{"track","length","steps","lanes"}],
-  "mixes":[{"block","lanes"}]}],
+  "patterns":[{"id","name","tracks":[{"track","length","steps"}],
+  "curves":{"<block>":{"<param>":[point,…]}}}],
   "tracks",…}`. Version 17 migrates: every pattern up to the last one a
   track or row uses keeps its number ("P1"…), a row that gave tracks
   patterns of their own becomes one pattern per distinct combination
@@ -241,12 +242,15 @@ played on it: songs are made of patterns, patterns of track sequences.
 - A new pattern, and joining or leaving the song, waits for the playing
   pattern's loop end. In the song each row starts its pattern at the row's
   first bar, so what plays is a function of the playhead alone.
-- A lane belongs to one pattern and runs in steps over its loop. The
-  sequencer that feeds the track's instrument says which pattern plays
-  and where in its loop; while the pattern has no lane, the param plays
-  its own value. A mix's lanes run over the loop of the pattern's longest
-  track (of equals, the lowest ID), and a switch or a choice holds each
-  value until its next point.
+- A curve is one control's value drawn over time: a block, a param and up
+  to 256 points, whatever plays the block. A point is `[at, value]` in
+  steps and the control's own unit, and says what follows it: a line
+  (`[at, value, bend]` when bent), a hold (`[at, value, "hold"]`) or
+  nothing (`[at, null]`). A switch or a choice only holds.
+- A pattern's curve runs over the loop of the longest track that plays the
+  block, or of the pattern's longest track when none does (of equals, the
+  lowest ID). Where nothing is drawn, the param plays its own value. One
+  command, `setCurve`, draws, replaces and removes any curve.
 - The selection names a song and a pattern, fitted like tracks (C9); a
   take records into the pattern it plays.
 - Check: random bank, song and step edits keep every reference valid and

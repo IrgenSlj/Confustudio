@@ -1,5 +1,6 @@
 //! Song files, on demand: opens a file of any format as the current one's
-//! JSON, and packs that JSON as a `.confu` file.
+//! JSON, packs that JSON as a `.confu` file, and brings a journal that an
+//! older build kept up to date.
 
 #![cfg_attr(target_arch = "wasm32", no_main)]
 
@@ -13,6 +14,7 @@ mod page {
     use std::sync::Mutex;
 
     use confu_legacy::file::{self, Kind};
+    use confu_session::upgraded;
 
     /// No song is near this long.
     const LONGEST: usize = 64 << 20;
@@ -64,6 +66,30 @@ mod page {
         answer(|input| {
             let opened = file::open(input).map_err(|why| why.to_string())?;
             file::pack(kind, &opened.project).map_err(|why| why.to_string())
+        })
+    }
+
+    /// Brings the journal put here up to date: segments, oldest first, each
+    /// after its length as a `u32`, and so is the output. A negative length
+    /// as [`file_open`]'s.
+    #[unsafe(no_mangle)]
+    extern "C" fn file_upgrade() -> i32 {
+        answer(|input| {
+            let (mut rest, mut segments) = (input, Vec::new());
+            while let Some((length, after)) = rest.split_first_chunk::<4>() {
+                let at = (u32::from_le_bytes(*length) as usize).min(after.len());
+                let (segment, next) = after.split_at(at);
+                segments.push(segment);
+                rest = next;
+            }
+            let new = upgraded(&segments, confu_legacy::open, confu_legacy::command);
+            let mut out = Vec::new();
+            for segment in new.map_err(|why| why.to_string())? {
+                let length = u32::try_from(segment.len()).map_err(|why| why.to_string())?;
+                out.extend(length.to_le_bytes());
+                out.extend(segment);
+            }
+            Ok(out)
         })
     }
 

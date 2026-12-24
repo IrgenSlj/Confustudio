@@ -68,7 +68,7 @@ fn shows(song: &Project, command: &str) -> Option<bool> {
         "setParam" => song.params() != start.params(),
         "setStep" | "setSteps" => steps().any(|s| !s.steps.is_empty()),
         "setLength" => steps().any(|s| s.length % 16 != 0),
-        "setLanes" => steps().any(|s| !s.lanes.is_empty()),
+        "setCurve" => song.patterns().iter().any(|p| !p.curves.is_empty()),
         "setShape" | "addModulator" => topology.modulators.iter().any(|m| m.shape.len() > 1),
         "setRoute" => !topology.routes.is_empty(),
         "setRows" => first.rows.len() > 1,
@@ -178,14 +178,12 @@ fn project_trailer_shows_every_kind_of_edit() {
 fn project_trailer_moves_what_can_be_moved() {
     let song = Project::trailer();
     let topology = song.topology();
-    let lanes = |owner| {
-        let of = song
-            .patterns()
-            .iter()
-            .filter_map(move |p| p.mixes.get(&owner));
-        of.flatten().map(|lane| lane.param.as_str())
+    let curves = |block| {
+        let of = song.patterns().iter();
+        of.filter_map(move |p| p.curves.get(&block))
+            .flat_map(|of| of.keys().map(String::as_str))
     };
-    let punched: Vec<&str> = lanes(Slot::PUNCH).collect();
+    let punched: Vec<&str> = curves(Slot::PUNCH).collect();
     // Its other params set how one of these sounds.
     let held = [
         "repeat", "tape", "filter", "crush", "cut", "arp", "gate", "echo", "wash",
@@ -203,7 +201,7 @@ fn project_trailer_moves_what_can_be_moved() {
         assert!(known, "{} is new: play it in the trailer", p.id);
         assert!(!held.contains(&p.id) || punched.contains(&p.id), "{}", p.id);
     }
-    assert!(lanes(topology.mixer).any(|param| param == FILL));
+    assert!(curves(topology.mixer).any(|param| param == FILL));
     let moves = |of: &dyn Fn(u32) -> bool| topology.routes.iter().any(|r| of(r.to));
     assert!(moves(&|id| topology.voice(id).is_some()), "an instrument");
     assert!(moves(&|id| id == topology.mixer), "the mixer");

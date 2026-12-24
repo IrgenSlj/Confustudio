@@ -29,6 +29,7 @@ confu-legacy.workspace = true
 confu-media.workspace = true
 confu-modules.workspace = true
 confu-rt.workspace = true
+confu-session.workspace = true
 
 [lints]
 workspace = true

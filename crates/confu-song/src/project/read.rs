@@ -474,28 +474,31 @@ impl<'a> Reader<'a> {
         Ok(name.to_owned())
     }
 
-    /// One track's sequence: its steps checked against `track`, its lanes
-    /// against the track's instrument.
+    /// One track's sequence: its steps checked against `track`.
     pub fn sequence(&self, track: &Track) -> Result<Sequence, ProjectError> {
-        let lanes = match self.optional("lanes") {
-            None => Vec::new(),
-            Some(r) => {
-                let lanes = automation::read_lanes(&r)?;
-                automation::check_lanes(&lanes, track.target_descriptor())
-                    .map_err(|m| r.error(&m))?;
-                lanes
-            }
-        };
         Ok(Sequence {
             length: self.field("length")?.integer_in(1, STEPS as u32)?,
             steps: self.field("steps")?.steps(Some(track))?,
-            lanes,
         })
+    }
+
+    /// A pattern's curves, block → param → points, on what `topology` has.
+    fn curves(&self, topology: &Topology) -> Result<Curves, ProjectError> {
+        let mut out = Curves::new();
+        self.each(|r, block, id| {
+            let p = pattern::drawable(topology, block, id)
+                .ok_or_else(|| r.error(&no_curve(block, id)))?;
+            let knots = automation::fitted(p, automation::read_curve(r)?);
+            automation::check_curve(p, &knots).map_err(|m| r.error(&m))?;
+            out.entry(block).or_default().insert(id.to_owned(), knots);
+            Ok(())
+        })?;
+        Ok(out)
     }
 
     /// The pattern bank: 1 to [`MAX_PATTERNS`] patterns with unique IDs,
     /// each holding a sequence for every one of `tracks` (a track the save
-    /// leaves out plays the default), and lanes on the mixes of `topology`.
+    /// leaves out plays the default), and curves on what `topology` has.
     pub(super) fn patterns(
         &self,
         tracks: &[Track],
@@ -531,24 +534,14 @@ impl<'a> Reader<'a> {
             for track in tracks {
                 sequences.entry(track.seq).or_default();
             }
-            // Written only by a pattern that automates a mix.
-            let mut mixes = BTreeMap::new();
-            let written = p.optional("mixes").map(|m| m.items()).transpose()?;
-            for entry in written.unwrap_or_default() {
-                let block = entry.field("block")?.block_id()?;
-                let field = entry.field("lanes")?;
-                let lanes = automation::read_lanes(&field)?;
-                pattern::check_mix(topology, block, &lanes).map_err(|m| field.error(&m))?;
-                if lanes.is_empty() || mixes.last_key_value().is_some_and(|(&b, _)| b >= block) {
-                    return Err(entry.error("mixes need lanes and ascending IDs"));
-                }
-                mixes.insert(block, lanes);
-            }
+            // Written only by a pattern that draws one.
+            let curves = (p.optional("curves"))
+                .map_or(Ok(Curves::new()), |curves| curves.curves(topology))?;
             patterns.push(Pattern {
                 id: pattern_id,
                 name: p.field("name")?.name(PATTERN_NAME)?,
                 tracks: sequences,
-                mixes,
+                curves,
             });
         }
         Ok(patterns)
@@ -735,27 +728,44 @@ impl<'a> Reader<'a> {
         &self,
         check: impl Fn(BlockId, &str, f64) -> Result<(), String>,
     ) -> Result<BTreeMap<BlockId, BTreeMap<String, f64>>, ProjectError> {
-        let slots = self
-            .value
-            .as_object()
-            .ok_or_else(|| self.error("expected an object"))?;
-        let mut out = BTreeMap::new();
-        for (key, inner) in slots {
-            let r = self.child(key, inner);
-            let block: BlockId = key.parse().map_err(|_| r.error("keys must be block IDs"))?;
-            let fields = inner
-                .as_object()
-                .ok_or_else(|| r.error("expected an object"))?;
-            let mut map = BTreeMap::new();
-            for (id, v) in fields {
-                let value = r.child(id, v).number()?;
-                check(block, id, value).map_err(|m| r.error(&m))?;
-                map.insert(id.clone(), value);
-            }
-            if !map.is_empty() && (key != &block.to_string() || out.insert(block, map).is_some()) {
-                return Err(r.error("expected a unique, canonical block ID"));
-            }
-        }
+        let mut out: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
+        self.each(|r, block, id| {
+            let value = r.number()?;
+            check(block, id, value).map_err(|m| r.error(&m))?;
+            out.entry(block).or_default().insert(id.to_owned(), value);
+            Ok(())
+        })?;
         Ok(out)
     }
+
+    /// Every entry of a map `block ID → param ID → …`, in the order written.
+    fn each(
+        &self,
+        mut take: impl FnMut(&Reader<'_>, BlockId, &str) -> Result<(), ProjectError>,
+    ) -> Result<(), ProjectError> {
+        let object = |r: &Self| {
+            r.value
+                .as_object()
+                .ok_or_else(|| r.error("expected an object"))
+        };
+        let mut seen = Vec::new();
+        for (key, inner) in object(self)? {
+            let r = self.child(key, inner);
+            let block: BlockId = key.parse().map_err(|_| r.error("keys must be block IDs"))?;
+            let fields = object(&r)?;
+            for (id, value) in fields {
+                take(&r.child(id, value), block, id)?;
+            }
+            if !fields.is_empty() && (key != &block.to_string() || seen.contains(&block)) {
+                return Err(r.error("expected a unique, canonical block ID"));
+            }
+            seen.push(block);
+        }
+        Ok(())
+    }
+}
+
+/// Why nothing can be drawn for `block`'s `param`.
+pub(crate) fn no_curve(block: BlockId, param: &str) -> String {
+    format!("block {block} has no control `{param}` that takes a curve")
 }

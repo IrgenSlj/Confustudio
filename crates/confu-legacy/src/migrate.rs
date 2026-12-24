@@ -15,6 +15,7 @@ use confu_song::{
     Topology, TrackKind, VERSION, check_param_value, descriptor, topology_value,
 };
 
+use crate::curves::v23_to_v24;
 use crate::lfos::v21_to_v22;
 
 /// The patterns a v17 track held.
@@ -35,14 +36,15 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
-    if version == f64::from(V22) {
-        return Ok(renumbered(value, VERSION));
+    // v23 only added a pattern's lanes on the mixes (absent: none).
+    if version == f64::from(V23) || version == f64::from(V22) {
+        return v23_to_v24(value);
     }
     if version == f64::from(V21) {
-        return Ok(renumbered(&v21_to_v22(value)?, VERSION));
+        return v23_to_v24(&v21_to_v22(value)?);
     }
     if version == f64::from(V20) {
-        return Ok(renumbered(&v21_to_v22(&renumbered(value, V21))?, VERSION));
+        return v23_to_v24(&v21_to_v22(&renumbered(value, V21))?);
     }
     let v19 = if version == f64::from(V19) {
         value.clone()
@@ -51,11 +53,13 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     } else {
         v18_to_v19(&v17_to_v18(&to_v17(value, version)?)?)
     };
-    let v22 = v21_to_v22(&renumbered(&v19_to_v20(&v19), V21))?;
-    Ok(renumbered(&v22, VERSION))
+    v23_to_v24(&v21_to_v22(&renumbered(&v19_to_v20(&v19), V21))?)
 }
 
-/// The format before a pattern had lanes on the mixes (absent: none).
+/// The last format with lanes in its sequences.
+const V23: u32 = 23;
+
+/// The format before a pattern had lanes on the mixes.
 const V22: u32 = 22;
 
 /// The last format with LFOs in its tracks.

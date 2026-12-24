@@ -16,14 +16,14 @@ struct Entry {
     redo: Command,
     undo: Command,
     /// The live take this entry records, if any: then `undo` and `redo`
-    /// are batches of whole patterns' steps and lanes, one of each that the
+    /// are batches of whole patterns' steps and curves, one of each that the
     /// take wrote.
     take: Option<u64>,
 }
 
 impl Entry {
     /// Takes in what its take did next: `before` and `after` are all the
-    /// steps, or all the lanes, of one pattern.
+    /// steps of one pattern, or a curve in it.
     fn absorb(&mut self, before: Command, after: Command) {
         let (Command::Batch(undo), Command::Batch(redo)) = (&mut self.undo, &mut self.redo) else {
             return;
@@ -284,27 +284,30 @@ impl History {
     /// take writes is one undo step, which puts back each pattern it touched
     /// as it was before. However long the take, the step holds two copies
     /// of each pattern at most, and patterns are shared, so it costs little.
-    /// A command that edits neither steps nor lanes is an ordinary one.
+    /// A command that edits neither steps nor a curve is an ordinary one.
     pub fn record(
         &mut self,
         project: &mut Project,
         command: Command,
         take: u64,
     ) -> Result<bool, ProjectError> {
-        let whole: fn(&Project, BlockId, PatternId) -> Option<Command> = match command {
-            Command::SetStep { .. } | Command::EditStep { .. } => steps_of,
-            Command::SetLanes { .. } => lanes_of,
-            _ => return self.apply(project, command),
+        let whole = |project: &Project| match &command {
+            Command::SetStep { track, pattern, .. } | Command::EditStep { track, pattern, .. } => {
+                steps_of(project, *track, *pattern)
+            }
+            Command::SetCurve {
+                block,
+                param,
+                pattern,
+                ..
+            } => curve_of(project, *block, param, *pattern),
+            _ => None,
         };
-        let (Command::SetStep { track, pattern, .. }
-        | Command::EditStep { track, pattern, .. }
-        | Command::SetLanes { track, pattern, .. }) = command
-        else {
-            unreachable!("matched above");
+        let Some(before) = whole(project) else {
+            return self.apply(project, command);
         };
-        let before = whole(project, track, pattern);
-        command.admit(project)?;
-        let (Some(before), Some(after)) = (before, whole(project, track, pattern)) else {
+        command.clone().admit(project)?;
+        let Some(after) = whole(project) else {
             unreachable!("an admitted edit names a pattern");
         };
         if before == after {
@@ -413,12 +416,14 @@ fn steps_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Com
     })
 }
 
-/// All the lanes of a pattern, as the command that sets them.
-fn lanes_of(project: &Project, track: BlockId, pattern: PatternId) -> Option<Command> {
-    Some(Command::SetLanes {
-        track,
+/// A control's curve in a pattern, as the command that draws it.
+fn curve_of(project: &Project, block: BlockId, id: &str, pattern: PatternId) -> Option<Command> {
+    let points = project.pattern(pattern)?.curve(block, id);
+    Some(Command::SetCurve {
+        block,
+        param: id.into(),
         pattern,
-        lanes: project.lanes(track, pattern)?.to_vec(),
+        points: points.map(<[_]>::to_vec),
     })
 }
 

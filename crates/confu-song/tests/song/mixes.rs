@@ -1,9 +1,9 @@
-//! What a pattern automates on the mixes (A5): lanes on a mix's Punch FX,
+//! What a pattern automates on the mixes (A5): curves on a mix's Punch FX,
 //! and FILL for every track, over the loop of the pattern's longest track.
 
 use confu_engine::{Engine, Patch};
 use confu_modules::{MODULES, seq};
-use confu_song::automation::{Breakpoint, Lane};
+use confu_song::automation::{Knot, Then};
 use confu_song::{
     BlockId, Chain, Command, Cue, EngineOp, FILL, PatternId, Project, TopologyEdit, changes,
     compile, slot_of,
@@ -11,16 +11,23 @@ use confu_song::{
 
 const P1: PatternId = PatternId(0);
 
-fn lane(param: &str, points: &[(f64, f64)]) -> Lane {
-    let point = |&(at, value)| Breakpoint {
+/// A control and its curve.
+type Drawn = (&'static str, Vec<Knot>);
+
+fn line(param: &'static str, points: &[(f64, f64)]) -> Drawn {
+    let knot = |&(at, value)| Knot {
         at,
-        value,
-        tension: 0.0,
+        then: Then::Line { value, bend: 0.0 },
     };
-    Lane {
-        param: param.into(),
-        points: points.iter().map(point).collect(),
-    }
+    (param, points.iter().map(knot).collect())
+}
+
+fn held(points: &[(f64, f64)]) -> Vec<Knot> {
+    let knot = |&(at, value)| Knot {
+        at,
+        then: Then::Hold(value),
+    };
+    points.iter().map(knot).collect()
 }
 
 /// The Punch FX on the master.
@@ -29,34 +36,39 @@ fn punch(project: &Project) -> BlockId {
     chain.iter().find(|b| b.module == "confu.punch").unwrap().id
 }
 
-fn set(track: BlockId, lanes: Vec<Lane>) -> Command {
-    Command::SetLanes {
-        track,
+fn set(block: BlockId, (param, points): Drawn) -> Command {
+    Command::SetCurve {
+        block,
+        param: param.into(),
         pattern: P1,
-        lanes,
+        points: Some(points),
     }
 }
 
 #[test]
-fn perform_record_held_effects_a_mix_keeps_its_lanes() {
+fn perform_record_held_effects_a_mix_keeps_its_curves() {
     let mut project = Project::factory();
     let before = project.clone();
-    assert!(!before.to_json().contains("mixes"), "only when used");
+    assert!(!before.to_json().contains("curves"), "only when used");
     let (master, mixer) = (punch(&project), project.topology().mixer);
-    assert_eq!(project.lanes(master, P1), Some(&[][..]));
-    assert_eq!(project.lanes(u32::MAX, P1), None);
+    let drawn = |project: &Project, block, id, pattern| {
+        let curve = project.pattern(pattern).unwrap().curve(block, id);
+        curve.map(<[Knot]>::to_vec)
+    };
+    assert_eq!(drawn(&project, master, "repeat", P1), None);
 
-    let repeat = lane("repeat", &[(0.0, 0.0), (4.0, 1.0), (6.0, 0.0)]);
-    let undo = set(master, vec![repeat.clone()])
+    // A switch holds, however it is drawn.
+    let taps = [(0.0, 0.0), (4.0, 1.0), (6.0, 0.0)];
+    let undo = set(master, line("repeat", &taps))
         .apply(&mut project)
         .unwrap();
-    set(mixer, vec![lane(FILL, &[(3.0, 1.0)])])
-        .apply(&mut project)
-        .unwrap();
-    assert_eq!(project.lanes(master, P1), Some(&[repeat.clone()][..]));
+    let fill = set(mixer, line(FILL, &[(3.0, 1.0)]));
+    let unfill = fill.apply(&mut project).unwrap();
+    let repeat = Some(held(&taps));
+    assert_eq!(drawn(&project, master, "repeat", P1), repeat);
     project.validate().unwrap();
     let saved = project.to_json();
-    assert!(saved.contains(r#""minReader":23"#), "older ones refuse it");
+    assert!(saved.contains(r#""minReader":24"#), "older ones refuse it");
 
     // A copy of the pattern plays the same.
     let copy = Command::AddPattern {
@@ -66,7 +78,7 @@ fn perform_record_held_effects_a_mix_keeps_its_lanes() {
         at: 1,
     };
     let gone = copy.apply(&mut project).unwrap();
-    assert_eq!(project.lanes(master, PatternId(9)), Some(&[repeat][..]));
+    assert_eq!(drawn(&project, master, "repeat", PatternId(9)), repeat);
     gone.apply(&mut project).unwrap();
     assert_eq!(project.to_json(), saved);
 
@@ -74,11 +86,11 @@ fn perform_record_held_effects_a_mix_keeps_its_lanes() {
     let remove = Command::Topology(TopologyEdit::RemoveBlock(master));
     let back = remove.apply(&mut project).unwrap();
     project.validate().unwrap();
-    assert_eq!(project.lanes(master, P1), None);
+    assert_eq!(drawn(&project, master, "repeat", P1), None);
     back.apply(&mut project).unwrap();
     assert_eq!(project.to_json(), saved);
 
-    set(mixer, Vec::new()).apply(&mut project).unwrap();
+    unfill.apply(&mut project).unwrap();
     undo.apply(&mut project).unwrap();
     assert_eq!(project, before);
 }
@@ -90,17 +102,18 @@ fn perform_record_held_effects_a_mix_refuses_what_it_cannot_play() {
     let (master, mixer) = (punch(&project), project.topology().mixer);
     let returned = project.topology().chain(Chain::Return(0)).unwrap()[0].id;
     let wrong = [
-        (master, vec![lane("cutoff", &[(0.0, 1.0)])]),
-        (master, vec![lane(FILL, &[(0.0, 1.0)])]),
-        (master, vec![lane("gate", &[(0.0, 1.5)])]),
-        (master, vec![lane("gate", &[])]),
-        (master, vec![lane("gate", &[(0.0, 1.0)]); 2]),
-        (mixer, vec![lane("ch1_level", &[(0.0, 1.0)])]),
-        (returned, vec![lane("mix", &[(0.0, 1.0)])]),
-        (u32::MAX, vec![]),
+        (master, line("cutoff", &[(0.0, 1.0)])),
+        (master, line(FILL, &[(0.0, 1.0)])),
+        (master, line("gate", &[(0.0, 1.5)])),
+        (master, line("gate", &[])),
+        (master, line("gate", &[(1.0, 1.0), (1.0, 0.0)])),
+        (master, line("gate", &[(64.0, 1.0)])),
+        (mixer, line("ch1_level", &[(0.0, 1.0)])),
+        (returned, line("mix", &[(0.0, 1.0)])),
+        (u32::MAX, line("gate", &[(0.0, 1.0)])),
     ];
-    for (block, lanes) in wrong {
-        let edit = set(block, lanes);
+    for (block, curve) in wrong {
+        let edit = set(block, curve);
         assert!(edit.clone().apply(&mut project).is_err(), "{edit:?}");
     }
     assert_eq!(project, before);
@@ -131,14 +144,15 @@ fn polymetric() -> (Project, BlockId) {
 /// A choice jumps from value to value and never sounds one between, a
 /// share glides, and both run over the longest track's loop.
 #[test]
-fn perform_record_held_effects_a_mix_plays_its_lanes() {
+fn perform_record_held_effects_a_mix_plays_its_curves() {
     let (mut project, _) = polymetric();
     let master = punch(&project);
-    let lanes = vec![
-        lane("repeat_div", &[(0.0, 0.0), (20.0, 1.0), (24.0, 0.2)]),
-        lane("echo", &[(0.0, 0.0), (32.0 - 1e-3, 1.0)]),
-    ];
-    set(master, lanes).apply(&mut project).unwrap();
+    for curve in [
+        line("repeat_div", &[(0.0, 0.0), (20.0, 5.0), (24.0, 1.0)]),
+        line("echo", &[(0.0, 0.0), (32.0 - 1e-3, 1.0)]),
+    ] {
+        set(master, curve).apply(&mut project).unwrap();
+    }
     let patch = compile(&project, Cue::first(&project)).to_json();
     let patch = Patch::from_json(&patch, &MODULES).unwrap();
     let mut engine = Engine::with_patch(&MODULES, 48_000.0, 32, &patch);
@@ -175,8 +189,8 @@ fn perform_record_held_effects_fill_reaches_every_track() {
     let cue = Cue::first(&project);
     let plain = compile(&project, cue);
     let mixer = project.topology().mixer;
-    let held = lane(FILL, &[(0.0, 0.0), (13.4, 1.0), (16.0, 0.0), (30.0, 1.0)]);
-    set(mixer, vec![held]).apply(&mut project).unwrap();
+    let held = line(FILL, &[(0.0, 0.0), (13.4, 1.0), (16.0, 0.0), (30.0, 1.0)]);
+    set(mixer, held).apply(&mut project).unwrap();
     let filled = compile(&project, cue);
     assert!(plain.same_graph(&filled), "it needs no new graph");
     let slot = slot_of(&project, kick).unwrap();

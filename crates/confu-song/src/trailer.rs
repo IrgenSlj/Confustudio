@@ -17,14 +17,14 @@ use alloc::vec::Vec;
 
 use confu_sdk::Signature;
 
-use crate::automation::{Breakpoint, Lane};
+use crate::automation::{Breakpoint, Knot, Then};
 use crate::command::Command;
 use crate::edit::TopologyEdit;
 use crate::key::KeySource;
 use crate::layout::Slot;
 use crate::modulators::Modulator;
+use crate::project::registered;
 use crate::project::{FILL, PatternId, Project, Row, SongId, Step, Steps, Track, TrackKind};
-use crate::project::{descriptor, registered};
 use crate::scale::{Scale, Shape};
 use crate::stick::{Push, Stick};
 use crate::topology::{Block, BlockId, Chain, Voice};
@@ -192,52 +192,50 @@ impl Making {
         });
     }
 
-    /// Draws a track's automation in a section: params and their curves
-    /// ([`curve`]), in each param's own unit.
-    fn draw(&mut self, section: usize, name: &str, lanes: &[(&str, &str)]) {
-        let (owner, of) = (self.seq(name), self.track(name).target_type);
-        self.lanes(section, owner, of, lanes);
+    /// Draws the curves of a track's instrument in a section: params and
+    /// their curves ([`curve`]), in each param's own unit.
+    fn draw(&mut self, section: usize, name: &str, curves: &[(&str, &str)]) {
+        let block = self.track(name).target;
+        self.curves(section, block, curves);
     }
 
     /// The same for the master's Punch FX.
-    fn punch(&mut self, section: usize, lanes: &[(&str, &str)]) {
-        self.lanes(section, Slot::PUNCH, "confu.punch", lanes);
+    fn punch(&mut self, section: usize, curves: &[(&str, &str)]) {
+        self.curves(section, Slot::PUNCH, curves);
     }
 
-    fn lanes(&mut self, section: usize, track: BlockId, of: &str, lanes: &[(&str, &str)]) {
-        let d = descriptor(of).expect("a module of ours");
-        let lanes = lanes.iter().map(|&(id, text)| {
-            let param = &d.params[d.param_index(id).expect("a param of ours")];
-            let mut points = curve(text);
-            for point in &mut points {
-                point.value = f64::from(param.to_normalized(point.value as f32));
-            }
-            let param = id.to_owned();
-            Lane { param, points }
-        });
-        self.run(Command::SetLanes {
-            track,
-            pattern: PatternId(section as u32),
-            lanes: lanes.collect(),
-        });
+    fn curves(&mut self, section: usize, block: BlockId, curves: &[(&str, &str)]) {
+        for &(param, text) in curves {
+            self.run(Command::SetCurve {
+                block,
+                param: param.to_owned(),
+                pattern: PatternId(section as u32),
+                points: Some(curve(text)),
+            });
+        }
     }
 
     /// Holds FILL for every track where its curve is up.
     fn fill(&mut self, section: usize, text: &str) {
-        self.run(Command::SetLanes {
-            track: Slot::MIXER,
-            pattern: PatternId(section as u32),
-            lanes: vec![Lane {
-                param: FILL.to_owned(),
-                points: curve(text),
-            }],
-        });
+        self.curves(section, Slot::MIXER, &[(FILL, text)]);
     }
 }
 
 /// A curve as text: `where:value` a point, with `~bend` where the line from
 /// it bends.
-fn curve(text: &str) -> Vec<Breakpoint> {
+fn curve(text: &str) -> Vec<Knot> {
+    let knot = |b: Breakpoint| Knot {
+        at: b.at,
+        then: Then::Line {
+            value: b.value,
+            bend: b.tension,
+        },
+    };
+    shape(text).into_iter().map(knot).collect()
+}
+
+/// A modulator's wave as the same text.
+fn shape(text: &str) -> Vec<Breakpoint> {
     let number = |text: &str| text.parse().expect("a number of ours");
     let points = text.split_whitespace().map(|point| {
         let (at, value) = point.split_once(':').expect("a point of ours");

@@ -7,18 +7,17 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_modules::{lfo, mixer, seq};
-use confu_sdk::curve::HOLD;
-use confu_sdk::{Curve, Meter, ModuleFactory, PPQ, Signature};
+use confu_sdk::{Meter, ModuleFactory, PPQ, ParamDescriptor, Signature};
 
 pub use confu_graph::{
     Endpoint, HELD, Lane, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
 };
 
-use crate::automation::Breakpoint;
+use crate::automation::{Knot, Then, traced};
 use crate::key::KeySource;
 use crate::project::{
-    MAX_LOCKS, Pattern, PatternId, Project, Row, SONG_ROWS, Song, SongId, Step, SwingGrid, Track,
-    descriptor,
+    FILL, MAX_LOCKS, Pattern, PatternId, Project, Row, SONG_ROWS, Song, SongId, Step, SwingGrid,
+    Track, descriptor,
 };
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 
@@ -101,22 +100,18 @@ impl Cue {
     }
 }
 
-/// The points of a mix's lane as the engine follows them over a loop of
-/// `length` steps; the others never play. What a param holds in steps, a
-/// switch or a choice, stays until the next point: a line would pass all
-/// that lies between.
-fn followed(points: &[Breakpoint], length: f64, stepped: bool) -> Vec<[f64; 3]> {
-    let bend = |p: &Breakpoint| if stepped { HOLD.into() } else { p.tension };
-    (points.iter().filter(|p| p.at < length))
-        .map(|p| [p.at, p.value, bend(p)])
+/// The points of `p`'s curve as the engine follows them over a loop of
+/// `length` steps; the others never play.
+fn followed(p: &ParamDescriptor, knots: &[Knot], length: f64) -> Vec<[f64; 3]> {
+    let within = knots.partition_point(|k| k.at < length);
+    (traced(p, &knots[..within]).iter())
+        .map(|b| [b.at, b.value, b.tension])
         .collect()
 }
 
-/// What modulates each slot's params: every pattern's lanes on a track's
-/// instrument, which the track's sequencer picks and places, its lanes on
-/// the mixes, which its longest track places, and the routes.
-/// A param automated by two tracks of a shared kit keeps the first track's
-/// lanes.
+/// What modulates each slot's params: every pattern's curves, which the
+/// longest track of the block, or of all for a mix, picks and places, and
+/// the routes.
 fn modulation(
     project: &Project,
     bank: &[&Pattern],
@@ -124,76 +119,34 @@ fn modulation(
 ) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
     let mixer = project.topology.mixer;
-    for t in &project.tracks {
-        let entries = out.entry(slots[&t.target]).or_default();
-        let mut mine: Vec<Modulation> = Vec::new();
-        /// This track's entry for `param`, unless another track owns it.
-        fn entry(taken: &[Modulation], mine: &mut Vec<Modulation>, param: &str) -> Option<usize> {
-            if taken.iter().any(|m| m.param == param) {
-                return None;
-            }
-            Some(match mine.iter().position(|m| m.param == param) {
-                Some(i) => i,
-                None => {
-                    mine.push(Modulation {
-                        param: param.to_owned(),
-                        seq: None,
-                        lanes: Vec::new(),
-                        sources: Vec::new(),
-                    });
-                    mine.len() - 1
-                }
-            })
-        }
-        // In pattern order, as the engine wants them.
-        for pattern in bank {
-            let sequence = &pattern.tracks[&t.seq];
-            let length = f64::from(sequence.length);
-            for lane in &sequence.lanes {
-                let points = followed(&lane.points, length, false);
-                if let (false, Some(i)) =
-                    (points.is_empty(), entry(entries, &mut mine, &lane.param))
-                {
-                    mine[i].seq = Some(slots[&t.seq]);
-                    mine[i].lanes.push(Lane {
-                        pattern: pattern_index(pattern),
-                        seq: None,
-                        points,
-                    });
-                }
-            }
-        }
-        entries.extend(mine);
-    }
+    // In pattern order, as the engine wants them.
     for pattern in bank {
-        let Some(clock) = pattern.clock() else {
-            continue;
-        };
-        let length = f64::from(pattern.tracks[&clock].length);
-        for (block, lanes) in &pattern.mixes {
-            // The mixer's lane is FILL, which the sequencers play.
-            let Some(d) = (project.block_descriptor(*block)).filter(|_| *block != mixer) else {
+        // The mixer's curve is FILL, which the sequencers play.
+        for (&block, curves) in pattern.curves.iter().filter(|&(&id, _)| id != mixer) {
+            // A missing pedal has no slot.
+            let (Some(&slot), Some(clock)) = (slots.get(&block), project.clock(block, pattern.id))
+            else {
                 continue;
             };
-            let entries = out.entry(slots[block]).or_default();
-            for lane in lanes {
-                let param = d.params.iter().find(|p| p.id == lane.param);
-                let stepped = param.is_some_and(|p| matches!(p.curve, Curve::Stepped(_)));
-                let points = followed(&lane.points, length, stepped);
+            let length = f64::from(pattern.tracks[&clock].length);
+            let entries = out.entry(slot).or_default();
+            for (param, knots) in curves {
+                let points = (project.drawable(block, param))
+                    .map_or(Vec::new(), |p| followed(p, knots, length));
                 if points.is_empty() {
                     continue;
                 }
-                let lane_of = Lane {
+                let lane = Lane {
                     pattern: pattern_index(pattern),
                     seq: Some(slots[&clock]),
                     points,
                 };
-                match entries.iter_mut().find(|m| m.param == lane.param) {
-                    Some(entry) => entry.lanes.push(lane_of),
+                match entries.iter_mut().find(|m| m.param == *param) {
+                    Some(entry) => entry.lanes.push(lane),
                     None => entries.push(Modulation {
-                        param: lane.param.clone(),
+                        param: param.clone(),
                         seq: None,
-                        lanes: vec![lane_of],
+                        lanes: vec![lane],
                         sources: Vec::new(),
                     }),
                 }
@@ -227,19 +180,14 @@ fn pattern_index(pattern: &Pattern) -> u8 {
 }
 
 /// The fills `pattern` plays by itself, as every sequencer takes them: the
-/// steps of its longest loop on which its lane holds FILL.
+/// steps of its longest loop on which its curve holds FILL.
 fn fills(project: &Project, pattern: &Pattern) -> Option<(u32, Vec<f64>)> {
-    let [lane] = &pattern.mixes.get(&project.topology.mixer)?[..] else {
-        return None;
-    };
+    let curve = pattern.curve(project.topology.mixer, FILL)?;
     let length = pattern.tracks[&pattern.clock()?].length;
     let held = |step: &u32| {
-        let at = |p: &Breakpoint| p.at <= f64::from(*step);
         // What it is before its first point it is from there on.
-        let point = lane.points.iter().rev().find(|p| at(p));
-        point
-            .or(lane.points.first())
-            .is_some_and(|p| p.value >= 0.5)
+        let next = curve.partition_point(|k| k.at <= f64::from(*step));
+        matches!(curve[next.max(1) - 1].then, Then::Hold(v) if v >= 0.5)
     };
     let steps: Vec<f64> = (0..length).filter(held).map(f64::from).collect();
     let data = core::iter::once(f64::from(length)).chain(steps.iter().copied());

@@ -1,8 +1,9 @@
 //! The automation view: a lane and an LFO drawn, moved, bent, taken away
 //! and undone.
 
+use super::lanes::{Lane, drawn};
 use super::*;
-use confu_song::automation::{Breakpoint, Lane};
+use confu_song::automation::Breakpoint;
 use confu_song::modulators::{Modulator, Route};
 
 /// The factory song with its bass in focus and the view on show.
@@ -17,10 +18,10 @@ fn open() -> Driver {
 fn lanes(d: &Driver) -> Vec<Lane> {
     let session = d.app.session();
     let track = session.selection().track().expect("a track");
-    let sequence = session
-        .project()
-        .sequence(track, session.selection().pattern());
-    sequence.expect("a sequence").lanes.clone()
+    let project = session.project();
+    let track = project.tracks().iter().find(|t| t.seq == track);
+    let block = track.expect("in the song").target;
+    drawn(project, block, session.selection().pattern())
 }
 
 fn waves(d: &Driver) -> (Vec<Modulator>, Vec<Route>) {

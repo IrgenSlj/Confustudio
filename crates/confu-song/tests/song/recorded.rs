@@ -3,7 +3,7 @@
 use confu_engine::{Engine, Patch};
 use confu_modules::MODULES;
 use confu_song::automation::{
-    Breakpoint, Lane, MAX_POINTS, lane_at, overdub, overdub_held, simplify,
+    Breakpoint, MAX_POINTS, kept, lane_at, overdub, overdub_held, simplify,
 };
 use confu_song::{Command, Cue, Project, compile};
 
@@ -53,16 +53,13 @@ fn pattern_a5_a_recorded_path_plays_back_within_its_tolerance() {
     let mut project = Project::factory();
     let cue = Cue::first(&project);
     let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
-    let (track, target) = (bass.seq, bass.target);
-    let lanes = vec![Lane {
+    let target = bass.target;
+    let cutoff = project.drawable(target, "cutoff").unwrap();
+    Command::SetCurve {
+        block: target,
         param: "cutoff".into(),
-        points,
-    }];
-    let pattern = project.patterns()[0].id;
-    Command::SetLanes {
-        track,
-        pattern,
-        lanes,
+        pattern: project.patterns()[0].id,
+        points: Some(kept(cutoff, &points)),
     }
     .apply(&mut project)
     .unwrap();

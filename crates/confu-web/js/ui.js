@@ -4,7 +4,7 @@
 // The record layouts live in crates/confu-app/src/wire.rs.
 
 import { Mirror } from './mirror.js';
-import { Newer, joined } from './songs.js';
+import { Newer, framed } from './songs.js';
 import { stamped, stopwatch } from './stopwatch.js';
 import { WORDS, fill } from './words.js';
 
@@ -314,8 +314,7 @@ export class Module {
    * oldest first; false when they hold none. Throws when this build cannot
    * read it, `Newer` when a later one wrote it. */
   reopen(segments) {
-    const framed = segments.flatMap((s) => [new Uint8Array(new Uint32Array([s.length]).buffer), s]);
-    const bytes = joined(framed);
+    const bytes = framed(segments);
     this.input(bytes);
     const refused = this.x.ui_reopen(this.ui, bytes.length);
     // The sign tells a newer build's song.

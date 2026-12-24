@@ -5,7 +5,7 @@
 //! After a deliberate format change, rewrite it with
 //! `CONFU_BLESS=1 cargo test -p confu-song --test song rich::`.
 
-use confu_song::automation::{Breakpoint, Lane};
+use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
     Block, Chain, Command, FILL, Input, PatternId, Project, Row, Scene, Slot, SongId, Step,
@@ -40,14 +40,13 @@ fn rich() -> Project {
         .find(|b| b.module == "confu.punch")
         .unwrap()
         .id;
-    let mix = |track, param: &str, points| Command::SetLanes {
-        track,
+    let draw = |block, param: &str, points: &[(f64, Then)]| Command::SetCurve {
+        block,
+        param: param.into(),
         pattern: P2,
-        lanes: vec![Lane {
-            param: param.into(),
-            points,
-        }],
+        points: Some(points.iter().map(|&(at, then)| Knot { at, then }).collect()),
     };
+    let line = |value, bend| Then::Line { value, bend };
     let mixer = project.topology().mixer;
     let mut scene = Scene::default();
     for (slot, id, value) in [(Slot::BASS, "cutoff", 2_400.0), (Slot::REVERB, "size", 1.0)] {
@@ -102,19 +101,20 @@ fn rich() -> Project {
             pattern: P2,
             length: 12,
         },
-        Command::SetLanes {
-            track: bass,
-            pattern: P2,
-            lanes: vec![Lane {
-                param: "cutoff".into(),
-                points: vec![point(0.0, 0.2, 0.0), point(8.0, 0.8, -0.5)],
-            }],
-        },
-        mix(punch, "gate", vec![point(4.0, 0.7, 0.2)]),
-        mix(
+        draw(
+            Slot::BASS,
+            "cutoff",
+            &[
+                (0.0, line(120.0, 0.0)),
+                (4.0, line(2_400.0, -0.5)),
+                (8.0, Then::Rest),
+            ],
+        ),
+        draw(punch, "gate", &[(4.0, line(0.7, 0.2))]),
+        draw(
             mixer,
             FILL,
-            vec![point(0.0, 0.0, 0.0), point(12.0, 1.0, 0.0)],
+            &[(0.0, Then::Hold(0.0)), (12.0, Then::Hold(1.0))],
         ),
         Command::Topology(TopologyEdit::AddModulator(Modulator {
             block: Block::new(wave, "confu.lfo"),

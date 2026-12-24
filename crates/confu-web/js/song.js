@@ -2,6 +2,7 @@
 // opens one, or a song or track file of any earlier version. Loaded on demand.
 
 import { hand, load } from './files.js';
+import { framed, unframed } from './songs.js';
 import { WORDS } from './words.js';
 
 /** What `call` makes of `bytes` in the song file module `w`; throws the
@@ -43,4 +44,10 @@ export async function save(record) {
 export async function open(file, w) {
   const out = run(w ?? (await module()), 'file_open', new Uint8Array(await file.arrayBuffer()));
   return { what: out[0], song: out.subarray(1) };
+}
+
+/** `segments` of a journal that an older build kept, oldest first, as this
+ * one keeps them. */
+export async function upgrade(segments, w) {
+  return unframed(run(w ?? (await module()), 'file_upgrade', framed(segments)));
 }

@@ -1,8 +1,9 @@
 //! Turning a control while recording (A5): the hand's path is played back
 //! by the engine, in one undo with the rest of the take.
 
+use super::lanes::{Lane, draw, drawn};
 use super::*;
-use confu_song::automation::{Breakpoint, Lane, lane_at};
+use confu_song::automation::{Breakpoint, lane_at};
 
 /// Frames of the engine in a thirtieth of a second: two of the screen's.
 const BEAT: usize = 1_600;
@@ -14,21 +15,15 @@ pub(super) fn song(lanes: Vec<Lane>) -> Project {
     let tempo = Command::SetTempo { song, tempo: 120.0 };
     tempo.apply(&mut project).expect("120 BPM");
     let bass = project.tracks().iter().find(|t| t.name == "Bass");
-    let track = bass.expect("a bass").seq;
-    let set = Command::SetLanes {
-        track,
-        pattern: PatternId(0),
-        lanes,
-    };
-    set.apply(&mut project).expect("lanes");
+    let block = bass.expect("a bass").target;
+    draw(&mut project, block, PatternId(0), &lanes);
     project
 }
 
 pub(super) fn lanes(d: &Driver) -> Vec<Lane> {
     let project = d.app.session().project();
-    let bass = project.tracks()[d.track("Bass")].seq;
-    let sequence = project.sequence(bass, PatternId(0));
-    sequence.expect("a sequence").lanes.clone()
+    let bass = project.tracks()[d.track("Bass")].target;
+    drawn(project, bass, PatternId(0))
 }
 
 /// Steps from the song's start.
@@ -264,7 +259,7 @@ fn perform_record_knob_moves_only_in_a_take() {
     let params = bass.target_descriptor().params.iter();
     let others =
         params.filter(|p| p.id != "cutoff" && !matches!(p.curve, confu_sdk::Curve::Stepped(_)));
-    let four: Vec<_> = others
+    let mut four: Vec<_> = others
         .take(4)
         .map(|p| Lane {
             param: p.id.into(),
@@ -275,6 +270,7 @@ fn perform_record_knob_moves_only_in_a_take() {
             }],
         })
         .collect();
+    four.sort_by(|a, b| a.param.cmp(&b.param));
     let mut d = Driver::with(song(four.clone()), vec2(1440.0, 900.0));
     roll(&mut d);
     hand(&mut d, 1.0, 2.0);
@@ -304,9 +300,9 @@ fn perform_record_knob_moves_go_into_the_pattern_that_plays() {
     hand(&mut d, 12.0, 8.0);
     let curves = |d: &Driver| {
         let project = d.app.session().project();
-        let bass = project.tracks()[d.track("Bass")].seq;
+        let bass = project.tracks()[d.track("Bass")].target;
         [PatternId(0), PatternId(9)].map(|p| {
-            let lanes = &project.sequence(bass, p).expect("a sequence").lanes;
+            let lanes = drawn(project, bass, p);
             lanes
                 .first()
                 .map(|l| (l.points[0].at, l.points.last().unwrap().at))

@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use confu_sdk::Signature;
 
-use crate::automation::{Breakpoint, Lane, check_lanes};
+use crate::automation::{Breakpoint, Knot, check_curve, fitted};
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::error::ProjectError;
 use crate::modulators::{Route, check_shape};
@@ -202,16 +202,18 @@ pub enum Command {
         /// Steps.
         length: u32,
     },
-    /// A sequence's automation lanes, or a mix's in a pattern, whole (they
-    /// are small; drawing a curve replaces them, and a drag is one gesture).
-    SetLanes {
-        /// Stable track ID, or that of a mix's Punch FX, or the mixer for
-        /// [`FILL`](crate::FILL).
-        track: BlockId,
+    /// A control's curve in a pattern, whole (it is small; drawing replaces
+    /// it, and a drag is one gesture).
+    SetCurve {
+        /// The block with the control: an instrument, a mix's Punch FX, or
+        /// the mixer for [`FILL`](crate::FILL).
+        block: BlockId,
+        /// Param id.
+        param: String,
         /// The pattern.
         pattern: PatternId,
-        /// The lanes.
-        lanes: Vec<Lane>,
+        /// The curve; `None` takes it away.
+        points: Option<Vec<Knot>>,
     },
     /// A modulator's shape, whole.
     SetShape {
@@ -323,7 +325,7 @@ pub enum Command {
         /// Scene index, `< SCENES`.
         index: usize,
     },
-    /// An edit to the signal chains or sequencer lanes.
+    /// An edit to the signal chains or the tracks.
     Topology(TopologyEdit),
     /// The exact inverse of a successful structural edit, used by history.
     #[doc(hidden)]
@@ -457,8 +459,8 @@ pub enum Target {
     Sequence(BlockId, PatternId),
     /// A sequence's length.
     Length(BlockId, PatternId),
-    /// A sequence's lanes.
-    Lanes(BlockId, PatternId),
+    /// A control's curve in a pattern.
+    Curve(BlockId, String, PatternId),
     /// A modulator's shape.
     Shape(BlockId),
     /// A route: a modulator's output, and the param of a block it moves.
@@ -479,10 +481,10 @@ impl Target {
     /// Whether an edit to `self` can change what an edit to `other` reads
     /// or writes. Two commands whose targets do not overlap commute, so
     /// their undo steps may interleave. Step edits restore the whole step,
-    /// and a sequence's length and lanes reach every step, so the parts of
+    /// and a sequence's length reaches every step, so the parts of
     /// one sequence overlap by step.
     pub fn overlaps(&self, other: &Target) -> bool {
-        use Target::{Lanes, Length, Param, Params, Sequence, Step, Steps};
+        use Target::{Length, Param, Params, Sequence, Step, Steps};
         fn params(t: &Target) -> Option<(BlockId, &[String])> {
             match t {
                 Param(block, id) => Some((*block, core::slice::from_ref(id))),
@@ -496,9 +498,7 @@ impl Target {
                     Some((*track, *pattern, Some(core::slice::from_ref(step))))
                 }
                 Steps(track, pattern, steps) => Some((*track, *pattern, Some(steps))),
-                Sequence(track, pattern) | Length(track, pattern) | Lanes(track, pattern) => {
-                    Some((*track, *pattern, None))
-                }
+                Sequence(track, pattern) | Length(track, pattern) => Some((*track, *pattern, None)),
                 _ => None,
             }
         }
@@ -574,7 +574,12 @@ impl Command {
             } => Target::Step(*track, *pattern, *step),
             Self::SetSteps { track, pattern, .. } => Target::Sequence(*track, *pattern),
             Self::SetLength { track, pattern, .. } => Target::Length(*track, *pattern),
-            Self::SetLanes { track, pattern, .. } => Target::Lanes(*track, *pattern),
+            Self::SetCurve {
+                block,
+                param,
+                pattern,
+                ..
+            } => Target::Curve(*block, param.clone(), *pattern),
             Self::SetShape { block, .. } => Target::Shape(*block),
             Self::SetRoute {
                 from,

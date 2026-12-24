@@ -61,7 +61,7 @@ pub enum TopologyEdit {
         /// Index after removing the block from its source chain.
         index: usize,
     },
-    /// Change the instrument on a voice. Its lanes and notes are retained.
+    /// Change the instrument on a voice. Its notes are retained.
     /// Overrides, scene values and locks belonging to the old type are cleared.
     ReplaceInstrument {
         /// The instrument block to replace.
@@ -96,7 +96,7 @@ pub enum TopologyEdit {
         /// Display position after removal.
         index: usize,
     },
-    /// Remove an instrument and its inserts. Its sequencer lanes must first be removed.
+    /// Remove an instrument and its inserts. Its tracks must first be removed.
     RemoveVoice(BlockId),
     /// Give a lane that shares its instrument (a drum kit lane) a voice of its
     /// own: a copy of the instrument with its params and scene values, on a
@@ -238,7 +238,7 @@ impl TopologyEdit {
                     }
                     voice.instrument.module = module;
                     forget_params(project, *block);
-                    // Locks and lanes address the old instrument's params.
+                    // Locks address the old instrument's params.
                     let mut played = Vec::new();
                     for track in project
                         .tracks
@@ -256,7 +256,6 @@ impl TopologyEdit {
                         .filter(|(track, _)| played.contains(track))
                         .map(|(_, sequence)| sequence)
                     {
-                        sequence.lanes.clear();
                         // Only steps with locks are rewritten (and so copied).
                         if sequence.steps.iter().flatten().any(|s| !s.locks.is_empty()) {
                             for step in sequence.steps.iter_mut().flatten() {
@@ -374,9 +373,7 @@ impl TopologyEdit {
             }
             Self::RemoveVoice(id) => {
                 if project.tracks.iter().any(|track| track.target == *id) {
-                    return Err(invalid(format!(
-                        "instrument {id} still has sequencer lanes"
-                    )));
+                    return Err(invalid(format!("instrument {id} still has tracks")));
                 }
                 let index = project
                     .topology
@@ -685,9 +682,6 @@ fn take(project: &mut Project, id: BlockId) -> Result<Block, ProjectError> {
 fn forget_params(project: &mut Project, id: BlockId) {
     project.topology.unroute(id);
     project.samples.remove(&id);
-    for pattern in &mut project.patterns {
-        pattern.mixes.remove(&id);
-    }
     forget(project, id, &|_| true);
 }
 
@@ -697,6 +691,14 @@ fn forget_params(project: &mut Project, id: BlockId) {
 fn forget(project: &mut Project, block: BlockId, gone: &dyn Fn(&str) -> bool) {
     let routes = &mut project.topology.routes;
     routes.retain(|r| r.to != block || !gone(&r.param));
+    for pattern in &mut project.patterns {
+        if let Some(curves) = pattern.curves.get_mut(&block) {
+            curves.retain(|id, _| !gone(id));
+            if curves.is_empty() {
+                pattern.curves.remove(&block);
+            }
+        }
+    }
     for params in core::iter::once(&mut project.params)
         .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
     {

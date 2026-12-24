@@ -42,6 +42,7 @@ mod sync;
 mod tap;
 mod topology;
 mod trailer;
+mod travel;
 mod write;
 
 pub use command::{Command, StepEdit, Target};

@@ -136,7 +136,7 @@ export class Shelf {
 /** Another tab wrote a segment since. */
 export class Taken extends Error {}
 
-/** The song is a newer build's. */
+/** The song is another build's: a newer one's, or an older one's. */
 export class Newer extends Error {}
 
 /** `parts` as one array. */
@@ -150,14 +150,24 @@ export function joined(parts) {
   return all;
 }
 
+/** Segments as the modules take them: each after its length. */
+export const framed = (segments) => joined(segments.flatMap((s) => [new Uint8Array(new Uint32Array([s.length]).buffer), s]));
+
+export function unframed(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const segments = [];
+  for (let at = 0; at < bytes.length; at += 4 + segments.at(-1).length) segments.push(bytes.subarray(at + 4, at + 4 + v.getUint32(at, true)));
+  return segments;
+}
+
 /** This tab's hold on the song. `onlost` when another tab takes it, with a
  * copy of the song, which `file` gives, if its last edits may not be stored;
  * `onfree` when that one is gone, `onfail` with an error, once, when storing fails,
  * `onretry` when it is time to hand over the whole song again and `onback`
  * when it is stored again. */
 export class Songs {
-  constructor({ shelf = new Shelf(), locks = navigator.locks, file, onlost, onfree, onfail, onretry, onback }) {
-    Object.assign(this, { shelf, locks, file, onlost, onfree, onfail, onretry, onback });
+  constructor({ shelf = new Shelf(), locks = navigator.locks, file, upgrade, onlost, onfree, onfail, onretry, onback }) {
+    Object.assign(this, { shelf, locks, file, upgrade, onlost, onfree, onfail, onretry, onback });
     this.segment = 0;
     this.part = 0;
     this.queue = [];
@@ -176,23 +186,24 @@ export class Songs {
   /** Opens in `module` the song in `segments`, which `open` gave, or else the
    * newest kept one that opens. `spoilt` is then what was stepped over, for
    * the person to save: it stays in the ring until newer ones push it out.
-   * Throws when none opens, and for a newer build's song. */
+   * What an older build kept, `upgrade` brings up to date first. Throws when
+   * none opens, and for a newer build's song. */
   async reopen(module, segments) {
     if (!segments.length) return { opened: false };
     let reason;
-    const tried = (bytes) => {
+    const tried = async (bytes) => {
       try {
         return module.reopen(bytes);
       } catch (error) {
-        if (error instanceof Newer) throw error;
+        if (error instanceof Newer) return module.reopen(await this.upgrade(bytes));
         reason ??= error;
         return false;
       }
     };
-    if (tried(segments)) return { opened: true };
+    if (await tried(segments)) return { opened: true };
     for (let n = this.segment; n > Math.max(0, this.segment - RING); n--) {
       const bytes = await this.shelf.segment(n);
-      if (!bytes.length || !tried([bytes])) continue;
+      if (!bytes.length || !(await tried([bytes]))) continue;
       return { opened: true, spoilt: n < this.segment ? segments.at(-1) : undefined };
     }
     if (reason) throw reason;

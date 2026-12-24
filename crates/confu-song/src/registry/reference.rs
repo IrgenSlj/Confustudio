@@ -249,6 +249,7 @@ fn text(ty: &Type) -> String {
             let items: Vec<String> = types.iter().map(text).collect();
             format!("tuple ({})", items.join("; "))
         }
+        Type::Any(types) => either(&types.iter().map(text).collect::<Vec<_>>()),
         Type::Object(_) => String::from("object"),
         Type::Either(shapes) => {
             let names: Vec<String> = shapes
@@ -284,7 +285,7 @@ fn families() -> Vec<Family> {
             Type::Module(family) if !found.contains(family) => found.push(*family),
             Type::Nullable(inner) | Type::List { item: inner, .. } => visit(inner, found),
             Type::Map { value, .. } => visit(value, found),
-            Type::Tuple(types) => types.iter().for_each(|t| visit(t, found)),
+            Type::Tuple(types) | Type::Any(types) => types.iter().for_each(|t| visit(t, found)),
             Type::Object(fields) => fields.iter().for_each(|f| visit(&f.ty, found)),
             Type::Either(shapes) => shapes
                 .iter()

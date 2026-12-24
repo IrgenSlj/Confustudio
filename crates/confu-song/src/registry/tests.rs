@@ -147,6 +147,18 @@ fn cases(ty: &Type) -> Cases {
             }
             (ok, bad)
         }
+        Type::Any(types) => {
+            let all: Vec<Cases> = types.iter().map(cases).collect();
+            let known = |v: &Value| {
+                let r = Reader::root(v);
+                types.iter().any(|ty| check_type(&r, ty, 0).is_ok())
+            };
+            let bad = all.iter().flat_map(|c| c.bad.clone());
+            (
+                all.iter().flat_map(|c| c.ok.clone()).collect(),
+                bad.filter(|v| !known(v)).collect(),
+            )
+        }
         Type::Object(fields) => return object_cases(fields, None),
         Type::Either(shapes) => {
             let mut c = Cases {
@@ -351,7 +363,7 @@ fn the_table_is_well_formed() {
                 assert!(max.is_none_or(|max| *min <= max));
                 walk(item);
             }
-            Type::Tuple(types) => types.iter().for_each(walk),
+            Type::Tuple(types) | Type::Any(types) => types.iter().for_each(walk),
             Type::Object(fields) => fields_well_formed(fields),
             Type::Either(shapes) => {
                 let mut tags = BTreeSet::new();

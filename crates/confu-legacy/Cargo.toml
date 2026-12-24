@@ -11,6 +11,7 @@ repository.workspace = true
 confu-json.workspace = true
 confu-media.workspace = true
 confu-modules.workspace = true
+confu-sdk.workspace = true
 confu-song.workspace = true
 libm.workspace = true
 
@@ -19,6 +20,7 @@ workspace = true
 
 [dev-dependencies]
 confu-engine.workspace = true
+confu-session.workspace = true
 
 [package.metadata.agora]
 layer = 4

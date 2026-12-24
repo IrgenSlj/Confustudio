@@ -1,10 +1,11 @@
 //! What the strip holds while recording (A5): the push of the stick plays
 //! back as it was heard, in one undo with the rest of the take.
 
+use super::lanes::{Lane, draw, drawn};
 use super::moves::{base, beat, lanes, plays, roll, song, step, until};
 use super::perform::STICK;
 use super::*;
-use confu_song::automation::{Breakpoint, Lane, lane_at};
+use confu_song::automation::{Breakpoint, lane_at};
 use confu_song::stick::{Push, Stick};
 use confu_song::{Block, BlockId, Chain, FILL, TopologyEdit};
 
@@ -180,8 +181,8 @@ fn perform_record_held_effects_follow_the_selected_track() {
     };
     assert_eq!(cutoff.param, "cutoff");
     let project = d.app.session().project();
-    let lead = project.tracks()[d.track("Lead")].seq;
-    let lead = &project.sequence(lead, PatternId(0)).expect("one").lanes;
+    let lead = project.tracks()[d.track("Lead")].target;
+    let lead = drawn(project, lead, PatternId(0));
     let names: Vec<_> = lead.iter().map(|l| l.param.as_str()).collect();
     assert_eq!(names, ["bend"], "the lead's own way up");
     let highest = |lane: &Lane| {
@@ -226,8 +227,7 @@ fn mixes() -> (Project, [BlockId; 3]) {
 
 /// The curves the first pattern has for a mix.
 fn curves(d: &Driver, block: BlockId) -> Vec<Lane> {
-    let lanes = d.app.session().project().lanes(block, PatternId(0));
-    lanes.expect("a mix").to_vec()
+    drawn(d.app.session().project(), block, PatternId(0))
 }
 
 /// The value the engine plays a mix's `id` at: a curve's, or its own.
@@ -398,21 +398,14 @@ fn perform_record_held_effects_a_mix_only_in_a_take() {
 #[test]
 fn perform_record_held_effects_clear_empties_the_mixes() {
     let (mut project, [master, own, mixer]) = mixes();
-    for (track, param) in [(master, "gate"), (own, "wash"), (mixer, FILL)] {
+    for (block, param) in [(master, "gate"), (own, "wash"), (mixer, FILL)] {
         let points = vec![Breakpoint {
             at: 0.0,
             value: 1.0,
             tension: 0.0,
         }];
         let param = param.into();
-        let lanes = vec![Lane { param, points }];
-        let pattern = PatternId(0);
-        let set = Command::SetLanes {
-            track,
-            pattern,
-            lanes,
-        };
-        set.apply(&mut project).expect("lanes");
+        draw(&mut project, block, PatternId(0), &[Lane { param, points }]);
     }
     let mut d = Driver::with(project, vec2(1440.0, 900.0));
     let before = d.app.session().project().to_json();

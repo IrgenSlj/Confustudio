@@ -294,6 +294,7 @@ fn of(ty: &Type) -> Keywords {
             }
             keywords
         }
+        Type::Any(types) => vec![kw("anyOf", types.iter().map(item).collect::<Vec<_>>())],
         Type::Tuple(types) => vec![
             kw("type", "array"),
             kw("prefixItems", types.iter().map(item).collect::<Vec<_>>()),

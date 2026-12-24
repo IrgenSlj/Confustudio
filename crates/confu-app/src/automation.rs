@@ -8,10 +8,10 @@
 //! dot in the middle of a line bends it. Every finger is its own, and the
 //! edits of fingers down together are one undo step.
 
-use confu_sdk::Curve;
 use confu_sdk::curve::{self, Point};
+use confu_sdk::{Curve, ParamDescriptor};
 use confu_session::Session;
-use confu_song::automation::{Breakpoint, LANES, Lane, MAX_POINTS};
+use confu_song::automation::{Breakpoint, CURVE_POINTS, Knot, MAX_POINTS, kept, traced};
 use confu_song::modulators::{Modulator, Route};
 use confu_song::{Block, BlockId, Command, PatternId, TopologyEdit};
 use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
@@ -27,6 +27,8 @@ mod draw;
 
 /// Most LFOs the view gives a track.
 const LFOS: usize = 2;
+/// Most curves it draws for a track, as a take does.
+pub const LANES: usize = 4;
 const LFO: &str = "confu.lfo";
 const OUT: &str = "out";
 /// The control a new curve moves, where the instrument has it.
@@ -50,8 +52,8 @@ const BENDS: f64 = 0.48;
 /// A curve of the track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Tab {
-    /// The lane at this place.
-    Lane(usize),
+    /// The curve of this param.
+    Lane(&'static str),
     /// The LFO with this block.
     Lfo(BlockId),
 }
@@ -60,7 +62,7 @@ enum Tab {
 struct Track<'a> {
     session: &'a Session,
     focus: Focus<'a>,
-    lanes: &'a [Lane],
+    lanes: Vec<(&'static ParamDescriptor, Vec<Breakpoint>)>,
     lfos: Vec<&'a Modulator>,
 }
 
@@ -68,11 +70,17 @@ impl<'a> Track<'a> {
     fn of(session: &'a Session) -> Option<Self> {
         let focus = Focus::of(session)?;
         let project = session.project();
-        let sequence = project.sequence(focus.track.seq, focus.pattern);
+        let block = focus.track.target;
+        let pattern = project.pattern(focus.pattern);
+        let curves = pattern.and_then(|p| p.curves.get(&block));
+        let drawn = |(id, knots): (&String, &Vec<Knot>)| {
+            let p = project.drawable(block, id)?;
+            Some((p, traced(p, knots)))
+        };
         let lfos = project.topology().modulators.iter();
         Some(Self {
             session,
-            lanes: sequence.map_or(&[], |s| &s.lanes),
+            lanes: curves.into_iter().flatten().filter_map(drawn).collect(),
             lfos: lfos
                 .filter(|m| m.track == focus.track.seq && m.block.module == LFO)
                 .collect(),
@@ -81,16 +89,19 @@ impl<'a> Track<'a> {
     }
 
     fn tabs(&self) -> Vec<Tab> {
-        let lanes = (0..self.lanes.len()).map(Tab::Lane);
+        let lanes = self.lanes.iter().map(|(p, _)| Tab::Lane(p.id));
         lanes
             .chain(self.lfos.iter().map(|m| Tab::Lfo(m.block.id)))
             .collect()
     }
 
     /// The curve's points.
-    fn points(&self, tab: Tab) -> &'a [Breakpoint] {
+    fn points(&self, tab: Tab) -> &[Breakpoint] {
         match tab {
-            Tab::Lane(at) => self.lanes.get(at).map_or(&[], |l| &l.points),
+            Tab::Lane(id) => {
+                let lane = self.lanes.iter().find(|(p, _)| p.id == id);
+                lane.map_or(&[], |(_, points)| points)
+            }
             Tab::Lfo(id) => {
                 let lfo = self.lfos.iter().find(|m| m.block.id == id);
                 lfo.map_or(&[], |m| &m.shape)
@@ -108,9 +119,7 @@ impl<'a> Track<'a> {
     fn target(&self, tab: Tab) -> Option<Param> {
         let project = self.session.project();
         match tab {
-            Tab::Lane(at) => {
-                Param::of(project, self.focus.track.target, &self.lanes.get(at)?.param)
-            }
+            Tab::Lane(id) => Param::of(project, self.focus.track.target, id),
             Tab::Lfo(id) => {
                 let route = self.route(id)?;
                 Param::of(project, route.to, &route.param)
@@ -122,9 +131,9 @@ impl<'a> Track<'a> {
     /// track's instrument that turn smoothly and that no other lane has.
     fn targets(&self, tab: Option<Tab>) -> Vec<&'static str> {
         let lane = !matches!(tab, Some(Tab::Lfo(_)));
-        let taken = |id: &str| {
-            let mut lanes = self.lanes.iter().enumerate();
-            lane && lanes.any(|(i, l)| l.param == id && tab != Some(Tab::Lane(i)))
+        let taken = |id: &'static str| {
+            let mut lanes = self.lanes.iter().map(|(p, _)| Tab::Lane(p.id));
+            lane && lanes.any(|l| l == Tab::Lane(id) && tab != Some(l))
         };
         let params = self.focus.track.target_descriptor().params.iter();
         params
@@ -140,24 +149,22 @@ impl<'a> Track<'a> {
         known.or(all.first()).copied()
     }
 
-    fn set_lanes(&self, lanes: Vec<Lane>) -> Command {
-        Command::SetLanes {
-            track: self.focus.track.seq,
+    /// The edit that draws the control `id` as `points`, or not at all.
+    fn draw(&self, id: &str, points: Option<&[Breakpoint]>) -> Command {
+        let block = self.focus.track.target;
+        let p = self.session.project().drawable(block, id);
+        Command::SetCurve {
+            block,
+            param: id.to_owned(),
             pattern: self.focus.pattern,
-            lanes,
+            points: points.zip(p).map(|(points, p)| kept(p, points)),
         }
     }
 
     /// The edit that gives the curve these points.
     fn set(&self, tab: Tab, points: Vec<Breakpoint>) -> Command {
         match tab {
-            Tab::Lane(at) => {
-                let mut lanes = self.lanes.to_vec();
-                if let Some(lane) = lanes.get_mut(at) {
-                    lane.points = points;
-                }
-                self.set_lanes(lanes)
-            }
+            Tab::Lane(id) => self.draw(id, Some(&points)),
             Tab::Lfo(block) => Command::SetShape {
                 block,
                 shape: points,
@@ -185,21 +192,18 @@ impl<'a> Track<'a> {
     /// The edit that makes the curve move the control `param`.
     fn aim(&self, tab: Tab, param: &str) -> Command {
         match tab {
-            Tab::Lane(at) => {
-                let mut lanes = self.lanes.to_vec();
-                if let Some(lane) = lanes.get_mut(at) {
-                    param.clone_into(&mut lane.param);
-                }
-                self.set_lanes(lanes)
-            }
+            // The same line, over the other control's range.
+            Tab::Lane(id) => Command::Batch(vec![
+                self.draw(id, None),
+                self.draw(param, Some(self.points(tab))),
+            ]),
             Tab::Lfo(id) => self.join(id, param, self.route(id).map_or(DEPTH, |r| r.amount)),
         }
     }
 
     /// A new lane from where its control stands, and its tab.
     fn add_lane(&self) -> Option<(Tab, Command)> {
-        let at = self.lanes.len();
-        let id = self.first(None).filter(|_| at < LANES)?;
+        let id = self.first(None).filter(|_| self.lanes.len() < LANES)?;
         let project = self.session.project();
         let from = Param::of(project, self.focus.track.target, id)?.travel(project);
         let to = if from + RISE > 1.0 {
@@ -208,12 +212,8 @@ impl<'a> Track<'a> {
             from + RISE
         };
         let half = (self.focus.length() as f64 / 2.0).max(STEP);
-        let mut lanes = self.lanes.to_vec();
-        lanes.push(Lane {
-            param: id.to_owned(),
-            points: vec![point(0.0, from), point(half, to)],
-        });
-        Some((Tab::Lane(at), self.set_lanes(lanes)))
+        let points = [point(0.0, from), point(half, to)];
+        Some((Tab::Lane(id), self.draw(id, Some(&points))))
     }
 
     /// A new LFO on the track, joined to a control, and its tab.
@@ -233,13 +233,7 @@ impl<'a> Track<'a> {
     /// The edit that takes the curve away.
     fn remove(&self, tab: Tab) -> Command {
         match tab {
-            Tab::Lane(at) => {
-                let mut lanes = self.lanes.to_vec();
-                if at < lanes.len() {
-                    lanes.remove(at);
-                }
-                self.set_lanes(lanes)
-            }
+            Tab::Lane(id) => self.draw(id, None),
             Tab::Lfo(id) => Command::Topology(TopologyEdit::RemoveBlock(id)),
         }
     }
@@ -385,7 +379,9 @@ impl Place {
     fn bender(&self, points: &[Breakpoint], i: usize) -> Option<Pos2> {
         let (from, to) = (points[i], *points.get(i + 1)?);
         let wide = self.at(to).x - self.at(from).x;
-        let seen = to.at < self.end && wide >= LONG && (to.value - from.value).abs() >= STEEP;
+        let bends = (-1.0..=1.0).contains(&from.tension);
+        let steep = (to.value - from.value).abs() >= STEEP;
+        let seen = bends && to.at < self.end && wide >= LONG && steep;
         let half = (from.at + to.at) / 2.0;
         seen.then(|| self.spot(half, self.reads(points, half)))
     }
@@ -430,6 +426,8 @@ struct Drag {
 #[derive(Default)]
 pub struct State {
     tab: Option<Tab>,
+    /// The curves the last frame had.
+    tabs: Vec<Tab>,
     /// The picked point's place in the curve.
     picked: Option<usize>,
     /// The track and pattern the pick is for.
@@ -463,9 +461,13 @@ impl State {
         let seen = Some((track.focus.track.seq, track.focus.pattern));
         let tabs = track.tabs();
         if self.seen != seen || self.tab.is_none_or(|tab| !tabs.contains(&tab)) {
-            self.show_tab(tabs.first().copied());
+            // A curve that went to another control is the one that is new.
+            let same = self.seen == seen && self.tabs.len() == tabs.len();
+            let new = tabs.iter().find(|tab| same && !self.tabs.contains(tab));
+            self.show_tab(new.or(tabs.first()).copied());
             self.seen = seen;
         }
+        self.tabs = tabs;
         let count = self.tab.map_or(0, |tab| track.points(tab).len());
         self.picked = self.picked.filter(|&i| i < count);
     }
@@ -504,7 +506,11 @@ impl State {
                 let new = place.under(at);
                 let i = self.points.partition_point(|p| p.at < new.at);
                 let taken = self.points.get(i).is_some_and(|p| p.at == new.at);
-                if taken || self.points.len() >= MAX_POINTS {
+                let most = match place.tab {
+                    Tab::Lane(_) => CURVE_POINTS,
+                    Tab::Lfo(_) => MAX_POINTS,
+                };
+                if taken || self.points.len() >= most {
                     return false;
                 }
                 self.points.insert(i, new);

@@ -693,7 +693,7 @@ fn pattern_c11_every_pattern_holds_every_track_and_a_removed_track_leaves_them_a
 
 #[test]
 fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
-    use confu_song::automation::{Breakpoint, Lane};
+    use confu_song::automation::{Breakpoint, Knot, Then};
     use confu_song::modulators::Modulator;
     let mut project = Project::factory();
     let bass = project
@@ -703,12 +703,6 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         .unwrap()
         .seq;
     let point = |at, value, tension| Breakpoint { at, value, tension };
-    let lanes = |param: &str| {
-        vec![Lane {
-            param: param.into(),
-            points: vec![point(0.0, 0.1, 0.0), point(8.0, 0.8, 0.5)],
-        }]
-    };
     let wave = project.fresh_ids().next().unwrap();
     let modulator = Modulator {
         block: Block::new(wave, "confu.lfo"),
@@ -722,14 +716,21 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         param: param.into(),
         amount: Some(0.3),
     };
-    let set_lanes = |lanes| Command::SetLanes {
-        track: bass,
+    let knot = |at, then| Knot { at, then };
+    let (value, bend) = (0.8, 0.5);
+    let draw = |param: &str| Command::SetCurve {
+        block: Slot::BASS,
+        param: param.into(),
         pattern: PatternId(0),
-        lanes,
+        points: Some(vec![
+            knot(0.0, Then::Hold(0.1)),
+            knot(8.0, Then::Line { value, bend }),
+            knot(12.0, Then::Rest),
+        ]),
     };
     let before = project.clone();
     let undo = Command::Batch(vec![
-        set_lanes(lanes("cutoff")),
+        draw("sustain"),
         Command::Topology(TopologyEdit::AddModulator(modulator)),
         route("resonance"),
     ])
@@ -749,13 +750,12 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         (synth.modulation[0].lanes.iter())
             .map(|l| (l.pattern, l.seq, l.points.clone()))
             .collect::<Vec<_>>(),
-        [(0, None, vec![[0.0, 0.1, 0.0], [8.0, 0.8, 0.5]])],
-        "the pattern's lane, in steps"
-    );
-    assert_eq!(
-        synth.modulation[0].seq,
-        Some(compiled.slots[&bass]),
-        "placed by the track's sequencer"
+        [(
+            0,
+            Some(compiled.slots[&bass]),
+            vec![[0.0, 0.1, 2.0], [8.0, 0.8, 0.5], [12.0, 0.0, 3.0]]
+        )],
+        "the pattern's curve, in steps, placed by the track's sequencer"
     );
     let from = (compiled.slots[&wave], "out");
     assert_eq!(synth.modulation[1].sources, [(from, 0.3)]);
@@ -767,7 +767,7 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
     undo.apply(&mut project).unwrap();
     assert_eq!(project, before);
     // A param the instrument lacks is refused.
-    assert!(set_lanes(lanes("kick_tune")).apply(&mut project).is_err());
+    assert!(draw("kick_tune").apply(&mut project).is_err());
     assert!(route("resonance").apply(&mut project).is_err(), "no wave");
     assert_eq!(project, before);
 }

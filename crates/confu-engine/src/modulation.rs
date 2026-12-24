@@ -25,7 +25,7 @@ use confu_sdk::curve::{drawn, held_at};
 use confu_sdk::{ModuleDescriptor, ParamDescriptor};
 
 /// Most breakpoints in a lane.
-pub const MAX_POINTS: usize = 64;
+pub const MAX_POINTS: usize = 256;
 /// Most sources on one param.
 pub const MAX_SOURCES: usize = 8;
 /// Most params of a slot the player pushes at once.

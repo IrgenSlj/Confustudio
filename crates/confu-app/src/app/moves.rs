@@ -13,10 +13,11 @@
 //! Punch FX have for that time, with FILL one on the mixer.
 
 use super::*;
+use crate::automation::LANES;
 use confu_engine::status::PLAYING;
 use confu_modules::seq::step_ticks;
 use confu_sdk::{Curve, PPQ, ParamDescriptor};
-use confu_song::automation::{Breakpoint, LANES, Lane, lane_at, overdub, overdub_held};
+use confu_song::automation::{self, Breakpoint, lane_at, overdub, overdub_held, traced};
 use confu_song::{FILL, PatternId, slot_of};
 
 /// The longest a report of where the song is still says it, in
@@ -54,9 +55,7 @@ enum Hand {
 #[derive(Debug)]
 struct Turn {
     hand: Hand,
-    /// Whose curve it is: a track, by its sequencer, or a mix, by its
-    /// Punch FX or the mixer.
-    owner: BlockId,
+    /// What has the control: an instrument, a mix's Punch FX or the mixer.
     block: BlockId,
     param: &'static ParamDescriptor,
     /// Its value before, of its range.
@@ -229,25 +228,22 @@ fn params(command: &Command) -> Option<Vec<(BlockId, &str, f64)>> {
 }
 
 impl App {
-    /// Where the loop of `owner`'s curves is while the song plays; see
+    /// Where the loop of `block`'s curves is while the song plays; see
     /// [`Self::stands`].
-    fn place(&self, owner: BlockId, now_ms: f64) -> Option<Place> {
+    fn place(&self, block: BlockId, now_ms: f64) -> Option<Place> {
         let (status, at) = self.engine.as_ref()?;
         let plays = status.flags & PLAYING != 0 && now_ms - at <= REPORT_MS;
-        self.stands(owner, now_ms).filter(|_| plays)
+        self.stands(block, now_ms).filter(|_| plays)
     }
 
-    /// Where the loop of `owner`'s curves is, as heard at `now_ms`, or
-    /// parked: a track's own, and for a mix that of the longest track in
-    /// the pattern it plays.
-    pub(super) fn stands(&self, owner: BlockId, now_ms: f64) -> Option<Place> {
+    /// Where the loop of `block`'s curves is, as heard at `now_ms`, or
+    /// parked: that of the longest track that plays it, and for a mix of the
+    /// longest in the pattern.
+    pub(super) fn stands(&self, block: BlockId, now_ms: f64) -> Option<Place> {
         let project = self.session.project();
-        if project.tracks().iter().any(|t| t.seq == owner) {
-            return self.track_stands(owner, now_ms);
-        }
         project.tracks().iter().find_map(|track| {
             let place = self.track_stands(track.seq, now_ms)?;
-            let clock = project.pattern(place.pattern)?.clock();
+            let clock = project.clock(block, place.pattern);
             (clock == Some(track.seq)).then_some(place)
         })
     }
@@ -300,17 +296,19 @@ impl App {
         let (Some(track), Some(params)) = (track, params) else {
             return Vec::new();
         };
-        let Some(place) = self.place(track.seq, now_ms) else {
+        let Some(place) = self.place(track.target, now_ms) else {
             return Vec::new();
         };
-        let lanes = (project.sequence(track.seq, place.pattern)).map_or(&[][..], |s| &s.lanes);
+        let pattern = project.pattern(place.pattern);
+        let drawn = |id: &str| pattern.is_some_and(|p| p.curve(track.target, id).is_some());
+        let curves = pattern.and_then(|p| p.curves.get(&track.target));
         let descriptor = track.target_descriptor();
         // A control under a hand has its curve to come.
         let coming = self.moves.turns.iter().filter(|t| {
-            let here = (t.owner, t.pattern) == (track.seq, place.pattern);
-            here && !lanes.iter().any(|l| l.param == t.param.id)
+            let here = (t.block, t.pattern) == (track.target, place.pattern);
+            here && !drawn(t.param.id)
         });
-        let mut room = LANES.saturating_sub(lanes.len() + coming.count());
+        let mut room = LANES.saturating_sub(curves.map_or(0, |c| c.len()) + coming.count());
         let mut turns = Vec::new();
         for (block, id, value) in params {
             let Some(index) = descriptor.param_index(id).filter(|_| block == track.target) else {
@@ -320,7 +318,7 @@ impl App {
             if matches!(param.curve, Curve::Stepped(_)) {
                 return Vec::new();
             }
-            if !lanes.iter().any(|l| l.param == id) {
+            if !drawn(id) {
                 let Some(left) = room.checked_sub(1) else {
                     let said = Text::CurvesFull.name();
                     if self.speaker.status(now_ms) != Some(said) {
@@ -334,7 +332,6 @@ impl App {
                 .unwrap_or_else(|| project.parameter_default(block, param));
             turns.push(Turn {
                 hand: Hand::Push,
-                owner: track.seq,
                 block,
                 param,
                 rest: f64::from(param.to_normalized(was as f32)),
@@ -361,7 +358,6 @@ impl App {
         let was = project.param(block, id).unwrap_or(param.default.into());
         Some(Turn {
             hand: Hand::Hold,
-            owner: block,
             block,
             param,
             rest: param.to_normalized(was as f32).into(),
@@ -421,9 +417,10 @@ impl App {
     }
 
     /// The curve `turn`'s pattern has for its param.
-    fn lane(&self, turn: &Turn) -> Option<&Lane> {
-        let lanes = (self.session.project()).lanes(turn.owner, turn.pattern)?;
-        lanes.iter().find(|l| l.param == turn.param.id)
+    fn lane(&self, turn: &Turn) -> Vec<Breakpoint> {
+        let pattern = self.session.project().pattern(turn.pattern);
+        let knots = pattern.and_then(|p| p.curve(turn.block, turn.param.id));
+        traced(turn.param, knots.unwrap_or_default())
     }
 
     /// Ends `gesture`: its one undo step, or the take's.
@@ -450,13 +447,7 @@ impl App {
 
     /// Writes what `turn` noted over the curve of its pattern.
     fn write(&mut self, turn: &Turn, now_ms: f64) {
-        let project = self.session.project();
-        let Some(lanes) = project.lanes(turn.owner, turn.pattern) else {
-            return;
-        };
-        let mut lanes = lanes.to_vec();
-        let at = lanes.iter().position(|l| l.param == turn.param.id);
-        let old = at.map_or(&[][..], |at| &lanes[at].points);
+        let old = self.lane(turn);
         // A throw sets two params and may leave one where it was. A choice
         // is kept all the same: the rate a repeat was held at.
         let stepped = matches!(turn.param.curve, Curve::Stepped(_));
@@ -465,25 +456,19 @@ impl App {
             return;
         }
         let path = match turn.hand {
-            Hand::Push => over(old, &turn.path(), turn.length, turn.rest),
+            Hand::Push => over(&old, &turn.path(), turn.length, turn.rest),
             _ => turn.path(),
         };
         let write = if stepped { overdub_held } else { overdub };
-        let points = write(old, &path, turn.length, turn.rest);
+        let points = write(&old, &path, turn.length, turn.rest);
         if points.is_empty() {
             return;
         }
-        match at {
-            Some(at) => lanes[at].points = points,
-            None => lanes.push(Lane {
-                param: turn.param.id.into(),
-                points,
-            }),
-        }
-        let command = Command::SetLanes {
-            track: turn.owner,
+        let command = Command::SetCurve {
+            block: turn.block,
+            param: turn.param.id.into(),
             pattern: turn.pattern,
-            lanes,
+            points: Some(automation::kept(turn.param, &points)),
         };
         if let Err(e) = self.session.trace(Actor::User, command, now_ms) {
             self.refused(&e, now_ms);
@@ -518,11 +503,16 @@ impl App {
             return false;
         }
         let track = self.session.selection().track();
+        let tracks = self.session.project().tracks().iter();
+        let played = tracks
+            .clone()
+            .find(|t| Some(t.seq) == track)
+            .map(|t| t.target);
         let turns = core::mem::take(&mut self.moves.turns);
         let (stay, gone): (Vec<_>, Vec<_>) = turns.into_iter().partition(|t| match t.hand {
             Hand::Gesture(_) => true,
             hand => {
-                let on = hand == Hand::Hold || track == Some(t.owner);
+                let on = hand == Hand::Hold || played == Some(t.block);
                 recording && on && self.moves.stands(t).is_some()
             }
         });
@@ -530,7 +520,7 @@ impl App {
         let mut changed = false;
         for mut turn in gone.into_iter().filter(|t| !t.path.is_empty()) {
             changed = true;
-            let place = self.place(turn.owner, now_ms);
+            let place = self.place(turn.block, now_ms);
             if let Some(place) = place.filter(|p| p.pattern == turn.pattern) {
                 turn.note(place);
             }
@@ -539,8 +529,7 @@ impl App {
             turn.until += SPRING;
             let plays = match turn.hand {
                 Hand::Push => Some(0.0),
-                _ => (self.lane(&turn))
-                    .and_then(|l| lane_at(&l.points, turn.until.rem_euclid(turn.length))),
+                _ => lane_at(&self.lane(&turn), turn.until.rem_euclid(turn.length)),
             };
             // A switch is let go where its path ends.
             if !matches!(turn.param.curve, Curve::Stepped(_)) {
@@ -575,7 +564,7 @@ impl App {
         let mut changed = false;
         let mut turns = core::mem::take(&mut self.moves.turns);
         for turn in &mut turns {
-            let Some(place) = self.place(turn.owner, now_ms) else {
+            let Some(place) = self.place(turn.block, now_ms) else {
                 continue;
             };
             if place.pattern != turn.pattern {

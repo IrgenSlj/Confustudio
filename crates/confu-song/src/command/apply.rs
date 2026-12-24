@@ -3,7 +3,7 @@
 use super::*;
 use alloc::collections::BTreeMap;
 
-use crate::project::{check_mix, hits_in};
+use crate::project::{hits_in, no_curve};
 
 fn check_swing(swing: f64) -> Result<(), ProjectError> {
     if (0.0..=1.0).contains(&swing) {
@@ -463,29 +463,25 @@ impl Command {
                     length: core::mem::replace(&mut sequence.length, length),
                 })
             }
-            Self::SetLanes {
-                track,
+            Self::SetCurve {
+                block,
+                param,
                 pattern,
-                lanes,
+                points,
             } => {
-                let old = if project.tracks.iter().any(|t| t.seq == track) {
-                    let (t, sequence) = sequence_mut(project, track, pattern)?;
-                    check_lanes(&lanes, t.target_descriptor()).map_err(invalid)?;
-                    core::mem::replace(&mut sequence.lanes, lanes)
-                } else {
-                    check_mix(&project.topology, track, &lanes).map_err(invalid)?;
-                    let index = pattern_index(project, pattern)?;
-                    let mixes = &mut project.patterns[index].mixes;
-                    let old = mixes.remove(&track);
-                    if !lanes.is_empty() {
-                        mixes.insert(track, lanes);
-                    }
-                    old.unwrap_or_default()
-                };
-                Ok(Self::SetLanes {
-                    track,
+                let p = (project.drawable(block, &param))
+                    .ok_or_else(|| not_found(no_curve(block, &param)))?;
+                let index = pattern_index(project, pattern)?;
+                let points = points.map(|points| fitted(p, points));
+                if let Some(points) = &points {
+                    check_curve(p, points).map_err(invalid)?;
+                }
+                let points = project.patterns[index].draw(block, &param, points);
+                Ok(Self::SetCurve {
+                    block,
+                    param,
                     pattern,
-                    lanes: old,
+                    points,
                 })
             }
             Self::SetShape { block, shape } => {
@@ -586,7 +582,7 @@ impl Command {
                         tracks: (project.tracks.iter())
                             .map(|t| (t.seq, Sequence::default()))
                             .collect(),
-                        mixes: BTreeMap::new(),
+                        curves: BTreeMap::new(),
                     },
                 };
                 for (&track, sequence) in &added.tracks {

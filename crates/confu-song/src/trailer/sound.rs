@@ -335,7 +335,7 @@ impl Making {
         self.edit(TopologyEdit::AddModulator(Modulator {
             block: Block::new(from, module),
             track: self.seq(track),
-            shape: curve(shape),
+            shape: self::shape(shape),
         }));
         self.set(from, &[("rate", rate)]);
         self.run(Command::SetRoute {

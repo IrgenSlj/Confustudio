@@ -6,9 +6,11 @@ use std::path::PathBuf;
 
 use confu_engine::{Engine, Patch};
 use confu_json::Value;
+use confu_session::{Actor, Session, upgraded};
+use confu_song::automation::{Breakpoint, kept};
 use confu_song::{
-    Block, Chain, Command, Cue, KeySource, MIN_READER, Project, ProjectError, RETIRED,
-    TopologyEdit, VERSION, compile,
+    Block, Chain, Command, Cue, KeySource, MIN_READER, PatternId, Project, ProjectError, RETIRED,
+    Slot, TopologyEdit, VERSION, compile,
 };
 
 fn read(name: &str) -> String {
@@ -47,21 +49,49 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
+/// The current save with the curve its bass had when it was a lane of a
+/// v23 sequence.
+fn as_v23() -> Project {
+    let mut project = current();
+    let point = |at, value, tension| Breakpoint { at, value, tension };
+    let lane = [point(0.0, 0.2, 0.0), point(8.0, 0.8, -0.5)];
+    let cutoff = project.drawable(Slot::BASS, "cutoff").unwrap();
+    let draw = Command::SetCurve {
+        block: Slot::BASS,
+        param: "cutoff".into(),
+        pattern: PatternId(1),
+        points: Some(kept(cutoff, &lane)),
+    };
+    draw.apply(&mut project).unwrap();
+    project
+}
+
+/// v24 keeps curves by block and param, in the control's own unit: a v23
+/// save's lanes become curves, and nothing else changes.
+#[test]
+fn pattern_a5_a_v23_saves_lanes_become_curves() {
+    let v23 = confu_legacy::open(&read("v23.json")).unwrap();
+    assert_eq!(v23, as_v23());
+}
+
 /// v23 lets a pattern automate the mixes: a v22 save automates none, and
 /// nothing else changes.
 #[test]
 fn perform_record_held_effects_a_v22_save_automates_no_mix() {
-    let mut expected = current();
+    let mut expected = as_v23();
     let bank: Vec<_> = (expected.patterns().iter())
-        .flat_map(|p| p.mixes.keys().map(|&track| (track, p.id)))
+        .flat_map(|p| p.curves.iter().map(|(&block, of)| (block, of, p.id)))
+        .filter(|(block, ..)| *block != Slot::BASS)
+        .flat_map(|(block, of, p)| of.keys().map(move |id| (block, id.clone(), p)))
         .collect();
     assert_eq!(bank.len(), 2, "rich.json automates two mixes");
-    for (track, pattern) in bank {
-        let lanes = Vec::new();
-        let clear = Command::SetLanes {
-            track,
+    for (block, param, pattern) in bank {
+        let points = None;
+        let clear = Command::SetCurve {
+            block,
+            param,
             pattern,
-            lanes,
+            points,
         };
         clear.apply(&mut expected).unwrap();
     }
@@ -150,43 +180,41 @@ fn pattern_c5_a_newer_save_opens_only_when_its_min_reader_allows() {
     }
 }
 
-/// How many objects of a kind a save holds.
-fn count(save: &Value, object: &str) -> usize {
-    match object {
-        "project" => 1,
-        "track" => save.get("tracks").and_then(Value::as_array).unwrap().len(),
-        other => panic!("no place for {other}"),
-    }
-}
-
-/// The `i`th object of a kind in a save.
-fn object_at<'a>(save: &'a mut Value, object: &str, i: usize) -> &'a mut Vec<(String, Value)> {
-    let node = match object {
-        "project" => save,
-        _ => {
-            let Value::Object(root) = save else {
-                panic!("a save is an object")
-            };
-            let tracks = &mut root.iter_mut().find(|(k, _)| k == "tracks").unwrap().1;
-            let Value::Array(tracks) = tracks else {
-                panic!("tracks is an array")
-            };
-            &mut tracks[i]
+/// Every object of a kind in a save.
+fn objects<'a>(save: &'a mut Value, kind: &str) -> Vec<&'a mut Vec<(String, Value)>> {
+    fn list<'a>(of: &'a mut Value, key: &str) -> Vec<&'a mut Value> {
+        let Value::Object(fields) = of else {
+            panic!("{key} is in an object")
+        };
+        match fields.iter_mut().find(|(k, _)| k == key) {
+            Some((_, Value::Array(items))) => items.iter_mut().collect(),
+            _ => panic!("{key} is an array"),
         }
+    }
+    let found = match kind {
+        "project" => vec![save],
+        "track" => list(save, "tracks"),
+        "pattern" => list(save, "patterns"),
+        "sequence" => (list(save, "patterns").into_iter())
+            .flat_map(|pattern| list(pattern, "tracks"))
+            .collect(),
+        other => panic!("no place for {other}"),
     };
-    let Value::Object(fields) = node else {
-        panic!("{object} is an object")
+    let fields = |node| match node {
+        &mut Value::Object(ref mut fields) => fields,
+        _ => panic!("{kind} is an object"),
     };
-    fields
+    found.into_iter().map(fields).collect()
 }
 
 #[test]
 fn pattern_c5_retired_keys_are_never_written_and_never_read() {
     let saved = confu_json::parse(&read("rich.json")).unwrap();
     for (object, retired) in RETIRED {
-        for i in 0..count(&saved, object) {
+        for i in 0..objects(&mut saved.clone(), object).len() {
             let mut value = saved.clone();
-            let fields = object_at(&mut value, object, i);
+            let mut all = objects(&mut value, object);
+            let fields = &mut all[i];
             for key in retired {
                 assert!(
                     fields.iter().all(|(k, _)| k != key),
@@ -206,26 +234,88 @@ fn pattern_c5_retired_keys_are_never_written_and_never_read() {
     }
 }
 
+/// What `blocks` blocks of 128 frames from `cue` on sound like.
+fn digest(project: &Project, cue: Cue, blocks: usize) -> u64 {
+    let patch = compile(project, cue).to_json();
+    let patch = Patch::from_json(&patch, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    engine.play();
+    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for _ in 0..blocks {
+        engine.process(&mut l, &mut r);
+        for x in l.iter().chain(&r) {
+            hash = (hash ^ u64::from(x.to_bits())).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
 /// v22 made a track's LFOs modulators with routes. The same save plays the
 /// same samples as the last build that ran them inside the instrument.
 #[test]
 fn pattern_a5_a_v21_songs_lfo_sounds_as_it_did() {
-    let digest = |project: &Project| {
-        let patch = compile(project, Cue::first(project)).to_json();
-        let patch = Patch::from_json(&patch, &confu_modules::MODULES).unwrap();
-        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
-        engine.play();
-        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        // Four bars at 97.5 BPM and a little more.
-        for _ in 0..3_750 {
-            engine.process(&mut l, &mut r);
-            for x in l.iter().chain(&r) {
-                hash = (hash ^ u64::from(x.to_bits())).wrapping_mul(0x0100_0000_01b3);
-            }
-        }
-        hash
-    };
     let project = confu_legacy::open(&read("v21.json")).unwrap();
-    assert_eq!(digest(&project), 0x750e_068c_7f83_38f7);
+    // Four bars at 97.5 BPM and a little more.
+    let sounds = digest(&project, Cue::first(&project), 3_750);
+    assert_eq!(sounds, 0x750e_068c_7f83_38f7);
+}
+
+/// The same samples as the last build with lanes: the pattern of the frozen
+/// save that automates its bass and two mixes, and a kit five tracks share,
+/// where a loop of 8 steps has a lane two tracks draw on, beside lanes on a
+/// choice and past the loop's end.
+#[test]
+fn pattern_a5_a_v23_songs_curves_sound_as_they_did() {
+    let open = |name| confu_legacy::open(&read(name)).unwrap();
+    let rich = open("v23.json");
+    let second = Cue {
+        song_mode: false,
+        pattern: PatternId(1),
+        ..Cue::first(&rich)
+    };
+    assert_eq!(digest(&rich, second, 3_750), 0x253b_9774_5198_96dd);
+    let shared = open("v23-shared.json");
+    let sounds = digest(&shared, Cue::first(&shared), 3_750);
+    assert_eq!(sounds, 0xd699_3ccd_c228_c2c0);
+}
+
+/// What a browser keeps of a v23 song after a crash: its journal's old
+/// commands become today's, so the song comes back as it was, and so does
+/// each step of its undo.
+#[test]
+fn pattern_c10_a_v23_journal_keeps_its_song_and_its_undo() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/project/v23.journal"
+    );
+    let stored = std::fs::read(path).unwrap();
+    let mut rest = &stored[..];
+    let mut segments = Vec::new();
+    while let Some((length, more)) = rest.split_first_chunk::<4>() {
+        let (segment, more) = more.split_at(u32::from_le_bytes(*length) as usize);
+        segments.push(segment);
+        rest = more;
+    }
+    let today = upgraded(&segments, confu_legacy::open, confu_legacy::command).unwrap();
+    let recover = |segments: &[Vec<u8>]| {
+        let segments: Vec<_> = segments.iter().map(Vec::as_slice).collect();
+        let found = Session::recover(&segments, Project::from_json).unwrap();
+        let found = found.expect("a song");
+        assert!(found.whole);
+        found.session
+    };
+    // The second segment starts with the song the old build had by then.
+    let [first, second] = [&today[..1], &today[1..]].map(recover);
+    assert_eq!(first.project(), second.project());
+
+    let mut both = recover(&today);
+    assert_eq!(both.project(), second.project());
+    let mut steps = 0;
+    while both.undo(Actor::User).unwrap() {
+        steps += 1;
+    }
+    assert_eq!(steps, 6, "as the old build took back");
+    let start = confu_legacy::open(&read("v23.json")).unwrap();
+    assert_eq!(*both.project(), start);
 }

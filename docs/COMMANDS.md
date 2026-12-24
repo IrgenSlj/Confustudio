@@ -39,7 +39,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setSteps`](#setsteps) | merge | Replace all the steps of one track in a pattern (paste, clear). |
 | [`setBar`](#setbar) | step | Replace a bar of a track in a pattern, or a part of one; the rest is kept. |
 | [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
-| [`setLanes`](#setlanes) | merge | Replace a track's automation lanes in a pattern, or a mix's. |
+| [`setCurve`](#setcurve) | merge | Draw a control's curve in a pattern, or take it away. |
 | [`setShape`](#setshape) | merge | Draw a modulator's wave. |
 | [`setRoute`](#setroute) | merge | Let a modulator move a param. |
 | [`setRows`](#setrows) | merge | Replace a song's rows. |
@@ -287,15 +287,16 @@ Set how many steps a track plays in a pattern; steps past it are kept. Undo: mer
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
 | `length` | integer in [1, 64] steps | Length. |
 
-## `setLanes`
+## `setCurve`
 
-Replace a track's automation lanes in a pattern, or a mix's. Undo: merge.
+Draw a control's curve in a pattern, or take it away. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `track` | ID | Stable track ID; for a mix that of its Punch FX, or the mixer, whose one lane is `fill`. |
+| `block` | ID | The block with the control: an instrument, the Punch FX of a mix, or the mixer, whose one curve is `fill`. |
+| `param` | param ID | The param. |
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
-| `lanes` | [lanes](#lanes) | The lanes. |
+| `points` | [curve](#curve) or `null` | The curve; `null` takes it away. |
 
 ## `setShape`
 
@@ -781,11 +782,11 @@ A sample file in the song's media, by content hash.
 | `name` | text of 1 to 120 characters | File name to show. |
 | `bytes` | integer in [20, 8388624] bytes, a multiple of 4 | Size of the canonical file, header included. |
 
-### lanes
+### curve
 
-Lanes on a track's instrument, at most four, or on a mix, for one pattern.
+Points ascending in steps, with values in the control's own unit, as `setParam` takes them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends it, `[at, value, "hold"]` stays, and `[at, null]` lets go: the control's own value rules until the next point. The first value counts from the loop's start and the last to its end. Switches and choices always hold.
 
-Type: list: any number × object.
+Type: list: 1 to 256 × tuple (number in [0, 64) steps; number or `null`), tuple (number in [0, 64) steps; number; number in [-1, 1]) or tuple (number in [0, 64) steps; number; `"hold"`).
 
 ### shape
 

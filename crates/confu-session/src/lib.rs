@@ -24,7 +24,7 @@ mod transport;
 
 pub use clipboard::{Clip, clear};
 pub use history::{History, LIMIT};
-pub use journal::Recovered;
+pub use journal::{Recovered, upgraded};
 pub use mutes::Mutes;
 pub use recorder::Heard;
 pub use selection::{Picks, Select, Selection};

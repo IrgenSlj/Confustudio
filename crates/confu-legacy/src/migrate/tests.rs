@@ -251,8 +251,8 @@ fn pattern_c11_a_v17_song_becomes_a_project() {
     }
     let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
     for pattern in project.patterns() {
-        let sequence = project.sequence(bass.seq, pattern.id).unwrap();
-        assert_eq!(sequence.lanes.len(), 1, "{}", pattern.name);
+        let drawn = pattern.curve(bass.target, "cutoff").map(<[_]>::len);
+        assert_eq!(drawn, Some(1), "{}", pattern.name);
     }
     let [wave] = &project.topology().modulators[..] else {
         panic!("one LFO")

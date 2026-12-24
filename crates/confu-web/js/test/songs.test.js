@@ -9,13 +9,16 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Songs, Taken, joined } from '../songs.js';
+import { upgrade } from '../song.js';
+import { Songs, Taken, joined, unframed } from '../songs.js';
 import { IN, Interface, Module } from '../ui.js';
 
 const site = process.env.CONFU_SITE;
 assert.ok(site, 'run through `cargo xtask web test`');
 const app = new WebAssembly.Module(readFileSync(join(site, 'confu_app.wasm')));
+const files = new WebAssembly.Module(readFileSync(join(site, 'confu_file.wasm')));
 const song = readFileSync(join(site, 'song.json'), 'utf8');
+const v23 = readFileSync(new URL('../../../../tests/project/v23.journal', import.meta.url));
 
 /** What the tabs of one browser share, a write at a time. */
 class Disk {
@@ -87,6 +90,7 @@ async function tab(t, disk, locks = null) {
     shelf: disk,
     locks,
     file: () => module.file(),
+    upgrade: (segments) => upgrade(segments, new WebAssembly.Instance(files, {}).exports),
     onlost: (copy) => {
       told.lost += 1;
       told.copy = copy;
@@ -233,6 +237,24 @@ test('project.falls-back-to-a-backup: a song that does not open gives way to the
   // And with nothing that opens, the reason is the newest one's.
   for (let n = 1; n <= 5; n++) if (disk.segment(n).length) spoil(disk, n, (song) => Object.assign(song, { version: 23, minReader: 23, tempo: 1, songs: [] }));
   await assert.rejects(tab(t, disk));
+});
+
+test('pattern.C10: a song an older build kept opens, and is kept as this one keeps it', async (t) => {
+  const disk = new Disk();
+  const old = unframed(new Uint8Array(v23));
+  old.forEach((bytes, i) => disk.parts.set(`${i + 1} 0`, bytes));
+  const now = await tab(t, disk);
+  assert.deepEqual(now.found, { opened: true });
+  assert.equal(disk.newest, old.length, 'nothing is written before an edit');
+  await now.key(STEP);
+  assert.ok(await now.songs.kept());
+  assert.deepEqual([disk.newest, disk.segment(2)], [old.length + 1, old[1]], 'the old one is not written over');
+  const opened = now.patch();
+  close(now.songs);
+
+  // The next visit reads what this one wrote, and needs no help.
+  const again = await tab(t, disk);
+  assert.equal(again.patch(), opened);
 });
 
 test('pattern.C10: storing fails, says so once, and the whole song goes in when it works again', async (t) => {

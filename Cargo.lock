@@ -247,6 +247,8 @@ dependencies = [
  "confu-json",
  "confu-media",
  "confu-modules",
+ "confu-sdk",
+ "confu-session",
  "confu-song",
  "libm",
 ]
@@ -344,6 +346,7 @@ dependencies = [
  "confu-media",
  "confu-modules",
  "confu-rt",
+ "confu-session",
 ]
 
 [[package]]

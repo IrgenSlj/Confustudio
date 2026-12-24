@@ -42,8 +42,8 @@
 {"type":"setSteps","track":0,"pattern":2,"steps":[null]}
 {"type":"setBar","track":0,"pattern":2,"step":16,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
 {"type":"setLength","track":0,"pattern":2,"length":12}
-{"type":"setLanes","track":0,"pattern":2,"lanes":[{"param":"cutoff","points":[[0,0.25,0],[8,1,-0.5]]}]}
-{"type":"setLanes","track":0,"pattern":2,"lanes":[]}
+{"type":"setCurve","block":8,"param":"cutoff","pattern":2,"points":[[0,250],[4,900,"hold"],[8,4000,-0.5],[12,null]]}
+{"type":"setCurve","block":8,"param":"cutoff","pattern":2,"points":null}
 {"type":"addModulator","modulator":{"id":40,"module":"confu.lfo","track":0,"shape":[[0,1,0],[0.5,-1,0.5]]}}
 {"type":"setShape","block":40,"shape":[[0,1,0]]}
 {"type":"setRoute","from":40,"output":"out","to":7,"param":"cutoff","amount":-0.5}

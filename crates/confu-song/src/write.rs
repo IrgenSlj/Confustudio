@@ -161,21 +161,16 @@ pub(crate) fn song(song: &Song) -> Value {
     object(fields)
 }
 
-/// A sequence's own fields: length, the steps worth saving, and lanes if
-/// it has any.
+/// A sequence's own fields: length and the steps worth saving.
 pub(crate) fn sequence(sequence: &Sequence) -> Vec<(&'static str, Value)> {
     let s = sequence;
-    let mut fields = vec![
+    vec![
         ("length", int(s.length)),
         (
             "steps",
             steps(s.steps.iter().take(s.steps.stored_len(s.length))),
         ),
-    ];
-    if !s.lanes.is_empty() {
-        fields.push(("lanes", automation::lanes_value(&s.lanes)));
-    }
-    fields
+    ]
 }
 
 /// A pattern: only the sequences that differ from a new one, by track ID.
@@ -195,14 +190,8 @@ pub(crate) fn pattern(pattern: &Pattern) -> Value {
         ("name", Value::from(pattern.name.as_str())),
         ("tracks", Value::Array(tracks)),
     ];
-    if !pattern.mixes.is_empty() {
-        let mixes = pattern.mixes.iter().map(|(&block, lanes)| {
-            object(vec![
-                ("block", id(block)),
-                ("lanes", automation::lanes_value(lanes)),
-            ])
-        });
-        fields.push(("mixes", Value::Array(mixes.collect())));
+    if !pattern.curves.is_empty() {
+        fields.push(("curves", automation::curves_value(&pattern.curves)));
     }
     object(fields)
 }

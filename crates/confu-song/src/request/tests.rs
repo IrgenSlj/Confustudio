@@ -70,10 +70,9 @@ fn pattern_c4_a_command_refuses_keys_no_decoder_reads() {
             "modulator.sync",
         ),
         (
-            r#"{"type":"setLanes","track":0,"pattern":0,"lanes":[{
-                "param":"cutoff","points":[[0,1,0]]}]}"#
+            r#"{"type":"setCurve","block":8,"param":"cutoff","pattern":0,"points":[[0,900]]}"#
                 .into(),
-            "lanes.0.shape",
+            "lanes",
         ),
         (
             r#"{"type":"setRows","song":0,"rows":[{"pattern":0,"bars":4}]}"#.into(),

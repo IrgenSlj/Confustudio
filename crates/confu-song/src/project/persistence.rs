@@ -80,8 +80,8 @@ impl Project {
             || !self.topology.modulators.is_empty()
             || self.tracks.iter().any(|t| t.stick.is_some())
             || self.songs.iter().any(|s| s.scale.is_some());
-        let min_reader = if self.patterns.iter().any(|p| !p.mixes.is_empty()) {
-            MIXED
+        let min_reader = if self.patterns.iter().any(|p| !p.curves.is_empty()) {
+            DRAWN
         } else if moved {
             MODULATED
         } else if clocked {

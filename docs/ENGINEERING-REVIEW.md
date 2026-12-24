@@ -37,9 +37,8 @@ What is left before the switch, in this order:
    agents that covers instruments, pedals, the mixer, the master's effects
    and FILL. A curve loops with its pattern or belongs to a section of
    the song; where nothing is drawn, the knob rules. The design is agreed.
-   Next, in this order: the saved shape with one command for every curve
-   and room for a pattern per track in a section, every control of every
-   module, the song's sections, recording, the page, agents.
+   Next, in this order: every control of every module, the song's sections
+   with a pattern per track, recording, the page, agents.
 2. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.
@@ -55,10 +54,10 @@ are drafts from today's tokens and parts, for the owner to fine-tune. Only
 the Home Screen icon waits for a drawing. MIDI out, clock, learn and
 expression follow the switch (M10).
 
-**Format 23 is frozen.** Browsers keep songs in it since the journal (C10).
-The next change to the saved shape is format 24 with a migration; the page
-must then open its stored journal through `confu-legacy`. Songs in released
-formats must always open.
+**Format 24 is frozen.** Browsers keep songs in it (C10). The next change to
+the saved shape is format 25: a migration, and in `confu_legacy::command`
+what each command of a stored journal becomes. Songs in released formats
+must always open.
 
 ## Where time goes
 

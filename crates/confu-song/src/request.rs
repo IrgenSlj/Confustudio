@@ -234,16 +234,21 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
                 ("length", int(*length)),
             ],
         ),
-        Command::SetLanes {
-            track,
+        Command::SetCurve {
+            block,
+            param,
             pattern: p,
-            lanes,
+            points,
         } => (
-            "setLanes",
+            "setCurve",
             vec![
-                ("track", id(*track)),
+                ("block", id(*block)),
+                ("param", Value::from(param.as_str())),
                 ("pattern", pattern(*p)),
-                ("lanes", automation::lanes_value(lanes)),
+                (
+                    "points",
+                    (points.as_ref()).map_or(Value::Null, |c| automation::curve_value(c)),
+                ),
             ],
         ),
         Command::SetShape { block, shape } => (
@@ -741,10 +746,13 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             pattern: pattern()?,
             length: r.field("length")?.integer_in(1, STEPS as u32)?,
         }),
-        "setLanes" => Ok(Command::SetLanes {
-            track: track()?,
+        "setCurve" => Ok(Command::SetCurve {
+            block: id("block")?,
+            param: r.field("param")?.string()?.into(),
             pattern: pattern()?,
-            lanes: automation::read_lanes(&r.field("lanes")?)?,
+            points: (r.field("points")?.non_null())
+                .map(|points| automation::read_curve(&points))
+                .transpose()?,
         }),
         "setShape" => Ok(Command::SetShape {
             block: id("block")?,

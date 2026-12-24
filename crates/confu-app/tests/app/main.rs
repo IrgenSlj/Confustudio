@@ -742,6 +742,7 @@ mod held;
 mod home;
 mod keyboard;
 mod keys;
+mod lanes;
 mod link;
 mod master;
 mod midi;

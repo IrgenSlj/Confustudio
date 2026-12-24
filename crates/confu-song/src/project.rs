@@ -17,7 +17,7 @@ use confu_json::Value;
 use confu_modules::seq;
 use confu_sdk::{ModuleDescriptor, ParamDescriptor, Signature};
 
-use crate::automation::{self, Lane};
+use crate::automation::{self, Curves, Knot};
 use crate::error::ProjectError;
 use crate::key::KeySource;
 use crate::layout::Slot;
@@ -36,8 +36,9 @@ use crate::write;
 /// and rows their time signature; v22 makes a track's LFOs modulators with
 /// routes, gives a track its stick and a song its scale, and holds sixteen
 /// scenes and which sit on A and B; v23 lets a pattern automate the mixes'
-/// Punch FX and FILL; see `migrate`.
-pub const VERSION: u32 = 23;
+/// Punch FX and FILL; v24 keeps a pattern's curves by block and param, in
+/// the control's own unit, with holds and gaps; see `migrate`.
+pub const VERSION: u32 = 24;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -54,15 +55,18 @@ const CLOCKED: u32 = 21;
 /// The format whose readers know modulators, routes, the stick, a song's
 /// scale, scenes past the eighth and which sit on A and B.
 const MODULATED: u32 = 22;
-/// The format whose readers know a pattern's lanes on the mixes.
-const MIXED: u32 = 23;
+/// The format whose readers know a pattern's curves.
+const DRAWN: u32 = 24;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
-pub const RETIRED: [(&str, &[&str]); 2] = [
+pub const RETIRED: [(&str, &[&str]); 4] = [
     // v18 moved them into songs and patterns.
     ("project", &["tempo", "swing", "arrangement"]),
     ("track", &["length", "patterns", "automation"]),
+    // v24 keeps every curve of a pattern in one place.
+    ("sequence", &["lanes"]),
+    ("pattern", &["mixes"]),
 ];
 /// Logical audio inputs a song can name (B6): eight analog inputs, two
 /// optical ports at 48 kHz and a digital pair fit. The host's device
@@ -418,8 +422,8 @@ mod hits;
 pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
 mod pattern;
-pub(crate) use pattern::check_mix;
 pub use pattern::{FILL, Pattern, Sequence};
+pub(crate) use read::no_curve;
 mod scenes;
 pub use scenes::{End, SCENES, Scene};
 mod track;
@@ -486,16 +490,17 @@ impl Project {
         self.pattern(pattern)?.sequence(track)
     }
 
-    /// The automation of `owner` in `pattern`: a track's lanes, or a mix's.
-    pub fn lanes(&self, owner: BlockId, pattern: PatternId) -> Option<&[Lane]> {
+    /// The control `param` of `block`, if a pattern can draw a curve for it.
+    pub fn drawable(&self, block: BlockId, param: &str) -> Option<&'static ParamDescriptor> {
+        pattern::drawable(&self.topology, block, param)
+    }
+
+    /// The track whose loop the curves of `block` run over in `pattern`: the
+    /// longest that plays it, or of all for a mix.
+    pub fn clock(&self, block: BlockId, pattern: PatternId) -> Option<BlockId> {
+        let plays = |id| (self.tracks.iter()).any(|t| t.seq == id && t.target == block);
         let pattern = self.pattern(pattern)?;
-        match pattern.tracks.get(&owner) {
-            Some(sequence) => Some(&sequence.lanes),
-            None if pattern::mixes(&self.topology, owner).is_some() => {
-                Some(pattern.mixes.get(&owner).map_or(&[], |lanes| lanes))
-            }
-            None => None,
-        }
+        pattern.longest(plays).or_else(|| pattern.clock())
     }
 
     /// The smallest pattern ID no pattern uses, if the bank has room.

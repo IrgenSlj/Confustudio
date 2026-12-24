@@ -82,10 +82,10 @@ target is per voice. Automation is saved; live modulation is runtime only.
   `process`. Per-voice sources (an instrument's own LFOs and envelopes,
   per-note expression) stay inside the instrument; audio-rate modulation
   stays in module ports.
-- **One shape.** Lanes, LFO shapes and recorded paths are one breakpoint
+- **One shape.** Automation curves, LFO shapes and recorded paths are one breakpoint
   curve (position, value, tension) with one editor.
-- **Lines, holds and gaps.** From a lane's point follows a line, a hold or
-  nothing: where a lane has let go, the control's own value rules. A line
+- **Lines, holds and gaps.** From a curve's point follows a line, a hold or
+  nothing: where a curve has let go, the control's own value rules. A line
   toward such a point holds.
 - **First modulators:** an LFO (drawn or stock shapes, synced or free rate,
   phase, retrigger free, by bar or by a chosen track's notes, fade-in,
@@ -95,7 +95,7 @@ target is per voice. Automation is saved; live modulation is runtime only.
   track LFOs migrate to an LFO and a route.
 - **Recording.** An armed treadle or knob captures its moves on the engine
   clock. On release the take is simplified (Ramer–Douglas–Peucker in
-  normalized units, capped at the shape's points) into a lane or a
+  normalized units, capped at the shape's points) into a curve or a
   bar-synced loop: one undoable step.
 - Check: removing every mod returns the exact base value; automation render
   equals offline render; modulator chains render the same at any block

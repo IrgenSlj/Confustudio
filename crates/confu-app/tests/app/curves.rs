@@ -1,9 +1,10 @@
 //! The player's hand on a control a curve moves (A5): it has the last word
 //! till BACK, the next PLAY, undo or an edit of the curve.
 
+use super::lanes::Lane;
 use super::moves::{base, beat, lanes, plays, roll, song, step, until};
 use super::*;
-use confu_song::automation::{Breakpoint, Lane, lane_at};
+use confu_song::automation::{Breakpoint, lane_at};
 
 /// A curve on the bass's cutoff that climbs through the loop, over the
 /// cutoff's own value.

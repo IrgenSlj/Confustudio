@@ -16,7 +16,7 @@ use confu_json::Value;
 use confu_sdk::Family;
 
 use crate::ProjectError;
-use crate::automation::MAX_POINTS;
+use crate::automation::{CURVE_POINTS, MAX_POINTS};
 use crate::pages::PAGE_STEPS;
 use crate::project::{
     CHORD_SPAN, CONDITIONS, End, HIT_LENGTH, HIT_TIME, MAX_BARS, MAX_CHORD, MAX_HITS, MAX_LOCKS,
@@ -191,6 +191,8 @@ pub enum Type {
     },
     /// An array of exactly these items, in order.
     Tuple(&'static [Type]),
+    /// Any one of these.
+    Any(&'static [Type]),
     /// An object with exactly these fields.
     Object(&'static [Field]),
     /// One of several objects, told apart by its first field: a literal
@@ -568,30 +570,27 @@ pub const CHAIN_DEF: Def = Def {
     ]),
 };
 
-/// A sequence's automation lanes.
-pub const LANES_DEF: Def = Def {
-    name: "lanes",
-    doc: kept("Lanes on a track's instrument, at most four, or on a mix, for one pattern."),
+/// Where a curve's point stands.
+const PLACE: Type = below(0.0, STEPS as f64, "steps");
+
+/// A control's curve in a pattern.
+pub const CURVE_DEF: Def = Def {
+    name: "curve",
+    doc: kept(
+        "Points ascending in steps, with values in the control's own unit, as `setParam` takes \
+         them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends \
+         it, `[at, value, \"hold\"]` stays, and `[at, null]` lets go: the control's own value \
+         rules until the next point. The first value counts from the loop's start and the last \
+         to its end. Switches and choices always hold.",
+    ),
     ty: Type::List {
-        item: &Type::Object(&[
-            field("param", Type::Param, "The param, unique among lanes."),
-            field(
-                "points",
-                Type::List {
-                    item: &Type::Tuple(&[
-                        below(0.0, STEPS as f64, "steps"),
-                        UNIT,
-                        number(-1.0, 1.0, ""),
-                    ]),
-                    min: 1,
-                    max: Some(MAX_POINTS),
-                },
-                "Breakpoints `[at, value, tension]`, ascending in `at`; \
-                 value is normalized, tension bends the segment after it.",
-            ),
+        item: &Type::Any(&[
+            Type::Tuple(&[PLACE, Type::Nullable(&ANY)]),
+            Type::Tuple(&[PLACE, ANY, number(-1.0, 1.0, "")]),
+            Type::Tuple(&[PLACE, ANY, Type::Literal("hold")]),
         ]),
-        min: 0,
-        max: None,
+        min: 1,
+        max: Some(CURVE_POINTS),
     },
 };
 
@@ -708,7 +707,7 @@ pub const DEFS: [&Def; 16] = [
     &VOICE_DEF,
     &CHAIN_DEF,
     &SAMPLE_DEF,
-    &LANES_DEF,
+    &CURVE_DEF,
     &SHAPE_DEF,
     &MODULATOR_DEF,
     &STICK_DEF,
@@ -918,6 +917,15 @@ fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), ProjectErro
                 .iter()
                 .zip(*types)
                 .try_for_each(|(i, ty)| check_type(i, ty, depth))
+        }
+        Type::Any(types) => {
+            // The first says what is wrong: it is the plainest.
+            let first = check_type(r, &types[0], depth);
+            let mut rest = types[1..].iter();
+            match rest.any(|ty| check_type(r, ty, depth).is_ok()) {
+                true => Ok(()),
+                false => first,
+            }
         }
         Type::Object(fields) => object(r, fields, None, depth),
         Type::Either(shapes) => {

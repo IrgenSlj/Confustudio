@@ -240,13 +240,15 @@ pub fn clear(project: &Project, selection: &Selection) -> Option<Command> {
             steps: Steps::default(),
         })
         .collect();
-    for &track in project.pattern(pattern)?.mixes.keys() {
-        let lanes = Vec::new();
-        commands.push(Command::SetLanes {
-            track,
+    let played = |block| project.tracks().iter().any(|t| t.target == block);
+    for (&block, curves) in &project.pattern(pattern)?.curves {
+        let gone = curves.keys().filter(|_| !played(block));
+        commands.extend(gone.map(|param| Command::SetCurve {
+            block,
+            param: param.clone(),
             pattern,
-            lanes,
-        });
+            points: None,
+        }));
     }
     (!commands.is_empty()).then_some(Command::Batch(commands))
 }
