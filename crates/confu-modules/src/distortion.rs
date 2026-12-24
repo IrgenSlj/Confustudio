@@ -146,6 +146,8 @@ pub struct Distortion {
     dist: Smoother,
     tone: Smoother,
     level: Smoother,
+    /// Level as a gain.
+    gain: math::Gain,
     /// The Dist the corners were last tuned to.
     tuned: f32,
 }
@@ -166,6 +168,7 @@ impl Distortion {
             dist: Smoother::new(PARAMS[DIST].smoothing, PARAMS[DIST].default, 48_000.0),
             tone: Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, 48_000.0),
             level: Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, 48_000.0),
+            gain: math::Gain::default(),
             tuned: PARAMS[DIST].default,
         };
         d.prepare(&PrepareContext {
@@ -258,8 +261,6 @@ impl Module for Distortion {
             .twins
             .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);
         let sides = if twins { 1 } else { 2 };
-        // Level in dB and as a gain, which is worked out when it moves.
-        let mut level = (f32::NAN, 0.0);
         for i in 0..ctx.frames {
             let dist = self.dist.tick();
             if (ctx.transport.frame + i as u64).is_multiple_of(16)
@@ -269,10 +270,7 @@ impl Module for Distortion {
             }
             let gain = stage(dist).0;
             let tone = self.tone.tick();
-            let db = self.level.tick();
-            if db.to_bits() != level.0.to_bits() {
-                level = (db, math::db_to_gain(db));
-            }
+            let level = self.gain.of(self.level.tick());
             let x = [inp[0][i], inp[1][i]];
             let mut y = [0.0; 2];
             for (side, c) in self.channels[..sides].iter_mut().enumerate() {
@@ -292,7 +290,7 @@ impl Module for Distortion {
                 let stacked = 2.0
                     * ((1.0 - tone) * c.stack_lp.lowpass(clipped)
                         + tone * c.stack_hp.highpass(clipped));
-                y[side] = c.dc.tick(stacked) * level.1;
+                y[side] = c.dc.tick(stacked) * level;
             }
             out_l[i] = y[0];
             out_r[i] = y[sides - 1];

@@ -48,6 +48,7 @@ use confu_dsp::{
     oversample::{self, Oversampler4x},
     saturate::{Adaa2, Antiderivative, Antiderivative2, DcBlocker},
     smooth::Smoother,
+    twins::Twins,
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
@@ -471,6 +472,7 @@ struct Channel {
 pub struct Fuzz {
     sample_rate: f32,
     channels: [Channel; 2],
+    twins: Twins,
     fixed: Fixed,
     fuzz: Smoother,
     bias: Smoother,
@@ -478,6 +480,8 @@ pub struct Fuzz {
     octave: Smoother,
     mix: Smoother,
     level: Smoother,
+    /// Level as a gain.
+    gain: math::Gain,
     /// The Tone the filter was last tuned to.
     tuned: f32,
 }
@@ -495,6 +499,7 @@ impl Fuzz {
         let mut f = Self {
             sample_rate: 48_000.0,
             channels: [Channel::default(); 2],
+            twins: Twins::default(),
             fixed: Fixed::default(),
             fuzz: smoother(FUZZ),
             bias: smoother(BIAS),
@@ -502,6 +507,7 @@ impl Fuzz {
             octave: smoother(OCTAVE),
             mix: smoother(MIX),
             level: smoother(LEVEL),
+            gain: math::Gain::default(),
             tuned: PARAMS[TONE].default,
         };
         f.prepare(&PrepareContext {
@@ -551,6 +557,8 @@ impl Module for Fuzz {
             c.state.octave_dc.set(OCTAVE_DC_HZ, fast);
             c.state.dc.set(OUTPUT_HZ, fast);
         }
+        // The corner is to be tuned again, for this rate.
+        self.tuned = f32::NAN;
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -559,6 +567,7 @@ impl Module for Fuzz {
             c.oversampler.reset();
             c.state.reset(rest);
         }
+        self.twins.reset();
         self.fuzz.reset(params[FUZZ]);
         self.bias.reset(params[BIAS]);
         self.tone.reset(params[TONE]);
@@ -598,31 +607,47 @@ impl Module for Fuzz {
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
+        let twins = self
+            .twins
+            .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);
+        let sides = if twins { 1 } else { 2 };
+        // Fuzz, and the gain and make-up it asks for, worked out when it moves.
+        let mut stage = (f32::NAN, 0.0, 0.0);
         for i in 0..ctx.frames {
             let (fuzz, bias, tone) = (self.fuzz.tick(), self.bias.tick(), self.tone.tick());
             // The Tone corner follows its knob every 16 frames of the engine grid.
-            if (ctx.transport.frame + i as u64).is_multiple_of(16) {
+            if (ctx.transport.frame + i as u64).is_multiple_of(16)
+                && tone.to_bits() != self.tuned.to_bits()
+            {
                 self.tune(tone);
+            }
+            if fuzz.to_bits() != stage.0.to_bits() {
+                stage = (fuzz, stage_gain(fuzz), makeup(fuzz));
             }
             let (rest, depth) = operating_point(bias);
             let settings = Settings {
-                gain: stage_gain(fuzz),
+                gain: stage.1,
                 rest,
                 rest_out: Transistor::f(f64::from(rest)) as f32,
                 depth,
                 octave: self.octave.tick(),
                 mix: self.mix.tick(),
-                makeup: makeup(fuzz),
+                makeup: stage.2,
             };
-            let level = math::db_to_gain(self.level.tick());
+            let level = self.gain.of(self.level.tick());
             let fixed = &self.fixed;
             let x = [inp[0][i], inp[1][i]];
             let mut y = [0.0; 2];
-            for (side, Channel { oversampler, state }) in self.channels.iter_mut().enumerate() {
+            for (side, Channel { oversampler, state }) in
+                self.channels[..sides].iter_mut().enumerate()
+            {
                 y[side] = oversampler.process(x[side], |v| state.tick(v, &settings, fixed)) * level;
             }
             out_l[i] = y[0];
-            out_r[i] = y[1];
+            out_r[i] = y[sides - 1];
+        }
+        if twins {
+            self.channels[1] = self.channels[0];
         }
     }
 }

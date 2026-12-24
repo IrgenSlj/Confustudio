@@ -22,6 +22,7 @@ use confu_dsp::{
     oversample::{self, Oversampler4x},
     saturate::{Adaa, DcBlocker, Tanh},
     smooth::Smoother,
+    twins::Twins,
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
@@ -140,9 +141,12 @@ struct Channel {
 pub struct Overdrive {
     sample_rate: f32,
     channels: [Channel; 2],
+    twins: Twins,
     drive: Smoother,
     tone: Smoother,
     level: Smoother,
+    /// Level as a gain.
+    gain: math::Gain,
     /// The Drive and Tone the corners were last tuned to.
     tuned: [f32; 2],
 }
@@ -159,9 +163,11 @@ impl Overdrive {
         let mut o = Self {
             sample_rate: 48_000.0,
             channels: [Channel::default(); 2],
+            twins: Twins::default(),
             drive: Smoother::new(PARAMS[DRIVE].smoothing, PARAMS[DRIVE].default, 48_000.0),
             tone: Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, 48_000.0),
             level: Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, 48_000.0),
+            gain: math::Gain::default(),
             tuned: [PARAMS[DRIVE].default, PARAMS[TONE].default],
         };
         o.prepare(&PrepareContext {
@@ -202,6 +208,8 @@ impl Module for Overdrive {
             c.loop_hp.set(LOOP_HP_HZ, sr * 4.0);
             c.dc.set(10.0, sr);
         }
+        // The corners are to be tuned again, for this rate.
+        self.tuned = [f32::NAN; 2];
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -213,6 +221,7 @@ impl Module for Overdrive {
             c.tone.reset();
             c.dc.reset();
         }
+        self.twins.reset();
         self.drive.reset(params[DRIVE]);
         self.tone.reset(params[TONE]);
         self.level.reset(params[LEVEL]);
@@ -244,18 +253,24 @@ impl Module for Overdrive {
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
+        let twins = self
+            .twins
+            .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);
+        let sides = if twins { 1 } else { 2 };
         for i in 0..ctx.frames {
             let (drive, tone) = (self.drive.tick(), self.tone.tick());
             // Corners follow the knobs every 16 frames of the engine grid
             // (cheap, smooth under the 30 ms glide, block-size invariant).
-            if (ctx.transport.frame + i as u64).is_multiple_of(16) {
+            if (ctx.transport.frame + i as u64).is_multiple_of(16)
+                && [drive, tone].map(f32::to_bits) != self.tuned.map(f32::to_bits)
+            {
                 self.tune(drive, tone);
             }
             let gain = loop_shape(drive).0;
-            let level = math::db_to_gain(self.level.tick());
+            let level = self.gain.of(self.level.tick());
             let x = [inp[0][i], inp[1][i]];
             let mut y = [0.0; 2];
-            for (side, c) in self.channels.iter_mut().enumerate() {
+            for (side, c) in self.channels[..sides].iter_mut().enumerate() {
                 let Channel {
                     oversampler,
                     loop_hp,
@@ -270,7 +285,10 @@ impl Module for Overdrive {
                 y[side] = c.dc.tick(c.tone.lowpass(driven)) * level;
             }
             out_l[i] = y[0];
-            out_r[i] = y[1];
+            out_r[i] = y[sides - 1];
+        }
+        if twins {
+            self.channels[1] = self.channels[0];
         }
     }
 }

@@ -1,7 +1,9 @@
 //! A pedal behind a mono sound works out one side for both. The sides must
 //! come apart as if each had always been worked out alone.
 
-use confu_modules::{distortion::Distortion, saturator::Saturator};
+use confu_modules::{
+    distortion::Distortion, eq::Eq, fuzz::Fuzz, overdrive::Overdrive, saturator::Saturator,
+};
 use confu_sdk::{EventQueue, Module, PrepareContext, ProcessContext, Transport};
 
 const BLOCK: usize = 128;
@@ -62,4 +64,22 @@ fn sides_that_come_apart_sound_as_if_they_had_never_been_one() {
         &|| Box::new(Distortion::new()),
         &[0.5, 0.6, -6.0],
     );
+    check(
+        "overdrive",
+        &|| Box::new(Overdrive::new()),
+        &[0.5, 0.6, -6.0],
+    );
+    let params = [0.6, 0.5, 0.5, 0.4, 0.8, -6.0];
+    check("fuzz", &|| Box::new(Fuzz::new()), &params);
+    // Every band on, the cuts steep. Not Dyn, which hears both sides as one.
+    let params = Eq::new().descriptor().params.iter().map(|p| {
+        if p.id.ends_with("_on") || p.id.ends_with("_slope") {
+            p.max
+        } else if p.id.ends_with("_gain") {
+            5.0
+        } else {
+            p.default
+        }
+    });
+    check("eq", &|| Box::new(Eq::new()), &params.collect::<Vec<_>>());
 }

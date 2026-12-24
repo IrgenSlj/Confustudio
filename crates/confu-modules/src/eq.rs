@@ -28,7 +28,7 @@
 //! skipped; with every band out of the way and Output at 0 dB the signal
 //! passes bit-exact.
 
-use confu_dsp::{filter::Svf, matched, math, smooth::Smoother};
+use confu_dsp::{filter::Svf, matched, math, smooth::Smoother, twins::Twins};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
@@ -715,16 +715,20 @@ impl Slot {
     }
 
     #[inline]
-    fn tick(&mut self, x: [f32; 2]) -> [f32; 2] {
+    fn tick(&mut self, x: [f32; 2], twins: bool) -> [f32; 2] {
         let Some(playing) = self.designed.filter(Setting::active) else {
             return x;
         };
         let n = self.kind.sections(&playing);
         let mut y = x;
-        for (side, state) in y.iter_mut().zip(&mut self.state) {
+        let sides = if twins { 1 } else { 2 };
+        for (side, state) in y[..sides].iter_mut().zip(&mut self.state) {
             for (section, coefs) in state[..n].iter_mut().zip(&self.coefs[..n]) {
                 *side = section.tick(*side, coefs);
             }
+        }
+        if twins {
+            y[1] = y[0];
         }
         if matches!(self.kind, Kind::LowCut | Kind::HighCut) && playing.amount < 1.0 {
             // Fading a cut in or out: blend with the dry signal.
@@ -740,7 +744,10 @@ impl Slot {
 pub struct Eq {
     sample_rate: f32,
     slots: [Slot; BANDS],
+    twins: Twins,
     output: Smoother,
+    /// The output as a gain.
+    gain: math::Gain,
     ceiling: Ceiling,
     grid: [f64; GRID],
     /// Glide factor per chunk.
@@ -762,7 +769,9 @@ impl Eq {
         let mut eq = Self {
             sample_rate: 48_000.0,
             slots: KINDS.map(Slot::new),
+            twins: Twins::default(),
             output: Smoother::new(PARAMS[OUTPUT].smoothing, 0.0, 48_000.0),
+            gain: math::Gain::default(),
             ceiling: Ceiling {
                 bound_db: 0.0,
                 curve_db: None,
@@ -798,6 +807,7 @@ impl Module for Eq {
 
     fn reset(&mut self, params: &[f32]) {
         self.slots = settled(params, self.sample_rate);
+        self.twins.reset();
         self.ceiling = Ceiling::new(&self.slots);
         let level = self.ceiling.level(params[OUTPUT], &self.slots, &self.grid);
         self.output.reset(level);
@@ -817,6 +827,9 @@ impl Module for Eq {
             return;
         };
         let frame = ctx.transport.frame;
+        let twins = self
+            .twins
+            .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);
         for i in 0..ctx.frames {
             if (frame + i as u64).is_multiple_of(CHUNK) {
                 let mut moved = false;
@@ -854,15 +867,20 @@ impl Module for Eq {
                 }
             }
             for slot in &mut self.slots {
-                y = slot.tick(y);
+                y = slot.tick(y, twins);
             }
             let out = self.output.tick();
             if out != 0.0 {
-                let g = math::db_to_gain(out);
+                let g = self.gain.of(out);
                 y = [y[0] * g, y[1] * g];
             }
             out_l[i] = y[0];
             out_r[i] = y[1];
+        }
+        if twins {
+            for slot in &mut self.slots {
+                slot.state[1] = slot.state[0];
+            }
         }
     }
 }

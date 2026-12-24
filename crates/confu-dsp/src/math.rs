@@ -43,6 +43,31 @@ pub fn db_to_gain(db: f32) -> f32 {
     libm::powf(10.0, db * 0.05)
 }
 
+/// A gain asked for in decibels, sample after sample: worked out when they
+/// change, and the same to the bit as [`db_to_gain`].
+#[derive(Clone, Copy, Debug)]
+pub struct Gain {
+    db: f32,
+    gain: f32,
+}
+
+impl Default for Gain {
+    fn default() -> Self {
+        Self { db: 0.0, gain: 1.0 }
+    }
+}
+
+impl Gain {
+    /// `db` as a linear gain.
+    #[inline]
+    pub fn of(&mut self, db: f32) -> f32 {
+        if db.to_bits() != self.db.to_bits() {
+            (self.db, self.gain) = (db, db_to_gain(db));
+        }
+        self.gain
+    }
+}
+
 /// Frequency of C4 in Hz (equal temperament, A4 = 440 Hz).
 pub const C4_HZ: f32 = 261.625_58;
 

@@ -270,6 +270,8 @@ pub struct Compressor {
     track: f32,
     output: Smoother,
     mix: Smoother,
+    /// The last gain, by its decibels.
+    gain: math::Gain,
     /// Attenuation at the end of the last block, for the display.
     reduction: f32,
 }
@@ -294,6 +296,7 @@ impl Compressor {
             track: 0.0,
             output: Smoother::new(PARAMS[OUTPUT].smoothing, 0.0, 48_000.0),
             mix: Smoother::new(PARAMS[MIX].smoothing, 1.0, 48_000.0),
+            gain: math::Gain::default(),
             reduction: 0.0,
         };
         c.reset(&PARAMS.map(|p| p.default));
@@ -373,6 +376,9 @@ impl Module for Compressor {
             coefficient(AUTO_SLOW_S.0, rate),
             coefficient(AUTO_SLOW_S.1, rate),
         );
+        // Below the knee nothing is held back; a hair lower, so that a level
+        // near its foot is worked out.
+        let quiet = math::db_to_gain(threshold - 0.5 * KNEE_DB) * 0.999;
         let feedback = p[REGIME] >= 0.5;
         let filtered = p[HPF] > 20.5;
         self.tune_detector(p[HPF]);
@@ -412,7 +418,7 @@ impl Module for Compressor {
                     level = level.max(math::abs(s));
                 }
             }
-            let target = if level > FLOOR {
+            let target = if level > FLOOR.max(quiet) {
                 attenuation_db(20.0 * math::log10(level), threshold, ratio)
             } else {
                 0.0
@@ -439,7 +445,7 @@ impl Module for Compressor {
             let makeup = self.output.tick();
             let mix = self.mix.tick();
             let db = makeup - reduction;
-            let gain = if db == 0.0 { 1.0 } else { math::db_to_gain(db) };
+            let gain = if db == 0.0 { 1.0 } else { self.gain.of(db) };
             let wet = [x[0] * gain, x[1] * gain];
             let y = if mix >= 1.0 {
                 wet
