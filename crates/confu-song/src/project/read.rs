@@ -1,14 +1,17 @@
-//! The reader: a JSON value with its path, for errors that say where.
+//! The reader: a JSON value and its document, for errors that say where.
 
 use super::*;
 
-/// A JSON value with the path that led to it, for errors that say where.
-/// Migrations read older saves with it, so their errors name paths too.
-#[derive(Clone)]
+/// A JSON value in its document, for errors that say where. The path is
+/// looked up once there is an error: a song has thousands of values, read
+/// after every edit. Migrations read older saves with it, so their errors
+/// name paths too.
+#[derive(Clone, Copy)]
 pub struct Reader<'a> {
     /// The value read.
     pub value: &'a Value,
-    path: String,
+    /// The document, which holds the value.
+    root: &'a Value,
     /// Where a strict read records each value it reaches.
     seen: Option<&'a RefCell<Vec<usize>>>,
 }
@@ -16,6 +19,24 @@ pub struct Reader<'a> {
 /// A value's identity within its document.
 fn address(value: &Value) -> usize {
     core::ptr::from_ref(value).addr()
+}
+
+/// The path from `value` to the one at `wanted`, innermost segment first;
+/// empty when that is `value` itself.
+fn path_to(value: &Value, wanted: usize) -> Option<Vec<String>> {
+    if address(value) == wanted {
+        return Some(vec![]);
+    }
+    let (mut path, last) = match value {
+        Value::Object(fields) => fields
+            .iter()
+            .find_map(|(key, v)| path_to(v, wanted).map(|path| (path, key.clone()))),
+        Value::Array(items) => (items.iter().enumerate())
+            .find_map(|(i, v)| path_to(v, wanted).map(|path| (path, i.to_string()))),
+        _ => None,
+    }?;
+    path.push(last);
+    Some(path)
 }
 
 /// The path to the first object key under `value` whose value no reader
@@ -51,7 +72,7 @@ impl<'a> Reader<'a> {
     pub fn root(value: &'a Value) -> Self {
         Self {
             value,
-            path: String::new(),
+            root: value,
             seen: None,
         }
     }
@@ -67,7 +88,7 @@ impl<'a> Reader<'a> {
         let seen = RefCell::new(Vec::new());
         let out = read(&Reader {
             value,
-            path: String::new(),
+            root: value,
             seen: Some(&seen),
         })?;
         let mut seen = seen.into_inner();
@@ -81,20 +102,19 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub(crate) fn child(&self, key: &str, value: &'a Value) -> Self {
+    /// The reader of `value`, which this one's holds.
+    pub(crate) fn child(&self, value: &'a Value) -> Self {
         if let Some(seen) = self.seen {
             seen.borrow_mut().push(address(value));
         }
-        let path = if self.path.is_empty() {
-            key.to_owned()
-        } else {
-            format!("{}.{key}", self.path)
-        };
-        Self {
-            value,
-            path,
-            seen: self.seen,
-        }
+        Self { value, ..*self }
+    }
+
+    /// Where this value is in its document; empty for all of it.
+    fn path(&self) -> String {
+        let mut path = path_to(self.root, address(self.value)).unwrap_or_default();
+        path.reverse();
+        path.join(".")
     }
 
     /// This value as it is, everything under it counted as read.
@@ -115,18 +135,17 @@ impl<'a> Reader<'a> {
 
     /// A schema error at this path.
     pub fn error(&self, message: &str) -> ProjectError {
-        let path = if self.path.is_empty() {
-            "(root)".to_owned()
-        } else {
-            self.path.clone()
-        };
+        let mut path = self.path();
+        if path.is_empty() {
+            path.push_str("(root)");
+        }
         schema(path, message)
     }
 
     /// The value at this path lies outside its range.
     pub fn out_of_range(&self, message: &str) -> ProjectError {
         ProjectError::OutOfRange {
-            path: self.path.clone(),
+            path: self.path(),
             message: message.into(),
         }
     }
@@ -137,7 +156,7 @@ impl<'a> Reader<'a> {
             Value::Object(_) => self
                 .value
                 .get(key)
-                .map(|v| self.child(key, v))
+                .map(|v| self.child(v))
                 .ok_or_else(|| self.error(&format!("missing `{key}`"))),
             _ => Err(self.error("expected an object")),
         }
@@ -147,13 +166,13 @@ impl<'a> Reader<'a> {
     pub fn optional(&self, key: &str) -> Option<Self> {
         self.value
             .get(key)
-            .map(|v| self.child(key, v))
+            .map(|v| self.child(v))
             .filter(|r| !matches!(r.value, Value::Null))
     }
 
     /// This value, unless it is `null`.
     pub fn non_null(&self) -> Option<Self> {
-        (!matches!(self.value, Value::Null)).then(|| self.clone())
+        (!matches!(self.value, Value::Null)).then_some(*self)
     }
 
     /// The items of an array.
@@ -162,11 +181,7 @@ impl<'a> Reader<'a> {
             .value
             .as_array()
             .ok_or_else(|| self.error("expected an array"))?;
-        Ok(items
-            .iter()
-            .enumerate()
-            .map(|(i, v)| self.child(&i.to_string(), v))
-            .collect())
+        Ok(items.iter().map(|v| self.child(v)).collect())
     }
 
     /// A number.
@@ -603,7 +618,7 @@ impl<'a> Reader<'a> {
                 if let Some(own) = row.optional("tracks") {
                     let fields = own.value.as_object();
                     for (key, pattern) in fields.ok_or_else(|| own.error("expected an object"))? {
-                        let pattern = own.child(key, pattern);
+                        let pattern = own.child(pattern);
                         let track = (key.parse()).map_err(|_| pattern.error("not a track ID"))?;
                         tracks.insert(track, PatternId(pattern.index(MAX_PATTERNS)?));
                     }
@@ -745,7 +760,7 @@ impl<'a> Reader<'a> {
             },
             locks: fields
                 .iter()
-                .map(|(k, v)| Ok((k.clone(), locks.child(k, v).number()?)))
+                .map(|(k, v)| Ok((k.clone(), locks.child(v).number()?)))
                 .collect::<Result<_, ProjectError>>()?,
         })
     }
@@ -801,11 +816,11 @@ impl<'a> Reader<'a> {
         };
         let mut seen = Vec::new();
         for (key, inner) in object(self)? {
-            let r = self.child(key, inner);
+            let r = self.child(inner);
             let block: BlockId = key.parse().map_err(|_| r.error("keys must be block IDs"))?;
             let fields = object(&r)?;
             for (id, value) in fields {
-                take(&r.child(id, value), block, id)?;
+                take(&r.child(value), block, id)?;
             }
             if !fields.is_empty() && (key != &block.to_string() || seen.contains(&block)) {
                 return Err(r.error("expected a unique, canonical block ID"));

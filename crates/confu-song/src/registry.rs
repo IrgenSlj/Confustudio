@@ -761,11 +761,11 @@ fn object(
         .value
         .as_object()
         .ok_or_else(|| r.error("expected an object"))?;
-    if let Some((key, value)) = entries
+    if let Some((_, value)) = entries
         .iter()
         .find(|(key, _)| tag != Some(key) && !fields.iter().any(|f| f.name == key))
     {
-        return Err(r.child(key, value).error("unexpected key"));
+        return Err(r.child(value).error("unexpected key"));
     }
     for f in fields {
         match r.value.get(f.name) {
@@ -961,7 +961,7 @@ fn check_type(r: &Reader<'_>, ty: &Type, depth: usize) -> Result<(), ProjectErro
                 return Err(r.error(&format!("expected at most {max} entries")));
             }
             for (k, v) in entries {
-                let entry = r.child(k, v);
+                let entry = r.child(v);
                 match key {
                     Key::Id if k.parse::<u32>().map(|id| id.to_string()).as_ref() != Ok(k) => {
                         return Err(entry.error("expected a block ID key"));
