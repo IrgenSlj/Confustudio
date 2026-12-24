@@ -351,6 +351,13 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
                 b.extend(job)
             });
         }
+        Some(Ask::OurKit(..) | Ask::SampleKit(_)) => {
+            if let Some(job) = app.kit_job() {
+                wire::record(&mut ui.page_records, wire::output::SAMPLE_KIT, |b| {
+                    b.extend(job)
+                });
+            }
+        }
         Some(Ask::StopSound) => {
             wire::record(&mut ui.page_records, wire::output::STOP_EXPORT, |_| {});
         }
@@ -401,8 +408,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
 
 /// Takes a recording by its key, its canonical byte length and its name:
 /// the player when `to` is 0, whose engine has it already, with 1 the
-/// sampler [`Ask::Sound`] was for, or with 2 a sampler track. Returns zero on success or the reason's
-/// length at `ui_output`.
+/// sampler [`Ask::Sound`] was for, with 2 a sampler track, or with 3 the
+/// drums asked for ([`App::kit_sampled`]). Returns zero on success or the
+/// reason's length at `ui_output`.
 ///
 /// # Safety
 /// `ui` comes from `ui_create` and is live.
@@ -427,6 +435,7 @@ pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
         let app = ui.app.as_mut().ok_or("Open a song first.")?;
         match to {
             1 => app.load_sound(take),
+            3 => app.kit_sampled(take),
             2 => app.take_on_track(take),
             _ => app.select_take(take),
         }

@@ -526,7 +526,16 @@ impl Instrument {
                 let rows = Rect::from_min_size(row.left_bottom(), rows);
                 sound::cuts(ui, rows, &cuts, cx, asks);
                 top = rows.bottom();
+            } else if project.sound_of(block.id).is_none() {
+                let rows = row.size() * vec2(1.0, sound::kit_rows());
+                let rows = Rect::from_min_size(row.left_bottom(), rows);
+                sound::kits(ui, rows, block.id, cx.tokens, asks);
+                top = rows.bottom();
             }
+        } else if block.module == confu_modules::kit::DESCRIPTOR.id {
+            let row = bar.translate(vec2(0.0, s.touch_min));
+            sound::sample_kit(ui, row, focus.track.seq, cx.tokens, asks);
+            top = row.bottom();
         }
         let well = Rect::from_min_max(pos2(rect.left(), top + s.space_3), rect.max);
         let Some(face) = face::face(block.module) else {

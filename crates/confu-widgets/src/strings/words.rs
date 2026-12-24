@@ -669,6 +669,10 @@ strings! {
     HintCuts: "Tap a piece to play it · drag a line to move a cut";
     NotInBrowser: "not in this browser";
     NoSoundYet: "No sound yet";
+    SampleKit: "Sample this kit";
+    SampleKitTip: "Record the 16 drums as they are now, on a sampler track of their own";
+    OurKitTip: "Record our {} drums for this sampler";
+    SamplingKit: "SAMPLING THE KIT";
     SamplerGone: "The sampler it was for is gone";
     NoChannel: "Every mixer channel is taken";
     ReplaceMachine: "Replace machine";

@@ -521,3 +521,81 @@ fn sampler_taps_end_early_and_fall_where_they_are() {
     d.idle(50.0);
     assert!(d.app.session().project() == &whole);
 }
+
+/// A recording of the drums as the page hands it back.
+fn drums(name: &str) -> SampleRef {
+    SampleRef {
+        bytes: 16 + 8 * 48_000 * 40,
+        ..file(name)
+    }
+}
+
+/// A sampler without a sound offers our kits: one tapped is recorded by the
+/// page and plays from its pads, in one undo step.
+#[test]
+fn sampler_drums_recorded_our_kits_fill_an_empty_sampler() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = driver(size);
+        let before = d.app.session().project().clone();
+        assert!(d.app.kit_job().is_none());
+        d.tap(&Text::OurKitTip.with("Dub"));
+        assert_eq!(d.app.asks(), Some(Ask::OurKit(sampler, 5)));
+        let job = d.app.kit_job().expect("a song to render");
+        let has = |words: &str| job.windows(words.len()).any(|w| w == words.as_bytes());
+        assert!(has("Dub.wav") && has("confu.kit"));
+        let other = d.app.kit_sampled(drums("Deep.wav"));
+        assert!(other.is_err(), "another kit's");
+        d.app.kit_sampled(drums("Dub.wav")).unwrap();
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+        assert!(d.shows("Dub") && !d.shows(Text::NoSoundYet.name()));
+        assert!(!d.shows(&Text::OurKitTip.with("Dub")), "it has a sound");
+        let project = d.app.session().project();
+        let sound = &project.sounds()[&project.sound_of(sampler).unwrap()];
+        assert_eq!((sound.name.as_str(), sound.regions.len()), ("Dub", 16));
+        assert!(d.app.kit_sampled(drums("Dub.wav")).is_err(), "once");
+        d.key("KeyZ", Modifiers::COMMAND);
+        d.idle(50.0);
+        assert!(d.app.session().project() == &before, "{size}");
+    }
+}
+
+/// Sample this kit records the drums of a kit track as their knobs are, for
+/// a new sampler track of its name.
+#[test]
+fn sampler_drums_recorded_a_kit_track_gets_a_sampled_twin() {
+    let (mut d, _) = driver(WIDE);
+    let kit = d.app.session().project().tracks().last().unwrap().clone();
+    let swap = confu_song::TopologyEdit::ReplaceTrackMachine {
+        track: kit.seq,
+        kind: confu_song::TrackKind::Kit,
+    };
+    let tune = Command::SetParam {
+        block: kit.target,
+        id: "deep_tune".into(),
+        value: Some(71.0),
+    };
+    let mut project = Project::factory();
+    let edits = vec![Command::Topology(swap), tune];
+    Command::Batch(edits).apply(&mut project).unwrap();
+    d = Driver::with(project, WIDE);
+    d.focus_track(&kit.name);
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    d.tap(Text::SampleKitTip.name());
+    assert_eq!(d.app.asks(), Some(Ask::SampleKit(kit.seq)));
+    let job = String::from_utf8_lossy(&d.app.kit_job().unwrap()).into_owned();
+    assert!(job.contains("71"), "its own tune");
+    let count = d.app.session().project().tracks().len();
+    let own = format!("{}.wav", kit.name);
+    d.app.kit_sampled(drums(&own)).unwrap();
+    d.frame(Vec::new());
+    let project = d.app.session().project();
+    let twin = project.tracks().last().unwrap();
+    assert_eq!(project.tracks().len(), count + 1);
+    assert_eq!(twin.target_descriptor().id, "confu.sampler");
+    assert_eq!(twin.kind, confu_song::TrackKind::Kit);
+    let sound = &project.sounds()[&project.sound_of(twin.target).unwrap()];
+    assert_eq!(sound.regions.len(), 16);
+    assert!(twin.name.starts_with(&kit.name) && twin.name != kit.name);
+}

@@ -113,6 +113,7 @@ mod action;
 mod apply;
 mod aside;
 mod blend;
+pub(crate) mod drums;
 mod export;
 mod fonts;
 mod gesture;
@@ -182,6 +183,8 @@ pub struct App {
     ask: Option<Ask>,
     /// The sampler the page was last asked to choose a sound for.
     loads: Option<BlockId>,
+    /// The drums the page was last asked to record.
+    drums: Option<drums::Drums>,
     /// What is known of the song's recordings, and the one to ask for.
     studies: Studies,
     /// The recording that plays to be cut where it is tapped.
@@ -356,6 +359,7 @@ impl App {
             prepared: None,
             ask: None,
             loads: None,
+            drums: None,
             studies: Studies::default(),
             taps: None,
             study: None,

@@ -24,6 +24,10 @@ pub enum Ask {
     SaveSound,
     /// Take this many bars of what plays, from the next bar line on.
     Share(u32),
+    /// Record this kit of ours, by its place in the list, for this sampler.
+    OurKit(BlockId, usize),
+    /// Record the 16 drums of this track for a sampler track of their own.
+    SampleKit(BlockId),
     /// Record the microphone for this sampler.
     Mic(BlockId),
     /// End that recording and keep it.

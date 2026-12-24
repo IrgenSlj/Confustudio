@@ -17,4 +17,5 @@ mod scenes;
 mod sections;
 mod signature;
 mod sounds;
+mod struck;
 mod swing;

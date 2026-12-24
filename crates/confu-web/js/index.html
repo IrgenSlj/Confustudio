@@ -110,8 +110,8 @@ const loadsSound = (to) => loader(async (file, decode) => {
   audio?.found(sound.hash);
   ui.take(sound, to);
 }, WORDS.SOUND_LOADED, WORDS.SOUND_REFUSED);
-/** On the sampler that asked, and on a sampler track. */
-const [loadSound, keepTake] = [loadsSound(1), loadsSound(2)];
+/** On the sampler that asked, on a sampler track, and the drums. */
+const [loadSound, keepTake, loadDrums] = [1, 2, 3].map(loadsSound);
 let chosen = loadTake;
 /** Asks for a file for `load`. */
 const choose = (load) => {
@@ -142,6 +142,24 @@ const onshare = async (bars) => {
     ui.shared(0, 0);
     tell(fill(WORDS.UNSHARED, error.message));
   }
+};
+
+// The 16 drums as a recording of this device's own: one after the other, and
+// of those that wait only the newest asked for.
+let drums = Promise.resolve();
+let kit;
+const onkit = (job) => {
+  kit = job;
+  drums = drums.then(async () => {
+    if (job !== kit) return;
+    try {
+      const { rendered } = await import('./export.js');
+      const file = await rendered(job);
+      if (job === kit) await loadDrums(file);
+    } catch (error) {
+      tell(fill(WORDS.SOUND_REFUSED, error.message));
+    }
+  });
 };
 
 // The microphone's recording for a sampler. One that its sampler no longer
@@ -396,6 +414,7 @@ else try {
   };
   ui.onsave = saveSettings;
   ui.onexport = onexport;
+  ui.onkit = onkit;
   ui.onshare = onshare;
   ui.onmic = onmic;
   ui.onsend = (to) => shared?.send(to);

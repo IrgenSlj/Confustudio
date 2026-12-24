@@ -16,6 +16,16 @@ export function read(bytes) {
   return { play, tail, rate, start, stop, patch, name: new TextDecoder().decode(name) };
 }
 
+/** The file of the export `bytes`, for the page's own use. */
+export const rendered = (bytes, options) =>
+  new Promise((resolve, reject) => {
+    const sound = new Export(bytes, {
+      ...options,
+      onstate: (state) => state === 2 && resolve(sound.file),
+      onerror: (why) => reject(new Error(why)),
+    });
+  });
+
 /** One export. `onstate` hears `(state, percent)` as the interface takes
  * them: 0 for none, 1 while it renders, 2 once it can be saved. */
 export class Export {

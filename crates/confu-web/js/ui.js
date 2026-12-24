@@ -17,7 +17,7 @@ export const OUT = {
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
   SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31, CHOOSE_SOUND: 32,
-  STUDY: 33, MIC: 34,
+  STUDY: 33, MIC: 34, SAMPLE_KIT: 35,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -668,7 +668,8 @@ export class Interface {
   }
 
   /** Gives the song a recording, as `Sounds.import` tells it: `to` 0 the
-   * player, 1 the sampler that asked for one, 2 a sampler track. */
+   * player, 1 the sampler that asked for one, 2 a sampler track, 3 the drums it
+   * asked for. */
   take(sound, to) {
     this.module.take(sound, to);
     this.request();
@@ -724,6 +725,7 @@ export class Interface {
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
         case OUT.LOAD_SETTINGS: this.onchoose?.(); break;
         case OUT.EXPORT: this.onexport?.(bytes().slice()); break;
+        case OUT.SAMPLE_KIT: this.onkit?.(bytes().slice()); break;
         case OUT.STOP_EXPORT: this.onexport?.('stop'); break;
         case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
         case OUT.SHARE: this.onshare?.(v.getInt32(at, true)); break;

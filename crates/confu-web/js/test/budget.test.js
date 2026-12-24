@@ -75,7 +75,7 @@ const stress = read('stress.json').toString('utf8');
  * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
  * just above today's figure, so the next growth shows: raise it knowingly,
  * with what grew. */
-const FIRST_LOAD_BYTES = 2_539_000;
+const FIRST_LOAD_BYTES = 2_545_500;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 20_000 : 0;

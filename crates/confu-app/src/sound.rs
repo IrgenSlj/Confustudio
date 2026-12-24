@@ -9,7 +9,7 @@ use egui::accesskit::Role;
 use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 
 use crate::actions;
-use crate::app::{Action, Ask};
+use crate::app::{Action, Ask, drums};
 use crate::cuts::{Cuts, Way};
 use crate::mic::Mic;
 use crate::mode::Cx;
@@ -57,6 +57,48 @@ pub fn show(
     crate::app::near(ui, &pressed);
     if pressed.clicked() && free {
         asks.actions.push(Action::Page(Ask::Sound(block)));
+    }
+}
+
+/// Our kits a row of [`kits`] offers.
+const ACROSS: usize = 4;
+
+/// Rows [`kits`] takes.
+pub fn kit_rows() -> f32 {
+    drums::kits().count().div_ceil(ACROSS) as f32
+}
+
+/// The rows of our kits, for the sampler `block` while it has no sound: a
+/// tap records one for it.
+pub fn kits(ui: &Ui, rect: Rect, block: BlockId, tokens: &Tokens, asks: &mut Asks) {
+    let gap = tokens.sizes.space_2;
+    let wide = (rect.width() - (ACROSS - 1) as f32 * gap) / ACROSS as f32;
+    let size = vec2(wide, rect.height() / kit_rows());
+    for (n, name) in drums::kits().enumerate() {
+        let (row, column) = ((n / ACROSS) as f32, (n % ACROSS) as f32);
+        let at = rect.min + vec2(column * (wide + gap), row * size.y);
+        let tip = Text::OurKitTip.with(name);
+        let words = (Id::unique(("our kit", n)), name, tip.as_str());
+        let key = Rect::from_min_size(at, size);
+        let pressed = actions::sign(ui, key, words, (true, false), tokens);
+        crate::app::near(ui, &pressed);
+        if pressed.clicked() {
+            asks.actions.push(Action::Page(Ask::OurKit(block, n)));
+        }
+    }
+}
+
+/// The key that records the 16 drums of `track` for a sampler.
+pub fn sample_kit(ui: &Ui, row: Rect, track: BlockId, tokens: &Tokens, asks: &mut Asks) {
+    let words = (
+        Id::unique("sample kit"),
+        Text::SampleKit.name(),
+        Text::SampleKitTip.name(),
+    );
+    let pressed = actions::sign(ui, row, words, (true, false), tokens);
+    crate::app::near(ui, &pressed);
+    if pressed.clicked() {
+        asks.actions.push(Action::Page(Ask::SampleKit(track)));
     }
 }
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Export } from '../export.js';
+import { Export, rendered } from '../export.js';
 import { records } from '../host.js';
 import { render } from '../render.js';
 
@@ -101,6 +101,18 @@ test('an export hands its worker the job, counts, and can be stopped', () => {
   assert.deepEqual(heard.states, [[1, 7]]);
   sound.stop();
   assert.ok(worker.ended);
+});
+
+test('sampler.drums-recorded: the page has the file of a render for itself, or why not', async () => {
+  const made = (data) => {
+    const worker = { postMessage() {}, terminate() {} };
+    const file = rendered(job('Dub.wav'), { worker: () => worker });
+    worker.onmessage({ data: { percent: 50 } });
+    worker.onmessage({ data });
+    return file;
+  };
+  assert.equal((await made({ wav: new Blob(['x']) })).name, 'Dub.wav');
+  await assert.rejects(made({ error: 'No.' }), /No\./);
 });
 
 test('an export that fails says why and is over', () => {

@@ -275,6 +275,10 @@ instrument panel.
 - **Kits.** The arrows over the knobs go through seven setups of all 16:
   Studio, as a new kit sounds, then Deep, Hard, Warm, Room, Dub and Dust.
   Each is one step to undo. **Save** keeps your own after them.
+- **Sample this kit** records the 16 drums as their knobs are, and puts them
+  on a new sampler track, a drum on each pad. A sampler without a sound
+  offers our seven kits the same way. Your device makes the recording
+  itself, in a few seconds, so nothing is downloaded.
 - The hats are one instrument: a closed or a pedal hat stops the open one.
 - **Skin** at zero turns a tom into a conga.
 - A soft hit is not only quieter: a kick falls less far and clicks less, and

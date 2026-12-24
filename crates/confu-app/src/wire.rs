@@ -229,6 +229,9 @@ pub mod output {
     /// Record the microphone for the sampler, for `ui_take`, or end that:
     /// `on: u32`.
     pub const MIC: u16 = 34;
+    /// Render this song of drum strikes, laid out as [`EXPORT`]'s, and give
+    /// its recording to `ui_take`.
+    pub const SAMPLE_KIT: u16 = 35;
 }
 
 /// The page's state between frames: its size and the pointer egui

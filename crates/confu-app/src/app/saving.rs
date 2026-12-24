@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use confu_assets::study::Study;
-use confu_song::SampleRef;
+use confu_song::{SampleRef, Track};
 
 use super::*;
 
@@ -32,6 +32,22 @@ fn titled(mut file: SampleRef) -> SampleRef {
         file.name = Text::Sampler.name().to_owned();
     }
     file
+}
+
+/// The command that adds a sampler track named `name` and has `load` give it
+/// a sound; and the track.
+pub(super) fn new_sampler(
+    project: &Project,
+    name: &str,
+    load: impl FnOnce(&Project, &Track) -> Result<Command, String>,
+) -> Result<(Command, BlockId), String> {
+    let added = crate::picker::add_sampler(project, name);
+    let (add, seq) = added.ok_or(format!("{}.", Text::NoChannel.name()))?;
+    let mut then = project.clone();
+    (add.clone().apply(&mut then)).map_err(|why| why.to_string())?;
+    let track = then.tracks().iter().find(|t| t.seq == seq);
+    let track = track.ok_or(format!("{}.", Text::SamplerGone.name()))?;
+    Ok((Command::Batch(vec![add, load(&then, track)?]), seq))
 }
 
 /// How the song is kept, once the page can store it.
@@ -168,7 +184,8 @@ impl App {
         self.ctx.request_repaint();
         self.studies.retry();
         let project = self.session.project();
-        take.name = project.free_track_name(Text::TakeName.name());
+        let name = project.free_track_name(Text::TakeName.name());
+        take.name.clone_from(&name);
         let free = Focus::of(&self.session).map(|f| f.track).filter(|t| {
             (project.topology().voice(t.target))
                 .is_some_and(|v| crate::sound::plays(v.instrument.module))
@@ -176,17 +193,7 @@ impl App {
         });
         let (command, seq) = match free {
             Some(track) => (project.load(track.target, take)?, track.seq),
-            None => {
-                let added = crate::picker::add_sampler(project, &take.name);
-                let (add, seq) = added.ok_or(format!("{}.", Text::NoChannel.name()))?;
-                let mut then = project.clone();
-                (add.clone().apply(&mut then)).map_err(|why| why.to_string())?;
-                let track = then.tracks().iter().find(|t| t.seq == seq);
-                let block = track
-                    .ok_or(format!("{}.", Text::SamplerGone.name()))?
-                    .target;
-                (Command::Batch(vec![add, then.load(block, take)?]), seq)
-            }
+            None => new_sampler(project, &name, |then, track| then.load(track.target, take))?,
         };
         if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
             self.refused(&why, now_ms);

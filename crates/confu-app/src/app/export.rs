@@ -37,6 +37,13 @@ impl App {
             }
             self.export = Export::Running(0);
         }
+        if let Ask::OurKit(..) | Ask::SampleKit(_) = ask {
+            self.drums = drums::Drums::of(self.session.project(), ask);
+            if self.drums.is_none() {
+                return;
+            }
+            self.speaker.say(Text::SamplingKit.name(), now_ms);
+        }
         match ask {
             Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,
@@ -95,24 +102,31 @@ impl App {
         let patch = self.link.performed(&compile(project, cue)).to_json();
         let song = project.song(cue.song).unwrap_or(&project.songs()[0]);
         let frames = |seconds: f64| (seconds * RATE).round() as u32;
-        let mut out = Vec::new();
-        for n in [frames(cue.seconds(project)), frames(TAIL), RATE as u32] {
-            out.extend(n.to_le_bytes());
-        }
-        let (mut play, mut stop) = (Encoder::default(), Encoder::default());
-        play.play();
-        stop.stop();
-        for part in [
-            file_name(&song.name, "wav").as_bytes(),
-            &play.bytes,
-            &stop.bytes,
-            patch.as_bytes(),
-        ] {
-            out.extend((part.len() as u32).to_le_bytes());
-            out.extend(part);
-        }
-        out
+        let long = [frames(cue.seconds(project)), frames(TAIL)];
+        job(&song.name, long, &patch)
     }
+}
+
+/// The record that has the page render `patch` to a file named `name`: for
+/// `play` frames, and `tail` more once it stopped.
+pub(super) fn job(name: &str, [play, tail]: [u32; 2], patch: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for n in [play, tail, RATE as u32] {
+        out.extend(n.to_le_bytes());
+    }
+    let (mut start, mut stop) = (Encoder::default(), Encoder::default());
+    start.play();
+    stop.stop();
+    for part in [
+        file_name(name, "wav").as_bytes(),
+        &start.bytes,
+        &stop.bytes,
+        patch.as_bytes(),
+    ] {
+        out.extend((part.len() as u32).to_le_bytes());
+        out.extend(part);
+    }
+    out
 }
 
 /// `name` as the name of a file of this `kind`, without what a file system
