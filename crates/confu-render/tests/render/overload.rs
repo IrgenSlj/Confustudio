@@ -4,7 +4,7 @@
 
 use std::f64::consts::TAU;
 
-use crate::support::heap_calls_in;
+use crate::support::{alone, heap_calls_in};
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch, Step};
 use confu_sdk::ModuleFactory;
@@ -60,30 +60,11 @@ fn pattern_b10_steps_render_the_same_every_time() {
     assert_eq!(render(&mut plain, blocks, |_| None), takes[1]);
 }
 
-fn instrument(id: &str) -> Option<Engine> {
-    let d = confu_modules::MODULES
-        .descriptors()
-        .iter()
-        .find(|d| d.id == id)?;
-    let ports: Vec<String> = d.outputs.iter().map(|p| format!("{:?}", p.id)).collect();
-    let json = format!(
-        r#"{{"modules": [{{"slot": 0, "type": "{id}"}}], "output": [0, {}]}}"#,
-        ports.join(", ")
-    );
-    let patch = Patch::from_json(&json, &confu_modules::MODULES).ok()?;
-    Some(Engine::with_patch(
-        &confu_modules::MODULES,
-        SR,
-        BLOCK,
-        &patch,
-    ))
-}
-
 #[test]
 fn pattern_b10_shedding_halves_the_voices_and_keeps_held_notes() {
     let mut polyphonic = 0;
     for d in confu_modules::MODULES.descriptors() {
-        let Some(mut engine) = instrument(d.id) else {
+        let Some(mut engine) = alone(d, BLOCK) else {
             continue;
         };
         let (_, capacity) = engine.voices(0);
@@ -104,7 +85,7 @@ fn pattern_b10_shedding_halves_the_voices_and_keeps_held_notes() {
         }
         render(&mut engine, 1, |_| None);
         // Untouched, the tails would still be sounding past the cap.
-        let mut twin = instrument(d.id).unwrap();
+        let mut twin = alone(d, BLOCK).unwrap();
         for k in 0..capacity {
             twin.note(0, true, pitch(k), 0.2 + 0.8 * k as f32 / capacity as f32);
         }

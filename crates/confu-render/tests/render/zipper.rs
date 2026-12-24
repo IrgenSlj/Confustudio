@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use crate::support::on_every_core;
+use crate::support::{bind, on_every_core};
 use confu_assets::Sample;
 use confu_dsp::math;
 use confu_sdk::{
@@ -129,7 +129,7 @@ fn continuous(d: &ModuleDescriptor) -> impl Iterator<Item = usize> + '_ {
 /// sounds rougher than it may.
 fn rough_steps(d: &ModuleDescriptor, i: usize, sample: Arc<Sample>) -> Vec<String> {
     let mut module = confu_modules::create(d.id).unwrap();
-    module.bind_sample(sample);
+    bind(module.as_mut(), sample);
     let defaults: Vec<f32> = d.params.iter().map(|p| p.default).collect();
     // Instruments play one note at a time on each of five keys: every drum
     // voice, and a synth's low register.

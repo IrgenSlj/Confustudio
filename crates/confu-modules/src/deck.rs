@@ -179,11 +179,11 @@ impl Module for Deck {
         true
     }
 
-    fn sample_key(&self) -> Option<Key> {
-        self.key
+    fn sample_keys(&self) -> &[Key] {
+        self.key.as_slice()
     }
 
-    fn bind_sample(&mut self, sample: Arc<Sample>) {
+    fn bind_sample(&mut self, _key: &Key, sample: Arc<Sample>) {
         self.sample = Some(sample);
         self.unheard = true;
         self.head = 0;

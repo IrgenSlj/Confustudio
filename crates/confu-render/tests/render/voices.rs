@@ -1,8 +1,7 @@
 //! B7: every polyphonic instrument takes a burst of notes far past its
 //! voices without touching the heap, and reports its voices.
 
-use crate::support::heap_calls_in;
-use confu_engine::{Engine, Patch};
+use crate::support::{alone, heap_calls_in};
 use confu_sdk::ModuleFactory;
 
 const BLOCK: usize = 128;
@@ -11,18 +10,9 @@ const BLOCK: usize = 128;
 fn pattern_b7_a_64_note_burst_allocates_nothing() {
     let mut polyphonic = 0;
     for d in confu_modules::MODULES.descriptors() {
-        let ports: Vec<String> = d.outputs.iter().map(|p| format!("{:?}", p.id)).collect();
-        let Ok(patch) = Patch::from_json(
-            &format!(
-                r#"{{"modules": [{{"slot": 0, "type": "{}"}}], "output": [0, {}]}}"#,
-                d.id,
-                ports.join(", ")
-            ),
-            &confu_modules::MODULES,
-        ) else {
+        let Some(mut engine) = alone(d, BLOCK) else {
             continue;
         };
-        let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, BLOCK, &patch);
         let (idle, capacity) = engine.voices(0);
         if capacity < 2 {
             continue;

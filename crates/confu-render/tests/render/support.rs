@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use confu_assets::Sample;
-use confu_sdk::Module;
+use confu_engine::{Engine, Patch};
+use confu_sdk::{Module, ModuleDescriptor};
 
 struct Guarded;
 
@@ -68,10 +69,43 @@ pub fn heap_calls_in(f: impl FnOnce()) -> usize {
     COUNT.with(Cell::get)
 }
 
-pub fn bind_test_sample(module: &mut dyn Module) {
-    if !matches!(module.descriptor().id, "confu.sampler" | "confu.deck") {
-        return;
+/// Gives a module that plays recordings `sample`, over all the keys.
+pub fn bind(module: &mut dyn Module, sample: Arc<Sample>) {
+    if matches!(module.descriptor().id, "confu.sampler" | "confu.deck") {
+        assert!(module.write_data(0, &[0.0; 16]));
+        module.bind_sample(&[0; 32], sample);
     }
+}
+
+/// One instrument alone, named by its module, with a recording to play if it
+/// plays any; none when it is no instrument with these ports.
+pub fn alone(d: &ModuleDescriptor, block: usize) -> Option<Engine> {
+    let ports: Vec<String> = d.outputs.iter().map(|p| format!("{:?}", p.id)).collect();
+    let sampler = d.id == "confu.sampler";
+    let data = if sampler {
+        r#", "data": [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]"#
+    } else {
+        ""
+    };
+    let json = format!(
+        r#"{{"modules": [{{"slot": 0, "type": "{}"{data}}}], "output": [0, {}]}}"#,
+        d.id,
+        ports.join(", ")
+    );
+    let patch = Patch::from_json(&json, &confu_modules::MODULES).ok()?;
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, block, &patch);
+    if sampler {
+        let mut second = b"CFP1".to_vec();
+        for word in [48_000_u32, 1, 48_000] {
+            second.extend(word.to_le_bytes());
+        }
+        second.extend([0.1_f32.to_le_bytes(); 48_000].concat());
+        assert!(engine.install_sample([0; 32], Sample::from_canonical(&second).unwrap()));
+    }
+    Some(engine)
+}
+
+pub fn bind_test_sample(module: &mut dyn Module) {
     const FRAMES: u32 = 4096;
     let mut asset = b"CFP1".to_vec();
     for word in [44_100, 2, FRAMES] {
@@ -89,7 +123,7 @@ pub fn bind_test_sample(module: &mut dyn Module) {
         }
     }
     let sample = Sample::from_canonical(&asset).unwrap();
-    module.bind_sample(Arc::new(sample));
+    bind(module, Arc::new(sample));
 }
 
 /// Runs `f` on every item, spread over the cores, and returns the answers in

@@ -42,7 +42,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.ensemble", 6.0),   // 1.23, three BBD lines with hiss, Strings at full mix
     ("confu.echo", 2.0),       // 0.90, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
-    ("confu.sampler", 3.0),    // 0.60, stereo 64-tap sinc reads and retriggers
+    ("confu.sampler", 20.0),   // 8.26, eight notes two octaves up: 256-tap reads (one note: 0.60)
     ("confu.piano", 10.0),     // eight notes, three strings per note, soundboard
     ("confu.poly", 16.5),      // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
     ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
@@ -55,6 +55,8 @@ const BUDGETS: &[(&str, f64)] = &[
 /// Params that put a module under its worst load where the defaults do not
 /// (effects that rest bypassed).
 const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
+    // Eight notes, each an octave above its recording and more.
+    ("confu.sampler", &[("tune", 24.0)]),
     (
         "confu.piano",
         &[

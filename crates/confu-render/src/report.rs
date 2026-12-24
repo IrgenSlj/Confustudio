@@ -684,7 +684,8 @@ fn sampler_render(source_rate: u32, hz: f64, tune: f32) -> Vec<f32> {
         max_block: length,
     });
     m.reset(&params);
-    m.bind_sample(std::sync::Arc::new(sample));
+    assert!(m.write_data(0, &[0.0; 16]));
+    m.bind_sample(&[0; 32], std::sync::Arc::new(sample));
     let (mut l, mut r) = (vec![0.0; length], vec![0.0; length]);
     let mut events = EventQueue::new();
     m.process(&mut ProcessContext {

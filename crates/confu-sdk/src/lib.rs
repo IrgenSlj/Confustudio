@@ -148,13 +148,14 @@ pub trait Module: Send {
         false
     }
 
-    /// Optional asset this module binds to. Read during graph or asset updates.
-    fn sample_key(&self) -> Option<Key> {
-        None
+    /// The assets this module binds to. Read during graph or asset updates.
+    fn sample_keys(&self) -> &[Key] {
+        &[]
     }
 
-    /// Bind an immutable asset between host render calls.
-    fn bind_sample(&mut self, _sample: Arc<Sample>) {}
+    /// Bind the immutable asset `key`, one of [`Module::sample_keys`], between
+    /// host render calls.
+    fn bind_sample(&mut self, _key: &Key, _sample: Arc<Sample>) {}
 
     /// The step a note played at `tick` belongs to, once the block with
     /// that tick has rendered.

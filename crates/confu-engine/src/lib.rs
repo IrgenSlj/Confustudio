@@ -359,8 +359,8 @@ impl Engine {
         }
         let sample = Arc::new(sample);
         for slot in self.slots.iter_mut().flatten() {
-            if slot.module.sample_key() == Some(key) {
-                slot.module.bind_sample(Arc::clone(&sample));
+            if slot.module.sample_keys().contains(&key) {
+                slot.module.bind_sample(&key, Arc::clone(&sample));
             }
         }
         self.samples.push((key, sample));

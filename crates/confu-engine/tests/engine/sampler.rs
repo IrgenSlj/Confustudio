@@ -114,3 +114,104 @@ fn the_engine_holds_one_asset_per_slot_at_most() {
         "the budget is not what refused"
     );
 }
+
+/// A recording of `frames`, each frame's number as its level, and the words
+/// that make the piece `start..end` of it pad `pad`.
+fn ramp(frames: u32) -> Sample {
+    let steps: Vec<f32> = (0..frames).map(|n| n as f32 / 1024.0).collect();
+    Sample::from_canonical(&source(&steps, &steps)).unwrap()
+}
+
+fn piece(pad: i32, start: u32, end: u32) -> String {
+    let key = "0,".repeat(16);
+    format!("[{},{key}{pad},{start},0,{end},0,0,1]", pad.max(0))
+}
+
+fn kit(params: &str, pieces: &[String]) -> Engine {
+    let source = format!(
+        r#"{{"modules":[{{"slot":4,"type":"confu.sampler","params":{{"level":1{params}}},
+            "data":[{}]}}],"output":[4,"l","r"]}}"#,
+        pieces.join(",")
+    );
+    let patch = Patch::from_json(&source, &confu_modules::MODULES).unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 256, &patch);
+    assert!(engine.install_sample([0; 32], ramp(1024)));
+    engine
+}
+
+fn heard(engine: &mut Engine, frames: usize) -> Vec<f32> {
+    let (mut l, mut r) = (vec![1.0; frames], vec![1.0; frames]);
+    engine.process(&mut l, &mut r);
+    assert_eq!(l, r);
+    l.iter().map(|x| x * 1024.0).collect()
+}
+
+const PAD: f32 = 1.0 / 12.0;
+
+#[test]
+fn each_pad_plays_its_piece_at_its_own_pitch() {
+    let mut e = kit("", &[piece(0, 100, 300), piece(5, 600, 800)]);
+    e.note(4, true, 5.0 * PAD, 1.0);
+    let out = heard(&mut e, 256);
+    assert_eq!(out[..100], (600..700).map(|n| n as f32).collect::<Vec<_>>());
+    assert!(
+        out[200..].iter().all(|&x| x == 0.0),
+        "it ends where it ends"
+    );
+    e.note(4, true, 3.0 * PAD, 1.0);
+    assert!(
+        heard(&mut e, 256).iter().all(|&x| x == 0.0),
+        "a pad without a piece is silent"
+    );
+}
+
+#[test]
+fn a_pad_cuts_itself_and_the_others_ring_on() {
+    let mut e = kit("", &[piece(0, 0, 1000), piece(1, 512, 1000)]);
+    e.note(4, true, 0.0, 1.0);
+    heard(&mut e, 64);
+    e.note(4, true, PAD, 1.0);
+    let both = heard(&mut e, 64);
+    assert_eq!(both[10], 74.0 + 522.0);
+    e.note(4, true, 0.0, 1.0);
+    heard(&mut e, 64);
+    // Pad 0 again from its start, pad 1 on; the first pad 0 has gone.
+    assert_eq!(heard(&mut e, 1)[0], 64.0 + 640.0);
+
+    let mut one = kit(r#","voices":1"#, &[piece(0, 0, 1000), piece(1, 512, 1000)]);
+    one.note(4, true, 0.0, 1.0);
+    heard(&mut one, 64);
+    one.note(4, true, PAD, 1.0);
+    heard(&mut one, 64);
+    assert_eq!(
+        heard(&mut one, 1)[0],
+        576.0,
+        "with one voice a pad cuts every other"
+    );
+}
+
+#[test]
+fn start_length_and_direction_choose_a_part_of_the_piece() {
+    let mut e = kit(r#","start":0.5,"length":0.5"#, &[piece(0, 200, 600)]);
+    e.note(4, true, 0.0, 1.0);
+    let out = heard(&mut e, 256);
+    assert_eq!(out[..40], (400..440).map(|n| n as f32).collect::<Vec<_>>());
+    assert!(out[100..].iter().all(|&x| x == 0.0));
+    let mut e = kit(r#","reverse":1"#, &[piece(0, 200, 600)]);
+    e.note(4, true, 0.0, 1.0);
+    assert_eq!(
+        heard(&mut e, 40),
+        (560..600).rev().map(|n| n as f32).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn eight_notes_sound_and_a_ninth_takes_the_oldest() {
+    let mut e = kit("", &[piece(-1, 0, 0)]);
+    for n in 0..9 {
+        e.note(4, true, n as f32 * PAD, 0.1);
+        heard(&mut e, 1);
+    }
+    heard(&mut e, 64);
+    assert_eq!(e.voices(4), (8, 8));
+}

@@ -61,12 +61,13 @@ const stress = read('stress.json').toString('utf8');
  * flies over, with panels that grow on a phone and shut for the decks, 700,
  * and a group's tracks on the pads, 1,000, and keys that take a finger
  * beside them or make way for one, a finer tempo and an honest player, 2,000,
- * and the sounds a song plays, sent to the engine as it needs them, 900.
+ * and the sounds a song plays, sent to the engine as it needs them, 900, and a
+ * sampler of 64 pieces and eight notes, 3,400.
  * Nearly half of the interface is egui and its text shaping.
  * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
  * just above today's figure, so the next growth shows: raise it knowingly,
  * with what grew. */
-const FIRST_LOAD_BYTES = 2_422_400;
+const FIRST_LOAD_BYTES = 2_425_800;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;

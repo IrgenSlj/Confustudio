@@ -237,12 +237,10 @@ impl Engine {
                 continue;
             };
             slot.module.meter_before_fader(self.prefader);
-            if let Some((_, sample)) = slot
-                .module
-                .sample_key()
-                .and_then(|key| self.samples.iter().find(|(id, _)| *id == key))
-            {
-                slot.module.bind_sample(Arc::clone(sample));
+            for (key, sample) in &self.samples {
+                if slot.module.sample_keys().contains(key) {
+                    slot.module.bind_sample(key, Arc::clone(sample));
+                }
             }
         }
         // Samples no module uses leave with the old graph.
@@ -253,7 +251,7 @@ impl Engine {
                 .slots
                 .iter()
                 .flatten()
-                .any(|slot| slot.module.sample_key() == Some(key));
+                .any(|slot| slot.module.sample_keys().contains(&key));
             if used || graph.samples.len() == graph.samples.capacity() {
                 i += 1;
             } else {

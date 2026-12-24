@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::support::on_every_core;
+use crate::support::{bind, on_every_core};
 
 use confu_assets::Sample;
 use confu_dsp::noise;
@@ -176,7 +176,7 @@ fn each_module(f: impl Fn(&'static ModuleDescriptor, &mut dyn Module) + Sync) {
             let (f, sample) = (&f, sample.clone());
             scope.spawn(move || {
                 let mut module = confu_modules::create(d.id).unwrap();
-                module.bind_sample(sample);
+                bind(module.as_mut(), sample);
                 f(d, module.as_mut());
             });
         }
@@ -242,7 +242,7 @@ fn safety_hostile_input_suite_param_corners_and_extreme_notes() {
         .collect();
     let peaks = on_every_core(&runs, |&(d, k)| {
         let mut module = confu_modules::create(d.id).unwrap();
-        module.bind_sample(sample.clone());
+        bind(module.as_mut(), sample.clone());
         let params = corner(d, k);
         let mut worst = (0.0_f32, 0.0_f32);
         for rate in [44_100.0, 192_000.0] {

@@ -1,4 +1,7 @@
-//! Stereo sample playback with a fixed-point cursor and a declicking choke.
+//! Stereo playback of recordings: a piece a pad, or one piece over the keys.
+//!
+//! Each data entry is a [`Region`]: the key of a recording as sixteen words,
+//! then, for a piece of it, its pad, first and end frame, tune and gain.
 
 use confu_assets::{Key, Sample};
 use confu_dsp::{math, sinc, smooth::Smoother};
@@ -13,13 +16,50 @@ const TUNE: usize = 0;
 const GATE: usize = 1;
 const RELEASE: usize = 2;
 const LEVEL: usize = 3;
-const PHASE_UNIT: f64 = sinc::FRAME as f64;
+const START: usize = 4;
+const LENGTH: usize = 5;
+const ATTACK: usize = 6;
+const REVERSE: usize = 7;
+const VOICES: usize = 8;
 
-/// One mono-choke or gated sample voice.
+/// Pieces a sampler holds: four banks of sixteen pads.
+pub const REGIONS: usize = 64;
+/// Notes that sound together.
+const POLY: usize = 8;
+/// Those, and what a cut one still fades out in.
+const CURSORS: usize = 2 * POLY;
+/// How long a note that is cut takes to fall silent, in seconds.
+const CUT: f32 = 0.001;
+/// Words of a recording's key, and of an entry that says which piece.
+const KEY_WORDS: usize = 16;
+const ENTRY_WORDS: usize = KEY_WORDS + 7;
+
+const fn plain(
+    id: &'static str,
+    name: &'static str,
+    unit: Unit,
+    (min, max, default): (f32, f32, f32),
+    curve: Curve,
+    labels: &'static [&'static str],
+) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        unit,
+        min,
+        max,
+        default,
+        curve,
+        smoothing: Smoothing::None,
+        labels,
+    }
+}
+
+/// The recordings of one song sound, on the pads or over the keys.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.sampler",
     name: "Sampler",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -66,6 +106,46 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             smoothing: Smoothing::Linear { ms: 12.0 },
             labels: &[],
         },
+        plain(
+            "start",
+            "Start",
+            Unit::Percent,
+            (0.0, 1.0, 0.0),
+            Curve::Linear,
+            &[],
+        ),
+        plain(
+            "length",
+            "Length",
+            Unit::Percent,
+            (0.0, 1.0, 1.0),
+            Curve::Linear,
+            &[],
+        ),
+        plain(
+            "attack",
+            "Attack",
+            Unit::Ms,
+            (0.0, 500.0, 0.0),
+            Curve::Linear,
+            &[],
+        ),
+        plain(
+            "reverse",
+            "Reverse",
+            Unit::None,
+            (0.0, 1.0, 0.0),
+            Curve::Stepped(2),
+            &["Off", "On"],
+        ),
+        plain(
+            "voices",
+            "Voices",
+            Unit::None,
+            (0.0, 1.0, 0.0),
+            Curve::Stepped(2),
+            &["Many", "One"],
+        ),
     ],
     inputs: &[],
     outputs: &[
@@ -87,85 +167,123 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         input: Some(Notch::Events),
         output: Some(Notch::Sound),
         controls: &["tune", "gate", "release", "level"],
-        pages: &[Page {
-            name: "Playback",
-            params: &["tune", "gate", "release", "level"],
-        }],
+        pages: &[
+            Page {
+                name: "Sound",
+                params: &["start", "length", "tune", "reverse"],
+            },
+            Page {
+                name: "Playback",
+                params: &["gate", "attack", "release", "voices", "level"],
+            },
+        ],
     },
 };
 
+/// A piece of a recording.
+#[derive(Debug, Default, Clone, Copy)]
+struct Region {
+    /// Its recording's place in [`Sampler::keys`].
+    recording: u8,
+    /// The semitone above C4 that plays it at its own pitch; none plays it
+    /// over the keys.
+    pad: Option<u8>,
+    start: u32,
+    /// The frame after its last; 0 is the recording's end.
+    end: u32,
+    /// In octaves.
+    tune: f32,
+    gain: f32,
+}
+
+/// One note.
 #[derive(Debug, Default, Clone, Copy)]
 struct Cursor {
+    recording: u8,
+    /// Its first frame and the one after its last, in the recording.
+    from: u64,
+    end: u64,
+    /// How far it is from the first it plays, and how far it goes.
     phase: u64,
+    length: u64,
     increment: u64,
     /// Kernel stretch for the playback speed (see `confu_dsp::sinc`).
     stretch: f32,
     fade_phase: u64,
     fade_step: f32,
     gain: f32,
+    rise: f32,
+    peak: f32,
     release: f32,
     note: f32,
     gated: bool,
+    /// Its key or pad is still down.
+    down: bool,
+    reverse: bool,
+    /// Starts since the sampler began, to find the oldest.
+    age: u32,
 }
 
 impl Cursor {
-    fn start(
-        sample: &Sample,
-        rate: f32,
-        note: f32,
-        velocity: f32,
-        params: &[f32],
-        fade: f64,
-    ) -> Self {
-        let ratio = math::exp2(note + params[TUNE] / 12.0);
-        let increment =
-            f64::from(sample.header().rate) / f64::from(rate) * f64::from(ratio) * PHASE_UNIT;
-        let increment = increment.round().max(1.0) as u64;
-        let fade_phase =
-            ((fade * increment as f64) as u64).min(u64::from(sample.header().frames) << 31);
-        Self {
-            increment,
-            stretch: sinc::stretch_for((increment as f64 / PHASE_UNIT) as f32),
-            fade_phase,
-            fade_step: 1.0 / fade_phase.max(1) as f32,
-            gain: velocity,
-            note,
-            gated: params[GATE] >= 0.5,
-            ..Self::default()
-        }
+    fn sounds(&self) -> bool {
+        self.peak > 0.0
+    }
+
+    fn holds(&self) -> bool {
+        self.sounds() && self.release == 0.0
     }
 
     fn mute_in(&mut self, frames: f32) {
-        self.release = self.release.max(self.gain / frames.max(1.0));
+        if self.sounds() {
+            self.release = self.release.max(self.gain.max(self.rise) / frames.max(1.0));
+        }
     }
 
     #[inline]
-    fn tick(&mut self, channels: [&[f32]; 2], end_phase: u64, draft: bool) -> [f32; 2] {
-        if self.gain == 0.0 || self.phase >= end_phase {
-            self.gain = 0.0;
+    fn tick(&mut self, channels: [&[f32]; 2], draft: bool) -> [f32; 2] {
+        if self.phase >= self.length {
+            self.peak = 0.0;
             return [0.0; 2];
         }
-        let remaining = (end_phase - self.phase).saturating_sub(self.increment);
+        let remaining = (self.length - self.phase).saturating_sub(self.increment);
         let edge = if remaining < self.fade_phase {
             remaining as f32 * self.fade_step
         } else {
             1.0
         };
+        let at = if self.reverse {
+            (self.end - sinc::FRAME).saturating_sub(self.phase)
+        } else {
+            self.from + self.phase
+        };
+        if self.release > 0.0 {
+            self.gain -= self.release;
+            if self.gain <= 0.0 {
+                self.peak = 0.0;
+                return [0.0; 2];
+            }
+        }
         let gain = self.gain * edge;
-        let [l, r] = sinc::read_fixed(channels, self.phase, self.increment, self.stretch, draft);
-        let out = [l * gain, r * gain];
+        let [l, r] = sinc::read_fixed(channels, at, self.increment, self.stretch, draft);
         self.phase = self.phase.saturating_add(self.increment);
-        self.gain = (self.gain - self.release).max(0.0);
-        out
+        if self.release == 0.0 {
+            self.gain = (self.gain + self.rise).min(self.peak);
+        }
+        [l * gain, r * gain]
     }
 }
 
-/// A sampler binds its immutable source before rendering.
+/// A sampler is given its recordings before rendering, or as they arrive.
 pub struct Sampler {
-    key: Option<Key>,
-    sample: Option<Arc<Sample>>,
-    main: Cursor,
-    tail: Cursor,
+    /// Each recording once.
+    keys: [Key; REGIONS],
+    recordings: [Option<Arc<Sample>>; REGIONS],
+    held: usize,
+    regions: [Option<Region>; REGIONS],
+    cursors: [Cursor; CURSORS],
+    starts: u32,
+    /// Notes that may sound together now.
+    limit: usize,
     rate: f32,
     level: Smoother,
     quality: Quality,
@@ -174,10 +292,13 @@ pub struct Sampler {
 impl Default for Sampler {
     fn default() -> Self {
         Self {
-            key: None,
-            sample: None,
-            main: Cursor::default(),
-            tail: Cursor::default(),
+            keys: [[0; 32]; REGIONS],
+            recordings: [const { None }; REGIONS],
+            held: 0,
+            regions: [None; REGIONS],
+            cursors: [Cursor::default(); CURSORS],
+            starts: 0,
+            limit: POLY,
             rate: 48000.0,
             level: Smoother::new(
                 DESCRIPTOR.params[LEVEL].smoothing,
@@ -185,6 +306,131 @@ impl Default for Sampler {
                 48000.0,
             ),
             quality: Quality::Full,
+        }
+    }
+}
+
+impl Sampler {
+    /// Cuts notes until `most` sound: those let go first, the oldest of them.
+    fn leave(&mut self, most: usize) {
+        while self.cursors.iter().filter(|c| c.holds()).count() > most {
+            let holding = self.cursors.iter_mut().filter(|c| c.holds());
+            let next = holding.min_by_key(|c| (c.down, c.age)).expect("one holds");
+            next.mute_in(self.rate * CUT);
+        }
+    }
+
+    /// The piece `pitch` plays, and the octaves it is moved by: its pad's,
+    /// or else the one over the keys.
+    fn region(&self, pitch: f32) -> Option<(Region, f32)> {
+        let pad = math::floor(f64::from(pitch) * 12.0 + 0.5) as f32;
+        let regions = || self.regions.iter().flatten();
+        let own = regions().find(|r| r.pad.is_some_and(|p| f32::from(p) == pad));
+        let own = own.map(|r| (*r, 0.0));
+        own.or_else(|| regions().find(|r| r.pad.is_none()).map(|r| (*r, pitch)))
+    }
+
+    fn start(&mut self, pitch: f32, velocity: f32, params: &[f32]) {
+        let Some((region, moved)) = self.region(pitch) else {
+            return;
+        };
+        let Some(sample) = self.recordings[usize::from(region.recording)].as_deref() else {
+            return;
+        };
+        let header = sample.header();
+        let last = match region.end {
+            0 => header.frames,
+            end => end.min(header.frames),
+        };
+        let whole = last.saturating_sub(region.start);
+        let skipped = (f64::from(whole) * f64::from(params[START])) as u32;
+        let left = f64::from(whole - skipped) * f64::from(params[LENGTH]);
+        let frames = (math::ceil(left) as u32).min(whole - skipped);
+        let gain = velocity * region.gain;
+        if frames == 0 || gain <= 0.0 {
+            return;
+        }
+        let reverse = params[REVERSE] >= 0.5;
+        let from = if reverse {
+            last - skipped - frames
+        } else {
+            region.start + skipped
+        };
+        let ratio = math::exp2(moved + region.tune + params[TUNE] / 12.0);
+        let increment =
+            f64::from(header.rate) / f64::from(self.rate) * f64::from(ratio) * sinc::FRAME as f64;
+        let increment = increment.round().max(1.0) as u64;
+        let length = u64::from(frames) << 32;
+        // A piece that ends on a sound ends in a short fade; one that ends
+        // in silence plays as it is.
+        let at = if reverse { from } else { from + frames - 1 } as usize;
+        let fade_phase = if frames > 1 && (0..2).any(|c| sample.channel(c)[at].abs() > 0.001) {
+            ((f64::from(self.rate) * f64::from(CUT) * increment as f64) as u64).min(length / 2)
+        } else {
+            0
+        };
+        let cut = self.rate * CUT;
+        let one = params[VOICES] >= 0.5;
+        for cursor in &mut self.cursors {
+            if one || cursor.note == pitch {
+                cursor.mute_in(cut);
+            }
+        }
+        self.leave(self.limit - 1);
+        self.starts = self.starts.wrapping_add(1);
+        let rise = if params[ATTACK] > 0.0 {
+            gain / (self.rate * params[ATTACK] * 0.001).max(1.0)
+        } else {
+            0.0
+        };
+        let cursor = Cursor {
+            recording: region.recording,
+            from: u64::from(from) << 32,
+            end: u64::from(from + frames) << 32,
+            phase: 0,
+            length,
+            increment,
+            stretch: sinc::stretch_for((increment as f64 / sinc::FRAME as f64) as f32),
+            fade_phase,
+            fade_step: 1.0 / fade_phase.max(1) as f32,
+            gain: if rise > 0.0 { 0.0 } else { gain },
+            rise,
+            peak: gain,
+            release: 0.0,
+            note: pitch,
+            gated: params[GATE] >= 0.5,
+            down: true,
+            reverse,
+            age: self.starts,
+        };
+        // A free place, else that of the quietest one fading out.
+        let quiet = |c: &Cursor| if c.sounds() { c.gain } else { -1.0 };
+        let place = (self.cursors.iter_mut().filter(|c| !c.holds()))
+            .min_by(|a, b| quiet(a).total_cmp(&quiet(b)));
+        *place.expect("fewer hold than there are places") = cursor;
+    }
+
+    fn hear(&mut self, event: EventKind, params: &[f32]) {
+        match event {
+            EventKind::NoteOn {
+                pitch, velocity, ..
+            } if velocity > 0.0 => self.start(pitch, velocity, params),
+            EventKind::NoteOn { pitch, .. } | EventKind::NoteOff { pitch, .. } => {
+                let frames = self.rate * params[RELEASE] * 0.001;
+                for cursor in &mut self.cursors {
+                    if cursor.note == pitch {
+                        cursor.down = false;
+                        if cursor.gated {
+                            cursor.mute_in(frames);
+                        }
+                    }
+                }
+            }
+            EventKind::AllNotesOff => {
+                let cut = self.rate * CUT;
+                self.cursors.iter_mut().for_each(|c| c.mute_in(cut));
+            }
+            _ => {}
         }
     }
 }
@@ -205,91 +451,121 @@ impl Module for Sampler {
     }
 
     fn reset(&mut self, params: &[f32]) {
-        self.main = Cursor::default();
-        self.tail = Cursor::default();
+        self.cursors = [Cursor::default(); CURSORS];
         self.level.reset(params[LEVEL]);
     }
 
     fn write_data(&mut self, offset: usize, data: &[f32]) -> bool {
-        if self.key.is_some() || offset != 0 {
+        if self.regions.get(offset).is_none_or(Option::is_some) {
             return false;
         }
-        let Some(key) = confu_assets::key_from_words(data) else {
+        let whole = [-1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let (key, piece) = match data.len() {
+            KEY_WORDS => (data, &whole[..]),
+            ENTRY_WORDS => data.split_at(KEY_WORDS),
+            _ => return false,
+        };
+        let Some(key) = confu_assets::key_from_words(key) else {
             return false;
         };
-        self.key = Some(key);
+        let word = |i: usize| {
+            let v = piece[i];
+            ((0.0..65_536.0).contains(&v) && v == (v as u32) as f32).then_some(v as u32)
+        };
+        let (Some(a), Some(b), Some(c), Some(d)) = (word(1), word(2), word(3), word(4)) else {
+            return false;
+        };
+        let (pad, tune, gain) = (piece[0], piece[5], piece[6]);
+        let known =
+            pad == -1.0 || (0.0..REGIONS as f32).contains(&pad) && pad == (pad as u8) as f32;
+        let (start, end) = (a | b << 16, c | d << 16);
+        if !known || !(-48.0..=48.0).contains(&tune) || !(0.0..=4.0).contains(&gain) {
+            return false;
+        }
+        if end != 0 && end <= start {
+            return false;
+        }
+        let held = self.keys[..self.held].iter().position(|k| *k == key);
+        let recording = held.unwrap_or_else(|| {
+            self.keys[self.held] = key;
+            self.held += 1;
+            self.held - 1
+        });
+        self.regions[offset] = Some(Region {
+            recording: recording as u8,
+            pad: (pad >= 0.0).then_some(pad as u8),
+            start,
+            end,
+            tune: tune / 12.0,
+            gain,
+        });
         true
     }
 
-    fn sample_key(&self) -> Option<Key> {
-        self.key
+    fn sample_keys(&self) -> &[Key] {
+        &self.keys[..self.held]
     }
 
     fn set_quality(&mut self, quality: Quality) {
         self.quality = quality;
     }
 
-    fn bind_sample(&mut self, sample: Arc<Sample>) {
-        self.sample = Some(sample);
-        self.main = Cursor::default();
-        self.tail = Cursor::default();
+    fn bind_sample(&mut self, key: &Key, sample: Arc<Sample>) {
+        if let Some(i) = self.sample_keys().iter().position(|k| k == key) {
+            self.recordings[i] = Some(sample);
+        }
+    }
+
+    fn at_rest(&self) -> bool {
+        self.level.settled() && !self.cursors.iter().any(Cursor::sounds)
+    }
+
+    fn voices(&self) -> (usize, usize) {
+        (self.cursors.iter().filter(|c| c.holds()).count(), POLY)
+    }
+
+    fn limit_voices(&mut self, limit: usize) {
+        self.limit = limit.clamp(1, POLY);
+        self.leave(self.limit);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let [left, right, ..] = &mut ctx.outputs else {
             return;
         };
-        let Some(sample) = self.sample.as_deref() else {
-            left[..ctx.frames].fill(0.0);
-            right[..ctx.frames].fill(0.0);
-            return;
-        };
-        let params = ctx.params;
-        self.level.set_target(params[LEVEL]);
-        let channels = [sample.channel(0), sample.channel(1)];
-        let header = sample.header();
-        let end = u64::from(header.frames) << 32;
-        let fade =
-            if header.frames > 1 && channels.iter().any(|pcm| pcm[pcm.len() - 1].abs() > 0.001) {
-                f64::from(self.rate) * 0.001
-            } else {
-                0.0
-            };
+        let (left, right) = (&mut left[..ctx.frames], &mut right[..ctx.frames]);
+        left.fill(0.0);
+        right.fill(0.0);
+        self.level.set_target(ctx.params[LEVEL]);
         let draft = self.quality == Quality::Draft;
         let mut events = ctx.events.iter().peekable();
-        for i in 0..ctx.frames {
-            let mut trig = None;
-            while let Some(event) = events.next_if(|e| e.offset as usize == i) {
-                match event.kind {
-                    EventKind::NoteOn {
-                        pitch, velocity, ..
-                    } if velocity > 0.0 => {
-                        trig = Some((pitch, velocity));
+        let mut at = 0;
+        while at < ctx.frames {
+            while let Some(event) = events.next_if(|e| e.offset as usize <= at) {
+                self.hear(event.kind, ctx.params);
+            }
+            let next = events.peek().map_or(ctx.frames, |e| e.offset as usize);
+            let to = next.min(ctx.frames);
+            for cursor in self.cursors.iter_mut().filter(|c| c.sounds()) {
+                let Some(sample) = self.recordings[usize::from(cursor.recording)].as_deref() else {
+                    continue;
+                };
+                let channels = [sample.channel(0), sample.channel(1)];
+                for i in at..to {
+                    let [l, r] = cursor.tick(channels, draft);
+                    left[i] += l;
+                    right[i] += r;
+                    if !cursor.sounds() {
+                        break;
                     }
-                    EventKind::NoteOn { pitch, .. } | EventKind::NoteOff { pitch, .. }
-                        if self.main.gated && self.main.note == pitch =>
-                    {
-                        self.main.mute_in(self.rate * params[RELEASE] * 0.001);
-                    }
-                    EventKind::AllNotesOff => {
-                        self.main.mute_in(self.rate * 0.001);
-                        self.tail.mute_in(self.rate * 0.001);
-                    }
-                    _ => {}
                 }
             }
-            if let Some((pitch, velocity)) = trig {
-                if self.main.gain > 0.0 {
-                    self.tail = self.main;
-                    self.tail.mute_in(self.rate * 0.001);
-                }
-                self.main = Cursor::start(sample, self.rate, pitch, velocity, params, fade);
-            }
+            at = to;
+        }
+        for (l, r) in left.iter_mut().zip(right) {
             let level = self.level.tick();
-            let a = self.main.tick(channels, end, draft);
-            let b = self.tail.tick(channels, end, draft);
-            left[i] = (a[0] + b[0]) * level;
-            right[i] = (a[1] + b[1]) * level;
+            *l *= level;
+            *r *= level;
         }
     }
 }
