@@ -219,27 +219,50 @@ fn project_trailer_moves_what_can_be_moved() {
 }
 
 /// Release level: -16 to -14 LUFS, the range AES TD1008 gives for music, and
-/// a true peak under -1 dBTP. Rendered at half the usual rate, which moves
-/// neither by a tenth.
+/// a true peak under -1 dBTP. Rendered at half the usual rate, and in parts
+/// side by side, each from a little before its place: neither moves it by a
+/// tenth.
 #[test]
 fn project_trailer_is_mixed_to_release_level() {
     const RATE: f64 = 24_000.0;
+    const PARTS: usize = 8;
+    /// Seconds a part plays before it is heard: its echoes ring by then.
+    const BEFORE: f64 = 6.0;
     let song = Project::trailer();
     let patch = compile(&song, Cue::arrangement(&song)).to_json();
     let patch = Patch::from_json(&patch, &MODULES).unwrap();
-    let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
-    let mut meter = Meter::new(RATE);
     let beats: u32 = (song.songs()[0].rows.iter())
         .map(|r| r.bars * r.signature.map_or(4, |s| u32::from(s.beats())))
         .sum();
     let seconds = f64::from(beats) * 60.0 / song.songs()[0].tempo;
     assert!((120.0..=180.0).contains(&seconds), "{seconds} s");
-    engine.play();
-    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
-    while (engine.frame() as f64) < seconds * RATE {
-        engine.process(&mut l, &mut r);
-        meter.process(&l, &r);
-    }
+    let part = |n: usize| {
+        let from = seconds * n as f64 / PARTS as f64;
+        let before = BEFORE.min(from);
+        let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+        engine.seek((from - before) / seconds * f64::from(beats) * 960.0);
+        engine.play();
+        let mut sides = [Vec::new(), Vec::new()];
+        let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+        let frames = |seconds: f64| (seconds * RATE) as u64;
+        while engine.frame() < frames(before + seconds / PARTS as f64) {
+            let heard = engine.frame() >= frames(before);
+            engine.process(&mut l, &mut r);
+            if heard {
+                sides[0].extend(l);
+                sides[1].extend(r);
+            }
+        }
+        sides
+    };
+    let mut meter = Meter::new(RATE);
+    std::thread::scope(|scope| {
+        let part = &part;
+        let parts = std::array::from_fn::<_, PARTS, _>(|n| scope.spawn(move || part(n)));
+        for sides in parts.map(|p| p.join().unwrap()) {
+            meter.process(&sides[0], &sides[1]);
+        }
+    });
     let (loud, peak) = (meter.integrated(), meter.true_peak());
     println!(
         "trailer: {loud:.1} LUFS, {peak:.1} dBTP, {:.1} LU",

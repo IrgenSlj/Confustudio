@@ -1,12 +1,10 @@
 //! `confu serve` and `confu mcp` as a client sees them: a child process
 //! spoken to one line at a time.
 
-mod support;
-
 use std::path::PathBuf;
 
+use crate::support::{Client, at, folder, text, until_done};
 use confu_json::Value;
-use support::{Client, at, folder, text, until_done};
 
 const META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}"#;
 const TASKS_META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}"#;

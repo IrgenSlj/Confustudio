@@ -1,20 +1,25 @@
 //! The gate's test run. Cargo builds every test program in one go; then
-//! several run side by side, as each spends part of its time on one core.
+//! several run side by side, as each spends part of its time on one core, the
+//! slowest of the last run first, so that none is left to finish alone.
 //! A program that passes prints one line, one that fails its whole output.
 
 use crate::json::{self, Fields};
 use crate::{Result, output, root};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Instant;
 
-/// How many programs run at once. Most share their tests out over the cores
-/// themselves, and the machine has other work.
-const AT_ONCE: usize = 2;
+/// How many programs run at once: 99 s with two, 83 s with three or four
+/// (2026-12-24, 8 cores).
+const AT_ONCE: usize = 3;
 
 /// The programs that time their own work: each runs alone, after the rest.
 const TIMED: &str = "budget";
+
+/// The seconds each program took last time, by its name, a line each.
+const TIMES: &str = "target/test-times";
 
 struct Program {
     /// Its crate and target, as `confu-app/app`.
@@ -24,20 +29,37 @@ struct Program {
     dir: PathBuf,
 }
 
+struct Ran {
+    name: String,
+    /// How many tests it holds, or `None` if it failed.
+    held: Option<u64>,
+    secs: f64,
+}
+
 /// Runs the programs that `cargo <args>` builds and returns how many tests
 /// they hold. One that fails does not hide the results of the rest.
 pub fn run(args: &[&str]) -> Result<u64> {
-    let (timed, rest): (Vec<_>, Vec<_>) = (build(args)?.into_iter()).partition(|p| {
+    let (timed, mut rest): (Vec<_>, Vec<_>) = (build(args)?.into_iter()).partition(|p| {
         p.path
             .file_name()
             .is_some_and(|f| f.to_string_lossy().starts_with(TIMED))
     });
-    let results = [side_by_side(rest, AT_ONCE), side_by_side(timed, 1)].concat();
+    let file = root().join(TIMES);
+    let mut times = times(&std::fs::read_to_string(&file).unwrap_or_default());
+    slowest_first(&mut rest, &times);
+    let mut results = side_by_side(rest, AT_ONCE);
+    results.extend(side_by_side(timed, 1));
+    times.extend(results.iter().map(|r| (r.name.clone(), r.secs)));
+    let lines = times
+        .iter()
+        .map(|(name, secs)| format!("{secs:.1} {name}\n"));
+    // Without it the next run only starts in cargo's order.
+    let _ = std::fs::write(&file, lines.collect::<String>());
     let failed: Vec<&str> = (results.iter())
-        .filter_map(|(name, count)| count.is_none().then_some(name.as_str()))
+        .filter_map(|r| r.held.is_none().then_some(r.name.as_str()))
         .collect();
     if failed.is_empty() {
-        Ok(results.iter().filter_map(|(_, count)| *count).sum())
+        Ok(results.iter().filter_map(|r| r.held).sum())
     } else {
         Err(format!("failed in {}", failed.join(", ")))
     }
@@ -104,17 +126,31 @@ fn programs(messages: &str) -> Result<Vec<Program>> {
     Ok(programs)
 }
 
-/// Runs `programs`, `at_once` at a time: each one's name and how many tests
-/// it holds, or `None` if it failed.
-fn side_by_side(programs: Vec<Program>, at_once: usize) -> Vec<(String, Option<u64>)> {
+/// The programs' seconds in the lines of [`TIMES`].
+fn times(lines: &str) -> BTreeMap<String, f64> {
+    let line = |l: &str| {
+        let (secs, name) = l.split_once(' ')?;
+        Some((name.to_string(), secs.parse().ok()?))
+    };
+    lines.lines().filter_map(line).collect()
+}
+
+/// Puts the slowest first; one that never ran may be the slowest of all.
+fn slowest_first(programs: &mut [Program], times: &BTreeMap<String, f64>) {
+    let secs = |p: &Program| times.get(&p.name).copied().unwrap_or(f64::INFINITY);
+    programs.sort_by(|a, b| secs(b).total_cmp(&secs(a)));
+}
+
+/// Runs `programs` in their order, `at_once` at a time.
+fn side_by_side(programs: Vec<Program>, at_once: usize) -> Vec<Ran> {
     let next = Mutex::new(programs.into_iter());
     let results = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..at_once {
             scope.spawn(|| {
                 while let Some(p) = { next.lock().unwrap().next() } {
-                    let count = one(&p);
-                    results.lock().unwrap().push((p.name, count));
+                    let ran = one(p);
+                    results.lock().unwrap().push(ran);
                 }
             });
         }
@@ -122,7 +158,7 @@ fn side_by_side(programs: Vec<Program>, at_once: usize) -> Vec<(String, Option<u
     results.into_inner().unwrap()
 }
 
-fn one(p: &Program) -> Option<u64> {
+fn one(p: Program) -> Ran {
     let start = Instant::now();
     let out = Command::new(&p.path).arg("-q").current_dir(&p.dir).output();
     let secs = start.elapsed().as_secs_f64();
@@ -136,13 +172,14 @@ fn one(p: &Program) -> Option<u64> {
         }
         Err(e) => (false, e.to_string()),
     };
-    let count = held(&text).filter(|_| passed);
-    match count {
+    let held = held(&text).filter(|_| passed);
+    match held {
         Some(0) => {}
         Some(n) => println!("tests: {} {n} in {secs:.1} s", p.name),
         None => println!("{text}\ntests: {} FAILED", p.name),
     }
-    count
+    let name = p.name;
+    Ran { name, held, secs }
 }
 
 /// How many tests a program said it runs, the ignored ones included.
@@ -154,6 +191,14 @@ fn held(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    fn shell(name: &str, path: &str) -> Program {
+        Program {
+            name: name.into(),
+            path: path.into(),
+            dir: "/".into(),
+        }
+    }
 
     #[test]
     fn the_run_takes_the_test_programs_from_cargos_messages() {
@@ -185,13 +230,17 @@ mod test {
 
     #[test]
     fn a_program_that_fails_is_told_apart_from_one_that_passes() {
-        let shell = |name: &str, path: &str| Program {
-            name: name.into(),
-            path: path.into(),
-            dir: "/".into(),
-        };
-        let results = side_by_side(vec![shell("a", "/nowhere"), shell("b", "/usr/bin/true")], 2);
+        let programs = vec![shell("a", "/nowhere"), shell("b", "/usr/bin/true")];
+        let results = side_by_side(programs, 2);
         assert_eq!(results.len(), 2);
-        assert!(results.iter().all(|(_, count)| count.is_none()));
+        assert!(results.iter().all(|r| r.held.is_none()));
+    }
+
+    #[test]
+    fn the_slowest_of_the_last_run_starts_first_and_a_new_one_before_it() {
+        let mut programs = ["quick", "slow", "new"].map(|name| shell(name, "/"));
+        let last = times("0.4 quick\nnot a line\n37.1 slow\n");
+        slowest_first(&mut programs, &last);
+        assert_eq!(programs.map(|p| p.name), ["new", "slow", "quick"]);
     }
 }

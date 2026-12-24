@@ -12,7 +12,7 @@ use confu_web::{
 
 const RATE: f32 = 48_000.0;
 /// The beat, and a bar of it in frames.
-const BEAT: &str = include_str!("../../../examples/beat.json");
+const BEAT: &str = include_str!("../../../../examples/beat.json");
 
 struct Host {
     web: *mut Web,

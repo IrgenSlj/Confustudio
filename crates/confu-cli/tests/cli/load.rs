@@ -1,14 +1,12 @@
 //! Recordings from files into a song, by an agent and by hand: found hits,
 //! pads, a sound in the mix, and a saved file that still has them.
 
-mod support;
-
 use std::path::Path;
 use std::process::Command;
 
+use crate::support::{Client, at, folder, text};
 use confu_json::Value;
 use confu_song::{Project, TrackKind};
-use support::{Client, at, folder, text};
 
 const RATE: usize = 48_000;
 

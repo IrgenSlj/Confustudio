@@ -9,7 +9,7 @@ use confu_web::{
 };
 
 const BLOCK: u32 = 128;
-const BEAT: &str = include_str!("../../../examples/beat.json");
+const BEAT: &str = include_str!("../../../../examples/beat.json");
 /// The beat's modules, in slots 0 to 11.
 const MODULES: usize = 12;
 const PLAY: [u8; 4] = [3, 0, 0, 0];

@@ -155,48 +155,58 @@ impl Driver {
 /// the bank or the panel.
 #[test]
 fn a_rolling_thumb_turns_its_control_and_moves_nothing_else() {
+    let windows = [(UPRIGHT, 0), (UPRIGHT, 1), (SIDEWAYS, 0)];
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let views =
+            |(window, zooms)| VIEWS.map(|view| scope.spawn(move || roll(window, view, zooms)));
+        let runs = windows.map(views);
+        let runs = runs.into_iter().flatten();
+        runs.flat_map(|run| run.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+/// Rolls a thumb over every control that `view` shows; a line for each that
+/// did not turn alone.
+fn roll(window: Vec2, view: &str, zooms: usize) -> Vec<String> {
     let mut wrong = Vec::new();
-    for (window, zooms) in [(UPRIGHT, 0), (UPRIGHT, 1), (SIDEWAYS, 0)] {
-        for view in VIEWS {
-            let mut d = open(window, view, zooms);
-            let all = turning(&d);
-            let under = veiled(window, view, zooms);
-            assert!(all.len() > under.len(), "{view} has something to turn");
-            for t in all {
-                let (all, bank) = (turning(&d), d.bank());
-                let mut before = all.clone();
-                let hidden = under.contains(&t.id);
-                if hidden {
-                    // The thumb is on the drawer or its veil: the drawer may
-                    // scroll, the device may not.
-                    before.retain(|b| under.contains(&b.id));
-                }
-                // Down where it is already turned up.
-                let way = if t.travel > 0.5 { -1.0 } else { 1.0 };
-                let from = t.at.center();
-                d.thumb(Phase::Down, from);
-                for by in PUSH {
-                    d.thumb(Phase::Move, from + by * way);
-                }
-                d.frame(Vec::new());
-                let after = turning(&d);
-                let now = after.iter().find(|a| a.id == t.id);
-                let turned = now.is_some_and(|a| a.travel != t.travel);
-                // Under a drawer nothing answers.
-                if turned == hidden || !still(&before, &after) || d.bank() != bank {
-                    wrong.push(format!("{window} ×{zooms} {view}: {} {turned}", t.name));
-                }
-                d.thumb(Phase::Cancel, from);
-                d.idle(400.0);
-                // A key under the thumb may have changed what is there.
-                let now = turning(&d);
-                if now.len() != all.len() || !still(&all, &now) {
-                    d = open(window, view, zooms);
-                }
-            }
+    let mut d = open(window, view, zooms);
+    let all = turning(&d);
+    let under = veiled(window, view, zooms);
+    assert!(all.len() > under.len(), "{view} has something to turn");
+    for t in all {
+        let (all, bank) = (turning(&d), d.bank());
+        let mut before = all.clone();
+        let hidden = under.contains(&t.id);
+        if hidden {
+            // The thumb is on the drawer or its veil: the drawer may
+            // scroll, the device may not.
+            before.retain(|b| under.contains(&b.id));
+        }
+        // Down where it is already turned up.
+        let way = if t.travel > 0.5 { -1.0 } else { 1.0 };
+        let from = t.at.center();
+        d.thumb(Phase::Down, from);
+        for by in PUSH {
+            d.thumb(Phase::Move, from + by * way);
+        }
+        d.frame(Vec::new());
+        let after = turning(&d);
+        let now = after.iter().find(|a| a.id == t.id);
+        let turned = now.is_some_and(|a| a.travel != t.travel);
+        // Under a drawer nothing answers.
+        if turned == hidden || !still(&before, &after) || d.bank() != bank {
+            wrong.push(format!("{window} ×{zooms} {view}: {} {turned}", t.name));
+        }
+        d.thumb(Phase::Cancel, from);
+        d.idle(400.0);
+        // A key under the thumb may have changed what is there.
+        let now = turning(&d);
+        if now.len() != all.len() || !still(&all, &now) {
+            d = open(window, view, zooms);
         }
     }
-    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+    wrong
 }
 
 /// A finger that lands just beside a control is on it, or on one nearer;

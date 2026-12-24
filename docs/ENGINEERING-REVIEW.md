@@ -70,10 +70,10 @@ must always open.
   its test in 6 s, not 40, and a picture in 3 s, not 50. Keep every other
   crate at full optimisation: the tests that render or time need it, and
   the document crates gain nothing.
-- **The gate** runs test programs two at a time, the timed ones alone at
-  the end, and builds the web modules beside them. Four of the five red CI
-  runs of 2026-12-22 were the first download over its budget, which
-  the gate now weighs.
+- **The gate** runs test programs three at a time, the slowest of the
+  last run first and the timed ones alone at the end, and builds the web
+  modules beside them. Four of the five red CI runs of 2026-12-22 were
+  the first download over its budget, which the gate now weighs.
 - **Deploy.** Only CI gates `/next`: the gate's three parts and the JS
   tests, side by side ([Checks](../CONTRIBUTING.md#checks)). In one job
   they took 470 s on 2026-12-22, 126 s of it the render tests.
@@ -115,8 +115,8 @@ Counts are from 2026-12-23.
 - **One place for tests.** 16 of 19 crates mix tests in the file, in a file
   of their own and in `tests/`. New ones follow this: a private rule beside
   its code; everything seen from outside in the crate's one program,
-  `tests/NAME/main.rs`, a file a feature. `confu-web` still has four
-  programs; make them one unless `memory.rs` needs its own process. 29 tests
+  `tests/NAME/main.rs`, a file a feature. `confu-web` keeps two
+  apart, `callback.rs` and `memory.rs`: each counts allocations. 29 tests
   are longer than 80 lines: split one when it fails.
 - **Slow tests.** The suite takes 68 s; eight tests take 16 to 29 s each
   (`render` hostile, quality_dynamic and silence, `zipper`, the piano's

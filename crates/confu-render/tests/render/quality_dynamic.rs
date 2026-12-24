@@ -1,6 +1,7 @@
 //! Dynamic quality bar for every registered module: param jumps never click,
 //! tails never go subnormal, and every module settles to exact silence.
 
+use crate::support::on_every_core;
 use confu_sdk::{
     Event, EventKind, EventQueue, Module, ModuleDescriptor, PrepareContext, ProcessContext,
     Smoothing, Transport,
@@ -133,45 +134,50 @@ fn max_step(x: &[f32]) -> f32 {
 
 #[test]
 fn smoothed_params_never_click_when_they_jump() {
+    // The signal's own largest step at the defaults, which a smoothed jump
+    // also passes through (a bipolar filter is loudest at its centre).
+    let rests = on_every_core(confu_modules::REGISTRY, |d| {
+        max_step(&render(d, 240, |_| defaults(d), 240)[19_200..])
+    });
+    let smoothed = |(d, rest): (&&'static ModuleDescriptor, f32)| {
+        let d = *d;
+        let params = d.params.iter().enumerate();
+        let smoothed = params.filter(|(_, p)| p.smoothing != Smoothing::None);
+        smoothed.map(move |(index, _)| (d, rest, index))
+    };
+    let modules = confu_modules::REGISTRY.iter().zip(rests);
+    let params: Vec<_> = modules.flat_map(smoothed).collect();
+    let failures = on_every_core(&params, |&(d, rest, index)| clicks(d, rest, index)).concat();
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// Jumps param `index` of `d` across its range, both ways; a line for each
+/// jump with a larger step than the sound has at either end or at `rest`.
+fn clicks(d: &'static ModuleDescriptor, rest: f32, index: usize) -> Vec<String> {
+    // At block 200 (~0.53 s), while sound is running.
+    let jump = 200;
+    let p = &d.params[index];
     let mut failures = Vec::new();
-    for d in confu_modules::REGISTRY {
-        for (index, p) in d.params.iter().enumerate() {
-            if p.smoothing == Smoothing::None {
-                continue;
-            }
-            for (from, to) in [(p.min, p.max), (p.max, p.min)] {
-                // Jump at block 200 (~0.53 s), while sound is running.
-                let jump = 200;
-                let x = render(
-                    d,
-                    400,
-                    |b| {
-                        let mut v = defaults(d);
-                        v[index] = if b < jump { from } else { to };
-                        v
-                    },
-                    400,
-                );
-                let at = jump * BLOCK;
-                let around = max_step(&x[at - 64..at + 2_400]);
-                // The signal's own largest step at either setting, or at the
-                // default, which a smoothed jump also passes through (a
-                // bipolar filter is loudest at its centre).
-                let rest = render(d, 240, |_| defaults(d), 240);
-                let steady = max_step(&x[at - 9_600..at - 64])
-                    .max(max_step(&x[at + 4_800..]))
-                    .max(max_step(&rest[19_200..]));
-                let allowed = 1.5 * steady + 1.0e-3;
-                if around > allowed {
-                    failures.push(format!(
-                        "{}.{} {from}→{to}: step {around:.4} vs steady {steady:.4}",
-                        d.id, p.id
-                    ));
-                }
-            }
+    for (from, to) in [(p.min, p.max), (p.max, p.min)] {
+        let params_at = |b| {
+            let mut v = defaults(d);
+            v[index] = if b < jump { from } else { to };
+            v
+        };
+        let x = render(d, 400, params_at, 400);
+        let at = jump * BLOCK;
+        let around = max_step(&x[at - 64..at + 2_400]);
+        let steady = max_step(&x[at - 9_600..at - 64])
+            .max(max_step(&x[at + 4_800..]))
+            .max(rest);
+        if around > 1.5 * steady + 1.0e-3 {
+            failures.push(format!(
+                "{}.{} {from}→{to}: step {around:.4} vs steady {steady:.4}",
+                d.id, p.id
+            ));
         }
     }
-    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    failures
 }
 
 #[test]

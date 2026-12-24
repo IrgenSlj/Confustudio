@@ -11,6 +11,10 @@ repository.workspace = true
 confu-json.workspace = true
 confu-sdk.workspace = true
 
+# No test inside: an empty test program would be built and started.
+[lib]
+test = false
+
 [lints]
 workspace = true
 
