@@ -8,7 +8,7 @@ const NAME: Type = Type::Text {
     max: SAMPLE_NAME,
 };
 /// The last frame of the longest recording.
-const LAST: i64 = (confu_assets::MAX_SAMPLE_BYTES / 4) as i64;
+const LAST: i64 = confu_assets::MAX_FRAMES as i64;
 
 /// A recording's file.
 pub const SAMPLE_DEF: Def = Def {

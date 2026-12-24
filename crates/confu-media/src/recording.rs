@@ -8,7 +8,7 @@
 
 use alloc::vec::Vec;
 
-use confu_assets::{HEADER_BYTES, Header, MAX_SAMPLE_BYTES, Sample};
+use confu_assets::{HEADER_BYTES, Header, MAX_FRAMES, Sample};
 
 use crate::flac;
 use crate::wav::{self, Encoding, Spec};
@@ -50,7 +50,7 @@ pub fn unpack(file: &[u8]) -> Result<Vec<u8>, &'static str> {
     if !file.starts_with(b"fLaC") {
         return confu_assets::decode_wav(file);
     }
-    let audio = flac::read(file, MAX_SAMPLE_BYTES / 4).map_err(|_| "Damaged FLAC.")?;
+    let audio = flac::read(file, MAX_FRAMES).map_err(|_| "Damaged FLAC.")?;
     let planar: Vec<&[f32]> = audio.channels.iter().map(Vec::as_slice).collect();
     confu_assets::canonical(audio.rate, &planar)
 }

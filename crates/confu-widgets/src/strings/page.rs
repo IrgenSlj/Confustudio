@@ -95,9 +95,13 @@ pub const PAGE: &[(&str, &str)] = &[
         "SOUND_GONE",
         "A sound this song plays is not in this browser.",
     ),
+    (
+        "SOUND_CROWDED",
+        "This device has no room for every sound of this song: one is silent.",
+    ),
     ("SOUND_LOADED", "{} is loaded, and kept in this browser."),
     ("SOUND_REFUSED", "The sound was not loaded. {}"),
-    ("TAKE_SIZE", "WAV exceeds the 16 MiB import limit."),
+    ("TAKE_SIZE", "This device takes a WAV of up to {} min."),
     ("NO_IMPORTER", "The take importer is unavailable."),
     // The song as sound.
     ("EXPORTED", "{} is ready. Press Save WAV."),

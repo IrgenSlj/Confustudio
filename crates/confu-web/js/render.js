@@ -15,7 +15,7 @@ const BLOCK = 1024;
 
 /** Bytes a call of the engine takes of a sound (`PAGE_BYTES` in take.rs),
  * after its digest and header. */
-const PAGE = 32 * 1024;
+const PAGE = 128 * 1024;
 const HEAD = 48;
 
 /** Finds a sound in this browser's store. */

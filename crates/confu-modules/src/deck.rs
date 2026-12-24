@@ -169,7 +169,7 @@ impl Module for Deck {
                 self.key = Some(key);
             }
             (SEEK, &[frame])
-                if (0.0..=(confu_assets::MAX_SAMPLE_BYTES / 4) as f32).contains(&frame)
+                if (0.0..=confu_assets::MAX_FRAMES as f32).contains(&frame)
                     && frame == (frame as u32) as f32 =>
             {
                 self.pending = Some(frame as u32);

@@ -4,7 +4,7 @@ use confu_assets::{HEADER_BYTES, Header, Key, SampleBuilder};
 
 use crate::Web;
 
-pub(crate) const PAGE_BYTES: usize = 32 * 1024;
+pub(crate) const PAGE_BYTES: usize = 128 * 1024;
 
 #[derive(Default)]
 pub(crate) struct Take(Option<(Key, Option<SampleBuilder>)>);

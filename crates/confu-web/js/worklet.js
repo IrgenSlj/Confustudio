@@ -44,7 +44,7 @@ const FADE_FRAMES = 64;
 const BLOCK_EDITS = 16;
 const BLOCK_BYTES = 12 * 1024;
 const TAKE_HEADER_BYTES = 48;
-const TAKE_PAGE_BYTES = 32 * 1024;
+const TAKE_PAGE_BYTES = 128 * 1024;
 /** The edit backlog the worklet holds before dropping edits. Previews
  * (edits with a key) stop short of it so commits and releases still fit.
  * Loads always queue: the host bounds them. */

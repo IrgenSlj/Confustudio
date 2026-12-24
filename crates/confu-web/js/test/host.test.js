@@ -642,6 +642,27 @@ test('pattern.E2: the engine gets each sound a patch plays from the store, again
   await plays(b.patch, 0.5);
 });
 
+test('pattern.E2: a sound this device has no room for is silent and told, and plays once another left', async (t) => {
+  const { context, audio } = await start(t);
+  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
+  const told = [];
+  audio.room = a.bytes.length + 1000;
+  audio.sounds = async (hash) => [a, b].find((sound) => sound.hash === hash)?.bytes;
+  audio.onmissing = (hash, crowded) => told.push([hash, crowded]);
+  const plays = async (patch, level) => {
+    await until(context, audio.load(patch));
+    await run(context, 0.2);
+    assert.equal(context.lastBlock[0].at(-1), level);
+  };
+  // The song has both; the deck of `a` plays, then that of `b`.
+  const { assets } = JSON.parse(b.patch);
+  const both = (patch) => JSON.stringify({ ...JSON.parse(patch), assets: { ...JSON.parse(a.patch).assets, ...assets } });
+  await plays(both(a.patch), 0.25);
+  await plays(both(b.patch), 0);
+  assert.deepEqual(told, [[b.hash, true]], 'told once');
+  await plays(b.patch, 0.5);
+});
+
 test('pattern.D8: an injected failure recovers within one second', async (t) => {
   const { context, audio } = await start(t);
   await play(context, audio);

@@ -35,19 +35,25 @@ mod page {
         buffers.input.as_mut_ptr()
     }
 
-    /// The key of the WAV's sound, then its canonical PCM. A negative length leaves
-    /// the reason there instead. The page consumes this instance once.
+    /// The key of the WAV's sound, then its canonical PCM; 0 when it plays
+    /// longer than `most` seconds. A negative length leaves the reason there
+    /// instead. The page consumes this instance once.
     #[unsafe(no_mangle)]
-    extern "C" fn take_decode() -> i32 {
+    extern "C" fn take_decode(most: u32) -> i32 {
         let mut buffers = BUFFERS.lock().unwrap();
         let input = core::mem::take(&mut buffers.input);
         buffers.output.clear();
+        if confu_assets::wav_seconds(&input).is_ok_and(|s| s > f64::from(most)) {
+            return 0;
+        }
         match confu_media::recording::import(&input) {
-            Ok(pcm) => {
+            Ok(mut pcm) => {
                 let key = confu_assets::sha256::digest(&pcm);
-                buffers.output.reserve_exact(key.len() + pcm.len());
-                buffers.output.extend(key);
-                buffers.output.extend(pcm);
+                // A long one is never in memory twice.
+                drop(input);
+                pcm.reserve_exact(key.len());
+                pcm.splice(..0, key);
+                buffers.output = pcm;
                 buffers.output.len() as i32
             }
             Err(why) => {

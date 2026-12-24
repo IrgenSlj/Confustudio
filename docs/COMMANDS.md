@@ -815,7 +815,7 @@ A recording in the song's media, by content hash.
 |---|---|---|
 | `hash` | SHA-256 as 64 lowercase hex digits | SHA-256 of the canonical file. |
 | `name` | text of 1 to 120 characters | File name to show. |
-| `bytes` | integer in [20, 8388624] bytes, a multiple of 4 | Size of the canonical file, header included. |
+| `bytes` | integer in [20, 100663312] bytes, a multiple of 4 | Size of the canonical file, header included. |
 
 ### region
 
@@ -825,8 +825,8 @@ A piece of a recording, on a pad or over the keys.
 |---|---|---|
 | `pad` | integer in [0, 63] (optional) | The pad that plays it; absent plays it over the keys, at pitch from C4. |
 | `recording` | integer in [0, 255] | The recording, by number. |
-| `start` | integer in [0, 2097151] frames (optional) | Its first frame; absent is the recording's first. |
-| `end` | integer in [1, 2097152] frames (optional) | The frame it ends before; absent is the recording's end. |
+| `start` | integer in [0, 16777215] frames (optional) | Its first frame; absent is the recording's first. |
+| `end` | integer in [1, 16777216] frames (optional) | The frame it ends before; absent is the recording's end. |
 | `tune` | number in [-48, 48] semitones (optional) | From the pitch it was recorded at. |
 | `gain` | number in [0, 4] (optional) | Its level. |
 

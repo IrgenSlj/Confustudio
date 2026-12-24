@@ -422,7 +422,7 @@ const begin = async () => {
     audio.onwarning = tell;
     audio.onpress = (times) => ui.press(times);
     audio.sounds = async (hash) => (await sounds()).find(hash);
-    audio.onmissing = () => tell(WORDS.SOUND_GONE);
+    audio.onmissing = (_, crowded) => tell(crowded ? WORDS.SOUND_CROWDED : WORDS.SOUND_GONE);
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(fill(WORDS.SONG_REFUSED, error.message)));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);

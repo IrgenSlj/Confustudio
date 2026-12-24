@@ -28,10 +28,12 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   IndexedDB. A portable bundle begins with CFP-BND1, a little-endian 32-bit
   manifest size, then UTF-8 JSON and the canonical assets in manifest order.
   Import verifies sizes, hashes and PCM before publishing the stored assets. WAV import normalizes signed zero.
-- The engine accepts acknowledged 32 KiB PCM pages, publishes complete assets
-  and shares them by digest. Limits are 16 MiB per WAV, 8 MiB per decoded
-  sample, and 32 MiB of canonical assets per song. At 48 kHz, the per-sample
-  limit holds about 21.8 seconds of stereo. A missing asset is silent and
+- The engine accepts acknowledged 128 KiB PCM pages, publishes complete assets
+  and shares them by digest. A song may hold 96 MiB per recording (4 minutes of
+  48 kHz stereo) and 256 MiB in all. A device takes what it has room for
+  (`ROOM` in `host.js`): 4 minutes a recording and 256 MiB on a computer,
+  1 minute and 64 MiB on a phone. The phone still opens the larger song; what
+  finds no room is silent there, and it says so. A missing asset is silent and
   has a label in the instrument panel. Overwritten assets remain in the
   browser store for undo and other songs. Storage reclamation is future work.
 - The current writer emits song v17. Keep migration fixtures for the

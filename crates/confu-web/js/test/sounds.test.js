@@ -3,8 +3,11 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Sounds } from '../sounds.js';
+import { decodeTake } from '../take.js';
 
 /** As much of a database as the store asks for; what it holds outlives the
  * page. `full` makes every write fail. */
@@ -102,4 +105,23 @@ test('pattern.E2: a sound out of a song file is kept once', async () => {
   await sounds.keep(bytes);
   assert.deepEqual([...disk.stores.values()].map((store) => store.size), [1, 0]);
   assert.deepEqual(await new Sounds(disk).find(Buffer.from(bytes.subarray(0, 32)).toString('hex')), bytes);
+});
+
+test('pattern.E2: a device takes a sound as long as it has room for, and says how long that is', async (t) => {
+  const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
+  t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
+  /** `frames` of silence in 16-bit mono at 8 kHz. */
+  const wav = (frames) => {
+    const bytes = Buffer.alloc(44 + 2 * frames);
+    bytes.write('RIFF');
+    bytes.write('WAVEfmt ', 8);
+    bytes.write('data', 36);
+    [[4, 36 + 2 * frames], [16, 16], [24, 8000], [28, 16_000], [40, 2 * frames]].forEach(([at, n]) => bytes.writeUInt32LE(n, at));
+    [[20, 1], [22, 1], [32, 2], [34, 16]].forEach(([at, n]) => bytes.writeUInt16LE(n, at));
+    return new File([bytes], 'a.wav');
+  };
+  const room = { seconds: 60, bytes: 64 * 1024 * 1024 };
+  assert.equal((await decodeTake(wav(480_000), room)).length, 48 + 4 * 480_000);
+  await assert.rejects(decodeTake(wav(480_001), room), { message: 'This device takes a WAV of up to 1 min.' });
+  await assert.rejects(decodeTake(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a WAV of up to 1 min.' });
 });

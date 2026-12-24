@@ -15,6 +15,11 @@ export const keyOf = (bytes) => hex(bytes.subarray(0, KEY_BYTES));
 
 /** Frames a buffer of a take holds. */
 export const CAPTURE_FRAMES = 4096;
+/** What this device takes of recorded sound: seconds of one, and bytes of a
+ * song's at once. A phone's browser closes a page that wants much more. */
+export const ROOM = globalThis.matchMedia?.('(pointer: coarse)').matches
+  ? { seconds: 60, bytes: 64 * 1024 * 1024 }
+  : { seconds: 240, bytes: 256 * 1024 * 1024 };
 /** The longest a status waits for its sound, in milliseconds. */
 const HEARD_MS = 250;
 /** Edits in flight before the host stops sending and asks for a resync. */
@@ -190,11 +195,14 @@ export class Audio {
     this.suspending = false;
     this.cloneModules = true;
     this.presses = [];
-    /** The sounds the last patch plays, those the engine has, those nobody
-     * has, and the one on its way, each by its digest. */
+    /** The sounds the last patch plays, those the engine has with their
+     * bytes, those it goes without, for want of `room` or for good, and the
+     * one on its way, each by its digest. */
     this.played = [];
     this.resident = [];
     this.absent = new Set();
+    this.crowded = [];
+    this.room = ROOM.bytes;
     this.sending = undefined;
     /** Finds a sound's digest and canonical PCM (`Sounds.find`). */
     this.sounds = undefined;
@@ -408,19 +416,26 @@ export class Audio {
   async supply(patch) {
     // The digests of its sounds; most songs have none and cost no reading.
     if (patch) this.played = patch.includes('"assets"') ? Object.keys(JSON.parse(patch).assets ?? {}) : [];
-    this.resident = this.resident.filter((hash) => this.played.includes(hash));
+    const held = this.resident.length;
+    this.resident = this.resident.filter(({ hash }) => this.played.includes(hash));
+    // One that went made room for those that had none.
+    if (this.resident.length < held) for (const hash of this.crowded.splice(0)) this.absent.delete(hash);
     if (!this.played.includes(this.sending)) this.sending = undefined;
     if (this.supplying) return;
     this.supplying = true;
     try {
-      for (let hash; (hash = this.played.find((h) => !this.resident.includes(h) && !this.absent.has(h))); ) {
+      for (let hash; (hash = this.played.find((h) => !this.resident.some((r) => r.hash === h) && !this.absent.has(h))); ) {
         this.sending = hash;
         try {
           const bytes = this.take && keyOf(this.take) === hash ? this.take : await this.sounds?.(hash);
+          const held = this.resident.reduce((n, r) => n + r.size, 0);
           if (!bytes) this.lacks(hash);
-          else {
+          else if (held + bytes.length > this.room) {
+            this.crowded.push(hash);
+            this.lacks(hash, true);
+          } else {
             await this.sendTake(bytes);
-            if (this.sending === hash) this.resident.push(hash);
+            if (this.sending === hash) this.resident.push({ hash, size: bytes.length });
           }
         } catch (error) {
           // A processor replaced meanwhile has the page's patch sent again.
@@ -432,10 +447,11 @@ export class Audio {
     }
   }
 
-  /** The engine goes without the sound `hash`: told once. */
-  lacks(hash) {
+  /** The engine goes without the sound `hash`, for want of room when
+   * `crowded`: told once. */
+  lacks(hash, crowded = false) {
     this.absent.add(hash);
-    this.onmissing?.(hash);
+    this.onmissing?.(hash, crowded);
   }
 
   /** The page has the sound `hash` now: a song that lacked it plays it. */
@@ -509,7 +525,7 @@ export class Audio {
       await this.boot();
       if (this.take) {
         await this.sendTake(this.take);
-        this.resident.push(keyOf(this.take));
+        this.resident.push({ hash: keyOf(this.take), size: this.take.length });
       }
       if (this.state) await this.send(this.state());
     } catch (error) {

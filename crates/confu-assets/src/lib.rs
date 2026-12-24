@@ -12,14 +12,18 @@ use alloc::vec::Vec;
 
 /// Bytes occupied by the asset header.
 pub const HEADER_BYTES: usize = 16;
-/// Maximum decoded bytes per sample, excluding its small header.
-pub const MAX_SAMPLE_BYTES: usize = 8 * 1024 * 1024;
+/// Maximum decoded bytes per sample, excluding its small header: four
+/// minutes of 48 kHz stereo. A device may take less (`ROOM` in the page's
+/// host.js); every device opens a song that keeps to this.
+pub const MAX_SAMPLE_BYTES: usize = 96 * 1024 * 1024;
+/// Most samples a channel: every frame's number is exact as an `f32`.
+pub const MAX_FRAMES: usize = 1 << 24;
 /// Maximum canonical PCM bytes referenced by one project.
-pub const MAX_PROJECT_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_PROJECT_BYTES: usize = 256 * 1024 * 1024;
 /// Most assets one project keeps, and so the engine holds.
 pub const MAX_PROJECT_SAMPLES: usize = 256;
 /// Maximum file bytes inspected by the importer, including metadata.
-pub const MAX_WAV_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_WAV_BYTES: usize = 128 * 1024 * 1024;
 
 /// SHA-256 of the entire canonical asset, encoded as lowercase hex in songs.
 pub type Key = [u8; 32];
@@ -73,8 +77,11 @@ impl Header {
         if !(8000..=192000).contains(&rate) || !matches!(channels, 1 | 2) {
             return Err("Sample must be mono or stereo, 8–192 kHz.");
         }
-        if frames == 0 || frames > MAX_SAMPLE_BYTES / (channels as usize * 4) {
-            return Err("Sample must contain audio and fit within 8 MiB of decoded PCM.");
+        if frames == 0 {
+            return Err("The sound is empty.");
+        }
+        if frames > MAX_FRAMES.min(MAX_SAMPLE_BYTES / (channels as usize * 4)) {
+            return Err("The sound is longer than 96 MiB or 16,777,216 frames.");
         }
         Ok(Self {
             rate,
@@ -211,69 +218,108 @@ pub fn canonical(rate: u32, channels: &[&[f32]]) -> Result<Vec<u8>, &'static str
     Ok(output)
 }
 
+/// What a WAV holds, before any of it is decoded.
+struct Wave<'a> {
+    rate: u32,
+    channels: u32,
+    tag: u16,
+    bits: u16,
+    /// Bytes of a frame.
+    align: usize,
+    pcm: &'a [u8],
+}
+
+/// How long a WAV plays, in seconds, without decoding it.
+pub fn wav_seconds(bytes: &[u8]) -> Result<f64, &'static str> {
+    let wave = Wave::read(bytes)?;
+    Ok((wave.pcm.len() / wave.align) as f64 / f64::from(wave.rate.max(1)))
+}
+
+impl<'a> Wave<'a> {
+    fn read(bytes: &'a [u8]) -> Result<Self, &'static str> {
+        const INVALID: &str = "Invalid or truncated RIFF/WAVE file.";
+        const FORMAT: &str = "Use integer PCM or 32-bit float WAV.";
+        let word = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
+        let short = |b: &[u8]| u16::from_le_bytes(b.try_into().unwrap());
+        if bytes.len() > MAX_WAV_BYTES {
+            return Err("The file is larger than 128 MiB.");
+        }
+        if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
+            return Err(INVALID);
+        }
+        let end = (word(&bytes[4..8]) as usize)
+            .checked_add(8)
+            .ok_or(INVALID)?;
+        let mut chunks = bytes.get(12..end).ok_or(INVALID)?;
+        let (mut fmt, mut data) = (None, None);
+        while !chunks.is_empty() {
+            let head = chunks.get(..8).ok_or(INVALID)?;
+            let len = word(&head[4..8]) as usize;
+            let body = chunks.get(8..).and_then(|b| b.get(..len)).ok_or(INVALID)?;
+            match &head[..4] {
+                b"fmt " if fmt.is_none() => fmt = Some(body),
+                b"data" if data.is_none() => data = Some(body),
+                b"fmt " | b"data" => return Err(INVALID),
+                _ => {}
+            }
+            chunks = chunks.get(8..).and_then(|b| b.get(len..)).ok_or(INVALID)?;
+            if len % 2 == 1 && !chunks.is_empty() {
+                chunks = &chunks[1..];
+            }
+        }
+        let fmt = fmt.filter(|c| c.len() >= 16).ok_or(INVALID)?;
+        let pcm = data.ok_or(INVALID)?;
+        let channels = u32::from(short(&fmt[2..4]));
+        let rate = word(&fmt[4..8]);
+        let align = usize::from(short(&fmt[12..14]));
+        let bits = short(&fmt[14..16]);
+        let mut tag = short(&fmt[..2]);
+        if tag == 0xfffe {
+            const GUID_TAIL: [u8; 14] = [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+            if fmt.len() < 40 || short(&fmt[16..18]) < 22 || fmt[26..40] != GUID_TAIL {
+                return Err(FORMAT);
+            }
+            let valid = short(&fmt[18..20]);
+            if valid == 0 || valid > bits {
+                return Err(FORMAT);
+            }
+            tag = short(&fmt[24..26]);
+            if tag == 3 && valid != bits {
+                return Err(FORMAT);
+            }
+            // Extensible PCM pads valid bits on the right, so the container
+            // width already gives the right normalization for the stored value.
+        }
+        let width = usize::from(bits / 8);
+        if !matches!((tag, bits), (1, 8 | 16 | 24 | 32) | (3, 32)) {
+            return Err(FORMAT);
+        }
+        if align == 0 || align != width * channels as usize || !pcm.len().is_multiple_of(align) {
+            return Err(INVALID);
+        }
+        Ok(Wave {
+            rate,
+            channels,
+            tag,
+            bits,
+            align,
+            pcm,
+        })
+    }
+}
+
 /// Decode integer PCM or IEEE float RIFF/WAVE into canonical planar f32.
 /// Accepts classic and extensible PCM (8/16/24/32 bit) and float32.
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
-    const INVALID: &str = "Invalid or truncated RIFF/WAVE file.";
-    const FORMAT: &str = "Use integer PCM or 32-bit float WAV.";
-    let word = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
-    let short = |b: &[u8]| u16::from_le_bytes(b.try_into().unwrap());
-    if bytes.len() > MAX_WAV_BYTES {
-        return Err("WAV exceeds the 16 MiB import limit.");
-    }
-    if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WAVE") {
-        return Err(INVALID);
-    }
-    let end = (word(&bytes[4..8]) as usize)
-        .checked_add(8)
-        .ok_or(INVALID)?;
-    let mut chunks = bytes.get(12..end).ok_or(INVALID)?;
-    let (mut fmt, mut data) = (None, None);
-    while !chunks.is_empty() {
-        let head = chunks.get(..8).ok_or(INVALID)?;
-        let len = word(&head[4..8]) as usize;
-        let body = chunks.get(8..).and_then(|b| b.get(..len)).ok_or(INVALID)?;
-        match &head[..4] {
-            b"fmt " if fmt.is_none() => fmt = Some(body),
-            b"data" if data.is_none() => data = Some(body),
-            b"fmt " | b"data" => return Err(INVALID),
-            _ => {}
-        }
-        chunks = chunks.get(8..).and_then(|b| b.get(len..)).ok_or(INVALID)?;
-        if len % 2 == 1 && !chunks.is_empty() {
-            chunks = &chunks[1..];
-        }
-    }
-    let fmt = fmt.filter(|c| c.len() >= 16).ok_or(INVALID)?;
-    let pcm = data.ok_or(INVALID)?;
-    let channels = u32::from(short(&fmt[2..4]));
-    let rate = word(&fmt[4..8]);
-    let align = usize::from(short(&fmt[12..14]));
-    let bits = short(&fmt[14..16]);
-    let mut tag = short(&fmt[..2]);
-    if tag == 0xfffe {
-        const GUID_TAIL: [u8; 14] = [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
-        if fmt.len() < 40 || short(&fmt[16..18]) < 22 || fmt[26..40] != GUID_TAIL {
-            return Err(FORMAT);
-        }
-        let valid = short(&fmt[18..20]);
-        if valid == 0 || valid > bits {
-            return Err(FORMAT);
-        }
-        tag = short(&fmt[24..26]);
-        if tag == 3 && valid != bits {
-            return Err(FORMAT);
-        }
-        // Extensible PCM pads valid bits on the right, so the container
-        // width already gives the right normalization for the stored value.
-    }
+    let Wave {
+        rate,
+        channels,
+        tag,
+        bits,
+        align,
+        pcm,
+    } = Wave::read(bytes)?;
     let width = usize::from(bits / 8);
-    if !matches!((tag, bits), (1, 8 | 16 | 24 | 32) | (3, 32)) {
-        return Err(FORMAT);
-    }
-    if align == 0 || align != width * channels as usize || !pcm.len().is_multiple_of(align) {
-        return Err(INVALID);
-    }
     let header = Header::new(rate, channels, pcm.len() / align)?;
     let mut output = Vec::with_capacity(HEADER_BYTES + header.pcm_bytes());
     header.encode(&mut output);
