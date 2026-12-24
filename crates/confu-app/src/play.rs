@@ -17,6 +17,7 @@
 use confu_song::{BlockId, Scale, Shape as Of, Step, Track, TrackKind};
 use confu_widgets::strings::Text;
 use core::ops::RangeInclusive;
+use std::borrow::Cow;
 
 use crate::kit::rise;
 use crate::locks::CHORDS;
@@ -145,6 +146,20 @@ impl Modes {
     pub fn in_hand(&self, track: &Track) -> Option<i32> {
         let struck = self.hand.filter(|(on, _)| *on == track.seq);
         (track.kind == TrackKind::Kit).then(|| struck.map_or(0, |(_, pad)| pad))
+    }
+
+    /// `track` as its knobs and its sound's picture take it: a kit of drums
+    /// stands as the drum in hand.
+    pub fn sounding<'a>(&self, track: &'a Track) -> Cow<'a, Track> {
+        let pad = self.in_hand(track).and_then(|pad| u32::try_from(pad).ok());
+        match pad {
+            Some(note) if track.target_descriptor().id == "confu.drums" => {
+                let mut drum = track.clone();
+                drum.kind = TrackKind::Drum { note };
+                Cow::Owned(drum)
+            }
+            _ => Cow::Borrowed(track),
+        }
     }
 
     /// `scale`, if its notes are lit: every note always is.

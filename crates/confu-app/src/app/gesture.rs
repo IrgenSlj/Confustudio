@@ -339,6 +339,7 @@ impl App {
         else {
             return false;
         };
+        let track = &*self.modes.sounding(track);
         let mixer = self.views.area == Area::Mixer;
         let held =
             (self.views.seq.held.filter(|_| !mixer)).and_then(|step| Held::of(&self.session, step));

@@ -452,7 +452,10 @@ fn drum_or_synth(
 /// velocity, timing, chance and ratchet; then a drum's pitch or a note
 /// and its length, and the condition.
 fn step(project: &Project, track: &Track, held: Held) -> Vec<Slider> {
-    let melodic = track.kind.notes().is_some();
+    // The track itself: a kit's drum in hand has no pitch or note of its
+    // own, for the step's locks reach every pad on it.
+    let track = self::track(project, track.seq).unwrap_or(track);
+    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
     let tune = if melodic {
         Some(Lock::Note)
     } else {

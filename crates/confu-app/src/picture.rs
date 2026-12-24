@@ -11,7 +11,7 @@
 
 use confu_engine::status::{self, Status};
 use confu_session::Session;
-use confu_song::{BlockId, Chain, Project, Slot, Step, Track, slot_of};
+use confu_song::{BlockId, Chain, Project, Slot, Step, Track, TrackKind, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Colours, Tokens};
@@ -25,6 +25,7 @@ use crate::control::{Control, Field, Held, Locks, Param};
 use crate::locks::Lock;
 use crate::mixer::meters::{Meters, Source};
 use crate::mode::Area;
+use crate::play::Modes;
 use crate::seq::{Focus, light};
 use crate::sliders::node;
 use crate::view::Asks;
@@ -81,6 +82,8 @@ pub struct Scene<'a> {
     pub engine: Option<&'a Status>,
     /// The mode in the middle.
     pub area: Area,
+    /// How the pads play, and the pad of a kit in hand.
+    pub modes: &'a Modes,
     /// The step held.
     pub held: Option<usize>,
     /// The scene held.
@@ -118,7 +121,8 @@ impl Scene<'_> {
     /// it: the bank beside, or the page of a knob a finger turns. PERFORM
     /// leaves the picture to a held step and to PROJECT.
     fn shows(&self, focus: &Focus) -> Option<Shows> {
-        let (project, track) = (self.session.project(), focus.track);
+        let project = self.session.project();
+        let track = &*self.modes.sounding(focus.track);
         if self.area == Area::Mixer {
             return None;
         }
@@ -185,7 +189,8 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     let playing = scene.playing();
     match scene.shows(&focus) {
         Some(Shows::Sound(view, held)) => {
-            sound::show(ui, rect, scene, (&focus, view, held), ink, asks);
+            let track = &*scene.modes.sounding(focus.track);
+            sound::show(ui, rect, scene, (&focus, track, view, held), ink, asks);
             return;
         }
         Some(Shows::Eq(at)) => {
@@ -217,7 +222,7 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     }
     let facts = match scene.area {
         Area::Project => song(scene.session),
-        _ => steps(&focus, scene.session),
+        _ => steps(&focus, scene),
     };
     fact(
         ui,
@@ -263,9 +268,11 @@ fn fact(ui: &mut Ui, row: Rect, salt: &str, facts: &[String], ink: Color32) {
 }
 
 /// The pattern edited: how many of its steps are on, and the bar showing.
-fn steps(focus: &Focus, session: &Session) -> Vec<String> {
+fn steps(focus: &Focus, scene: &Scene) -> Vec<String> {
+    let session = scene.session;
     let length = focus.length();
-    let on = (0..length).filter(|&s| focus.step(s).is_some()).count();
+    let on = |&s: &usize| focus.lit(s, scene.modes).is_some();
+    let on = (0..length).filter(on).count();
     let mut facts = vec![Text::StepsOn.with(format!("{on}/{length}"))];
     let pages = focus.pages.count(length);
     if pages > 1 {
@@ -312,9 +319,9 @@ fn step(
         let value = Field::of(track, held, lock).value(project);
         lock.shown(track, value).0
     };
-    let on = focus.step(at);
+    let on = focus.lit(at, scene.modes);
     let number = Text::StepOf.with(format!("{:02} / {:02}", at + 1, focus.length()));
-    let melodic = track.kind.notes().is_some();
+    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
     let large = match on {
         None => Text::StepOff.name().to_owned(),
         Some(_) if melodic => read(Lock::Note),
@@ -383,7 +390,8 @@ fn pattern(
     ink: Color32,
 ) {
     let length = focus.length().max(1);
-    let on = (0..length).filter(|&s| focus.step(s).is_some()).count();
+    let on = |&s: &usize| focus.lit(s, scene.modes).is_some();
+    let on = (0..length).filter(on).count();
     let label = Text::PatternMap.with(format!("{on}/{length}"));
     let salt = held.map_or(PICTURE, |_| "pattern map");
     let ui = node(ui, rect, salt, (Role::Image, &label));
@@ -398,7 +406,7 @@ fn pattern(
         if at % 4 == 0 {
             painter.vline(left, rect.top()..=floor, rule);
         }
-        if let Some(step) = focus.step(at) {
+        if let Some(step) = focus.lit(at, scene.modes) {
             bar(painter, (left, wide), (rect.top() + 14.0, floor), step, ink);
         }
         let cell = |top, bottom| {

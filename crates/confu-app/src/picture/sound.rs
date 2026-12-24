@@ -174,7 +174,7 @@ pub fn show(
     ui: &mut Ui,
     rect: Rect,
     scene: &Scene,
-    (focus, view, held): (&Focus, View, Option<Locks>),
+    (focus, track, view, held): (&Focus, &Track, View, Option<Locks>),
     ink: Color32,
     asks: &mut Asks,
 ) {
@@ -185,7 +185,7 @@ pub fn show(
     };
     let voice = Voice {
         project,
-        track: focus.track,
+        track,
         module,
         held,
         curved: asks.curves.clone(),

@@ -625,7 +625,7 @@ impl State {
                 (Ask::Hold(step), _) => {
                     // Its locks show in the boxes and its own values on
                     // the slider wheel, if it plays.
-                    if focus.is_some_and(|f| f.step(step).is_some()) {
+                    if focus.is_some_and(|f| f.lit(step, modes).is_some()) {
                         self.held = Some(step);
                         out.push(Action::Bank(BankId {
                             page: Page::Step,

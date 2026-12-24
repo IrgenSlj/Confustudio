@@ -297,3 +297,45 @@ fn seq_kit_on_one_track_the_steps_are_the_struck_pads() {
     d.tap_at(pads[4]);
     assert_eq!(step(&d, 4), None);
 }
+
+/// seq.kit-on-one-track: the knobs are the struck drum's, on the screen and
+/// in the instrument panel.
+#[test]
+fn seq_kit_on_one_track_the_knobs_are_the_struck_drums() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.tap(Text::AddTrack.name());
+    d.frame(Vec::new());
+    d.tap(Text::Kit.name());
+    d.frame(Vec::new());
+    let pads = d.pads();
+    let strike = |d: &mut Driver, n: usize| {
+        d.tap(Text::ChromaticPads.name());
+        d.frame(Vec::new());
+        d.tap_at(pads[(3 - n / 4) * 4 + n % 4]);
+        d.tap(Text::ChromaticPads.name());
+        d.frame(Vec::new());
+    };
+    let knobs = |d: &Driver| {
+        let all = [
+            "Kick Tune",
+            "Snare Snap",
+            "Hat Tone",
+            "Open Hat Decay",
+            "Clap Decay",
+        ];
+        // Once on the glass and once in the panel.
+        let named = |name: &str| {
+            let is = |(_, n): &&(_, Node)| d.name(n).as_deref() == Some(name);
+            d.nodes.iter().filter(is).count()
+        };
+        let shown = |name: &&str| named(name) == 2;
+        all.into_iter().filter(shown).collect::<Vec<_>>()
+    };
+    assert_eq!(knobs(&d), ["Kick Tune"]);
+    strike(&mut d, 1);
+    assert_eq!(knobs(&d), ["Snare Snap"]);
+    strike(&mut d, 3);
+    assert_eq!(knobs(&d), ["Hat Tone", "Open Hat Decay"]);
+    strike(&mut d, 4);
+    assert_eq!(knobs(&d), ["Clap Decay"]);
+}

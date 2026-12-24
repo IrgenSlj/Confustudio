@@ -24,6 +24,7 @@ use egui::{
 use crate::app::{Action, near};
 use crate::banks::{self, Bank, BankId, Shape};
 use crate::control::{Control, Held, Locks, Param, Sideways, Target};
+use crate::play::Modes;
 use crate::pull;
 use crate::seq::light;
 use crate::view::{Asks, pressed, steer};
@@ -100,8 +101,9 @@ pub fn show(
     ui: &mut Ui,
     rect: Rect,
     session: &Session,
-    (wheel, mixer, held, scene, touched): (
+    (wheel, modes, mixer, held, scene, touched): (
         Wheel,
+        &Modes,
         bool,
         Option<usize>,
         Option<usize>,
@@ -115,6 +117,7 @@ pub fn show(
     else {
         return;
     };
+    let track = &*modes.sounding(track);
     let held = held.and_then(|step| Held::of(session, step));
     let all = banks::of(project, track, mixer, held);
     let Some(bank) = all.get(banks::place(&all, wheel.bank)) else {

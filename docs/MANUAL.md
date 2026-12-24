@@ -598,6 +598,7 @@ tap in that one.
   tapped off takes that drum away and leaves the others on it.
 - A sampler's track can be a kit too: **Replace instrument**, then **Kit**.
   Each piece of its sound has a pad, sixteen at a time.
+- The sliders and the instrument panel show the knobs of the drum in hand.
 - All the sounds share the track's fader, pedals and sends. For a fader
   and pedals of its own, give a drum its own track.
 

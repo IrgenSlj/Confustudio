@@ -1,9 +1,8 @@
 //! What the stick's four ways move on a track, and one way's own page: how
 //! much, and which of the track's params.
 
-use confu_song::Command;
-use confu_song::Track;
 use confu_song::stick::{Push, Stick};
+use confu_song::{Command, Track, TrackKind};
 
 use super::settings::{rows as laid, signed, stepped};
 use super::*;
@@ -24,10 +23,10 @@ pub(super) fn text(way: Way) -> Text {
     }
 }
 
-/// The params the stick may move on `track`: its instrument's, or its own
-/// drum's of a kit.
+/// The params the stick may move on `track`: its instrument's, or on a
+/// one-drum track that drum's.
 fn params(project: &Project, track: &Track) -> Vec<(&'static str, &'static str)> {
-    if track.target_descriptor().id != "confu.drums" {
+    if !matches!(track.kind, TrackKind::Drum { .. }) {
         let params = track.target_descriptor().params.iter();
         return params.map(|p| (p.id, p.name)).collect();
     }

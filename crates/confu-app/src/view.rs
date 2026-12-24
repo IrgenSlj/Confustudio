@@ -340,6 +340,7 @@ pub fn show(
                         session,
                         engine: glass.engine.as_ref(),
                         area: middle.views.area,
+                        modes: middle.cx.modes,
                         held: middle.views.seq.held.filter(|_| !mixer),
                         locking: middle.cx.scene,
                         bank: middle.views.wheel.bank,
@@ -374,7 +375,8 @@ pub fn show(
                     }
                     let held = middle.views.seq.held.filter(|_| !mixer);
                     let scene = middle.cx.scene;
-                    let state = (middle.views.wheel, mixer, held, scene, glass.touched);
+                    let modes = middle.cx.modes;
+                    let state = (middle.views.wheel, modes, mixer, held, scene, glass.touched);
                     let wheel = screen::wheel(chassis.glass());
                     crate::sliders::show(ui, wheel, session, state, tokens, asks);
                     if asked.is_none() {

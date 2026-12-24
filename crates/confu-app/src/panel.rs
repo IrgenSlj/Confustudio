@@ -524,8 +524,11 @@ impl Instrument {
         let well = Rect::from_min_max(pos2(rect.left(), top + s.space_3), rect.max);
         let Some(face) = face::face(block.module) else {
             let order = cx.settings.order(block.module);
-            let mut sections =
-                order::ordered(plain::sections(project, focus.track), |s| s.id, order);
+            let mut sections = order::ordered(
+                plain::sections(project, &cx.modes.sounding(focus.track)),
+                |s| s.id,
+                order,
+            );
             for knob in sections.iter_mut().flat_map(|s| &mut s.knobs) {
                 *knob = knob.within(cx.scene);
             }
