@@ -145,12 +145,14 @@ impl Mirror {
         let mut walk = Walk {
             all: &all,
             scale,
+            waits: all.values().any(|n| n.is_modal()),
             seen: HashSet::new(),
             order: Vec::new(),
         };
         walk.children(root, 0, self);
         let (mut held, mut ticked) = (false, false);
         let mut changes = Vec::new();
+        let placed: HashSet<NodeId> = walk.order.iter().map(|(id, _)| *id).collect();
         for (id, shown) in walk.order {
             let number = self.number(id);
             match self.nodes.get(&id) {
@@ -171,11 +173,11 @@ impl Mirror {
             self.nodes.insert(id, (number, shown));
         }
         let mut gone: Vec<u32> = (self.nodes.iter())
-            .filter(|(id, _)| !walk.seen.contains(*id))
+            .filter(|(id, _)| !placed.contains(*id))
             .map(|(_, (n, _))| *n)
             .collect();
         gone.sort_unstable();
-        self.nodes.retain(|id, _| walk.seen.contains(id));
+        self.nodes.retain(|id, _| placed.contains(id));
         self.numbers.retain(|id, _| walk.seen.contains(id));
         if !gone.is_empty() {
             wire::record(out, output::MIRROR_GONE, |b| {
@@ -233,6 +235,9 @@ impl Mirror {
 struct Walk<'a> {
     all: &'a HashMap<NodeId, &'a Node>,
     scale: f64,
+    /// Whether what comes next lies under an open sheet: the page then
+    /// gets the sheet and the status line alone.
+    waits: bool,
     seen: HashSet<NodeId>,
     order: Vec<(NodeId, Shown)>,
 }
@@ -260,8 +265,26 @@ impl Walk<'_> {
         if node.is_hidden() || !self.seen.insert(id) {
             return after;
         }
+        if self.waits && node.is_modal() {
+            self.waits = false;
+            let last = self.node_shown(id, node, (parent, after), mirror);
+            self.waits = true;
+            return last;
+        }
+        self.node_shown(id, node, (parent, after), mirror)
+    }
+
+    /// Shows `node`, or its children where it has no place on the page.
+    fn node_shown(
+        &mut self,
+        id: NodeId,
+        node: &Node,
+        (parent, after): (u32, u32),
+        mirror: &mut Mirror,
+    ) -> u32 {
         let name = self.name(node);
-        let Some(kind) = kind_of(node, !name.is_empty()) else {
+        let kind = kind_of(node, !name.is_empty()).filter(|&k| !self.waits || k == kind::STATUS);
+        let Some(kind) = kind else {
             // Passed through: its children stand in its place.
             let mut last = after;
             for &child in node.children() {
@@ -496,6 +519,38 @@ mod tests {
         assert_eq!(kind_of(&picture, true), Some(kind::TEXT));
         picture.set_children(vec![NodeId(2)]);
         assert_eq!(kind_of(&picture, true), Some(kind::FIGURE));
+    }
+
+    /// Tab and a screen reader stay in an open sheet: what waits under it
+    /// is off the page until it closes. The status line still speaks.
+    #[test]
+    fn under_a_sheet_the_page_holds_the_sheet_alone() {
+        let mut m = Mirror::default();
+        let names = |recs: &[Rec]| -> Vec<String> {
+            (recs.iter())
+                .filter_map(|r| match r {
+                    Rec::Node(_, _, _, _, name, _) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut open = tree("1.1", 0.5, 1, true);
+        let mut close = Node::new(Role::Button);
+        close.set_label("Close");
+        let mut sheet = Node::new(Role::Dialog);
+        sheet.set_label("Settings");
+        sheet.set_modal();
+        sheet.set_children(vec![NodeId(8)]);
+        open.nodes[0]
+            .1
+            .set_children(vec![NodeId(2), NodeId(7), NodeId(6)]);
+        open.nodes.extend([(NodeId(7), sheet), (NodeId(8), close)]);
+        write(&mut m, &tree("1.1", 0.5, 1, true), 0.0);
+        let (sent, _) = write(&mut m, &open, 16.0);
+        assert_eq!(names(&sent), ["Settings", "Close", ""]);
+        assert_eq!(sent[0], Rec::Gone(vec![1, 2, 3]));
+        let (back, _) = write(&mut m, &tree("1.1", 0.5, 1, true), 32.0);
+        assert_eq!(names(&back), ["Play", "Position", "Level", ""]);
     }
 
     #[test]

@@ -27,6 +27,7 @@ use crate::look::Looks;
 use crate::midi::Devices;
 use crate::product::Set;
 use crate::settings::Settings;
+use crate::sliders::node;
 use crate::stats::Stats;
 
 mod colours;
@@ -146,6 +147,10 @@ pub fn show(
         .backdrop_color(colour(SHADE))
         .show(ui.ctx(), |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            // The page holds back what lies under it (`mirror.rs`).
+            let ui = &mut node(ui, rect, "sheet", (Role::Dialog, title.name()));
+            ui.ctx()
+                .accesskit_node_builder(ui.unique_id(), |n| n.set_modal());
             let raise = scaled(&tokens.shadows.raise, point);
             let corners = CornerRadius::same(round(px(CORNER)));
             paint::rounded_box(ui.painter(), rect, corners, c.body, &raise);

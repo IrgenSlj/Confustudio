@@ -307,6 +307,9 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     // A sheet sizes itself unseen in its first frame.
     d.frame(Vec::new());
     assert!(d.shows(Text::StatusOnScreen.name()), "U opens");
+    let sheet = (d.nodes.iter()).find(|(_, n)| n.is_modal());
+    let name = sheet.and_then(|(_, n)| d.name(n));
+    assert_eq!(name.as_deref(), Some("Settings"), "the page hears of it");
     let mut met = Vec::new();
     for _ in 0..13 {
         d.key("Tab", Modifiers::NONE);
