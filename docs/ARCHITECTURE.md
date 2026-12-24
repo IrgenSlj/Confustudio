@@ -654,7 +654,8 @@ broadcast `bext` with `TimeReference` on stems and RF64 for takes past
 4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
 every file back with a strict reader. Media in `.confu` is FLAC
 (RFC 9639); lossy input is decoded once on import and stored as FLAC, so
-renders stay deterministic.
+renders stay deterministic. The codec is our own (`confu_media::flac`): mono
+and stereo, 16 or 24 bit, exact or refused, block by block.
 
 **H4 Control and agents.** The C envelope is JSON lines, shaped like
 JSON-RPC 2.0 without claiming it; param schemas are JSON Schema 2020-12

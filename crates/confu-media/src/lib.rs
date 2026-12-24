@@ -10,6 +10,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+pub mod flac;
 pub mod wav;
 pub mod wave;
 pub mod zip;
