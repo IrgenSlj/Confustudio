@@ -11,8 +11,8 @@ use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 use crate::actions;
 use crate::app::{Action, Ask};
 use crate::cuts::{Cuts, Way};
+use crate::mode::Cx;
 use crate::pedal::font;
-use crate::studies::Studies;
 use crate::view::Asks;
 
 /// Whether `module` plays sounds of the song's bank.
@@ -50,15 +50,14 @@ pub fn show(
     }
 }
 
-/// The two rows that cut its recording: how, then more or fewer pieces, and
-/// the piece in hand split or joined. They wait for the recording's study.
-pub fn cuts(
-    ui: &mut Ui,
-    rect: Rect,
-    cuts: &Cuts,
-    (studies, tokens): (&Studies, &Tokens),
-    asks: &mut Asks,
-) {
+/// Rows [`cuts`] takes.
+pub const CUT_ROWS: f32 = 3.0;
+
+/// The rows that cut its recording: how, then more or fewer pieces, and the
+/// piece in hand split or joined, then the key that writes the pieces on the
+/// steps. They wait for the recording's study.
+pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
+    let (studies, tokens) = (cx.studies, cx.tokens);
     let hash = &cuts.file.hash;
     if studies.of(hash).is_none() {
         asks.study = Some(hash.clone());
@@ -66,7 +65,7 @@ pub fn cuts(
     let study = studies.get(hash);
     let gap = tokens.sizes.space_2;
     let row = |n: f32| {
-        let tall = rect.height() / 2.0;
+        let tall = rect.height() / CUT_ROWS;
         Rect::from_min_size(rect.min + vec2(0.0, n * tall), vec2(rect.width(), tall))
     };
     let mut cut = |starts: Option<Vec<u32>>| {
@@ -127,10 +126,46 @@ pub fn cuts(
         }
     }
     let words = Text::PiecesOf.with(cuts.pieces.len());
-    let font = font(tokens.styles.ui_13.size);
+    let small = font(tokens.styles.ui_13.size);
     let ink = colour(tokens.colours.ink);
     let centre = count.center();
     ui.painter()
-        .text(centre, Align2::CENTER_CENTER, &words, font, ink);
+        .text(centre, Align2::CENTER_CENTER, &words, small, ink);
     crate::sliders::node(ui, count, "pieces", (Role::Label, &words));
+
+    let (project, focus) = (cx.session.project(), cx.session.selection());
+    let bar = focus.pages(project).bar();
+    let tempo = project.song(focus.song()).map(|s| s.tempo);
+    let steps = study.zip(tempo).map(|(s, t)| Cuts::steps(s, t, bar));
+    let last = row(2.0);
+    let place = last.with_min_x(last.center().x + gap / 2.0);
+    let words = (
+        Id::unique("pieces to steps"),
+        Text::ToSteps.name(),
+        Text::ToStepsTip.name(),
+    );
+    let pressed = actions::sign(ui, place, words, (steps.is_some(), false), tokens);
+    crate::app::near(ui, &pressed);
+    let Some((study, steps)) = study.zip(steps) else {
+        return;
+    };
+    let long = match steps as usize {
+        n if n == bar => Text::OneBar.name().to_owned(),
+        n if n % bar == 0 => Text::BarCount.with(n / bar),
+        n => Text::StepsLong.with(n),
+    };
+    let at = last.left_center();
+    ui.painter().text(
+        at,
+        Align2::LEFT_CENTER,
+        &long,
+        self::font(tokens.styles.ui_13.size),
+        ink,
+    );
+    let label = last.with_max_x(place.left() - gap);
+    crate::sliders::node(ui, label, "steps the pieces take", (Role::Label, &long));
+    if pressed.clicked() {
+        let edit = cuts.lay(study, (focus.song(), focus.pattern()), steps);
+        asks.actions.extend(edit.map(Action::Load));
+    }
 }

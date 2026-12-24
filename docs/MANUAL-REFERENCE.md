@@ -368,7 +368,10 @@ track's little player walks to the point in your hand.
   **Equal** into equal parts, and **−** and **+** for fewer and more, up to
   64. **Split** cuts the piece in hand at the strongest hit inside it, and
   **Join** joins it with the next. On the wave, tap a piece to play it and
-  take it in hand, and drag a line to move a cut; near a hit it stays there.
+  take it in hand, and drag a line to move a cut; near a hit it stays there. **To
+  steps** writes the pieces on the steps of the pattern, in place of what is
+  there, in the rhythm of the recording and over as many bars as come nearest
+  to its length; one piece plays at a time.
 - **EQ**: three points, sideways for the frequency and up for the gain,
   and the end of the bracket for the width of the middle band.
 - **Sends**: the dot on the line pans, and each lane ends at its level.

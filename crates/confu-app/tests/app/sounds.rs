@@ -381,3 +381,37 @@ fn sampler_cuts_a_busy_recording_starts_with_a_group_of_pads() {
     d.idle(50.0);
     assert_eq!(starts(&d, sampler), busy.strongest(17));
 }
+
+/// The pieces go on the steps of the pattern in focus, one undo step: as
+/// many bars as come nearest to how long the recording is.
+#[test]
+fn sampler_steps_the_key_writes_the_pieces() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = studied(size);
+        let song = d.app.session().selection().song();
+        let tempo = Command::SetTempo { song, tempo: 118.0 };
+        let mut project = d.app.session().project().clone();
+        tempo.apply(&mut project).unwrap();
+        d.app.import(project, false).unwrap();
+        d.idle(50.0);
+        // A second at 118 beats a minute is close to two beats.
+        assert!(d.shows(&Text::StepsLong.with(8)), "{size}");
+        d.tap(Text::CutHits.name());
+        d.idle(50.0);
+        let before = d.app.session().project().clone();
+        let cuts = starts(&d, sampler);
+        assert_eq!(cuts.len(), 4, "{cuts:?}");
+        d.tap(Text::ToStepsTip.name());
+        d.idle(50.0);
+        let project = d.app.session().project();
+        let pattern = d.app.session().selection().pattern();
+        let track = project.tracks().iter().find(|t| t.target == sampler);
+        let sequence = project.sequence(track.unwrap().seq, pattern).unwrap();
+        assert_eq!(sequence.length, 8);
+        let on: Vec<_> = (0..64).filter(|&n| sequence.steps[n].is_some()).collect();
+        assert_eq!(on, [0, 2, 4, 6]);
+        d.key("KeyZ", Modifiers::COMMAND);
+        d.idle(50.0);
+        assert!(d.app.session().project() == &before, "one step");
+    }
+}

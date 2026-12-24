@@ -522,9 +522,10 @@ impl Instrument {
             sound::show(ui, row, (project, block.id), cx.tokens, asks);
             top = row.bottom();
             if let Some(cuts) = Cuts::of(project, focus.track, cx.modes) {
-                let two = Rect::from_min_size(row.left_bottom(), row.size() * vec2(1.0, 2.0));
-                sound::cuts(ui, two, &cuts, (cx.studies, cx.tokens), asks);
-                top = two.bottom();
+                let rows = row.size() * vec2(1.0, sound::CUT_ROWS);
+                let rows = Rect::from_min_size(row.left_bottom(), rows);
+                sound::cuts(ui, rows, &cuts, cx, asks);
+                top = rows.bottom();
             }
         }
         let well = Rect::from_min_max(pos2(rect.left(), top + s.space_3), rect.max);

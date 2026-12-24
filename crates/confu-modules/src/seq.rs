@@ -240,6 +240,13 @@ fn lean(swing: f64, eighths: bool, index: usize, st: f64) -> f64 {
     swing * 0.5 * into.min(PPQ - into).min(EIGHTH)
 }
 
+/// How late, in steps, swing plays step `index` of a pattern of sixteenths,
+/// leaning on every second `eighths` or on every second step.
+pub fn late(swing: f64, eighths: bool, index: usize) -> f64 {
+    const STEP: f64 = PPQ / 4.0;
+    lean(swing, eighths, index, STEP) / STEP
+}
+
 /// Uniform `[0, 1)` from (seed, loop, step); a fixed integer hash.
 fn roll(seed: u32, lap: u64, step: usize) -> f32 {
     let mut x = (lap as u32)

@@ -3,7 +3,9 @@
 //! but the pieces is saved.
 
 use confu_assets::study::Study;
-use confu_song::{Command, PADS, Place, Project, Region, SampleRef, Track, TrackKind};
+use confu_song::{
+    Command, PADS, PatternId, Place, Project, Region, STEPS, SampleRef, SongId, Track, TrackKind,
+};
 
 use crate::play::Modes;
 
@@ -11,6 +13,8 @@ use crate::play::Modes;
 const GROUP: usize = 16;
 /// Equal parts it is first cut into, as the place in [`Study::equal`].
 const SIXTEEN: usize = 3;
+/// Steps in a beat, as the tempo counts them.
+const BEAT: f64 = 4.0;
 /// A piece lasts this part of a second at least.
 const SHORTEST: u32 = 100;
 
@@ -121,6 +125,34 @@ impl<'a> Cuts<'a> {
         };
         let changed = starts.len() != now && !starts.is_empty();
         (changed && starts.len() <= self.room()).then_some(starts)
+    }
+
+    /// Steps the recording takes in a song of `tempo` with bars of `bar`
+    /// steps: the bars, halves or quarters of one that come nearest to how
+    /// long it is, so that a loop of another tempo fits too. A pattern holds
+    /// [`STEPS`] at most.
+    pub fn steps(study: &Study, tempo: f64, bar: usize) -> u32 {
+        let seconds = f64::from(study.frames) / f64::from(study.rate.max(1));
+        let natural = seconds * tempo / 60.0 * BEAT;
+        let parts = [bar / 4, bar / 2];
+        let bars = (1..=STEPS / bar).map(|n| n * bar);
+        let fits = parts.into_iter().filter(|&n| n > 0).chain(bars);
+        let far = |steps: usize| (steps as f64 / natural.max(f64::MIN_POSITIVE)).ln().abs();
+        let best = fits.min_by(|&a, &b| far(a).total_cmp(&far(b)));
+        best.unwrap_or(STEPS) as u32
+    }
+
+    /// The edit that writes the pieces on `length` steps of `pattern`, as
+    /// `song` plays them.
+    pub fn lay(
+        &self,
+        study: &Study,
+        (song, pattern): (SongId, PatternId),
+        length: u32,
+    ) -> Option<Command> {
+        let on = (self.track.seq, pattern);
+        let of = (self.recording, study.frames);
+        self.project.lay(song, on, of, length).ok()
     }
 
     /// Where the piece in hand ends.

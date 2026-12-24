@@ -642,6 +642,8 @@ strings! {
     JoinPiece: "Join";
     JoinPieceTip: "Join the piece in hand with the next";
     PieceOf: "Piece {}";
+    ToSteps: "To steps";
+    ToStepsTip: "Write the pieces on the steps, in the rhythm of the recording";
     CutOf: "Cut {}";
     HintCuts: "Tap a piece to play it · drag a line to move a cut";
     NotInBrowser: "not in this browser";

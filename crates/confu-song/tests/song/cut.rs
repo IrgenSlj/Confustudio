@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use confu_song::{
-    BlockId, Command, PADS, PatternId, Place, Project, Region, SampleRef, Step, TopologyEdit,
-    TrackKind,
+    BlockId, Command, PADS, PatternId, Place, Project, Region, SampleRef, SongId, Step,
+    TopologyEdit, TrackKind,
 };
 
 fn recording(digit: &str, frames: usize) -> SampleRef {
@@ -257,4 +257,88 @@ fn a_track_becomes_what_plays_the_recording() {
         }
     }
     assert!(factory.sampled(9999, take(), Place::Keys).is_err());
+}
+
+/// The pieces go on the steps they start nearest, as far from them as they
+/// were cut, each lasting to the next; two on one step are its hits.
+#[test]
+fn sampler_steps_pieces_keep_the_rhythm_of_the_recording() {
+    let (mut project, block, track) = song();
+    let swing = 0.0;
+    let song = SongId(0);
+    run(&mut project, Command::SetSwing { song, swing });
+    chop(&mut project, block, &[0, 260, 500, 520, 760]);
+    let pattern = PatternId(0);
+    let before = project.clone();
+    let lay = project
+        .lay(SongId(0), (track, pattern), (1, 1000), 16)
+        .unwrap();
+    run(&mut project, lay);
+    let sequence = project.sequence(track, pattern).unwrap();
+    assert_eq!(sequence.length, 16);
+    let on: Vec<_> = (0..64).filter(|&n| sequence.steps[n].is_some()).collect();
+    assert_eq!(on, [0, 4, 8, 12]);
+    let step = |n: usize| sequence.steps[n].as_ref().unwrap();
+    assert_eq!((step(0).note, step(0).micro), (Some(0), 0.0));
+    assert_eq!(step(0).length, Some(4.16));
+    assert_eq!((step(4).note, step(4).micro), (Some(1), 0.16));
+    let hits: Vec<_> = step(8).hits.iter().map(|h| (h.time, h.note)).collect();
+    assert_eq!(hits, [(0.0, 2), (0.32, 3)]);
+    assert_eq!((step(12).note, step(12).micro), (Some(4), 0.16));
+    assert_eq!(project.param(block, "voices"), Some(1.0));
+
+    // What was on the steps goes, and a whole recording is one long note.
+    chop(&mut project, block, &[0]);
+    let lay = project
+        .lay(SongId(0), (track, pattern), (1, 1000), 32)
+        .unwrap();
+    run(&mut project, lay);
+    let sequence = project.sequence(track, pattern).unwrap();
+    assert_eq!(sequence.steps.iter().flatten().count(), 1);
+    assert_eq!(sequence.steps[0].as_ref().unwrap().length, Some(32.0));
+
+    for (what, length) in [(1, 0), (1, 65), (9, 16)] {
+        assert!(
+            before
+                .lay(SongId(0), (track, pattern), (what, 1000), length)
+                .is_err()
+        );
+    }
+}
+
+/// Pieces off the beat play where they were cut however much the song swings.
+#[test]
+fn sampler_steps_take_the_swing_of_the_song_back() {
+    let (mut project, block, track) = song();
+    let (song, pattern) = (SongId(0), PatternId(0));
+    // Steps 0, 1 and 3, and three quarters into step 6.
+    chop(&mut project, block, &[0, 100, 300, 675]);
+    for swing in [0.0, 0.5, 1.0] {
+        run(&mut project, Command::SetSwing { song, swing });
+        let lay = project.lay(song, (track, pattern), (1, 1000), 10).unwrap();
+        run(&mut project, lay);
+        let steps = &project.sequence(track, pattern).unwrap().steps;
+        let plays: Vec<f64> = (0..10)
+            .filter_map(|n| Some((n, steps[n].as_ref()?)))
+            .map(|(n, step)| {
+                let time = step.hits.first().map_or(step.micro, |hit| hit.time);
+                n as f64 + time + (n % 2) as f64 * swing / 2.0
+            })
+            .collect();
+        assert_eq!(plays, [0.0, 1.0, 3.0, 6.75], "{swing}");
+    }
+}
+
+/// The most pieces there can be all land, however short the pattern.
+#[test]
+fn sampler_steps_hold_64_pieces_on_one_step() {
+    let (mut project, block, track) = song();
+    let starts: Vec<u32> = (0..64).map(|n| n * 15).collect();
+    chop(&mut project, block, &starts);
+    let lay = project
+        .lay(SongId(0), (track, PatternId(0)), (1, 1000), 1)
+        .unwrap();
+    run(&mut project, lay);
+    let sequence = project.sequence(track, PatternId(0)).unwrap();
+    assert_eq!(sequence.steps[0].as_ref().unwrap().hits.len(), 64);
 }

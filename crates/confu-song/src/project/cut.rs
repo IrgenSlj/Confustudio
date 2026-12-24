@@ -6,6 +6,11 @@ use confu_modules::sampler;
 use super::*;
 use crate::{Command, TopologyEdit};
 
+/// Parts of a step that a piece's place is kept to.
+const FINE: f64 = 100_000.0;
+/// How hard a piece laid on a step plays.
+const FULL: f64 = 1.0;
+
 /// Where a recording goes on a sampler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place<'a> {
@@ -244,6 +249,98 @@ impl Project {
         let mut draft = Draft::new(self);
         draft.play(block, sound)?;
         Ok(Command::Batch(draft.commands))
+    }
+
+    /// The command that writes the pieces of `recording` on the steps of
+    /// `track` in `pattern`, in place of what is there: the recording, which
+    /// is `frames` long, over the first `length` steps. A piece plays where
+    /// it was cut, whatever swing the steps have in `song`, and lasts until
+    /// the next one; pieces on one step are its hits. One plays at a time.
+    ///
+    /// # Errors
+    /// There is no such song or track, it plays no piece of `recording`, or
+    /// the steps have no room.
+    pub fn lay(
+        &self,
+        song: SongId,
+        (track, pattern): (BlockId, PatternId),
+        (recording, frames): (u32, u32),
+        length: u32,
+    ) -> Result<Command, String> {
+        let lane = self.tracks.iter().find(|t| t.seq == track);
+        let lane = lane.ok_or_else(|| format!("no track {track}"))?;
+        let song = (self.song(song)).ok_or_else(|| format!("no song {}", song.0))?;
+        let swing = self.swing(song, lane);
+        let eighths = song.grid == SwingGrid::Eighth;
+        let plays = |step: usize| step as f64 + seq::late(swing, eighths, step);
+        let steps = length as usize;
+        if !(1..=STEPS).contains(&steps) {
+            return Err(format!("{length} steps: a pattern has 1 to {STEPS}"));
+        }
+        let regions = self
+            .sound_of(lane.target)
+            .map_or(&[][..], |id| &self.sounds[&id].regions);
+        let at = |frame: u32| f64::from(frame) / f64::from(frames.max(1)) * f64::from(length);
+        let fine = |x: f64| libm::round(x * FINE) / FINE;
+        let mut laid = vec![Vec::new(); steps];
+        let mut count = 0;
+        for piece in regions.iter().filter(|r| r.recording == recording) {
+            let from = at(piece.start);
+            // Swing moves a step by half of one at most.
+            let near = from as usize;
+            let near = near.saturating_sub(1)..=(near + 1).min(steps - 1);
+            let far = |step: &usize| libm::fabs(plays(*step) - from);
+            let step = near.min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0);
+            let lasts = at(piece.end.unwrap_or(frames).min(frames)) - from;
+            laid[step].push(Hit {
+                time: fine((from - plays(step)).clamp(HIT_TIME.0, HIT_TIME.1)),
+                note: piece.pad.unwrap_or(0) as i32,
+                velocity: 1.0,
+                length: fine(lasts).clamp(NOTE_LENGTH.0, NOTE_LENGTH.1),
+            });
+            count += 1;
+        }
+        if count == 0 {
+            return Err(format!("the track plays no piece of recording {recording}"));
+        }
+        let mut sequence = Steps::default();
+        for (step, mut hits) in laid.into_iter().enumerate() {
+            let place = &mut sequence[step];
+            let alone = matches!(hits[..], [hit] if (-0.5..=0.5).contains(&hit.time));
+            if alone {
+                *place = Some(Step {
+                    micro: hits[0].time,
+                    length: Some(hits[0].length),
+                    ..Step::on_note(FULL, hits[0].note)
+                });
+            } else if !hits.is_empty() {
+                hits.sort_unstable_by(|a, b| a.time.total_cmp(&b.time).then(a.note.cmp(&b.note)));
+                *place = Some(Step {
+                    hits,
+                    ..Step::on_note(FULL, 0)
+                });
+            }
+        }
+        let mut commands = vec![
+            Command::SetLength {
+                track,
+                pattern,
+                length,
+            },
+            Command::SetSteps {
+                track,
+                pattern,
+                steps: sequence,
+            },
+        ];
+        if count > 1 {
+            commands.push(Command::SetParam {
+                block: lane.target,
+                id: "voices".into(),
+                value: Some(1.0),
+            });
+        }
+        Ok(Command::Batch(commands))
     }
 
     /// Whether a step of any pattern plays `sound`.
