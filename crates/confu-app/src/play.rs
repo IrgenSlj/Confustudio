@@ -193,7 +193,7 @@ impl Modes {
     /// chord with Chords.
     pub fn notes(&self, track: &Track, scale: Scale, semis: i32) -> Vec<i32> {
         match self.voicing.checked_sub(SCALED) {
-            _ if !self.chords => vec![semis],
+            _ if !self.chords || track.kind == TrackKind::Kit => vec![semis],
             None => chord(track, scale, semis, 2 + self.voicing),
             Some(at) => {
                 let above = CHORDS.get(at).map_or(&[][..], |c| c.2);

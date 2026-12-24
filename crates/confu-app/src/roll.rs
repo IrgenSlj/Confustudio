@@ -12,7 +12,8 @@
 //! values, and a drag moves it. A drag on its end sets its own length. A
 //! second tap at once takes the note away, a later one lets the pick go. A
 //! step plays one note with its chord, so a note written on a lit step moves
-//! what is there. Every finger is its own, and the edits of fingers down
+//! what is there. On a kit a row is a sound, by its name: a touch adds one to
+//! its step, and moves and takes away the one it is on. Every finger is its own, and the edits of fingers down
 //! together are one undo step.
 
 use confu_session::{Select, Session};
@@ -21,6 +22,7 @@ use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
 use crate::app::Action;
 use crate::chassis::SPACE;
+use crate::kit;
 use crate::locks::Lock;
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{DOUBLE_MS, Grid};
@@ -55,6 +57,8 @@ const STILL: f32 = 4.0;
 const SOFTEST: f64 = 0.05;
 /// What the bar's boxes show of a picked note.
 const BOXES: &[Lock] = &[Lock::Note, Lock::Velocity, Lock::Length, Lock::Chord];
+/// What they show of a kit's step, which holds sounds and no one note.
+const KIT_BOXES: &[Lock] = &[Lock::Velocity, Lock::Chance, Lock::Ratchet];
 
 /// Where the roll's parts lie in the middle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -220,10 +224,15 @@ fn length(track: &Track, step: &Step) -> f64 {
     })
 }
 
-/// The notes `step` plays, its own first, in semitones from the root.
+/// The notes `step` plays, its own first unless it keeps its hits as they
+/// were played, in semitones from the root.
 fn notes(step: &Step) -> impl Iterator<Item = i32> + '_ {
     let own = step.note.unwrap_or(0);
-    core::iter::once(own).chain(step.chord.iter().map(move |by| own + by))
+    let first = step.hits.is_empty().then_some(own).into_iter();
+    let chord = step.chord.iter().map(move |by| own + by);
+    first
+        .chain(chord)
+        .chain(step.hits.iter().map(move |hit| own + hit.note))
 }
 
 /// What a finger does to the notes.
@@ -255,6 +264,8 @@ struct Drag {
     /// on it.
     again: bool,
     twice: bool,
+    /// The pad of a kit it landed on, which alone it moves or takes away.
+    pad: Option<i32>,
     grab: Grab,
 }
 
@@ -265,7 +276,16 @@ fn edited(base: &Steps, drags: &[Drag], track: &Track, modes: &Modes) -> Steps {
     for drag in drags {
         match drag.grab {
             Grab::Move { from, to, by } => {
-                if let Some(mut step) = steps[from].take() {
+                if let Some(pad) = drag.pad {
+                    if (to, by) != (from, 0) {
+                        let old = steps[from].take();
+                        let mut moved = old.clone().unwrap_or_else(|| track.default_step());
+                        moved.note = Some(pad + by);
+                        (moved.chord, moved.hits) = (Vec::new(), Vec::new());
+                        steps[from] = old.and_then(|step| step.without_pad(pad));
+                        steps[to] = Some(joined(steps[to].take(), pad + by, || moved));
+                    }
+                } else if let Some(mut step) = steps[from].take() {
                     step.note = Some(step.note.unwrap_or(0) + by);
                     steps[to] = Some(step);
                 }
@@ -277,6 +297,14 @@ fn edited(base: &Steps, drags: &[Drag], track: &Track, modes: &Modes) -> Steps {
             }
             Grab::Write { step, note, length } => {
                 let at = &mut steps[step];
+                if track.kind == TrackKind::Kit {
+                    let fresh = || Step {
+                        note: Some(note),
+                        ..modes.stamp(track.default_step(), None)
+                    };
+                    *at = Some(joined(at.take(), note, fresh));
+                    continue;
+                }
                 let mut value =
                     (at.take()).unwrap_or_else(|| modes.stamp(track.default_step(), None));
                 value.note = Some(note);
@@ -293,6 +321,12 @@ fn edited(base: &Steps, drags: &[Drag], track: &Track, modes: &Modes) -> Steps {
         }
     }
     steps
+}
+
+/// A kit's step `old` with `pad` on it too, or a `fresh` one that plays it
+/// alone. A full step stays as it is.
+fn joined(old: Option<Step>, pad: i32, fresh: impl FnOnce() -> Step) -> Step {
+    old.map_or_else(fresh, |old| old.clone().with_pad(pad).unwrap_or(old))
 }
 
 /// The roll's own state: kept while another view shows, never saved.
@@ -315,8 +349,8 @@ pub struct State {
     /// from.
     drags: Vec<Drag>,
     base: Steps,
-    /// The note last tapped, and when.
-    tapped: Option<(usize, f64)>,
+    /// The step whose note was last tapped, the pad on a kit, and when.
+    tapped: Option<(usize, Option<i32>, f64)>,
 }
 
 /// The parts that take fingers.
@@ -425,10 +459,19 @@ impl State {
             self.seen = Some(seen);
         }
         let low = self.low - root;
-        let folded = cx.modes.folded(focus.scale);
+        // A kit's sounds lie on no scale.
+        let kit = focus.track.kind == TrackKind::Kit;
+        let folded = !kit && cx.modes.folded(focus.scale);
         // The rows stay as they are under a finger.
         let rows = match last.filter(|p| !self.idle() && p.low == low) {
             Some(last) => last.shown,
+            // Of a kit only the rows with a sound show, if any lies here.
+            None if kit => {
+                let played = played(&focus);
+                let here = |n: &i32| sound(cx, &focus, low + n) || played.contains(&(low + n));
+                let rows = (0..ROWS).filter(here).fold(0, |shown, n| shown | 1 << n);
+                if rows == 0 { ALL } else { rows }
+            }
             None if folded => folded_to(&focus, low),
             None => ALL,
         };
@@ -442,7 +485,9 @@ impl State {
             shown: rows,
             scale: focus.scale,
             // On every note the rows tell the white keys from the black.
-            lit: focus.scale.shape != Shape::Chromatic && cx.modes.lit(focus.scale).is_some(),
+            lit: !kit
+                && focus.scale.shape != Shape::Chromatic
+                && cx.modes.lit(focus.scale).is_some(),
             folded,
         });
     }
@@ -472,9 +517,10 @@ impl State {
             return;
         };
         let same = self.wheel.filter(|(from, _)| (at - *from).length() < STILL);
-        let on = same.map_or_else(|| hit(focus, &place, at, 0.0).map(|h| h.0), |(_, on)| on);
+        let on = same.map_or_else(|| hit(focus, &place, at, 0.0).map(|h| h.step), |(_, on)| on);
         self.wheel = Some((same.map_or(at, |s| s.0), on));
-        let Some(step) = on else {
+        // A kit's rows are its sounds: the wheel moves none to another.
+        let Some(step) = on.filter(|_| focus.track.kind != TrackKind::Kit) else {
             self.scroll(by);
             return;
         };
@@ -490,7 +536,7 @@ impl State {
         self.reveal(place.root + note);
         let mut steps = focus.steps();
         steps[step] = Some(value.clone());
-        hear(focus, &steps, step, out);
+        hear(focus, &steps, step, None, out);
         out.push(Action::Turn {
             id: Id::unique(("roll wheel", step)).value(),
             command: Command::SetStep {
@@ -514,6 +560,7 @@ impl State {
             slid: false,
             again: false,
             twice: false,
+            pad: None,
             grab,
         });
     }
@@ -527,10 +574,14 @@ impl State {
         now_ms: f64,
         out: &mut Vec<Action>,
     ) {
-        let Some((step, end)) = hit(focus, &place, at, cx.slop) else {
+        let kit = focus.track.kind == TrackKind::Kit;
+        // A kit's sounds often share a step: the next row is a sound of its own.
+        let slop = if kit { 0.0 } else { cx.slop };
+        let Some(Under { step, note, end }) = hit(focus, &place, at, slop) else {
             let step = place.step(at.x);
             let note = place.note(at.y);
             let within = play::reach(focus.track).is_some_and(|r| r.contains(&note));
+            let within = within && (!kit || sound(cx, focus, note));
             if step >= focus.length() || !within {
                 return;
             }
@@ -543,11 +594,14 @@ impl State {
                 focus,
                 &edited(&self.base, &self.drags, focus.track, cx.modes),
                 step,
+                kit.then_some(note),
                 out,
             );
             return;
         };
-        let grab = if end {
+        // A drum rings as long as it does.
+        let pad = kit.then_some(note);
+        let grab = if end && !kit {
             Grab::End { step, length: None }
         } else {
             Grab::Move {
@@ -559,12 +613,14 @@ impl State {
         self.grab(focus, hold, at, grab);
         if let Some(drag) = self.drags.last_mut() {
             drag.again = cx.session.selection().picks().contains(step);
-            drag.twice =
-                (self.tapped).is_some_and(|(on, when)| on == step && now_ms - when <= DOUBLE_MS);
+            drag.twice = (self.tapped).is_some_and(|(on, of, when)| {
+                (on, of) == (step, pad) && now_ms - when <= DOUBLE_MS
+            });
+            drag.pad = pad;
         }
         self.tapped = None;
         pick(cx.session, step, out);
-        hear(focus, &self.base, step, out);
+        hear(focus, &self.base, step, pad, out);
     }
 
     /// A finger moved to `at`: past a tap's shake it takes hold.
@@ -577,6 +633,7 @@ impl State {
     ) {
         let last = focus.length().saturating_sub(1);
         let reach = play::reach(focus.track).unwrap_or(0..=0);
+        let kit = focus.track.kind == TrackKind::Kit;
         let base = &self.base;
         let Some(drag) = self.drags.iter_mut().find(|d| d.hold == Some(hold)) else {
             return;
@@ -596,19 +653,20 @@ impl State {
         match &mut drag.grab {
             Grab::Move { from, to, by: rise } => {
                 let own = (base[*from].as_ref()).map_or(0, |s| s.note.unwrap_or(0));
+                let own = drag.pad.unwrap_or(own);
                 let across = (by.x / place.column()).round() as isize;
                 *to = from.saturating_add_signed(across).min(last);
                 let risen = place.up(focus.track, own, up) - own;
-                heard = (risen != *rise).then_some(*to);
+                heard = (risen != *rise).then_some((*to, own + risen));
                 *rise = risen;
             }
             Grab::End { step, length } => *length = Some(drawn(*step)),
             Grab::Write { step, note, length } => {
                 let to = place.note(at.y).clamp(*reach.start(), *reach.end());
-                heard = (to != *note).then_some(*step);
+                heard = (to != *note).then_some((*step, to));
                 *note = to;
                 // Down or up alone, it keeps the track's length.
-                if length.is_some() || by.x.abs() >= cx.slop {
+                if !kit && (length.is_some() || by.x.abs() >= cx.slop) {
                     *length = Some(drawn(*step));
                 }
             }
@@ -622,9 +680,9 @@ impl State {
         if changed || lane {
             self.write(cx, focus, out);
         }
-        if let Some(step) = heard {
+        if let Some((step, note)) = heard {
             let steps = edited(&self.base, &self.drags, focus.track, cx.modes);
-            hear(focus, &steps, step, out);
+            hear(focus, &steps, step, kit.then_some(note), out);
         }
     }
 
@@ -664,7 +722,7 @@ impl State {
         };
         let drag = &mut self.drags[at];
         drag.hold = None;
-        let (tap, again, twice) = (!drag.slid, drag.again, drag.twice);
+        let (tap, again, twice, pad) = (!drag.slid, drag.again, drag.twice, drag.pad);
         let on = match drag.grab {
             Grab::Move { from: step, .. } | Grab::End { step, .. } => Some(step),
             _ => None,
@@ -687,10 +745,11 @@ impl State {
                 track: focus.track.seq,
                 pattern: focus.pattern,
                 step,
-                value: None,
+                // On a kit the sound tapped goes, and the others stay.
+                value: pad.and_then(|pad| focus.step(step)?.clone().without_pad(pad)),
             }));
         } else {
-            self.tapped = Some((step, now_ms));
+            self.tapped = Some((step, pad, now_ms));
             if again {
                 out.push(Action::Select(Select::Unpick));
             }
@@ -711,32 +770,44 @@ impl State {
 }
 
 /// The lowest row that centres the rows on the average of the notes
-/// `focus` plays, or on its `root` with none: MIDI notes.
+/// `focus` plays, or on its `root` with none; a kit's first sound no higher
+/// than the lowest row: MIDI notes.
 fn centred(focus: &Focus, root: i32) -> i32 {
-    let steps = focus.steps();
-    let played: Vec<i32> = lit(focus, &steps).flat_map(|(_, s)| notes(s)).collect();
+    let played = played(focus);
     let average = played.iter().sum::<i32>() as f32 / played.len().max(1) as f32;
     let low = root as f32 + average - (ROWS - 1) as f32 / 2.0;
-    (low.round() as i32).clamp(0, LAST)
+    let least = if focus.track.kind == TrackKind::Kit {
+        root
+    } else {
+        0
+    };
+    (low.round() as i32).clamp(least, LAST)
 }
 
 /// The rows from `low` that the scale's notes take, with those any step
 /// plays, a bit each.
 fn folded_to(focus: &Focus, low: i32) -> u32 {
-    let steps = focus.steps();
-    let played: Vec<i32> = lit(focus, &steps).flat_map(|(_, s)| notes(s)).collect();
+    let played = played(focus);
     let keeps =
         |note: i32| play::on_scale(focus.track, focus.scale, note) || played.contains(&note);
     let rows = (0..ROWS).filter(|n| keeps(low + n));
     rows.fold(0, |shown, n| shown | 1 << n)
 }
 
-/// The step whose note lies under `at`, and whether on its end: the last
-/// drawn first, and within `slop` of it, but never past the next step's
+/// What a touch on the rows lies on: a step, its note there, in semitones
+/// from the root, and whether on the note's end.
+#[derive(Clone, Copy)]
+struct Under {
+    step: usize,
+    note: i32,
+    end: bool,
+}
+
+/// The note under `at`: the last drawn first, and within `slop` of it, but never past the next step's
 /// column.
-fn hit(focus: &Focus, place: &Place, at: Pos2, slop: f32) -> Option<(usize, bool)> {
+fn hit(focus: &Focus, place: &Place, at: Pos2, slop: f32) -> Option<Under> {
     let steps = focus.steps();
-    let mut near: Option<(f32, usize, bool)> = None;
+    let mut near: Option<(f32, Under)> = None;
     for (step, value) in lit(focus, &steps) {
         for note in notes(value) {
             let Some(rect) = place.bar(step, value, note, length(focus.track, value)) else {
@@ -746,17 +817,29 @@ fn hit(focus: &Focus, place: &Place, at: Pos2, slop: f32) -> Option<(usize, bool
             let reach = rect.expand2(vec2(slop.min(place.column() / 4.0), slop / 2.0));
             let off = rect.distance_to_pos(at);
             if reach.contains(at) && near.is_none_or(|n| off <= n.0) {
-                near = Some((off, step, at.x > rect.right() - end));
+                let end = at.x > rect.right() - end;
+                near = Some((off, Under { step, note, end }));
             }
         }
     }
-    near.map(|(_, step, end)| (step, end))
+    near.map(|(_, under)| under)
+}
+
+/// Every note the steps play.
+fn played(focus: &Focus) -> Vec<i32> {
+    let steps = focus.steps();
+    lit(focus, &steps).flat_map(|(_, s)| notes(s)).collect()
 }
 
 /// The steps that play, within the track's length.
 fn lit<'a>(focus: &Focus, steps: &'a Steps) -> impl Iterator<Item = (usize, &'a Step)> {
     let steps = steps.iter().enumerate().take(focus.length());
     steps.filter_map(|(i, s)| Some((i, s.as_ref()?)))
+}
+
+/// Whether the kit in focus has a sound on the pad `note`.
+fn sound(cx: &Cx, focus: &Focus, note: i32) -> bool {
+    kit::name(cx.session.project(), focus.track, note).is_some()
 }
 
 /// Picks `step` alone.
@@ -767,14 +850,15 @@ fn pick(session: &Session, step: usize, out: &mut Vec<Action>) {
     }
 }
 
-/// Plays what `step` plays in `steps`, for a tap's length.
-fn hear(focus: &Focus, steps: &Steps, step: usize, out: &mut Vec<Action>) {
+/// Plays what `step` plays in `steps`, of a kit the `pad` alone, for a
+/// tap's length.
+fn hear(focus: &Focus, steps: &Steps, step: usize, pad: Option<i32>, out: &mut Vec<Action>) {
     if let Some(value) = &steps[step] {
         let reach = play::reach(focus.track);
         let within = |n: &i32| reach.as_ref().is_some_and(|r| r.contains(n));
         out.push(Action::Key {
             finger: None,
-            notes: notes(value).filter(within).collect(),
+            notes: pad.map_or_else(|| notes(value).filter(within).collect(), |pad| vec![pad]),
         });
     }
 }

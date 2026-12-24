@@ -339,3 +339,54 @@ fn seq_kit_on_one_track_the_knobs_are_the_struck_drums() {
     strike(&mut d, 4);
     assert_eq!(knobs(&d), ["Clap Decay"]);
 }
+
+/// seq.kit-on-one-track: the piano roll's rows are the kit's sounds by name.
+/// A touch adds one to its step; a drag moves it and two taps take it away,
+/// and the others on the step stay.
+#[test]
+fn seq_kit_on_one_track_the_roll_writes_moves_and_takes_away_one_sound() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.tap(Text::AddTrack.name());
+    d.frame(Vec::new());
+    d.tap(Text::Kit.name());
+    d.frame(Vec::new());
+    d.tap(Text::ShowRoll.name());
+    d.frame(Vec::new());
+    let b = d.node(Text::RollNotes.name()).bounds().expect("bounds");
+    let k = d.scale();
+    let corner = |x: f64, y: f64| pos2(x as f32 * k, y as f32 * k);
+    let rows = Rect::from_min_max(corner(b.x0, b.y0), corner(b.x1, b.y1));
+    // The five sounds have all the rows, the kick the lowest.
+    let cell = |step: usize, pad: usize| {
+        let share = vec2((step as f32 + 0.5) / 16.0, 1.0 - (pad as f32 + 0.5) / 5.0);
+        rows.min + rows.size() * share
+    };
+    let step = |d: &Driver, at: usize| Some(d.step_at(at)?.pads());
+    let touch = |d: &mut Driver, from: Pos2, to: Pos2| {
+        d.fingers(&[(1, Phase::Down, from)]);
+        d.fingers(&[(1, Phase::Move, to)]);
+        d.fingers(&[(1, Phase::Up, to)]);
+        d.frame(Vec::new());
+    };
+    for pad in [0, 1, 4] {
+        d.sent();
+        touch(&mut d, cell(3, pad), cell(3, pad));
+        assert_eq!(d.sent().len(), 1, "it plays alone");
+        d.idle(1000.0);
+    }
+    assert_eq!(step(&d, 3), Some(vec![0, 1, 4]));
+    assert!(
+        d.shows(
+            &Text::NoteOnStep
+                .with("Kick, Snare, Clap")
+                .replace("{step}", "4")
+        )
+    );
+    touch(&mut d, cell(3, 1), cell(5, 2));
+    assert_eq!(step(&d, 3), Some(vec![0, 4]));
+    assert_eq!(step(&d, 5), Some(vec![2]), "the snare is a hat there");
+    d.idle(1000.0);
+    touch(&mut d, cell(3, 0), cell(3, 0));
+    touch(&mut d, cell(3, 0), cell(3, 0));
+    assert_eq!(step(&d, 3), Some(vec![4]), "the clap stays");
+}

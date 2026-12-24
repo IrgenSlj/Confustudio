@@ -596,6 +596,8 @@ tap in that one.
 
 - The dot display names the drum in hand as you leave Chromatic. A step
   tapped off takes that drum away and leaves the others on it.
+- In the piano roll a row is a sound, by its name. A touch adds it to a step,
+  a drag moves it, and two quick taps take it away; the others stay.
 - A sampler's track can be a kit too: **Replace instrument**, then **Kit**.
   Each piece of its sound has a pad, sixteen at a time.
 - The sliders and the instrument panel show the knobs of the drum in hand.

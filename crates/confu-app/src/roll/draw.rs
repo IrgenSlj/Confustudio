@@ -16,7 +16,7 @@ use egui::{
 use super::*;
 use crate::bar::{self, Lamp, Look};
 use crate::seq::{SCALE_LIGHT, layer, light, mix};
-use crate::{dial, keys, wheel};
+use crate::{dial, keys, kit, wheel};
 
 /// The corners of the middle's well, of a glass on it and of a note.
 const WELL: CornerRadius = CornerRadius::same(8);
@@ -111,11 +111,12 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         .and_then(|f| picks.iter().find(|&s| f.step(s).is_some()));
     let playing = cx.playing();
     let page = (focus.as_ref().zip(playing)).map(|(f, step)| f.pages.page(step));
+    let kit = (focus.as_ref()).is_some_and(|f| f.track.kind == TrackKind::Kit);
     let shown = bar::Shown {
         focus: lit,
-        held: held.map(|step| (step, BOXES)),
+        held: held.map(|step| (step, if kit { KIT_BOXES } else { BOXES })),
         playing: page,
-        notes: state.place.is_some(),
+        notes: state.place.is_some() && !kit,
     };
     bar::show(ui, &Grid::of(middle), cx, shown, asks);
     let layout = Layout::of(middle, state.tall);
@@ -250,9 +251,19 @@ fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
         let painter = &faded(painter, within);
         painter.rect_filled(rect, 0.0, colour(face));
         let at = rect.left_center() + vec2(5.0, 0.0);
-        let name = play::name(focus.track, note).unwrap_or_default();
+        let name = called(focus, cx, note);
         painter.text(at, Align2::LEFT_CENTER, name, mono(size), colour(ink));
     }
+}
+
+/// What `note`'s row is called: on a kit the sound it plays, if it has one.
+fn called(focus: &Focus, cx: &Cx, note: i32) -> String {
+    let name = if focus.track.kind == TrackKind::Kit {
+        kit::name(cx.session.project(), focus.track, note)
+    } else {
+        play::name(focus.track, note)
+    };
+    name.unwrap_or_default()
 }
 
 /// Whether the scale lights `note`, and whether as its key note.
@@ -272,7 +283,8 @@ fn caps(c: &Colours, dark: bool) -> (Rgba, Rgba) {
 
 /// Whether `note` lies within MIDI, and whether its key sounds.
 fn sounds(focus: &Focus, cx: &Cx, note: i32) -> (bool, bool) {
-    let within = play::reach(focus.track).is_some_and(|r| r.contains(&note));
+    let within = play::reach(focus.track).is_some_and(|r| r.contains(&note))
+        && (focus.track.kind != TrackKind::Kit || !called(focus, cx, note).is_empty());
     let key = play::midi(focus.track, note).map(play::roll_key);
     let struck = key.is_some_and(|key| cx.sounding.struck(key));
     (within, within && struck)
@@ -323,7 +335,8 @@ fn each(
             }
             // The step's own note takes the keys for all of its chord.
             if n == 0 {
-                control(ui, rect, (focus, place), (step, value, picked), look, asks);
+                let on = (step, value, picked);
+                control(ui, rect, (focus, place), on, (cx, look), asks);
             }
         }
     }
@@ -351,12 +364,18 @@ fn control(
     rect: Rect,
     (focus, place): (&Focus, Place),
     (step, value, picked): (usize, &Step, bool),
-    look: &Look,
+    (cx, look): (&Cx, &Look),
     asks: &mut Asks,
 ) {
     let id = |step: usize| Id::unique(("roll note", step));
     let own = value.note.unwrap_or(0);
-    let name = play::name(focus.track, own).unwrap_or_default();
+    let name = if focus.track.kind == TrackKind::Kit {
+        let pads = value.pads();
+        let names: Vec<_> = pads.iter().map(|&pad| called(focus, cx, pad)).collect();
+        names.join(", ")
+    } else {
+        called(focus, cx, own)
+    };
     let label = Text::NoteOnStep
         .with(name)
         .replace("{step}", &(step + 1).to_string());
@@ -397,7 +416,7 @@ fn control(
             let mut steps = focus.steps();
             steps[step] = None;
             steps[to] = Some(moved);
-            hear(focus, &steps, to, &mut asks.actions);
+            hear(focus, &steps, to, None, &mut asks.actions);
             asks.actions.push(Action::Edit(Command::SetSteps {
                 track: focus.track.seq,
                 pattern: focus.pattern,
@@ -533,7 +552,7 @@ fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &
         };
         let painter = &faded(ui.painter(), within);
         paint::rounded_box(painter, rect, round, face, shadow);
-        let name = play::name(focus.track, note).unwrap_or_default();
+        let name = called(focus, cx, note);
         // The right octave's names, clear of the black keys' feet.
         if n >= 12 {
             let foot = if dark { 0.0 } else { rect.height() * BLACK[1] };

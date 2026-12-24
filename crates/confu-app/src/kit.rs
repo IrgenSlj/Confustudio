@@ -84,38 +84,31 @@ impl<'a> Kit<'a> {
 /// The names of a kit `track`'s pads up to its last sound, none for a pad
 /// that has none; none at all for another kind of track.
 fn names(project: &Project, track: &Track) -> Option<Vec<Option<String>>> {
-    if track.kind != TrackKind::Kit {
-        return None;
-    }
-    let module = project.block_descriptor(track.target).map(|d| d.id);
-    if module != Some(sampler::DESCRIPTOR.id) {
-        return Some(DRUMS.map(|d| Some(d.name().to_owned())).into());
-    }
-    let regions =
-        (project.sound_of(track.target)).map_or(&[][..], |id| &project.sounds()[&id].regions);
-    // Pieces of one recording are numbered, and recordings have names.
-    let one = regions.windows(2).all(|r| r[0].recording == r[1].recording);
-    let mut names = vec![None; PADS];
-    for (pad, name) in names.iter_mut().enumerate() {
-        let own = regions.iter().find(|r| r.pad == Some(pad as u32));
-        let Some(region) = own.or_else(|| regions.iter().find(|r| r.pad.is_none())) else {
-            continue;
-        };
-        *name = Some(match project.recordings().get(&region.recording) {
-            Some(recording) if !one && own.is_some() => recording.name.clone(),
-            _ => (pad + 1).to_string(),
-        });
-    }
+    let pads = 0..PADS as i32;
+    let mut names: Vec<_> = pads.map(|pad| name(project, track, pad)).collect();
     let last = names.iter().rposition(Option::is_some);
     names.truncate(last.map_or(0, |last| last + 1));
-    Some(names)
+    (track.kind == TrackKind::Kit).then_some(names)
 }
 
 /// The name of a kit `track`'s `pad`, if it has a sound.
 pub fn name(project: &Project, track: &Track, pad: i32) -> Option<String> {
-    let mut names = names(project, track)?;
-    let pad = names.get_mut(usize::try_from(pad).ok()?)?;
-    pad.take()
+    let pad = usize::try_from(pad).ok()?;
+    if track.kind != TrackKind::Kit || pad >= PADS {
+        return None;
+    }
+    let module = project.block_descriptor(track.target).map(|d| d.id);
+    if module != Some(sampler::DESCRIPTOR.id) {
+        return DRUMS.get(pad).map(|drum| drum.name().to_owned());
+    }
+    let regions = &project.sounds()[&project.sound_of(track.target)?].regions;
+    let own = regions.iter().find(|r| r.pad == Some(pad as u32));
+    let region = own.or_else(|| regions.iter().find(|r| r.pad.is_none()))?;
+    // Pieces of one recording are numbered, and recordings have names.
+    let one = regions.windows(2).all(|r| r[0].recording == r[1].recording);
+    let recording = project.recordings().get(&region.recording);
+    let recording = recording.filter(|_| !one && own.is_some());
+    Some(recording.map_or_else(|| (pad + 1).to_string(), |r| r.name.clone()))
 }
 
 /// Whether the pads can play what is in hand as a kit.
