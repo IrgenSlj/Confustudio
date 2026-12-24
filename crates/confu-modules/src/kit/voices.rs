@@ -301,7 +301,7 @@ impl Default for Clap {
 }
 
 impl Clap {
-    const BURSTS: u32 = 3;
+    pub(super) const BURSTS: u32 = 3;
     const BURST_MS: f32 = 9.0;
     const Q: f32 = 2.1;
 }
@@ -336,7 +336,6 @@ impl Voice for Clap {
                 if self.left > 0 {
                     self.burst.trigger(self.loud);
                 } else {
-                    self.burst.trigger(0.0);
                     self.room.trigger(self.tail * self.loud);
                 }
             }
@@ -493,6 +492,9 @@ pub(super) struct Cowbell {
     colour: Svf,
     quick: Decay,
     slow: Decay,
+    /// The last sample before its fall.
+    last: f32,
+    declick: Declick,
 }
 
 impl Default for Cowbell {
@@ -503,6 +505,8 @@ impl Default for Cowbell {
             colour: Svf::default(),
             quick: Decay::default(),
             slow: Decay::default(),
+            last: 0.0,
+            declick: Declick::default(),
         }
     }
 }
@@ -521,15 +525,20 @@ impl Voice for Cowbell {
         self.colour.set(colour, Self::Q, sr);
         length(&mut self.quick, Self::QUICK_MS, sr);
         length(&mut self.slow, decay, sr);
+        self.declick.coef = decay_coef(DECLICK_MS * 7.0, sr);
     }
 
     fn strike(&mut self, strength: f32) {
         if !self.rings() {
             self.squares.start(self.strokes.next_u32());
             self.colour.reset();
+            self.last = 0.0;
         }
-        self.quick.trigger(0.7 * loudness(strength));
-        self.slow.trigger(0.3 * loudness(strength));
+        let before = self.quick.value + self.slow.value;
+        self.quick.lift(0.7 * loudness(strength));
+        self.slow.lift(0.3 * loudness(strength));
+        let more = self.quick.value + self.slow.value - before;
+        self.declick.retrigger(-more * self.last);
     }
 
     fn rings(&self) -> bool {
@@ -541,7 +550,8 @@ impl Voice for Cowbell {
         let band = self
             .colour
             .tick(0.5 * self.squares.tick(), SvfMode::Bandpass);
-        band / Self::Q * (self.quick.tick() + self.slow.tick())
+        self.last = band / Self::Q;
+        self.last * (self.quick.tick() + self.slow.tick()) + self.declick.tick()
     }
 }
 

@@ -3,11 +3,11 @@
 mod measure;
 mod targets;
 
-use confu_modules::kit::{DESCRIPTOR, KITS, Kit, PADS, Pad};
+use confu_modules::kit::{DESCRIPTOR, KITS, Kit, PADS, Pad, falls, knobs};
 use confu_sdk::{
     Event, EventKind, EventQueue, Module, NoteId, PrepareContext, ProcessContext, Transport,
 };
-use measure::measure;
+use measure::{heard, measure};
 use targets::TARGETS;
 
 const RATE: f64 = 48_000.0;
@@ -159,7 +159,7 @@ fn drums_start_and_go_on_without_a_step() {
         ("snare_wires", 0.0),
         ("low_skin", 0.0),
     ];
-    for pad in [0, 1, 2, 7, 8, 14] {
+    for pad in [0, 1, 2, 7, 8, 11, 14] {
         let name = PADS[pad].name;
         let gap = 1_507;
         let [once, _] = Player::new(RATE, &calm).play(gap, &[(0, pad, 1.0)]);
@@ -196,6 +196,83 @@ fn drums_follow_the_strength_of_a_hit() {
         assert!((0.15..0.36).contains(&ratio), "{name}: {ratio} as loud");
         if pad < 3 {
             assert!(bright > 1.03 * dull, "{name}: {bright} from {dull}");
+        }
+    }
+}
+
+/// The mean square of `x` in dB.
+fn power(x: &[f32]) -> f64 {
+    let sum: f64 = x.iter().map(|x| f64::from(x * x)).sum();
+    10.0 * (sum / x.len() as f64).max(1.0e-20).log10()
+}
+
+#[test]
+fn drums_of_metal_ring_on_under_a_soft_hit() {
+    for pad in [4, 6, 11, 12, 13] {
+        let (gap, name) = (2_401, PADS[pad].name);
+        let after = |hits: &[(usize, usize, f32)]| {
+            let [left, _] = Player::new(RATE, &[]).play(2 * gap, hits);
+            power(&left[gap + 480..])
+        };
+        let alone = after(&[(0, pad, 1.0)]);
+        let both = after(&[(0, pad, 1.0), (gap, pad, 0.2)]);
+        assert!(both > alone - 0.5, "{name}: {both}, not {alone} dB");
+    }
+}
+
+#[test]
+fn drums_have_rung_out_when_they_say() {
+    let mut late = Vec::new();
+    let mut check = |pad: usize, what: &str, knobs: &[(&str, f32)]| {
+        let mut player = Player::new(RATE, knobs);
+        let end = (f64::from(falls(&player.params, pad, 60.0)) * RATE) as usize;
+        let [left, _] = player.play(end + 240, &[(0, pad, 1.0)]);
+        let top = left.chunks(240).map(power).fold(f64::MIN, f64::max);
+        let rest = power(&left[end..]) - top;
+        if rest > -54.0 {
+            late.push(format!("{}, {what}: {rest:.0} dB", PADS[pad].name));
+        }
+    };
+    for pad in 0..PADS.len() {
+        for p in knobs(pad).map(|i| &DESCRIPTOR.params[i]) {
+            if ["_level", "_pan"].iter().any(|end| p.id.ends_with(end)) {
+                continue;
+            }
+            for value in [p.min, p.max] {
+                check(pad, &format!("{} {value}", p.id), &[(p.id, value)]);
+            }
+        }
+        for kit in &KITS {
+            check(pad, kit.name, kit.knobs);
+        }
+    }
+    assert!(late.is_empty(), "{}", late.join("\n"));
+}
+
+#[test]
+fn drums_clap_without_a_tail_rings_out() {
+    let mut player = Player::new(RATE, &[("clap_tail", 0.0), ("clap_spread", 6.0)]);
+    let (ms, from) = (RATE as usize / 1_000, 18 * RATE as usize / 1_000);
+    let hits: Vec<Vec<f32>> = (0..32).map(|_| player.hit(3, 0.2, RATE)).collect();
+    let part = |at: usize| {
+        let all: Vec<f32> = hits.iter().flat_map(|x| x[at..at + ms].to_vec()).collect();
+        power(&all)
+    };
+    let (before, after) = (part(from - ms), part(from));
+    assert!(after > before - 6.0, "from {before} to {after} dB");
+}
+
+#[test]
+fn drums_of_metal_are_as_loud_at_every_rate_however_tuned() {
+    for (pad, id) in [(4, "hat_tune"), (6, "hat_tune"), (12, "crash_tune")] {
+        let p = &DESCRIPTOR.params[param(id)];
+        for tune in [p.min, p.max] {
+            let [slow, fast] = [44_100.0, 96_000.0].map(|rate| {
+                let mut player = Player::new(rate, &[(id, tune)]);
+                let hits: Vec<f32> = (0..12).flat_map(|_| player.hit(pad, 0.5, rate)).collect();
+                heard(&hits, rate)
+            });
+            assert!((slow - fast).abs() < 2.5, "{id} {tune}: {slow}, {fast} dB");
         }
     }
 }

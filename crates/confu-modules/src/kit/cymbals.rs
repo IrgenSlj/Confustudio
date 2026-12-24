@@ -112,14 +112,14 @@ impl Hats {
         let loud = loudness(strength);
         self.stopped = hat != Hat::Open;
         match hat {
-            Hat::Closed => self.closed.trigger(loud),
+            Hat::Closed => self.closed.lift(loud),
             Hat::Pedal => {
                 self.pedal.trigger(loud);
                 self.rise.trigger(1.0);
             }
             Hat::Open => {
                 length(&mut self.open, self.open_ms, self.sr);
-                self.open.trigger(loud);
+                self.open.lift(loud);
             }
         }
         if self.stopped {
@@ -179,7 +179,7 @@ impl Voice for Crash {
             self.cymbal.start();
         }
         let loud = loudness(strength);
-        self.bands.iter_mut().for_each(|env| env.trigger(loud));
+        self.bands.iter_mut().for_each(|env| env.lift(loud));
     }
 
     fn rings(&self) -> bool {
@@ -226,7 +226,7 @@ impl Ride {
     /// The metal beside the bell.
     const METAL: f32 = 0.17;
     const BELL_HZ: f32 = 520.0;
-    const BELL_S: f32 = 0.6;
+    pub(super) const BELL_S: f32 = 0.6;
     /// Each tone of the bell over the first, and its level full up.
     const BELL: [(f32, f32); 3] = [(1.0, 0.24), (1.51, 0.16), (2.35, 0.1)];
 }
@@ -250,9 +250,9 @@ impl Voice for Ride {
             self.cymbal.start();
         }
         let loud = loudness(strength);
-        self.quick.trigger(0.6 * loud);
-        self.slow.trigger(0.4 * loud);
-        self.top.trigger(0.4 * loud);
+        self.quick.lift(0.6 * loud);
+        self.slow.lift(0.4 * loud);
+        self.top.lift(0.4 * loud);
         for (ring, (_, level)) in self.rings.iter_mut().zip(Self::BELL) {
             ring.strike(level * loud);
         }

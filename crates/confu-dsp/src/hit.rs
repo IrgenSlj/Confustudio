@@ -58,6 +58,11 @@ impl Decay {
     pub fn trigger(&mut self, level: f32) {
         self.value = level;
     }
+    /// Goes up to `level`, or stays where it is above it: a soft hit on what
+    /// still rings louder.
+    pub fn lift(&mut self, level: f32) {
+        self.value = self.value.max(level);
+    }
     /// One sample.
     #[inline]
     pub fn tick(&mut self) -> f32 {

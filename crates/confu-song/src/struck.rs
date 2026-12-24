@@ -21,8 +21,8 @@ pub const RATE: u32 = 48_000;
 /// Decibels the drums are recorded under their level, so that the limiter
 /// at the end of a song leaves them alone; the pieces play them back up.
 const UNDER: f64 = -6.0;
-/// Of the time a drum takes to fall 40 dB, what it is recorded for: 60 dB.
-const RING: f64 = 1.5;
+/// Decibels a drum falls while it is recorded.
+const RING: f32 = 60.0;
 /// The longest a drum is recorded for, in seconds.
 const LONGEST: f64 = 6.0;
 
@@ -49,7 +49,7 @@ impl Struck {
             .map(|p| params.get(p.id).map_or(p.default, |&v| v as f32))
             .collect();
         let rings: Vec<f64> = (0..kit::PADS.len())
-            .map(|pad| (RING * f64::from(kit::seconds(&knobs, pad))).min(LONGEST))
+            .map(|pad| f64::from(kit::falls(&knobs, pad, RING)).min(LONGEST))
             .collect();
         // Steps as long as it takes for them all to fit in a pattern.
         let taken = |step: f64| -> usize { rings.iter().map(|r| steps_of(*r, step)).sum() };
@@ -91,7 +91,13 @@ impl Struck {
         let mut steps = Steps::default();
         let (mut at, mut starts) = (0, Vec::new());
         for (pad, ring) in rings.iter().enumerate() {
-            steps[at] = Some(Step::on_note(1.0, pad as i32));
+            let mut hit = Step::on_note(1.0, pad as i32);
+            // One that still rings goes down as the next is struck.
+            if pad > 0 && rings[pad - 1] >= LONGEST {
+                let level = drums[kit::PADS[pad - 1].level].id;
+                hit.locks.push((level.to_owned(), 0.0));
+            }
+            steps[at] = Some(hit);
             starts.push(libm::round(at as f64 * step * f64::from(RATE)) as u32);
             at += steps_of(*ring, step);
         }

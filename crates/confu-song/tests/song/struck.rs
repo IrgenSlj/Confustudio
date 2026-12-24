@@ -76,7 +76,9 @@ fn sampler_drums_recorded_sound_as_the_drums_do() {
                 let loud = peak(&drum);
                 assert!(loud > 0.01, "{what}: silent");
                 let left = peak(&drum[drum.len() - 256..]);
-                assert!(left < 0.01 * loud, "{what}: {left} left of {loud}");
+                // Six seconds are the most.
+                let rest = if drum.len() < 6 * RATE { 0.003 } else { 0.01 };
+                assert!(left < rest * loud, "{what}: {left} left of {loud}");
                 // The engine strikes on the first frame from the step on, so
                 // a piece can start one frame before its drum.
                 let off = |late: usize| {
@@ -87,6 +89,33 @@ fn sampler_drums_recorded_sound_as_the_drums_do() {
                 assert!(off < 0.001 * loud, "{what}: {off} off at {loud}");
             }
         }
+    }
+}
+
+/// A drum that rings longer than it is recorded for does not run on into the
+/// piece of the next.
+#[test]
+fn sampler_drums_recorded_keep_to_their_own_pieces() {
+    let level = |pad: usize| kit::DESCRIPTOR.params[kit::PADS[pad].level].id;
+    for (pad, knob, value) in [
+        (0, "deep_decay", 1_500.0),
+        (12, "crash_decay", 4_000.0),
+        (13, "ride_decay", 3_000.0),
+        (13, "ride_decay", 300.0),
+    ] {
+        // The next drum is mute, so all that its piece holds is this one.
+        let knobs = [(knob, value), (level(pad + 1), 0.0)];
+        let knobs = knobs.map(|(id, v)| (id.to_owned(), v)).into();
+        let struck = Struck::new(&knobs).unwrap();
+        let [left, _] = play(&struck, &struck.song, None);
+        let at = |pad: usize| struck.starts[pad] as usize;
+        let own = peak(&left[at(pad)..at(pad + 1)]);
+        let rest = peak(&left[at(pad + 1) + RATE / 50..at(pad + 2)]);
+        let what = kit::PADS[pad].name;
+        assert!(
+            rest < 0.001 * own,
+            "{what}, {knob} {value}: {rest} of {own}"
+        );
     }
 }
 

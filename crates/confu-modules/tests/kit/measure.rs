@@ -181,6 +181,18 @@ pub fn spectrum(x: &[f32], rate: f64) -> ([f64; 4], f64) {
     (bands.map(|b| 100.0 * b / sum), moment / sum)
 }
 
+/// The energy of `x` below 18 kHz, in decibels.
+pub fn heard(x: &[f32], rate: f64) -> f64 {
+    let n = x.len().next_power_of_two();
+    let mut re: Vec<f64> = x.iter().map(|x| f64::from(*x)).collect();
+    re.resize(n, 0.0);
+    let mut im = vec![0.0; n];
+    fft(&mut re, &mut im);
+    let end = (18_000.0 * n as f64 / rate) as usize;
+    let sum: f64 = (1..end).map(|k| re[k] * re[k] + im[k] * im[k]).sum();
+    10.0 * (sum / (n as f64 * rate)).log10()
+}
+
 /// The transform of a power of two of points, in place.
 fn fft(re: &mut [f64], im: &mut [f64]) {
     let n = re.len();

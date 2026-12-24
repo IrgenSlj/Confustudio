@@ -21,7 +21,7 @@ use confu_sdk::{
 use cymbals::{Crash, Hat, Hats, Ride};
 pub use kits::{KITS, Setup};
 use params::{GLIDE, PARAMS};
-use parts::Voice;
+use parts::{Bite, Voice};
 use voices::{Clap, Claves, Cowbell, Deep, Hard, Rim, Shaker, Snare, Tom};
 
 /// The level of the whole kit.
@@ -131,6 +131,25 @@ pub fn seconds(params: &[f32], pad: usize) -> f32 {
     (0.002 * params[PADS[pad].decay]).max(0.05)
 }
 
+/// Seconds until all of `pad`, struck in full, has fallen `db`: its length,
+/// and what its other knobs add to it.
+pub fn falls(params: &[f32], pad: usize, db: f32) -> f32 {
+    let (from, _) = KNOBS[drum_of(pad)];
+    let knob = |i: usize| params[from + i];
+    let fall = |ms: f32, db: f32| 0.001 * ms * db / 20.0;
+    let own = params[PADS[pad].decay];
+    match pad {
+        0 => fall(own, db + Bite::lift(knob(3))),
+        // The room begins after the bursts.
+        3 => fall(own, db) + 0.001 * Clap::BURSTS as f32 * knob(1),
+        // The bell has a length of its own.
+        13 if knob(2) > 0.0 => fall(own.max(1_000.0 * Ride::BELL_S), db),
+        14 => fall(own, db + Bite::lift(knob(2))),
+        15 => fall(own, db) + 0.001 * knob(1),
+        _ => fall(own, db),
+    }
+}
+
 /// The peak level of one full hit on `pad` per column of `out`, over
 /// `seconds`: the real drum with `params`.
 pub fn curve(params: &[f32], pad: usize, seconds: f32, out: &mut [f32]) {
@@ -159,7 +178,7 @@ pub fn curve(params: &[f32], pad: usize, seconds: f32, out: &mut [f32]) {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.kit",
     name: "Kit",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &PARAMS,
     inputs: &[],

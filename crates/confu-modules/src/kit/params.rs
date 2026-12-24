@@ -46,12 +46,12 @@ const fn share(id: &'static str, name: &'static str, default: f32) -> ParamDescr
     }
 }
 
-/// Moves all pitches of a drum.
-const fn tune(id: &'static str, name: &'static str) -> ParamDescriptor {
+/// Moves all pitches of a drum, up by `up` semitones at most.
+const fn tune(id: &'static str, name: &'static str, up: f32) -> ParamDescriptor {
     ParamDescriptor {
         unit: Unit::Semitones,
         curve: Curve::Linear,
-        ..hz(id, name, [-12.0, 12.0], 0.0)
+        ..hz(id, name, [-12.0, up], 0.0)
     }
 }
 
@@ -71,6 +71,10 @@ const fn pan(id: &'static str, name: &'static str) -> ParamDescriptor {
         ..hz(id, name, [-1.0, 1.0], 0.0)
     }
 }
+
+/// The most up for the hats and the crash. Above it the slow sample rates
+/// lose their top, and a song is not the same on every device.
+const BRIGHT: f32 = 6.0;
 
 pub(super) const PARAMS: [ParamDescriptor; 85] = [
     hz("deep_tune", "Deep Kick Tune", [40.0, 80.0], 50.0),
@@ -97,7 +101,7 @@ pub(super) const PARAMS: [ParamDescriptor; 85] = [
     share("clap_tail", "Clap Tail", 0.6),
     level("clap_level", "Clap Level"),
     pan("clap_pan", "Clap Pan"),
-    tune("hat_tune", "Hat Tune"),
+    tune("hat_tune", "Hat Tune", BRIGHT),
     share("hat_colour", "Hat Colour", 0.0),
     share("hat_noise", "Hat Noise", 0.3),
     ms("closed_decay", "Closed Hat Decay", [20.0, 150.0], 50.0),
@@ -109,7 +113,7 @@ pub(super) const PARAMS: [ParamDescriptor; 85] = [
     pan("pedal_pan", "Pedal Hat Pan"),
     level("open_level", "Open Hat Level"),
     pan("open_pan", "Open Hat Pan"),
-    tune("rim_tune", "Rim Tune"),
+    tune("rim_tune", "Rim Tune", 12.0),
     ms("rim_decay", "Rim Decay", [12.0, 100.0], 25.0),
     share("rim_bite", "Rim Bite", 0.48),
     level("rim_level", "Rim Level"),
@@ -132,17 +136,17 @@ pub(super) const PARAMS: [ParamDescriptor; 85] = [
     share("high_skin", "High Tom Skin", 0.5),
     level("high_level", "High Tom Level"),
     pan("high_pan", "High Tom Pan"),
-    tune("bell_tune", "Cowbell Tune"),
+    tune("bell_tune", "Cowbell Tune", 12.0),
     ms("bell_decay", "Cowbell Decay", [50.0, 1_000.0], 400.0),
     hz("bell_colour", "Cowbell Colour", [800.0, 2_700.0], 880.0),
     level("bell_level", "Cowbell Level"),
     pan("bell_pan", "Cowbell Pan"),
-    tune("crash_tune", "Crash Tune"),
+    tune("crash_tune", "Crash Tune", BRIGHT),
     ms("crash_decay", "Crash Decay", [300.0, 4_000.0], 1_200.0),
     share("crash_colour", "Crash Colour", 0.5),
     level("crash_level", "Crash Level"),
     pan("crash_pan", "Crash Pan"),
-    tune("ride_tune", "Ride Tune"),
+    tune("ride_tune", "Ride Tune", 12.0),
     ms("ride_decay", "Ride Decay", [300.0, 3_000.0], 900.0),
     share("ride_bell", "Ride Bell", 0.5),
     level("ride_level", "Ride Level"),

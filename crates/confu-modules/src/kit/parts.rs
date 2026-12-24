@@ -102,6 +102,12 @@ impl Default for Bite {
 impl Bite {
     const GLIDE_MS: f32 = 10.0;
 
+    /// Decibels that `amount` lifts the end of a sound by, beside its peak.
+    pub(super) fn lift(amount: f32) -> f32 {
+        let (gain, share) = (math::pow(10.0, amount), (4.0 * amount).min(1.0));
+        20.0 * math::log10(1.0 + share * (gain / math::tanh(gain) - 1.0))
+    }
+
     /// None at 0, then a gain of up to 10. At once while its drum is `silent`.
     pub(super) fn set(&mut self, amount: f32, silent: bool, sr: f32) {
         let gain = math::pow(10.0, amount);
