@@ -804,9 +804,19 @@ fn pattern_e2_a_lost_recording_is_found_again() {
     // One of its name that ends before its pieces do is another file too,
     // and so is a take just recorded, whatever its name and size.
     let (mut d, sampler) = lost();
-    d.app.load_sound(other("Break.wav", 16 + 4 * 16_000)).unwrap();
+    d.app
+        .load_sound(other("Break.wav", 16 + 4 * 16_000))
+        .unwrap();
     d.idle(50.0);
     assert_eq!(starts(&d, sampler), [0], "a shorter one");
+    // Its size does not tell how many channels share it, so one that could
+    // hold the pieces only with fewer is another file as well.
+    let (mut d, sampler) = lost();
+    d.app
+        .load_sound(other("Break.wav", 16 + 4 * 40_000))
+        .unwrap();
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), [0], "one a little shorter");
     let (mut d, sampler) = lost();
     d.tap(Text::MicTip.name());
     d.idle(50.0);

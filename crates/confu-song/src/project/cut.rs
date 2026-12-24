@@ -128,7 +128,8 @@ impl Project {
 
     /// The recording the sampler `block` plays, of those that are `lost`,
     /// that `file` stands in for: the same sound, or else one as large, or
-    /// else one of its name. None where it is another one.
+    /// else one of its name and no shorter, but for the hundredth that two
+    /// decoders may differ by. None where it is another one.
     pub fn stands_in(
         &self,
         block: BlockId,
@@ -140,7 +141,7 @@ impl Project {
         let same: [fn(&SampleRef, &SampleRef) -> bool; 3] = [
             |a, b| a.hash == b.hash,
             |a, b| a.bytes == b.bytes,
-            |a, b| a.name == b.name,
+            |a, b| a.name == b.name && b.bytes >= a.bytes - a.bytes / 100,
         ];
         same.into_iter().find_map(|same| {
             let mut played = sound.regions.iter().map(|r| r.recording);

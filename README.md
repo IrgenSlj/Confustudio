@@ -38,7 +38,8 @@ preview can take its place.
   signature, and a piano roll.
 - **Instruments:** a synthesized drum kit, a synth, **AcidLove** (acid bass),
   **MonoCeros** (three-oscillator mono), **PolyPragmon** (six-voice poly
-  with chorus) and a modelled piano.
+  with chorus), a modelled piano and a **Sampler** that records or loads a
+  sound, cuts it and plays the pieces on the pads.
 - **Pedals:** any number on a track, a group, a return or the master, among
   them **Partizan** (compressor), **RonaldDuck** (ducker), **Fabulous EQ**,
   **BadDog** (overdrive), **BatCat** (distortion) and **Marsattacks** (echo).
@@ -57,8 +58,7 @@ what GB-1 plays.
 
 ## Planned
 
-- Opening the songs the first version kept in the browser.
-- A sampler you can load, stems and MIDI clock.
+- A sampler that plays a recording for each key, stems and MIDI clock.
 - PL-1's jog wheel, loops, hot cues and key lock, and MX-1's effects.
 
 [Products](./docs/PRODUCTS.md) and the

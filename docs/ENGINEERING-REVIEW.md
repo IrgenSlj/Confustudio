@@ -37,9 +37,9 @@ What is left before the switch, in this order:
    covers every control: a curve loops with its pattern or belongs to a
    section of the song; where nothing is drawn, the knob rules. The page
    has all its tools in today's design; the owner designs its look.
-2. **The sampler,** designed with the owner before any of it is built: the
-   asset store (E2), a sound of one's own, and songs that carry their
-   media. Until then a sampler track is silent.
+2. **Key zones for the sampler,** which the owner has asked for: one sound of
+   many recordings, then the cutting of one long recording of an instrument
+   ([S7](SAMPLER.md#7-sampler-phases)). It adds fields to the saved format.
 3. **Offline renders:** the stress song's export timed on the owner's
    phone; that says whether B12 needs helper threads, and closes the row
    of the arrangement's WAV.
@@ -132,8 +132,6 @@ Counts are from 2026-12-23.
 
 One note each, before the code it decides.
 
-- **The sampler's first use,** with the owner: a sound a track or a bank, and
-  what a song carries. Its brief is written.
 - **The saved format's last open parts:** what a newer file may keep that an
   older app does not know, a file too large to read. One
   standard is shared with the owner's other products; this product's part is

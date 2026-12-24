@@ -1,33 +1,24 @@
 # Sampler (R5)
 
-## S1, the first version's sampler
+## What is built
 
-This section describes the first version. In the new app **Load sound** opens
-a WAV on a sampler track and the song's `.confu` file carries it
-([E1](ARCHITECTURE.md)).
+**Load sound** opens a sound file on a sampler track, **Mic** records one, and
+SHARE sends it a take. The [manual](MANUAL.md#sampler) says how to play it; the
+song's `.confu` file carries its recordings ([E1](ARCHITECTURE.md)).
 
-Add a **Sampler** track and select **Load WAV** in its instrument panel.
-**Audition sample** plays the loaded sound. Sequence it with the pads or
-piano roll. C4 plays the file at its original pitch. Tune offsets pitched
-notes, Playback switches between one-shot and gate, and Release sets
-the gate's fade. Export song downloads a .confu-project when there are
-sample assignments. Import that file on a fresh browser to recover the
-editable song and its audio. Arrangement WAV export includes sampler tracks.
-
-- Mono and stereo WAV from 8 to 192 kHz. Import supports 8-, 16-, 24- and
-  32-bit integer PCM and 32-bit float, including extensible headers. Compressed
-  WAV, multichannel sources, RF64 and AIFF are outside this first workflow.
-  [Microsoft RIFF specification](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/Docs/riffmci.pdf)
-- One sample per sampler instrument, mono choke, fixed-point playback, stereo
-  preserved (the new app's sampler plays up to 64 pieces, see 3 and 4.3). Playback reads through a 64-tap Kaiser-windowed sinc whose
-  cutoff follows the speed up to two octaves (`confu_dsp::sinc`); unity
-  speed returns the stored samples bit for bit.
+- Mono and stereo WAV from 8 to 192 kHz: 8-, 16-, 24- and 32-bit integer and
+  32-bit float, extensible headers too. Files of more channels are refused;
+  compressed ones go through the browser's decoder, once
+  ([H3](ARCHITECTURE.md)).
+- A sampler plays one sound: up to 64 pieces on pads, or one over the keys,
+  eight notes at once, looped, blended and in three characters. Playback reads
+  through a 64-tap Kaiser-windowed sinc whose cutoff follows the speed up to
+  two octaves (`confu_dsp::sinc`); unity speed returns the stored samples bit
+  for bit.
 - The decoder uses a worker and preserves source rate. A 16-byte header
   (CFP1, rate, channel count, frame count) plus planar little-endian f32
   determines the SHA-256 asset ID. The browser stores blobs by digest in
-  IndexedDB. A portable bundle begins with CFP-BND1, a little-endian 32-bit
-  manifest size, then UTF-8 JSON and the canonical assets in manifest order.
-  Import verifies sizes, hashes and PCM before publishing the stored assets. WAV import normalizes signed zero.
+  IndexedDB. WAV import normalizes signed zero.
 - The engine accepts acknowledged 128 KiB PCM pages, publishes complete assets
   and shares them by digest. A song may hold 96 MiB per recording (4 minutes of
   48 kHz stereo) and 256 MiB in all. A device takes what it has room for
@@ -38,10 +29,6 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   browser store for undo and other songs; a full disk drops only the packed
   copies of them. Clearing recordings no song uses waits for a page that
   shows them.
-- The current writer emits song v17. Keep migration fixtures for the
-  earlier sample-bearing v15 and sample-free v13 songs.
-- The native CLI reads a bundle directly with
-  `cargo run --release --locked -p confu-cli -- render Take.confu --seconds 8 --out take.wav`.
 - Tests cover unity stereo output, gated release across block sizes, partial
   upload silence, realtime allocation and a clean-browser portable project
   round-trip through arrangement WAV export. A 44.1 kHz stereo fixture
@@ -56,10 +43,9 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
 
 [S1 engine details](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/docs/SYSTEMS.md#13-sampler)
 
-The remaining sections describe the later multi-slot, shaping and capture
-design. The first release uses bounded contiguous assets, per-instrument
-assignment and an IndexedDB store. The fixed-page pool, shared sample
-selection and OPFS options below are candidates for the later phases.
+The remaining sections describe the whole design, built or not. Today's
+assets are contiguous, with a limit each, in an IndexedDB store; the
+fixed-page pool and the OPFS options below are candidates for later phases.
 
 ## Live replacement and storage
 
@@ -298,18 +284,12 @@ capture and exact whole-bar extraction for Share → pad.
                                   │
        ┌──────────────────────────┼─────────────────────────────┐
        ▼                          ▼                             ▼
- OPFS samples/<id>.f32    IndexedDB meta: name, rate,     worklet pool
- (raw: loads with no      channels, frames, peak pyramid,  (pages, §4.1)
-  decode)                 onset cache
+ IndexedDB `confu.sounds`   its study: the wave,          the engine, in pages
+ (PCM by id, and which      hits, pitch and loop,
+  file it came from)        made in the worker
  native: --assets <dir>/<id>.f32, the same bytes, so renders are bit-identical
 ```
 
-- **Peak pyramid:** min/max per 64-frame bin, then halving levels. It is
-  computed in Rust at import and drawn on one canvas, which keeps the frame
-  budget.
-- **Project bundle** (S1): a versioned archive of `song.json`, the asset
-  manifest and canonical asset bytes. Verify declared sizes and hashes
-  before committing the project.
 - **The factory kit** is our own instruments resampled at build time
   (`confu-cli kit`); the owner's recordings take their place later. Only our
   own samples ship. It costs no licences and says who we are.
@@ -353,13 +333,14 @@ capture and exact whole-bar extraction for Share → pad.
 
 | Phase | You can | Builds | Accept |
 | --- | --- | --- | --- |
-| **S1 play** | Load, audition and sequence a mono or stereo WAV. Save, reopen and share the editable project | S1 test release above. Factory kit, waveform overview and AIFF remain follow-ups | Unity PCM, native/WASM parity, realtime allocation and browser round-trip passed. Physical playback and large-upload regression runs remain open |
-| **S2 shape** | Edit region, loop and crossfade on the screen; filter; velocity; lock sample per step; mono choke | Editor canvas; loop fwd/ping-pong + crossfade; Svf; sample locks | Loop-seam metric; editor holds the frame budget at 4× slowdown |
+| **S1 play** | Load, record, audition and sequence a sound; save, reopen and share the song | Done | Unity PCM, native/WASM parity, realtime allocation and a browser journey: load, step, reload, lose it, open the file |
+| **S2 shape** | Edit region, loop and crossfade; filter; velocity; lock sample per step | Done: ends and cuts on the wave, loop round or back with a blend, In tune, Even, Find loop. Open: filter, the loop's points on the wave | Loop-seam metric; editor holds the frame budget at 4× slowdown |
 | **S3 resample** | Share → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
-| **S4 chop** | Slice by grid, transients or hand; play slices on pads; record them | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; kit track (saved shape done) | Onset F-measure ≥ 0.9 on our set |
+| **S4 chop** | Slice by hits, equal parts, tapping or hand; play and step the pieces | Done | Hits found within 1 ms of a planted one |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
 | **S6 hi-fi + grit** | Done: sinc reader, golden aliasing metrics; HARD and CRUNCH | Character | Aliasing metric in the golden file; HQ CPU within budget |
-| **S7 later** | Multisample zones with round-robin; record the mic or line input; tonal stretch | Zones; worklet input with latency compensation; phase vocoder | By demand |
+| **S7 key zones** | One sound of many recordings: by key, by strength and in turn; made from one long recording of an instrument | Zones and a loop of its own in each piece, then the cutting of a planned recording, on the command line first | A rendered instrument comes back within 1 ms and 1 cent |
+| **Later** | A line input; tonal stretch | Worklet input with latency compensation; phase vocoder | By demand |
 
 ## 8. Risks
 
