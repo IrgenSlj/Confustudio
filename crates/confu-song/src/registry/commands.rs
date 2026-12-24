@@ -589,7 +589,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "setKey",
-        "Set what a ducker or a compressor follows.",
+        "Set what a ducker or a compressor follows. A ducker hears its key only while its `source` is 1 (Key).",
         Undo::Structural,
         &[
             BLOCK,

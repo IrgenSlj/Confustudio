@@ -61,7 +61,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`removeReturn`](#removereturn) | structural | Remove a return channel. |
 | [`setBypass`](#setbypass) | structural | Switch an effect off or on; it keeps its settings. |
 | [`setTrails`](#settrails) | structural | Let a bypassed effect's tail ring out, or cut it. |
-| [`setKey`](#setkey) | structural | Set what a ducker or a compressor follows. |
+| [`setKey`](#setkey) | structural | Set what a ducker or a compressor follows. A ducker hears its key only while its `source` is 1 (Key). |
 | [`moveBlock`](#moveblock) | structural | Move an effect, within its chain or to another. |
 | [`replaceInstrument`](#replaceinstrument) | structural | Swap a voice's instrument, keeping its ID and chain. |
 | [`replaceTrackMachine`](#replacetrackmachine) | structural | Make a track drum or melodic, or change its note or scale. |
@@ -497,7 +497,7 @@ Let a bypassed effect's tail ring out, or cut it. Undo: structural.
 
 ## `setKey`
 
-Set what a ducker or a compressor follows. Undo: structural.
+Set what a ducker or a compressor follows. A ducker hears its key only while its `source` is 1 (Key). Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|

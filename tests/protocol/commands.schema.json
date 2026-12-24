@@ -1883,7 +1883,7 @@
       "additionalProperties": false
     },
     "setKey": {
-      "description": "Set what a ducker or a compressor follows.",
+      "description": "Set what a ducker or a compressor follows. A ducker hears its key only while its `source` is 1 (Key).",
       "type": "object",
       "properties": {
         "type": {
