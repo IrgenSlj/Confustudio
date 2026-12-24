@@ -28,12 +28,15 @@ fn tiles(width: f32, point: f32) -> (usize, Vec2) {
     (columns, vec2(wide, wide.min(TILE_TALL * point)))
 }
 
-/// The least width of a small key, in pixels.
-const SMALL: f32 = 84.0;
+/// The least width of a console's key and of a group's, in pixels: the
+/// longest name of each has room.
+const CONSOLE: f32 = 84.0;
+const NAMED: f32 = 97.0;
 
-/// How many of `count` small keys stand in a row `width` wide.
-fn abreast(width: f32, count: usize, (gap, point): (f32, f32)) -> usize {
-    let fit = ((width + gap) / (SMALL * point + gap)) as usize;
+/// How many of `count` keys at least `least` wide stand in a row `width`
+/// wide.
+fn abreast(width: f32, (count, least): (usize, f32), (gap, point): (f32, f32)) -> usize {
+    let fit = ((width + gap) / (least * point + gap)) as usize;
     count.min(fit.max(1))
 }
 
@@ -41,8 +44,8 @@ fn abreast(width: f32, count: usize, (gap, point): (f32, f32)) -> usize {
 /// with row keys `row` tall and `gap` apart.
 pub(super) fn tall((width, consoles): (f32, usize), (row, gap): (f32, f32), point: f32) -> f32 {
     let (columns, tile) = tiles(width, point);
-    let rows = |count: usize| count.div_ceil(abreast(width, count, (gap, point)));
-    let small = (rows(consoles + 1) + rows(GROUPS.len())) as f32;
+    let rows = |count: usize, least| count.div_ceil(abreast(width, (count, least), (gap, point)));
+    let small = (rows(consoles + 1, CONSOLE) + rows(GROUPS.len(), NAMED)) as f32;
     let palette = (PALETTE.len() / columns) as f32 * (tile.y + TILE_GAP * point);
     row + gap + small * (GROUP * point + gap) + palette
 }
@@ -69,8 +72,8 @@ pub(super) fn colours(
     let px = |v: f32| v * keys.point;
     let (row, gap) = (px(s.touch_min), px(s.space_3));
     // So many small keys in a row, and how wide each is.
-    let fit = |count: usize| {
-        let across = abreast(body.width(), count, (gap, keys.point));
+    let fit = |count: usize, least| {
+        let across = abreast(body.width(), (count, least), (gap, keys.point));
         let wide = (body.width() - (across as f32 - 1.0) * gap) / across as f32;
         (across, wide)
     };
@@ -90,7 +93,7 @@ pub(super) fn colours(
         actions.push(Action::Settings(device.settings.plain(key.as_deref())));
     }
     let page = |group, of| Action::Sheet(Some(Sheet::Settings(Page::Colours { group, of })));
-    let (across, wide) = fit(set.row().count() + 1);
+    let (across, wide) = fit(set.row().count() + 1, CONSOLE);
     let from = pos2(body.left(), first.bottom() + gap);
     let mut bottom = from.y;
     for (i, to) in [None].into_iter().chain(set.row().map(Some)).enumerate() {
@@ -112,7 +115,7 @@ pub(super) fn colours(
         }
     }
     let from = pos2(body.left(), bottom + gap);
-    let (columns, wide) = fit(GROUPS.len());
+    let (columns, wide) = fit(GROUPS.len(), NAMED);
     let groups = GROUPS.iter().enumerate().skip(usize::from(of.is_some()));
     for (place, (i, group)) in groups.enumerate() {
         let (column, line) = ((place % columns) as f32, (place / columns) as f32);
@@ -164,6 +167,42 @@ pub(super) fn colours(
         if r.clicked() {
             let next = device.settings.recoloured(key.as_deref(), group.id, name);
             actions.push(Action::Settings(next));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a phone, a tablet and a computer, each group's name stays inside
+    /// its key, with room at both ends.
+    #[test]
+    fn every_colour_group_is_named_inside_its_key() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::fonts());
+        let tokens = Tokens::built_in(STAGE).unwrap();
+        let gap = tokens.sizes.space_3;
+        let font = FontId::new(tokens.styles.label_11.size, FontFamily::Proportional);
+        let mut most = (0.0_f32, "");
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for group in &GROUPS {
+                let name = group.text.name().to_uppercase();
+                let ink = colour(tokens.colours.ink);
+                let words = ui.painter().layout_no_wrap(name, font.clone(), ink);
+                if words.size().x > most.0 {
+                    most = (words.size().x, group.text.name());
+                }
+            }
+        });
+        out.textures_delta.clear();
+        assert!(most.0 > 0.0);
+        for width in 280..700 {
+            let width = width as f32;
+            let across = abreast(width, (GROUPS.len(), NAMED), (gap, 1.0)) as f32;
+            let wide = (width - (across - 1.0) * gap) / across;
+            let room = wide - most.0;
+            assert!(room >= 6.0, "{}: {room} px over at {width}", most.1);
         }
     }
 }
