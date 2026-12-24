@@ -157,22 +157,30 @@ impl App {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
         self.ctx.request_repaint();
         let project = self.session.project();
-        let sampler = (self.loads).filter(|&block| {
+        let asked = (self.loads).filter(|&(block, _)| {
             (project.topology().voice(block))
                 .is_some_and(|v| crate::sound::plays(v.instrument.module))
         });
-        let Some(sampler) = sampler else {
+        let Some((sampler, new)) = asked else {
             return Err(format!("{}.", Text::SamplerGone.name()));
         };
         let file = titled(file);
-        // One the browser has lost keeps its pieces.
-        let lost = |file: &SampleRef| matches!(self.studies.of(&file.hash), Some(Known::Missing));
-        let command = match project.stands_in(sampler, &file, lost) {
-            Some(id) if project.recordings()[&id].hash == file.hash => None,
-            Some(recording) => Some(Command::SetRecording {
-                recording,
-                value: Some(file.clone()),
-            }),
+        // One the browser has lost keeps its pieces, where the file holds
+        // them; a take just recorded is no lost one.
+        let lost =
+            |file: &SampleRef| !new && matches!(self.studies.of(&file.hash), Some(Known::Missing));
+        let found = project.stands_in(sampler, &file, lost).map(|recording| {
+            let value = Some(file.clone());
+            Command::SetRecording { recording, value }
+        });
+        let found = found.filter(|c| c.clone().apply(&mut project.clone()).is_ok());
+        let command = match found {
+            Some(Command::SetRecording { recording, .. })
+                if project.recordings()[&recording].hash == file.hash =>
+            {
+                None
+            }
+            Some(found) => Some(found),
             None => Some(project.load(sampler, file)?),
         };
         self.studies.retry();

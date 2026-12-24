@@ -801,6 +801,18 @@ fn pattern_e2_a_lost_recording_is_found_again() {
     d.app.load_sound(other("Take.wav", size + 400)).unwrap();
     d.idle(50.0);
     assert_eq!(starts(&d, sampler), [0], "another file");
+    // One of its name that ends before its pieces do is another file too,
+    // and so is a take just recorded, whatever its name and size.
+    let (mut d, sampler) = lost();
+    d.app.load_sound(other("Break.wav", 16 + 4 * 16_000)).unwrap();
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), [0], "a shorter one");
+    let (mut d, sampler) = lost();
+    d.tap(Text::MicTip.name());
+    d.idle(50.0);
+    d.app.load_sound(other("Break.wav", size)).unwrap();
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), [0], "a new take");
     // One that is there gives way to any file, of its size too.
     let (mut d, sampler) = studied(WIDE);
     d.tap(Text::CutHits.name());

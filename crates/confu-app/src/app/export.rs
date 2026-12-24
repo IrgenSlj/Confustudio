@@ -47,9 +47,9 @@ impl App {
         match ask {
             Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,
-            Ask::Sound(sampler) => self.loads = Some(sampler),
+            Ask::Sound(sampler) => self.loads = Some((sampler, false)),
             Ask::Mic(sampler) => {
-                (self.loads, self.mic) = (Some(sampler), Mic::Asked);
+                (self.loads, self.mic) = (Some((sampler, true)), Mic::Asked);
                 if cx!(self, now_ms).playing().is_some() {
                     self.speaker.say(Text::Headphones.name(), now_ms);
                 }

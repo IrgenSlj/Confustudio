@@ -181,8 +181,9 @@ pub struct App {
     prepared: Option<confu_song::SampleRef>,
     /// What the page is asked for after this frame.
     ask: Option<Ask>,
-    /// The sampler the page was last asked to choose a sound for.
-    loads: Option<BlockId>,
+    /// The sampler the page was last asked for a sound for, and whether to
+    /// record it.
+    loads: Option<(BlockId, bool)>,
     /// The drums the page was last asked to record.
     drums: Option<drums::Drums>,
     /// What is known of the song's recordings, and the one to ask for.
