@@ -25,59 +25,70 @@ jobs:
       contents: read
       actions: read
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Pin the checked revision
+      - name: Find the newest revision whose CI passed
         id: main
         env:
           GH_TOKEN: ${{ github.token }}
-          CI_RUN: ${{ github.event.workflow_run.run_number }}
+          CI_NUMBER: ${{ github.event.workflow_run.run_number }}
+          CI_RUN: ${{ github.event.workflow_run.id }}
           CI_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           indexed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
             -f branch=main -f event=push -f status=success -F per_page=1 \
-            --jq '[.workflow_runs[0].run_number // 0, .workflow_runs[0].head_sha // ""] | @tsv')
-          IFS=$'\t' read -r number sha <<< "$indexed"
+            --jq '[.workflow_runs[0].run_number // 0, .workflow_runs[0].id // "", .workflow_runs[0].head_sha // ""] | @tsv')
+          IFS=$'\t' read -r number run sha <<< "$indexed"
           # The completed run event can arrive before the list indexes it.
-          if [[ "${CI_RUN:-0}" -gt "$number" ]]; then sha=$CI_SHA; fi
-          test -n "$sha"
-          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          if [[ "${CI_NUMBER:-0}" -gt "$number" ]]; then run=$CI_RUN; sha=$CI_SHA; fi
+          test -n "$run" && test -n "$sha"
+          printf 'run=%s\nsha=%s\n' "$run" "$sha" >> "$GITHUB_OUTPUT"
+      # The very files CI tested: nothing is built again.
+      - name: Take the site that run tested
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+          run-id: ${{ steps.main.outputs.run }}
+          github-token: ${{ github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: legacy-final
           path: legacy
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Name the legacy revision
+        id: legacy
+        run: printf 'sha=%s\n' "$(git -C legacy rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # It never changes, so it is built when the cache has none.
+      - name: Restore the legacy app
+        id: built
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          ref: ${{ steps.main.outputs.sha }}
-          path: next
-      - name: Install the pinned toolchains
-        run: |
-          (cd legacy && rustup toolchain install)
-          (cd next && rustup toolchain install)
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            legacy
-            next
+          path: legacy/app/dist
+          key: legacy-app-${{ steps.legacy.outputs.sha }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.built.outputs.cache-hit != 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: legacy/app/package-lock.json
       - name: Build the legacy app
-        working-directory: legacy/app
-        run: npm ci && npm run build
-      - name: Build the checked revision
-        working-directory: next
-        run: cargo xtask web
+        if: steps.built.outputs.cache-hit != 'true'
+        working-directory: legacy
+        run: |
+          rustup toolchain install
+          cd app
+          npm ci
+          npm run build
       - name: Put the new page at /next
         env:
           SHA: ${{ steps.main.outputs.sha }}
         run: |
-          cp -R next/target/site/next legacy/app/dist/next
-          printf '{"revision":"%s"}\n' "$SHA" > legacy/app/dist/next/build.json
+          cp -R legacy/app/dist out
+          cp -R site out/next
+          printf '{"revision":"%s"}\n' "$SHA" > out/next/build.json
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
-          path: legacy/app/dist
+          path: out
 
   deploy:
     needs: build
@@ -85,6 +96,7 @@ jobs:
       pages: write
       id-token: write
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

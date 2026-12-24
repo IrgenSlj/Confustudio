@@ -49,7 +49,8 @@ The workflows:
 
 - **CI** runs the gate in three parts (`--part tests`, `render`, `lints`)
   and the web host's JS tests (`cargo xtask web test`), side by side.
-  Only CI gates the deploy to `/next`.
+  Only CI gates the deploy to `/next`, and what is deployed is the very
+  site that the web job tested.
 - **Ledger**, **Release** and **Phone** rerun passing rows' checks
   (`cargo xtask ledger verify debug|release|phone`), the oracle diffs and
   browser journeys included. Release also runs `cargo deny check` and
@@ -59,7 +60,8 @@ The workflows:
   Nightly and hand-started runs cover every row. A failure shows red and
   never holds back a deploy.
 - **nightly** runs Miri, an interpreter that finds undefined behaviour,
-  over the crates with unsafe code.
+  over the crates with unsafe code, one job for each. A test that plays
+  for long opts out with `#[cfg_attr(miri, ignore = "why")]`.
 - **repeat**, started by hand, runs every test and journey many times to
   find the flaky ones.
 

@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-${{ github.ref }}
+  group: nightly-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -32,6 +32,19 @@ env:
 
 jobs:
   miri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: the lock-free queues
+            tests: -p confu-rt
+          # The tests that play for long say so themselves (`ignore`).
+          - what: the engine behind the worklet's calls
+            tests: -p confu-web
+          # Only the calls up to a song: opening one takes over nine minutes here.
+          - what: the interface behind the page's calls
+            tests: "-p confu-app --lib -- page::"
+    name: miri (${{ matrix.what }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -41,16 +54,5 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build Miri's standard library
         run: cargo "+$NIGHTLY" miri setup --target "$CHIP"
-      - name: The lock-free queues
-        run: cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-rt
-      # One test is left out: it plays a hundred blocks, twelve minutes here,
-      # through calls the other tests make too.
-      - name: The engine behind the worklet's calls
-        run: >
-          cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-web --
-          --skip a_live_load_builds_only_its_new_modules
-      # Only the calls up to a song: opening one takes over nine minutes here.
-      - name: The interface behind the page's calls
-        run: >
-          cargo "+$NIGHTLY" miri test --target "$CHIP" -p confu-app --lib --
-          page::
+      - name: Test ${{ matrix.what }}
+        run: cargo "+$NIGHTLY" miri test --target "$CHIP" ${{ matrix.tests }}

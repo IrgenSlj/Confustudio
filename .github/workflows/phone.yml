@@ -23,6 +23,7 @@ env:
 jobs:
   phone:
     runs-on: macos-latest
+    timeout-minutes: 40
     env:
       # The WebDriver of macOS's own browser.
       CONFU_DRIVER: ${{ vars.CONFU_DRIVER }}

@@ -100,6 +100,7 @@ fn live(rebuilt: &[usize]) -> String {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays until the beat sounds")]
 fn a_load_builds_one_module_a_block_then_switches_whole() {
     let host = Host::new();
     assert_eq!(host.load(BEAT), 0);
@@ -115,6 +116,7 @@ fn a_load_builds_one_module_a_block_then_switches_whole() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays a hundred blocks")]
 fn a_live_load_builds_only_its_new_modules_and_the_beat_plays_through() {
     let host = Host::new();
     assert_eq!(host.load(BEAT), 0);
@@ -197,6 +199,7 @@ fn the_status_carries_the_channels_levels_and_starts_them_again() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays thousands of blocks")]
 fn a_curve_alone_is_in_place_at_once_and_a_strange_one_changes_nothing() {
     let host = Host::new();
     assert_eq!(host.load(BEAT), 0);
