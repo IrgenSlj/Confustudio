@@ -615,57 +615,6 @@ pub fn response_at_cutoff(params: &[f32], cutoff: f32, freq_hz: f32, sample_rate
     DiodeLadder::response_db(cutoff, resonance, freq_hz, sample_rate) + math::gain_to_db(makeup)
 }
 
-/// Maximum cutoff during the first 200 ms of a held accented note, with
-/// the sweep capacitor discharged. Repeated accents can charge it further.
-pub fn accent_peak_cutoff(params: &[f32], sample_rate: f32) -> f32 {
-    let mut voice = Acid::new();
-    voice.sample_rate = sample_rate;
-    voice.params.copy_from_slice(params);
-    voice.params[ACCENTED] = 1.0;
-    voice.note_on(0.0);
-    let circuit = params[VOICING] >= 0.5;
-    let resonance = params[RESONANCE];
-    let charge = coefficient(
-        if circuit {
-            ACCENT_CHARGE_MIN_S + ACCENT_CHARGE_TRAVEL_S * resonance
-        } else {
-            0.01 + 0.04 * resonance
-        },
-        sample_rate,
-    );
-    let drain = coefficient(
-        if circuit {
-            ACCENT_DRAIN_S
-        } else {
-            0.25 + 0.75 * resonance
-        },
-        sample_rate,
-    );
-    let amp = coefficient(ACCENT_AMP_S, sample_rate);
-    let mut peak = f32::NEG_INFINITY;
-    for sample in 0..(ACCENT_DECAY_MS * 0.001 * sample_rate) as usize {
-        voice.filter_env *= voice.filter_decay;
-        if circuit {
-            voice
-                .accent_circuit
-                .tick(voice.accent_in(), resonance, charge, drain, amp);
-        } else {
-            voice.tick_sweep(params[ACCENT], charge, drain);
-        }
-        if sample % CONTROL_RATE as usize == 0 {
-            let sweep = if circuit {
-                voice.accent_circuit.sweep
-            } else {
-                voice.sweep
-            };
-            let octaves =
-                envelope_octaves(params[ENV_MOD], voice.filter_env, circuit) + SWEEP_SPAN * sweep;
-            peak = peak.max(octaves);
-        }
-    }
-    (params[CUTOFF] * math::exp2(peak)).clamp(20.0, 20_000.0)
-}
-
 /// Peak amplifier envelope per bin for a single key held, then released.
 /// Includes Accent Note's amplifier lift and excludes filter and output gain.
 pub fn amp_curve(params: &[f32], hold_ms: f32, seconds: f32, out: &mut [f32]) {

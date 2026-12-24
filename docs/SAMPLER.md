@@ -9,7 +9,7 @@ song's `.confu` file carries its recordings ([E1](ARCHITECTURE.md)).
 - Mono and stereo WAV from 8 to 192 kHz: 8-, 16-, 24- and 32-bit integer and
   32-bit float, extensible headers too. Files of more channels are refused;
   compressed ones go through the browser's decoder, once
-  ([H3](ARCHITECTURE.md)).
+  ([H3](PROTOCOLS.md)).
 - A sampler plays one sound: up to 64 pieces on pads, or one over the keys,
   eight notes at once, looped, blended and in three characters. Playback reads
   through a 64-tap Kaiser-windowed sinc whose cutoff follows the speed up to
@@ -113,8 +113,9 @@ deleting a library blob can remove the user's only persistent copy.
   board into a pad, keep playing, chop it again.
 - **Onsets come from spectral flux with an adaptive threshold.** The flux is
   the positive change of the log magnitude spectrum. A running median of it
-  sets the threshold, peaks are kept at least 50 ms apart, and each cut snaps
-  back to a zero crossing within 5 ms.
+  sets the threshold, and peaks are kept at least 40 ms apart. A hit is cut
+  where its first millisecond rises over what was there; a cut between equal
+  parts moves up to 2 ms, to where it is quiet.
 - **Time-stretch in tiers.** Repitch first; it costs nothing and sounds like
   records. Then slice retriggering on the grid, which keeps transients. A
   phase vocoder with identity phase locking comes last, for tonal material.

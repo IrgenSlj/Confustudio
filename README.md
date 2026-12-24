@@ -111,6 +111,8 @@ Requires [rustup](https://rustup.rs); the pinned toolchain installs from
   follows, the studio's views, the set and the loop from GB-1's takes to
   the mixer; [PL-1](./docs/PL-1.md) and [MX-1](./docs/MX-1.md) for what is
   their own.
+- [Protocols](./docs/PROTOCOLS.md): notes, MIDI, audio files, loudness and
+  licences.
 - [Control protocol](./docs/CONTROL-PROTOCOL.md): editing by every caller,
   the assistant included. [Touch](./docs/TOUCH.md): finger and navigation
   rules.

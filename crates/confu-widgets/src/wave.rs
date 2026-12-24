@@ -191,14 +191,6 @@ impl Strip {
         self.held = 0..0;
     }
 
-    /// Paints with `look` from the next frame.
-    pub fn set_look(&mut self, look: Look) {
-        if look != self.shades.look {
-            self.shades = Shades::new(look);
-            self.held = 0..0;
-        }
-    }
-
     /// Draws `wave` into `rect`, `seconds` across from `from` seconds at
     /// its left edge, the columns on whole device pixels.
     pub fn show(&mut self, painter: &Painter, rect: Rect, wave: &Wave, from: f64, seconds: f64) {

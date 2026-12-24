@@ -313,11 +313,6 @@ impl Stager {
         self.begin_ordered(patch, None)
     }
 
-    /// Starts building a validated graph with its routing order.
-    pub fn begin_prepared(&mut self, prepared: PreparedPatch) -> Staging {
-        self.begin_ordered(prepared.patch, Some(prepared.order))
-    }
-
     /// Builds all of `patch` at once.
     pub fn stage(&mut self, patch: Patch) -> Box<Graph> {
         let staging = self.begin(patch);

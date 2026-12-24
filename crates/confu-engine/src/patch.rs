@@ -180,13 +180,6 @@ pub struct PreparedPatch {
     pub(crate) order: Vec<usize>,
 }
 
-impl PreparedPatch {
-    /// Whether this graph carries the running transport.
-    pub fn is_live(&self) -> bool {
-        self.patch.carry.is_some()
-    }
-}
-
 /// Tempo range the transport accepts.
 pub const TEMPO_RANGE: (f64, f64) = (20.0, 400.0);
 
