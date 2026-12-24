@@ -13,6 +13,9 @@ use confu_song::{Command, Cue, Project, Slot, TopologyEdit, compile};
 /// Times each edit is made; the median is judged.
 const TRIES: usize = 41;
 
+/// Apps started to time a first opening, which each has once.
+const STARTS: usize = 9;
+
 /// A 60 Hz frame, in milliseconds.
 const FRAME_MS: f64 = 1000.0 / 60.0;
 
@@ -188,15 +191,63 @@ fn pattern_f4_edit_time_on_the_factory_song_and_the_heaviest_demo() {
 }
 
 /// `mixer.open-30ms`: from the key to the mixer's first frame, laid out and
-/// cut into triangles, on the heaviest demo, each time from another mode.
+/// cut into triangles, on the heaviest demo: each time from another mode,
+/// and the first time in an app just started. One slow moment of a shared
+/// machine is no slow mixer, so each is judged by its median.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed in a release build")]
 fn mixer_open_30ms_from_the_key_to_its_first_frame() {
-    let mut app = App::new(stress());
-    let mut time = 0.0;
-    let mut frame = |app: &mut App, code: Option<egui::Key>| {
-        time += FRAME_MS / 1000.0;
-        let events = code.map(|key| egui::Event::Key {
+    let song = stress();
+    let mut firsts: Vec<Duration> = (0..STARTS)
+        .map(|_| Opening::new(song.clone()).open())
+        .collect();
+    let mut app = Opening::new(song);
+    let mut opens: Vec<Duration> = (0..TRIES).map(|_| app.open()).collect();
+    let median = |times: &mut Vec<Duration>| {
+        times.sort();
+        times[times.len() / 2].as_secs_f64() * 1e3
+    };
+    let (first, ms) = (median(&mut firsts), median(&mut opens));
+    let budget = 30.0 / FLOOR_SLOWER;
+    println!("the mixer opens in {ms:.3} ms, the first time {first:.3} (budget {budget:.3})");
+    assert!(
+        ms <= budget && first <= budget,
+        "{ms:.3} ms, first {first:.3}, of {budget:.3}"
+    );
+}
+
+/// An app whose mixer opens and closes.
+struct Opening {
+    app: App,
+    time: f64,
+}
+
+impl Opening {
+    /// The app with `song`, its first frames drawn.
+    fn new(song: Project) -> Self {
+        let mut opening = Self {
+            app: App::new(song),
+            time: 0.0,
+        };
+        for _ in 0..3 {
+            opening.frame(None);
+        }
+        opening
+    }
+
+    /// Opens the mixer and leaves it again: how long the opening took.
+    fn open(&mut self) -> Duration {
+        // What the key asks for may show a frame later.
+        let took = self.frame(Some(egui::Key::E)) + self.frame(None);
+        self.frame(Some(egui::Key::Q));
+        self.frame(None);
+        took
+    }
+
+    /// Draws one frame, with `key` pressed: how long it took.
+    fn frame(&mut self, key: Option<egui::Key>) -> Duration {
+        self.time += FRAME_MS / 1000.0;
+        let events = key.map(|key| egui::Event::Key {
             key,
             physical_key: Some(key),
             pressed: true,
@@ -204,41 +255,18 @@ fn mixer_open_30ms_from_the_key_to_its_first_frame() {
             modifiers: egui::Modifiers::NONE,
         });
         let began = Instant::now();
-        let mut frame = app.frame(egui::RawInput {
+        let mut frame = self.app.frame(egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1440.0, 900.0),
             )),
-            time: Some(time),
+            time: Some(self.time),
             events: events.into_iter().collect(),
             ..egui::RawInput::default()
         });
         let took = began.elapsed();
         frame.textures.clear();
-        app.messages();
-        (took, frame.primitives.len())
-    };
-    let [there, back] = [egui::Key::E, egui::Key::Q];
-    for _ in 0..3 {
-        frame(&mut app, None);
+        self.app.messages();
+        took
     }
-    let mut opens: Vec<Duration> = (0..TRIES)
-        .map(|_| {
-            let (first, _) = frame(&mut app, Some(there));
-            // What the key asks for may show a frame later.
-            let (second, _) = frame(&mut app, None);
-            frame(&mut app, Some(back));
-            frame(&mut app, None);
-            first + second
-        })
-        .collect();
-    let first = opens[0].as_secs_f64() * 1e3;
-    opens.sort();
-    let ms = opens[TRIES / 2].as_secs_f64() * 1e3;
-    let budget = 30.0 / FLOOR_SLOWER;
-    println!("the mixer opens in {ms:.3} ms, the first time {first:.3} (budget {budget:.3})");
-    assert!(
-        ms <= budget && first <= budget,
-        "{ms:.3} ms, first {first:.3}, of {budget:.3}"
-    );
 }
