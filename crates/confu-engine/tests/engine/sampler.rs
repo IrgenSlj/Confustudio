@@ -86,6 +86,7 @@ fn an_asset_is_published_once_per_key_within_the_project_budget() {
     let bytes = sample().header().pcm_bytes();
     let (a, b) = ([1; 32], [2; 32]);
     assert!(!engine.has_sample(&a));
+    assert_eq!(engine.missing_samples(), 1, "the sampler waits for its own");
     assert!(engine.install_sample(a, sample()));
     assert!(engine.has_sample(&a) && !engine.has_sample(&b));
     // The same key again is already resident and costs nothing more.
@@ -319,4 +320,67 @@ fn sampler_character_plays_every_way_a_piece_can() {
             );
         }
     }
+}
+
+/// Held, a piece plays from its start to its end and then its loop again and
+/// again; let go, it stops, though it is set to play as one shot.
+#[test]
+fn sampler_loop_goes_round_while_it_is_held() {
+    let mut e = kit(
+        r#","loop":1,"loop_from":0.5,"blend":0"#,
+        &[piece(0, 100, 900)],
+    );
+    e.note(4, true, 0.0, 1.0);
+    let out = heard(&mut e, 4000);
+    let at = |frame: usize| out[frame].round() as usize;
+    assert_eq!([at(0), at(399), at(700)], [100, 499, 800]);
+    // The last millisecond of a round fades: nothing to blend with.
+    for round in 1..8 {
+        let first = 400 + round * 400;
+        assert_eq!([at(first), at(first + 300)], [500, 800], "round {round}");
+    }
+    e.note(4, false, 0.0, 0.0);
+    let after = heard(&mut e, 20_000);
+    assert!(after[19_000..].iter().all(|&x| x == 0.0), "let go");
+}
+
+/// There and back plays the loop backwards every other time, and turns
+/// without a jump.
+#[test]
+fn sampler_loop_goes_there_and_back() {
+    let mut e = kit(r#","loop":2,"loop_from":0.5"#, &[piece(0, 100, 900)]);
+    e.note(4, true, 0.0, 1.0);
+    let out = heard(&mut e, 3000);
+    let at = |frame: usize| out[frame].round() as usize;
+    assert_eq!([at(799), at(800), at(900)], [899, 898, 798]);
+    assert_eq!([at(799 + 399), at(799 + 400)], [500, 501]);
+    let jump = out.windows(2).map(|w| (w[1] - w[0]).abs());
+    assert!(jump.fold(0.0, f32::max) < 1.5);
+}
+
+/// Blend fades the end of the loop into what comes before its start: a tone
+/// that does not fit the loop goes round without a click, whichever way and
+/// however it is read, and in blocks of any size.
+#[test]
+fn sampler_loop_blends_its_ends() {
+    let tone: Vec<f32> = (0..9600)
+        .map(|n| 0.5 * (std::f32::consts::TAU * 210.7 * n as f32 / 48_000.0).sin())
+        .collect();
+    let step = |params: &str| {
+        let mut e = keys(48_000.0, params, &tone);
+        e.note(4, true, 0.0, 1.0);
+        let out = heard(&mut e, 40_000);
+        assert!(out[39_000..].iter().any(|x| x.abs() > 200.0), "{params}");
+        let steps = out.windows(2).map(|w| (w[1] - w[0]).abs());
+        steps.fold(0.0, f32::max)
+    };
+    let smooth = 512.0 * std::f32::consts::TAU * 210.7 / 48_000.0;
+    let looped = r#","loop":1,"loop_from":0.4,"blend":0.3"#;
+    assert!(step(looped) < 1.2 * smooth, "{}", step(looped));
+    let back = format!(r#"{looped},"reverse":1"#);
+    assert!(step(&back) < 1.2 * smooth, "{}", step(&back));
+    // CRUNCH holds its samples: its steps are larger, and stay so.
+    let crunch = |more: &str| step(&format!(r#"{more},"character":2"#));
+    assert!(crunch(looped) < 1.2 * crunch(r#","loop":2,"loop_from":0.4"#));
+    assert!(step(r#","loop":1,"loop_from":0.4,"blend":0"#) > 1.5 * smooth);
 }

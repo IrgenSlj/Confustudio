@@ -599,3 +599,22 @@ fn sampler_drums_recorded_a_kit_track_gets_a_sampled_twin() {
     assert_eq!(sound.regions.len(), 16);
     assert!(twin.name.starts_with(&kit.name) && twin.name != kit.name);
 }
+
+/// The loop has a tab of its own beside the screen, and its three sliders.
+#[test]
+fn sampler_loop_has_a_tab_of_its_own() {
+    let (mut d, _) = driver(WIDE);
+    for (tab, slider) in [
+        ("Source bank", Text::SlCharacter),
+        ("Playback bank", Text::SlAttack),
+        ("Loop bank", Text::SlLoopFrom),
+    ] {
+        d.tap(tab);
+        d.frame(Vec::new());
+        assert!(d.shows(&format!(
+            "Screen sliders: {}",
+            tab.trim_end_matches(" bank")
+        )));
+        assert!(d.shows(slider.name()), "{tab}");
+    }
+}

@@ -139,7 +139,11 @@ pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> 
     let sound = if drum {
         split(Page::Sound, &[Text::BankVoice], list(Page::Sound))
     } else {
-        let mut banks = split(Page::Sound, &[Text::BankSource], list(Page::Sound));
+        let names: &[Text] = match module {
+            "confu.sampler" => &[Text::BankSource, Text::BankPlayback, Text::BankLoop],
+            _ => &[Text::BankSource],
+        };
+        let mut banks = split(Page::Sound, names, list(Page::Sound));
         banks.extend(split(Page::Filter, &[Text::BankFilter], list(Page::Filter)));
         banks.extend(split(Page::Amp, &[Text::BankEnvelope], list(Page::Amp)));
         banks
@@ -294,6 +298,9 @@ pub(crate) fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slide
             ("attack", SlAttack),
             ("release", SlRelease),
             ("voices", SlVoices),
+            ("loop", SlLoop),
+            ("loop_from", SlLoopFrom),
+            ("blend", SlBlend),
             ("level", SlVolume),
         ],
         ("confu.sampler", _) => &[],

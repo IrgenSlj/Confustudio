@@ -22,6 +22,9 @@ const ATTACK: usize = 6;
 const REVERSE: usize = 7;
 const VOICES: usize = 8;
 const CHARACTER: usize = 9;
+const LOOP: usize = 10;
+const LOOP_FROM: usize = 11;
+const BLEND: usize = 12;
 
 /// Pieces a sampler holds: four banks of sixteen pads.
 pub const REGIONS: usize = 64;
@@ -34,6 +37,8 @@ const CUT: f32 = 0.001;
 /// Samples a second that HARD and CRUNCH keep of a recording.
 const HARD_RATE: f32 = 40_000.0;
 const CRUNCH_RATE: f32 = 26_040.0;
+/// The shortest loop, in frames of the recording.
+const LEAST_LOOP: u32 = 64;
 /// Words of a recording's key, and of an entry that says which piece.
 const KEY_WORDS: usize = 16;
 const ENTRY_WORDS: usize = KEY_WORDS + 7;
@@ -63,7 +68,7 @@ const fn plain(
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.sampler",
     name: "Sampler",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -158,6 +163,30 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Curve::Stepped(3),
             &["Clean", "Hard", "Crunch"],
         ),
+        plain(
+            "loop",
+            "Loop",
+            Unit::None,
+            (0.0, 2.0, 0.0),
+            Curve::Stepped(3),
+            &["Off", "Round", "Back"],
+        ),
+        plain(
+            "loop_from",
+            "Loop from",
+            Unit::Percent,
+            (0.0, 1.0, 0.0),
+            Curve::Linear,
+            &[],
+        ),
+        plain(
+            "blend",
+            "Blend",
+            Unit::Percent,
+            (0.0, 1.0, 0.1),
+            Curve::Linear,
+            &[],
+        ),
     ],
     inputs: &[],
     outputs: &[
@@ -187,6 +216,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Page {
                 name: "Playback",
                 params: &["gate", "attack", "release", "voices", "level"],
+            },
+            Page {
+                name: "Loop",
+                params: &["loop", "loop_from", "blend"],
             },
         ],
     },
@@ -271,7 +304,7 @@ impl Crunch {
         if self.read != Some(sample) {
             self.read = Some(sample);
             let even = |x: f32| math::floor(f64::from(x) * 2048.0 + 0.5) as f32 / 2048.0;
-            self.held = read(sample * self.grid).map(|x| even(x.clamp(-1.0, 1.0)));
+            self.held = read(sample.saturating_mul(self.grid)).map(|x| even(x.clamp(-1.0, 1.0)));
             let since = self.clock as f32 / self.tick as f32;
             let until = 1.0 - since;
             for side in 0..2 {
@@ -297,21 +330,71 @@ fn uneven(x: f32) -> f32 {
 }
 
 /// One note.
+/// Where a note reads its recording, in 32.32 frames.
+#[derive(Debug, Default, Clone, Copy)]
+struct Path {
+    /// The first frame of the piece and its last, and how long it is.
+    from: u64,
+    last: u64,
+    length: u64,
+    reverse: bool,
+    /// How far on its loop begins, and how long that is; 0 for none.
+    turn: u64,
+    round: u64,
+    /// Whether every other round goes backwards.
+    back: bool,
+    /// The end of a round that fades: into what comes before the loop, or
+    /// out where there is nothing.
+    fade: u64,
+    fade_step: f32,
+    blends: bool,
+}
+
+impl Path {
+    /// What sounds so `far` on, as `read` has it of a place.
+    #[inline]
+    fn heard(&self, far: u64, read: impl Fn(u64) -> [f32; 2]) -> [f32; 2] {
+        let read = |far: u64| {
+            read(match self.reverse {
+                true => self.last.saturating_sub(far),
+                false => self.from + far,
+            })
+        };
+        if self.round == 0 || far < self.turn {
+            return read(far);
+        }
+        let on = far - self.turn;
+        if self.back {
+            // The first and the last frame of the loop sound once a turn.
+            let way = self.round - sinc::FRAME;
+            let on = on % (2 * way);
+            return read(self.turn + on.min(2 * way - on));
+        }
+        let at = self.turn + on % self.round;
+        let left = self.length - at;
+        if left >= self.fade {
+            return read(at);
+        }
+        let out = left as f32 * self.fade_step;
+        let end = read(at).map(|x| x * out);
+        if !self.blends {
+            return end;
+        }
+        let start = read(at - self.round);
+        [0, 1].map(|c| end[c] + start[c] * (1.0 - out))
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 struct Cursor {
     recording: u8,
-    /// Its first frame and the one after its last, in the recording.
-    from: u64,
-    end: u64,
-    /// How far it is from the first it plays, and how far it goes.
+    path: Path,
+    /// How far it is.
     phase: u64,
-    length: u64,
     increment: u64,
     /// Kernel stretch for the playback speed (see `confu_dsp::sinc`).
     stretch: f32,
     character: Character,
-    fade_phase: u64,
-    fade_step: f32,
     gain: f32,
     rise: f32,
     peak: f32,
@@ -320,7 +403,6 @@ struct Cursor {
     gated: bool,
     /// Its key or pad is still down.
     down: bool,
-    reverse: bool,
     /// Starts since the sampler began, to find the oldest.
     age: u32,
 }
@@ -342,21 +424,18 @@ impl Cursor {
 
     #[inline]
     fn tick(&mut self, channels: [&[f32]; 2], draft: bool) -> [f32; 2] {
-        if self.phase >= self.length {
-            self.peak = 0.0;
-            return [0.0; 2];
+        let path = self.path;
+        let mut edge = 1.0;
+        if path.round == 0 {
+            if self.phase >= path.length {
+                self.peak = 0.0;
+                return [0.0; 2];
+            }
+            let left = (path.length - self.phase).saturating_sub(self.increment);
+            if left < path.fade {
+                edge = left as f32 * path.fade_step;
+            }
         }
-        let remaining = (self.length - self.phase).saturating_sub(self.increment);
-        let edge = if remaining < self.fade_phase {
-            remaining as f32 * self.fade_step
-        } else {
-            1.0
-        };
-        let (last, from, reverse) = (self.end - sinc::FRAME, self.from, self.reverse);
-        let place = |far: u64| match reverse {
-            true => last.saturating_sub(far),
-            false => from + far,
-        };
         if self.release > 0.0 {
             self.gain -= self.release;
             if self.gain <= 0.0 {
@@ -365,13 +444,14 @@ impl Cursor {
             }
         }
         let gain = self.gain * edge;
-        let (at, stretch) = (place(self.phase), self.stretch);
+        let (far, stretch, increment) = (self.phase, self.stretch, self.increment);
         // A step of 0 keeps the kernel's top closed on a whole frame too.
         let closed = |at| sinc::read_fixed(channels, at, 0, stretch, draft);
+        let open = |at| sinc::read_fixed(channels, at, increment, stretch, draft);
         let [l, r] = match &mut self.character {
-            Character::Clean => sinc::read_fixed(channels, at, self.increment, stretch, draft),
-            Character::Hard => closed(at).map(uneven),
-            Character::Crunch(machine) => machine.tick(|far| closed(place(far))),
+            Character::Clean => path.heard(far, open),
+            Character::Hard => path.heard(far, closed).map(uneven),
+            Character::Crunch(machine) => machine.tick(|far| path.heard(far, closed)),
         };
         self.phase = self.phase.saturating_add(self.increment);
         if self.release == 0.0 {
@@ -469,11 +549,27 @@ impl Sampler {
             f64::from(header.rate) / f64::from(self.rate) * f64::from(ratio) * sinc::FRAME as f64;
         let increment = increment.round().max(1.0) as u64;
         let length = u64::from(frames) << 32;
+        // The part of it that goes round, and the end of each round that
+        // blends into what comes before.
+        let looped = params[LOOP] >= 0.5;
+        let turn = (f64::from(frames) * f64::from(params[LOOP_FROM])) as u32;
+        let turn = turn.min(frames.saturating_sub(LEAST_LOOP));
+        let round = if looped && frames > 1 {
+            frames - turn
+        } else {
+            0
+        };
+        let blend = (f64::from(round) * f64::from(params[BLEND])) as u32;
+        let blend = u64::from(blend.min(turn)) << 32;
         // A piece that ends on a sound ends in a short fade; one that ends
         // in silence plays as it is.
         let at = if reverse { from } else { from + frames - 1 } as usize;
-        let fade_phase = if frames > 1 && (0..2).any(|c| sample.channel(c)[at].abs() > 0.001) {
-            ((f64::from(self.rate) * f64::from(CUT) * increment as f64) as u64).min(length / 2)
+        let short = (f64::from(self.rate) * f64::from(CUT) * increment as f64) as u64;
+        let loud = || (0..2).any(|c| sample.channel(c)[at].abs() > 0.001);
+        let fade = if blend > 0 {
+            blend
+        } else if frames > 1 && loud() {
+            short.min(length / 2)
         } else {
             0
         };
@@ -503,23 +599,30 @@ impl Sampler {
         };
         let cursor = Cursor {
             recording: region.recording,
-            from: u64::from(from) << 32,
-            end: u64::from(from + frames) << 32,
+            path: Path {
+                from: u64::from(from) << 32,
+                last: u64::from(from + frames - 1) << 32,
+                length,
+                reverse,
+                turn: u64::from(turn) << 32,
+                round: u64::from(round) << 32,
+                back: params[LOOP] >= 1.5,
+                fade,
+                fade_step: 1.0 / fade.max(1) as f32,
+                blends: blend > 0,
+            },
             phase: 0,
-            length,
             increment,
             stretch: sinc::stretch_for(stretch),
             character,
-            fade_phase,
-            fade_step: 1.0 / fade_phase.max(1) as f32,
             gain: if rise > 0.0 { 0.0 } else { gain },
             rise,
             peak: gain,
             release: 0.0,
             note: pitch,
-            gated: params[GATE] >= 0.5,
+            // One that goes round ends when it is let go.
+            gated: params[GATE] >= 0.5 || round > 0,
             down: true,
-            reverse,
             age: self.starts,
         };
         // A free place, else that of the quietest one fading out.

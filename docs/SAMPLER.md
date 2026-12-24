@@ -250,6 +250,13 @@ capture and exact whole-bar extraction for Share → pad.
    └─ pan ─► sum ─► out L/R (mono samples are panned, stereo keeps its image)
 ```
 
+- **The loop** (built) begins a part of the way into the piece and ends where
+  the piece ends, 64 frames long at least. Going round, the end of each round
+  fades into the frames before the loop's start, evenly, for as long as Blend
+  says or as many as there are; with none it fades out in a millisecond and
+  the start keeps its hit. There and back sounds the first and last frame once
+  a turn, so it has no seam. All three characters read the loop alike. A note
+  that loops ends when it is let go, whatever Playback says.
 - **Fixed-point phase.** An `f32` position loses its fraction after a few
   minutes, and `f64` math costs more on phones. A 32.32 phase is exact and
   deterministic. At ratio 1 the step is exactly 2³² with a zero fraction, so

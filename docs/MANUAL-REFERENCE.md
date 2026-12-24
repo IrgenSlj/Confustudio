@@ -417,6 +417,11 @@ track's little player walks to the point in your hand.
   read: **Clean** as it was recorded, **Hard** with a slightly closed top and
   a fine grain that follows the sound, **Crunch** dark and gritty, the more
   so the lower it is tuned or the quieter it was recorded.
+  **Loop** keeps a held note going: **Round** plays the piece to its end and
+  again from **Loop from**, **Back** plays that part there and back. **Blend**
+  fades the end of the loop into what comes before its start, so the seam is
+  not heard; a loop from the very start has nothing before it and keeps its
+  hit. Let the note go and it stops.
 - **EQ**: three points, sideways for the frequency and up for the gain,
   and the end of the bracket for the width of the middle band.
 - **Sends**: the dot on the line pans, and each lane ends at its level.

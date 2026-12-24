@@ -128,6 +128,8 @@ strings! {
     BankPerform: "Perform";
     BankVoice: "Voice";
     BankSource: "Source";
+    BankPlayback: "Playback";
+    BankLoop: "Loop";
     BankFilter: "Filter";
     BankEnvelope: "Envelope";
     BankEqGain: "EQ gain";
@@ -158,6 +160,8 @@ strings! {
     SlLength: "Length";
     SlCharacter: "Character";
     SlReverse: "Reverse";
+    SlLoopFrom: "Loop from";
+    SlBlend: "Blend";
     SlFelt: "Felt";
     SlBody: "Body";
     SlWidth: "Width";
