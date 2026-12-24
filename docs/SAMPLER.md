@@ -287,9 +287,9 @@ capture and exact whole-bar extraction for Share → pad.
 - **Project bundle** (S1): a versioned archive of `song.json`, the asset
   manifest and canonical asset bytes. Verify declared sizes and hashes
   before committing the project.
-- **The factory kit** is our drum synth resampled at build time
-  (`confu-cli kit`), plus CC0 recordings the owner confirms one by one. It
-  costs no licences and says who we are.
+- **The factory kit** is our own instruments resampled at build time
+  (`confu-cli kit`); the owner's recordings take their place later. Only our
+  own samples ship. It costs no licences and says who we are.
 
 ## 5. Interface scheme
 
