@@ -608,9 +608,10 @@ test('pattern.E2: the engine gets each sound a patch plays from the store, again
   const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
   const asked = [];
   const absent = [];
+  const kept = [a, b];
   audio.sounds = async (hash) => {
     asked.push(hash);
-    return [a, b].find((sound) => sound.hash === hash)?.bytes;
+    return kept.find((sound) => sound.hash === hash)?.bytes;
   };
   audio.onmissing = (hash) => absent.push(hash);
   const plays = async (patch, level) => {
@@ -634,6 +635,10 @@ test('pattern.E2: the engine gets each sound a patch plays from the store, again
   await plays(gone.patch, 0);
   await plays(gone.patch, 0);
   assert.deepEqual(absent, [gone.hash], 'a sound nobody has is told once, and stays silent');
+  kept.push(gone);
+  audio.found(gone.hash);
+  await run(context, 0.2);
+  assert.equal(context.lastBlock[0].at(-1), 1, 'until its file is loaded again');
   await plays(b.patch, 0.5);
 });
 

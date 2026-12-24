@@ -174,6 +174,8 @@ pub struct App {
     prepared: Option<confu_song::SampleRef>,
     /// What the page is asked for after this frame.
     ask: Option<Ask>,
+    /// The sampler the page was last asked to choose a sound for.
+    loads: Option<BlockId>,
     /// How far the page is with the song as sound.
     export: Export,
     /// How far it is with the take SHARE asked for.
@@ -340,6 +342,7 @@ impl App {
             synced: None,
             prepared: None,
             ask: None,
+            loads: None,
             export: Export::Idle,
             share: Share::Idle,
             recording: Recording::default(),

@@ -210,6 +210,8 @@ pub mod output {
     pub const KEPT: u16 = 30;
     /// Fetch the trailer, for `ui_import`.
     pub const TRAILER: u16 = 31;
+    /// Choose a sound for the sampler, for `ui_take`.
+    pub const CHOOSE_SOUND: u16 = 32;
 }
 
 /// The page's state between frames: its size and the pointer egui

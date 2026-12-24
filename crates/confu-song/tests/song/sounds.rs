@@ -163,3 +163,42 @@ fn pattern_e2_a_sampler_gets_its_pieces() {
     assert!(project.sounds().contains_key(&9));
     assert!(compile(&project, Cue::first(&project)).assets.is_empty());
 }
+
+/// A file loaded on a sampler plays over the keys, in one undo. What only
+/// that sampler played makes way, with its recordings; what others play
+/// stays, and a recording the song has is not kept twice.
+#[test]
+fn pattern_e2_a_loaded_recording_takes_the_place_of_the_last() {
+    let (mut project, block) = song();
+    let before = project.clone();
+    let load = |project: &Project, r| project.load(block, r).unwrap();
+    let undo = load(&project, recording("c", 500))
+        .apply(&mut project)
+        .unwrap();
+    let sound = &project.sounds()[&project.sound_of(block).unwrap()];
+    assert_eq!((project.sounds().len(), project.recordings().len()), (1, 1));
+    assert_eq!((&*sound.name, sound.regions.len()), ("take c", 1));
+    let kept = &project.recordings()[&sound.regions[0].recording];
+    assert_eq!(kept, &recording("c", 500));
+    undo.apply(&mut project).unwrap();
+    assert!(project == before);
+
+    // Another sound is cut from "a": it stays.
+    let mut other = broken();
+    other.regions.truncate(1);
+    bank(3, Some(other)).apply(&mut project).unwrap();
+    load(&project, recording("b", 90_000))
+        .apply(&mut project)
+        .unwrap();
+    let hashes: Vec<_> = project
+        .recordings()
+        .values()
+        .map(|r| &r.hash[..1])
+        .collect();
+    assert_eq!((project.sounds().len(), &hashes[..]), (2, &["a", "b"][..]));
+
+    let drums = project.tracks()[0].target;
+    assert!(project.load(drums, recording("c", 500)).is_err());
+    let huge = recording("d", 1 << 30);
+    assert!(project.load(block, huge).is_err());
+}

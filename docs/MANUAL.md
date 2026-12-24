@@ -11,8 +11,8 @@ how to use it. **Full** adds every control, the circuits inside, tips and a
 few fun facts, and its deepest parts sit at the bottom. If you get lost, go
 to [I want to](#i-want-to).
 
-**Not in the preview yet:** loading a sound into the sampler, songs that
-carry their samples, stems, WAV formats other than 24-bit, knob caps, and this
+**Not in the preview yet:** song files that carry their samples, a sampler
+cut into pieces, stems, WAV formats other than 24-bit, knob caps, and this
 manual inside Settings. The text describes them as they will be.
 
 Continue with [pedals, mixing, saving, settings and reference](MANUAL-REFERENCE.md#the-pedals).
@@ -739,23 +739,27 @@ like one: see [fun facts](MANUAL-REFERENCE.md#fun-facts).
 
 ### Sampler
 
-Plays your own sound. In the instrument panel, choose **Load WAV**, then
-**Audition sample** to hear it. Sequence it with the pads or the piano
-roll: C4 plays it at its original pitch.
+Plays your own sound. In the instrument panel, press **Load sound** and
+choose a WAV file. Play it with **Chromatic** on the pads, or sequence it
+there and in the piano roll: C4 plays it at its original pitch.
 
 <!-- more -->
 
 | Control | What it does |
 |---|---|
+| Start, Length | Which part of the sample plays. |
 | Tune | Moves the sample up to two octaves either way. |
-| Playback | One shot plays the whole sample; Gate plays while the note is held. |
+| Reverse | Plays that part backwards. |
+| Playback | One shot plays the whole part; Gate plays while the note is held. |
+| Attack | The fade in. |
 | Release | The fade when a Gate note ends. |
+| Voices | Many lets up to eight notes ring together; with One a new note cuts the last. |
 | Level | Output level, and velocity scales it. |
 
 - Mono and stereo WAV files from 8 to 192 kHz load as they are. A sample
   can hold about 21 seconds of stereo at 48 kHz.
-- One sample per sampler, and a new note cuts the last one, like a
-  hardware sampler's channel.
+- The sound is kept in this browser. A song that plays a sound this browser
+  lost stays silent there: load the same file again and it plays.
 - Pitched notes stay clean: the sample is read through a high-quality
   filter that follows the speed, and C4 returns the file sample for
   sample.

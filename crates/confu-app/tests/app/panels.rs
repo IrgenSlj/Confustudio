@@ -475,3 +475,18 @@ fn panels_shut_when_the_decks_open() {
         "a side key opens its panel"
     );
 }
+
+/// A drawer lies over the consoles' tapes, whose tops it reaches on a tall
+/// phone: every key of it takes its press.
+#[test]
+fn device_a_drawer_covers_the_tapes() {
+    let mut d = Driver::sized(vec2(390.0, 844.0));
+    d.focus_track("Lead");
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    for key in [Text::ReplaceInstrument, Text::Sampler, Text::ConfirmReplace] {
+        d.tap(key.name());
+        d.idle(50.0);
+    }
+    assert!(d.shows(Text::NoSoundYet.name()), "the track is a sampler");
+}

@@ -16,7 +16,7 @@ export const OUT = {
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
-  SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31,
+  SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31, CHOOSE_SOUND: 32,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -395,12 +395,14 @@ export class Module {
     return this.output(this.x.ui_frame(this.ui, records.length, seconds));
   }
 
-  selectTake(bytes) {
-    const reference = new Uint8Array(36);
-    reference.set(bytes.subarray(0, 32));
-    new DataView(reference.buffer).setUint32(32, bytes.length - 32, true);
+  take({ hash, bytes, name = '' }, to) {
+    const said = new TextEncoder().encode(name);
+    const reference = new Uint8Array(36 + said.length);
+    reference.set(hash.match(/../g).map((b) => parseInt(b, 16)));
+    new DataView(reference.buffer).setUint32(32, bytes, true);
+    reference.set(said, 36);
     this.input(reference);
-    const why = this.x.ui_select_take(this.ui, reference.length);
+    const why = this.x.ui_take(this.ui, reference.length, to);
     if (why) throw new Error(this.text(why));
   }
 
@@ -652,8 +654,10 @@ export class Interface {
     this.request();
   }
 
-  selectTake(bytes) {
-    this.module.selectTake(bytes);
+  /** Gives the song a recording, as `Sounds.import` tells it: `to` 0 the
+   * player, 1 the sampler that asked for one. */
+  take(sound, to) {
+    this.module.take(sound, to);
     this.request();
   }
 
@@ -702,6 +706,7 @@ export class Interface {
         // The frame runs in the release's own handler, which lets the page
         // switch.
         case OUT.CHOOSE_TAKE: this.ontake?.(); break;
+        case OUT.CHOOSE_SOUND: this.onsound?.(); break;
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
         case OUT.LOAD_SETTINGS: this.onchoose?.(); break;
         case OUT.EXPORT: this.onexport?.(bytes().slice()); break;

@@ -253,6 +253,65 @@ impl Project {
         Ok(self.samplers.insert(block, sound))
     }
 
+    /// The command that has the sampler `block` play all of `recording` over
+    /// the keys. A sound that only it played makes way, and so do recordings
+    /// nothing else is cut from; the song keeps each recording once.
+    ///
+    /// # Errors
+    /// `block` is no sampler, or the song has no room for the recording.
+    pub fn load(&self, block: BlockId, recording: SampleRef) -> Result<Command, String> {
+        let mut then = self.clone();
+        let mut commands = Vec::new();
+        let mut run = |then: &mut Self, command: Command| {
+            (command.clone().apply(then)).map_err(|why| why.to_string())?;
+            commands.push(command);
+            Ok::<_, String>(())
+        };
+        let play = |sound| Command::PlaySound { block, sound };
+        run(&mut then, play(None))?;
+        let old = (self.sound_of(block)).filter(|id| !then.samplers.values().any(|s| s == id));
+        if let Some(sound) = old {
+            run(&mut then, Command::SetSound { sound, value: None })?;
+            for region in &self.sounds[&sound].regions {
+                let (id, value) = (region.recording, None);
+                let Some(cut) = then.recordings.get(&id) else {
+                    continue;
+                };
+                let mut others = then.sounds.values().flat_map(|s| &s.regions);
+                if cut.hash != recording.hash && others.all(|r| r.recording != id) {
+                    let recording = id;
+                    run(&mut then, Command::SetRecording { recording, value })?;
+                }
+            }
+        }
+        let name = recording.name.clone();
+        let same = then
+            .recordings
+            .iter()
+            .find(|(_, r)| r.hash == recording.hash);
+        let id = match same {
+            Some((&id, _)) => id,
+            None => {
+                let id = then.free_recording().ok_or("the song has no room")?;
+                let value = Some(recording);
+                run(
+                    &mut then,
+                    Command::SetRecording {
+                        recording: id,
+                        value,
+                    },
+                )?;
+                id
+            }
+        };
+        let sound = then.free_sound().ok_or("the bank is full")?;
+        let regions = vec![Region::whole(None, id)];
+        let value = Some(Sound { name, regions });
+        run(&mut then, Command::SetSound { sound, value })?;
+        run(&mut then, play(Some(sound)))?;
+        Ok(Command::Batch(commands))
+    }
+
     /// The commands that put the sound the sampler `block` of `from` plays
     /// into this song, for the sampler `target` to play. A recording or a
     /// sound this song has already is shared. None when there is no room.

@@ -328,6 +328,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     }
     match app.asks() {
         Some(Ask::Take) => wire::record(&mut ui.page_records, wire::output::CHOOSE_TAKE, |_| {}),
+        Some(Ask::Sound(_)) => {
+            wire::record(&mut ui.page_records, wire::output::CHOOSE_SOUND, |_| {});
+        }
         Some(Ask::SaveSettings) => {
             let file = app.settings_file();
             wire::record(&mut ui.page_records, wire::output::SAVE_SETTINGS, |b| {
@@ -381,13 +384,15 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     u32::try_from(ui.output.len()).unwrap_or(0)
 }
 
-/// Selects a resident take using its key and canonical byte length.
-/// Returns zero on success or the reason's length at `ui_output`.
+/// Takes a recording by its key, its canonical byte length and its name:
+/// the player when `to` is 0, whose engine has it already, or with 1 the
+/// sampler [`Ask::Sound`] was for. Returns zero on success or the reason's
+/// length at `ui_output`.
 ///
 /// # Safety
 /// `ui` comes from `ui_create` and is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ui_select_take(ui: *mut Ui, len: u32) -> u32 {
+pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
     // SAFETY: the caller passes a live interface, used by one thread.
     let Some(ui) = (unsafe { ui.as_mut() }) else {
         return 0;
@@ -398,16 +403,18 @@ pub unsafe extern "C" fn ui_select_take(ui: *mut Ui, len: u32) -> u32 {
             .get(..len as usize)
             .ok_or("Missing take reference.")?;
         let (key, size) = bytes.split_at_checked(32).ok_or("Missing take key.")?;
-        let size: [u8; 4] = size.try_into().map_err(|_| "Missing take size.")?;
+        let (size, name) = size.split_first_chunk().ok_or("Missing take size.")?;
         let take = confu_song::SampleRef {
             hash: key.iter().map(|b| format!("{b:02x}")).collect(),
-            bytes: u32::from_le_bytes(size) as usize,
-            name: String::new(),
+            bytes: u32::from_le_bytes(*size) as usize,
+            name: String::from_utf8_lossy(name).into_owned(),
         };
-        ui.app
-            .as_mut()
-            .ok_or("Open a song first.")?
-            .select_take(take)
+        let app = ui.app.as_mut().ok_or("Open a song first.")?;
+        if to == 1 {
+            app.load_sound(take)
+        } else {
+            app.select_take(take)
+        }
     })();
     if let Err(why) = result {
         ui.output = why.into_bytes();
@@ -512,8 +519,9 @@ mod tests {
             assert!(ui_input(none, 8).is_null());
             assert!(ui_output(none).is_null());
             ui_resync(none);
-            let calls = [ui_theme, ui_board, ui_settings, ui_select_take];
-            assert_eq!(calls.map(|call| call(none, 0)), [0; 4]);
+            let calls = [ui_theme, ui_board, ui_settings];
+            assert_eq!(calls.map(|call| call(none, 0)), [0; 3]);
+            assert_eq!(ui_take(none, 0, 0), 0);
             assert_eq!(ui_open(none, 0, 0), 0);
             assert_eq!(ui_frame(none, 0, 0.0), 0);
             assert_eq!(ui_patch(none), 0);
@@ -535,7 +543,7 @@ mod tests {
             assert_eq!((ui_frame(ui, 0, 0.0), ui_patch(ui)), (0, 0));
             assert_eq!((ui_theme(ui, 0), ui_board(ui, 0)), (0, 0));
             assert_eq!(ui_settings(ui, 0), 0, "no song is open");
-            let why = ui_select_take(ui, 0);
+            let why = ui_take(ui, 0, 0);
             assert_eq!(taken(ui, why), b"Missing take key.");
             let why = ui_open(ui, 0, 0);
             assert!(!taken(ui, why).is_empty(), "an empty song says why");
@@ -547,7 +555,7 @@ mod tests {
             assert_eq!(ui_theme(ui, give(ui, b"stage")), 0);
             assert_eq!(ui_settings(ui, give(ui, b"{}")), 0);
             assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
-            assert!(ui_select_take(ui, give(ui, &[0; 36])) > 0);
+            assert!(ui_take(ui, give(ui, &[0; 36]), 0) > 0);
             assert_eq!(ui_frame(ui, give(ui, &records), 0.0), 0);
             // Miri takes over nine minutes for the rest, which reads and
             // writes the page's bytes as the calls above do.
@@ -562,7 +570,7 @@ mod tests {
             assert_eq!(ui_theme(ui, give(ui, b"stage")), 1);
             assert_eq!(ui_settings(ui, give(ui, b"{}")), 1);
             assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
-            let why = ui_select_take(ui, give(ui, &[0; 36]));
+            let why = ui_take(ui, give(ui, &[0; 36]), 0);
             assert!(why > 0, "a take that no engine holds");
             assert!(taken(ui, ui_patch(ui)).starts_with(b"{"));
             ui_resync(ui);

@@ -48,7 +48,7 @@
   <span id="host"></span>
 </footer>
 <script type="module">
-import { Audio } from './host.js';
+import { Audio, KEY_BYTES, keyOf } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
@@ -75,28 +75,52 @@ const tell = (text) => {
 let audio;
 
 const takeInput = $('take');
-let loadingTake = false;
-/** Loads a WAV on PL-1; whether it did. */
-const loadTake = async (file) => {
-  if (!file || loadingTake) return false;
-  loadingTake = true;
+let loading = false;
+/** Loads a WAV with `load`, one at a time; whether it did, which it tells
+ * in the words of `did` or `refused`. */
+const loader = (load, did, refused) => async (file) => {
+  if (!file || loading) return false;
+  loading = true;
   try {
-    const { decodeTake } = await import('./take.js');
-    const bytes = await decodeTake(file);
-    await audio.prepareTake(bytes, () => ui.selectTake(bytes));
-    tell(fill(WORDS.TAKE_LOADED, file.name));
+    await load(file, (await import('./take.js')).decodeTake);
+    tell(fill(did, file.name));
     return true;
   } catch (error) {
-    tell(fill(WORDS.TAKE_REFUSED, error.message));
+    tell(fill(refused, error.message));
     return false;
   } finally {
-    loadingTake = false;
+    loading = false;
   }
+};
+/** On PL-1. */
+const loadTake = loader(async (file, decode) => {
+  const bytes = await decode(file);
+  const take = { hash: keyOf(bytes), bytes: bytes.length - KEY_BYTES };
+  await audio.prepareTake(bytes, () => ui.take(take, 0));
+}, WORDS.TAKE_LOADED, WORDS.TAKE_REFUSED);
+// The recordings of this browser: the store loads with the first song that
+// plays one.
+let store;
+const sounds = async () => (store ??= new (await import('./sounds.js')).Sounds());
+/** On the sampler that asked. */
+const loadSound = loader(async (file, decode) => {
+  const sound = await (await sounds()).import(file, decode);
+  // It is the only copy the song has: the browser should not clear it.
+  navigator.storage?.persist?.().catch(() => {});
+  audio?.found(sound.hash);
+  ui.take(sound, 1);
+}, WORDS.SOUND_LOADED, WORDS.SOUND_REFUSED);
+let chosen = loadTake;
+/** Asks for a file for `load`. */
+const choose = (load) => {
+  if (loading) return;
+  chosen = load;
+  takeInput.click();
 };
 takeInput.addEventListener('change', () => {
   const file = takeInput.files[0];
   takeInput.value = '';
-  loadTake(file);
+  chosen(file);
 });
 
 // SHARE's take: under way, or a file to send on.
@@ -315,9 +339,10 @@ else try {
   };
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', open, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontake = () => {
-    if (!audio) tell(WORDS.TAKE_EARLY);
-    else if (!loadingTake) takeInput.click();
+    if (audio) choose(loadTake);
+    else tell(WORDS.TAKE_EARLY);
   };
+  ui.onsound = () => choose(loadSound);
   if (songs) {
     ui.onsegment = (bytes) => songs.start(bytes);
     ui.onjournal = (bytes) => songs.append(bytes);
@@ -394,12 +419,7 @@ const begin = async () => {
     audio.onfailure = (error) => tell(fill(WORDS.AUDIO_STOPPED, error.message));
     audio.onwarning = tell;
     audio.onpress = (times) => ui.press(times);
-    // The store loads with the first song that plays a sound.
-    let sounds;
-    audio.sounds = async (hash) => {
-      sounds ??= new (await import('./sounds.js')).Sounds();
-      return sounds.find(hash);
-    };
+    audio.sounds = async (hash) => (await sounds()).find(hash);
     audio.onmissing = () => tell(WORDS.SOUND_GONE);
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(fill(WORDS.SONG_REFUSED, error.message)));
     ui.onrecords = (bytes) => audio.edit(bytes);

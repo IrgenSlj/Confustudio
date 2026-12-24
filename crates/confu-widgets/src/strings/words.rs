@@ -151,6 +151,9 @@ strings! {
     SlSustain: "Sust";
     SlRelease: "Release";
     SlPlayback: "Playback";
+    SlStart: "Start";
+    SlLength: "Length";
+    SlReverse: "Reverse";
     SlFelt: "Felt";
     SlBody: "Body";
     SlWidth: "Width";
@@ -623,6 +626,9 @@ strings! {
     ConfirmDelete: "Confirm delete";
     ReplaceInstrument: "Replace instrument";
     ExportTrack: "Export track";
+    LoadSound: "Load sound";
+    NoSoundYet: "No sound yet";
+    SamplerGone: "The sampler it was for is gone";
     NoChannel: "Every mixer channel is taken";
     ReplaceMachine: "Replace machine";
     MachinePicker: "Machine picker";

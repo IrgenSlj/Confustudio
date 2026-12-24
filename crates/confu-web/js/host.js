@@ -402,12 +402,12 @@ export class Audio {
     });
   }
 
-  /** Sends the engine, one after another, each sound `patch` plays that it
-   * does not have. The engine lets go of a sound with the last patch that
-   * plays it. */
+  /** Sends the engine, one after another, each sound that `patch`, or else
+   * the last one, plays and that it does not have. The engine lets go of a
+   * sound with the last patch that plays it. */
   async supply(patch) {
     // The digests of its sounds; most songs have none and cost no reading.
-    this.played = patch.includes('"assets"') ? Object.keys(JSON.parse(patch).assets ?? {}) : [];
+    if (patch) this.played = patch.includes('"assets"') ? Object.keys(JSON.parse(patch).assets ?? {}) : [];
     this.resident = this.resident.filter((hash) => this.played.includes(hash));
     if (!this.played.includes(this.sending)) this.sending = undefined;
     if (this.supplying) return;
@@ -436,6 +436,11 @@ export class Audio {
   lacks(hash) {
     this.absent.add(hash);
     this.onmissing?.(hash);
+  }
+
+  /** The page has the sound `hash` now: a song that lacked it plays it. */
+  found(hash) {
+    if (this.absent.delete(hash)) this.supply();
   }
 
   /** Takes the next `bars` bars of what plays, from a bar line on, or

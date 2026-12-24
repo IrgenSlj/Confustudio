@@ -55,6 +55,7 @@ mod setup;
 mod sheet;
 mod side;
 mod sliders;
+mod sound;
 pub mod speaker;
 pub mod stage;
 mod stats;

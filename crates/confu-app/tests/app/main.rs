@@ -769,6 +769,7 @@ mod share;
 mod signature;
 mod sliders;
 mod slides;
+mod sounds;
 mod synth_faces;
 mod tape;
 mod track_play;

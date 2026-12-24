@@ -33,6 +33,7 @@ use crate::plain;
 use crate::presets;
 use crate::pull;
 use crate::seq::Focus;
+use crate::sound;
 use crate::stage::OUTBOARD;
 use crate::view::{Asks, Bench, tip};
 use crate::wheel;
@@ -514,7 +515,13 @@ impl Instrument {
         let bar = row.translate(vec2(0.0, s.touch_min));
         let look = (project, block, focus.track.name.as_str());
         (self.presets).show(ui, bar, look, (cx.settings, cx.tokens), asks);
-        let well = Rect::from_min_max(pos2(rect.left(), bar.bottom() + s.space_3), rect.max);
+        let mut top = bar.bottom();
+        if sound::plays(block.module) {
+            let row = bar.translate(vec2(0.0, s.touch_min));
+            sound::show(ui, row, (project, block.id), cx.tokens, asks);
+            top = row.bottom();
+        }
+        let well = Rect::from_min_max(pos2(rect.left(), top + s.space_3), rect.max);
         let Some(face) = face::face(block.module) else {
             let order = cx.settings.order(block.module);
             let mut sections =

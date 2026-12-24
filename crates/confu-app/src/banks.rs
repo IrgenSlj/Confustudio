@@ -284,9 +284,14 @@ pub(crate) fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slide
     let module = module(project, track);
     let list: &[(&str, Text)] = match (module, page) {
         ("confu.sampler", Page::Sound) => &[
+            ("start", SlStart),
+            ("length", SlLength),
             ("tune", SlTune),
+            ("reverse", SlReverse),
             ("gate", SlPlayback),
+            ("attack", SlAttack),
             ("release", SlRelease),
+            ("voices", SlVoices),
             ("level", SlVolume),
         ],
         ("confu.sampler", _) => &[],

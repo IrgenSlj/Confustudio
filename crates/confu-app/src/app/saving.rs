@@ -115,6 +115,36 @@ impl App {
         Ok(())
     }
 
+    /// Has the sampler the page was asked to choose a sound for play all of
+    /// `file`, which the page keeps, in one undo step.
+    ///
+    /// # Errors
+    /// The song cannot be changed, has no room, or lost that sampler.
+    pub fn load_sound(&mut self, mut file: confu_song::SampleRef) -> Result<(), String> {
+        let now_ms = self.ctx.input(|i| i.time) * 1000.0;
+        self.ctx.request_repaint();
+        let project = self.session.project();
+        let sampler = (self.loads).filter(|&block| {
+            (project.topology().voice(block))
+                .is_some_and(|v| crate::sound::plays(v.instrument.module))
+        });
+        let Some(sampler) = sampler else {
+            return Err(format!("{}.", Text::SamplerGone.name()));
+        };
+        let name = file.name.rsplit_once('.').map_or(&*file.name, |(n, _)| n);
+        let name = name.chars().filter(|c| !c.is_control());
+        file.name = name.take(confu_song::SAMPLE_NAME).collect();
+        if file.name.trim().is_empty() {
+            file.name = Text::Sampler.name().to_owned();
+        }
+        let command = project.load(sampler, file)?;
+        if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
+            self.refused(&why, now_ms);
+            return Err(format!("{}.", Text::NotHere.name()));
+        }
+        Ok(())
+    }
+
     /// The song, or `track` alone, as a file: its name, and the song as JSON
     /// for the page to pack. None for a track that is gone.
     pub fn song_file(&self, track: Option<BlockId>) -> Option<(String, String)> {

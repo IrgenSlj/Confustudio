@@ -44,7 +44,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_resync",
         "ui_song",
         "ui_patch",
-        "ui_select_take",
+        "ui_take",
     ],
     size: "crates/confu-app/wasm-size.txt",
 };

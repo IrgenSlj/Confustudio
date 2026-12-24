@@ -10,6 +10,8 @@ use confu_song::Chain;
 pub enum Ask {
     /// Choose a prepared take for the incoming deck.
     Take,
+    /// Choose a sound for this sampler ([`crate::App::load_sound`]).
+    Sound(BlockId),
     /// Save the device's settings to a file.
     SaveSettings,
     /// Choose such a file, and take its settings.

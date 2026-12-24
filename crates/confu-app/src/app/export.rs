@@ -39,6 +39,7 @@ impl App {
         match ask {
             Ask::Share(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,
+            Ask::Sound(sampler) => self.loads = Some(sampler),
             _ => {}
         }
         self.ask = Some(ask);

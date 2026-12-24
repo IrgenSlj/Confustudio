@@ -438,8 +438,11 @@ pub fn show(
             }
             middle.views.faces.end();
         });
-    // After the device, so the keyboard reaches the set's bar last.
-    product::bar(ui, tokens, bench, asks);
+    // After the device, so the keyboard reaches the set's bar last. A drawer
+    // lies where it stands.
+    if !(bench.drawer_layout && middle.views.panels.any()) {
+        product::bar(ui, tokens, bench, asks);
+    }
     bench_keys(ui, tokens, bench, asks);
 }
 
