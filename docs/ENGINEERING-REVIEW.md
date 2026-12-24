@@ -37,9 +37,11 @@ What is left before the switch, in this order:
    covers every control: a curve loops with its pattern or belongs to a
    section of the song; where nothing is drawn, the knob rules. The page
    has all its tools in today's design; the owner designs its look.
-2. **Key zones for the sampler,** which the owner has asked for: one sound of
-   many recordings, then the cutting of one long recording of an instrument
-   ([S7](SAMPLER.md#7-sampler-phases)). It adds fields to the saved format.
+2. **Autosampling,** which the owner has asked for
+   ([S7](SAMPLER.md#7-sampler-phases)): the cutting of one long planned
+   recording on the command line, then a real one by the owner, then key
+   zones, so that one sound plays many recordings. Only the zones change the
+   saved format; a real recording settles what they need.
 3. **Offline renders:** the stress song's export timed on the owner's
    phone; that says whether B12 needs helper threads, and closes the row
    of the arrangement's WAV.

@@ -339,7 +339,7 @@ capture and exact whole-bar extraction for Share → pad.
 | **S4 chop** | Slice by hits, equal parts, tapping or hand; play and step the pieces | Done | Hits found within 1 ms of a planted one |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
 | **S6 hi-fi + grit** | Done: sinc reader, golden aliasing metrics; HARD and CRUNCH | Character | Aliasing metric in the golden file; HQ CPU within budget |
-| **S7 key zones** | One sound of many recordings: by key, by strength and in turn; made from one long recording of an instrument | Zones and a loop of its own in each piece, then the cutting of a planned recording, on the command line first | A rendered instrument comes back within 1 ms and 1 cent |
+| **S7 autosampling** | One sound of many recordings: by key, by strength and in turn; made from one long recording of an instrument | The plan and the cutting on the command line, then zones and a loop of its own in each piece | A rendered instrument comes back within 1 ms and 1 cent |
 | **Later** | A line input; tonal stretch | Worklet input with latency compensation; phase vocoder | By demand |
 
 ## 8. Risks

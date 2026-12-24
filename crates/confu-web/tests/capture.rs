@@ -115,7 +115,30 @@ fn same(a: &[f32], b: &[f32]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits())
 }
 
+/// Short enough for the nightly memory check, over the same calls.
 #[test]
+fn capture_share_crosses_the_calls_in_a_few_blocks() {
+    let mut host = Host::new(128);
+    host.share(1);
+    host.tell(|e| {
+        e.play();
+    });
+    host.run(host.latency().div_ceil(128) + 8);
+    host.share(0);
+    host.run(1);
+    assert_eq!((host.over, &host.bars[..]), (1, &[0][..]));
+    let from = host.latency();
+    assert!(!host.take.is_empty());
+    assert!(same(&host.take, &host.heard[from..from + host.take.len()]));
+    // No bar has ended yet.
+    host.take.clear();
+    host.share(-1);
+    host.run(1);
+    assert_eq!((host.over, host.take.len()), (2, 0));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_share_bars_run_from_a_bar_line_for_the_chosen_bars() {
     let bar = line(1);
     for block in [128, 1_024] {
@@ -147,6 +170,7 @@ fn capture_share_bars_run_from_a_bar_line_for_the_chosen_bars() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_share_bars_stop_early_and_with_the_transport() {
     let bar = line(1);
     let mut host = Host::new(128);
@@ -184,6 +208,7 @@ fn capture_share_bars_stop_early_and_with_the_transport() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_share_bars_leave_the_metronome_out() {
     let bar = line(1);
     let take = |click: bool| {
@@ -204,6 +229,7 @@ fn capture_share_bars_leave_the_metronome_out() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_last_bars_are_those_heard_up_to_the_last_bar_line() {
     for block in [128, 441] {
         let mut host = Host::new(block);
@@ -224,6 +250,7 @@ fn capture_last_bars_are_those_heard_up_to_the_last_bar_line() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_last_bars_give_way_to_a_take_of_the_next() {
     let mut host = Host::new(128);
     host.tell(|e| {
@@ -242,6 +269,7 @@ fn capture_last_bars_give_way_to_a_take_of_the_next() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_last_bars_stay_after_stop_and_are_as_many_as_there_are() {
     let mut host = Host::new(128);
     host.share(-4);
@@ -273,6 +301,7 @@ fn capture_last_bars_stay_after_stop_and_are_as_many_as_there_are() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays whole bars")]
 fn capture_last_bars_hold_as_much_as_the_memory_does() {
     let mut host = Host::new(128);
     host.tell(|e| {
