@@ -329,6 +329,31 @@ fn sampler_steps_take_the_swing_of_the_song_back() {
     }
 }
 
+/// A recording over the keys sounds as it was recorded, C4, on whatever
+/// octave its track is.
+#[test]
+fn sampler_steps_a_whole_recording_keeps_its_pitch_on_any_track() {
+    let factory = Project::factory();
+    let mut roots = Vec::new();
+    for track in factory.tracks() {
+        let Some((root, _)) = track.kind.notes() else {
+            continue;
+        };
+        roots.push(root);
+        let mut project = factory.clone();
+        let take = project.sampled(track.seq, recording("a", 1000), Place::Keys);
+        run(&mut project, take.unwrap());
+        let (at, sound) = ((track.seq, PatternId(0)), project.sound_of(track.target));
+        let from = project.sounds()[&sound.unwrap()].regions[0].recording;
+        let lay = project.lay(SongId(0), at, (from, 1000), 16).unwrap();
+        run(&mut project, lay);
+        let sequence = project.sequence(at.0, at.1).unwrap();
+        let note = sequence.steps[0].as_ref().unwrap().note.unwrap();
+        assert_eq!(f64::from(note) + root * 12.0, 0.0, "root {root}");
+    }
+    assert!(roots.iter().any(|&root| root != 0.0));
+}
+
 /// The most pieces there can be all land, however short the pattern.
 #[test]
 fn sampler_steps_hold_64_pieces_on_one_step() {

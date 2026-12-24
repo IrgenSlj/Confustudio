@@ -282,6 +282,8 @@ impl Project {
             .map_or(&[][..], |id| &self.sounds[&id].regions);
         let at = |frame: u32| f64::from(frame) / f64::from(frames.max(1)) * f64::from(length);
         let fine = |x: f64| libm::round(x * FINE) / FINE;
+        // Over the keys, C4 plays it as it was recorded.
+        let as_it_is = (lane.kind.notes()).map_or(0, |(root, _)| -(root * 12.0) as i32);
         let mut laid = vec![Vec::new(); steps];
         let mut count = 0;
         for piece in regions.iter().filter(|r| r.recording == recording) {
@@ -294,7 +296,7 @@ impl Project {
             let lasts = at(piece.end.unwrap_or(frames).min(frames)) - from;
             laid[step].push(Hit {
                 time: fine((from - plays(step)).clamp(HIT_TIME.0, HIT_TIME.1)),
-                note: piece.pad.unwrap_or(0) as i32,
+                note: piece.pad.map_or(as_it_is, |pad| pad as i32),
                 velocity: 1.0,
                 length: fine(lasts).clamp(NOTE_LENGTH.0, NOTE_LENGTH.1),
             });
