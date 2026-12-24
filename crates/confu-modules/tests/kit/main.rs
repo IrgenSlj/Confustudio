@@ -3,7 +3,7 @@
 mod measure;
 mod targets;
 
-use confu_modules::kit::{DESCRIPTOR, Kit, PADS, Pad};
+use confu_modules::kit::{DESCRIPTOR, KITS, Kit, PADS, Pad};
 use confu_sdk::{
     Event, EventKind, EventQueue, Module, NoteId, PrepareContext, ProcessContext, Transport,
 };
@@ -284,5 +284,38 @@ fn drums_have_a_table_of_pads_that_names_their_knobs() {
         assert_eq!(ids[1], format!("{own}_decay"));
         let of = if hat { "hat" } else { own };
         assert!([format!("{of}_tune"), format!("{of}_colour")].contains(&ids[0].to_string()));
+    }
+}
+
+/// How loud a hit is: its loudest twentieth of a second, in dB, both sides.
+fn loudness([left, right]: &[Vec<f32>; 2]) -> f64 {
+    let power = |side: &[f32]| side.iter().map(|x| f64::from(x * x)).sum::<f64>();
+    let window = RATE as usize / 20;
+    let parts = left.chunks(window).zip(right.chunks(window));
+    let most = parts.map(|(l, r)| power(l) + power(r)).fold(0.0, f64::max);
+    10.0 * (most / window as f64).log10()
+}
+
+#[test]
+fn drums_of_every_kit_stand_as_loud_as_the_first_ones() {
+    let hits = |knobs| {
+        let hit = |pad| loudness(&Player::new(RATE, knobs).play(24_000, &[(0, pad, 1.0)]));
+        (0..PADS.len()).map(hit).collect::<Vec<f64>>()
+    };
+    let plain = hits(&[]);
+    for kit in &KITS {
+        for &(id, value) in kit.knobs {
+            let p = &DESCRIPTOR.params[param(id)];
+            assert!((p.min..=p.max).contains(&value), "{}: {id}", kit.name);
+            assert!(value != p.default, "{}: {id} says nothing", kit.name);
+            let named = kit.knobs.iter().filter(|(other, _)| *other == id).count();
+            assert_eq!(named, 1, "{}: {id}", kit.name);
+        }
+        let own = hits(kit.knobs);
+        let off: Vec<String> = (own.iter().zip(&plain).zip(&PADS))
+            .map(|((a, b), pad)| format!("{} {:+.1}", pad.name, a - b))
+            .collect();
+        let far = own.iter().zip(&plain).any(|(a, b)| (a - b).abs() > 3.5);
+        assert!(!far, "{}: {}", kit.name, off.join(", "));
     }
 }

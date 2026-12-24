@@ -8,6 +8,7 @@
 //! much there is of a click or of the wires.
 
 mod cymbals;
+mod kits;
 mod params;
 mod parts;
 mod voices;
@@ -18,6 +19,7 @@ use confu_sdk::{
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Segment, segments,
 };
 use cymbals::{Crash, Hat, Hats, Ride};
+pub use kits::{KITS, Setup};
 use params::{GLIDE, PARAMS};
 use parts::Voice;
 use voices::{Clap, Claves, Cowbell, Deep, Hard, Rim, Shaker, Snare, Tom};

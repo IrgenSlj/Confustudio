@@ -3,11 +3,13 @@
 //! preset names its module, so it loads on any track that plays it, and
 //! loading it is one undo step. The bar over the instrument shows the
 //! preset the sound matches, or Custom sound; its arrows load the one
-//! before or after, and Save keeps the sound under a name.
+//! before or after, and Save keeps the sound under a name. The 16 drums
+//! come with kits of ours, before the player's own.
 
 use std::collections::BTreeMap;
 
 use confu_json::Value;
+use confu_modules::kit;
 use confu_song::{Block, Command, Project, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -43,6 +45,22 @@ pub struct Preset {
 }
 
 impl Preset {
+    /// The sounds that come with `module`.
+    pub fn ours(module: &str) -> Vec<Self> {
+        if module != kit::DESCRIPTOR.id {
+            return Vec::new();
+        }
+        let knob = |&(id, value): &(&str, f32)| (id.to_owned(), f64::from(value));
+        (kit::KITS.iter())
+            .map(|setup| Self {
+                name: setup.name.to_owned(),
+                module: module.to_owned(),
+                version: kit::DESCRIPTOR.version,
+                params: setup.knobs.iter().map(knob).collect(),
+            })
+            .collect()
+    }
+
     /// `block`'s sound in `project` as a preset named `name`; values at
     /// their default are left out, so it follows a later default.
     pub fn capture(project: &Project, block: &Block, name: &str) -> Option<Self> {
@@ -161,10 +179,12 @@ impl Bar {
             self.name(ui, row, (project, block, track), (settings, tokens), asks);
             return;
         }
-        let mine: Vec<&Preset> = (settings.presets.iter())
-            .filter(|p| p.module == block.module)
-            .collect();
-        let at = mine.iter().position(|p| p.matches(project, block));
+        let mine = || (settings.presets.iter()).filter(|p| p.module == block.module);
+        let mut ours = Preset::ours(block.module);
+        // One the player kept under the same name stands in its place.
+        ours.retain(|p| !mine().any(|kept| kept.name == p.name));
+        let all: Vec<&Preset> = ours.iter().chain(mine()).collect();
+        let at = all.iter().position(|p| p.matches(project, block));
         let u = row.width() / INSIDE;
         let left =
             |x: f32, width: f32| Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
@@ -175,7 +195,7 @@ impl Bar {
             pos2(back.right() + GAP * u, row.top()),
             pos2(next.left() - GAP * u, row.bottom()),
         );
-        let count = mine.len();
+        let count = all.len();
         let step = |by: isize| -> Option<usize> {
             let count = count.cast_signed();
             (count > 0).then(|| match at {
@@ -202,7 +222,7 @@ impl Bar {
                 pick = step(by);
             }
         }
-        let shown = at.map_or(Text::CustomSound.name(), |i| mine[i].name.as_str());
+        let shown = at.map_or(Text::CustomSound.name(), |i| all[i].name.as_str());
         let r = small_screen(ui, screen, ("preset screen", shown), tokens);
         r.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, true, Text::SoundPreset.with(track));
@@ -216,7 +236,7 @@ impl Bar {
                 pick = step(if up { -1 } else { 1 });
             }
         }
-        if let Some(command) = pick.and_then(|i| mine[i].load(project, block)) {
+        if let Some(command) = pick.and_then(|i| all[i].load(project, block)) {
             asks.actions.push(Action::Load(command));
         }
         let r = key(
@@ -324,6 +344,7 @@ mod tests {
     use crate::mode::tests::Harness;
     use crate::panel::Instrument;
     use confu_session::{Actor, Select};
+    use confu_song::TopologyEdit;
     use egui::Event;
 
     /// The panel's inside.
@@ -356,6 +377,51 @@ mod tests {
         let node = h.find(&Text::SoundPreset.with("Bass"), Role::ComboBox);
         let node = node.expect("the preset screen");
         node.value().expect("a value").to_owned()
+    }
+
+    /// The 16 drums come with kits: the arrow goes through them, and one
+    /// kept under a kit's name stands in its place.
+    #[test]
+    fn a_kit_track_comes_with_kits() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        let block = bass(&mut h);
+        let track = h.session.selection().track().expect("a track");
+        let kind = confu_song::TrackKind::Kit;
+        let edit = Command::Topology(TopologyEdit::ReplaceTrackMachine { track, kind });
+        (h.session.apply(Actor::User, None, edit, 0.0)).expect("a kit");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let mut seen = vec![shown(&h)];
+        for _ in 0..kit::KITS.len() {
+            h.frame_in(&mut panel, TALL, Vec::new());
+            let next = h.click(&Text::NextPreset.with("Bass"));
+            let actions = h.frame_in(&mut panel, TALL, next);
+            let [Action::Load(load)] = &actions[..] else {
+                panic!("asked {actions:?}");
+            };
+            (h.session.apply(Actor::User, None, load.clone(), 0.0)).expect("a kit loads");
+            h.frame_in(&mut panel, TALL, Vec::new());
+            seen.push(shown(&h));
+        }
+        let names = kit::KITS.map(|k| k.name);
+        assert_eq!(seen[..names.len()], names);
+        assert_eq!(seen[names.len()], names[0], "round again");
+        let project = h.session.project();
+        let voice = project.topology().voice(block.id).expect("a voice");
+        let last = names[names.len() - 1];
+        let mut own = Preset::capture(project, &voice.instrument, last).expect("a sound");
+        own.params = [("deep_tune".to_owned(), 71.0)].into();
+        h.settings.presets.push(own);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let back = h.click(&Text::PreviousPreset.with("Bass"));
+        let actions = h.frame_in(&mut panel, TALL, back);
+        let [Action::Load(load)] = &actions[..] else {
+            panic!("asked {actions:?}");
+        };
+        (h.session.apply(Actor::User, None, load.clone(), 0.0)).expect("it loads");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(shown(&h), last);
+        assert_eq!(h.session.project().param(block.id, "deep_tune"), Some(71.0));
     }
 
     #[test]
