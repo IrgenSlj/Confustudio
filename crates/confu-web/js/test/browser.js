@@ -19,6 +19,7 @@ import { extname, join, normalize, sep } from 'node:path';
 
 import { FRAME, HEARD, NAMES, PLAYING, RUNNING, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
 import { budgetsFor, judge } from './press.js';
+import { asks, catchSong, choose, sampler, told, tone as toneFile } from './sampler.js';
 import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
 
 const site = process.env.CONFU_SITE;
@@ -503,48 +504,29 @@ async function faceControls(page) {
  * one undo step, also through a reload, and another file changes nothing. */
 async function songFile(page, url, mod) {
   const reads = (count, what) => page.until(`${steps()} === '${count}'`, what, 10_000);
-  const choose = (file) => page.eval(`(() => {
-    const input = document.getElementById('song');
-    const chosen = new DataTransfer();
-    chosen.items.add(${file});
-    input.files = chosen.files;
-    input.dispatchEvent(new Event('change'));
-  })()`);
-  const told = (words, what) => page.until(`document.getElementById('told').textContent.includes(${JSON.stringify(words)})`, what, 10_000);
   await page.key('Digit1', '1');
   const before = await page.eval(steps());
-  await page.eval(`(() => {
-    const click = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function () {
-      HTMLAnchorElement.prototype.click = click;
-      fetch(this.href).then((r) => r.blob()).then((b) => (globalThis.__song = new File([b], this.download)));
-    };
-    document.getElementById('song').addEventListener('click', (event) => {
-      event.preventDefault();
-      globalThis.__chooseSong = true;
-    }, { once: true });
-  })()`);
+  await catchSong(page);
   await press(page, 'Project');
   await holds(page, 'Export', true, 'the Project screen can export the song');
   await press(page, 'Export');
   await page.until(`globalThis.__song?.name.endsWith('.confu')`, 'Export saves a .confu file', 10_000);
-  await press(page, 'Import');
-  await page.until('globalThis.__chooseSong', 'Import opens the file chooser');
+  await asks(page, 'Import', 'song');
   await press(page, 'Sequencer');
   await reads(before, 'the steps show again');
   await page.key('Digit1', '1');
   for (const key of ['ArrowRight', 'ArrowRight', 'Enter']) await page.key(key, key);
   await page.until(`(${steps()} ?? '${before}') !== '${before}'`, 'a step goes on or off');
   const after = await page.eval(steps());
-  await choose(`new File(['RIFF'], 'other.wav')`);
-  await told('other.wav was not loaded', 'another file is refused with a reason');
+  await choose(page, 'song', `new File(['RIFF'], 'other.wav')`);
+  await told(page, 'other.wav was not loaded', 'another file is refused with a reason');
   await reads(after, 'and changes nothing');
-  await choose('globalThis.__song');
-  await told('Undo brings back', 'the file opens');
+  await choose(page, 'song', 'globalThis.__song');
+  await told(page, 'Undo brings back', 'the file opens');
   await reads(before, 'the song is as it went out');
   await page.key('KeyZ', 'z', mod);
   await reads(after, 'one undo brings the other back');
-  await choose('globalThis.__song');
+  await choose(page, 'song', 'globalThis.__song');
   await reads(before, 'the file opens again');
   const bytes = await page.eval('globalThis.__song.size');
   await boot(page, url);
@@ -572,43 +554,13 @@ async function blend(page) {
   await press(page, 'Decks');
   await holds(page, 'Load take', true, 'the fitted Decks view can load a take');
   await holds(page, 'Play or pause deck', true, 'Decks shows the incoming deck');
-  await page.eval(`document.getElementById('take').addEventListener('click', (event) => {
-    event.preventDefault();
-    globalThis.__chooseTake = true;
-  }, { once: true })`);
-  await press(page, 'Load take');
-  await page.until('globalThis.__chooseTake', 'Load take opens the prepared take chooser');
+  await asks(page, 'Load take', 'take');
   if (await page.eval(`performance.getEntriesByName(location.origin + '/confu_take.wasm').length`)) {
     throw new Error('the take importer loaded before a take was chosen');
   }
   await holds(page, 'Channel 2 fader', true, 'Decks shows the incoming strip');
   await holds(page, 'Kick Tune', true, 'Decks still shows the outgoing song');
-  await page.eval(`(() => {
-    const input = document.getElementById('take');
-    const rate = 48000;
-    const frames = 8 * rate;
-    const bytes = new Uint8Array(44 + 2 * frames);
-    const v = new DataView(bytes.buffer);
-    for (const [at, text] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
-      bytes.set(new TextEncoder().encode(text), at);
-    }
-    v.setUint32(4, bytes.length - 8, true);
-    v.setUint32(16, 16, true);
-    v.setUint16(20, 1, true);
-    v.setUint16(22, 1, true);
-    v.setUint32(24, rate, true);
-    v.setUint32(28, 2 * rate, true);
-    v.setUint16(32, 2, true);
-    v.setUint16(34, 16, true);
-    v.setUint32(40, 2 * frames, true);
-    for (let i = 0; i < frames; i++) {
-      v.setInt16(44 + 2 * i, 16000 * Math.sin(i * 2 * Math.PI * ${tone} / rate), true);
-    }
-    const files = new DataTransfer();
-    files.items.add(new File([bytes], 'incoming.wav', { type: 'audio/wav' }));
-    input.files = files.files;
-    input.dispatchEvent(new Event('change'));
-  })()`);
+  await choose(page, 'take', toneFile('incoming.wav', tone, 8));
   await page.until(`document.getElementById('told').textContent === 'PL-1 loaded incoming.wav.'`, 'the take is resident');
   const range = `document.querySelector('#mirror [aria-label="Channel 2 fader"]')`;
   await page.until(`${range}.valueAsNumber === 0`, 'the incoming fader starts closed');
@@ -809,6 +761,7 @@ try {
     await journey('project.recovers-second-two-tab-edits-without: a tab that loses the song before its edits are stored keeps them in a copy', () => lastEdits(page, url));
     await journey('project.next-keeps-legacy-library-intact: the first version\'s library stays byte for byte', () => legacyLibrary(page, url));
     await journey('pattern.E1: the song goes out as a file and comes back in one undo step', () => songFile(page, url, mod));
+    await journey('project.sampler-plays-sequences-wav-that-survives: a WAV on a sampler survives a reload and its song\'s file', () => sampler(page, url));
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
     if (!webkit) {
       await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));
