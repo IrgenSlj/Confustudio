@@ -10,7 +10,7 @@ use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 
 use crate::actions;
 use crate::app::{Action, Ask, drums};
-use crate::cuts::{Cuts, Way};
+use crate::cuts::{Cuts, Fit, Way};
 use crate::mic::Mic;
 use crate::mode::Cx;
 use crate::pedal::font;
@@ -207,19 +207,12 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     let steps = study.zip(tempo).map(|(s, t)| Cuts::steps(s, t, bar));
     let wide = (rect.width() - 2.0 * gap) / 3.0;
     let fits = [
-        (
-            Text::InTune,
-            Text::InTuneTip,
-            study.and_then(|s| cuts.tune(s)),
-        ),
-        (Text::Even, Text::EvenTip, study.and_then(|s| cuts.even(s))),
-        (
-            Text::FindLoop,
-            Text::FindLoopTip,
-            study.and_then(|s| cuts.turn(s)),
-        ),
+        (Text::InTune, Text::InTuneTip, Fit::Tune),
+        (Text::Even, Text::EvenTip, Fit::Even),
+        (Text::FindLoop, Text::FindLoopTip, Fit::Loop),
     ];
-    for (n, (face, name, edit)) in fits.into_iter().enumerate() {
+    for (n, (face, name, fit)) in fits.into_iter().enumerate() {
+        let edit = study.and_then(|s| cuts.fit(fit, s, studies));
         let edit = edit.filter(|_| cx.taps.is_none());
         let place = row(2.0).with_max_x(rect.left() + wide);
         let place = place.translate(vec2(n as f32 * (wide + gap), 0.0));
@@ -228,7 +221,10 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         let pressed = actions::switch(ui, place, words, look, tokens);
         crate::app::near(ui, &pressed);
         if pressed.clicked() {
-            asks.actions.extend(edit.map(|e| Action::Load(e.0)));
+            asks.actions.extend(edit.map(|(command, on)| match on {
+                true => Action::Load(command),
+                false => Action::FitSound(command, cuts.before(fit)),
+            }));
         }
     }
 

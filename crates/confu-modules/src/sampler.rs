@@ -329,7 +329,6 @@ fn uneven(x: f32) -> f32 {
     f32::from_bits((x.to_bits() + (1 << 14)) & !((1 << 15) - 1))
 }
 
-/// One note.
 /// Where a note reads its recording, in 32.32 frames.
 #[derive(Debug, Default, Clone, Copy)]
 struct Path {
@@ -385,6 +384,7 @@ impl Path {
     }
 }
 
+/// One note.
 #[derive(Debug, Default, Clone, Copy)]
 struct Cursor {
     recording: u8,

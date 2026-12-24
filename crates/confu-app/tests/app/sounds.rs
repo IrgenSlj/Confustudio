@@ -696,6 +696,70 @@ fn sampler_fit_evens_the_pieces_of_a_beat() {
     }
 }
 
+/// The second press of a key gives back what was there before the first, not
+/// the plain values: the levels of a kit's drums, a tuning made by hand, the
+/// ends and settings of a piece.
+#[test]
+fn sampler_fit_a_second_press_gives_back_what_was_there() {
+    let whole = |cut: bool, heard: fn() -> Study| {
+        let (mut d, sampler) = driver(WIDE);
+        d.tap(Text::LoadSound.name());
+        d.app.load_sound(file("Break.wav")).unwrap();
+        d.app.studied(&"ab".repeat(32), Some(heard()));
+        d.idle(50.0);
+        if cut {
+            d.tap(Text::CutHits.name());
+            d.idle(50.0);
+        }
+        let mut project = d.app.session().project().clone();
+        let sound = project.sound_of(sampler).unwrap();
+        let mut value = project.sounds()[&sound].clone();
+        for (n, region) in value.regions.iter_mut().enumerate() {
+            region.gain = 2.5 - 0.5 * n as f64;
+            region.tune = 0.5;
+        }
+        if !cut {
+            value.regions[0].end = Some(held().frames - 100);
+        }
+        let mut edits = vec![Command::SetSound {
+            sound,
+            value: Some(value),
+        }];
+        for (id, value) in [("length", 0.9), ("reverse", 1.0), ("loop_from", 0.25)] {
+            edits.push(Command::SetParam {
+                block: sampler,
+                id: id.to_owned(),
+                value: Some(value),
+            });
+        }
+        Command::Batch(edits).apply(&mut project).unwrap();
+        let name = project.tracks().last().unwrap().name.clone();
+        let mut d = Driver::with(project, WIDE);
+        d.focus_track(&name);
+        d.tap(Text::InstrumentKey.name());
+        d.app.studied(&"ab".repeat(32), Some(heard()));
+        d.idle(50.0);
+        d
+    };
+    let presses = |d: &mut Driver, key: Text| {
+        let before = d.app.session().project().clone();
+        d.tap(key.name());
+        d.idle(50.0);
+        assert!(d.app.session().project() != &before, "{key:?} fits it");
+        d.tap(key.name());
+        d.idle(50.0);
+        assert!(
+            d.app.session().project() == &before,
+            "{key:?} gives it back"
+        );
+    };
+    presses(&mut whole(true, study), Text::EvenTip);
+    let mut d = whole(false, held);
+    for key in [Text::InTuneTip, Text::EvenTip, Text::FindLoopTip] {
+        presses(&mut d, key);
+    }
+}
+
 /// A recording this browser has lost is found again by its sound, its size
 /// or its name, and keeps its pieces; any other file takes its place.
 #[test]

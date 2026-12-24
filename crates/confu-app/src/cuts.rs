@@ -4,11 +4,12 @@
 
 use confu_assets::study::Study;
 use confu_song::{
-    Command, PADS, PatternId, Place, Project, REGION_GAIN, Region, STEPS, SampleRef, SongId, Track,
-    TrackKind,
+    BlockId, Command, PADS, PatternId, Place, Project, REGION_GAIN, Region, STEPS, SampleRef,
+    SongId, Track, TrackKind,
 };
 
 use crate::play::Modes;
+use crate::studies::Studies;
 
 /// Pieces it is first cut into at most: a group of pads.
 const GROUP: usize = 16;
@@ -35,6 +36,35 @@ pub enum Way {
     Equal,
     /// As someone moved the cuts.
     Hand,
+}
+
+/// What a key fits to a recording by its study.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// The note it holds, to a key.
+    Tune,
+    /// Each piece's peak, to the same.
+    Even,
+    /// The end of a held note, to where it goes on best.
+    Loop,
+}
+
+/// The params a loop that is found sets.
+const LOOPS: [&str; 5] = ["start", "length", "reverse", "loop", "loop_from"];
+
+/// A sampler's pieces and settings before a fit, which its key gives back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Before {
+    of: (Fit, BlockId, String),
+    pieces: Vec<Region>,
+    params: [Option<f64>; LOOPS.len()],
+}
+
+impl Before {
+    /// Whether it is from before the same fit of the same recording.
+    pub fn same(&self, other: &Self) -> bool {
+        self.of == other.of
+    }
 }
 
 /// The recording in hand on a sampler's track, and its pieces.
@@ -211,7 +241,7 @@ impl<'a> Cuts<'a> {
 
     /// The edit that tunes the note a recording over the keys holds to the
     /// nearest C, or back, and whether it is in tune now.
-    pub fn tune(&self, study: &Study) -> Option<(Command, bool)> {
+    fn tune(&self, study: &Study, before: Option<&Before>) -> Option<(Command, bool)> {
         let ([piece], true) = (&self.pieces[..], study.pitch > 0.0) else {
             return None;
         };
@@ -222,13 +252,14 @@ impl<'a> Cuts<'a> {
         let cents = 100.0 * (12.0 * (up / 12.0).round() - up);
         let want = cents.round() / 100.0;
         let tuned = (piece.tune - want).abs() < 0.005;
-        let to = if tuned { 0.0 } else { want };
+        let was = before.map_or(0.0, |b| b.pieces[0].tune);
+        let to = if tuned { was } else { want };
         Some((self.changed(|_, r| r.tune = to)?, tuned && want != 0.0))
     }
 
     /// The edit that brings every piece to one peak, or back, and whether
     /// they are now.
-    pub fn even(&self, study: &Study) -> Option<(Command, bool)> {
+    fn even(&self, study: &Study, before: Option<&Before>) -> Option<(Command, bool)> {
         let columns = study.columns.len() as u64;
         let frames = u64::from(study.frames.max(1));
         let gain = |piece: &Region| {
@@ -238,19 +269,23 @@ impl<'a> Cuts<'a> {
             let span = study.columns.get(at(piece.start)..last).unwrap_or(&[]);
             let peak = span.iter().flatten().map(|x| x.unsigned_abs()).max();
             let peak = f64::from(peak.unwrap_or(0)) / 127.0;
-            let gain = (PEAK / peak.max(f64::MIN_POSITIVE)).min(REGION_GAIN.1);
+            if peak == 0.0 {
+                return piece.gain;
+            }
+            let gain = (PEAK / peak).min(REGION_GAIN.1);
             (gain * 100.0).round() / 100.0
         };
         let want: Vec<f64> = self.pieces.iter().map(|piece| gain(piece)).collect();
         let now = self.pieces.iter().map(|piece| piece.gain);
         let even = now.zip(&want).all(|(a, b)| (a - b).abs() < 0.005);
-        let edit = self.changed(|at, r| r.gain = if even { 1.0 } else { want[at] })?;
+        let was = |at: usize| before.map_or(1.0, |b| b.pieces[at].gain);
+        let edit = self.changed(|at, r| r.gain = if even { was(at) } else { want[at] })?;
         Some((edit, even && want.iter().any(|&g| g != 1.0)))
     }
 
     /// The edit that loops the recording where it joins best, or no longer,
     /// and whether it does now. Only for one that is in one piece.
-    pub fn turn(&self, study: &Study) -> Option<(Command, bool)> {
+    fn turn(&self, study: &Study, before: Option<&Before>) -> Option<(Command, bool)> {
         let ([piece], [from, to]) = (&self.pieces[..], study.turn) else {
             return None;
         };
@@ -266,8 +301,13 @@ impl<'a> Cuts<'a> {
         };
         let loops = self.project.param(block, "loop").unwrap_or(0.0) >= 0.5;
         if loops && piece.end == Some(to) {
-            let whole = self.changed(|_, r| r.end = None)?;
-            return Some((Command::Batch(vec![whole, set("loop", None)]), true));
+            let mut edits =
+                vec![self.changed(|_, r| r.end = before.and_then(|b| b.pieces[0].end))?];
+            match before {
+                Some(b) => edits.extend(LOOPS.iter().zip(b.params).map(|(id, v)| set(id, v))),
+                None => edits.push(set("loop", None)),
+            }
+            return Some((Command::Batch(edits), true));
         }
         let part = f64::from(from - piece.start) / f64::from(to - piece.start);
         let edits = vec![
@@ -279,6 +319,28 @@ impl<'a> Cuts<'a> {
             set("loop_from", Some(part)),
         ];
         Some((Command::Batch(edits), false))
+    }
+
+    /// The edit that makes `fit`, or takes it back to how it was in
+    /// `studies`, and whether it holds now.
+    pub fn fit(&self, fit: Fit, study: &Study, studies: &Studies) -> Option<(Command, bool)> {
+        let now = self.before(fit);
+        let before = studies.before(|b| b.same(&now) && b.pieces.len() == now.pieces.len());
+        match fit {
+            Fit::Tune => self.tune(study, before),
+            Fit::Even => self.even(study, before),
+            Fit::Loop => self.turn(study, before),
+        }
+    }
+
+    /// How it is now, before `fit`.
+    pub fn before(&self, fit: Fit) -> Before {
+        let block = self.track.target;
+        Before {
+            of: (fit, block, self.file.hash.clone()),
+            pieces: self.pieces.iter().map(|&r| r.clone()).collect(),
+            params: LOOPS.map(|id| self.project.param(block, id)),
+        }
     }
 
     /// The edit that cuts it at `starts`; the track becomes a kit.

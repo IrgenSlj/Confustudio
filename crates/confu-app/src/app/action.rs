@@ -1,6 +1,7 @@
 //! What a view asks of the session.
 
 use super::*;
+use crate::cuts::Before;
 use crate::perform::{Throw, To};
 use crate::stage::Shows;
 use confu_song::Chain;
@@ -66,6 +67,8 @@ pub enum Action {
     /// A song edit that is no hand on a control, whose curves go on: a sound
     /// loaded, the mix reset.
     Load(Command),
+    /// The same, of a fit whose key gives back what was before.
+    FitSound(Command, Before),
     /// Let the curves go on that wait for the hand.
     Back,
     /// The first song in this one's place: one undo step too.

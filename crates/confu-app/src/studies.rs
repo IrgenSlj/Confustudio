@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use confu_assets::study::Study;
 
+use crate::cuts::Before;
+
 /// Studies kept, the newest: about 3 KB each.
 const MOST: usize = 32;
 
@@ -19,14 +21,18 @@ pub enum Known {
     Studied(Arc<Study>),
 }
 
-/// The studies, by the recordings' digests in letters.
+/// The studies, by the recordings' digests in letters, and what fitting a
+/// recording by its study changed.
 #[derive(Debug, Default)]
-pub struct Studies(Vec<(String, Known)>);
+pub struct Studies {
+    known: Vec<(String, Known)>,
+    before: Vec<Before>,
+}
 
 impl Studies {
     /// What is known of the recording `hash`; none before it was asked for.
     pub fn of(&self, hash: &str) -> Option<&Known> {
-        self.0.iter().find(|(h, _)| h == hash).map(|(_, k)| k)
+        (self.known.iter().find(|(h, _)| h == hash)).map(|(_, k)| k)
     }
 
     /// The study of `hash`, once it is there.
@@ -39,15 +45,29 @@ impl Studies {
 
     /// Keeps what is `known` of `hash`, in place of what was.
     pub fn set(&mut self, hash: &str, known: Known) {
-        self.0.retain(|(h, _)| h != hash);
-        if self.0.len() == MOST {
-            self.0.remove(0);
+        self.known.retain(|(h, _)| h != hash);
+        if self.known.len() == MOST {
+            self.known.remove(0);
         }
-        self.0.push((hash.to_owned(), known));
+        self.known.push((hash.to_owned(), known));
     }
 
     /// Asks again for what was missing: it may be there now.
     pub fn retry(&mut self) {
-        self.0.retain(|(_, k)| !matches!(k, Known::Missing));
+        self.known.retain(|(_, k)| !matches!(k, Known::Missing));
+    }
+
+    /// The pieces and settings kept from before a fit, by what `is` it.
+    pub fn before(&self, is: impl Fn(&Before) -> bool) -> Option<&Before> {
+        self.before.iter().find(|b| is(b))
+    }
+
+    /// Keeps them, in place of those of the same fit.
+    pub fn keep(&mut self, before: Before) {
+        self.before.retain(|b| !b.same(&before));
+        if self.before.len() == MOST {
+            self.before.remove(0);
+        }
+        self.before.push(before);
     }
 }

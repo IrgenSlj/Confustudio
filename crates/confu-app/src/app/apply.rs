@@ -206,6 +206,10 @@ impl App {
                 done
             }
             Action::Load(command) => self.session.apply(Actor::User, None, command, now_ms),
+            Action::FitSound(command, before) => {
+                self.studies.keep(before);
+                self.session.apply(Actor::User, None, command, now_ms)
+            }
             Action::Afresh => {
                 self.hands = hand::Hands::default();
                 let first = Command::RestoreProject(Box::new(Project::factory()));
@@ -479,6 +483,7 @@ impl App {
             Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
             Action::Edit(_)
             | Action::Load(_)
+            | Action::FitSound(..)
             | Action::Afresh
             | Action::Stroke { .. }
             | Action::StrokeEnd(_)
