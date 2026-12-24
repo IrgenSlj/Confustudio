@@ -429,6 +429,36 @@ fn dot(d: &Driver) -> Option<f32> {
     (dot.is_positive() && dot.width() < width / 4.0).then(|| (dot.center().x - left) / width)
 }
 
+/// Each of the RonaldDuck's three knobs has its name under it, clear of
+/// the knob and of the screen below.
+#[test]
+fn ronaldduck_names_its_knobs() {
+    let d = with_pedal("Bass", "RonaldDuck");
+    let of = |label: &str| {
+        let b = d.node(label).bounds().expect("bounds");
+        Rect::from_min_max(
+            pos2(b.x0 as f32, b.y0 as f32),
+            pos2(b.x1 as f32, b.y1 as f32),
+        )
+    };
+    let screen = of(&Text::CurveOf.with("RonaldDuck"));
+    for id in ["depth", "rate", "shape"] {
+        let mut params = confu_modules::ducker::DESCRIPTOR.params.iter();
+        let name = params.find(|p| p.id == id).expect("a param").name;
+        let knob = of(name);
+        let under = Rect::from_min_max(knob.left_bottom(), pos2(knob.right(), screen.top()));
+        let letters = (d.painted.iter())
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
+                _ => None,
+            })
+            .flatten()
+            .filter(|v| v.uv != egui::epaint::WHITE_UV && under.contains(v.pos))
+            .count();
+        assert!(letters >= 4 * name.len(), "{name}: {letters} corners");
+    }
+}
+
 /// D1, D2: the curve on the RonaldDuck's screen is the one that plays, its
 /// dot rides it in time, and its handles, its knobs and its trigger all
 /// edit the one pedal.

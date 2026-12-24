@@ -284,9 +284,9 @@ pub const FACES: &[Face] = &[
         led: [18.0, 399.5],
         footswitch: Some(387.0),
         knobs: &[
-            Knob::new("depth", [19.0, 142.5], 81.5, false),
-            Knob::new("rate", [100.5, 142.5], 81.5, false),
-            Knob::new("shape", [182.5, 142.5], 81.5, false),
+            Knob::new("depth", [19.0, 142.5], 81.5, true),
+            Knob::new("rate", [100.5, 142.5], 81.5, true),
+            Knob::new("shape", [182.5, 142.5], 81.5, true),
             Knob::new("mix", [209.0, 387.0], 60.0, false),
         ],
     },
