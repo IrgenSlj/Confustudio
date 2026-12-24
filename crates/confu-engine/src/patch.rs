@@ -46,9 +46,10 @@
 //! - Optional `bypass` on an effect: `"cut"`, `"trails"` or `"held"` (see
 //!   [`crate::bypass`]). The slot stays wired; the engine crossfades.
 //! - Optional `midi`, `[{ "track": id, "slot": n, "channel": 1..16, "pitch":
-//!   octaves }, ...]`: the tracks MIDI in plays, in track order (see
+//!   octaves, "up": octaves }, ...]`: the tracks MIDI in plays, in track order (see
 //!   [`crate::receive`]). `track` is the host's name for the track, unique;
-//!   `channel` and `pitch` are optional.
+//!   `channel`, `pitch` (every key plays it) and `up` (how far above its
+//!   own pitch a key plays) are optional.
 
 use confu_sdk::{
     MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, ModuleKind, Over, PortKind, Signature,
@@ -347,19 +348,19 @@ impl Patch {
                         - 1,
                 ),
             };
-            let pitch = match r.get("pitch") {
-                None | Some(Value::Null) => None,
-                Some(v) => Some(
-                    v.as_f64()
-                        .filter(|n| n.is_finite())
-                        .ok_or("`midi` pitch must be a number")? as f32,
-                ),
+            let octaves = |key: &str| match r.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(v) => (v.as_f64().filter(|n| n.is_finite()))
+                    .map(|n| Some(n as f32))
+                    .ok_or_else(|| format!("`midi` {key} must be a number")),
             };
+            let (pitch, up) = (octaves("pitch")?, octaves("up")?.unwrap_or(0.0));
             midi.push(Route {
                 track,
                 slot,
                 channel,
                 pitch,
+                up,
             });
         }
         check_sequencers(&modules, &cables)?;

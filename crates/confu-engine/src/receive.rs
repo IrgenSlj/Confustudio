@@ -40,6 +40,9 @@ pub struct Route {
     pub channel: Option<u8>,
     /// The pitch it plays on every key, in octaves from C4.
     pub pitch: Option<f32>,
+    /// How far above its own pitch a key plays, in octaves; nothing where
+    /// the pitch is fixed.
+    pub up: f32,
 }
 
 /// One input port's settings.
@@ -261,7 +264,7 @@ impl Targets {
                 from: id,
                 slot: route.slot,
                 id: id.copy(n),
-                pitch: route.pitch.unwrap_or(pitch),
+                pitch: route.pitch.unwrap_or(pitch + route.up),
                 fixed: route.pitch.is_some(),
             };
             let kind = EventKind::NoteOn {
@@ -290,6 +293,7 @@ mod tests {
             slot,
             channel,
             pitch: None,
+            up: 0.0,
         }
     }
 

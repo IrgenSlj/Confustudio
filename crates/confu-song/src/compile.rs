@@ -613,13 +613,19 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
 }
 
 /// How MIDI input plays `track`: on its instrument, from the channel it
-/// claims, a drum track as its own voice on every key.
+/// claims, a drum track as its own voice on every key and a kit from C2 up,
+/// where pad boxes start.
 fn route(track: &Track, slots: &BTreeMap<BlockId, u32>) -> Route {
     Route {
         track: track.seq,
         slot: slots[&track.target],
         channel: track.midi_channel,
         pitch: track.voice(),
+        up: if track.kind == crate::TrackKind::Kit {
+            2.0
+        } else {
+            0.0
+        },
     }
 }
 

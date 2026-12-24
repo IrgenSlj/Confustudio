@@ -63,6 +63,9 @@ pub struct Route {
     pub channel: Option<u8>,
     /// A fixed pitch in octaves from C4, a drum voice: every key plays it.
     pub pitch: Option<f64>,
+    /// How far above its own pitch a key plays, in octaves: a kit's first
+    /// pad lies on a low key.
+    pub up: f64,
 }
 
 /// One module of a [`Patch`].
@@ -302,6 +305,9 @@ impl Patch {
                 }
                 if let Some(pitch) = route.pitch {
                     fields.push(("pitch", Value::Number(pitch)));
+                }
+                if route.up != 0.0 {
+                    fields.push(("up", Value::Number(route.up)));
                 }
                 object(fields)
             });

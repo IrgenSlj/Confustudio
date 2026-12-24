@@ -95,3 +95,26 @@ fn audio_host_midi_receive() {
     assert_eq!(heard, render(&mut pads));
     assert_eq!(midi.midi_lost(), 0);
 }
+
+/// seq.kit-on-one-track: note 36, the first of a pad box, plays a kit's
+/// first pad and the next notes the next pads.
+#[test]
+fn seq_kit_on_one_track_a_pad_box_plays_from_its_first_pad() {
+    let mut project = Project::factory();
+    let is = |t: &&confu_song::Track| matches!(t.kind, TrackKind::Drum { note: 0 });
+    let track = project.tracks().iter().find(is).expect("a kick track").seq;
+    let kind = TrackKind::Kit;
+    let edit = confu_song::TopologyEdit::ReplaceTrackMachine { track, kind };
+    Command::Topology(edit).apply(&mut project).unwrap();
+    let mut midi = engine(&project);
+    midi.select_track(Some(track));
+    let mut pads = engine(&project);
+    for (frame, note) in [(300, 36), (9_000, 38)] {
+        midi.receive_midi(0, frame, &[0x90, note, 127]);
+        let pitch = f32::from(note - 36) / 12.0;
+        direct(&mut pads, slot(&project, track), frame, pitch, 1.0);
+    }
+    let heard = render(&mut midi);
+    assert!(heard.0.iter().any(|&s| s.abs() > 1e-3), "the pads sound");
+    assert_eq!(heard, render(&mut pads));
+}
