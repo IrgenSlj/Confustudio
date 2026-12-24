@@ -44,6 +44,7 @@
     "live 221af3a02cdaa745",
     "load d413fab5eb9f11ec",
     "load_prepared 7ceaace41c8bdb84",
+    "missing_samples 9b0fba2cf2034321",
     "note ff34dc60c64b799f",
     "note_expr a692038bc6a1fc3b",
     "push_param 60ebffa57b291b20",
@@ -99,8 +100,10 @@
   ],
   "crates/confu-engine/src/modulation.rs": [
     "apply a82f73712ab73754",
+    "at 27c5dc018752e722",
     "check 1e4593f91031992e",
     "is_empty d72ff64a30b9f194",
+    "line 8d87103b15bec9c4",
     "moved 877b90c0389a838c",
     "moved dabae1910e2755ee",
     "of 1de213ccee984454",
@@ -125,7 +128,8 @@
     "note d9a85d9a8e2d0378",
     "remap 1841fa7c35c8f59d",
     "select 9196880a45b3efbc",
-    "set_input 3a203cbc4be893d9"
+    "set_input 3a203cbc4be893d9",
+    "start b94607a520b47ee8"
   ],
   "crates/confu-engine/src/repeat.rs": [
     "forget 3f8c4a3aaf9748e3",
