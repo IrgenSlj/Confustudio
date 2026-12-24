@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Sounds } from '../sounds.js';
-import { decodeTake } from '../take.js';
+import { decode as decodeWav, study as studyPcm } from '../importer.js';
+import { decodeTake, studyTake } from '../take.js';
 
 /** As much of a database as the store asks for; what it holds outlives the
  * page. `full` makes every write fail. */
@@ -121,7 +122,44 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
     return new File([bytes], 'a.wav');
   };
   const room = { seconds: 60, bytes: 64 * 1024 * 1024 };
-  assert.equal((await decodeTake(wav(480_000), room)).length, 48 + 4 * 480_000);
-  await assert.rejects(decodeTake(wav(480_001), room), { message: 'This device takes a WAV of up to 1 min.' });
-  await assert.rejects(decodeTake(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a WAV of up to 1 min.' });
+  assert.equal((await decodeWav(wav(480_000), room)).length, 48 + 4 * 480_000);
+  await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a WAV of up to 1 min.' });
+  await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a WAV of up to 1 min.' });
+});
+
+test('sampler.wave: the page studies a recording as the screen reads it, and says why it cannot', async (t) => {
+  const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
+  t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
+  const frames = 48_000;
+  const pcm = Buffer.alloc(16 + 4 * frames);
+  pcm.write('CFP1');
+  [48_000, 1, frames].forEach((n, i) => pcm.writeUInt32LE(n, 4 + 4 * i));
+  // Two clicks, the second half as loud.
+  [[0, 0.8], [24_000, 0.4]].forEach(([at, level]) => {
+    for (let i = 0; i < 2_000; i++) pcm.writeFloatLE((i % 40 < 20 ? level : -level) * (1 - i / 2_000), 16 + 4 * (at + i));
+  });
+  const study = new DataView((await studyPcm(pcm)).buffer);
+  const word = (n) => study.getUint32(4 * n, true);
+  assert.deepEqual([word(0), word(1)], [48_000, frames]);
+  assert.equal(word(3), 2, 'both clicks');
+  assert.ok(word(4) === 0 && Math.abs(word(6) - 24_000) <= 48, `${word(6)}`);
+  await assert.rejects(studyPcm(pcm.subarray(0, 100)), /sample/i);
+});
+
+test('sampler.wave: a worker answers one question and ends', async () => {
+  let ended = 0;
+  const worker = (data) => ({
+    postMessage(job) {
+      this.job = job;
+      queueMicrotask(() => this.onmessage({ data }));
+    },
+    terminate: () => ended++,
+  });
+  const bytes = new Uint8Array([1, 2]);
+  const good = worker({ bytes });
+  assert.equal(await studyTake('ab', good), bytes);
+  assert.deepEqual(good.job, { hash: 'ab' });
+  assert.equal(await studyTake('ab', worker({ bytes: undefined })), undefined);
+  await assert.rejects(decodeTake(file('kick.wav', 1), worker({ error: 'Too long.' })), { message: 'Too long.' });
+  assert.equal(ended, 3);
 });

@@ -28,12 +28,15 @@ use crate::mode::Area;
 use crate::play::Modes;
 use crate::seq::{Focus, light};
 use crate::sliders::node;
+use crate::studies::Studies;
 use crate::view::Asks;
 
 mod hand;
 mod mix;
+mod recording;
 mod sound;
 
+use recording::Recorded;
 use sound::View;
 
 /// The lines' type, their height, and the space between the parts.
@@ -82,6 +85,8 @@ pub struct Scene<'a> {
     pub engine: Option<&'a Status>,
     /// The mode in the middle.
     pub area: Area,
+    /// What is known of the song's recordings.
+    pub studies: &'a Studies,
     /// How the pads play, and the pad of a kit in hand.
     pub modes: &'a Modes,
     /// The step held.
@@ -103,7 +108,9 @@ pub struct Scene<'a> {
 }
 
 /// What the sliders beside the picture shape.
-enum Shows {
+enum Shows<'a> {
+    /// The recording its sampler plays, locked the same way.
+    Recording(Recorded<'a>, Option<Locks>),
     /// The instrument's sound, locked by the held step or scene.
     Sound(View, Option<Locks>),
     /// The channel's EQ.
@@ -112,7 +119,7 @@ enum Shows {
     Sends(usize),
 }
 
-impl Scene<'_> {
+impl<'a> Scene<'a> {
     fn playing(&self) -> bool {
         self.engine.is_some_and(|s| s.flags & status::PLAYING != 0)
     }
@@ -120,7 +127,7 @@ impl Scene<'_> {
     /// What the sliders of `focus`'s track shape now, if a picture shows
     /// it: the bank beside, or the page of a knob a finger turns. PERFORM
     /// leaves the picture to a held step and to PROJECT.
-    fn shows(&self, focus: &Focus) -> Option<Shows> {
+    fn shows(&self, focus: &Focus) -> Option<Shows<'a>> {
         let project = self.session.project();
         let track = &*self.modes.sounding(focus.track);
         if self.area == Area::Mixer {
@@ -152,16 +159,18 @@ impl Scene<'_> {
         if page == Page::Main && quiet {
             return None;
         }
-        View::of(project, track, page).map(|view| {
-            let scene = self.locking.map(Locks::Scene);
-            Shows::Sound(view, scene.or(held.map(Locks::Step)))
-        })
+        let locks = (self.locking.map(Locks::Scene)).or(held.map(Locks::Step));
+        if let Some(recorded) = Recorded::of(self, focus.track, page) {
+            return Some(Shows::Recording(recorded, locks));
+        }
+        View::of(project, track, page).map(|view| Shows::Sound(view, locks))
     }
 }
 
 /// What the picture's points do, in a line, if it has some.
 pub fn hint(scene: &Scene) -> Option<Text> {
     Some(match scene.shows(&Focus::of(scene.session)?)? {
+        Shows::Recording(..) => Text::HintRecording,
         Shows::Sound(view, _) => view.hint(),
         Shows::Eq(_) => Text::HintEq,
         Shows::Sends(_) => Text::HintSends,
@@ -191,6 +200,11 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         Some(Shows::Sound(view, held)) => {
             let track = &*scene.modes.sounding(focus.track);
             sound::show(ui, rect, scene, (&focus, track, view, held), ink, asks);
+            return;
+        }
+        Some(Shows::Recording(recorded, held)) => {
+            let of = (focus.track, &recorded, held);
+            recording::show(ui, rect, scene, of, ink, asks);
             return;
         }
         Some(Shows::Eq(at)) => {

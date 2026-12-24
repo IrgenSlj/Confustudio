@@ -1,6 +1,9 @@
 //! The song kept as it is played (C10): every frame hands the page what the
 //! frame changed, and the page stores it.
 
+use std::sync::Arc;
+
+use confu_assets::study::Study;
 use confu_song::SampleRef;
 
 use super::*;
@@ -85,6 +88,7 @@ impl App {
     pub fn import(&mut self, project: Project, newer: bool) -> Result<(), String> {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
         let song = Command::RestoreProject(Box::new(project));
+        self.studies.retry();
         self.ctx.request_repaint();
         if let Err(why) = self.session.apply(Actor::User, None, song, now_ms) {
             self.refused(&why, now_ms);
@@ -136,6 +140,7 @@ impl App {
     pub fn load_sound(&mut self, file: SampleRef) -> Result<(), String> {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
         self.ctx.request_repaint();
+        self.studies.retry();
         let project = self.session.project();
         let sampler = (self.loads).filter(|&block| {
             (project.topology().voice(block))
@@ -161,6 +166,7 @@ impl App {
     pub fn take_on_track(&mut self, mut take: SampleRef) -> Result<(), String> {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
         self.ctx.request_repaint();
+        self.studies.retry();
         let project = self.session.project();
         take.name = project.free_track_name(Text::TakeName.name());
         let free = Focus::of(&self.session).map(|f| f.track).filter(|t| {
@@ -188,6 +194,22 @@ impl App {
         }
         self.apply(Action::Select(Select::Track(seq)), now_ms);
         Ok(())
+    }
+
+    /// The digest of a recording that shows and that the page should study
+    /// for [`App::studied`]; each is asked for once.
+    pub fn wants_study(&mut self) -> Option<String> {
+        let hash = self.study.take()?;
+        self.studies.set(&hash, Known::Asked);
+        Some(hash)
+    }
+
+    /// Takes the study of the recording `hash`; none when the page does not
+    /// have that recording.
+    pub fn studied(&mut self, hash: &str, study: Option<Study>) {
+        let known = study.map_or(Known::Missing, |s| Known::Studied(Arc::new(s)));
+        self.studies.set(hash, known);
+        self.ctx.request_repaint();
     }
 
     /// The song, or `track` alone, as a file: its name, and the song as JSON

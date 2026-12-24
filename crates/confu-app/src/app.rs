@@ -58,6 +58,7 @@ use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::{Stats, Timing};
 use crate::strip::{self, Strip};
+use crate::studies::{Known, Studies};
 use crate::trips::Trips;
 use crate::view::{self, Asks, Bench, Glass, Middle, Voice};
 use crate::wheel;
@@ -176,6 +177,9 @@ pub struct App {
     ask: Option<Ask>,
     /// The sampler the page was last asked to choose a sound for.
     loads: Option<BlockId>,
+    /// What is known of the song's recordings, and the one to ask for.
+    studies: Studies,
+    study: Option<String>,
     /// How far the page is with the song as sound.
     export: Export,
     /// How far it is with the take SHARE asked for.
@@ -343,6 +347,8 @@ impl App {
             prepared: None,
             ask: None,
             loads: None,
+            studies: Studies::default(),
+            study: None,
             export: Export::Idle,
             share: Share::Idle,
             recording: Recording::default(),
@@ -647,6 +653,7 @@ impl App {
             asks.keys = false;
             asks.watch = None;
             asks.look = None;
+            asks.study = None;
             asks.loudness = false;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
@@ -679,6 +686,7 @@ impl App {
                         notes: &self.notes,
                         saver: (&mut self.saver, now_ms, self.still),
                         touched: self.grips.last().map(|grip| &grip.control),
+                        studies: &self.studies,
                     },
                     middle,
                     &mut self.strip,
@@ -735,6 +743,7 @@ impl App {
         self.store(now_ms);
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);
+        self.study = asks.study;
         self.link.measure(asks.loudness, &mut self.out);
         // A resting finger still holds its gesture: frames keep coming
         // while one is down, so its lease never runs out under it.

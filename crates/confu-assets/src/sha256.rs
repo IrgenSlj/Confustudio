@@ -19,7 +19,12 @@ const H0: [u32; 8] = [
 
 /// The digest of `bytes`, as lowercase hex.
 pub fn hex(bytes: &[u8]) -> String {
-    digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    letters(&digest(bytes))
+}
+
+/// `digest` as lowercase hex, which [`crate::parse_key`] reads back.
+pub fn letters(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The digest of `bytes`.

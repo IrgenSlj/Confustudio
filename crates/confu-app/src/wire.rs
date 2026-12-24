@@ -11,6 +11,8 @@ use egui::{
     ViewportId, pos2, vec2,
 };
 
+use confu_assets::sha256::letters;
+use confu_assets::study::Study;
 use confu_engine::status::Status;
 use confu_session::Input;
 use confu_surface::{FINGER, Phase, Point, Touch};
@@ -95,6 +97,9 @@ pub mod input {
     pub const SHARE: u16 = 20;
     /// Another tab has the song from here on.
     pub const ELSEWHERE: u16 = 21;
+    /// A recording studied, for [`crate::App::studied`]: its 32-byte digest
+    /// and the study's bytes, or none where the page has no such recording.
+    pub const STUDIED: u16 = 22;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -212,6 +217,8 @@ pub mod output {
     pub const TRAILER: u16 = 31;
     /// Choose a sound for the sampler, for `ui_take`.
     pub const CHOOSE_SOUND: u16 = 32;
+    /// Study the recording of this 32-byte digest, for `STUDIED`.
+    pub const STUDY: u16 = 33;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -291,6 +298,8 @@ pub enum Host {
     Share(Share),
     /// Another tab has the song.
     Elsewhere,
+    /// A recording's digest and its study, for [`crate::App::studied`].
+    Studied(String, Option<Box<Study>>),
 }
 
 impl Page {
@@ -432,6 +441,14 @@ impl Page {
                 _ => return None,
             })),
             input::ELSEWHERE => host.push(Host::Elsewhere),
+            input::STUDIED => {
+                let (key, study) = f.rest().split_at_checked(32)?;
+                let study = match study {
+                    [] => None,
+                    bytes => Some(Box::new(Study::parse(bytes)?)),
+                };
+                host.push(Host::Studied(letters(key), study));
+            }
             input::SHARE => host.push(Host::Share(match (f.u32()?, f.u32()?) {
                 (0, _) => Share::Idle,
                 (1, _) => Share::Waiting,

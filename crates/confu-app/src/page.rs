@@ -303,6 +303,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Export(export) => app.exported(export),
             Host::Share(share) => app.shared(share, seconds * 1000.0),
             Host::Elsewhere => app.elsewhere(),
+            Host::Studied(hash, study) => app.studied(&hash, study.map(|s| *s)),
         }
     }
     let mut frame = app.frame(input);
@@ -325,6 +326,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         )
     {
         frame.again = Some(frame.again.map_or(due, |ms| ms.min(due)));
+    }
+    if let Some(key) = (app.wants_study()).and_then(|hash| confu_assets::parse_key(&hash)) {
+        wire::record(&mut ui.page_records, wire::output::STUDY, |b| b.extend(key));
     }
     match app.asks() {
         Some(Ask::Take) => wire::record(&mut ui.page_records, wire::output::CHOOSE_TAKE, |_| {}),
@@ -405,7 +409,7 @@ pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
         let (key, size) = bytes.split_at_checked(32).ok_or("Missing take key.")?;
         let (size, name) = size.split_first_chunk().ok_or("Missing take size.")?;
         let take = confu_song::SampleRef {
-            hash: key.iter().map(|b| format!("{b:02x}")).collect(),
+            hash: confu_assets::sha256::letters(key),
             bytes: u32::from_le_bytes(*size) as usize,
             name: String::from_utf8_lossy(name).into_owned(),
         };

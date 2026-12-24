@@ -2,7 +2,8 @@
 
 use super::*;
 use confu_app::Ask;
-use confu_song::{BlockId, Region, SampleRef};
+use confu_assets::study::Study;
+use confu_song::{BlockId, Place, Region, SampleRef};
 
 const WIDE: Vec2 = vec2(1440.0, 900.0);
 
@@ -117,4 +118,77 @@ fn capture_share_bars_a_take_plays_on_a_sampler_track() {
         );
     }
     assert_eq!(d.app.session().project().tracks().len(), tracks + 2);
+}
+
+/// Four strokes a quarter of a second apart, each weaker, as the page
+/// studies them.
+fn study() -> Study {
+    let mut pcm = vec![0.0_f32; 48_000];
+    for (n, level) in [0.9_f32, 0.5, 0.25, 0.12].into_iter().enumerate() {
+        for i in 0..4_000 {
+            let turn = if i / 20 % 2 == 0 { level } else { -level };
+            pcm[n * 12_000 + i] = turn * (1.0 - i as f32 / 4_000.0);
+        }
+    }
+    let bytes = confu_assets::canonical(48_000, &[&pcm]).unwrap();
+    Study::of(&confu_assets::Sample::from_canonical(&bytes).unwrap())
+}
+
+/// Whether a line on the screen has `words` in it.
+fn says(d: &Driver, words: &str) -> bool {
+    let mut lines = d.nodes.iter().filter_map(|(_, n)| n.value().or(n.label()));
+    lines.any(|line| line.contains(words))
+}
+
+/// The screen shows the wave of the recording in hand: the page is asked
+/// for its study once, and again only when it was not there.
+#[test]
+fn sampler_wave_the_page_studies_a_recording_once() {
+    let (mut d, _) = driver(WIDE);
+    assert_eq!(d.app.wants_study(), None, "nothing to show yet");
+    d.tap(Text::LoadSound.name());
+    d.app.load_sound(file("Break.wav")).unwrap();
+    d.idle(50.0);
+    let hash = "ab".repeat(32);
+    assert_eq!(d.app.wants_study(), Some(hash.clone()));
+    d.idle(50.0);
+    assert_eq!(d.app.wants_study(), None, "asked already");
+    let wave = Text::RecordingOf.with("Break");
+    assert!(d.shows(&wave));
+
+    d.app.studied(&hash, None);
+    d.idle(50.0);
+    let gone = Text::NotInBrowser.name();
+    assert!(says(&d, gone));
+    assert_eq!(d.app.wants_study(), None, "not again by itself");
+    d.app.load_sound(file("Break.wav")).unwrap();
+    d.idle(50.0);
+    assert_eq!(
+        d.app.wants_study(),
+        Some(hash.clone()),
+        "it may be there now"
+    );
+    d.app.studied(&hash, Some(study()));
+    d.idle(50.0);
+    assert!(says(&d, "1.00 s") && !says(&d, gone));
+    let start = Text::PointOf.with("Start");
+    assert!(d.shows(&start), "its ends can be dragged");
+}
+
+/// A recording in pieces shows how many there are, and its ends no more.
+#[test]
+fn sampler_wave_shows_the_pieces_of_a_kit() {
+    let (mut d, sampler) = driver(WIDE);
+    let project = d.app.session().project();
+    let track = project.tracks().iter().find(|t| t.target == sampler);
+    let cuts = Place::Cuts(&[0, 12_000, 24_000, 36_000]);
+    let chop = project.sampled(track.unwrap().seq, file("Break"), cuts);
+    let mut project = project.clone();
+    chop.unwrap().apply(&mut project).unwrap();
+    d.app.import(project, false).unwrap();
+    d.idle(50.0);
+    d.app.studied(&"ab".repeat(32), Some(study()));
+    d.idle(50.0);
+    assert!(says(&d, &Text::PiecesOf.with(4)));
+    assert!(!d.shows(&Text::PointOf.with("Start")));
 }

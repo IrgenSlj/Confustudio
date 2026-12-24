@@ -60,6 +60,7 @@ pub mod speaker;
 pub mod stage;
 mod stats;
 mod strip;
+mod studies;
 mod trips;
 mod tune;
 mod view;

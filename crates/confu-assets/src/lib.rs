@@ -7,6 +7,7 @@ extern crate alloc;
 
 pub mod cuts;
 pub mod sha256;
+pub mod study;
 
 use alloc::vec::Vec;
 

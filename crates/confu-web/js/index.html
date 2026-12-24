@@ -48,7 +48,7 @@
   <span id="host"></span>
 </footer>
 <script type="module">
-import { Audio, KEY_BYTES, keyOf } from './host.js';
+import { Audio, KEY_BYTES, hex, keyOf } from './host.js';
 import { Life, capabilities, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
@@ -348,6 +348,10 @@ else try {
     else tell(WORDS.TAKE_EARLY);
   };
   ui.onsound = () => choose(loadSound);
+  ui.onstudy = async (key) => {
+    const study = import('./take.js').then(({ studyTake }) => studyTake(hex(key)));
+    ui.studied(key, await study.catch(() => undefined));
+  };
   if (songs) {
     ui.onsegment = (bytes) => songs.start(bytes);
     ui.onjournal = (bytes) => songs.append(bytes);

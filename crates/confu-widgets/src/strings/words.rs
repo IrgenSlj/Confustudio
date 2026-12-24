@@ -52,6 +52,7 @@ strings! {
     HintEnvelope: "Drag a point to shape the note · double tap resets it";
     HintVoice: "Drag the point: sideways DECAY, up the tone";
     HintSource: "Tap ‹ › for the wave · drag its edges: PW, DETUNE";
+    HintRecording: "What lights up plays · START and LENGTH move its ends";
     HintEq: "Drag a band: Hz sideways, gain up · bracket end Q";
     HintSends: "Drag the dot to pan · drag a lane's end to send";
     Playback: "Playback";
@@ -629,6 +630,9 @@ strings! {
     ReplaceInstrument: "Replace instrument";
     ExportTrack: "Export track";
     LoadSound: "Load sound";
+    RecordingOf: "Recording {}";
+    PiecesOf: "{} pieces";
+    NotInBrowser: "not in this browser";
     NoSoundYet: "No sound yet";
     SamplerGone: "The sampler it was for is gone";
     NoChannel: "Every mixer channel is taken";

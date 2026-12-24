@@ -181,6 +181,8 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
     let mut clock = 96_000_u64.to_le_bytes().to_vec();
     clock.extend_from_slice(&48_000.0_f64.to_le_bytes());
     clock.extend_from_slice(&1_u32.to_le_bytes());
+    let sample = confu_assets::canonical(48_000, &[&[0.5; 64]]).unwrap();
+    let study = Study::of(&confu_assets::Sample::from_canonical(&sample).unwrap());
     let status = Status {
         load: 0.25,
         xruns: 3,
@@ -210,6 +212,8 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
         .push(input::EXPORT, &[1_u32, 42].map(u32::to_le_bytes).concat())
         .push(input::SHARE, &[2_u32, 3].map(u32::to_le_bytes).concat())
         .push(input::ELSEWHERE, &[])
+        .push(input::STUDIED, &[0xab; 32])
+        .push(input::STUDIED, &[&[0xcd; 32][..], &study.bytes()].concat())
         .push(
             input::PRESS,
             &[990.0, 256.0, 48_000.0, 0.5, 1000.0, 0.012_f64]
@@ -248,6 +252,8 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             Host::Export(Export::Running(42)),
             Host::Share(Share::Bar(3)),
             Host::Elsewhere,
+            Host::Studied("ab".repeat(32), None),
+            Host::Studied("cd".repeat(32), Some(Box::new(study))),
             Host::Press(Timing {
                 pressed: 990.0,
                 frame: 256.0,

@@ -1,5 +1,5 @@
-//! Sound files, on demand and off the audio thread: decodes a chosen take
-//! and writes an export's WAV.
+//! Sound files, on demand and off the audio thread: decodes a chosen take,
+//! studies a recording for the screen and writes an export's WAV.
 
 #![cfg_attr(target_arch = "wasm32", no_main)]
 
@@ -58,6 +58,26 @@ mod page {
             }
             Err(why) => {
                 buffers.output.extend_from_slice(why.as_bytes());
+                -(buffers.output.len() as i32)
+            }
+        }
+    }
+
+    /// The study of the canonical PCM put in, with a negative length for the
+    /// reason, as `take_decode` has it.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_study() -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let input = core::mem::take(&mut buffers.input);
+        let sample = confu_assets::Sample::from_canonical(&input);
+        drop(input);
+        match sample {
+            Ok(sample) => {
+                buffers.output = confu_assets::study::Study::of(&sample).bytes();
+                buffers.output.len() as i32
+            }
+            Err(why) => {
+                buffers.output = why.into();
                 -(buffers.output.len() as i32)
             }
         }

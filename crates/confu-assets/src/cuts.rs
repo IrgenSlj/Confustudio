@@ -38,24 +38,37 @@ const NUDGE: f32 = 0.002;
 /// so all cut alike. Both channels are heard as one.
 pub fn starts(sample: &Sample, how: How) -> Vec<u32> {
     let rate = sample.header().rate;
-    let (left, right) = (sample.channel(0), sample.channel(1));
-    let pcm: Vec<f32> = left.iter().zip(right).map(|(l, r)| (l + r) * 0.5).collect();
+    let pcm = one(sample);
     let mut starts = match how {
         How::Hits(amount) => hits(&pcm, rate, amount),
-        How::Equal(n) => {
-            let reach = ((rate as f32 * NUDGE) as usize).min(pcm.len() / n.max(1) / 2);
-            let nudge = |at| if at == 0 { 0 } else { quiet(&pcm, at, reach) };
-            equal(pcm.len(), n).into_iter().map(nudge).collect()
-        }
+        How::Equal(n) => parts(&pcm, rate, n),
     };
-    // What is struck as the recording begins loses nothing of its start.
-    if let Some(first) = starts.first_mut()
-        && *first < rate as usize / 100
-    {
-        *first = 0;
+    if let Some(first) = starts.first_mut() {
+        *first = begins(*first, rate);
     }
     starts.dedup();
     starts.into_iter().map(|at| at as u32).collect()
+}
+
+/// Both channels of `sample` as one.
+pub(crate) fn one(sample: &Sample) -> Vec<f32> {
+    let (left, right) = (sample.channel(0), sample.channel(1));
+    left.iter().zip(right).map(|(l, r)| (l + r) * 0.5).collect()
+}
+
+/// `n` parts of `pcm`, each from where it is quiet.
+pub(crate) fn parts(pcm: &[f32], rate: u32, n: usize) -> Vec<usize> {
+    let reach = ((rate as f32 * NUDGE) as usize).min(pcm.len() / n.max(1) / 2);
+    let nudge = |at| if at == 0 { 0 } else { quiet(pcm, at, reach) };
+    let mut starts: Vec<usize> = equal(pcm.len(), n).into_iter().map(nudge).collect();
+    starts.dedup();
+    starts
+}
+
+/// Where a piece that starts at `at` is cut: what is struck as the recording
+/// begins loses nothing of its start.
+pub(crate) fn begins(at: usize, rate: u32) -> usize {
+    if at < rate as usize / 100 { 0 } else { at }
 }
 
 fn rms(pcm: &[f32]) -> f32 {
@@ -194,6 +207,29 @@ const NEEDS: [f32; 3] = [0.8, 0.06, 0.01];
 /// the next has no such place and is missed; a filter that sweeps fast can
 /// look like one that is not there.
 pub fn hits(pcm: &[f32], rate: u32, amount: f32) -> Vec<usize> {
+    let needs = needs(amount);
+    let mut starts: Vec<usize> = (struck(pcm, rate).into_iter())
+        .filter(|f| f.1 >= needs)
+        .map(|f| f.0)
+        .collect();
+    starts.dedup();
+    starts
+}
+
+/// The part of the strongest hit a hit needs at `amount`.
+pub(crate) fn needs(amount: f32) -> f32 {
+    let [few, middle, all] = NEEDS;
+    let amount = amount.clamp(0.0, 1.0) * 2.0;
+    if amount < 1.0 {
+        few * libm::powf(middle / few, amount)
+    } else {
+        middle * libm::powf(all / middle, amount - 1.0)
+    }
+}
+
+/// Every hit that counts at the highest amount: its frame, and its strength
+/// as a part of the strongest.
+pub(crate) fn struck(pcm: &[f32], rate: u32) -> Vec<(usize, f32)> {
     let rate = rate as f32;
     let hop = ((rate * HOP) as usize).max(1);
     let growth = growth(pcm, rate, hop);
@@ -214,19 +250,10 @@ pub fn hits(pcm: &[f32], rate: u32, amount: f32) -> Vec<usize> {
         }
     }
     let strongest = found.iter().fold(0.0_f32, |s, f| s.max(f.1));
-    let [few, middle, all] = NEEDS;
-    let amount = amount.clamp(0.0, 1.0) * 2.0;
-    let needs = if amount < 1.0 {
-        few * libm::powf(middle / few, amount)
-    } else {
-        middle * libm::powf(all / middle, amount - 1.0)
-    };
-    let mut starts: Vec<usize> = (found.iter())
-        .filter(|f| f.1 >= needs * strongest)
-        .map(|f| start(pcm, rate, f.0 * hop))
-        .collect();
-    starts.dedup();
-    starts
+    let least = NEEDS[2] * strongest;
+    (found.into_iter().filter(|f| f.1 >= least))
+        .map(|(i, strength)| (start(pcm, rate, i * hop), strength / strongest))
+        .collect()
 }
 
 /// How much louder the sound gets at each hop, summed over the bands. A

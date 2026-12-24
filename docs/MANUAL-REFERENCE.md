@@ -362,6 +362,9 @@ track's little player walks to the point in your hand.
 - **Envelope**: a point each for attack, decay, sustain and release.
 - **Voice**: a drum's point goes sideways for its decay and up for its
   punch, snap or tone.
+- **Sampler**: the recording's wave. What plays is lit, and a point at each
+  end moves **Start** and **Length**. A recording in pieces shows its cuts
+  with their pads, and the piece in hand is the brightest.
 - **EQ**: three points, sideways for the frequency and up for the gain,
   and the end of the bracket for the width of the middle band.
 - **Sends**: the dot on the line pans, and each lane ends at its level.
