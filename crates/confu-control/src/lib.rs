@@ -22,6 +22,7 @@ pub mod mcp;
 mod moves;
 mod server;
 mod task;
+mod tools;
 
 pub use capability::{Capabilities, Capability};
 pub use envelope::{MAX_BATCH, MAX_ID, MAX_REPLY, MAX_REQUEST, MAX_STRING};

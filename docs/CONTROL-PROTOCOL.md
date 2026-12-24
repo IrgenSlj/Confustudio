@@ -409,9 +409,9 @@ process's trust.
   the conformance suite runs here. Edits stay in memory unless `--write`
   saves the song, whole and before the reply, after each change.
 - **`confu mcp`.** The same over MCP for agents: read only until `--grant`
-  says more. Seven tools call the dispatcher: `inspect`, `find`
-  (`commands`), `controls` (`doc.controls`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`) and
-  `render`, whose jobs are tasks for clients with the tasks extension. The
+  says more. Ten tools call the dispatcher: `inspect`, `find`
+  (`commands`), `controls` (`doc.controls`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`),
+  `undo` (`doc.undo`), and `render`, `export` and `analyze`, whose jobs are tasks for clients with the tasks extension. The
   adapter holds no logic of its own.
 - **Loopback socket.** `confu serve --listen 127.0.0.1:0` and the native
   app's opt-in setting. Authenticated as above.

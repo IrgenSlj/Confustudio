@@ -155,7 +155,8 @@ fn the_tool_list_is_the_same_for_every_caller() {
     assert_eq!(
         names,
         [
-            "inspect", "find", "controls", "moves", "propose", "apply", "render"
+            "inspect", "find", "controls", "moves", "propose", "apply", "render", "export",
+            "analyze", "undo"
         ]
     );
     for tool in tools {
@@ -324,4 +325,57 @@ fn notifications_get_no_reply() {
     );
     let other = r#"{"jsonrpc":"2.0","method":"notifications/anything"}"#;
     assert_eq!(mcp::handle(&mut s, &who, other, 0.0), Outcome::Silent);
+}
+
+#[test]
+fn measuring_and_exporting_are_tasks_as_a_render_is() {
+    for (tool, arguments) in [
+        ("export", r#"{"path":"a.wav","tail":0}"#),
+        ("analyze", r#"{"seconds":2}"#),
+    ] {
+        let mut s = server();
+        let created = reply(call(&mut s, tool, arguments, true));
+        let task = at(&created, &["result", "resultType"]);
+        assert_eq!(task.as_str(), Some("task"), "{tool}");
+        let mut s = server();
+        let Outcome::Wait { job, .. } = call(&mut s, tool, arguments, false) else {
+            panic!("a plain client waits for {tool}");
+        };
+        assert_eq!(s.next_job(0.0).unwrap().id, job);
+    }
+}
+
+#[test]
+fn an_agent_takes_its_own_step_back() {
+    let mut s = server();
+    let before = s.session().project().clone();
+    let base = s.session().rev();
+    let apply = format!(
+        r#"{{"expectedRevision":{base},"commands":[{{"type":"setTempo","song":{},"tempo":99}}]}}"#,
+        before.songs()[0].id
+    );
+    let done = reply(call(&mut s, "apply", &apply, false));
+    let now = at(&done, &["result", "structuredContent", "revision"])
+        .as_f64()
+        .unwrap();
+    assert_ne!(*s.session().project(), before);
+
+    let stale = reply(call(
+        &mut s,
+        "undo",
+        &format!(r#"{{"expectedRevision":{base}}}"#),
+        false,
+    ));
+    assert_eq!(at(&stale, &["result", "isError"]), &Value::Bool(true));
+    let undone = reply(call(
+        &mut s,
+        "undo",
+        &format!(r#"{{"expectedRevision":{now}}}"#),
+        false,
+    ));
+    assert_eq!(
+        at(&undone, &["result", "structuredContent", "changed"]),
+        &Value::Bool(true)
+    );
+    assert_eq!(*s.session().project(), before);
 }

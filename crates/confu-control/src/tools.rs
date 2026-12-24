@@ -1,0 +1,302 @@
+//! The tools an agent gets over MCP: each names a method of the dispatcher.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use confu_json::Value;
+
+use crate::envelope::{MAX_BATCH, MAX_STRING};
+use crate::server::object;
+
+/// A tool: a method of the protocol, described for a model.
+pub(crate) struct Tool {
+    pub(crate) name: &'static str,
+    pub(crate) title: &'static str,
+    pub(crate) method: &'static str,
+    pub(crate) doc: &'static str,
+    /// Whether it only reads, whether it may destroy, whether repeating it
+    /// changes nothing more.
+    pub(crate) hints: (bool, bool, bool),
+}
+
+pub(crate) const TOOLS: [Tool; 10] = [
+    Tool {
+        name: "inspect",
+        title: "Read the project",
+        method: "doc.inspect",
+        doc: "The project in its saved form, with its revision, or the part at `path`: keys and \
+              array indices joined by dots, as `songs.0.name`.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "find",
+        title: "Find commands",
+        method: "commands",
+        doc: "The commands that change the project: all of them by name, or those that answer to \
+              `query`, best first, or the one called `name`, with the schema each must follow.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "controls",
+        title: "List what can be set",
+        method: "doc.controls",
+        doc: "The controls of `block`, with the `value` each stands at, or of any block of \
+              `module`: the `id` that `setParam` takes, the range, the unit and the choices. \
+              `query` keeps those whose ID or name holds every word; `more` counts those left out.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "moves",
+        title: "See what moves a control",
+        method: "doc.moves",
+        doc: "What moves the control `param` of `block`: its own `value`, what `set`s it instead \
+              (steps, a section's curve, a pattern's, a scene), strongest first, and the \
+              modulators `added` to that.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "propose",
+        title: "Preview a change",
+        method: "doc.preview",
+        doc: "What `commands`, applied in order, would change, path by path, without changing \
+              anything; or the error the first failing command would give.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "apply",
+        title: "Change the project",
+        method: "doc.batch",
+        doc: "Applies `commands` in order, all or none, as one undo step labelled `label`, if \
+              the project is still at `expectedRevision`.",
+        hints: (false, true, false),
+    },
+    Tool {
+        name: "render",
+        title: "Render a song",
+        method: "render",
+        doc: "Renders `seconds` of a song, from `pattern` (its first by default), to a WAV file \
+              at `path`, relative to the folder this server may write. Replaces a file there.",
+        hints: (false, true, false),
+    },
+    Tool {
+        name: "export",
+        title: "Export a song",
+        method: "export",
+        doc: "Renders a whole song and `tail` seconds after it to a WAV file at `path`, relative \
+              to the folder this server may write. Replaces a file there.",
+        hints: (false, true, false),
+    },
+    Tool {
+        name: "analyze",
+        title: "Measure the sound",
+        method: "analyze",
+        doc: "Renders `seconds` of a song, from `pattern`, and measures them without a file: \
+              loudness (LUFS), range, true peak, peak and RMS in dB. Measure before and after a \
+              change to hear what it did.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "undo",
+        title: "Take back a change",
+        method: "doc.undo",
+        doc: "Undoes your newest step, if the project is still at `expectedRevision`.",
+        hints: (false, true, false),
+    },
+];
+
+pub(crate) fn tools() -> Value {
+    let list = TOOLS
+        .iter()
+        .map(|tool| {
+            let (read_only, destructive, idempotent) = tool.hints;
+            object(vec![
+                ("name", Value::from(tool.name)),
+                ("title", Value::from(tool.title)),
+                ("description", Value::from(tool.doc)),
+                ("inputSchema", input_schema(tool.name)),
+                (
+                    "annotations",
+                    object(vec![
+                        ("readOnlyHint", Value::Bool(read_only)),
+                        ("destructiveHint", Value::Bool(destructive)),
+                        ("idempotentHint", Value::Bool(idempotent)),
+                        ("openWorldHint", Value::Bool(false)),
+                    ]),
+                ),
+            ])
+        })
+        .collect();
+    Value::Array(list)
+}
+
+fn input_schema(tool: &str) -> Value {
+    let text = |doc: &str| {
+        object(vec![
+            ("type", Value::from("string")),
+            ("maxLength", Value::from(MAX_STRING as f64)),
+            ("description", Value::from(doc)),
+        ])
+    };
+    let integer = |doc: &str| {
+        object(vec![
+            ("type", Value::from("integer")),
+            ("minimum", Value::from(0.0)),
+            ("description", Value::from(doc)),
+        ])
+    };
+    let choice = |doc: &str, values: &[f64]| {
+        object(vec![
+            ("description", Value::from(doc)),
+            (
+                "enum",
+                Value::Array(values.iter().map(|v| Value::from(*v)).collect()),
+            ),
+        ])
+    };
+    let commands = object(vec![
+        ("type", Value::from("array")),
+        ("minItems", Value::from(1.0)),
+        ("maxItems", Value::from(MAX_BATCH as f64)),
+        (
+            "description",
+            Value::from("Commands as `find` describes them, each an object with its `type`."),
+        ),
+        ("items", object(vec![("type", Value::from("object"))])),
+    ]);
+    let path = ("path", text("Where the WAV goes, ending in .wav."));
+    let song = (
+        "song",
+        integer("The song's id; the first song if left out."),
+    );
+    let pattern = (
+        "pattern",
+        integer("The pattern's id; the first pattern if left out."),
+    );
+    let rate = (
+        "sampleRate",
+        choice(
+            "Samples per second; 48000 if left out.",
+            &[44_100.0, 48_000.0, 96_000.0],
+        ),
+    );
+    let bits = (
+        "bits",
+        choice(
+            "16 (dithered), 24 or 32 (float); 24 if left out.",
+            &[16.0, 24.0, 32.0],
+        ),
+    );
+    let seconds = |name, doc: &str| {
+        (
+            name,
+            object(vec![
+                ("type", Value::from("number")),
+                (
+                    if name == "tail" {
+                        "minimum"
+                    } else {
+                        "exclusiveMinimum"
+                    },
+                    Value::from(0.0),
+                ),
+                ("maximum", Value::from(600.0)),
+                ("description", Value::from(doc)),
+            ]),
+        )
+    };
+    let (properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
+        "inspect" => (
+            vec![(
+                "path",
+                text("Where to look; the whole project if left out."),
+            )],
+            &[],
+        ),
+        "find" => (
+            vec![
+                (
+                    "query",
+                    text("What to do, in everyday words, as `louder` or `add track`."),
+                ),
+                ("name", text("A command's exact name.")),
+            ],
+            &[],
+        ),
+        "controls" => (
+            vec![
+                ("block", integer("The block's id; this or `module`.")),
+                ("module", text("A module's id, as `confu.eq`.")),
+                ("query", text("Words the control's id or name holds.")),
+            ],
+            &[],
+        ),
+        "moves" => (
+            vec![
+                ("block", integer("The block's id.")),
+                ("param", text("The param's id, as `cutoff`.")),
+            ],
+            &["block", "param"],
+        ),
+        "propose" => (vec![("commands", commands)], &["commands"]),
+        "apply" => (
+            vec![
+                (
+                    "expectedRevision",
+                    integer("The revision the change was decided on."),
+                ),
+                ("commands", commands),
+                (
+                    "label",
+                    text("What the change does, for the log and the undo list."),
+                ),
+            ],
+            &["expectedRevision", "commands"],
+        ),
+        "undo" => (
+            vec![("expectedRevision", integer("The revision to take back."))],
+            &["expectedRevision"],
+        ),
+        "export" => (
+            vec![
+                path,
+                song,
+                seconds("tail", "The time after the end; 4 if left out."),
+                rate,
+                bits,
+            ],
+            &["path"],
+        ),
+        "analyze" => (
+            vec![
+                song,
+                pattern,
+                seconds("seconds", "The length; 8 if left out."),
+                rate,
+            ],
+            &[],
+        ),
+        _ => (
+            vec![
+                path,
+                song,
+                pattern,
+                seconds("seconds", "The length; 8 if left out."),
+                rate,
+                bits,
+            ],
+            &["path"],
+        ),
+    };
+    let mut schema = vec![
+        ("type", Value::from("object")),
+        ("properties", object(properties)),
+        ("additionalProperties", Value::Bool(false)),
+    ];
+    if !required.is_empty() {
+        schema.push((
+            "required",
+            Value::Array(required.iter().map(|r| Value::from(*r)).collect()),
+        ));
+    }
+    object(schema)
+}

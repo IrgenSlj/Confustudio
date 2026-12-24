@@ -11,7 +11,8 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
-use crate::{Caller, Error, JobState, MAX_BATCH, MAX_REQUEST, MAX_STRING, Server, TTL_MS};
+use crate::tools::{TOOLS, tools};
+use crate::{Caller, Error, JobState, MAX_REQUEST, Server, TTL_MS};
 
 /// The protocol version served.
 pub const VERSION: &str = "2026-07-28";
@@ -241,7 +242,7 @@ fn call(
     };
     let outcome = server.call(caller, tool.method, arguments, now_ms);
     let job = match (tool.method, &outcome) {
-        ("render", Ok(job)) => job
+        ("render" | "export" | "analyze", Ok(job)) => job
             .get("job")
             .and_then(Value::as_str)
             .map(ToString::to_string),
@@ -281,7 +282,7 @@ fn job_result(server: &Server, job: &str, value: Value) -> Result<Value, Error> 
         Some(Ok(_)) => Ok(value),
         Some(Err(why)) => Err(Error::new(crate::Code::Disabled, why).detail("job", value)),
         None => {
-            Err(Error::new(crate::Code::Disabled, "the render was cancelled").detail("job", value))
+            Err(Error::new(crate::Code::Disabled, "the job was cancelled").detail("job", value))
         }
     }
 }
@@ -399,238 +400,8 @@ const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. Read it wit
      it with `apply` at the revision `inspect` or `propose` gave: a stale revision is refused, \
      so read again and decide again. Where a curve moves a control its own value is not heard: \
      `moves` says what does, and `setCurve` draws. Each `apply` is one undo step for the person at the \
-     device. `render` writes a WAV file of a song.";
-
-/// A tool: a method of the protocol, described for a model.
-struct Tool {
-    name: &'static str,
-    title: &'static str,
-    method: &'static str,
-    doc: &'static str,
-    /// Whether it only reads, whether it may destroy, whether repeating it
-    /// changes nothing more.
-    hints: (bool, bool, bool),
-}
-
-const TOOLS: [Tool; 7] = [
-    Tool {
-        name: "inspect",
-        title: "Read the project",
-        method: "doc.inspect",
-        doc: "The project in its saved form, with its revision, or the part at `path`: keys and \
-              array indices joined by dots, as `songs.0.name`.",
-        hints: (true, false, true),
-    },
-    Tool {
-        name: "find",
-        title: "Find commands",
-        method: "commands",
-        doc: "The commands that change the project: all of them by name, or those that answer to \
-              `query`, best first, or the one called `name`, with the schema each must follow.",
-        hints: (true, false, true),
-    },
-    Tool {
-        name: "controls",
-        title: "List what can be set",
-        method: "doc.controls",
-        doc: "The controls of `block`, with the `value` each stands at, or of any block of \
-              `module`: the `id` that `setParam` takes, the range, the unit and the choices. \
-              `query` keeps those whose ID or name holds every word; `more` counts those left out.",
-        hints: (true, false, true),
-    },
-    Tool {
-        name: "moves",
-        title: "See what moves a control",
-        method: "doc.moves",
-        doc: "What moves the control `param` of `block`: its own `value`, what `set`s it instead \
-              (steps, a section's curve, a pattern's, a scene), strongest first, and the \
-              modulators `added` to that.",
-        hints: (true, false, true),
-    },
-    Tool {
-        name: "propose",
-        title: "Preview a change",
-        method: "doc.preview",
-        doc: "What `commands`, applied in order, would change, path by path, without changing \
-              anything; or the error the first failing command would give.",
-        hints: (true, false, true),
-    },
-    Tool {
-        name: "apply",
-        title: "Change the project",
-        method: "doc.batch",
-        doc: "Applies `commands` in order, all or none, as one undo step labelled `label`, if \
-              the project is still at `expectedRevision`.",
-        hints: (false, true, false),
-    },
-    Tool {
-        name: "render",
-        title: "Render a song",
-        method: "render",
-        doc: "Renders `seconds` of a song, from `pattern` (its first by default), to a WAV file \
-              at `path`, relative to the folder this server may write. Replaces a file there.",
-        hints: (false, true, false),
-    },
-];
-
-fn tools() -> Value {
-    let list = TOOLS
-        .iter()
-        .map(|tool| {
-            let (read_only, destructive, idempotent) = tool.hints;
-            object(vec![
-                ("name", Value::from(tool.name)),
-                ("title", Value::from(tool.title)),
-                ("description", Value::from(tool.doc)),
-                ("inputSchema", input_schema(tool.name)),
-                (
-                    "annotations",
-                    object(vec![
-                        ("readOnlyHint", Value::Bool(read_only)),
-                        ("destructiveHint", Value::Bool(destructive)),
-                        ("idempotentHint", Value::Bool(idempotent)),
-                        ("openWorldHint", Value::Bool(false)),
-                    ]),
-                ),
-            ])
-        })
-        .collect();
-    Value::Array(list)
-}
-
-fn input_schema(tool: &str) -> Value {
-    let text = |doc: &str| {
-        object(vec![
-            ("type", Value::from("string")),
-            ("maxLength", Value::from(MAX_STRING as f64)),
-            ("description", Value::from(doc)),
-        ])
-    };
-    let integer = |doc: &str| {
-        object(vec![
-            ("type", Value::from("integer")),
-            ("minimum", Value::from(0.0)),
-            ("description", Value::from(doc)),
-        ])
-    };
-    let choice = |doc: &str, values: &[f64]| {
-        object(vec![
-            ("description", Value::from(doc)),
-            (
-                "enum",
-                Value::Array(values.iter().map(|v| Value::from(*v)).collect()),
-            ),
-        ])
-    };
-    let commands = object(vec![
-        ("type", Value::from("array")),
-        ("minItems", Value::from(1.0)),
-        ("maxItems", Value::from(MAX_BATCH as f64)),
-        (
-            "description",
-            Value::from("Commands as `find` describes them, each an object with its `type`."),
-        ),
-        ("items", object(vec![("type", Value::from("object"))])),
-    ]);
-    let (properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
-        "inspect" => (
-            vec![(
-                "path",
-                text("Where to look; the whole project if left out."),
-            )],
-            &[],
-        ),
-        "find" => (
-            vec![
-                (
-                    "query",
-                    text("What to do, in everyday words, as `louder` or `add track`."),
-                ),
-                ("name", text("A command's exact name.")),
-            ],
-            &[],
-        ),
-        "controls" => (
-            vec![
-                ("block", integer("The block's id; this or `module`.")),
-                ("module", text("A module's id, as `confu.eq`.")),
-                ("query", text("Words the control's id or name holds.")),
-            ],
-            &[],
-        ),
-        "moves" => (
-            vec![
-                ("block", integer("The block's id.")),
-                ("param", text("The param's id, as `cutoff`.")),
-            ],
-            &["block", "param"],
-        ),
-        "propose" => (vec![("commands", commands)], &["commands"]),
-        "apply" => (
-            vec![
-                (
-                    "expectedRevision",
-                    integer("The revision the change was decided on."),
-                ),
-                ("commands", commands),
-                (
-                    "label",
-                    text("What the change does, for the log and the undo list."),
-                ),
-            ],
-            &["expectedRevision", "commands"],
-        ),
-        _ => (
-            vec![
-                ("path", text("Where the WAV goes, ending in .wav.")),
-                (
-                    "song",
-                    integer("The song's id; the first song if left out."),
-                ),
-                (
-                    "pattern",
-                    integer("The pattern's id; the first pattern if left out."),
-                ),
-                (
-                    "seconds",
-                    object(vec![
-                        ("type", Value::from("number")),
-                        ("exclusiveMinimum", Value::from(0.0)),
-                        ("maximum", Value::from(600.0)),
-                        ("description", Value::from("The length; 8 if left out.")),
-                    ]),
-                ),
-                (
-                    "sampleRate",
-                    choice(
-                        "Samples per second; 48000 if left out.",
-                        &[44_100.0, 48_000.0, 96_000.0],
-                    ),
-                ),
-                (
-                    "bits",
-                    choice(
-                        "16 (dithered), 24 or 32 (float); 24 if left out.",
-                        &[16.0, 24.0, 32.0],
-                    ),
-                ),
-            ],
-            &["path"],
-        ),
-    };
-    let mut schema = vec![
-        ("type", Value::from("object")),
-        ("properties", object(properties)),
-        ("additionalProperties", Value::Bool(false)),
-    ];
-    if !required.is_empty() {
-        schema.push((
-            "required",
-            Value::Array(required.iter().map(|r| Value::from(*r)).collect()),
-        ));
-    }
-    object(schema)
-}
+     device. `undo` takes your newest back. `analyze` measures how loud it sounds; `render` writes \
+     some seconds as a WAV file and `export` the whole song.";
 
 /// Unix time in ms as an ISO 8601 UTC date, to the millisecond.
 pub fn iso8601(ms: f64) -> String {
