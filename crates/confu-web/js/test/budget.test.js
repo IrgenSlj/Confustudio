@@ -64,12 +64,13 @@ const stress = read('stress.json').toString('utf8');
  * and the sounds a song plays, sent to the engine as it needs them, 900, a
  * sampler of 64 pieces and eight notes, 3,400, and the bank of sounds a song
  * keeps, with tracks that are kits, 9,700, and a file loaded on a sampler,
- * 4,300, and a kit played, stepped and drawn sound by sound, 4,800.
+ * 4,300, and a kit played, stepped and drawn sound by sound, 4,800, and a
+ * take on a sampler track, with a limit for each device, 1,700.
  * Nearly half of the interface is egui and its text shaping.
  * PL-1's and MX-1's faces are fetched at idle, outside this. The limit sits
  * just above today's figure, so the next growth shows: raise it knowingly,
  * with what grew. */
-const FIRST_LOAD_BYTES = 2_445_700;
+const FIRST_LOAD_BYTES = 2_447_400;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 20_000 : 0;
