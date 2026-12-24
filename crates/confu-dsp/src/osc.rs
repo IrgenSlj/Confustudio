@@ -37,20 +37,20 @@ fn wrap(t: f32) -> f32 {
 /// Slot `i` (counted from `head`) holds output sample `n - LATENCY + i`, where
 /// `n` is the sample being computed now.
 #[derive(Clone, Copy, Debug)]
-struct Lookahead {
+pub(crate) struct Lookahead {
     slots: [f32; TAPS],
     head: usize,
 }
 
 impl Lookahead {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             slots: [0.0; TAPS],
             head: 0,
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.slots = [0.0; TAPS];
         self.head = 0;
     }
@@ -70,9 +70,15 @@ impl Lookahead {
         }
     }
 
+    /// Adds what makes a step of `size`, `frac` samples ago, band-limited.
+    #[inline]
+    pub(crate) fn step(&mut self, size: f32, frac: f32) {
+        self.add(&tables::BLEP, size, frac);
+    }
+
     /// Adds the naive value of the current sample and returns the oldest one.
     #[inline]
-    fn push(&mut self, naive: f32) -> f32 {
+    pub(crate) fn push(&mut self, naive: f32) -> f32 {
         let now = (self.head + LATENCY) % TAPS;
         self.slots[now] += naive;
         let out = self.slots[self.head];
