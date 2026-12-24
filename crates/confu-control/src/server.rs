@@ -13,11 +13,12 @@ use confu_session::{Actor, LOG_LIMIT, Session};
 
 use crate::error::join;
 use confu_song::registry::{self, COMMANDS, Spec, Undo};
-use confu_song::{Command, Project};
+use confu_song::{BlockId, Command, Project};
 
 use crate::diff::diff;
 use crate::envelope::{self, Params, Request};
 use crate::jobs::{Jobs, Work};
+use crate::moves;
 use crate::task::Task;
 use crate::{
     Caller, Code, Error, JobState, MAX_BATCH, MAX_ID, MAX_QUEUED, MAX_REPLY, MAX_REQUEST,
@@ -47,7 +48,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-const METHODS: [Method; 17] = [
+const METHODS: [Method; 18] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -75,6 +76,14 @@ const METHODS: [Method; 17] = [
         "The project in its saved form, or the part of it at the dotted `path`.",
     ),
     method(
+        "doc.moves",
+        Scopes::READ,
+        false,
+        "What moves the control `param` of `block`: its own `value`; what `set`s it instead, \
+         strongest first (`steps` that lock it, the curve of a `section` or a `pattern`, \
+         `over` as `setCurve` takes it, a `scene` on the fader); and the modulators `added` to that.",
+    ),
+    method(
         "doc.preview",
         Scopes::READ,
         false,
@@ -84,7 +93,8 @@ const METHODS: [Method; 17] = [
         "doc.execute",
         Scopes::EDIT,
         true,
-        "Applies `command` to the project at `expectedRevision`. With `gesture` \
+        "Applies `command` to the project at `expectedRevision`. `moved` in the answer \
+         names each control it set that steps or curves move elsewhere. With `gesture` \
          (`id`, `phase`: begin, update, end or cancel), a run of values is one undo step \
          that holds its target until it ends or 2 s pass without a value; only `begin` \
          checks the revision.",
@@ -268,6 +278,7 @@ impl Server {
             "methods" => self.methods(caller, params),
             "commands" => commands(params),
             "doc.inspect" => self.inspect(params),
+            "doc.moves" => self.moves(params),
             "doc.preview" => self.preview(params),
             "doc.execute" => self.execute(actor, params, now_ms),
             "doc.batch" => self.batch(actor, params, now_ms),
@@ -374,18 +385,31 @@ impl Server {
         ]))
     }
 
+    fn moves(&self, params: &[(String, Value)]) -> Result<Value, Error> {
+        let p = Params::new(params, &["block", "param"])?;
+        let block = Params::need("block", p.get("block"))?.as_f64();
+        let block = block.filter(|b| b.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(b));
+        let block = block.ok_or_else(|| Error::params("block", "a block's ID"))?;
+        let param = (p.string("param")?).ok_or_else(|| Error::params("param", "a param's ID"))?;
+        let mut answer = moves::moves(self.session.project(), block as BlockId, param)?;
+        if let Value::Object(fields) = &mut answer {
+            fields.insert(0, ("revision".to_string(), self.revision()));
+        }
+        Ok(answer)
+    }
+
     fn preview(&self, params: &[(String, Value)]) -> Result<Value, Error> {
         let p = Params::new(params, &["command", "commands"])?;
         let project = self.session.project();
         let mut scratch = project.clone();
         match (p.get("command"), p.get("commands")) {
             (Some(command), None) => {
-                command_at(command, "command")?
+                command_at(project, command, "command")?
                     .admit(&mut scratch)
                     .map_err(|e| Error::project(e, "command"))?;
             }
             (None, Some(_)) => {
-                let commands = commands_at(&p)?;
+                let commands = commands_at(project, &p)?;
                 if let Err(e) = Command::Batch(commands.clone()).admit(&mut scratch) {
                     return Err(failed_step(project, &commands, e));
                 }
@@ -413,8 +437,14 @@ impl Server {
         now_ms: f64,
     ) -> Result<Value, Error> {
         let p = Params::new(params, &["expectedRevision", "command", "gesture"])?;
-        let command =
-            |p: &Params<'_>| command_at(Params::need("command", p.get("command"))?, "command");
+        let mut sets = Vec::new();
+        let project = self.session.project();
+        let mut command = |p: &Params<'_>| {
+            let command = Params::need("command", p.get("command"))?;
+            let command = command_at(project, command, "command")?;
+            moves::sets(&command, &mut sets);
+            Ok::<_, Error>(command)
+        };
         let Some(gesture) = p.get("gesture") else {
             let base = p.revision()?;
             let command = command(&p)?;
@@ -422,7 +452,7 @@ impl Server {
                 .session
                 .apply(actor, Some(base), command, now_ms)
                 .map_err(|e| Error::session(e, "command", |a| self.caller_name(a)))?;
-            return Ok(self.applied(changed));
+            return Ok(self.applied(changed, &sets));
         };
         let (name, phase) = gesture_at(gesture)?;
         // Only `begin` reads the revision; the lease guards the rest.
@@ -452,7 +482,7 @@ impl Server {
         // Forget the names of gestures that ended, by any route.
         let held: Vec<(Actor, u64)> = self.session.held().map(|(a, id, _)| (a, id)).collect();
         self.gestures.retain(|(a, _, id)| held.contains(&(*a, *id)));
-        Ok(self.applied(changed?))
+        Ok(self.applied(changed?, &sets))
     }
 
     /// The session's number for `actor`'s gesture `name`: the open one's,
@@ -476,7 +506,9 @@ impl Server {
         let p = Params::new(params, &["expectedRevision", "commands", "label"])?;
         let base = p.revision()?;
         let label = p.string("label")?;
-        let commands = commands_at(&p)?;
+        let commands = commands_at(self.session.project(), &p)?;
+        let mut sets = Vec::new();
+        commands.iter().for_each(|c| moves::sets(c, &mut sets));
         let batch = Command::Batch(commands.clone());
         let changed = match self.session.apply(actor, Some(base), batch, now_ms) {
             Ok(changed) => changed,
@@ -492,7 +524,7 @@ impl Server {
             self.labels
                 .push_back((self.session.rev(), label.to_string()));
         }
-        Ok(self.applied(changed))
+        Ok(self.applied(changed, &sets))
     }
 
     fn step(
@@ -512,14 +544,18 @@ impl Server {
             self.session.redo(actor)
         }
         .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
-        Ok(self.applied(changed))
+        Ok(self.applied(changed, &[]))
     }
 
-    fn applied(&self, changed: bool) -> Value {
-        object(vec![
+    /// The answer to an edit that set the values of the controls `sets`.
+    fn applied(&self, changed: bool, sets: &[(BlockId, String)]) -> Value {
+        let mut answer = vec![
             ("revision", self.revision()),
             ("changed", Value::Bool(changed)),
-        ])
+        ];
+        let moved = moves::moved(self.session.project(), sets);
+        answer.extend(moved.map(|moved| ("moved", moved)));
+        object(answer)
     }
 
     fn log(&self, params: &[(String, Value)]) -> Result<Value, Error> {
@@ -713,7 +749,7 @@ fn undo_name(undo: Undo) -> &'static str {
 }
 
 /// A command at `at` inside `params`.
-fn command_at(value: &Value, at: &str) -> Result<Command, Error> {
+fn command_at(project: &Project, value: &Value, at: &str) -> Result<Command, Error> {
     if let Some(name) = value.get("type").and_then(Value::as_str)
         && registry::find(name).is_none()
     {
@@ -722,7 +758,9 @@ fn command_at(value: &Value, at: &str) -> Result<Command, Error> {
                 .at(crate::error::join(at, "type")),
         );
     }
-    Command::from_value(value).map_err(|e| Error::project(e, at))
+    let command = Command::from_value(value).map_err(|e| Error::project(e, at))?;
+    moves::kept(project, value, at)?;
+    Ok(command)
 }
 
 /// Where in its gesture an edit falls.
@@ -777,7 +815,7 @@ fn gesture_at(value: &Value) -> Result<(String, Phase), Error> {
 }
 
 /// The `commands` of a batch, each checked.
-fn commands_at(p: &Params<'_>) -> Result<Vec<Command>, Error> {
+fn commands_at(project: &Project, p: &Params<'_>) -> Result<Vec<Command>, Error> {
     let Some(Value::Array(values)) = p.get("commands") else {
         return Err(Error::params("commands", "an array of commands"));
     };
@@ -794,7 +832,8 @@ fn commands_at(p: &Params<'_>) -> Result<Vec<Command>, Error> {
         .iter()
         .enumerate()
         .map(|(i, value)| {
-            command_at(value, &format!("commands.{i}")).map_err(|e| e.detail("step", i as f64))
+            command_at(project, value, &format!("commands.{i}"))
+                .map_err(|e| e.detail("step", i as f64))
         })
         .collect()
 }
@@ -829,7 +868,7 @@ fn at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     })
 }
 
-fn object(fields: Vec<(&str, Value)>) -> Value {
+pub(crate) fn object(fields: Vec<(&str, Value)>) -> Value {
     Value::Object(
         fields
             .into_iter()

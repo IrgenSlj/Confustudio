@@ -17,6 +17,7 @@ mod error;
 mod grant;
 mod jobs;
 pub mod mcp;
+mod moves;
 mod server;
 mod task;
 

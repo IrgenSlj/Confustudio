@@ -152,7 +152,10 @@ fn the_tool_list_is_the_same_for_every_caller() {
         .iter()
         .map(|t| at(t, &["name"]).as_str().unwrap())
         .collect();
-    assert_eq!(names, ["inspect", "find", "propose", "apply", "render"]);
+    assert_eq!(
+        names,
+        ["inspect", "find", "moves", "propose", "apply", "render"]
+    );
     for tool in tools {
         assert_eq!(at(tool, &["inputSchema", "type"]).as_str(), Some("object"));
     }

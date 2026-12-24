@@ -6,7 +6,7 @@ use confu_session::{Actor, Session};
 use confu_song::Project;
 use proptest::prelude::*;
 
-fn server() -> Server {
+pub fn server() -> Server {
     let mut n = 0;
     let ids = Box::new(move || {
         n += 1;
@@ -24,35 +24,35 @@ fn connection(scopes: Scopes) -> Connection {
 }
 
 /// A greeted connection with every scope.
-fn open(server: &mut Server) -> Connection {
+pub fn open(server: &mut Server) -> Connection {
     let mut c = connection(Scopes::ALL);
     ask(server, &mut c, "session.hello", r#"{"client":"tests"}"#);
     c
 }
 
-fn ask(server: &mut Server, c: &mut Connection, method: &str, params: &str) -> Value {
+pub fn ask(server: &mut Server, c: &mut Connection, method: &str, params: &str) -> Value {
     let line = format!(r#"{{"id":1,"method":"{method}","params":{params}}}"#);
     confu_json::parse(&server.handle(c, &line, 1000.0)).expect("a reply is JSON")
 }
 
-fn result(reply: &Value) -> &Value {
+pub fn result(reply: &Value) -> &Value {
     assert_eq!(reply.get("ok"), Some(&Value::Bool(true)), "{reply}");
     reply.get("result").expect("result")
 }
 
-fn error(reply: &Value) -> &Value {
+pub fn error(reply: &Value) -> &Value {
     assert_eq!(reply.get("ok"), Some(&Value::Bool(false)), "{reply}");
     reply.get("error").expect("error")
 }
 
-fn text<'a>(value: &'a Value, path: &[&str]) -> &'a str {
+pub fn text<'a>(value: &'a Value, path: &[&str]) -> &'a str {
     path.iter()
         .fold(value, |v, k| v.get(k).expect(k))
         .as_str()
         .expect("text")
 }
 
-fn number(value: &Value, path: &[&str]) -> f64 {
+pub fn number(value: &Value, path: &[&str]) -> f64 {
     path.iter()
         .fold(value, |v, k| v.get(k).expect(k))
         .as_f64()

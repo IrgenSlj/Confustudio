@@ -396,7 +396,8 @@ fn reply_error(id: &Value, code: f64, message: &str, data: Option<Value>) -> Out
 const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. Read it with `inspect`, \
      look up the commands that change it with `find`, check a change with `propose`, and make \
      it with `apply` at the revision `inspect` or `propose` gave: a stale revision is refused, \
-     so read again and decide again. Each `apply` is one undo step for the person at the \
+     so read again and decide again. Where a curve moves a control its own value is not heard: \
+     `moves` says what does, and `setCurve` draws. Each `apply` is one undo step for the person at the \
      device. `render` writes a WAV file of a song.";
 
 /// A tool: a method of the protocol, described for a model.
@@ -410,7 +411,7 @@ struct Tool {
     hints: (bool, bool, bool),
 }
 
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 6] = [
     Tool {
         name: "inspect",
         title: "Read the project",
@@ -425,6 +426,15 @@ const TOOLS: [Tool; 5] = [
         method: "commands",
         doc: "The commands that change the project: all of them by name, or those matching every \
               word of `query`, or the one called `name`, with the schema each must follow.",
+        hints: (true, false, true),
+    },
+    Tool {
+        name: "moves",
+        title: "See what moves a control",
+        method: "doc.moves",
+        doc: "What moves the control `param` of `block`: its own `value`, what `set`s it instead \
+              (steps, a section's curve, a pattern's, a scene), strongest first, and the \
+              modulators `added` to that.",
         hints: (true, false, true),
     },
     Tool {
@@ -529,6 +539,13 @@ fn input_schema(tool: &str) -> Value {
                 ("name", text("A command's exact name.")),
             ],
             &[],
+        ),
+        "moves" => (
+            vec![
+                ("block", integer("The block's id.")),
+                ("param", text("The param's id, as `cutoff`.")),
+            ],
+            &["block", "param"],
         ),
         "propose" => (vec![("commands", commands)], &["commands"]),
         "apply" => (

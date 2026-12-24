@@ -3,4 +3,5 @@
 mod chains;
 mod fuzz;
 mod mcp;
+mod moves;
 mod server;
