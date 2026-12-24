@@ -1,5 +1,9 @@
-{"type":"setSample","block":3,"sample":{"hash":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a","name":"kick.wav","bytes":4116}}
-{"type":"setSample","block":3,"sample":null}
+{"type":"setRecording","recording":2,"value":{"hash":"0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a","name":"kick.wav","bytes":4116}}
+{"type":"setRecording","recording":2,"value":null}
+{"type":"setSound","sound":1,"value":{"name":"Break","regions":[{"recording":2,"tune":-1.5},{"pad":0,"recording":2,"end":512},{"pad":3,"recording":2,"start":512,"end":1024,"gain":0.5}]}}
+{"type":"setSound","sound":1,"value":null}
+{"type":"playSound","block":3,"sound":1}
+{"type":"playSound","block":3,"sound":null}
 {"type":"setTempo","song":1,"tempo":128.5}
 {"type":"setSwing","song":0,"swing":0.25}
 {"type":"setSwingGrid","song":0,"grid":8}
@@ -80,6 +84,7 @@
 {"type":"replaceInstrument","block":3,"module":"confu.poly"}
 {"type":"replaceTrackMachine","track":0,"machine":{"kind":"drum","note":36}}
 {"type":"replaceTrackMachine","track":0,"machine":{"kind":"melodic","root":-2,"rows":[0,2,4,5,7],"gate":0.5}}
+{"type":"replaceTrackMachine","track":0,"machine":{"kind":"kit"}}
 {"type":"insertTrack","index":2,"track":{"kind":"drum","name":"Clap","note":39,"id":60,"instrument":3}}
 {"type":"insertTrack","index":2,"track":{"kind":"melodic","name":"Bass","id":61,"instrument":62,"root":0,"rows":[0,12],"gate":1},"voice":{"channel":5,"instrument":{"id":62,"module":"confu.acid"},"effects":[{"id":63,"module":"confu.delay"}],"group":50}}
 {"type":"removeTrack","track":60}

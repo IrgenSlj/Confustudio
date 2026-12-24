@@ -17,8 +17,10 @@ const QUIET: [(&str, &str); 4] = [
 ];
 
 /// Commands that leave nothing in a song to show.
-const UNSEEN: [(&str, &str); 28] = [
-    ("setSample", "waits for the sampler"),
+const UNSEEN: [(&str, &str); 30] = [
+    ("setRecording", "waits for the sampler"),
+    ("setSound", "waits for the sampler"),
+    ("playSound", "waits for the sampler"),
     ("setTrackInput", "waits for the sampler"),
     ("setTempo", "the groove it grew from is already in time"),
     (

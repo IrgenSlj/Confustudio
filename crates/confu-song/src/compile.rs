@@ -16,8 +16,8 @@ pub use confu_graph::{
 use crate::automation::{Curves, Knot, Then, traced};
 use crate::key::KeySource;
 use crate::project::{
-    FILL, MAX_LOCKS, Pattern, PatternId, Project, Row, SONG_ROWS, Song, SongId, Step, SwingGrid,
-    Track, descriptor,
+    FILL, MAX_LOCKS, Pattern, PatternId, Project, Region, Row, SONG_ROWS, Song, SongId, Sound,
+    Step, SwingGrid, Track, descriptor,
 };
 use crate::topology::{Block, BlockId, audio_outputs, stereo_input};
 
@@ -445,18 +445,10 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             slot: slots[&block.id],
             kind: block.module,
             params,
-            data: project.samples.get(&block.id).map_or_else(
-                || own_data(project, &block),
-                |sample| {
-                    let key = confu_assets::parse_key(&sample.hash).expect("validated sample hash");
-                    vec![(
-                        0,
-                        key.chunks_exact(2)
-                            .map(|p| f64::from(u16::from_le_bytes([p[0], p[1]])))
-                            .collect(),
-                    )]
-                },
-            ),
+            data: match project.sound_of(block.id) {
+                Some(sound) => sound_data(project, &project.sounds[&sound]),
+                None => own_data(project, &block),
+            },
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
             // A return's pedal is bypassed in its wiring (see below): its
             // send is the input, so passing it through would add it dry.
@@ -605,9 +597,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
     let right = output.1.expect("master chain is always stereo");
     let midi = project.tracks.iter().map(|t| route(t, &slots)).collect();
     Patch {
-        assets: project
-            .samples
-            .values()
+        assets: (project.sounding())
             .map(|sample| (sample.hash.clone(), sample.bytes))
             .collect(),
         tempo: song.tempo,
@@ -681,6 +671,28 @@ fn own_data(project: &Project, block: &Block) -> Vec<(u32, Vec<f64>)> {
         }
         None => key_data(project, block),
     }
+}
+
+/// The pieces of `sound`, one entry each, as a sampler reads them
+/// ([`confu_modules::sampler`]): the recording's digest in sixteen words, then
+/// the pad (-1: the keys), the first and the end frame as two words each
+/// (an end of 0: the recording's), the tune and the gain.
+fn sound_data(project: &Project, sound: &Sound) -> Vec<(u32, Vec<f64>)> {
+    let entry = |region: &Region| {
+        let hash = &project.recordings[&region.recording].hash;
+        let key = confu_assets::parse_key(hash).expect("validated sample hash");
+        let words = key.chunks_exact(2);
+        let mut data: Vec<f64> = words
+            .map(|p| f64::from(u16::from_le_bytes([p[0], p[1]])))
+            .collect();
+        data.push(region.pad.map_or(-1.0, f64::from));
+        for frame in [region.start, region.end.unwrap_or(0)] {
+            data.extend([f64::from(frame & 0xffff), f64::from(frame >> 16)]);
+        }
+        data.extend([region.tune, region.gain]);
+        data
+    };
+    (0..).zip(sound.regions.iter().map(entry)).collect()
 }
 
 /// What a compressor is told of its key: the number of the track whose notes

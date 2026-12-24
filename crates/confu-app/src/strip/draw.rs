@@ -478,7 +478,7 @@ fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&T
     let right = at.x + number.size().x;
     painter.galley(at, number, ink);
     let icon = match face.track.kind {
-        TrackKind::Drum { .. } => &icons.drum,
+        TrackKind::Drum { .. } | TrackKind::Kit => &icons.drum,
         TrackKind::Melodic { .. } => &icons.melodic,
     };
     let kind = Rect::from_center_size(

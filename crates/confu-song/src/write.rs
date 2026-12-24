@@ -13,7 +13,9 @@ use confu_sdk::Signature;
 
 use crate::automation;
 use crate::key::KeySource;
-use crate::project::{Pattern, Row, SampleRef, Sequence, Song, Step, SwingGrid, Track, TrackKind};
+use crate::project::{
+    Pattern, Region, Row, SampleRef, Sequence, Song, Sound, Step, SwingGrid, Track, TrackKind,
+};
 use crate::topology::{Block, BlockId, Voice};
 
 /// An object with these fields, in this order.
@@ -87,6 +89,28 @@ pub(crate) fn voice(voice: &Voice, block: impl Fn(&Block) -> Value) -> Value {
     object(fields)
 }
 
+/// A sound's own fields. A piece says only what differs from all of its
+/// recording as it was recorded.
+pub(crate) fn sound(sound: &Sound) -> Vec<(&'static str, Value)> {
+    let region = |region: &Region| {
+        let mut fields = Vec::new();
+        fields.extend(region.pad.map(|pad| ("pad", int(pad))));
+        fields.push(("recording", int(region.recording)));
+        fields.extend((region.start != 0).then(|| ("start", int(region.start))));
+        fields.extend(region.end.map(|end| ("end", int(end))));
+        fields.extend((region.tune != 0.0).then_some(("tune", Value::Number(region.tune))));
+        fields.extend((region.gain != 1.0).then_some(("gain", Value::Number(region.gain))));
+        object(fields)
+    };
+    vec![
+        ("name", Value::from(sound.name.as_str())),
+        (
+            "regions",
+            Value::Array(sound.regions.iter().map(region).collect()),
+        ),
+    ]
+}
+
 /// What names a track and its machine, in saved order; the project adds
 /// colour after it.
 pub(crate) fn track_head(track: &Track) -> Vec<(&'static str, Value)> {
@@ -100,7 +124,7 @@ pub(crate) fn track_head(track: &Track) -> Vec<(&'static str, Value)> {
             fields.extend(machine);
             fields.extend(ids);
         }
-        TrackKind::Melodic { .. } => {
+        TrackKind::Melodic { .. } | TrackKind::Kit => {
             fields.extend(ids);
             fields.extend(machine);
         }
@@ -121,6 +145,7 @@ pub(crate) fn machine(kind: &TrackKind) -> Vec<(&'static str, Value)> {
             ),
             ("gate", Value::Number(*gate)),
         ],
+        TrackKind::Kit => vec![("kind", Value::from("kit"))],
     }
 }
 

@@ -263,7 +263,7 @@ pub fn tone(colour: Option<&str>, track: &Track, c: &Colours) -> [Rgba; 2] {
         Some("amber") => [c.grey_800, c.led],
         Some(other) if let Some(rgba) = hex(other) => [rgba; 2],
         _ => match track.kind {
-            TrackKind::Drum { .. } => [c.track_drums, c.track_drums_led],
+            TrackKind::Drum { .. } | TrackKind::Kit => [c.track_drums, c.track_drums_led],
             // A track rooted more than an octave and a half down plays bass.
             TrackKind::Melodic { root, .. } if root < -1.5 => [c.track_bass, c.track_bass_led],
             TrackKind::Melodic { .. } => [c.track_lead, c.track_lead_led],

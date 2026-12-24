@@ -124,6 +124,7 @@ impl Track {
                     && rows.iter().all(|row| (-128.0..=128.0).contains(row))
                     && (0.05..=64.0).contains(gate)
             }
+            TrackKind::Kit => true,
         };
         if !valid_kind {
             return Err(format!("invalid sequencer settings for track {}", self.seq));
@@ -141,11 +142,11 @@ impl Track {
     }
 
     /// What a fresh or reset step holds: normal velocity, and on a melodic
-    /// track the root.
+    /// track the root, on a kit its first pad.
     pub fn default_step(&self) -> Step {
         match &self.kind {
             TrackKind::Drum { .. } => Step::new(DEFAULT_VELOCITY),
-            TrackKind::Melodic { .. } => Step::on_note(DEFAULT_VELOCITY, 0),
+            TrackKind::Melodic { .. } | TrackKind::Kit => Step::on_note(DEFAULT_VELOCITY, 0),
         }
     }
 
@@ -180,25 +181,25 @@ impl Track {
 
     /// Engine pitch of a step, in octaves relative to C4.
     pub fn pitch(&self, step: &Step) -> f64 {
-        match &self.kind {
-            TrackKind::Drum { .. } => self.voice().expect("a drum track has a voice"),
-            TrackKind::Melodic { root, .. } => root + f64::from(step.note.unwrap_or(0)) / 12.0,
+        match self.kind.notes() {
+            None => self.voice().expect("a drum track has a voice"),
+            Some((root, _)) => root + f64::from(step.note.unwrap_or(0)) / 12.0,
         }
     }
 
     /// The fixed pitch of a drum track's voice, in octaves relative to C4;
-    /// `None` for a melodic track.
+    /// `None` for a track whose steps have notes.
     pub fn voice(&self) -> Option<f64> {
         match self.kind {
             TrackKind::Drum { note } => Some(f64::from(note) / 12.0),
-            TrackKind::Melodic { .. } => None,
+            TrackKind::Melodic { .. } | TrackKind::Kit => None,
         }
     }
 
     /// Gate length in steps.
     pub fn gate(&self) -> f64 {
         match &self.kind {
-            TrackKind::Drum { .. } => 0.5,
+            TrackKind::Drum { .. } | TrackKind::Kit => 0.5,
             TrackKind::Melodic { gate, .. } => *gate,
         }
     }
@@ -209,33 +210,33 @@ impl Track {
     }
 
     /// `step` as this track can play it, for a step copied from another
-    /// track. On a drum the notes and chord go. A note that leaves the MIDI
-    /// range from this root moves by whole octaves until it, its chord and
+    /// track. On a drum the notes and chord go. A note that leaves the
+    /// range of this track moves by whole octaves until it, its chord and
     /// its hits fit. A lock on a param this instrument lacks goes, and a value
     /// beyond the param's range takes the bound the engine would play.
     /// Whatever else is wrong with the step is left for the check to
     /// refuse.
     pub fn fit(&self, mut step: Step) -> Step {
-        match &self.kind {
-            TrackKind::Drum { .. } => {
+        match self.kind.notes() {
+            None => {
                 step.note = None;
                 step.chord.clear();
                 step.hits.iter_mut().for_each(|hit| hit.note = 0);
                 step.hits.dedup_by_key(|hit| hit.time);
             }
-            TrackKind::Melodic { root, .. } => {
+            Some((_, (least, most))) => {
                 let note = step.note.unwrap_or(0);
-                let midi = |offset: i32| 60.0 + root * 12.0 + f64::from(note + offset);
+                let at = |offset: i32| f64::from(note + offset);
                 let played = step.hits.iter().map(|hit| hit.note);
                 let (low, high) = (step.chord.iter().copied().chain(played))
                     .fold((0, 0), |(lo, hi), c| (lo.min(c), hi.max(c)));
                 let octaves = |semitones: f64| (semitones / 12.0).ceil() as i32 * 12;
                 let mut shift = 0;
-                if midi(high) > 127.0 {
-                    shift -= octaves(midi(high) - 127.0);
+                if at(high) > most {
+                    shift -= octaves(at(high) - most);
                 }
-                if midi(low + shift) < 0.0 {
-                    shift += octaves(-midi(low + shift));
+                if at(low + shift) < least {
+                    shift += octaves(least - at(low + shift));
                 }
                 if shift != 0 {
                     step.note = Some(note + shift);

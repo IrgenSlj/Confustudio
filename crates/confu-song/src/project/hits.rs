@@ -56,15 +56,14 @@ impl Step {
             if !within(hit.length, HIT_LENGTH) {
                 return Err(format!("hit length {} outside {HIT_LENGTH:?}", hit.length));
             }
-            match &track.kind {
-                TrackKind::Drum { .. } if hit.note != 0 => {
-                    return Err("a drum's hits have no note".to_owned());
-                }
-                TrackKind::Drum { .. } => {}
-                TrackKind::Melodic { root, .. } => {
+            match track.kind.notes() {
+                None if hit.note != 0 => return Err("a drum's hits have no note".to_owned()),
+                None => {}
+                Some((_, notes)) => {
                     let note = f64::from(self.note.unwrap_or(0)) + f64::from(hit.note);
-                    if !(0.0..=127.0).contains(&(60.0 + root * 12.0 + note)) {
-                        return Err(format!("hit note {} leaves the MIDI range", hit.note));
+                    if !within(note, notes) {
+                        let hit = hit.note;
+                        return Err(format!("hit note {hit} leaves the range of this track"));
                     }
                 }
             }

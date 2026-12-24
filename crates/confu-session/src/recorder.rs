@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use confu_song::{
     BlockId, CHORD_SPAN, Command, HIT_LENGTH, HIT_TIME, Hit, MAX_CHORD, MAX_HITS, NOTE_LENGTH,
-    PatternId, Project, Step, Track, TrackKind,
+    PatternId, Project, Step, Track,
 };
 
 /// Steps a take remembers: a note held that long still finds the notes
@@ -115,7 +115,7 @@ impl Recorder {
         let lane = project.tracks().iter().find(|t| t.seq == track)?;
         let sequence = project.sequence(track, pattern)?;
         // A pad held on a drum plays one hit, however long.
-        let holds = made || matches!(lane.kind, TrackKind::Melodic { .. });
+        let holds = made || lane.kind.notes().is_some();
         if step >= sequence.length as usize || (passed && !holds) {
             return None;
         }
@@ -177,7 +177,7 @@ impl Recorder {
 /// more: a note or a chord on the step, or its hits when the engine made
 /// any or a chord cannot hold them.
 fn played(track: &Track, notes: &[Heard]) -> Step {
-    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+    let melodic = track.kind.notes().is_some();
     let most = |of: fn(&Heard) -> f64| notes.iter().map(of).fold(0.0, f64::max);
     let velocity = most(|n| n.velocity).clamp(0.0, 1.0);
     let lowest = notes.iter().map(|n| n.note).min().unwrap_or_default();

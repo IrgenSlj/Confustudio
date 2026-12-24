@@ -216,7 +216,7 @@ impl Place {
 fn length(track: &Track, step: &Step) -> f64 {
     step.length.unwrap_or(match track.kind {
         TrackKind::Melodic { gate, .. } => gate,
-        TrackKind::Drum { .. } => 1.0,
+        TrackKind::Drum { .. } | TrackKind::Kit => 1.0,
     })
 }
 

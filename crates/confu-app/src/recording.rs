@@ -128,6 +128,7 @@ fn find(project: &Project, seq: BlockId) -> Option<&Track> {
 fn note(kind: &TrackKind, pitch: f32) -> Option<i32> {
     match *kind {
         TrackKind::Melodic { root, .. } => Some(((f64::from(pitch) - root) * 12.0).round() as i32),
+        TrackKind::Kit => Some((f64::from(pitch) * 12.0).round() as i32),
         TrackKind::Drum { note } => {
             ((f64::from(pitch) * 12.0).round() == f64::from(note)).then_some(0)
         }

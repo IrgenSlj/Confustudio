@@ -133,9 +133,9 @@ pub struct Modes {
 }
 
 impl Modes {
-    /// Whether the pads are keys on `track`: only a melodic one has them.
+    /// Whether the pads play the notes of `track`: a drum has none.
     pub fn keys(&self, track: &Track) -> bool {
-        self.chromatic && matches!(track.kind, TrackKind::Melodic { .. })
+        self.chromatic && track.kind.notes().is_some()
     }
 
     /// `scale`, if its notes are lit: every note always is.
@@ -153,6 +153,9 @@ impl Modes {
     /// semitones or, folded, by the notes of `scale`.
     pub fn key(&self, track: &Track, scale: Scale, pad: usize) -> i32 {
         let up = rise(pad);
+        if track.kind == TrackKind::Kit {
+            return up as i32;
+        }
         let low = LOWEST + self.base - midi(track, 0).unwrap_or(LOWEST);
         let plain = low + up as i32;
         if !self.folded(scale) {
@@ -268,10 +271,7 @@ pub fn chord(track: &Track, scale: Scale, semis: i32, thirds: usize) -> Vec<i32>
 
 /// The track's root in octaves from C4. None for a drum track.
 fn root(track: &Track) -> Option<f64> {
-    match track.kind {
-        TrackKind::Melodic { root, .. } => Some(root),
-        TrackKind::Drum { .. } => None,
-    }
+    track.kind.notes().map(|(root, _)| root)
 }
 
 /// The MIDI note `semis` from the track's root, if melodic.
@@ -285,11 +285,11 @@ pub fn roll_key(midi: i32) -> usize {
     crate::pads::PAGE + midi.max(0) as usize
 }
 
-/// The notes, in semitones from the root, a melodic step of `track`
-/// reaches: MIDI's range. None for a drum track.
+/// The notes, in semitones from the root, a step of `track` reaches. None
+/// for a drum track.
 pub fn reach(track: &Track) -> Option<RangeInclusive<i32>> {
-    let root = midi(track, 0)?;
-    Some(NOTES.start() - root..=NOTES.end() - root)
+    let (_, (low, high)) = track.kind.notes()?;
+    Some(low.ceil() as i32..=high.floor() as i32)
 }
 
 /// `from` moved `by` notes along `scale`, from the scale note

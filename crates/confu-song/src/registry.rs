@@ -36,7 +36,7 @@ pub use schema::{command_schema, schema};
 
 /// Raised when a command or field changes meaning or goes away; adding
 /// one does not.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Deepest nesting of batches: a batch at this depth is refused.
 pub const MAX_DEPTH: usize = 8;
@@ -457,39 +457,17 @@ pub const VOICE_DEF: Def = Def {
     ]),
 };
 
-/// A sample file a sampler plays.
-pub const SAMPLE_DEF: Def = Def {
-    name: "sample",
-    doc: kept("A sample file in the song's media, by content hash."),
-    ty: Type::Object(&[
-        field("hash", Type::Hash, "SHA-256 of the canonical file."),
-        field(
-            "name",
-            Type::Text {
-                min: 1,
-                max: SAMPLE_NAME,
-            },
-            "File name to show.",
-        ),
-        field(
-            "bytes",
-            Type::Integer {
-                min: (confu_assets::HEADER_BYTES + 4) as i64,
-                max: (confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES) as i64,
-                step: 4,
-                unit: "bytes",
-            },
-            "Size of the canonical file, header included.",
-        ),
-    ]),
-};
-
 const DRUM: Field = field("kind", Type::Literal("drum"), "A drum track: one note.");
 const DRUM_NOTE: Field = field("note", integer(0, 127, ""), "The MIDI note it plays.");
 const MELODIC: Field = field(
     "kind",
     Type::Literal("melodic"),
     "A melodic track: notes on a scale.",
+);
+const KIT: Field = field(
+    "kind",
+    Type::Literal("kit"),
+    "A kit track: a step's notes are pads, each a sound of its own.",
 );
 const ROOT: Field = field("root", number(-8.0, 8.0, "octaves"), "Root, from middle C.");
 const ROWS: Field = field(
@@ -503,11 +481,15 @@ const ROWS: Field = field(
 );
 const GATE_FIELD: Field = field("gate", GATE, "How long notes hold.");
 
-/// What a track plays: one drum note or a melodic scale.
+/// What a track plays: one drum note, a melodic scale or a kit's pads.
 pub const MACHINE_DEF: Def = Def {
     name: "machine",
-    doc: kept("What a track plays: one drum note, or notes on a scale."),
-    ty: Type::Either(&[&[DRUM, DRUM_NOTE], &[MELODIC, ROOT, ROWS, GATE_FIELD]]),
+    doc: kept("What a track plays: one drum note, notes on a scale, or a kit's pads."),
+    ty: Type::Either(&[
+        &[DRUM, DRUM_NOTE],
+        &[MELODIC, ROOT, ROWS, GATE_FIELD],
+        &[KIT],
+    ]),
 };
 
 const TRACK_NAME_FIELD: Field = field(
@@ -542,6 +524,7 @@ pub const TRACK_DEF: Def = Def {
             ROWS,
             GATE_FIELD,
         ],
+        &[KIT, TRACK_NAME_FIELD, TRACK_ID, TRACK_INSTRUMENT],
     ]),
 };
 
@@ -720,7 +703,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 16] = [
+pub const DEFS: [&Def; 18] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -730,6 +713,8 @@ pub const DEFS: [&Def; 16] = [
     &VOICE_DEF,
     &CHAIN_DEF,
     &SAMPLE_DEF,
+    &REGION_DEF,
+    &SOUND_DEF,
     &CURVE_DEF,
     &SHAPE_DEF,
     &MODULATOR_DEF,
@@ -741,6 +726,8 @@ pub const DEFS: [&Def; 16] = [
 
 mod commands;
 pub use commands::COMMANDS;
+mod sounds;
+pub use sounds::{REGION_DEF, SAMPLE_DEF, SOUND_DEF};
 
 /// The entry for a command type.
 pub fn find(name: &str) -> Option<&'static Spec> {

@@ -53,6 +53,7 @@ const RESTING: f32 = 0.45;
 pub fn member_of(track: &Track) -> usize {
     match track.kind {
         TrackKind::Drum { note } => (DRUM_MEMBER.get(note as usize).copied()).unwrap_or(0),
+        TrackKind::Kit => 0,
         TrackKind::Melodic { root, .. } => match track.target_descriptor().id {
             "confu.acid" => 7,
             "confu.mono" => 8,

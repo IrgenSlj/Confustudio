@@ -122,6 +122,10 @@ impl Track {
     /// and all of the vibrato, or a drum's tune by half an octave and its
     /// decay.
     fn starts(&self, way: Way) -> Option<(&'static str, f64)> {
+        // A kit's sounds have no param in common to bend.
+        if self.kind == TrackKind::Kit {
+            return None;
+        }
         let drum = matches!(self.kind, TrackKind::Drum { .. });
         match way {
             Way::Up if drum => Some((self.pitch_param()?, 0.25)),

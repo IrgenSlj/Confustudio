@@ -8,8 +8,8 @@
 use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
-    Block, Chain, Command, FILL, Input, PatternId, Project, Row, Scene, Slot, SongId, Span, Step,
-    TopologyEdit,
+    Block, Chain, Command, FILL, Input, PatternId, Project, Region, Row, SampleRef, Scene, Slot,
+    SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Voice,
 };
 
 const P1: PatternId = PatternId(0);
@@ -56,6 +56,13 @@ fn rich() -> Project {
             .or_default()
             .insert(id.into(), value);
     }
+    let mut fresh = project.fresh_ids().skip(1);
+    let (breaks, sampler) = (fresh.next().unwrap(), fresh.next().unwrap());
+    let piece = |pad, start, end| Region {
+        start,
+        end: Some(end),
+        ..Region::whole(Some(pad), 0)
+    };
     let commands = vec![
         Command::SetTempo {
             song: SONG,
@@ -187,6 +194,57 @@ fn rich() -> Project {
         Command::SetScene {
             index: 1,
             scene: Box::new(scene),
+        },
+        Command::SetRecording {
+            recording: 0,
+            value: Some(SampleRef {
+                hash: "5a".repeat(32),
+                name: "break.wav".into(),
+                bytes: 400_016,
+            }),
+        },
+        Command::SetSound {
+            sound: 3,
+            value: Some(Sound {
+                name: "Break".into(),
+                regions: vec![
+                    Region {
+                        tune: -12.0,
+                        gain: 0.5,
+                        ..Region::whole(None, 0)
+                    },
+                    piece(0, 0, 20_000),
+                    piece(1, 20_000, 44_100),
+                ],
+            }),
+        },
+        Command::Topology(TopologyEdit::InsertTrack {
+            index: project.tracks().len(),
+            track: Box::new(Track::empty(
+                breaks,
+                "Breaks".into(),
+                sampler,
+                TrackKind::Kit,
+            )),
+            voice: Some(Voice {
+                channel: project.free_channel().unwrap(),
+                instrument: Block::new(sampler, "confu.sampler"),
+                effects: vec![],
+                group: None,
+            }),
+        }),
+        Command::PlaySound {
+            block: sampler,
+            sound: Some(3),
+        },
+        Command::SetStep {
+            track: breaks,
+            pattern: P1,
+            step: 0,
+            value: Some(Step {
+                chord: vec![1],
+                ..Step::on_note(0.8, 0)
+            }),
         },
     ];
     Command::Batch(commands).apply(&mut project).unwrap();

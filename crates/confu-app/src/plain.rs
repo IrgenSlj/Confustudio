@@ -71,7 +71,7 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
         .topology()
         .voice(track.target)
         .map(|v| v.instrument.module);
-    let drum = matches!(track.kind, TrackKind::Drum { .. });
+    let drum = !matches!(track.kind, TrackKind::Melodic { .. });
     let heading = match module {
         Some("confu.sampler") => Text::Sample,
         _ if drum => Text::DrumVoice,

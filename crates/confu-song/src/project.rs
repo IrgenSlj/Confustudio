@@ -38,9 +38,10 @@ use crate::write;
 /// scenes and which sit on A and B; v23 lets a pattern automate the mixes'
 /// Punch FX and FILL; v24 keeps a pattern's curves by block and param, in
 /// the control's own unit, with holds and gaps; v25 lets a song's row give a
-/// track its own pattern and draw curves over the whole section; see
-/// `migrate`.
-pub const VERSION: u32 = 25;
+/// track its own pattern and draw curves over the whole section; v26 keeps
+/// a bank of sounds cut from the song's recordings, and tracks whose notes
+/// are pads; see `migrate`.
+pub const VERSION: u32 = 26;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -61,12 +62,15 @@ const MODULATED: u32 = 22;
 const DRAWN: u32 = 24;
 /// The format whose readers know what a song's section has of its own.
 const SECTIONED: u32 = 25;
+/// The format whose readers know the bank of sounds and kit tracks.
+const BANKED: u32 = 26;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
 pub const RETIRED: [(&str, &[&str]); 4] = [
     // v18 moved them into songs and patterns.
-    ("project", &["tempo", "swing", "arrangement"]),
+    // v26 keeps recordings, sounds and who plays them apart.
+    ("project", &["tempo", "swing", "arrangement", "samples"]),
     ("track", &["length", "patterns", "automation"]),
     // v24 keeps every curve of a pattern in one place.
     ("sequence", &["lanes"]),
@@ -276,6 +280,24 @@ pub enum TrackKind {
         /// Gate length in steps.
         gate: f64,
     },
+    /// Pads, each a sound of its own: a step's note is a pad, and note `n`
+    /// plays `n` semitones above C4, as [`Region::pad`] and a drum's note do.
+    Kit,
+}
+
+impl TrackKind {
+    /// Pitch of note 0 in octaves relative to C4, and the notes a step may
+    /// hold; none for a drum, whose steps have no note.
+    pub fn notes(&self) -> Option<(f64, (f64, f64))> {
+        match self {
+            Self::Drum { .. } => None,
+            Self::Melodic { root, .. } => {
+                let midi = 60.0 + root * 12.0;
+                Some((*root, (-midi, 127.0 - midi)))
+            }
+            Self::Kit => Some((0.0, (0.0, PADS as f64 - 1.0))),
+        }
+    }
 }
 
 /// A pattern's identity, `< MAX_PATTERNS`: kept through reordering and
@@ -422,22 +444,13 @@ mod section;
 pub use section::{Row, SECTION_STEPS, SONG_FILLS, Span};
 mod scenes;
 pub use scenes::{End, SCENES, Scene};
+mod sounds;
+pub use sounds::{PADS, RECORDINGS, REGION_GAIN, REGION_TUNE, Region, SOUNDS, SampleRef, Sound};
 mod track;
 pub use track::{Input, TRACK_COLOURS, Track, check_colour, check_midi_channel};
 
-/// A stored sample assignment. PCM lives in the project's asset store.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SampleRef {
-    /// Lowercase hex SHA-256 of the canonical PCM file.
-    pub hash: String,
-    /// File name for display.
-    pub name: String,
-    /// Canonical file size including its header.
-    pub bytes: usize,
-}
-
 /// A project: songs, the pattern bank they arrange, and the one sound
-/// every pattern plays through (tracks, routing, params, samples, scenes).
+/// every pattern plays through (tracks, routing, params, sounds, scenes).
 /// It changes only through [`crate::Command`]s, which keep every invariant
 /// checked here.
 #[derive(Clone, Debug, PartialEq)]
@@ -450,7 +463,12 @@ pub struct Project {
     pub(crate) topology: Topology,
     /// Param overrides: block ID → param ID → value. Never holds an empty map.
     pub(crate) params: BTreeMap<u32, BTreeMap<String, f64>>,
-    pub(crate) samples: BTreeMap<BlockId, SampleRef>,
+    /// Each `< RECORDINGS`.
+    pub(crate) recordings: BTreeMap<u32, SampleRef>,
+    /// The bank, each `< SOUNDS`.
+    pub(crate) sounds: BTreeMap<u32, Sound>,
+    /// Sampler → the sound of the bank it plays.
+    pub(crate) samplers: BTreeMap<BlockId, u32>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
     /// The scenes on A and B, each `< SCENES`.
@@ -646,51 +664,6 @@ impl Project {
         }
     }
 
-    pub(crate) fn set_sample(
-        &mut self,
-        block: BlockId,
-        sample: Option<SampleRef>,
-    ) -> Result<Option<SampleRef>, &'static str> {
-        if self
-            .block_descriptor(block)
-            .is_none_or(|d| d.id != "confu.sampler")
-        {
-            return Err("Sample assignment requires a sampler.");
-        }
-        let Some(sample) = sample else {
-            return Ok(self.samples.remove(&block));
-        };
-        if confu_assets::parse_key(&sample.hash).is_none()
-            || sample.name.is_empty()
-            || sample.name.chars().count() > SAMPLE_NAME
-            || sample.name.chars().any(char::is_control)
-            || !(confu_assets::HEADER_BYTES + 4
-                ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
-                .contains(&sample.bytes)
-            || !sample.bytes.is_multiple_of(4)
-        {
-            return Err("Invalid sample reference.");
-        }
-
-        let mut unique = BTreeMap::new();
-        unique.insert(&sample.hash, sample.bytes);
-        for (&id, other) in &self.samples {
-            if id == block {
-                continue;
-            }
-            if unique
-                .insert(&other.hash, other.bytes)
-                .is_some_and(|size| size != other.bytes)
-            {
-                return Err("Duplicate sample hash has inconsistent size.");
-            }
-        }
-        if unique.values().sum::<usize>() > confu_assets::MAX_PROJECT_BYTES {
-            return Err("Project samples exceed 32 MiB.");
-        }
-        Ok(self.samples.insert(block, sample))
-    }
-
     /// Checks a step against `track` (used by reading and by commands).
     pub(crate) fn check_step(track: &Track, s: &Step) -> Result<(), String> {
         let unit = |x: f64| (0.0..=1.0).contains(&x);
@@ -716,20 +689,19 @@ impl Project {
         if !condition_is_valid(s.condition) {
             return Err(format!("unknown condition {}", s.condition));
         }
-        match (&track.kind, s.note) {
-            (TrackKind::Melodic { root, .. }, Some(n)) => {
-                let midi = 60.0 + root * 12.0 + f64::from(n);
-                if !(0.0..=127.0).contains(&midi) {
-                    return Err(format!("note {n} leaves the MIDI range from this root"));
-                }
+        let notes = track.kind.notes().map(|(_, notes)| notes);
+        let plays = |n: i32| notes.is_some_and(|(low, high)| (low..=high).contains(&f64::from(n)));
+        match s.note {
+            Some(_) if notes.is_none() => return Err("a drum step has no note".to_owned()),
+            Some(n) if !plays(n) => {
+                return Err(format!("note {n} leaves the range of this track"));
             }
-            (TrackKind::Drum { .. }, Some(_)) => return Err("a drum step has no note".to_owned()),
             _ => {}
         }
         if !s.chord.is_empty() {
-            let TrackKind::Melodic { root, .. } = &track.kind else {
+            if notes.is_none() {
                 return Err("a drum step has no chord".to_owned());
-            };
+            }
             if s.chord.len() > MAX_CHORD {
                 return Err(format!("a chord adds at most {MAX_CHORD} notes"));
             }
@@ -745,9 +717,8 @@ impl Project {
                         "chord note {c} is more than {CHORD_SPAN} semitones away"
                     ));
                 }
-                let midi = 60.0 + root * 12.0 + f64::from(note + c);
-                if !(0.0..=127.0).contains(&midi) {
-                    return Err(format!("chord note {c} leaves the MIDI range"));
+                if !plays(note + c) {
+                    return Err(format!("chord note {c} leaves the range of this track"));
                 }
             }
         }

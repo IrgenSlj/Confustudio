@@ -447,7 +447,7 @@ fn drum_or_synth(
 /// velocity, timing, chance and ratchet; then a drum's pitch or a note
 /// and its length, and the condition.
 fn step(project: &Project, track: &Track, held: Held) -> Vec<Slider> {
-    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+    let melodic = track.kind.notes().is_some();
     let tune = if melodic {
         Some(Lock::Note)
     } else {

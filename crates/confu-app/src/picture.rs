@@ -11,7 +11,7 @@
 
 use confu_engine::status::{self, Status};
 use confu_session::Session;
-use confu_song::{BlockId, Chain, Project, Slot, Step, Track, TrackKind, slot_of};
+use confu_song::{BlockId, Chain, Project, Slot, Step, Track, slot_of};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Colours, Tokens};
@@ -314,7 +314,7 @@ fn step(
     };
     let on = focus.step(at);
     let number = Text::StepOf.with(format!("{:02} / {:02}", at + 1, focus.length()));
-    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+    let melodic = track.kind.notes().is_some();
     let large = match on {
         None => Text::StepOff.name().to_owned(),
         Some(_) if melodic => read(Lock::Note),

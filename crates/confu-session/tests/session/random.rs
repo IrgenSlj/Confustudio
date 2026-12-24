@@ -31,8 +31,10 @@ pub fn random_step(r: &mut Rng, project: &Project, track: usize) -> Step {
     let mut s = match &t.kind {
         TrackKind::Drum { .. } => Step::new(0.05 + 0.95 * r.unit()),
         TrackKind::Melodic { .. } => Step::on_note(r.unit(), r.below(25) as i32 - 12),
+        TrackKind::Kit => Step::on_note(r.unit(), 24 + r.below(16) as i32),
     };
-    if matches!(t.kind, TrackKind::Melodic { .. }) && r.chance(0.3) {
+    let notes = t.kind.notes().is_some();
+    if notes && r.chance(0.3) {
         // A chord: distinct intervals within an octave either side, sorted.
         for _ in 0..1 + r.below(MAX_CHORD) {
             let c = r.below(25) as i32 - 12;
@@ -44,11 +46,10 @@ pub fn random_step(r: &mut Rng, project: &Project, track: usize) -> Step {
     }
     if s.chord.is_empty() && r.chance(0.2) {
         // Hits as played, ascending.
-        let melodic = matches!(t.kind, TrackKind::Melodic { .. });
         for i in 0..1 + r.below(8) {
             s.hits.push(Hit {
                 time: (i as f64 + r.unit()) * 0.18 - 0.75,
-                note: if melodic { r.below(25) as i32 - 12 } else { 0 },
+                note: if notes { r.below(25) as i32 - 12 } else { 0 },
                 velocity: r.unit(),
                 length: 0.05 + r.unit(),
             });

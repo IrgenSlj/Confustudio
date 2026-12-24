@@ -10,7 +10,7 @@ use confu_session::{Actor, Session, upgraded};
 use confu_song::automation::{Breakpoint, kept};
 use confu_song::{
     Block, Chain, Command, Cue, KeySource, MIN_READER, PatternId, Project, ProjectError, RETIRED,
-    Row, Slot, SongId, Span, TopologyEdit, VERSION, compile,
+    Region, Row, SampleRef, Slot, SongId, Sound, Span, TopologyEdit, TrackKind, VERSION, compile,
 };
 
 fn read(name: &str) -> String {
@@ -49,9 +49,81 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save without what its sections have of their own.
-fn as_v24() -> Project {
+/// The current save without its kit track, that track's sound and the
+/// recording that is cut from.
+fn as_v25() -> Project {
     let mut project = current();
+    let kit = (project.tracks().iter()).find(|t| t.kind == TrackKind::Kit);
+    let kit = kit.expect("a kit track").clone();
+    for command in [
+        Command::Topology(TopologyEdit::RemoveTrack(kit.seq)),
+        Command::Topology(TopologyEdit::RemoveVoice(kit.target)),
+        Command::SetSound {
+            sound: 3,
+            value: None,
+        },
+        Command::SetRecording {
+            recording: 0,
+            value: None,
+        },
+    ] {
+        command.apply(&mut project).unwrap();
+    }
+    project
+}
+
+/// v26 keeps a bank of sounds and has kit tracks: a v25 save has neither,
+/// and nothing else changes.
+#[test]
+fn pattern_e2_a_v25_save_has_no_bank() {
+    let v25 = confu_legacy::open(&read("v25.json")).unwrap();
+    assert_eq!(v25, as_v25());
+    assert_ne!(v25, current());
+}
+
+/// A sampler's own sample becomes a recording and a sound that plays it over
+/// the keys; samplers of one sample share both.
+#[test]
+fn pattern_e2_a_v25_samplers_sample_becomes_a_sound() {
+    let mut project = as_v25();
+    let blocks: Vec<_> = (project.tracks().iter().rev().take(2))
+        .map(|t| t.target)
+        .collect();
+    let blocks = [blocks[0], blocks[1]];
+    for block in blocks {
+        let module = "confu.sampler";
+        let swap = TopologyEdit::ReplaceInstrument { block, module };
+        Command::Topology(swap).apply(&mut project).unwrap();
+    }
+    let hash = "0b".repeat(32);
+    let own =
+        |block| format!(r#"{{"block":{block},"hash":"{hash}","name":"rim.wav","bytes":4116}}"#);
+    let samples = format!(r#","samples":[{},{}]}}"#, own(blocks[0]), own(blocks[1]));
+    let text = project.to_json();
+    let start = format!(r#"{{"version":{VERSION},"#);
+    let rest = text.strip_prefix(&start).expect("a save starts so");
+    let old = format!(
+        r#"{{"version":25,{}{samples}"#,
+        rest.strip_suffix('}').unwrap()
+    );
+    let opened = confu_legacy::open(&old).unwrap();
+    let rim = SampleRef {
+        hash,
+        name: "rim.wav".into(),
+        bytes: 4116,
+    };
+    let whole = Sound {
+        name: "rim.wav".into(),
+        regions: vec![Region::whole(None, 0)],
+    };
+    assert_eq!(opened.recordings(), &[(0, rim)].into());
+    assert_eq!(opened.sounds(), &[(0, whole)].into());
+    assert_eq!(blocks.map(|b| opened.sound_of(b)), [Some(0); 2]);
+}
+
+/// That save without what its sections have of their own.
+fn as_v24() -> Project {
+    let mut project = as_v25();
     for song in project.songs().to_vec() {
         let rows = song.rows.into_iter().map(|row| Row {
             tracks: [].into(),

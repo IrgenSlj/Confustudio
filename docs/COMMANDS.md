@@ -2,7 +2,7 @@
 
 Generated from the command registry by `confu commands docs`: do not edit. [commands.schema.json](../tests/protocol/commands.schema.json) states the same rules as JSON Schema.
 
-A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 4.
+A client changes a song by sending commands: JSON objects whose `type` names the command. Registry version 5.
 
 - An optional field may be absent or `null`.
 - Ranges bound what a client sends. A song may hold values outside them, and undo and scene recall restore those.
@@ -19,7 +19,9 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 
 | Command | Undo | What it does |
 |---|---|---|
-| [`setSample`](#setsample) | step | Load a sample into a sampler, or empty it. |
+| [`setRecording`](#setrecording) | step | Keep a recording in the song, in place of another, or take one out that no sound uses. |
+| [`setSound`](#setsound) | step | Put a sound in the song's bank, in place of another, or take one out that no sampler plays. |
+| [`playSound`](#playsound) | step | Give a sampler a sound of the bank to play, or none. |
 | [`setTempo`](#settempo) | merge | Set a song's tempo. |
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
 | [`setSwingGrid`](#setswinggrid) | merge | Choose what a song's swing leans on. |
@@ -78,14 +80,32 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`renameGroup`](#renamegroup) | structural | Rename a group. |
 | [`batch`](#batch) | batch | Several commands as one: all apply or none, and one undo step. |
 
-## `setSample`
+## `setRecording`
 
-Load a sample into a sampler, or empty it. Undo: step.
+Keep a recording in the song, in place of another, or take one out that no sound uses. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `recording` | integer in [0, 511] | The recording, by number. |
+| `value` | [sample](#sample) or `null` | Its file; `null` takes it out. |
+
+## `setSound`
+
+Put a sound in the song's bank, in place of another, or take one out that no sampler plays. Undo: step.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sound` | integer in [0, 127] | The sound, by number. |
+| `value` | [sound](#sound) or `null` | What it plays; `null` takes it out. |
+
+## `playSound`
+
+Give a sampler a sound of the bank to play, or none. Undo: step.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `block` | ID | The sampler, by block ID. |
-| `sample` | [sample](#sample) or `null` | The sample; `null` empties it. |
+| `sound` | integer in [0, 127] or `null` | The sound, by number; `null` plays nothing. |
 
 ## `setTempo`
 
@@ -661,7 +681,7 @@ One step that plays; `null` in its place is an empty step.
 
 ### machine
 
-What a track plays: one drum note, or notes on a scale.
+What a track plays: one drum note, notes on a scale, or a kit's pads.
 
 **`kind`: `"drum"`**: A drum track: one note.
 
@@ -676,6 +696,10 @@ What a track plays: one drum note, or notes on a scale.
 | `root` | number in [-8, 8] octaves | Root, from middle C. |
 | `rows` | list: at least 1 × number in [-128, 128] semitones | The scale: the pad rows, in semitones from the root. |
 | `gate` | number in [0.05, 64] steps | How long notes hold. |
+
+**`kind`: `"kit"`**: A kit track: a step's notes are pads, each a sound of its own.
+
+No other fields.
 
 ### track
 
@@ -700,6 +724,14 @@ A new track, with no steps yet.
 | `root` | number in [-8, 8] octaves | Root, from middle C. |
 | `rows` | list: at least 1 × number in [-128, 128] semitones | The scale: the pad rows, in semitones from the root. |
 | `gate` | number in [0.05, 64] steps | How long notes hold. |
+
+**`kind`: `"kit"`**: A kit track: a step's notes are pads, each a sound of its own.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text of 1 to 8 characters | Its name. |
+| `id` | ID | Its ID, unused in the song. |
+| `instrument` | ID | The instrument it plays, by block ID. |
 
 ### instrument
 
@@ -777,13 +809,35 @@ No other fields.
 
 ### sample
 
-A sample file in the song's media, by content hash.
+A recording in the song's media, by content hash.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `hash` | SHA-256 as 64 lowercase hex digits | SHA-256 of the canonical file. |
 | `name` | text of 1 to 120 characters | File name to show. |
 | `bytes` | integer in [20, 8388624] bytes, a multiple of 4 | Size of the canonical file, header included. |
+
+### region
+
+A piece of a recording, on a pad or over the keys.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pad` | integer in [0, 63] (optional) | The pad that plays it; absent plays it over the keys, at pitch from C4. |
+| `recording` | integer in [0, 511] | The recording, by number. |
+| `start` | integer in [0, 2097151] frames (optional) | Its first frame; absent is the recording's first. |
+| `end` | integer in [1, 2097152] frames (optional) | The frame it ends before; absent is the recording's end. |
+| `tune` | number in [-48, 48] semitones (optional) | From the pitch it was recorded at. |
+| `gain` | number in [0, 4] (optional) | Its level. |
+
+### sound
+
+What a sampler plays: a loop in pieces, a kit, or a recording over the keys.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text of 1 to 120 characters | Its name. |
+| `regions` | list: at most 64 × [region](#region) | Its pieces, ascending by pad, the one over the keys first. |
 
 ### curve
 

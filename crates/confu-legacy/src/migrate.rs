@@ -37,11 +37,71 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
         return Ok(value.clone());
     }
     // v25 only added what a song's row has of its own (absent: nothing).
-    if version == f64::from(V24) {
-        return Ok(renumbered(value, VERSION));
+    if version == f64::from(V25) || version == f64::from(V24) {
+        return v25_to_v26(value);
     }
-    Ok(renumbered(&to_v24(value, version)?, VERSION))
+    v25_to_v26(&to_v24(value, version)?)
 }
+
+/// v26 keeps a song's recordings, its bank of sounds and which sound each
+/// sampler plays apart: a sampler's own sample becomes a recording, and a
+/// sound that plays it over the keys. Samplers of one sample share both.
+fn v25_to_v26(value: &Value) -> Result<Value, ProjectError> {
+    let root = Reader::root(value);
+    let mut known: Vec<&Value> = Vec::new();
+    let (mut recordings, mut sounds, mut samplers) = (Vec::new(), Vec::new(), Vec::new());
+    let object = |fields: Vec<(&str, Value)>| {
+        Value::Object(
+            (fields.into_iter())
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+        )
+    };
+    let samples = root.optional("samples");
+    for sample in samples.map_or(Ok(Vec::new()), |all| all.items())? {
+        let field = |name: &str| -> Result<Value, ProjectError> { Ok(sample.field(name)?.keep()) };
+        let entry = sample.value;
+        let hash = entry.get("hash").unwrap_or(&Value::Null);
+        let id = match known.iter().position(|other| *other == hash) {
+            Some(id) => Value::Number(id as f64),
+            None => {
+                let id = Value::Number(known.len() as f64);
+                known.push(hash);
+                recordings.push(object(vec![
+                    ("id", id.clone()),
+                    ("hash", field("hash")?),
+                    ("name", field("name")?),
+                    ("bytes", field("bytes")?),
+                ]));
+                let whole = object(vec![("recording", id.clone())]);
+                sounds.push(object(vec![
+                    ("id", id.clone()),
+                    ("name", field("name")?),
+                    ("regions", Value::Array(vec![whole])),
+                ]));
+                id
+            }
+        };
+        samplers.push(object(vec![("block", field("block")?), ("sound", id)]));
+    }
+    let Value::Object(mut fields) = renumbered(value, VERSION) else {
+        return Ok(value.clone());
+    };
+    fields.retain(|(name, _)| name != "samples");
+    for (name, all) in [
+        ("recordings", recordings),
+        ("sounds", sounds),
+        ("samplers", samplers),
+    ] {
+        if !all.is_empty() {
+            fields.push((name.to_owned(), Value::Array(all)));
+        }
+    }
+    Ok(Value::Object(fields))
+}
+
+/// The last format that gave each sampler one sample of its own.
+const V25: u32 = 25;
 
 /// Brings a value older than v24 to it.
 fn to_v24(value: &Value, version: f64) -> Result<Value, ProjectError> {
@@ -871,6 +931,8 @@ fn v1(value: &Value) -> Result<Value, ProjectError> {
                     *slot = (v > 0.0).then(|| Step::new(v));
                 }
             }
+            // The first version had none.
+            TrackKind::Kit => {}
             TrackKind::Melodic { ref rows, .. } => {
                 let saved = if track.name == "Bass" { &bass } else { &lead };
                 let max = rows.len().saturating_sub(1) as u32;

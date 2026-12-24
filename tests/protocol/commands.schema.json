@@ -1,10 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Command",
-  "description": "A command a client sends to edit a song, registry version 4. Batches nest at most 8 deep. A param value or lock must also lie in the param's range unless it is the value already in place; params depend on the block, so applying the command checks this.",
+  "description": "A command a client sends to edit a song, registry version 5. Batches nest at most 8 deep. A param value or lock must also lie in the param's range unless it is the value already in place; params depend on the block, so applying the command checks this.",
   "oneOf": [
     {
-      "$ref": "#/$defs/setSample"
+      "$ref": "#/$defs/setRecording"
+    },
+    {
+      "$ref": "#/$defs/setSound"
+    },
+    {
+      "$ref": "#/$defs/playSound"
     },
     {
       "$ref": "#/$defs/setTempo"
@@ -179,21 +185,21 @@
     }
   ],
   "$defs": {
-    "setSample": {
-      "description": "Load a sample into a sampler, or empty it.",
+    "setRecording": {
+      "description": "Keep a recording in the song, in place of another, or take one out that no sound uses.",
       "type": "object",
       "properties": {
         "type": {
-          "const": "setSample"
+          "const": "setRecording"
         },
-        "block": {
-          "description": "The sampler, by block ID.",
+        "recording": {
+          "description": "The recording, by number.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 4294967295
+          "maximum": 511
         },
-        "sample": {
-          "description": "The sample; `null` empties it.",
+        "value": {
+          "description": "Its file; `null` takes it out.",
           "anyOf": [
             {
               "$ref": "#/$defs/sample"
@@ -206,8 +212,74 @@
       },
       "required": [
         "type",
+        "recording",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "setSound": {
+      "description": "Put a sound in the song's bank, in place of another, or take one out that no sampler plays.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setSound"
+        },
+        "sound": {
+          "description": "The sound, by number.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "value": {
+          "description": "What it plays; `null` takes it out.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sound"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "sound",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "playSound": {
+      "description": "Give a sampler a sound of the bank to play, or none.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "playSound"
+        },
+        "block": {
+          "description": "The sampler, by block ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "sound": {
+          "description": "The sound, by number; `null` plays nothing.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
         "block",
-        "sample"
+        "sound"
       ],
       "additionalProperties": false
     },
@@ -2531,7 +2603,7 @@
       "additionalProperties": false
     },
     "machine": {
-      "description": "What a track plays: one drum note, or notes on a scale.",
+      "description": "What a track plays: one drum note, notes on a scale, or a kit's pads.",
       "oneOf": [
         {
           "type": "object",
@@ -2589,6 +2661,19 @@
             "root",
             "rows",
             "gate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A kit track: a step's notes are pads, each a sound of its own.",
+              "const": "kit"
+            }
+          },
+          "required": [
+            "kind"
           ],
           "additionalProperties": false
         }
@@ -2697,6 +2782,41 @@
             "root",
             "rows",
             "gate"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "description": "A kit track: a step's notes are pads, each a sound of its own.",
+              "const": "kit"
+            },
+            "name": {
+              "description": "Its name.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+            },
+            "id": {
+              "description": "Its ID, unused in the song.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "instrument": {
+              "description": "The instrument it plays, by block ID.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "id",
+            "instrument"
           ],
           "additionalProperties": false
         }
@@ -2972,7 +3092,7 @@
       ]
     },
     "sample": {
-      "description": "A sample file in the song's media, by content hash.",
+      "description": "A recording in the song's media, by content hash.",
       "type": "object",
       "properties": {
         "hash": {
@@ -2999,6 +3119,113 @@
         "hash",
         "name",
         "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "region": {
+      "description": "A piece of a recording, on a pad or over the keys.",
+      "type": "object",
+      "properties": {
+        "pad": {
+          "description": "The pad that plays it; absent plays it over the keys, at pitch from C4.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 63
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recording": {
+          "description": "The recording, by number.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "start": {
+          "description": "Its first frame; absent is the recording's first. In frames.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2097151
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "end": {
+          "description": "The frame it ends before; absent is the recording's end. In frames.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2097152
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tune": {
+          "description": "From the pitch it was recorded at. In semitones.",
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": -48,
+              "maximum": 48
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gain": {
+          "description": "Its level.",
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "recording"
+      ],
+      "additionalProperties": false
+    },
+    "sound": {
+      "description": "What a sampler plays: a loop in pieces, a kit, or a recording over the keys.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        },
+        "regions": {
+          "description": "Its pieces, ascending by pad, the one over the keys first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/region"
+          },
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "name",
+        "regions"
       ],
       "additionalProperties": false
     },

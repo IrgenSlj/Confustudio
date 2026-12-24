@@ -54,11 +54,6 @@ impl Project {
             }
             write::object(f)
         };
-        let sampler = self
-            .topology
-            .voices
-            .iter()
-            .any(|voice| voice.instrument.module == "confu.sampler");
         // Older readers know only a key track's notes, saved as its number.
         let keyed = self.topology.inserts().any(|b| b.key.is_some());
         // They refuse a swing, signature or hits key they do not know.
@@ -81,7 +76,12 @@ impl Project {
             || self.tracks.iter().any(|t| t.stick.is_some())
             || self.songs.iter().any(|s| s.scale.is_some());
         let sectioned = |s: &Song| s.rows.iter().any(Row::is_section);
-        let min_reader = if self.songs.iter().any(sectioned) {
+        let banked = !self.recordings.is_empty()
+            || !self.sounds.is_empty()
+            || self.tracks.iter().any(|t| t.kind == TrackKind::Kit);
+        let min_reader = if banked {
+            BANKED
+        } else if self.songs.iter().any(sectioned) {
             SECTIONED
         } else if self.patterns.iter().any(|p| !p.curves.is_empty()) {
             DRAWN
@@ -126,20 +126,30 @@ impl Project {
             let ends = self.ends.map(|scene| write::int(scene as u32));
             fields.push(("sceneEnds", Value::Array(ends.into())));
         }
-        if sampler {
-            fields.push((
-                "samples",
-                Value::Array(
-                    self.samples
-                        .iter()
-                        .map(|(&block, sample)| {
-                            let mut fields = vec![("block", write::id(block))];
-                            fields.extend(write::sample(sample));
-                            write::object(fields)
-                        })
-                        .collect(),
-                ),
-            ));
+        let numbered = |id: &u32, own: Vec<(&'static str, Value)>| {
+            let mut fields = vec![("id", write::int(*id))];
+            fields.extend(own);
+            write::object(fields)
+        };
+        let recordings = self.recordings.iter();
+        let recordings = recordings.map(|(id, r)| numbered(id, write::sample(r)));
+        let sounds = self.sounds.iter();
+        let sounds = sounds.map(|(id, s)| numbered(id, write::sound(s)));
+        let samplers = self.samplers.iter().map(|(&block, &sound)| {
+            write::object(vec![
+                ("block", write::id(block)),
+                ("sound", write::int(sound)),
+            ])
+        });
+        // Written only when the song has any.
+        for (name, all) in [
+            ("recordings", recordings.collect::<Vec<_>>()),
+            ("sounds", sounds.collect()),
+            ("samplers", samplers.collect()),
+        ] {
+            if !all.is_empty() {
+                fields.push((name, Value::Array(all)));
+            }
         }
         if let Some(extensions) = &self.extensions {
             fields.push(("extensions", extensions.clone()));
@@ -167,7 +177,9 @@ impl Project {
             tracks,
             topology,
             params: BTreeMap::new(),
-            samples: BTreeMap::new(),
+            recordings: BTreeMap::new(),
+            sounds: BTreeMap::new(),
+            samplers: BTreeMap::new(),
             scenes: Vec::new(),
             ends: [0, 1],
             extensions: r
@@ -185,22 +197,33 @@ impl Project {
         // `from_value` has checked the version.
         r.field("version")?.number()?;
         r.field("minReader")?.integer_in(MIN_READER, VERSION)?;
-        // Written only when a sampler holds a sample (absent: none).
-        let samples = r.optional("samples");
-        for entry in samples
-            .as_ref()
-            .map(|s| s.items())
-            .transpose()?
-            .unwrap_or_default()
-        {
-            let block = entry.field("block")?.block_id()?;
-            if project.samples.contains_key(&block) {
-                return Err(entry.error("duplicate sample assignment"));
+        // Each written only when the song has any.
+        let all = |name| {
+            r.optional(name)
+                .map_or(Ok(Vec::new()), |entries| entries.items())
+        };
+        let twice = |entry: &Reader<'_>| entry.error("its number is taken");
+        for entry in all("recordings")? {
+            let id = entry.field("id")?.index(RECORDINGS)?;
+            let old = project.set_recording(id, Some(entry.sample_ref()?));
+            if old.map_err(|why| entry.error(&why))?.is_some() {
+                return Err(twice(&entry));
             }
-            let sample = entry.sample_ref()?;
-            project
-                .set_sample(block, Some(sample))
-                .map_err(|why| entry.error(why))?;
+        }
+        for entry in all("sounds")? {
+            let id = entry.field("id")?.index(SOUNDS)?;
+            let old = project.set_sound(id, Some(entry.sound()?));
+            if old.map_err(|why| entry.error(&why))?.is_some() {
+                return Err(twice(&entry));
+            }
+        }
+        for entry in all("samplers")? {
+            let block = entry.field("block")?.block_id()?;
+            let sound = entry.field("sound")?.index(SOUNDS)?;
+            let old = project.play_sound(block, Some(sound));
+            if old.map_err(|why| entry.error(&why))?.is_some() {
+                return Err(entry.error("the sampler has a sound already"));
+            }
         }
         project.params = r
             .field("params")?

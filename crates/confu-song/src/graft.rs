@@ -1,9 +1,9 @@
 //! A track of one song put into another, or on its own.
 //!
 //! What makes its sound comes along: the instrument, its pedals, the
-//! modulators that hear it, every setting of theirs, and the name of the
-//! sample it plays. What belongs to
-//! the song stays there: steps, scenes, the mixer channel, a pedal's key,
+//! modulators that hear it, every setting of theirs, and the sound its
+//! sampler plays with the recordings that is cut from. What belongs to the
+//! song stays there: steps, scenes, the mixer channel, a pedal's key,
 //! and the MIDI channel and input of the player's own setup.
 
 use alloc::borrow::ToOwned;
@@ -37,7 +37,8 @@ impl Project {
 
     /// The edit that adds `track` of the song `from` to this one, last, on
     /// the first free mixer channel; and the new track's ID. None when every
-    /// channel is taken or `from` has no such track.
+    /// channel is taken, there is no room for its sound or `from` has no such
+    /// track.
     pub fn graft(&self, from: &Self, track: BlockId) -> Option<(Command, BlockId)> {
         let channel = self.free_channel()?;
         let track = from.tracks().iter().find(|t| t.seq == track)?;
@@ -95,12 +96,7 @@ impl Project {
                 });
             }
         }
-        if let Some(sample) = from.samples.get(&track.target) {
-            commands.push(Command::SetSample {
-                block: target,
-                sample: Some(sample.clone()),
-            });
-        }
+        commands.extend(self.adopt(from, track.target, target)?);
         for route in &topology.routes {
             if let (Some(&from), Some(&to)) = (new.get(&route.from), new.get(&route.to)) {
                 commands.push(Command::SetRoute {

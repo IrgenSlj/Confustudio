@@ -19,7 +19,7 @@ const MAX_MATCHES: usize = 8;
 
 /// Everyday words for a command that neither its name nor its description
 /// holds. A word may stand at several.
-const WORDS: [(&str, &str); 34] = [
+const WORDS: [(&str, &str); 36] = [
     ("setTempo", "bpm speed faster slower"),
     ("setSwing", "groove shuffle"),
     ("setSwingGrid", "groove shuffle eighths sixteenths"),
@@ -56,7 +56,9 @@ const WORDS: [(&str, &str); 34] = [
         "arrangement arrange section sections structure order intro verse chorus drop",
     ),
     ("renamePattern", "label"),
-    ("setSample", "wav audio file recording"),
+    ("setRecording", "wav audio file sample"),
+    ("setSound", "sampler chop slice kit bank sample"),
+    ("playSound", "sampler sample kit"),
     ("setScene", "snapshot"),
     ("lockScene", "snapshot morph"),
     ("assignScene", "crossfade morph crossfader"),

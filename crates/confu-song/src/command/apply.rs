@@ -54,11 +54,17 @@ impl Command {
     /// [`Self::apply`]; for a `client`, with [`Self::admit`]'s ranges.
     fn run(self, project: &mut Project, client: bool) -> Result<Command, ProjectError> {
         match self {
-            Self::SetSample { block, sample } => Ok(Self::SetSample {
+            Self::SetRecording { recording, value } => Ok(Self::SetRecording {
+                recording,
+                value: project.set_recording(recording, value).map_err(invalid)?,
+            }),
+            Self::SetSound { sound, value } => Ok(Self::SetSound {
+                sound,
+                value: project.set_sound(sound, value).map_err(invalid)?,
+            }),
+            Self::PlaySound { block, sound } => Ok(Self::PlaySound {
                 block,
-                sample: project
-                    .set_sample(block, sample)
-                    .map_err(|why| invalid(why.into()))?,
+                sound: project.play_sound(block, sound).map_err(invalid)?,
             }),
             Self::SetTempo { song, tempo } => {
                 if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {

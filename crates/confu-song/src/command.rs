@@ -23,7 +23,7 @@ use crate::project::{
     PatternId, Project, Row, SCENES, SONG_FILLS, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence,
     Song, SongId, Span, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
-use crate::project::{Input, SwingGrid, check_midi_channel};
+use crate::project::{Input, SampleRef, Sound, SwingGrid, check_midi_channel};
 use crate::scale::Scale;
 use crate::stick::Stick;
 use crate::{BlockId, TopologyEdit};
@@ -31,12 +31,26 @@ use crate::{BlockId, TopologyEdit};
 /// A change to a project.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
-    /// Bind one immutable PCM asset to a sampler.
-    SetSample {
-        /// Stable instrument ID.
+    /// Keeps a recording in the song, or takes one out that no sound uses.
+    SetRecording {
+        /// Its number, `< RECORDINGS`.
+        recording: u32,
+        /// Its file, or none.
+        value: Option<SampleRef>,
+    },
+    /// Puts a sound in the bank, or takes one out that no sampler plays.
+    SetSound {
+        /// Its number, `< SOUNDS`.
+        sound: u32,
+        /// What it plays, or none.
+        value: Option<Sound>,
+    },
+    /// Gives a sampler a sound of the bank to play.
+    PlaySound {
+        /// The sampler's block ID.
         block: BlockId,
-        /// New sample or none.
-        sample: Option<crate::project::SampleRef>,
+        /// The sound's number, or none.
+        sound: Option<u32>,
     },
     /// A song's tempo in BPM, within [`TEMPO_RANGE`].
     SetTempo {
@@ -598,7 +612,9 @@ impl Command {
                     .or_else(|| params_target(commands))
                     .or_else(|| scene_target(commands));
             }
-            Self::SetSample { .. }
+            Self::SetRecording { .. }
+            | Self::SetSound { .. }
+            | Self::PlaySound { .. }
             | Self::SetBar { .. }
             | Self::MoveNote { .. }
             | Self::AddPattern { .. }

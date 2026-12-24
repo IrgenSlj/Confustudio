@@ -116,8 +116,8 @@ pub(super) fn move_note(
         return Err(out_of_range("note move is outside the sequence".into()));
     }
     let (lane, sequence) = sequence_mut(project, track, pattern)?;
-    if !matches!(lane.kind, crate::TrackKind::Melodic { .. }) {
-        return Err(invalid("only melodic tracks have notes".into()));
+    if lane.kind.notes().is_none() {
+        return Err(invalid("a drum track has no notes".into()));
     }
     if from != to && sequence.steps[to].is_some() {
         return Err(invalid("that step already has a note".into()));

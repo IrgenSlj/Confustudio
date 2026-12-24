@@ -33,7 +33,7 @@ impl Studio {
         let song = SongId(0);
         let found = project.tracks().iter().find_map(|t| match t.kind {
             TrackKind::Melodic { root, .. } => Some((t.seq, t.target, root)),
-            TrackKind::Drum { .. } => None,
+            TrackKind::Drum { .. } | TrackKind::Kit => None,
         });
         let (track, target, root) = found.expect("a melodic track");
         for command in [

@@ -272,11 +272,19 @@ impl TopologyEdit {
                     .position(|lane| lane.seq == *track)
                     .ok_or_else(|| not_found(format!("no track {track}")))?;
                 let block = project.tracks[i].target;
-                let (module, note, drum) = match kind {
-                    TrackKind::Drum { .. } => ("confu.drums", None, true),
-                    TrackKind::Melodic { .. } => ("confu.synth", Some(0), false),
-                };
                 let lane = &project.tracks[i];
+                // A drum's steps find their own pad on a kit.
+                let (module, note, drum) = match (kind, &lane.kind) {
+                    (TrackKind::Drum { .. }, _) => ("confu.drums", None, true),
+                    (TrackKind::Melodic { .. }, _) => ("confu.synth", Some(0), false),
+                    (TrackKind::Kit, TrackKind::Drum { note }) => {
+                        ("confu.drums", Some(*note as i32), false)
+                    }
+                    (TrackKind::Kit, _) if lane.target_type == "confu.sampler" => {
+                        ("confu.sampler", Some(0), false)
+                    }
+                    (TrackKind::Kit, _) => ("confu.drums", Some(0), false),
+                };
                 let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
                 if lane.target_type != module {
                     if project
@@ -315,10 +323,24 @@ impl TopologyEdit {
                         }
                     }
                 }
-                if was_drum != drum {
+                let was_kit = project.tracks[i].kind == TrackKind::Kit;
+                let kit = *kind == TrackKind::Kit;
+                if was_drum != drum || was_kit != kit {
                     project.tracks[i].stick = None;
                 }
                 project.tracks[i].kind = kind.clone();
+                if was_kit != kit && !was_drum && !drum {
+                    let lane = &project.tracks[i];
+                    for sequence in
+                        (project.patterns.iter_mut()).filter_map(|p| p.tracks.get_mut(track))
+                    {
+                        if !sequence.steps.is_empty() {
+                            for step in sequence.steps.iter_mut().flatten() {
+                                *step = lane.fit(step.clone());
+                            }
+                        }
+                    }
+                }
                 project.tracks[i].validate().map_err(invalid)?;
                 // A new root moves every note: none may leave the MIDI range.
                 let lane = &project.tracks[i];
@@ -684,7 +706,7 @@ fn take(project: &mut Project, id: BlockId) -> Result<Block, ProjectError> {
 /// Forgets everything stored under a block that has gone or changed.
 fn forget_params(project: &mut Project, id: BlockId) {
     project.topology.unroute(id);
-    project.samples.remove(&id);
+    project.samplers.remove(&id);
     forget(project, id, &|_| true);
 }
 
@@ -716,6 +738,9 @@ fn forget(project: &mut Project, block: BlockId, gone: &dyn Fn(&str) -> bool) {
 
 /// Gives `to` the values, the scenes' and the curves of `from`.
 fn copy_params(project: &mut Project, from: BlockId, to: BlockId) {
+    if let Some(sound) = project.sound_of(from) {
+        project.samplers.insert(to, sound);
+    }
     for drawn in project.drawn_mut() {
         if let Some(curves) = drawn.get(&from).cloned() {
             drawn.insert(to, curves);

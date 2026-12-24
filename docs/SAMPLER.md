@@ -19,7 +19,7 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   WAV, multichannel sources, RF64 and AIFF are outside this first workflow.
   [Microsoft RIFF specification](https://www.mmsp.ece.mcgill.ca/Documents/AudioFormats/WAVE/Docs/riffmci.pdf)
 - One sample per sampler instrument, mono choke, fixed-point playback, stereo
-  preserved. Playback reads through a 64-tap Kaiser-windowed sinc whose
+  preserved (the new app's sampler plays up to 64 pieces, see 3 and 4.3). Playback reads through a 64-tap Kaiser-windowed sinc whose
   cutoff follows the speed up to two octaves (`confu_dsp::sinc`); unity
   speed returns the stored samples bit for bit.
 - The decoder uses a worker and preserves source rate. A 16-byte header
@@ -99,20 +99,19 @@ deleting a library blob can remove the user's only persistent copy.
    pads, and sequence them with per-step slice locks.
 5. Fit the tempo: loops follow the song tempo by repitch or by slices.
 6. Hi-fi when you need it, grit when you want it: a high-quality
-   interpolator and a vintage converter colour.
+   interpolator, and two characters: HARD and CRUNCH beside CLEAN.
 
 ## 1. Principles from the research
 
-- **A sample bank per song, with lockable slots.** The song holds numbered
-  sample slots. A track's sampler picks a slot, and any step can lock a
-  different slot or slice. One track becomes a whole kit or a chopped break
-  without adding tracks. Proven on hardware with 128 to 1024 slots per
-  project.
-- **Slices are data on the sample, and the choice of slice is a param.** Chop
-  once, then sequence the slices with ordinary locks. Slices may overlap.
-- **A track is monophonic by default.** Each new note chokes the one before,
-  like the hardware the principle comes from, so open and closed hats on one
-  track choke each other. Poly (up to 8 voices) is a param.
+- **A bank of sounds per song.** A sound is a set of pieces of recordings, on
+  pads or over the keys. A chopped loop, a kit and one recording over the
+  keys are the same thing, so one editor and one saved shape serve all three,
+  and samplers may share a sound.
+- **A pad is a piece's identity.** A step on a kit track names pads, so it
+  keeps its pad when the recording is cut again, and a slice needs no lock of
+  its own. Pieces may overlap.
+- **A pad cuts itself, the others ring on.** Voices at One makes every note
+  cut the last, so open and closed hats choke each other.
 - **Resampling is the instrument's core loop, not an export.** Record the
   board into a pad, keep playing, chop it again.
 - **Onsets come from spectral flux with an adaptive threshold.** The flux is
@@ -143,28 +142,28 @@ capture and exact whole-bar extraction for Share → pad.
 ## 3. Data model
 
 ```
- Song v15
- ├─ samples: [ SampleSlot; ≤128 ]          song-level bank, index = slot number
- │    SampleSlot { asset: Hash, name, root: semitones,
- │                 slices: [ (start, end) frames; ≤64 ],
- │                 tempo?: bpm (for warp) }
- └─ tracks[i] ─ target ─► sampler block   (confu.sampler)
-                            params: sample (slot), slice, pitch, start, length,
-                                    loop, xfade, reverse, env, filter, voices, …
-                            locks per step: any param, so sample and slice too
+ Project (format 26; each list is saved only when the song has any)
+ ├─ recordings: [ { id < 512, hash, name, bytes } ]    each file once
+ ├─ sounds:     [ { id < 128, name, regions } ]        the bank
+ │    region { pad?: 0..63, recording, start?, end?, tune?, gain? }
+ │    absent: no pad = over the keys from C4; all of the recording, as it is
+ └─ samplers:   [ { block, sound } ]                   who plays what
 ```
 
+- **A kit track** (`"kind":"kit"`) has pads for notes: note `n` sounds `n`
+  semitones above C4, which is pad `n` of a sampler and drum `n` of
+  `confu.drums`. Making a one-drum track a kit keeps its beat, on that drum's
+  pad.
+- A recording that a sound uses, and a sound that a sampler plays, cannot be
+  taken out. Only the recordings a sampler plays are sent to the engine.
 - **Asset ID** = SHA-256 of the canonical encoding: a 16-byte header (rate,
   channels, frames) followed by planar little-endian `f32` PCM. WebCrypto
   computes it on the web, a tooling crate natively; both give the same bytes.
 - The song stores hashes, never audio, so undo, scenes, diffs and live graph
   edits stay as cheap as today.
-- Track kind: a sampler track is melodic. Its root is the slot's `root`, and
-  a step with no note plays the root. Drum-kind lanes can still point several
-  lanes at one sampler, like the drum kit.
-- The lockable sample bank extends the sampler assignment stored in v15.
-  Keep older sampler projects playable by migrating their assignments.
-  A missing asset stays silent with its original reference intact.
+- A sampler of an older save (v15 to v25) had one sample of its own: that
+  becomes a recording and a sound that plays it over the keys.
+- A missing asset stays silent with its original reference intact.
 
 ## 4. Engine scheme
 
@@ -227,13 +226,13 @@ capture and exact whole-bar extraction for Share → pad.
 
 ```
  note/velocity ─► voice core (confu-dsp, shared with the synths)
-                   mono-choke | poly ≤8, oldest steal, 3 ms steal fade
+                   8 notes, a pad cuts itself; past 8 the oldest let go
                     │
  per voice:        ▼
    phase  u64 32.32 fixed point  (integer frame + fraction; bit-exact steps)
    step = ratio · 2³²,  ratio = (sample rate / output rate) · 2^(pitch/12)
    ├─ region: start, length, slice, reverse, loop fwd/ping-pong, crossfade
-   ├─ read ─► interpolator: Hermite | HQ sinc | vintage converter
+   ├─ read ─► interpolator: Hermite | HQ sinc | character
    ├─ declick: 1 ms fade at a region end, cut or steal (none at the start:
    │           the start keeps the transient)
    ├─ amp: AHDSR × velocity curve
@@ -254,11 +253,10 @@ capture and exact whole-bar extraction for Share → pad.
   above that the cutoff stays put. Golden metrics: a 44.1 kHz source at
   48 kHz shows images at -105 dB and no top-end loss (Hermite: -14 dB and
   1.65 dB); an octave up, a 15 kHz partial aliases at -89 dB (Hermite: -1 dB).
-- **The vintage converter** (the boutique colour): the voice output is held
-  at a low rate (26 or 32 kHz), quantised to 12 bits with companding, and
-  then passed through a gentle anti-imaging low-pass, as on early hardware
-  samplers. It is a per-track mode, not an insert, because the colour depends
-  on the pitch ratio.
+- **Character** (not built) is one control per track, since the colour
+  depends on the pitch ratio. CLEAN is the interpolator above. HARD keeps
+  40 kHz and 12 bits on an uneven scale, tuned by arithmetic. CRUNCH keeps 26 kHz and 12 even
+  bits, and tunes by dropping or repeating samples.
 - Zero allocations; everything is sized in `prepare`. A missing slot or one
   still loading plays silence. The `quality` and `realtime` suites iterate
   the registry, so the generic tests get a fixture sample from a pool built
@@ -300,9 +298,8 @@ capture and exact whole-bar extraction for Share → pad.
   on release.
 - **Pads:**
   - Steps behave as on every other track.
-  - The function column's chromatic pad cycles **Chromatic → Slices**. In
-    Slices, the 16 pads play slices 1–16 (paging reaches 64).
-  - Recording in Slices mode writes slice locks.
+  - On a kit track, Chromatic gives each piece a pad, 16 at a time. Recording
+    writes the pads into the steps.
 - **Loading:** drop a file on a track or on the screen, or pick from the
   bank. Holding Share offers "Share → pad", "Record next bar" and "Bounce
   track".
@@ -334,9 +331,9 @@ capture and exact whole-bar extraction for Share → pad.
 | **S1 play** | Load, audition and sequence a mono or stereo WAV. Save, reopen and share the editable project | S1 test release above. Factory kit, waveform overview and AIFF remain follow-ups | Unity PCM, native/WASM parity, realtime allocation and browser round-trip passed. Physical playback and large-upload regression runs remain open |
 | **S2 shape** | Edit region, loop and crossfade on the screen; filter; velocity; lock sample per step; mono choke | Editor canvas; loop fwd/ping-pong + crossfade; Svf; sample locks | Loop-seam metric; editor holds the frame budget at 4× slowdown |
 | **S3 resample** | Share → pad; record any tap on the next bar; bounce a track with its pedals | Engine capture + retro ring; telemetry; page read-back | A capture replays bit-exact and survives project round-trip |
-| **S4 chop** | Slice by grid, transients or hand; play slices on pads; record slice locks | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; Slices pad mode | Onset F-measure ≥ 0.9 on our set |
+| **S4 chop** | Slice by grid, transients or hand; play slices on pads; record them | FFT moves to `confu-dsp`; spectral-flux onsets + zero-cross snap; kit track (saved shape done) | Onset F-measure ≥ 0.9 on our set |
 | **S5 tempo** | Loops follow the song tempo | Tempo estimate; repitch-to-tempo; slice-retrigger warp | A 4-bar loop at ±20 % tempo stays bar-locked over 64 bars |
-| **S6 hi-fi + grit** | HQ playback (done: sinc reader, golden aliasing metrics); the vintage converter | Converter mode | Aliasing metric in the golden file; HQ CPU within budget |
+| **S6 hi-fi + grit** | HQ playback (done: sinc reader, golden aliasing metrics); HARD and CRUNCH | Character | Aliasing metric in the golden file; HQ CPU within budget |
 | **S7 later** | Multisample zones with round-robin; record the mic or line input; tonal stretch | Zones; worklet input with latency compensation; phase vocoder | By demand |
 
 ## 8. Risks

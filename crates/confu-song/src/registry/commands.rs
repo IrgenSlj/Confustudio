@@ -1,6 +1,7 @@
 //! The command table, with its input shapes and undo policies.
 
 use super::*;
+use crate::project::{RECORDINGS, SOUNDS};
 
 const TRACK: Field = field("track", ID, "The track, by ID.");
 const BLOCK: Field = field("block", ID, "The block, by ID.");
@@ -21,6 +22,11 @@ const SONG_NAME_FIELD: Field = field(
         max: SONG_NAME,
     },
     "Its name.",
+);
+const SOUND: Field = field(
+    "sound",
+    integer(0, SOUNDS as i64 - 1, ""),
+    "The sound, by number.",
 );
 const AT_STEP: Field = field("step", STEP, "Step, from 0.");
 const GROUP: Field = field("group", ID, "The group, by strip ID.");
@@ -45,15 +51,47 @@ const fn spec(name: &'static str, doc: &'static str, undo: Undo, fields: &'stati
 /// Every command a client may send.
 pub const COMMANDS: &[Spec] = &[
     spec(
-        "setSample",
-        "Load a sample into a sampler, or empty it.",
+        "setRecording",
+        "Keep a recording in the song, in place of another, or take one out \
+         that no sound uses.",
+        Undo::Step,
+        &[
+            field(
+                "recording",
+                integer(0, RECORDINGS as i64 - 1, ""),
+                "The recording, by number.",
+            ),
+            field(
+                "value",
+                Type::Nullable(&Type::Def(&SAMPLE_DEF)),
+                "Its file; `null` takes it out.",
+            ),
+        ],
+    ),
+    spec(
+        "setSound",
+        "Put a sound in the song's bank, in place of another, or take one \
+         out that no sampler plays.",
+        Undo::Step,
+        &[
+            SOUND,
+            field(
+                "value",
+                Type::Nullable(&Type::Def(&SOUND_DEF)),
+                "What it plays; `null` takes it out.",
+            ),
+        ],
+    ),
+    spec(
+        "playSound",
+        "Give a sampler a sound of the bank to play, or none.",
         Undo::Step,
         &[
             field("block", ID, "The sampler, by block ID."),
             field(
-                "sample",
-                Type::Nullable(&Type::Def(&SAMPLE_DEF)),
-                "The sample; `null` empties it.",
+                "sound",
+                Type::Nullable(&integer(0, SOUNDS as i64 - 1, "")),
+                "The sound, by number; `null` plays nothing.",
             ),
         ],
     ),

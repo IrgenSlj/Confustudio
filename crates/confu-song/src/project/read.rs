@@ -228,6 +228,31 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// A sound.
+    pub fn sound(&self) -> Result<Sound, ProjectError> {
+        let region = |r: &Self| {
+            let whole = |key| {
+                r.optional(key)
+                    .map(|v| v.integer_in(0, u32::MAX))
+                    .transpose()
+            };
+            let number = |key| r.optional(key).map(|v| v.number()).transpose();
+            Ok(Region {
+                pad: whole("pad")?,
+                recording: r.field("recording")?.integer_in(0, u32::MAX)?,
+                start: whole("start")?.unwrap_or(0),
+                end: whole("end")?,
+                tune: number("tune")?.unwrap_or(0.0),
+                gain: number("gain")?.unwrap_or(1.0),
+            })
+        };
+        let regions = self.field("regions")?.items()?;
+        Ok(Sound {
+            name: self.field("name")?.string()?.to_owned(),
+            regions: regions.iter().map(region).collect::<Result<_, _>>()?,
+        })
+    }
+
     /// A block ID.
     pub fn block_id(&self) -> Result<BlockId, ProjectError> {
         self.integer_in(0, u32::MAX)
@@ -443,7 +468,8 @@ impl<'a> Reader<'a> {
                     .field("gate")?
                     .number_in(NOTE_LENGTH.0, NOTE_LENGTH.1)?,
             },
-            _ => return Err(self.field("kind")?.error("expected drum or melodic")),
+            "kit" => TrackKind::Kit,
+            _ => return Err(self.field("kind")?.error("expected drum, melodic or kit")),
         })
     }
 

@@ -259,7 +259,7 @@ impl Lock {
                 None => {
                     let gate = match track.kind {
                         TrackKind::Melodic { gate, .. } => gate,
-                        TrackKind::Drum { .. } => 0.0,
+                        TrackKind::Drum { .. } | TrackKind::Kit => 0.0,
                     };
                     let gate = (gate * 100.0).round() / 100.0;
                     (Text::TrackGate.with(gate), Text::TrackGateSaid.with(gate))

@@ -3,7 +3,8 @@
 //! stay behind.
 
 use confu_song::{
-    Block, Chain, Command, KeySource, Project, SampleRef, TRACK_NAME, TopologyEdit, Track,
+    Block, Chain, Command, KeySource, Project, Region, SampleRef, Sound, TRACK_NAME, TopologyEdit,
+    Track,
 };
 
 /// `rich.json`, whose Lead has a modulator, with two pedals on that track:
@@ -153,41 +154,58 @@ fn track_alone_is_a_song_of_that_track() {
     }
 }
 
-/// A sampler's track names its sample wherever it goes, so that the sound
-/// can be found.
+/// A sampler's track takes its sound and the recordings that is cut from
+/// wherever it goes; a song that has them already shares them.
 #[test]
-fn track_keeps_the_sample_it_plays() {
+fn track_keeps_the_sound_it_plays() {
     let mut from = Project::factory();
     let lead = from.tracks().last().unwrap().clone();
-    let sample = SampleRef {
-        hash: "a".repeat(64),
+    let sample = |digit: &str| SampleRef {
+        hash: digit.repeat(64),
         name: "Rim".into(),
         bytes: 4096,
+    };
+    let sound = |recording| Sound {
+        name: "Rim".into(),
+        regions: vec![Region::whole(Some(3), recording)],
     };
     for command in [
         Command::Topology(TopologyEdit::ReplaceInstrument {
             block: lead.target,
             module: "confu.sampler",
         }),
-        Command::SetSample {
+        Command::SetRecording {
+            recording: 5,
+            value: Some(sample("a")),
+        },
+        Command::SetSound {
+            sound: 2,
+            value: Some(sound(5)),
+        },
+        Command::PlaySound {
             block: lead.target,
-            sample: Some(sample.clone()),
+            sound: Some(2),
         },
     ] {
         command.apply(&mut from).unwrap();
     }
     let alone = from.alone(lead.seq).unwrap();
     let file = Project::from_json(&alone.to_json()).unwrap();
+    // Another recording is in the first place already.
     let mut song = Project::factory();
-    let (command, seq) = song.graft(&file, file.tracks()[0].seq).unwrap();
-    command.apply(&mut song).unwrap();
-    let new = song.tracks().iter().find(|t| t.seq == seq).unwrap().clone();
-    let clear = Command::SetSample {
-        block: new.target,
-        sample: None,
-    };
-    let undo = clear.apply(&mut song).unwrap();
-    let block = new.target;
-    let sample = Some(sample);
-    assert_eq!(undo, Command::SetSample { block, sample });
+    Command::SetRecording {
+        recording: 0,
+        value: Some(sample("b")),
+    }
+    .apply(&mut song)
+    .unwrap();
+    for _ in 0..2 {
+        let (command, seq) = song.graft(&file, file.tracks()[0].seq).unwrap();
+        command.apply(&mut song).unwrap();
+        let new = song.tracks().iter().find(|t| t.seq == seq).unwrap();
+        assert_eq!(song.sound_of(new.target), Some(0));
+        assert_eq!(song.sounds()[&0], sound(1));
+        assert_eq!(song.recordings()[&1], sample("a"));
+        assert_eq!((song.sounds().len(), song.recordings().len()), (1, 2));
+    }
 }

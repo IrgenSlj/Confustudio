@@ -53,8 +53,8 @@ are drafts from today's tokens and parts, for the owner to fine-tune. Only
 the Home Screen icon waits for a drawing. MIDI out, clock, learn and
 expression follow the switch (M10).
 
-**Format 25 is frozen.** Browsers keep songs in it (C10). The next change to
-the saved shape is format 26: a migration, and in `confu_legacy::command`
+**Format 26 is frozen.** Browsers keep songs in it (C10). The next change to
+the saved shape is format 27: a migration, and in `confu_legacy::command`
 what each command of a stored journal becomes. Songs in released formats
 must always open.
 

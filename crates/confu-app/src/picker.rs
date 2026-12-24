@@ -606,7 +606,7 @@ fn text_key(
 fn keeps(track: &Track, shared: bool, note: u32) -> bool {
     match track.kind {
         TrackKind::Drum { note: now } => now != note,
-        TrackKind::Melodic { .. } => !shared,
+        TrackKind::Melodic { .. } | TrackKind::Kit => !shared,
     }
 }
 

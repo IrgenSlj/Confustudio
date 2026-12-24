@@ -16,7 +16,8 @@ use crate::stick::Stick;
 use crate::write::{self, id, int, object};
 use crate::{
     Block, Chain, Command, End, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, Project,
-    ProjectError, SCENES, SONG_ROWS, STEPS, Scene, SongId, Span, StepEdit, TopologyEdit,
+    ProjectError, RECORDINGS, SCENES, SONG_ROWS, SOUNDS, STEPS, Scene, SongId, Span, StepEdit,
+    TopologyEdit,
 };
 
 impl Command {
@@ -71,15 +72,29 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
         ]
     };
     match command {
-        Command::SetSample { block, sample } => (
-            "setSample",
+        Command::SetRecording { recording, value } => (
+            "setRecording",
             vec![
-                ("block", id(*block)),
+                ("recording", int(*recording)),
                 (
-                    "sample",
-                    nullable(sample.as_ref().map(|s| object(write::sample(s)))),
+                    "value",
+                    nullable(value.as_ref().map(|s| object(write::sample(s)))),
                 ),
             ],
+        ),
+        Command::SetSound { sound, value } => (
+            "setSound",
+            vec![
+                ("sound", int(*sound)),
+                (
+                    "value",
+                    nullable(value.as_ref().map(|s| object(write::sound(s)))),
+                ),
+            ],
+        ),
+        Command::PlaySound { block, sound } => (
+            "playSound",
+            vec![("block", id(*block)), ("sound", nullable(sound.map(int)))],
         ),
         Command::SetTempo { song: s, tempo } => {
             ("setTempo", vec![("song", song(*s)), ("tempo", num(*tempo))])
@@ -577,12 +592,22 @@ fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
     };
     let topology = |edit| Ok(Command::Topology(edit));
     match kind.string()? {
-        "setSample" => Ok(Command::SetSample {
-            block: id("block")?,
-            sample: r
-                .field("sample")?
-                .non_null()
+        "setRecording" => Ok(Command::SetRecording {
+            recording: r.field("recording")?.index(RECORDINGS)?,
+            value: (r.field("value")?.non_null())
                 .map(|v| v.sample_ref())
+                .transpose()?,
+        }),
+        "setSound" => Ok(Command::SetSound {
+            sound: r.field("sound")?.index(SOUNDS)?,
+            value: (r.field("value")?.non_null())
+                .map(|v| v.sound())
+                .transpose()?,
+        }),
+        "playSound" => Ok(Command::PlaySound {
+            block: id("block")?,
+            sound: (r.field("sound")?.non_null())
+                .map(|v| v.index(SOUNDS))
                 .transpose()?,
         }),
         "setTempo" => Ok(Command::SetTempo {
