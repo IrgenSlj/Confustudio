@@ -4,8 +4,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use confu_legacy::file::{Kind, Packer};
-use confu_song::Project;
+use confu_legacy::file::{FileError, Kind, Packer};
+use confu_song::{Project, ProjectError};
 
 use crate::media::Media;
 
@@ -59,10 +59,19 @@ pub fn is_text(path: &Path) -> bool {
 
 fn put(path: &Path, bytes: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<(), String> {
     let says = |why: String| format!("cannot write {}: {why}", path.display());
-    if let Ok(there) = fs::read(path)
-        && confu_legacy::file::open(&there).is_ok_and(|there| there.newer)
-    {
-        return Err(says("a newer version saved the file there".to_owned()));
+    if let Ok(there) = fs::read(path) {
+        let newer = || Some("a newer version saved the file there".to_owned());
+        let keeps = match confu_legacy::file::open(&there) {
+            Ok(there) if there.newer => newer(),
+            Err(FileError::Song(ProjectError::Newer(_) | ProjectError::UnknownVersion(_))) => {
+                newer()
+            }
+            Err(FileError::Kind(kind)) => Some(format!("the file there holds a {kind}")),
+            _ => None,
+        };
+        if let Some(why) = keeps {
+            return Err(says(why));
+        }
     }
     let bytes = bytes().map_err(says)?;
     replace(path, &bytes, &mut |_| Ok(())).map_err(|e| says(e.to_string()))
@@ -283,6 +292,19 @@ mod tests {
             "{why}"
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+
+        // One that this build cannot open at all is somebody's work just the same.
+        let needs = format!(r#""minReader":{}"#, confu_song::MIN_READER);
+        let out_of_reach = newer.replace(&needs, r#""minReader":99"#);
+        assert_ne!(out_of_reach, newer);
+        fs::write(&path, &out_of_reach).unwrap();
+        assert!(read(&path).is_err());
+        let why = write(&path, &Project::trailer(), &Media::default()).unwrap_err();
+        assert!(
+            why.ends_with("a newer version saved the file there"),
+            "{why}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), out_of_reach);
         fs::remove_dir_all(folder).unwrap();
     }
 }

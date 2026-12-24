@@ -5,7 +5,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
@@ -160,7 +160,10 @@ fn write(
 ) -> Result<Made, String> {
     let target = inside(&host.root, &file.path)?;
     let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let partial = target.with_file_name(format!(".{name}.part"));
+    // A name of its own, so that two exports to one place never meet on the way.
+    static EXPORTS: AtomicU32 = AtomicU32::new(0);
+    let nth = EXPORTS.fetch_add(1, Ordering::Relaxed);
+    let partial = target.with_file_name(format!(".{name}.{}-{nth}.part", std::process::id()));
     let mut mix = mixdown(job, render, &host.media, go_on)?;
     let written = write_wav(&mut mix, render.sample_rate, file.bits, &partial, go_on);
     let peak = match written.and_then(|peak| {
@@ -375,4 +378,42 @@ pub fn starts(sample: &Sample, cut: Cut) -> Result<Vec<u32>, String> {
 /// `x` to a tenth.
 pub(crate) fn tenths(x: f64) -> Value {
     Value::from((x * 10.0).round() / 10.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As a person and an agent may ask, and beside what an export that broke off left.
+    #[test]
+    fn exports_to_one_place_at_once_all_succeed() {
+        let folder = std::env::temp_dir().join(format!("confu-exports-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(".mix.wav.part"), "half").unwrap();
+        let out = folder.join("mix.wav");
+        let one = || {
+            let short = [("tail".to_string(), 0.0)];
+            export(
+                Project::factory(),
+                Media::default(),
+                out.to_str().unwrap(),
+                &short,
+            )
+        };
+        let made: Vec<_> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..4).map(|_| s.spawn(one)).collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        for one in made {
+            one.unwrap();
+        }
+        assert_eq!(&fs::read(&out).unwrap()[..4], b"RIFF");
+        assert_eq!(
+            fs::read_dir(&folder).unwrap().count(),
+            2,
+            "none is left half"
+        );
+        fs::remove_dir_all(folder).unwrap();
+    }
 }
