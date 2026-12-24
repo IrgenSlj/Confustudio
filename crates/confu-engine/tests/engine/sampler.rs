@@ -217,6 +217,20 @@ fn eight_notes_sound_and_a_ninth_takes_the_oldest() {
     assert_eq!(e.voices(4), (8, 8));
 }
 
+/// A song's file may name any gain up to 4. Far below what is heard, the step down to silence rounds to nothing, and
+/// the ninth note once waited for ever for one to end.
+#[test]
+fn a_note_too_quiet_to_hear_still_ends() {
+    let whisper = piece(-1, 0, 0).replace(",1]", ",1e-44]");
+    let mut e = kit("", &[whisper]);
+    for n in 0..9 {
+        e.note(4, true, n as f32 * PAD, 0.1);
+        heard(&mut e, 1);
+    }
+    heard(&mut e, 64);
+    assert_eq!(e.voices(4), (8, 8));
+}
+
 /// A sampler of one recording over the keys, at `rate`.
 fn keys(rate: f32, params: &str, pcm: &[f32]) -> Engine {
     let json = SOURCE.replace(r#""level":1"#, &format!(r#""level":1{params}"#));

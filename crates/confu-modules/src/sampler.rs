@@ -418,7 +418,9 @@ impl Cursor {
 
     fn mute_in(&mut self, frames: f32) {
         if self.sounds() {
-            self.release = self.release.max(self.gain.max(self.rise) / frames.max(1.0));
+            let step = self.gain.max(self.rise) / frames.max(1.0);
+            // A step that rounds to nothing would let the note sound on for ever.
+            self.release = self.release.max(step).max(f32::MIN_POSITIVE);
         }
     }
 
