@@ -425,8 +425,8 @@ const TOOLS: [Tool; 7] = [
         name: "find",
         title: "Find commands",
         method: "commands",
-        doc: "The commands that change the project: all of them by name, or those matching every \
-              word of `query`, or the one called `name`, with the schema each must follow.",
+        doc: "The commands that change the project: all of them by name, or those that answer to \
+              `query`, best first, or the one called `name`, with the schema each must follow.",
         hints: (true, false, true),
     },
     Tool {
@@ -544,7 +544,7 @@ fn input_schema(tool: &str) -> Value {
             vec![
                 (
                     "query",
-                    text("Words the command's name or description holds."),
+                    text("What to do, in everyday words, as `louder` or `add track`."),
                 ),
                 ("name", text("A command's exact name.")),
             ],

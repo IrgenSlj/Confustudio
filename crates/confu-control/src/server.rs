@@ -12,12 +12,13 @@ use confu_json::Value;
 use confu_session::{Actor, LOG_LIMIT, Session};
 
 use crate::error::join;
-use confu_song::registry::{self, COMMANDS, Spec, Undo};
+use confu_song::registry;
 use confu_song::{BlockId, Command, Project};
 
 use crate::controls::{block_id, controls};
 use crate::diff::diff;
 use crate::envelope::{self, Params, Request};
+use crate::find;
 use crate::jobs::{Jobs, Work};
 use crate::moves;
 use crate::task::Task;
@@ -28,9 +29,6 @@ use crate::{
 
 /// The protocol version `session.hello` reports.
 pub const PROTOCOL: u32 = 1;
-
-/// The most registry rows a query returns with their schemas.
-const MAX_MATCHES: usize = 8;
 
 /// A method: who may call it and what it does.
 struct Method {
@@ -67,8 +65,8 @@ const METHODS: [Method; 19] = [
         "commands",
         Scopes::READ,
         false,
-        "The command registry: every command, or those whose name or description holds every \
-         word of `query`, or the one called `name`; the last two with their schemas.",
+        "The command registry: every command, or those that answer to `query`, everyday words \
+         such as `bpm` too, best first, or the one called `name`; the last two with their schemas.",
     ),
     method(
         "doc.inspect",
@@ -285,7 +283,7 @@ impl Server {
         match method {
             "session.hello" => self.hello(caller, params),
             "methods" => self.methods(caller, params),
-            "commands" => commands(params),
+            "commands" => find::commands(params),
             "doc.inspect" => self.inspect(params),
             "doc.controls" => controls(self.session.project(), self.revision(), params),
             "doc.moves" => self.moves(params),
@@ -414,7 +412,8 @@ impl Server {
             (Some(command), None) => {
                 command_at(project, command, "command")?
                     .admit(&mut scratch)
-                    .map_err(|e| Error::project(e, "command"))?;
+                    .map_err(|e| Error::project(e, "command"))
+                    .map_err(|e| find::control(project, command, "command", e))?;
             }
             (None, Some(_)) => {
                 let commands = commands_at(project, &p)?;
@@ -459,7 +458,8 @@ impl Server {
             let changed = self
                 .session
                 .apply(actor, Some(base), command, now_ms)
-                .map_err(|e| Error::session(e, "command", |a| self.caller_name(a)))?;
+                .map_err(|e| Error::session(e, "command", |a| self.caller_name(a)))
+                .map_err(|e| self.named(&p, e))?;
             return Ok(self.applied(changed, &sets));
         };
         let (name, phase) = gesture_at(gesture)?;
@@ -486,11 +486,21 @@ impl Server {
         if phase == Phase::End && changed.is_ok() {
             s.end(actor, id);
         }
-        let changed = changed.map_err(|e| Error::session(e, "command", |a| self.caller_name(a)));
+        let changed = changed
+            .map_err(|e| Error::session(e, "command", |a| self.caller_name(a)))
+            .map_err(|e| self.named(&p, e));
         // Forget the names of gestures that ended, by any route.
         let held: Vec<(Actor, u64)> = self.session.held().map(|(a, id, _)| (a, id)).collect();
         self.gestures.retain(|(a, _, id)| held.contains(&(*a, *id)));
         Ok(self.applied(changed?, &sets))
+    }
+
+    /// `e`, or that the `command` of `p` names a control there is not.
+    fn named(&self, p: &Params<'_>, e: Error) -> Error {
+        match p.get("command") {
+            Some(command) => find::control(self.session.project(), command, "command", e),
+            None => e,
+        }
     }
 
     /// The session's number for `actor`'s gesture `name`: the open one's,
@@ -697,76 +707,24 @@ impl Server {
     }
 }
 
-/// The registry rows: every command, a query's matches or one by name.
-fn commands(params: &[(String, Value)]) -> Result<Value, Error> {
-    let p = Params::new(params, &["query", "name"])?;
-    let row = |spec: &Spec, schema: bool| {
-        let mut fields = vec![
-            ("name", Value::from(spec.name)),
-            ("doc", Value::from(spec.doc)),
-            ("undo", Value::from(undo_name(spec.undo))),
-        ];
-        if schema {
-            fields.push(("schema", registry::command_schema(spec)));
-        }
-        object(fields)
-    };
-    let (rows, more) = match (p.string("name")?, p.string("query")?) {
-        (Some(name), None) => {
-            let spec = registry::find(name).ok_or_else(|| {
-                Error::new(Code::UnknownCommand, format!("no command `{name}`")).at("name")
-            })?;
-            (vec![row(spec, true)], 0)
-        }
-        (None, Some(query)) => {
-            let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-            let found: Vec<&Spec> = COMMANDS
-                .iter()
-                .filter(|spec| {
-                    let text = format!("{} {}", spec.name, spec.doc).to_lowercase();
-                    words.iter().all(|w| text.contains(w.as_str()))
-                })
-                .collect();
-            let more = found.len().saturating_sub(MAX_MATCHES);
-            (
-                found
-                    .iter()
-                    .take(MAX_MATCHES)
-                    .map(|s| row(s, true))
-                    .collect(),
-                more,
-            )
-        }
-        (None, None) => (COMMANDS.iter().map(|s| row(s, false)).collect(), 0),
-        (Some(_), Some(_)) => return Err(Error::params("", "give `name` or `query`, not both")),
-    };
-    Ok(object(vec![
-        ("registry", Value::from(f64::from(registry::VERSION))),
-        ("commands", Value::Array(rows)),
-        ("more", Value::from(more as f64)),
-    ]))
-}
-
-fn undo_name(undo: Undo) -> &'static str {
-    match undo {
-        Undo::Merge => "merge",
-        Undo::Step => "step",
-        Undo::Structural => "structural",
-        Undo::Batch => "batch",
-    }
-}
-
 /// A command at `at` inside `params`.
 fn command_at(project: &Project, value: &Value, at: &str) -> Result<Command, Error> {
     if let Some(name) = value.get("type").and_then(Value::as_str)
         && registry::find(name).is_none()
     {
-        return Err(
-            Error::new(Code::UnknownCommand, format!("no command `{name}`"))
-                .at(crate::error::join(at, "type")),
-        );
+        return Err(find::unknown(name).at(join(at, "type")));
     }
-    let command = Command::from_value(value).map_err(|e| Error::project(e, at))?;
+    let command = Command::from_value(value).map_err(|e| {
+        let e = Error::project(e, at);
+        let name = value.get("type").and_then(Value::as_str);
+        match name.and_then(registry::find) {
+            Some(spec) => e.detail(
+                "fields",
+                strings(spec.fields.iter().map(|f| f.name).collect()),
+            ),
+            None => e,
+        }
+    })?;
     moves::kept(project, value, at)?;
     Ok(command)
 }
@@ -854,7 +812,13 @@ fn failed_step(project: &Project, commands: &[Command], e: confu_song::ProjectEr
         .iter()
         .position(|c| c.clone().admit(&mut scratch).is_err())
         .unwrap_or(0);
-    Error::project(e, &format!("commands.{step}")).detail("step", step as f64)
+    let at = format!("commands.{step}");
+    let e = Error::project(e, &at);
+    match commands.get(step) {
+        Some(command) => find::control(&scratch, &command.to_value(), &at, e),
+        None => e,
+    }
+    .detail("step", step as f64)
 }
 
 /// The value at a dotted path: object keys, and array indices written as

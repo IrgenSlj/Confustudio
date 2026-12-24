@@ -237,7 +237,7 @@ feedback, but the Rust check is the one that counts.
 | --- | --- | --- | --- |
 | `session.hello` | no | none | Protocol version, server build, `sessionId`, granted scopes, limits, and the challenge on socket transports. Must come first. |
 | `methods` | no | read | Methods available to this caller. |
-| `commands` | no | read | Registry rows. Optional `group` filter. |
+| `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2.patterns.0`), with `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |

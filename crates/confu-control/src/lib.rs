@@ -15,6 +15,7 @@ mod controls;
 mod diff;
 mod envelope;
 mod error;
+mod find;
 mod grant;
 mod jobs;
 pub mod mcp;

@@ -2,6 +2,7 @@
 
 mod chains;
 mod controls;
+mod find;
 mod fuzz;
 mod mcp;
 mod moves;
