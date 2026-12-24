@@ -449,3 +449,29 @@ fn panels_a_drums_knobs_grow_with_a_phones_drawer() {
     let (desk, phone) = (look(vec2(1440.0, 900.0)), look(vec2(390.0, 664.0)));
     assert!((desk - phone).abs() < 0.02, "a knob is {desk} and {phone}");
 }
+
+/// The decks stand where a console's panels were, so opening them shuts
+/// both panels; the side keys open one again.
+#[test]
+fn panels_shut_when_the_decks_open() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let panels = [Text::InstrumentPanel.name(), Text::EffectsRack.name()];
+    d.tap(Text::InstrumentKey.name());
+    d.tap(Text::Fx.name());
+    d.frame(Vec::new());
+    assert!(panels.iter().all(|p| d.shows(p)), "both panels are open");
+    d.tap(Text::DecksView.name());
+    d.frame(Vec::new());
+    assert!(d.shows("Channel 1 fader"), "the mixer shows");
+    assert!(!panels.iter().any(|p| d.shows(p)), "no panel lies over it");
+    let play = d.centre(Text::Play.name());
+    d.tap_at(play);
+    d.frame(Vec::new());
+    assert!(d.shows(Text::Pause.name()), "Play is in reach");
+    d.tap(Text::Fx.name());
+    d.frame(Vec::new());
+    assert!(
+        d.shows(Text::EffectsRack.name()),
+        "a side key opens its panel"
+    );
+}

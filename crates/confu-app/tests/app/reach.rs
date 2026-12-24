@@ -281,6 +281,29 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
     assert!(turned.travel > level.travel, "the fader it is beside moves");
 }
 
+/// The performance strip's keys are small on a phone held upright: a finger
+/// that lands just under one does all that a finger on its middle does.
+#[test]
+fn a_finger_just_under_a_perform_key_is_on_it() {
+    for key in ["Fill", "Repeat 1/16", "Arp UP 1/16"] {
+        let [on, under] = [false, true].map(|under| {
+            let mut d = open(UPRIGHT, "sequencer", 0);
+            let face = shows(&d, d.node(key)).expect("the key");
+            let at = if under {
+                face.center_bottom() + vec2(0.0, FINGER / 2.0)
+            } else {
+                face.center()
+            };
+            d.thumb(Phase::Down, at);
+            let held = d.on(key);
+            d.thumb(Phase::Up, at);
+            [held, d.on(key)]
+        });
+        assert!(on.contains(&true), "{key} answers");
+        assert_eq!(under, on, "{key} from under it");
+    }
+}
+
 /// The owner's report: two quick taps on the pads never zoom, whether on
 /// a pad, between pads, at the edge of the block or on a pad past the
 /// pattern's end. On bare space they do, if they are near each other and

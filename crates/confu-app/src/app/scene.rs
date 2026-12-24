@@ -53,10 +53,15 @@ impl App {
     }
 
     /// Shows what `shows` asks for, or the console in hand alone again if
-    /// it does already.
+    /// it does already. Where several stand, a panel would lie over the one
+    /// beside its own, so the panels shut.
     pub(super) fn switch_bench(&mut self, shows: Shows) -> bool {
         let shown = self.stage.shows() == shows;
-        self.view(self.fit(if shown { Shows::One } else { shows }))
+        let shows = if shown { Shows::One } else { shows };
+        if shows != Shows::One {
+            self.views.panels = Panels::default();
+        }
+        self.view(self.fit(shows))
     }
 
     /// The bench at rest with what `shows` asks for, or with the console in
