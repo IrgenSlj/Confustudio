@@ -632,6 +632,18 @@ strings! {
     LoadSound: "Load sound";
     RecordingOf: "Recording {}";
     PiecesOf: "{} pieces";
+    CutWhole: "Whole";
+    CutHits: "Hits";
+    CutEqual: "Equal";
+    FewerPieces: "Fewer pieces";
+    MorePieces: "More pieces";
+    SplitPiece: "Split";
+    SplitPieceTip: "Split the piece in hand";
+    JoinPiece: "Join";
+    JoinPieceTip: "Join the piece in hand with the next";
+    PieceOf: "Piece {}";
+    CutOf: "Cut {}";
+    HintCuts: "Tap a piece to play it · drag a line to move a cut";
     NotInBrowser: "not in this browser";
     NoSoundYet: "No sound yet";
     SamplerGone: "The sampler it was for is gone";

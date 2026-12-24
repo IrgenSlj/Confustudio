@@ -489,6 +489,8 @@ pub enum Target {
     Scene(usize),
     /// Which scene sits on A or B.
     SceneEnd(End),
+    /// One sound of the bank.
+    Sound(u32),
 }
 
 impl Target {
@@ -612,8 +614,8 @@ impl Command {
                     .or_else(|| params_target(commands))
                     .or_else(|| scene_target(commands));
             }
+            Self::SetSound { sound, .. } => Target::Sound(*sound),
             Self::SetRecording { .. }
-            | Self::SetSound { .. }
             | Self::PlaySound { .. }
             | Self::SetBar { .. }
             | Self::MoveNote { .. }

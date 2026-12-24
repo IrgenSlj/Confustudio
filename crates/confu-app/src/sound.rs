@@ -1,16 +1,18 @@
-//! A sampler's sound in the instrument panel: its name, and the key that
-//! loads another.
+//! A sampler's sound in the instrument panel: its name, the key that loads
+//! another, and the keys that cut it into pieces.
 
 use confu_song::{BlockId, Project};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
-use egui::{Align2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Id, Rect, Ui, pos2, vec2};
 
 use crate::actions;
 use crate::app::{Action, Ask};
+use crate::cuts::{Cuts, Way};
 use crate::pedal::font;
+use crate::studies::Studies;
 use crate::view::Asks;
 
 /// Whether `module` plays sounds of the song's bank.
@@ -46,4 +48,89 @@ pub fn show(
     if pressed.clicked() {
         asks.actions.push(Action::Page(Ask::Sound(block)));
     }
+}
+
+/// The two rows that cut its recording: how, then more or fewer pieces, and
+/// the piece in hand split or joined. They wait for the recording's study.
+pub fn cuts(
+    ui: &mut Ui,
+    rect: Rect,
+    cuts: &Cuts,
+    (studies, tokens): (&Studies, &Tokens),
+    asks: &mut Asks,
+) {
+    let hash = &cuts.file.hash;
+    if studies.of(hash).is_none() {
+        asks.study = Some(hash.clone());
+    }
+    let study = studies.get(hash);
+    let gap = tokens.sizes.space_2;
+    let row = |n: f32| {
+        let tall = rect.height() / 2.0;
+        Rect::from_min_size(rect.min + vec2(0.0, n * tall), vec2(rect.width(), tall))
+    };
+    let mut cut = |starts: Option<Vec<u32>>| {
+        let edit = starts.and_then(|starts| cuts.cut(&starts));
+        asks.actions.extend(edit.map(Action::Load));
+    };
+
+    let now = study.map(|s| cuts.way(s));
+    let wide = (rect.width() - 2.0 * gap) / 3.0;
+    let ways = [
+        (Way::Whole, Text::CutWhole),
+        (Way::Hits, Text::CutHits),
+        (Way::Equal, Text::CutEqual),
+    ];
+    for (n, (way, name)) in ways.into_iter().enumerate() {
+        let place = row(0.0).with_max_x(rect.left() + wide);
+        let place = place.translate(vec2(n as f32 * (wide + gap), 0.0));
+        let words = (Id::unique(("cut way", n)), name.name());
+        let pressed = actions::tab(ui, place, words, now == Some(way), tokens);
+        crate::app::near(ui, &pressed);
+        if pressed.clicked() && now != Some(way) {
+            cut(study.and_then(|s| cuts.first(s, way)));
+        }
+    }
+
+    let touch = tokens.sizes.touch_min;
+    let wide = (rect.width() - 2.0 * touch - 4.0 * gap) / 3.0;
+    let mut left = rect.left();
+    let mut place = |wide: f32| {
+        let place = Rect::from_min_size(pos2(left, row(1.0).top()), vec2(wide, row(1.0).height()));
+        left += wide + gap;
+        place
+    };
+    let [fewer, count, more, split, join] = [touch, wide, touch, wide, wide].map(&mut place);
+    let other = |more| study.and_then(|s| cuts.other(s, more));
+    let keys = [
+        (fewer, "\u{2212}", Text::FewerPieces, other(false)),
+        (more, "+", Text::MorePieces, other(true)),
+        (
+            split,
+            Text::SplitPiece.name(),
+            Text::SplitPieceTip,
+            study.and_then(|s| cuts.split(s)),
+        ),
+        (
+            join,
+            Text::JoinPiece.name(),
+            Text::JoinPieceTip,
+            cuts.join(),
+        ),
+    ];
+    for (n, (place, face, name, starts)) in keys.into_iter().enumerate() {
+        let words = (Id::unique(("cut again", n)), face, name.name());
+        let pressed = actions::sign(ui, place, words, (starts.is_some(), false), tokens);
+        crate::app::near(ui, &pressed);
+        if pressed.clicked() {
+            cut(starts);
+        }
+    }
+    let words = Text::PiecesOf.with(cuts.pieces.len());
+    let font = font(tokens.styles.ui_13.size);
+    let ink = colour(tokens.colours.ink);
+    let centre = count.center();
+    ui.painter()
+        .text(centre, Align2::CENTER_CENTER, &words, font, ink);
+    crate::sliders::node(ui, count, "pieces", (Role::Label, &words));
 }

@@ -72,7 +72,7 @@ pub const COMMANDS: &[Spec] = &[
         "setSound",
         "Put a sound in the song's bank, in place of another, or take one \
          out that no sampler plays.",
-        Undo::Step,
+        Undo::Merge,
         &[
             SOUND,
             field(

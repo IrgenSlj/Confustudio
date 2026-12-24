@@ -1,0 +1,179 @@
+//! The cuts of a sampler's recording: what the panel's keys and a finger on
+//! the wave make of them. How it was cut is read off the cuts, so nothing
+//! but the pieces is saved.
+
+use confu_assets::study::Study;
+use confu_song::{Command, PADS, Place, Project, Region, SampleRef, Track, TrackKind};
+
+use crate::play::Modes;
+
+/// Pieces it is first cut into at most: a group of pads.
+const GROUP: usize = 16;
+/// Equal parts it is first cut into, as the place in [`Study::equal`].
+const SIXTEEN: usize = 3;
+/// A piece lasts this part of a second at least.
+const SHORTEST: u32 = 100;
+
+/// How a recording is cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Not at all.
+    Whole,
+    /// At its strongest hits.
+    Hits,
+    /// Into equal parts.
+    Equal,
+    /// As someone moved the cuts.
+    Hand,
+}
+
+/// The recording in hand on a sampler's track, and its pieces.
+pub struct Cuts<'a> {
+    project: &'a Project,
+    track: &'a Track,
+    recording: u32,
+    /// The recording.
+    pub file: &'a SampleRef,
+    /// Its pieces, in order.
+    pub pieces: Vec<&'a Region>,
+    /// The one in hand.
+    pub hand: usize,
+}
+
+impl<'a> Cuts<'a> {
+    /// Those of what `track` plays; none when it plays no sound.
+    pub fn of(project: &'a Project, track: &'a Track, modes: &Modes) -> Option<Self> {
+        let sound = &project.sounds()[&project.sound_of(track.target)?];
+        let pad = modes.in_hand(track);
+        let pad = pad.and_then(|pad| u32::try_from(pad).ok());
+        let struck = sound.regions.iter().find(|r| r.pad == pad);
+        let struck = struck.or(sound.regions.first())?;
+        let recording = struck.recording;
+        let all = sound.regions.iter();
+        let mut pieces: Vec<&Region> = Vec::new();
+        for piece in all.filter(|r| r.recording == recording) {
+            let at = pieces.partition_point(|r| r.start <= piece.start);
+            pieces.insert(at, piece);
+        }
+        Some(Self {
+            project,
+            track,
+            recording,
+            file: &project.recordings()[&recording],
+            hand: pieces.iter().position(|r| *r == struck)?,
+            pieces,
+        })
+    }
+
+    /// Where the pieces start.
+    pub fn starts(&self) -> Vec<u32> {
+        self.pieces.iter().map(|r| r.start).collect()
+    }
+
+    /// How they were cut, going by where.
+    pub fn way(&self, study: &Study) -> Way {
+        let starts = self.starts();
+        if starts == [0] {
+            Way::Whole
+        } else if study.equal.contains(&starts) {
+            Way::Equal
+        } else if study.strongest(starts.len()) == starts {
+            Way::Hits
+        } else {
+            Way::Hand
+        }
+    }
+
+    /// Pads there are for this recording's pieces.
+    fn room(&self) -> usize {
+        let sound = self.project.sound_of(self.track.target);
+        let regions = sound.map_or(&[][..], |id| &self.project.sounds()[&id].regions);
+        let others = regions.iter().filter(|r| r.recording != self.recording);
+        PADS - others.count().min(PADS)
+    }
+
+    /// Where `way` first cuts it.
+    pub fn first(&self, study: &Study, way: Way) -> Option<Vec<u32>> {
+        let starts = match way {
+            Way::Whole => vec![0],
+            Way::Hits => study.strongest((study.usual as usize).min(GROUP).min(self.room())),
+            Way::Equal => {
+                let fits = |parts: &&Vec<u32>| parts.len() <= self.room();
+                (study.equal[..=SIXTEEN].iter().rev().find(fits))?.clone()
+            }
+            Way::Hand => return None,
+        };
+        (!starts.is_empty()).then_some(starts)
+    }
+
+    /// One hit more or fewer, or twice or half the equal parts.
+    pub fn other(&self, study: &Study, more: bool) -> Option<Vec<u32>> {
+        let now = self.pieces.len();
+        let starts = match self.way(study) {
+            Way::Hits if more => study.strongest(now + 1),
+            Way::Hits => study.strongest(now - 1),
+            Way::Equal => {
+                let at = study.equal.iter().position(|e| e.len() == now)?;
+                let to = if more { at + 1 } else { at.checked_sub(1)? };
+                study.equal.get(to)?.clone()
+            }
+            Way::Whole | Way::Hand => return None,
+        };
+        let changed = starts.len() != now && !starts.is_empty();
+        (changed && starts.len() <= self.room()).then_some(starts)
+    }
+
+    /// Where the piece in hand ends.
+    fn end(&self, study: &Study) -> u32 {
+        self.pieces[self.hand].end.unwrap_or(study.frames)
+    }
+
+    /// The piece in hand cut in two, at the strongest hit inside it or else
+    /// in the middle.
+    pub fn split(&self, study: &Study) -> Option<Vec<u32>> {
+        let least = study.rate / SHORTEST;
+        let (from, to) = (self.pieces[self.hand].start, self.end(study));
+        if self.pieces.len() >= self.room() || to.saturating_sub(from) < 2 * least {
+            return None;
+        }
+        let inside = from + least..=to - least;
+        // The strongest comes first.
+        let hit = study.hits.iter().find(|h| inside.contains(&h.0));
+        let at = hit.map_or(u32::midpoint(from, to), |h| h.0);
+        let mut starts = self.starts();
+        starts.insert(self.hand + 1, at);
+        Some(starts)
+    }
+
+    /// The piece in hand joined with the next one, the last with the one
+    /// before it.
+    pub fn join(&self) -> Option<Vec<u32>> {
+        let mut starts = self.starts();
+        let next = (self.hand + 1).min(starts.len() - 1);
+        if next == 0 {
+            return None;
+        }
+        starts.remove(next);
+        Some(starts)
+    }
+
+    /// The edit that cuts it at `starts`; the track becomes a kit.
+    pub fn cut(&self, starts: &[u32]) -> Option<Command> {
+        let done = if self.track.kind == TrackKind::Kit {
+            (self.project).chop(self.track.target, self.recording, starts)
+        } else {
+            let place = Place::Cuts(starts);
+            (self.project).sampled(self.track.seq, self.file.clone(), place)
+        };
+        done.ok()
+    }
+}
+
+/// Moves the `n`th of the cuts `starts` to `frame`, its neighbours where
+/// they are.
+pub fn slide(starts: &mut [u32], study: &Study, n: usize, frame: u32) {
+    let least = study.rate / SHORTEST;
+    let from = n.checked_sub(1).map_or(0, |n| starts[n] + least);
+    let to = starts.get(n + 1).copied().unwrap_or(study.frames);
+    starts[n] = frame.min(to.saturating_sub(least)).max(from);
+}

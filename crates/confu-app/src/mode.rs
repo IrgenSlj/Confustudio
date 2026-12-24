@@ -15,6 +15,7 @@ use crate::perform::Share;
 use crate::play::{Modes, Sounding};
 use crate::seq::{self, Focus};
 use crate::settings::Settings;
+use crate::studies::Studies;
 use crate::trips::Trips;
 use crate::view::Asks;
 
@@ -62,6 +63,8 @@ pub struct Cx<'a> {
     pub modes: &'a Modes,
     /// The keys sounding.
     pub sounding: &'a Sounding,
+    /// What is known of the song's recordings.
+    pub studies: &'a Studies,
     /// What the engine last said, while it is fresh.
     pub engine: Option<&'a Status>,
     /// The device's settings.
@@ -357,6 +360,7 @@ pub(crate) mod tests {
                 icons: &self.icons,
                 modes: &self.modes,
                 sounding: &self.sounding,
+                studies: &Studies::default(),
                 engine: None,
                 settings: &self.settings,
                 held: None,

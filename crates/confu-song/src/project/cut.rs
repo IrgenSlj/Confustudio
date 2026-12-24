@@ -191,9 +191,9 @@ impl Project {
     pub fn chop(&self, block: BlockId, recording: u32, starts: &[u32]) -> Result<Command, String> {
         let whole =
             (self.recordings.get(&recording)).ok_or_else(|| format!("no recording {recording}"))?;
-        let starts: Vec<u32> = BTreeSet::from_iter(starts.iter().copied())
-            .into_iter()
-            .collect();
+        let mut starts = starts.to_vec();
+        starts.sort_unstable();
+        starts.dedup();
         if starts.is_empty() {
             return Err("a recording is cut in one place at least".to_owned());
         }
@@ -208,14 +208,14 @@ impl Project {
         let (mut old, mut regions): (Vec<_>, Vec<_>) =
             (sound.regions.into_iter()).partition(|r| r.recording == recording);
         old.retain(|r| r.pad.is_some());
-        old.sort_by_key(|r| r.start);
+        sort(&mut old, |r| Some(r.start));
         if starts.len() + regions.iter().filter(|r| r.pad.is_some()).count() > PADS {
             return Err(format!("more pieces than free pads: a sound has {PADS}"));
         }
         let before: Vec<u32> = old.iter().map(|r| r.start).collect();
         let same = follow(&before, &starts);
         let stay = own.is_some_and(|sound| self.steps_play(sound));
-        let taken: BTreeSet<_> = (regions.iter().map(|r| r.pad))
+        let taken: Vec<_> = (regions.iter().map(|r| r.pad))
             .chain(old.iter().map(|r| r.pad).filter(|_| stay))
             .collect();
         let mut free = (0..PADS as u32).filter(|&pad| !taken.contains(&Some(pad)));
@@ -234,8 +234,13 @@ impl Project {
                 ..Region::whole(pad, recording)
             });
         }
-        regions.sort_by_key(|r| r.pad);
+        sort(&mut regions, |r| r.pad);
         sound.regions = regions;
+        if let Some(sound_id) = own {
+            // Alone, so that a cut can be dragged: one target.
+            let (sound, value) = (sound_id, Some(sound));
+            return Ok(Command::SetSound { sound, value });
+        }
         let mut draft = Draft::new(self);
         draft.play(block, sound)?;
         Ok(Command::Batch(draft.commands))
@@ -254,6 +259,11 @@ impl Project {
                 .any(|s| s.steps.iter().any(Option::is_some))
         })
     }
+}
+
+/// Sorts `regions` by `key`, a pointer so that the browser gets one sort.
+fn sort(regions: &mut [Region], key: fn(&Region) -> Option<u32>) {
+    regions.sort_unstable_by_key(key);
 }
 
 /// Which of the cuts `old` each of the cuts `new` is, if any: in order, as

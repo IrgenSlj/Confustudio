@@ -229,8 +229,6 @@ pub struct Glass<'a> {
     pub saver: (&'a mut Saver, f64, bool),
     /// What the last finger down on a control moves.
     pub touched: Option<&'a crate::control::Control>,
-    /// What is known of the song's recordings.
-    pub studies: &'a crate::studies::Studies,
 }
 
 /// What the dot display says this frame, and its grille's textures.
@@ -344,7 +342,7 @@ pub fn show(
                         session,
                         engine: glass.engine.as_ref(),
                         area: middle.views.area,
-                        studies: glass.studies,
+                        studies: middle.cx.studies,
                         modes: middle.cx.modes,
                         held: middle.views.seq.held.filter(|_| !mixer),
                         locking: middle.cx.scene,

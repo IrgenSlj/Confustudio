@@ -229,12 +229,23 @@ pub fn key(
     ui: &Ui,
     rect: Rect,
     (id, words): (&str, &str),
+    look: (bool, bool),
+    tokens: &Tokens,
+) -> egui::Response {
+    sign(ui, rect, (Id::unique(id), words, words), look, tokens)
+}
+
+/// A [`key`] that shows `words` and reads out as `name`.
+pub fn sign(
+    ui: &Ui,
+    rect: Rect,
+    (id, words, name): (Id, &str, &str),
     (enabled, asking): (bool, bool),
     tokens: &Tokens,
 ) -> egui::Response {
     let c = &tokens.colours;
-    let r = ui.interact(rect, Id::unique(id), Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, words));
+    let r = ui.interact(rect, id, Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, name));
     let look = if asking {
         (c.led_red, c.milk_50)
     } else {

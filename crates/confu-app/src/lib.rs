@@ -15,6 +15,7 @@ mod clear;
 mod colour;
 pub mod control;
 mod curved;
+mod cuts;
 mod deck;
 mod dial;
 mod face;

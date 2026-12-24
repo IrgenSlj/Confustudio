@@ -192,3 +192,192 @@ fn sampler_wave_shows_the_pieces_of_a_kit() {
     assert!(says(&d, &Text::PiecesOf.with(4)));
     assert!(!d.shows(&Text::PointOf.with("Start")));
 }
+
+/// Where the pieces of what `sampler` plays start, in order.
+fn starts(d: &Driver, sampler: BlockId) -> Vec<u32> {
+    let project = d.app.session().project();
+    let sound = &project.sounds()[&project.sound_of(sampler).unwrap()];
+    let mut starts: Vec<_> = sound.regions.iter().map(|r| r.start).collect();
+    starts.sort_unstable();
+    starts
+}
+
+/// A driver whose sampler plays four strokes the page has studied.
+fn studied(size: Vec2) -> (Driver, BlockId) {
+    let (mut d, sampler) = driver(size);
+    d.tap(Text::LoadSound.name());
+    d.app.load_sound(file("Break.wav")).unwrap();
+    d.app.studied(&"ab".repeat(32), Some(study()));
+    d.idle(50.0);
+    (d, sampler)
+}
+
+/// The panel's keys cut the recording at its hits or into equal parts, more
+/// or fewer of them, each press one undo step; the track becomes a kit.
+#[test]
+fn sampler_cuts_the_keys_cut_a_recording() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = studied(size);
+        let whole = d.app.session().project().clone();
+        let hits = study().strongest(study().usual as usize);
+        assert!(hits.len() > 2, "{hits:?}");
+        d.tap(Text::CutHits.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), hits, "{size}");
+        let kind = |d: &Driver| {
+            let tracks = d.app.session().project().tracks();
+            tracks
+                .iter()
+                .find(|t| t.target == sampler)
+                .unwrap()
+                .kind
+                .clone()
+        };
+        assert_eq!(kind(&d), confu_song::TrackKind::Kit);
+        d.tap(Text::FewerPieces.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), study().strongest(hits.len() - 1));
+        d.tap(Text::MorePieces.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), hits);
+        d.tap(Text::CutEqual.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), study().equal[3]);
+        d.tap(Text::MorePieces.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), study().equal[4]);
+        d.tap(Text::CutWhole.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), [0]);
+        for _ in 0..6 {
+            d.key("KeyZ", Modifiers::COMMAND);
+            d.idle(50.0);
+        }
+        assert!(d.app.session().project() == &whole, "a step a press");
+    }
+}
+
+/// A piece is split at the hit inside it, and joined with the next again.
+#[test]
+fn sampler_cuts_a_piece_is_split_and_joined() {
+    let (mut d, sampler) = studied(WIDE);
+    let split = Text::SplitPieceTip.name();
+    d.tap(split);
+    d.idle(50.0);
+    let two = starts(&d, sampler);
+    assert_eq!(two.len(), 2);
+    let hits: Vec<u32> = study().hits.iter().map(|h| h.0).collect();
+    assert!(hits.contains(&two[1]), "{two:?} at one of {hits:?}");
+    d.tap(split);
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler).len(), 3);
+    for left in [2, 1, 1] {
+        d.tap(Text::JoinPieceTip.name());
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler).len(), left);
+    }
+}
+
+/// Two fingers move two cuts in one undo step, which calling one off calls
+/// off; a cut stops at its neighbour.
+#[test]
+fn sampler_cuts_fingers_move_cuts_on_the_wave() {
+    let (mut d, sampler) = studied(WIDE);
+    d.tap(Text::CutEqual.name());
+    d.idle(50.0);
+    for _ in 0..2 {
+        d.tap(Text::FewerPieces.name());
+        d.idle(50.0);
+    }
+    let before = starts(&d, sampler);
+    assert_eq!(before.len(), 4);
+    let (a, b) = (
+        d.centre(&Text::CutOf.with(2)),
+        d.centre(&Text::CutOf.with(4)),
+    );
+    let by = vec2(30.0, 0.0);
+    d.fingers(&[(5, Phase::Down, a), (6, Phase::Down, b)]);
+    d.fingers(&[(5, Phase::Move, a + by), (6, Phase::Move, b - by)]);
+    d.idle(20.0);
+    let now = starts(&d, sampler);
+    assert!(now[1] > before[1] && now[3] < before[3], "{now:?}");
+    assert_eq!([now[0], now[2]], [before[0], before[2]]);
+    d.fingers(&[(5, Phase::Up, a + by), (6, Phase::Up, b - by)]);
+    d.idle(50.0);
+    let undo = |d: &mut Driver| {
+        d.key("KeyZ", Modifiers::COMMAND);
+        d.idle(50.0);
+    };
+    assert_eq!(starts(&d, sampler), now);
+    undo(&mut d);
+    assert_eq!(starts(&d, sampler), before, "both in one step");
+    d.fingers(&[(5, Phase::Down, a), (6, Phase::Down, b)]);
+    d.fingers(&[(5, Phase::Move, a + by), (6, Phase::Move, b - by)]);
+    d.idle(20.0);
+    d.fingers(&[(5, Phase::Cancel, a + by), (6, Phase::Up, b - by)]);
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), before, "called off");
+
+    let c = d.centre(&Text::CutOf.with(3));
+    let far = vec2(-900.0, 0.0);
+    d.fingers(&[(7, Phase::Down, c)]);
+    d.fingers(&[(7, Phase::Move, c + far)]);
+    d.fingers(&[(7, Phase::Up, c + far)]);
+    d.idle(50.0);
+    let last = starts(&d, sampler);
+    assert_eq!(last.len(), 4);
+    assert!(
+        last[2] > before[1] && last[2] < before[1] + 1_000,
+        "{last:?}"
+    );
+    undo(&mut d);
+    assert_eq!(starts(&d, sampler), before);
+}
+
+/// A tap on a piece takes its pad in hand, which Split then cuts.
+#[test]
+fn sampler_cuts_a_tap_on_a_piece_takes_it_in_hand() {
+    let mut d = Driver::sized(WIDE);
+    d.app.take_on_track(file("Take.wav")).unwrap();
+    d.app.studied(&"ab".repeat(32), Some(study()));
+    d.idle(50.0);
+    d.tap(Text::InstrumentKey.name());
+    d.idle(50.0);
+    let sampler = d.app.session().project().tracks().last().unwrap().target;
+    d.tap(Text::CutEqual.name());
+    d.idle(50.0);
+    for _ in 0..3 {
+        d.tap(Text::FewerPieces.name());
+        d.idle(50.0);
+    }
+    assert_eq!(starts(&d, sampler), study().equal[0]);
+    d.tap(&Text::PieceOf.with(2));
+    d.idle(50.0);
+    d.tap(Text::SplitPieceTip.name());
+    d.idle(50.0);
+    let now = starts(&d, sampler);
+    assert_eq!(now[..2], study().equal[0][..], "the second is cut: {now:?}");
+}
+
+/// A busy recording is first cut into one group of pads, the strongest hits.
+#[test]
+fn sampler_cuts_a_busy_recording_starts_with_a_group_of_pads() {
+    let (mut d, sampler) = driver(WIDE);
+    d.tap(Text::LoadSound.name());
+    d.app.load_sound(file("Break.wav")).unwrap();
+    let busy = Study {
+        usual: 24,
+        hits: (0..24)
+            .map(|n| (n * 2_000, 1.0 - n as f32 / 100.0))
+            .collect(),
+        ..study()
+    };
+    d.app.studied(&"ab".repeat(32), Some(busy.clone()));
+    d.idle(50.0);
+    d.tap(Text::CutHits.name());
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), busy.strongest(16));
+    d.tap(Text::MorePieces.name());
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), busy.strongest(17));
+}

@@ -24,8 +24,8 @@ pub struct Study {
     pub frames: u32,
     /// How many hits [`cuts::AMOUNT`] finds.
     pub usual: u32,
-    /// Where something is struck, in order, and how hard: a part of the
-    /// strongest.
+    /// Where something is struck and how hard, a part of the strongest,
+    /// which comes first; of two as strong, the earlier does.
     pub hits: Vec<(u32, f32)>,
     /// The starts of 2, 4, 8 and so on equal parts.
     pub equal: [Vec<u32>; HALVINGS],
@@ -46,7 +46,8 @@ impl Study {
                 _ => hits.push((at, strength)),
             }
         }
-        hits = strongest(&hits, HITS);
+        hits.sort_by(|a, b| b.1.total_cmp(&a.1));
+        hits.truncate(HITS);
         let least = cuts::needs(cuts::AMOUNT);
         Self {
             rate,
@@ -63,7 +64,9 @@ impl Study {
 
     /// The starts of the `n` strongest hits, in order.
     pub fn strongest(&self, n: usize) -> Vec<u32> {
-        strongest(&self.hits, n).into_iter().map(|h| h.0).collect()
+        let mut starts: Vec<u32> = self.hits.iter().take(n).map(|h| h.0).collect();
+        starts.sort_unstable();
+        starts
     }
 
     /// As [`Study::parse`] reads it.
@@ -111,15 +114,6 @@ fn word(bytes: &mut &[u8]) -> Option<u32> {
     let (word, rest) = bytes.split_first_chunk()?;
     *bytes = rest;
     Some(u32::from_le_bytes(*word))
-}
-
-/// The `n` strongest of `hits`, in order; of two as strong, the first.
-fn strongest(hits: &[(u32, f32)], n: usize) -> Vec<(u32, f32)> {
-    let mut best = hits.to_vec();
-    best.sort_by(|a, b| b.1.total_cmp(&a.1));
-    best.truncate(n);
-    best.sort_unstable_by_key(|h| h.0);
-    best
 }
 
 /// The lowest and highest sample of either side, column by column.

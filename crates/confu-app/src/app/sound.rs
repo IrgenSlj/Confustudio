@@ -58,18 +58,24 @@ impl App {
         self.sound_key(finger, key, self.played(&notes), now_ms)
     }
 
-    /// Plays `notes` on the roll's key of the first, as [`Self::strike`].
+    /// Plays `notes` on the roll's key of the first, as [`Self::strike`]; a
+    /// kit's pad comes in hand.
     pub(super) fn strike_roll(
         &mut self,
         finger: Option<(u64, [f32; 2])>,
         notes: &[i32],
         now_ms: f64,
     ) -> bool {
-        let focus = Focus::of(&self.session);
-        let midi = focus.zip(notes.first());
-        let Some(midi) = midi.and_then(|(f, &note)| play::midi(f.track, note)) else {
+        let Some((track, &pad)) = Focus::of(&self.session).map(|f| f.track).zip(notes.first())
+        else {
             return false;
         };
+        let Some(midi) = play::midi(track, pad) else {
+            return false;
+        };
+        if track.kind == TrackKind::Kit {
+            self.modes.hand = Some((track.seq, pad));
+        }
         self.sound_key(finger, play::roll_key(midi), self.played(notes), now_ms)
     }
 

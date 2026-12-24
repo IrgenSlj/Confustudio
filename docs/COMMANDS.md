@@ -20,7 +20,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | Command | Undo | What it does |
 |---|---|---|
 | [`setRecording`](#setrecording) | step | Keep a recording in the song, in place of another, or take one out that no sound uses. |
-| [`setSound`](#setsound) | step | Put a sound in the song's bank, in place of another, or take one out that no sampler plays. |
+| [`setSound`](#setsound) | merge | Put a sound in the song's bank, in place of another, or take one out that no sampler plays. |
 | [`playSound`](#playsound) | step | Give a sampler a sound of the bank to play, or none. |
 | [`setTempo`](#settempo) | merge | Set a song's tempo. |
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
@@ -91,7 +91,7 @@ Keep a recording in the song, in place of another, or take one out that no sound
 
 ## `setSound`
 
-Put a sound in the song's bank, in place of another, or take one out that no sampler plays. Undo: step.
+Put a sound in the song's bank, in place of another, or take one out that no sampler plays. Undo: merge.
 
 | Field | Type | Meaning |
 |---|---|---|

@@ -25,6 +25,7 @@ use crate::app::{Action, Ask};
 use crate::bar::word;
 use crate::chains;
 use crate::control::{Held, Locks, Param};
+use crate::cuts::Cuts;
 use crate::face;
 use crate::mode::{Area, Cx, Mode, Views};
 use crate::order;
@@ -520,6 +521,11 @@ impl Instrument {
             let row = bar.translate(vec2(0.0, s.touch_min));
             sound::show(ui, row, (project, block.id), cx.tokens, asks);
             top = row.bottom();
+            if let Some(cuts) = Cuts::of(project, focus.track, cx.modes) {
+                let two = Rect::from_min_size(row.left_bottom(), row.size() * vec2(1.0, 2.0));
+                sound::cuts(ui, two, &cuts, (cx.studies, cx.tokens), asks);
+                top = two.bottom();
+            }
         }
         let well = Rect::from_min_max(pos2(rect.left(), top + s.space_3), rect.max);
         let Some(face) = face::face(block.module) else {

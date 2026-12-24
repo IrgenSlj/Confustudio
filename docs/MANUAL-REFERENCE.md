@@ -363,8 +363,12 @@ track's little player walks to the point in your hand.
 - **Voice**: a drum's point goes sideways for its decay and up for its
   punch, snap or tone.
 - **Sampler**: the recording's wave. What plays is lit, and a point at each
-  end moves **Start** and **Length**. A recording in pieces shows its cuts
-  with their pads, and the piece in hand is the brightest.
+  end moves **Start** and **Length**. The instrument panel cuts it into
+  pieces, a pad each: **Hits** at its strongest hits, 16 at most at first,
+  **Equal** into equal parts, and **−** and **+** for fewer and more, up to
+  64. **Split** cuts the piece in hand at the strongest hit inside it, and
+  **Join** joins it with the next. On the wave, tap a piece to play it and
+  take it in hand, and drag a line to move a cut; near a hit it stays there.
 - **EQ**: three points, sideways for the frequency and up for the gain,
   and the end of the bracket for the width of the middle band.
 - **Sends**: the dot on the line pans, and each lane ends at its level.

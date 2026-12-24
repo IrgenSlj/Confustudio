@@ -22,6 +22,7 @@ use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, Ui,
 use crate::banks::{self, Bank, BankId, Page};
 use crate::chains;
 use crate::control::{Control, Field, Held, Locks, Param};
+use crate::cuts::Cuts;
 use crate::locks::Lock;
 use crate::mixer::meters::{Meters, Source};
 use crate::mode::Area;
@@ -36,7 +37,6 @@ mod mix;
 mod recording;
 mod sound;
 
-use recording::Recorded;
 use sound::View;
 
 /// The lines' type, their height, and the space between the parts.
@@ -110,7 +110,7 @@ pub struct Scene<'a> {
 /// What the sliders beside the picture shape.
 enum Shows<'a> {
     /// The recording its sampler plays, locked the same way.
-    Recording(Recorded<'a>, Option<Locks>),
+    Recording(Cuts<'a>, Option<Locks>),
     /// The instrument's sound, locked by the held step or scene.
     Sound(View, Option<Locks>),
     /// The channel's EQ.
@@ -127,7 +127,7 @@ impl<'a> Scene<'a> {
     /// What the sliders of `focus`'s track shape now, if a picture shows
     /// it: the bank beside, or the page of a knob a finger turns. PERFORM
     /// leaves the picture to a held step and to PROJECT.
-    fn shows(&self, focus: &Focus) -> Option<Shows<'a>> {
+    fn shows(&self, focus: &Focus<'a>) -> Option<Shows<'a>> {
         let project = self.session.project();
         let track = &*self.modes.sounding(focus.track);
         if self.area == Area::Mixer {
@@ -160,8 +160,8 @@ impl<'a> Scene<'a> {
             return None;
         }
         let locks = (self.locking.map(Locks::Scene)).or(held.map(Locks::Step));
-        if let Some(recorded) = Recorded::of(self, focus.track, page) {
-            return Some(Shows::Recording(recorded, locks));
+        if let Some(cuts) = recording::of(self, focus.track, page) {
+            return Some(Shows::Recording(cuts, locks));
         }
         View::of(project, track, page).map(|view| Shows::Sound(view, locks))
     }
@@ -170,7 +170,7 @@ impl<'a> Scene<'a> {
 /// What the picture's points do, in a line, if it has some.
 pub fn hint(scene: &Scene) -> Option<Text> {
     Some(match scene.shows(&Focus::of(scene.session)?)? {
-        Shows::Recording(..) => Text::HintRecording,
+        Shows::Recording(cuts, _) => recording::hint(&cuts),
         Shows::Sound(view, _) => view.hint(),
         Shows::Eq(_) => Text::HintEq,
         Shows::Sends(_) => Text::HintSends,
@@ -202,8 +202,8 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
             sound::show(ui, rect, scene, (&focus, track, view, held), ink, asks);
             return;
         }
-        Some(Shows::Recording(recorded, held)) => {
-            let of = (focus.track, &recorded, held);
+        Some(Shows::Recording(cuts, held)) => {
+            let of = (focus.track, &cuts, held);
             recording::show(ui, rect, scene, of, ink, asks);
             return;
         }
