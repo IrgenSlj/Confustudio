@@ -33,17 +33,16 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **Automation, made anew** (owner, 2026-12-24): one model for people and
-   agents that covers instruments, pedals, the mixer, the master's effects
-   and FILL. A curve loops with its pattern or belongs to a section of
-   the song; where nothing is drawn, the knob rules. The design is agreed.
-   Next, in this order: every control of every module, the song's sections
-   with a pattern per track, recording, the page, agents.
+1. **The owner's look at Automation.** One model for people and agents
+   covers every control: a curve loops with its pattern or belongs to a
+   section of the song; where nothing is drawn, the knob rules. The page
+   has all its tools in today's design; the owner designs its look.
 2. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.
-3. **Offline renders:** B12's helper threads, if a measurement asks for
-   them, and the arrangement's WAV against its row.
+3. **Offline renders:** the stress song's export timed on the owner's
+   phone; that says whether B12 needs helper threads, and closes the row
+   of the arrangement's WAV.
 4. **Timing on the floor device,** with the owner's phone.
 5. **The switch:** the owner's checks in one sitting, then the root. The
    first version's browser library stays untouched and opens at `/legacy`;
@@ -54,8 +53,8 @@ are drafts from today's tokens and parts, for the owner to fine-tune. Only
 the Home Screen icon waits for a drawing. MIDI out, clock, learn and
 expression follow the switch (M10).
 
-**Format 24 is frozen.** Browsers keep songs in it (C10). The next change to
-the saved shape is format 25: a migration, and in `confu_legacy::command`
+**Format 25 is frozen.** Browsers keep songs in it (C10). The next change to
+the saved shape is format 26: a migration, and in `confu_legacy::command`
 what each command of a stored journal becomes. Songs in released formats
 must always open.
 
