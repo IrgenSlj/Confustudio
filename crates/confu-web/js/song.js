@@ -65,6 +65,11 @@ export async function open(file, keep, w) {
   return { what: out[0], song: out.subarray(1) };
 }
 
+/** What `file` holds, as [`open`] says it: `{ what, song, sounds }`. Read in
+ * a worker of its own, which keeps the recordings: `sounds` are their
+ * digests. */
+export const read = (file, worker = start()) => ask(file, worker);
+
 /** `segments` of a journal that an older build kept, oldest first, as this
  * one keeps them. */
 export async function upgrade(segments, w) {

@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WHAT, open as opened, pack as packed, save } from '../song.js';
+import { WHAT, open as opened, pack as packed, read, save } from '../song.js';
 import { Sounds } from '../sounds.js';
 import { Module } from '../ui.js';
 import { WORDS } from '../words.js';
@@ -146,33 +146,42 @@ test('pattern.E1: a song is packed in a worker of its own, which ends, and says 
   assert.deepEqual([ended, links.length], [2, 1]);
 });
 
-test('pattern.E1: a copy of a song is saved with its recordings, from no more than its record', async (t) => {
+test('pattern.E1: a song is saved with its recordings and opened again, each in a worker', async (t) => {
   const module = readFileSync(join(site, 'confu_file.wasm'));
   const saved = [];
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
   t.mock.method(URL, 'createObjectURL', (file) => saved.push(file) && 'blob:test');
   t.mock.method(URL, 'revokeObjectURL', () => {});
-  const disk = new Disk();
+  let disk;
+  let started = 0;
   /** The worker's module, run on this side. */
   class Worker {
     async postMessage(data) {
       globalThis.postMessage = (answer) => this.onmessage({ data: answer });
-      await import('../packer.js');
+      // A new one each time, as a worker is.
+      await import(`../packer.js?${++started}`);
       globalThis.onmessage({ data });
     }
 
     terminate() {}
   }
-  Object.assign(globalThis, { Worker, indexedDB: disk, document: { createElement: () => ({ click() {} }) } });
+  const browser = () => (globalThis.indexedDB = disk = new Disk());
+  Object.assign(globalThis, { Worker, document: { createElement: () => ({ click() {} }) } });
   t.after(() => ['Worker', 'indexedDB', 'document', 'onmessage', 'postMessage'].forEach((name) => delete globalThis[name]));
 
   const kept = take(0.5);
+  browser();
   await new Sounds(disk).keep(kept.bytes);
   const recordings = [kept, take(0.25)].map(({ hash }, i) => ({ id: i, hash, name: `take ${i}`, bytes: 20 }));
   const json = JSON.stringify({ ...JSON.parse(song), recordings });
   assert.deepEqual(await save(record('a.confu', json)), { name: 'a.confu', lacks: 1 });
-  const back = [];
-  await opened(saved[0], async (sound) => back.push(Buffer.from(sound)), files());
-  assert.deepEqual(back, [Buffer.from(kept.bytes)]);
   await assert.rejects(save(record('a.confu', '{}')), /version|song/i);
+
+  // In another browser, which has none of its recordings.
+  browser();
+  const back = await read(saved[0]);
+  assert.deepEqual([back.what, back.sounds], [WHAT.SONG, [kept.hash]]);
+  assert.deepEqual(JSON.parse(text(back.song)).recordings.map((r) => r.hash).sort(), recordings.map((r) => r.hash).sort());
+  assert.deepEqual(Buffer.from(await new Sounds(disk).find(kept.hash)), Buffer.from(kept.bytes));
+  await assert.rejects(read(new File(['RIFF'], 'a.wav')), { message: 'This is not a CONFUstudio song or track.' });
 });
