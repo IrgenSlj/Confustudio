@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CAPABILITIES, Life, REQUIRED, activates, capabilities, onGesture, unsupported } from '../life.js';
+import { CAPABILITIES, Life, REQUIRED, activates, capabilities, inTurn, onGesture, unsupported } from '../life.js';
 import { settle } from './fake-audio.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -223,4 +223,20 @@ test('audio-host.unsupported-browser-says-why: a browser that lacks a requiremen
   const page = readFileSync(new URL('crates/confu-web/js/index.html', repo), 'utf8');
   const said = page.indexOf('if (unable) tell(unable);');
   assert.ok(said > 0 && said < page.indexOf('Interface.start(') && said < page.indexOf('Audio.start('));
+});
+
+test('project.sampler: a file that comes while another loads waits for its turn', async () => {
+  const turn = inTurn();
+  const heard = [];
+  let done;
+  const slow = turn(() => new Promise((resolve) => { done = resolve; }).then(() => { heard.push('take'); return true; }));
+  const broken = turn(async () => { heard.push('broken'); throw new Error('no WAV'); });
+  const recording = turn(async () => { heard.push('recording'); return 'kept'; });
+  await settle();
+  assert.deepEqual(heard, []);
+  done();
+  assert.equal(await slow, true);
+  await assert.rejects(broken, /no WAV/);
+  assert.equal(await recording, 'kept');
+  assert.deepEqual(heard, ['take', 'broken', 'recording']);
 });

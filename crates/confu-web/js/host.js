@@ -196,14 +196,13 @@ export class Audio {
     this.cloneModules = true;
     this.presses = [];
     /** The sounds the last patch plays, those the engine has with their
-     * bytes, those it goes without, for want of `room` or for good, and the
-     * one on its way, each by its digest. */
+     * bytes, and those it goes without, for want of `room` or for good, each
+     * by its digest. */
     this.played = [];
     this.resident = [];
     this.absent = new Set();
     this.crowded = [];
     this.room = ROOM.bytes;
-    this.sending = undefined;
     /** Finds a sound's digest and canonical PCM (`Sounds.find`). */
     this.sounds = undefined;
     /** Statuses whose sound has not left the device yet. */
@@ -280,14 +279,16 @@ export class Audio {
     } else if (m.type === 'loaded' || m.type === 'rejected') {
       const load = this.loads.get(m.id);
       this.loads.delete(m.id);
+      if (m.type === 'loaded' && load) this.keep(load.sounds);
       if (m.type === 'loaded') load?.resolve();
       else load?.reject(new Refused(text(m.bytes)));
       this.caughtUp();
     } else if (m.type === 'take-ready' && m.id === this.uploading?.id) {
-      const upload = this.uploading;
+      const { hash, size, resolve, reject } = this.uploading;
       this.uploading = undefined;
-      if (m.bytes) upload.reject(new Refused(text(m.bytes)));
-      else upload.resolve();
+      if (m.bytes) return reject(new Refused(text(m.bytes)));
+      this.resident.push({ hash, size });
+      resolve();
     } else if (m.type === 'captured') {
       this.capturing = !m.over;
       this.oncaptured?.({ ...m, samples: m.buffer && new Float32Array(m.buffer) });
@@ -403,39 +404,50 @@ export class Audio {
   send(patch) {
     const id = this.nextLoad++;
     const bytes = new TextEncoder().encode(patch).buffer;
+    // The digests of its sounds; most songs have none and cost no reading.
+    const sounds = patch.includes('"assets"') ? Object.keys(JSON.parse(patch).assets ?? {}) : [];
     return new Promise((resolve, reject) => {
-      this.loads.set(id, { resolve, reject });
+      this.loads.set(id, { resolve, reject, sounds });
       this.node.port.postMessage({ type: 'load', bytes, id }, [bytes]);
-      this.supply(patch);
+      this.played = sounds;
+      this.supply();
     });
   }
 
-  /** Sends the engine, one after another, each sound that `patch`, or else
-   * the last one, plays and that it does not have. The engine lets go of a
-   * sound with the last patch that plays it. */
-  async supply(patch) {
-    // The digests of its sounds; most songs have none and cost no reading.
-    if (patch) this.played = patch.includes('"assets"') ? Object.keys(JSON.parse(patch).assets ?? {}) : [];
+  /** A patch that plays `sounds` is in place: the engine let go of every
+   * other one it had, also of one sent since for a patch still on its way,
+   * which it gets again. */
+  keep(sounds) {
     const held = this.resident.length;
-    this.resident = this.resident.filter(({ hash }) => this.played.includes(hash));
+    this.resident = this.resident.filter(({ hash }) => sounds.includes(hash));
     // One that went made room for those that had none.
     if (this.resident.length < held) for (const hash of this.crowded.splice(0)) this.absent.delete(hash);
-    if (!this.played.includes(this.sending)) this.sending = undefined;
+    this.supply();
+  }
+
+  has(hash) {
+    return this.resident.some((r) => r.hash === hash);
+  }
+
+  /** Sends the engine, one after another, each sound that the last patch
+   * plays and that it does not have. */
+  async supply() {
     if (this.supplying) return;
     this.supplying = true;
     try {
-      for (let hash; (hash = this.played.find((h) => !this.resident.some((r) => r.hash === h) && !this.absent.has(h))); ) {
-        this.sending = hash;
+      for (let hash; (hash = this.played.find((h) => !this.has(h) && !this.absent.has(h))); ) {
         try {
           const bytes = this.take && keyOf(this.take) === hash ? this.take : await this.sounds?.(hash);
+          // Another patch came while the store was read.
+          if (!this.played.includes(hash)) continue;
           const held = this.resident.reduce((n, r) => n + r.size, 0);
           if (!bytes) this.lacks(hash);
-          else if (held + bytes.length > this.room) {
+          else if (held + bytes.length <= this.room) await this.sendTake(bytes);
+          // A patch on its way may make room; once it is in, this runs again.
+          else if (this.loads.size) return;
+          else {
             this.crowded.push(hash);
             this.lacks(hash, true);
-          } else {
-            await this.sendTake(bytes);
-            if (this.sending === hash) this.resident.push({ hash, size: bytes.length });
           }
         } catch (error) {
           // A processor replaced meanwhile has the page's patch sent again.
@@ -476,19 +488,21 @@ export class Audio {
     const node = this.node;
     await this.sendTake(bytes);
     if (this.node !== node) throw new Error(WORDS.TAKE_AGAIN);
-    this.resident.push(keyOf(bytes));
     select();
     this.take = bytes;
   }
 
+  /** Sends a sound, its digest and canonical PCM, unless the engine has it. */
   async sendTake(bytes) {
     while (this.uploading) await this.uploading.over;
     if (!this.node) throw new Error(WORDS.TAKE_BUSY);
+    const hash = keyOf(bytes);
+    if (this.has(hash)) return;
     const id = this.nextLoad++;
     const copy = bytes.slice().buffer;
     const sent = new Promise((resolve, reject) => {
       this.node.port.postMessage({ type: 'take', id, bytes: copy }, [copy]);
-      this.uploading = { id, resolve, reject };
+      this.uploading = { id, hash, size: bytes.length, resolve, reject };
     });
     this.uploading.over = sent.catch(() => {});
     return sent;
@@ -518,16 +532,13 @@ export class Audio {
     this.capturing = false;
     this.uploading?.reject(new Error(WORDS.TAKE_AGAIN));
     this.uploading = undefined;
-    [this.played, this.resident, this.sending] = [[], [], undefined];
+    [this.played, this.resident] = [[], []];
     // The page's state holds what the loads in flight would have made.
     const superseded = [...this.loads.values()];
     this.loads.clear();
     try {
       await this.boot();
-      if (this.take) {
-        await this.sendTake(this.take);
-        this.resident.push({ hash: keyOf(this.take), size: this.take.length });
-      }
+      if (this.take) await this.sendTake(this.take);
       if (this.state) await this.send(this.state());
     } catch (error) {
       for (const load of superseded) load.reject(error);

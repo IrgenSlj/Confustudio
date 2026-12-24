@@ -49,7 +49,7 @@
 </footer>
 <script type="module">
 import { Audio, KEY_BYTES, hex, keyOf } from './host.js';
-import { Life, capabilities, onGesture, unsupported } from './life.js';
+import { Life, capabilities, inTurn, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
 import { Songs } from './songs.js';
@@ -75,12 +75,11 @@ const tell = (text) => {
 let audio;
 
 const takeInput = $('take');
-let loading = false;
+const loads = inTurn();
 /** Loads a WAV with `load`, one at a time; whether it did, which it tells
  * in the words of `did`, or those `load` returns, or `refused`. */
-const loader = (load, did, refused) => async (file) => {
-  if (!file || loading) return false;
-  loading = true;
+const loader = (load, did, refused) => (file) => loads(async () => {
+  if (!file) return false;
   try {
     const words = await load(file, (await import('./take.js')).decodeTake);
     tell(fill(words ?? did, file.name));
@@ -88,10 +87,8 @@ const loader = (load, did, refused) => async (file) => {
   } catch (error) {
     tell(fill(refused, error.message));
     return false;
-  } finally {
-    loading = false;
   }
-};
+});
 /** On PL-1. */
 const loadTake = loader(async (file, decode) => {
   const bytes = await decode(file);
@@ -118,7 +115,6 @@ const [loadSound, keepTake, loadDrums] = [1, 2, 3].map(loadsSound);
 let chosen = loadTake;
 /** Asks for a file for `load`. */
 const choose = (load) => {
-  if (loading) return;
   chosen = load;
   takeInput.click();
 };
@@ -127,6 +123,30 @@ takeInput.addEventListener('change', () => {
   takeInput.value = '';
   chosen(file);
 });
+
+// What the person can save, one at a time: `act` says whether it is done.
+const offers = [];
+const offered = $('offer');
+const offer = (words, act) => {
+  offers.push([words, act]);
+  show();
+};
+const show = () => {
+  offered.hidden = !offers.length;
+  offered.textContent = offers[0]?.[0] ?? '';
+};
+offered.addEventListener('click', async () => {
+  try {
+    const [at] = offers;
+    if (!(await at[1]())) return;
+    // Pressed twice, it is still one offer.
+    if (offers[0] === at) offers.shift();
+    show();
+  } catch (error) {
+    tell(fill(WORDS.SONG_UNSAVED, error.message));
+  }
+});
+const handed = async (file) => (await import('./files.js')).hand(file);
 
 // SHARE's take: under way, or a file to send on.
 let shared;
@@ -149,11 +169,11 @@ const onshare = async (bars) => {
 
 // The 16 drums as a recording of this device's own: one after the other, and
 // of those that wait only the newest asked for.
-let drums = Promise.resolve();
+const drums = inTurn();
 let kit;
 const onkit = (job) => {
   kit = job;
-  drums = drums.then(async () => {
+  drums(async () => {
     if (job !== kit) return;
     try {
       const { rendered } = await import('./export.js');
@@ -180,7 +200,8 @@ const onmic = async (on) => {
     mic = new Mic(context, {
       onstate: (...how) => ui.listening(...how),
       onerror: (why) => tell(fill(WORDS.UNHEARD, why)),
-      keep: async (file) => (await loadSound(file)) || keepTake(file),
+      // The only copy there is: what no track takes, the person can save.
+      keep: async (file) => (await loadSound(file)) || (await keepTake(file)) || offer(WORDS.SAVE_SOUND, () => handed(file)),
     });
   } catch (error) {
     ui.listening(0, 0, 0);
@@ -305,28 +326,6 @@ else try {
     if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
     return response.text();
   };
-  // What the person can save, one at a time: `act` says whether it is done.
-  const offers = [];
-  const offered = $('offer');
-  const offer = (words, act) => {
-    offers.push([words, act]);
-    show();
-  };
-  const show = () => {
-    offered.hidden = !offers.length;
-    offered.textContent = offers[0]?.[0] ?? '';
-  };
-  offered.addEventListener('click', async () => {
-    try {
-      const [at] = offers;
-      if (!(await at[1]())) return;
-      // Pressed twice, it is still one offer.
-      if (offers[0] === at) offers.shift();
-      show();
-    } catch (error) {
-      tell(fill(WORDS.SONG_UNSAVED, error.message));
-    }
-  });
   /** A copy of the song that is nowhere but in this tab. */
   let only;
   const rescue = (copy) => {
@@ -371,10 +370,7 @@ else try {
   // A damaged song is the person's still: they can save it as it is.
   const aside = (bytes) => {
     tell(WORDS.BACKUP);
-    offer(WORDS.SPOILT, async () => {
-      const { hand } = await import('./files.js');
-      return hand(new File([bytes], WORDS.SPOILT_NAME, { type: 'application/octet-stream' }));
-    });
+    offer(WORDS.SPOILT, () => handed(new File([bytes], WORDS.SPOILT_NAME, { type: 'application/octet-stream' })));
   };
   const open = async (module) => {
     const segments = await stored;

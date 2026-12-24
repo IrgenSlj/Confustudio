@@ -6,16 +6,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
+import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, keyOf, records } from '../host.js';
 import { FakeAudioContext, FakeAudioWorkletNode, FakeDevices, readWav, settle } from './fake-audio.js';
+import { input, served, worklet } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
 const repo = new URL('../../../../', import.meta.url);
-const wasm = new Uint8Array(readFileSync(join(site, 'confu_web.wasm'))).buffer;
+const wasm = new Uint8Array(served('confu_web.wasm')).buffer;
 const module = new WebAssembly.Module(wasm);
-const patch = readFileSync(join(site, 'patch.json'), 'utf8');
-const worklet = join(site, 'worklet.js');
+const patch = input('patch.json').toString('utf8');
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
 const fixture = (name) => {
@@ -236,7 +234,7 @@ test('audio-host.starts-audio-from-engine-bytes-when: the worklet compiles the b
 
 for (const quantum of [128, 256]) {
   test(`pattern.B13: the song plays the native render's samples bit for bit in blocks of ${quantum}`, async (t) => {
-    const native = readWav(readFileSync(join(site, 'native.wav')));
+    const native = readWav(input('native.wav'));
     const { context, audio } = await start(t, { renderQuantumSize: quantum });
     await play(context, audio);
     // `until` stopped after the block the song started in.
@@ -642,6 +640,24 @@ test('pattern.E2: the engine gets each sound a patch plays from the store, again
   await plays(b.patch, 0.5);
 });
 
+test('studio.blend-controls: a prepared take goes to the engine once, and takes its room', async (t) => {
+  const { context, audio } = await start(t);
+  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
+  const sent = [];
+  audio.sendTake = (bytes) => {
+    sent.push(keyOf(bytes));
+    return Audio.prototype.sendTake.call(audio, bytes);
+  };
+  audio.room = a.bytes.length + 1000;
+  audio.sounds = async (hash) => [a, b].find((sound) => sound.hash === hash)?.bytes;
+  await until(context, audio.prepareTake(a.bytes, () => {}));
+  const both = { ...JSON.parse(a.patch), assets: { ...JSON.parse(a.patch).assets, ...JSON.parse(b.patch).assets } };
+  await until(context, audio.load(JSON.stringify(both)));
+  await run(context, 0.2);
+  assert.equal(context.lastBlock[0].at(-1), 0.25);
+  assert.deepEqual(sent, [a.hash]);
+});
+
 test('pattern.E2: a sound this device has no room for is silent and told, and plays once another left', async (t) => {
   const { context, audio } = await start(t);
   const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
@@ -661,6 +677,20 @@ test('pattern.E2: a sound this device has no room for is silent and told, and pl
   await plays(both(b.patch), 0);
   assert.deepEqual(told, [[b.hash, true]], 'told once');
   await plays(b.patch, 0.5);
+  await plays(a.patch, 0.25);
+  assert.equal(told.length, 1, 'one that waits for the other to leave is not told');
+});
+
+test('pattern.E2: a sound that came in before an older patch did plays all the same', async (t) => {
+  const { context, audio } = await start(t);
+  const sound = steady(0x55, 0.25, 16_384);
+  audio.sounds = async () => sound.bytes;
+  // The song has no sound and takes the engine a block a module: it is in
+  // after the sound, which then leaves with the patch before.
+  audio.load(patch);
+  await until(context, audio.load(sound.patch));
+  await run(context, 0.1);
+  assert.equal(context.lastBlock[0].at(-1), 0.25);
 });
 
 test('pattern.D8: an injected failure recovers within one second', async (t) => {

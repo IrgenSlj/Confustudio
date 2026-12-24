@@ -1,6 +1,6 @@
 // What the browser host can do (F2) and how a page lives in a browser
-// (F6): the first gesture that may start audio, and a playing set kept
-// awake and on the device's media keys.
+// (F6): the first gesture that may start audio, a playing set kept awake
+// and on the device's media keys, and jobs that take turns.
 
 import { WORDS, fill } from './words.js';
 
@@ -190,4 +190,11 @@ export class Life {
       } catch {}
     }
   }
+}
+
+/** Runs the jobs it is given one at a time, each after those before it, also
+ * where one failed; a call answers as its job does. */
+export function inTurn() {
+  let last = Promise.resolve();
+  return (job) => (last = last.then(job, job));
 }

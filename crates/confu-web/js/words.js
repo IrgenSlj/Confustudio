@@ -67,6 +67,7 @@ export const WORDS = {
   TAKE_SHORT: 'The take ended early, as the browser fell behind.',
   TAKE_NONE: 'no whole bar has played yet.',
   MIC_NAME: 'Recording.wav',
+  SAVE_SOUND: 'Save the recording',
   UNHEARD: 'Nothing was recorded: {}',
   NO_MIC: 'this browser gives a page no microphone.',
   MIC_REFUSED: 'the browser does not let this page use the microphone.',

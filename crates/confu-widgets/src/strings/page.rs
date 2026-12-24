@@ -119,6 +119,7 @@ pub const PAGE: &[(&str, &str)] = &[
     ("TAKE_NONE", "no whole bar has played yet."),
     // The microphone.
     ("MIC_NAME", "Recording.wav"),
+    ("SAVE_SOUND", "Save the recording"),
     ("UNHEARD", "Nothing was recorded: {}"),
     ("NO_MIC", "this browser gives a page no microphone."),
     (
