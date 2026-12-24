@@ -394,6 +394,13 @@ const begin = async () => {
     audio.onfailure = (error) => tell(fill(WORDS.AUDIO_STOPPED, error.message));
     audio.onwarning = tell;
     audio.onpress = (times) => ui.press(times);
+    // The store loads with the first song that plays a sound.
+    let sounds;
+    audio.sounds = async (hash) => {
+      sounds ??= new (await import('./sounds.js')).Sounds();
+      return sounds.find(hash);
+    };
+    audio.onmissing = () => tell(WORDS.SOUND_GONE);
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(fill(WORDS.SONG_REFUSED, error.message)));
     ui.onrecords = (bytes) => audio.edit(bytes);
     ui.onpress = (timeStamp) => audio.measure(timeStamp);

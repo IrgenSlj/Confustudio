@@ -1,0 +1,89 @@
+// The recordings that songs play, as this browser keeps them (E2): each once,
+// under the digest of its sound, whatever files it came in. A song names its
+// sounds by that digest and holds none of them. Loaded on demand.
+
+import { KEY_BYTES, hex, keyOf } from './host.js';
+
+const NAME = 'confu.sounds';
+/** Digest of the sound → its canonical bytes. */
+const PCM = 'pcm';
+/** Digest of a file → the digest of its sound and what the file was. */
+const FILES = 'files';
+
+/** The recordings of one browser, over `idb`. */
+export class Sounds {
+  constructor(idb = globalThis.indexedDB) {
+    this.idb = idb;
+  }
+
+  /** The open database, opened again after another version closed it. */
+  db() {
+    return (this.opened ??= new Promise((resolve, reject) => {
+      const forget = () => (this.opened = undefined);
+      const asked = this.idb.open(NAME, 1);
+      asked.onupgradeneeded = () => [PCM, FILES].forEach((name) => asked.result.createObjectStore(name));
+      asked.onsuccess = () => {
+        const db = asked.result;
+        db.onclose = forget;
+        db.onversionchange = () => {
+          forget();
+          db.close();
+        };
+        resolve(db);
+      };
+      asked.onerror = () => {
+        forget();
+        reject(asked.error);
+      };
+    }));
+  }
+
+  /** What `ask` requests of store `name`. */
+  async get(name, ask) {
+    const db = await this.db();
+    return new Promise((resolve, reject) => {
+      const asked = ask(db.transaction(name).objectStore(name));
+      asked.onsuccess = () => resolve(asked.result);
+      asked.onerror = () => reject(asked.error);
+    });
+  }
+
+  /** The digest and canonical bytes of the sound `hash`, as the engine takes
+   * them; none when this browser does not have it. */
+  async find(hash) {
+    const pcm = await this.get(PCM, (store) => store.get(hash));
+    if (!pcm) return undefined;
+    const bytes = new Uint8Array(KEY_BYTES + pcm.length);
+    bytes.set(hash.match(/../g).map((b) => parseInt(b, 16)));
+    bytes.set(pcm, KEY_BYTES);
+    return bytes;
+  }
+
+  /** Keeps the sound of `file`, on the disk before it resolves: its digest,
+   * name and size. `decode` makes the importer's bytes, and is not asked for
+   * a file this browser has met. */
+  async import(file, decode) {
+    const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
+    const met = await this.get(FILES, (store) => store.get(digest));
+    if (met && (await this.get(PCM, (store) => store.count(met.hash)))) return { ...met, name: file.name };
+    const bytes = await decode(file);
+    const hash = keyOf(bytes);
+    const pcm = bytes.slice(KEY_BYTES);
+    const sound = { hash, name: file.name, bytes: pcm.length };
+    await this.put(pcm, sound, digest);
+    return sound;
+  }
+
+  /** Both entries or neither. */
+  async put(pcm, sound, digest) {
+    const db = await this.db();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction([PCM, FILES], 'readwrite', { durability: 'strict' });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore(PCM).put(pcm, sound.hash);
+      tx.objectStore(FILES).put(sound, digest);
+      tx.commit();
+    });
+  }
+}

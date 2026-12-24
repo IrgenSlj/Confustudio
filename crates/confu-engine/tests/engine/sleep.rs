@@ -119,3 +119,30 @@ fn automation_a_silent_pedal_sleeps_while_its_curve_stands_still() {
         }
     }
 }
+
+#[test]
+fn a_deck_told_to_play_starts_when_its_sound_arrives_late() {
+    let patch = Patch::from_json(
+        r#"{"modules": [{"slot": 0, "type": "confu.deck", "params": {"play": 1},
+            "data": [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]}], "output": [0, "l", "r"]}"#,
+        &confu_modules::MODULES,
+    )
+    .unwrap();
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    let (mut l, mut r) = ([1.0; 128], [1.0; 128]);
+    for _ in 0..8 {
+        engine.process(&mut l, &mut r);
+    }
+    assert_eq!(engine.activity(0), Some(Activity::Asleep));
+    let mut bytes = b"CFP1".to_vec();
+    for word in [48_000_u32, 1, 48_000] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend([0.25_f32.to_le_bytes(); 48_000].concat());
+    let sound = confu_assets::Sample::from_canonical(&bytes).unwrap();
+    assert!(engine.install_sample([0; 32], sound));
+    for _ in 0..40 {
+        engine.process(&mut l, &mut r);
+    }
+    assert_eq!(l[127], 0.25);
+}

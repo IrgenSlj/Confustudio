@@ -83,6 +83,9 @@ struct Fade {
 pub struct Deck {
     key: Option<Key>,
     sample: Option<Arc<Sample>>,
+    /// Bound to a sound since it last ran, so not at rest: it may be told to
+    /// play already.
+    unheard: bool,
     head: u64,
     pending: Option<u32>,
     fade: Option<Fade>,
@@ -99,6 +102,7 @@ impl Default for Deck {
         Self {
             key: None,
             sample: None,
+            unheard: false,
             head: 0,
             pending: None,
             fade: None,
@@ -181,6 +185,7 @@ impl Module for Deck {
 
     fn bind_sample(&mut self, sample: Arc<Sample>) {
         self.sample = Some(sample);
+        self.unheard = true;
         self.head = 0;
         self.fade = None;
         self.level.reset(0.0);
@@ -199,6 +204,7 @@ impl Module for Deck {
             right[..ctx.frames].fill(0.0);
             return;
         };
+        self.unheard = false;
         let format = sample.header();
         let end = u64::from(format.frames) * sinc::FRAME;
         let pcm = [sample.channel(0), sample.channel(1)];
@@ -265,7 +271,7 @@ impl Module for Deck {
     }
 
     fn at_rest(&self) -> bool {
-        if self.pending.is_some() || self.fade.is_some() || !self.level.settled() {
+        if self.unheard || self.pending.is_some() || self.fade.is_some() || !self.level.settled() {
             return false;
         }
         let ended = self

@@ -13,8 +13,20 @@ import { WORDS, fill } from './words.js';
 /** Frames a call of the engine. */
 const BLOCK = 1024;
 
-/** The WAV of a job as a blob; `progress` hears each new percent. */
-export async function render(job, progress) {
+/** Bytes a call of the engine takes of a sound (`PAGE_BYTES` in take.rs),
+ * after its digest and header. */
+const PAGE = 32 * 1024;
+const HEAD = 48;
+
+/** Finds a sound in this browser's store. */
+async function kept(hash) {
+  const { Sounds } = await import('./sounds.js');
+  return new Sounds().find(hash);
+}
+
+/** The WAV of a job as a blob; `progress` hears each new percent, and `find`
+ * has the song's sounds. */
+export async function render(job, progress, find = kept) {
   const [x, wav] = await Promise.all([load('confu_web.wasm', WORDS.NO_EXPORT), Wav.begin(job.rate, BLOCK)]);
   const web = x.confu_create(job.rate, BLOCK);
   const put = (bytes) => {
@@ -22,12 +34,20 @@ export async function render(job, progress) {
     new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
     return bytes.length;
   };
-  const why = x.confu_load(web, put(job.patch));
-  if (why) {
+  const accept = (why) => {
+    if (!why) return;
     const text = new Uint8Array(x.memory.buffer, x.confu_error(web), why);
     throw new Error(fill(WORDS.SONG_REFUSED, new TextDecoder().decode(text)));
-  }
+  };
+  accept(x.confu_load(web, put(job.patch)));
   while (x.confu_stage(web));
+  for (const hash of Object.keys(JSON.parse(new TextDecoder().decode(job.patch)).assets ?? {})) {
+    const sound = await find(hash);
+    if (!sound) throw new Error(WORDS.SOUND_GONE);
+    accept(x.confu_take(web, put(sound.subarray(0, HEAD)), 1));
+    for (let at = HEAD; at < sound.length; at += PAGE) accept(x.confu_take(web, put(sound.subarray(at, at + PAGE)), 0));
+    accept(x.confu_take(web, 0, 0));
+  }
 
   const frames = job.play + job.tail;
   // What the slowest path lags is left out: the first beat comes first.

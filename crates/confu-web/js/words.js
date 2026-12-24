@@ -51,6 +51,7 @@ export const WORDS = {
   TAKE_AGAIN: 'The audio restarted. Try loading the take again.',
   TAKE_BUSY: 'The engine is busy loading audio.',
   TAKE_CLOSED: 'The audio closed during the take upload.',
+  SOUND_GONE: 'A sound this song plays is not in this browser.',
   TAKE_SIZE: 'WAV exceeds the 16 MiB import limit.',
   NO_IMPORTER: 'The take importer is unavailable.',
   EXPORTED: '{} is ready. Press Save WAV.',

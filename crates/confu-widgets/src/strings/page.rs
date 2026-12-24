@@ -91,6 +91,10 @@ pub const PAGE: &[(&str, &str)] = &[
     ),
     ("TAKE_BUSY", "The engine is busy loading audio."),
     ("TAKE_CLOSED", "The audio closed during the take upload."),
+    (
+        "SOUND_GONE",
+        "A sound this song plays is not in this browser.",
+    ),
     ("TAKE_SIZE", "WAV exceeds the 16 MiB import limit."),
     ("NO_IMPORTER", "The take importer is unavailable."),
     // The song as sound.

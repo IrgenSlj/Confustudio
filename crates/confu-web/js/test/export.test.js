@@ -45,6 +45,29 @@ test('capture.exports-arrangement-stereo-24-bit-wav: the page writes the native 
   assert.ok(told.at(-1) >= 99);
 });
 
+test('pattern.E2: an export plays the song\'s sounds from the store, and refuses a song that lacks one', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(read(file)));
+  const frames = RATE;
+  const sound = new Uint8Array(48 + 4 * frames);
+  const v = new DataView(sound.buffer);
+  sound.fill(0x55, 0, 32);
+  sound.set(new TextEncoder().encode('CFP1'), 32);
+  [RATE, 1, frames].forEach((n, i) => v.setUint32(36 + 4 * i, n, true));
+  for (let i = 0; i < frames; i++) v.setFloat32(48 + 4 * i, 0.25, true);
+  const patch = new TextEncoder().encode(JSON.stringify({
+    tempo: 120,
+    modules: [{ slot: 0, type: 'confu.deck', params: { play: 1 }, data: [[0, ...Array(16).fill(0x5555)]] }],
+    cables: [],
+    output: [0, 'l', 'r'],
+    assets: { ['55'.repeat(32)]: sound.length - 32 },
+  }));
+  const song = { play: RATE / 2, tail: 0, rate: RATE, start: new Uint8Array(records.play()), stop: new Uint8Array(records.stop()), patch };
+  const wav = Buffer.from(await (await render(song, () => {}, async (hash) => hash === '55'.repeat(32) && sound)).arrayBuffer());
+  const last = wav.readIntLE(wav.indexOf('data') + 8 + 6 * (RATE / 2 - 1), 3) / 2 ** 23;
+  assert.ok(Math.abs(last - 0.25) < 1e-4, `the sound plays: ${last}`);
+  await assert.rejects(render(song, () => {}, async () => undefined), /not in this browser/);
+});
+
 /** `App::export_job`, as crates/confu-app/src/app/export.rs lays it out. */
 function job(name) {
   const parts = [new TextEncoder().encode(name), Uint8Array.of(1), Uint8Array.of(2), Uint8Array.of(3, 4)];

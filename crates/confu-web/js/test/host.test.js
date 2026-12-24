@@ -583,6 +583,60 @@ test('studio.blend-controls: a processor replacement restores the selected take 
   assert.equal(context.lastBlock[0].at(-1), 0.25);
 });
 
+/** A steady sound of `frames` at `value` under the digest `byte` repeated, as
+ * the importer makes it, and the patch of a deck that plays it. */
+function steady(byte, value, frames = 96_000) {
+  const bytes = new Uint8Array(48 + 4 * frames);
+  const view = new DataView(bytes.buffer);
+  bytes.fill(byte, 0, 32);
+  bytes.set(new TextEncoder().encode('CFP1'), 32);
+  [48_000, 1, frames].forEach((n, i) => view.setUint32(36 + 4 * i, n, true));
+  for (let i = 0; i < frames; i++) view.setFloat32(48 + 4 * i, value, true);
+  const hash = byte.toString(16).padStart(2, '0').repeat(32);
+  const patch = JSON.stringify({
+    tempo: 120,
+    modules: [{ slot: 0, type: 'confu.deck', params: { play: 1 }, data: [[0, ...Array(16).fill(byte * 257)]] }],
+    cables: [],
+    output: [0, 'l', 'r'],
+    assets: { [hash]: bytes.length - 32 },
+  });
+  return { hash, bytes, patch };
+}
+
+test('pattern.E2: the engine gets each sound a patch plays from the store, again after the patch drops it and after a rebuild', async (t) => {
+  const { context, audio } = await start(t);
+  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
+  const asked = [];
+  const absent = [];
+  audio.sounds = async (hash) => {
+    asked.push(hash);
+    return [a, b].find((sound) => sound.hash === hash)?.bytes;
+  };
+  audio.onmissing = (hash) => absent.push(hash);
+  const plays = async (patch, level) => {
+    audio.state = () => patch;
+    await until(context, audio.load(patch));
+    await run(context, 0.2);
+    assert.equal(context.lastBlock[0].at(-1), level);
+  };
+  await plays(a.patch, 0.25);
+  await plays(a.patch, 0.25);
+  assert.deepEqual(asked, [a.hash], 'a sound the engine has is not sent again');
+  await plays(b.patch, 0.5);
+  await plays(a.patch, 0.25);
+  assert.deepEqual(asked, [a.hash, b.hash, a.hash], 'a sound the engine let go comes back');
+  trap(audio);
+  await until(context, rebuilt(audio));
+  await run(context, 0.2);
+  assert.equal(context.lastBlock[0].at(-1), 0.25);
+
+  const gone = steady(0x77, 1);
+  await plays(gone.patch, 0);
+  await plays(gone.patch, 0);
+  assert.deepEqual(absent, [gone.hash], 'a sound nobody has is told once, and stays silent');
+  await plays(b.patch, 0.5);
+});
+
 test('pattern.D8: an injected failure recovers within one second', async (t) => {
   const { context, audio } = await start(t);
   await play(context, audio);
