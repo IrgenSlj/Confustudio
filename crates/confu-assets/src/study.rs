@@ -1,6 +1,6 @@
 //! What a screen needs to show a recording and cut it, without its samples:
-//! an outline, its hits by strength, and equal parts. Made once, outside
-//! realtime; about 3 KB.
+//! an outline, its hits by strength, equal parts, its pitch and its best loop.
+//! Made once, outside realtime; about 3 KB.
 
 use alloc::vec::Vec;
 use core::array;
@@ -14,6 +14,12 @@ pub const COLUMNS: usize = 1024;
 pub const HALVINGS: usize = 6;
 /// Hits it keeps, the strongest.
 const HITS: usize = 512;
+/// Seconds of a recording that may be one note, and those that are searched
+/// for its loop. A longer one is a phrase.
+const NOTE: usize = 30;
+const HELD: usize = 6;
+/// How alike a loop's ends are at least, of 1.
+const LOOPS: f32 = 0.8;
 
 /// A recording as [`Study::of`] sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +33,10 @@ pub struct Study {
     /// Where something is struck and how hard, a part of the strongest,
     /// which comes first; of two as strong, the earlier does.
     pub hits: Vec<(u32, f32)>,
+    /// The note it holds, in Hz; 0 for none.
+    pub pitch: f32,
+    /// Its best loop, from where to where; as good as none if both are 0.
+    pub turn: [u32; 2],
     /// The starts of 2, 4, 8 and so on equal parts.
     pub equal: [Vec<u32>; HALVINGS],
     /// The lowest and the highest sample of each column, a full one 127.
@@ -49,6 +59,15 @@ impl Study {
         hits.sort_by(|a, b| b.1.total_cmp(&a.1));
         hits.truncate(HITS);
         let least = cuts::needs(cuts::AMOUNT);
+        let second = rate as usize;
+        let note = pcm.len() <= NOTE * second;
+        let turn = || {
+            let mut held = cuts::trim(&pcm, cuts::floor(&pcm));
+            held.end = held.end.min(held.start + HELD * second);
+            let sides = [sample.channel(0), sample.channel(1)];
+            let (turn, alike) = cuts::turn(&sides, rate, held)?;
+            (alike >= LOOPS).then_some([turn.start as u32, turn.end as u32])
+        };
         Self {
             rate,
             frames: pcm.len() as u32,
@@ -58,6 +77,8 @@ impl Study {
                 starts.into_iter().map(|at| at as u32).collect()
             }),
             hits,
+            pitch: (note.then(|| cuts::pitch(&pcm, rate)).flatten()).unwrap_or(0.0),
+            turn: note.then(turn).flatten().unwrap_or_default(),
             columns: outline(sample),
         }
     }
@@ -74,6 +95,7 @@ impl Study {
         let mut words = Vec::from([self.rate, self.frames, self.usual]);
         words.push(self.hits.len() as u32);
         words.extend((self.hits.iter()).flat_map(|h| [h.0, h.1.to_bits()]));
+        words.extend([self.pitch.to_bits(), self.turn[0], self.turn[1]]);
         for starts in &self.equal {
             words.push(starts.len() as u32);
             words.extend(starts);
@@ -89,6 +111,7 @@ impl Study {
         let hits = (0..hits?)
             .map(|_| Some((word(&mut bytes)?, f32::from_bits(word(&mut bytes)?))))
             .collect::<Option<_>>()?;
+        let [pitch, from, to] = array::from_fn(|_| word(&mut bytes));
         let mut equal = array::from_fn(|_| Vec::new());
         for starts in &mut equal {
             let count = word(&mut bytes)?;
@@ -103,6 +126,8 @@ impl Study {
             frames: frames?,
             usual: usual?,
             hits,
+            pitch: f32::from_bits(pitch?),
+            turn: [from?, to?],
             equal,
             columns,
         })

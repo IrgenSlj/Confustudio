@@ -275,6 +275,28 @@ pub fn tab(
     r
 }
 
+/// A key that shows `words`, reads out as `name` and is ringed while `on`.
+/// Its response.
+pub fn switch(
+    ui: &Ui,
+    rect: Rect,
+    (id, words, name): (Id, &str, &str),
+    (enabled, on): (bool, bool),
+    tokens: &Tokens,
+) -> egui::Response {
+    let (c, s) = (&tokens.colours, &tokens.sizes);
+    let r = ui.interact(rect, id, Sense::click());
+    r.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, enabled, on, name));
+    let edge = if on {
+        (s.stroke_bold, c.focus)
+    } else {
+        (1.0, c.edge)
+    };
+    let ink = if enabled { c.ink } else { c.ink_muted };
+    pill(ui, (&r, words), (c.raised, ink), edge, tokens);
+    r
+}
+
 /// A text key's face and words, and the ring while it has the focus.
 fn pill(
     ui: &Ui,

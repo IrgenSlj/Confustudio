@@ -618,3 +618,80 @@ fn sampler_loop_has_a_tab_of_its_own() {
         assert!(d.shows(slider.name()), "{tab}");
     }
 }
+
+/// A note a little under G3 that dies away, as the page studies it.
+fn held() -> Study {
+    let turn = |i: usize| std::f32::consts::TAU * 194.0 * i as f32 / 48_000.0;
+    let fade = |i: usize| 0.4 * (-(i as f32) / 96_000.0).exp();
+    let pcm: Vec<f32> = (0..48_000).map(|i| fade(i) * turn(i).sin()).collect();
+    let bytes = confu_assets::canonical(48_000, &[&pcm]).unwrap();
+    Study::of(&confu_assets::Sample::from_canonical(&bytes).unwrap())
+}
+
+/// Three keys fit a recording to the song: its note in tune with the keys,
+/// its level, and its best loop. Each is lit while it holds, takes itself
+/// back when pressed again, and is one undo step.
+#[test]
+fn sampler_fit_tunes_levels_and_loops_a_recording() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = driver(size);
+        d.tap(Text::LoadSound.name());
+        d.app.load_sound(file("Note.wav")).unwrap();
+        d.app.studied(&"ab".repeat(32), Some(held()));
+        d.idle(50.0);
+        let before = d.app.session().project().clone();
+        let piece = |d: &Driver| {
+            let project = d.app.session().project();
+            project.sounds()[&project.sound_of(sampler).unwrap()].regions[0].clone()
+        };
+        let loops = |d: &Driver| d.app.session().project().param(sampler, "loop");
+        // 194 Hz is 5.18 semitones under C4, and 0.18 of that is no key.
+        d.tap(Text::InTuneTip.name());
+        d.idle(50.0);
+        assert!((piece(&d).tune - 5.18).abs() < 0.03, "{}", piece(&d).tune);
+        d.tap(Text::EvenTip.name());
+        d.idle(50.0);
+        assert!((piece(&d).gain - 0.891 / 0.4).abs() < 0.03);
+        d.tap(Text::FindLoopTip.name());
+        d.idle(50.0);
+        assert_eq!(piece(&d).end, Some(held().turn[1]));
+        assert_eq!(loops(&d), Some(1.0), "{size}");
+        for key in [Text::InTuneTip, Text::EvenTip, Text::FindLoopTip] {
+            d.tap(key.name());
+            d.idle(50.0);
+        }
+        assert_eq!(piece(&d), Region::whole(None, 0));
+        assert_eq!(loops(&d).unwrap_or(0.0), 0.0);
+        for _ in 0..6 {
+            d.key("KeyZ", Modifiers::COMMAND);
+            d.idle(50.0);
+        }
+        assert!(d.app.session().project() == &before, "a step a press");
+    }
+}
+
+/// Even brings the pieces of a beat to one peak; tuning and looping are for
+/// a recording in one piece, and wait.
+#[test]
+fn sampler_fit_evens_the_pieces_of_a_beat() {
+    let (mut d, sampler) = studied(WIDE);
+    d.tap(Text::CutHits.name());
+    d.idle(50.0);
+    let gains = |d: &Driver| -> Vec<f64> {
+        let project = d.app.session().project();
+        let sound = &project.sounds()[&project.sound_of(sampler).unwrap()];
+        sound.regions.iter().map(|r| r.gain).collect()
+    };
+    let before = d.app.session().project().clone();
+    d.tap(Text::InTuneTip.name());
+    d.tap(Text::FindLoopTip.name());
+    d.idle(50.0);
+    assert!(d.app.session().project() == &before);
+    d.tap(Text::EvenTip.name());
+    d.idle(50.0);
+    let gains = gains(&d);
+    for (gain, peak) in gains.iter().zip([0.9, 0.5, 0.25]) {
+        let level = gain * peak;
+        assert!((0.8..0.98).contains(&level), "{gains:?}");
+    }
+}

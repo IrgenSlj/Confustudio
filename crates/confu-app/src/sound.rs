@@ -103,11 +103,11 @@ pub fn sample_kit(ui: &Ui, row: Rect, track: BlockId, tokens: &Tokens, asks: &mu
 }
 
 /// Rows [`cuts`] takes.
-pub const CUT_ROWS: f32 = 3.0;
+pub const CUT_ROWS: f32 = 4.0;
 
 /// The rows that cut its recording: how, then more or fewer pieces, and the
-/// piece in hand split or joined, then the key that writes the pieces on the
-/// steps. They wait for the recording's study.
+/// piece in hand split or joined, then its tuning, level and loop, then the
+/// key that writes the pieces on the steps. They wait for the recording's study.
 pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     let (studies, tokens) = (cx.studies, cx.tokens);
     let hash = &cuts.file.hash;
@@ -205,7 +205,34 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     let bar = focus.pages(project).bar();
     let tempo = project.song(focus.song()).map(|s| s.tempo);
     let steps = study.zip(tempo).map(|(s, t)| Cuts::steps(s, t, bar));
-    let last = row(2.0);
+    let wide = (rect.width() - 2.0 * gap) / 3.0;
+    let fits = [
+        (
+            Text::InTune,
+            Text::InTuneTip,
+            study.and_then(|s| cuts.tune(s)),
+        ),
+        (Text::Even, Text::EvenTip, study.and_then(|s| cuts.even(s))),
+        (
+            Text::FindLoop,
+            Text::FindLoopTip,
+            study.and_then(|s| cuts.turn(s)),
+        ),
+    ];
+    for (n, (face, name, edit)) in fits.into_iter().enumerate() {
+        let edit = edit.filter(|_| cx.taps.is_none());
+        let place = row(2.0).with_max_x(rect.left() + wide);
+        let place = place.translate(vec2(n as f32 * (wide + gap), 0.0));
+        let words = (Id::unique(("fit", n)), face.name(), name.name());
+        let look = (edit.is_some(), edit.as_ref().is_some_and(|e| e.1));
+        let pressed = actions::switch(ui, place, words, look, tokens);
+        crate::app::near(ui, &pressed);
+        if pressed.clicked() {
+            asks.actions.extend(edit.map(|e| Action::Load(e.0)));
+        }
+    }
+
+    let last = row(3.0);
     let place = last.with_min_x(last.center().x + gap / 2.0);
     if cx.taps.is_some() {
         let words = ("taps done", Text::Done.name());

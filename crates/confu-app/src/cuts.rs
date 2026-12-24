@@ -4,7 +4,8 @@
 
 use confu_assets::study::Study;
 use confu_song::{
-    Command, PADS, PatternId, Place, Project, Region, STEPS, SampleRef, SongId, Track, TrackKind,
+    Command, PADS, PatternId, Place, Project, REGION_GAIN, Region, STEPS, SampleRef, SongId, Track,
+    TrackKind,
 };
 
 use crate::play::Modes;
@@ -13,10 +14,15 @@ use crate::play::Modes;
 const GROUP: usize = 16;
 /// Equal parts it is first cut into, as the place in [`Study::equal`].
 const SIXTEEN: usize = 3;
+/// The note a recording over the keys plays as it is, in Hz.
+const MIDDLE_C: f64 = 261.625_565;
 /// Steps in a beat, as the tempo counts them.
 const BEAT: f64 = 4.0;
 /// A piece lasts this part of a second at least.
 pub const SHORTEST: u32 = 100;
+
+/// The peak [`Cuts::even`] brings a piece to: 1 dB under full scale.
+const PEAK: f64 = 0.891;
 
 /// How a recording is cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +193,92 @@ impl<'a> Cuts<'a> {
         }
         starts.remove(next);
         Some(starts)
+    }
+
+    /// The edit that has `change` made to its pieces, by their place.
+    fn changed(&self, change: impl Fn(usize, &mut Region)) -> Option<Command> {
+        let sound = self.project.sound_of(self.track.target)?;
+        let mut value = self.project.sounds()[&sound].clone();
+        for region in &mut value.regions {
+            let at = self.pieces.iter().position(|piece| *piece == region);
+            if let Some(at) = at {
+                change(at, region);
+            }
+        }
+        let value = Some(value);
+        Some(Command::SetSound { sound, value })
+    }
+
+    /// The edit that tunes the note a recording over the keys holds to the
+    /// nearest C, or back, and whether it is in tune now.
+    pub fn tune(&self, study: &Study) -> Option<(Command, bool)> {
+        let ([piece], true) = (&self.pieces[..], study.pitch > 0.0) else {
+            return None;
+        };
+        if piece.pad.is_some() {
+            return None;
+        }
+        let up = 12.0 * (f64::from(study.pitch) / MIDDLE_C).log2();
+        let cents = 100.0 * (12.0 * (up / 12.0).round() - up);
+        let want = cents.round() / 100.0;
+        let tuned = (piece.tune - want).abs() < 0.005;
+        let to = if tuned { 0.0 } else { want };
+        Some((self.changed(|_, r| r.tune = to)?, tuned && want != 0.0))
+    }
+
+    /// The edit that brings every piece to one peak, or back, and whether
+    /// they are now.
+    pub fn even(&self, study: &Study) -> Option<(Command, bool)> {
+        let columns = study.columns.len() as u64;
+        let frames = u64::from(study.frames.max(1));
+        let gain = |piece: &Region| {
+            let end = piece.end.unwrap_or(study.frames);
+            let at = |frame: u32| (u64::from(frame) * columns / frames) as usize;
+            let last = (at(end.saturating_sub(1)) + 1).min(study.columns.len());
+            let span = study.columns.get(at(piece.start)..last).unwrap_or(&[]);
+            let peak = span.iter().flatten().map(|x| x.unsigned_abs()).max();
+            let peak = f64::from(peak.unwrap_or(0)) / 127.0;
+            let gain = (PEAK / peak.max(f64::MIN_POSITIVE)).min(REGION_GAIN.1);
+            (gain * 100.0).round() / 100.0
+        };
+        let want: Vec<f64> = self.pieces.iter().map(|piece| gain(piece)).collect();
+        let now = self.pieces.iter().map(|piece| piece.gain);
+        let even = now.zip(&want).all(|(a, b)| (a - b).abs() < 0.005);
+        let edit = self.changed(|at, r| r.gain = if even { 1.0 } else { want[at] })?;
+        Some((edit, even && want.iter().any(|&g| g != 1.0)))
+    }
+
+    /// The edit that loops the recording where it joins best, or no longer,
+    /// and whether it does now. Only for one that is in one piece.
+    pub fn turn(&self, study: &Study) -> Option<(Command, bool)> {
+        let ([piece], [from, to]) = (&self.pieces[..], study.turn) else {
+            return None;
+        };
+        let block = self.track.target;
+        let sound = &self.project.sounds()[&self.project.sound_of(block)?];
+        if sound.regions.len() > 1 || from < piece.start || to <= from {
+            return None;
+        }
+        let set = |id: &str, value| Command::SetParam {
+            block,
+            id: id.to_owned(),
+            value,
+        };
+        let loops = self.project.param(block, "loop").unwrap_or(0.0) >= 0.5;
+        if loops && piece.end == Some(to) {
+            let whole = self.changed(|_, r| r.end = None)?;
+            return Some((Command::Batch(vec![whole, set("loop", None)]), true));
+        }
+        let part = f64::from(from - piece.start) / f64::from(to - piece.start);
+        let edits = vec![
+            self.changed(|_, r| r.end = Some(to))?,
+            set("start", None),
+            set("length", None),
+            set("reverse", None),
+            set("loop", Some(1.0)),
+            set("loop_from", Some(part)),
+        ];
+        Some((Command::Batch(edits), false))
     }
 
     /// The edit that cuts it at `starts`; the track becomes a kit.

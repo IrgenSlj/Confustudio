@@ -1,5 +1,5 @@
 //! Where to cut a recording: at its hits, in equal parts, off its silence,
-//! or into a loop. Runs outside realtime. Each takes planar PCM.
+//! or into a loop, and the pitch of the note it holds. Runs outside realtime. Each takes planar PCM.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -126,6 +126,63 @@ pub fn quiet(pcm: &[f32], at: usize, reach: usize) -> usize {
         .min_by(|&a, &b| (loud(a).total_cmp(&loud(b))).then(a.abs_diff(at).cmp(&b.abs_diff(at))))
         .unwrap_or(at)
 }
+
+/// The pitch in Hz of a note `pcm` holds, from 25 Hz to 2 kHz: how far the
+/// sound moves until it is like itself again, at places all along. None if
+/// it has none, or not the same one nearly throughout.
+pub fn pitch(pcm: &[f32], rate: u32) -> Option<f32> {
+    let pcm = &pcm[trim(pcm, floor(pcm))];
+    let longest = rate as usize / 25;
+    let shortest = rate as usize / 2_000;
+    let room = pcm.len().checked_sub(2 * longest + 2)?;
+    // Every so many frames, 48 000 a second at most.
+    let by = (rate as usize / 48_000).max(1);
+    let mut apart = vec![0.0_f32; longest + 2];
+    let mut heard: Vec<f32> = Vec::with_capacity(PLACES);
+    for i in 0..PLACES {
+        let at = &pcm[room * i / (PLACES - 1)..];
+        // Against how unlike it was on average until then, so that a sound
+        // that hardly moves is not taken for alike.
+        let mut sum = 0.0;
+        for (lag, apart) in apart.iter_mut().enumerate().skip(1) {
+            let pairs = at[..longest].iter().zip(&at[lag..]).step_by(by);
+            let unlike: f32 = pairs.map(|(x, y)| (x - y) * (x - y)).sum();
+            sum += unlike;
+            *apart = if sum > 0.0 {
+                unlike * lag as f32 / sum
+            } else {
+                1.0
+            };
+        }
+        let near = (shortest..=longest).find(|&lag| apart[lag] < ALIKE);
+        let lag = near.map(|mut lag| {
+            while lag < longest && apart[lag + 1] < apart[lag] {
+                lag += 1;
+            }
+            // Between frames: the foot of a curve through three.
+            let [a, b, c] = [apart[lag - 1], apart[lag], apart[lag + 1]];
+            let bend = a - 2.0 * b + c;
+            let off = if bend > 0.0 {
+                0.5 * (a - c) / bend
+            } else {
+                0.0
+            };
+            lag as f32 + off.clamp(-0.5, 0.5)
+        });
+        heard.extend(lag.map(|lag| rate as f32 / lag));
+    }
+    heard.sort_by(f32::total_cmp);
+    let hz = *heard.get(heard.len() / 2)?;
+    let same = |x: &&f32| (**x / hz - 1.0).abs() < SAME;
+    let agree = heard.iter().filter(same).count();
+    (agree * 3 >= PLACES * 2).then_some(hz)
+}
+
+/// The places [`pitch`] listens at, how unlike the sound may be there, and
+/// how far two of them may differ: half a semitone.
+const PLACES: usize = 9;
+const ALIKE: f32 = 0.15;
+const SAME: f32 = 0.03;
 
 /// The best loop in a held sound: from where to where, all `within` it, and
 /// how alike the sound is around both ends, up to 1. All channels count, so
@@ -581,5 +638,35 @@ mod tests {
         assert!(turn(&[&left], RATE, 0..5_000).is_none(), "too short");
         assert!(turn(&[&[0.0; 48_000]], RATE, 0..48_000).is_none(), "silent");
         assert!(turn(&[], RATE, 0..10).is_none());
+    }
+
+    #[test]
+    fn a_held_note_has_a_pitch_and_a_beat_has_none() {
+        let cents = |found: f32, hz: f32| 1200.0 * libm::log2f(found / hz);
+        for hz in [32.7_f32, 55.0, 220.7, 440.0, 1000.0, 1800.0] {
+            // A note that dies away between silences, its octave louder.
+            let mut pcm = noise(0.000_1, 72_000);
+            for (n, level) in [(1.0, 0.2), (2.0, 0.4), (3.0, 0.1)] {
+                let part = tone(hz * n, level, 48_000);
+                for (i, x) in part.into_iter().enumerate() {
+                    pcm[12_000 + i] += x * libm::expf(-(i as f32) / 24_000.0);
+                }
+            }
+            let found = pitch(&pcm, RATE).unwrap_or(0.0);
+            assert!(cents(found, hz).abs() < 5.0, "{hz} Hz is heard at {found}");
+            // The same frames twice as fast are an octave higher.
+            if hz < 900.0 {
+                let fast = pitch(&pcm, 2 * RATE).unwrap_or(0.0);
+                assert!(cents(fast, 2.0 * hz).abs() < 5.0, "{hz} Hz: {fast}");
+            }
+        }
+        assert_eq!(pitch(&noise(0.3, 48_000), RATE), None, "noise");
+        assert_eq!(pitch(&[0.0; 48_000], RATE), None, "silence");
+        assert_eq!(pitch(&tone(200.0, 0.5, 2_000), RATE), None, "too short");
+        let tune: Vec<f32> = [220.0, 262.0, 330.0, 440.0]
+            .into_iter()
+            .flat_map(|hz| tone(hz, 0.5, 12_000))
+            .collect();
+        assert_eq!(pitch(&tune, RATE), None, "a tune");
     }
 }

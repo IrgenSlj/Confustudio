@@ -668,6 +668,12 @@ strings! {
     PieceOf: "Piece {}";
     ToSteps: "To steps";
     ToStepsTip: "Write the pieces on the steps, in the rhythm of the recording";
+    InTune: "In tune";
+    InTuneTip: "Tune the recording's note to the nearest C, so its keys play in tune";
+    Even: "Even";
+    EvenTip: "Bring every piece to the same peak";
+    FindLoop: "Find loop";
+    FindLoopTip: "Loop the recording where it joins best";
     CutOf: "Cut {}";
     HintTaps: "Tap at every hit to cut there · Done ends it";
     HintCuts: "Tap a piece to play it · drag a line to move a cut";

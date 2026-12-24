@@ -417,6 +417,11 @@ track's little player walks to the point in your hand.
   read: **Clean** as it was recorded, **Hard** with a slightly closed top and
   a fine grain that follows the sound, **Crunch** dark and gritty, the more
   so the lower it is tuned or the quieter it was recorded.
+  **In tune** tunes the note of a recording that plays over the keys to the
+  nearest C, so its keys are the song's; **Even** brings every piece to the
+  same peak; **Find loop** loops a held note where it joins best. Each stays
+  lit while it holds, and a second press takes it back. One that is grey has
+  found no clear note, or no loop that joins well.
   **Loop** keeps a held note going: **Round** plays the piece to its end and
   again from **Loop from**, **Back** plays that part there and back. **Blend**
   fades the end of the loop into what comes before its start, so the seam is
