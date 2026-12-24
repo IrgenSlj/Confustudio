@@ -11,7 +11,8 @@
 //   {type: 'underrun', count}             the device played without audio
 //   {type: 'recycle', buffer}             a status buffer back to the pool
 //   {type: 'capture', bars}               a take of the next bars, from a bar
-//                                         line on; 0 ends it early
+//                                         line on; 0 ends it early, and below 0
+//                                         it is of the last that played
 //   {type: 'captured', buffer}            a take's buffer back to its pool
 //   {type: 'close'}                       the page is done with it: it
 //                                         stops, and its engine goes with it
@@ -151,7 +152,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     } else if (m.type === 'capture') {
       this.x.confu_capture(this.web, m.bars);
       this.views();
-      if (m.bars) this.capture = { pool: Array.from({ length: CAPTURE_BUFFERS }, () => new Float32Array(2 * CAPTURE_FRAMES)), frames: 0, bars: [] };
+      if (m.bars) this.capture = { pool: Array.from({ length: CAPTURE_BUFFERS }, () => new Float32Array(2 * CAPTURE_FRAMES)), frames: 0, bars: [], last: m.bars < 0 };
     } else if (m.type === 'captured') {
       this.capture?.pool.push(new Float32Array(m.buffer));
     }
@@ -162,6 +163,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
   listen() {
     const take = this.capture;
     if (!take) return;
+    // What has played waits for the page.
+    if (take.last && take.pool.length < 2) return;
     const at = this.x.confu_captured(this.web) >> 2;
     const samples = this.words[at] >> 2;
     const frames = this.words[at + 1];

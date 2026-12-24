@@ -24,6 +24,8 @@ pub enum Ask {
     SaveSound,
     /// Take this many bars of what plays, from the next bar line on.
     Share(u32),
+    /// Take the last bars that played, this many.
+    Catch(u32),
     /// End the take under way, and keep what it has.
     EndShare,
     /// Send the take there.

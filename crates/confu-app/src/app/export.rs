@@ -37,7 +37,7 @@ impl App {
             self.export = Export::Running(0);
         }
         match ask {
-            Ask::Share(_) => self.share = Share::Waiting,
+            Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,
             Ask::Sound(sampler) => self.loads = Some(sampler),
             _ => {}

@@ -212,8 +212,9 @@ capture and exact whole-bar extraction for Share → pad.
  tap (slot output l/r, or the master) ──► Capture
         armed: start tick (next bar) and length in bars, or open until stop
         writes block outputs into pool pages reserved before arming
- retro: a master ring of the last 8 bars, always on while playing
-        "Share → pad" copies the last N whole bars into a new sample
+ retro: a master ring of the last 24 s, always on while playing (built:
+        `confu-web/src/recall.rs`); SHARE set to LAST 1 to 8 hands out the
+        last whole bars, bit for bit, as a take like any other
 ```
 
 - Capture runs inside `Engine::process` after the tapped slot, so it is

@@ -356,8 +356,12 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         Some(Ask::SaveSound) => {
             wire::record(&mut ui.page_records, wire::output::SAVE_EXPORT, |_| {});
         }
-        Some(ask @ (Ask::Share(_) | Ask::EndShare)) => {
-            let bars = if let Ask::Share(bars) = ask { bars } else { 0 };
+        Some(ask @ (Ask::Share(_) | Ask::Catch(_) | Ask::EndShare)) => {
+            let bars = match ask {
+                Ask::Share(bars) => bars as i32,
+                Ask::Catch(bars) => -(bars as i32),
+                _ => 0,
+            };
             wire::record(&mut ui.page_records, wire::output::SHARE, |b| {
                 b.extend(bars.to_le_bytes());
             });

@@ -578,7 +578,13 @@ on a sampler track or on PL-1, download it, or share it with another app.
 
 Pressed while stopped, SHARE waits for Play. Press it again to end a take
 early and keep what it has. Dragging sideways doubles or halves the
-length, up to 64 bars. When the take is ready, SHARE asks where it goes;
+length, up to 64 bars.
+
+Below 1 bar it says **LAST 1** to **LAST 8**: a tap then takes the bars that
+have just played, whole ones up to the last bar line, also after Stop. GB-1
+always keeps the last 24 seconds, so slow songs give fewer.
+
+When the take is ready, SHARE asks where it goes;
 until you choose, it stays. A mark on every bar goes into the file. PL-1
 takes one of up to 4 minutes, 1 on a phone. The metronome is never
 recorded.

@@ -460,7 +460,8 @@ export class Audio {
   }
 
   /** Takes the next `bars` bars of what plays, from a bar line on, or
-   * with 0 ends that early: `oncaptured` gets `{samples, frames, bars, over,
+   * with 0 ends that early; below 0 it takes the last ones that played:
+   * `oncaptured` gets `{samples, frames, bars, over,
    * short}` as they come, the samples only until it returns. A processor
    * that is replaced ends the take, `short`. */
   capture(bars) {

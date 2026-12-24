@@ -1,6 +1,6 @@
-//! SHARE: takes the next bars of what plays as a sound file. A drag sets
-//! how many, a tap starts, another ends it early, and once the take is
-//! there a tap asks where it goes.
+//! SHARE: takes the next bars of what plays as a sound file, or the last
+//! ones. A drag sets how many, a tap starts, another ends it early, and once
+//! the take is there a tap asks where it goes.
 
 use confu_widgets::strings::Text;
 use egui::{Pos2, vec2};
@@ -11,6 +11,8 @@ use crate::sheet::Sheet;
 
 /// Most bars of a take.
 pub const MOST: u32 = 64;
+/// Most bars of a take of what has played (`MOST` in confu-web's recall).
+const LAST: u32 = 8;
 /// The bars a press takes at first.
 const FIRST: u32 = 4;
 
@@ -93,6 +95,8 @@ struct Press {
 #[derive(Debug)]
 pub struct Bars {
     bars: u32,
+    /// Whether they are the last that played, not the next.
+    last: bool,
     /// The bars of the take under way.
     asked: u32,
     press: Option<Press>,
@@ -102,6 +106,7 @@ impl Default for Bars {
     fn default() -> Self {
         Self {
             bars: FIRST,
+            last: false,
             asked: FIRST,
             press: None,
         }
@@ -114,30 +119,49 @@ impl Bars {
         match share {
             Share::Idle => {
                 self.asked = self.bars;
-                Action::Page(Ask::Share(self.bars))
+                Action::Page(if self.last {
+                    Ask::Catch(self.bars)
+                } else {
+                    Ask::Share(self.bars)
+                })
             }
             Share::Waiting | Share::Bar(_) => Action::Page(Ask::EndShare),
             Share::Ready { sheet } => Action::Sheet(Some(Sheet::Take { apps: sheet })),
         }
     }
 
-    /// Up by `up` bars, and `across` times twice as many: what to say.
+    /// Up by `up` bars, and `across` times twice as many: what to say. Below
+    /// one bar to come stand those that played, the last one first.
     pub fn step(&mut self, [up, across]: [i32; 2]) -> Action {
-        self.bars = self.bars.saturating_add_signed(up).clamp(1, MOST);
+        for _ in 0..up.unsigned_abs() {
+            self.one(up > 0, |bars| bars + 1, |bars| bars - 1);
+        }
         for _ in 0..across.unsigned_abs() {
             // From 6 bars it goes to 8 and to 4.
-            self.bars = if across > 0 {
-                (self.bars + 1).next_power_of_two().min(MOST)
-            } else {
-                (self.bars.next_power_of_two() / 2).max(1)
-            };
+            self.one(
+                across > 0,
+                |bars| (bars + 1).next_power_of_two(),
+                |bars| bars.next_power_of_two() / 2,
+            );
         }
         Action::Say(self.length().to_uppercase())
+    }
+
+    /// One step towards more bars to come, or away from them.
+    fn one(&mut self, on: bool, more: fn(u32) -> u32, fewer: fn(u32) -> u32) {
+        if on != self.last {
+            self.bars = more(self.bars).min(if self.last { LAST } else { MOST });
+        } else if self.bars > 1 {
+            self.bars = fewer(self.bars);
+        } else {
+            self.last = !self.last;
+        }
     }
 
     /// The length, in words.
     fn length(&self) -> String {
         match self.bars {
+            bars if self.last => Text::LastBars.with(bars),
             1 => Text::OneBar.name().to_owned(),
             bars => Text::BarCount.with(bars),
         }
@@ -224,10 +248,27 @@ mod tests {
         go([0, 1], "8 BARS");
         go([-2, 0], "6 BARS");
         go([0, -1], "4 BARS");
-        go([0, -9], "1 BAR");
-        go([-1, 0], "1 BAR");
+        go([0, -2], "1 BAR");
         go([0, 9], "64 BARS");
         go([5, 0], "64 BARS");
+    }
+
+    #[test]
+    fn capture_last_bars_stand_below_one_bar() {
+        let mut bars = Bars::default();
+        let mut go = |by, wants: &str| assert_eq!(bars.step(by), Action::Say(wants.into()));
+        go([-3, 0], "1 BAR");
+        go([-1, 0], "LAST 1");
+        go([-2, 0], "LAST 3");
+        go([0, -1], "LAST 4");
+        go([0, -1], "LAST 8");
+        go([-1, 0], "LAST 8");
+        go([0, 1], "LAST 4");
+        go([0, 3], "1 BAR");
+        go([-4, 0], "LAST 4");
+        assert_eq!(bars.tap(Share::Idle), Action::Page(Ask::Catch(4)));
+        assert_eq!(bars.legend(Share::Bar(3)), "3/4");
+        assert_eq!(bars.legend(Share::Idle), "last 4");
     }
 
     #[test]

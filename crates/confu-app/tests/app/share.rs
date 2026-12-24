@@ -31,10 +31,9 @@ fn capture_share_bars_a_drag_sets_the_length_and_a_tap_starts() {
     d.focus_on(&longer);
     d.key("ArrowDown", Modifiers::NONE);
     assert_eq!(share(&d), format!("Share {} bars", bars - 1));
-    for _ in 0..7 {
+    while share(&d) != "Share 1 bar" {
         d.key("ArrowLeft", Modifiers::NONE);
     }
-    assert_eq!(share(&d), "Share 1 bar");
     d.key("ArrowUp", Modifiers::NONE);
 
     d.key("Enter", Modifiers::NONE);
@@ -44,6 +43,25 @@ fn capture_share_bars_a_drag_sets_the_length_and_a_tap_starts() {
     assert_eq!(d.node("Share Wait").toggled(), Some(Toggled::True));
     assert!(!d.playing(), "it waits for Play");
     assert!(!d.can_undo(), "the song is as it was");
+}
+
+#[test]
+fn capture_last_bars_are_below_one_bar_on_the_key() {
+    let mut d = Driver::sized(vec2(1024.0, 768.0));
+    d.focus_on("Share 4 bars");
+    for _ in 0..5 {
+        d.key("ArrowDown", Modifiers::NONE);
+    }
+    assert_eq!(share(&d), "Share last 2");
+    d.tap("Share last 2");
+    assert_eq!(d.app.asks(), Some(Ask::Catch(2)));
+    page(&mut d, Share::Bar(1));
+    assert_eq!(share(&d), "Share bar 1/2");
+    page(&mut d, Share::Ready { sheet: false });
+    assert_eq!(share(&d), "Share Ready");
+    // It stays at that: the next tap catches again.
+    page(&mut d, Share::Idle);
+    assert_eq!(share(&d), "Share last 2");
 }
 
 #[test]

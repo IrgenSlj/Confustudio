@@ -724,7 +724,7 @@ export class Interface {
         case OUT.EXPORT: this.onexport?.(bytes().slice()); break;
         case OUT.STOP_EXPORT: this.onexport?.('stop'); break;
         case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
-        case OUT.SHARE: this.onshare?.(v.getUint32(at, true)); break;
+        case OUT.SHARE: this.onshare?.(v.getInt32(at, true)); break;
         case OUT.SEND_TAKE: this.onsend?.(v.getUint32(at, true)); break;
         case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;
         case OUT.JOURNAL: this.onjournal?.(bytes().slice()); break;

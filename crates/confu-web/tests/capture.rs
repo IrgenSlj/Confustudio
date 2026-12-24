@@ -63,7 +63,7 @@ impl Host {
         assert_eq!(unsafe { confu_apply(self.web, len) }, len);
     }
 
-    fn share(&self, bars: u32) {
+    fn share(&self, bars: i32) {
         // SAFETY: a live engine.
         unsafe { confu_capture(self.web, bars) };
     }
@@ -201,4 +201,76 @@ fn capture_share_bars_leave_the_metronome_out() {
     let ((plain, quiet), (clicked, loud)) = (take(false), take(true));
     assert!(!same(&quiet, &loud), "the click is heard");
     assert!(same(&plain, &clicked), "and never taken");
+}
+
+#[test]
+fn capture_last_bars_are_those_heard_up_to_the_last_bar_line() {
+    for block in [128, 441] {
+        let mut host = Host::new(block);
+        host.tell(|e| {
+            e.play();
+        });
+        // Into the fourth bar, and past the lines' latency.
+        host.run(line(3) / block + 20);
+        host.share(-2);
+        host.run(line(2) / 1024 + 20);
+        let late = host.latency();
+        let [from, mid, to] = [1, 2, 3].map(|n| line(n) + late);
+        assert_eq!(host.over, 1);
+        assert_eq!(host.bars, [0, mid - from], "a mark at each bar");
+        assert!(same(&host.take, &host.heard[from..to]), "bit for bit");
+        assert!(host.take.iter().any(|x| x.abs() > 0.01));
+    }
+}
+
+#[test]
+fn capture_last_bars_stay_after_stop_and_are_as_many_as_there_are() {
+    let mut host = Host::new(128);
+    host.share(-4);
+    host.run(4);
+    assert_eq!((host.over, host.take.len()), (1, 0), "nothing has played");
+    host.tell(|e| {
+        e.play();
+    });
+    host.run(line(2) / 128 + 20);
+    host.tell(|e| {
+        e.stop();
+    });
+    host.run(2_000);
+    host.share(-4);
+    host.run(line(2) / 1024 + 20);
+    // Play came after four blocks.
+    let from = 4 * 128 + host.latency();
+    assert_eq!((host.over, host.bars.len()), (2, 2));
+    assert!(same(&host.take, &host.heard[from..from + line(2)]));
+    // Played again, the bars before are another take's.
+    host.tell(|e| {
+        e.play();
+    });
+    host.run(20);
+    host.take.clear();
+    host.share(-4);
+    host.run(4);
+    assert_eq!((host.over, host.take.len()), (3, 0));
+}
+
+#[test]
+fn capture_last_bars_hold_as_much_as_the_memory_does() {
+    let mut host = Host::new(128);
+    host.tell(|e| {
+        e.play();
+    });
+    // Past the memory's end more than once.
+    host.run(60 * RATE as usize / 128);
+    host.share(-8);
+    host.run(8 * line(1) / 1024 + 40);
+    assert_eq!(host.over, 1);
+    let n = host.bars.len();
+    assert!((1..=8).contains(&n), "{n} bars");
+    let last = (0..)
+        .take_while(|&n| line(n) + host.latency() <= 60 * RATE as usize)
+        .last();
+    let last = last.unwrap();
+    let [from, to] = [last - n, last].map(|n| line(n) + host.latency());
+    assert!(same(&host.take, &host.heard[from..to]), "{n} bars");
 }

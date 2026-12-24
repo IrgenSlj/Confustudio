@@ -11,12 +11,13 @@ import { WORDS } from './words.js';
 export const STATE = { IDLE: 0, WAITING: 1, BAR: 2, READY: 3 };
 export const TO = { FILE: 0, PLAYER: 1, APPS: 2, NOWHERE: 3, TRACK: 4 };
 
-/** One take of `bars` bars of what `audio` plays. `onstate` hears
+/** One take of `bars` bars of what `audio` plays, or below 0 of the last
+ * that played. `onstate` hears
  * `(state, n)`; `play` takes the file to PL-1 and `keep` to a sampler
  * track, and each says whether it went. */
 export class Take {
   constructor(bars, audio, { onstate, onerror, play, keep }) {
-    Object.assign(this, { audio, onstate, onerror, play, keep });
+    Object.assign(this, { bars, audio, onstate, onerror, play, keep });
     this.bar = 0;
     onstate(STATE.WAITING, 0);
     this.begun = this.begin(bars).catch((error) => this.fail(error.message));
@@ -56,6 +57,7 @@ export class Take {
       if (!over) return;
       this.audio.oncaptured = undefined;
       if (short) this.onerror(WORDS.TAKE_SHORT);
+      if (!this.wav.frames && this.bars < 0) this.onerror(WORDS.TAKE_NONE);
       if (!this.wav.frames) return this.onstate(STATE.IDLE, 0);
       this.file = new File([this.wav.finish()], WORDS.TAKE_NAME, { type: 'audio/wav' });
       this.wav = undefined;

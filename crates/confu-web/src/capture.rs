@@ -108,24 +108,31 @@ impl Capture {
 
 /// Asks for a take of the next `bars` bars, from the next bar line on, or
 /// with 0 ends the one under way and keeps what it has. A stopped transport
-/// ends it too, but one that waits also waits for Play. Allocates.
+/// ends it too, but one that waits also waits for Play. Below 0 the take is
+/// the last bars that played whole, handed out at once. Allocates.
 ///
 /// # Safety
 /// `web` comes from [`crate::confu_create`] and is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_capture(web: *mut Web, bars: u32) {
+pub unsafe extern "C" fn confu_capture(web: *mut Web, bars: i32) {
     // SAFETY: the caller passes a live engine, used by one thread.
     let Some(web) = (unsafe { web.as_mut() }) else {
         return;
     };
-    if bars > 0 {
-        web.capture.ask(bars, web.outputs[0].len());
-    } else if let Some(asked) = &mut web.capture.asked {
+    if bars < 0 {
+        web.capture.asked = None;
+        web.recall.ask(bars.unsigned_abs() as usize);
+    } else if bars > 0 {
+        web.capture.ask(bars as u32, web.outputs[0].len());
+    } else if !web.recall.end()
+        && let Some(asked) = &mut web.capture.asked
+    {
         asked.ended = true;
     }
 }
 
-/// What the last block gave the take.
+/// What the last block gave the take. Of bars that have played, every call
+/// gives the next, so a page that is behind can leave them for later.
 ///
 /// # Safety
 /// `web` comes from [`crate::confu_create`] and is live.
@@ -135,6 +142,15 @@ pub unsafe extern "C" fn confu_captured(web: *mut Web) -> *const Captured {
     let Some(web) = (unsafe { web.as_mut() }) else {
         return core::ptr::null();
     };
+    if let Some(piece) = web.recall.next() {
+        web.captured = Captured {
+            samples: piece.frames.as_ptr().cast(),
+            frames: piece.frames.len() as u32,
+            bar: if piece.bar { 0 } else { NO_BAR },
+            over: piece.over.into(),
+        };
+        return &raw const web.captured;
+    }
     let c = &web.capture;
     web.captured = Captured {
         samples: c.samples.as_ptr(),

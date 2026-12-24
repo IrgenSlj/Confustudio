@@ -40,6 +40,7 @@
 #![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
 
 mod capture;
+mod recall;
 mod take;
 
 pub use capture::{Captured, NO_BAR, confu_capture, confu_captured};
@@ -67,6 +68,7 @@ pub struct Web {
     take: take::Take,
     capture: capture::Capture,
     captured: Captured,
+    recall: recall::Recall,
     stager: Stager,
     /// The load being built.
     staging: Option<Staging>,
@@ -120,6 +122,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         take: take::Take::default(),
         capture: capture::Capture::default(),
         captured: Captured::default(),
+        recall: recall::Recall::new(sample_rate),
         sample_rate,
         outputs: vec![vec![0.0; block]; channels],
         monitor: [vec![0.0; block], vec![0.0; block]],
@@ -338,8 +341,9 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     }
     let engine = &web.engine;
     let line = (engine.last_bar_offset(n), engine.latency());
-    web.capture
-        .hear([left, right], (engine.frame(), engine.playing()), line);
+    let now = (engine.frame(), engine.playing());
+    web.capture.hear([left, right], now, line);
+    web.recall.hear([left, right], now, line);
     if monitoring {
         left.copy_from_slice(&phones_l[..n]);
         right.copy_from_slice(&phones_r[..n]);

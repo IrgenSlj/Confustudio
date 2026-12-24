@@ -114,6 +114,7 @@ pub const PAGE: &[(&str, &str)] = &[
         "TAKE_SHORT",
         "The take ended early, as the browser fell behind.",
     ),
+    ("TAKE_NONE", "no whole bar has played yet."),
     // The song kept in the browser.
     ("KEPT", "Your song is kept in this browser."),
     (

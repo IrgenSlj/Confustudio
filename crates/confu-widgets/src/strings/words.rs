@@ -86,7 +86,7 @@ strings! {
     RepeatAt: "Repeat {}", "On a track, tap it to repeat the notes you hold. On a mix, hold it to repeat that mix. Drag it for the rate.";
     ArpAt: "Arp {}", "As Repeat, one note at a time. Drag it up or down for the rate, sideways for the style.";
     NeedsPunch: "ADD PUNCH FX TO THIS MIX";
-    ShareTake: "Share", "Records the next bars you hear to a WAV. Drag it for how many; tap it again to end early. [More](#share)";
+    ShareTake: "Share", "Records the next bars to a WAV; drag it for how many, or below 1 for the last ones that played. [More](#share)";
     TakeName: "Take";
     TakeWaits: "Wait";
     TakeBar: "bar {}";
@@ -755,6 +755,7 @@ strings! {
     RemoveRow: "Remove row";
     OneBar: "1 bar";
     BarCount: "{} bars";
+    LastBars: "last {}";
     BarsInAll: "{} bars in all";
     SongEmpty: "A song is a chain of patterns, each for a number of bars";
     StartAfresh: "Start over", "Put the first song in this one's place. Undo brings yours back.";

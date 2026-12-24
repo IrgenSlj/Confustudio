@@ -63,6 +63,7 @@ export const WORDS = {
   TAKE_NAME: 'CONFUstudio take.wav',
   UNSHARED: 'SHARE: {}',
   TAKE_SHORT: 'The take ended early, as the browser fell behind.',
+  TAKE_NONE: 'no whole bar has played yet.',
   KEPT: 'Your song is kept in this browser.',
   UNKEPT: 'Your song is not being kept: a reload loses it. {}',
   NO_ROOM: 'The browser has no room left.',

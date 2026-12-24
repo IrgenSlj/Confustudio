@@ -90,6 +90,38 @@ test('capture.share-bars: whole bars from a bar line, 24-bit, a mark at each', a
   assert.deepEqual([states.at(-1), take.file], [[STATE.IDLE, 0], undefined]);
 });
 
+test('capture.last-bars: the bars that played, also after a stop and to a page that is slow', async (t) => {
+  const { context, audio, take, states } = await asked(t, 4);
+  take.end();
+  await until(context, () => states.at(-1)[0] === STATE.IDLE);
+  audio.edit(records.play());
+  await settle();
+  await run(context, Math.ceil((9 * 48000) / 128));
+  audio.edit(records.stop());
+  await settle();
+  await run(context, 80);
+  const caught = [];
+  const errors = [];
+  const last = new Take(-2, audio, { onstate: (...s) => caught.push(s), onerror: (why) => errors.push(why) });
+  await last.begun;
+  // The page hears nothing for a second, which holds every buffer.
+  context.render(400);
+  await until(context, () => caught.at(-1)[0] === STATE.READY);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(caught.slice(0, 3), [[STATE.WAITING, 0], [STATE.BAR, 1], [STATE.BAR, 2]]);
+  const found = await look(last.file);
+  assert.equal(found.cues.length, 2);
+  assert.equal(found.cues[0], 0);
+  assert.ok(Math.abs(found.frames - 2 * found.cues[1]) <= 1, 'two whole bars');
+  assert.ok(found.loud);
+});
+
+test('capture.last-bars: with nothing played it says so', async (t) => {
+  const { context, states, errors } = await asked(t, -4);
+  await until(context, () => states.at(-1)[0] === STATE.IDLE);
+  assert.deepEqual(errors, ['no whole bar has played yet.']);
+});
+
 test('capture.share-bars: ended early it keeps what it has, and nothing before it began', async (t) => {
   const { context, audio, take, states } = await asked(t, 64);
   audio.edit(records.play());
