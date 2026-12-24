@@ -1,7 +1,7 @@
 //! One open song and what surrounds it but is never saved: the revisioned
 //! log of changes, the undo history, the transport and record state
-//! machine, the crash journal, the selection, the clipboard, the mutes and the gestures under
-//! way.
+//! machine, the crash journal, the selection, the clipboard, the mutes and
+//! the gestures under way.
 //!
 //! `no_std` (with `alloc`): the host passes in its clock, so the session
 //! is a pure function of its inputs.
