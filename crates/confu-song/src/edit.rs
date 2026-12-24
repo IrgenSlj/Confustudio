@@ -685,12 +685,27 @@ fn take(project: &mut Project, id: BlockId) -> Result<Block, ProjectError> {
 fn forget_params(project: &mut Project, id: BlockId) {
     project.topology.unroute(id);
     project.samples.remove(&id);
-    project.params.remove(&id);
-    for scene in &mut project.scenes {
-        scene.params.remove(&id);
-    }
     for pattern in &mut project.patterns {
         pattern.mixes.remove(&id);
+    }
+    forget(project, id, &|_| true);
+}
+
+/// Forgets the params of `block` that `gone` names wherever the song keeps
+/// something of them: their values, the scenes' and the routes that move
+/// them. What has the block's channel or send next starts clean.
+fn forget(project: &mut Project, block: BlockId, gone: &dyn Fn(&str) -> bool) {
+    let routes = &mut project.topology.routes;
+    routes.retain(|r| r.to != block || !gone(&r.param));
+    for params in core::iter::once(&mut project.params)
+        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
+    {
+        if let Some(overrides) = params.get_mut(&block) {
+            overrides.retain(|id, _| !gone(id));
+            if overrides.is_empty() {
+                params.remove(&block);
+            }
+        }
     }
 }
 
@@ -722,7 +737,7 @@ fn copy_channel(project: &mut Project, from: usize, to: usize) {
 }
 
 /// Clears every level on a send: each channel's and group's send and the
-/// return's level on the master, in the song and its scenes.
+/// return's level on the master.
 fn forget_send(project: &mut Project, send: usize) {
     let letter = confu_modules::mixer::SEND_LETTERS[send];
     let (channel, group, level) = (
@@ -732,35 +747,18 @@ fn forget_send(project: &mut Project, send: usize) {
     );
     let (mixer, bus) = (project.topology.mixer, project.topology.bus);
     let strips: Vec<BlockId> = project.topology.groups.iter().map(|g| g.strip.id).collect();
-    for params in core::iter::once(&mut project.params)
-        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
-    {
-        params.retain(|block, overrides| {
-            if *block == mixer {
-                overrides.retain(|id, _| !id.ends_with(&channel));
-            } else if strips.contains(block) {
-                overrides.remove(&group);
-            } else if *block == bus {
-                overrides.remove(&level);
-            }
-            !overrides.is_empty()
-        });
+    forget(project, mixer, &|id| id.ends_with(&channel));
+    for strip in strips {
+        forget(project, strip, &|id| id == group);
     }
+    forget(project, bus, &|id| id == level);
 }
 
 fn forget_channel(project: &mut Project, channel: usize) {
-    let mixer = project.topology.mixer;
     let prefix = format!("ch{}_", channel + 1);
-    for params in core::iter::once(&mut project.params)
-        .chain(project.scenes.iter_mut().map(|scene| &mut scene.params))
-    {
-        if let Some(overrides) = params.get_mut(&mixer) {
-            overrides.retain(|id, _| !id.starts_with(&prefix));
-            if overrides.is_empty() {
-                params.remove(&mixer);
-            }
-        }
-    }
+    forget(project, project.topology.mixer, &|id| {
+        id.starts_with(&prefix)
+    });
 }
 
 fn insert_track(project: &mut Project, index: usize, track: Track) -> Result<(), ProjectError> {

@@ -146,6 +146,43 @@ fn pattern_a5_what_goes_takes_its_routes_with_it() {
     assert_eq!(routes(&project), [(OTHER, WAVE, "hz", 1.0)]);
 }
 
+/// What is freed is someone else's next: a wave left on it would move that.
+#[test]
+fn pattern_a5_a_freed_channel_or_send_takes_its_routes_with_it() {
+    let mut project = waves();
+    let (mixer, bus) = (project.topology().mixer, project.topology().bus);
+    let lead = track(&project, "Lead");
+    let voice = (project.tracks().iter().find(|t| t.seq == lead))
+        .unwrap()
+        .target;
+    let own = project.topology().voice(voice).unwrap().channel + 1;
+    let send = project.topology().returns[0].send;
+    let letter = confu_modules::mixer::SEND_LETTERS[send];
+    let gone = [
+        (mixer, format!("ch{own}_pan")),
+        (mixer, format!("ch1_send_{letter}")),
+        (bus, format!("return_{letter}")),
+    ];
+    let stays = (mixer, "ch1_pan".to_owned());
+    let kept = routes(&project).len();
+    for (to, param) in gone.iter().chain([&stays]) {
+        route(WAVE, *to, param, 0.25).apply(&mut project).unwrap();
+    }
+    let before = project.clone();
+    let edit = Command::Batch(vec![
+        Command::Topology(TopologyEdit::RemoveTrack(lead)),
+        Command::Topology(TopologyEdit::RemoveVoice(voice)),
+        Command::Topology(TopologyEdit::RemoveReturn(send)),
+    ]);
+    let undo = edit.apply(&mut project).unwrap();
+    project.validate().unwrap();
+    let left = routes(&project);
+    assert_eq!(left.len(), kept + 1, "{left:?}");
+    assert!(left.contains(&(WAVE, stays.0, &stays.1, 0.25)));
+    undo.apply(&mut project).unwrap();
+    assert_eq!(project, before);
+}
+
 #[test]
 fn pattern_a5_a_split_track_keeps_what_its_waves_move() {
     let mut project = Project::legacy_factory();
