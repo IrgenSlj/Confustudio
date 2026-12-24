@@ -1,8 +1,7 @@
 // The song, or a track of it, as a `.confu` file: packs and saves it, and
 // opens one, or a song or track file of any earlier version. Loaded on demand.
 
-import { hand, load } from './files.js';
-import { KEY_BYTES } from './host.js';
+import { ask, hand, load } from './files.js';
 import { framed, unframed } from './songs.js';
 import { WORDS } from './words.js';
 
@@ -21,9 +20,9 @@ function run(w, call, bytes, ...rest) {
 const module = () => load('confu_file.wasm', WORDS.NO_SONG_FILES);
 
 /** The file in the interface's record (`wire::output::SAVE_SONG`), and how
- * many of the song's recordings `find` did not have: `{ file, lacks }`. A
+ * many of the song's recordings `sounds` did not have: `{ file, lacks }`. A
  * recording at a time is in memory. */
-export async function pack(record, find, w) {
+export async function pack(record, sounds, w) {
   const v = new DataView(record.buffer, record.byteOffset, record.byteLength);
   const song = 8 + v.getUint32(4, true);
   const name = new TextDecoder().decode(record.subarray(8, song));
@@ -33,8 +32,8 @@ export async function pack(record, find, w) {
   let lacks = 0;
   const { recordings = [] } = JSON.parse(new TextDecoder().decode(json));
   for (const hash of new Set(recordings.map((r) => r.hash))) {
-    const sound = await find(hash);
-    if (sound) parts.push(new Blob([run(w, 'file_add', sound.subarray(KEY_BYTES))]));
+    const packed = await sounds.packed(hash, (pcm) => run(w, 'file_packed', pcm));
+    if (packed) parts.push(new Blob([run(w, 'file_add', packed)]));
     else lacks += 1;
   }
   parts.push(run(w, 'file_end', new Uint8Array()));
@@ -45,10 +44,13 @@ export async function pack(record, find, w) {
 /** What a file holds, as the module numbers it. */
 export const WHAT = { SONG: 0, NEWER: 1, TRACK: 2 };
 
+const start = () => new Worker(new URL('./packer.js', import.meta.url), { type: 'module' });
+
 /** Saves the song in the record: `{ name, lacks }`, or nothing when the
- * phone's sheet was closed without a choice. */
-export async function save(record, find) {
-  const { file, lacks } = await pack(record, find);
+ * phone's sheet was closed without a choice. Packed in a worker of its own,
+ * so that long recordings hold no frame. */
+export async function save(record, worker = start()) {
+  const { file, lacks } = await ask(record, worker);
   return (await hand(file)) ? { name: file.name, lacks } : undefined;
 }
 

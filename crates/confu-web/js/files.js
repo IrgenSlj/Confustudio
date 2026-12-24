@@ -8,6 +8,15 @@ export async function load(file, missing) {
   return (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance.exports;
 }
 
+/** What `worker`, one of its own for this `job`, answers. */
+export function ask(job, worker) {
+  return new Promise((resolve, reject) => {
+    worker.onmessage = ({ data }) => (data.error === undefined ? resolve(data) : reject(new Error(data.error)));
+    worker.onerror = (e) => reject(new Error(e.message ?? ''));
+    worker.postMessage(job);
+  }).finally(() => worker.terminate());
+}
+
 /** Hands `file` to the browser to save. */
 export function download(file) {
   const link = document.createElement('a');

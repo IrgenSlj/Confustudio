@@ -199,7 +199,7 @@ const songInput = $('song');
 const onsong = async (record) => {
   try {
     const { save } = await import('./song.js');
-    const saved = await save(record, async (hash) => (await sounds()).find(hash));
+    const saved = await save(record);
     if (!saved) return;
     const { name, lacks } = saved;
     tell(lacks ? fill(WORDS.SONG_SAVED_WITHOUT, name, lacks) : fill(WORDS.SONG_SAVED, name));

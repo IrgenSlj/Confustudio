@@ -5,8 +5,10 @@
 import { KEY_BYTES, hex, keyOf } from './host.js';
 
 const NAME = 'confu.sounds';
-/** Digest of the sound → its canonical bytes. */
+/** Digest of the sound → its canonical bytes; with `PACKED` after it → its
+ * key and the bytes a song's file holds it as. */
 const PCM = 'pcm';
+const PACKED = '.packed';
 /** Digest of a file → the digest of its sound and what the file was. */
 const FILES = 'files';
 
@@ -57,6 +59,24 @@ export class Sounds {
     bytes.set(hash.match(/../g).map((b) => parseInt(b, 16)));
     bytes.set(pcm, KEY_BYTES);
     return bytes;
+  }
+
+  /** The key of the sound `hash` and the bytes a song's file holds it as,
+   * which `pack` makes of its canonical ones, once; none when this browser
+   * does not have it. */
+  async packed(hash, pack) {
+    const name = hash + PACKED;
+    const kept = await this.get(PCM, (store) => store.get(name));
+    if (kept) return kept;
+    const bytes = await this.find(hash);
+    if (!bytes) return undefined;
+    const file = pack(bytes.subarray(KEY_BYTES));
+    const made = new Uint8Array(KEY_BYTES + file.length);
+    made.set(bytes.subarray(0, KEY_BYTES));
+    made.set(file, KEY_BYTES);
+    // A full disk: it is made again the next time.
+    await this.put(made, { hash: name }).catch(() => {});
+    return made;
   }
 
   /** Keeps the sound of `file`, on the disk before it resolves: its digest,

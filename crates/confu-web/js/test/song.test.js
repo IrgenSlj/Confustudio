@@ -7,9 +7,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WHAT, open as opened, pack as packed } from '../song.js';
+import { WHAT, open as opened, pack as packed, save } from '../song.js';
+import { Sounds } from '../sounds.js';
 import { Module } from '../ui.js';
 import { WORDS } from '../words.js';
+import { Disk } from './disk.js';
 
 const site = process.env.CONFU_SITE;
 assert.ok(site, 'run through `cargo xtask web test`');
@@ -31,7 +33,7 @@ function record(name, json, track = 0) {
 }
 
 /** A song's file and its opening, where no recording is to be had. */
-const pack = async (from, w) => (await packed(from, async () => undefined, w)).file;
+const pack = async (from, w) => (await packed(from, { packed: async () => undefined }, w)).file;
 const open = (file, w) => opened(file, async () => assert.fail('no recording'), w);
 
 const text = (bytes) => new TextDecoder().decode(bytes);
@@ -83,24 +85,34 @@ test('project.track-exported-from-instrument-panel-imports: a track goes out as 
   assert.doesNotThrow(() => module.import(back.song, back.what));
 });
 
+/** A recording of one sample as the engine takes it: its key, then its canonical bytes. */
+const take = (sample) => {
+  const pcm = Buffer.alloc(20);
+  pcm.write('CFP1');
+  [48_000, 1, 1].forEach((word, i) => pcm.writeUInt32LE(word, 4 + 4 * i));
+  pcm.writeFloatLE(sample, 16);
+  const key = createHash('sha256').update(pcm).digest();
+  return { hash: key.toString('hex'), bytes: new Uint8Array([...key, ...pcm]) };
+};
+
 test('pattern.E1: a song takes its recordings along, one at a time, and says how many it could not', async () => {
   const w = files();
-  /** A recording of one sample as the engine takes it: its key, then its canonical bytes. */
-  const take = (sample) => {
-    const pcm = Buffer.alloc(20);
-    pcm.write('CFP1');
-    [48_000, 1, 1].forEach((word, i) => pcm.writeUInt32LE(word, 4 + 4 * i));
-    pcm.writeFloatLE(sample, 16);
-    const key = createHash('sha256').update(pcm).digest();
-    return { hash: key.toString('hex'), bytes: new Uint8Array([...key, ...pcm]) };
-  };
   const takes = [0.5, -1.5].map(take);
   const gone = take(0.25);
   const recordings = [...takes, gone].map(({ hash }, i) => ({ id: i, hash, name: `take ${i}`, bytes: 20 }));
   const json = JSON.stringify({ ...JSON.parse(song), recordings });
-  const find = async (hash) => takes.find((t) => t.hash === hash)?.bytes;
-  const { file, lacks } = await packed(record('a.confu', json), find, w);
+  const store = new Map(takes.map(({ hash, bytes }) => [hash, bytes.subarray(32)]));
+  const disk = { get: (name) => store.get(name), put: (name, bytes) => store.set(name, bytes) };
+  const sounds = Object.assign(new Sounds(), {
+    get: async (_, ask) => ask(disk),
+    put: async (bytes, { hash }) => disk.put(hash, bytes),
+  });
+  const { file, lacks } = await packed(record('a.confu', json), sounds, w);
   assert.equal(lacks, 1);
+  // Kept as they were packed, they go into the next file without their PCM.
+  takes.forEach(({ hash }) => store.set(hash, undefined));
+  const again = await packed(record('a.confu', json), sounds, w);
+  assert.deepEqual(await again.file.bytes(), await file.bytes());
 
   const kept = [];
   const back = await opened(file, async (sound) => kept.push(sound), files());
@@ -108,4 +120,59 @@ test('pattern.E1: a song takes its recordings along, one at a time, and says how
   const order = (list) => list.map((b) => Buffer.from(b).toString('hex')).sort();
   assert.deepEqual(order(kept), order(takes.map((t) => t.bytes)));
   await assert.rejects(opened(file, async () => Promise.reject(new Error('full')), w), { message: 'full' });
+});
+
+test('pattern.E1: a song is packed in a worker of its own, which ends, and says why it could not', async (t) => {
+  const links = [];
+  t.mock.method(URL, 'createObjectURL', (file) => links.push(file) && 'blob:test');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  t.mock.method(globalThis, 'setTimeout', () => 0);
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  t.after(() => delete globalThis.document);
+  let ended = 0;
+  const worker = (data) => ({
+    postMessage(job) {
+      this.job = job;
+      queueMicrotask(() => this.onmessage({ data }));
+    },
+    terminate: () => ended++,
+  });
+  const from = record('a.confu', song);
+  const file = new File(['packed'], 'a.confu');
+  const good = worker({ file, lacks: 2 });
+  assert.deepEqual(await save(from, good), { name: 'a.confu', lacks: 2 });
+  assert.deepEqual([good.job, links], [from, [file]]);
+  await assert.rejects(save(from, worker({ error: 'Too long.' })), { message: 'Too long.' });
+  assert.deepEqual([ended, links.length], [2, 1]);
+});
+
+test('pattern.E1: a copy of a song is saved with its recordings, from no more than its record', async (t) => {
+  const module = readFileSync(join(site, 'confu_file.wasm'));
+  const saved = [];
+  t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
+  t.mock.method(URL, 'createObjectURL', (file) => saved.push(file) && 'blob:test');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  const disk = new Disk();
+  /** The worker's module, run on this side. */
+  class Worker {
+    async postMessage(data) {
+      globalThis.postMessage = (answer) => this.onmessage({ data: answer });
+      await import('../packer.js');
+      globalThis.onmessage({ data });
+    }
+
+    terminate() {}
+  }
+  Object.assign(globalThis, { Worker, indexedDB: disk, document: { createElement: () => ({ click() {} }) } });
+  t.after(() => ['Worker', 'indexedDB', 'document', 'onmessage', 'postMessage'].forEach((name) => delete globalThis[name]));
+
+  const kept = take(0.5);
+  await new Sounds(disk).keep(kept.bytes);
+  const recordings = [kept, take(0.25)].map(({ hash }, i) => ({ id: i, hash, name: `take ${i}`, bytes: 20 }));
+  const json = JSON.stringify({ ...JSON.parse(song), recordings });
+  assert.deepEqual(await save(record('a.confu', json)), { name: 'a.confu', lacks: 1 });
+  const back = [];
+  await opened(saved[0], async (sound) => back.push(Buffer.from(sound)), files());
+  assert.deepEqual(back, [Buffer.from(kept.bytes)]);
+  await assert.rejects(save(record('a.confu', '{}')), /version|song/i);
 });

@@ -13,7 +13,8 @@ mod page {
 
     use std::sync::Mutex;
 
-    use confu_legacy::file::{self, Kind, Packed, Packer};
+    use confu_legacy::file::{self, FileError, Kind, Packed, Packer};
+    use confu_media::recording;
     use confu_session::upgraded;
 
     /// The longest file: a song and all the recordings it may keep.
@@ -97,13 +98,25 @@ mod page {
         })
     }
 
-    /// Adds the recording put here, its canonical PCM, to the file begun;
-    /// the output is the file's next bytes, or a reason.
+    /// Packs the recording put here, its canonical PCM, as a song's file
+    /// holds it: the slow part, which the page keeps for the next time.
+    #[unsafe(no_mangle)]
+    extern "C" fn file_packed() -> i32 {
+        answer(|input, _| {
+            let packed = recording::pack(&input).map_err(FileError::Sound);
+            Ok(packed.map_err(|why| why.to_string())?.1)
+        })
+    }
+
+    /// Adds the recording put here, its key and what [`file_packed`] made of
+    /// it, to the file begun; the output is the file's next bytes, or a
+    /// reason.
     #[unsafe(no_mangle)]
     extern "C" fn file_add() -> i32 {
         answer(|input, buffers| {
             let packer = buffers.packer.as_mut().ok_or("no file is begun")?;
-            packer.sound(&input).map_err(|why| why.to_string())?;
+            let (key, file) = input.split_first_chunk().ok_or("no recording")?;
+            packer.packed(key, file).map_err(|why| why.to_string())?;
             Ok(packer.take())
         })
     }

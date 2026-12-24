@@ -9,55 +9,7 @@ import { test } from 'node:test';
 import { Sounds } from '../sounds.js';
 import { decode as decodeWav, study as studyPcm } from '../importer.js';
 import { decodeTake, studyTake } from '../take.js';
-
-/** As much of a database as the store asks for; what it holds outlives the
- * page. `full` makes every write fail. */
-class Disk {
-  constructor() {
-    this.stores = new Map();
-    this.full = false;
-  }
-
-  open() {
-    const asked = {};
-    const later = (request, result) => {
-      queueMicrotask(() => {
-        request.result = result;
-        request.onsuccess?.();
-      });
-      return request;
-    };
-    const db = {
-      createObjectStore: (name) => this.stores.set(name, new Map()),
-      close() {},
-      transaction: () => {
-        const puts = [];
-        const tx = {
-          objectStore: (name) => ({
-            get: (key) => later({}, this.stores.get(name).get(key)),
-            count: (key) => later({}, Number(this.stores.get(name).has(key))),
-            put: (value, key) => puts.push([name, key, structuredClone(value)]),
-          }),
-          commit: () => queueMicrotask(() => {
-            if (this.full) {
-              tx.error = new DOMException('test', 'QuotaExceededError');
-              return tx.onabort();
-            }
-            for (const [name, key, value] of puts) this.stores.get(name).set(key, value);
-            tx.oncomplete();
-          }),
-        };
-        return tx;
-      },
-    };
-    queueMicrotask(() => {
-      asked.result = db;
-      if (!this.stores.size) asked.onupgradeneeded();
-      asked.onsuccess();
-    });
-    return asked;
-  }
-}
+import { Disk } from './disk.js';
 
 /** A file whose sound is all but its first byte, which stands for a header. */
 const file = (name, ...bytes) => new File([new Uint8Array(bytes)], name);
@@ -95,6 +47,22 @@ test('pattern.E2: a full disk refuses a sound and keeps none of it', async () =>
   disk.full = false;
   await sounds.import(file('kick.wav', 1, 2), decode);
   assert.deepEqual([...disk.stores.values()].map((store) => store.size), [1, 1]);
+});
+
+test('pattern.E2: a sound is packed for a song file once, and each time where the disk is full', async () => {
+  const disk = new Disk();
+  const { hash } = await new Sounds(disk).import(file('kick.wav', 1, 10, 20, 30), decode);
+  const packs = [];
+  const pack = (pcm) => packs.push([...pcm]) && new Uint8Array([7, 8]);
+  const made = new Uint8Array([...Buffer.from(hash, 'hex'), 7, 8]);
+  disk.full = true;
+  assert.deepEqual(await new Sounds(disk).packed(hash, pack), made);
+  disk.full = false;
+  assert.deepEqual(await new Sounds(disk).packed(hash, pack), made);
+  assert.deepEqual(await new Sounds(disk).packed(hash, pack), made);
+  assert.deepEqual(packs, [[10, 20, 30], [10, 20, 30]]);
+  assert.deepEqual([...(await new Sounds(disk).find(hash)).subarray(32)], [10, 20, 30]);
+  assert.equal(await new Sounds(disk).packed('00'.repeat(32), pack), undefined);
 });
 
 test('pattern.E2: a sound out of a song file is kept once', async () => {
