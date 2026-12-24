@@ -516,4 +516,18 @@ mod tests {
         play(&mut r, &messages);
         assert_eq!(play(&mut r, &[(0, &[0xB0, 123, 0])]).len(), MIDI_HELD);
     }
+
+    #[test]
+    fn a_route_moves_its_keys_up() {
+        let mut r = receive(&[Route {
+            up: 2.0,
+            ..route(0, 4, None)
+        }]);
+        r.targets.selected = Some(0);
+        let played = play(&mut r, &[(0, &[0x90, C4 + 12, 127])]);
+        assert!(
+            matches!(played[..], [(4, EventKind::NoteOn { pitch, .. })] if pitch == 3.0),
+            "{played:?}"
+        );
+    }
 }

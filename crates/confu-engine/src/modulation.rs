@@ -510,4 +510,44 @@ mod tests {
         }
         assert!(pushes.is_empty());
     }
+
+    /// Lanes that share a sequencer ask it once a time, whatever they are
+    /// drawn over, and a param has room for one of every pattern and section.
+    #[test]
+    fn neighbouring_lanes_ask_their_sequencer_once() {
+        use core::cell::Cell;
+        let lane = |pattern, over| Lane {
+            pattern,
+            over,
+            seq: None,
+            points: vec![point(0.0, 0.5, 0.0)],
+        };
+        let asked = |over| {
+            let live = Live::new(Modulation {
+                param: 0,
+                seq: Some(3),
+                lanes: (0..4).map(|pattern| lane(pattern, over)).collect(),
+                sources: Vec::new(),
+            });
+            let (places, sections) = (Cell::new(0), Cell::new(0));
+            live.at(
+                |seq| {
+                    assert_eq!(seq, 3);
+                    places.set(places.get() + 1);
+                    None
+                },
+                |seq| {
+                    assert_eq!(seq, 3);
+                    sections.set(sections.get() + 1);
+                    None
+                },
+                |_| 0.0,
+            );
+            (places.get(), sections.get())
+        };
+        assert_eq!(asked(Over::Pattern), (1, 0));
+        assert_eq!(asked(Over::Section), (0, 1));
+        assert_eq!(asked(Over::Shared), (1, 1));
+        assert_eq!(MAX_LANES, 512, "one of each of 256 patterns and sections");
+    }
 }
