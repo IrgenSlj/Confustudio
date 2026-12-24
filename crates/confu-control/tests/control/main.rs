@@ -6,4 +6,5 @@ mod find;
 mod fuzz;
 mod mcp;
 mod moves;
+mod outline;
 mod server;

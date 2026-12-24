@@ -394,10 +394,10 @@ fn reply_error(id: &Value, code: f64, message: &str, data: Option<Value>) -> Out
     )
 }
 
-const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. Read it with `inspect`, \
+const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` shows it at a glance and `inspect` any part in full; \
      look up the commands that change it with `find` and what a block can be set to with \
      `controls`, check a change with `propose`, and make \
-     it with `apply` at the revision `inspect` or `propose` gave: a stale revision is refused, \
+     it with `apply` at the revision `outline`, `inspect` or `propose` gave: a stale revision is refused, \
      so read again and decide again. Where a curve moves a control its own value is not heard: \
      `moves` says what does, and `setCurve` draws. Each `apply` is one undo step for the person at the \
      device. `undo` takes your newest back. `analyze` measures how loud it sounds; `render` writes \

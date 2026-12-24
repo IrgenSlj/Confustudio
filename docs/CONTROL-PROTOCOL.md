@@ -238,6 +238,7 @@ feedback, but the Rust check is the one that counts.
 | `session.hello` | no | none | Protocol version, server build, `sessionId`, granted scopes, limits, and the challenge on socket transports. Must come first. |
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
+| `doc.outline` | no | read | The project at a glance, a tenth of its size or less: `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2.patterns.0`), with `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |
@@ -409,7 +410,7 @@ process's trust.
   the conformance suite runs here. Edits stay in memory unless `--write`
   saves the song, whole and before the reply, after each change.
 - **`confu mcp`.** The same over MCP for agents: read only until `--grant`
-  says more. Ten tools call the dispatcher: `inspect`, `find`
+  says more. Eleven tools call the dispatcher: `outline` (`doc.outline`), `inspect`, `find`
   (`commands`), `controls` (`doc.controls`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`),
   `undo` (`doc.undo`), and `render`, `export` and `analyze`, whose jobs are tasks for clients with the tasks extension. The
   adapter holds no logic of its own.

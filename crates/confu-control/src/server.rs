@@ -21,6 +21,7 @@ use crate::envelope::{self, Params, Request};
 use crate::find;
 use crate::jobs::{Jobs, Work};
 use crate::moves;
+use crate::outline::outline;
 use crate::task::Task;
 use crate::{
     Caller, Code, Error, JobState, MAX_BATCH, MAX_ID, MAX_QUEUED, MAX_REPLY, MAX_REQUEST,
@@ -47,7 +48,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-const METHODS: [Method; 19] = [
+const METHODS: [Method; 20] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -67,6 +68,14 @@ const METHODS: [Method; 19] = [
         false,
         "The command registry: every command, or those that answer to `query`, everyday words \
          such as `bpm` too, best first, or the one called `name`; the last two with their schemas.",
+    ),
+    method(
+        "doc.outline",
+        Scopes::READ,
+        false,
+        "The project at a glance: songs, tracks and routing in their saved form, and each \
+         pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` \
+         draw by block. No settings: `doc.controls` lists a block's.",
     ),
     method(
         "doc.inspect",
@@ -284,6 +293,12 @@ impl Server {
             "session.hello" => self.hello(caller, params),
             "methods" => self.methods(caller, params),
             "commands" => find::commands(params),
+            "doc.outline" => {
+                Params::new(params, &[])?;
+                let mut page = vec![("revision", self.revision())];
+                page.extend(outline(self.session.project()));
+                Ok(object(page))
+            }
             "doc.inspect" => self.inspect(params),
             "doc.controls" => controls(self.session.project(), self.revision(), params),
             "doc.moves" => self.moves(params),

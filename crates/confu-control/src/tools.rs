@@ -19,7 +19,16 @@ pub(crate) struct Tool {
     pub(crate) hints: (bool, bool, bool),
 }
 
-pub(crate) const TOOLS: [Tool; 10] = [
+pub(crate) const TOOLS: [Tool; 11] = [
+    Tool {
+        name: "outline",
+        title: "See the project at a glance",
+        method: "doc.outline",
+        doc: "Songs, tracks and routing with every ID, and each pattern's `steps` by track ID, \
+              `x` played and `.` not, with the params its `curves` draw by block. Start here; \
+              `controls` lists what a block is set to.",
+        hints: (true, false, true),
+    },
     Tool {
         name: "inspect",
         title: "Read the project",
@@ -205,10 +214,11 @@ fn input_schema(tool: &str) -> Value {
         )
     };
     let (properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
+        "outline" => (vec![], &[]),
         "inspect" => (
             vec![(
                 "path",
-                text("Where to look; the whole project if left out."),
+                text("Where to look; the whole project, which is long, if left out."),
             )],
             &[],
         ),

@@ -155,8 +155,8 @@ fn the_tool_list_is_the_same_for_every_caller() {
     assert_eq!(
         names,
         [
-            "inspect", "find", "controls", "moves", "propose", "apply", "render", "export",
-            "analyze", "undo"
+            "outline", "inspect", "find", "controls", "moves", "propose", "apply", "render",
+            "export", "analyze", "undo"
         ]
     );
     for tool in tools {

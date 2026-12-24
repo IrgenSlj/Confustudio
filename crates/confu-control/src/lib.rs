@@ -20,6 +20,7 @@ mod grant;
 mod jobs;
 pub mod mcp;
 mod moves;
+mod outline;
 mod server;
 mod task;
 mod tools;
