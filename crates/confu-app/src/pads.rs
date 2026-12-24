@@ -101,6 +101,10 @@ pub fn on_pixels(face: Rect, density: f32) -> Rect {
     )
 }
 
+/// How many places along a finger's way between two frames are looked at:
+/// across the whole block that is over two in the middle half of each pad.
+const LOOKS: usize = 32;
+
 /// What the pads ask of the song and the selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ask {
@@ -173,6 +177,8 @@ struct Press {
     landed: f64,
     /// The last place and time the slide's speed was taken from.
     last: (Pos2, f64),
+    /// Where it was seen last.
+    seen: Pos2,
     state: State,
 }
 
@@ -203,6 +209,7 @@ impl Pads {
             origin: at,
             landed: now_ms,
             last: (at, now_ms),
+            seen: at,
             state: if joins { State::Joined } else { State::Tap },
         });
         joins.then_some(Ask::Pick(step))
@@ -218,14 +225,37 @@ impl Pads {
         }
     }
 
-    /// `hold` moved to `at` at `now_ms`, over the pad of `over` if any:
-    /// its step and whether it is lit. Before the hold a slide paints;
+    /// The pads `hold` crosses on its way to `at`, in order: those of
+    /// `zones` whose middle the straight line runs through, and the one
+    /// it ends on. A finger can fly over several between two frames.
+    pub fn crossed(&self, hold: u64, at: Pos2, zones: &[(u64, Rect, usize)]) -> Vec<usize> {
+        let from = self.presses.iter().find(|p| p.hold == hold);
+        let from = from.map_or(at, |p| p.seen);
+        let mut steps = Vec::new();
+        for n in 1..=LOOKS {
+            let on = from.lerp(at, n as f32 / LOOKS as f32);
+            let zone = zones.iter().find(|(_, rect, _)| {
+                // The middle half: a slide past a corner is not on the pad.
+                let shy = if n < LOOKS { 0.25 } else { 0.0 };
+                rect.shrink2(rect.size() * shy).contains(on)
+            });
+            if let Some(&(.., step)) = zone
+                && !steps.contains(&step)
+            {
+                steps.push(step);
+            }
+        }
+        steps
+    }
+
+    /// `hold` moved to `at` at `now_ms`, over the pads of `over` in turn:
+    /// each one's step and whether it is lit. Before the hold a slide paints;
     /// after it, a drag past `slop` points edits a lit pad's step, up and down
     /// or sideways, whichever it went further first.
     pub fn moved(
         &mut self,
         hold: u64,
-        over: Option<(usize, bool)>,
+        over: impl IntoIterator<Item = (usize, bool)>,
         (at, slop): (Pos2, f32),
         now_ms: f64,
         asks: &mut Vec<Ask>,
@@ -233,10 +263,12 @@ impl Pads {
         let Some(p) = self.presses.iter_mut().find(|p| p.hold == hold) else {
             return;
         };
+        p.seen = at;
+        let over: Vec<_> = over.into_iter().collect();
         let (erase, mut painted) = match p.state {
             State::Paint { erase, painted } => (erase, painted),
             // A slide starts on another pad, before the press holds.
-            State::Tap if over.is_some_and(|(step, _)| step != p.step) => (p.lit, 1 << p.step),
+            State::Tap if over.iter().any(|&(step, _)| step != p.step) => (p.lit, 1 << p.step),
             State::Held | State::Drag(_) if p.lit => {
                 let d = at - p.origin;
                 let axis = match p.state {
@@ -265,10 +297,10 @@ impl Pads {
         p.last = (at, now_ms);
         let velocity = ((BASE + SPEED * speed).clamp(LEAST, 1.0) * 100.0).round() / 100.0;
         // The first pad decides: only pads in its state join the slide.
-        if let Some((step, lit)) = over
-            && lit == erase
-            && painted & (1 << step) == 0
-        {
+        for (step, lit) in over {
+            if lit != erase || painted & (1 << step) != 0 {
+                continue;
+            }
             // The first pad goes with the first one the slide adds.
             if painted == 1 << p.step {
                 asks.push(Ask::Paint {

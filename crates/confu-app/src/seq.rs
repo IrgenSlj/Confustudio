@@ -504,8 +504,8 @@ impl Mode for State {
                 asks.extend(self.pads.down(hold, step, lit(step), at, now_ms));
             }
             Finger::Move { hold, at } => {
-                let over = self.zones.iter().find(|z| z.1.contains(at));
-                let over = over.map(|&(.., step)| (step, lit(step)));
+                let over = self.pads.crossed(hold, at, &self.zones);
+                let over = over.into_iter().map(|step| (step, lit(step)));
                 self.pads
                     .moved(hold, over, (at, cx.slop), now_ms, &mut asks);
             }

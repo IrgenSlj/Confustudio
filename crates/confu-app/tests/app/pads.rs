@@ -64,6 +64,35 @@ fn a_slide_paints_from_a_dark_pad_and_erases_from_a_lit_one() {
     assert!((r..r + 3).all(|n| d.lit(n)), "in one step");
 }
 
+/// S1: a flick so fast that the finger is seen only at its two ends lights
+/// the pads between them too; one across a corner leaves the pads beside
+/// its way alone.
+#[test]
+fn a_flick_lights_the_pads_it_flew_over() {
+    let mut d = Driver::new();
+    let clear = |d: &mut Driver| {
+        for n in 0..16 {
+            if d.lit(n) {
+                d.later(400.0);
+                d.slide(1, &[n]);
+            }
+        }
+        d.later(400.0);
+    };
+    clear(&mut d);
+    d.slide(1, &[4, 7]);
+    let lit = |d: &Driver| (0..16).filter(|&n| d.lit(n)).collect::<Vec<_>>();
+    assert_eq!(lit(&d), [4, 5, 6, 7], "along the row");
+    let hard = d.step_at(5).expect("lit").velocity;
+    assert_eq!(d.step_at(7).expect("lit").velocity, hard, "at one speed");
+    d.later(400.0);
+    d.slide(1, &[7, 4]);
+    assert_eq!(lit(&d), [0; 0], "and back clears them");
+    d.later(400.0);
+    d.slide(1, &[0, 10]);
+    assert_eq!(lit(&d), [0, 5, 10], "from corner to corner");
+}
+
 /// S1, touch rule 1: two fingers paint at once, each its own slide, and
 /// what they paint together is one undo step; a cancelled finger puts it
 /// all back.
