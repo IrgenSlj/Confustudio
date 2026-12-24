@@ -36,6 +36,7 @@ mod readout;
 mod receive;
 mod redraw;
 pub mod repeat;
+mod rest;
 mod stage;
 pub mod status;
 mod tap;
@@ -163,8 +164,8 @@ struct Channel {
 /// What a slot did in the last block (B11).
 ///
 /// A module that declares itself at rest ([`Module::at_rest`]) is skipped
-/// while its inputs are silent, it receives no events or modulation, the
-/// params it last heard stand, its footswitch is settled on and the
+/// while its inputs are silent, it receives no events or pushes, the params
+/// it last heard stand, also under a curve, its footswitch is settled on and the
 /// transport is steady. Skipping is exact: the outputs are what processing
 /// would have written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -789,18 +790,6 @@ impl Slot {
     /// Where the host's value of param `k` goes: beneath the hand on it.
     fn base(&mut self, k: usize) -> &mut f32 {
         self.beneath[k].as_mut().unwrap_or(&mut self.params[k])
-    }
-
-    /// The params in force are the ones the module last heard.
-    fn hears_its_params(&self) -> bool {
-        let d = self.module.descriptor().params;
-        self.heard.iter().enumerate().all(|(k, &h)| {
-            let now = match self.locks[k] {
-                Some(v) if self.beneath[k].is_none() => d[k].clamp(v),
-                _ => self.params[k],
-            };
-            now.to_bits() == h.to_bits()
-        })
     }
 }
 

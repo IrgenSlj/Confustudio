@@ -111,38 +111,44 @@ impl Lane {
     }
 }
 
+/// What modulates a param at one moment.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Now {
+    /// The lane's value, if the playing pattern has one.
+    lane: Option<f32>,
+    /// Sum of the sources.
+    added: f32,
+}
+
 /// One modulated param in a running slot: the spec and its held values.
 #[derive(Clone, Debug)]
 pub struct Live {
     /// What modulates the param.
     pub spec: Modulation,
-    /// Lane value from the last evaluation, if the playing pattern has a
-    /// lane.
-    lane: Option<f32>,
-    /// Sum of the sources from the last evaluation.
-    added: f32,
+    /// What the last evaluation gave.
+    pub(crate) now: Now,
     /// The value the module saw last, for the display.
     pub shown: f32,
 }
 
 impl Live {
-    /// Not yet evaluated: passes values through until [`Live::evaluate`].
+    /// Not yet evaluated: passes values through until evaluated.
     pub fn new(spec: Modulation) -> Self {
         Self {
             spec,
-            lane: None,
-            added: 0.0,
+            now: Now::default(),
             shown: f32::NAN,
         }
     }
 
-    /// Evaluates: `place` is the pattern the sequencer in a slot plays and the
-    /// steps since its loop began, `output` what a source puts out now.
-    pub fn evaluate(
-        &mut self,
+    /// What modulates the param: `place` is the pattern the sequencer in a
+    /// slot plays and the steps since its loop began, `output` what a source
+    /// puts out then.
+    pub(crate) fn at(
+        &self,
         place: impl Fn(usize) -> Option<(u8, f64)>,
         output: impl Fn(&Source) -> f32,
-    ) {
+    ) -> Now {
         // Neighbouring lanes mostly share a sequencer: it is asked once.
         let mut asked = (None, None);
         let playing = self.spec.lanes.iter().find_map(|lane| {
@@ -153,9 +159,11 @@ impl Live {
             let (pattern, x) = asked.1?;
             (pattern == lane.pattern).then(|| lane.at(x))
         });
-        self.lane = playing.flatten();
         let sources = self.spec.sources.iter();
-        self.added = sources.map(|s| s.amount * output(s)).sum();
+        Now {
+            lane: playing.flatten(),
+            added: sources.map(|s| s.amount * output(s)).sum(),
+        }
     }
 
     /// The value the module sees: `base` (the param or its step lock) with
@@ -163,9 +171,21 @@ impl Live {
     /// `waits`, and `pushed` on top. Unmodulated values pass through
     /// untouched, bit for bit.
     pub fn apply(&self, descriptor: &ModuleDescriptor, base: f32, waits: bool, pushed: f32) -> f32 {
-        let lane = if waits { None } else { self.lane };
+        self.moved(self.now, descriptor, base, waits, pushed)
+    }
+
+    /// [`Live::apply`] with what modulates it `now`.
+    pub(crate) fn moved(
+        &self,
+        now: Now,
+        descriptor: &ModuleDescriptor,
+        base: f32,
+        waits: bool,
+        pushed: f32,
+    ) -> f32 {
+        let lane = if waits { None } else { now.lane };
         match descriptor.params.get(self.spec.param) {
-            Some(p) => moved(p, base, lane, self.added + pushed),
+            Some(p) => moved(p, base, lane, now.added + pushed),
             None => base,
         }
     }
@@ -360,12 +380,12 @@ mod tests {
             (Some((255, 1.0)), None),
             (None, None),
         ] {
-            live.evaluate(|_| place, |_| 0.0);
+            live.now = live.at(|_| place, |_| 0.0);
             let want = want.map_or(base, |v| p.clamp(p.from_normalized(v)));
             assert_eq!(live.apply(osc, base, false, 0.0), want, "{place:?}");
         }
         // A lock wins over the lane.
-        live.evaluate(|_| Some((2, 0.0)), |_| 0.0);
+        live.now = live.at(|_| Some((2, 0.0)), |_| 0.0);
         assert_eq!(live.apply(osc, base, true, 0.0), base);
     }
 
@@ -397,7 +417,7 @@ mod tests {
         assert_eq!(live.apply(osc, base, false, 0.0), base);
         // Half of one full output less a quarter of the other: a quarter of
         // the range up from the middle.
-        live.evaluate(|_| None, |_| 1.0);
+        live.now = live.at(|_| None, |_| 1.0);
         let middle = freq.from_normalized(0.5);
         let want = freq.from_normalized(0.75);
         assert!((live.apply(osc, middle, false, 0.0) - want).abs() < 1e-3 * want);

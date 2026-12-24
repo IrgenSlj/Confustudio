@@ -260,11 +260,10 @@ impl Engine {
                 && self.sleeping
                 && quiet
                 && steady
-                && slot.modulation.is_empty()
                 && slot.pushes.is_empty()
                 && slot.bypass.as_ref().is_none_or(Bypass::transparent)
-                && slot.hears_its_params()
-                && slot.module.at_rest();
+                && slot.module.at_rest()
+                && slot.hears_its_params(&self.slots, &transport, n);
             let run = run && !sleep;
             if sleep {
                 slot.module.skip(n);
@@ -346,18 +345,8 @@ impl Engine {
                     let frame = transport.frame + start as u64;
                     if frame.is_multiple_of(CONTROL_GRID) || *stale_modulation {
                         let tick = transport.position(frame);
-                        // The sequencer that places a lane ran first, so it
-                        // knows this block's steps.
                         for live in modulation.iter_mut() {
-                            let place = |seq: usize| {
-                                let seq = self.slots.get(seq)?.as_ref()?;
-                                seq.module.loop_at(tick)
-                            };
-                            // A modulator ran before what it moves.
-                            live.evaluate(place, |s| {
-                                let slot = self.slots.get(s.slot).and_then(Option::as_ref);
-                                slot.map_or(0.0, |from| from.outputs[s.port][start])
-                            });
+                            live.now = live.sampled(&self.slots, tick, start);
                         }
                         *stale_modulation = false;
                     }
