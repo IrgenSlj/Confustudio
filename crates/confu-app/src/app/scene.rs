@@ -26,7 +26,7 @@ impl App {
         // Zoomed in, the keys lie over the device: they make way for a finger
         // on the pads. At fit they have the bench to themselves.
         let aside = !self.stage.fitted() && self.aside.left(now_ms).is_some();
-        let bare = !aside && !(drawer_layout && self.views.panels.any());
+        let bare = !(aside || drawer_layout && self.views.panels.any());
         Bench {
             device: setup.map_or(room, |s| s.picked(self.set.on()).rect(room)),
             room,

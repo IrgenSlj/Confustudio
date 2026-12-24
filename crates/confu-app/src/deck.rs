@@ -69,6 +69,9 @@ impl Page {
     }
 }
 
+/// How bright a page is while its track is only an example.
+const EXAMPLE: f32 = 0.35;
+
 /// Draws the screen of the player `number`, its page kept by its `slot`.
 pub fn show(
     ui: &mut Ui,
@@ -116,8 +119,11 @@ pub fn show(
         ink,
     );
     crate::screen::label(ui, glass, Text::DeckScreen, Text::ExampleTrack.name());
-    let pen = Pen {
-        painter: ui.painter().with_clip_rect(glass.intersect(ui.clip_rect())),
+    let bright = ui.painter().with_clip_rect(glass.intersect(ui.clip_rect()));
+    let mut painter = bright.clone();
+    painter.multiply_opacity(EXAMPLE);
+    let mut pen = Pen {
+        painter,
         corner: chassis.screen.min,
         stretch: (chassis.screen.height() - HIGH + FOOT) / FOOT,
         colours: wave::lookup(ui, tokens),
@@ -130,6 +136,8 @@ pub fn show(
         Page::Browse => pen.browse(),
         Page::Cues => pen.cues(),
     }
+    pen.painter = bright;
+    pen.example();
 }
 
 /// Draws a page in its own points, from the screen's corner.
@@ -144,6 +152,15 @@ struct Pen<'a> {
 }
 
 impl Pen<'_> {
+    /// Says over the page that nothing is loaded.
+    fn example(&self) {
+        let c = &self.tokens.colours;
+        let words = Text::ExampleTrack.name();
+        let middle = self.at((LEFT + RIGHT) / 2.0, FOOT / 2.0);
+        let plate = Rect::from_center_size(middle, vec2(660.0, 48.0));
+        self.plate(plate, c.screen_key_on, (words, TITLE, c.screen_key_on_ink));
+    }
+
     fn at(&self, x: f32, y: f32) -> Pos2 {
         self.corner + vec2(x, y * self.stretch)
     }
