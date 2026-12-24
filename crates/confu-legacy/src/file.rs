@@ -3,8 +3,9 @@
 //! - `mimetype`, first, names the format where a reader can sniff it;
 //! - `manifest.json` says what is inside without the song being read;
 //! - `song.json` is the project as [`Project::to_json`] writes it;
-//! - `media/<digest>.wav` is a recording the song plays, by the digest the
-//!   song knows it by, exact to the bit.
+//! - `media/<digest>.flac`, or `.wav` where FLAC cannot hold it, is a
+//!   recording the song plays, by the digest the song knows it by, exact to
+//!   the bit.
 //!
 //! A track's file holds a song of that track alone ([`Project::alone`]), so
 //! every format it was ever saved in opens as the song would.
@@ -21,9 +22,9 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
-use confu_assets::{Header, Key, Sample, sha256};
+use confu_assets::{Key, sha256};
 use confu_json::Value;
-use confu_media::wav::{self, Encoding, Spec};
+use confu_media::recording;
 use confu_media::zip::{self, Archive, Writer};
 use confu_song::{Project, ProjectError, VERSION};
 
@@ -108,18 +109,8 @@ impl Packer {
 
     /// Adds a recording, once, from its canonical PCM.
     pub fn sound(&mut self, pcm: &[u8]) -> Result<(), FileError> {
-        let sample = Sample::from_canonical(pcm).map_err(FileError::Sound)?;
-        let Header { rate, channels, .. } = sample.header();
-        let spec = Spec::new(rate, channels as u16, Encoding::Float32);
-        let (left, right) = (sample.channel(0), sample.channel(1));
-        let samples: Vec<f32> = match channels {
-            1 => left.to_vec(),
-            _ => (left.iter().zip(right))
-                .flat_map(|(&l, &r)| [l, r])
-                .collect(),
-        };
-        let file = wav::write(spec, &samples, &[]).map_err(|why| FileError::Sound(why.0))?;
-        let name = format!("{MEDIA}{}.wav", sha256::hex(pcm));
+        let (ending, file) = recording::pack(pcm).map_err(FileError::Sound)?;
+        let name = format!("{MEDIA}{}.{ending}", sha256::hex(pcm));
         self.0.add(&name, &file).map_err(FileError::Zip)
     }
 
@@ -148,7 +139,7 @@ impl Packed {
     /// Its canonical PCM, out of the file `bytes` it was found in; none when
     /// it is not what its digest says.
     pub fn open(&self, bytes: &[u8]) -> Option<Vec<u8>> {
-        let pcm = confu_assets::decode_wav(bytes.get(self.at.clone())?).ok()?;
+        let pcm = recording::unpack(bytes.get(self.at.clone())?).ok()?;
         (sha256::digest(&pcm) == self.key).then_some(pcm)
     }
 }
@@ -164,7 +155,8 @@ pub fn sounds(bytes: &[u8], project: &Project) -> Vec<Packed> {
         .collect();
     (hashes.into_iter())
         .filter_map(|hash| {
-            let data = file.get(&format!("{MEDIA}{hash}.wav"))?;
+            let data = (["flac", "wav"].iter())
+                .find_map(|ending| file.get(&format!("{MEDIA}{hash}.{ending}")))?;
             let start = data.as_ptr().addr() - bytes.as_ptr().addr();
             Some(Packed {
                 key: confu_assets::parse_key(hash)?,

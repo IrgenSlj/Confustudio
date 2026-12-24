@@ -134,8 +134,8 @@ One note each, before the code it decides.
 
 - **The sampler's first use,** with the owner: a sound a track or a bank, and
   what a song carries. Its brief is written.
-- **The saved format's last open parts:** media in FLAC, what a newer file may
-  keep that an older app does not know, a file too large to read. One
+- **The saved format's last open parts:** what a newer file may keep that an
+  older app does not know, a file too large to read. One
   standard is shared with the owner's other products; this product's part is
   [E1 and E2](ARCHITECTURE.md#e-files-and-assets).
 - **Stem separation:** quality, licence and phone cost, before any model.

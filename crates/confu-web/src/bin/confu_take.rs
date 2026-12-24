@@ -35,14 +35,14 @@ mod page {
         buffers.input.as_mut_ptr()
     }
 
-    /// The WAV's key followed by canonical PCM. A negative length leaves
+    /// The key of the WAV's sound, then its canonical PCM. A negative length leaves
     /// the reason there instead. The page consumes this instance once.
     #[unsafe(no_mangle)]
     extern "C" fn take_decode() -> i32 {
         let mut buffers = BUFFERS.lock().unwrap();
         let input = core::mem::take(&mut buffers.input);
         buffers.output.clear();
-        match confu_assets::decode_wav(&input) {
+        match confu_media::recording::import(&input) {
             Ok(pcm) => {
                 let key = confu_assets::sha256::digest(&pcm);
                 buffers.output.reserve_exact(key.len() + pcm.len());

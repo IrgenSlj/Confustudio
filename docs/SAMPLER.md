@@ -270,7 +270,7 @@ capture and exact whole-bar extraction for Share → pad.
                  └─ mp3/m4a/ogg/flac ─► browser decode, once
                                   │
                                   ▼
-                   canonical PCM (planar f32, native rate) ─► SHA-256 = asset id
+          24 bits once, canonical PCM (planar f32, native rate) ─► SHA-256 = asset id
                                   │
        ┌──────────────────────────┼─────────────────────────────┐
        ▼                          ▼                             ▼

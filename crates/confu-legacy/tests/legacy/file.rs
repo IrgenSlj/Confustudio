@@ -73,10 +73,14 @@ fn sampled(recordings: &[Vec<u8>]) -> Project {
 /// that track's alone, and one that is missing or not itself is left out.
 #[test]
 fn pattern_e1_a_song_carries_the_recordings_it_plays() {
-    // Louder than full scale, the least that is not silence, and an odd count.
+    // Louder than full scale, the least that is not silence, and an odd
+    // count; steps of 24 bits, which go in as FLAC.
     let takes = [
         pcm(44_100, &[&[0.0, 1.5, -0.1, f32::MIN_POSITIVE, -8.0]]),
-        pcm(192_000, &[&[0.25, -1.0 / 3.0], &[1.0e-9, 0.7]]),
+        pcm(
+            48_000,
+            &[&[0.5, -1.0, 1.0 / 8_388_608.0], &[0.0, 0.25, -0.75]],
+        ),
     ];
     let project = sampled(&takes);
     let mut packer = Packer::new(Kind::Song, &project).unwrap();
@@ -86,6 +90,10 @@ fn pattern_e1_a_song_carries_the_recordings_it_plays() {
         whole.extend(packer.take());
     }
     whole.extend(packer.finish().unwrap());
+    let endings: Vec<_> = (Archive::read(&whole).unwrap().entries().iter())
+        .filter_map(|e| Some(e.name.strip_prefix("media/")?.split_once('.')?.1.to_owned()))
+        .collect();
+    assert_eq!(endings, ["wav", "flac"]);
 
     let opened = file::open(&whole).unwrap();
     assert!(opened.project == project);

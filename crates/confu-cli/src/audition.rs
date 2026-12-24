@@ -2,7 +2,7 @@
 
 use std::{fs, io::Read, path::Path};
 
-use confu_assets::{MAX_WAV_BYTES, Sample, decode_wav, sha256};
+use confu_assets::{MAX_WAV_BYTES, Sample, sha256};
 use confu_engine::{Engine, Patch};
 use confu_media::wav::{self, Encoding, Spec};
 use confu_modules::{MODULES, deck};
@@ -30,7 +30,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .read_to_end(&mut bytes)
         })
         .map_err(|why| format!("Read {wav}: {why}"))?;
-    let canonical = decode_wav(&bytes)?;
+    let canonical = confu_media::recording::import(&bytes)?;
     let take = SampleRef {
         hash: sha256::hex(&canonical),
         name: Path::new(wav)

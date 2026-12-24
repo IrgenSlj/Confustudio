@@ -262,6 +262,7 @@ dependencies = [
 name = "confu-media"
 version = "0.1.0"
 dependencies = [
+ "confu-assets",
  "confu-dsp",
  "proptest",
 ]

@@ -198,6 +198,19 @@ impl SampleBuilder {
     }
 }
 
+/// A canonical asset of one or two channels of equal length.
+pub fn canonical(rate: u32, channels: &[&[f32]]) -> Result<Vec<u8>, &'static str> {
+    let frames = channels.first().map_or(0, |c| c.len());
+    let header = Header::new(rate, channels.len() as u32, frames)?;
+    let mut output = Vec::with_capacity(HEADER_BYTES + header.pcm_bytes());
+    header.encode(&mut output);
+    for sample in channels.iter().flat_map(|c| c.iter()) {
+        output.extend_from_slice(&sample.to_le_bytes());
+    }
+    check_canonical(&output)?;
+    Ok(output)
+}
+
 /// Decode integer PCM or IEEE float RIFF/WAVE into canonical planar f32.
 /// Accepts classic and extensible PCM (8/16/24/32 bit) and float32.
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {

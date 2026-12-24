@@ -265,7 +265,7 @@ fn import(path: &str, cut: Option<Cut>, host: &Host, go_on: GoOn) -> Result<Made
             break;
         }
     }
-    let pcm = confu_assets::decode_wav(&wav).map_err(|why| format!("{path}: {why}"))?;
+    let pcm = confu_media::recording::import(&wav).map_err(|why| format!("{path}: {why}"))?;
     go_on(0.75)?;
     let header = confu_assets::Header::parse(&pcm)?;
     let recording = recording(&pcm, &target);

@@ -11,6 +11,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod flac;
+pub mod recording;
 pub mod wav;
 pub mod wave;
 pub mod zip;

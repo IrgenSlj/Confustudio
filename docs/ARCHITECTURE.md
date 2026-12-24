@@ -458,8 +458,10 @@ signature and view join with the parts that need them.
   - app and engine version, sample rate, tempo, key, length, title;
   - credits, SPDX licence, packages by digest, optional signature.
 - `song.json` in canonical JSON.
-- `media/<digest>.wav`, each recording the song plays, by the digest of its
-  canonical PCM, as 32-bit float and so exact to the bit. The song holds its
+- `media/<digest>.flac`, each recording the song plays, by the digest of its
+  canonical PCM and exact to the bit. A sound file is rounded to 24 bits
+  once, on import and before its digest; a recording louder than full scale
+  keeps its samples and goes in as 32-bit float `.wav`. The song holds its
   name and size. A reader checks the digest; a song whose recording is
   missing or damaged opens and is silent there. A page writes and reads one
   recording at a time.
