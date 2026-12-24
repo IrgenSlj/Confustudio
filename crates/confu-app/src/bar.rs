@@ -33,7 +33,7 @@ use egui::{
 };
 use std::time::Duration;
 
-use crate::app::Action;
+use crate::app::{Action, near};
 use crate::dial::{self, Dial, arrows};
 use crate::functions;
 use crate::keys;
@@ -282,7 +282,12 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
     for (i, (text, action)) in tools.into_iter().flatten().enumerate() {
         let face = text.name().to_uppercase();
         let at = (layout.tool(i, n), Id::unique("tools").with(text));
-        if key(ui, at, (text, &face), true, &look).clicked() {
+        let r = key(ui, at, (text, &face), true, &look);
+        // The others write over steps.
+        if text == Text::Copy {
+            near(ui, &r);
+        }
+        if r.clicked() {
             asks.actions.push(action);
         }
     }
@@ -300,6 +305,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
     ];
     for (rect, text, face, to) in presets {
         let r = key(ui, (rect, id.with(text)), (text, face), to.is_some(), look);
+        near(ui, &r);
         if let Some(every) = pressed(ui, &r)
             && let Some(to) = to
         {
@@ -317,6 +323,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
     for (rect, text, face, by) in steps {
         let to = moved(length, by);
         let r = key(ui, (rect, id.with(text)), (text, face), to != length, look);
+        near(ui, &r);
         if r.clicked() {
             asks.actions.push(Action::Length {
                 length: to,

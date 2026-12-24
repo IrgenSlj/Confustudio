@@ -2,7 +2,7 @@
 //! double tap that zooms, and egui kept on the control the kernel chose.
 
 use confu_surface::{FINGER, SLOP, landing};
-use egui::LayerId;
+use egui::{Id, LayerId, Response, Ui};
 
 use super::*;
 
@@ -12,8 +12,8 @@ const NEAR: f32 = 48.0;
 
 /// How far egui is to see a finger from where it is. The kernel gives a
 /// finger beside a knob or a slider to it, so egui sees it there too, from
-/// its press to its release, and scrolls nothing. A key is pressed only
-/// where it is: beside one a finger may start to scroll.
+/// its press to its release, and scrolls nothing. So it does beside a key
+/// drawn as [`near`]; any other key is pressed only where it is.
 #[derive(Debug, Default)]
 pub(super) struct Nudge {
     /// The fingers that landed beside a knob or a slider since the last
@@ -49,6 +49,21 @@ impl Nudge {
     }
 }
 
+/// Lets a finger that lands just beside the key `r` press it: a small one
+/// that neither clears nor writes over anything.
+pub(crate) fn near(ui: &Ui, r: &Response) {
+    ui.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<Id>>(Id::unique("near keys"))
+            .push(r.id);
+    });
+}
+
+/// The keys the last frame drew as [`near`], which the next starts anew.
+fn near_keys(ctx: &egui::Context) -> Vec<Id> {
+    let key = Id::unique("near keys");
+    ctx.data_mut(|d| d.remove_temp(key)).unwrap_or_default()
+}
+
 impl App {
     /// Follows a finger, a pen, or the mouse while it is pressed, at a point
     /// in the page's pixels. What it does shows on the next frame. Two
@@ -75,9 +90,10 @@ impl App {
                 self.ctx.request_repaint();
             }
             if let Some(zone) = landing(&self.zones, touch.at, touch.reach)
-                && zone.policy == Policy::Newest
                 && !zone.rect.contains(touch.at)
-                && self.controls.iter().any(|c| c.owner == zone.owner)
+                && (self.near.contains(&zone.rect) && !self.scrolls(touch.at)
+                    || zone.policy == Policy::Newest
+                        && self.controls.iter().any(|c| c.owner == zone.owner))
             {
                 let on = Rect::from_min_max(
                     pos2(zone.rect.min.x, zone.rect.min.y),
@@ -107,6 +123,12 @@ impl App {
         if self.grip(out, now_ms) {
             self.ctx.request_repaint();
         }
+    }
+
+    /// Whether what `at` lies on scrolls under a finger.
+    fn scrolls(&self, at: Point) -> bool {
+        let on = |z: &Zone| z.policy == Policy::Slides && z.rect.contains(at);
+        self.zones.iter().any(on)
     }
 
     /// Whether a finger landing `at`, in the page's pixels, holds a key while
@@ -173,6 +195,8 @@ impl App {
         });
         let pressed = self.ctx.memory(|m| m.allows_interaction(device));
         self.zones.clear();
+        self.near.clear();
+        let near = near_keys(&self.ctx);
         for layer in layers {
             let grounds = || asks.over.iter().filter(|o| o.0 == layer);
             self.zones.extend(
@@ -203,10 +227,14 @@ impl App {
                         }
                         // A finger on a key slides what the key lies on.
                         let on = slides.iter().rfind(|s| s.1.contains(rect.center()));
-                        self.zones.push(match on {
+                        let zone = match on {
                             Some(&(owner, _)) => zone(owner, rect, Policy::Newest),
                             None => zone(0, rect, Policy::First),
-                        });
+                        };
+                        if near.contains(&w.id) {
+                            self.near.push(zone.rect);
+                        }
+                        self.zones.push(zone);
                     }
                 });
             }

@@ -22,7 +22,7 @@ use egui::{
 };
 use std::sync::Arc;
 
-use crate::app::Action;
+use crate::app::{Action, near};
 use crate::clear::Target;
 use crate::seq::light;
 use crate::settings::Settings;
@@ -291,6 +291,7 @@ fn edited(
         let sense = to.map_or(Sense::hover(), |_| Sense::click());
         let hit = Rect::from_min_size(pos2(from, place.top()), vec2(wide, place.height()));
         let r = ui.interact(hit, ui.make_persistent_id(label.name()), sense);
+        near(ui, &r);
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, to.is_some(), label.name()));
         if let Some(to) = to.filter(|_| r.clicked()) {
             actions.push(Action::Select(Select::Pattern(to)));
@@ -377,6 +378,7 @@ fn name(ui: &Ui, wide: f32, session: &Session, tokens: &Tokens) -> Option<Arc<Ga
 fn click(ui: &Ui, rect: Rect, settings: &Settings, tokens: &Tokens, actions: &mut Vec<Action>) {
     let on = settings.metronome.on;
     let r = ui.interact(rect, ui.make_persistent_id("click"), Sense::click());
+    near(ui, &r);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, Text::Click.name()));
     let r = tip(r, Text::Click);
     match crate::view::press(ui, &r) {

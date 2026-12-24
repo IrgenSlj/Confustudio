@@ -304,6 +304,46 @@ fn a_finger_just_under_a_perform_key_is_on_it() {
     }
 }
 
+/// P2: the small keys of the screen and the ribbon are 17 pixels high on a
+/// phone: a finger that lands just beside one presses it. One that clears
+/// or writes over steps is pressed only where it is. The nearest control
+/// has the finger, so a knob close by may be nearer.
+#[test]
+fn a_finger_just_beside_a_small_key_presses_it() {
+    let all = |d: &Driver| -> Vec<_> {
+        let said = |n: &Node| (d.name(n), n.numeric_value(), n.is_selected(), n.toggled());
+        d.nodes.iter().map(|(_, n)| said(n)).collect()
+    };
+    let near = FINGER / 2.0;
+    for (key, off, takes) in [
+        ("Next bank", vec2(0.0, near), true),
+        ("Sends bank", vec2(0.0, near), true),
+        ("Click", vec2(0.0, -near), true),
+        ("Longer length preset", vec2(0.0, -near), true),
+        ("Shorter length preset", vec2(0.0, -near / 2.0), true),
+        ("One step shorter", vec2(0.0, -near / 2.0), true),
+        ("Copy", vec2(0.0, -near), true),
+        ("Clear", vec2(0.0, -near), false),
+    ] {
+        let [before, on, beside] = [None, Some(false), Some(true)].map(|beside| {
+            let mut d = open(UPRIGHT, "sequencer", 0);
+            let face = shows(&d, d.node(key)).expect("the key");
+            let at = match beside {
+                Some(true) => face.center() + off + off.normalized() * face.height() / 2.0,
+                _ => face.center(),
+            };
+            if beside.is_some() {
+                d.dab(at, Vec2::ZERO);
+            }
+            d.idle(100.0);
+            (all(&d), d.app.session().project().clone(), d.status())
+        });
+        assert!(on != before, "{key} answers");
+        let same = if takes { on } else { before };
+        assert!(beside == same, "{key} from beside it");
+    }
+}
+
 /// The owner's report: two quick taps on the pads never zoom, whether on
 /// a pad, between pads, at the edge of the block or on a pad past the
 /// pattern's end. On bare space they do, if they are near each other and

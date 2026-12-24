@@ -560,7 +560,7 @@ fn a_finger_sets_the_tempo_finely_at_first() {
     let (was, at) = (d.tempo(), d.centre("Tempo"));
     let slop = confu_surface::SLOP;
     d.fingers(&[(1, Phase::Down, at)]);
-    let mut to = |d: &mut Driver, up: f32| {
+    let to = |d: &mut Driver, up: f32| {
         d.fingers(&[(1, Phase::Move, at - vec2(0.0, slop + up))]);
         d.tempo() - was
     };

@@ -120,6 +120,7 @@ mod saving;
 mod scene;
 mod sound;
 mod touch;
+pub(crate) use touch::near;
 
 pub use export::Export;
 pub(crate) use sound::tempo;
@@ -235,6 +236,8 @@ pub struct App {
     aside: aside::Aside,
     /// How far off egui sees a finger beside its control.
     nudge: touch::Nudge,
+    /// The small keys a finger may land beside, in the page's pixels.
+    near: Vec<confu_surface::Rect>,
     scroll: wheel::Scroll,
     /// Pixels a point in the last frame drawn: what its events and
     /// fingers landed on.
@@ -369,6 +372,7 @@ impl App {
             tapped: None,
             aside: aside::Aside::default(),
             nudge: touch::Nudge::default(),
+            near: Vec::new(),
             scroll: wheel::Scroll::default(),
             scale: 1.0,
             views: Views::default(),

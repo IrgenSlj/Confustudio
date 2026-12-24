@@ -89,8 +89,10 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   within 48 pixels of each other, with no other tap between them.
 - Ctrl-wheel and the zoom keys also work.
 - A finger within 12 pixels of a control is on it, on the nearest if there
-  are several, so a near miss never pans. A knob or a slider then turns; a
-  key is pressed only where it is. The mouse and a pen are exact.
+  are several, so a near miss never pans. A knob or a slider then turns,
+  and a small key of the screen or the ribbon is pressed. One that clears
+  or writes over steps, and any other key, is pressed only where it is. The
+  mouse and a pen are exact.
 - The gaps between the pads and a pad past the pattern's end are no bare
   space. A panel over the device keeps every finger off what is under it.
 - The faces keep deliberate blank areas that act as the bench when zoomed

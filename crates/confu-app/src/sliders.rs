@@ -21,7 +21,7 @@ use egui::{
     pos2, vec2,
 };
 
-use crate::app::Action;
+use crate::app::{Action, near};
 use crate::banks::{self, Bank, BankId, Shape};
 use crate::control::{Control, Held, Locks, Param, Sideways, Target};
 use crate::pull;
@@ -359,6 +359,7 @@ fn rail(
         let hit = tab.with_min_x(tab.left().max(ends[0].right()));
         let hit = hit.with_max_x(tab.right().min(ends[1].left()));
         let r = list.interact(hit, Id::unique(("bank tab", i)), Sense::click());
+        near(&list, &r);
         r.widget_info(|| WidgetInfo::labeled(Role::Tab, true, &name));
         if on && wheel.focus {
             list.memory_mut(|m| m.request_focus(r.id));
@@ -423,6 +424,7 @@ fn arrow(
     let id = Id::unique(("bank arrow", by));
     let sense = if live { Sense::click() } else { Sense::hover() };
     let r = ui.interact(rect, id, sense);
+    near(ui, &r);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, live, text.name()));
     let now = ui.input(|i| i.time);
     let key = id.with("repeat");

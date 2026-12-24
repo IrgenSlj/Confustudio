@@ -6,7 +6,7 @@ use confu_song::{Command, Scale, Shape};
 use confu_widgets::strings::Text;
 use egui::{Id, Rect, Ui, WidgetInfo};
 
-use crate::app::Action;
+use crate::app::{Action, near};
 use crate::bar::{self, Lamp, Look};
 use crate::dial::{self, Dial};
 use crate::play::{self, Function, Guide, Modes};
@@ -133,6 +133,7 @@ pub(crate) fn fold(
         latched: folded,
     };
     let r = bar::lamp_key(ui, at, (Text::FoldRows, &word), any, Some(lamp), look);
+    near(ui, &r);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, any, folded, Text::FoldRows.name()));
     if let Some(held) = bar::pressed(ui, &r) {
         let held = held || ui.input(|i| i.modifiers.shift);
