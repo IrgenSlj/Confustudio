@@ -30,6 +30,7 @@ use crate::play::Modes;
 use crate::seq::{Focus, light};
 use crate::sliders::node;
 use crate::studies::Studies;
+use crate::taps::Taps;
 use crate::view::Asks;
 
 mod hand;
@@ -87,6 +88,8 @@ pub struct Scene<'a> {
     pub area: Area,
     /// What is known of the song's recordings.
     pub studies: &'a Studies,
+    /// The recording that plays to be cut where it is tapped.
+    pub taps: Option<&'a Taps>,
     /// How the pads play, and the pad of a kit in hand.
     pub modes: &'a Modes,
     /// The step held.
@@ -170,6 +173,7 @@ impl<'a> Scene<'a> {
 /// What the picture's points do, in a line, if it has some.
 pub fn hint(scene: &Scene) -> Option<Text> {
     Some(match scene.shows(&Focus::of(scene.session)?)? {
+        Shows::Recording(..) if scene.taps.is_some() => Text::HintTaps,
         Shows::Recording(cuts, _) => recording::hint(&cuts),
         Shows::Sound(view, _) => view.hint(),
         Shows::Eq(_) => Text::HintEq,

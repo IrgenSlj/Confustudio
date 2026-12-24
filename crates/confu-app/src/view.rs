@@ -343,6 +343,7 @@ pub fn show(
                         engine: glass.engine.as_ref(),
                         area: middle.views.area,
                         studies: middle.cx.studies,
+                        taps: middle.cx.taps,
                         modes: middle.cx.modes,
                         held: middle.views.seq.held.filter(|_| !mixer),
                         locking: middle.cx.scene,

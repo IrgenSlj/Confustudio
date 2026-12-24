@@ -16,7 +16,7 @@ const SIXTEEN: usize = 3;
 /// Steps in a beat, as the tempo counts them.
 const BEAT: f64 = 4.0;
 /// A piece lasts this part of a second at least.
-const SHORTEST: u32 = 100;
+pub const SHORTEST: u32 = 100;
 
 /// How a recording is cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl<'a> Cuts<'a> {
     }
 
     /// Pads there are for this recording's pieces.
-    fn room(&self) -> usize {
+    pub fn room(&self) -> usize {
         let sound = self.project.sound_of(self.track.target);
         let regions = sound.map_or(&[][..], |id| &self.project.sounds()[&id].regions);
         let others = regions.iter().filter(|r| r.recording != self.recording);

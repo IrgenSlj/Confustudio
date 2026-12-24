@@ -18,6 +18,7 @@ use crate::cuts::{self, Cuts};
 use crate::pull::{self, State};
 use crate::sliders::node;
 use crate::studies::Known;
+use crate::taps::Taps;
 use crate::view::Asks;
 
 /// A bar of the wave and the space after it.
@@ -148,6 +149,10 @@ pub fn show(
     }
     painter.add(mesh);
 
+    if let Some(taps) = scene.taps {
+        tapped(&ui, plot, taps, &x, colour(c.milk_50), asks);
+        return;
+    }
     if cuts.pieces.len() > 1 {
         pieces(&ui, plot, (cuts, study), &x, colour(c.milk_50), asks);
         return;
@@ -170,6 +175,32 @@ pub fn show(
         painter.vline(at, plot.y_range(), Stroke::new(1.0, ink));
     }
     hand::show(&ui, (plot, "recording"), scene, &points, &|_| middle, asks);
+}
+
+/// The recording while it plays to be cut: the cuts, where it is heard, and
+/// the whole wave to tap.
+fn tapped(
+    ui: &Ui,
+    plot: Rect,
+    taps: &Taps,
+    x: &dyn Fn(f32) -> f32,
+    white: Color32,
+    asks: &mut Asks,
+) {
+    let id = Id::unique("tap the wave");
+    asks.zones.push((id.value(), plot));
+    let r = ui.interact(plot, id, Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::CutHere.name()));
+    if pull::of(ui, &r).map_or(r.clicked(), |p| p.began) {
+        asks.actions.push(Action::TapCut);
+    }
+    let painter = ui.painter();
+    for cut in taps.cuts() {
+        painter.vline(x(cut as f32), plot.y_range(), Stroke::new(1.0, white));
+    }
+    if let Some(at) = taps.at {
+        painter.vline(x(at as f32), plot.y_range(), Stroke::new(2.0, white));
+    }
 }
 
 /// The pieces, each played by a tap, and the cuts, each moved by a finger of

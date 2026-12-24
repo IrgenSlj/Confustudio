@@ -59,6 +59,7 @@ use crate::stage::{self, Stage};
 use crate::stats::{Stats, Timing};
 use crate::strip::{self, Strip};
 use crate::studies::{Known, Studies};
+use crate::taps::Taps;
 use crate::trips::Trips;
 use crate::view::{self, Asks, Bench, Glass, Middle, Voice};
 use crate::wheel;
@@ -91,6 +92,7 @@ macro_rules! cx {
             modes: &$app.modes,
             sounding: &$app.sounding,
             studies: &$app.studies,
+            taps: $app.taps.as_ref(),
             settings: &$app.settings,
             held: None,
             scene: $app.locking.map(|(scene, _)| scene),
@@ -180,6 +182,8 @@ pub struct App {
     loads: Option<BlockId>,
     /// What is known of the song's recordings, and the one to ask for.
     studies: Studies,
+    /// The recording that plays to be cut where it is tapped.
+    taps: Option<Taps>,
     study: Option<String>,
     /// How far the page is with the song as sound.
     export: Export,
@@ -349,6 +353,7 @@ impl App {
             ask: None,
             loads: None,
             studies: Studies::default(),
+            taps: None,
             study: None,
             export: Export::Idle,
             share: Share::Idle,
@@ -607,6 +612,7 @@ impl App {
         // presses: every pass's actions are kept, and the last pass's
         // controls.
         self.listen(now_ms);
+        self.hear_taps(now_ms);
         let rolling = (self.engine).is_some_and(|(s, at)| {
             now_ms - at < STALE_MS && s.flags & confu_engine::status::PLAYING != 0
         });

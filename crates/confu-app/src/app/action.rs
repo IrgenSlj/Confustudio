@@ -83,6 +83,11 @@ pub enum Action {
         /// The notes.
         notes: Vec<i32>,
     },
+    /// Play the recording in hand to cut it by tapping; while it plays, cut
+    /// it where it is heard.
+    TapCut,
+    /// The tapping is over: cut it at every tap.
+    TapsDone,
     /// The key held by this finger is let go.
     Lift(u64),
     /// Play the `key`th key, from the top left, while `finger` holds it.

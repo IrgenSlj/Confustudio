@@ -97,8 +97,8 @@ deleting a library blob can remove the user's only persistent copy.
 3. Resample: catch the last bars you just played (Share → pad), record any
    track, bus or the master on the next bar, or bounce a track with its pedals
    into one sample.
-4. Chop: slice by grid, by transients or by hand, play the slices from the
-   pads, and sequence them with per-step slice locks.
+4. Chop: slice by grid, by transients, by tapping along or by hand, play the
+   slices from the pads, and sequence them with per-step slice locks.
 5. Fit the tempo: loops follow the song tempo by repitch or by slices.
 6. Hi-fi when you need it, grit when you want it: a high-quality
    interpolator, and two characters: HARD and CRUNCH beside CLEAN.

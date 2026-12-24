@@ -16,6 +16,7 @@ use crate::play::{Modes, Sounding};
 use crate::seq::{self, Focus};
 use crate::settings::Settings;
 use crate::studies::Studies;
+use crate::taps::Taps;
 use crate::trips::Trips;
 use crate::view::Asks;
 
@@ -65,6 +66,8 @@ pub struct Cx<'a> {
     pub sounding: &'a Sounding,
     /// What is known of the song's recordings.
     pub studies: &'a Studies,
+    /// The recording that plays to be cut where it is tapped.
+    pub taps: Option<&'a Taps>,
     /// What the engine last said, while it is fresh.
     pub engine: Option<&'a Status>,
     /// The device's settings.
@@ -361,6 +364,7 @@ pub(crate) mod tests {
                 modes: &self.modes,
                 sounding: &self.sounding,
                 studies: &Studies::default(),
+                taps: None,
                 engine: None,
                 settings: &self.settings,
                 held: None,

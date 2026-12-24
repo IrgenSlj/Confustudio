@@ -415,3 +415,72 @@ fn sampler_steps_the_key_writes_the_pieces() {
         assert!(d.app.session().project() == &before, "one step");
     }
 }
+
+/// Tap plays the recording, and each tap after it cuts at the hit that is
+/// heard; the cuts land together when it is over, one undo step.
+#[test]
+fn sampler_taps_cut_the_recording_where_it_is_heard() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = studied(size);
+        let whole = d.app.session().project().clone();
+        let hits = study().strongest(4);
+        d.tap(Text::CutTapTip.name());
+        let from = d.time * 1000.0;
+        let (.., on, pitch, _) = *d.notes.last().expect("a note");
+        assert_eq!((on, pitch), (true, 0.0), "at its own pitch");
+        // A little late on the second hit, early on the third, twice.
+        for at in [30.0, 300.0, 760.0, 790.0] {
+            while d.time * 1000.0 < from + at {
+                d.idle(10.0);
+            }
+            d.tap(Text::CutTapTip.name());
+            assert!(d.app.session().project() == &whole, "it plays on");
+        }
+        assert!(says(&d, &Text::PiecesOf.with(3)), "{size}");
+        while d.time * 1000.0 < from + 1_100.0 {
+            d.idle(20.0);
+        }
+        let near = |a: u32, b: u32| a.abs_diff(b) < 10;
+        let cuts = starts(&d, sampler);
+        assert_eq!(cuts.len(), 3, "{size} {cuts:?}");
+        assert!(cuts[0] == 0 && near(cuts[1], hits[1]) && near(cuts[2], hits[3]));
+        d.key("KeyZ", Modifiers::COMMAND);
+        d.idle(50.0);
+        assert!(d.app.session().project() == &whole, "one step");
+    }
+}
+
+/// Done ends it early, a tap far from any hit cuts where it fell, and the
+/// wave itself can be tapped. Cutting it some other way ends it too.
+#[test]
+fn sampler_taps_end_early_and_fall_where_they_are() {
+    let (mut d, sampler) = studied(WIDE);
+    let whole = d.app.session().project().clone();
+    d.tap(Text::CutTapTip.name());
+    d.idle(400.0);
+    d.tap(Text::CutHere.name());
+    d.idle(50.0);
+    d.tap(Text::Done.name());
+    d.idle(50.0);
+    let cuts = starts(&d, sampler);
+    assert_eq!(cuts.len(), 2, "{cuts:?}");
+    assert!((16_000..21_000).contains(&cuts[1]), "{cuts:?}");
+    assert!(d.shows(Text::ToSteps.name()) || d.shows(Text::ToStepsTip.name()));
+
+    d.app.import(whole.clone(), false).unwrap();
+    d.idle(50.0);
+    d.tap(Text::CutTapTip.name());
+    d.idle(50.0);
+    d.tap(Text::CutHits.name());
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler).len(), 4);
+    assert!(!d.shows(Text::Done.name()), "over");
+    // Done without a tap changes nothing.
+    d.app.import(whole.clone(), false).unwrap();
+    d.idle(50.0);
+    d.tap(Text::CutTapTip.name());
+    d.idle(50.0);
+    d.tap(Text::Done.name());
+    d.idle(50.0);
+    assert!(d.app.session().project() == &whole);
+}

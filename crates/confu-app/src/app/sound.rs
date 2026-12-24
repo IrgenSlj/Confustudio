@@ -2,6 +2,10 @@
 
 use super::*;
 use crate::banks::BankId;
+use crate::cuts::Cuts;
+
+/// The finger that holds a recording tapped to be cut: no real one.
+const TAPS: u64 = u64::MAX;
 
 /// The tempo of the song that is cued.
 pub(crate) fn tempo(session: &Session) -> f64 {
@@ -36,6 +40,9 @@ impl App {
         key: usize,
         now_ms: f64,
     ) -> bool {
+        if self.taps.is_some() {
+            return self.tap_cut(now_ms);
+        }
         if let Some(kit) = Kit::of(&self.session, &self.modes) {
             let Some(pad) = kit.pad(key) else {
                 return false;
@@ -66,6 +73,9 @@ impl App {
         notes: &[i32],
         now_ms: f64,
     ) -> bool {
+        if self.taps.is_some() {
+            return self.tap_cut(now_ms);
+        }
         let Some((track, &pad)) = Focus::of(&self.session).map(|f| f.track).zip(notes.first())
         else {
             return false;
@@ -77,6 +87,70 @@ impl App {
             self.modes.hand = Some((track.seq, pad));
         }
         self.sound_key(finger, play::roll_key(midi), self.played(notes), now_ms)
+    }
+
+    /// Plays the piece in hand of the focused sampler, held until its end; a
+    /// call while it plays cuts it where it is heard.
+    pub(super) fn tap_cut(&mut self, now_ms: f64) -> bool {
+        let project = self.session.project();
+        let track = Focus::of(&self.session).map(|focus| focus.track);
+        let cuts = track.and_then(|track| Cuts::of(project, track, &self.modes));
+        let Some((track, cuts)) = track.zip(cuts) else {
+            return false;
+        };
+        let Some(study) = self.studies.get(&cuts.file.hash) else {
+            return false;
+        };
+        if let Some(taps) = &mut self.taps {
+            taps.hear(now_ms);
+            return taps.mark(study, cuts.room());
+        }
+        let delay = self.stats.pressed().map(|p| p.mean);
+        let taps = Taps::new((project, track), (&cuts, study), delay, now_ms);
+        // A piece over the keys plays as it is on C4.
+        let pad = cuts.pieces[cuts.hand].pad.map(|pad| pad as i32);
+        let Some(note) = pad.or_else(|| Some(60 - play::midi(track, 0)?)) else {
+            return false;
+        };
+        let played = self.strike_roll(Some((TAPS, [0.0; 2])), &[note], now_ms);
+        self.taps = played.then_some(taps);
+        played
+    }
+
+    /// Goes on with the tapping: it ends with the recording, and is
+    /// forgotten when that is cut or left some other way.
+    pub(super) fn hear_taps(&mut self, now_ms: f64) {
+        let Some(taps) = &mut self.taps else { return };
+        let track = Focus::of(&self.session).map(|focus| focus.track);
+        let cuts = track.and_then(|t| Cuts::of(self.session.project(), t, &self.modes));
+        if !(track.zip(cuts)).is_some_and(|(track, cuts)| taps.stands(track, &cuts)) {
+            self.taps = None;
+            self.lift_taps();
+        } else if !taps.hear(now_ms) {
+            self.taps_done(now_ms);
+        }
+        self.ctx.request_repaint();
+    }
+
+    fn lift_taps(&mut self) {
+        let mut live = Vec::new();
+        self.sounding.lift(TAPS, false, &mut live);
+        self.out.notes(&live);
+    }
+
+    /// Cuts the recording at every tap, as one edit.
+    pub(super) fn taps_done(&mut self, now_ms: f64) -> bool {
+        let Some(taps) = self.taps.take() else {
+            return false;
+        };
+        self.lift_taps();
+        let track = Focus::of(&self.session).map(|focus| focus.track);
+        let cuts = track.and_then(|t| Cuts::of(self.session.project(), t, &self.modes));
+        let cut = cuts.filter(|_| !taps.marks.is_empty());
+        if let Some(command) = cut.and_then(|cuts| cuts.cut(&taps.cuts())) {
+            self.apply(Action::Load(command), now_ms);
+        }
+        true
     }
 
     /// Strikes the `key`th key with its sound, if it has one, and says it.

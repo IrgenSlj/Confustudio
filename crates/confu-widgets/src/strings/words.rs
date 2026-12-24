@@ -637,6 +637,9 @@ strings! {
     CutWhole: "Whole";
     CutHits: "Hits";
     CutEqual: "Equal";
+    CutTap: "Tap";
+    CutTapTip: "Play the piece in hand, and tap to cut it where you hear a hit";
+    CutHere: "Cut here";
     FewerPieces: "Fewer pieces";
     MorePieces: "More pieces";
     SplitPiece: "Split";
@@ -647,6 +650,7 @@ strings! {
     ToSteps: "To steps";
     ToStepsTip: "Write the pieces on the steps, in the rhythm of the recording";
     CutOf: "Cut {}";
+    HintTaps: "Tap at every hit to cut there · Done ends it";
     HintCuts: "Tap a piece to play it · drag a line to move a cut";
     NotInBrowser: "not in this browser";
     NoSoundYet: "No sound yet";

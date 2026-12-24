@@ -62,6 +62,7 @@ pub mod stage;
 mod stats;
 mod strip;
 mod studies;
+mod taps;
 mod trips;
 mod tune;
 mod view;

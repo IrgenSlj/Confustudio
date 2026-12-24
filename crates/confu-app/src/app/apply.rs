@@ -401,6 +401,8 @@ impl App {
                 let finger = finger.map(|(hold, at)| (hold, [at.x, at.y]));
                 self.strike_roll(finger, &notes, now_ms)
             }
+            Action::TapCut => self.tap_cut(now_ms),
+            Action::TapsDone => self.taps_done(now_ms),
             Action::Lift(finger) => {
                 let mut live = Vec::new();
                 (self.sounding).lift(finger, self.modes.hold, &mut live);

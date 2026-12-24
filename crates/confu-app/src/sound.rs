@@ -13,6 +13,7 @@ use crate::app::{Action, Ask};
 use crate::cuts::{Cuts, Way};
 use crate::mode::Cx;
 use crate::pedal::font;
+use crate::pull;
 use crate::view::Asks;
 
 /// Whether `module` plays sounds of the song's bank.
@@ -68,13 +69,25 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         let tall = rect.height() / CUT_ROWS;
         Rect::from_min_size(rect.min + vec2(0.0, n * tall), vec2(rect.width(), tall))
     };
+    let wide = (rect.width() - 3.0 * gap) / 4.0;
+    // Tapping counts from the press, not from when the finger lifts. Red
+    // while it takes them.
+    let place = row(0.0).with_min_x(rect.right() - wide);
+    let id = Id::unique("cut by tapping");
+    asks.zones.push((id.value(), place));
+    let words = (id, Text::CutTap.name(), Text::CutTapTip.name());
+    let look = (study.is_some(), cx.taps.is_some());
+    let pressed = actions::sign(ui, place, words, look, tokens);
+    crate::app::near(ui, &pressed);
+    if pull::of(ui, &pressed).map_or(pressed.clicked(), |p| p.began) && study.is_some() {
+        asks.actions.push(Action::TapCut);
+    }
     let mut cut = |starts: Option<Vec<u32>>| {
         let edit = starts.and_then(|starts| cuts.cut(&starts));
         asks.actions.extend(edit.map(Action::Load));
     };
 
-    let now = study.map(|s| cuts.way(s));
-    let wide = (rect.width() - 2.0 * gap) / 3.0;
+    let now = study.map(|s| cuts.way(s)).filter(|_| cx.taps.is_none());
     let ways = [
         (Way::Whole, Text::CutWhole),
         (Way::Hits, Text::CutHits),
@@ -125,7 +138,8 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
             cut(starts);
         }
     }
-    let words = match cuts.pieces.len() {
+    let count_of = cx.taps.map_or(cuts.pieces.len(), |taps| taps.cuts().len());
+    let words = match count_of {
         1 => Text::OnePiece.name().to_owned(),
         n => Text::PiecesOf.with(n),
     };
@@ -142,6 +156,15 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     let steps = study.zip(tempo).map(|(s, t)| Cuts::steps(s, t, bar));
     let last = row(2.0);
     let place = last.with_min_x(last.center().x + gap / 2.0);
+    if cx.taps.is_some() {
+        let words = ("taps done", Text::Done.name());
+        let pressed = actions::key(ui, place, words, (true, false), tokens);
+        crate::app::near(ui, &pressed);
+        if pressed.clicked() {
+            asks.actions.push(Action::TapsDone);
+        }
+        return;
+    }
     let words = (
         Id::unique("pieces to steps"),
         Text::ToSteps.name(),
