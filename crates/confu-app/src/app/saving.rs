@@ -156,7 +156,6 @@ impl App {
     pub fn load_sound(&mut self, file: SampleRef) -> Result<(), String> {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
         self.ctx.request_repaint();
-        self.studies.retry();
         let project = self.session.project();
         let sampler = (self.loads).filter(|&block| {
             (project.topology().voice(block))
@@ -165,7 +164,21 @@ impl App {
         let Some(sampler) = sampler else {
             return Err(format!("{}.", Text::SamplerGone.name()));
         };
-        let command = project.load(sampler, titled(file))?;
+        let file = titled(file);
+        // One the browser has lost keeps its pieces.
+        let lost = |file: &SampleRef| matches!(self.studies.of(&file.hash), Some(Known::Missing));
+        let command = match project.stands_in(sampler, &file, lost) {
+            Some(id) if project.recordings()[&id].hash == file.hash => None,
+            Some(recording) => Some(Command::SetRecording {
+                recording,
+                value: Some(file.clone()),
+            }),
+            None => Some(project.load(sampler, file)?),
+        };
+        self.studies.retry();
+        let Some(command) = command else {
+            return Ok(());
+        };
         if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
             self.refused(&why, now_ms);
             return Err(format!("{}.", Text::NotHere.name()));

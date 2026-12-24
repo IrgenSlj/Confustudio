@@ -769,7 +769,7 @@ like one: see [fun facts](MANUAL-REFERENCE.md#fun-facts).
 ### Sampler
 
 Plays your own sound. In the instrument panel, press **Load sound** and
-choose a WAV file, or **Mic** and record one. Play it with **Chromatic** on the pads, or sequence it
+choose a sound file, or **Mic** and record one. Play it with **Chromatic** on the pads, or sequence it
 there and in the piano roll: C4 plays it at its original pitch.
 
 <!-- more -->
@@ -785,8 +785,9 @@ there and in the piano roll: C4 plays it at its original pitch.
 | Voices | Many lets up to eight notes ring together; with One a new note cuts the last. |
 | Level | Output level, and velocity scales it. |
 
-- Mono and stereo WAV files from 8 to 192 kHz load as they are, up to 4
-  minutes long on a computer and 1 on a phone.
+- Mono and stereo WAV files from 8 to 192 kHz load as they are, and MP3,
+  M4A, OGG and FLAC where the browser reads them: up to 4 minutes long on a
+  computer and 1 on a phone.
 - The sound is kept in this browser, and **Export** puts it in the song's
   file. A song that plays a sound this browser lost stays silent there: load
   the same file again and it plays.

@@ -126,6 +126,28 @@ impl Project {
         Ok(Command::Batch(draft.commands))
     }
 
+    /// The recording the sampler `block` plays, of those that are `lost`,
+    /// that `file` stands in for: the same sound, or else one as large, or
+    /// else one of its name. None where it is another one.
+    pub fn stands_in(
+        &self,
+        block: BlockId,
+        file: &SampleRef,
+        lost: impl Fn(&SampleRef) -> bool,
+    ) -> Option<u32> {
+        let sound = &self.sounds[&self.sound_of(block)?];
+        let of = |id: u32| &self.recordings[&id];
+        let same: [fn(&SampleRef, &SampleRef) -> bool; 3] = [
+            |a, b| a.hash == b.hash,
+            |a, b| a.bytes == b.bytes,
+            |a, b| a.name == b.name,
+        ];
+        same.into_iter().find_map(|same| {
+            let mut played = sound.regions.iter().map(|r| r.recording);
+            played.find(|&id| lost(of(id)) && same(of(id), file))
+        })
+    }
+
     /// The command that has the sampler `block` play all of `recording` over
     /// the keys. A sound that only it played makes way, and so do recordings
     /// nothing else is cut from; the song keeps each recording once.

@@ -413,7 +413,12 @@ track's little player walks to the point in your hand.
   take it in hand, and drag a line to move a cut; near a hit it stays there. **To
   steps** writes the pieces on the steps of the pattern, in place of what is
   there, in the rhythm of the recording and over as many bars as come nearest
-  to its length; one piece plays at a time. **Character** is how a piece is
+  to its length; one piece plays at a time. A
+  recording this browser has lost is marked **not in this browser**: load its
+  file on that sampler again and the pieces stay as they were. Where the
+  screen says **Export the song to be safe**, the browser may clear
+  recordings when its disk runs full. **Character**
+  is how a piece is
   read: **Clean** as it was recorded, **Hard** with a slightly closed top and
   a fine grain that follows the sound, **Crunch** dark and gritty, the more
   so the lower it is tuned or the quieter it was recorded.

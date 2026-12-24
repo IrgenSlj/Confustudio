@@ -104,7 +104,7 @@ strings! {
     ScenesMuted: "Scenes muted";
     ScenesPlay: "Scenes play";
     SceneLocked: "Locked in this scene";
-    LoadTake: "Load take", "Open a prepared mono or stereo WAV on the player.";
+    LoadTake: "Load take", "Open a prepared mono or stereo sound file on the player.";
     Undo: "Undo", "Take back the last edit. A whole gesture is one step. [More](#you-cannot-break-it)";
     Redo: "Redo", "Put back what Undo took.";
 

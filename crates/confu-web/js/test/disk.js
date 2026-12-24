@@ -1,11 +1,12 @@
 // A stand-in for the browser's database, for tests.
 
 /** As much of a database as the store asks for; what it holds outlives the
- * page. `full` makes every write fail. */
+ * page. `full` makes every write fail, and so does one past `room` entries. */
 export class Disk {
   constructor() {
     this.stores = new Map();
     this.full = false;
+    this.room = Infinity;
   }
 
   open() {
@@ -26,14 +27,20 @@ export class Disk {
           objectStore: (name) => ({
             get: (key) => later({}, this.stores.get(name).get(key)),
             count: (key) => later({}, Number(this.stores.get(name).has(key))),
+            getAllKeys: () => later({}, [...this.stores.get(name).keys()]),
             put: (value, key) => puts.push([name, key, structuredClone(value)]),
+            delete: (key) => puts.push([name, key]),
           }),
           commit: () => queueMicrotask(() => {
-            if (this.full) {
+            const more = puts.filter(([name, , value]) => name === 'pcm' && value).length;
+            if (this.full || (more && this.stores.get('pcm').size + more > this.room)) {
               tx.error = new DOMException('test', 'QuotaExceededError');
               return tx.onabort();
             }
-            for (const [name, key, value] of puts) this.stores.get(name).set(key, value);
+            for (const [name, key, value] of puts) {
+              if (value) this.stores.get(name).set(key, value);
+              else this.stores.get(name).delete(key);
+            }
             tx.oncomplete();
           }),
         };

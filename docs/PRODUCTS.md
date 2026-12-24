@@ -239,7 +239,7 @@ monitoring delay contract. Streaming PCM and analysis of unknown grids
 are separate tasks: CONFU takes carry their own grid once SHARE writes it.
 
 In the browser's Decks view, choose **Load take** with GB-1 on channel 1
-and PL-1 on channel 2. Open a prepared mono or stereo WAV within the
+and PL-1 on channel 2. Open a prepared mono or stereo sound file within the
 resident PCM limit. PL-1 loads paused, with channel 2's fader closed and
 its cue enabled. Play the deck to hear it in the left ear and raise its
 fader to mix it into the program heard in the right ear. Switch Headphone

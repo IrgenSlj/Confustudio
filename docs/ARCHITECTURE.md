@@ -485,10 +485,15 @@ Saving and reading:
 - Two digests per file: the original file (relink, import dedupe) and the
   canonical PCM (storage key).
 - Native rate is kept; resampling happens at load.
-- Missing media relinks by digest, then size, then name.
-- Files are reference-counted, decoded lazily in a worker, and kept under a
-  memory budget with least-recently-used eviction (never audible PCM).
-- The browser asks for persistent storage and shows the answer.
+- Missing media relinks by digest, then size, then name, when a file is
+  loaded on the sampler that lacks it; its pieces stay.
+- Files are decoded in a worker and read from the disk when a song first
+  plays them. The engine holds each once under a memory limit and lets go of
+  one with the last patch that plays it, so nothing audible is ever evicted;
+  what finds no room is silent and told.
+- A full disk makes room with what can be made again, the packed copies for
+  song files. It never drops a recording.
+- The browser is asked for persistent storage and the page tells the answer.
 
 **E3 Jobs.** Render, export, analysis and import are jobs with progress,
 cancel and a result, through the protocol. Cancel takes effect within
@@ -658,8 +663,9 @@ render is the same file every time. The 24-bit writer rounds. M10 adds
 broadcast `bext` with `TimeReference` on stems and RF64 for takes past
 4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
 every file back with a strict reader. Media in `.confu` is FLAC
-(RFC 9639); lossy input is decoded once on import and stored as FLAC, so
-renders stay deterministic. The codec is our own (`confu_media::flac`): mono
+(RFC 9639); a compressed file is decoded by the browser once, on import, at
+the rate it was made in, and stored as FLAC, so renders stay deterministic.
+One whose decoder overshoots is turned down to full scale, never cut. The codec is our own (`confu_media::flac`): mono
 and stereo, 16 or 24 bit, exact or refused, block by block.
 
 **H4 Control and agents.** The C envelope is JSON lines, shaped like

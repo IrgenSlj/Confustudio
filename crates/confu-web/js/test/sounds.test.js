@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Sounds } from '../sounds.js';
 import { decode as decodeWav, study as studyPcm } from '../importer.js';
-import { decodeTake, studyTake } from '../take.js';
+import { decodeTake, rateOf, studyTake } from '../take.js';
 import { Disk } from './disk.js';
 
 /** A file whose sound is all but its first byte, which stands for a header. */
@@ -65,6 +65,21 @@ test('pattern.E2: a sound is packed for a song file once, and each time where th
   assert.equal(await new Sounds(disk).packed('00'.repeat(32), pack), undefined);
 });
 
+test('pattern.E2: on a full disk packed sounds make room, and no recording does', async () => {
+  const disk = new Disk();
+  const sounds = new Sounds(disk);
+  const { hash } = await sounds.import(file('kick.wav', 1, 10), decode);
+  await sounds.packed(hash, () => new Uint8Array([7]));
+  disk.room = 2;
+  const other = await sounds.import(file('snare.wav', 1, 20), decode);
+  assert.deepEqual([...disk.stores.get('pcm').keys()], [hash, other.hash]);
+  await assert.rejects(sounds.import(file('hat.wav', 1, 30), decode), { name: 'QuotaExceededError' });
+  assert.deepEqual([...disk.stores.get('pcm').keys()], [hash, other.hash], 'both recordings stay');
+  // Packing one for a file still works, though it is not kept.
+  assert.deepEqual([...(await sounds.packed(hash, () => new Uint8Array([7]))).subarray(32)], [7]);
+  assert.equal(disk.stores.get('pcm').size, 2);
+});
+
 test('pattern.E2: a sound out of a song file is kept once', async () => {
   const disk = new Disk();
   const sounds = new Sounds(disk);
@@ -91,8 +106,70 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
   };
   const room = { seconds: 60, bytes: 64 * 1024 * 1024 };
   assert.equal((await decodeWav(wav(480_000), room)).length, 48 + 4 * 480_000);
-  await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a WAV of up to 1 min.' });
-  await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a WAV of up to 1 min.' });
+  await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a sound of up to 1 min.' });
+  await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a sound of up to 1 min.' });
+});
+
+test('proto.flac-media: a compressed file is decoded once, at its own rate, into what a song file keeps exactly', async (t) => {
+  const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
+  t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
+  const rates = [];
+  let seconds = 1;
+  const browser = {
+    seconds: async () => seconds,
+    decode: async (bytes, sampleRate) => {
+      rates.push(sampleRate);
+      const channels = [new Float32Array([0, 1.25, -0.5]), new Float32Array([0.3, 0, -1.25])];
+      return { numberOfChannels: 2, length: 3, sampleRate, getChannelData: (c) => channels[c] };
+    },
+  };
+  const worker = () => ({
+    postMessage({ file, room }) {
+      decodeWav(file, room).then((bytes) => this.onmessage({ data: { bytes } }), (e) => this.onmessage({ data: { error: e.message } }));
+    },
+    terminate() {},
+  });
+  const decode = (from) => decodeTake(from, worker, browser);
+  // An MP3 frame's head: 44.1 kHz.
+  const song = () => new File([new Uint8Array([0xff, 0xfb, 0x90, 0x00])], 'loop.mp3');
+  const disk = new Disk();
+  const { hash } = await new Sounds(disk).import(song(), decode);
+  assert.equal((await new Sounds(disk).import(song(), decode)).hash, hash);
+  const found = await new Sounds(disk).find(hash);
+  assert.deepEqual(rates, [44_100], 'once, over a second load and a new page');
+  const view = new DataView(found.buffer, found.byteOffset + 32);
+  assert.equal(view.getUint32(4, true), 44_100);
+  const heard = Array.from({ length: 6 }, (_, i) => view.getFloat32(16 + 4 * i, true));
+  assert.deepEqual([Math.max(...heard), Math.min(...heard)], [1 - 2 ** -23, -1], 'an overshoot is turned down, not cut');
+  assert.ok(heard.every((x) => Number.isInteger(x * 2 ** 23)), 'whole steps of 24 bits');
+
+  seconds = 3600;
+  await assert.rejects(decode(song()), /takes a sound of up to/);
+  assert.equal(rates.length, 1, 'nothing that long is decoded');
+  seconds = 0;
+  browser.decode = async () => { throw new DOMException('no', 'EncodingError'); };
+  await assert.rejects(decode(song()), { message: 'This browser cannot read that file.' });
+});
+
+test('proto.flac-media: a file tells the rate it was made in', () => {
+  const at = (length, ...parts) => {
+    const bytes = Buffer.alloc(length);
+    for (const [where, what] of parts) Buffer.from(what).copy(bytes, where);
+    return new Uint8Array(bytes);
+  };
+  const mp3 = [0xff, 0xf3, 0x94, 0];
+  const cases = {
+    'MP3 of half rate': [at(8, [0, mp3]), 24_000],
+    'MP3 behind a tag': [at(300, [0, 'ID3'], [8, [1, 2]], [140, [0xff, 0xfb, 0x90, 0]]), 44_100],
+    FLAC: [at(40, [0, 'fLaC'], [18, [0x17, 0x70, 0x03]]), 96_000],
+    Vorbis: [at(60, [0, 'OggS'], [26, [1]], [28, '\x01vorbis'], [40, [0x44, 0xac]]), 44_100],
+    Opus: [at(60, [0, 'OggS'], [26, [1]], [28, 'OpusHead']), 48_000],
+    M4A: [at(200, [4, 'ftypmp42'], [100, 'mp4a'], [128, [0xac, 0x44]]), 44_100],
+    'M4A with its top apart': [at(200, [4, 'ftypmp42'], [100, 'mp4a'], [128, [0x56, 0x22]]), 44_100],
+    'AAC frames': [at(8, [0, [0xff, 0xf1, 0x50, 0x80]]), 44_100],
+    'anything else': [at(8), 48_000],
+  };
+  for (const [name, [bytes, rate]] of Object.entries(cases)) assert.equal(rateOf(bytes), rate, name);
 });
 
 test('sampler.wave: the page studies a recording as the screen reads it, and says why it cannot', async (t) => {
@@ -125,9 +202,9 @@ test('sampler.wave: a worker answers one question and ends', async () => {
   });
   const bytes = new Uint8Array([1, 2]);
   const good = worker({ bytes });
-  assert.equal(await studyTake('ab', good), bytes);
+  assert.equal(await studyTake('ab', () => good), bytes);
   assert.deepEqual(good.job, { hash: 'ab' });
-  assert.equal(await studyTake('ab', worker({ bytes: undefined })), undefined);
-  await assert.rejects(decodeTake(file('kick.wav', 1), worker({ error: 'Too long.' })), { message: 'Too long.' });
+  assert.equal(await studyTake('ab', () => worker({ bytes: undefined })), undefined);
+  await assert.rejects(decodeTake(new File(['RIFF'], 'kick.wav'), () => worker({ error: 'Too long.' })), { message: 'Too long.' });
   assert.equal(ended, 3);
 });

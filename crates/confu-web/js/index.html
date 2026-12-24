@@ -37,7 +37,7 @@
 <div id="said" class="unseen" aria-live="polite"></div>
 <button type="button" id="retry-faces" hidden></button>
 <button type="button" id="offer" hidden></button>
-<input id="take" type="file" accept=".wav,audio/wav,audio/x-wav" hidden>
+<input id="take" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <input id="song" type="file" hidden>
 <footer hidden>
@@ -77,13 +77,13 @@ let audio;
 const takeInput = $('take');
 let loading = false;
 /** Loads a WAV with `load`, one at a time; whether it did, which it tells
- * in the words of `did` or `refused`. */
+ * in the words of `did`, or those `load` returns, or `refused`. */
 const loader = (load, did, refused) => async (file) => {
   if (!file || loading) return false;
   loading = true;
   try {
-    await load(file, (await import('./take.js')).decodeTake);
-    tell(fill(did, file.name));
+    const words = await load(file, (await import('./take.js')).decodeTake);
+    tell(fill(words ?? did, file.name));
     return true;
   } catch (error) {
     tell(fill(refused, error.message));
@@ -105,10 +105,13 @@ const sounds = async () => (store ??= new (await import('./sounds.js')).Sounds()
 /** In this browser and the song: `to` as `ui.take` has it. */
 const loadsSound = (to) => loader(async (file, decode) => {
   const sound = await (await sounds()).import(file, decode);
-  // It is the only copy the song has: the browser should not clear it.
-  navigator.storage?.persist?.().catch(() => {});
   audio?.found(sound.hash);
   ui.take(sound, to);
+  // It is the only copy the song has: the browser should not clear it.
+  // It may ask the listener, who may not answer.
+  const late = new Promise((done) => setTimeout(done, 1000));
+  const stays = await Promise.race([navigator.storage?.persist?.().catch(() => false), late]);
+  return stays ? WORDS.SOUND_LOADED : WORDS.SOUND_LOOSE;
 }, WORDS.SOUND_LOADED, WORDS.SOUND_REFUSED);
 /** On the sampler that asked, on a sampler track, and the drums. */
 const [loadSound, keepTake, loadDrums] = [1, 2, 3].map(loadsSound);

@@ -102,15 +102,43 @@ export class Sounds {
     return hash;
   }
 
-  /** Both entries or neither; the sound alone without a file's `digest`. */
+  /** Both entries or neither; the sound alone without a file's `digest`.
+   * A sound that finds the disk full takes the room of the packed ones,
+   * which can be made again; no recording ever makes room for another. */
   async put(pcm, sound, digest) {
-    const db = await this.db();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction([PCM, FILES], 'readwrite', { durability: 'strict' });
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error);
+    try {
+      await this.write(pcm, sound, digest);
+    } catch (error) {
+      if (error?.name !== 'QuotaExceededError' || sound.hash.endsWith(PACKED) || !(await this.shed())) throw error;
+      await this.write(pcm, sound, digest);
+    }
+  }
+
+  /** Lets the packed sounds go; whether there were any. */
+  async shed() {
+    const keys = await this.get(PCM, (store) => store.getAllKeys());
+    const packed = keys.filter((key) => key.endsWith(PACKED));
+    if (!packed.length) return false;
+    await this.change([PCM], (tx) => packed.forEach((key) => tx.objectStore(PCM).delete(key)));
+    return true;
+  }
+
+  write(pcm, sound, digest) {
+    return this.change([PCM, FILES], (tx) => {
       tx.objectStore(PCM).put(pcm, sound.hash);
       if (digest) tx.objectStore(FILES).put(sound, digest);
+    });
+  }
+
+  /** What `make` asks of a transaction over the stores `names`, on the disk
+   * before it resolves. */
+  async change(names, make) {
+    const db = await this.db();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(names, 'readwrite', { durability: 'strict' });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      make(tx);
       tx.commit();
     });
   }

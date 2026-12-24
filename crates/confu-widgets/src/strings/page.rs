@@ -100,8 +100,10 @@ pub const PAGE: &[(&str, &str)] = &[
         "This device has no room for every sound of this song: one is silent.",
     ),
     ("SOUND_LOADED", "{} is loaded, and kept in this browser."),
+    ("SOUND_LOOSE", "{} is loaded. Export the song to be safe."),
     ("SOUND_REFUSED", "The sound was not loaded. {}"),
-    ("TAKE_SIZE", "This device takes a WAV of up to {} min."),
+    ("SOUND_UNREAD", "This browser cannot read that file."),
+    ("TAKE_SIZE", "This device takes a sound of up to {} min."),
     ("NO_IMPORTER", "The take importer is unavailable."),
     // The song as sound.
     ("EXPORTED", "{} is ready. Press Save WAV."),

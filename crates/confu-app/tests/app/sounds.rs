@@ -695,3 +695,54 @@ fn sampler_fit_evens_the_pieces_of_a_beat() {
         assert!((0.8..0.98).contains(&level), "{gains:?}");
     }
 }
+
+/// A recording this browser has lost is found again by its sound, its size
+/// or its name, and keeps its pieces; any other file takes its place.
+#[test]
+fn pattern_e2_a_lost_recording_is_found_again() {
+    let other = |name: &str, bytes: usize| SampleRef {
+        hash: "cd".repeat(32),
+        name: name.into(),
+        bytes,
+    };
+    let size = file("").bytes;
+    let lost = || {
+        let (mut d, sampler) = studied(WIDE);
+        d.tap(Text::CutHits.name());
+        d.idle(50.0);
+        d.tap(Text::LoadSound.name());
+        d.idle(50.0);
+        d.app.studied(&"ab".repeat(32), None);
+        (d, sampler)
+    };
+    let (mut d, sampler) = lost();
+    let before = d.app.session().project().clone();
+    let cut = starts(&d, sampler);
+    d.app.load_sound(file("Anything.wav")).unwrap();
+    d.idle(50.0);
+    assert!(d.app.session().project() == &before, "the same sound");
+    assert!(d.app.wants_study().is_some(), "and it is looked at again");
+    for found in [other("Take.wav", size), other("Break.wav", size + 400)] {
+        let (mut d, sampler) = lost();
+        d.app.load_sound(found.clone()).unwrap();
+        d.idle(50.0);
+        assert_eq!(starts(&d, sampler), cut, "{found:?}");
+        let project = d.app.session().project();
+        assert_eq!(project.recordings()[&0].hash, found.hash);
+        d.key("KeyZ", Modifiers::COMMAND);
+        d.idle(50.0);
+        assert!(d.app.session().project() == &before, "one step");
+    }
+    let (mut d, sampler) = lost();
+    d.app.load_sound(other("Take.wav", size + 400)).unwrap();
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), [0], "another file");
+    // One that is there gives way to any file, of its size too.
+    let (mut d, sampler) = studied(WIDE);
+    d.tap(Text::CutHits.name());
+    d.idle(50.0);
+    d.tap(Text::LoadSound.name());
+    d.app.load_sound(other("Take.wav", size)).unwrap();
+    d.idle(50.0);
+    assert_eq!(starts(&d, sampler), [0]);
+}

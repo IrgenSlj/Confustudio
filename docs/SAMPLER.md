@@ -35,7 +35,9 @@ editable song and its audio. Arrangement WAV export includes sampler tracks.
   1 minute and 64 MiB on a phone. The phone still opens the larger song; what
   finds no room is silent there, and it says so. A missing asset is silent and
   has a label in the instrument panel. Overwritten assets remain in the
-  browser store for undo and other songs. Storage reclamation is future work.
+  browser store for undo and other songs; a full disk drops only the packed
+  copies of them. Clearing recordings no song uses waits for a page that
+  shows them.
 - The current writer emits song v17. Keep migration fixtures for the
   earlier sample-bearing v15 and sample-free v13 songs.
 - The native CLI reads a bundle directly with
@@ -288,8 +290,8 @@ capture and exact whole-bar extraction for Share → pad.
 ### 4.4 Assets pipeline
 
 ```
- file ──► sniff ─┬─ WAV/AIFF ─► Rust decode (confu-assets, no_std + alloc)
-                 └─ mp3/m4a/ogg/flac ─► browser decode, once
+ file ──► sniff ─┬─ WAV ──────► Rust decode (confu-assets, no_std + alloc)
+                 └─ mp3/m4a/ogg/flac ─► browser decode, once, at the file's rate
                                   │
                                   ▼
           24 bits once, canonical PCM (planar f32, native rate) ─► SHA-256 = asset id
