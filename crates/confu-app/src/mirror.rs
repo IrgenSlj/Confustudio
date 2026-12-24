@@ -323,6 +323,7 @@ fn kind_of(node: &Node, named: bool) -> Option<u32> {
         Role::Dialog => kind::DIALOG,
         Role::Region if named => kind::REGION,
         Role::Figure if named => kind::FIGURE,
+        Role::Image if named && !node.children().is_empty() => kind::FIGURE,
         Role::Slider | Role::SpinButton | Role::ScrollBar => kind::RANGE,
         Role::Meter | Role::ProgressIndicator => kind::METER,
         Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::ComboBox => {
@@ -484,6 +485,17 @@ mod tests {
         let mut out = Vec::new();
         let due = m.write(update, now, 1.0, &mut out);
         (read(&out), due)
+    }
+
+    /// Text is written whole and lies boxed on the page, so controls in it
+    /// would go, or lie beside where they show.
+    #[test]
+    fn a_picture_that_holds_controls_is_a_figure() {
+        let mut picture = Node::new(Role::Image);
+        picture.set_label("Wave");
+        assert_eq!(kind_of(&picture, true), Some(kind::TEXT));
+        picture.set_children(vec![NodeId(2)]);
+        assert_eq!(kind_of(&picture, true), Some(kind::FIGURE));
     }
 
     #[test]
