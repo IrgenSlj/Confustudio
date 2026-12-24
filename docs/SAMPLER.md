@@ -99,7 +99,10 @@ deleting a library blob can remove the user's only persistent copy.
    into one sample.
    The microphone records too, over what plays: as it sounds, without the
    browser's echo or noise cleaning, and open only while it records (`mic.js`,
-   `ear.js`).
+   `ear.js`). While the song plays it begins and ends on a bar line, taken as
+   late as the sound takes out of the device and back in, as far as the
+   browser says. A tap up to a quarter of a second after a line means that
+   line.
 4. Chop: slice by grid, by transients, by tapping along or by hand, play the
    slices from the pads, and sequence them with per-step slice locks.
 5. Fit the tempo: loops follow the song tempo by repitch or by slices.

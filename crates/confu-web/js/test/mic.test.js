@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Audio, records } from '../host.js';
 import { Mic, STATE } from '../mic.js';
+import { Take } from '../share.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 
 const site = process.env.CONFU_SITE;
@@ -13,9 +15,9 @@ assert.ok(site, 'run through `cargo xtask web test`');
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
 /** A recording from a microphone of `channels`, which `media` hands out. */
-async function open(t, { channels = 1, seconds, media, asks } = {}) {
+async function open(t, { channels = 1, seconds, media, asks, context = new FakeAudioContext() } = {}) {
   t.mock.method(globalThis, 'fetch', async (file) => new Response(readFileSync(join(site, file))));
-  const track = { stopped: false, stop: () => (track.stopped = true) };
+  const track = { stopped: false, getSettings: () => ({ latency: 0 }), stop: () => (track.stopped = true) };
   const wants = [];
   const getUserMedia = async (want) => {
     wants.push(want);
@@ -24,7 +26,6 @@ async function open(t, { channels = 1, seconds, media, asks } = {}) {
     return { getTracks: () => [track] };
   };
   t.mock.getter(globalThis, 'navigator', () => ({ mediaDevices: { getUserMedia } }));
-  const context = new FakeAudioContext();
   const source = { connect: (node) => node, disconnect: () => (source.gone = true) };
   context.createMediaStreamSource = () => source;
   const [states, errors, files] = [[], [], []];
@@ -55,7 +56,7 @@ const near = ([l, r], [a, b]) => Math.abs(l - a) < 1e-6 && Math.abs(r - b) < 1e-
 
 test('sampler.microphone: what came in, from the tap to the tap, and it closes', async (t) => {
   const m = await open(t);
-  assert.deepEqual(m.states, [[STATE.ASKED, 0, 0], [STATE.ON, 0, 0]]);
+  assert.deepEqual(m.states, [[STATE.ASKED, 0, 0]]);
   const { audio } = m.wants[0];
   assert.ok(!audio.echoCancellation && !audio.noiseSuppression && !audio.autoGainControl, 'as it sounds');
   await m.give(80, 0.25);
@@ -106,6 +107,94 @@ test('sampler.microphone: ended while the browser asks, it is over at once and c
   await m.mic.begun;
   assert.ok(m.track.stopped);
   assert.deepEqual([m.states.length, m.errors, m.files], [2, [], []]);
+});
+
+/** A song that plays into the microphone, a block after it leaves. */
+async function song(t) {
+  const read = (name) => readFileSync(join(site, name));
+  const wasm = new Uint8Array(read('confu_web.wasm')).buffer;
+  const patch = read('patch.json').toString();
+  const context = new FakeAudioContext();
+  context.baseLatency = context.renderQuantumSize / context.sampleRate;
+  await context.audioWorklet.addModule(join(site, 'worklet.js'));
+  const audio = new Audio(context, wasm, new WebAssembly.Module(wasm), () => patch, context.devices);
+  await audio.boot();
+  t.after(() => audio.close());
+  let ear;
+  const run = async (done) => {
+    for (let i = 0; i < 6000 && !done(i); i++) {
+      if (ear) ear.inputs = [context.lastBlock];
+      context.render();
+      await settle(2);
+    }
+  };
+  let loaded = false;
+  audio.load(patch).then(() => (loaded = true));
+  await run(() => loaded);
+  audio.edit(records.play());
+  await run((i) => i === 100);
+  const m = await open(t, { context });
+  ear = context.nodes.at(-1);
+  const errors = [];
+  /** The next `bars` bars, as SHARE takes them. */
+  const share = async (bars) => {
+    const take = new Take(bars, audio, { onstate() {}, onerror: (why) => errors.push(why), play: async () => true });
+    await take.begun;
+    return take;
+  };
+  return { ...m, audio, run, share, state: () => m.states.at(-1)[0] };
+}
+
+test('sampler.microphone: while the song plays it is whole bars, from the bar line as it is heard', async (t) => {
+  const m = await song(t);
+  const take = await m.share(1);
+  await m.run((i) => i === 200);
+  assert.equal(m.state(), STATE.WAITS);
+  assert.ok(m.states.some(([state, , level]) => state === STATE.WAITS && level > 0), 'how loud it is shows');
+  await m.run(() => m.state() === STATE.ON);
+  await m.run((i) => i === 150);
+  m.mic.end();
+  await m.run((i) => i === 50);
+  assert.equal(m.state(), STATE.ENDS, 'the bar goes on');
+  await m.run(() => m.files.length && take.file);
+  assert.equal(m.state(), STATE.OFF);
+  const [heard, played] = [await frames(m.files[0]), await frames(take.file)];
+  assert.equal(heard.length, played.length);
+  assert.ok(played.some(([l]) => Math.abs(l) > 0.01));
+  // Not deepEqual, which would print them all.
+  assert.ok(heard.every((f, i) => near(f, played[i])), 'the same bar to the frame');
+});
+
+test('sampler.microphone: ended just after a bar line it ends there, and tapped again it ends at once', async (t) => {
+  for (const twice of [false, true]) {
+    const m = await song(t);
+    const take = await m.share(1);
+    await m.run(() => take.file);
+    const bar = (await frames(take.file)).length;
+    await m.run((i) => i === (twice ? 200 : 40));
+    m.mic.end();
+    await m.run((i) => i === 40);
+    if (twice) assert.equal(m.state(), STATE.ENDS);
+    if (twice) m.mic.end();
+    await m.run((i) => i === 4);
+    assert.equal(m.files.length, 1, `twice: ${twice}`);
+    const { length } = await frames(m.files[0]);
+    if (twice) assert.ok(length > bar + 200 * 128 && length < bar + 260 * 128, `${length}`);
+    else assert.equal(length, bar);
+    t.mock.restoreAll();
+  }
+});
+
+test('sampler.microphone: a song that stops no longer holds it back', async (t) => {
+  const m = await song(t);
+  await m.run((i) => i === 100);
+  assert.equal(m.state(), STATE.WAITS);
+  m.audio.edit(records.stop());
+  await m.run((i) => i === 100);
+  assert.equal(m.state(), STATE.ON);
+  m.mic.end();
+  await m.run((i) => i === 4);
+  assert.equal(m.files.length, 1);
 });
 
 test('sampler.microphone: refused, it says so and leaves nothing', async (t) => {

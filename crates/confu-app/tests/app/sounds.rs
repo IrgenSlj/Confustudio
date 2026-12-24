@@ -69,6 +69,9 @@ fn sampler_microphone_records_for_the_sampler_that_asked() {
         assert_eq!(d.app.asks(), Some(Ask::Mic(sampler)));
         d.frame(Vec::new());
         assert!(d.shows(Text::MicAsked.name()));
+        d.app.listening(Mic::Waits(0.5));
+        d.frame(Vec::new());
+        assert!(d.shows(Text::NextBar.name()));
         d.app.listening(Mic::On {
             seconds: 67.4,
             level: 0.5,
@@ -79,6 +82,11 @@ fn sampler_microphone_records_for_the_sampler_that_asked() {
         assert_eq!(d.app.asks(), None, "one at a time");
         d.tap(Text::EndMic.name());
         assert_eq!(d.app.asks(), Some(Ask::EndMic));
+        d.app.listening(Mic::Ends(0.5));
+        d.frame(Vec::new());
+        assert!(d.shows(Text::LastBar.name()));
+        d.tap(Text::EndMic.name());
+        assert_eq!(d.app.asks(), Some(Ask::EndMic), "or at once");
         d.app.listening(Mic::Off);
         d.app.load_sound(file("Recording.wav")).unwrap();
         d.frame(Vec::new());

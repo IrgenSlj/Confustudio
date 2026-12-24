@@ -67,6 +67,10 @@ const NO_BAR = 0xffffffff;
 /** Seconds on the best clock the scope has, for load timing only (B10). */
 const now = globalThis.performance ? () => performance.now() / 1000 : () => Date.now() / 1000;
 
+/** Where the song is, for the microphone's worklet, which shares the scope:
+ * whether it plays, and the frame its last bar line is heard at. */
+const song = (globalThis.song ??= { playing: false, line: -1 });
+
 class ConfuProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -138,6 +142,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       // A processor runs until it says it is done, connected or not. Its
       // instance and memory go with it; one that trapped is not called.
       this.web = 0;
+      song.playing = false;
     } else if (m.type === 'take') {
       this.take = { id: m.id, bytes: new Uint8Array(m.bytes), at: 0 };
       this.x.confu_input(this.web, TAKE_PAGE_BYTES);
@@ -326,6 +331,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
     const start = now();
     const n = this.x.confu_process(this.web, frames);
     this.x.confu_timed(this.web, now() - start);
+    const line = this.x.confu_line(this.web);
+    song.playing = line !== -2;
+    if (line >= 0) song.line = currentFrame + offset + line;
     this.listen();
     for (let c = 0; c < out.length; c++) {
       const from = this.outputs[c];

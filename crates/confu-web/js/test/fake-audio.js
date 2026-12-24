@@ -107,11 +107,13 @@ export class FakeAudioContext extends EventTarget {
     this.lastBlock = [new Float32Array(renderQuantumSize), new Float32Array(renderQuantumSize)];
     this.audioWorklet = {
       addModule: async (url) => {
-        const performance = { now: () => this.clock };
-        const scope = vm.createContext({ sampleRate, currentFrame: 0, currentTime: 0, performance });
-        vm.runInContext(PRELUDE, scope);
-        vm.runInContext(readFileSync(url, 'utf8'), scope, { filename: String(url) });
-        this.scope = scope;
+        // A context has one scope; its modules share what is global in it.
+        if (!this.scope) {
+          const performance = { now: () => this.clock };
+          this.scope = vm.createContext({ sampleRate, currentFrame: 0, currentTime: 0, performance });
+          vm.runInContext(PRELUDE, this.scope);
+        }
+        vm.runInContext(`{${readFileSync(url, 'utf8')}}`, this.scope, { filename: String(url) });
       },
     };
   }
@@ -159,7 +161,7 @@ export class FakeAudioContext extends EventTarget {
 
   /** Renders `quanta` render quanta and returns the output, channel by
    * channel. Every processor runs until it returns false, connected or
-   * not; the output is the connected node's (one at a time). A processor
+   * not; the output is the sum of the connected nodes'. A processor
    * that throws is dead, and its node gets `processorerror`. */
   render(quanta = 1) {
     const q = this.renderQuantumSize;
@@ -179,8 +181,7 @@ export class FakeAudioContext extends EventTarget {
           continue;
         }
         if (!this.destination.connected.includes(node)) continue;
-        out[0].set(block[0], i * q);
-        out[1].set(block[1], i * q);
+        for (const side of [0, 1]) for (let f = 0; f < q; f++) out[side][i * q + f] += block[side][f];
       }
       this.lastBlock = [out[0].slice(i * q, (i + 1) * q), out[1].slice(i * q, (i + 1) * q)];
       this.frame += q;

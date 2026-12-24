@@ -364,6 +364,9 @@ track's little player walks to the point in your hand.
   punch, snap or tone.
 - **Mic**: records your microphone for this sampler until you press it
   again, 4 minutes at most, 1 on a phone. It shows how long and how loud.
+  While the song plays it waits for the **Next bar** and, when you end it,
+  goes on to the end of the bar, so what you have loops; press again to end
+  it at once.
   Use headphones while the song plays, or the song gets into the recording.
   The browser asks you first, and the microphone closes when you are done.
 - **Sampler**: the recording's wave. What plays is lit, and a point at each

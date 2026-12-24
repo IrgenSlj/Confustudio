@@ -635,6 +635,7 @@ strings! {
     MicTip: "Record the microphone";
     EndMic: "End the recording";
     MicAsked: "Asking";
+    LastBar: "Last bar";
     Headphones: "USE HEADPHONES";
     RecordingOf: "Recording {}";
     PiecesOf: "{} pieces";

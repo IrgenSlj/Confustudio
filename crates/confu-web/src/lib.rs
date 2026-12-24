@@ -69,6 +69,8 @@ pub struct Web {
     capture: capture::Capture,
     captured: Captured,
     recall: recall::Recall,
+    /// What [`confu_line`] says.
+    line: i32,
     stager: Stager,
     /// The load being built.
     staging: Option<Staging>,
@@ -123,6 +125,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         capture: capture::Capture::default(),
         captured: Captured::default(),
         recall: recall::Recall::new(sample_rate),
+        line: STOPPED,
         sample_rate,
         outputs: vec![vec![0.0; block]; channels],
         monitor: [vec![0.0; block], vec![0.0; block]],
@@ -344,6 +347,11 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     let now = (engine.frame(), engine.playing());
     web.capture.hear([left, right], now, line);
     web.recall.hear([left, right], now, line);
+    web.line = match line {
+        _ if !now.1 => STOPPED,
+        (Some(line), late) => (line + late) as i32,
+        (None, _) => NO_LINE,
+    };
     if monitoring {
         left.copy_from_slice(&phones_l[..n]);
         right.copy_from_slice(&phones_r[..n]);
@@ -357,6 +365,22 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     }
     web.untimed = n;
     n as u32
+}
+
+/// No bar line in the block.
+pub const NO_LINE: i32 = -1;
+/// The transport stands still.
+pub const STOPPED: i32 = -2;
+
+/// How many frames after the last block's first a bar line in it is heard,
+/// or [`NO_LINE`] or [`STOPPED`].
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_line(web: *const Web) -> i32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    unsafe { web.as_ref() }.map_or(STOPPED, |web| web.line)
 }
 
 /// The last block's samples on output `channel`, as many as the block

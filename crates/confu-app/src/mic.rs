@@ -21,6 +21,11 @@ pub enum Mic {
     Off,
     /// The page asks for it.
     Asked,
+    /// Open, it waits for the song's next bar line; how loud it is, as
+    /// for [`Mic::On`].
+    Waits(f32),
+    /// Asked to end, it records to the end of the bar.
+    Ends(f32),
     /// It records.
     On {
         /// Seconds so far.
@@ -59,15 +64,16 @@ impl Mic {
     /// How long and how loud it is, in `place`; whether it is open or asked
     /// for at all.
     pub fn show(self, ui: &mut Ui, place: Rect, tokens: &Tokens) -> bool {
-        let (seconds, level) = match self {
+        let (words, level) = match self {
             Self::Off => return false,
-            Self::Asked => (None, 0.0),
-            Self::On { seconds, level } => (Some(seconds), level),
+            Self::Asked => (Text::MicAsked.name().to_owned(), 0.0),
+            Self::Waits(level) => (Text::NextBar.name().to_owned(), level),
+            Self::Ends(level) => (Text::LastBar.name().to_owned(), level),
+            Self::On { seconds, level } => {
+                let s = seconds as u32;
+                (format!("{}:{:02}", s / 60, s % 60), level)
+            }
         };
-        let words = seconds.map_or(Text::MicAsked.name().to_owned(), |s| {
-            let s = s as u32;
-            format!("{}:{:02}", s / 60, s % 60)
-        });
         let c = &tokens.colours;
         let (painter, size) = (ui.painter_at(place), tokens.styles.ui_13.size);
         let at = place.left_center();

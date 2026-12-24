@@ -103,8 +103,9 @@ pub mod input {
     pub const STUDIED: u16 = 22;
     /// How far the microphone's recording is, for [`crate::App::listening`]:
     /// `state, tenths, level: u32`, the state 0 for none, 1 while the page
-    /// asks for it and 2 while it records, then for how many tenths of a
-    /// second and how loud, in thousandths of full scale.
+    /// asks for it, 2 while it records, 3 while it waits for a bar line and
+    /// 4 while it ends with the bar, then for how many tenths of a second
+    /// and how loud, in thousandths of full scale.
     pub const MIC: u16 = 23;
 
     /// Play, or pause where it plays.
@@ -474,6 +475,8 @@ impl Page {
                     seconds: tenths as f32 / 10.0,
                     level: level as f32 / 1000.0,
                 },
+                (3, _, level) => Mic::Waits(level as f32 / 1000.0),
+                (4, _, level) => Mic::Ends(level as f32 / 1000.0),
                 _ => return None,
             })),
             input::PRESS => host.push(Host::Press(Timing {
