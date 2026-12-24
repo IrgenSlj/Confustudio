@@ -1,7 +1,7 @@
 //! What a section of the song has of its own, at the device (A5): the knobs
 //! go with what plays there, and PROJECT gives a track its own pattern.
 
-use super::moves::{beat, plays, song, step, until};
+use super::moves::{beat, plays, roll, song, step, until};
 use super::*;
 use confu_song::automation::{Knot, Then};
 use confu_song::{BlockId, Row, SongId, Span};
@@ -205,4 +205,209 @@ fn song_section_a_track_takes_its_own_pattern_on_the_project_page() {
     d.tap(Text::Done.name());
     d.frame(Vec::new());
     assert!(!d.shows(&Text::TrackInRow.with("Kick A02")));
+}
+
+/// The song in song mode, a take on, with the bass in hand.
+fn take() -> Driver {
+    let (project, ..) = sections();
+    let mut d = Driver::with(project, vec2(1440.0, 900.0));
+    d.tap(Text::ShowProject.name());
+    d.frame(Vec::new());
+    d.tap(Text::SongModeOf.name());
+    d.frame(Vec::new());
+    d.tap(Text::ShowProject.name());
+    d.frame(Vec::new());
+    roll(&mut d);
+    d
+}
+
+/// A finger turns `label` up from sixteenth `from` till `to`. Returns what
+/// `heard` said on the way, at its sixteenths as the hand heard them.
+fn slide(
+    d: &mut Driver,
+    label: &str,
+    (from, to): (f64, f64),
+    heard: &dyn Fn(&Driver) -> f64,
+) -> Vec<(f64, f64)> {
+    until(d, from);
+    let home = d.centre(label);
+    beat(d, Some((Phase::Down, home)));
+    let mut path = Vec::new();
+    let mut up = 0.0;
+    while step(d) < to {
+        up += 1.5;
+        beat(d, Some((Phase::Move, home - vec2(0.0, up))));
+        path.push((d.engine.playhead() / 240.0, heard(d)));
+    }
+    beat(d, Some((Phase::Up, home - vec2(0.0, up))));
+    path
+}
+
+/// How long the song is, in sixteenths.
+const ROUND: f64 = 48.0;
+
+/// While the song plays, a take writes a curve over the section. Where the
+/// hand was not, the pattern's curve goes on.
+#[test]
+fn perform_record_into_the_section_that_plays() {
+    let mut d = take();
+    let before = d.app.session().project().to_json();
+    let patterns = d.app.session().project().patterns().to_vec();
+    let path = slide(&mut d, "Cutoff", (4.0, 10.0), &|d| plays(d).expect("it"));
+    beat(&mut d, None);
+    let project = d.app.session().project();
+    let bass = project.tracks()[d.track("Bass")].target;
+    let over = |row| Span::Section {
+        song: SongId(0),
+        row,
+    };
+    assert!(project.curve(over(0), bass, "cutoff").is_some());
+    assert_eq!(project.patterns(), patterns, "the patterns stay");
+    let most = path.last().expect("a path").1;
+    assert!(most > 0.7, "{most}");
+    // The next time round it plays what the hand did, and nothing more.
+    until(&mut d, ROUND);
+    while step(&d) < ROUND + 16.0 {
+        beat(&mut d, None);
+        let at = step(&d) - ROUND - 32.0 / 6_000.0;
+        let now = plays(&d).expect("a curve on it");
+        let near = path
+            .iter()
+            .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()));
+        let want = if (5.0..9.5).contains(&at) {
+            near.expect("a path").1
+        } else if (0.1..3.5).contains(&at) || (11.0..15.9).contains(&at) {
+            0.6
+        } else {
+            continue;
+        };
+        assert!((now - want).abs() < 0.03, "{now} for {want} at {at}");
+    }
+    d.key("KeyR", Modifiers::SHIFT);
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.app.session().project().to_json(), before, "one undo step");
+}
+
+/// A hand that goes on into the next section leaves a curve in each, with no
+/// moment lost between them; where nothing else plays, the control stays as
+/// it was left till the section ends, and is the knob's after it.
+#[test]
+fn perform_record_from_one_section_into_the_next() {
+    let mut d = take();
+    let label = "Resonance";
+    let project = d.app.session().project();
+    let bass = project.tracks()[d.track("Bass")].clone();
+    let own = project.param(bass.target, "resonance");
+    let slot = confu_song::slot_of(project, bass.target).expect("in the engine") as usize;
+    let index = (bass.target_descriptor().param_index("resonance")).expect("a control");
+    let heard = |d: &Driver| {
+        let mut pairs = [[0.0; 2]; 16];
+        let count = d.engine.modulated(slot, &mut pairs);
+        let pair = pairs[..count].iter().find(|p| p[0] == index as f32);
+        let param = &d.engine.descriptor(slot).expect("a module").params[index];
+        pair.map(|p| f64::from(param.to_normalized(p[1])))
+    };
+    let param = &bass.target_descriptor().params[index];
+    let rests = own.unwrap_or_else(|| project.parameter_default(bass.target, param));
+    let rests = f64::from(param.to_normalized(rests as f32));
+    slide(&mut d, label, (10.0, 22.0), &|d| heard(d).unwrap_or(-1.0));
+    beat(&mut d, None);
+    let left = heard(&d).expect("as it was left");
+    let project = d.app.session().project();
+    let of = |row| {
+        let over = Span::Section {
+            song: SongId(0),
+            row,
+        };
+        project
+            .curve(over, bass.target, "resonance")
+            .map(<[Knot]>::to_vec)
+    };
+    let [Some(first), Some(second), None] = [of(0), of(1), of(2)] else {
+        panic!("a curve in the two sections: {:?}", [of(0), of(1), of(2)]);
+    };
+    assert_eq!((first[0].at, first[0].then), (0.0, Then::Rest));
+    assert!(
+        first
+            .last()
+            .is_some_and(|k| k.at > 15.9 && k.then != Then::Rest)
+    );
+    assert!(
+        second[0].at == 0.0 && second[0].then != Then::Rest,
+        "{second:?}"
+    );
+    assert_eq!(
+        project.param(bass.target, "resonance"),
+        own,
+        "the knob stays"
+    );
+    until(&mut d, 31.0);
+    assert!((heard(&d).expect("held") - left).abs() < 0.02);
+    until(&mut d, 34.0);
+    let knob = heard(&d).unwrap_or(rests);
+    assert!((knob - rests).abs() < 1e-3, "the knob's again: {knob}");
+}
+
+/// A take keeps every knob and fader that is turned: a pedal's, a channel's
+/// on the mixer and a return's, whichever track is in hand.
+#[test]
+fn perform_record_any_control() {
+    let mut project = song(Vec::new());
+    let find = |project: &Project, name: &str| {
+        let mut tracks = project.tracks().iter();
+        tracks.find(|t| t.name == name).expect("a track").clone()
+    };
+    let (bass, kick) = (find(&project, "Bass"), find(&project, "Kick"));
+    let pedal = project.fresh_ids().next().expect("an ID");
+    let insert = Command::Topology(confu_song::TopologyEdit::InsertBlock {
+        chain: confu_song::Chain::Voice(bass.target),
+        index: 0,
+        block: confu_song::Block::new(pedal, "confu.overdrive"),
+    });
+    insert.apply(&mut project).expect("a pedal");
+    let topology = project.topology();
+    let channel = topology.voice(kick.target).expect("a voice").channel + 1;
+    let gain = format!("ch{channel}_gain");
+    let controls = [
+        (
+            topology.mixer,
+            &*gain,
+            Text::Level.with("Kick"),
+            "KeyE",
+            false,
+        ),
+        (
+            topology.bus,
+            "return_a",
+            Text::Level.with(Text::ReturnOf.with("Delay")),
+            "KeyE",
+            true,
+        ),
+        (pedal, "drive", "Drive".to_owned(), "KeyT", false),
+    ];
+    for (block, param, label, key, returns) in controls {
+        let mut d = Driver::with(project.clone(), vec2(1440.0, 900.0));
+        d.focus_track("Bass");
+        d.key(key, Modifiers::NONE);
+        if returns {
+            d.open_returns();
+        }
+        d.frame(Vec::new());
+        roll(&mut d);
+        let own = d.app.session().project().param(block, param);
+        slide(&mut d, &label, (2.0, 6.0), &|_| 0.0);
+        beat(&mut d, None);
+        let now = d.app.session().project();
+        let curve = now.curve(P1.into(), block, param);
+        assert!(curve.is_some_and(|c| c.len() > 1), "{param}: {curve:?}");
+        assert_eq!(now.param(block, param), own, "{param}: the knob stays");
+        let curves = &now.pattern(P1).expect("it").curves;
+        assert_eq!(
+            curves.values().map(|c| c.len()).sum::<usize>(),
+            1,
+            "{param}"
+        );
+        let said = d.node(&label).description();
+        assert_eq!(said, Some(Text::CurveMoves.name()), "{param}");
+    }
 }

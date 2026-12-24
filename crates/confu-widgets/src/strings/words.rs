@@ -341,7 +341,6 @@ strings! {
     MotionSystem: "As system";
     MotionLess: "Less";
     MotionFull: "Full";
-    CurvesFull: "This pattern has its four curves";
     Colours: "Colours", "Recolour all the consoles or one from the 64 palette colours, over both themes.";
     AllConsoles: "All", "A colour picked now goes on every console, over what each had of its own.";
     ResetColours: "Reset to theme", "Every group back to the theme's own colour, on all the consoles or the chosen one.";

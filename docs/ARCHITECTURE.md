@@ -138,10 +138,13 @@ returns what the engine must do. Nothing in it is saved.
   no longer than its pattern and ended by a bar of rest, a stop or another
   track. Played while the song stood, it starts on the first step, in time
   at the tempo it was played. One undo step.
-- A control of the track's instrument turned during a take is written as
-  automation when it is let go, one curve a control, in the take's undo
-  step. The hand is heard over the curve and the step locks meanwhile;
-  the control's own value stays. Only the steps the hand was on change.
+- A knob or fader turned during a take, of any block that takes a curve,
+  is written as automation when it is let go, one curve a control, in the
+  take's undo step. The hand is heard over the curve and the step locks
+  meanwhile; the control's own value stays. Only the steps the hand was on
+  change. While the song plays, the curve is the section's, and one in each
+  the hand passes through; round the hand the pattern's curve plays on, or
+  without one the control stays as it was left till the section ends.
   The strip's stick on a track is kept the same way: its push, laid over
   the curve or value it pushed, springing back where it was let go. What
   the strip holds on a mix (the stick, REPEAT, ARP) becomes curves on that

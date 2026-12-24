@@ -43,7 +43,7 @@ fn read(path: &[Breakpoint], step: f64) -> f64 {
 #[test]
 fn pattern_a5_a_recorded_path_plays_back_within_its_tolerance() {
     let path = hand();
-    let points = simplify(&path, TOLERANCE);
+    let points = simplify(&path, TOLERANCE, MAX_POINTS);
     assert!(
         points.len() < 16,
         "{} points for 128 readings",
@@ -111,7 +111,7 @@ fn pattern_a5_a_path_too_busy_for_a_lane_keeps_its_widest_moves() {
             tension: 0.0,
         })
         .collect();
-    let points = simplify(&path, 0.001);
+    let points = simplify(&path, 0.001, MAX_POINTS);
     assert_eq!(points.len(), MAX_POINTS);
     assert!(points.windows(2).all(|w| w[0].at < w[1].at));
     assert_eq!((points[0], points[MAX_POINTS - 1]), (path[0], path[127]));
@@ -132,7 +132,7 @@ fn pattern_a5_a_still_hand_needs_no_more_than_its_ends() {
             .collect()
     };
     for (readings, kept) in [(0, 0), (1, 1), (2, 2), (16, 2)] {
-        assert_eq!(simplify(&still(readings), 0.0).len(), kept);
+        assert_eq!(simplify(&still(readings), 0.0, MAX_POINTS).len(), kept);
     }
 }
 

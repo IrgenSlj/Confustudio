@@ -8,17 +8,21 @@
 //! one undo step. The hold ends once the engine has the curve, so the sound
 //! never falls back between the two.
 //!
+//! While the song plays, a section's own curve takes the moves; else the
+//! pattern's does. Where the hand lets go in a section, the pattern's curve
+//! goes on, or without one the control stays till the section ends.
+//!
 //! What the performance strip does is kept as well: the stick on a track is
 //! a push off what plays there, and what is held on a mix is the value its
 //! Punch FX have for that time, with FILL one on the mixer.
 
 use super::*;
-use crate::automation::LANES;
 use confu_engine::status::PLAYING;
 use confu_modules::seq::step_ticks;
+use confu_sdk::curve::REST as LET_GO;
 use confu_sdk::{Curve, PPQ, ParamDescriptor};
 use confu_song::automation::{self, Breakpoint, lane_at, overdub, overdub_held, traced};
-use confu_song::{FILL, PatternId, slot_of};
+use confu_song::{PatternId, Span, slot_of};
 
 /// The longest a report of where the song is still says it, in
 /// milliseconds.
@@ -153,12 +157,34 @@ struct Turn {
     /// Where it stands, in its unit; how far the stick pushes it, of its
     /// range.
     value: f64,
-    pattern: PatternId,
-    length: f64,
+    on: On,
     /// Where it stood, in steps that run on past the loop's end.
     path: Vec<Breakpoint>,
     /// The newest place it was noted at, in the same steps.
     until: f64,
+}
+
+/// What a turn is written on.
+#[derive(Clone, Debug)]
+struct On {
+    over: Span,
+    /// Where on it the control is, and how long it is, in its steps.
+    at: f64,
+    length: f64,
+    /// The pattern's curve under a section's: its points, its loop, and its
+    /// steps in a sixteenth.
+    under: Option<(Vec<Breakpoint>, f64, f64)>,
+}
+
+impl On {
+    /// What plays at `at`, `old` being drawn there; none where nothing is.
+    fn plays(&self, old: &[Breakpoint], at: f64) -> Option<f64> {
+        lane_at(old, at.rem_euclid(self.length)).or_else(|| {
+            let (under, length, rate) = self.under.as_ref()?;
+            let at = at.rem_euclid(self.length) * rate;
+            lane_at(under, at.rem_euclid(*length))
+        })
+    }
 }
 
 /// What the hands do to the controls during a take.
@@ -218,12 +244,13 @@ impl Turn {
         }
     }
 
-    /// Notes where it stands at `place`, of the same pattern. Frames come
+    /// Notes where it stands at `now` on what it is written on. Frames come
     /// faster than a finger moves, so what stands still is noted once more
     /// only as a rest ends: a slide is a line and no staircase.
-    fn note(&mut self, place: Place) {
+    fn note(&mut self, now: On) {
         let value = self.share();
-        self.length = place.length;
+        let place = now.clone();
+        self.on = now;
         let Some(last) = self.path.last_mut() else {
             self.path.push(flat(place.at, value));
             self.until = place.at;
@@ -272,9 +299,11 @@ fn flat(at: f64, value: f64) -> Breakpoint {
     }
 }
 
-/// The path of a param that `pushes` moved off the curve `old`, or off
-/// `rest` without one: the newest loop of `length` steps of it.
-fn over(old: &[Breakpoint], pushes: &[Breakpoint], length: f64, rest: f64) -> Vec<Breakpoint> {
+/// The path of a param that `pushes` moved off what plays `on` a pattern or
+/// a section with the curve `old`, or off `rest` where nothing does: the
+/// newest loop of it.
+fn over(old: &[Breakpoint], pushes: &[Breakpoint], on: &On, rest: f64) -> Vec<Breakpoint> {
+    let length = on.length;
     let (Some(first), Some(last)) = (pushes.first(), pushes.last()) else {
         return Vec::new();
     };
@@ -283,7 +312,7 @@ fn over(old: &[Breakpoint], pushes: &[Breakpoint], length: f64, rest: f64) -> Ve
     // followed in quarters of a step.
     let mut at: Vec<f64> = pushes.iter().map(|p| p.at).collect();
     at.push(from);
-    if !old.is_empty() {
+    if !old.is_empty() || on.under.is_some() {
         let laps = (from / length).floor() as i32..=(to / length).floor() as i32;
         for lap in laps.map(|lap| f64::from(lap) * length) {
             at.push(lap - SPRING);
@@ -295,7 +324,7 @@ fn over(old: &[Breakpoint], pushes: &[Breakpoint], length: f64, rest: f64) -> Ve
     at.sort_by(f64::total_cmp);
     at.dedup();
     let value = |at: f64| {
-        let under = lane_at(old, at.rem_euclid(length)).unwrap_or(rest);
+        let under = on.plays(old, at).unwrap_or(rest);
         (under + lane_at(pushes, at).unwrap_or(0.0)).clamp(0.0, 1.0)
     };
     at.into_iter().map(|at| flat(at, value(at))).collect()
@@ -324,6 +353,44 @@ impl App {
         let (status, at) = self.engine.as_ref()?;
         let plays = status.flags & PLAYING != 0 && now_ms - at <= REPORT_MS;
         self.stands(block, param, now_ms).filter(|_| plays)
+    }
+
+    /// Where a take writes `block`'s `param` now: over the section that
+    /// plays, or else over its pattern.
+    fn writes_on(
+        &self,
+        block: BlockId,
+        param: &'static ParamDescriptor,
+        now_ms: f64,
+    ) -> Option<On> {
+        let project = self.session.project();
+        let id = param.id;
+        let place = self.place(block, id, now_ms)?;
+        let Some(section) = place.section else {
+            return Some(On {
+                over: place.pattern.into(),
+                at: place.at,
+                length: place.length,
+                under: None,
+            });
+        };
+        let under = project.curve(place.pattern.into(), block, id).map(|knots| {
+            let clock = project.clock(block, id, place.pattern);
+            let rate = clock.and_then(|c| project.param(c, "rate")).unwrap_or(1.0);
+            let knots = &knots[..knots.partition_point(|k| k.at < place.length)];
+            let rate = step_ticks(1.0) / step_ticks(rate as f32);
+            (traced(param, knots), place.length, rate)
+        });
+        let song = self.session.cue().song;
+        Some(On {
+            over: Span::Section {
+                song,
+                row: section.row,
+            },
+            at: section.at,
+            length: section.length,
+            under: under.filter(|u| !u.0.is_empty()),
+        })
     }
 
     /// Where the loop of the curve of `block`'s `param` is, as heard at
@@ -397,88 +464,35 @@ impl App {
         (song.rows[row].plays(track) == pattern).then_some(Section { row, at, length })
     }
 
-    /// The params `command` turns whose moves a take can keep, each with
-    /// its value; none unless it can keep them all. Says so when the
-    /// pattern has no curve left for one.
-    fn kept(&mut self, params: Option<Vec<(BlockId, &str, f64)>>, now_ms: f64) -> Vec<Turn> {
+    /// The turns of `params` that a take keeps, each with its value: knobs
+    /// and faders that can have a curve; none unless it can keep them all.
+    fn kept(&self, params: Option<Vec<(BlockId, &str, f64)>>, now_ms: f64) -> Vec<Turn> {
         if !self.session.transport().recording() {
             return Vec::new();
         }
-        let project = self.session.project();
-        let track = self.session.selection().track();
-        let track = track.and_then(|seq| project.tracks().iter().find(|t| t.seq == seq));
-        let (Some(track), Some(params)) = (track, params) else {
-            return Vec::new();
+        let turn = |(block, id, value)| {
+            let turn = self.taken(Hand::Push, block, id, now_ms)?;
+            let knob = !matches!(turn.param.curve, Curve::Stepped(_));
+            knob.then_some(Turn { value, ..turn })
         };
-        // Every control of an instrument has the same loop.
-        let Some(place) = self.place(track.target, "", now_ms) else {
-            return Vec::new();
-        };
-        let pattern = project.pattern(place.pattern);
-        let drawn = |id: &str| pattern.is_some_and(|p| p.curve(track.target, id).is_some());
-        let curves = pattern.and_then(|p| p.curves.get(&track.target));
-        let descriptor = track.target_descriptor();
-        // A control under a hand has its curve to come.
-        let coming = self.moves.turns.iter().filter(|t| {
-            let here = (t.block, t.pattern) == (track.target, place.pattern);
-            here && !drawn(t.param.id)
-        });
-        let mut room = LANES.saturating_sub(curves.map_or(0, |c| c.len()) + coming.count());
-        let mut turns = Vec::new();
-        for (block, id, value) in params {
-            let Some(index) = descriptor.param_index(id).filter(|_| block == track.target) else {
-                return Vec::new();
-            };
-            let param = &descriptor.params[index];
-            if matches!(param.curve, Curve::Stepped(_)) {
-                return Vec::new();
-            }
-            if !drawn(id) {
-                let Some(left) = room.checked_sub(1) else {
-                    let said = Text::CurvesFull.name();
-                    if self.speaker.status(now_ms) != Some(said) {
-                        self.speaker.say(said, now_ms);
-                    }
-                    return Vec::new();
-                };
-                room = left;
-            }
-            let was = (project.param(block, id))
-                .unwrap_or_else(|| project.parameter_default(block, param));
-            turns.push(Turn {
-                hand: Hand::Push,
-                block,
-                param,
-                rest: f64::from(param.to_normalized(was as f32)),
-                value,
-                pattern: place.pattern,
-                length: place.length,
-                path: Vec::new(),
-                until: 0.0,
-            });
-        }
-        turns
+        let turns: Option<Vec<_>> =
+            params.map_or(Some(Vec::new()), |all| all.into_iter().map(turn).collect());
+        turns.unwrap_or_default()
     }
 
-    /// The turn of `param`, which the strip holds on the mix `block`: any
-    /// param of its Punch FX, as a mix has a curve for each.
-    fn holding(&self, block: BlockId, id: &'static str, now_ms: f64) -> Option<Turn> {
+    /// `block`'s param `id` as it stands, in `hand`.
+    fn taken(&self, hand: Hand, block: BlockId, id: &str, now_ms: f64) -> Option<Turn> {
         let project = self.session.project();
-        let place = self.place(block, id, now_ms)?;
-        let descriptor = match id {
-            FILL => &confu_modules::seq::DESCRIPTOR,
-            _ => project.block_descriptor(block)?,
-        };
-        let param = &descriptor.params[descriptor.param_index(id)?];
-        let was = project.param(block, id).unwrap_or(param.default.into());
+        let param = project.drawable(block, id)?;
+        let was =
+            (project.param(block, id)).unwrap_or_else(|| project.parameter_default(block, param));
         Some(Turn {
-            hand: Hand::Hold,
+            hand,
             block,
             param,
             rest: param.to_normalized(was as f32).into(),
             value: was,
-            pattern: place.pattern,
-            length: place.length,
+            on: self.writes_on(block, param, now_ms)?,
             path: Vec::new(),
             until: 0.0,
         })
@@ -531,10 +545,10 @@ impl App {
         (done, picked)
     }
 
-    /// The curve `turn`'s pattern has for its param.
+    /// The curve that `turn` is written over.
     fn lane(&self, turn: &Turn) -> Vec<Breakpoint> {
-        let pattern = self.session.project().pattern(turn.pattern);
-        let knots = pattern.and_then(|p| p.curve(turn.block, turn.param.id));
+        let project = self.session.project();
+        let knots = project.curve(turn.on.over, turn.block, turn.param.id);
         traced(turn.param, knots.unwrap_or_default())
     }
 
@@ -560,7 +574,7 @@ impl App {
         true
     }
 
-    /// Writes what `turn` noted over the curve of its pattern.
+    /// Writes what `turn` noted over the curve that is there.
     fn write(&mut self, turn: &Turn, now_ms: f64) {
         let old = self.lane(turn);
         // A throw sets two params and may leave one where it was. A choice
@@ -571,18 +585,32 @@ impl App {
             return;
         }
         let path = match turn.hand {
-            Hand::Push => over(&old, &turn.path(), turn.length, turn.rest),
+            Hand::Push => over(&old, &turn.path(), &turn.on, turn.rest),
             _ => turn.path(),
         };
         let write = if stepped { overdub_held } else { overdub };
-        let points = write(&old, &path, turn.length, turn.rest);
+        // Round the hand a new curve of a section lets go: what plays there
+        // goes on.
+        let section = matches!(turn.on.over, Span::Section { .. });
+        let fresh = section && old.is_empty();
+        let bare = [Breakpoint {
+            tension: LET_GO.into(),
+            ..flat(0.0, 0.0)
+        }];
+        let old = if fresh { &bare[..] } else { &old };
+        let mut points = write(old, &path, turn.on.length, turn.rest);
+        // Where nothing plays, a knob stays as it was left.
+        let stays = fresh && turn.on.under.is_none() && turn.gesture().is_some();
+        if stays && points.last().is_some_and(|p| p.tension as f32 == LET_GO) {
+            points.pop();
+        }
         if points.is_empty() {
             return;
         }
         let command = Command::SetCurve {
             block: turn.block,
             param: turn.param.id.into(),
-            over: turn.pattern.into(),
+            over: turn.on.over,
             points: Some(automation::kept(turn.param, &points)),
         };
         if let Err(e) = self.session.trace(Actor::User, command, now_ms) {
@@ -635,16 +663,16 @@ impl App {
         let mut changed = false;
         for mut turn in gone.into_iter().filter(|t| !t.path.is_empty()) {
             changed = true;
-            let place = self.place(turn.block, turn.param.id, now_ms);
-            if let Some(place) = place.filter(|p| p.pattern == turn.pattern) {
-                turn.note(place);
+            let on = self.writes_on(turn.block, turn.param, now_ms);
+            if let Some(on) = on.filter(|on| on.over == turn.on.over) {
+                turn.note(on);
             }
             // It springs back to what plays there.
             turn.path = turn.path();
             turn.until += SPRING;
             let plays = match turn.hand {
                 Hand::Push => Some(0.0),
-                _ => lane_at(&self.lane(&turn), turn.until.rem_euclid(turn.length)),
+                _ => turn.on.plays(&self.lane(&turn), turn.until),
             };
             // A switch is let go where its path ends.
             if !matches!(turn.param.curve, Curve::Stepped(_)) {
@@ -663,7 +691,7 @@ impl App {
             for ((block, id), _) in self.moves.holds.clone() {
                 let mut turns = self.moves.turns.iter();
                 if !turns.any(|t| (t.block, t.param.id) == (block, id)) {
-                    let turn = self.holding(block, id, now_ms);
+                    let turn = self.taken(Hand::Hold, block, id, now_ms);
                     self.moves.turns.extend(turn);
                 }
             }
@@ -672,24 +700,36 @@ impl App {
     }
 
     /// Notes where the controls stand. One that stood into another pattern
-    /// leaves its curve in the one before and goes on; a pattern the person
+    /// or section leaves its curve in the one before and goes on; a pattern the person
     /// cued begins another take, as it does for notes. Returns whether the
     /// song changed.
     fn mark(&mut self, now_ms: f64) -> bool {
         let mut changed = false;
         let mut turns = core::mem::take(&mut self.moves.turns);
         for turn in &mut turns {
-            let Some(place) = self.place(turn.block, turn.param.id, now_ms) else {
+            let Some(on) = self.writes_on(turn.block, turn.param, now_ms) else {
                 continue;
             };
-            if place.pattern != turn.pattern {
+            if on.over != turn.on.over {
+                // From one section into the next no moment is lost.
+                let through = matches!(on.over, Span::Section { .. })
+                    && on.at < 1.0
+                    && turn.on.length - turn.until < 1.0;
+                if through {
+                    turn.until = turn.on.length - SPRING;
+                }
                 self.write(turn, now_ms);
                 turn.path.clear();
-                turn.pattern = place.pattern;
                 changed = true;
+                if through {
+                    turn.note(On {
+                        at: 0.0,
+                        ..on.clone()
+                    });
+                }
             }
             turn.value = self.moves.stands(turn).unwrap_or(turn.value);
-            turn.note(place);
+            turn.note(on);
         }
         self.moves.turns = turns;
         if changed && !self.session.cue().song_mode {

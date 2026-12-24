@@ -219,8 +219,7 @@ fn perform_record_knob_moves_are_heard_as_they_are_made() {
 }
 
 /// Playing without recording, a control is only turned; a take's end takes
-/// the control from the hand; and a pattern with four curves says so and
-/// keeps the turn as an edit.
+/// the control from the hand.
 #[test]
 fn perform_record_knob_moves_only_in_a_take() {
     let mut d = Driver::with(song(Vec::new()), vec2(1440.0, 900.0));
@@ -253,30 +252,6 @@ fn perform_record_knob_moves_only_in_a_take() {
     assert_eq!((lanes(&d).len(), base(&d)), (1, own));
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.app.session().project().to_json(), before);
-
-    let project = song(Vec::new());
-    let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
-    let params = bass.target_descriptor().params.iter();
-    let others =
-        params.filter(|p| p.id != "cutoff" && !matches!(p.curve, confu_sdk::Curve::Stepped(_)));
-    let mut four: Vec<_> = others
-        .take(4)
-        .map(|p| Lane {
-            param: p.id.into(),
-            points: vec![Breakpoint {
-                at: 0.0,
-                value: 0.5,
-                tension: 0.0,
-            }],
-        })
-        .collect();
-    four.sort_by(|a, b| a.param.cmp(&b.param));
-    let mut d = Driver::with(song(four.clone()), vec2(1440.0, 900.0));
-    roll(&mut d);
-    hand(&mut d, 1.0, 2.0);
-    assert_eq!(lanes(&d), four);
-    assert_eq!(d.status().as_deref(), Some(Text::CurvesFull.name()));
-    assert_ne!(base(&d), own);
 }
 
 /// A hand still turning as the pattern it cued begins leaves a curve in

@@ -29,7 +29,7 @@ pub const CURVE_POINTS: usize = 256;
 const TOLERANCE: f64 = 0.01;
 /// Steps a recorded jump takes: under 4 ms at 120 BPM.
 const STEEP: f64 = 1.0 / 32.0;
-/// Most breakpoints in a recorded curve or a modulator's shape.
+/// Most breakpoints in a recorded switch or a modulator's shape.
 pub const MAX_POINTS: usize = 32;
 
 /// A breakpoint on the glass: where, what, and how the segment that starts
@@ -193,13 +193,13 @@ pub(crate) fn sorted(points: &[Breakpoint], end: f64, lo: f64) -> bool {
 }
 
 /// A knob's recorded moves as a lane: a few straight lines through `path`,
-/// within `tolerance` of it, in at most [`MAX_POINTS`] points. `path` is
-/// sorted by `at`.
+/// within `tolerance` of it, in at most `most` points. `path` is sorted by
+/// `at`.
 ///
 /// It starts from the two ends and adds the point furthest from its line
 /// until none is off by more than `tolerance`. A path that needs more points
 /// than a lane has keeps the ones that matter most.
-pub fn simplify(path: &[Breakpoint], tolerance: f64) -> Vec<Breakpoint> {
+pub fn simplify(path: &[Breakpoint], tolerance: f64, most: usize) -> Vec<Breakpoint> {
     let Some(last) = path.len().checked_sub(1) else {
         return Vec::new();
     };
@@ -207,7 +207,7 @@ pub fn simplify(path: &[Breakpoint], tolerance: f64) -> Vec<Breakpoint> {
     if last > 0 {
         kept.push(last);
     }
-    while kept.len() < MAX_POINTS {
+    while kept.len() < most {
         let furthest = kept
             .windows(2)
             .filter_map(|ends| furthest(path, ends[0], ends[1]))
@@ -245,7 +245,8 @@ pub fn lane_at(points: &[Breakpoint], at: f64) -> Option<f64> {
 /// and runs on past the loop's end; of more than a loop the newest counts.
 ///
 /// With no lane before, the param plays `rest` until the hand came, and
-/// what it left until the loop ends, as was heard.
+/// what it left until the loop ends, as was heard. Where `old` rests, it goes
+/// on resting.
 #[must_use]
 pub fn overdub(old: &[Breakpoint], path: &[Breakpoint], length: f64, rest: f64) -> Vec<Breakpoint> {
     let flat = |at, value| Breakpoint {
@@ -326,7 +327,7 @@ pub fn overdub(old: &[Breakpoint], path: &[Breakpoint], length: f64, rest: f64) 
                     .map(|n| a + (b - a) * f64::from(n) / count)
                     .filter_map(|at| Some(flat(at, lane_at(old, at)?)))
                     .collect();
-                kept.extend(simplify(&part, TOLERANCE));
+                kept.extend(simplify(&part, TOLERANCE, CURVE_POINTS));
             }
         }
         kept.extend(edge(hi));
@@ -337,14 +338,14 @@ pub fn overdub(old: &[Breakpoint], path: &[Breakpoint], length: f64, rest: f64) 
         all.dedup_by(|b, a| b.at <= a.at);
         all
     };
-    let room = MAX_POINTS.saturating_sub(kept.len());
+    let room = CURVE_POINTS.saturating_sub(kept.len());
     if room < 4 {
-        return simplify(&join(&head, &tail), TOLERANCE);
+        return simplify(&join(&head, &tail), TOLERANCE, CURVE_POINTS);
     }
     // As close as the points left allow.
     let mut tolerance = TOLERANCE;
     let (head, tail) = loop {
-        let [head, tail] = [&head, &tail].map(|part| simplify(part, tolerance));
+        let [head, tail] = [&head, &tail].map(|part| simplify(part, tolerance, CURVE_POINTS));
         if head.len() + tail.len() <= room {
             break (head, tail);
         }
@@ -369,7 +370,15 @@ pub fn overdub_held(
     };
     let held = |points: &[Breakpoint], at: f64| {
         let before = points.iter().rev().find(|p| p.at <= at);
-        before.or(points.first()).map(|p| p.value)
+        // What rests goes on resting.
+        let tension = |p: &Breakpoint| {
+            if p.tension as f32 == REST {
+                p.tension
+            } else {
+                0.0
+            }
+        };
+        before.or(points.first()).map(|p| (p.value, tension(p)))
     };
     let (from, to) = (first.at.max(last.at - length), last.at);
     // When the hand was at `at`, if it was: once at most in a loop.
@@ -389,20 +398,19 @@ pub fn overdub_held(
     at.sort_by(f64::total_cmp);
     let mut points: Vec<Breakpoint> = Vec::new();
     for at in at {
-        let value = value(at).unwrap_or(rest);
-        if points.last().is_none_or(|p| p.value != value) {
-            points.push(Breakpoint {
-                at,
-                value,
-                tension: 0.0,
-            });
+        let (value, tension) = value(at).unwrap_or((rest, 0.0));
+        if points
+            .last()
+            .is_none_or(|p| (p.value, p.tension) != (value, tension))
+        {
+            points.push(Breakpoint { at, value, tension });
         }
     }
     while points.len() > MAX_POINTS {
         let lasts = |i: usize| points.get(i + 1).map_or(length, |p| p.at) - points[i].at;
         let shortest = (1..points.len()).min_by(|&a, &b| lasts(a).total_cmp(&lasts(b)));
         points.remove(shortest.unwrap_or(1));
-        points.dedup_by(|b, a| b.value == a.value);
+        points.dedup_by(|b, a| (b.value, b.tension) == (a.value, a.tension));
     }
     points
 }

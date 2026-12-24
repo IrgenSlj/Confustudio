@@ -290,12 +290,13 @@ the knobs under the screen edit its step:
   the steps it lasts over. The next time round you can play over it
   again. Undo takes back the whole take; going to another track or
   pattern begins a new one.
-- **Turning controls.** Turn a control of the track's sound while
-  recording and the turn plays back in the loop, as a curve in the
-  Automation view. The control itself returns to where it was. Turn it
-  again to write over just the steps you turn it on. The stick is kept
-  the same way on a track, and springs back where you let it go. A pattern
-  holds four curves a track.
+- **Turning controls.** Turn any knob or fader while recording, of a
+  sound, a pedal or the mixer, and the turn plays back in the loop, as a
+  curve. The control itself returns to where it was. Turn it again to
+  write over just the steps you turn it on. The stick is kept the same way
+  on a track, and springs back where you let it go.
+- **Recording over the song.** In song mode your moves go into the section
+  that plays, and the pattern stays as it is wherever else you use it.
 - **Performing a mix.** With the master or a group selected, what you do
   with the stick, REPEAT and ARP while recording plays back on that mix,
   and so does FILL. It loops with the pattern's longest track. Undo takes
