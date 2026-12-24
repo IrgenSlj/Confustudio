@@ -86,6 +86,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "confu_web",
             "confu_take",
             "confu_file",
+            "confu_media",
             "libm",
         ],
     ),
@@ -424,6 +425,7 @@ mod tests {
         );
         assert_eq!(of("memcpy"), None);
         assert_eq!(group_of("confu_song"), Some(5));
+        assert_eq!(group_of("confu_media"), group_of("confu_dsp"));
         assert_eq!(label(UNCLAIMED), "unattributed");
         assert_eq!(
             short("core::fmt::write::h0123456789abcdef"),
