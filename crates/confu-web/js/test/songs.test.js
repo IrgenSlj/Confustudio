@@ -5,19 +5,17 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { upgrade } from '../song.js';
 import { Songs, Taken, joined, unframed } from '../songs.js';
 import { IN, Interface, Module } from '../ui.js';
+import { input, served } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
-const app = new WebAssembly.Module(readFileSync(join(site, 'confu_app.wasm')));
-const files = new WebAssembly.Module(readFileSync(join(site, 'confu_file.wasm')));
-const song = readFileSync(join(site, 'song.json'), 'utf8');
+const app = new WebAssembly.Module(served('confu_app.wasm'));
+const files = new WebAssembly.Module(served('confu_file.wasm'));
+const song = input('song.json').toString('utf8');
 const v23 = readFileSync(new URL('../../../../tests/project/v23.journal', import.meta.url));
 
 /** What the tabs of one browser share, a write at a time. */

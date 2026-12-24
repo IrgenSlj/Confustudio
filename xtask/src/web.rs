@@ -233,7 +233,12 @@ fn build(what: For) -> Result<PathBuf> {
     ];
     run(&root, "cargo", &args)?;
     let site = root.join("target/site/next");
-    std::fs::create_dir_all(&site).map_err(|e| format!("{}: {e}", site.display()))?;
+    let says = |e: std::io::Error| format!("{}: {e}", site.display());
+    // What is published is what this build makes, not what an older one left.
+    if what != For::Draft && site.exists() {
+        std::fs::remove_dir_all(&site).map_err(says)?;
+    }
+    std::fs::create_dir_all(&site).map_err(says)?;
     for m in MODULES {
         let built = read(&built(&root, what, m))?;
         let bytes = Module::parse(&built)?.served(&built);
@@ -287,17 +292,14 @@ fn build(what: For) -> Result<PathBuf> {
             copy(&from, &to)?;
         }
     }
-    let song = site.join("song.json");
-    write(&song, &output(&root, "cargo", &cli_args(&["song"]))?)?;
-    write(
-        &site.join("trailer.json"),
-        &output(&root, "cargo", &cli_args(&["song", "trailer"]))?,
-    )?;
-    let song = song.to_string_lossy().into_owned();
-    let patch = output(&root, "cargo", &cli_args(&["compile", &song]))?;
-    write(&site.join("patch.json"), &patch)?;
+    write(&site.join("trailer.json"), &made(&["song", "trailer"])?)?;
     println!("web: site at {}", site.display());
     Ok(site)
+}
+
+/// What `confu <args>` prints.
+fn made(args: &[&str]) -> Result<Vec<u8>> {
+    output(&root(), "cargo", &cli_args(args))
 }
 
 /// Runs the host's tests on the built module, against a native render of
@@ -306,42 +308,30 @@ fn build(what: For) -> Result<PathBuf> {
 fn test(row: Option<&str>) -> Result {
     let root = root();
     let site = build(For::Site)?;
-    let demo = site.join("trailer.json");
-    let demo = demo.to_string_lossy();
-    let demo_patch = output(
-        &root,
-        "cargo",
-        &cli_args(&["compile", &demo, "--song-mode"]),
+    // Beside the site, which is published as it is.
+    let inputs = root.join("target/site/inputs");
+    std::fs::create_dir_all(&inputs).map_err(|e| format!("{}: {e}", inputs.display()))?;
+    let at = |name: &str| inputs.join(name).to_string_lossy().into_owned();
+    let put = |name: &str, bytes: Vec<u8>| write(&inputs.join(name), &bytes);
+    let trailer = site.join("trailer.json");
+    let trailer = trailer.to_string_lossy();
+    put(
+        "trailer.patch.json",
+        made(&["compile", &trailer, "--song-mode"])?,
     )?;
-    write(&site.join("trailer.patch.json"), &demo_patch)?;
-    let patch = site.join("patch.json").to_string_lossy().into_owned();
-    let native = site.join("native.wav").to_string_lossy().into_owned();
-    run(
-        &root,
-        "cargo",
-        // Two bars: a shorter excerpt of a bass-heavy song averages off zero.
-        &cli_args(&["render", &patch, "--seconds", "4", "--out", &native]),
-    )?;
-    let exported = site.join("native-export.wav");
-    let exported = exported.to_string_lossy();
-    run(
-        &root,
-        "cargo",
-        &cli_args(&[
-            "export",
-            &site.join("song.json").to_string_lossy(),
-            "--out",
-            &exported,
-        ]),
-    )?;
+    put("song.json", made(&["song"])?)?;
+    put("patch.json", made(&["compile", &at("song.json")])?)?;
+    // Two bars: a shorter excerpt of a bass-heavy song averages off zero.
+    let (patch, native) = (at("patch.json"), at("native.wav"));
+    made(&["render", &patch, "--seconds", "4", "--out", &native])?;
+    let (song, exported) = (at("song.json"), at("native-export.wav"));
+    made(&["export", &song, "--out", &exported])?;
     // The heaviest demo, for the memory budget (F4).
     let stress = root.join("examples/gb1-stress.confu-song.json");
-    let stress = output(
-        &root,
-        "cargo",
-        &cli_args(&["compile", &stress.to_string_lossy()]),
+    put(
+        "stress.json",
+        made(&["compile", &stress.to_string_lossy()])?,
     )?;
-    write(&site.join("stress.json"), &stress)?;
     let tests = root.join("crates/confu-web/js/test");
     let mut files: Vec<String> = std::fs::read_dir(&tests)
         .map_err(|e| format!("{}: {e}", tests.display()))?
@@ -352,7 +342,7 @@ fn test(row: Option<&str>) -> Result {
     files.sort();
     // The summary goes to a file as TAP, the progress to the terminal.
     // One file at a time: the budgets time the engine on this machine.
-    let tap = site.join("test.tap");
+    let tap = inputs.join("test.tap");
     let mut args = vec![
         "--test".to_owned(),
         "--test-concurrency=1".to_owned(),
@@ -368,6 +358,7 @@ fn test(row: Option<&str>) -> Result {
     let status = std::process::Command::new("node")
         .args(&args)
         .env("CONFU_SITE", &site)
+        .env("CONFU_INPUTS", &inputs)
         .current_dir(&root)
         .status()
         .map_err(|e| format!("node: {e}"))?;

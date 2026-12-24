@@ -5,20 +5,17 @@
 // regressions of a kind, not of a percent. The figures go to the report.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { Audio, records } from '../host.js';
 import { Interface, Module } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { input, served, worklet } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
-const read = (name) => readFileSync(join(site, name));
-const patch = read('patch.json').toString('utf8');
-const stress = read('stress.json').toString('utf8');
+const patch = input('patch.json').toString('utf8');
+const stress = input('stress.json').toString('utf8');
 
 /** Gzip, as a static host serves it, by CI's figure: about 2,417,700 on
  * 2026-12-24, of which the sound's pictures and their points are 16,300,
@@ -118,9 +115,9 @@ const STAGING_SHARE = 1;
 const PAGE = 65536;
 
 async function start(t, { realClock = false } = {}) {
-  const bytes = new Uint8Array(read('confu_web.wasm')).buffer;
+  const bytes = new Uint8Array(served('confu_web.wasm')).buffer;
   const context = new FakeAudioContext();
-  await context.audioWorklet.addModule(join(site, 'worklet.js'));
+  await context.audioWorklet.addModule(worklet);
   // The engine times its blocks on this machine's clock.
   if (realClock) context.scope.performance.now = () => performance.now();
   const audio = new Audio(context, bytes, await WebAssembly.compile(bytes), () => patch);
@@ -162,14 +159,14 @@ async function play(context, audio, seconds) {
 
 test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
   const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'trailer.json'];
-  const bytes = files.reduce((n, f) => n + gzipSync(read(f)).length, MAC_PACKS_SMALLER);
+  const bytes = files.reduce((n, f) => n + gzipSync(served(f)).length, MAC_PACKS_SMALLER);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);
 });
 
 test('pattern.F4: the interface paints its first frame soon after its bytes arrive', async (t) => {
-  const bytes = read('confu_app.wasm');
-  const song = read('trailer.json').toString('utf8');
+  const bytes = served('confu_app.wasm');
+  const song = served('trailer.json').toString('utf8');
   const began = performance.now();
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const ui = new Interface({ style: {} }, new Module(instance.exports, song), { setTexture() {}, freeTexture() {}, geometry() {}, paint() {} });

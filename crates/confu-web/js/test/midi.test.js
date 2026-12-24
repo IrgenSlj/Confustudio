@@ -4,19 +4,15 @@
 // ledger row are named by its id.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
 import { Midi, PORTS, WHY } from '../midi.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { input, served, worklet } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
-const wasm = new Uint8Array(readFileSync(join(site, 'confu_web.wasm'))).buffer;
+const wasm = new Uint8Array(served('confu_web.wasm')).buffer;
 const module = new WebAssembly.Module(wasm);
-const patch = readFileSync(join(site, 'patch.json'), 'utf8');
-const worklet = join(site, 'worklet.js');
+const patch = input('patch.json').toString('utf8');
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
 /** The song's first synth track: it holds a note as long as a key is

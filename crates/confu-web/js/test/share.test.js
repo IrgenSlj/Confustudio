@@ -2,26 +2,22 @@
 // line, ended early, sent on, and what a page that falls behind gets.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
 import { STATE, TO, Take } from '../share.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { input, served, worklet } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
-const read = (name) => readFileSync(join(site, name));
-const wasm = new Uint8Array(read('confu_web.wasm')).buffer;
+const wasm = new Uint8Array(served('confu_web.wasm')).buffer;
 const module = new WebAssembly.Module(wasm);
-const patch = read('patch.json').toString();
+const patch = input('patch.json').toString();
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
 /** The song loaded and stopped, and a take of `bars` asked for. */
 async function asked(t, bars, play = async () => true) {
-  t.mock.method(globalThis, 'fetch', async (file) => new Response(read(file)));
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(served(file)));
   const context = new FakeAudioContext();
-  await context.audioWorklet.addModule(join(site, 'worklet.js'));
+  await context.audioWorklet.addModule(worklet);
   const audio = new Audio(context, wasm, module, () => patch, context.devices);
   await audio.boot();
   t.after(() => audio.close());

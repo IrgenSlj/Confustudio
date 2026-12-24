@@ -2,21 +2,18 @@
 // browser's part played by hand.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
 import { Mic, STATE } from '../mic.js';
 import { Take } from '../share.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { input, served, worklet } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
 /** A recording from a microphone of `channels`, which `media` hands out. */
 async function open(t, { channels = 1, seconds, media, asks, context = new FakeAudioContext() } = {}) {
-  t.mock.method(globalThis, 'fetch', async (file) => new Response(readFileSync(join(site, file))));
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(served(file)));
   const track = { stopped: false, getSettings: () => ({ latency: 0 }), stop: () => (track.stopped = true) };
   const wants = [];
   const getUserMedia = async (want) => {
@@ -111,12 +108,11 @@ test('sampler.microphone: ended while the browser asks, it is over at once and c
 
 /** A song that plays into the microphone, a block after it leaves. */
 async function song(t) {
-  const read = (name) => readFileSync(join(site, name));
-  const wasm = new Uint8Array(read('confu_web.wasm')).buffer;
-  const patch = read('patch.json').toString();
+  const wasm = new Uint8Array(served('confu_web.wasm')).buffer;
+  const patch = input('patch.json').toString();
   const context = new FakeAudioContext();
   context.baseLatency = context.renderQuantumSize / context.sampleRate;
-  await context.audioWorklet.addModule(join(site, 'worklet.js'));
+  await context.audioWorklet.addModule(worklet);
   const audio = new Audio(context, wasm, new WebAssembly.Module(wasm), () => patch, context.devices);
   await audio.boot();
   t.after(() => audio.close());

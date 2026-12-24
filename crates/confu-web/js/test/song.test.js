@@ -12,12 +12,11 @@ import { Sounds } from '../sounds.js';
 import { Module } from '../ui.js';
 import { WORDS } from '../words.js';
 import { Disk } from './disk.js';
+import { input, served } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
-const load = (name) => new WebAssembly.Instance(new WebAssembly.Module(readFileSync(join(site, name))), {}).exports;
+const load = (name) => new WebAssembly.Instance(new WebAssembly.Module(served(name)), {}).exports;
 const files = () => load('confu_file.wasm');
-const song = readFileSync(join(site, 'song.json'), 'utf8');
+const song = input('song.json').toString('utf8');
 const saves = fileURLToPath(new URL('../../../../tests/project/', import.meta.url));
 
 /** The record the interface writes to save `json` as `name`. */
@@ -147,7 +146,7 @@ test('pattern.E1: a song is packed in a worker of its own, which ends, and says 
 });
 
 test('pattern.E1: a song is saved with its recordings and opened again, each in a worker', async (t) => {
-  const module = readFileSync(join(site, 'confu_file.wasm'));
+  const module = served('confu_file.wasm');
   const saved = [];
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
   t.mock.method(URL, 'createObjectURL', (file) => saved.push(file) && 'blob:test');

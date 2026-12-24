@@ -3,13 +3,12 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { Sounds } from '../sounds.js';
 import { decode as decodeWav, study as studyPcm, wavOf } from '../importer.js';
 import { decodeTake, rateOf, studyTake } from '../take.js';
 import { Disk } from './disk.js';
+import { served } from './site.js';
 
 /** A file whose sound is all but its first byte, which stands for a header. */
 const file = (name, ...bytes) => new File([new Uint8Array(bytes)], name);
@@ -92,7 +91,7 @@ test('pattern.E2: a sound out of a song file is kept once', async () => {
 });
 
 test('pattern.E2: a device takes a sound as long as it has room for, and says how long that is', async (t) => {
-  const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
+  const module = served('confu_take.wasm');
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
   /** `frames` of silence in 16-bit mono at 8 kHz. */
   const wav = (frames) => {
@@ -111,7 +110,7 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
 });
 
 test('proto.flac-media: a compressed file is decoded once, at its own rate, into what a song file keeps exactly', async (t) => {
-  const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
+  const module = served('confu_take.wasm');
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
   const [rates, made] = [[], []];
   let seconds = 1;
@@ -183,7 +182,7 @@ test('proto.flac-media: a file tells the rate it was made in', () => {
 });
 
 test('sampler.wave: the page studies a recording as the screen reads it, and says why it cannot', async (t) => {
-  const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
+  const module = served('confu_take.wasm');
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
   const frames = 48_000;
   const pcm = Buffer.alloc(16 + 4 * frames);

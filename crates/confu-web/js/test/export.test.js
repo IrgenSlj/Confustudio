@@ -2,22 +2,18 @@
 // line writes, and the export can be stopped, saved and shared.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { Export, rendered } from '../export.js';
 import { records } from '../host.js';
 import { render } from '../render.js';
+import { input, served } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
-const read = (name) => readFileSync(join(site, name));
 const RATE = 48_000;
 const TAIL = 4 * RATE;
 
 test('capture.exports-arrangement-stereo-24-bit-wav: the page writes the native export byte for byte', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (file) => new Response(read(file)));
-  const native = read('native-export.wav');
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(served(file)));
+  const native = input('native-export.wav');
   const v = new DataView(native.buffer, native.byteOffset, native.byteLength);
   const tag = (at) => native.toString('latin1', at, at + 4);
   let data = 12;
@@ -31,7 +27,7 @@ test('capture.exports-arrangement-stereo-24-bit-wav: the page writes the native 
       rate: RATE,
       start: new Uint8Array(records.play()),
       stop: new Uint8Array(records.stop()),
-      patch: new Uint8Array(read('patch.json')),
+      patch: new Uint8Array(input('patch.json')),
     },
     (percent) => told.push(percent),
   );
@@ -46,7 +42,7 @@ test('capture.exports-arrangement-stereo-24-bit-wav: the page writes the native 
 });
 
 test('pattern.E2: an export plays the song\'s sounds from the store, and refuses a song that lacks one', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (file) => new Response(read(file)));
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(served(file)));
   const frames = RATE;
   const sound = new Uint8Array(48 + 4 * frames);
   const v = new DataView(sound.buffer);

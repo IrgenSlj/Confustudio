@@ -4,21 +4,18 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
 import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, fullScreen, modifiers } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 import { Document } from './fake-dom.js';
 import { GATHER_MS, Speech } from '../mirror.js';
+import { input, served, worklet } from './site.js';
 
-const site = process.env.CONFU_SITE;
-assert.ok(site, 'run through `cargo xtask web test`');
-const read = (name) => readFileSync(join(site, name));
-const song = read('song.json').toString('utf8');
-const patch = read('patch.json').toString('utf8');
-const engine = new Uint8Array(read('confu_web.wasm')).buffer;
-const interfaceModule = new WebAssembly.Module(read('confu_app.wasm'));
+const song = input('song.json').toString('utf8');
+const patch = input('patch.json').toString('utf8');
+const engine = new Uint8Array(served('confu_web.wasm')).buffer;
+const interfaceModule = new WebAssembly.Module(served('confu_app.wasm'));
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 // Frames run when a test asks, not on a display's.
 globalThis.requestAnimationFrame = () => 1;
@@ -80,10 +77,10 @@ test('the interface opens the song, draws it, and sends the engine the patch the
 });
 
 test('a first visit opens the trailer on its arrangement', () => {
-  const demo = read('trailer.json').toString('utf8');
+  const demo = served('trailer.json').toString('utf8');
   const ui = open(undefined, demo, true);
   ui.frame(0);
-  assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(read('trailer.patch.json')));
+  assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(input('trailer.patch.json')));
 });
 
 test('the page puts on a theme by name', () => {
@@ -394,7 +391,7 @@ test('each frame tells the next what it cost the page, for the stats', (t) => {
 async function studio(t) {
   const ui = open();
   const context = new FakeAudioContext();
-  await context.audioWorklet.addModule(join(site, 'worklet.js'));
+  await context.audioWorklet.addModule(worklet);
   const audio = new Audio(context, engine, new WebAssembly.Module(engine), () => ui.patch(), context.devices);
   await audio.boot();
   t.after(() => audio.close());
