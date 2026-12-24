@@ -29,6 +29,7 @@ use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, accesskit, pos2, vec2};
 
 use crate::app::Action;
 use crate::control::{Control, Param, Sideways, Target};
+use crate::curved::Curves;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
 use crate::strip::{Pin, Place, Rail, SPACE, VISIBLE, bezel, frame, pinned, places};
@@ -391,7 +392,7 @@ impl Desk<'_> {
                 let ring = light.filter(|_| self.held(tracks));
                 if seen {
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
-                    let under = Under::Eq(eq(project, *channel, self.cx.scene));
+                    let under = Under::Eq(eq(project, *channel, self.cx.scene, &asks.curves));
                     let number = format!("{number:02}");
                     draw::screen(ui.painter(), &sheet, (&number, under), self.cx.tokens);
                 }
@@ -756,11 +757,11 @@ fn param(project: &Project, block: BlockId, id: &str) -> Option<Param> {
 }
 
 /// The EQ and the filter of the mixer's `channel`, as the song or the
-/// `scene` held has them.
-pub fn eq(project: &Project, channel: usize, scene: Option<usize>) -> EqSettings {
+/// `scene` held has them, where `curves` have them now.
+pub fn eq(project: &Project, channel: usize, scene: Option<usize>, curves: &Curves) -> EqSettings {
     let read = |what, flat: f32| {
         let param = param(project, Slot::MIXER, &format!("ch{}_{what}", channel + 1));
-        param.map_or(flat, |p| p.within(scene).value(project) as f32)
+        param.map_or(flat, |p| curves.value(&p.within(scene), project) as f32)
     };
     let flat = EqSettings::FLAT;
     EqSettings {

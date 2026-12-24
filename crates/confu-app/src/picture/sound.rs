@@ -21,6 +21,7 @@ use super::{
 use crate::app::Action;
 use crate::banks::{self, Page};
 use crate::control::{Locks, Param, Target};
+use crate::curved::Curves as Curved;
 use crate::seq::Focus;
 use crate::sliders::node;
 use crate::view::{Asks, pressed};
@@ -101,9 +102,21 @@ struct Voice<'a> {
     track: &'a Track,
     module: &'static ModuleDescriptor,
     held: Option<Locks>,
+    /// What the curves do to it now.
+    curved: Curved,
 }
 
 impl Voice<'_> {
+    /// The value `param` shows.
+    fn value(&self, param: &Param) -> f32 {
+        self.curved.value(param, self.project) as f32
+    }
+
+    /// Where on its travel `param` shows.
+    fn along(&self, param: &Param) -> f32 {
+        self.curved.along(param, self.project) as f32
+    }
+
     /// Its param called one of `ids`.
     fn param(&self, ids: &[&str]) -> Option<Param> {
         let found = (ids.iter()).find_map(|id| Param::of(self.project, self.track.target, id));
@@ -115,8 +128,7 @@ impl Voice<'_> {
 
     /// That param's travel, 0 without one.
     fn travel(&self, ids: &[&str]) -> f32 {
-        self.param(ids)
-            .map_or(0.0, |p| p.travel(self.project) as f32)
+        self.param(ids).map_or(0.0, |p| self.along(&p))
     }
 
     fn values(&self) -> Vec<f32> {
@@ -127,7 +139,7 @@ impl Voice<'_> {
                     descriptor: p,
                     lock: self.held,
                 };
-                param.value(self.project) as f32
+                self.value(&param)
             })
             .collect()
     }
@@ -176,6 +188,7 @@ pub fn show(
         track: focus.track,
         module,
         held,
+        curved: asks.curves.clone(),
     };
     let plot = rect
         .shrink2(vec2(GAP, 0.0))
@@ -275,7 +288,7 @@ fn filter(
 
     let mut points = Vec::new();
     let cut = voice.param(&["cutoff"]);
-    let hz = cut.map_or(HZ[0], |p| p.value(voice.project) as f32);
+    let hz = cut.map_or(HZ[0], |p| voice.value(&p));
     let corner = pos2(across(plot, hz), at(&main, across(plot, hz)));
     let per_octave = plot.width() / (HZ[1] / HZ[0]).log2();
     if let Some(cut) = cut {
@@ -293,7 +306,7 @@ fn filter(
     let faint = Stroke::new(1.5, ink);
     if let Some(amount) = voice.param(&["env_amount", "contour", "env_mod"]) {
         let reach = octaves * per_octave;
-        let to = corner.x + reach * amount.travel(voice.project) as f32;
+        let to = corner.x + reach * voice.along(&amount);
         let to = to.clamp(plot.left(), plot.right());
         let bar = plot.top() + SWEEP;
         let past = |p: &Pos2| (p.x - corner.x) * reach.signum() >= 0.0;
@@ -315,7 +328,7 @@ fn filter(
     if let Some(decay) = decay.filter(|_| !live && module != "confu.poly") {
         let foot = plot.top() + SMALL[1];
         let top = plot.top();
-        let to = plot.left() + 24.0 + decay.travel(voice.project) as f32 * (SMALL[0] - 24.0);
+        let to = plot.left() + 24.0 + voice.along(&decay) * (SMALL[0] - 24.0);
         let fall = |n: usize| {
             let t = n as f32 / 24.0;
             let x = plot.left() + 4.0 + t * (SMALL[0] - 4.0);
@@ -375,11 +388,7 @@ fn envelope(ui: &mut Ui, plot: Rect, (scene, _, voice): On, ink: Color32, asks: 
     let hold = d + DOWN * wide;
     let r = hold + long(release, LEAST[2]);
     let mut values = voice.values();
-    let ms = |ids: &[&str]| {
-        voice
-            .param(ids)
-            .map_or(0.0, |p| p.value(voice.project) as f32)
-    };
+    let ms = |ids: &[&str]| voice.param(ids).map_or(0.0, |p| voice.value(&p));
     let seconds = if shaped {
         for (ids, to) in [(attack, a), (decay, d - a), (release, r - hold)] {
             let at = ids.iter().find_map(|id| voice.module.param_index(id));
@@ -496,7 +505,7 @@ fn drum(ui: &mut Ui, plot: Rect, (scene, _, voice): On, note: i32, ink: Color32,
     };
     let decay = own(&["_decay"]);
     let tone = own(&["_punch", "_snap", "_tone"]);
-    let travel = |p: Option<Param>| p.map_or(0.0, |p| p.travel(voice.project) as f32);
+    let travel = |p: Option<Param>| p.map_or(0.0, |p| voice.along(&p));
     let room = plot.width() - 2.0 * ENDS;
     let x = ENDS + travel(decay) * room;
     let values = voice.values();
@@ -544,7 +553,7 @@ fn drum(ui: &mut Ui, plot: Rect, (scene, _, voice): On, note: i32, ink: Color32,
         plot.height() - CREST - 2.0 * ENDS,
     );
     let up = tone.map_or(y(x).min(plot.bottom() - ENDS / 2.0), |p| {
-        top + (1.0 - p.travel(voice.project) as f32) * tall
+        top + (1.0 - voice.along(&p)) * tall
     });
     hand::drop(&ui, pos2(x, up), plot.bottom(), ink);
     let point = Point {
@@ -575,12 +584,11 @@ fn wave(kind: usize, phase: f32, width: f32) -> f32 {
 /// its width and the detune.
 fn source(ui: &mut Ui, plot: Rect, (scene, _, voice): On, ink: Color32, asks: &mut Asks) {
     let c = &scene.tokens.colours;
-    let project = voice.project;
     let Some(form) = voice.param(&["waveform"]) else {
         return;
     };
-    let kind = form.value(project).round() as usize;
-    let reads = form.reads(form.value(project));
+    let kind = voice.value(&form).round() as usize;
+    let reads = form.reads(voice.value(&form).into());
     let name = Text::WavePreview.with(&reads);
     let ui = node(
         ui,
@@ -596,7 +604,7 @@ fn source(ui: &mut Ui, plot: Rect, (scene, _, voice): On, ink: Color32, asks: &m
     let turn = plot.width() / 2.0;
     let pulse = kind == 1;
     let width = voice.param(&["pulse_width"]);
-    let share = width.map_or(0.5, |p| p.value(project) as f32);
+    let share = width.map_or(0.5, |p| voice.value(&p));
     // An edge is upright: two points at one place.
     let line = |moved: f32| -> Vec<Pos2> {
         let count = 4 * POINTS;
@@ -637,7 +645,7 @@ fn source(ui: &mut Ui, plot: Rect, (scene, _, voice): On, ink: Color32, asks: &m
         let words = format!(
             "{} {}",
             Text::SlPw.name().to_uppercase(),
-            width.reads(width.value(project))
+            width.reads(voice.value(&width).into())
         );
         hand::bracket(
             &ui,
@@ -650,9 +658,9 @@ fn source(ui: &mut Ui, plot: Rect, (scene, _, voice): On, ink: Color32, asks: &m
     if let Some(detune) = voice.param(&["detune"]) {
         let low = colour(c.band_low);
         let far = APART * plot.width();
-        let moved = far * detune.travel(project) as f32;
+        let moved = far * voice.along(&detune);
         painter.line(line(moved), Stroke::new(1.5, low));
-        let words = Text::SecondOsc.with(detune.reads(detune.value(project)));
+        let words = Text::SecondOsc.with(detune.reads(voice.value(&detune).into()));
         let at = pos2(plot.right(), plot.top() + 24.0);
         painter.text(at, Align2::RIGHT_CENTER, words, mono(TYPE - 1.0), low);
         points.push(Point {

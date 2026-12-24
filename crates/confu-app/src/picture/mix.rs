@@ -55,7 +55,7 @@ pub fn eq(
         painter.vline(across(plot, *hz), plot.y_range(), rule);
     }
     let y = |db: f32| plot.center().y - (db / EQ_DB).clamp(-1.0, 1.0) * plot.height() / 2.0;
-    let settings = crate::mixer::eq(project, at, scene.locking);
+    let settings = crate::mixer::eq(project, at, scene.locking, &asks.curves);
     let curve: Vec<_> = (heard().zip(settings.response_curve(heard(), RATE)))
         .map(|(hz, db)| pos2(across(plot, hz), y(db)))
         .collect();
@@ -78,8 +78,11 @@ pub fn eq(
             continue;
         };
         let (min, max) = (freq.descriptor.min, freq.descriptor.max);
-        let hz = freq.value(project);
-        let stands = pos2(across(plot, hz as f32), y(gain.value(project) as f32));
+        let hz = asks.curves.value(&freq, project);
+        let stands = pos2(
+            across(plot, hz as f32),
+            y(asks.curves.value(&gain, project) as f32),
+        );
         hand::drop(&ui, stands, plot.bottom(), ink);
         // Two bands near each other leave one name out.
         if named.iter().all(|x| (x - stands.x).abs() > 40.0) {
@@ -101,10 +104,10 @@ pub fn eq(
     if let (Some(q), Some(mid)) = (param("eq_mid_q"), points.get(1).map(|p| p.at.x)) {
         // Half the band between its shoulders, in octaves.
         let half = |q: f32| (0.5 / q).asinh() / core::f32::consts::LN_2 * octave;
-        let wide = half(q.value(project) as f32);
+        let wide = half(asks.curves.value(&q, project) as f32);
         let grey = colour(c.grey_400);
         let row = plot.bottom() - WIDTH;
-        let words = format!("Q {:.1}", q.value(project));
+        let words = format!("Q {:.1}", asks.curves.value(&q, project));
         hand::bracket(&ui, (mid - wide, mid + wide), row, &words, grey);
         points.push(Point {
             at: pos2(mid + wide, row),
@@ -121,7 +124,7 @@ pub fn eq(
     if let Some(gain) = param("gain").filter(|_| level) {
         let led = colour(crate::seq::light(track, c)[1]);
         let x = rect.right() - 12.0;
-        let stands = plot.bottom() - gain.travel(project) as f32 * plot.height();
+        let stands = plot.bottom() - asks.curves.along(&gain, project) as f32 * plot.height();
         painter.vline(
             x,
             plot.y_range(),
@@ -171,7 +174,7 @@ pub fn sends(
     let mut points = Vec::new();
     if let Some(pan) = pan.and_then(|s| s.target.param().copied()) {
         painter.hline(plot.x_range(), row, Stroke::new(3.0, dark));
-        let x = plot.left() + pan.travel(project) as f32 * plot.width();
+        let x = plot.left() + asks.curves.along(&pan, project) as f32 * plot.width();
         let centre = plot.center().x;
         painter.vline(centre, row - 9.0..=row + 9.0, Stroke::new(2.0, grey));
         painter.hline(centre.min(x)..=centre.max(x), row, Stroke::new(3.0, ink));
@@ -203,7 +206,7 @@ pub fn sends(
             pos2(plot.left() + far, y + LANE / 2.0),
         );
         painter.rect_filled(lane, 0.0, dark);
-        let x = lane.left() + send.target.travel(project) as f32 * far;
+        let x = lane.left() + asks.curves.shown(&send.target, project).1 as f32 * far;
         let faint: Color32 = grey.gamma_multiply(0.5);
         painter.extend(Shape::dotted_line(
             &[pos2(x, y), pos2(lane.right(), y)],

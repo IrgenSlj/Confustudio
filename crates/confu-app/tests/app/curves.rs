@@ -484,3 +484,21 @@ fn automation_control_moves_with_its_curve() {
     assert!(waits(&d));
     assert_eq!(lit(&d), left, "the hand's");
 }
+
+/// The picture on the glass goes with the curve too: its point, and what a
+/// screen reader says of it.
+#[test]
+fn automation_control_takes_its_picture_along() {
+    let mut d = open(true);
+    let point = |d: &Driver| {
+        let node = d.node("Cutoff point");
+        let at = node.bounds().expect("bounds");
+        (f64::midpoint(at.x0, at.x1), node.value().map(str::to_owned))
+    };
+    until(&mut d, 1.0);
+    let low = point(&d);
+    until(&mut d, 14.0);
+    let high = point(&d);
+    assert!(high.0 > low.0 + 40.0, "{low:?}, then {high:?}");
+    assert_ne!(low.1, high.1);
+}

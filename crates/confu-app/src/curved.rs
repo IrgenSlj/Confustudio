@@ -6,7 +6,7 @@ use confu_song::{BlockId, Project};
 use confu_widgets::strings::Text;
 use egui::{Color32, Painter, Rect, Response, Stroke, Ui, vec2};
 
-use crate::control::Target;
+use crate::control::{Param, Target};
 
 /// The mark's radius, and the stroke of the ring.
 const DOT: f32 = 3.5;
@@ -50,6 +50,16 @@ impl Curves {
             }
             _ => (target.value(project), target.travel(project)),
         }
+    }
+
+    /// The value `param` shows.
+    pub fn value(&self, param: &Param, project: &Project) -> f64 {
+        self.shown(&Target::Param(*param), project).0
+    }
+
+    /// Where on its travel `param` shows.
+    pub fn along(&self, param: &Param, project: &Project) -> f64 {
+        self.shown(&Target::Param(*param), project).1
     }
 
     /// Has a screen reader say of `r` what a curve does to its `target`.

@@ -127,7 +127,7 @@ pub fn show(
             Target::Step(_) | Target::Song(_) => continue,
         };
         let reads: Vec<String> = (point.targets())
-            .map(|t| t.reads(project, t.value(project)))
+            .map(|t| t.reads(project, asks.curves.shown(&t, project).0))
             .collect();
         let reads = reads.join(" · ");
         let handle = Handle {

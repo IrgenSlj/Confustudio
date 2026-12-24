@@ -46,7 +46,7 @@ pub fn show(
     let project = cx.session.project();
     let of = |id| Some(Param::of(project, block.id, id)?.within(cx.scene));
     let settings: Option<Vec<f32>> = (DESCRIPTOR.params.iter())
-        .map(|p| of(p.id).map(|p| p.value(project) as f32))
+        .map(|p| of(p.id).map(|p| asks.curves.value(&p, project) as f32))
         .collect();
     let (Some(settings), true) = (settings, glass.intersects(clip)) else {
         return;
@@ -107,7 +107,7 @@ pub fn show(
         node.set_numeric_value(f64::from(gain));
         node.set_value(format!("{:.0}%", gain * 100.0));
     });
-    let notes = of("source").is_some_and(|source| source.value(project) >= 0.5);
+    let notes = of("source").is_some_and(|source| asks.curves.value(&source, project) >= 0.5);
     let playing = (cx.engine).filter(|s| s.flags & confu_engine::status::PLAYING != 0);
     if let Some(status) = playing.filter(|_| !block.bypass) {
         if notes {
@@ -157,9 +157,10 @@ fn handles(
             plot.top() + (1.0 - gain) * plot.height(),
         )
     };
-    let reads = |param: Param| param.reads(param.value(project));
+    let curves = &asks.curves;
+    let reads = |param: Param| param.reads(curves.value(&param, project));
     // As little as the mix or the depth leaves, a finger still moves it.
-    let mixed = mix.value(project).max(0.1);
+    let mixed = asks.curves.value(&mix, project).max(0.1);
     let deep = f64::from(1.0 - shape.floor).max(0.1);
     let middle = (shape.hold + shape.release) / 2.0;
     // From its slowest to its fastest, the curve's middle goes from a ninth

@@ -662,7 +662,14 @@ pub fn show(
                 && let Some(mut param) = Param::of(project, block.id, "chorus")
             {
                 param.lock = held;
-                preview::chorus(ui, screen, clip, u, param.value(project) as f32, tokens);
+                preview::chorus(
+                    ui,
+                    screen,
+                    clip,
+                    u,
+                    asks.curves.value(&param, project) as f32,
+                    tokens,
+                );
             }
         }
         for item in section.items {

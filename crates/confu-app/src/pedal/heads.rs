@@ -52,8 +52,9 @@ pub fn show(
     let sunk = &tokens.shadows.well;
     paint::rounded_box(&painter, plate, corner, tokens.colours.grey_400, sunk);
 
-    let picked = mode.value(project).round() as usize;
-    let set = HEAD_SETS[(heads.value(project).round() as usize).min(HEAD_SETS.len() - 1)];
+    let picked = asks.curves.value(&mode, project).round() as usize;
+    let set =
+        HEAD_SETS[(asks.curves.value(&heads, project).round() as usize).min(HEAD_SETS.len() - 1)];
     let modes = (mode.descriptor.labels.iter().enumerate()).map(|(n, words)| Key {
         words: (*words).to_owned(),
         label: (*words).to_owned(),

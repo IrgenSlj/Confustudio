@@ -15,6 +15,7 @@ use super::screen::{self, COLUMNS, Handle, Way};
 use super::{Face, Knob};
 use crate::app::Action;
 use crate::control::{Param, Target};
+use crate::curved::Curves;
 use crate::mode::Cx;
 use crate::view::Asks;
 
@@ -112,9 +113,9 @@ impl Band {
         })
     }
 
-    /// Whether it is on in the song.
-    fn is_on(&self, cx: &Cx) -> bool {
-        self.on.value(cx.session.project()) >= 0.5
+    /// Whether it is on now.
+    fn is_on(&self, cx: &Cx, curves: &Curves) -> bool {
+        curves.value(&self.on, cx.session.project()) >= 0.5
     }
 }
 
@@ -174,7 +175,7 @@ pub fn show(
     let settings: Option<Vec<f32>> = (DESCRIPTOR.params.iter())
         .map(|p| {
             let param = Param::of(project, block.id, p.id)?.within(cx.scene);
-            Some(param.value(project) as f32)
+            Some(asks.curves.value(&param, project) as f32)
         })
         .collect();
     let bands: Option<Vec<Band>> = (0..BANDS).map(|n| Band::of(cx, block, n)).collect();
@@ -228,7 +229,8 @@ pub fn show(
             let db = (up * f64::from(RANGE_DB) * 10.0).round() / 10.0;
             // The nearest bell that is off goes on there.
             let away = |n: &usize| (bands[*n].freq.value(project) / hz).log2().abs();
-            let free = (0..BANDS).filter(|&n| KINDS[n] == Kind::Bell && !bands[n].is_on(cx));
+            let free =
+                (0..BANDS).filter(|&n| KINDS[n] == Kind::Bell && !bands[n].is_on(cx, &asks.curves));
             if let Some(n) = free.min_by(|a, b| away(a).total_cmp(&away(b))) {
                 let band = &bands[n];
                 let mut put = vec![band.on.set(1.0), band.freq.set(hz)];
@@ -240,13 +242,16 @@ pub fn show(
         }
     }
 
-    for (n, band) in bands.iter().enumerate().filter(|(_, b)| b.is_on(cx)) {
+    for (n, band) in bands.iter().enumerate() {
+        if !band.is_on(cx, &asks.curves) {
+            continue;
+        }
         let (hz, db) = (
-            band.freq.value(project),
-            band.gain.map(|g| g.value(project)),
+            asks.curves.value(&band.freq, project),
+            band.gain.map(|g| asks.curves.value(&g, project)),
         );
         let label = called(name, n);
-        let gain = band.gain.map(|g| g.reads(g.value(project)));
+        let gain = band.gain.map(|g| g.reads(asks.curves.value(&g, project)));
         let reads = [Some(band.freq.reads(hz)), gain];
         let way = |param, span: f32, step: [f64; 2]| Way {
             target: Target::Param(param),
@@ -304,7 +309,7 @@ pub fn show(
     let row = crate::sliders::node(ui, shown, &salt, (Role::Group, label));
     let width = (foot.width() + GAP * u) / BANDS as f32;
     for (n, band) in bands.iter().enumerate() {
-        let on = band.is_on(cx);
+        let on = band.is_on(cx, &asks.curves);
         let left = foot.left() + n as f32 * width;
         let rect = Rect::from_min_max(
             pos2(left, foot.top()),
