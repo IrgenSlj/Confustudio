@@ -123,15 +123,18 @@ fn find(project: &Project, seq: BlockId) -> Option<&Track> {
     project.tracks().iter().find(|t| t.seq == seq)
 }
 
-/// Semitones from the track's root to `pitch`; for a drum 0, and none for
-/// another drum of the kit, which shares its instrument.
+/// Semitones from the track's root to `pitch`; for a drum 0. None for
+/// another drum of the kit, which shares its instrument, and for a pitch no
+/// step of the track can hold, as a key beside a kit's pads.
 fn note(kind: &TrackKind, pitch: f32) -> Option<i32> {
-    match *kind {
-        TrackKind::Melodic { root, .. } => Some(((f64::from(pitch) - root) * 12.0).round() as i32),
-        TrackKind::Kit => Some((f64::from(pitch) * 12.0).round() as i32),
-        TrackKind::Drum { note } => {
-            ((f64::from(pitch) * 12.0).round() == f64::from(note)).then_some(0)
+    let semitones = |root: f64| ((f64::from(pitch) - root) * 12.0).round();
+    match (kind, kind.notes()) {
+        (_, Some((root, (least, most)))) => {
+            let note = semitones(root);
+            (least..=most).contains(&note).then_some(note as i32)
         }
+        (TrackKind::Drum { note }, None) => (semitones(0.0) == f64::from(*note)).then_some(0),
+        (_, None) => None,
     }
 }
 
@@ -165,5 +168,46 @@ mod tests {
         });
         assert!(hear(&status));
         assert!(!hear(&status));
+    }
+
+    /// A kit has no pad for the lowest keys: they write nothing, and what is
+    /// played around them stays.
+    #[test]
+    fn perform_capture_notes_a_key_without_a_pad_takes_no_other_with_it() {
+        let mut project = Project::factory();
+        let track = project.tracks().last().unwrap().seq;
+        let kind = TrackKind::Kit;
+        let machine = confu_song::TopologyEdit::ReplaceTrackMachine { track, kind };
+        let machine = confu_song::Command::Topology(machine);
+        machine.apply(&mut project).unwrap();
+        let slot = slot_of(&project, project.tracks().last().unwrap().target).unwrap() as u16;
+        let mut session = Session::new(project);
+        session.select(confu_session::Select::Track(track));
+        let mut recording = Recording {
+            track: Some(track),
+            ..Recording::default()
+        };
+        let mut status = Status::default();
+        status.heard.ear = 1;
+        status.heard.slot = slot;
+        for (step, semis) in [(0, 3.0), (1, -24.0), (1, 5.0), (2, 64.0), (3, 63.0)] {
+            status.heard.notes.push(confu_engine::status::Heard {
+                step,
+                count: step.into(),
+                pitch: semis / 12.0,
+                velocity: 0.9,
+                length: 1.0,
+                ..Default::default()
+            });
+        }
+        recording.heard(&mut session, &status, 0.0).unwrap();
+        assert_eq!(session.capture(Actor::User, 0.0), Ok(true));
+        let steps = &session
+            .project()
+            .sequence(track, PatternId(0))
+            .unwrap()
+            .steps;
+        let played = |at: usize| steps[at].as_ref().and_then(|s| s.note);
+        assert_eq!([0, 1, 3].map(played), [Some(3), Some(5), Some(63)]);
     }
 }
