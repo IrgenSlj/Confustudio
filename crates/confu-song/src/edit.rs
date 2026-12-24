@@ -274,16 +274,17 @@ impl TopologyEdit {
                 let block = project.tracks[i].target;
                 let lane = &project.tracks[i];
                 // A drum's steps find their own pad on a kit.
-                let (module, note, drum) = match (kind, &lane.kind) {
-                    (TrackKind::Drum { .. }, _) => ("confu.drums", None, true),
-                    (TrackKind::Melodic { .. }, _) => ("confu.synth", Some(0), false),
-                    (TrackKind::Kit, TrackKind::Drum { note }) => {
-                        ("confu.drums", Some(*note as i32), false)
+                let pad = match &lane.kind {
+                    TrackKind::Drum { note } => *note as i32,
+                    _ => 0,
+                };
+                let (module, note, drum) = match kind {
+                    TrackKind::Drum { .. } => ("confu.drums", None, true),
+                    TrackKind::Melodic { .. } => ("confu.synth", Some(0), false),
+                    TrackKind::Kit if lane.target_type == "confu.sampler" => {
+                        ("confu.sampler", Some(pad), false)
                     }
-                    (TrackKind::Kit, _) if lane.target_type == "confu.sampler" => {
-                        ("confu.sampler", Some(0), false)
-                    }
-                    (TrackKind::Kit, _) => ("confu.drums", Some(0), false),
+                    TrackKind::Kit => ("confu.drums", Some(pad), false),
                 };
                 let was_drum = matches!(lane.kind, TrackKind::Drum { .. });
                 if lane.target_type != module {

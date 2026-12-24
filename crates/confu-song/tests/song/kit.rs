@@ -1,7 +1,7 @@
 //! A kit on one track: a step's notes are pads, each a sound of its own.
 
 use confu_song::{
-    BlockId, Command, Hit, PatternId, Project, ProjectError, Step, TopologyEdit, TrackKind,
+    BlockId, Command, Hit, PatternId, Project, ProjectError, Sound, Step, TopologyEdit, TrackKind,
 };
 
 const P1: PatternId = PatternId(0);
@@ -131,4 +131,43 @@ fn seq_kit_on_one_track_keeps_a_samplers_sound() {
     assert_eq!(track.target_descriptor().id, "confu.sampler");
     let steps = &project.sequence(bass.seq, P1).unwrap().steps;
     assert_eq!(steps[0].as_ref().unwrap().note, Some(7));
+}
+
+/// So does a one-drum track that plays a sampler: its steps become the pad
+/// of the pitch they had.
+#[test]
+fn seq_kit_on_one_track_keeps_a_drum_tracks_sampler() {
+    let mut project = Project::factory();
+    let hat = (project.tracks().iter())
+        .find(|t| t.kind == TrackKind::Drum { note: 2 })
+        .expect("a hat")
+        .clone();
+    let swap = TopologyEdit::ReplaceInstrument {
+        block: hat.target,
+        module: "confu.sampler",
+    };
+    let sound = Sound {
+        name: "Hat".into(),
+        regions: Vec::new(),
+    };
+    for command in [
+        Command::Topology(swap),
+        Command::SetSound {
+            sound: 5,
+            value: Some(sound),
+        },
+        Command::PlaySound {
+            block: hat.target,
+            sound: Some(5),
+        },
+        step(hat.seq, 0, Step::new(0.9)),
+        machine(hat.seq, TrackKind::Kit),
+    ] {
+        command.apply(&mut project).unwrap();
+    }
+    let track = project.tracks().iter().find(|t| t.seq == hat.seq).unwrap();
+    assert_eq!(track.target_descriptor().id, "confu.sampler");
+    assert_eq!(project.sound_of(track.target), Some(5));
+    let steps = &project.sequence(hat.seq, P1).unwrap().steps;
+    assert_eq!(steps[0].as_ref().unwrap().note, Some(2));
 }
