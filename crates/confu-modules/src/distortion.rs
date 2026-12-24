@@ -25,6 +25,7 @@ use confu_dsp::{
     oversample::{self, Oversampler4x},
     saturate::{Adaa, Adaa2, Antiderivative, CubicClip, DcBlocker, Tanh},
     smooth::Smoother,
+    twins::Twins,
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
@@ -141,6 +142,7 @@ struct Channel {
 pub struct Distortion {
     sample_rate: f32,
     channels: [Channel; 2],
+    twins: Twins,
     dist: Smoother,
     tone: Smoother,
     level: Smoother,
@@ -160,6 +162,7 @@ impl Distortion {
         let mut d = Self {
             sample_rate: 48_000.0,
             channels: [Channel::default(); 2],
+            twins: Twins::default(),
             dist: Smoother::new(PARAMS[DIST].smoothing, PARAMS[DIST].default, 48_000.0),
             tone: Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, 48_000.0),
             level: Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, 48_000.0),
@@ -202,6 +205,8 @@ impl Module for Distortion {
             c.stack_hp.set(STACK_HP_HZ, sr);
             c.dc.set(10.0, sr);
         }
+        // The corners are to be tuned again, for this rate.
+        self.tuned = f32::NAN;
     }
 
     fn reset(&mut self, params: &[f32]) {
@@ -214,6 +219,7 @@ impl Module for Distortion {
             c.stack_hp.reset();
             c.dc.reset();
         }
+        self.twins.reset();
         self.dist.reset(params[DIST]);
         self.tone.reset(params[TONE]);
         self.level.reset(params[LEVEL]);
@@ -248,17 +254,28 @@ impl Module for Distortion {
         // The stage's resting output, on the same path the ADAA takes for a
         // steady input, so silence stays exactly silent.
         let rest = Tanh::f(f64::from(BIAS)) as f32;
+        let twins = self
+            .twins
+            .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);
+        let sides = if twins { 1 } else { 2 };
+        // Level in dB and as a gain, which is worked out when it moves.
+        let mut level = (f32::NAN, 0.0);
         for i in 0..ctx.frames {
             let dist = self.dist.tick();
-            if (ctx.transport.frame + i as u64).is_multiple_of(16) {
+            if (ctx.transport.frame + i as u64).is_multiple_of(16)
+                && dist.to_bits() != self.tuned.to_bits()
+            {
                 self.tune(dist);
             }
             let gain = stage(dist).0;
             let tone = self.tone.tick();
-            let level = math::db_to_gain(self.level.tick());
+            let db = self.level.tick();
+            if db.to_bits() != level.0.to_bits() {
+                level = (db, math::db_to_gain(db));
+            }
             let x = [inp[0][i], inp[1][i]];
             let mut y = [0.0; 2];
-            for (side, c) in self.channels.iter_mut().enumerate() {
+            for (side, c) in self.channels[..sides].iter_mut().enumerate() {
                 let Channel {
                     oversampler,
                     feedback,
@@ -275,10 +292,13 @@ impl Module for Distortion {
                 let stacked = 2.0
                     * ((1.0 - tone) * c.stack_lp.lowpass(clipped)
                         + tone * c.stack_hp.highpass(clipped));
-                y[side] = c.dc.tick(stacked) * level;
+                y[side] = c.dc.tick(stacked) * level.1;
             }
             out_l[i] = y[0];
-            out_r[i] = y[1];
+            out_r[i] = y[sides - 1];
+        }
+        if twins {
+            self.channels[1] = self.channels[0];
         }
     }
 }

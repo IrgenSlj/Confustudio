@@ -30,4 +30,5 @@ pub mod rest;
 pub mod saturate;
 pub mod sinc;
 pub mod smooth;
+pub mod twins;
 pub mod voice;
