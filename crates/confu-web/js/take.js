@@ -9,19 +9,20 @@ const start = () => new Worker(new URL('./importer.js', import.meta.url), { type
 /** The key of the sound `file` followed by its canonical PCM, if it is no
  * longer than this device takes. */
 export async function decodeTake(file, worker = start, browser = OWN) {
-  const wav = await waveOf(file, browser);
-  return (await ask({ file: wav, room: ROOM }, worker())).bytes;
+  const [job, moved] = await jobOf(file, browser);
+  return (await ask({ ...job, room: ROOM }, worker(), moved)).bytes;
 }
 
 /** The study of the recording `hash` in this browser, for the screen; none
  * when it does not have it. */
 export const studyTake = async (hash, worker = start) => (await ask({ hash }, worker())).bytes;
 
-/** `file` as a WAV: one of another kind goes through the browser's decoder,
- * at the rate it was made in, and this once. */
-async function waveOf(file, browser) {
+/** What the importer gets of `file`, and which of it is handed over: a WAV as
+ * it is, one of another kind as the browser's decoder reads it, at the rate it
+ * was made in, and this once. */
+async function jobOf(file, browser) {
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (/^(RIFF|RIFX|RF64)$/.test(text(head, 0))) return file;
+  if (/^(RIFF|RIFX|RF64)$/.test(text(head, 0))) return [{ file }];
   const seconds = await browser.seconds(file);
   // Its length first: an hour of it would not fit in a phone's memory.
   if (seconds > ROOM.seconds) throw new Error(fill(WORDS.TAKE_SIZE, ROOM.seconds / 60));
@@ -32,7 +33,8 @@ async function waveOf(file, browser) {
   } catch {
     throw new Error(WORDS.SOUND_UNREAD);
   }
-  return new File([waveFile(sound)], file.name);
+  const channels = Array.from({ length: sound.numberOfChannels }, (_, c) => sound.getChannelData(c));
+  return [{ sound: { channels, rate: sound.sampleRate } }, channels.map((channel) => channel.buffer)];
 }
 
 const OWN = {
@@ -57,7 +59,8 @@ const text = (bytes, at) => String.fromCharCode(...bytes.subarray(at, at + 4));
 /** The rate the sound in `b` was made in, which a browser does not say: it
  * would change it to its own. 48 kHz where the file does not tell. */
 export function rateOf(b) {
-  const word = (at) => new DataView(b.buffer, b.byteOffset).getUint16(at);
+  const view = new DataView(b.buffer, b.byteOffset);
+  const word = (at) => view.getUint16(at);
   // A tag with the name and the picture may stand first.
   const tag = text(b, 0).startsWith('ID3') ? 10 + b.slice(6, 10).reduce((n, x) => n * 128 + x, 0) : 0;
   const kind = text(b, tag);
@@ -65,12 +68,23 @@ export function rateOf(b) {
   if (kind === 'OggS') {
     const packet = 27 + b[26];
     const vorbis = text(b, packet + 1) === 'vorb';
-    return vorbis ? new DataView(b.buffer, b.byteOffset).getUint32(packet + 12, true) : 48_000;
+    return vorbis ? view.getUint32(packet + 12, true) : 48_000;
   }
   if (text(b, 4) === 'ftyp') {
-    for (let at = b.indexOf(109); at >= 0; at = b.indexOf(109, at + 1)) {
-      if (text(b, at) === 'mp4a') return full(word(at + 28));
+    // The sound itself, tens of megabytes, may come before what tells of it.
+    let at = 0;
+    while (/ftyp|wide|free|mdat/.test(text(b, at + 4)) && view.getUint32(at) >= 8) at += view.getUint32(at);
+    for (; at + 68 <= b.length; at++) {
+      // Lossless: the place both have for the rate ends at 65,535.
+      if (b[at] === 97 && text(b, at) === 'alac' && text(b, at + 36) === 'alac') return view.getUint32(at + 64);
+      if (b[at] === 109 && text(b, at) === 'mp4a') return full(word(at + 28));
     }
+  }
+  if (kind === 'FORM') {
+    let at = 12;
+    while (at + 26 < b.length && text(b, at) !== 'COMM') at += 8 + view.getUint32(at + 4) + (b[at + 7] & 1);
+    // An 80-bit float: its exponent, then the upper half of its digits.
+    if (at + 26 < b.length) return view.getUint32(at + 18) * 2 ** (word(at + 16) - 16_414);
   }
   if (b[tag] === 0xff && (b[tag + 1] & 0xe0) === 0xe0) {
     const [version, layer] = [(b[tag + 1] >> 3) & 3, (b[tag + 1] >> 1) & 3];
@@ -83,25 +97,3 @@ const MP3 = [44_100, 48_000, 32_000];
 const AAC = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000];
 /** A file that names half its rate has the upper half of its sound apart. */
 const full = (rate) => (rate > 24_000 ? rate : 2 * rate || 48_000);
-
-/** `sound` as a WAV of 32-bit floats. A decoder overshoots a loud master:
- * that one is turned down to full scale, so that 24 bits hold it. */
-function waveFile(sound) {
-  const { numberOfChannels: count, length, sampleRate: rate } = sound;
-  const bytes = new ArrayBuffer(44 + 4 * count * length);
-  const view = new DataView(bytes);
-  [[0, 0x52494646], [8, 0x57415645], [12, 0x666d7420], [36, 0x64617461]].forEach(([at, n]) => view.setUint32(at, n));
-  [[4, bytes.byteLength - 8], [16, 16], [24, rate], [28, 4 * count * rate], [40, bytes.byteLength - 44]]
-    .forEach(([at, n]) => view.setUint32(at, n, true));
-  [[20, 3], [22, count], [32, 4 * count], [34, 32]].forEach(([at, n]) => view.setUint16(at, n, true));
-  const samples = new Float32Array(bytes, 44);
-  let peak = 1;
-  for (let c = 0; c < count; c++) {
-    sound.getChannelData(c).forEach((x, i) => {
-      samples[i * count + c] = x;
-      peak = Math.max(peak, Math.abs(x));
-    });
-  }
-  if (peak > 1) samples.forEach((x, i) => { samples[i] = x / peak; });
-  return bytes;
-}

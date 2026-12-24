@@ -8,12 +8,13 @@ export async function load(file, missing) {
   return (await WebAssembly.instantiate(await response.arrayBuffer(), {})).instance.exports;
 }
 
-/** What `worker`, one of its own for this `job`, answers. */
-export function ask(job, worker) {
+/** What `worker`, one of its own for this `job`, answers. It gets the buffers
+ * `moved` themselves, no copies. */
+export function ask(job, worker, moved = []) {
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => (data.error === undefined ? resolve(data) : reject(new Error(data.error)));
     worker.onerror = (e) => reject(new Error(e.message ?? ''));
-    worker.postMessage(job);
+    worker.postMessage(job, moved);
   }).finally(() => worker.terminate());
 }
 

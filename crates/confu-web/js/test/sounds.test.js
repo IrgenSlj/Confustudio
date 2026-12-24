@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Sounds } from '../sounds.js';
-import { decode as decodeWav, study as studyPcm } from '../importer.js';
+import { decode as decodeWav, study as studyPcm, wavOf } from '../importer.js';
 import { decodeTake, rateOf, studyTake } from '../take.js';
 import { Disk } from './disk.js';
 
@@ -113,19 +113,22 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
 test('proto.flac-media: a compressed file is decoded once, at its own rate, into what a song file keeps exactly', async (t) => {
   const module = readFileSync(join(process.env.CONFU_SITE, 'confu_take.wasm'));
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
-  const rates = [];
+  const [rates, made] = [[], []];
   let seconds = 1;
   const browser = {
     seconds: async () => seconds,
     decode: async (bytes, sampleRate) => {
       rates.push(sampleRate);
       const channels = [new Float32Array([0, 1.25, -0.5]), new Float32Array([0.3, 0, -1.25])];
+      made.push(channels);
       return { numberOfChannels: 2, length: 3, sampleRate, getChannelData: (c) => channels[c] };
     },
   };
   const worker = () => ({
-    postMessage({ file, room }) {
-      decodeWav(file, room).then((bytes) => this.onmessage({ data: { bytes } }), (e) => this.onmessage({ data: { error: e.message } }));
+    postMessage(job, moved) {
+      // As a worker gets it: what is handed over leaves the page.
+      const { file, sound, room } = structuredClone(job, { transfer: moved });
+      decodeWav(file ?? wavOf(sound), room).then((bytes) => this.onmessage({ data: { bytes } }), (e) => this.onmessage({ data: { error: e.message } }));
     },
     terminate() {},
   });
@@ -137,6 +140,7 @@ test('proto.flac-media: a compressed file is decoded once, at its own rate, into
   assert.equal((await new Sounds(disk).import(song(), decode)).hash, hash);
   const found = await new Sounds(disk).find(hash);
   assert.deepEqual(rates, [44_100], 'once, over a second load and a new page');
+  assert.deepEqual(made[0].map((channel) => channel.length), [0, 0], 'the sound is handed over, not copied');
   const view = new DataView(found.buffer, found.byteOffset + 32);
   assert.equal(view.getUint32(4, true), 44_100);
   const heard = Array.from({ length: 6 }, (_, i) => view.getFloat32(16 + 4 * i, true));
@@ -166,6 +170,12 @@ test('proto.flac-media: a file tells the rate it was made in', () => {
     Opus: [at(60, [0, 'OggS'], [26, [1]], [28, 'OpusHead']), 48_000],
     M4A: [at(200, [4, 'ftypmp42'], [100, 'mp4a'], [128, [0xac, 0x44]]), 44_100],
     'M4A with its top apart': [at(200, [4, 'ftypmp42'], [100, 'mp4a'], [128, [0x56, 0x22]]), 44_100],
+    // Over 65,535 the place in the common part holds half of it.
+    ALAC: [at(200, [4, 'ftypM4A '], [100, 'alac'], [128, [0xbb, 0x80]], [136, 'alac'], [164, [0, 1, 0x77, 0]]), 96_000],
+    'ALAC of a low rate': [at(200, [4, 'ftypM4A '], [100, 'alac'], [128, [0x56, 0x22]], [136, 'alac'], [164, [0, 0, 0x56, 0x22]]), 22_050],
+    'M4A whose sound comes first and spells it': [at(400, [0, [0, 0, 0, 16]], [4, 'ftypmp42'], [16, [0, 0, 0, 100]], [20, 'mdat'], [30, 'mp4a'], [58, [0x1f, 0x40]], [200, 'mp4a'], [228, [0xbb, 0x80]]), 48_000],
+    AIFF: [at(60, [0, 'FORM'], [8, 'AIFFCOMM'], [28, [0x40, 0x0e, 0xac, 0x44]]), 44_100],
+    'AIFF behind a note': [at(80, [0, 'FORM'], [8, 'AIFCANNO'], [19, [5]], [26, 'COMM'], [42, [0x40, 0x0f, 0xbb, 0x80]]), 96_000],
     'AAC frames': [at(8, [0, [0xff, 0xf1, 0x50, 0x80]]), 44_100],
     'anything else': [at(8), 48_000],
   };
