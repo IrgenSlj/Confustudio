@@ -190,7 +190,7 @@ fn reopens(start: &Project, edits: &[Command], song: &Project) {
 #[test]
 fn chain_of_edits_always_reopens() {
     let mut draw = Draw(setting("CHAIN_SEED", 7).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut starts = vec![Project::full_track(), Project::factory()];
+    let mut starts = vec![Project::trailer(), Project::factory()];
     starts.extend(songs().iter().map(|s| confu_legacy::open(s).unwrap()));
     let mut taken = BTreeMap::<String, usize>::new();
 

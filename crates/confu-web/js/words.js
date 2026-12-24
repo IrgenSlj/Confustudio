@@ -65,6 +65,7 @@ export const WORDS = {
   SONG_UNSAVED: 'The file was not saved. {}',
   SONG_OPENED: '{} is open. Undo brings back the song before it.',
   SONG_NEWER: '{} is from a newer version: you can listen to it.',
+  NO_TRAILER: 'The trailer did not open. {}',
   LONG_SONG: 'It is too long for a song.',
   NO_SONG_FILES: 'The part that reads song files is unavailable.',
   SAVED: 'Settings saved to {}.',

@@ -124,6 +124,7 @@ pub const PAGE: &[(&str, &str)] = &[
         "SONG_NEWER",
         "{} is from a newer version: you can listen to it.",
     ),
+    ("NO_TRAILER", "The trailer did not open. {}"),
     ("LONG_SONG", "It is too long for a song."),
     (
         "NO_SONG_FILES",

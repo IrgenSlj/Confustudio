@@ -26,7 +26,6 @@ mod command;
 mod compile;
 mod edit;
 mod error;
-mod full;
 mod graft;
 mod key;
 mod layout;
@@ -42,6 +41,7 @@ pub mod stick;
 mod sync;
 mod tap;
 mod topology;
+mod trailer;
 mod write;
 
 pub use command::{Command, StepEdit, Target};

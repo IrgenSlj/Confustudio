@@ -16,7 +16,7 @@ export const OUT = {
   CURSOR: 6, COPY: 7, ENGINE_LOAD: 8, ENGINE_RECORDS: 9, FRAME: 10, THEME: 11, SETTINGS: 12,
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
-  SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30,
+  SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -710,6 +710,7 @@ export class Interface {
         case OUT.SAVE_SONG: this.onsong?.(bytes().slice()); break;
         case OUT.OPEN_SONG: this.onopen?.(); break;
         case OUT.KEPT: this.onkept?.(); break;
+        case OUT.TRAILER: this.ontrailer?.(); break;
         case OUT.FULL_SCREEN: this.onfull?.(); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

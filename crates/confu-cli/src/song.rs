@@ -137,7 +137,7 @@ mod tests {
     fn pattern_e1_a_save_stopped_at_any_step_leaves_a_whole_file() {
         let folder = folder("save");
         let path = folder.join("song.confu");
-        let (old, new) = (Project::factory(), Project::full_track());
+        let (old, new) = (Project::factory(), Project::trailer());
         for (stop, there) in [
             (Step::Create, &old),
             (Step::Write, &old),
@@ -179,9 +179,9 @@ mod tests {
         fs::write(&other, "mine").unwrap();
         symlink(&other, folder.join(part)).unwrap();
 
-        save(&link, &Project::full_track()).unwrap();
+        save(&link, &Project::trailer()).unwrap();
         assert!(link.is_symlink() && !real.is_symlink());
-        assert!(read(&real).unwrap() == Project::full_track());
+        assert!(read(&real).unwrap() == Project::trailer());
         assert!(
             fs::read(&real).unwrap().starts_with(b"PK"),
             "still a .confu file"
@@ -208,7 +208,7 @@ mod tests {
         let newer = (Project::factory().to_json()).replace(&now, r#""version":99"#);
         fs::write(&path, &newer).unwrap();
         assert!(read(&path).unwrap() == Project::factory());
-        let why = write(&path, &Project::full_track()).unwrap_err();
+        let why = write(&path, &Project::trailer()).unwrap_err();
         assert!(
             why.ends_with("a newer version saved the file there"),
             "{why}"

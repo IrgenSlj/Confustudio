@@ -221,15 +221,15 @@ else try {
   const LOOK = 'confu.theme';
   const SETTINGS = 'confu.settings';
   const theme = query.get('theme') ?? kept(LOOK);
-  const songMode = query.get('demo') === 'full';
+  // A first visit opens the trailer, the song the studio brings along.
   const fresh = async () => {
-    const file = songMode ? 'full-track.json' : 'song.json';
+    const file = 'trailer.json';
     const response = await fetch(file, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
     return response.text();
   };
   // The demo is a demo: only the device's own song is kept.
-  let songs = songMode ? undefined : new Songs({
+  let songs = query.has('demo') ? undefined : new Songs({
     onlost: () => ui?.elsewhere(),
     // A tab that plays plays on: its key takes the song back.
     onfree: () => audio?.status?.playing || location.reload(),
@@ -267,7 +267,7 @@ else try {
     } catch (error) {
       unkept(WORDS.UNOPENED)(error);
     }
-    module.open((await first) ?? (await fresh()), songMode);
+    module.open((await first) ?? (await fresh()), true);
   };
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', open, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
   ui.ontake = () => {
@@ -284,6 +284,13 @@ else try {
   ui.onreopen = () => location.reload();
   ui.onsong = onsong;
   ui.onopen = () => songInput.click();
+  ui.ontrailer = async () => {
+    try {
+      ui.import(new TextEncoder().encode(await fresh()), 3);
+    } catch (error) {
+      tell(fill(WORDS.NO_TRAILER, error.message));
+    }
+  };
   ui.onsave = saveSettings;
   ui.onexport = onexport;
   ui.onshare = onshare;

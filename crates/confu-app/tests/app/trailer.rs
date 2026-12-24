@@ -1,0 +1,262 @@
+//! The trailer: the app offers it, and it shows all the studio can do. What
+//! it leaves out is listed here with the reason, so a new instrument, pedal,
+//! effect or kind of edit fails here until the trailer plays it.
+
+use super::*;
+use confu_app::Ask;
+use confu_modules::MODULES;
+use confu_sdk::{ModuleFactory, ModuleKind};
+use confu_song::{Chain, Cue, FILL, SwingGrid, compile, registry};
+
+/// Modules it has no use for.
+const QUIET: [(&str, &str); 4] = [
+    ("confu.osc", "a test tone; no picker offers it"),
+    ("confu.deck", "PL-1's, not a track's"),
+    ("confu.sampler", "waits for its design with the owner"),
+    ("confu.midi_out", "speaks to gear a listener may not have"),
+];
+
+/// Commands that leave nothing in a song to show.
+const UNSEEN: [(&str, &str); 28] = [
+    ("setSample", "waits for the sampler"),
+    ("setTrackInput", "waits for the sampler"),
+    ("setTempo", "the groove it grew from is already in time"),
+    (
+        "setSwingGrid",
+        "sixteenths swing in this groove, as at the start",
+    ),
+    ("setTrackName", "a name is given when a track is added"),
+    ("setTrackMidiChannel", "the player's own keyboard decides"),
+    ("setTrackGroup", "a group takes its tracks when it is made"),
+    ("setBypass", "a pedal switched off is not heard"),
+    ("assignScene", "the fader starts on the first two"),
+    ("moveNote", "a note reads the same wherever it was before"),
+    ("setBar", "reads as steps"),
+    ("editStep", "reads as steps"),
+    ("removePattern", "leaves nothing"),
+    ("renamePattern", "reads as a name"),
+    ("movePattern", "leaves nothing"),
+    ("addSong", "one song is the point"),
+    ("removeSong", "leaves nothing"),
+    ("moveSong", "one song has one place"),
+    ("removeBlock", "leaves nothing"),
+    ("removeReturn", "leaves nothing"),
+    ("moveBlock", "leaves nothing"),
+    ("replaceInstrument", "reads as the instrument"),
+    ("replaceTrackMachine", "reads as the instrument"),
+    ("moveTrack", "leaves nothing"),
+    ("removeTrack", "leaves nothing"),
+    ("removeVoice", "leaves nothing"),
+    ("ungroup", "leaves nothing"),
+    ("batch", "reads as what is in it"),
+];
+
+/// Whether `song` shows what `command` does; `None` for one nobody listed.
+fn shows(song: &Project, command: &str) -> Option<bool> {
+    let start = Project::factory();
+    let (first, topology) = (&song.songs()[0], song.topology());
+    let steps = || song.patterns().iter().flat_map(|p| p.tracks.values());
+    let scenes = song.scenes().iter().filter(|s| !s.params.is_empty());
+    Some(match command {
+        "setSwing" => first.swing > 0.0,
+        "setSignature" => first.rows.iter().any(|r| r.signature.is_some()),
+        "setScale" => first.scale.is_some(),
+        "setGroupSwing" => topology.groups.iter().any(|g| g.swing > 0.0),
+        "setTrackSwing" => song.tracks().iter().any(|t| t.swing > 0.0),
+        "setTrackColour" => song.tracks().iter().any(|t| t.colour.is_some()),
+        "setStick" => song.tracks().iter().any(|t| t.stick.is_some()),
+        "setParam" => song.params() != start.params(),
+        "setStep" | "setSteps" => steps().any(|s| !s.steps.is_empty()),
+        "setLength" => steps().any(|s| s.length % 16 != 0),
+        "setLanes" => steps().any(|s| !s.lanes.is_empty()),
+        "setShape" | "addModulator" => topology.modulators.iter().any(|m| m.shape.len() > 1),
+        "setRoute" => !topology.routes.is_empty(),
+        "setRows" => first.rows.len() > 1,
+        "addPattern" => song.patterns().len() > 1,
+        "renameSong" => first.name != start.songs()[0].name,
+        "setScene" | "lockScene" => scenes.count() > 1,
+        "insertBlock" => !topology.master.is_empty(),
+        "addReturn" => topology.returns.len() > start.topology().returns.len(),
+        "setTrails" => topology.blocks().any(|b| b.trails),
+        "setKey" => topology.blocks().any(|b| b.key.is_some()),
+        "insertTrack" => song.tracks().len() > start.tracks().len(),
+        "splitTrack" => topology.voices.len() == song.tracks().len(),
+        "groupTracks" => topology.groups.len() > 1,
+        "moveGroup" | "resizeGroup" | "renameGroup" => !topology.groups.is_empty(),
+        _ => return None,
+    })
+}
+
+#[test]
+fn project_trailer_plays_every_instrument_pedal_and_modulator() {
+    let song = Project::trailer();
+    let used: Vec<&str> = song.topology().blocks().map(|b| b.module).collect();
+    for d in MODULES.descriptors() {
+        let sounds = matches!(
+            d.kind,
+            ModuleKind::Instrument | ModuleKind::Effect | ModuleKind::Modulator
+        );
+        let reason = QUIET.iter().find(|(id, _)| *id == d.id);
+        if sounds {
+            let there = used.contains(&d.id);
+            assert_ne!(there, reason.is_some(), "{}: {reason:?}", d.id);
+        }
+    }
+    // Every track plays, every scene and pedal is on, and each chain has one.
+    for track in song.tracks() {
+        let mut patterns = song.patterns().iter();
+        let plays = patterns.any(|p| !p.tracks[&track.seq].steps.is_empty());
+        assert!(plays, "{} never plays", track.name);
+    }
+    let topology = song.topology();
+    assert!(topology.blocks().all(|b| !b.bypass));
+    for group in &topology.groups {
+        let chain = topology.chain(Chain::Group(group.strip.id));
+        assert!(chain.is_some_and(|c| !c.is_empty()), "{}", group.name);
+    }
+}
+
+#[test]
+fn project_trailer_shows_every_kind_of_edit() {
+    let song = Project::trailer();
+    for spec in registry::COMMANDS {
+        let reason = UNSEEN.iter().find(|(name, _)| *name == spec.name);
+        match (shows(&song, spec.name), reason) {
+            (None, Some(_)) | (Some(true), None) => {}
+            (Some(false), _) => panic!("the trailer does not show {}", spec.name),
+            (None, None) => panic!("{} is new: show it, or say why not", spec.name),
+            (Some(true), Some(_)) => panic!("{} is shown and excused", spec.name),
+        }
+    }
+    let names = registry::COMMANDS.iter().map(|spec| spec.name);
+    let names: Vec<_> = names.collect();
+    assert!(UNSEEN.iter().all(|(name, _)| names.contains(name)));
+    assert_eq!(song.songs()[0].grid, SwingGrid::default());
+
+    // Everything a step can hold. A new field stops this from compiling.
+    let mut seen = [false; 11];
+    for step in (song.patterns().iter())
+        .flat_map(|p| p.tracks.values())
+        .flat_map(|s| s.steps.iter().flatten())
+    {
+        let Step {
+            velocity,
+            accent,
+            note,
+            chance,
+            condition,
+            ratchet,
+            micro,
+            length,
+            locks,
+            chord,
+            hits,
+        } = step;
+        let holds = [
+            *velocity < 0.5,
+            *accent,
+            note.is_some(),
+            *chance < 1.0,
+            *condition > 0,
+            *ratchet > 1,
+            *micro != 0.0,
+            length.is_some(),
+            !locks.is_empty(),
+            !chord.is_empty(),
+            !hits.is_empty(),
+        ];
+        for (seen, holds) in seen.iter_mut().zip(holds) {
+            *seen |= holds;
+        }
+    }
+    assert_eq!(seen, [true; 11]);
+}
+
+/// Automation reaches a track's instrument, a pedal, the mixer, FILL and
+/// each of the master's effects.
+#[test]
+fn project_trailer_moves_what_can_be_moved() {
+    let song = Project::trailer();
+    let topology = song.topology();
+    let lanes = |owner| {
+        let of = song
+            .patterns()
+            .iter()
+            .filter_map(move |p| p.mixes.get(&owner));
+        of.flatten().map(|lane| lane.param.as_str())
+    };
+    let punched: Vec<&str> = lanes(Slot::PUNCH).collect();
+    // Its other params set how one of these sounds.
+    let held = [
+        "repeat", "tape", "filter", "crush", "cut", "arp", "gate", "echo", "wash",
+    ];
+    let shapes = [
+        "repeat_div",
+        "tape_time",
+        "resonance",
+        "gate_div",
+        "echo_feedback",
+        "wash_decay",
+    ];
+    for p in descriptor("confu.punch").unwrap().params {
+        let known = held.contains(&p.id) || shapes.contains(&p.id);
+        assert!(known, "{} is new: play it in the trailer", p.id);
+        assert!(!held.contains(&p.id) || punched.contains(&p.id), "{}", p.id);
+    }
+    assert!(lanes(topology.mixer).any(|param| param == FILL));
+    let moves = |of: &dyn Fn(u32) -> bool| topology.routes.iter().any(|r| of(r.to));
+    assert!(moves(&|id| topology.voice(id).is_some()), "an instrument");
+    assert!(moves(&|id| id == topology.mixer), "the mixer");
+    let pedal = |id| {
+        let mut voices = topology.voices.iter().flat_map(|v| &v.effects);
+        voices.any(|b| b.id == id)
+    };
+    assert!(moves(&pedal), "a pedal");
+}
+
+/// Release level: -16 to -14 LUFS, the range AES TD1008 gives for music, and
+/// a true peak under -1 dBTP. Rendered at half the usual rate, which moves
+/// neither by a tenth.
+#[test]
+fn project_trailer_is_mixed_to_release_level() {
+    const RATE: f64 = 24_000.0;
+    let song = Project::trailer();
+    let patch = compile(&song, Cue::arrangement(&song)).to_json();
+    let patch = Patch::from_json(&patch, &MODULES).unwrap();
+    let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+    let mut meter = Meter::new(RATE);
+    let beats: u32 = (song.songs()[0].rows.iter())
+        .map(|r| r.bars * r.signature.map_or(4, |s| u32::from(s.beats())))
+        .sum();
+    let seconds = f64::from(beats) * 60.0 / song.songs()[0].tempo;
+    assert!((120.0..=180.0).contains(&seconds), "{seconds} s");
+    engine.play();
+    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+    while (engine.frame() as f64) < seconds * RATE {
+        engine.process(&mut l, &mut r);
+        meter.process(&l, &r);
+    }
+    let (loud, peak) = (meter.integrated(), meter.true_peak());
+    println!(
+        "trailer: {loud:.1} LUFS, {peak:.1} dBTP, {:.1} LU",
+        meter.range()
+    );
+    assert!((-16.0..=-14.0).contains(&loud), "{loud} LUFS");
+    assert!(peak <= -1.0, "{peak} dBTP");
+}
+
+#[test]
+fn project_trailer_opens_from_the_project_page() {
+    let mut d = Driver::new();
+    let before = d.app.session().project().clone();
+    d.tap(Text::ShowProject.name());
+    d.tap(Text::OpenTrailer.name());
+    assert_eq!(d.app.asks(), Some(Ask::Trailer));
+    d.app.open_trailer(Project::trailer()).unwrap();
+    d.idle(50.0);
+    assert!(d.app.session().project() == &Project::trailer());
+    let cue = d.app.session().cue();
+    assert!(cue.song_mode, "from its first section to its last");
+    d.tap(Text::UndoEdit.name());
+    assert!(d.app.session().project() == &before, "one undo step");
+}

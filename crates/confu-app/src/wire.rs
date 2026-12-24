@@ -208,6 +208,8 @@ pub mod output {
     pub const OPEN_SONG: u16 = 29;
     /// Say whether the song is stored.
     pub const KEPT: u16 = 30;
+    /// Fetch the trailer, for `ui_import`.
+    pub const TRAILER: u16 = 31;
 }
 
 /// The page's state between frames: its size and the pointer egui

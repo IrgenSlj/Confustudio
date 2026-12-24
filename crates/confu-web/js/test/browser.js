@@ -760,7 +760,7 @@ async function loadOver(page) {
 /** Presses FILL while the full example song plays, slowed to a phone's
  * pace, and holds each press to its two budgets. */
 async function pressBudgets(page, url) {
-  await boot(page, `${url}?demo=full`);
+  await boot(page, `${url}?demo`);
   const budgets = budgetsFor(await page.eval(`(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const told = gl?.getExtension('WEBGL_debug_renderer_info');

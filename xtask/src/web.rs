@@ -277,8 +277,8 @@ fn build(what: For) -> Result<PathBuf> {
     let song = site.join("song.json");
     write(&song, &output(&root, "cargo", &cli_args(&["song"]))?)?;
     write(
-        &site.join("full-track.json"),
-        &output(&root, "cargo", &cli_args(&["song", "full"]))?,
+        &site.join("trailer.json"),
+        &output(&root, "cargo", &cli_args(&["song", "trailer"]))?,
     )?;
     let song = song.to_string_lossy().into_owned();
     let patch = output(&root, "cargo", &cli_args(&["compile", &song]))?;
@@ -293,14 +293,14 @@ fn build(what: For) -> Result<PathBuf> {
 fn test(row: Option<&str>) -> Result {
     let root = root();
     let site = build(For::Site)?;
-    let demo = site.join("full-track.json");
+    let demo = site.join("trailer.json");
     let demo = demo.to_string_lossy();
     let demo_patch = output(
         &root,
         "cargo",
         &cli_args(&["compile", &demo, "--song-mode"]),
     )?;
-    write(&site.join("full-track.patch.json"), &demo_patch)?;
+    write(&site.join("trailer.patch.json"), &demo_patch)?;
     let patch = site.join("patch.json").to_string_lossy().into_owned();
     let native = site.join("native.wav").to_string_lossy().into_owned();
     run(

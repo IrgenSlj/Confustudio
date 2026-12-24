@@ -33,12 +33,11 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **The trailer** (`project.trailer`): one built-in song that shows the most
-   the studio can do, and grows with it. The owner's pick (2026-12-23): keep
-   today's acid and house groove and grow it to a full song of 2 to 3 minutes. `Project::full_track` is its start;
-   no screen offers it yet. It is also the song for demonstrations, stress
-   and mix checks, so the owner hears each step in it.
-2. **Storage under strain:** a full disk, and two tabs that edit one song.
+1. **Storage under strain:** a full disk, and two tabs that edit one song.
+2. **Automation, made anew** (owner, 2026-12-24): one model for people and
+   agents that covers instruments, pedals, the mixer, the master's effects
+   and FILL. Curves loop with a pattern or run across the whole song.
+   Research first, then a design the owner agrees to, then the build.
 3. **The sampler,** designed with the owner before any of it is built: the
    asset store (E2), a sound of one's own, and songs that carry their
    media. Until then a sampler track is silent.

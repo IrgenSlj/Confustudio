@@ -79,11 +79,11 @@ test('the interface opens the song, draws it, and sends the engine the patch the
   assert.equal(loads.length, 1, 'an unchanged song is sent once');
 });
 
-test('the full-track playtest opens on its arrangement', () => {
-  const demo = read('full-track.json').toString('utf8');
+test('a first visit opens the trailer on its arrangement', () => {
+  const demo = read('trailer.json').toString('utf8');
   const ui = open(undefined, demo, true);
   ui.frame(0);
-  assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(read('full-track.patch.json')));
+  assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(read('trailer.patch.json')));
 });
 
 test('the page puts on a theme by name', () => {

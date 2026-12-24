@@ -169,17 +169,10 @@ judgments remain pending.
 
 ## Tape bench
 
-Run from the repo root.
-
-```sh
-cargo run --release --locked -p confu-render --example tape_lab
-```
-
-The example writes float WAVs under `target/tape-lab/`. It renders the same
-drum pattern and bass tone through the aligned dry path, a soft clip, and
+The bench rendered the same drum pattern and bass tone through the aligned dry path, a soft clip, and
 two widths of a normalized Jiles–Atherton hysteresis stage. The integrator
 uses RK4 on linear field segments at 4× with the existing half-band filters.
-The lab varies loop width with fixed reversible fraction and coupling.
+The bench varied loop width with fixed reversible fraction and coupling.
 This isolates magnetization so AC bias, record/play head coloration and
 flutter do not influence the choice. [Chowdhury, DAFx 2019](https://dafx.de/paper-archive/2019/DAFx2019_paper_3.pdf)
 

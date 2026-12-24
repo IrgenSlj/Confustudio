@@ -47,7 +47,8 @@ fn rich() -> (Project, Track) {
 
 /// What `track` sounds like, without the IDs that differ between songs:
 /// each block's module, whether it is off, its key and its params, then
-/// its modulators and what they move.
+/// its modulators and what they move, but for the track's channel: that
+/// is its place in the mix, which stays.
 fn sound(project: &Project, track: &Track) -> impl PartialEq + std::fmt::Debug + use<> {
     let topology = project.topology();
     let voice = topology.voice(track.target).unwrap();
@@ -63,7 +64,7 @@ fn sound(project: &Project, track: &Track) -> impl PartialEq + std::fmt::Debug +
     let mut moved = Vec::new();
     for m in topology.modulators.iter().filter(|m| m.track == track.seq) {
         let routes: Vec<_> = (topology.routes.iter())
-            .filter(|r| r.from == m.block.id)
+            .filter(|r| r.from == m.block.id && r.to != topology.mixer)
             .map(|r| (r.output, place(r.to), r.param.clone(), r.amount))
             .collect();
         moved.push((m.block.module, params(m.block.id), m.shape.clone(), routes));
@@ -80,7 +81,7 @@ fn sound(project: &Project, track: &Track) -> impl PartialEq + std::fmt::Debug +
 #[test]
 fn track_a_track_goes_into_another_song_with_its_sound() {
     let (from, lead) = rich();
-    let mut song = Project::full_track();
+    let mut song = Project::trailer();
     let before = song.clone();
     let (command, seq) = song.graft(&from, lead.seq).unwrap();
     let undo = command.apply(&mut song).unwrap();
@@ -129,10 +130,11 @@ fn track_a_grafted_track_gets_a_name_of_its_own() {
 fn track_alone_is_a_song_of_that_track() {
     let (rich, lead) = rich();
     for (project, track) in [(rich, lead)].into_iter().chain({
-        let full = Project::full_track();
-        full.tracks()
+        let trailer = Project::trailer();
+        trailer
+            .tracks()
             .iter()
-            .map(|t| (full.clone(), t.clone()))
+            .map(|t| (trailer.clone(), t.clone()))
             .collect::<Vec<_>>()
     }) {
         let alone = project.alone(track.seq).unwrap();

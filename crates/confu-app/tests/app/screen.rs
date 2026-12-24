@@ -166,12 +166,12 @@ fn tapping_a_band_member_wakes_the_screen_on_its_track() {
 /// back starts from the first key in view.
 #[test]
 fn the_band_is_the_tracks_whose_keys_show() {
-    let mut d = Driver::with(Project::full_track(), vec2(1024.0, 768.0));
+    let mut d = Driver::with(Project::trailer(), vec2(1024.0, 768.0));
     let wake = Text::WakeScreen.name();
     let tracks: Vec<_> = (d.app.session().project().tracks().iter())
         .map(|t| (t.seq, t.name.clone()))
         .collect();
-    assert_eq!(tracks.len(), 10);
+    assert_eq!(tracks.len(), 12);
     // The first member of eight, by the width the stage gives each.
     let first = |d: &mut Driver| {
         let screen = d.place(wake);
@@ -187,12 +187,12 @@ fn the_band_is_the_tracks_whose_keys_show() {
     preview(&mut d);
     let key = tracks[4].1.clone();
     let (from, at) = (d.place(&key).left(), d.centre(&key));
-    d.wheel(at, vec2(-150.0, 0.0));
+    d.wheel(at, vec2(-300.0, 0.0));
     d.frame(Vec::new());
     assert!(!d.shows(wake), "scrolling the keys wakes it");
     assert!(d.place(&key).left() < from - 50.0, "and scrolls them");
     preview(&mut d);
-    assert_eq!(first(&mut d), Some(tracks[2].0), "eight still, to the last");
+    assert_eq!(first(&mut d), Some(tracks[4].0), "eight still, to the last");
 }
 
 /// A press sliding left along the dot display undoes a step each 48

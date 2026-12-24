@@ -83,6 +83,18 @@ impl App {
         Ok(())
     }
 
+    /// Puts the trailer in this song's place, in one undo step, and cues it
+    /// from its first section to its last.
+    ///
+    /// # Errors
+    /// The song here cannot be changed, which the screen says too.
+    pub fn open_trailer(&mut self, project: Project) -> Result<(), String> {
+        self.import(project, false)?;
+        let cue = Cue::arrangement(self.session.project());
+        self.session.cue_to(cue);
+        Ok(())
+    }
+
     /// Adds the track of a file, a song of that track alone, and shows it,
     /// in one undo step.
     ///

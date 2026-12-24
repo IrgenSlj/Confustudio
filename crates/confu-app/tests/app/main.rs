@@ -770,6 +770,7 @@ mod synth_faces;
 mod tape;
 mod track_play;
 mod tracks;
+mod trailer;
 mod transport;
 mod trips;
 mod zoom;

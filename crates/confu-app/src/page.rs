@@ -148,7 +148,8 @@ pub unsafe extern "C" fn ui_reopen(ui: *mut Ui, len: u32) -> u32 {
 /// Puts the song in the first `len` input bytes, JSON in the current
 /// format, in the open one's place, in one undo step: for reading only when
 /// `what` is 1, a newer build's. When it is 2, a track's file, the song's
-/// one track joins the open song instead. 0 when it is there, otherwise the length of the
+/// one track joins the open song instead. When it is 3, it is the trailer,
+/// cued from its start to its end. 0 when it is there, otherwise the length of the
 /// reason at [`ui_output`].
 ///
 /// # Safety
@@ -163,6 +164,7 @@ pub unsafe extern "C" fn ui_import(ui: *mut Ui, len: u32, what: u32) -> u32 {
     let project = Project::from_json(&String::from_utf8_lossy(bytes)).map_err(|e| e.to_string());
     let put = project.and_then(|project| match &mut ui.app {
         Some(app) if what == 2 => app.import_track(&project),
+        Some(app) if what == 3 => app.open_trailer(project),
         Some(app) => app.import(project, what == 1),
         None => Ok(()),
     });
@@ -369,6 +371,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         }
         Some(Ask::OpenSong) => {
             wire::record(&mut ui.page_records, wire::output::OPEN_SONG, |_| {});
+        }
+        Some(Ask::Trailer) => {
+            wire::record(&mut ui.page_records, wire::output::TRAILER, |_| {});
         }
         Some(Ask::Kept) => wire::record(&mut ui.page_records, wire::output::KEPT, |_| {}),
         Some(Ask::Reopen) => wire::record(&mut ui.page_records, wire::output::REOPEN, |_| {}),

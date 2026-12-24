@@ -20,8 +20,8 @@ const read = (name) => readFileSync(join(site, name));
 const patch = read('patch.json').toString('utf8');
 const stress = read('stress.json').toString('utf8');
 
-/** Gzip, as a static host serves it, by CI's figure: about 2,358,400 on
- * 2026-12-23, of which the sound's pictures and their points are 16,300,
+/** Gzip, as a static host serves it, by CI's figure: about 2,363,500 on
+ * 2026-12-24, of which the sound's pictures and their points are 16,300,
  * the piano roll 16,000, PL-1's three screens, the decks' skins and the
  * rows that slide 15,300, the scenes in hand, with A, B and their fader,
  * 11,400, a tape and a plus on every console, which drag it along the row,
@@ -47,11 +47,12 @@ const stress = read('stress.json').toString('utf8');
  * every command back from its journal, 28,800, a track's own file 2,900,
  * and the engine's table for its drive curves 5,900, and an older copy
  * opened in a damaged song's place, with the checks of a new instrument's
- * notes, 2,300. Nearly half of the
+ * notes, 2,300, and the trailer, which a first visit opens, 4,400 more than
+ * the starting groove, with its key 400. Nearly half of the
  * interface is egui and its text shaping. PL-1's and MX-1's faces are
  * fetched at idle, outside this. The limit sits just above today's figure,
  * so the next growth shows: raise it knowingly, with what grew. */
-const FIRST_LOAD_BYTES = 2_358_900;
+const FIRST_LOAD_BYTES = 2_363_700;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 18_000 : 0;
@@ -135,7 +136,7 @@ async function play(context, audio, seconds) {
 }
 
 test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
-  const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'song.json'];
+  const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'trailer.json'];
   const bytes = files.reduce((n, f) => n + gzipSync(read(f)).length, MAC_PACKS_SMALLER);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);
@@ -143,7 +144,7 @@ test('pattern.F4: a first visit downloads the page, the interface, the engine an
 
 test('pattern.F4: the interface paints its first frame soon after its bytes arrive', async (t) => {
   const bytes = read('confu_app.wasm');
-  const song = read('song.json').toString('utf8');
+  const song = read('trailer.json').toString('utf8');
   const began = performance.now();
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const ui = new Interface({ style: {} }, new Module(instance.exports, song), { setTexture() {}, freeTexture() {}, geometry() {}, paint() {} });

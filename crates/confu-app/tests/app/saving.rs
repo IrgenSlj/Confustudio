@@ -170,7 +170,7 @@ fn project_exports_current_song_imports_separate_copy() {
     assert_eq!(d.app.asks(), Some(Ask::OpenSong));
 
     let before = d.app.session().project().clone();
-    let copy = Project::full_track();
+    let copy = Project::trailer();
     d.app.import(copy.clone(), false).unwrap();
     d.idle(50.0);
     assert!(d.app.session().project() == &copy);
@@ -186,7 +186,7 @@ fn project_exports_current_song_imports_separate_copy() {
 fn pattern_e1_a_newer_file_opens_for_reading() {
     let mut d = Driver::new();
     d.app.keep(false);
-    let newer = Project::full_track();
+    let newer = Project::trailer();
     d.app.import(newer.clone(), true).unwrap();
     // A write that failed before is tried again, and must not store it.
     d.app.keep(true);

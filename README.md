@@ -12,7 +12,7 @@ you write a whole track; **PL-1** (CONFUplayer), a DJ player; and **MX-1**
 > a file to be safe. Things change from day to day.
 
 **Try the preview: https://irgenslj.github.io/Confustudio/next/** or open it
-[with a five-section example song](https://irgenslj.github.io/Confustudio/next/?demo=full).
+[as a demo that keeps nothing](https://irgenslj.github.io/Confustudio/next/?demo).
 
 ![GB-1 in its stage look, playing a bass pattern: the touchscreen with the sound's filter curve and three sliders, the performance strip with the scene fader, sixteen pads and the track keys](./docs/images/console.webp)
 

@@ -162,7 +162,7 @@ fn pattern_e1_a_newer_file_opens_and_says_so() {
 /// A track goes out as the song of it alone and comes back as a track.
 #[test]
 fn project_track_file_holds_the_track_alone() {
-    let song = Project::full_track();
+    let song = Project::trailer();
     for track in song.tracks() {
         let alone = song.alone(track.seq).unwrap();
         let opened = file::open(&file::pack(Kind::Track, &alone).unwrap()).unwrap();

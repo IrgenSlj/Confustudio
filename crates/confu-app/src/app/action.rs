@@ -36,6 +36,9 @@ pub enum Ask {
     Kept,
     /// Choose the file of a song or a track, and open it.
     OpenSong,
+    /// Fetch the trailer, the song the studio brings along, and open it
+    /// ([`crate::App::open_trailer`]).
+    Trailer,
 }
 
 /// What a view asks of the session.

@@ -42,9 +42,9 @@ USAGE:
         echoes, to a stereo WAV (24-bit unless --bits), as the studio's
         Export WAV does.
 
-    confu song [full]
+    confu song [trailer]
         Print the factory project as JSON, e.g. to edit by hand and render;
-        with full, the web playtest arrangement.
+        with trailer, the song the studio brings along.
 
     confu open SONG [--out SONG.confu]
         Open a saved song, a .confu file or JSON of any version, and print
@@ -97,11 +97,11 @@ fn main() -> ExitCode {
                 println!("{}", confu_song::Project::factory().to_json());
                 Ok(())
             }
-            Some("full") => {
-                println!("{}", confu_song::Project::full_track().to_json());
+            Some("trailer") => {
+                println!("{}", confu_song::Project::trailer().to_json());
                 Ok(())
             }
-            Some(other) => Err(format!("no song {other:?}: confu song [full]")),
+            Some(other) => Err(format!("no song {other:?}: confu song [trailer]")),
         },
         Some("open") => open_project(&args[1..]),
         Some("compile") => compile_song(&args[1..]),

@@ -56,11 +56,11 @@ mod tests {
     const SR: f32 = 48_000.0;
     const FRAMES: usize = 96_000;
 
-    /// The full track with its first two tracks in a group, and a pedal
+    /// The trailer with its first two tracks in a group, and a pedal
     /// that looks ahead on one of them, on the group and on a channel
     /// outside it, so the group joins the sum later than the channels.
     fn song() -> Project {
-        let mut song = Project::full_track();
+        let mut song = Project::trailer();
         let tracks = song.tracks()[..2].iter().map(|t| t.seq).collect();
         let strip = song.fresh_ids().next().expect("an id");
         let group = Command::Topology(TopologyEdit::GroupTracks {
@@ -93,7 +93,7 @@ mod tests {
     /// `song` played for [`FRAMES`] with `taps` on: the program's left side
     /// and each tap from the frame the clock started, in time.
     fn play(song: &Project, taps: &[Tap], block: usize) -> (Vec<f32>, Vec<[Vec<f32>; 2]>) {
-        let drop = song.patterns().last().expect("the busiest").id;
+        let drop = song.patterns()[10].id; // the second drop, the busiest
         let cue = Cue {
             pattern: drop,
             ..Cue::first(song)
@@ -211,7 +211,7 @@ mod tests {
                 assert_eq!(peak(&heard[first][0]), 0.0, "{id}: silent");
             }
         }
-        for none in [Tap::Pre(15), Tap::Post(15), Tap::Group(1), Tap::Return(7)] {
+        for none in [Tap::Pre(15), Tap::Post(15), Tap::Group(9), Tap::Return(7)] {
             assert_eq!(none.point(&song), None, "{none:?}");
         }
     }
