@@ -70,7 +70,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             return Err(format!("{take}: longer than 16 MB"));
         }
         let wav = fs::read(path).map_err(|e| format!("{take}: {e}"))?;
-        let pcm = confu_assets::decode_wav(&wav).map_err(|why| format!("{take}: {why}"))?;
+        let pcm = confu_media::recording::import(&wav).map_err(|why| format!("{take}: {why}"))?;
         let recording = jobs::recording(&pcm, path);
         let starts;
         let place = match &put {
