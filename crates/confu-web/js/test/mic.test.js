@@ -151,6 +151,7 @@ test('sampler.microphone: while the song plays it is whole bars, from the bar li
   await m.run((i) => i === 200);
   assert.equal(m.state(), STATE.WAITS);
   assert.ok(m.states.some(([state, , level]) => state === STATE.WAITS && level > 0), 'how loud it is shows');
+  assert.deepEqual(m.mic.held, [], 'the empty buffers are on their way back');
   await m.run(() => m.state() === STATE.ON);
   await m.run((i) => i === 150);
   m.mic.end();

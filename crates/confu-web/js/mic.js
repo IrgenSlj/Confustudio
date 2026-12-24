@@ -89,7 +89,7 @@ export class Mic {
     const { wav, held } = this;
     while (held.length) {
       const { buffer, frames } = held[0];
-      const n = Math.min(frames, frame - wav.frames);
+      const n = Math.max(0, Math.min(frames, frame - wav.frames));
       if (n < frames && !last) return;
       held.shift();
       if (n > 0) {
