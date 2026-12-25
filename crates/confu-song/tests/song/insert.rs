@@ -257,3 +257,60 @@ fn mx1_insert_without_pedals_or_a_source_costs_nothing() {
     assert_eq!(patch, plain);
     assert_eq!(slots.insert, None);
 }
+
+/// The pedals' document numbers its blocks far above any song's: one saves,
+/// reads back and plays, and a song refuses an edit meant for it.
+#[test]
+fn mx1_insert_a_pedal_with_a_far_number_is_never_a_songs() {
+    const FAR: u32 = 1 << 31;
+    let mut far = rack(&[]);
+    Command::Topology(TopologyEdit::InsertBlock {
+        chain: Chain::Master,
+        index: 0,
+        block: Block::new(FAR, "confu.echo"),
+    })
+    .apply(&mut far)
+    .unwrap();
+    assert_eq!(Project::from_json(&far.to_json()).unwrap(), far);
+    let insert = set(&tones(), Some(&far)).1.insert.unwrap();
+    assert_eq!(insert.pedals[0].unwrap().0, FAR);
+    let turned = Command::SetParam {
+        block: FAR,
+        id: "intensity".to_owned(),
+        value: Some(0.3),
+    };
+    turned.clone().apply(&mut far).unwrap();
+    let mut song = Project::factory();
+    let refused = turned.apply(&mut song).unwrap_err().to_string();
+    assert!(refused.contains(&FAR.to_string()), "{refused}");
+    assert_eq!(song, Project::factory());
+}
+
+/// Whichever pedal it is, it falls silent once its light is out: none hums by
+/// itself, and none rings for ever.
+#[test]
+fn mx1_insert_every_pedal_falls_silent_with_its_light_out() {
+    let burst = || {
+        vec![take("c4", |i| match i {
+            0..24_000 => (i as f32 * 0.05).sin() * 0.3 + 0.0,
+            _ => 0.0,
+        })]
+    };
+    let effects = confu_modules::REGISTRY
+        .iter()
+        .filter(|d| d.block.family == confu_sdk::Family::Effect);
+    let mut seen = 0;
+    for d in effects {
+        let (patch, slots) = set(&burst(), Some(&rack(&[(d.id, &[])])));
+        let mut engine = start(&patch, burst());
+        turn(&mut engine, &slots, 1.0, 1.0);
+        cued(&mut engine, 90);
+        turn(&mut engine, &slots, 0.0, 1.0);
+        cued(&mut engine, 1_900);
+        let left = cued(&mut engine, 60);
+        let most = left.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
+        assert!(most < 1e-4, "{} still sounds: {most}", d.id);
+        seen += 1;
+    }
+    assert!(seen >= 12);
+}
