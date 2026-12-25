@@ -24,6 +24,7 @@ pub mod automation;
 pub mod blend;
 mod command;
 mod compile;
+mod dice;
 mod edit;
 mod error;
 mod graft;
@@ -52,6 +53,7 @@ pub use compile::{
     compile, compile_live, encode_hits, encode_step, has_trails, held_back, module_descriptor,
     row_offset, slot_of, step_offset,
 };
+pub use dice::{Deal, Dice, Vary, reroll};
 pub use edit::TopologyEdit;
 pub use error::ProjectError;
 pub use key::{KeySource, takes_key};

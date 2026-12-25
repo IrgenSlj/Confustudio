@@ -40,6 +40,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`editStep`](#editstep) | merge | Change one thing about a step, as a gesture on its pad does. An empty step starts from the track's default step. |
 | [`setSteps`](#setsteps) | merge | Replace all the steps of one track in a pattern (paste, clear). |
 | [`setBar`](#setbar) | step | Replace a bar of a track in a pattern, or a part of one; the rest is kept. |
+| [`setDice`](#setdice) | merge | Set what a track rolls in a pattern: how its steps vary as they play, and the rhythm they were dealt. It writes no steps. |
 | [`setLength`](#setlength) | merge | Set how many steps a track plays in a pattern; steps past it are kept. |
 | [`setCurve`](#setcurve) | merge | Draw a control's curve in a pattern or over a section, or take it away. |
 | [`setShape`](#setshape) | merge | Draw a modulator's wave. |
@@ -296,6 +297,16 @@ Replace a bar of a track in a pattern, or a part of one; the rest is kept. Undo:
 | `pattern` | integer in [0, 63] | The pattern, by ID. |
 | `step` | integer in [0, 63] | The first step replaced. |
 | `steps` | list: 1 to 16 × [step](#step) or `null` | Its steps. |
+
+## `setDice`
+
+Set what a track rolls in a pattern: how its steps vary as they play, and the rhythm they were dealt. It writes no steps. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `pattern` | integer in [0, 63] | The pattern, by ID. |
+| `dice` | [dice](#dice) | The rolls; `{}` for none. |
 
 ## `setLength`
 
@@ -880,6 +891,24 @@ What each way of the stick moves; one left out moves nothing.
 | `right` | object (optional) | Pushed right. |
 | `right.param` | param ID | A param of the track's instrument. |
 | `right.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
+
+### dice
+
+What a track rolls in a pattern; one left out rolls nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `deal` | object (optional) | The rhythm its steps were dealt. It changes no step itself: `setSteps` does. |
+| `deal.random` | boolean | On any steps, else evenly spread. |
+| `deal.hits` | integer in [1, 64] steps | Steps that play. |
+| `deal.turn` | integer in [0, 63] | Steps the rhythm is turned later by. |
+| `deal.notes` | boolean | Notes from the song's scale. |
+| `deal.seed` | integer in [0, 4294967295] | What the random steps and notes come from. |
+| `vary` | object (optional) | How its steps vary as they play; the steps stay as they are. |
+| `vary.velocity` | number in [0, 1] | How much louder and softer. |
+| `vary.timing` | number in [0, 1] | How much early and late. |
+| `vary.length` | number in [0, 1] | How much longer and shorter. |
+| `vary.seed` | integer in [0, 4294967295] | What the variation comes from: the same always plays the same. |
 
 ### scale
 

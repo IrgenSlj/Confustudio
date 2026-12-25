@@ -215,6 +215,19 @@ impl Command {
                 step,
                 edit,
             } => edit_step(project, client, (track, pattern, step), edit),
+            Self::SetDice {
+                track,
+                pattern,
+                dice,
+            } => {
+                dice.check().map_err(invalid)?;
+                let (_, sequence) = sequence_mut(project, track, pattern)?;
+                Ok(Self::SetDice {
+                    track,
+                    pattern,
+                    dice: core::mem::replace(&mut sequence.dice, dice),
+                })
+            }
             Self::SetLength {
                 track,
                 pattern,

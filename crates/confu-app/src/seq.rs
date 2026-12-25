@@ -12,8 +12,8 @@
 use confu_engine::status::{self, Status};
 use confu_session::{Select, Session};
 use confu_song::{
-    BlockId, Command, Pages, PatternId, Project, Scale, Sequence, Step, StepEdit, Steps, Track,
-    TrackKind, slot_of,
+    BlockId, Command, Dice, Pages, PatternId, Project, Scale, Sequence, Step, StepEdit, Steps,
+    Track, TrackKind, slot_of,
 };
 use confu_widgets::paint;
 use confu_widgets::print::Dotted;
@@ -184,6 +184,11 @@ impl<'a> Focus<'a> {
         let head = status.playheads.of(slot)?;
         let step = usize::from(head.step);
         (u32::from(head.pattern) == self.pattern.0 && step < self.length()).then_some(step)
+    }
+
+    /// What the track rolls here.
+    pub fn dice(&self) -> Dice {
+        self.sequence.map_or(Dice::default(), |s| s.dice)
     }
 
     /// The step at `step`, if it is on.

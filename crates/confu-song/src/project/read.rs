@@ -1,6 +1,7 @@
 //! The reader: a JSON value and its document, for errors that say where.
 
 use super::*;
+use crate::dice::Dice;
 
 /// A JSON value in its document, for errors that say where. The path is
 /// looked up once there is an error: a song has thousands of values, read
@@ -520,6 +521,7 @@ impl<'a> Reader<'a> {
         Ok(Sequence {
             length: self.field("length")?.integer_in(1, STEPS as u32)?,
             steps: self.field("steps")?.steps(Some(track))?,
+            dice: (self.optional("dice")).map_or(Ok(Dice::default()), |r| r.dice())?,
         })
     }
 

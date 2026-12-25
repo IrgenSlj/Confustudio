@@ -613,6 +613,17 @@ impl App {
                 self.modes.next_velocity();
                 None
             }
+            Function::Dice => {
+                let roll = Roll {
+                    track: track.seq,
+                    pattern: focus.pattern,
+                    pad: self.modes.in_hand(track),
+                    scale: focus.scale,
+                    deal: dice::start(focus.dice(), track.seq),
+                };
+                self.sheet = Some(Sheet::Dice(roll));
+                return true;
+            }
         };
         // The keys play; the pick of steps they hid is let go.
         if self.plays() {

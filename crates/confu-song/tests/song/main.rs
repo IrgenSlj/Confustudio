@@ -3,6 +3,7 @@
 mod blend;
 mod chains;
 mod cut;
+mod dice;
 mod graft;
 mod hits;
 mod kit;

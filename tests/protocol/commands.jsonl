@@ -45,6 +45,8 @@
 {"type":"setSteps","track":0,"pattern":2,"steps":[null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
 {"type":"setSteps","track":0,"pattern":2,"steps":[null]}
 {"type":"setBar","track":0,"pattern":2,"step":16,"steps":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{"velocity":1,"chance":1,"condition":0,"ratchet":1,"micro":0,"locks":{}}]}
+{"type":"setDice","track":0,"pattern":2,"dice":{"deal":{"random":true,"hits":5,"turn":3,"notes":false,"seed":4294967295},"vary":{"velocity":0.5,"timing":0.25,"length":0,"seed":7}}}
+{"type":"setDice","track":0,"pattern":2,"dice":{}}
 {"type":"setLength","track":0,"pattern":2,"length":12}
 {"type":"setCurve","block":8,"param":"cutoff","over":{"pattern":2},"points":[[0,250],[4,900,"hold"],[8,4000,-0.5],[12,null]]}
 {"type":"setCurve","block":8,"param":"cutoff","over":{"row":3,"song":0},"points":null}

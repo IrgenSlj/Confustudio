@@ -33,6 +33,7 @@ use crate::stats::Stats;
 
 mod colours;
 mod decks;
+pub mod dice;
 mod glass;
 mod keyboard;
 mod midi;
@@ -132,6 +133,7 @@ pub fn show(
             let rows = stick::rows(device.project, track, way);
             (way.map_or(Text::StickTrack, stick::text), list(rows))
         }
+        Sheet::Dice(_) => (Text::Dice, list(dice::COUNT)),
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
         Sheet::Delete(_) => (Text::DeleteAsked, list(3)),
@@ -194,6 +196,7 @@ pub fn show(
                 Sheet::Stick { track, way } => {
                     stick::show(ui, body, device.project, (track, way), &keys, actions);
                 }
+                Sheet::Dice(roll) => dice::show(ui, body, device.project, roll, &keys, actions),
                 Sheet::Throw { mix, now } => {
                     settings::rows(ui, body, &keys, Throw::ALL.len(), &mut |ui, i, rect| {
                         let throw = Throw::ALL[i];

@@ -140,7 +140,7 @@ capture and exact whole-bar extraction for Share → pad.
 ## 3. Data model
 
 ```
- Project (format 26; each list is saved only when the song has any)
+ Project (format 27; each list is saved only when the song has any)
  ├─ recordings: [ { id < 256, hash, name, bytes } ]    each file once
  ├─ sounds:     [ { id < 128, name, regions } ]        the bank
  │    region { pad?: 0..63, recording, start?, end?, tune?, gain? }

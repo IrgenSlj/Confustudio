@@ -391,6 +391,17 @@ pub const COMMANDS: &[Spec] = &[
         ],
     ),
     spec(
+        "setDice",
+        "Set what a track rolls in a pattern: how its steps vary as they play, and the \
+         rhythm they were dealt. It writes no steps.",
+        Undo::Merge,
+        &[
+            TRACK,
+            AT_PATTERN,
+            field("dice", Type::Def(&DICE_DEF), "The rolls; `{}` for none."),
+        ],
+    ),
+    spec(
         "setLength",
         "Set how many steps a track plays in a pattern; steps past it are kept.",
         Undo::Merge,

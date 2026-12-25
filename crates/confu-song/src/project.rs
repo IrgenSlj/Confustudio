@@ -40,8 +40,8 @@ use crate::write;
 /// the control's own unit, with holds and gaps; v25 lets a song's row give a
 /// track its own pattern and draw curves over the whole section; v26 keeps
 /// a bank of sounds cut from the song's recordings, and tracks whose notes
-/// are pads; see `migrate`.
-pub const VERSION: u32 = 26;
+/// are pads; v27 keeps what a track rolls in a pattern; see `migrate`.
+pub const VERSION: u32 = 27;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -64,6 +64,8 @@ const DRAWN: u32 = 24;
 const SECTIONED: u32 = 25;
 /// The format whose readers know the bank of sounds and kit tracks.
 const BANKED: u32 = 26;
+/// The format whose readers know what a track rolls.
+const ROLLED: u32 = 27;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.

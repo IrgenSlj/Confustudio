@@ -2,7 +2,7 @@
 
 use confu_session::{Input, Select};
 use confu_song::stick::Way;
-use confu_song::{BlockId, Chain, Command, Cue};
+use confu_song::{BlockId, Chain, Command, Cue, Deal, PatternId, Scale};
 use egui::Pos2;
 
 use crate::banks::BankId;
@@ -316,6 +316,8 @@ pub enum Sheet {
     Stick { track: BlockId, way: Option<Way> },
     /// The effects the stick can throw `mix` into, `now` the one picked.
     Throw { mix: Chain, now: Throw },
+    /// What a track rolls in a pattern.
+    Dice(Roll),
     /// Where the take goes, to other `apps` too where the browser can.
     Take { apps: bool },
     /// Whether the recordings only this plays go with it.
@@ -324,6 +326,18 @@ pub enum Sheet {
     Elsewhere,
     /// The song is a newer build's, for reading only.
     Newer,
+}
+
+/// A rhythm on its way to a track's steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Roll {
+    pub track: BlockId,
+    pub pattern: PatternId,
+    /// The one pad of a kit that gets it.
+    pub pad: Option<i32>,
+    /// What its notes are picked from.
+    pub scale: Scale,
+    pub deal: Deal,
 }
 
 /// A page of the settings, each behind its tab.

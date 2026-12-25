@@ -23,7 +23,7 @@ const QUIET: [(&str, &str); 6] = [
 ];
 
 /// Commands that leave nothing in a song to show.
-const UNSEEN: [(&str, &str); 30] = [
+const UNSEEN: [(&str, &str); 31] = [
     ("setRecording", "waits for the sampler"),
     ("setSound", "waits for the sampler"),
     ("playSound", "waits for the sampler"),
@@ -32,6 +32,10 @@ const UNSEEN: [(&str, &str); 30] = [
     (
         "setSwingGrid",
         "sixteenths swing in this groove, as at the start",
+    ),
+    (
+        "setDice",
+        "its steps are written as they play; the owner decides on more",
     ),
     ("setTrackName", "a name is given when a track is added"),
     ("setTrackMidiChannel", "the player's own keyboard decides"),

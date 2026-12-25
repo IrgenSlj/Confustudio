@@ -67,6 +67,9 @@
       "$ref": "#/$defs/setBar"
     },
     {
+      "$ref": "#/$defs/setDice"
+    },
+    {
       "$ref": "#/$defs/setLength"
     },
     {
@@ -1221,6 +1224,38 @@
         "pattern",
         "step",
         "steps"
+      ],
+      "additionalProperties": false
+    },
+    "setDice": {
+      "description": "Set what a track rolls in a pattern: how its steps vary as they play, and the rhythm they were dealt. It writes no steps.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setDice"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "pattern": {
+          "description": "The pattern, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "dice": {
+          "description": "The rolls; `{}` for none.",
+          "$ref": "#/$defs/dice"
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "pattern",
+        "dice"
       ],
       "additionalProperties": false
     },
@@ -3481,6 +3516,104 @@
               "required": [
                 "param",
                 "amount"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "dice": {
+      "description": "What a track rolls in a pattern; one left out rolls nothing.",
+      "type": "object",
+      "properties": {
+        "deal": {
+          "description": "The rhythm its steps were dealt. It changes no step itself: `setSteps` does.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "random": {
+                  "description": "On any steps, else evenly spread.",
+                  "type": "boolean"
+                },
+                "hits": {
+                  "description": "Steps that play. In steps.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                "turn": {
+                  "description": "Steps the rhythm is turned later by.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "notes": {
+                  "description": "Notes from the song's scale.",
+                  "type": "boolean"
+                },
+                "seed": {
+                  "description": "What the random steps and notes come from.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              },
+              "required": [
+                "random",
+                "hits",
+                "turn",
+                "notes",
+                "seed"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vary": {
+          "description": "How its steps vary as they play; the steps stay as they are.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "velocity": {
+                  "description": "How much louder and softer.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "timing": {
+                  "description": "How much early and late.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "length": {
+                  "description": "How much longer and shorter.",
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "seed": {
+                  "description": "What the variation comes from: the same always plays the same.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              },
+              "required": [
+                "velocity",
+                "timing",
+                "length",
+                "seed"
               ],
               "additionalProperties": false
             },

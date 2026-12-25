@@ -196,13 +196,17 @@ pub(crate) fn song(song: &Song) -> Value {
 /// A sequence's own fields: length and the steps worth saving.
 pub(crate) fn sequence(sequence: &Sequence) -> Vec<(&'static str, Value)> {
     let s = sequence;
-    vec![
+    let mut fields = vec![
         ("length", int(s.length)),
         (
             "steps",
             steps(s.steps.iter().take(s.steps.stored_len(s.length))),
         ),
-    ]
+    ];
+    if !s.dice.is_empty() {
+        fields.push(("dice", s.dice.to_value()));
+    }
+    fields
 }
 
 /// A pattern: only the sequences that differ from a new one, by track ID.

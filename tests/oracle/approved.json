@@ -60,9 +60,9 @@
     "reason": "2026-12-22: the compressor is told of its key, so its entry gains data [[0,0]] (no key); without that text the patch is byte-identical to the one before and every render stays bit-identical"
   },
   "factory-song": {
-    "sha256": "413529fd7ed0d8e74255a5a89575f9fd5c86ac097ad64b85048e47d00ad9d195",
+    "sha256": "540f9966ed52c16044d653cb578492a1404df516bb9ad6f5041f99384d079daa",
     "approved": null,
-    "reason": "2026-12-24: saved as a version 26 project, which keeps a bank of sounds and has kit tracks (E2): the header reads \"version\":26; the rest, \"minReader\":19 with it, is byte-identical"
+    "reason": "2026-12-25: saved as a version 27 project, which keeps what a track rolls (seq.generators, seq.variation): the header reads \"version\":27; the rest is byte-identical"
   },
   "patch/gb1-stress": {
     "sha256": "3d64b675f95f0df6ca7e3ef5dbd270eab943e13a4cfa3a7e732c9575e127139b",

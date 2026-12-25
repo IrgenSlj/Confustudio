@@ -38,6 +38,10 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     if version >= f64::from(VERSION) {
         return Ok(value.clone());
     }
+    // v27 only added what a track rolls in a pattern (absent: nothing).
+    if version == f64::from(V26) {
+        return Ok(renumbered(value, VERSION));
+    }
     // v25 only added what a song's row has of its own (absent: nothing).
     if version == f64::from(V25) || version == f64::from(V24) {
         return v25_to_v26(value);
@@ -102,6 +106,8 @@ fn v25_to_v26(value: &Value) -> Result<Value, ProjectError> {
     Ok(Value::Object(fields))
 }
 
+/// The last format whose tracks rolled nothing.
+const V26: u32 = 26;
 /// The last format that gave each sampler one sample of its own.
 const V25: u32 = 25;
 

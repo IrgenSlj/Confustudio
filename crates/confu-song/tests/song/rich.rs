@@ -8,8 +8,8 @@
 use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
-    Block, Chain, Command, FILL, Input, PatternId, Project, Region, Row, SampleRef, Scene, Slot,
-    SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Voice,
+    Block, Chain, Command, Deal, Dice, FILL, Input, PatternId, Project, Region, Row, SampleRef,
+    Scene, Slot, SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Vary, Voice,
 };
 
 const P1: PatternId = PatternId(0);
@@ -102,6 +102,25 @@ fn rich() -> Project {
                 locks: vec![("cutoff".into(), 900.0)],
                 ..Step::on_note(0.7, 8)
             }),
+        },
+        Command::SetDice {
+            track: bass,
+            pattern: P2,
+            dice: Dice {
+                deal: Some(Deal {
+                    random: true,
+                    hits: 7,
+                    turn: 2,
+                    notes: true,
+                    seed: 4_000_000_000,
+                }),
+                vary: Some(Vary {
+                    velocity: 0.25,
+                    timing: 0.1,
+                    length: 0.0,
+                    seed: 12,
+                }),
+            },
         },
         Command::SetLength {
             track: lead,

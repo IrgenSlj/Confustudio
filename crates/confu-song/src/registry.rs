@@ -703,7 +703,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 18] = [
+pub const DEFS: [&Def; 19] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -719,6 +719,7 @@ pub const DEFS: [&Def; 18] = [
     &SHAPE_DEF,
     &MODULATOR_DEF,
     &STICK_DEF,
+    &DICE_DEF,
     &SCALE_DEF,
     &PARAMS_DEF,
     &ROW_DEF,
@@ -726,6 +727,8 @@ pub const DEFS: [&Def; 18] = [
 
 mod commands;
 pub use commands::COMMANDS;
+mod dice;
+pub use dice::DICE_DEF;
 mod sounds;
 pub use sounds::{REGION_DEF, SAMPLE_DEF, SOUND_DEF};
 

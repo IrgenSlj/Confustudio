@@ -2,10 +2,11 @@
 //! ribbed tray, its rows level with the pads'. From the top: the bar
 //! before and after, sideways like time, or in Chromatic an octave up and
 //! down; Hold and
-//! Chords; Chromatic and the velocity key across a row each. A key that
+//! Chords; Chromatic across a whole row; the velocity key and Dice. A key that
 //! stays on lights its LED and glows in the track's colour. Chords turns
 //! too: a push and a drag picks the chord it names under its label. The
-//! velocity key names its position there.
+//! velocity key names its position there; Dice opens a sheet, and is lit
+//! while the steps vary.
 
 use confu_widgets::paint::{self, hang};
 use confu_widgets::strings::Text;
@@ -14,7 +15,7 @@ use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
 use egui::epaint::{CornerRadius, PathShape, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Color32, EventFilter, FontFamily, FontId, Id, Modifiers, Painter, Rect, Response, Sense,
+    Color32, EventFilter, FontFamily, FontId, Id, Modifiers, Painter, Rect, Response, Sense,
     Stroke, Ui, UiBuilder, Vec2, WidgetInfo, accesskit, pos2, vec2,
 };
 
@@ -163,9 +164,11 @@ pub fn show(
         enabled,
         choice: None,
     };
+    let dice = focus.dice();
     let [first, second, third, fourth] = rows(grid);
     let [up_at, down_at] = halves(first);
     let [hold_at, chords_at] = halves(second);
+    let [velocity_at, dice_at] = halves(fourth);
     let column = [
         (
             up_at,
@@ -212,7 +215,7 @@ pub fn show(
             ),
         ),
         (
-            fourth,
+            velocity_at,
             Key {
                 choice: Some(position.0),
                 ..key(
@@ -225,6 +228,17 @@ pub fn show(
                 )
             },
         ),
+        (
+            dice_at,
+            key(
+                Function::Dice,
+                Text::Dice,
+                "DICE",
+                Mark::Led,
+                Some(dice.vary.is_some()),
+                kit.is_none(),
+            ),
+        ),
     ];
     let group = ui.new_child(
         UiBuilder::new()
@@ -234,8 +248,7 @@ pub fn show(
             .accessibility_label(Text::PadFunctions.name()),
     );
     for (rect, key) in column {
-        // A whole row at the tray's rim is a little shorter than one inside.
-        let half = rect.height() < third.height() * 0.75;
+        let half = rect.height() < third.height();
         let r = draw(&group, rect, &key, half, (tokens, led));
         if key.function == Function::Velocity {
             ui.ctx()
@@ -457,9 +470,6 @@ fn legend(
     let mut job = LayoutJob::single_section(key.face.to_owned(), format(size));
     if let Some(choice) = key.choice {
         job.append(&format!("\n{choice}"), 0.0, format(CHOICE));
-        if !half {
-            job.halign = Align::Center;
-        }
     }
     let galley = painter.layout_job(job);
     // The spacing after the last letter does not count.
@@ -484,10 +494,7 @@ fn legend(
         let top = rect.center().y - height / 2.0;
         (
             Rect::from_center_size(pos2(rect.center().x, top + mark.y / 2.0), mark),
-            pos2(
-                rect.center().x - label.x / 2.0 - galley.rect.left(),
-                top + mark.y + STACK,
-            ),
+            pos2(rect.center().x - label.x / 2.0, top + mark.y + STACK),
         )
     };
     match key.mark {

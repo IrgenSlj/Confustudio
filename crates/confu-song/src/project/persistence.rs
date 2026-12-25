@@ -79,7 +79,10 @@ impl Project {
         let banked = !self.recordings.is_empty()
             || !self.sounds.is_empty()
             || self.tracks.iter().any(|t| t.kind == TrackKind::Kit);
-        let min_reader = if banked {
+        let rolled = |p: &Pattern| p.tracks.values().any(|s| !s.dice.is_empty());
+        let min_reader = if self.patterns.iter().any(rolled) {
+            ROLLED
+        } else if banked {
             BANKED
         } else if self.songs.iter().any(sectioned) {
             SECTIONED

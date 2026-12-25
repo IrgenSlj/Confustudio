@@ -80,6 +80,8 @@ pub enum Function {
     },
     /// The velocity key's next position.
     Velocity,
+    /// What the track rolls in the pattern.
+    Dice,
     /// The ribbon's fold key.
     Fold {
         /// It was held rather than tapped.

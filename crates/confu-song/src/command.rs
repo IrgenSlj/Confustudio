@@ -15,6 +15,7 @@ use confu_sdk::Signature;
 
 use crate::automation::{Breakpoint, Knot, check_curve, fitted};
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
+use crate::dice::Dice;
 use crate::error::ProjectError;
 use crate::modulators::{Route, check_shape};
 use crate::pages::PAGE_STEPS;
@@ -205,6 +206,16 @@ pub enum Command {
         step: usize,
         /// The bar's steps, 1 to [`PAGE_STEPS`].
         steps: Box<[Option<Step>]>,
+    },
+    /// What a track rolls in a pattern. Its steps stay as they are: a deal
+    /// comes with the [`Command::SetSteps`] it wrote.
+    SetDice {
+        /// Stable track ID.
+        track: BlockId,
+        /// The pattern.
+        pattern: PatternId,
+        /// The rolls.
+        dice: Dice,
     },
     /// How many steps a track's sequence in a pattern plays, `1..=STEPS`.
     /// Steps past the length are kept.
@@ -461,6 +472,8 @@ pub enum Target {
     TrackInput(BlockId),
     /// What the stick moves on a track.
     Stick(BlockId),
+    /// What a track rolls in a pattern.
+    Dice(BlockId, PatternId),
     /// One param override.
     Param(u32, String),
     /// Several param overrides of one block, set together (sorted).
@@ -589,6 +602,7 @@ impl Command {
                 ..
             } => Target::Step(*track, *pattern, *step),
             Self::SetSteps { track, pattern, .. } => Target::Sequence(*track, *pattern),
+            Self::SetDice { track, pattern, .. } => Target::Dice(*track, *pattern),
             Self::SetLength { track, pattern, .. } => Target::Length(*track, *pattern),
             Self::SetCurve {
                 block, param, over, ..

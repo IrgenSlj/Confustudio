@@ -64,6 +64,7 @@ Done: you are jamming. Everything below makes it yours.
 - …play a step only sometimes, or only in a fill:
   [chance and conditions](#chance-and-conditions).
 - …make the groove swing: [patterns, length and swing](#patterns-length-and-swing).
+- …get a rhythm to start from, or make one less stiff: [Dice](#dice).
 - …play chords from one step: [chords](#chords).
 - …a bass that squelches: [AcidLove](#acidlove).
 - …a fat lead or a deep bass: [MonoCeros](#monoceros).
@@ -286,7 +287,7 @@ the knobs under the screen edit its step:
   tracks a pad, like a drum kit; on a [kit](#a-kit-on-one-track) each of
   its sounds has a pad, and the octave keys show sixteen more. **Chords**
   makes each key
-  play a [chord](#chords); push and drag the key to pick which. **Vel** sets how new steps and played
+  play a [chord](#chords); push and drag the key to pick which. **Dice** puts a [rhythm](#dice) on the steps. **Vel** sets how new steps and played
   notes land. Tap it for **Accent**, at full velocity and accented; again
   for 90%; again for off, where painted steps follow how fast you slide.
 - **Pages.** A pattern can be up to 64 steps, four pages of sixteen. The
@@ -380,6 +381,32 @@ minor 11. "No chord" takes the step back to one note. On a one-voice instrument 
 [MonoCeros](#monoceros), its note priority picks which note of the chord
 sounds. On [PolyPragmon](#polypragmon) with the arpeggiator on, a chord step
 plays as a figure.
+
+### Dice
+
+The **Dice** key beside the pads opens two things for the track in hand.
+
+- **A rhythm.** Choose how many **Steps** play, how much **Later** it
+  starts, and whether they are spread evenly or random; on a melodic track
+  the notes can come from the song's scale. The drawing shows what you will
+  get. **Another roll** gives other steps and notes, and **Put on pads**
+  writes them over the track's steps in this pattern. They are ordinary
+  steps from then on, and one undo takes them back.
+- **A variation.** Raise **Vary velocity**, **Vary timing** or **Vary
+  length** and every step plays a little louder or softer, early or late,
+  longer or shorter. The steps stay as you wrote them, so 0% brings them
+  back exactly. **Another variation** keeps the amounts and varies the
+  steps another way.
+
+Three steps of eight, spread evenly, is a rhythm half the world dances to.
+For a hi-hat, 20% of velocity and 10% of timing is plenty.
+
+<!-- more -->
+
+Both keep their roll with the song: it plays the same every time, here and
+on any other device. Each pattern has its own. On a kit the rhythm goes to
+the pad in hand and leaves the others alone. Until the song has a scale the
+notes are the root, the fifth and the octave, which fit anything.
 
 ### Patterns, length and swing
 

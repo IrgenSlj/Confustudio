@@ -328,6 +328,7 @@ name = "confu-song"
 version = "0.1.0"
 dependencies = [
  "confu-assets",
+ "confu-dsp",
  "confu-engine",
  "confu-graph",
  "confu-json",

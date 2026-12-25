@@ -9,8 +9,9 @@ use confu_json::Value;
 use confu_session::{Actor, Session, upgraded};
 use confu_song::automation::{Breakpoint, kept};
 use confu_song::{
-    Block, Chain, Command, Cue, KeySource, MIN_READER, PatternId, Project, ProjectError, RETIRED,
-    Region, Row, SampleRef, Slot, SongId, Sound, Span, TopologyEdit, TrackKind, VERSION, compile,
+    Block, Chain, Command, Cue, Dice, KeySource, MIN_READER, PatternId, Project, ProjectError,
+    RETIRED, Region, Row, SampleRef, Slot, SongId, Sound, Span, TopologyEdit, TrackKind, VERSION,
+    compile,
 };
 
 fn read(name: &str) -> String {
@@ -49,10 +50,43 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save without its kit track, that track's sound and the
-/// recording that is cut from.
-fn as_v25() -> Project {
+/// The current save without what its tracks roll.
+fn as_v26() -> Project {
     let mut project = current();
+    let rolls: Vec<_> = (project.patterns().iter())
+        .flat_map(|p| {
+            p.tracks
+                .iter()
+                .map(move |(&track, s)| (track, p.id, s.dice))
+        })
+        .filter(|(.., dice)| !dice.is_empty())
+        .collect();
+    assert!(!rolls.is_empty());
+    for (track, pattern, _) in rolls {
+        let dice = Dice::default();
+        let none = Command::SetDice {
+            track,
+            pattern,
+            dice,
+        };
+        none.apply(&mut project).unwrap();
+    }
+    project
+}
+
+/// v27 keeps what a track rolls: a v26 save has none, and nothing else
+/// changes.
+#[test]
+fn pattern_e2_a_v26_save_rolls_nothing() {
+    let v26 = confu_legacy::open(&read("v26.json")).unwrap();
+    assert_eq!(v26, as_v26());
+    assert_ne!(v26, current());
+}
+
+/// That save without its kit track, that track's sound and the recording
+/// that is cut from.
+fn as_v25() -> Project {
+    let mut project = as_v26();
     let kit = (project.tracks().iter()).find(|t| t.kind == TrackKind::Kit);
     let kit = kit.expect("a kit track").clone();
     for command in [

@@ -1,6 +1,7 @@
 //! A pattern: what every track plays in it, and what it automates.
 
 use super::*;
+use crate::dice::Dice;
 
 /// What one track plays in one pattern.
 #[derive(Clone, Debug, PartialEq)]
@@ -10,6 +11,8 @@ pub struct Sequence {
     pub length: u32,
     /// The steps, [`STEPS`] of them.
     pub steps: Steps,
+    /// What the track rolls here.
+    pub dice: Dice,
 }
 
 impl Default for Sequence {
@@ -17,6 +20,7 @@ impl Default for Sequence {
         Self {
             length: DEFAULT_LENGTH,
             steps: Steps::default(),
+            dice: Dice::default(),
         }
     }
 }
@@ -25,7 +29,7 @@ impl Sequence {
     /// Whether this is what a new track or pattern starts with (and what
     /// a save leaves out).
     pub fn is_default(&self) -> bool {
-        self.length == DEFAULT_LENGTH && self.steps.is_empty()
+        self.length == DEFAULT_LENGTH && self.steps.is_empty() && self.dice.is_empty()
     }
 }
 

@@ -364,14 +364,15 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         .tracks
         .iter()
         .map(|t| {
-            let steps = bank.iter().flat_map(|p| {
-                let steps = p.tracks[&t.seq].steps.iter().enumerate();
-                steps.filter_map(move |(i, s)| Some((step_offset(p.id, i), s.as_ref()?)))
-            });
-            let hits = (steps.clone())
+            let mut steps = Vec::new();
+            for p in &bank {
+                let played = p.tracks[&t.seq].played(t);
+                steps.extend(played.map(|(i, s)| (step_offset(p.id, i), s)));
+            }
+            let hits = (steps.iter())
                 .filter(|(_, step)| !step.hits.is_empty())
                 .map(|(at, step)| (seq::HITS_BASE as u32 + at, encode_hits(step)));
-            let steps = steps.map(|(at, step)| (at, encode_step(t, step)));
+            let steps = (steps.iter()).map(|(at, step)| (*at, encode_step(t, step)));
             // Every pattern's length, so any of them can play next; an ID
             // the bank skips gets 0 and is never played.
             let mut lengths = vec![0.0; bank.last().map_or(0, |p| p.id.0 as usize + 1)];
