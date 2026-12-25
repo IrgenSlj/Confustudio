@@ -685,6 +685,22 @@ mod tests {
         }
     }
 
+    /// The words on the foot's keys leave room at both sides, the longest
+    /// too.
+    #[test]
+    fn project_foot_words_leave_room_beside_them() {
+        let mut h = Harness::new();
+        h.frame_in(&mut State::default(), MIDDLE, Vec::new());
+        for text in [Text::StartAfresh, Text::ImportSong, Text::ExportSound] {
+            let node = h.find(text.name(), Role::Button).expect("a key");
+            let key = node.bounds().expect("a place").width() as f32;
+            let says = text.name().to_uppercase();
+            let at = h.words.iter().position(|w| *w == says).expect("its words");
+            let room = (key - h.widths[at]) / 2.0;
+            assert!(room >= bar::BESIDE_LABEL, "{says}: {room} in {key}");
+        }
+    }
+
     #[test]
     fn project_export_wav_shows_how_far_it_is_and_then_saves() {
         let mut h = Harness::new();

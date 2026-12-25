@@ -193,6 +193,8 @@ pub(crate) mod tests {
         /// The owners of the controls fingers hold, and the words drawn.
         pub(crate) held: Vec<u64>,
         pub(crate) words: Vec<String>,
+        /// How wide each of the words is.
+        pub(crate) widths: Vec<f32>,
     }
 
     impl Harness {
@@ -214,6 +216,7 @@ pub(crate) mod tests {
                 nodes: Vec::new(),
                 held: Vec::new(),
                 words: Vec::new(),
+                widths: Vec::new(),
             }
         }
 
@@ -263,12 +266,12 @@ pub(crate) mod tests {
                 .run_ui(input, |ui| mode.show(&cx, ui, rect, &mut asks));
             self.pulls.settle();
             output.textures_delta.clear();
-            self.words = (output.shapes.iter())
+            (self.words, self.widths) = (output.shapes.iter())
                 .filter_map(|s| match &s.shape {
-                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.galley.size().x)),
                     _ => None,
                 })
-                .collect();
+                .unzip();
             if let Some(update) = output.platform_output.accesskit_update {
                 self.nodes = update.nodes;
             }

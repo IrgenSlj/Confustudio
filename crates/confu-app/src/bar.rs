@@ -68,6 +68,10 @@ const CAPTURE: f32 = 76.0;
 /// The bar's corners and a key's.
 const BAR_CORNER: u8 = 8;
 const KEY_CORNER: u8 = 5;
+/// The least a label leaves free at each side of its key.
+pub(crate) const BESIDE_LABEL: f32 = 6.0;
+/// A label that has to fit its key is no smaller than this.
+const SMALLEST: f32 = 7.0;
 /// Between a key's LED and its label, at the most.
 const LAMP_GAP: f32 = 6.0;
 /// A step key's sign, larger than a label.
@@ -504,7 +508,15 @@ pub(crate) fn cap(
     let label = if face.chars().count() == 1 {
         word(face, family, SIGN, 0.0, ink)
     } else {
-        word(face, family, s.label_11.size, s.label_11.tracking, ink)
+        let set = |size| word(face, family.clone(), size, s.label_11.tracking, ink);
+        // Words too wide for their key are set smaller, by half points: each
+        // letter's width is rounded, so it is measured and not worked out.
+        let room = rect.width() - 2.0 * BESIDE_LABEL;
+        let mut size = s.label_11.size;
+        while size > SMALLEST && painter.layout_job(set(size)).size().x > room {
+            size -= 0.5;
+        }
+        set(size)
     };
     let mut at = rect;
     if let Some(l) = lamp {
