@@ -215,7 +215,7 @@ impl App {
     pub(super) fn call_off(&mut self, gesture: u64) -> Result<bool, SessionError> {
         self.moves.drop(gesture);
         self.hands.drop(gesture);
-        self.session.cancel(Actor::User, gesture)
+        Ok(self.session.cancel(Actor::User, gesture)? | self.insert.cancel(gesture)?)
     }
 
     /// Undoes or redoes a step. A control it sets is the hand's while it

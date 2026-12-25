@@ -646,9 +646,14 @@ impl Project {
     /// block or track may take. An ID freed by a removal is offered again,
     /// which is safe because a removal forgets everything stored under it.
     pub fn fresh_ids(&self) -> impl Iterator<Item = BlockId> + use<> {
+        self.fresh_ids_from(0)
+    }
+
+    /// [`Self::fresh_ids`] from `first` on.
+    pub fn fresh_ids_from(&self, first: BlockId) -> impl Iterator<Item = BlockId> + use<> {
         let blocks = self.topology.blocks().map(|block| block.id);
         let used = set_of(blocks.chain(self.tracks.iter().map(|track| track.seq)));
-        (0..=BlockId::MAX).filter(move |id| !used.contains(id))
+        (first..=BlockId::MAX).filter(move |id| !used.contains(id))
     }
 
     /// Checks every invariant a saved song must hold (ranges, references,

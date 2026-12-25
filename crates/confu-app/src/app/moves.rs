@@ -508,6 +508,10 @@ impl App {
         mut command: Command,
         now_ms: f64,
     ) -> (Result<bool, SessionError>, bool) {
+        if insert::owns(&command) {
+            let pedals = self.insert.session();
+            return (pedals.update(Actor::User, gesture, command, now_ms), false);
+        }
         let mut picked = false;
         let mut hands = Vec::new();
         if !self.moves.has(gesture) {
@@ -557,6 +561,7 @@ impl App {
         if !self.moves.has(gesture) {
             self.hands.end(gesture);
             self.session.end(Actor::User, gesture);
+            self.insert.end(gesture);
             return false;
         }
         if self.session.transport().recording() {

@@ -48,20 +48,22 @@ impl App {
                     };
                     let control = control.clone();
                     self.follow();
-                    let control = control.within(self.locking.map(|(scene, _)| scene));
-                    let from = control.from(self.session.project());
+                    let ours = insert::moves(&control);
+                    let locking = self.locking.filter(|_| !ours);
+                    let control = control.within(locking.map(|(scene, _)| scene));
+                    let from = control.from(self.document(ours).project());
                     let Some(target) = control.to(from, at, at).target() else {
                         continue;
                     };
                     // The finger holds its control from the moment it
                     // lands; one someone else holds stays theirs.
                     // With a scene held it locks into that hold's gesture.
-                    let hold_on = (self.locking)
-                        .filter(|&(scene, _)| target == confu_song::Target::Scene(scene));
+                    let hold_on =
+                        locking.filter(|&(scene, _)| target == confu_song::Target::Scene(scene));
                     let gesture = hold_on.map_or_else(|| self.next_gesture(), |(_, joined)| joined);
                     let locks = hold_on.map(|_| control.locks(self.session.project()));
                     if locks.is_some()
-                        || (self.session)
+                        || (self.document(ours))
                             .grab(Actor::User, gesture, target, now_ms)
                             .is_ok()
                     {
@@ -83,7 +85,11 @@ impl App {
                 Out::Drive { hold, at } => {
                     self.pulls.drive(hold, at);
                     if let Some(g) = self.grips.iter_mut().find(|g| g.hold == hold) {
-                        g.from = g.control.from(self.session.project());
+                        let document = match insert::moves(&g.control) {
+                            true => self.insert.session(),
+                            false => &mut self.session,
+                        };
+                        g.from = g.control.from(document.project());
                         g.start = at;
                     }
                 }

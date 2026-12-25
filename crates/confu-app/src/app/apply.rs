@@ -142,6 +142,7 @@ impl App {
     pub(super) fn act(&mut self, actions: Vec<Action>, now_ms: f64) -> bool {
         let changed = self.run(actions, now_ms) | self.follow();
         self.session.expire(now_ms);
+        self.insert.expire(now_ms);
         changed
     }
 
@@ -193,6 +194,9 @@ impl App {
             self.views.automation.touched(&self.session, command);
         }
         Outcome::of(match action {
+            Action::Edit(command) if insert::owns(&command) => {
+                (self.insert.session()).apply(Actor::User, None, command, now_ms)
+            }
             Action::Edit(mut command) => {
                 let hands = self.takes(None, &mut command, now_ms);
                 let command = (self.trips).mend(self.session.project(), command, now_ms);
@@ -225,7 +229,8 @@ impl App {
                     self.strokes.push((key, gesture));
                     gesture
                 });
-                let done = self.session.update(Actor::User, gesture, command, now_ms);
+                let session = self.document(insert::owns(&command));
+                let done = session.update(Actor::User, gesture, command, now_ms);
                 if done.is_err() {
                     self.refusing.push(key);
                 }
@@ -234,11 +239,12 @@ impl App {
             Action::StrokeEnd(key) => {
                 if let Some(gesture) = self.stroke(key) {
                     self.session.end(Actor::User, gesture);
+                    self.insert.end(gesture);
                 }
                 Ok(false)
             }
             Action::StrokeCancel(key) => match self.stroke(key) {
-                Some(gesture) => self.session.cancel(Actor::User, gesture),
+                Some(gesture) => self.call_off(gesture),
                 None => Ok(false),
             },
             Action::Undo => {

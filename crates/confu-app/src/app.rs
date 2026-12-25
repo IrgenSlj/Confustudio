@@ -126,6 +126,7 @@ mod gesture;
 mod groups;
 mod hand;
 mod host;
+mod insert;
 mod locking;
 mod moves;
 mod perform;
@@ -185,6 +186,8 @@ pub struct App {
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue, bool, Option<blend::Mix>)>,
     takes: blend::Takes,
+    /// The pedals on MX-1's SEND / RETURN.
+    insert: insert::Insert,
     /// The recordings the page keeps, the newest first; none before it was
     /// asked for them.
     library: Option<Vec<Take>>,
@@ -381,6 +384,7 @@ impl App {
             tape: None,
             synced: None,
             takes: Default::default(),
+            insert: insert::Insert::default(),
             library: None,
             memory: studio::Memory::default(),
             asked: None,
