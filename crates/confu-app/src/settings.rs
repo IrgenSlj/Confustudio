@@ -11,7 +11,7 @@ use confu_json::Value;
 use confu_widgets::tokens::PALETTE;
 
 use crate::keys::Keymap;
-use crate::look::{GROUPS, Motion, Pick};
+use crate::look::{GROUPS, Motion, Pick, Power};
 use crate::midi::Setups;
 use crate::presets::Preset;
 
@@ -70,6 +70,8 @@ pub struct Settings {
     pub colours: Vec<Pick>,
     /// How much the device moves.
     pub motion: Motion,
+    /// How much of the device the engine may use.
+    pub power: Power,
     /// What each MIDI device does.
     pub midi: Setups,
 }
@@ -88,6 +90,7 @@ impl Default for Settings {
             presets: Vec::new(),
             colours: Vec::new(),
             motion: Motion::System,
+            power: Power::Auto,
             midi: Setups::default(),
         }
     }
@@ -145,6 +148,11 @@ impl Settings {
         if let Some(motion) = value.get("motion").and_then(Value::as_str) {
             settings.motion = (Motion::ALL.into_iter())
                 .find(|m| m.id() == motion)
+                .unwrap_or_default();
+        }
+        if let Some(power) = value.get("power").and_then(Value::as_str) {
+            settings.power = (Power::ALL.into_iter())
+                .find(|p| p.id() == power)
                 .unwrap_or_default();
         }
         if let Some(midi) = value.get("midi") {
@@ -226,6 +234,9 @@ impl Settings {
         }
         if self.motion != Motion::System {
             text.push_str(&format!(",\"motion\":\"{}\"", self.motion.id()));
+        }
+        if self.power != Power::Auto {
+            text.push_str(&format!(",\"power\":\"{}\"", self.power.id()));
         }
         if let Some(midi) = self.midi.value() {
             text.push_str(&format!(",\"midi\":{midi}"));

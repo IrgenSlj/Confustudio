@@ -114,7 +114,7 @@ instrument, never a product.
   wavetables from the pool, unison up to 16 voices a note (detune, spread,
   blend), several envelopes and LFOs through a modulation matrix, macros
   that turn many destinations from one knob, per-note expression (A2).
-  Its cost is polyphony × unison, so B10 shedding drops unison first.
+  Its cost is polyphony × unison.
 - **An electric bass and a single-coil guitar**: waveguide strings from
   the piano's work, pluck and pickup positions, the pickup's coil as a
   resonant low-pass, a passive tone control; slides, bends and mutes as

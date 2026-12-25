@@ -472,8 +472,6 @@ pub struct Sampler {
     regions: [Option<Region>; REGIONS],
     cursors: [Cursor; CURSORS],
     starts: u32,
-    /// Notes that may sound together now.
-    limit: usize,
     rate: f32,
     level: Smoother,
     quality: Quality,
@@ -488,7 +486,6 @@ impl Default for Sampler {
             regions: [None; REGIONS],
             cursors: [Cursor::default(); CURSORS],
             starts: 0,
-            limit: POLY,
             rate: 48000.0,
             level: Smoother::new(
                 DESCRIPTOR.params[LEVEL].smoothing,
@@ -592,7 +589,7 @@ impl Sampler {
                 cursor.mute_in(cut);
             }
         }
-        self.leave(self.limit - 1);
+        self.leave(POLY - 1);
         self.starts = self.starts.wrapping_add(1);
         let rise = if params[ATTACK] > 0.0 {
             gain / (self.rate * params[ATTACK] * 0.001).max(1.0)
@@ -746,11 +743,6 @@ impl Module for Sampler {
 
     fn voices(&self) -> (usize, usize) {
         (self.cursors.iter().filter(|c| c.holds()).count(), POLY)
-    }
-
-    fn limit_voices(&mut self, limit: usize) {
-        self.limit = limit.clamp(1, POLY);
-        self.leave(self.limit);
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {

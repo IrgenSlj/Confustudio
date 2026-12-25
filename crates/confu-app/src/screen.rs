@@ -6,7 +6,6 @@
 //! picture are the [`card`](crate::card)'s.
 
 use confu_engine::status::Status;
-use confu_engine::{Step, load};
 use confu_sdk::Meter;
 use confu_session::{Select, Session, State};
 use confu_song::Project;
@@ -149,7 +148,7 @@ pub fn show(
     let tempo = (project.song(session.cue().song)).map(|song| set(&format!("{:.0}", song.tempo)));
     let bpm = unit(Text::Bpm, if on { colour(c.led) } else { grey });
     let load = engine.filter(|_| settings.status).map(|s| {
-        let strained = s.load >= load::HIGH || s.step() != Step::Full;
+        let strained = s.strained();
         let percent = (s.steady * 100.0).round().clamp(0.0, 999.0);
         let ink = if strained { colour(c.orange_led) } else { ink };
         (percent, text(ui, &format!("{percent:.0}%"), BIG, ink))

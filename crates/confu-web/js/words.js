@@ -7,8 +7,8 @@ export const fill = (words, ...values) => words.replace(/\{\}/g, () => values.sh
 export const WORDS = {
   PLAYING: 'Playing at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
   STOPPED: 'Stopped at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
-  SHEDDING: ', shedding voices',
-  DRAFT: ', draft quality',
+  EASED: ', easing off',
+  LIGHT: ', light sound',
   ENGINE: 'Engine {}, protocol {}, {} Hz, blocks of {}{}.',
   NO_INTERFACE: 'The interface did not start: {}',
   NO_ENGINE: 'The engine did not start: {}',

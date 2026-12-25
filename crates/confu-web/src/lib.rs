@@ -48,7 +48,7 @@ pub use confu_engine::status;
 pub use take::confu_take;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};
-use confu_engine::load::{Load, Overload, Timed, Timing};
+use confu_engine::load::{Load, Mode, Overload, Timed, Timing};
 use confu_engine::{Engine, Graph, MISFIT, Patch, Redraw, Stager, Staging, hello, protocol};
 use confu_rt::trash::{self, Collector, Trash};
 use status::{Gains, HeardNotes, Levels, Playheads, Status};
@@ -86,6 +86,8 @@ pub struct Web {
     untimed: usize,
     timing: Timing,
     overload: Overload,
+    /// The output's gain: down to silence for a break (B10), and up after.
+    gain: f32,
     /// The whole callback's windows and meter, beside the render's.
     callback_timing: Timing,
     callback_load: Load,
@@ -132,6 +134,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         untimed: 0,
         timing: Timing::default(),
         overload: Overload::default(),
+        gain: 1.0,
         callback_timing: Timing::default(),
         callback_load: Load::default(),
         host: HostCounters::default(),
@@ -271,7 +274,32 @@ pub unsafe extern "C" fn confu_stage(web: *mut Web) -> u32 {
     0
 }
 
+/// Seconds the sound takes to fade for a break, and to come back.
+const FADE_SECONDS: f32 = 0.05;
+
 impl Web {
+    /// Fades the output's first `n` frames for a break, stopping the
+    /// transport once they are silent, or back up when what plays has begun.
+    fn fade(&mut self, n: usize) {
+        let resting = self.overload.needs_break();
+        if !resting && self.gain == 1.0 {
+            return;
+        }
+        let by = if resting { -1.0 } else { 1.0 } / (FADE_SECONDS * self.sample_rate);
+        let from = self.gain;
+        let at = |i: usize| (from + by * (i + 1) as f32).clamp(0.0, 1.0);
+        for out in &mut self.outputs {
+            for (i, x) in out[..n].iter_mut().enumerate() {
+                *x *= at(i);
+            }
+        }
+        self.gain = at(n.max(1) - 1);
+        // Once: a Play that comes before the player's pick stands.
+        if from > 0.0 && self.gain == 0.0 {
+            self.engine.stop();
+        }
+    }
+
     /// Finishes the load being built, if any, and switches to it.
     fn install(&mut self) {
         let Some(staging) = self.staging.take() else {
@@ -364,6 +392,7 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
         }
     }
     web.untimed = n;
+    web.fade(n);
     n as u32
 }
 
@@ -407,34 +436,61 @@ pub unsafe extern "C" fn confu_latency(web: *const Web) -> u32 {
     unsafe { web.as_ref() }.map_or(0, |web| web.engine.latency() as u32)
 }
 
-/// The last [`confu_process`] read `seconds` on the worklet's clock. Feeds
-/// the load (B10) and the histogram (G3), and steps the engine when the
-/// load says so. Returns the step: 0 full, 1 shed, 2 draft.
+/// How the player lets the engine use the device (B10): 0 auto, 1 full, 2
+/// light; any other number is auto. It also ends a break, if one is on: the
+/// player has chosen how to go on.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_timed(web: *mut Web, seconds: f32) -> u32 {
+pub unsafe extern "C" fn confu_mode(web: *mut Web, mode: u32) {
     // SAFETY: the caller passes a live engine, used by one thread.
     let Some(web) = (unsafe { web.as_mut() }) else {
-        return 0;
+        return;
+    };
+    let mode = match mode {
+        1 => Mode::Full,
+        2 => Mode::Light,
+        _ => Mode::Auto,
+    };
+    let rested = web.overload.needs_break();
+    web.overload.set_mode(mode);
+    if rested && !web.engine.playing() {
+        // The tails went by unheard: the next note starts clean, and whole.
+        web.engine.reset();
+        web.gain = 1.0;
+    }
+    web.engine.set_step(mode.step());
+}
+
+/// The last [`confu_process`] read `seconds` on the worklet's clock. Feeds
+/// the load (B10) and the histogram (G3).
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_timed(web: *mut Web, seconds: f32) {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    let Some(web) = (unsafe { web.as_mut() }) else {
+        return;
     };
     if web.untimed > 0 {
         let period = web.untimed as f32 / web.sample_rate;
         web.untimed = 0;
         let timed = web.timing.block(seconds, period);
         web.host.load.record_timed(timed);
-        if let Timed::Window { elapsed, period } = timed {
-            web.engine.set_step(web.overload.observe(elapsed, period));
+        match timed {
+            Timed::Window { elapsed, period } => web.overload.observe(elapsed, period),
+            Timed::TimerError => web.overload.timer_error(period),
+            Timed::Waiting => {}
         }
     }
-    status::step_number(web.overload.step())
 }
 
 /// The whole callback that played `frames` read `seconds` on the
 /// worklet's clock: edits, staging, rendering, collecting and the status
 /// (G3). Its meter and histogram sit beside the render's; only the
-/// render's load steps the engine.
+/// render's load calls for a break.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
@@ -456,20 +512,21 @@ pub unsafe extern "C" fn confu_callback(web: *mut Web, frames: u32, seconds: f32
 }
 
 /// The page heard the device play `frames` without audio (0 when it does
-/// not know how many): counts it and steps the engine as for a full load.
+/// not know how many): counts it, toward a break while the song plays.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn confu_underrun(web: *mut Web, frames: u32) -> u32 {
+pub unsafe extern "C" fn confu_underrun(web: *mut Web, frames: u32) {
     // SAFETY: the caller passes a live engine, used by one thread.
     let Some(web) = (unsafe { web.as_mut() }) else {
-        return 0;
+        return;
     };
     web.host.xruns = web.host.xruns.saturating_add(1);
     web.host.dropped_frames = web.host.dropped_frames.saturating_add(u64::from(frames));
-    web.engine.set_step(web.overload.underrun());
-    status::step_number(web.overload.step())
+    if web.engine.playing() {
+        web.overload.underrun();
+    }
 }
 
 /// The render-time histogram (G3): [`LOAD_BINS`] counts, for a debug
@@ -514,7 +571,17 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         } else {
             0
         }
-        | status::step_flags(web.overload.step());
+        | if web.overload.eased() {
+            status::EASED
+        } else {
+            0
+        }
+        | if web.overload.needs_break() {
+            status::RESTING
+        } else {
+            0
+        }
+        | status::step_flags(web.overload.mode().step());
     let host = &web.host;
     let mut playheads = Playheads::default();
     e.playheads(&mut playheads);

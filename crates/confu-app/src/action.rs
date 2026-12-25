@@ -239,6 +239,8 @@ pub enum Action {
     ClearClips,
     /// Show the screensaver now, with the keyboard.
     Preview,
+    /// End the engine's break in the light sound, and play on.
+    GoOnInLight,
     /// Wake the screen from the screensaver: on a track, if a tap landed
     /// on its member, with a ring going out from where it landed.
     Wake {
@@ -299,6 +301,8 @@ pub enum Sheet {
     Settings(Page),
     /// How the engine and the interface keep up.
     Stats,
+    /// The engine stopped under too much load, and waits to go on.
+    Break,
     /// What the stick's ways move on `track`, and from there what one
     /// `way` moves.
     Stick { track: BlockId, way: Option<Way> },

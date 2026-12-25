@@ -33,6 +33,17 @@ function reading(settings) {
     return false;
   }
 }
+/** The engine power kept settings pick, as `Audio.setMode` takes it. */
+export function powerOf(settings) {
+  try {
+    return Math.max(['auto', 'full', 'light'].indexOf(JSON.parse(settings).power), 0);
+  } catch {
+    return 0;
+  }
+}
+/** Least time between two pictures while the engine eases off: 30 a
+ * second, and a little less for a display frame that comes early. */
+const EASED_MS = 1000 / 30 - 3;
 const MAC = /Mac|iP(hone|ad|od)/.test(globalThis.navigator?.platform ?? '');
 
 /** Input records for the next frame. */
@@ -520,6 +531,9 @@ export class Interface {
     // Milliseconds until the last frame wants another: zero for the next
     // display frame, infinity for none.
     this.wait = 0;
+    /** Whether the engine eases off (B10), and when it last painted. */
+    this.eased = false;
+    this.painted = -Infinity;
     this.keyed = false;
     this.pending = this.timer = 0;
     /** The engine's latest clock and status, for the next frame. */
@@ -753,10 +767,14 @@ export class Interface {
     return sent;
   }
 
-  /** Paints on the next display frame, and on as the frames ask. */
+  /** Paints on the next display frame, and on as the frames ask; at most
+   * 30 times a second while the engine eases off. A press never waits:
+   * it paints in `pump`. */
   request() {
     this.pending ||= requestAnimationFrame((t) => {
       this.pending = 0;
+      if (this.eased && t - this.painted < EASED_MS) return this.request();
+      this.painted = t;
       this.frame(t);
       this.follow();
     });

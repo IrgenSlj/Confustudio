@@ -15,10 +15,12 @@
 //! block) times its blocks through [`Timing`], which sums them into windows
 //! long enough for the clock to resolve.
 //!
-//! [`Overload`] turns the load into a [`Step`] that the host hands to
-//! [`Engine::set_step`](crate::Engine::set_step). Resting modules sleep at
-//! every step (B11). A step is a pure function of the loads observed, and a
-//! render never observes any, so offline output never depends on time.
+//! [`Overload`] reads the load by the player's [`Mode`]: when the host
+//! should ease what nobody hears (its pictures, its buffer), and when the
+//! instrument must take a break. It never lowers the sound by itself: only
+//! [`Mode::Light`], which the player picks, runs the engine at a lighter
+//! [`Step`]. All of it is a pure function of the loads observed, and a render
+//! never observes any, so offline output never depends on time.
 
 use confu_dsp::math;
 
@@ -29,18 +31,19 @@ const STEADY_SECONDS: f32 = 2.0;
 /// Times past this many periods are timer errors.
 pub const TIMER_ERROR: f32 = 4.0;
 /// The spread a [`Timing`] window allows its load: one standard deviation
-/// of the clock's rounding, as a share of the period. Eight of these fit
-/// between [`LOW`] and [`HIGH`].
+/// of the clock's rounding, as a share of the period. Five of these fit
+/// between Auto's two limits.
 const SPREAD: f32 = 0.05;
-/// Load at which the engine gives up the next thing.
+/// Load from which the meters warn: a block this long leaves little room.
 pub const HIGH: f32 = 0.9;
-/// Load below which it takes the last one back.
-pub const LOW: f32 = 0.5;
-/// Seconds a step holds before the next one up, so the relief it brings
-/// shows in the load first.
-pub const SETTLE_SECONDS: f32 = 1.0;
-/// Seconds a step holds before one back down.
+/// Seconds the steady load stays low before the host stops easing.
 pub const RECOVER_SECONDS: f32 = 10.0;
+/// Seconds of steady full load, or of blocks too long to time, that call
+/// for a break.
+pub const BREAK_SECONDS: f32 = 2.0;
+/// Dropouts within [`BREAK_SECONDS`] that call for one too: a lone click
+/// never stops a performance.
+pub const BREAK_DROPOUTS: usize = 3;
 
 /// The DSP load meter.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -95,7 +98,7 @@ impl Load {
 /// better) that is under one block and every block is its own window. With
 /// whole milliseconds it is about 40 ms at 128 frames and 48 kHz; with
 /// 16.7 ms steps (a browser hiding its timing) it is seconds, and underruns
-/// are what shed.
+/// are what count.
 ///
 /// The step is learned: the smallest positive reading, or difference
 /// between two readings, so far. Readings in whole steps differ by whole
@@ -164,73 +167,140 @@ impl Timing {
     }
 }
 
-/// What the engine gives up to keep time, in order of what is heard least.
+/// What the engine gives up: never a note.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
     /// Nothing.
     #[default]
     Full,
-    /// Instruments cap their voices at half: release tails past the cap
-    /// fade, a note past it steals, held notes stay.
-    Shed,
-    /// Also, modules switch to draft algorithms with the same latency and
+    /// Modules switch to draft algorithms with the same notes, latency and
     /// level ([`Quality::Draft`](confu_sdk::Quality::Draft)).
     Draft,
 }
 
-impl Step {
-    fn up(self) -> Self {
+/// How much of the device the player lets the instrument use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The full sound; what nobody hears is eased early, so a small device
+    /// stays cool.
+    #[default]
+    Auto,
+    /// The full sound; eased only near the device's limit.
+    Full,
+    /// Always eased, with draft algorithms; every note plays.
+    Light,
+}
+
+impl Mode {
+    /// The steady load the host eases at, and the one it recovers below.
+    fn limits(self) -> (f32, f32) {
         match self {
-            Self::Full => Self::Shed,
-            Self::Shed | Self::Draft => Self::Draft,
+            Self::Auto => (0.6, 0.35),
+            Self::Full => (0.85, 0.6),
+            Self::Light => (0.0, 0.0),
         }
     }
 
-    fn down(self) -> Self {
+    /// What the engine gives up in this mode, whatever the load.
+    #[must_use]
+    pub fn step(self) -> Step {
         match self {
-            Self::Full | Self::Shed => Self::Full,
-            Self::Draft => Self::Shed,
+            Self::Auto | Self::Full => Step::Full,
+            Self::Light => Step::Draft,
         }
     }
 }
 
-/// Picks the [`Step`] from the load, one step at a time: up at [`HIGH`]
-/// once the current step has held [`SETTLE_SECONDS`], down below [`LOW`]
-/// once it has held [`RECOVER_SECONDS`]. The gap between the two keeps a
-/// step whose relief drops the load from flapping.
+/// Reads the load by the player's [`Mode`]; see the module docs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Overload {
     load: Load,
-    step: Step,
-    /// Seconds at the current step.
-    held: f32,
+    mode: Mode,
+    eased: bool,
+    /// Seconds the steady load has been low while easing.
+    low: f32,
+    /// Seconds without room: a full steady load, or blocks too long to time.
+    full: f32,
+    /// Seconds since each of the last dropouts, newest first.
+    dropouts: [f32; BREAK_DROPOUTS - 1],
+    needs_break: bool,
 }
 
 impl Default for Overload {
     fn default() -> Self {
-        Self {
-            load: Load::default(),
-            step: Step::Full,
-            held: SETTLE_SECONDS,
-        }
+        Self::new(Mode::default())
     }
 }
 
 impl Overload {
-    /// One block took `elapsed` seconds of a `period`; returns the step for
-    /// the next block.
-    pub fn observe(&mut self, elapsed: f32, period: f32) -> Step {
-        self.load.observe(elapsed, period);
-        if period > 0.0 {
-            self.held += period;
+    /// A fresh meter in `mode`.
+    #[must_use]
+    pub fn new(mode: Mode) -> Self {
+        Self {
+            load: Load::default(),
+            mode,
+            eased: mode == Mode::Light,
+            low: 0.0,
+            full: 0.0,
+            dropouts: [f32::INFINITY; BREAK_DROPOUTS - 1],
+            needs_break: false,
         }
-        self.decide()
     }
 
-    /// The device dropped out; returns the step for the next block.
-    pub fn underrun(&mut self) -> Step {
+    /// One block took `elapsed` seconds of a `period`.
+    pub fn observe(&mut self, elapsed: f32, period: f32) {
+        self.load.observe(elapsed, period);
+        self.pass(period, self.steady() >= 1.0);
+        let (high, low) = self.mode.limits();
+        if self.steady() >= high {
+            (self.eased, self.low) = (true, 0.0);
+        } else if self.eased {
+            self.low = if self.steady() < low {
+                self.low + period.max(0.0)
+            } else {
+                0.0
+            };
+            self.eased = self.low < RECOVER_SECONDS;
+        }
+    }
+
+    /// A block of `period` seconds took too long to be believed
+    /// ([`Timed::TimerError`]). One is the thread put aside; a run of them
+    /// is a device far past its limit.
+    pub fn timer_error(&mut self, period: f32) {
+        self.pass(period, true);
+    }
+
+    /// The device dropped out while the instrument played.
+    pub fn underrun(&mut self) {
         self.load.underrun();
-        self.decide()
+        self.needs_break |= self.dropouts[BREAK_DROPOUTS - 2] <= BREAK_SECONDS;
+        self.dropouts.rotate_right(1);
+        self.dropouts[0] = 0.0;
+    }
+
+    /// The player picks a mode, which ends a break: the count toward the
+    /// next starts again, and so does the meter if one was on.
+    pub fn set_mode(&mut self, mode: Mode) {
+        let load = if self.needs_break {
+            Load::default()
+        } else {
+            self.load
+        };
+        *self = Self {
+            load,
+            ..Self::new(mode)
+        };
+    }
+
+    /// Time passes, with room to spare or `full`.
+    fn pass(&mut self, period: f32, full: bool) {
+        let period = period.max(0.0);
+        for since in &mut self.dropouts {
+            *since += period;
+        }
+        self.full = if full { self.full + period } else { 0.0 };
+        self.needs_break |= self.full >= BREAK_SECONDS;
     }
 
     /// The load meter.
@@ -243,25 +313,20 @@ impl Overload {
         self.load.steady()
     }
 
-    /// The current step.
-    pub fn step(&self) -> Step {
-        self.step
+    /// The player's mode.
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
-    fn decide(&mut self) -> Step {
-        let load = self.load.value();
-        let next = if load >= HIGH && self.held >= SETTLE_SECONDS {
-            self.step.up()
-        } else if load < LOW && self.held >= RECOVER_SECONDS {
-            self.step.down()
-        } else {
-            self.step
-        };
-        if next != self.step {
-            self.step = next;
-            self.held = 0.0;
-        }
-        self.step
+    /// Whether the host should ease what nobody hears.
+    pub fn eased(&self) -> bool {
+        self.eased
+    }
+
+    /// Whether the instrument can't keep time and must stop, until
+    /// [`Self::set_mode`].
+    pub fn needs_break(&self) -> bool {
+        self.needs_break
     }
 }
 
@@ -271,13 +336,11 @@ mod tests {
 
     const PERIOD: f32 = 128.0 / 48_000.0;
 
-    /// Blocks at `load` for `seconds`; returns the last step.
-    fn run(o: &mut Overload, load: f32, seconds: f32) -> Step {
-        let mut step = o.step();
+    /// Blocks at `load` for `seconds`.
+    fn run(o: &mut Overload, load: f32, seconds: f32) {
         for _ in 0..(seconds / PERIOD) as usize {
-            step = o.observe(load * PERIOD, PERIOD);
+            o.observe(load * PERIOD, PERIOD);
         }
-        step
     }
 
     #[test]
@@ -337,28 +400,115 @@ mod tests {
     }
 
     #[test]
-    fn steps_up_one_at_a_time_and_recovers_after_the_hold() {
+    fn auto_and_full_ease_at_their_limits_and_never_lower_the_sound() {
+        for (mode, below, above, low) in
+            [(Mode::Auto, 0.55, 0.65, 0.3), (Mode::Full, 0.8, 0.9, 0.55)]
+        {
+            let mut o = Overload::new(mode);
+            run(&mut o, below, 20.0);
+            assert!(!o.eased(), "{mode:?} at {below}");
+            run(&mut o, above, 10.0);
+            assert!(o.eased(), "{mode:?} at {above}");
+            run(&mut o, below, 60.0);
+            assert!(o.eased(), "{mode:?} between its limits");
+            // The steady load falls under the lower limit, then holds.
+            run(&mut o, low, 9.0);
+            assert!(o.eased(), "{mode:?} not yet");
+            run(&mut o, low, 10.0);
+            assert!(!o.eased(), "{mode:?} has room again");
+            run(&mut o, 0.97, 60.0);
+            assert_eq!(o.mode().step(), Step::Full);
+            assert!(!o.needs_break(), "{mode:?} plays on just under full");
+        }
+    }
+
+    #[test]
+    fn a_spike_neither_eases_nor_stops() {
         let mut o = Overload::default();
-        assert_eq!(run(&mut o, 0.5, 2.0), Step::Full);
-        // A spike sheds at once; the next step waits for the first to settle.
-        assert_eq!(o.observe(0.95 * PERIOD, PERIOD), Step::Shed);
-        assert_eq!(run(&mut o, 0.95, 0.5), Step::Shed);
-        assert_eq!(run(&mut o, 0.95, 0.6), Step::Draft);
-        assert_eq!(run(&mut o, 1.0, 5.0), Step::Draft, "nothing past draft");
-        // Relief: back down one step per hold, once the load is low.
-        assert_eq!(
-            run(&mut o, 0.6, 30.0),
-            Step::Draft,
-            "between the thresholds"
-        );
-        // The load falls below LOW after about 1.4 s, and the step has long
-        // held: down one. The next waits for its own hold.
-        assert_eq!(run(&mut o, 0.2, 1.0), Step::Draft);
-        assert_eq!(run(&mut o, 0.2, 1.0), Step::Shed);
-        assert_eq!(run(&mut o, 0.2, 9.0), Step::Shed);
-        assert_eq!(run(&mut o, 0.2, 2.0), Step::Full);
-        // A reported dropout sheds even when the measured load looks fine.
-        assert_eq!(o.underrun(), Step::Shed);
+        run(&mut o, 0.3, 10.0);
+        o.observe(3.9 * PERIOD, PERIOD);
+        o.timer_error(PERIOD);
+        assert!(!o.eased() && !o.needs_break());
+        run(&mut o, 0.3, 10.0);
+        assert!(!o.eased() && !o.needs_break());
+    }
+
+    #[test]
+    fn light_is_always_eased_and_lighter() {
+        let mut o = Overload::new(Mode::Light);
+        run(&mut o, 0.05, 60.0);
+        assert!(o.eased());
+        assert_eq!(o.mode().step(), Step::Draft);
+    }
+
+    #[test]
+    fn two_seconds_of_full_steady_load_need_a_break_in_every_mode() {
+        for mode in [Mode::Auto, Mode::Full, Mode::Light] {
+            let mut o = Overload::new(mode);
+            run(&mut o, 0.5, 20.0);
+            run(&mut o, 1.2, 60.0);
+            assert!(o.needs_break(), "{mode:?}");
+            // It stays needed until taken, then everything starts afresh.
+            run(&mut o, 0.1, 60.0);
+            assert!(o.needs_break(), "{mode:?}");
+            o.set_mode(mode);
+            assert_eq!(o, Overload::new(mode));
+        }
+        // From a standing full load, two seconds and no less.
+        let mut o = Overload::default();
+        run(&mut o, 1.5, 2.0);
+        assert!(!o.needs_break(), "the steady load takes time to fill");
+        run(&mut o, 1.5, 3.0);
+        assert!(o.needs_break());
+    }
+
+    #[test]
+    fn blocks_too_long_to_time_need_a_break_when_they_go_on() {
+        let mut o = Overload::default();
+        run(&mut o, 0.3, 5.0);
+        let blocks = (BREAK_SECONDS / PERIOD) as usize;
+        for _ in 0..blocks - 2 {
+            o.timer_error(PERIOD);
+        }
+        assert!(!o.needs_break());
+        run(&mut o, 0.3, 0.1);
+        for _ in 0..blocks - 2 {
+            o.timer_error(PERIOD);
+        }
+        assert!(!o.needs_break(), "a good block between them starts again");
+        for _ in 0..4 {
+            o.timer_error(PERIOD);
+        }
+        assert!(o.needs_break());
+    }
+
+    #[test]
+    fn three_dropouts_within_two_seconds_need_a_break_and_fewer_do_not() {
+        let mut o = Overload::default();
+        for _ in 0..20 {
+            o.underrun();
+            run(&mut o, 0.3, 1.1);
+        }
+        assert!(!o.needs_break(), "one every 1.1 s");
+        run(&mut o, 0.3, 5.0);
+        o.underrun();
+        run(&mut o, 0.3, 0.9);
+        o.underrun();
+        run(&mut o, 0.3, 0.9);
+        assert!(!o.needs_break());
+        o.underrun();
+        assert!(o.needs_break());
+    }
+
+    #[test]
+    fn a_new_mode_keeps_the_meter_and_starts_the_count_again() {
+        let mut o = Overload::default();
+        run(&mut o, 1.2, 4.0);
+        assert!(!o.needs_break());
+        let steady = o.steady();
+        o.set_mode(Mode::Light);
+        assert!(!o.needs_break() && o.eased());
+        assert_eq!((o.steady(), o.mode()), (steady, Mode::Light));
     }
 
     /// What a clock stepping every `q` seconds reads for blocks that take
@@ -391,8 +541,8 @@ mod tests {
         assert!((timing.step() - 0.001).abs() < 1e-6, "{}", timing.step());
         assert!(last < 0.0375 + PERIOD, "a window spans 15 blocks: {last}");
         assert!((work / audio - 0.76).abs() < 0.01, "{}", work / audio);
-        assert_eq!(windowed.step(), Step::Full);
-        assert_ne!(naive.step(), Step::Full, "rounding alone sheds");
+        assert!(windowed.load() < HIGH, "{}", windowed.load());
+        assert!(naive.load() >= HIGH, "rounding alone reads as a spike");
     }
 
     #[test]
@@ -443,17 +593,16 @@ mod tests {
     }
 
     #[test]
-    fn the_same_loads_give_the_same_steps() {
-        let loads: Vec<f32> = (0..20_000)
-            .map(|k| ((k * 7919) % 1000) as f32 / 900.0)
-            .collect();
-        let steps = |loads: &[f32]| {
+    fn the_same_loads_give_the_same_answers() {
+        let answers = || {
             let mut o = Overload::default();
-            loads
-                .iter()
-                .map(|&l| o.observe(l * PERIOD, PERIOD))
+            (0..20_000)
+                .map(|k| {
+                    o.observe(((k * 7919) % 1000) as f32 / 900.0 * PERIOD, PERIOD);
+                    (o.load(), o.steady(), o.eased(), o.needs_break())
+                })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(steps(&loads), steps(&loads));
+        assert_eq!(answers(), answers());
     }
 }

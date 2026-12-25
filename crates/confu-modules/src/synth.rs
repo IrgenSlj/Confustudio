@@ -657,12 +657,6 @@ impl Module for Synth {
         (self.alloc.sounding(|i| self.voices[i].active()), VOICES)
     }
 
-    fn limit_voices(&mut self, limit: usize) {
-        let voices = &self.voices;
-        self.alloc
-            .set_limit(limit, |i| voices[i].active(), |i| voices[i].amp.value());
-    }
-
     /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz, envelope
     /// included, and its amplifier level (`0..=1`). Nothing while silent.
     fn telemetry(&self, out: &mut [f32]) -> usize {

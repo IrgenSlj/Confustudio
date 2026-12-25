@@ -9,7 +9,7 @@
 //! | ------ | ---------------------------------------------------- |
 //! | 0      | `u16` length of the status in bytes (2156 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
-//! |        | 2–3 the overload step (0 full, 1 shed, 2 draft)      |
+//! |        | 2–3 the overload step (0 full, 2 draft)              |
 //! | 4      | `u32` guard trips                                    |
 //! | 8      | `u64` frames rendered                                |
 //! | 16     | `f64` position in ticks                              |
@@ -154,12 +154,18 @@ pub const COUNTING_IN: u16 = 2;
 /// Where the overload step sits in the flags, two bits wide.
 const STEP_SHIFT: u16 = 2;
 
-/// `step` as a number: 0 full, 1 shed, 2 draft.
+/// Flag: the host should ease what nobody hears (B10).
+pub const EASED: u16 = 1 << 4;
+
+/// Flag: the instrument could not keep time and takes a break, silent and
+/// stopped, until the player picks how to go on (B10).
+pub const RESTING: u16 = 1 << 5;
+
+/// `step` as a number: 0 full, 2 draft.
 #[must_use]
 pub fn step_number(step: Step) -> u32 {
     match step {
         Step::Full => 0,
-        Step::Shed => 1,
         Step::Draft => 2,
     }
 }
@@ -430,7 +436,8 @@ pub struct Loudness {
 /// One report from the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Status {
-    /// [`PLAYING`], [`COUNTING_IN`] and [`step_flags`].
+    /// [`PLAYING`], [`COUNTING_IN`], [`EASED`], [`RESTING`] and
+    /// [`step_flags`].
     pub flags: u16,
     /// The engine's counts; `frames` is the frame after the last rendered.
     pub counters: Counters,
@@ -482,10 +489,28 @@ impl Status {
     #[must_use]
     pub fn step(&self) -> Step {
         match (self.flags >> STEP_SHIFT) & 3 {
-            1 => Step::Shed,
             2 => Step::Draft,
             _ => Step::Full,
         }
+    }
+
+    /// Whether the host eases what nobody hears.
+    #[must_use]
+    pub fn eased(&self) -> bool {
+        self.flags & EASED != 0
+    }
+
+    /// Whether the instrument stopped for a break.
+    #[must_use]
+    pub fn resting(&self) -> bool {
+        self.flags & RESTING != 0
+    }
+
+    /// Whether the engine is short of time: near its limit, or easing off
+    /// though the player did not pick the light sound.
+    #[must_use]
+    pub fn strained(&self) -> bool {
+        self.load >= crate::load::HIGH || (self.eased() && self.step() == Step::Full)
     }
 
     /// The status as bytes.

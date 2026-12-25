@@ -1,13 +1,10 @@
-//! B10: under overload the engine sheds voices, then drafts, the same way
-//! every time, without touching the heap; at the full step it is the
-//! engine that renders.
+//! B10: the draft step of the Light power renders the same way every
+//! time; at the full step it is the engine that renders.
 
 use std::f64::consts::TAU;
 
-use crate::support::{alone, heap_calls_in};
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch, Step};
-use confu_sdk::ModuleFactory;
 
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 128;
@@ -41,9 +38,7 @@ fn pattern_b10_steps_render_the_same_every_time() {
     // Up and down through every step, mid-song.
     let script = |k: usize| match k % 900 {
         0 => Some(Step::Full),
-        300 => Some(Step::Shed),
-        500 => Some(Step::Draft),
-        700 => Some(Step::Shed),
+        300 => Some(Step::Draft),
         _ => None,
     };
     let mut takes = [song(), song()].map(|mut e| {
@@ -58,69 +53,6 @@ fn pattern_b10_steps_render_the_same_every_time() {
     full.play();
     takes[1] = render(&mut full, blocks, |_| Some(Step::Full));
     assert_eq!(render(&mut plain, blocks, |_| None), takes[1]);
-}
-
-#[test]
-fn pattern_b10_shedding_halves_the_voices_and_keeps_held_notes() {
-    let mut polyphonic = 0;
-    for d in confu_modules::MODULES.descriptors() {
-        let Some(mut engine) = alone(d, BLOCK) else {
-            continue;
-        };
-        let (_, capacity) = engine.voices(0);
-        if capacity < 4 {
-            continue;
-        }
-        polyphonic += 1;
-        let limit = capacity.div_ceil(2);
-        let held = limit / 2;
-        let pitch = |k: usize| (k as f32 - 8.0) / 12.0;
-        for k in 0..capacity {
-            engine.note(0, true, pitch(k), 0.2 + 0.8 * k as f32 / capacity as f32);
-        }
-        render(&mut engine, 2, |_| None);
-        // Release all but the first few into their tails.
-        for k in held..capacity {
-            engine.note(0, false, pitch(k), 0.0);
-        }
-        render(&mut engine, 1, |_| None);
-        // Untouched, the tails would still be sounding past the cap.
-        let mut twin = alone(d, BLOCK).unwrap();
-        for k in 0..capacity {
-            twin.note(0, true, pitch(k), 0.2 + 0.8 * k as f32 / capacity as f32);
-        }
-        render(&mut twin, 2, |_| None);
-        for k in held..capacity {
-            twin.note(0, false, pitch(k), 0.0);
-        }
-        render(&mut twin, 5, |_| None);
-        assert!(twin.voices(0).0 > limit, "{}: the tails ended", d.id);
-        let calls = heap_calls_in(|| {
-            engine.set_step(Step::Shed);
-            let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
-            for _ in 0..4 {
-                engine.process(&mut l, &mut r);
-            }
-        });
-        assert_eq!(calls, 0, "{} touched the heap", d.id);
-        let (sounding, _) = engine.voices(0);
-        assert!(sounding <= limit, "{}: {sounding} of {limit}", d.id);
-        assert!(sounding >= held, "{}: a held note was cut", d.id);
-        // A note past the cap steals; the cap holds.
-        for k in 0..capacity {
-            engine.note(0, true, pitch(k) + 2.0, 1.0);
-        }
-        render(&mut engine, 4, |_| None);
-        assert_eq!(engine.voices(0), (limit, capacity), "{}", d.id);
-        // Back to full: every voice is there again.
-        render(&mut engine, 1, |_| Some(Step::Full));
-        for k in 0..capacity {
-            engine.note(0, true, pitch(k) + 3.0, 1.0);
-        }
-        render(&mut engine, 2, |_| None);
-        assert_eq!(engine.voices(0), (capacity, capacity), "{}", d.id);
-    }
-    assert!(polyphonic >= 3, "the synth, the poly and the piano");
 }
 
 /// A 440 Hz sine sampled at the engine's rate.

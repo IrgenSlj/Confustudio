@@ -128,6 +128,8 @@ test('pattern.F5: the page reads the hello and the status as the engine writes t
     playing: true,
     countingIn: false,
     step: 2,
+    eased: false,
+    resting: false,
     trips: 6,
     frames: Number(0x0102030405060708n),
     ticks: 1920.5,
@@ -911,18 +913,42 @@ test('audio-host.shows-interrupted-audio-resumes-next-gesture: without restartin
   assert.equal(context.nodes.length, 1);
 });
 
-test('pattern.G3: device underruns count as xruns and take the engine a step down', async (t) => {
+test('pattern.G3: device underruns count as xruns, and three close together call for a break', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { context, audio } = await start(t);
   await play(context, audio);
   await run(context, 0.1);
   assert.equal(audio.status.step, 0);
-  context.playbackStats.underrunEvents = 3;
+  context.playbackStats.underrunEvents = 1;
   t.mock.timers.tick(STALL_MS / 2);
   await run(context, 0.1);
+  assert.equal(audio.status.resting, false, 'one click never stops a performance');
+  assert.equal(audio.status.playing, true);
+  context.playbackStats.underrunEvents = 3;
+  t.mock.timers.tick(STALL_MS / 2);
+  await run(context, 0.2);
   assert.equal(audio.status.xruns, 3);
   assert.equal(audio.status.droppedFrames, 0, 'how long is unknown');
   // A dropout reads as a full load, which decays from there (τ 5 s).
   assert.ok(audio.status.load > 0.9, `load ${audio.status.load}`);
-  assert.equal(audio.status.step, 1, 'shed');
+  assert.equal(audio.status.step, 0, 'the sound is never lowered by itself');
+  assert.equal(audio.status.resting, true);
+  assert.equal(audio.status.playing, false, 'stopped, not left to stutter');
+  const { ticks } = audio.status;
+  audio.setMode(2);
+  audio.edit(records.play());
+  await run(context, 0.2);
+  assert.equal(audio.status.resting, false);
+  assert.equal(audio.status.step, 2, 'light, as the player picked');
+  assert.ok(audio.status.ticks > ticks, 'and it goes on from there');
+});
+
+test('pattern.B10: a rebuilt engine keeps the mode the player picked', async (t) => {
+  const { context, audio } = await start(t);
+  audio.setMode(2);
+  await run(context, 0.1);
+  assert.equal(audio.status.eased, true);
+  await until(context, audio.rebuild('test'));
+  await run(context, 0.1);
+  assert.equal(audio.status.eased, true);
 });

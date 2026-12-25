@@ -498,12 +498,6 @@ impl Module for Piano {
         )
     }
 
-    fn limit_voices(&mut self, limit: usize) {
-        let voices = &self.voices;
-        self.allocation
-            .set_limit(limit, |i| voices[i].active(), |i| voices[i].envelope);
-    }
-
     fn display_pitch(&self) -> f32 {
         self.voices
             .iter()

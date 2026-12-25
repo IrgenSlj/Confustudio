@@ -56,15 +56,6 @@ impl Module for Poly {
         )
     }
 
-    fn limit_voices(&mut self, limit: usize) {
-        let (voices, gate) = (&self.voices, self.gate_mode());
-        self.alloc.set_limit(
-            limit,
-            |i| voices[i].active(gate),
-            |i| voices[i].amp(gate).value(),
-        );
-    }
-
     /// [`TELEMETRY`] values: the loudest voice's cutoff in Hz and its
     /// amplifier level. Nothing while silent.
     fn telemetry(&self, out: &mut [f32]) -> usize {

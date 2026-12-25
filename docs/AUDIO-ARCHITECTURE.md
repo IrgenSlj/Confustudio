@@ -216,7 +216,7 @@ same key, a free voice, the quietest released, then the oldest held, sparing
 the lowest and highest held notes while three or more are held. A level
 beats age for choosing a release, which only guesses at it. Stolen voices
 fade over 3 ms. Each instrument reports voices sounding against capacity.
-- One budget across instruments is B10's voice shedding, not a shared pool:
+- No voice budget is shared across instruments:
   voices differ in cost and kind between instruments, and a pad stealing the
   bass is a surprise.
 - Check: a 64-note burst with zero allocations.
@@ -242,32 +242,44 @@ model-checked with loom in every check; copyleft code is never copied.
   standalone shared buffer and the worklet copies each block's bytes into the
   engine's memory, keeping the engine import-free.
 
-**B10 Overload policy.** In order: skip silent modules and finished tails
-(B11, always on), shed voices, then draft. The host measures; the engine
-stays clock-free and takes a `Step` per block, so a render never sheds.
+**B10 Overload policy.** The sound is whole or it stops: silent modules
+always sleep (B11), then the page eases what nobody hears, then the
+instrument takes a break and says so. It never drops a note or lowers its
+quality by itself; only the player does, by picking Light. The host
+measures; the engine stays clock-free and takes a `Step` per block, so a
+render never goes lighter.
+- Three powers in Settings, kept with the browser. Auto, the default, eases
+  at a steady load of 60 % and back under 35 %; Full at 85 % and back under
+  60 %; both go back only once the load has held 10 s. Light always eases
+  and plays the `Draft` step, which keeps every note.
+- Easing: at most 30 pictures a second. A press still paints at once.
+- The break: a steady load of 100 % for 2 s, or three dropouts within 2 s
+  while playing. The output fades over 50 ms, the transport stops where it
+  is and the screen says "Overload. I need a break!". One key plays on in
+  Light; Close or Play goes on in the power picked before. The song, its
+  undo steps and what was recorded are kept. One late block never stops a
+  performance.
 - DSP load = elapsed ÷ period. It rises at once and falls toward the present
   load with τ = 5 s, the same at any block size. A time over four periods is
   a timer error and is ignored. Browser underruns come from `playbackStats`
   and count as full load.
 - A coarse clock is timed in windows. A worklet mostly has only
   `Date.now()`, in whole milliseconds against a 2.7 ms block, and one block
-  at a time its rounding alone sheds at a true load of 0.76. The host learns
+  at a time its rounding alone reads 0.9 at a true load of 0.76. The host learns
   the clock's step q from its readings and sums blocks into windows of
   q² ÷ (4 p · 0.05²), so rounding moves the load by under 0.05: one block
   on a fine clock, 40 ms on whole milliseconds.
-- One step at a time: up at load 0.9 once the step has held 1 s, down below
-  0.5 once it has held 10 s. The first spike sheds at once. The gap stops a
-  step's own relief from flapping it.
-- Shed: each instrument caps its voices at half. Release tails past the cap
-  fade over the steal fade, quietest first; held notes are never cut; a note
-  past the cap steals in B7's order.
+- The steady load is a mean over about 2 s, so a lone spike moves nothing;
+  the peak only turns the meter amber, at 0.9. Blocks over four periods that
+  last 2 s call for a break too.
 - Draft: `Quality::Draft` lets a module use a cheaper algorithm with the
   same latency and level, never more. The sampler reads pitched samples with
   4-point Hermite instead of the 64-tap sinc (−86 dB error on a 440 Hz
   note); unity reads stay the same bits. Oversampling never drafts: it would
   move latency.
-- Check: scripted steps render the same twice, and the full step is the
-  plain render; shedding holds the cap without the heap; draft changes only
+- Check: scripted loads give each power's easing and the break, the same
+  every time; scripted steps render the same twice, and the full step is
+  the plain render; draft changes only
   pitched reads.
 
 **B11 Silence and tails.** Buffers carry silence flags; each slot reports

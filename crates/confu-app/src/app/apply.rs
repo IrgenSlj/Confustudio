@@ -272,7 +272,15 @@ impl App {
             Action::Turn { id, command } => self.turn(id, command, now_ms),
             Action::Back => self.hands.back(),
             Action::TapTempo => self.tap_tempo(now_ms, now_ms),
+            Action::GoOnInLight => {
+                self.go_on_in_light(now_ms);
+                true
+            }
             Action::Transport(input) => {
+                // Play ends the engine's break as closing its sheet does.
+                if self.sheet == Some(Sheet::Break) {
+                    self.wake_engine();
+                }
                 self.session.set_tape(self.tape_stop());
                 (self.session).set_count_in(self.settings.metronome.count_in);
                 let effects = self.session.transport_step(input);
@@ -420,6 +428,9 @@ impl App {
             }
             Action::TapTrack(track) => self.play_track(track, 0, None, now_ms),
             Action::Sheet(open) => {
+                if self.sheet == Some(Sheet::Break) {
+                    self.wake_engine();
+                }
                 let changed = core::mem::replace(&mut self.sheet, open) != open;
                 if changed && open == Some(Sheet::Stats) {
                     self.stats.restart();

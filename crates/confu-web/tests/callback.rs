@@ -67,7 +67,7 @@ const BLOCK: u32 = 128;
 /// seconds for each block, enough for one of every call and record.
 const BLOCKS: usize = if cfg!(miri) { 24 } else { 600 };
 const TURN: usize = BLOCKS / 3;
-/// These blocks run late, so the engine sheds work and recovers.
+/// These blocks run late, so the engine asks the page to ease off.
 const LATE: core::ops::Range<usize> = BLOCKS * 5 / 12..BLOCKS * 2 / 3;
 const STOP: usize = BLOCKS * 5 / 6;
 /// The worklet reports 30 times a second.

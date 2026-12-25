@@ -2,6 +2,7 @@
 //! engine is sent.
 
 use super::*;
+use crate::look::Power;
 
 impl App {
     /// The engine's transport at `frame` of `rate` a second: give it each
@@ -27,6 +28,10 @@ impl App {
             self.speaker.pulse(now_ms);
         }
         self.saver.heard(&self.session, &status, now_ms);
+        let rested = self.engine.is_some_and(|(before, _)| before.resting());
+        if status.resting() && !rested {
+            self.take_a_break(now_ms);
+        }
         (self.views.mixer.meters).hear(self.session.project(), &status, now_ms);
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);
@@ -41,6 +46,38 @@ impl App {
         });
         if changed || mended {
             self.ctx.request_repaint();
+        }
+    }
+
+    /// The engine stopped under too much load (B10): the transport pauses
+    /// where it is, so nothing recorded is lost, and a sheet says so.
+    fn take_a_break(&mut self, now_ms: f64) {
+        let state = self.session.transport().state();
+        self.paused = matches!(state, State::Playing | State::CountingIn);
+        if self.paused {
+            self.apply(Action::Transport(Input::PlayPause), now_ms);
+        }
+        self.saver.wake(None, now_ms);
+        self.sheet = Some(Sheet::Break);
+        self.ctx.request_repaint();
+    }
+
+    /// Ends the engine's break: the page hands it the settings' power
+    /// again, whether or not that changed.
+    pub(super) fn wake_engine(&mut self) {
+        self.kept = Some(self.settings.write());
+        self.sheet = None;
+    }
+
+    /// Ends the break in the light sound, playing on if it played.
+    pub(super) fn go_on_in_light(&mut self, now_ms: f64) {
+        self.set(Settings {
+            power: Power::Light,
+            ..self.settings.clone()
+        });
+        self.wake_engine();
+        if core::mem::take(&mut self.paused) {
+            self.apply(Action::Transport(Input::PlayPause), now_ms);
         }
     }
 

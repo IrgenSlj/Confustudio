@@ -14,10 +14,10 @@ const BEAT: &str = include_str!("../../../../examples/beat.json");
 const MODULES: usize = 12;
 const PLAY: [u8; 4] = [3, 0, 0, 0];
 
-struct Host(*mut Web);
+pub(super) struct Host(pub(super) *mut Web);
 
 impl Host {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let web = confu_create(48_000.0, BLOCK);
         assert!(!web.is_null());
         Self(web)
@@ -33,14 +33,14 @@ impl Host {
     }
 
     /// 0, or the length of the reason.
-    fn load(&self, json: &str) -> u32 {
+    pub(super) fn load(&self, json: &str) -> u32 {
         let len = self.put(json.as_bytes());
         // SAFETY: a live engine.
         unsafe { confu_load(self.0, len) }
     }
 
     /// Blocks until the load is in place, rendering each.
-    fn stage(&self) -> usize {
+    pub(super) fn stage(&self) -> usize {
         let mut blocks = 0;
         // SAFETY: a live engine.
         while unsafe { confu_stage(self.0) } == 1 {
@@ -50,14 +50,23 @@ impl Host {
         blocks
     }
 
-    fn play(&self) {
+    pub(super) fn play(&self) {
         let len = self.put(&PLAY);
         // SAFETY: a live engine.
         assert_eq!(unsafe { confu_apply(self.0, len) }, len);
     }
 
+    pub(super) fn seek(&self, tick: f64) {
+        let mut record = [0; 12];
+        record[..4].copy_from_slice(&[5, 0, 8, 0]);
+        record[4..].copy_from_slice(&tick.to_le_bytes());
+        let len = self.put(&record);
+        // SAFETY: a live engine.
+        assert_eq!(unsafe { confu_apply(self.0, len) }, len);
+    }
+
     /// The block's largest sample, on either side.
-    fn block(&self) -> f32 {
+    pub(super) fn block(&self) -> f32 {
         // SAFETY: a live engine; each output holds `BLOCK` samples.
         unsafe {
             assert_eq!(confu_process(self.0, BLOCK), BLOCK);
@@ -68,7 +77,7 @@ impl Host {
     }
 
     /// Playing, and the playhead in ticks.
-    fn transport(&self) -> (bool, f64) {
+    pub(super) fn transport(&self) -> (bool, f64) {
         // SAFETY: a live engine; the status is `status::LEN` bytes.
         let s =
             unsafe { core::slice::from_raw_parts(confu_status(self.0), confu_web::status::LEN) };

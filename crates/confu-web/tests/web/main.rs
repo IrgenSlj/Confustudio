@@ -2,4 +2,5 @@
 //! of its own.
 
 mod capture;
+mod rest;
 mod stage;

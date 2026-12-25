@@ -136,6 +136,7 @@ pub fn show(
         Sheet::Elsewhere => (Text::OpenElsewhere, list(1)),
         Sheet::Newer => (Text::FromNewer, list(1)),
         Sheet::Stats => (Text::Stats, px(glass::GLASS)),
+        Sheet::Break => (Text::NeedABreak, list(2)),
     };
     let size = if let Sheet::Settings(_) = sheet {
         (device.console * SHARE).max(LEAST * point).min(room)
@@ -156,14 +157,20 @@ pub fn show(
             paint::rounded_box(ui.painter(), rect, corners, c.body, &raise);
             let inner = rect.shrink(gap);
             let head = Rect::from_min_size(inner.min, vec2(inner.width(), row));
-            let title = RichText::new(title.name())
-                .size(px(tokens.styles.title_20.size))
-                .family(FontFamily::Proportional)
-                .color(colour(c.ink));
             // The title starts where the rows' words start.
             let words =
                 Rect::from_min_size(head.min, vec2(head.width() - px(CLOSE), head.height()))
                     .shrink2(vec2(px(s.space_3), 0.0));
+            // Smaller where a phone leaves less room.
+            let size = px(tokens.styles.title_20.size);
+            let font = FontId::proportional(size);
+            let whole = ui
+                .painter()
+                .layout_no_wrap(title.name().to_owned(), font, colour(c.ink));
+            let title = RichText::new(title.name())
+                .size(size * (words.width() / whole.size().x).min(1.0))
+                .family(FontFamily::Proportional)
+                .color(colour(c.ink));
             let line = egui::Layout::left_to_right(egui::Align::Center);
             ui.scope_builder(egui::UiBuilder::new().max_rect(words).layout(line), |ui| {
                 ui.add(egui::Label::new(title).selectable(false));
@@ -210,6 +217,15 @@ pub fn show(
                         }
                     });
                 }
+                Sheet::Break => {
+                    settings::rows(ui, body, &keys, 2, &mut |ui, i, rect| {
+                        if i == 0 {
+                            keys.note(ui, rect, Text::LightIs);
+                        } else if keys.key(ui, rect, Text::GoOnInLight, None).clicked() {
+                            actions.push(Action::GoOnInLight);
+                        }
+                    });
+                }
                 Sheet::Stats => {
                     // The figures move while the sheet is open.
                     ui.ctx().request_repaint();
@@ -241,6 +257,15 @@ struct Keys<'a> {
 }
 
 impl Keys<'_> {
+    /// `rect` as the places of two keys side by side.
+    fn halves(&self, rect: Rect) -> [Rect; 2] {
+        let half = (rect.width() - self.tokens.sizes.space_3 * self.point) / 2.0;
+        [
+            rect.with_max_x(rect.left() + half),
+            rect.with_min_x(rect.right() - half),
+        ]
+    }
+
     /// `name` as a screen reader says it.
     fn said(&self, name: &str) -> String {
         if self.whose.is_empty() {

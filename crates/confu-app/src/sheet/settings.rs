@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::action::Ask;
-use crate::look::Motion;
+use crate::look::{Motion, Power};
 use crate::settings::{Metronome, TAPES};
 use confu_engine::metronome::{LEVEL, MAX_CLICKS, Sound};
 use egui::Pos2;
@@ -225,12 +225,16 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
                 }
             }
             7 => {
-                if keys.key(ui, rect, Text::SaveSettings, None).clicked() {
-                    actions.push(Action::Page(Ask::SaveSettings));
+                if (keys.choice(ui, rect, Text::Power, now.power.text())).clicked() {
+                    next.power = after(&Power::ALL, now.power);
                 }
             }
             _ => {
-                if keys.key(ui, rect, Text::LoadSettings, None).clicked() {
+                let [save, load] = keys.halves(rect);
+                if keys.key(ui, save, Text::SaveSettings, None).clicked() {
+                    actions.push(Action::Page(Ask::SaveSettings));
+                }
+                if keys.key(ui, load, Text::LoadSettings, None).clicked() {
                     actions.push(Action::Page(Ask::LoadSettings));
                 }
             }

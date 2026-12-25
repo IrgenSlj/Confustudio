@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
-import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, fullScreen, modifiers } from '../ui.js';
+import { IN, Interface, Module, OUT, Painter as GlPainter, TRANSPORT, fullScreen, modifiers, powerOf } from '../ui.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 import { Document } from './fake-dom.js';
 import { GATHER_MS, Speech } from '../mirror.js';
@@ -334,6 +334,45 @@ test('the page paints again when the frame asks: next, after its wait, or not un
   next(66);
   t.mock.timers.tick(10_000);
   assert.equal(asked, 3, 'none until something happens');
+});
+
+test('pattern.B10: while the engine eases off the page paints 30 pictures a second, and a press at once', (t) => {
+  const raf = globalThis.requestAnimationFrame;
+  let next;
+  globalThis.requestAnimationFrame = (f) => ((next = f), 1);
+  t.after(() => (globalThis.requestAnimationFrame = raf));
+  let painted = 0;
+  const frame = () => {
+    painted++;
+    const bytes = new Uint8Array(20);
+    const v = new DataView(bytes.buffer);
+    v.setUint16(0, OUT.FRAME, true);
+    v.setUint32(4, 12, true);
+    v.setFloat32(8, 1, true);
+    return bytes;
+  };
+  const ui = new Interface({ style: {} }, { frame }, new Painter());
+  const second = (from, hz) => {
+    painted = 0;
+    for (let i = 0; i < hz; i++) next(from + (i * 1000) / hz);
+    return painted;
+  };
+  ui.request();
+  assert.equal(second(0, 60), 60);
+  ui.eased = true;
+  assert.equal(second(1000, 60), 30);
+  assert.equal(second(2000, 120), 30);
+  painted = 0;
+  ui.pump({ timeStamp: 3000, type: 'pointermove' });
+  assert.equal(painted, 1);
+  ui.eased = false;
+  assert.equal(second(4000, 60), 60);
+});
+
+test('the kept settings pick the engine power, and Auto stands for what cannot be read', () => {
+  const of = (power) => powerOf(JSON.stringify({ version: 2, power }));
+  assert.deepEqual(['auto', 'full', 'light', 'other', undefined].map(of), [0, 1, 2, 0, 0]);
+  assert.deepEqual([null, undefined, 'null', '{'].map(powerOf), [0, 0, 0, 0]);
 });
 
 test('reports that come while no frame runs reach the next frame as the latest one of each', (t) => {

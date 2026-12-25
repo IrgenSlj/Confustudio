@@ -281,6 +281,8 @@ pub struct App {
     settings: Settings,
     kept: Option<String>,
     sheet: Option<Sheet>,
+    /// The engine's break paused the transport.
+    paused: bool,
     /// What the stats sheet shows.
     stats: Stats,
     /// The person asked their system for less motion.
@@ -407,6 +409,7 @@ impl App {
             notes: Notes::default(),
             settings: Settings::default(),
             kept: None,
+            paused: false,
             sheet: None,
             stats: Stats::default(),
             trips: Trips::default(),

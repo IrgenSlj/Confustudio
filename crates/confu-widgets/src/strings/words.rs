@@ -352,8 +352,8 @@ strings! {
     OneBeat: "1 beat";
     BeatsIs: "{} beats";
     PreviewScreensaver: "Preview screensaver", "Show the screensaver now. Any touch or key wakes the screen.";
-    SaveSettings: "Save settings to a file", "Everything set on this device in one file: keys, colours, sounds, order and MIDI. No songs.";
-    LoadSettings: "Load settings from a file", "Take every setting from a file saved here or on another device, over the ones here.";
+    SaveSettings: "Save settings", "Everything set on this device in one file: keys, colours, sounds, order and MIDI. No songs.";
+    LoadSettings: "Load settings", "Take every setting from a file saved here or on another device, over the ones here.";
     Theme: "Theme", "Studio, light, or Stage, dark. The wordmark's Studio switches them too.";
     ThemeStudio: "Studio";
     ThemeStage: "Stage";
@@ -361,6 +361,12 @@ strings! {
     MotionSystem: "As system";
     MotionLess: "Less";
     MotionFull: "Full";
+    Power: "Engine power", "Auto and Full keep the whole sound. Light saves work and still plays every note. An overload stops the music.";
+    PowerFull: "Full";
+    PowerLight: "Light";
+    NeedABreak: "Overload. I need a break!";
+    GoOnInLight: "Go on in Light", "Play on from here. The song, its undo steps and what you recorded are all kept.";
+    LightIs: "Light plays every note, with fewer pictures and simpler reading of pitched recordings";
     Colours: "Colours", "Recolour all the consoles or one from the 64 palette colours, over both themes.";
     AllConsoles: "All", "A colour picked now goes on every console, over what each had of its own.";
     ResetColours: "Reset to theme", "Every group back to the theme's own colour, on all the consoles or the chosen one.";
@@ -415,8 +421,7 @@ strings! {
     GuardTrips: "Guard trips";
     EasesOff: "Eases off";
     No: "No";
-    FewerVoices: "Fewer voices";
-    DraftSound: "Draft sound";
+    FewerPictures: "Fewer pictures";
     Memory: "Memory";
 
     // The wordmark: its two words are two keys.

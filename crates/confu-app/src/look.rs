@@ -307,6 +307,41 @@ impl Motion {
     }
 }
 
+/// How much of the device the engine may use (B10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Power {
+    /// The whole sound, easing early where nobody hears it.
+    #[default]
+    Auto,
+    /// The whole sound, easing only when there is little left.
+    Full,
+    /// Always saving work; every note plays.
+    Light,
+}
+
+impl Power {
+    /// Every choice, in the order the key cycles them.
+    pub const ALL: [Power; 3] = [Power::Auto, Power::Full, Power::Light];
+
+    /// Its key in the settings, which the page reads too (`ui.js`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Power::Auto => "auto",
+            Power::Full => "full",
+            Power::Light => "light",
+        }
+    }
+
+    /// Its name on the key.
+    pub fn text(self) -> Text {
+        match self {
+            Power::Auto => Text::Auto,
+            Power::Full => Text::PowerFull,
+            Power::Light => Text::PowerLight,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

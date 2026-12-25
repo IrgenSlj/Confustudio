@@ -7,7 +7,6 @@
 //! status off, only what the page told opens it.
 
 use confu_engine::status::{self, Status};
-use confu_engine::{Step, load};
 use confu_session::Session;
 use confu_song::{PatternId, Project, Sequence, slot_of};
 use confu_widgets::paint;
@@ -293,7 +292,7 @@ pub fn show(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens, actions: &mut 
     if lines.is_empty() {
         return;
     }
-    let strained = engine.is_some_and(|s| s.load >= load::HIGH || s.step() != Step::Full);
+    let strained = engine.is_some_and(|s| s.strained());
     let ink = colour(c.screen_ink).gamma_multiply(INK);
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
     let line = font.size * LEADING;

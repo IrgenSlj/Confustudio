@@ -3,6 +3,7 @@
 use super::*;
 use confu_app::Ask;
 use confu_app::Timing;
+use confu_engine::status::{PLAYING, RESTING};
 
 /// The engine's load shows small on the screen, in whole percent, while
 /// its host reports it, and goes once the reports stop.
@@ -512,4 +513,65 @@ fn settings_go_to_a_file_and_come_back() {
     next.key("F9", Modifiers::NONE);
     next.frame(Vec::new());
     assert!(next.on(Text::ShowMixer.name()), "the loaded keys play");
+}
+
+/// The engine's own stop under too much load says so on a sheet whatever
+/// was open. Its one key goes on from there in the light sound; Close or
+/// Play goes on in the sound picked before. The page gets the settings
+/// each time, which end the engine's break.
+#[test]
+fn settings_power_a_break_says_so_and_one_key_goes_on_in_light() {
+    let report = |d: &mut Driver, flags| {
+        let status = Status {
+            flags,
+            ..Status::default()
+        };
+        d.app.status(status, d.time * 1000.0);
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    let playing = |d: &Driver| d.app.session().transport().state() == State::Playing;
+    let mut d = Driver::new();
+    d.tap(Text::Play.name());
+    report(&mut d, PLAYING);
+    assert!(playing(&d) && !d.shows(Text::NeedABreak.name()));
+    report(&mut d, RESTING);
+    assert!(d.shows(Text::NeedABreak.name()));
+    assert!(d.shows(Text::LightIs.name()), "what Light does");
+    assert!(!playing(&d), "paused where it was");
+    assert!(d.kept.is_empty(), "the player picks how to go on");
+
+    d.tap(Text::GoOnInLight.name());
+    assert!(playing(&d), "it plays on");
+    assert!(
+        d.kept
+            .last()
+            .is_some_and(|k| k.contains(r#""power":"light""#))
+    );
+    // A report made before the engine heard.
+    report(&mut d, RESTING);
+    assert!(!d.shows(Text::NeedABreak.name()), "said once");
+
+    report(&mut d, PLAYING);
+    report(&mut d, RESTING);
+    let kept = d.kept.len();
+    d.tap(Text::Close.name());
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::NeedABreak.name()) && !playing(&d));
+    assert_eq!(d.kept.len(), kept + 1, "the same settings end the break");
+
+    let mut next = Driver::sized(vec2(1440.0, 900.0));
+    next.app.settings(&d.kept[0]);
+    next.key("U", Modifiers::NONE);
+    next.frame(Vec::new());
+    let light = format!("{}: {}", Text::Power.name(), Text::PowerLight.name());
+    next.tap(&light);
+    assert!(!next.kept[0].contains("power"), "Auto is not written");
+
+    let mut phone = Driver::sized(vec2(390.0, 844.0));
+    report(&mut phone, RESTING);
+    let title = phone.node_reading(Text::NeedABreak.name()).bounds();
+    let close = phone.node(Text::Close.name()).bounds();
+    let (title, close) = (title.expect("bounds"), close.expect("bounds"));
+    assert!(title.x1 <= close.x0, "{title:?} runs under {close:?}");
 }

@@ -39,13 +39,7 @@ pub(super) fn decks(
         let top = picture.bottom() + gap + i * (row + gap);
         Rect::from_min_size(pos2(at.x, top), vec2(width, row))
     };
-    let halves = |rect: Rect| {
-        let half = (width - gap) / 2.0;
-        [
-            rect.with_max_x(rect.left() + half),
-            rect.with_min_x(rect.right() - half),
-        ]
-    };
+    let halves = |rect| keys.halves(rect);
     keys.note(ui, line(0.0), Text::DecksHelp);
     let on = set.on();
     let order: Vec<u8> = set.row().collect();

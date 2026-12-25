@@ -62,6 +62,8 @@ export function decodeStatus(buffer) {
     playing: (flags & 1) !== 0,
     countingIn: (flags & 2) !== 0,
     step: (flags >> 2) & 3,
+    eased: (flags & 16) !== 0,
+    resting: (flags & 32) !== 0,
     trips: v.getUint32(4, true),
     frames: u64(8),
     ticks: v.getFloat64(16, true),
@@ -203,6 +205,7 @@ export class Audio {
     this.absent = new Set();
     this.crowded = [];
     this.room = ROOM.bytes;
+    this.mode = 0;
     /** Finds a sound's digest and canonical PCM (`Sounds.find`). */
     this.sounds = undefined;
     /** Statuses whose sound has not left the device yet. */
@@ -248,7 +251,15 @@ export class Audio {
     node.onprocessorerror = () => node === this.node && this.recover(WORDS.AUDIO_FAILED);
     node.connect(this.context.destination);
     this.node = node;
+    this.setMode(this.mode);
     this.watchStatus();
+  }
+
+  /** How much of the device the engine may use: 0 auto, 1 full, 2 light. It
+   * also ends a break the engine takes (`resting` in the status). */
+  setMode(mode) {
+    this.mode = mode;
+    this.node?.port.postMessage({ type: 'mode', mode });
   }
 
   makeNode(processorOptions) {

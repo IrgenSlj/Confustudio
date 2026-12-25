@@ -53,7 +53,7 @@ import { Life, capabilities, inTurn, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
 import { Songs } from './songs.js';
-import { Interface, NOTE, TRANSPORT } from './ui.js';
+import { Interface, NOTE, TRANSPORT, powerOf } from './ui.js';
 import { WORDS, fill } from './words.js';
 
 const $ = (id) => document.getElementById(id);
@@ -73,6 +73,7 @@ const tell = (text) => {
   speech.say(text);
 };
 let audio;
+let power = 0;
 
 const takeInput = $('take');
 const loads = inTurn();
@@ -419,7 +420,12 @@ else try {
   ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
-  ui.onsettings = keep(SETTINGS);
+  power = powerOf(kept(SETTINGS));
+  ui.onsettings = (json) => {
+    keep(SETTINGS)(json);
+    power = powerOf(json);
+    audio?.setMode(power);
+  };
   for (const id of ['state', 'told', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
   const retryFaces = $('retry-faces');
   retryFaces.textContent = WORDS.RETRY_FACES;
@@ -447,6 +453,7 @@ const begin = async () => {
       worklet: 'worklet.js',
       state: () => ui.patch(),
     });
+    audio.setMode(power);
     const h = audio.hello;
     line('engine', NOTE.ENGINE)(
       fill(WORDS.ENGINE, h.engine.join('.'), h.protocol, h.sampleRate, h.maxBlock, h.flags & 1 ? ', SIMD' : ''),
@@ -460,7 +467,8 @@ const begin = async () => {
       life.playing(s.playing);
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;
-      const step = ['', WORDS.SHEDDING, WORDS.DRAFT][s.step];
+      const step = s.step ? WORDS.LIGHT : s.eased ? WORDS.EASED : '';
+      ui.eased = s.eased;
       const [load, peak] = [s.steady, s.load].map((share) => Math.round(share * 100));
       say(fill(s.playing ? WORDS.PLAYING : WORDS.STOPPED, bar, beat, load, peak, step, s.xruns, s.lateEvents));
     };

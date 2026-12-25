@@ -779,18 +779,9 @@ impl Engine {
 mod process;
 
 impl Slot {
-    /// Tells the module what `step` gives up: half its voices from
-    /// [`Step::Shed`], draft algorithms at [`Step::Draft`].
+    /// Tells the module what `step` gives up: draft algorithms at
+    /// [`Step::Draft`].
     fn apply_step(&mut self, step: Step) {
-        let (_, capacity) = self.module.voices();
-        if capacity > 1 {
-            let limit = if step >= Step::Shed {
-                capacity.div_ceil(2)
-            } else {
-                capacity
-            };
-            self.module.limit_voices(limit);
-        }
         self.module.set_quality(if step == Step::Draft {
             Quality::Draft
         } else {

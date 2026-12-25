@@ -105,6 +105,7 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_captured",
     "confu_line",
     "confu_latency",
+    "confu_mode",
     "confu_timed",
     "confu_callback",
     "confu_underrun",
@@ -345,6 +346,8 @@ fn test(row: Option<&str>) -> Result {
     let tap = inputs.join("test.tap");
     let mut args = vec![
         "--test".to_owned(),
+        // A test that never ends fails by itself.
+        "--test-timeout=60000".to_owned(),
         "--test-concurrency=1".to_owned(),
         "--test-reporter=spec".to_owned(),
         "--test-reporter-destination=stdout".to_owned(),

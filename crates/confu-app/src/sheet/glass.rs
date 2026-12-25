@@ -91,10 +91,15 @@ pub(super) fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): 
     );
     let count = |n: Option<u64>| n.map_or(("--".to_owned(), false), |n| (n.to_string(), n > 0));
     let counted = |f: fn(&Status) -> u64| count(engine.as_ref().map(f));
-    let eased = engine.map_or(("--".to_owned(), false), |e| match e.step() {
-        Step::Full => (Text::No.name().to_owned(), false),
-        Step::Shed => (Text::FewerVoices.name().to_owned(), true),
-        Step::Draft => (Text::DraftSound.name().to_owned(), true),
+    let eased = engine.map_or(("--".to_owned(), false), |e| {
+        let (text, amber) = if e.step() != Step::Full {
+            (Text::PowerLight, false)
+        } else if e.eased() {
+            (Text::FewerPictures, true)
+        } else {
+            (Text::No, false)
+        };
+        (text.name().to_owned(), amber)
     });
     let memory = stats::memory().map_or_else(
         || "--".to_owned(),

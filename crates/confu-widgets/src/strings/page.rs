@@ -13,8 +13,8 @@ pub const PAGE: &[(&str, &str)] = &[
         "STOPPED",
         "Stopped at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.",
     ),
-    ("SHEDDING", ", shedding voices"),
-    ("DRAFT", ", draft quality"),
+    ("EASED", ", easing off"),
+    ("LIGHT", ", light sound"),
     ("ENGINE", "Engine {}, protocol {}, {} Hz, blocks of {}{}."),
     // Starting.
     ("NO_INTERFACE", "The interface did not start: {}"),

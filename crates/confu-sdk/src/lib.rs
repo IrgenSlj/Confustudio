@@ -264,15 +264,6 @@ pub trait Module: Send {
         (0, 0)
     }
 
-    /// Caps the voices sounding at `limit`, from 1 to the capacity
-    /// [`Module::voices`] reports (the capacity lifts the cap): the engine
-    /// sheds voices under overload. Release tails past the cap fade out and a
-    /// note past it steals; held notes are never cut. Called between blocks;
-    /// must not allocate.
-    fn limit_voices(&mut self, limit: usize) {
-        let _ = limit;
-    }
-
     /// How much work the module may spend (see [`Quality`]). Called between
     /// blocks; must not allocate.
     fn set_quality(&mut self, quality: Quality) {

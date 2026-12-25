@@ -9,6 +9,8 @@
 //   {type: 'take', bytes, id}             key and canonical PCM, staged
 //                                         beside the running edit queue
 //   {type: 'underrun', count}             the device played without audio
+//   {type: 'mode', mode}                  how much of the device to use: 0 auto,
+//                                         1 full, 2 light; ends a break
 //   {type: 'recycle', buffer}             a status buffer back to the pool
 //   {type: 'capture', bars}               a take of the next bars, from a bar
 //                                         line on; 0 ends it early, and below 0
@@ -152,6 +154,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
     } else if (m.type === 'underrun') {
       // The page knows how many, not how long.
       for (let i = Math.min(m.count >>> 0, 64); i > 0; i--) this.x.confu_underrun(this.web, 0);
+    } else if (m.type === 'mode') {
+      this.x.confu_mode(this.web, m.mode);
     } else if (m.type === 'recycle' && m.buffer.byteLength === STATUS_LEN && this.pool.length < STATUS_BUFFERS) {
       this.pool.push(m.buffer);
     } else if (m.type === 'capture') {
