@@ -78,11 +78,7 @@ fn mx1_channel_controls_work_on_the_groovebox_without_a_take() {
 #[test]
 fn mx1_effect_keys_that_do_nothing_yet_do_not_light() {
     let mut d = mixing();
-    for key in [
-        "Beat effects trans",
-        "Send and return",
-        "Beat effects phaser",
-    ] {
+    for key in ["Beat effects utility", "Send and return"] {
         assert!(d.node(key).is_disabled(), "{key}");
         let dark = d.ink(key).1;
         d.tap(key);
@@ -108,6 +104,9 @@ fn mx1_rack_every_beat_effect_control_changes_the_sound() {
     for (name, by) in [
         ("Beat effects echo", 0.0),
         ("Beat effects reverb", 0.0),
+        ("Beat effects trans", 0.0),
+        ("Beat effects flanger", 0.0),
+        ("Beat effects phaser", 0.0),
         ("Beat effects on channel 2", 0.0),
         ("Beat effects low band", 0.0),
         ("Beat effects mid band", 0.0),

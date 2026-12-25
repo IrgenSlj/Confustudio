@@ -138,15 +138,19 @@ fn mx1_rack_knows_the_tempo_of_a_deck_that_stopped_before() {
 fn mx1_rack_off_and_rung_out_the_mixer_is_what_it_was() {
     let signal = knock(RATE, 100);
     let plain = Desk::new(&[]).hear(&signal);
-    let mut desk = Desk::new(&[("bfx_level", 1.0)]);
-    assert_eq!(desk.hear(&signal), plain, "never on");
-    desk.turn("bfx_on", 1.0);
-    assert_ne!(desk.hear(&signal), plain);
-    desk.turn("bfx_on", 0.0);
-    let tail = desk.hear(&vec![0.0; RATE]);
-    assert!(tail.iter().any(|x| x.abs() > 1e-3), "it rings out");
-    desk.hear(&vec![0.0; 60 * RATE]);
-    assert_eq!(desk.hear(&signal), plain, "rung out");
+    for effect in 0..6 {
+        let mut desk = Desk::new(&[("bfx_level", 1.0), ("bfx_effect", effect as f32)]);
+        desk.turn("bfx_beats", 0.0);
+        assert!(desk.hear(&signal) == plain, "{effect} was never on");
+        desk.turn("bfx_on", 1.0);
+        assert!(desk.hear(&vec![0.5; RATE]) != plain, "{effect}");
+        desk.turn("bfx_on", 0.0);
+        let tail = desk.hear(&vec![0.0; RATE]);
+        let rings = tail.iter().any(|x| x.abs() > 1e-3);
+        assert!(rings || effect == 3, "{effect} rings out");
+        desk.hear(&vec![0.0; 60 * RATE]);
+        assert!(desk.hear(&signal) == plain, "{effect} has rung out");
+    }
 }
 
 #[test]
@@ -207,6 +211,10 @@ fn mx1_rack_sounds_the_same_in_blocks_of_any_size_and_without_clicks() {
         for (id, value) in [
             ("bfx_slot", 4.0),
             ("bfx_effect", 2.0),
+            ("bfx_effect", 3.0),
+            ("bfx_effect", 4.0),
+            ("bfx_band_low", 0.0),
+            ("bfx_effect", 5.0),
             ("bfx_effect", 1.0),
             ("bfx_on", 0.0),
         ] {
@@ -218,5 +226,62 @@ fn mx1_rack_sounds_the_same_in_blocks_of_any_size_and_without_clicks() {
     let whole = render(960);
     for block in [1, 32, 96] {
         assert!(render(block) == whole, "blocks of {block}");
+    }
+}
+
+/// How loud a steady tone is over time with the effect on, 100 values a
+/// second, against the tone alone.
+fn over_time(effect: f32, controls: &[(&str, f32)], seconds: usize) -> Vec<f32> {
+    let mut desk = Desk::new(&ON);
+    desk.turn("bfx_effect", effect);
+    controls.iter().for_each(|&(id, v)| desk.turn(id, v));
+    let step = 1_000.0 * core::f32::consts::TAU / RATE as f32;
+    let tone: Vec<_> = (0..seconds * RATE)
+        .map(|i| (i as f32 * step).sin() * 0.3)
+        .collect();
+    let loud = |part: &[f32]| part.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let plain = Desk::new(&[]).hear(&tone);
+    (desk.hear(&tone).chunks(480).zip(plain.chunks(480)))
+        .map(|(on, off)| loud(on) / loud(off))
+        .collect()
+}
+
+#[test]
+fn mx1_rack_trans_cuts_the_second_half_of_each_beat() {
+    // The song at 120: a beat is 50 of these.
+    let heard = over_time(3.0, &[], 2);
+    for beat in 0..4 {
+        let (open, shut) = heard[50 * beat..50 * (beat + 1)].split_at(25);
+        assert!(open[1..].iter().all(|x| (x - 1.0).abs() < 0.01), "{open:?}");
+        assert!(shut[1..].iter().all(|&x| x < 0.001), "{shut:?}");
+    }
+    let half = over_time(3.0, &[("bfx_level", 0.5)], 1);
+    assert!((half[40] - 0.5).abs() < 0.01, "LEVEL is the depth");
+    let quick = over_time(3.0, &[("bfx_beats", 0.0)], 1);
+    assert!(quick[3] > 0.99 && quick[9] < 0.001 && quick[15] > 0.99);
+    // With MID shut the tone in the middle goes on.
+    let past = over_time(3.0, &[("bfx_band_mid", 0.0)], 1);
+    assert!(past[40] > 0.7, "{}", past[40]);
+}
+
+#[test]
+fn mx1_rack_flanger_and_phaser_sweep_once_in_four_times_the_beats() {
+    for effect in [4.0, 5.0] {
+        // 1 beat at 120: a sweep in 2 seconds, 200 of these.
+        let heard = over_time(effect, &[], 6);
+        let round = &heard[200..400];
+        let least = round.iter().copied().fold(f32::MAX, f32::min);
+        let most = round.iter().copied().fold(0.0, f32::max);
+        assert!(most > 1.4 && least < 0.5, "{effect}: {least} to {most}");
+        assert!(most < 3.5, "{effect} stays in hand: {most}");
+        let apart = |by: usize| {
+            let steps = (0..200).map(|i| (heard[200 + i] - heard[200 + by + i]).abs());
+            steps.sum::<f32>() / 200.0
+        };
+        assert!(
+            apart(200) < 0.02 && apart(77) > 0.2,
+            "{effect}: {}",
+            apart(200)
+        );
     }
 }

@@ -25,6 +25,7 @@ pub mod loudness;
 pub mod matched;
 pub mod math;
 pub mod metal;
+pub mod moving;
 pub mod noise;
 pub mod osc;
 pub mod oversample;

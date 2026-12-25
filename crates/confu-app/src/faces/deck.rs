@@ -107,15 +107,7 @@ pub(super) struct Hands {
 }
 
 /// The keys whose work is still to come: they go down, and stay dark.
-const WAITS: [&str; 7] = [
-    "key_lock",
-    "track_next",
-    "sr_on",
-    "bfx_trans",
-    "bfx_flanger",
-    "bfx_phaser",
-    "bfx_util",
-];
+const WAITS: [&str; 4] = ["key_lock", "track_next", "sr_on", "bfx_util"];
 
 /// Whether the key `name` still waits for its work, as some of the mixer's
 /// effects do.

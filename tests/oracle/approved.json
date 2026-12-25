@@ -1,6 +1,6 @@
 {
   "descriptors": {
-    "sha256": "22aac8bed2dcf6c67de97478af229543ae0790143e53a74174d67896f0a52a04",
+    "sha256": "95b89f00bfb380f359c3e312b2298e86629286683b81e1047d77adc57452fe53",
     "approved": null,
     "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master; no other module and no render changed"
   },

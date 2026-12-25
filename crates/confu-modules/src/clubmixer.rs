@@ -6,6 +6,7 @@ use confu_sdk::{Module, ModuleDescriptor, PrepareContext, ProcessContext, Qualit
 mod descriptor;
 mod eq;
 mod master;
+mod motion;
 mod rack;
 
 pub use descriptor::DESCRIPTOR;

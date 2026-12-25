@@ -9,7 +9,8 @@ use confu_sdk::{
 
 use super::{
     CHANNELS, FADE_MS,
-    eq::{HIGH_HZ, LOW_HZ, set},
+    eq::{HIGH_HZ, LOW_HZ, blend, set},
+    motion::{Kind, Motion},
 };
 use crate::delay::DIVISIONS;
 
@@ -39,6 +40,8 @@ struct Pedal {
     timed: [Option<usize>; 2],
     /// How much of the send it hears: the chosen one all of it.
     feed: LinearRamp,
+    /// It comes on in this block: what moves with the beat starts here.
+    wakes: bool,
     /// It has been heard since the start, and its clocks run.
     used: bool,
     /// It sounds, or rings out.
@@ -67,6 +70,7 @@ impl Pedal {
             module,
             params,
             feed,
+            wakes: false,
             used: false,
             awake: false,
         }
@@ -127,6 +131,9 @@ pub(super) struct Rack {
     sends: [LinearRamp; CHANNELS + 1],
     bands: [LinearRamp; 3],
     split: [Isolator; 2],
+    /// How much of the send goes through the bands: with all three open none
+    /// does, so what comes back keeps step with the dry sound.
+    banded: LinearRamp,
     /// What comes back: LEVEL, and the crossfader of the slot's channel.
     back: LinearRamp,
     chosen: usize,
@@ -210,6 +217,7 @@ impl Default for Rack {
             sends: [LinearRamp::new(0.0); CHANNELS + 1],
             bands: [LinearRamp::new(1.0); 3],
             split: Default::default(),
+            banded: LinearRamp::new(0.0),
             back: LinearRamp::new(0.0),
             chosen: 0,
             slot: 0,
@@ -231,8 +239,10 @@ impl Rack {
             .filter_map(|id| Some(Pedal::new(crate::create(id)?, ctx)))
             .collect();
         self.dubs = self.pedals.split_off(3);
+        let moving = [Kind::Trans, Kind::Flanger, Kind::Phaser];
+        (self.pedals).extend(moving.map(|kind| Pedal::new(Box::new(Motion::new(kind)), ctx)));
         let ramps = self.sends.iter_mut().chain(&mut self.bands);
-        for ramp in ramps.chain([&mut self.back]) {
+        for ramp in ramps.chain([&mut self.back, &mut self.banded]) {
             ramp.set_time(FADE_MS, ctx.sample_rate);
         }
         for split in &mut self.split {
@@ -287,6 +297,8 @@ impl Rack {
         for (band, &open) in self.bands.iter_mut().zip(&params[BANDS..]) {
             set(band, open, immediate || !was);
         }
+        let banded = f32::from(params[BANDS..TEMPO] != [1.0; 3]);
+        set(&mut self.banded, banded, immediate || !was);
         for (i, pedal) in self.pedals.iter_mut().enumerate() {
             let feed = f32::from(i == self.chosen);
             set(&mut pedal.feed, feed, immediate || !was);
@@ -404,14 +416,20 @@ impl Rack {
             let [left, right, ..] = &mut self.buses;
             for (l, r) in left.iter_mut().zip(right).take(clock.frames) {
                 let open: [f32; 3] = core::array::from_fn(|b| self.bands[b].tick());
+                let mix = self.banded.tick();
+                if mix == 0.0 {
+                    continue;
+                }
                 for (x, split) in [l, r].into_iter().zip(&mut self.split) {
                     let bands = split.split(*x);
-                    *x = bands[0] * open[0] + bands[1] * open[1] + bands[2] * open[2];
+                    let kept = bands[0] * open[0] + bands[1] * open[1] + bands[2] * open[2];
+                    *x = blend(*x, kept, mix);
                 }
             }
         }
         for pedal in &mut self.pedals {
             let hears = self.fed && (pedal.feed.value() > 0.0 || pedal.feed.target() > 0.0);
+            pedal.wakes = hears && !pedal.awake;
             pedal.awake |= hears;
             pedal.used |= hears;
         }
@@ -458,6 +476,10 @@ impl Rack {
                 in_r[i] = send_r[i] * feed;
             }
             let buses = [&mut *in_l, &mut *in_r, &mut *out_l, &mut *out_r];
+            let transport = Transport {
+                restarted: transport.restarted || (pedal.wakes && from == 0),
+                ..transport
+            };
             pedal.play(buses, self.beats, &transport, &mut self.events);
             for i in 0..to - from {
                 sum_l[i] += out_l[i];

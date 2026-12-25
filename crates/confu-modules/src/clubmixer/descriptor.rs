@@ -84,7 +84,7 @@ const RACK_PARAMS: [ParamDescriptor; 11] = [
     choice(
         "bfx_effect",
         "Beat effect",
-        &["Delay", "Echo", "Reverb"],
+        &["Delay", "Echo", "Reverb", "Trans", "Flanger", "Phaser"],
         0.0,
     ),
     choice(
@@ -136,7 +136,7 @@ const fn db(
     }
 }
 
-const fn choice(
+pub(super) const fn choice(
     id: &'static str,
     name: &'static str,
     labels: &'static [&'static str],
@@ -249,7 +249,7 @@ const fn params() -> [ParamDescriptor; PARAMS] {
     bank
 }
 
-const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
+pub(super) const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     PortDescriptor {
         id,
         name,
