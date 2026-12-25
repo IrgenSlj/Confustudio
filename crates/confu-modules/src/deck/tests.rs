@@ -1,4 +1,5 @@
 use super::*;
+use confu_sdk::track::Point;
 use confu_sdk::{EventQueue, Transport};
 
 const RATE_HZ: u32 = 48_000;
@@ -77,14 +78,19 @@ impl Player {
         assert!(self.deck.write_data(offset, data), "{offset} {data:?}");
     }
 
-    fn report(&self) -> [f32; TELEMETRY] {
-        let mut out = [0.0; TELEMETRY];
-        assert_eq!(self.deck.telemetry(&mut out), TELEMETRY);
-        out
+    fn track(&self) -> Track {
+        self.deck.track().unwrap()
     }
 
     fn frame(&self) -> f32 {
-        self.report()[0]
+        self.track().head as f32
+    }
+
+    /// Its frame, then the loop's start and length while it loops.
+    fn looped(&self) -> (u32, Option<(u32, u32)>) {
+        let track = self.track();
+        let round = track.round.filter(|_| track.looping);
+        (track.head, round.map(|r| (r.at, r.length)))
     }
 }
 
@@ -98,10 +104,8 @@ fn pl1_core_a_cue_takes_the_place_the_deck_is_at() {
     p.press(GO, &[3.0, 0.0]);
     p.run(2);
     assert_eq!(p.frame(), (4 + 10 + 2) as f32 * 128.0);
-    assert_eq!(
-        p.report()[4..12],
-        [512.0, 0.0, -1.0, 0.0, -1.0, 0.0, 1792.0, 0.0]
-    );
+    let set = |at| Some(Point { at, length: 0 });
+    assert_eq!(p.track().cues[..4], [set(512), None, None, set(1792)]);
     assert!(!p.deck.write_data(GO, &[5.0, 0.0]), "an empty cue");
     p.press(RESTORE, &[5.0, 90_000.0, 0.0]);
     p.press(GO, &[5.0, 0.0]);
@@ -121,7 +125,7 @@ fn pl1_core_a_loop_turns_on_its_length_exactly() {
     assert_eq!(p.frame(), from + (141.0 * 128.0) % 6_000.0);
     // Twice as long keeps its start; leaving it plays on.
     p.press(LOOP, &[12_000.0 / HZ]);
-    assert_eq!(p.report()[1..4], [1.0, from, 12_000.0]);
+    assert_eq!(p.looped().1, Some((from as u32, 12_000)));
     p.run(100);
     p.press(LOOP_EXIT, &[0.0]);
     let at = p.frame();
@@ -132,7 +136,7 @@ fn pl1_core_a_loop_turns_on_its_length_exactly() {
     assert_eq!(p.frame(), from + 4.0 * 128.0);
     // The same length once more leaves the loop too.
     p.press(LOOP, &[12_000.0 / HZ]);
-    assert_eq!(p.report()[1], 0.0);
+    assert_eq!(p.looped().1, None);
     assert!(!p.deck.write_data(LOOP, &[100.0 / HZ]), "too short to fade");
 }
 
@@ -144,14 +148,14 @@ fn pl1_core_in_and_out_loop_what_was_heard_between_them() {
     p.run(50);
     p.press(LOOP_OUT, &[0.0]);
     p.run(60);
-    assert_eq!(p.report()[..4], [512.0 + 1280.0, 1.0, 512.0, 6400.0]);
+    assert_eq!(p.looped(), (512 + 1280, Some((512, 6400))));
     // The cue set in a loop starts that loop again.
     p.press(MARK, &[8.0]);
     p.press(LOOP_EXIT, &[0.0]);
     p.run(100);
     p.press(GO, &[8.0, 0.0]);
     p.run(51);
-    assert_eq!(p.report()[..4], [512.0 + 128.0, 1.0, 512.0, 6400.0]);
+    assert_eq!(p.looped(), (512 + 128, Some((512, 6400))));
 }
 
 #[test]
@@ -164,10 +168,7 @@ fn pl1_core_a_beat_jump_keeps_its_loop_and_stops_at_the_ends() {
     p.run(10);
     p.press(JUMP, &[-12_000.0 / HZ]);
     p.run(2);
-    assert_eq!(
-        p.report()[..4],
-        [12_640.0 + 1_536.0, 1.0, 12_640.0, 6_000.0]
-    );
+    assert_eq!(p.looped(), (12_640 + 1_536, Some((12_640, 6_000))));
     p.press(LOOP_EXIT, &[0.0]);
     p.press(JUMP, &[-100_000.0 / HZ]);
     p.run(1);

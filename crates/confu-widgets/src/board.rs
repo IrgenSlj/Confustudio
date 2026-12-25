@@ -361,8 +361,21 @@ impl Board {
         &self,
         ctx: &Context,
         faces: &Faces,
-        (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
+        at: (Pos2, f32, &TextureHandle),
         keep: impl Fn(usize, &Placed) -> bool,
+    ) -> Vec<Shape> {
+        let kept = self.looks.iter().enumerate().filter(|&(i, p)| keep(i, p));
+        self.paint(ctx, faces, at, kept.map(|(_, p)| &p.look))
+    }
+
+    /// The shapes that draw `looks`, the board's own or ones made from
+    /// them, as [`Board::shapes`] does.
+    pub fn paint<'a>(
+        &self,
+        ctx: &Context,
+        faces: &Faces,
+        (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
+        looks: impl Iterator<Item = &'a Look>,
     ) -> Vec<Shape> {
         let pen = mesh::Pen {
             feather: 1.0 / ppp,
@@ -378,8 +391,8 @@ impl Board {
             pen,
         };
         let shift = origin.to_vec2();
-        for (_, placed) in self.looks.iter().enumerate().filter(|&(i, p)| keep(i, p)) {
-            match &placed.look {
+        for look in looks {
+            match look {
                 Look::Box(b) => out.boxed(ctx, b, shift),
                 Look::Ring(r) => {
                     let ring = Ring {

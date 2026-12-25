@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use confu_assets::{Key, Sample};
 use confu_dsp::{sinc, smooth::LinearRamp};
+use confu_sdk::track::Track;
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Quality, Smoothing, Unit,
@@ -17,9 +18,7 @@ mod tests;
 
 use playhead::Playhead;
 /// What a write does by its offset; one to zero binds the source.
-pub use playhead::{
-    CUES, GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK, TELEMETRY,
-};
+pub use playhead::{GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK};
 
 const PLAY: usize = 0;
 const RATE: usize = 1;
@@ -297,8 +296,8 @@ impl Module for Deck {
         }
     }
 
-    fn telemetry(&self, out: &mut [f32]) -> usize {
-        self.at.report(out)
+    fn track(&self) -> Option<Track> {
+        Some(self.at.track())
     }
 
     fn at_rest(&self) -> bool {

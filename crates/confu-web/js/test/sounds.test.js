@@ -104,7 +104,13 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
     return new File([bytes], 'a.wav');
   };
   const room = { seconds: 60, bytes: 64 * 1024 * 1024 };
-  assert.equal((await decodeWav(wav(480_000), room)).length, 48 + 4 * 480_000);
+  assert.equal((await decodeWav(wav(480_000), room)).bytes.length, 48 + 4 * 480_000);
+  // A player's screen gets the wave beside the sound; a sampler, only the sound.
+  assert.equal((await decodeWav(wav(8000), room)).wave, undefined);
+  const { bytes, wave } = await decodeWav(wav(8000), room, true);
+  assert.equal(bytes.length, 48 + 4 * 8000);
+  const [rate, frames, step] = [0, 4, 8].map((at) => new DataView(wave.buffer, wave.byteOffset).getUint32(at, true));
+  assert.deepEqual([rate, frames, wave.length], [8000, 8000, 12 + 3 * Math.ceil(frames / step)]);
   await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a sound of up to 1 min.' });
   await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a sound of up to 1 min.' });
 });
@@ -126,8 +132,8 @@ test('proto.flac-media: a compressed file is decoded once, at its own rate, into
   const worker = () => ({
     postMessage(job, moved) {
       // As a worker gets it: what is handed over leaves the page.
-      const { file, sound, room } = structuredClone(job, { transfer: moved });
-      decodeWav(file ?? wavOf(sound), room).then((bytes) => this.onmessage({ data: { bytes } }), (e) => this.onmessage({ data: { error: e.message } }));
+      const { file, sound, room, wave } = structuredClone(job, { transfer: moved });
+      decodeWav(file ?? wavOf(sound), room, wave).then((data) => this.onmessage({ data }), (e) => this.onmessage({ data: { error: e.message } }));
     },
     terminate() {},
   });

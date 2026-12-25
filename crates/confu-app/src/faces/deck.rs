@@ -1,7 +1,12 @@
 //! What the player's keys ask of its deck. The deck keeps its cues and its
 //! loop, so a press takes the place it is at; the face only says which key.
 
+use std::sync::Arc;
+
 use confu_modules::deck;
+use confu_sdk::track::CUES;
+use confu_widgets::board::{Board, Faces, Look};
+use egui::{Context, Pos2, Shape, TextureHandle};
 
 use super::{Act, Console, Live, State};
 
@@ -50,6 +55,108 @@ impl Key {
     }
 }
 
+/// What the player's board prints as an example, and its deck sets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Print {
+    /// The take's tempo, in the wheel.
+    Tempo,
+    /// How far the fader is from the take's own speed.
+    Change,
+    /// The take's name, round the wheel's middle.
+    Name,
+    /// The ring under it: how much of the take has played.
+    Lap,
+}
+
+/// Letters of a name the arc over the wheel's middle holds.
+const NAME: usize = 18;
+
+impl Print {
+    fn of(look: &Look) -> Option<Self> {
+        match look {
+            Look::Text(label) => match &*label.text {
+                "124.0" => Some(Self::Tempo),
+                "+1.92%" => Some(Self::Change),
+                _ => None,
+            },
+            Look::Curved(name) if name.text == "TRACK NAME · ARTIST" => Some(Self::Name),
+            Look::Ring(ring) if ring.arc.is_some() => Some(Self::Lap),
+            _ => None,
+        }
+    }
+
+    /// `look`, saying what `face`'s deck does; none for nothing.
+    fn says(self, look: &Look, face: &Console) -> Option<Look> {
+        let mut look = look.clone();
+        match (self, &mut look, &face.lap) {
+            // No take tells its tempo yet.
+            (Self::Tempo, Look::Text(label), _) => "---.-".clone_into(&mut label.text),
+            (Self::Change, Look::Text(label), _) => {
+                label.text = crate::deck::change(face.speed());
+            }
+            (Self::Name, Look::Curved(over), Some((name, _))) => {
+                let long = name.chars().count() > NAME;
+                let shown = name.chars().take(if long { NAME - 1 } else { NAME });
+                over.text = shown.flat_map(char::to_uppercase).collect();
+                over.text.extend(long.then_some('…'));
+            }
+            (Self::Lap, Look::Ring(ring), Some((_, done))) => {
+                let (start, _) = ring.arc?;
+                ring.arc = (*done > 0.0).then_some((start, done * std::f32::consts::TAU));
+                ring.arc?;
+            }
+            _ => return None,
+        }
+        Some(look)
+    }
+}
+
+/// The player's looks that follow its deck, and what paints them.
+pub(super) struct Prints {
+    looks: Vec<(Print, Look)>,
+    /// The board's ramps, without its looks.
+    board: Board,
+    faces: Faces,
+    at: (Pos2, f32, TextureHandle),
+}
+
+impl Prints {
+    /// Those of `board`, with their places in its looks.
+    pub(super) fn of(
+        board: &Board,
+        faces: &Faces,
+        (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
+    ) -> Option<(Self, Vec<usize>)> {
+        // Only a player has a wheel, and a tempo of its own to print.
+        board.control("jog")?;
+        let found = board.looks.iter().enumerate();
+        let (places, looks) = found
+            .filter_map(|(i, p)| Some((i, (Print::of(&p.look)?, p.look.clone()))))
+            .unzip();
+        let prints = Self {
+            looks,
+            board: Board {
+                size: board.size,
+                looks: Vec::new(),
+                controls: Vec::new(),
+                ramps: board.ramps.clone(),
+                kinds: Vec::new(),
+            },
+            faces: faces.clone(),
+            at: (origin, ppp, atlas.clone()),
+        };
+        Some((prints, places))
+    }
+
+    /// The shapes that say what `face`'s deck does.
+    pub(super) fn show(&self, ctx: &Context, face: &Console) -> Vec<Shape> {
+        let said = self.looks.iter().filter_map(|(p, look)| p.says(look, face));
+        let said: Vec<Look> = said.collect();
+        let (origin, ppp, atlas) = &self.at;
+        (self.board).paint(ctx, &self.faces, (*origin, *ppp, atlas), said.iter())
+    }
+}
+
 /// Writes to the deck, in order: where, and what.
 pub(crate) type Presses = Vec<(usize, Vec<f32>)>;
 
@@ -72,7 +179,33 @@ pub(super) struct Hands {
     share: bool,
 }
 
+/// The player's keys whose work is still to come: they go down, and stay
+/// dark.
+const WAITS: [&str; 4] = ["key_lock", "quantize", "sync", "tempo_master"];
+
+pub(super) fn waits(name: &str) -> bool {
+    WAITS.contains(&name)
+}
+
 impl State {
+    /// Whether the deck with the take plays, and its speed; none without
+    /// one.
+    pub(crate) fn hands(&self) -> Option<(bool, f32)> {
+        let face = &self.slots[self.blend?[0]];
+        let plays = face.ready && face.live.on(face.live.play, &face.values);
+        Some((plays || face.hands.preview, face.speed()))
+    }
+
+    /// Follows the deck: lights the loop's keys while one plays, so many
+    /// beats long, and shows the take's name and how far through it is.
+    pub(crate) fn follow(&mut self, round: Option<f32>, lap: Option<(Arc<str>, f32)>) {
+        for (slot, face) in self.slots.iter_mut().enumerate() {
+            let own = self.blend.is_some_and(|[deck, _]| deck == slot);
+            face.round = round.filter(|_| own);
+            face.lap = lap.clone().filter(|_| own);
+        }
+    }
+
     /// Whether SHARE was tapped since it was asked.
     pub(crate) fn shares(&mut self) -> bool {
         // One finger taps it at a time.
@@ -88,7 +221,7 @@ impl State {
                 *value = empty;
             }
         }
-        let empty = (1..deck::CUES).map(|i| (deck::RESTORE, vec![i as f32, -1.0, 0.0]));
+        let empty = (1..CUES).map(|i| (deck::RESTORE, vec![i as f32, -1.0, 0.0]));
         face.hands = Hands {
             presses: [(deck::SEEK, vec![0.0]), (deck::MARK, vec![0.0])]
                 .into_iter()
@@ -107,14 +240,8 @@ impl State {
         let face = &mut self.slots[slot];
         let live = &face.live;
         let on = |lamp| f32::from(u8::from(face.ready && live.on(lamp, &face.values)));
-        let tempo = live.tempo.map_or(0.5, |i| face.places[i]);
         let play = on(live.play).max(f32::from(u8::from(face.hands.preview)));
-        let settings = [
-            play,
-            1.0 + (tempo - 0.5) * 2.0 * RANGE,
-            on(live.slip),
-            1000.0 * beat * tape,
-        ];
+        let settings = [play, face.speed(), on(live.slip), 1000.0 * beat * tape];
         let mut presses = core::mem::take(&mut face.hands.presses);
         for (offset, data) in &mut presses {
             if matches!(*offset, deck::LOOP | deck::JUMP) {
@@ -132,6 +259,21 @@ impl Live {
 }
 
 impl Console {
+    /// The speed its tempo fader sets.
+    pub(super) fn speed(&self) -> f32 {
+        let place = self.live.tempo.and_then(|i| self.places.get(i));
+        1.0 + (place.unwrap_or(&0.5) - 0.5) * 2.0 * RANGE
+    }
+
+    /// Whether the loop that plays lights `lamp`.
+    pub(super) fn looped(&self, lamp: usize) -> bool {
+        self.round.is_some_and(|beats| match self.live.key(lamp) {
+            Some(Key::LoopIn | Key::LoopOut | Key::LoopExit) => true,
+            Some(Key::Loop(n)) => (n - beats).abs() < 0.02,
+            _ => false,
+        })
+    }
+
     fn ask(&mut self, offset: usize, data: &[f32]) {
         self.hands.presses.push((offset, data.to_vec()));
     }
@@ -264,6 +406,42 @@ mod tests {
             }
             self.0.transport(0.5, 1.0).unwrap()
         }
+    }
+
+    #[test]
+    fn pl1_screen_the_wheels_middle_says_the_take_and_how_far_it_is() {
+        let board = include_str!("../../../../assets/boards/pl1.json");
+        let examples = ["TRACK NAME · ARTIST", "124.0", "+1.92%", "stroke-dasharray"];
+        for example in examples {
+            assert_eq!(board.matches(example).count(), 1, "{example} on the board");
+        }
+        let name = Look::Curved(confu_widgets::board::Curved {
+            centre: Pos2::ZERO,
+            radius: 1.0,
+            at: 0.0,
+            text: "TRACK NAME · ARTIST".to_owned(),
+            face: confu_widgets::board::Face::Sans,
+            size: 1.0,
+            spacing: 0.0,
+            ink: confu_widgets::tokens::Rgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 0,
+            },
+        });
+        let print = Print::of(&name).unwrap();
+        let mut face = Console::default();
+        assert!(print.says(&name, &face).is_none(), "no take has no name");
+        let mut says = |take: &str| {
+            face.lap = Some((take.into(), 0.5));
+            match print.says(&name, &face) {
+                Some(Look::Curved(over)) => over.text,
+                _ => String::new(),
+            }
+        };
+        assert_eq!(says("Night drive"), "NIGHT DRIVE");
+        assert_eq!(says("A very long name for a take"), "A VERY LONG NAME …");
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub mod cuts;
 pub mod sha256;
 pub mod study;
 pub mod take;
+pub mod wave;
 
 use alloc::vec::Vec;
 

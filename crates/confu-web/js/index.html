@@ -93,7 +93,7 @@ const loads = inTurn();
 const loader = (load, did, refused) => (file) => loads(async () => {
   if (!file) return false;
   try {
-    const words = await load(file, (await import('./take.js')).decodeTake);
+    const words = await load(file, await import('./take.js'));
     tell(fill(words ?? did, file.name));
     return true;
   } catch (error) {
@@ -102,9 +102,9 @@ const loader = (load, did, refused) => (file) => loads(async () => {
   }
 });
 /** On PL-1. */
-const loadTake = loader(async (file, decode) => {
-  const bytes = await decode(file);
-  const take = { hash: keyOf(bytes), bytes: bytes.length - KEY_BYTES };
+const loadTake = loader(async (file, { playerTake }) => {
+  const { bytes, wave } = await playerTake(file);
+  const take = { hash: keyOf(bytes), bytes: bytes.length - KEY_BYTES, name: file.name, wave };
   await audio.prepareTake(bytes, () => ui.take(take, 0));
 }, WORDS.TAKE_LOADED, WORDS.TAKE_REFUSED);
 // The recordings of this browser: the store loads with the first song that
@@ -112,8 +112,8 @@ const loadTake = loader(async (file, decode) => {
 let store;
 const sounds = async () => (store ??= new (await import('./sounds.js')).Sounds());
 /** In this browser and the song: `to` as `ui.take` has it. */
-const loadsSound = (to) => loader(async (file, decode) => {
-  const sound = await (await sounds()).import(file, decode);
+const loadsSound = (to) => loader(async (file, { decodeTake }) => {
+  const sound = await (await sounds()).import(file, decodeTake);
   audio?.found(sound.hash);
   ui.take(sound, to);
   // It is the only copy the song has: the browser should not clear it.

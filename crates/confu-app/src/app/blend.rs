@@ -1,11 +1,20 @@
 //! The resident first blend, alongside the current song and its transport.
 
+use std::sync::Arc;
+
+use confu_assets::wave::Wave;
 use confu_sdk::ParamDescriptor;
 use confu_song::blend::{blend_over, compile_blend};
 use confu_song::{SampleRef, compile, compile_live};
 
 use super::App;
+use super::saving::titled;
+use crate::deck::{Place, Take};
 use crate::faces::Transport;
+
+/// The longest a deck's screen runs on past the engine's last word, in
+/// milliseconds: three reports.
+const LATE_MS: f64 = 100.0;
 
 /// What the faces set: the deck's settings, then every setting of the mixer.
 fn controls<'a>(
@@ -21,14 +30,44 @@ fn controls<'a>(
 }
 
 impl App {
-    pub(crate) fn select_take(&mut self, take: SampleRef) -> Result<(), String> {
+    /// Loads `take` on the player beside the groovebox: its deck waits at the
+    /// start, its channel closed and in the headphones.
+    pub fn select_take(&mut self, take: SampleRef) -> Result<(), String> {
         compile_blend(self.session.project(), self.session.cue(), &take)?;
-        self.prepared = Some(take);
+        self.prepared = Some(Take::new(titled(take)));
         self.synced = None;
         self.bind_blend();
         self.views.faces.prepare_take();
         self.ctx.request_repaint();
         Ok(())
+    }
+
+    /// Takes in what the page drew of the take just chosen.
+    pub fn draw_take(&mut self, wave: Wave) {
+        if let Some(take) = &mut self.prepared {
+            take.draws(wave);
+        }
+    }
+
+    /// Where the player's deck is in its take at `now_ms`; none without a
+    /// take that can play. Its loop's keys light by it.
+    pub(super) fn deck_place(&mut self, now_ms: f64) -> Option<Place> {
+        let place = self.prepared.as_ref().zip(self.views.faces.hands());
+        let place = place.map(|(take, hands)| {
+            let said = self.link.blend_slots().zip(self.engine.as_ref());
+            let track = said.and_then(|([deck, _], (s, _))| s.tracks.of(deck as u16));
+            // A host that stopped reporting holds the deck where it was.
+            let late = (self.engine.as_ref()).map_or(0.0, |(_, at)| now_ms - at);
+            Place::of(take, track, late.clamp(0.0, LATE_MS) / 1000.0, hands)
+        });
+        let round = place.and_then(|p| p.round);
+        let beats = round.map(|[_, length]| (length * self.tempo() / 60.0) as f32);
+        let lap = self.prepared.as_ref().zip(place).map(|(take, place)| {
+            let done = take.seconds().map_or(0.0, |s| place.at / s);
+            (Arc::clone(&take.name), done as f32)
+        });
+        self.views.faces.follow(beats, lap);
+        place
     }
 
     pub(super) fn bind_blend(&mut self) {
@@ -60,7 +99,7 @@ impl App {
             let compile = if live { compile_live } else { compile };
             let patch = compile(self.session.project(), now.1);
             let blend = (deck.as_ref().zip(self.prepared.as_ref())).and_then(|(deck, take)| {
-                let mut blend = blend_over(patch.clone(), take).ok()?;
+                let mut blend = blend_over(patch.clone(), &take.sample).ok()?;
                 blend.patch.cue = Some((blend.mixer, "phones_l", "phones_r"));
                 for (slot, p, value) in controls(blend.slots(), deck, &desk) {
                     let params = &mut blend.patch.modules[slot as usize].params;

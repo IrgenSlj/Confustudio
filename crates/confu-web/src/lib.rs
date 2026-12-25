@@ -612,6 +612,7 @@ pub unsafe extern "C" fn confu_status(web: *mut Web) -> *const u8 {
         sight,
         heard,
         trip,
+        tracks: e.tracks(),
     }
     .encode();
     web.status.as_ptr()

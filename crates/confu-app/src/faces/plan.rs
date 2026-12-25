@@ -139,7 +139,19 @@ pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Opt
         Act::Pad { empty, .. } => (empty, true),
         _ => (start, false),
     };
+    // The keys over a loop: dark, and lit while it plays.
+    let named = |names: &[&str]| {
+        let at = kind.states.iter().position(|s| names.contains(&&**s))?;
+        u8::try_from(at + 1).ok()
+    };
+    let looped = match name {
+        "loop_exit" => named(&["exit"]),
+        "loop_in" | "loop_out" | "beat_loop_4" | "beat_loop_8" => named(&["lit"]),
+        _ => None,
+    };
+    let start = looped.and_then(|_| named(&["plain"])).unwrap_or(start);
     let mut states = vec![start];
+    states.extend(looped);
     match act {
         Act::Key { pressed } => states.extend(pressed),
         Act::Light { off, on, .. } => states.extend([off, on]),
@@ -166,6 +178,7 @@ pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Opt
         rect,
         act,
         start,
+        looped,
         looks,
     })
 }
@@ -207,6 +220,9 @@ pub(super) fn act(kind: &Kind, name: &str) -> Option<(Act, u8)> {
         s if s != off => s,
         _ => named(&["on", "muted", "stored"]).unwrap_or(0),
     };
+    if super::deck::waits(name) {
+        return Some((Act::Key { pressed: None }, off));
+    }
     let act = match &*kind.kind {
         // Play lights while the record plays, from stopped.
         "key" if name == PLAY => {

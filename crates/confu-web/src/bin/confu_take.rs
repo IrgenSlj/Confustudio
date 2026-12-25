@@ -63,6 +63,25 @@ mod page {
         }
     }
 
+    /// The wave of the sound `take_decode` left, in its place, for a
+    /// player's screen ([`confu_assets::wave::Wave`]); a negative length for
+    /// the reason, as there.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_wave() -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let sound = core::mem::take(&mut buffers.output);
+        match confu_assets::wave::Wave::of(sound.get(32..).unwrap_or_default()) {
+            Ok(wave) => {
+                buffers.output = wave.bytes();
+                buffers.output.len() as i32
+            }
+            Err(why) => {
+                buffers.output = why.into();
+                -(buffers.output.len() as i32)
+            }
+        }
+    }
+
     /// The study of the canonical PCM put in, with a negative length for the
     /// reason, as `take_decode` has it.
     #[unsafe(no_mangle)]

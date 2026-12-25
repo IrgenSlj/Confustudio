@@ -4,6 +4,7 @@
 use egui::FullOutput;
 
 use super::*;
+use crate::deck::Seen;
 
 /// Whether the keyboard goes to a field being typed in, and what has it.
 type Focused = (bool, Option<egui::Id>);
@@ -347,6 +348,7 @@ impl App {
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
         // controls.
+        let (place, beat) = (self.deck_place(now_ms), 60.0 / self.tempo());
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
@@ -375,6 +377,11 @@ impl App {
             let middle = Middle {
                 views: &mut self.views,
                 cx: cx!(self, now_ms),
+                seen: Seen {
+                    take: self.prepared.as_ref().zip(place),
+                    beat,
+                    linked: self.set.blend_slots().is_some(),
+                },
             };
             view::show(
                 ui,

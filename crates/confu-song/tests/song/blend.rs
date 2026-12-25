@@ -34,6 +34,11 @@ fn render(engine: &mut Engine) -> [Stereo; 3] {
     buses
 }
 
+/// The frame of its take the deck is at.
+fn head(engine: &Engine, deck: u32) -> u32 {
+    engine.tracks().of(deck as u16).expect("a deck").head
+}
+
 #[test]
 fn set_first_blend_preserves_gb1_and_keeps_closed_deck_cue_out_of_capture() {
     let project = Project::factory();
@@ -78,14 +83,11 @@ fn set_first_blend_preserves_gb1_and_keeps_closed_deck_cue_out_of_capture() {
     assert_eq!(capture, program);
     assert!(cue[0].iter().all(|&x| x == 0.125));
     engine.stop();
-    let mut readout = [0.0];
-    engine.telemetry(blend.deck as usize, &mut readout);
-    let before = readout[0];
+    let before = head(&engine, blend.deck);
     assert!(render(&mut engine)[1][0].iter().all(|&x| x == 0.125));
-    engine.telemetry(blend.deck as usize, &mut readout);
     assert_eq!(
-        readout[0],
-        before + FRAMES as f32,
+        head(&engine, blend.deck),
+        before + FRAMES as u32,
         "GB-1 Stop does not stop PL-1"
     );
 }
@@ -117,9 +119,7 @@ fn set_deck_seek_crossfades_during_play_and_queues_the_latest_position() {
     let cue = render(&mut engine)[1][0];
     assert!(cue.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.002));
     render(&mut engine);
-    let mut readout = [0.0];
-    engine.telemetry(slot, &mut readout);
-    assert!((1_300.0..1_512.0).contains(&readout[0]));
+    assert!((1_300..1_512).contains(&head(&engine, blend.deck)));
 
     let next = compile_blend(&project, Cue::first(&project), &take).unwrap();
     let carry = blend.carry(&next);

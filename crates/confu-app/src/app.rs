@@ -179,7 +179,7 @@ pub struct App {
     tape: Option<confu_session::Tape>,
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue, bool)>,
-    prepared: Option<confu_song::SampleRef>,
+    prepared: Option<crate::deck::Take>,
     /// What the page is asked for after this frame.
     ask: Option<Ask>,
     /// The sampler the page was last asked for a sound for, and whether to

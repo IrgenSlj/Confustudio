@@ -93,6 +93,8 @@ pub struct Middle<'a> {
     pub views: &'a mut Views,
     /// What they read.
     pub cx: Cx<'a>,
+    /// What the player's screen shows.
+    pub(crate) seen: crate::deck::Seen<'a>,
 }
 
 /// Where the device sits on the bench, and which bench keys show.
@@ -251,7 +253,9 @@ pub fn show(
                     if let (Product::Pl1, Some(slot)) = (bench.product, slot) {
                         rule(ui.painter(), &chassis);
                         let number = bench.set.number_of(slot);
-                        crate::deck::show(ui, &chassis, (tokens, icons), (slot, number));
+                        let (at, seen) = ((slot, number), &middle.seen);
+                        let look = (tokens, icons);
+                        crate::deck::show(ui, &chassis, look, at, seen, &mut asks.actions);
                     }
                 } else {
                     body(ui, &chassis, tokens.colours.body, tokens);
@@ -455,11 +459,6 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
         Text::DecksView
     };
     let keys = [
-        (
-            whole && bench.set.blend_slots().is_some(),
-            Text::LoadTake,
-            Action::Page(crate::action::Ask::Take),
-        ),
         (bench.switch, view, Action::SwitchBench(Shows::All)),
         (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),
         (bench.fit, Text::Fit, Action::Fit),

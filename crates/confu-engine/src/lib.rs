@@ -40,6 +40,7 @@ mod rest;
 mod stage;
 pub mod status;
 mod tap;
+pub mod tracks;
 mod transport;
 pub mod trip;
 mod watch;

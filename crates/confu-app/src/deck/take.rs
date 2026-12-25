@@ -1,0 +1,203 @@
+//! The take a deck has: its wave as the page heard it, and where the deck
+//! is in it now.
+
+use std::sync::Arc;
+
+use confu_assets::wave::{BANDS, Wave};
+use confu_sdk::track::{CUES, Point, Track};
+use confu_song::SampleRef;
+
+/// Points of a whole track: about one a point of the screen.
+const WHOLE: usize = 776;
+
+/// A take loaded on the player.
+pub(crate) struct Take {
+    pub sample: SampleRef,
+    /// Its name, shared with the player's face.
+    pub name: Arc<str>,
+    wave: Option<Wave>,
+    /// The wave whole, each part the highest of its columns.
+    whole: Vec<[f32; BANDS]>,
+}
+
+impl Take {
+    pub fn new(sample: SampleRef) -> Self {
+        Self {
+            name: sample.name.as_str().into(),
+            sample,
+            wave: None,
+            whole: Vec::new(),
+        }
+    }
+
+    /// Takes in what the page drew of it.
+    pub fn draws(&mut self, wave: Wave) {
+        let n = wave.peaks.len();
+        self.whole = (0..WHOLE)
+            .map(|i| {
+                let from = i * n / WHOLE;
+                let to = ((i + 1) * n / WHOLE).max(from + 1).min(n);
+                let most = |b: usize| wave.peaks[from..to].iter().map(|p| p[b]).max();
+                core::array::from_fn(|b| part(most(b).unwrap_or(0)))
+            })
+            .collect();
+        self.wave = Some(wave);
+    }
+
+    /// Seconds it lasts; none before the page has heard it.
+    pub fn seconds(&self) -> Option<f64> {
+        let wave = self.wave.as_ref()?;
+        Some(f64::from(wave.frames) / f64::from(wave.rate))
+    }
+
+    /// Its bands `seconds` in; silence outside it.
+    pub fn at(&self, seconds: f64) -> [f32; BANDS] {
+        let Some(wave) = &self.wave else {
+            return [0.0; BANDS];
+        };
+        let column = seconds * f64::from(wave.rate) / f64::from(wave.step);
+        let peak = |n: f64| {
+            let of = (n >= 0.0).then(|| wave.peaks.get(n as usize)).flatten();
+            of.map_or([0.0; BANDS], |p| p.map(part))
+        };
+        let (from, to) = (peak(column.floor()), peak(column.floor() + 1.0));
+        let along = (column - column.floor()) as f32;
+        core::array::from_fn(|b| from[b] + along * (to[b] - from[b]))
+    }
+
+    /// Its bands `t` of the way through, from 0 to 1.
+    pub fn along(&self, t: f32) -> [f32; BANDS] {
+        let i = (t * WHOLE as f32) as usize;
+        self.whole
+            .get(i.min(WHOLE - 1))
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+fn part(peak: u8) -> f32 {
+    f32::from(peak) / 255.0
+}
+
+/// Where the deck is in its take, in seconds of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Place {
+    pub at: f64,
+    pub playing: bool,
+    /// Its speed, 1 the take's own.
+    pub speed: f32,
+    /// The loop that plays: its start and length.
+    pub round: Option<[f64; 2]>,
+    /// The cue and the hot cues that are set.
+    pub cues: [Option<f64>; CUES],
+}
+
+impl Place {
+    /// The deck as the engine said `late` seconds ago; at the start before
+    /// it has said anything.
+    pub fn of(
+        take: &Take,
+        track: Option<&Track>,
+        late: f64,
+        (playing, speed): (bool, f32),
+    ) -> Self {
+        let place = Self {
+            playing,
+            speed,
+            ..Self::default()
+        };
+        let (Some(wave), Some(track)) = (&take.wave, track) else {
+            return place;
+        };
+        let seconds = |frame: u32| f64::from(frame) / f64::from(wave.rate);
+        let round = (track.round.filter(|_| track.looping))
+            .map(|Point { at, length }| [seconds(at), seconds(length)]);
+        let on = if playing {
+            late * f64::from(speed)
+        } else {
+            0.0
+        };
+        let at = seconds(track.head) + on;
+        let at = match round {
+            Some([from, length]) if at >= from + length => from + (at - from) % length,
+            _ => at.min(seconds(wave.frames)),
+        };
+        Self {
+            at,
+            round,
+            cues: track.cues.map(|cue| cue.map(|p| seconds(p.at))),
+            ..place
+        }
+    }
+}
+
+/// What the player's screen shows.
+pub(crate) struct Seen<'a> {
+    /// The loaded take and where its deck is; none before one is in.
+    pub take: Option<(&'a Take, Place)>,
+    /// Seconds a beat of the song, which a loop counts in.
+    pub beat: f64,
+    /// A take can play in this set.
+    pub linked: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two seconds: a loud low half, then a softer high one.
+    fn take() -> Take {
+        let mut take = Take::new(SampleRef {
+            hash: "b0".repeat(32),
+            name: "Take".to_owned(),
+            bytes: 48,
+        });
+        assert_eq!(take.seconds(), None);
+        let half = |peak| core::iter::repeat_n(peak, 100);
+        take.draws(Wave {
+            rate: 48_000,
+            frames: 96_000,
+            step: 480,
+            peaks: half([255, 0, 0]).chain(half([0, 0, 51])).collect(),
+        });
+        take
+    }
+
+    #[test]
+    fn pl1_screen_a_wave_reads_at_a_time_and_whole() {
+        let take = take();
+        assert_eq!(take.seconds(), Some(2.0));
+        assert_eq!(take.at(0.5), [1.0, 0.0, 0.0]);
+        assert_eq!(take.at(1.5), [0.0, 0.0, 0.2]);
+        assert_eq!(take.at(0.995), [0.5, 0.0, 0.1], "between two columns");
+        assert_eq!([take.at(-0.5), take.at(2.5)], [[0.0; BANDS]; 2]);
+        assert_eq!(take.along(0.2), [1.0, 0.0, 0.0]);
+        assert_eq!(take.along(1.0), [0.0, 0.0, 0.2]);
+    }
+
+    #[test]
+    fn pl1_screen_the_place_runs_on_between_reports_and_turns_with_the_loop() {
+        let take = take();
+        let mut track = Track {
+            head: 24_000,
+            ..Track::default()
+        };
+        track.cues[2] = Some(Point {
+            at: 48_000,
+            length: 0,
+        });
+        let at = |track: &Track, late, hands| Place::of(&take, Some(track), late, hands);
+        let paused = at(&track, 0.1, (false, 1.0));
+        assert_eq!((paused.at, paused.cues[2]), (0.5, Some(1.0)));
+        assert_eq!(at(&track, 0.1, (true, 0.5)).at, 0.55);
+        assert_eq!(at(&track, 9.0, (true, 1.0)).at, 2.0, "it ends there");
+        track.round = Some(Point {
+            at: 12_000,
+            length: 24_000,
+        });
+        assert_eq!(at(&track, 0.1, (true, 1.0)).round, None, "it does not play");
+        track.looping = true;
+        let looped = at(&track, 0.5, (true, 1.0));
+        assert_eq!((looped.at, looped.round), (0.5, Some([0.25, 0.5])));
+    }
+}

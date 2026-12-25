@@ -81,6 +81,8 @@ pub struct Live {
     /// The knob that sets how heavy the wheel is.
     weight: Option<usize>,
     controls: Vec<semantic::Control>,
+    /// The player's printed numbers, which follow its deck.
+    prints: Option<Arc<deck::Prints>>,
     /// The keys that work the player's deck, by lamp.
     keys: Vec<(usize, deck::Key)>,
     /// The player's slip switch and its tempo fader.
@@ -164,6 +166,8 @@ struct Lamp {
     act: Act,
     /// The state it starts in, as [`Placed::state`].
     start: u8,
+    /// The state it shows while its loop plays.
+    looped: Option<u8>,
     /// Each state's shapes: the socket, which stays, and the cap, which
     /// goes down under a finger.
     looks: Vec<(u8, Vec<Shape>, Vec<Shape>)>,
@@ -322,6 +326,10 @@ pub fn live(
     let at = (origin, ppp, atlas);
     let paint = |keep: &dyn Fn(usize, &Placed) -> bool| board.shapes(ctx, faces, at, keep);
     let mut live = Live::default();
+    if let Some((prints, looks)) = deck::Prints::of(board, faces, at) {
+        live.prints = Some(Arc::new(prints));
+        live.turned.extend(looks);
+    }
     for kind in &board.kinds {
         use semantic::Binding;
         let name = &board.controls[usize::from(kind.control)];
@@ -526,6 +534,10 @@ struct Console {
     /// The player is drawn, and its take is in.
     ready: bool,
     hands: deck::Hands,
+    /// The beats of the loop that plays.
+    round: Option<f32>,
+    /// The take's name, and how far through it the deck is, from 0 to 1.
+    lap: Option<(Arc<str>, f32)>,
     /// As [`State::levels`], for what a screen reader is told.
     levels: meter::Levels,
     /// Where the controls stand, for fingers sent in screen points.
@@ -593,7 +605,10 @@ pub fn show(
         let held = state.lamp_down(i);
         let (value, down) = match (held, lamp.act) {
             (true, Act::Key { pressed: Some(p) }) => (p, false),
-            _ => (values[i], held),
+            _ => (
+                lamp.looped.filter(|_| state.looped(i)).unwrap_or(values[i]),
+                held,
+            ),
         };
         if let Some((_, base, cap)) = lamp.looks.iter().find(|(s, ..)| *s == value) {
             painter.extend(base.iter().cloned());
@@ -629,6 +644,9 @@ pub fn show(
             }
             s
         }));
+    }
+    if let Some(prints) = &live.prints {
+        painter.extend(prints.show(ui.ctx(), state));
     }
     if let Some(jog) = &live.jog {
         let weight = live.weight.map_or(0.5, |k| turns[k]);

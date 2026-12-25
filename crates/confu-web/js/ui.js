@@ -423,12 +423,13 @@ export class Module {
     return this.output(this.x.ui_frame(this.ui, records.length, seconds));
   }
 
-  take({ hash, bytes, name = '' }, to) {
+  take({ hash, bytes, name = '', wave = [] }, to) {
     const said = new TextEncoder().encode(name);
-    const reference = new Uint8Array(36 + said.length);
+    const reference = new Uint8Array(40 + said.length + wave.length);
     reference.set(hash.match(/../g).map((b) => parseInt(b, 16)));
-    new DataView(reference.buffer).setUint32(32, bytes, true);
-    reference.set(said, 36);
+    new Uint32Array(reference.buffer, 32, 2).set([bytes, said.length]);
+    reference.set(said, 40);
+    reference.set(wave, 40 + said.length);
     this.input(reference);
     const why = this.x.ui_take(this.ui, reference.length, to);
     if (why) throw new Error(this.text(why));

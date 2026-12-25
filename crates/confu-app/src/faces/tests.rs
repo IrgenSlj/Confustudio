@@ -18,6 +18,7 @@ const FADER: Travel = Travel {
 fn shown(acts: &[Act]) -> Console {
     let lamps: Vec<Lamp> = (acts.iter())
         .map(|&act| Lamp {
+            looped: None,
             control: 0,
             rect: Rect::ZERO,
             act,

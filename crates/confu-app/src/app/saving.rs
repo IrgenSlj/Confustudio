@@ -24,7 +24,7 @@ pub struct Saved {
 }
 
 /// A recording named as its file is, without the ending.
-fn titled(mut file: SampleRef) -> SampleRef {
+pub(super) fn titled(mut file: SampleRef) -> SampleRef {
     let name = file.name.rsplit_once('.').map_or(&*file.name, |(n, _)| n);
     let name = name.chars().filter(|c| !c.is_control());
     file.name = name.take(confu_song::SAMPLE_NAME).collect();

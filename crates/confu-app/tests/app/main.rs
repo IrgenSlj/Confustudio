@@ -551,6 +551,7 @@ impl Driver {
         status.sight = self.engine.sight();
         self.engine.heard(&mut status.heard);
         status.trip = self.engine.trip();
+        status.tracks = self.engine.tracks();
         self.app.status(status, self.time * 1000.0);
         self.frame(Vec::new());
         peak

@@ -37,6 +37,11 @@ pub(super) struct Control {
 impl Control {
     pub(super) fn new(name: &str, binding: Binding, rect: Rect) -> Option<Self> {
         let mut control = Self::named(name, rect)?;
+        if super::deck::waits(name) {
+            control.role = Role::Button;
+            control.value = Text::Unavailable.name().into();
+            return Some(control);
+        }
         control.binding = Some(binding);
         control.headphone_mix = name == "phones_mixing";
         control.upward = matches!(name, "tempo" | "bfx_level") || name.ends_with("_fader");
@@ -530,7 +535,9 @@ mod tests {
                             assert!(!node.supports_action(Action::Focus), "{name}");
                         }
                         "jack" | "screen" => assert_eq!(node.role(), Role::Label, "{name}"),
-                        "selector" | "screen-key" | "joystick" => {
+                        kind if matches!(kind, "selector" | "screen-key" | "joystick")
+                            || super::super::deck::waits(name) =>
+                        {
                             assert_eq!(node.role(), Role::Button, "{name}");
                             assert!(
                                 node.is_disabled() && !node.supports_action(Action::Click),

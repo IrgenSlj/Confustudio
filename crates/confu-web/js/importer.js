@@ -2,8 +2,8 @@
 // holds no frame. Started by take.js for one job, and ended after it.
 //
 // Message from the page: {file, room}, {sound, room} or {hash}, where a sound
-// is {channels, rate}, as the browser decoded it.
-// Messages to the page: {bytes}, nothing when this browser does not have the
+// is {channels, rate}, as the browser decoded it; `wave` asks for that too.
+// Messages to the page: {bytes, wave}, nothing when this browser does not have the
 // recording, or {error}.
 
 import { load } from './files.js';
@@ -30,15 +30,17 @@ function answer(x, count) {
 }
 
 /** The key of the WAV `file` followed by its canonical PCM, if it is no
- * longer than `room` lets it be. */
-export async function decode(file, room) {
+ * longer than `room` lets it be, and what a player's screen draws of it when
+ * `wave` asks for that. */
+export async function decode(file, room, wave) {
   const long = () => new Error(fill(WORDS.TAKE_SIZE, room.seconds / 60));
   if (file.size > Math.min(room.bytes, MAX_WAV_BYTES)) throw long();
   const x = await importer();
   if (!put(x, new Uint8Array(await file.arrayBuffer()))) throw long();
   const count = x.take_decode(room.seconds);
   if (!count) throw long();
-  return answer(x, count);
+  const bytes = answer(x, count);
+  return { bytes, wave: wave && answer(x, x.take_wave()) };
 }
 
 /** `channels` as a WAV of 32-bit floats. A decoder overshoots a loud master:
@@ -78,8 +80,8 @@ async function kept(hash) {
 
 globalThis.onmessage = async ({ data }) => {
   try {
-    const bytes = await (data.hash ? kept(data.hash) : decode(data.file ?? wavOf(data.sound), data.room));
-    globalThis.postMessage({ bytes }, bytes ? [bytes.buffer] : []);
+    const said = data.hash ? { bytes: await kept(data.hash) } : await decode(data.file ?? wavOf(data.sound), data.room, data.wave);
+    globalThis.postMessage(said, [said.bytes, said.wave].filter(Boolean).map((b) => b.buffer));
   } catch (error) {
     globalThis.postMessage({ error: error.message });
   }

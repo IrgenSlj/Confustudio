@@ -947,11 +947,15 @@ strings! {
     AddBeside: "Add a deck beside {}";
 
     // PL-1 and MX-1 faces.
-    DeckPage: "Deck page", "The track that plays, close up and whole. Tap it again for both decks.";
-    BrowsePage: "Browse page", "The tracks to load onto this deck.";
-    CuesPage: "Cues page", "The track's eight hot cues, and the keys that edit them.";
+    DeckPage: "Deck page", "The take that plays, close up and whole. Tap it again for both decks.";
+    BrowsePage: "Browse page", "The take on this deck, and the key that loads another.";
+    CuesPage: "Cues page", "Where the take's eight hot cues stand.";
     DeckScreen: "Deck screen";
-    ExampleTrack: "An example track: the deck does not play yet";
+    NoTake: "No take loaded";
+    TakeNeeds: "A take plays beside one groover and one player";
+    Loaded: "Loaded";
+    Loop: "Loop";
+    NotSet: "not set";
     DeckPlay: "Play or pause deck";
     DeckCue: "Deck cue";
     DeckSync: "Tempo sync";

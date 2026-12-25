@@ -8,9 +8,12 @@ const start = () => new Worker(new URL('./importer.js', import.meta.url), { type
 
 /** The key of the sound `file` followed by its canonical PCM, if it is no
  * longer than this device takes. */
-export async function decodeTake(file, worker = start, browser = OWN) {
+export const decodeTake = async (file, worker, browser) => (await playerTake(file, worker, browser, false)).bytes;
+
+/** The same as `bytes`, and the `wave` a player's screen draws of it. */
+export async function playerTake(file, worker = start, browser = OWN, wave = true) {
   const [job, moved] = await jobOf(file, browser);
-  return (await ask({ ...job, room: ROOM }, worker(), moved)).bytes;
+  return ask({ ...job, room: ROOM, wave }, worker(), moved);
 }
 
 /** The study of the recording `hash` in this browser, for the screen; none

@@ -3,6 +3,8 @@
 //! the source, 32.32. The host's presses are data writes, so a press takes
 //! the place the deck is at, not the one a screen was last told.
 
+use confu_sdk::track::{CUES, Point, Track};
+
 /// Plays on from `[frame]`.
 pub const SEEK: usize = 1;
 /// Puts back a cue a session kept: `[cue, frame, loop length]`, the length 0
@@ -26,20 +28,8 @@ pub const LOOP_EXIT: usize = 9;
 /// Jumps `[seconds]` on, or back, with the loop that plays.
 pub const JUMP: usize = 10;
 
-/// The cue and the hot cues A to H.
-pub const CUES: usize = 9;
-/// The values a deck reports: its frame, whether it loops, the loop's start
-/// and length, then each cue's frame, -1 for none, and loop length.
-pub const TELEMETRY: usize = 4 + 2 * CUES;
 /// The shortest loop, in frames: longer than the fade at its seam.
 const SHORTEST: u32 = 1024;
-
-/// A cue, and the loop it starts, 0 for none: whole frames.
-#[derive(Clone, Copy)]
-struct Point {
-    at: u32,
-    length: u32,
-}
 
 /// Where a jump goes: slip's place moves until the jump is made.
 #[derive(Clone, Copy)]
@@ -295,24 +285,12 @@ impl Playhead {
         }
     }
 
-    pub fn report(&self, out: &mut [f32]) -> usize {
-        let round = self.round.unwrap_or(Point { at: 0, length: 0 });
-        let on = f32::from(u8::from(self.looping));
-        let head = [
-            whole(self.head) as f32,
-            on,
-            round.at as f32,
-            round.length as f32,
-        ];
-        let cues = self
-            .points
-            .iter()
-            .flat_map(|p| p.map_or([-1.0, 0.0], |p| [p.at as f32, p.length as f32]));
-        let mut n = 0;
-        for (slot, value) in out.iter_mut().zip(head.into_iter().chain(cues)) {
-            *slot = value;
-            n += 1;
+    pub fn track(&self) -> Track {
+        Track {
+            head: whole(self.head),
+            round: self.round,
+            looping: self.looping,
+            cues: self.points,
         }
-        n
     }
 }

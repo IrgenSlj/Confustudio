@@ -57,6 +57,7 @@ const TAKE: Wasm = Wasm {
         "take_input",
         "take_decode",
         "take_study",
+        "take_wave",
         "take_output",
         "wav_begin",
         "wav_float",

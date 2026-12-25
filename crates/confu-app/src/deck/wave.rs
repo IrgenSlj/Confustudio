@@ -3,6 +3,7 @@
 //! height is a lookup in one small texture, so a point along the wave
 //! costs two corners a band.
 
+use confu_assets::wave::BANDS;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::{
@@ -10,10 +11,9 @@ use egui::{
     Ui, pos2, remap_clamp,
 };
 
-/// The lookup's rows, from a wave's top to its foot, and its columns, a
-/// band each.
+/// The lookup's rows, from a wave's top to its foot; its columns are the
+/// bands.
 const ROWS: usize = 65;
-const BANDS: usize = 3;
 /// Where a band's three colours stand, from its peak to the centre line.
 const STOPS: [f32; 3] = [0.0, 0.6, 1.0];
 
@@ -97,63 +97,4 @@ pub fn draw(
         }
     }
     painter.add(Shape::mesh(mesh));
-}
-
-/// The example track close up, `beat` beats from a bar line: a kick on
-/// every beat, a clap on every other, a bass and a hat between them.
-/// `stabs` is how loud its chords play.
-pub fn close(beat: f32, stabs: f32) -> [f32; BANDS] {
-    let decay = |every: f32, from: f32, fall: f32| {
-        (-fall * (beat / every - from).rem_euclid(1.0) * every).exp()
-    };
-    let grain = 0.86 + 0.14 * noise((beat * 60.0).floor());
-    let low = decay(1.0, 0.0, 5.5).max(0.5 * decay(1.0, 0.5, 2.6));
-    let clap = decay(2.0, 0.5, 4.5);
-    let sixteenth = (4.0 * beat).floor().rem_euclid(16.0);
-    let stab = match sixteenth as u8 {
-        4 | 7 | 10 => 0.42,
-        5 | 6 | 11 => 0.3,
-        _ => 0.0,
-    } * decay(0.25, 0.0, 3.0);
-    let pad = 0.15 + 0.05 * (beat * std::f32::consts::TAU / 16.0).sin();
-    let mid = pad.max(stabs * stab.max(0.52 * clap));
-    let high = (0.26 * decay(1.0, 0.5, 5.0)).max(0.07 * decay(0.25, 0.0, 9.0));
-    [0.95 * low * grain, mid * grain, high.max(0.03)]
-}
-
-/// The example track's parts: where each ends, from 0 to 1, how high its
-/// low band stands, its middle at its start and end, and its high.
-const PARTS: [(f32, f32, [f32; 2], f32); 8] = [
-    (0.06, 0.72, [0.0, 0.0], 0.15),
-    (0.25, 0.8, [0.3, 0.3], 0.17),
-    (0.33, 0.0, [0.18, 0.4], 0.07),
-    (0.58, 0.84, [0.5, 0.5], 0.25),
-    (0.66, 0.0, [0.17, 0.32], 0.07),
-    (0.88, 0.84, [0.5, 0.5], 0.25),
-    (0.97, 0.72, [0.0, 0.0], 0.13),
-    (1.0, 0.72, [0.0, 0.0], 0.13),
-];
-
-/// The example track whole, at `t` from its start, 0, to its end, 1.
-pub fn whole(t: f32) -> [f32; BANDS] {
-    let i = PARTS.partition_point(|p| p.0 < t).min(PARTS.len() - 1);
-    let from = if i == 0 { 0.0 } else { PARTS[i - 1].0 };
-    let (to, low, [mid, rise], high) = PARTS[i];
-    let along = remap_clamp(t, from..=to, 0.0..=1.0);
-    let fade = if i == PARTS.len() - 1 {
-        1.0 - along
-    } else {
-        1.0
-    };
-    let grain = |salt: f32| 0.85 + 0.15 * noise((t * 760.0).floor() + salt);
-    [
-        low * grain(0.0) * fade,
-        (mid + (rise - mid) * along) * grain(0.3) * fade,
-        high * grain(0.6) * fade,
-    ]
-}
-
-/// A number from 0 to 1 that looks drawn by chance, always the same at `n`.
-fn noise(n: f32) -> f32 {
-    ((n * 12.9898).sin() * 43_758.547).rem_euclid(1.0)
 }

@@ -425,7 +425,8 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     u32::try_from(ui.output.len()).unwrap_or(0)
 }
 
-/// Takes a recording by its key, its canonical byte length and its name:
+/// Takes a recording by its key, its canonical byte length, its name's
+/// length and the name, then the wave a player's screen draws of it:
 /// the player when `to` is 0, whose engine has it already, with 1 the
 /// sampler [`Ask::Sound`] was for, with 2 a sampler track, or with 3 the
 /// drums asked for ([`App::kit_sampled`]). Returns zero on success or the
@@ -445,7 +446,10 @@ pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
             .get(..len as usize)
             .ok_or("Missing take reference.")?;
         let (key, size) = bytes.split_at_checked(32).ok_or("Missing take key.")?;
-        let (size, name) = size.split_first_chunk().ok_or("Missing take size.")?;
+        let (size, rest) = size.split_first_chunk().ok_or("Missing take size.")?;
+        let (named, rest) = rest.split_first_chunk().ok_or("Missing take name.")?;
+        let named = u32::from_le_bytes(*named) as usize;
+        let (name, wave) = rest.split_at_checked(named).ok_or("Missing take name.")?;
         let take = confu_song::SampleRef {
             hash: confu_assets::sha256::letters(key),
             bytes: u32::from_le_bytes(*size) as usize,
@@ -456,7 +460,13 @@ pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
             1 => app.load_sound(take),
             3 => app.kit_sampled(take),
             2 => app.take_on_track(take),
-            _ => app.select_take(take),
+            _ => {
+                app.select_take(take)?;
+                if let Some(wave) = confu_assets::wave::Wave::parse(wave) {
+                    app.draw_take(wave);
+                }
+                Ok(())
+            }
         }
     })();
     if let Err(why) = result {

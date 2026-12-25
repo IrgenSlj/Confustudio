@@ -59,6 +59,7 @@ pub mod curve;
 mod events;
 mod meter;
 mod taps;
+pub mod track;
 mod transport;
 
 pub use events::{Event, EventKind, EventQueue, Expr, Flags, NoteId, Segment, segments};
@@ -235,6 +236,12 @@ pub trait Module: Send {
     fn telemetry(&self, out: &mut [f32]) -> usize {
         let _ = out;
         0
+    }
+
+    /// Where a module that plays one recording from its own playhead is in
+    /// it; none for any other. Called between blocks; must not allocate.
+    fn track(&self) -> Option<track::Track> {
+        None
     }
 
     /// The module rests: with silent inputs, no events and the params it
