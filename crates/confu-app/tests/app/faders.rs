@@ -219,3 +219,58 @@ fn pattern_d3_a_focused_control_keeps_its_keys() {
     d.key("Space", Modifiers::NONE);
     assert!(!d.playing(), "Space on the tempo is a tap on it");
 }
+
+/// TOUCH: a double tap on a fader or a knob puts it back to its default, in
+/// one undo step; one tap, two slow ones, or a tap and a drag do not.
+#[test]
+fn a_double_tap_puts_a_fader_and_a_knob_back_to_their_defaults() {
+    let mut d = Driver::in_mixer();
+    let label = d.level(0);
+    for (grip, param) in [
+        (label.clone(), "ch1_gain"),
+        (Text::PanOf.with(d.strip(0)), "ch1_pan"),
+    ] {
+        let of = descriptor("confu.mixer").expect("the mixer").params;
+        let of = of.iter().find(|p| p.id == param).expect("a param");
+        d.drag_by(&grip, vec2(0.0, 24.0));
+        let moved = d.mixer(param);
+        assert_ne!(moved, of.default, "{param}");
+        d.later(400.0);
+        d.tap(&grip);
+        d.later(400.0);
+        d.tap(&grip);
+        assert_eq!(d.mixer(param), moved, "two slow taps are two taps");
+        d.later(400.0);
+        d.tap(&grip);
+        d.tap(&grip);
+        assert_eq!(d.mixer(param), of.default, "{param}");
+        d.key("KeyZ", Modifiers::COMMAND);
+        assert_eq!(d.mixer(param), moved, "one step back");
+        d.later(400.0);
+        d.tap(&grip);
+        d.drag_by(&grip, vec2(0.0, 24.0));
+        assert!(![of.default, moved].contains(&d.mixer(param)), "a drag");
+        d.later(400.0);
+    }
+}
+
+/// The player's and the mixer's own faders do the same: they start in the
+/// middle, and go back there.
+#[test]
+fn a_double_tap_puts_a_face_s_fader_back_where_it_starts() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    d.tap("MIXER");
+    d.frame(Vec::new());
+    let name = Text::MixerCrossfader.name();
+    let at = |d: &Driver| d.node(name).numeric_value().expect("a value");
+    let start = at(&d);
+    d.drag_by(name, vec2(40.0, 0.0));
+    d.frame(Vec::new());
+    assert_ne!(at(&d), start);
+    d.later(400.0);
+    d.tap(name);
+    d.tap(name);
+    d.frame(Vec::new());
+    assert_eq!(at(&d), start);
+}

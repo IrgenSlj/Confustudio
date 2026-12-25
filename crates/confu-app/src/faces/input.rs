@@ -71,6 +71,22 @@ impl Console {
         before
     }
 
+    /// Puts the slide or the knob of zone `n` back where it starts.
+    /// Whether it is one.
+    fn rest(&mut self, n: usize) -> bool {
+        let live = &self.live;
+        let slide = n.checked_sub(live.lamps.len());
+        let knob = slide.and_then(|n| n.checked_sub(live.slides.len()));
+        if let Some((i, s)) = slide.and_then(|i| Some((i, live.slides.get(i)?))) {
+            self.places[i] = s.travel.start;
+        } else if let Some((i, k)) = knob.and_then(|i| Some((i, live.knobs.get(i)?))) {
+            self.turns[i] = k.start;
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// What `finger` does to the controls.
     pub(super) fn touch(&mut self, finger: Finger) {
         let lamps = self.live.lamps.len();
@@ -180,6 +196,17 @@ impl Console {
                 }
             }
         }
+    }
+}
+
+impl State {
+    /// Puts the slide or the knob whose zone is `owner` back where it
+    /// starts. Whether it is one.
+    pub fn rest(&mut self, owner: u64) -> bool {
+        self.slots.iter_mut().any(|face| {
+            let n = face.zones.iter().position(|&o| o == owner);
+            n.is_some_and(|n| face.rest(n))
+        })
     }
 }
 

@@ -827,6 +827,8 @@ impl State {
             target,
             also: None,
             sideways: Sideways::Rests,
+            // Taps on the tempo count its beat.
+            resets: part != Part::Tempo,
             layer: r.layer_id,
         });
         let held = r.is_pointer_button_down_on();

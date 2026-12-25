@@ -110,10 +110,10 @@ fn nine_whole_strips_show_and_the_keyboard_reaches_the_rest() {
 }
 
 /// TOUCH: a finger that goes sideways from a strip's keys or its screen
-/// slides the strips and their keys with it, and does nothing else. On the
-/// fader and the knob the strips stay: going up or down moves the value, and
-/// sideways nothing. The wheel turns the value, and sideways slides the
-/// strips.
+/// slides the strips and their keys with it, and does nothing else. So it
+/// does from the fader and the knob, where going up or down moves the value
+/// and leaves the strips. The wheel turns the value, and sideways slides
+/// the strips.
 #[test]
 fn a_sideways_finger_slides_the_strips_and_an_upright_one_moves_a_level() {
     let mut d = heavy(TABLET);
@@ -126,6 +126,8 @@ fn a_sideways_finger_slides_the_strips_and_an_upright_one_moves_a_level() {
         Text::MuteOf.with("Open"),
         Text::SoloOf.with("Open"),
         Text::SelectTrack.with("Open"),
+        label.clone(),
+        Text::PanOf.with("Open"),
     ] {
         d.drag_by(&grip, vec2(-30.0, 2.0));
         d.frame(Vec::new());
@@ -134,11 +136,6 @@ fn a_sideways_finger_slides_the_strips_and_an_upright_one_moves_a_level() {
         d.drag_by(&grip, vec2(60.0, 2.0));
         d.frame(Vec::new());
         assert!((place(&d, "Kick").left() - key).abs() < 0.1, "to its end");
-    }
-    for grip in [&label, &Text::PanOf.with("Open")] {
-        d.drag_by(grip, vec2(-30.0, 2.0));
-        d.frame(Vec::new());
-        assert_eq!(place(&d, "Kick").left(), key, "{grip} leaves the strips");
     }
     assert_eq!(channel(&d, "Open", "gain").to_bits(), before.to_bits());
     assert_eq!(channel(&d, "Open", "pan").to_bits(), pan.to_bits());

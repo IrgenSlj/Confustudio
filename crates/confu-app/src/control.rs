@@ -39,6 +39,9 @@ pub struct Control {
     pub also: Option<Also>,
     /// What a finger going sideways on it does.
     pub sideways: Sideways,
+    /// Whether two quick taps put it back to its default: not where taps
+    /// have another use.
+    pub resets: bool,
     /// The layer it is drawn on.
     pub layer: egui::LayerId,
 }
@@ -60,9 +63,11 @@ pub enum Sideways {
     Turns,
     /// Turns the screen's banks of sliders.
     Banks,
-    /// Leaves the value alone until the finger goes up or down. The wheel's
-    /// sideways turn is left for the rail the control stands on.
+    /// Leaves the value alone until the finger goes up or down.
     Rests,
+    /// Slides the rail of track keys, which the control stands on, as the
+    /// wheel's sideways turn does.
+    Slides,
 }
 
 impl Control {
@@ -104,6 +109,15 @@ impl Control {
             Some(target.param()?.put(lock))
         };
         Command::Batch(targets.into_iter().zip(locks).filter_map(put).collect())
+    }
+
+    /// The edit that puts it back to its default, or lets the held step's
+    /// lock go.
+    pub fn unset(&self) -> Command {
+        match &self.also {
+            Some(also) => Command::Batch(vec![self.target.unset(), also.target.unset()]),
+            None => self.target.unset(),
+        }
     }
 
     /// Whether a finger on it moves `target`, held step or not.

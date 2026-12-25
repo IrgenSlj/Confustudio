@@ -155,7 +155,7 @@ pub(crate) fn steer(
     let turned = match sideways {
         // A tempo is set by the beat, so the wheel takes a line for each.
         _ if matches!(param, Target::Song(Dial::Tempo(_))) => wheel::steps(ui, r),
-        Sideways::Rests => wheel::upright(ui, r),
+        Sideways::Rests | Sideways::Slides => wheel::upright(ui, r),
         _ => wheel::turns(ui, r),
     };
     if turned != 0 {

@@ -140,6 +140,7 @@ pub fn show(
             leads: usize::from(point.ways[0].is_none()),
             turns: None,
             mark: ("", true),
+            resets: false,
         };
         let look = (scene.session, tokens, point.ink);
         let Some(r) = handle.show(ui, (1.0, area.expand(DOT)), look, asks) else {

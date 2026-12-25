@@ -797,6 +797,7 @@ fn fader(
         target,
         also: None,
         sideways: Sideways::Turns,
+        resets: true,
         layer: r.layer_id,
     });
 }

@@ -305,6 +305,7 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             target: param,
             also: None,
             sideways: Sideways::Banks,
+            resets: true,
             layer: r.layer_id,
         });
     }

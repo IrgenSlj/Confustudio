@@ -709,7 +709,7 @@ impl Desk<'_> {
         });
         self.reveal(&r, strip, asks);
         let travel = target.travel(project);
-        asks::steer(ui, &r, target, travel, Sideways::Rests, asks);
+        asks::steer(ui, &r, target, travel, Sideways::Slides, asks);
         if seen {
             asks.controls.push(Control {
                 owner: r.id.value(),
@@ -718,7 +718,8 @@ impl Desk<'_> {
                 per_point: [0.0, per_point],
                 target,
                 also: None,
-                sideways: Sideways::Rests,
+                sideways: Sideways::Slides,
+                resets: true,
                 layer: r.layer_id,
             });
         }

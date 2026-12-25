@@ -9,6 +9,7 @@ impl App {
     pub(super) fn grip(&mut self, out: Vec<Out>, now_ms: f64) -> bool {
         let mut changed = false;
         for record in out {
+            let twice = self.twice.follow(&record, now_ms);
             match record {
                 Out::Begin { hold, owner, at } if self.views.owns(owner) => {
                     let at = pos2(at.x, at.y) / self.scale;
@@ -132,6 +133,7 @@ impl App {
                 }
                 Out::End { hold } if self.views.has(hold.0) => {
                     changed |= self.finger(Finger::Up { hold: hold.0 }, now_ms);
+                    changed |= twice.is_some_and(|owner| self.views.faces.rest(owner));
                 }
                 Out::End { hold } if self.strip.has(hold.0) => {
                     let shift = self.ctx.input(|i| i.modifiers.shift);
@@ -175,6 +177,9 @@ impl App {
                             let done = self.session.update(Actor::User, g.gesture, free, now_ms);
                             changed |= done.unwrap_or(false);
                         }
+                    } else if twice.is_some() && g.control.resets {
+                        self.call_off(g.gesture).ok();
+                        changed |= self.run(vec![Action::Edit(g.control.unset())], now_ms);
                     } else {
                         changed |= self.finish(g.gesture, now_ms);
                         let tempo = Target::Song(Dial::Tempo(self.session.cue().song));
@@ -287,8 +292,8 @@ impl App {
     }
 
     /// Takes the move of a finger that does not turn its control: before
-    /// it has gone [`SLOP`] up or down, or as it swipes the screen's banks,
-    /// clearly sideways. A finger rolls as it presses, so up or down wins:
+    /// it has gone [`SLOP`] up or down, or as it swipes the screen's banks
+    /// or slides the rail, clearly sideways. A finger rolls as it presses, so up or down wins:
     /// a swipe goes twice as far across. Returns whether anything changed,
     /// or `None` where the value moves.
     fn swipe(&mut self, hold: Hold, at: Point) -> Option<bool> {
@@ -307,7 +312,7 @@ impl App {
                     g.across = Some(false);
                     g.start = at;
                 }
-            } else if sideways == Sideways::Banks && across >= SLOP && across > 2.0 * along {
+            } else if sideways != Sideways::Rests && across >= SLOP && across > 2.0 * along {
                 g.across = Some(true);
             } else if along >= SLOP {
                 g.across = Some(false);
@@ -318,6 +323,10 @@ impl App {
         match g.across {
             None => Some(false),
             Some(false) => None,
+            Some(true) if sideways == Sideways::Slides => {
+                g.start.x = at.x;
+                Some(self.slide(-d.x / self.scale))
+            }
             Some(true) => {
                 let to = d.x / self.scale;
                 Some(core::mem::replace(&mut self.views.wheel.swipe, to) != to)

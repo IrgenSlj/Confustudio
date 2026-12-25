@@ -65,6 +65,7 @@ use crate::strip::{self, Strip};
 use crate::studies::{Known, Studies};
 use crate::taps::Taps;
 use crate::trips::Trips;
+use crate::twice::Twice;
 use crate::view::{self, Bench, Glass, Middle, Voice};
 use crate::views::Views;
 use crate::wheel;
@@ -248,6 +249,8 @@ pub struct App {
     /// The last finger to land alone on the bench: when, where, and which,
     /// while it still might be a tap.
     tapped: Option<(f64, Point, u64)>,
+    /// The taps on the controls: two quick ones put one back.
+    twice: Twice,
     /// The fingers on the pads, which the bench's keys make way for.
     aside: aside::Aside,
     /// How far off egui sees a finger beside its control.
@@ -394,6 +397,7 @@ impl App {
             coarse_pointer: false,
             pointer: Pos2::ZERO,
             tapped: None,
+            twice: Twice::default(),
             aside: aside::Aside::default(),
             nudge: touch::Nudge::default(),
             near: Vec::new(),

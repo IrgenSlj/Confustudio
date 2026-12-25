@@ -550,6 +550,31 @@ fn the_tempo_and_swing_knobs_turn_the_song() {
     assert!(!d.can_undo(), "a step each");
 }
 
+/// Two taps on the tempo count its beat and never reset it; the swing
+/// beside it goes back to none.
+#[test]
+fn a_double_tap_leaves_the_tempo_and_clears_the_swing() {
+    let mut d = Driver::new();
+    d.drag_by("Tempo", vec2(0.0, -60.0));
+    let up = d.tempo();
+    d.later(3_000.0);
+    d.tap("Tempo");
+    d.tap("Tempo");
+    assert_eq!(d.tempo(), up);
+    d.tap(Text::MasterKey.name());
+    d.frame(Vec::new());
+    d.drag_by(Text::Swing.name(), vec2(0.0, -60.0));
+    let swing = |d: &Driver| {
+        let session = d.app.session();
+        session.project().song(session.cue().song).unwrap().swing
+    };
+    assert!(swing(&d) > 0.2);
+    d.later(400.0);
+    d.tap(Text::Swing.name());
+    d.tap(Text::Swing.name());
+    assert_eq!(swing(&d), 0.0);
+}
+
 /// P7: on a phone a finger's first points move the tempo a beat or two,
 /// so one exact value is easy to hit; a long slide still goes far, and the
 /// way back is the way out.

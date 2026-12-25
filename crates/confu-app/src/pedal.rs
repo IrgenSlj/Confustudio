@@ -687,6 +687,7 @@ pub(crate) fn turn(
         target,
         also: None,
         sideways: Sideways::Turns,
+        resets: true,
         layer: r.layer_id,
     });
 }

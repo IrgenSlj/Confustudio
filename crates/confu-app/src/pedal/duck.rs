@@ -205,6 +205,7 @@ fn handles(
             leads,
             turns: None,
             mark: ("", true),
+            resets: true,
         };
         handle.show(ui, (u, clip), (cx.session, cx.tokens, colour(light)), asks);
     }

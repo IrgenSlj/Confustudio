@@ -140,10 +140,13 @@ do: idle, it suggests a first move, and playing, a next one.
 - **Every finger plays on its own.** Play the pads with one hand and ride
   a fader with the other.
 - **Knobs act while you turn them**, and one whole turn is one undo step.
+  Double tap a knob, a slider or a fader to put it back to its default.
 - **The mouse wheel**, or two fingers on a trackpad, moves the knob, fader,
   box or number under the pointer with no click, on every product, a step a
   notch, up or right to raise it; a turn of the wheel is one undo
   step. Over the track keys it slides them along.
+- **Swipe sideways** on the track keys or anywhere on the mixer's strips,
+  its faders and knobs too, to see more tracks. No sound changes.
 - **Side controls on touch screens** open in a full-size drawer in portrait
   and landscape. Swipe a blank part of the face to scroll it.
 - **Zoom** with two fingers, or Ctrl and the mouse wheel. Double tap to

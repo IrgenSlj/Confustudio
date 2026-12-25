@@ -280,6 +280,7 @@ pub fn show(
             leads: usize::from(upright.is_some()),
             turns: Some((Target::Param(band.q), turn)),
             mark: (&format!("{}", n + 1), *picked == n),
+            resets: false,
         };
         let Some(r) = handle.show(
             &group,

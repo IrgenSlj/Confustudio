@@ -116,6 +116,8 @@ pub struct Handle<'a> {
     /// What is printed on it, and whether it is picked out: others are
     /// hollow.
     pub mark: (&'a str, bool),
+    /// As [`Control::resets`]: not where its view answers a double click.
+    pub resets: bool,
 }
 
 impl Handle<'_> {
@@ -245,6 +247,7 @@ impl Handle<'_> {
             target: first.1,
             also: also.map(|(per_point, target)| Also { per_point, target }),
             sideways: Sideways::Turns,
+            resets: self.resets,
             layer: r.layer_id,
         });
         Some(r)

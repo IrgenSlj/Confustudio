@@ -41,12 +41,16 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    that moves less than 8 is a tap.
 7. **A thumb rolls as it presses.** On the mixer's knobs and faders and on
    the screen's sliders the value waits until the finger has gone 8 pixels
-   up or down, then follows it with no jump. Sideways, the mixer's do
-   nothing and the screen's turn the bank, once the finger has gone twice
-   as far across as along.
+   up or down, then follows it with no jump. Sideways, the mixer's slide
+   the row of tracks and the screen's turn the bank, once the finger has
+   gone twice as far across as along.
    What scrolls also waits for 8 pixels, then stays under the finger; a
    finger that lands on a key there scrolls what the key lies on.
-8. **Contacts are filtered:**
+8. **A double tap on a knob, a slider or a fader puts it back** to its
+   default, as Delete does: one undo step. The exceptions have another use
+   for taps: the tempo counts them, the scene fader's cap goes to its
+   middle, and a point on the EQ turns its band off.
+9. **Contacts are filtered:**
    - Contacts larger than a finger count as a palm and are ignored, where
      the platform reports contact size.
    - A pen counts as a precise finger.
