@@ -209,7 +209,8 @@ impl App {
             layers.retain(|&l| l == device || m.allows_interaction(l));
             // Back to front, as egui stacks them.
             let stack: Vec<LayerId> = m.layer_ids().collect();
-            layers.sort_by_key(|l| (l.order, stack.iter().position(|s| s == l)));
+            let place = |l: &LayerId| (l.order, stack.iter().position(|s| s == l));
+            confu_widgets::sort_few_by(&mut layers, |a, b| place(a) > place(b));
         });
         let pressed = self.ctx.memory(|m| m.allows_interaction(device));
         self.zones.clear();

@@ -75,9 +75,8 @@ pub(super) struct Hands {
 impl State {
     /// Whether SHARE was tapped since it was asked.
     pub(crate) fn shares(&mut self) -> bool {
-        (self.slots.iter_mut()).fold(false, |any, face| {
-            core::mem::take(&mut face.hands.share) || any
-        })
+        // One finger taps it at a time.
+        (self.slots.iter_mut()).any(|face| core::mem::take(&mut face.hands.share))
     }
 
     /// A take came in: its deck waits at the start, with no cues.
@@ -190,11 +189,12 @@ impl Console {
     pub(super) fn let_go(&mut self, lamp: usize) {
         match self.live.key(lamp).filter(|_| self.ready) {
             // PLAY pressed meanwhile keeps it going.
-            Some(Key::Cue) if core::mem::take(&mut self.hands.preview) => {
-                if !self.live.on(self.live.play, &self.values) {
-                    self.ask(deck::GO, &[0.0, 0.0]);
-                    self.hands.at_cue = true;
-                }
+            Some(Key::Cue)
+                if core::mem::take(&mut self.hands.preview)
+                    && !self.live.on(self.live.play, &self.values) =>
+            {
+                self.ask(deck::GO, &[0.0, 0.0]);
+                self.hands.at_cue = true;
             }
             Some(Key::Hot(_)) => self.ask(deck::RELEASE, &[0.0]),
             _ => {}

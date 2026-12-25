@@ -44,6 +44,14 @@ pub struct Preset {
     pub params: BTreeMap<String, f64>,
 }
 
+/// The map of a few `items`: collected, each kind of them would bring a sort
+/// of its own, 1.5 KB of the download.
+pub(crate) fn keyed<V>(items: impl Iterator<Item = (String, V)>) -> BTreeMap<String, V> {
+    let mut map = BTreeMap::new();
+    items.for_each(|(key, value)| drop(map.insert(key, value)));
+    map
+}
+
 impl Preset {
     /// The sounds that come with `module`.
     pub fn ours(module: &str) -> Vec<Self> {
@@ -57,15 +65,13 @@ impl Preset {
         if module == kit::DESCRIPTOR.id {
             let version = kit::DESCRIPTOR.version;
             let kits = kit::KITS.iter();
-            kits.map(|k| sound(k.name, version, k.knobs().map(knob).collect()))
+            kits.map(|k| sound(k.name, version, keyed(k.knobs().map(knob))))
                 .collect()
         } else if module == strings::DESCRIPTOR.id {
             let version = strings::DESCRIPTOR.version;
             let sounds = strings::SOUNDS.iter();
             sounds
-                .map(|(name, knobs)| {
-                    sound(name, version, knobs.iter().copied().map(knob).collect())
-                })
+                .map(|(name, knobs)| sound(name, version, keyed(knobs.iter().copied().map(knob))))
                 .collect()
         } else {
             Vec::new()
@@ -76,12 +82,10 @@ impl Preset {
     /// their default are left out, so it follows a later default.
     pub fn capture(project: &Project, block: &Block, name: &str) -> Option<Self> {
         let module = descriptor(block.module)?;
-        let params = (module.params.iter())
-            .filter_map(|p| {
-                let value = project.param(block.id, p.id)?;
-                (value != f64::from(p.default)).then(|| (p.id.to_owned(), value))
-            })
-            .collect();
+        let params = keyed((module.params.iter()).filter_map(|p| {
+            let value = project.param(block.id, p.id)?;
+            (value != f64::from(p.default)).then(|| (p.id.to_owned(), value))
+        }));
         let name: String = name.trim().chars().take(NAME).collect();
         Some(Self {
             name: if name.is_empty() {
@@ -141,10 +145,11 @@ impl Preset {
         let name: String = value.get("name")?.as_str()?.chars().take(NAME).collect();
         let version =
             (value.get("version").and_then(Value::as_f64)).map_or(module.version, |v| v as u16);
-        let params = (value.get("params")?.as_object()?.iter())
-            .filter(|(id, _)| module.params.iter().any(|p| p.id == id))
-            .filter_map(|(id, v)| Some((id.clone(), v.as_f64()?)))
-            .collect();
+        let params = keyed(
+            (value.get("params")?.as_object()?.iter())
+                .filter(|(id, _)| module.params.iter().any(|p| p.id == id))
+                .filter_map(|(id, v)| Some((id.clone(), v.as_f64()?))),
+        );
         Some(Self {
             name,
             module: module.id.to_owned(),

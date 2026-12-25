@@ -132,15 +132,14 @@ impl Settings {
             settings.reader = reader;
         }
         if let Some(Value::Object(orders)) = value.get("orders") {
-            settings.orders = (orders.iter())
-                .filter_map(|(module, names)| {
+            settings.orders =
+                crate::presets::keyed((orders.iter()).filter_map(|(module, names)| {
                     let Value::Array(names) = names else {
                         return None;
                     };
                     let names = names.iter().map(|n| n.as_str().map(str::to_owned));
                     Some((module.clone(), names.collect::<Option<_>>()?))
-                })
-                .collect();
+                }));
         }
         if let Some(Value::Array(presets)) = value.get("presets") {
             settings.presets = presets.iter().filter_map(Preset::read).collect();
