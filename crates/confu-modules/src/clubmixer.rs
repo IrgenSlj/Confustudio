@@ -9,8 +9,8 @@ mod master;
 mod rack;
 
 pub use descriptor::DESCRIPTOR;
-use descriptor::{MASTER, RACK, STRIP_EFX, STRIP_EFX_LEN};
-use eq::{ChannelEq, set};
+use descriptor::{COLOUR, MASTER, RACK, STRIP_EFX, STRIP_EFX_LEN};
+use eq::{ChannelEq, Colour, set};
 use master::Master;
 use rack::{Clock, PROGRAM, Rack};
 
@@ -41,20 +41,13 @@ impl Default for Strip {
 }
 
 impl Strip {
-    fn configure(
-        &mut self,
-        channel: usize,
-        params: &[f32],
-        cross: [f32; 2],
-        rate: f32,
-        immediate: bool,
-    ) {
+    fn configure(&mut self, channel: usize, params: &[f32], cross: [f32; 2], immediate: bool) {
         let start = channel * PARAMS_PER_STRIP;
         let (trim, cue) = (params[start], params[start + 2]);
         let fx = STRIP_EFX + channel * STRIP_EFX_LEN;
         let effects = &params[fx..fx + STRIP_EFX_LEN];
         let program = program(channel, params, cross);
-        self.eq.set(effects, rate, immediate);
+        self.eq.set(effects, colour(params), immediate);
         set(&mut self.trim, math::db_to_gain(trim), immediate);
         set(&mut self.program, program, immediate);
         set(&mut self.cue, cue, immediate);
@@ -115,6 +108,14 @@ fn slots(params: &[f32], cross: [f32; 2], connected: u64) -> [Option<[f32; 2]>; 
     })
 }
 
+/// What the channels' filter knobs do.
+fn colour(params: &[f32]) -> Colour {
+    Colour {
+        effect: params[COLOUR].round() as u8,
+        amount: params[COLOUR + 1],
+    }
+}
+
 fn cross(params: &[f32]) -> [f32; 2] {
     fader::crossfade(params[CROSSFADE], params[MASTER + 1].round() as u8)
 }
@@ -139,7 +140,7 @@ impl Module for ClubMixer {
     fn reset(&mut self, params: &[f32]) {
         let cross = cross(params);
         for (channel, strip) in self.channels.iter_mut().enumerate() {
-            strip.configure(channel, params, cross, self.rate, true);
+            strip.configure(channel, params, cross, true);
         }
         self.master.set(&params[MASTER..], self.rate, true);
         self.rack
@@ -161,20 +162,38 @@ impl Module for ClubMixer {
         let cross = cross(ctx.params);
         let plugged = slots(ctx.params, cross, ctx.connected_inputs);
         (self.rack).set(&ctx.params[RACK..], plugged, frames, false);
+        let mic = CHANNELS * 2;
+        let clock = Clock {
+            transport: ctx.transport,
+            frames,
+            held: self.rack.held,
+            tempos: core::array::from_fn(|slot| {
+                let port = mic + 1 + slot;
+                (ctx.connected_inputs & (1 << port) != 0).then(|| ctx.inputs[port])
+            }),
+        };
         for (channel, strip) in self.channels.iter_mut().enumerate() {
             let from = 2 * channel;
             let connected = ctx.connected_inputs & (3 << from) != 0;
-            strip.configure(channel, ctx.params, cross, self.rate, !connected);
-            if !connected {
+            strip.configure(channel, ctx.params, cross, !connected);
+            // An echo rings on when its source is gone.
+            let dubs = strip.eq.filter.sends();
+            if !self.rack.dubs(channel, dubs) && !connected {
                 continue;
             }
-            let sends = self.rack.hears(channel);
+            let [left_in, right_in, send_l, send_r] = self.rack.strip();
             for i in 0..frames {
                 let trim = strip.trim.tick();
                 let [l, r] = strip
                     .eq
                     .tick([ctx.inputs[from][i], ctx.inputs[from + 1][i]]);
-                let (l, r) = (l * trim, r * trim);
+                (left_in[i], right_in[i]) = (l * trim, r * trim);
+                [send_l[i], send_r[i]] = strip.eq.filter.sent.map(|x| x * trim);
+            }
+            self.rack.dub(channel, &clock, ctx.params[COLOUR + 1], dubs);
+            let sends = self.rack.hears(channel);
+            for i in 0..frames {
+                let [l, r, ..] = self.rack.strip().map(|bus| bus[i]);
                 strip.meter[0] = strip.meter[0].max(l.abs());
                 strip.meter[1] = strip.meter[1].max(r.abs());
                 strip.meter[2] += (l * l + r * r) * 0.5;
@@ -204,15 +223,6 @@ impl Module for ClubMixer {
             }
         }
         self.master.set(&ctx.params[MASTER..], self.rate, false);
-        let mic = CHANNELS * 2;
-        let clock = Clock {
-            transport: ctx.transport,
-            frames,
-            tempos: core::array::from_fn(|slot| {
-                let port = mic + 1 + slot;
-                (ctx.connected_inputs & (1 << port) != 0).then(|| ctx.inputs[port])
-            }),
-        };
         // A channel's effect is music, and ducks with it under a voice.
         let (works, last) = (self.rack.works(), self.rack.last());
         if !works {
@@ -232,6 +242,7 @@ impl Module for ClubMixer {
             }
             self.rack.play(&clock, outputs);
         }
+        self.rack.hold(&clock);
         self.master.process(frames, outputs);
     }
 

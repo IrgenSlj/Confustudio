@@ -120,8 +120,7 @@ const WAITS: [&str; 7] = [
 /// Whether the key `name` still waits for its work, as some of the mixer's
 /// effects do.
 pub(super) fn waits(name: &str) -> bool {
-    let colour = name.strip_prefix("scfx_");
-    WAITS.contains(&name) || colour.is_some_and(|key| key != "parameter")
+    WAITS.contains(&name)
 }
 
 impl State {

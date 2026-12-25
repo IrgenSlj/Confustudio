@@ -37,9 +37,19 @@ combined program. The host input route is tracked in
   beat effects' LOW, MID and HI bands.
 - **Filter** is GB-1's filter knob: low-pass left, high-pass right,
   skipped in the dead zone at the centre. With a colour key on, the knob
-  drives that effect instead: DUB ECHO, SWEEP, NOISE or FILTER (resonant;
-  PARAMETER is the resonance). One key serves every channel; each channel
-  keeps its own state.
+  drives that effect instead, and the centre is still off. One key serves
+  every channel; each channel keeps its own state, and one effect fades out
+  before another comes in.
+
+  | Key | Knob left | Knob right | PARAMETER |
+  | --- | --- | --- | --- |
+  | FILTER | low-pass | high-pass | resonance |
+  | SWEEP | cuts a hole, wider as it turns | leaves only a band, narrower | where, 200 Hz to 8 kHz |
+  | NOISE | adds dark noise | adds thin, bright noise | how loud |
+  | DUB ECHO | echoes the lows | echoes the highs | how long it repeats |
+
+  DUB ECHO is GB-1's tape echo at 3/4 of a beat of the channel's tempo, in
+  front of the fader. It rings out when the knob or the key goes back.
 - **S/R insert** runs the rack's insert chain on the slot channel.
 - **The cue and meter tap** sits after the insert and before mute, so a
   muted or closed channel can still be cued and read.

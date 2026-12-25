@@ -3,20 +3,20 @@
 use confu_modules::clubmixer::{ClubMixer, DESCRIPTOR};
 use confu_sdk::{EventQueue, Module, PrepareContext, ProcessContext, Transport};
 
-const RATE: usize = 48_000;
+pub const RATE: usize = 48_000;
 
 /// A mixer that hears `signal` on both sides of channel 1.
-struct Desk {
+pub struct Desk {
     mixer: ClubMixer,
     params: Vec<f32>,
     frame: u64,
-    block: usize,
+    pub block: usize,
     /// What the source on channel 1 says of its tempo, if it says any.
-    tempo: Option<f32>,
+    pub tempo: Option<f32>,
 }
 
 impl Desk {
-    fn new(controls: &[(&str, f32)]) -> Self {
+    pub fn new(controls: &[(&str, f32)]) -> Self {
         let mut desk = Self {
             mixer: ClubMixer::default(),
             params: DESCRIPTOR.params.iter().map(|p| p.default).collect(),
@@ -35,12 +35,12 @@ impl Desk {
         desk
     }
 
-    fn turn(&mut self, id: &str, value: f32) {
+    pub fn turn(&mut self, id: &str, value: f32) {
         self.params[DESCRIPTOR.param_index(id).expect(id)] = value;
     }
 
     /// The program's left side for `signal`, the song at 120.
-    fn hear(&mut self, signal: &[f32]) -> Vec<f32> {
+    pub fn hear(&mut self, signal: &[f32]) -> Vec<f32> {
         let mut heard = Vec::new();
         let port = |id: &str| DESCRIPTOR.inputs.iter().position(|p| p.id == id).unwrap();
         for part in signal.chunks(self.block) {
@@ -74,7 +74,7 @@ impl Desk {
 }
 
 /// Silence, but for a short knock at `at`.
-fn knock(frames: usize, at: usize) -> Vec<f32> {
+pub fn knock(frames: usize, at: usize) -> Vec<f32> {
     let mut signal = vec![0.0; frames];
     for (i, x) in signal[at..at + 480].iter_mut().enumerate() {
         *x = (i as f32 * 0.13).sin() * 0.5;
@@ -83,7 +83,7 @@ fn knock(frames: usize, at: usize) -> Vec<f32> {
 }
 
 /// Where the first repeat after the knock at `at` is loudest.
-fn repeat(heard: &[f32], at: usize) -> usize {
+pub fn repeat(heard: &[f32], at: usize) -> usize {
     let from = at + 2_400;
     let energy = |i: usize| heard[i..i + 480].iter().map(|x| x * x).sum::<f32>();
     let best = (from..heard.len() - 480).step_by(48);
@@ -95,7 +95,7 @@ fn repeat(heard: &[f32], at: usize) -> usize {
 
 const ON: [(&str, f32); 2] = [("bfx_on", 1.0), ("bfx_level", 1.0)];
 
-fn near(got: usize, seconds: f32) {
+pub fn near(got: usize, seconds: f32) {
     let want = seconds * RATE as f32;
     assert!((got as f32 - want).abs() < 600.0, "{got} for {want}");
 }
@@ -120,6 +120,18 @@ fn mx1_rack_a_synced_echo_follows_its_channels_tempo() {
         desk.turn("bfx_tempo", 150.0); // Tapped.
         near(after(&mut desk), 0.2);
     }
+}
+
+#[test]
+fn mx1_rack_knows_the_tempo_of_a_deck_that_stopped_before() {
+    let mut desk = Desk::new(&[("bfx_effect", 1.0), ("bfx_level", 1.0)]);
+    desk.tempo = Some(80.0);
+    desk.hear(&vec![0.0; 1_000]);
+    desk.tempo = Some(0.0);
+    desk.hear(&vec![0.0; 1_000]);
+    desk.turn("bfx_on", 1.0);
+    desk.hear(&vec![0.0; 4 * RATE]);
+    near(repeat(&desk.hear(&knock(2 * RATE, 100)), 100), 0.75);
 }
 
 #[test]

@@ -10,7 +10,7 @@ use confu_dsp::{
 
 use super::{
     FADE_MS,
-    eq::{Filter, HIGH_HZ, LOW_HZ, blend, set},
+    eq::{Colour, Filter, HIGH_HZ, LOW_HZ, blend, set},
 };
 
 const TALK_THRESHOLD: f32 = 0.316_227_76;
@@ -194,7 +194,7 @@ impl Master {
             params[2] * math::db_to_gain(params[3]),
             immediate,
         );
-        self.filter.set(params[4], rate, immediate);
+        self.filter.set(params[4], Colour::default(), immediate);
         set(&mut self.booth, params[5], immediate);
         set(&mut self.cue, params[6], immediate);
         self.mic.set(&params[7..14], rate, immediate);

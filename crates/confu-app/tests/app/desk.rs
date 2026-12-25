@@ -81,7 +81,7 @@ fn mx1_effect_keys_that_do_nothing_yet_do_not_light() {
     for key in [
         "Beat effects trans",
         "Send and return",
-        "Sound colour sweep",
+        "Beat effects phaser",
     ] {
         assert!(d.node(key).is_disabled(), "{key}");
         let dark = d.ink(key).1;
@@ -172,4 +172,40 @@ fn mx1_rack_the_screen_says_the_tempo_and_the_beats() {
     d.frame(Vec::new());
     let bpm = |says: &str| says.split(' ').nth(1).unwrap().to_owned();
     assert!(says(&d).starts_with("AUTO ") && bpm(&says(&d)) == bpm(&song));
+}
+
+/// Each sound colour key gives the channel's filter knob its own work, and a
+/// second tap gives the filter back.
+#[test]
+fn mx1_colour_every_key_changes_what_the_filter_knob_does() {
+    let heard = |act: &dyn Fn(&mut Driver)| {
+        let mut d = mixing();
+        d.drag_by("Channel 1 filter", vec2(0.0, 60.0));
+        listen(&mut d, 50);
+        act(&mut d);
+        listen(&mut d, 400).0
+    };
+    let mut all = vec![heard(&|_| {})];
+    for key in ["filter", "sweep", "noise", "dub echo"] {
+        let key = format!("Sound colour {key}");
+        all.push(heard(&|d| d.tap(&key)));
+        let more = heard(&|d| {
+            d.tap(&key);
+            d.drag_by("Sound colour parameter", vec2(0.0, -60.0));
+        });
+        assert!(all.last() != Some(&more), "PARAMETER of {key}");
+    }
+    for (i, one) in all.iter().enumerate() {
+        assert!(!all[..i].contains(one), "{i} is its own");
+    }
+    let twice = heard(&|d| {
+        d.tap("Sound colour sweep");
+        d.tap("Sound colour sweep");
+    });
+    assert!(twice == all[0], "none is lit again");
+    let mut d = mixing();
+    let dark = d.ink("Sound colour sweep").1;
+    d.tap("Sound colour sweep");
+    d.idle(300.0);
+    assert_ne!(d.ink("Sound colour sweep").1, dark);
 }

@@ -78,9 +78,9 @@ const MASTER_PARAMS: [ParamDescriptor; 17] = [
         0.0,
     ),
 ];
-/// The beat effects' settings, in the rack's order.
+/// The beat effects' settings in the rack's order, then the colour effects'.
 pub(super) const RACK: usize = MASTER + MASTER_PARAMS.len();
-const RACK_PARAMS: [ParamDescriptor; 9] = [
+const RACK_PARAMS: [ParamDescriptor; 11] = [
     choice(
         "bfx_effect",
         "Beat effect",
@@ -109,7 +109,16 @@ const RACK_PARAMS: [ParamDescriptor; 9] = [
         max: 300.0,
         ..position("bfx_tempo", "Beat effect tempo", 0.0)
     },
+    choice(
+        "scfx_effect",
+        "Sound colour",
+        &["Off", "Filter", "Sweep", "Noise", "Dub echo"],
+        0.0,
+    ),
+    position("scfx_parameter", "Sound colour parameter", 0.5),
 ];
+/// The sound colour effects' settings: which key is lit, and PARAMETER.
+pub(super) const COLOUR: usize = RACK + 9;
 pub(super) const PARAMS: usize = RACK + RACK_PARAMS.len();
 
 const fn db(
@@ -401,6 +410,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
                     "bfx_band_mid",
                     "bfx_band_hi",
                 ],
+            },
+            Page {
+                name: "Sound colour",
+                params: &["scfx_effect", "scfx_parameter"],
             },
         ],
     },

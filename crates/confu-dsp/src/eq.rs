@@ -26,6 +26,8 @@ pub enum Shape {
     LowPass,
     /// Pass above the corner (gain unused).
     HighPass,
+    /// Pass around the centre, unchanged there (gain unused).
+    BandPass,
 }
 
 /// Mixing coefficients for one band at one setting.
@@ -79,6 +81,7 @@ impl Coefs {
                 let k = 1.0 / q;
                 (g0, k, 1.0, -k, -1.0)
             }
+            Shape::BandPass => (g0, 1.0 / q, 0.0, 1.0 / q, 0.0),
         };
         let a1 = 1.0 / (1.0 + g * (g + k));
         let a2 = g * a1;
@@ -91,6 +94,17 @@ impl Coefs {
             m0,
             m1,
             m2,
+        }
+    }
+
+    /// The same band, giving `wet` of its sound and `dry` of what goes in.
+    #[must_use]
+    pub fn mixed(self, dry: f32, wet: f32) -> Self {
+        Self {
+            m0: dry + wet * self.m0,
+            m1: wet * self.m1,
+            m2: wet * self.m2,
+            ..self
         }
     }
 
@@ -127,17 +141,26 @@ pub const FILTER_Q: f32 = 1.0;
 /// dragged back by hand switches the filter off.
 pub const FILTER_DEAD: f32 = 0.03;
 
+/// How far the filter knob is past its off zone, from -1 at full left to 1.
+/// It starts at the edge of the zone, so a sweep is continuous.
+pub fn turned(position: f32) -> f32 {
+    let raw = position.clamp(-1.0, 1.0);
+    raw.signum() * ((raw.abs() - FILTER_DEAD).max(0.0) / (1.0 - FILTER_DEAD))
+}
+
 /// The DJ filter sweep: low-pass left, high-pass right, bypass at centre.
 pub fn sweep(position: f32, sample_rate: f32) -> Coefs {
-    let raw = position.clamp(-1.0, 1.0);
-    // The sweep starts at the edge of the off zone, so it is continuous.
-    let f = raw.signum() * ((raw.abs() - FILTER_DEAD).max(0.0) / (1.0 - FILTER_DEAD));
+    resonant(turned(position), FILTER_Q, sample_rate)
+}
+
+/// [`sweep`] for a knob [`turned`] by `f`, with the quality `q`.
+pub fn resonant(f: f32, q: f32, sample_rate: f32) -> Coefs {
     if f < 0.0 {
         let hz = 20_000.0 * math::pow(FILTER_LOW_HZ / 20_000.0, -f);
-        Coefs::new(Shape::LowPass, hz, FILTER_Q, 0.0, sample_rate)
+        Coefs::new(Shape::LowPass, hz, q, 0.0, sample_rate)
     } else if f > 0.0 {
         let hz = 20.0 * math::pow(FILTER_HIGH_HZ / 20.0, f);
-        Coefs::new(Shape::HighPass, hz, FILTER_Q, 0.0, sample_rate)
+        Coefs::new(Shape::HighPass, hz, q, 0.0, sample_rate)
     } else {
         Coefs::FLAT
     }

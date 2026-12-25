@@ -28,6 +28,11 @@ fn param(name: &str) -> Option<usize> {
     })
 }
 
+/// What the module calls a setting.
+fn name(param: usize) -> &'static str {
+    MIXER.params[param].id
+}
+
 /// Where a setting stands until it is moved: as the module has it, and the
 /// headphones ready to cue.
 fn rest(p: &ParamDescriptor) -> f32 {
@@ -50,6 +55,10 @@ fn pick(name: &str) -> Option<(&'static str, f32)> {
         "bfx_ch3" => ("bfx_slot", 2.0),
         "bfx_ch4" => ("bfx_slot", 3.0),
         "bfx_master" => ("bfx_slot", 4.0),
+        "scfx_filter" => ("scfx_effect", 1.0),
+        "scfx_sweep" => ("scfx_effect", 2.0),
+        "scfx_noise" => ("scfx_effect", 3.0),
+        "scfx_dub_echo" => ("scfx_effect", 4.0),
         _ => return None,
     })
 }
@@ -182,6 +191,12 @@ impl State {
                 Binding::Lamp(i) if wire.pick.is_some() => {
                     match wire.pick.filter(|_| face.live.on(Some(i), &face.values)) {
                         Some(value) => value,
+                        // The colour effects may all be out.
+                        None if name(wire.param) == "scfx_effect"
+                            && wire.pick == Some(self.desk.settings[wire.param]) =>
+                        {
+                            0.0
+                        }
                         None => continue,
                     }
                 }
@@ -239,7 +254,7 @@ mod tests {
             seen.push(wire.param);
             if let Some(pick) = wire.pick {
                 let labels = MIXER.params[wire.param].labels;
-                let said = labels[pick as usize].to_lowercase();
+                let said = labels[pick as usize].to_lowercase().replace(' ', "_");
                 assert!(name.ends_with(&said), "{name} picks {said}");
                 continue;
             }
