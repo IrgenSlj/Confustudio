@@ -44,6 +44,9 @@ strings! {
     VoicePreview: "Voice {}";
     WavePreview: "Wave {}";
     SendsPreview: "Pan and sends";
+    SendPre: "PRE";
+    SendPost: "POST";
+    SendsBefore: "{} before the fader";
     PointOf: "{} point";
     SecondOsc: "OSC 2 {}";
     PreviousWave: "Previous wave";

@@ -319,7 +319,7 @@ filter. Faders set levels; knobs shape the sound.
 | High, Mid, Low | A console EQ, 15 dB either way, each with a sweepable frequency. Mid has a width. |
 | Filter | One knob: left a low-pass, right a high-pass, centre off. |
 | Pan | Places the sound. A mono sound keeps its loudness across the field. |
-| Sends A to H | Feed the [returns](#returns), after the fader. |
+| Sends A to H | Feed the [returns](#returns), after the fader or before it. |
 | Output | The main mix or a [group](#groups). |
 
 The mixer shows nine strips at a time and holds sixteen. The screen above a
@@ -363,7 +363,7 @@ track's own key gives the pads back to it.
 
 There are four group buses. A track's sends still go straight to the
 returns, unaffected by the group's pedals, and follow the group's fader
-and mute. A group with no pedals and its fader at zero sounds exactly like
+and mute, also those that leave before the track's own fader. A group with no pedals and its fader at zero sounds exactly like
 the tracks on their own.
 
 Hold a group's key and drag it to move the whole group. Drag a track in
@@ -456,6 +456,9 @@ track's little player walks to the point in your hand.
 - **EQ**: three points, sideways for the frequency and up for the gain,
   and the end of the bracket for the width of the middle band.
 - **Sends**: the dot on the line pans, and each lane ends at its level.
+  Tap a send's name to move it: **POST** leaves after the fader and falls
+  with it, **PRE** leaves before it, so you can pull a track's fader down
+  and hear its echo or reverb alone. A mute silences both.
 - Several fingers move several points at once. Undo takes back a whole
   drag, and a double tap puts a point back.
 - With a step held, the points of the sound's pages change that step alone.

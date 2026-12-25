@@ -4,8 +4,9 @@
 //! Per channel: input trim, polarity, a low cut, stereo width and mono bass,
 //! first in the strip and skipped while unused; gain (dB), pan, mute, solo, sends A–H,
 //! and a three-band console EQ (low shelf, mid bell, high shelf, each with
-//! a sweepable frequency; the bell's width is adjustable) before the fader. Sends are post-fader. If any channel is soloed,
-//! unsoloed channels are silent. Every gain change, including mute, solo and
+//! a sweepable frequency; the bell's width is adjustable) before the fader.
+//! A send leaves after the fader, or before it by its own choice. If any
+//! channel is soloed, unsoloed channels are silent. Every gain change, including mute, solo and
 //! EQ, is smoothed, so nothing clicks. A band resting at 0 dB is skipped, so
 //! a flat channel is bit-exact with no EQ at all. After the EQ, one FILTER
 //! knob sweeps a low-pass (left of centre) or a high-pass (right); at the
@@ -38,13 +39,14 @@ pub const CHANNELS: usize = 16;
 /// Params per channel, in order: gain, pan, mute, solo, send_a, send_b,
 /// eq_low, eq_mid, eq_mid_freq, eq_high, eq_low_freq, eq_mid_q,
 /// eq_high_freq, bus, filter, send_c … send_h, then the utilities: trim,
-/// polarity, low_cut, low_cut_freq, width, mono_below. After the last
-/// channel comes the song's pan law.
-pub const PER_CHANNEL: usize = 27;
+/// polarity, low_cut, low_cut_freq, width, mono_below, and where each send
+/// leaves: send_a_pre … send_h_pre. After the last channel comes the song's
+/// pan law.
+pub const PER_CHANNEL: usize = 27 + SENDS;
 /// Where a channel's tap before the fader follows its tap after it, among
 /// the mixer's own channels ([`confu_sdk::Module::taps`]).
 pub const PRE: usize = CHANNELS;
-/// Post-fader sends per channel and group, one per return channel.
+/// Sends per channel and group, one per return channel.
 pub const SENDS: usize = 8;
 /// Send letters, in send order.
 pub const SEND_LETTERS: [&str; SENDS] = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -80,6 +82,8 @@ const LOW_CUT: usize = 23;
 const LOW_CUT_FREQ: usize = 24;
 const WIDTH: usize = 25;
 const MONO_BELOW: usize = 26;
+/// Whether each send leaves before the fader, in send order.
+const SEND_PRE: usize = 27;
 const PAN_LAW: usize = CHANNELS * PER_CHANNEL;
 
 pub use confu_dsp::eq::{FILTER_DEAD, FILTER_HIGH_HZ, FILTER_LOW_HZ, FILTER_Q};
@@ -106,7 +110,7 @@ const SMOOTH_MS: f32 = 8.0;
 #[derive(Clone, Copy, Debug)]
 struct Strip {
     gains: [OnePole; 6],
-    /// Post-fader send gains, A–H.
+    /// Send gains, A–H, the fader in those that leave after it.
     sends: [OnePole; SENDS],
     /// Where the fader and pan go: 0 the main sum, 1.. a group bus.
     route: usize,
@@ -405,11 +409,16 @@ impl Default for Mixer {
 fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 6], [f32; SENDS]) {
     let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
     let audible = p[MUTE] < 0.5 && (!any_solo || p[SOLO] >= 0.5);
+    let heard = f32::from(audible);
     let gain = if audible {
         confu_sdk::fader_gain(p[GAIN])
     } else {
         0.0
     };
+    let sends = core::array::from_fn(|send| {
+        let early = p[SEND_PRE + send] >= 0.5;
+        (if early { heard } else { gain }) * p[SEND_PARAMS[send]]
+    });
     // Constant power: -3 dB per side at centre.
     let angle = (p[PAN] + 1.0) * core::f32::consts::FRAC_PI_4;
     let (left, right) = (math::cos(angle), math::sin(angle));
@@ -438,7 +447,7 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 6], [f32; SENDS]
             (-p[PAN]).max(0.0) * 0.5,
             p[PAN].max(0.0) * 0.5,
         ],
-        SEND_PARAMS.map(|k| gain * p[k]),
+        sends,
     )
 }
 

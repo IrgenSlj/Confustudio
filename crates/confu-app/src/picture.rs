@@ -668,9 +668,13 @@ fn sends(project: &Project, at: usize) -> Vec<String> {
             let id = format!("ch{}_send_{}", at + 1, letter.to_ascii_lowercase());
             let param = Param::of(project, Slot::MIXER, &id)?;
             let reads = param.reads(param.value(project));
+            let early = Param::of(project, Slot::MIXER, &format!("{id}_pre"))
+                .is_some_and(|p| p.value(project) >= 0.5);
+            let point = early.then(|| format!(" {}", Text::SendPre.name()));
             Some(format!(
-                "{} {reads}",
-                chains::name(r.send, r.effects.first())
+                "{} {reads}{}",
+                chains::name(r.send, r.effects.first()),
+                point.unwrap_or_default()
             ))
         })
         .collect()

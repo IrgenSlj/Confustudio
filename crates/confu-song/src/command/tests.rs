@@ -936,3 +936,32 @@ fn pattern_d1_a_client_edit_meets_the_registry() {
     ));
     assert_eq!(project, before);
 }
+
+/// B4: where a send leaves is part of the song: kept in the file, copied
+/// with its channel, and gone with its return, so a new one starts after
+/// the fader; undo brings it back.
+#[test]
+fn mixer_pre_fader_sends_are_saved_and_go_with_their_return() {
+    let mut project = Project::factory();
+    let mixer = project.topology().mixer;
+    let send = project.topology().returns[0].send;
+    let letter = confu_modules::mixer::SEND_LETTERS[send];
+    let id = format!("ch3_send_{letter}_pre");
+    let point = |p: &Project| p.params().get(&mixer).and_then(|m| m.get(&id)).copied();
+    Command::SetParam {
+        block: mixer,
+        id: id.clone(),
+        value: Some(1.0),
+    }
+    .apply(&mut project)
+    .unwrap();
+    assert_eq!(point(&project), Some(1.0));
+    let read = Project::from_json(&project.to_json()).unwrap();
+    assert_eq!(read, project);
+    let undo = Command::Topology(TopologyEdit::RemoveReturn(send))
+        .apply(&mut project)
+        .unwrap();
+    assert_eq!(point(&project), None);
+    undo.apply(&mut project).unwrap();
+    assert_eq!(project, read);
+}

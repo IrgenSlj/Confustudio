@@ -144,9 +144,10 @@ is parsed, never in `process`. Shipped ids and param order never change.
   the order of shipped params. Compare the listing under G1.
 
 **B4 One strip chain with named taps.** source → inserts → strip (EQ,
-filter, gain, pan, mute, solo) → sends A–H, after the fader → group → the
-sum with the returns → master gain → master inserts → limiter → ports. A
-choice per send to leave before the fader is `mixer.pre-fader-sends`.
+filter, gain, pan, mute, solo) → sends A–H → group → the sum with the
+returns → master gain → master inserts → limiter → ports. A send leaves
+after the fader, or before it by its own switch (`ch1_send_a_pre`); mute,
+solo and the group's fader rule it either way.
 - The strip starts with the channel's utilities: input trim and polarity,
   a low cut (12 or 24 dB an octave from 20 to 300 Hz), stereo width and
   mono bass. A channel at rest skips them and passes its input bit for bit.

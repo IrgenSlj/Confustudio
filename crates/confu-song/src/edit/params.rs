@@ -85,8 +85,8 @@ pub(super) fn copy_channel(project: &mut Project, from: usize, to: usize) {
     }
 }
 
-/// Clears every level on a send: each channel's and group's send and the
-/// return's level on the master.
+/// Clears every level on a send: each channel's, with where it leaves, each
+/// group's and the return's level on the master.
 pub(super) fn forget_send(project: &mut Project, send: usize) {
     let letter = confu_modules::mixer::SEND_LETTERS[send];
     let (channel, group, level) = (
@@ -96,7 +96,10 @@ pub(super) fn forget_send(project: &mut Project, send: usize) {
     );
     let (mixer, bus) = (project.topology.mixer, project.topology.bus);
     let strips: Vec<BlockId> = project.topology.groups.iter().map(|g| g.strip.id).collect();
-    forget(project, mixer, &|id| id.ends_with(&channel));
+    let point = format!("{channel}_pre");
+    forget(project, mixer, &|id| {
+        id.ends_with(&channel) || id.ends_with(&point)
+    });
     for strip in strips {
         forget(project, strip, &|id| id == group);
     }

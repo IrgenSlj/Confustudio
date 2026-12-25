@@ -402,3 +402,70 @@ fn bands_shape_the_channel_like_the_drawn_curve() {
         );
     }
 }
+
+/// The defaults with `set` changed, by the params' own names.
+fn with(set: &[(&str, f32)]) -> Vec<f32> {
+    let mut params = defaults();
+    for (id, value) in set {
+        params[DESCRIPTOR.param_index(id).expect("a param")] = *value;
+    }
+    params
+}
+
+/// Loudest sample of `x` once the gains have settled.
+fn settled_peak(x: &[f32]) -> f32 {
+    x[x.len() / 2..].iter().fold(0.0, |m, x| m.max(x.abs()))
+}
+
+/// B4: a send that leaves before the fader keeps its level wherever the
+/// fader stands, on the main sum and on a group's bus; a mute, or another
+/// channel's solo, still silences it, and what the fader passes is the same.
+#[test]
+fn mixer_pre_fader_sends_ignore_the_fader_and_obey_mute_and_solo() {
+    let run = |set: &[(&str, f32)]| render_routed(N, 128, |_| with(set));
+    let sent = [("ch1_send_a", 0.5), ("ch1_send_h", 0.25)];
+    let down = ("ch1_gain", -60.0);
+    let early = [("ch1_send_a_pre", 1.0), ("ch1_send_h_pre", 1.0)];
+    for (bus, base) in [(0.0, 0), (2.0, 2 * STRIDE)] {
+        let to = ("ch1_bus", bus);
+        let whole = run(&[sent[0], sent[1], to]);
+        let after = run(&[sent[0], sent[1], to, down]);
+        let before = run(&[sent[0], sent[1], to, down, early[0], early[1]]);
+        for send in [0, SENDS - 1] {
+            let out = base + 2 + send;
+            assert!(settled_peak(&whole[out]) > 0.1);
+            assert_eq!(settled_peak(&after[out]), 0.0, "after the fader");
+            assert_eq!(before[out], whole[out], "before it, at bus {bus}");
+        }
+        assert_eq!(before[base..base + 2], after[base..base + 2]);
+        for quiet in [("ch1_mute", 1.0), ("ch2_solo", 1.0)] {
+            let outs = run(&[sent[0], sent[1], to, early[0], early[1], quiet]);
+            assert!(outs.iter().all(|o| settled_peak(o) == 0.0), "{quiet:?}");
+        }
+        // One send's choice is its own.
+        let one = run(&[sent[0], sent[1], to, down, early[0]]);
+        assert_eq!(one[base + 2], whole[base + 2]);
+        assert_eq!(settled_peak(&one[base + 2 + SENDS - 1]), 0.0);
+    }
+}
+
+/// Moving a send over the fader and back glides, in blocks of any size.
+#[test]
+fn mixer_pre_fader_sends_switch_without_a_click() {
+    let n = 9_600;
+    let set = [("ch1_send_a", 1.0), ("ch1_gain", -60.0)];
+    for block in [32, 128, 480] {
+        let outs = render_routed(n, block, |at| {
+            let mut params = with(&set);
+            let pre = DESCRIPTOR.param_index("ch1_send_a_pre").expect("a param");
+            params[pre] = f32::from((n / 3..2 * n / 3).contains(&at));
+            params
+        });
+        let sent = &outs[2];
+        assert!(settled_peak(&sent[..2 * n / 3]) > 0.4, "it was heard");
+        // The tone itself moves 0.01 a sample; an 8 ms glide adds little.
+        let step = sent.windows(2).map(|w| (w[1] - w[0]).abs());
+        let step = step.fold(0.0, f32::max);
+        assert!(step < 0.015, "a step of {step} in blocks of {block}");
+    }
+}

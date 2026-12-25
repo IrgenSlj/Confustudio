@@ -5,12 +5,13 @@ use confu_song::Track;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::Role;
-use egui::{Align2, Color32, Rect, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, Id, Rect, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::hand::{self, Point, way};
 use super::{
     EQ_DB, GAP, HZ, LINE, RATE, RULE, SPLIT, Scene, TYPE, across, bands, heard, mono, spectrum,
 };
+use crate::action::Action;
 use crate::asks::Asks;
 use crate::banks::{self, Slider};
 use crate::control::{Param, Target};
@@ -25,6 +26,10 @@ const PAN: f32 = 82.0;
 const LANES: f32 = 154.0;
 const LANE: f32 = 18.0;
 const NAME: f32 = 104.0;
+/// Under a send's name, where it leaves: this far apart, each way from the
+/// lane, and the plate behind the word while it leaves before the fader.
+const APART: f32 = 10.0;
+const PLATE: f32 = 17.0;
 /// The Q's bracket stands this far over the picture's foot.
 const WIDTH: f32 = 26.0;
 
@@ -172,6 +177,7 @@ pub fn sends(
     let (grey, dark) = (colour(c.grey_400), colour(c.screen_tile_shade));
     let row = plot.top() + PAN;
     let mut points = Vec::new();
+    let mut keys = Vec::new();
     if let Some(pan) = pan.and_then(|s| s.target.param().copied()) {
         painter.hline(plot.x_range(), row, Stroke::new(3.0, dark));
         let x = plot.left() + asks.curves.along(&pan, project) as f32 * plot.width();
@@ -221,8 +227,17 @@ pub fn sends(
         let font = mono(TYPE);
         let words =
             confu_widgets::paint::fitted(painter, words, (font, colour(c.band_high)), NAME - 16.0);
-        let at = at - vec2(words.size().x, words.size().y / 2.0);
+        let early = (send.target.param())
+            .and_then(|p| Param::of(project, p.block, &format!("{}_pre", p.descriptor.id)))
+            .map(|p| p.within(scene.locking));
+        let rise = if early.is_some() { APART } else { 0.0 };
+        let at = at - vec2(words.size().x, words.size().y / 2.0 + rise);
         painter.galley(at, words, ink);
+        if let Some(early) = early {
+            let half = reach / 2.0;
+            let key = Rect::from_x_y_ranges(lane.right() + GAP..=plot.right(), y - half..=y + half);
+            keys.push((key, early, &send.label));
+        }
         points.push(Point {
             at: pos2(x, y),
             ways: [way(send.target, far), None],
@@ -230,4 +245,33 @@ pub fn sends(
         });
     }
     hand::show(&ui, (rect, "sends"), scene, &points, &|_| row - 1.0, asks);
+    for (key, early, name) in keys {
+        let on = asks.curves.shown(&Target::Param(early), project).0 >= 0.5;
+        let word = if on { Text::SendPre } else { Text::SendPost };
+        let shade = if on { colour(c.screen) } else { grey };
+        let words = painter.layout_no_wrap(word.name().to_owned(), mono(TYPE - 3.0), shade);
+        let foot = pos2(key.right(), key.center().y + APART);
+        let plate = Rect::from_min_max(
+            foot - vec2(words.size().x + 8.0, PLATE / 2.0),
+            foot + vec2(0.0, PLATE / 2.0),
+        );
+        if on {
+            painter.rect_filled(plate, 2.0, ink);
+        }
+        let inset = if on { 4.0 } else { 0.0 };
+        let at = foot - vec2(words.size().x + inset, words.size().y / 2.0);
+        painter.galley(at, words, shade);
+        let id = Id::unique(("send point", early.block, early.descriptor.id));
+        let r = ui.interact(key, id, Sense::click());
+        let says = Text::SendsBefore.with(name);
+        r.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, true, on, &says));
+        asks.curves.say(&ui, &r, &Target::Param(early));
+        if r.has_focus() {
+            painter.rect_stroke(key, 2.0, Stroke::new(2.0, ink), egui::StrokeKind::Inside);
+        }
+        if r.clicked() {
+            let to = if on { 0.0 } else { 1.0 };
+            asks.actions.push(Action::Edit(early.press(project, to)));
+        }
+    }
 }

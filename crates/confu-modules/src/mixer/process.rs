@@ -209,7 +209,7 @@ impl Module for Mixer {
                         }
                     }
                 }
-                // The post-fade, pre-send signal of this chunk.
+                // What the sends take, before the fader: it is in their gains.
                 let send: [f32; EQ_CHUNK] =
                     core::array::from_fn(|i| (sound[0][i] + sound[1][i]) * 0.5);
                 for (sound, gain) in sound.iter_mut().zip(sides) {

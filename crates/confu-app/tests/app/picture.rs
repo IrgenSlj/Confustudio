@@ -537,3 +537,43 @@ fn mixer_links_channel_screen_mixer_edits_real() {
     assert!(after.contains(&"2".to_owned()) && !after.contains(&"1".to_owned()));
     assert!(!d.lit(0) && d.lit(1), "in the song too");
 }
+
+/// B4: the key under a send's name moves it before the fader and back, one
+/// undo step each; the mixer's levels say which leave early.
+#[test]
+fn mixer_pre_fader_sends_have_a_key_under_their_name() {
+    let mut d = Driver::new();
+    d.focus_track("Lead");
+    let marked = |d: &Driver| {
+        let mark = format!(" {}", Text::SendPre.name());
+        (d.nodes.iter()).any(|(_, n)| d.name(n).is_some_and(|name| name.contains(&mark)))
+    };
+    d.key("KeyE", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!marked(&d));
+    d.key("KeyQ", Modifiers::NONE);
+    d.frame(Vec::new());
+    turn(&mut d, "Sends");
+    let key = Text::SendsBefore.with("Delay");
+    let early = |d: &Driver| {
+        let project = d.app.session().project();
+        let set = project.params().get(&project.topology().mixer);
+        set.and_then(|m| m.iter().find(|(id, _)| id.ends_with("_send_a_pre")))
+            .map(|(_, value)| *value)
+    };
+    assert!(!d.on(&key));
+    press(&mut d, &key);
+    assert!(d.on(&key));
+    assert_eq!(early(&d), Some(1.0));
+    d.drag("Lead Delay", 20.0);
+    d.frame(Vec::new());
+    assert!(d.on(&key), "its level is its own");
+    press(&mut d, &key);
+    assert!(!d.on(&key));
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert!(d.on(&key), "undo");
+    d.key("KeyE", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(marked(&d), "the mixer says so");
+}
