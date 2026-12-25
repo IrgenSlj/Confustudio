@@ -3,7 +3,10 @@
 //! the source, 32.32. The host's presses are data writes, so a press takes
 //! the place the deck is at, not the one a screen was last told.
 
+use confu_dsp::math;
 use confu_sdk::track::{CUES, Point, Track};
+
+use super::beats::Beats;
 
 /// Plays on from `[frame]`.
 pub const SEEK: usize = 1;
@@ -35,6 +38,8 @@ const SHORTEST: u32 = 1024;
 #[derive(Clone, Copy)]
 enum To {
     Place(u64),
+    /// A cue: its loop plays from there on, or none does.
+    Cue(Point),
     Shadow,
 }
 
@@ -49,6 +54,11 @@ pub(super) struct Playhead {
     pub head: u64,
     pub fade: Option<Fade>,
     pending: Option<To>,
+    /// Where the head is when that jump is made, under quantize.
+    due: u64,
+    /// Cues, loops and jumps keep to the take's beats.
+    pub quantize: bool,
+    pub beats: Beats,
     points: [Option<Point>; CUES],
     /// The last loop, and whether it plays.
     round: Option<Point>,
@@ -65,8 +75,19 @@ fn whole(at: u64) -> u32 {
     (at >> 32) as u32
 }
 
-fn fixed(frame: u32) -> u64 {
+pub(super) fn fixed(frame: u32) -> u64 {
     u64::from(frame) << 32
+}
+
+const HALF: u64 = 1 << 31;
+
+pub(super) fn nearest(beat: f64) -> f64 {
+    math::floor(beat + 0.5)
+}
+
+/// `at`, so many frames on or back; no further back than the start.
+fn moved(at: u64, frames: f64) -> u64 {
+    at.saturating_add_signed((frames * fixed(1) as f64) as i64)
 }
 
 /// `x` as a frame of the longest source.
@@ -80,12 +101,14 @@ fn cue(x: f32) -> Option<usize> {
 }
 
 impl Playhead {
-    /// At the start of a source, nothing under way; its cues stay.
+    /// At the start of a source, nothing under way; its cues and its beats
+    /// stay.
     pub fn rewind(&mut self) {
         let (points, pending) = (self.points, self.pending);
         *self = Self {
             points,
             pending,
+            beats: core::mem::take(&mut self.beats),
             ..Self::default()
         };
     }
@@ -100,8 +123,26 @@ impl Playhead {
     fn here(&self) -> u64 {
         match self.pending {
             Some(To::Place(at)) => at,
+            Some(To::Cue(point)) => fixed(point.at),
             Some(To::Shadow) => self.shadow.unwrap_or(self.head),
             None => self.head,
+        }
+    }
+
+    /// The frame a mark goes to: under quantize the nearest beat's.
+    fn mark(&self) -> u32 {
+        let here = self.here();
+        let beat = self.beats.at(here).filter(|_| self.quantize);
+        whole(beat.map_or(here, |(beat, length)| {
+            let to_beat = nearest(beat) - beat;
+            moved(here, to_beat * length).saturating_add(HALF)
+        }))
+    }
+
+    /// Plays on in the beat of what leads, from where the head is.
+    pub fn fall_in(&mut self) {
+        if !self.waits() {
+            (self.pending, self.due) = (Some(To::Place(self.head)), 0);
         }
     }
 
@@ -121,8 +162,11 @@ impl Playhead {
     fn press(&mut self, offset: usize, data: &[f32]) -> Option<()> {
         match (offset, data) {
             (SEEK, &[at]) => {
-                self.go(frame(at)?);
-                (self.looping, self.shadow) = (false, None);
+                self.shadow = None;
+                self.go(Point {
+                    at: frame(at)?,
+                    length: 0,
+                });
             }
             (RESTORE, &[i, at, length]) => {
                 let length = frame(length)?;
@@ -136,7 +180,7 @@ impl Playhead {
             }
             (MARK, &[i]) => {
                 let here = Point {
-                    at: whole(self.here()),
+                    at: self.mark(),
                     length: 0,
                 };
                 self.points[cue(i)?] = self.round.filter(|_| self.looping).or(Some(here));
@@ -149,11 +193,7 @@ impl Playhead {
                 } else {
                     self.shadow = None;
                 }
-                self.go(to.at);
-                self.looping = to.length > 0;
-                if self.looping {
-                    self.round = Some(to);
-                }
+                self.go(to);
             }
             (RELEASE, &[_]) => {
                 if core::mem::take(&mut self.held) && self.shadow.is_some() {
@@ -166,19 +206,19 @@ impl Playhead {
                 match self.round.filter(|_| self.looping) {
                     Some(round) if round.length == length => self.leave(),
                     Some(round) => self.turn(round.at, length)?,
-                    None => self.turn(whole(self.here()), length)?,
+                    None => self.turn(self.mark(), length)?,
                 }
             }
-            (LOOP_IN, &[_]) => self.start = Some(whole(self.here())),
+            (LOOP_IN, &[_]) => self.start = Some(self.mark()),
             (LOOP_OUT, &[_]) => {
                 let at = self.start?;
-                self.turn(at, whole(self.here()).checked_sub(at)?)?;
+                self.turn(at, self.mark().checked_sub(at)?)?;
             }
             (LOOP_EXIT, &[_]) if self.looping => self.leave(),
             (LOOP_EXIT, &[_]) => {
                 let round = self.round?;
-                self.turn(round.at, round.length)?;
-                self.go(round.at);
+                self.hold();
+                self.go(round);
             }
             (JUMP, &[by]) => {
                 let by = if by < 0.0 {
@@ -192,21 +232,37 @@ impl Playhead {
                 {
                     round.at = whole(shift(fixed(round.at)));
                 }
-                self.pending = Some(To::Place(shift(self.here())));
+                let to = shift(self.here());
+                self.pending = Some(match self.pending {
+                    Some(To::Cue(Point { length, .. })) => To::Cue(Point {
+                        at: whole(to),
+                        length,
+                    }),
+                    _ => To::Place(to),
+                });
             }
             _ => return None,
         }
         Some(())
     }
 
-    fn go(&mut self, at: u32) {
-        self.pending = Some(To::Place(fixed(at)));
+    /// Jumps to `cue`: at once, or on the next beat under quantize.
+    fn go(&mut self, cue: Point) {
+        self.pending = Some(To::Cue(cue));
+        let beat = self.beats.at(self.head).filter(|_| self.quantize);
+        self.due = beat.map_or(0, |(beat, length)| {
+            moved(self.head, (math::ceil(beat) - beat) * length)
+        });
     }
 
     /// Loops `length` frames from `at`.
     fn turn(&mut self, at: u32, length: u32) -> Option<()> {
         (length >= SHORTEST).then(|| {
             self.hold();
+            // A loop over a jump that waits: there now, and this loop.
+            if let Some(To::Cue(cue)) = self.pending {
+                (self.pending, self.due) = (Some(To::Place(fixed(cue.at))), 0);
+            }
             self.round = Some(Point { at, length });
             self.looping = true;
         })
@@ -228,7 +284,7 @@ impl Playhead {
 
     fn go_back(&mut self) {
         if self.shadow.is_some() {
-            self.pending = Some(To::Shadow);
+            (self.pending, self.due) = (Some(To::Shadow), 0);
         }
     }
 
@@ -246,17 +302,31 @@ impl Playhead {
 
     /// Makes the jump that waits, or the loop's, once the last one has faded:
     /// before each frame of a source `end` long. `heard`: with a fade of
-    /// `frames`.
-    pub fn turn_over(&mut self, end: u64, heard: bool, frames: u32) {
+    /// `frames`. `lead` tells the beat to fall in with, if one leads a deck
+    /// whose beat lasts so many frames.
+    pub fn turn_over(
+        &mut self,
+        end: u64,
+        (heard, frames): (bool, u32),
+        lead: impl Fn(f64) -> Option<f64>,
+    ) {
         if self.fade.is_some() {
             return;
         }
-        let to = if self.pending.is_some() {
-            let to = self.here().min(end);
-            if let Some(To::Shadow) = self.pending.take() {
-                self.shadow = None;
-            }
-            to
+        let ready = |_: &To| !self.quantize || self.head >= self.due;
+        let to = if let Some(to) = self.pending.take_if(|to| ready(to)) {
+            let to = match to {
+                To::Shadow => self.shadow.take().unwrap_or(self.head),
+                To::Place(at) => self.in_beat(at, lead),
+                To::Cue(point) => {
+                    self.looping = point.length > 0;
+                    if self.looping {
+                        self.round = Some(point);
+                    }
+                    self.in_beat(fixed(point.at), lead)
+                }
+            };
+            to.min(end)
         } else if self.looping
             && let Some(round) = self.round
         {
@@ -276,6 +346,17 @@ impl Playhead {
             });
         }
         self.head = to;
+    }
+
+    /// The place nearest `at` in the beat that leads.
+    fn in_beat(&self, at: u64, lead: impl Fn(f64) -> Option<f64>) -> u64 {
+        let own = self.beats.at(at);
+        let led = own.and_then(|(beat, length)| Some((lead(length)? - beat, length)));
+        led.map_or(at, |(miss, length)| {
+            let by = (miss - nearest(miss)) * length;
+            let early = by < 0.0 && moved(at, by) == 0;
+            moved(at, if early { by + length } else { by })
+        })
     }
 
     /// The track moves on under a hold.

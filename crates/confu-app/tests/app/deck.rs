@@ -2,6 +2,7 @@
 
 use super::*;
 use confu_app::Ask;
+use confu_assets::grid::{Grid, Line};
 
 /// A key brings up its page, one page at a time, and each player keeps
 /// its own. The screen says that it has no take.
@@ -57,6 +58,11 @@ fn player() -> Driver {
 
 /// Loads eight seconds of a tone as the page does.
 fn load(d: &mut Driver) {
+    load_with(d, None);
+}
+
+/// [`load`], a take that knows its bars by `grid`.
+fn load_with(d: &mut Driver, grid: Option<Grid>) {
     let pcm: Vec<f32> = (0..8 * 48_000).map(|i| (i as f32 * 0.05).sin()).collect();
     let sound = confu_assets::canonical(48_000, &[&pcm]).unwrap();
     let key = confu_assets::sha256::digest(&sound);
@@ -68,8 +74,8 @@ fn load(d: &mut Driver) {
         name: "incoming.wav".to_owned(),
     };
     d.app.select_take(take).unwrap();
-    d.app
-        .draw_take(confu_assets::wave::Wave::of(&sound).unwrap());
+    let wave = confu_assets::wave::Wave::of(&sound).unwrap();
+    d.app.draw_take(confu_assets::wave::Wave { grid, ..wave });
     d.frame(Vec::new());
 }
 
@@ -132,11 +138,66 @@ fn pl1_screen_the_loop_keys_light_with_the_loop_that_plays() {
 #[test]
 fn pl1_screen_a_key_that_does_nothing_yet_does_not_light() {
     let mut d = player();
-    for key in ["Key lock", "Quantize", "Tempo sync", "Tempo master"] {
+    for key in ["Key lock", "Tempo master"] {
         assert!(d.node(key).is_disabled(), "{key}");
     }
     let dark = d.ink("Key lock").1;
     d.tap("Key lock");
     d.idle(300.0);
     assert_eq!(d.ink("Key lock").1, dark);
+}
+
+/// SYNC plays a take at the song's tempo and in its beat; QUANTIZE puts a
+/// cue on the take's beat. Neither lights over a take that knows no bars.
+#[test]
+fn pl1_sync_keeps_the_take_in_the_songs_beat() {
+    let mut d = player();
+    load(&mut d);
+    let keys = ["Tempo sync", "Quantize"];
+    let dark = keys.map(|key| d.ink(key).1);
+    for key in keys {
+        d.tap(key);
+        d.idle(300.0);
+    }
+    assert_eq!(keys.map(|key| d.ink(key).1), dark, "no beats to keep to");
+
+    // Bars of four beats at 100 a minute, 28,800 frames a beat.
+    let line = |bar: u32| Line {
+        frame: bar * 4 * 28_800,
+        ticks: 3_840,
+    };
+    load_with(&mut d, Grid::new(960, (0..4).map(line).collect()));
+    for key in keys {
+        d.tap(key);
+        d.idle(300.0);
+    }
+    let lit = keys.map(|key| d.ink(key).1);
+    assert!(lit[0] != dark[0] && lit[1] != dark[1]);
+    for key in ["GROOVER", "Play", "PLAYER"] {
+        d.tap(key);
+        d.frame(Vec::new());
+    }
+    d.hear(10_000);
+    d.tap("Play or pause deck");
+    d.hear(24_000);
+    let head = |d: &Driver| {
+        let tracks = d.engine.tracks();
+        let deck = (0..=u16::MAX).find_map(|slot| tracks.of(slot).copied());
+        deck.expect("a deck").head
+    };
+    let song = d.app.session().project().songs()[0].tempo;
+    let from = head(&d);
+    d.hear(48_000);
+    let ran = f64::from(head(&d) - from) / 48_000.0;
+    assert!((ran - song / 100.0).abs() < 0.001, "{ran} at {song}");
+    let ahead = f64::from(head(&d)) / 28_800.0 - d.engine.position() / 960.0;
+    let ahead = ahead - ahead.round();
+    assert!(ahead.abs() < 0.001, "{ahead} of a beat ahead");
+
+    d.tap("Hot cue B");
+    d.hear(4_800);
+    let tracks = d.engine.tracks();
+    let deck = (0..=u16::MAX).find_map(|slot| tracks.of(slot).copied());
+    let cue = deck.unwrap().cues[2].expect("B is set").at;
+    assert_eq!(cue % 28_800, 0, "on a beat");
 }

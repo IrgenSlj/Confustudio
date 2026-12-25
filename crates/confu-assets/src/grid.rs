@@ -25,6 +25,25 @@ pub struct Grid {
     lines: Vec<Line>,
 }
 
+/// The bar of `lines` that plays at `frame`; the first before it, the last
+/// after.
+#[must_use]
+pub fn bar(lines: &[Line], frame: f64) -> usize {
+    let begun = lines.partition_point(|l| f64::from(l.frame) <= frame);
+    let ends = lines.last().is_some_and(|line| line.ticks == 0);
+    let last = lines.len() - 1 - usize::from(ends);
+    begun.saturating_sub(1).min(last)
+}
+
+/// Frames of a tick in bar `i` of two `lines` or more; one without an end
+/// goes on as the last that had one.
+#[must_use]
+pub fn pace(lines: &[Line], i: usize) -> f64 {
+    let i = i.min(lines.len() - 2);
+    let [from, to] = [lines[i], lines[i + 1]];
+    f64::from(to.frame - from.frame) / f64::from(from.ticks)
+}
+
 impl Grid {
     /// The grid of `lines` in ascending order, `beat` ticks a beat; none when
     /// they tell no tempo.
@@ -36,13 +55,16 @@ impl Grid {
         (beat > 0 && ascend && last).then_some(Self { beat, lines })
     }
 
+    /// The ticks of a beat, then each line's frame and ticks.
+    pub fn words(&self) -> impl Iterator<Item = u32> + '_ {
+        let lines = self.lines.iter().flat_map(|l| [l.frame, l.ticks]);
+        core::iter::once(self.beat).chain(lines)
+    }
+
     /// What the chunk holds.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
-        let lines = self.lines.iter().flat_map(|l| [l.frame, l.ticks]);
-        (core::iter::once(self.beat).chain(lines))
-            .flat_map(u32::to_le_bytes)
-            .collect()
+        self.words().flat_map(u32::to_le_bytes).collect()
     }
 
     /// The grid the chunk's `bytes` hold.
@@ -65,35 +87,19 @@ impl Grid {
         Self::parse(crate::Wave::read(file).ok()?.bars?)
     }
 
-    /// The bar that plays at `frame`; the first before it, the last after.
-    fn bar(&self, frame: f64) -> usize {
-        let begun = self.lines.partition_point(|l| f64::from(l.frame) <= frame);
-        let ends = self.lines.last().is_some_and(|line| line.ticks == 0);
-        let last = self.lines.len() - 1 - usize::from(ends);
-        begun.saturating_sub(1).min(last)
-    }
-
-    /// Frames of a tick in bar `i`; one without an end goes on as the last
-    /// that had one.
-    fn pace(&self, i: usize) -> f64 {
-        let i = i.min(self.lines.len() - 2);
-        let [from, to] = [self.lines[i], self.lines[i + 1]];
-        f64::from(to.frame - from.frame) / f64::from(from.ticks)
-    }
-
     /// Frames of a beat at `frame`.
     #[must_use]
     pub fn beat(&self, frame: f64) -> f64 {
-        self.pace(self.bar(frame)) * f64::from(self.beat)
+        pace(&self.lines, bar(&self.lines, frame)) * f64::from(self.beat)
     }
 
     /// The beats from `from` up to `to`, in frames, and the number of the bar
     /// each begins, from 1.
     pub fn beats(&self, from: f64, to: f64) -> impl Iterator<Item = (f64, Option<usize>)> + '_ {
-        let bars = self.bar(from)..=self.bar(to);
+        let bars = bar(&self.lines, from)..=bar(&self.lines, to);
         bars.flat_map(|i| {
             let Line { frame, ticks } = self.lines[i];
-            let pace = self.pace(i);
+            let pace = pace(&self.lines, i);
             let beats = (0..ticks).step_by(self.beat as usize);
             beats.map(move |tick| {
                 let at = f64::from(frame) + f64::from(tick) * pace;

@@ -37,6 +37,9 @@ impl Console {
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     pub(super) fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
+        if self.lacks_beats(lamp) {
+            return Vec::new();
+        }
         self.work(lamp);
         let lamps = &self.live.lamps;
         let values = &mut self.values;

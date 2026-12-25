@@ -6,31 +6,42 @@ use confu_assets::{Key, Sample};
 use confu_dsp::{sinc, smooth::LinearRamp};
 use confu_sdk::track::Track;
 use confu_sdk::{
-    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Quality, Smoothing, Unit,
+    Block, CONTROL_GRID, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, PPQ, Page,
+    ParamDescriptor, PortDescriptor, PortKind, PrepareContext, ProcessContext, Quality, Smoothing,
+    Transport, Unit,
 };
 
 use crate::punch::MAX_TAPE_SECONDS;
 
+mod beats;
 mod playhead;
 #[cfg(test)]
 mod tests;
 
-use playhead::Playhead;
+pub use beats::GRID;
 /// What a write does by its offset; one to zero binds the source.
 pub use playhead::{GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK};
+use playhead::{Playhead, nearest};
 
 const PLAY: usize = 0;
 const RATE: usize = 1;
 const SLIP: usize = 2;
 const BRAKE: usize = 3;
+const SYNC: usize = 4;
+const QUANTIZE: usize = 5;
 const FADE_MS: f32 = 5.0;
+/// The speeds a deck plays at.
+pub const SPEEDS: core::ops::RangeInclusive<f64> = 0.5..=2.0;
+/// Beats a synced deck may be off before it jumps into the beat: 31 ms at 120.
+/// Within them it leans: by half of what it is off, [`LEAN`] at most.
+const OFF: f64 = 1.0 / 16.0;
+const LEAN: f64 = 0.02;
 
 /// A PL-1 source uses its own play state independently of song transport.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.deck",
     name: "PL-1",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -77,6 +88,28 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             smoothing: Smoothing::None,
             labels: &[],
         },
+        ParamDescriptor {
+            id: "sync",
+            name: "Sync",
+            unit: Unit::None,
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            curve: Curve::Stepped(2),
+            smoothing: Smoothing::None,
+            labels: &["Off", "On"],
+        },
+        ParamDescriptor {
+            id: "quantize",
+            name: "Quantize",
+            unit: Unit::None,
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            curve: Curve::Stepped(2),
+            smoothing: Smoothing::None,
+            labels: &["Off", "On"],
+        },
     ],
     inputs: &[],
     outputs: &[
@@ -97,10 +130,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Sound,
         input: None,
         output: Some(Notch::Sound),
-        controls: &["play", "rate", "slip", "brake"],
+        controls: &["play", "rate", "slip", "brake", "sync", "quantize"],
         pages: &[Page {
             name: "Playback",
-            params: &["play", "rate", "slip", "brake"],
+            params: &["play", "rate", "slip", "brake", "sync", "quantize"],
         }],
     },
 };
@@ -140,6 +173,58 @@ impl Default for Deck {
             speed: LinearRamp::new(1.0),
             quality: Quality::Full,
         }
+    }
+}
+
+/// The speed at which a deck whose beat lasts `own` seconds keeps the tempo
+/// `tempo`; none that it can play at.
+#[must_use]
+pub fn synced(own: f64, tempo: f64) -> Option<f64> {
+    Some(own * tempo / 60.0).filter(|speed| SPEEDS.contains(speed))
+}
+
+/// The song a synced deck follows.
+struct Lead<'a> {
+    song: &'a Transport,
+    /// Frames a second of the deck's source.
+    rate: f64,
+    on: bool,
+    playing: bool,
+}
+
+impl Lead<'_> {
+    /// The deck's speed at an engine frame, its own beat so many frames long.
+    fn speed(&self, frame: u64, length: f64) -> Option<f64> {
+        synced(length / self.rate, self.song.tempo_at(frame)).filter(|_| self.on)
+    }
+
+    /// The beat the song is on, while both play.
+    fn beat(&self, frame: u64, length: f64) -> Option<f64> {
+        let both = self.playing && self.song.playing;
+        self.speed(frame, length).filter(|_| both)?;
+        Some(self.song.tick_at(frame) / PPQ)
+    }
+
+    /// The speed to play at from an engine frame on: the song's, leaning into
+    /// its beat, or the deck's `own`.
+    fn pace(&self, at: &mut Playhead, frame: u64, own: f32) -> f32 {
+        let Some((beat, length)) = at.beats.at(at.head) else {
+            return own;
+        };
+        let Some(speed) = self.speed(frame, length) else {
+            return own;
+        };
+        // A loop keeps its own length, and a jump under way lands in the beat.
+        let steady = !at.loops() && !at.waits() && at.fade.is_none();
+        let miss = (self.beat(frame, length).filter(|_| steady)).map_or(0.0, |song| {
+            let miss = song - beat;
+            miss - nearest(miss)
+        });
+        if miss.abs() > OFF {
+            at.fall_in();
+            return speed as f32;
+        }
+        (speed * (1.0 + (0.5 * miss).clamp(-LEAN, LEAN))) as f32
     }
 }
 
@@ -200,6 +285,7 @@ impl Module for Deck {
                 let frames = (seconds * sample.header().rate as f32).round();
                 return self.at.write(offset, &[frames]);
             }
+            (GRID, words) => return self.at.beats.write(words),
             _ => return self.at.write(offset, data),
         }
         true
@@ -239,6 +325,20 @@ impl Module for Deck {
             self.at.head = 0;
         }
         self.at.set_slip(ctx.params[SLIP] >= 0.5);
+        self.at.quantize = playing && ctx.params[QUANTIZE] >= 0.5;
+        let lead = Lead {
+            song: ctx.transport,
+            rate: f64::from(format.rate),
+            on: ctx.params[SYNC] >= 0.5,
+            playing,
+        };
+        if lead.on && playing && !self.playing && !self.at.loops() {
+            self.at.fall_in();
+            if self.level.value() == 0.0 {
+                let speed = lead.pace(&mut self.at, ctx.transport.frame, ctx.params[RATE]);
+                self.speed.reset(speed);
+            }
+        }
         let rate = self.sample_rate as f32;
         if playing != self.playing {
             // A pause that also jumps, as CUE does, is at once.
@@ -253,11 +353,18 @@ impl Module for Deck {
         }
         self.playing = playing;
         self.level.set_target(if playing { 1.0 } else { 0.0 });
-        self.speed.set_target(ctx.params[RATE]);
+        if !lead.on {
+            self.speed.set_target(ctx.params[RATE]);
+        }
         let fade_time = self.fade_frames as f32;
         for i in 0..ctx.frames {
-            let heard = self.level.value() > 0.0;
-            self.at.turn_over(end, heard, self.fade_frames);
+            let frame = ctx.transport.frame + i as u64;
+            if lead.on && frame.is_multiple_of(CONTROL_GRID) {
+                let speed = lead.pace(&mut self.at, frame, ctx.params[RATE]);
+                self.speed.set_target(speed);
+            }
+            let fade = (self.level.value() > 0.0, self.fade_frames);
+            (self.at).turn_over(end, fade, |length| lead.beat(frame, length));
             let level = self.level.tick();
             if level == 0.0 {
                 (self.at.fade, self.braked) = (None, false);

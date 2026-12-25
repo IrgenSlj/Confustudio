@@ -165,7 +165,7 @@ pub(crate) type Presses = Vec<(usize, Vec<f32>)>;
 /// What the player's face asks of its deck.
 pub(crate) struct Transport {
     /// The deck's settings, in the module's order.
-    pub settings: [f32; 4],
+    pub settings: [f32; 6],
     pub presses: Presses,
 }
 
@@ -183,7 +183,7 @@ pub(super) struct Hands {
 
 /// The player's keys whose work is still to come: they go down, and stay
 /// dark.
-const WAITS: [&str; 4] = ["key_lock", "quantize", "sync", "tempo_master"];
+const WAITS: [&str; 2] = ["key_lock", "tempo_master"];
 
 /// Whether the key `name` still waits for its work, as all of the mixer's
 /// effects do.
@@ -217,6 +217,17 @@ impl State {
             face.round = round.filter(|_| own);
             face.lap = lap.clone().filter(|_| own);
             face.beat = beat.filter(|_| own);
+        }
+    }
+
+    /// The take on the player knows no beats: SYNC and QUANTIZE go out.
+    pub(crate) fn beatless(&mut self) {
+        let Some([deck, _]) = self.blend else { return };
+        let face = &mut self.slots[deck];
+        for i in [face.live.sync, face.live.quantize].into_iter().flatten() {
+            if let Act::Light { off, .. } = face.live.lamps[i].act {
+                face.values[i] = off;
+            }
         }
     }
 
@@ -255,7 +266,16 @@ impl State {
         let live = &face.live;
         let on = |lamp| f32::from(u8::from(face.ready && live.on(lamp, &face.values)));
         let play = on(live.play).max(f32::from(u8::from(face.hands.preview)));
-        let settings = [play, face.speed(), on(live.slip), 1000.0 * beat * tape];
+        let known = |lamp| if face.beat.is_some() { on(lamp) } else { 0.0 };
+        let settings = [
+            play,
+            face.fader(),
+            on(live.slip),
+            1000.0 * beat * tape,
+            known(live.sync),
+            known(live.quantize),
+        ];
+        face.song = beat;
         let mut presses = core::mem::take(&mut face.hands.presses);
         for (offset, data) in &mut presses {
             if matches!(*offset, deck::LOOP | deck::JUMP) {
@@ -273,8 +293,23 @@ impl Live {
 }
 
 impl Console {
-    /// The speed its tempo fader sets.
+    /// The speed its deck plays at: the song's tempo under SYNC, or the
+    /// fader's.
     pub(super) fn speed(&self) -> f32 {
+        let synced = self.live.on(self.live.sync, &self.values);
+        let own = self.beat.filter(|_| synced);
+        own.and_then(|own| deck::synced(own.into(), 60.0 / f64::from(self.song)))
+            .map_or(self.fader(), |speed| speed as f32)
+    }
+
+    /// Whether `lamp` counts in the take's beats, and it has none.
+    pub(super) fn lacks_beats(&self, lamp: usize) -> bool {
+        let live = &self.live;
+        self.beat.is_none() && [live.sync, live.quantize].contains(&Some(lamp))
+    }
+
+    /// The speed its tempo fader sets.
+    fn fader(&self) -> f32 {
         let place = self.live.tempo.and_then(|i| self.places.get(i));
         1.0 + (place.unwrap_or(&0.5) - 0.5) * 2.0 * RANGE
     }
@@ -464,7 +499,7 @@ mod tests {
         let t = b.0.transport(0.5, 1.0).unwrap();
         assert_eq!(
             t.settings,
-            [0.0, 1.0, 0.0, 500.0],
+            [0.0, 1.0, 0.0, 500.0, 0.0, 0.0],
             "paused, at its own speed"
         );
         assert_eq!(
@@ -541,7 +576,20 @@ mod tests {
         drop(face.press(slip));
         assert_eq!(
             b.0.transport(0.5, 1.0).unwrap().settings,
-            [0.0, 0.92, 1.0, 500.0]
+            [0.0, 0.92, 1.0, 500.0, 0.0, 0.0]
         );
+        // SYNC takes the song's tempo, a beat of 0.5 s, whatever the fader.
+        let face = &mut b.0.slots[1];
+        let (sync, quantize) = (face.live.sync.unwrap(), face.live.quantize.unwrap());
+        drop(face.press(sync));
+        assert_eq!(face.speed(), 0.8);
+        assert_eq!(b.0.transport(0.5, 1.0).unwrap().settings[4..], [1.0, 0.0]);
+        // A take without beats has nothing to keep to.
+        b.0.follow(None, None, None);
+        b.0.beatless();
+        let face = &mut b.0.slots[1];
+        drop(face.press(quantize));
+        assert_eq!(face.speed(), 0.92);
+        assert_eq!(b.0.transport(0.5, 1.0).unwrap().settings[4..], [0.0, 0.0]);
     }
 }

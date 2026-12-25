@@ -50,6 +50,12 @@ impl Take {
         Some(f64::from(wave.frames) / f64::from(wave.rate))
     }
 
+    /// Its bar lines, as its deck takes them.
+    pub fn bars(&self) -> Option<Vec<f64>> {
+        let grid = self.wave.as_ref()?.grid.as_ref()?;
+        Some(grid.words().map(f64::from).collect())
+    }
+
     /// Seconds a beat of its own lasts `seconds` in, if it knows its bars.
     pub fn beat(&self, seconds: f64) -> Option<f64> {
         let wave = self.wave.as_ref()?;

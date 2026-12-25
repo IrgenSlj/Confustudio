@@ -1,4 +1,7 @@
 use super::*;
+
+mod beats;
+
 use confu_sdk::track::Point;
 use confu_sdk::{EventQueue, Transport};
 
@@ -13,7 +16,10 @@ const BLOCKS_HALF: usize = 24_000 / BLOCK;
 /// [`STEP`] in, playing past its fade in.
 struct Player {
     deck: Deck,
-    params: [f32; 4],
+    params: [f32; 6],
+    /// The song beside it, and the frames of a block.
+    song: Transport,
+    size: usize,
     last: Option<f32>,
 }
 
@@ -36,12 +42,15 @@ impl Player {
             sample_rate: RATE_HZ as f32,
             max_block: BLOCK,
         });
-        deck.reset(&[1.0, 1.0, 0.0, 0.0]);
+        let params = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        deck.reset(&params);
         let sample = Arc::new(Sample::from_canonical(&pcm).unwrap());
         deck.bind_sample(&confu_assets::parse_key(&"b0".repeat(32)).unwrap(), sample);
         let mut player = Self {
             deck,
-            params: [1.0, 1.0, 0.0, 0.0],
+            params,
+            song: Transport::default(),
+            size: BLOCK,
             last: None,
         };
         player.run(4);
@@ -55,16 +64,17 @@ impl Player {
             let mut out = [[0.0; BLOCK]; 2];
             let [l, r] = &mut out;
             self.deck.process(&mut ProcessContext {
-                frames: BLOCK,
+                frames: self.size,
                 params: &self.params,
                 events: &[],
                 events_out: &mut EventQueue::for_block(BLOCK),
-                transport: &Transport::default(),
+                transport: &self.song,
                 connected_inputs: 0,
                 inputs: &[],
                 outputs: &mut [l, r],
             });
-            all.extend(out[0]);
+            self.song.frame += self.size as u64;
+            all.extend(&out[0][..self.size]);
         }
         for &x in &all {
             let step = (x - self.last.unwrap_or(x)).abs();

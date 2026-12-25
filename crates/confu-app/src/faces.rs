@@ -85,8 +85,10 @@ pub struct Live {
     prints: Option<Arc<deck::Prints>>,
     /// The keys that work the player's deck, by lamp.
     keys: Vec<(usize, deck::Key)>,
-    /// The player's slip switch and its tempo fader.
+    /// The player's switches its deck reads, and its tempo fader.
     slip: Option<usize>,
+    sync: Option<usize>,
+    quantize: Option<usize>,
     tempo: Option<usize>,
     /// What the mixer's controls set.
     wires: Vec<blend::Wire>,
@@ -340,6 +342,8 @@ pub fn live(
                 PLAY => live.play = Some(i),
                 VINYL => live.vinyl = Some(i),
                 "slip" => live.slip = Some(i),
+                "sync" => live.sync = Some(i),
+                "quantize" => live.quantize = Some(i),
                 _ => {}
             }
             live.keys.extend(deck::Key::of(name).map(|key| (i, key)));
@@ -540,6 +544,8 @@ struct Console {
     lap: Option<(Arc<str>, f32)>,
     /// Seconds a beat of its deck's take lasts, if the take knows.
     beat: Option<f32>,
+    /// Seconds a beat of the song lasts, which SYNC follows.
+    song: f32,
     /// As [`State::levels`], for what a screen reader is told.
     levels: meter::Levels,
     /// Where the controls stand, for fingers sent in screen points.

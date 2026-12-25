@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use confu_assets::wave::Wave;
+use confu_modules::deck::GRID;
 use confu_sdk::ParamDescriptor;
 use confu_song::blend::{Slots, blend_over, compile_blend, mixed};
 use confu_song::{Patch, SampleRef, compile, compile_live};
@@ -52,7 +53,12 @@ impl App {
     /// Takes in what the page drew of the take just chosen.
     pub fn draw_take(&mut self, wave: Wave) {
         if let Some(take) = &mut self.prepared {
+            if wave.grid.is_none() {
+                self.views.faces.beatless();
+            }
             take.draws(wave);
+            // Its bar lines go to the deck with the set.
+            self.synced = None;
         }
     }
 
@@ -96,8 +102,10 @@ impl App {
     ) -> Result<(Patch, Slots), String> {
         let (mut patch, set) = match deck.and(self.prepared.as_ref()) {
             Some(take) => {
-                let blend = blend_over(patch.clone(), &take.sample)?;
+                let mut blend = blend_over(patch.clone(), &take.sample)?;
                 let set = blend.slots();
+                let bars = take.bars().map(|words| (GRID as u32, words));
+                blend.patch.modules[blend.deck as usize].data.extend(bars);
                 (blend.patch, set)
             }
             None => {
