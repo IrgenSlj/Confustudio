@@ -62,7 +62,7 @@ pub fn show(
 }
 
 /// Our kits a row of [`kits`] offers.
-const ACROSS: usize = 4;
+const ACROSS: usize = 3;
 
 /// Rows [`kits`] takes.
 pub fn kit_rows() -> f32 {

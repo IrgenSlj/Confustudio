@@ -50,13 +50,13 @@ impl Preset {
         if module != kit::DESCRIPTOR.id {
             return Vec::new();
         }
-        let knob = |&(id, value): &(&str, f32)| (id.to_owned(), f64::from(value));
+        let knob = |(id, value): (&str, f32)| (id.to_owned(), f64::from(value));
         (kit::KITS.iter())
             .map(|setup| Self {
                 name: setup.name.to_owned(),
                 module: module.to_owned(),
                 version: kit::DESCRIPTOR.version,
-                params: setup.knobs.iter().map(knob).collect(),
+                params: setup.knobs().map(knob).collect(),
             })
             .collect()
     }

@@ -243,7 +243,7 @@ fn drums_have_rung_out_when_they_say() {
             }
         }
         for kit in &KITS {
-            check(pad, kit.name, kit.knobs);
+            check(pad, kit.name, &kit.knobs().collect::<Vec<_>>());
         }
     }
     assert!(late.is_empty(), "{}", late.join("\n"));
@@ -364,6 +364,77 @@ fn drums_have_a_table_of_pads_that_names_their_knobs() {
     }
 }
 
+/// The strength of the tone at `hz` in `x`, in dB.
+fn tone(x: &[f32], hz: f64) -> f64 {
+    let turn = std::f64::consts::TAU * hz / RATE;
+    let (re, im) = x.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, x)| {
+        let (sin, cos) = (turn * i as f64).sin_cos();
+        (re + f64::from(*x) * cos, im + f64::from(*x) * sin)
+    });
+    20.0 * (re.hypot(im) / x.len() as f64).max(1.0e-10).log10()
+}
+
+#[test]
+fn drums_snare_spreads_its_two_tones_and_snaps_from_above() {
+    let body = |more: &[(&str, f32)]| {
+        let calm = [("snare_tune", 238.0), ("snare_wires", 0.0)];
+        Player::new(RATE, &[&calm, more].concat()).hit(2, 0.1, RATE)
+    };
+    // The two tones of the older machine: an octave, and still.
+    let octave = body(&[("snare_spread", 2.0), ("snare_snap", 0.0)]);
+    let near = body(&[("snare_spread", 1.47), ("snare_snap", 0.0)]);
+    assert!(tone(&octave, 476.0) > tone(&near, 476.0) + 6.0);
+    assert!(tone(&near, 350.0) > tone(&octave, 350.0) + 6.0);
+    // Crossings of zero in the first 10 ms tell how high it starts.
+    let starts = |snap: f32| {
+        let low = body(&[("snare_body", 0.0), ("snare_snap", snap)]);
+        let early = low[..RATE as usize / 100].windows(2);
+        early.filter(|w| w[0] * w[1] < 0.0).count()
+    };
+    assert!(starts(1.0) > starts(0.0), "{} {}", starts(1.0), starts(0.0));
+}
+
+#[test]
+fn drums_of_metal_get_grain_from_grit_and_stay_as_loud() {
+    for (pad, id) in [(4, "hat_grit"), (12, "crash_grit"), (13, "ride_grit")] {
+        // Samples like the one before them: a chip holds each for a while.
+        let play = |grit: f32| Player::new(96_000.0, &[(id, grit)]).hit(pad, 0.3, 96_000.0);
+        let held = |x: &[f32]| x.windows(2).filter(|w| w[0] == w[1]).count();
+        let [clean, half, full] = [0.0, 0.5, 1.0].map(play);
+        if pad != 13 {
+            assert!(held(&half) > half.len() / 10, "{id}: {}", held(&half));
+            assert!(held(&full) > held(&half), "{id}");
+        }
+        for grain in [&half, &full] {
+            let off = power(grain) - power(&clean);
+            assert!(off.abs() < 3.0, "{id}: {off} dB");
+            assert!(grain != &clean, "{id} does something");
+        }
+    }
+}
+
+#[test]
+fn drums_two_kicks_at_once_add_up_and_leave_no_hole() {
+    // A step may hold both: the deep one is the sub, the hard one the punch.
+    for kit in &KITS {
+        let knobs: Vec<_> = kit.knobs().collect();
+        let low = |hits: &[(usize, usize, f32)]| {
+            let [left, _] = Player::new(RATE, &knobs).play(RATE as usize / 5, hits);
+            let sum: f64 = (8..=20)
+                .map(|i| 10f64.powf(tone(&left, 5.0 * f64::from(i)) / 10.0))
+                .sum();
+            10.0 * sum.log10()
+        };
+        let [deep, hard] = [low(&[(0, 0, 1.0)]), low(&[(0, 1, 1.0)])];
+        let both = low(&[(0, 0, 1.0), (0, 1, 1.0)]);
+        assert!(
+            both > deep.max(hard) - 0.5,
+            "{}: {both:.1} of {deep:.1}, {hard:.1} dB",
+            kit.name
+        );
+    }
+}
+
 /// How loud a hit is: its loudest twentieth of a second, in dB, both sides.
 fn loudness([left, right]: &[Vec<f32>; 2]) -> f64 {
     let power = |side: &[f32]| side.iter().map(|x| f64::from(x * x)).sum::<f64>();
@@ -375,20 +446,21 @@ fn loudness([left, right]: &[Vec<f32>; 2]) -> f64 {
 
 #[test]
 fn drums_of_every_kit_stand_as_loud_as_the_first_ones() {
-    let hits = |knobs| {
+    let hits = |knobs: &[(&str, f32)]| {
         let hit = |pad| loudness(&Player::new(RATE, knobs).play(24_000, &[(0, pad, 1.0)]));
         (0..PADS.len()).map(hit).collect::<Vec<f64>>()
     };
     let plain = hits(&[]);
     for kit in &KITS {
-        for &(id, value) in kit.knobs {
+        let knobs: Vec<_> = kit.knobs().collect();
+        for &(id, value) in &knobs {
             let p = &DESCRIPTOR.params[param(id)];
             assert!((p.min..=p.max).contains(&value), "{}: {id}", kit.name);
             assert!(value != p.default, "{}: {id} says nothing", kit.name);
-            let named = kit.knobs.iter().filter(|(other, _)| *other == id).count();
+            let named = knobs.iter().filter(|(other, _)| *other == id).count();
             assert_eq!(named, 1, "{}: {id}", kit.name);
         }
-        let own = hits(kit.knobs);
+        let own = hits(&knobs);
         let off: Vec<String> = (own.iter().zip(&plain).zip(&PADS))
             .map(|((a, b), pad)| format!("{} {:+.1}", pad.name, a - b))
             .collect();

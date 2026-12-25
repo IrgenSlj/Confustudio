@@ -39,7 +39,7 @@ fn peak(x: &[f32]) -> f32 {
 #[test]
 fn sampler_drums_recorded_sound_as_the_drums_do() {
     for setup in kit::KITS {
-        let knobs = (setup.knobs.iter()).map(|&(id, v)| (id.to_owned(), f64::from(v)));
+        let knobs = (setup.knobs()).map(|(id, v)| (id.to_owned(), f64::from(v)));
         let struck = Struck::new(&knobs.collect::<BTreeMap<_, _>>()).unwrap();
         assert_eq!(struck.starts.len(), 16);
         let seconds = struck.frames as usize / RATE;

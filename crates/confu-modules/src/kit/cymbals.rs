@@ -43,6 +43,7 @@ pub(super) struct Hats {
     sr: f32,
     colour: f32,
     noise: f32,
+    grit: Grit,
     cymbal: Cymbal,
     hiss: Hiss,
     air: Svf,
@@ -69,6 +70,7 @@ impl Default for Hats {
             sr: 48_000.0,
             colour: 0.0,
             noise: 0.0,
+            grit: Grit::default(),
             cymbal: Cymbal::seeded(Metal::default(), 0x4A_0004),
             hiss: Hiss::new(0x4A_0005),
             air: Svf::default(),
@@ -90,11 +92,12 @@ impl Hats {
     const STOP_MS: f32 = 8.0;
 
     pub fn set(&mut self, (p, sr): Knobs<'_>) {
-        let &[tune, colour, noise, closed, pedal, open] = p else {
+        let &[tune, colour, noise, grit, closed, pedal, open] = p else {
             return;
         };
         (self.sr, self.colour, self.noise, self.open_ms) = (sr, colour, Self::NOISE * noise, open);
         self.cymbal.set(tune, sr);
+        self.grit.set(grit, sr);
         self.hiss.set(sr);
         self.air.set(8_000.0, core::f32::consts::FRAC_1_SQRT_2, sr);
         length(&mut self.closed, closed, sr);
@@ -137,6 +140,7 @@ impl Hats {
         let [_, middle, top] = self.cymbal.metal.tick();
         let air = self.air.tick(self.hiss.tick(), SvfMode::Highpass);
         let y = self.colour * middle + top + self.noise * air;
+        let y = self.grit.tick(y, 1.0);
         let pedal = self.pedal.tick() * (1.0 - self.rise.tick());
         [y * self.closed.tick(), y * pedal, y * self.open.tick()]
     }
@@ -148,6 +152,7 @@ pub(super) struct Crash {
     cymbal: Cymbal,
     bands: [Decay; 3],
     tilt: [f32; 3],
+    grit: Grit,
 }
 
 impl Default for Crash {
@@ -156,6 +161,7 @@ impl Default for Crash {
             cymbal: Cymbal::seeded(Metal::default(), 0x4A_0007),
             bands: [Decay::default(); 3],
             tilt: [1.0; 3],
+            grit: Grit::default(),
         }
     }
 }
@@ -166,7 +172,10 @@ impl Crash {
 
 impl Voice for Crash {
     fn set(&mut self, (p, sr): Knobs<'_>) {
-        let &[tune, decay, colour] = p else { return };
+        let &[tune, decay, colour, grit] = p else {
+            return;
+        };
+        self.grit.set(grit, sr);
         self.cymbal.set(tune, sr);
         self.tilt = [(2.0 - 2.0 * colour).min(1.0), 1.0, (2.0 * colour).min(1.0)];
         for (env, part) in self.bands.iter_mut().zip(Self::LENGTHS) {
@@ -189,9 +198,9 @@ impl Voice for Crash {
     #[inline]
     fn tick(&mut self) -> f32 {
         let bands = self.cymbal.metal.tick();
-        (0..3)
-            .map(|i| self.tilt[i] * bands[i] * self.bands[i].tick())
-            .sum()
+        let levels: [f32; 3] = core::array::from_fn(|i| self.bands[i].tick());
+        let y = (0..3).map(|i| self.tilt[i] * bands[i] * levels[i]).sum();
+        self.grit.tick(y, levels[0])
     }
 }
 
@@ -204,6 +213,7 @@ pub(super) struct Ride {
     slow: Decay,
     top: Decay,
     bell: f32,
+    grit: Grit,
     rings: [Ring; 3],
 }
 
@@ -215,6 +225,7 @@ impl Default for Ride {
             slow: Decay::default(),
             top: Decay::default(),
             bell: 0.0,
+            grit: Grit::default(),
             rings: [Ring::default(); 3],
         }
     }
@@ -233,7 +244,10 @@ impl Ride {
 
 impl Voice for Ride {
     fn set(&mut self, (p, sr): Knobs<'_>) {
-        let &[tune, decay, bell] = p else { return };
+        let &[tune, decay, bell, grit] = p else {
+            return;
+        };
+        self.grit.set(grit, sr);
         self.cymbal.set(tune, sr);
         self.bell = bell;
         length(&mut self.quick, Self::QUICK_MS, sr);
@@ -270,8 +284,9 @@ impl Voice for Ride {
         }
         let [low, middle, high] = self.cymbal.metal.tick();
         let quick = self.quick.tick();
-        let lower = (0.5 * low + middle) * (quick + self.slow.tick());
+        let slow = quick + self.slow.tick();
+        let lower = (0.5 * low + middle) * slow;
         let metal = lower + high * (quick + self.top.tick());
-        Self::METAL * metal + self.bell * bell
+        Self::METAL * self.grit.tick(metal, slow) + self.bell * bell
     }
 }

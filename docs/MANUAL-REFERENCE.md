@@ -261,23 +261,44 @@ instrument panel.
 |---|---|---|
 | 1 | Deep Kick: long and round | Tune, Decay, Tone (its knock), Drive |
 | 2 | Hard Kick: short and punchy | Tune, Sweep (how far it falls), Decay, Click |
-| 3 | Snare | Tune, Wires, Decay, Body |
+| 3 | Snare | Tune, Wires, Decay, Body, Spread, Snap |
 | 4 | Clap | Colour, Spread (of the hands), Decay, Tail (the room) |
-| 5 to 7 | Closed, Pedal and Open Hat | a Decay each; Tune, Colour and Noise together |
+| 5 to 7 | Closed, Pedal and Open Hat | a Decay each; Tune, Colour, Noise and Grit together |
 | 8 | Rim | Tune, Decay, Bite |
 | 9 to 11 | Low, Mid and High Tom | Tune, Sweep, Decay, Skin |
 | 12 | Cowbell | Tune, Decay, Colour |
-| 13 | Crash | Tune, Decay, Colour |
-| 14 | Ride | Tune, Decay, Bell |
+| 13 | Crash | Tune, Decay, Colour, Grit |
+| 14 | Ride | Tune, Decay, Bell, Grit |
 | 15 | Claves | Tune, Decay, Bite |
 | 16 | Shaker | Colour, Attack, Decay |
 
-- **Kits.** The arrows over the knobs go through seven setups of all 16:
-  Studio, as a new kit sounds, then Deep, Hard, Warm, Room, Dub and Dust.
+- **Kits.** The arrows over the knobs go through twelve setups of all 16.
   Each is one step to undo. **Save** keeps your own after them.
+
+  | Kit | Music |
+  | --- | --- |
+  | Main Stage | Pop and dance; as a new kit sounds |
+  | 808 | Hip-hop, electro: long round kick, thin metal, congas |
+  | 909 | House, techno: hard kick, long wires, gritty hats |
+  | Warehouse | Techno |
+  | Sunrise | Deep house |
+  | Miami | Electro and bass |
+  | Kingston | Dub and reggae: the snare tuned up until it rings |
+  | Boom Bap | Hip-hop off old records |
+  | Trapdoor | Trap: tune the long kick to the song |
+  | Jungle | Drum and bass: short, high, full of grain |
+  | Mirrorball | Disco: dry and damped |
+  | Bebop | Jazz |
+
+- **Two drums on one step** make one bigger sound. The Deep Kick is the low
+  end and the Hard Kick the punch; the Clap brightens the Snare.
+- **Grit** on the hats, the crash and the ride is the grain of an old memory
+  chip: fewer samples a second, in coarse steps.
+- The snare's **Spread** moves its upper tone away from the lower one, and
+  **Snap** is how far both start above their pitch.
 - **Sample this kit** records the 16 drums as their knobs are, and puts them
   on a new sampler track, a drum on each pad. A sampler without a sound
-  offers our seven kits the same way. Your device makes the recording
+  offers our twelve kits the same way. Your device makes the recording
   itself, in a few seconds, so nothing is downloaded.
 - The hats are one instrument: a closed or a pedal hat stops the open one.
 - **Skin** at zero turns a tom into a conga.

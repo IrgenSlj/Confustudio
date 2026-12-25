@@ -68,6 +68,57 @@ impl Hiss {
     }
 }
 
+/// The grain of a sound kept in an old memory chip: few samples a second in
+/// coarse steps. Without grit it is the sound itself, to the bit.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Grit {
+    /// Samples kept for each that goes by, below 1, and the size of a step;
+    /// both 0 without grit.
+    keeps: f32,
+    step: f32,
+    at: f32,
+    held: f32,
+}
+
+impl Grit {
+    /// Samples a second kept with a little grit, and full up.
+    const RATES: [f32; 2] = [44_100.0, 15_000.0];
+
+    /// Half way it keeps 6 bits at 26 kHz.
+    pub(super) fn set(&mut self, grit: f32, sr: f32) {
+        let [little, full] = Self::RATES;
+        self.step = grit / 16.0;
+        self.keeps = if grit > 0.0 {
+            (little * math::pow(full / little, grit) / sr).min(1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// `x`, whose full level is `level`.
+    #[inline]
+    pub(super) fn tick(&mut self, x: f32, level: f32) -> f32 {
+        if self.keeps == 0.0 {
+            return x;
+        }
+        self.at += self.keeps;
+        let last = self.held;
+        if self.at < 1.0 {
+            return last;
+        }
+        self.at -= 1.0;
+        let step = self.step * level;
+        self.held = if step > 1.0e-6 {
+            math::floor(f64::from(x / step) + 0.5) as f32 * step
+        } else {
+            x
+        };
+        // The edge falls between two samples: this one has its share of both.
+        let late = (self.at / self.keeps).min(1.0);
+        last + late * (self.held - last)
+    }
+}
+
 /// A sine that starts at zero.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Sine(pub(super) f32);

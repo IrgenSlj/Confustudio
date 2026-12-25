@@ -46,6 +46,19 @@ const fn share(id: &'static str, name: &'static str, default: f32) -> ParamDescr
     }
 }
 
+/// A pitch over the drum's own.
+const fn part(
+    id: &'static str,
+    name: &'static str,
+    range: [f32; 2],
+    default: f32,
+) -> ParamDescriptor {
+    ParamDescriptor {
+        unit: Unit::None,
+        ..hz(id, name, range, default)
+    }
+}
+
 /// Moves all pitches of a drum, up by `up` semitones at most.
 const fn tune(id: &'static str, name: &'static str, up: f32) -> ParamDescriptor {
     ParamDescriptor {
@@ -76,7 +89,7 @@ const fn pan(id: &'static str, name: &'static str) -> ParamDescriptor {
 /// lose their top, and a song is not the same on every device.
 const BRIGHT: f32 = 6.0;
 
-pub(super) const PARAMS: [ParamDescriptor; 85] = [
+pub(super) const PARAMS: [ParamDescriptor; 90] = [
     hz("deep_tune", "Deep Kick Tune", [40.0, 80.0], 50.0),
     ms("deep_decay", "Deep Kick Decay", [50.0, 1_500.0], 300.0),
     hz("deep_tone", "Deep Kick Tone", [200.0, 8_000.0], 1_000.0),
@@ -93,6 +106,8 @@ pub(super) const PARAMS: [ParamDescriptor; 85] = [
     share("snare_wires", "Snare Wires", 0.5),
     ms("snare_decay", "Snare Decay", [110.0, 650.0], 230.0),
     share("snare_body", "Snare Body", 0.5),
+    part("snare_spread", "Snare Spread", [1.2, 2.4], 1.47),
+    share("snare_snap", "Snare Snap", 0.5),
     level("snare_level", "Snare Level"),
     pan("snare_pan", "Snare Pan"),
     hz("clap_colour", "Clap Colour", [600.0, 2_000.0], 960.0),
@@ -104,6 +119,7 @@ pub(super) const PARAMS: [ParamDescriptor; 85] = [
     tune("hat_tune", "Hat Tune", BRIGHT),
     share("hat_colour", "Hat Colour", 0.0),
     share("hat_noise", "Hat Noise", 0.3),
+    share("hat_grit", "Hat Grit", 0.0),
     ms("closed_decay", "Closed Hat Decay", [20.0, 150.0], 50.0),
     ms("pedal_decay", "Pedal Hat Decay", [20.0, 150.0], 80.0),
     ms("open_decay", "Open Hat Decay", [90.0, 1_000.0], 450.0),
@@ -144,11 +160,13 @@ pub(super) const PARAMS: [ParamDescriptor; 85] = [
     tune("crash_tune", "Crash Tune", BRIGHT),
     ms("crash_decay", "Crash Decay", [300.0, 4_000.0], 1_200.0),
     share("crash_colour", "Crash Colour", 0.5),
+    share("crash_grit", "Crash Grit", 0.0),
     level("crash_level", "Crash Level"),
     pan("crash_pan", "Crash Pan"),
     tune("ride_tune", "Ride Tune", 12.0),
     ms("ride_decay", "Ride Decay", [300.0, 3_000.0], 900.0),
     share("ride_bell", "Ride Bell", 0.5),
+    share("ride_grit", "Ride Grit", 0.0),
     level("ride_level", "Ride Level"),
     pan("ride_pan", "Ride Pan"),
     hz("claves_tune", "Claves Tune", [800.0, 3_500.0], 2_500.0),

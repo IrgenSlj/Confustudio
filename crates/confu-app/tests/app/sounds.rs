@@ -538,22 +538,45 @@ fn sampler_drums_recorded_our_kits_fill_an_empty_sampler() {
         let (mut d, sampler) = driver(size);
         let before = d.app.session().project().clone();
         assert!(d.app.kit_job().is_none());
-        d.tap(&Text::OurKitTip.with("Dub"));
-        assert_eq!(d.app.asks(), Some(Ask::OurKit(sampler, 5)));
+        // On the phone the panel covers other words: they are painted too.
+        for kit in confu_modules::kit::KITS.iter().filter(|_| size == WIDE) {
+            let b = d.node(&Text::OurKitTip.with(kit.name)).bounds();
+            let b = b.expect("bounds");
+            let [x0, x1, y0, y1] = [b.x0, b.x1, b.y0, b.y1].map(|v| v as f32);
+            let letters: Vec<f32> = (d.painted.iter())
+                .filter_map(|p| match &p.primitive {
+                    egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
+                    _ => None,
+                })
+                .filter(|mesh| mesh.texture_id == egui::TextureId::default())
+                .flat_map(|mesh| &mesh.vertices)
+                .filter(|v| v.uv != egui::epaint::WHITE_UV && (y0..y1).contains(&v.pos.y))
+                .map(|v| (v.pos.x - x0).min(x1 - v.pos.x))
+                .filter(|spare| *spare > -3.0)
+                .collect();
+            let spare = letters.iter().copied().fold(f32::MAX, f32::min);
+            assert!(letters.len() >= 4 * 3, "{} is written", kit.name);
+            assert!(spare >= 4.0, "{} has {spare:.1} left", kit.name);
+        }
+        d.tap(&Text::OurKitTip.with("Kingston"));
+        assert_eq!(d.app.asks(), Some(Ask::OurKit(sampler, 6)));
         let job = d.app.kit_job().expect("a song to render");
         let has = |words: &str| job.windows(words.len()).any(|w| w == words.as_bytes());
-        assert!(has("Dub.wav") && has("confu.kit"));
-        let other = d.app.kit_sampled(drums("Deep.wav"));
+        assert!(has("Kingston.wav") && has("confu.kit"));
+        let other = d.app.kit_sampled(drums("Miami.wav"));
         assert!(other.is_err(), "another kit's");
-        d.app.kit_sampled(drums("Dub.wav")).unwrap();
+        d.app.kit_sampled(drums("Kingston.wav")).unwrap();
         d.frame(Vec::new());
         d.frame(Vec::new());
-        assert!(d.shows("Dub") && !d.shows(Text::NoSoundYet.name()));
-        assert!(!d.shows(&Text::OurKitTip.with("Dub")), "it has a sound");
+        assert!(d.shows("Kingston") && !d.shows(Text::NoSoundYet.name()));
+        assert!(
+            !d.shows(&Text::OurKitTip.with("Kingston")),
+            "it has a sound"
+        );
         let project = d.app.session().project();
         let sound = &project.sounds()[&project.sound_of(sampler).unwrap()];
-        assert_eq!((sound.name.as_str(), sound.regions.len()), ("Dub", 16));
-        assert!(d.app.kit_sampled(drums("Dub.wav")).is_err(), "once");
+        assert_eq!((sound.name.as_str(), sound.regions.len()), ("Kingston", 16));
+        assert!(d.app.kit_sampled(drums("Kingston.wav")).is_err(), "once");
         d.key("KeyZ", Modifiers::COMMAND);
         d.idle(50.0);
         assert!(d.app.session().project() == &before, "{size}");

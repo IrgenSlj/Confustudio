@@ -177,6 +177,9 @@ pub(super) struct Snare {
     /// Of the lower tone and the upper.
     tones: [f32; 2],
     wires: f32,
+    /// The upper tone over the lower, and how far both start above their end.
+    spread: f32,
+    snap: f32,
     sines: [Sine; 2],
     bodies: [Decay; 2],
     fall: Decay,
@@ -196,6 +199,8 @@ impl Default for Snare {
             hz: 0.0,
             tones: [0.0; 2],
             wires: 0.0,
+            spread: 1.0,
+            snap: 0.0,
             sines: [Sine::default(); 2],
             bodies: [Decay::default(); 2],
             fall: Decay::default(),
@@ -211,8 +216,6 @@ impl Default for Snare {
 }
 
 impl Snare {
-    const RATIO: f32 = 1.47;
-    const FALL_BY: f32 = 0.5;
     const FALL_TAU_MS: f32 = 7.0;
     const BODY_MS: [f32; 2] = [60.0, 45.0];
     const SHORT_MS: f32 = 60.0;
@@ -222,10 +225,11 @@ impl Snare {
 
 impl Voice for Snare {
     fn set(&mut self, (p, sr): Knobs<'_>) {
-        let &[tune, wires, wires_ms, body] = p else {
+        let &[tune, wires, wires_ms, body, spread, snap] = p else {
             return;
         };
         (self.sr, self.hz, self.wires) = (sr, tune, wires);
+        (self.spread, self.snap) = (spread, snap);
         self.tones = [(2.0 - 2.0 * body).min(1.0), 1.4 * body];
         for (env, ms) in self.bodies.iter_mut().zip(Self::BODY_MS) {
             length(env, ms, sr);
@@ -255,9 +259,9 @@ impl Voice for Snare {
 
     #[inline]
     fn tick(&mut self) -> f32 {
-        let turn = self.hz * (1.0 + Self::FALL_BY * self.fall.tick()) / self.sr;
+        let turn = self.hz * (1.0 + self.snap * self.fall.tick()) / self.sr;
         let low = self.sines[0].tick(turn) * self.bodies[0].tick();
-        let high = self.sines[1].tick(Self::RATIO * turn) * self.bodies[1].tick();
+        let high = self.sines[1].tick(self.spread * turn) * self.bodies[1].tick();
         self.last = self.tones[0] * low + self.tones[1] * high;
         let hiss = self.dull.tick(self.hiss.tick(), SvfMode::Lowpass);
         let bright = self.bright.tick(hiss, SvfMode::Highpass);
