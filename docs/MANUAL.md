@@ -286,9 +286,9 @@ the knobs under the screen edit its step:
   tracks a pad, like a drum kit; on a [kit](#a-kit-on-one-track) each of
   its sounds has a pad, and the octave keys show sixteen more. **Chords**
   makes each key
-  play a [chord](#chords); push and drag the key to pick which. **Accent** and **Vel 90** set how new steps and played
-  notes land: at full velocity and accented, or at 90%. With neither,
-  painted steps follow how fast you slide.
+  play a [chord](#chords); push and drag the key to pick which. **Vel** sets how new steps and played
+  notes land. Tap it for **Accent**, at full velocity and accented; again
+  for 90%; again for off, where painted steps follow how fast you slide.
 - **Pages.** A pattern can be up to 64 steps, four pages of sixteen. The
   dots over the pads show the track's bars: tap or slide along them, or
   turn the wheel over them, to see another. A ring marks the step that is

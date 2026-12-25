@@ -104,8 +104,8 @@ fn edits_and_saves_a_real_song_through_the_designed_controls() {
     let window = vec2(1440.0, 900.0);
     let mut d = Driver::sized(window);
     assert!(d.step_at(2).is_none(), "step 3 starts off");
-    d.tap(Text::Accent.name());
-    assert!(d.on(Text::Accent.name()), "ACCENT stamps new steps");
+    d.tap(Text::VelocityKey.name());
+    assert!(d.on(Text::VelocityKey.name()), "ACCENT stamps new steps");
     d.tap_at(d.pad(2));
     d.frame(Vec::new());
     let step = d.step_at(2).expect("step 3 plays").clone();

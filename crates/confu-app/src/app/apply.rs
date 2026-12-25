@@ -609,8 +609,8 @@ impl App {
                 };
                 Some(said.name().to_owned())
             }
-            Function::Velocity(velocity) => {
-                self.modes.pick(velocity);
+            Function::Velocity => {
+                self.modes.next_velocity();
                 None
             }
         };

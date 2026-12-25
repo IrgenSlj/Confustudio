@@ -2,9 +2,10 @@
 //! ribbed tray, its rows level with the pads'. From the top: the bar
 //! before and after, sideways like time, or in Chromatic an octave up and
 //! down; Hold and
-//! Chords; Chromatic across a whole row; Accent and Vel 90. A key that
+//! Chords; Chromatic and the velocity key across a row each. A key that
 //! stays on lights its LED and glows in the track's colour. Chords turns
-//! too: a push and a drag picks the chord it names under its label.
+//! too: a push and a drag picks the chord it names under its label. The
+//! velocity key names its position there.
 
 use confu_widgets::paint::{self, hang};
 use confu_widgets::strings::Text;
@@ -13,7 +14,7 @@ use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
 use egui::epaint::{CornerRadius, PathShape, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Color32, EventFilter, FontFamily, FontId, Id, Modifiers, Painter, Rect, Response, Sense,
+    Align, Color32, EventFilter, FontFamily, FontId, Id, Modifiers, Painter, Rect, Response, Sense,
     Stroke, Ui, UiBuilder, Vec2, WidgetInfo, accesskit, pos2, vec2,
 };
 
@@ -42,7 +43,7 @@ const LED: Vec2 = vec2(28.0, 6.0);
 pub(crate) const HALF_LED: Vec2 = vec2(5.0, 15.0);
 /// Chords has two LEDs this far apart: more than one note.
 const LED_PAIR: f32 = 8.0;
-/// The chord under its label, and the points of drag that turn it one.
+/// The choice under a label, and the points of drag that turn it one.
 const CHOICE: f32 = 11.0;
 const UNIT: f32 = 14.0;
 const LED_GLOW: f32 = 10.0;
@@ -75,6 +76,13 @@ struct Key {
     enabled: bool,
     /// What it is turned to, under its label.
     choice: Option<&'static str>,
+}
+
+impl Key {
+    /// Whether a push and a drag turns it, too.
+    fn turns(&self) -> bool {
+        self.enabled && self.function == Function::Chords
+    }
 }
 
 /// The column's rows, level with the pads' but for the tray's rim above
@@ -141,7 +149,11 @@ pub fn show(
             (Text::NextBar, "BAR \u{203a}", Mark::None),
         ]
     };
-    let velocity = |v| Some(modes.velocity == Some(v));
+    let position = match modes.velocity {
+        None => ("OFF", Text::Off.name()),
+        Some(Velocity::Accent) => ("ACCENT", Text::Accent.name()),
+        Some(Velocity::Fixed) => ("90", "90%"),
+    };
     let key = |function, text, face, mark, on, enabled| Key {
         function,
         text,
@@ -154,7 +166,6 @@ pub fn show(
     let [first, second, third, fourth] = rows(grid);
     let [up_at, down_at] = halves(first);
     let [hold_at, chords_at] = halves(second);
-    let [accent_at, fixed_at] = halves(fourth);
     let column = [
         (
             up_at,
@@ -201,29 +212,15 @@ pub fn show(
             ),
         ),
         (
-            accent_at,
+            fourth,
             Key {
-                on: velocity(Velocity::Accent),
+                choice: Some(position.0),
                 ..key(
-                    Function::Velocity(Velocity::Accent),
-                    Text::Accent,
-                    "ACCENT",
+                    Function::Velocity,
+                    Text::VelocityKey,
+                    "VEL",
                     Mark::Led,
-                    None,
-                    true,
-                )
-            },
-        ),
-        (
-            fixed_at,
-            Key {
-                on: velocity(Velocity::Fixed),
-                ..key(
-                    Function::Velocity(Velocity::Fixed),
-                    Text::FixedVelocity,
-                    "VEL 90",
-                    Mark::Led,
-                    None,
+                    Some(modes.velocity.is_some()),
                     true,
                 )
             },
@@ -237,9 +234,14 @@ pub fn show(
             .accessibility_label(Text::PadFunctions.name()),
     );
     for (rect, key) in column {
-        let half = rect.height() < third.height();
+        // A whole row at the tray's rim is a little shorter than one inside.
+        let half = rect.height() < third.height() * 0.75;
         let r = draw(&group, rect, &key, half, (tokens, led));
-        let tapped = if key.choice.is_some() && key.enabled {
+        if key.function == Function::Velocity {
+            ui.ctx()
+                .accesskit_node_builder(r.id, |node| node.set_value(position.1));
+        }
+        let tapped = if key.turns() {
             turn(&group, &r, modes, asks)
         } else {
             r.clicked()
@@ -307,7 +309,7 @@ fn turn(ui: &Ui, r: &Response, modes: &Modes, asks: &mut asks::Asks) -> bool {
 /// One key: a press when enabled, a switch's state for assistive tools,
 /// and its face.
 fn draw(ui: &Ui, rect: Rect, key: &Key, half: bool, (tokens, led): (&Tokens, Rgba)) -> Response {
-    let sense = if key.enabled && key.choice.is_some() {
+    let sense = if key.turns() {
         Sense::click_and_drag()
     } else if key.enabled {
         Sense::click()
@@ -455,6 +457,9 @@ fn legend(
     let mut job = LayoutJob::single_section(key.face.to_owned(), format(size));
     if let Some(choice) = key.choice {
         job.append(&format!("\n{choice}"), 0.0, format(CHOICE));
+        if !half {
+            job.halign = Align::Center;
+        }
     }
     let galley = painter.layout_job(job);
     // The spacing after the last letter does not count.
@@ -479,7 +484,10 @@ fn legend(
         let top = rect.center().y - height / 2.0;
         (
             Rect::from_center_size(pos2(rect.center().x, top + mark.y / 2.0), mark),
-            pos2(rect.center().x - label.x / 2.0, top + mark.y + STACK),
+            pos2(
+                rect.center().x - label.x / 2.0 - galley.rect.left(),
+                top + mark.y + STACK,
+            ),
         )
     };
     match key.mark {

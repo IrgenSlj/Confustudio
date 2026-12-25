@@ -609,8 +609,8 @@ strings! {
     HoldNotes: "Hold notes", "Played notes keep sounding until Hold goes off. Another track turns it off.";
     ChromaticPads: "Chromatic pads", "The pads play a melodic track's notes, a kit's sounds or a group's tracks. Notes on the song's scale glow.";
     Chords: "Chords", "Each key plays a chord. Push and drag up or down to pick it, from the scale or not. [More](#chords)";
-    Accent: "Accent", "New steps accented at full velocity, played notes at full velocity.";
-    FixedVelocity: "Fixed velocity 90%", "New steps and played notes at 90% velocity.";
+    VelocityKey: "Velocity key", "How new steps and played notes land. Tap for Accent, at full velocity; again for 90%; again for off.";
+    Accent: "Accent";
     PlayNote: "Play {}";
     PlayChord: "Play {} chord";
     OffScale: "Off the scale";

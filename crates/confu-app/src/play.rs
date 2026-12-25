@@ -26,9 +26,9 @@ use crate::locks::CHORDS;
 const LOWEST: i32 = 48;
 /// The keyboard's reach either way from there, in semitones.
 pub const REACH: i32 = 24;
-/// The level Vel 90 gives new steps and played notes.
+/// The level the velocity key's 90 gives new steps and played notes.
 pub const FIXED: f64 = 0.9;
-/// How hard a note plays with neither velocity key on.
+/// How hard a note plays with the velocity key off.
 pub const PLAYED: f64 = 0.8;
 /// A key pressed from the keyboard sounds this long: no release comes.
 pub const TAP_MS: f64 = 160.0;
@@ -49,7 +49,7 @@ const NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-/// The velocity keys: never both on.
+/// The velocity key's positions but off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Velocity {
     /// New steps accented at full velocity, played notes at full.
@@ -78,8 +78,8 @@ pub enum Function {
         /// Chords are on.
         on: bool,
     },
-    /// A velocity key: on, or off when it was.
-    Velocity(Velocity),
+    /// The velocity key's next position.
+    Velocity,
     /// The ribbon's fold key.
     Fold {
         /// It was held rather than tapped.
@@ -129,7 +129,7 @@ pub struct Modes {
     pub kit: usize,
     /// The pad last struck on a kit track: the steps show and write it.
     pub hand: Option<(BlockId, i32)>,
-    /// The velocity key on, if one is.
+    /// Where the velocity key is, unless off.
     pub velocity: Option<Velocity>,
     /// How the scale guides the pads' keys and the roll.
     pub guide: Guide,
@@ -210,10 +210,13 @@ impl Modes {
         moved
     }
 
-    /// Turns the velocity key `v` on, or off when it was: the other goes
-    /// off.
-    pub fn pick(&mut self, v: Velocity) {
-        self.velocity = (self.velocity != Some(v)).then_some(v);
+    /// Taps the velocity key: from off to accent, to 90% and off again.
+    pub fn next_velocity(&mut self) {
+        self.velocity = match self.velocity {
+            None => Some(Velocity::Accent),
+            Some(Velocity::Accent) => Some(Velocity::Fixed),
+            Some(Velocity::Fixed) => None,
+        };
     }
 
     /// How hard a played note sounds.
@@ -225,7 +228,7 @@ impl Modes {
         }
     }
 
-    /// A new step from the track's `plain` one as the velocity keys stamp
+    /// A new step from the track's `plain` one as the velocity key stamps
     /// it, else at `velocity` when a gesture gave one.
     pub fn stamp(&self, plain: Step, velocity: Option<f64>) -> Step {
         match self.velocity {
@@ -475,7 +478,7 @@ impl Sounding {
     }
 
     /// The track was auditioned at `now_ms`: `sound` plays for a tap's
-    /// length, at [`PLAYED`], whatever the velocity keys and Hold say.
+    /// length, at [`PLAYED`], whatever the velocity key and Hold say.
     pub fn audition(&mut self, sound: Sound, now_ms: f64, out: &mut Vec<Live>) {
         let until = now_ms + TAP_MS;
         self.start(By::Tap { until }, None, sound, PLAYED as f32, out);
@@ -675,21 +678,22 @@ mod tests {
     }
 
     #[test]
-    fn the_velocity_keys_exclude_each_other_and_stamp_new_steps() {
+    fn the_velocity_key_goes_round_and_stamps_new_steps() {
         let plain = bass().default_step();
         let mut modes = Modes::default();
         assert_eq!(modes.stamp(plain.clone(), Some(0.62)).velocity, 0.62);
         assert_eq!(modes.stamp(plain.clone(), None), plain);
         assert_eq!(modes.played(), PLAYED);
-        modes.pick(Velocity::Fixed);
-        let fixed = modes.stamp(plain.clone(), Some(0.62));
-        assert_eq!((fixed.velocity, fixed.accent), (FIXED, false));
-        modes.pick(Velocity::Accent);
+        modes.next_velocity();
         assert_eq!(modes.velocity, Some(Velocity::Accent));
         let accented = modes.stamp(plain.clone(), Some(0.62));
         assert_eq!((accented.velocity, accented.accent), (1.0, true));
         assert_eq!(modes.played(), 1.0);
-        modes.pick(Velocity::Accent);
+        modes.next_velocity();
+        let fixed = modes.stamp(plain, Some(0.62));
+        assert_eq!((fixed.velocity, fixed.accent), (FIXED, false));
+        assert_eq!(modes.played(), FIXED);
+        modes.next_velocity();
         assert_eq!(modes.velocity, None);
     }
 

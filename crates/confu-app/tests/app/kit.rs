@@ -97,7 +97,7 @@ fn a_groups_pads_play_together_and_as_hard_as_the_keys_say() {
     ] {
         assert!(!d.enabled(idle), "{idle}");
     }
-    d.tap(Text::Accent.name());
+    d.tap(Text::VelocityKey.name());
     d.fingers(&[(1, Phase::Down, pads[12]), (2, Phase::Down, pads[14])]);
     let notes = d.sent();
     assert!(

@@ -2,26 +2,35 @@
 
 use super::*;
 
-/// S1: the velocity keys stamp new steps, at full velocity accented or at
-/// 90%, and each lets the other go.
+/// S1: the velocity key goes round three positions, says which it is in,
+/// and stamps new steps: accented at full velocity, at 90%, or as the
+/// track plays them.
 #[test]
-fn the_velocity_keys_stamp_new_steps() {
+fn the_velocity_key_stamps_new_steps_in_three_positions() {
     let mut d = Driver::new();
+    let key = Text::VelocityKey.name();
+    let is = |d: &mut Driver| {
+        let on = d.on(key);
+        (on, d.node(key).value().expect("its position").to_owned())
+    };
     let dark = d.dark_row();
-    d.tap(Text::FixedVelocity.name());
+    assert_eq!(is(&mut d), (false, Text::Off.name().to_owned()));
+    d.tap(key);
+    assert_eq!(is(&mut d), (true, Text::Accent.name().to_owned()));
     d.tap_at(d.pad(dark));
     let step = d.step_at(dark).expect("lit");
-    assert!((step.velocity - 0.9).abs() < 1e-9 && !step.accent);
-    d.later(400.0);
-
-    d.tap(Text::Accent.name());
-    assert!(!d.on(Text::FixedVelocity.name()), "one at a time");
-    d.tap_at(d.pad(dark + 1));
-    let step = d.step_at(dark + 1).expect("lit");
     assert!((step.velocity - 1.0).abs() < 1e-9 && step.accent);
     d.later(400.0);
 
-    d.tap(Text::Accent.name());
+    d.tap(key);
+    assert_eq!(is(&mut d), (true, "90%".to_owned()));
+    d.tap_at(d.pad(dark + 1));
+    let step = d.step_at(dark + 1).expect("lit");
+    assert!((step.velocity - 0.9).abs() < 1e-9 && !step.accent);
+    d.later(400.0);
+
+    d.tap(key);
+    assert_eq!(is(&mut d), (false, Text::Off.name().to_owned()));
     d.tap_at(d.pad(dark + 2));
     let step = d.step_at(dark + 2).expect("lit");
     assert_eq!(step, d.plain(), "neither: the plain step");
