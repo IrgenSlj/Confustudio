@@ -207,7 +207,10 @@ impl Console {
                 };
                 match self.held.remove(h).grip {
                     Grip::Lamp { lamp, before } => {
-                        self.take_back(lamp, before[0].1);
+                        // A key that slept was never pressed.
+                        if let Some(&(_, was)) = before.first() {
+                            self.take_back(lamp, was);
+                        }
                         for (i, v) in before {
                             self.values[i] = v;
                         }

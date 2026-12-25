@@ -607,6 +607,23 @@ mod tests {
         assert_eq!(says("A very long name for a take"), "A VERY LONG NAME …");
     }
 
+    /// The system may take a finger away from any key, also from one that
+    /// sleeps while the take knows no beats.
+    #[test]
+    fn pl1_keys_a_finger_taken_off_a_sleeping_key_changes_nothing() {
+        use crate::mode::Finger;
+        let mut b = Bench::new();
+        let face = &mut b.0.slots[1];
+        let lamp = face.live.sync.unwrap();
+        assert!(face.idle(lamp), "no beat yet");
+        let (hold, owner) = (1, face.zones[lamp]);
+        let was = face.values.clone();
+        let at = Pos2::ZERO;
+        face.touch(Finger::Down { hold, owner, at });
+        face.touch(Finger::Cancel { hold });
+        assert!(face.held.is_empty() && face.values == was);
+    }
+
     #[test]
     fn pl1_keys_a_take_comes_in_paused_at_its_start_with_no_cues() {
         let mut b = Bench::new();
