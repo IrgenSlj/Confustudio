@@ -197,6 +197,9 @@ impl Control {
                         _ => Role::Button,
                     };
                     node.set_role(role);
+                    if state.live.ranges(i) {
+                        node.set_value(state.range().1);
+                    }
                     node.set_toggled(if on { Toggled::True } else { Toggled::False });
                 });
             }
@@ -236,6 +239,7 @@ impl Control {
                 let angle = change(ui, r, at, 359.0, true, 1.0).map_or(at, |to| {
                     state.yield_grip(|grip| matches!(grip, Grip::Jog));
                     state.spin.set_angle(to.to_radians());
+                    state.feel();
                     to
                 });
                 self.range(
@@ -536,6 +540,7 @@ mod tests {
                         }
                         "jack" | "screen" => assert_eq!(node.role(), Role::Label, "{name}"),
                         kind if matches!(kind, "selector" | "screen-key" | "joystick")
+                            && &**name != "tempo_range"
                             || super::super::deck::waits(name) =>
                         {
                             assert_eq!(node.role(), Role::Button, "{name}");

@@ -391,7 +391,13 @@ impl Pen<'_> {
         let bpm = self.say(LEFT, 63.0, &bpm, TEMPO, c.led).right() - self.corner.x;
         self.say(bpm + 12.0, 65.0, "BPM", CAPTION, grey);
         let by = self.say(299.0, 64.0, &change(place.speed), LINE, ink);
-        self.say(by.right() - self.corner.x + 12.0, 65.0, "±8", CAPTION, grey);
+        self.say(
+            by.right() - self.corner.x + 12.0,
+            65.0,
+            place.range,
+            CAPTION,
+            grey,
+        );
         self.say_to(RIGHT, 64.0, &time(place.at), LINE, grey);
         self.close([86.0, 288.0], take, place);
         let whole = Stands::Mirrored;

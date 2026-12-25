@@ -26,7 +26,7 @@ impl Console {
 
     pub(super) fn hide(&mut self) {
         for held in core::mem::take(&mut self.held) {
-            self.spin.free(held.hold);
+            self.lift_hand(held.hold);
             if let Grip::Lamp { lamp, .. } = held.grip {
                 self.let_go(lamp);
             }
@@ -74,6 +74,15 @@ impl Console {
         before
     }
 
+    /// The finger `hold` leaves the wheel, if it is the hand on it.
+    fn lift_hand(&mut self, hold: u64) {
+        let had = self.spin.hand().is_some();
+        self.spin.free(hold);
+        if had && self.spin.hand().is_none() {
+            self.feel();
+        }
+    }
+
     /// Puts the slide or the knob of zone `n` back where it starts.
     /// Whether it is one.
     fn rest(&mut self, n: usize) -> bool {
@@ -111,13 +120,13 @@ impl Console {
                     if r > jog.edge {
                         Grip::Let
                     } else {
-                        let vinyl = self.live.on(self.live.vinyl, &self.values);
-                        let touch = if r < jog.top && vinyl {
-                            wheel::Touch::Hold
-                        } else {
-                            wheel::Touch::Nudge
-                        };
-                        self.spin.grab(hold, touch, wheel::bearing(jog.centre, at));
+                        let bearing = wheel::bearing(jog.centre, at);
+                        let touch = self.grip(r < jog.top);
+                        // One hand at a time: the last lets go of it.
+                        self.spin.release();
+                        self.feel();
+                        self.spin.grab(hold, touch, bearing);
+                        self.feel();
                         Grip::Jog
                     }
                 } else if n >= lamps + slides {
@@ -173,17 +182,21 @@ impl Console {
                     Grip::Jog => {
                         if let Some(jog) = &self.live.jog {
                             self.spin.drag(hold, wheel::bearing(jog.centre, at));
+                            self.feel();
                         }
                     }
                     Grip::Lamp { .. } | Grip::Let => {}
                 }
             }
             Finger::Up { hold } => {
-                self.spin.free(hold);
-                if let Some(h) = held(self, hold)
-                    && let Grip::Lamp { lamp, .. } = self.held.remove(h).grip
-                {
-                    self.lift(lamp);
+                let Some(h) = held(self, hold) else {
+                    return;
+                };
+                match self.held.remove(h).grip {
+                    Grip::Lamp { lamp, .. } => self.lift(lamp),
+                    Grip::Slide { slide, .. } => self.spring(slide),
+                    Grip::Jog => self.lift_hand(hold),
+                    Grip::Knob { .. } | Grip::Let => {}
                 }
             }
             Finger::Cancel { hold } => {
@@ -199,7 +212,7 @@ impl Console {
                     }
                     Grip::Slide { slide, from, .. } => self.places[slide] = from,
                     Grip::Knob { knob, from, .. } => self.turns[knob] = from,
-                    Grip::Jog => self.spin.free(hold),
+                    Grip::Jog => self.lift_hand(hold),
                     Grip::Let => {}
                 }
             }

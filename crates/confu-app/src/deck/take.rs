@@ -112,6 +112,8 @@ pub(crate) struct Place {
     pub playing: bool,
     /// Its speed, 1 the take's own.
     pub speed: f32,
+    /// How far its tempo fader reaches, in words.
+    pub range: &'static str,
     /// Seconds a beat of the take lasts here, if it knows.
     pub beat: Option<f64>,
     /// The loop that plays: its start and length.
@@ -149,7 +151,7 @@ impl Place {
         let at = seconds(track.head) + on;
         let at = match round {
             Some([from, length]) if at >= from + length => from + (at - from) % length,
-            _ => at.min(seconds(wave.frames)),
+            _ => at.clamp(0.0, seconds(wave.frames)),
         };
         Self {
             at,

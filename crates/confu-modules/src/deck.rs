@@ -14,14 +14,17 @@ use confu_sdk::{
 use crate::punch::MAX_TAPE_SECONDS;
 
 mod beats;
+mod platter;
 mod playhead;
 #[cfg(test)]
 mod tests;
 
 pub use beats::GRID;
+pub use platter::HAND;
+use platter::{FAINT, Platter};
 /// What a write does by its offset; one to zero binds the source.
 pub use playhead::{GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK};
-use playhead::{Playhead, nearest};
+use playhead::{Playhead, along, nearest};
 
 const PLAY: usize = 0;
 const RATE: usize = 1;
@@ -30,6 +33,9 @@ const BRAKE: usize = 3;
 const SYNC: usize = 4;
 const QUANTIZE: usize = 5;
 const MASTER: usize = 6;
+const WEIGHT: usize = 7;
+const DIRECTION: usize = 8;
+const SEARCH: usize = 9;
 const FADE_MS: f32 = 5.0;
 /// The speeds a deck plays at.
 pub const SPEEDS: core::ops::RangeInclusive<f64> = 0.5..=2.0;
@@ -37,12 +43,18 @@ pub const SPEEDS: core::ops::RangeInclusive<f64> = 0.5..=2.0;
 /// Within them it leans: by half of what it is off, [`LEAN`] at most.
 const OFF: f64 = 1.0 / 16.0;
 const LEAN: f64 = 0.02;
+/// How fast SEARCH goes through a track.
+const SCAN: f64 = 8.0;
+/// Faster than this a track is read by the draft kernel.
+const FAST: f64 = 2.0;
+/// Beats SLIP REV plays backwards, half a second each without a take's own.
+const BACK: f64 = 8.0;
 
 /// A PL-1 source uses its own play state independently of song transport.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.deck",
     name: "PL-1",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -60,7 +72,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             id: "rate",
             name: "Speed",
             unit: Unit::None,
-            min: 0.5,
+            min: 0.0,
             max: 2.0,
             default: 1.0,
             curve: Curve::Linear,
@@ -122,6 +134,39 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             smoothing: Smoothing::None,
             labels: &["Off", "On"],
         },
+        ParamDescriptor {
+            id: "weight",
+            name: "Jog weight",
+            unit: Unit::None,
+            min: 0.0,
+            max: 1.0,
+            default: 0.5,
+            curve: Curve::Linear,
+            smoothing: Smoothing::None,
+            labels: &[],
+        },
+        ParamDescriptor {
+            id: "direction",
+            name: "Direction",
+            unit: Unit::None,
+            min: 0.0,
+            max: 2.0,
+            default: 0.0,
+            curve: Curve::Stepped(3),
+            smoothing: Smoothing::None,
+            labels: &["Forward", "Reverse", "Slip reverse"],
+        },
+        ParamDescriptor {
+            id: "search",
+            name: "Search",
+            unit: Unit::None,
+            min: 0.0,
+            max: 2.0,
+            default: 0.0,
+            curve: Curve::Stepped(3),
+            smoothing: Smoothing::None,
+            labels: &["Off", "Back", "On"],
+        },
     ],
     // Where the deck that leads is in its beat, if one does.
     inputs: &[
@@ -171,14 +216,31 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         input: None,
         output: Some(Notch::Sound),
         controls: &[
-            "play", "rate", "slip", "brake", "sync", "quantize", "master",
+            "play",
+            "rate",
+            "slip",
+            "brake",
+            "sync",
+            "quantize",
+            "master",
+            "weight",
+            "direction",
+            "search",
         ],
-        pages: &[Page {
-            name: "Playback",
-            params: &[
-                "play", "rate", "slip", "brake", "sync", "quantize", "master",
-            ],
-        }],
+        pages: &[
+            Page {
+                name: "Playback",
+                params: &["play", "rate", "slip", "brake"],
+            },
+            Page {
+                name: "Beat",
+                params: &["sync", "quantize", "master"],
+            },
+            Page {
+                name: "Jog",
+                params: &["weight", "direction", "search"],
+            },
+        ],
     },
 };
 
@@ -201,6 +263,17 @@ pub struct Deck {
     sample_rate: f64,
     level: LinearRamp,
     speed: LinearRamp,
+    platter: Platter,
+    /// The speed of the last frame, below 0 backwards.
+    now: f64,
+    /// Paused, it goes only where the platter does.
+    led: bool,
+    direction: f32,
+    back: bool,
+    /// Frames SLIP REV has left.
+    back_for: u32,
+    /// The speed of SEARCH, 0 without.
+    search: f64,
     quality: Quality,
 }
 
@@ -218,6 +291,13 @@ impl Default for Deck {
             sample_rate: 48_000.0,
             level: LinearRamp::new(0.0),
             speed: LinearRamp::new(1.0),
+            platter: Platter::default(),
+            now: 0.0,
+            led: false,
+            direction: 0.0,
+            back: false,
+            back_for: 0,
+            search: 0.0,
             quality: Quality::Full,
         }
     }
@@ -266,8 +346,9 @@ impl Lead<'_> {
     }
 
     /// The speed to play at from an engine frame on: the one that leads,
-    /// leaning into its beat, or the deck's `own`.
-    fn pace(&self, at: &mut Playhead, frame: u64, own: f32) -> f32 {
+    /// leaning into its beat unless something else moves it, or the deck's
+    /// `own`.
+    fn pace(&self, at: &mut Playhead, frame: u64, own: f32, loose: bool) -> f32 {
         let Some((beat, length)) = at.beats.at(at.head) else {
             return own;
         };
@@ -275,7 +356,7 @@ impl Lead<'_> {
             return own;
         };
         // A loop keeps its own length, and a jump under way lands in the beat.
-        let steady = !at.loops() && !at.waits() && at.fade.is_none();
+        let steady = !loose && !at.loops() && !at.waits() && at.fade.is_none();
         let miss = (self.beat(frame, length).filter(|_| steady)).map_or(0.0, |led| {
             let miss = led - beat;
             miss - nearest(miss)
@@ -291,7 +372,8 @@ impl Lead<'_> {
 struct Read<'a> {
     pcm: [&'a [f32]; 2],
     end: u64,
-    increment: u64,
+    /// Below 0 backwards.
+    increment: i64,
     stretch: f32,
     fade_phase: f32,
     draft: bool,
@@ -299,14 +381,162 @@ struct Read<'a> {
 
 impl Read<'_> {
     fn next(&self, head: &mut u64) -> [f32; 2] {
-        if *head >= self.end {
+        let step = self.increment.unsigned_abs();
+        let left = if self.increment < 0 {
+            *head
+        } else {
+            self.end - *head
+        };
+        if left == 0 {
             return [0.0; 2];
         }
-        let audio = sinc::read_fixed(self.pcm, *head, self.increment, self.stretch, self.draft);
-        let edge = (self.end - *head).saturating_sub(self.increment) as f32;
-        let level = (edge / self.fade_phase).min(1.0);
-        *head = (*head + self.increment).min(self.end);
+        let audio = sinc::read_fixed(self.pcm, *head, step, self.stretch, self.draft);
+        let level = (left.saturating_sub(step) as f32 / self.fade_phase).min(1.0);
+        *head = along(*head, self.increment, self.end);
         audio.map(|x| x * level)
+    }
+}
+
+impl Deck {
+    /// Something else than the deck's motor moves it.
+    fn moved(&self) -> bool {
+        self.platter.works() || self.search != 0.0
+    }
+
+    /// It neither keeps a beat nor gives one.
+    fn loose(&self) -> bool {
+        self.moved() || self.back
+    }
+
+    /// Takes in the settings at the start of a block.
+    fn set(&mut self, params: &[f32], lead: &Lead<'_>) {
+        let (playing, rate) = (lead.playing, self.sample_rate as f32);
+        self.platter.weigh(params[WEIGHT], self.sample_rate);
+        self.at.set_slip(params[SLIP] >= 0.5);
+        self.at.quantize = playing && params[QUANTIZE] >= 0.5;
+        let search = [0.0, -SCAN, SCAN][(params[SEARCH] as usize).min(2)];
+        if search != self.search {
+            self.search = search;
+            self.platter.run(self.now);
+        }
+        if params[DIRECTION] != self.direction {
+            self.direction = params[DIRECTION];
+            self.turn(lead.rate);
+        }
+        if lead.on && playing && !self.playing && !self.at.loops() && !self.loose() {
+            self.at.fall_in();
+            if self.level.value() == 0.0 {
+                let speed = lead.pace(&mut self.at, lead.song.frame, params[RATE], false);
+                self.speed.reset(speed);
+            }
+        }
+        if playing != self.playing {
+            // A pause that also jumps, as CUE does, is at once.
+            let brake = params[BRAKE];
+            self.platter.straighten();
+            if playing && self.level.value() == 0.0 {
+                self.platter.settle();
+            }
+            self.led = self.moved();
+            let slows = !playing && brake > FADE_MS && !self.at.waits() && !self.moved();
+            self.braked |= slows;
+            self.level
+                .set_time(if slows { brake } else { FADE_MS }, rate);
+        } else if !playing && self.braked && self.at.waits() {
+            self.level.set_time(FADE_MS, rate);
+            self.level.set_target(self.level.value());
+        }
+        self.playing = playing;
+        if !lead.on {
+            self.speed.set_target(params[RATE]);
+        }
+    }
+
+    /// The direction lever has moved, over a track of `rate` frames a second.
+    fn turn(&mut self, rate: f64) {
+        let returns = self.back_for > 0 && self.at.let_go();
+        self.back_for = 0;
+        if self.direction == 2.0 && self.playing {
+            let beat = self.at.beats.at(self.at.head);
+            let beat = beat.map_or(0.5, |(_, length)| length / rate);
+            self.back_for = (BACK * beat * self.sample_rate) as u32;
+            self.at.grab();
+        }
+        self.face(self.direction == 1.0 || self.back_for > 0);
+        if returns {
+            self.platter.settle();
+        }
+    }
+
+    fn face(&mut self, back: bool) {
+        if back != self.back {
+            self.back = back;
+            if self.playing {
+                self.platter.run(self.now);
+            }
+        }
+    }
+
+    /// The speed of the next frame at `level`, and how fast the track would
+    /// go on under a hold.
+    fn motion(&mut self, level: f32) -> (f64, f64) {
+        if self.back_for > 0 {
+            self.back_for -= 1;
+            if self.back_for == 0 {
+                let returns = self.at.let_go();
+                self.face(false);
+                if returns {
+                    self.platter.settle();
+                }
+            }
+        }
+        let motor = f64::from(self.speed.tick());
+        let moved = self.moved();
+        self.led = moved || self.led && !self.playing;
+        let own = if self.search != 0.0 {
+            self.search
+        } else if self.led && !self.playing {
+            0.0
+        } else if self.back {
+            -motor
+        } else {
+            motor
+        };
+        let runs = self.playing || self.search != 0.0;
+        let mut speed = self.platter.tick(own, runs);
+        if self.braked {
+            speed *= f64::from(level);
+            self.braked = level < 1.0;
+        }
+        self.now = speed;
+        let track = match (self.playing, self.led) {
+            (true, _) => motor,
+            (false, true) => 0.0,
+            (false, false) => speed.abs(),
+        };
+        (speed, track)
+    }
+
+    /// A hand on the platter: whether it was understood.
+    fn touch(&mut self, data: &[f32]) -> bool {
+        let &[how, seconds] = data else {
+            return false;
+        };
+        let held = self.platter.held();
+        let seconds = if self.back { -seconds } else { seconds };
+        if !(self.platter).touch(&[how, seconds], self.now, self.playing) {
+            return false;
+        }
+        if self.platter.held() {
+            self.braked = false;
+            self.level.set_time(FADE_MS, self.sample_rate as f32);
+        }
+        match (held, self.platter.held()) {
+            (false, true) if self.playing => self.at.grab(),
+            (true, false) if self.at.let_go() => self.platter.settle(),
+            _ => {}
+        }
+        true
     }
 }
 
@@ -325,7 +555,11 @@ impl Module for Deck {
 
     fn reset(&mut self, params: &[f32]) {
         self.at.reset();
-        (self.playing, self.braked) = (false, false);
+        (self.playing, self.braked, self.led) = (false, false, false);
+        (self.platter, self.now) = (Platter::default(), 0.0);
+        self.direction = params[DIRECTION];
+        (self.back, self.back_for) = (self.direction == 1.0, 0);
+        self.search = 0.0;
         self.level.reset(0.0);
         self.speed.reset(params[RATE]);
     }
@@ -345,6 +579,7 @@ impl Module for Deck {
                 let frames = (seconds * sample.header().rate as f32).round();
                 return self.at.write(offset, &[frames]);
             }
+            (HAND, hand) => return self.touch(hand),
             (GRID, words) => return self.at.beats.write(words),
             _ => return self.at.write(offset, data),
         }
@@ -376,7 +611,8 @@ impl Module for Deck {
         let [left, right, tempo, beat] = &mut ctx.outputs else {
             return;
         };
-        let Some(sample) = self.sample.as_deref() else {
+        // Out of the deck while the deck moves, and back at the end.
+        let Some(sample) = self.sample.take() else {
             left[..ctx.frames].fill(0.0);
             right[..ctx.frames].fill(0.0);
             return;
@@ -391,8 +627,6 @@ impl Module for Deck {
         if playing && !self.playing && self.at.head == end && !self.at.waits() {
             self.at.head = 0;
         }
-        self.at.set_slip(ctx.params[SLIP] >= 0.5);
-        self.at.quantize = playing && ctx.params[QUANTIZE] >= 0.5;
         let lead = Lead {
             song: ctx.transport,
             deck: (ctx.connected_inputs == 3).then(|| [ctx.inputs[0], ctx.inputs[1]]),
@@ -400,70 +634,59 @@ impl Module for Deck {
             on: ctx.params[SYNC] >= 0.5,
             playing,
         };
-        if lead.on && playing && !self.playing && !self.at.loops() {
-            self.at.fall_in();
-            if self.level.value() == 0.0 {
-                let speed = lead.pace(&mut self.at, ctx.transport.frame, ctx.params[RATE]);
-                self.speed.reset(speed);
-            }
-        }
-        let rate = self.sample_rate as f32;
-        if playing != self.playing {
-            // A pause that also jumps, as CUE does, is at once.
-            let brake = ctx.params[BRAKE];
-            let slows = !playing && brake > FADE_MS && !self.at.waits();
-            self.braked |= slows;
-            self.level
-                .set_time(if slows { brake } else { FADE_MS }, rate);
-        } else if !playing && self.braked && self.at.waits() {
-            self.level.set_time(FADE_MS, rate);
-            self.level.set_target(self.level.value());
-        }
-        self.playing = playing;
-        self.level.set_target(if playing { 1.0 } else { 0.0 });
-        if !lead.on {
-            self.speed.set_target(ctx.params[RATE]);
-        }
+        self.set(ctx.params, &lead);
         let fade_time = self.fade_frames as f32;
         for i in 0..ctx.frames {
             let frame = ctx.transport.frame + i as u64;
+            let loose = self.loose();
             if lead.on && frame.is_multiple_of(CONTROL_GRID) {
-                let speed = lead.pace(&mut self.at, frame, ctx.params[RATE]);
+                let speed = lead.pace(&mut self.at, frame, ctx.params[RATE], loose);
                 self.speed.set_target(speed);
             }
             let fade = (self.level.value() > 0.0, self.fade_frames);
-            (self.at).turn_over(end, fade, |length| lead.beat(frame, length));
+            self.at.back = self.now < 0.0;
+            (self.at).turn_over(end, fade, |length| {
+                lead.beat(frame, length).filter(|_| !loose)
+            });
             if leads {
                 let own = self.at.beats.at(self.at.head);
                 let says = own.map(|(at, length)| {
                     let tempo = 60.0 * lead.rate / length * f64::from(self.speed.target());
-                    (tempo, if playing { at.rem_euclid(1.0) } else { -1.0 })
+                    (
+                        tempo,
+                        if playing && !loose {
+                            at.rem_euclid(1.0)
+                        } else {
+                            -1.0
+                        },
+                    )
                 });
                 let (bpm, at) = says.unwrap_or_default();
                 (tempo[i], beat[i]) = (bpm as f32, at as f32);
             }
+            let runs = playing || self.moved();
+            self.level.set_target(if runs { 1.0 } else { 0.0 });
             let level = self.level.tick();
             if level == 0.0 {
-                (self.at.fade, self.braked) = (None, false);
+                (self.at.fade, self.braked, self.led) = (None, false, false);
+                self.now = 0.0;
+                self.platter.hush();
                 left[i] = 0.0;
                 right[i] = 0.0;
                 continue;
             }
-            let mut speed = self.speed.tick();
-            if self.braked {
-                speed *= level;
-                self.braked = level < 1.0;
-            }
-            let increment = (scale * f64::from(speed)).round().max(1.0) as u64;
+            let (speed, track) = self.motion(level);
+            let increment = (scale * speed).round() as i64;
+            let pace = increment.unsigned_abs().max(1) as f32;
             let reader = Read {
                 pcm,
                 end,
                 increment,
-                stretch: sinc::stretch_for(increment as f32 / sinc::FRAME as f32),
-                fade_phase: fade_time * increment as f32,
-                draft: self.quality == Quality::Draft,
+                stretch: sinc::stretch_for(pace / sinc::FRAME as f32),
+                fade_phase: fade_time * pace,
+                draft: self.quality == Quality::Draft || speed.abs() > FAST,
             };
-            self.at.slide(increment, end);
+            self.at.slide((scale * track).round() as u64, end);
             let [mut l, mut r] = reader.next(&mut self.at.head);
             if let Some(fade) = self.at.fade.as_mut() {
                 let mix = fade.remaining as f32 / fade_time;
@@ -475,9 +698,14 @@ impl Module for Deck {
                     self.at.fade = None;
                 }
             }
+            // A fader all the way down stands still too.
+            let crawls = playing && speed.abs() < FAINT;
+            let loud = if self.led || crawls { speed } else { 1.0 };
+            let level = level * self.platter.level(loud);
             left[i] = l * level;
             right[i] = r * level;
         }
+        self.sample = Some(sample);
     }
 
     fn track(&self) -> Option<Track> {
@@ -487,6 +715,7 @@ impl Module for Deck {
     fn at_rest(&self) -> bool {
         if self.leads
             || self.unheard
+            || self.moved()
             || self.at.waits()
             || self.at.fade.is_some()
             || !self.level.settled()

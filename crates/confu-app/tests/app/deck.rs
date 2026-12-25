@@ -352,3 +352,59 @@ fn studio_set_a_player_leads_the_others() {
     switch(&mut d, "Switch to PLAYER 2");
     assert_eq!(d.ink(master).1, dark);
 }
+
+/// A hand on the wheel takes the track along, SEARCH scans it, the lever
+/// turns it round and the screen over the fader sets how far that reaches.
+#[test]
+fn pl1_jog_fingers_scratch_search_and_turn_the_track_round() {
+    let mut d = player();
+    load(&mut d);
+    d.hear(4_800);
+    let head = |d: &Driver| decks(d)[0].head;
+    let ran = |d: &mut Driver, frames: usize| {
+        let from = head(d);
+        d.hear(frames);
+        i64::from(head(d)) - i64::from(from)
+    };
+    let wheel = d.centre("Jog wheel");
+    // Paused, a short turn moves the track by steps of 1/150 s.
+    d.down(wheel + vec2(0.0, -60.0));
+    d.moved(wheel + vec2(60.0, 0.0));
+    let by = ran(&mut d, 48_000);
+    assert!((by - 21_600).abs() < 330, "a quarter turn, {by}");
+    d.up(wheel + vec2(60.0, 0.0));
+    d.hear(48_000);
+
+    d.tap("Play or pause deck");
+    d.hear(24_000);
+    // On top with VINYL on it holds the track, and lets it go.
+    d.down(wheel + vec2(0.0, -60.0));
+    d.hear(24_000);
+    assert!(ran(&mut d, 24_000).abs() < 10, "held");
+    d.up(wheel + vec2(0.0, -60.0));
+    d.hear(96_000);
+    assert_eq!(ran(&mut d, 4_800), 4_800);
+
+    let back = d.centre("Search backward");
+    d.down(back);
+    d.hear(9_600);
+    let by = ran(&mut d, 4_800);
+    assert!(by < -4_800, "{by}");
+    d.up(back);
+    d.hear(96_000);
+    assert_eq!(ran(&mut d, 4_800), 4_800);
+
+    let lever = d.centre("Playback direction");
+    d.down(lever);
+    d.moved(lever + vec2(0.0, 60.0));
+    d.up(lever + vec2(0.0, 60.0));
+    d.hear(48_000);
+    let by = ran(&mut d, 4_800);
+    assert!((by + 4_800).abs() <= 1, "REV, {by}");
+
+    let range = |d: &Driver| d.node("Tempo range").value().map(str::to_owned);
+    assert_eq!(range(&d).as_deref(), Some("±10%"));
+    d.tap("Tempo range");
+    d.frame(Vec::new());
+    assert_eq!(range(&d).as_deref(), Some("±16%"));
+}

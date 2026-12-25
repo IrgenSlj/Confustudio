@@ -95,12 +95,17 @@ impl App {
         core::array::from_fn(|id| {
             let place = self.takes[id].as_ref().map(|take| {
                 let hands = self.views.faces.hands(id);
+                let (ahead, range) = self.views.faces.travels(id);
                 let slot = self.link.set().and_then(|set| set.deck(id as u8));
                 let track = slot.zip(self.engine.as_ref());
                 let track = track.and_then(|(slot, (s, _))| s.tracks.of(slot as u16));
                 // A host that stopped reporting holds the deck where it was.
                 let late = (self.engine.as_ref()).map_or(0.0, |(_, at)| now_ms - at);
-                Place::of(take, track, late.clamp(0.0, LATE_MS) / 1000.0, hands)
+                let late = late.clamp(0.0, LATE_MS) / 1000.0 * ahead;
+                Place {
+                    range,
+                    ..Place::of(take, track, late, hands)
+                }
             });
             let round = place.and_then(|p| p.round);
             let own = place.and_then(|p| p.beat);

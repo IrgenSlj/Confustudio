@@ -1,6 +1,7 @@
 use super::*;
 
 mod beats;
+mod jog;
 
 use confu_sdk::track::Point;
 use confu_sdk::{EventQueue, Transport};
@@ -16,11 +17,13 @@ const BLOCKS_HALF: usize = 24_000 / BLOCK;
 /// [`STEP`] in, playing past its fade in.
 struct Player {
     deck: Deck,
-    params: [f32; 7],
+    params: [f32; 10],
     /// The song beside it, and the frames of a block.
     song: Transport,
     size: usize,
     last: Option<f32>,
+    /// How many times the steepest step a hand or SEARCH may make.
+    steep: f32,
     /// What the deck that leads says, block by block, and what it says.
     led: Vec<[[f32; BLOCK]; 2]>,
     says: Vec<[[f32; BLOCK]; 2]>,
@@ -45,7 +48,7 @@ impl Player {
             sample_rate: RATE_HZ as f32,
             max_block: BLOCK,
         });
-        let params = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let params = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0];
         deck.reset(&params);
         let sample = Arc::new(Sample::from_canonical(&pcm).unwrap());
         deck.bind_sample(&confu_assets::parse_key(&"b0".repeat(32)).unwrap(), sample);
@@ -55,6 +58,7 @@ impl Player {
             song: Transport::default(),
             size: BLOCK,
             last: None,
+            steep: 1.0,
             led: Vec::new(),
             says: Vec::new(),
         };
@@ -85,7 +89,7 @@ impl Player {
         }
         for &x in &all {
             let step = (x - self.last.unwrap_or(x)).abs();
-            assert!(step < STEP, "a click of {step}");
+            assert!(step < STEP * self.steep, "a click of {step}");
             self.last = Some(x);
         }
         all

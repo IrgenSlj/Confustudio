@@ -56,6 +56,8 @@ pub(super) struct Playhead {
     pending: Option<To>,
     /// Where the head is when that jump is made, under quantize.
     due: u64,
+    /// It plays backwards.
+    pub back: bool,
     /// Cues, loops and jumps keep to the take's beats.
     pub quantize: bool,
     pub beats: Beats,
@@ -77,6 +79,11 @@ fn whole(at: u64) -> u32 {
 
 pub(super) fn fixed(frame: u32) -> u64 {
     u64::from(frame) << 32
+}
+
+/// `head` a step on, or back below 0, within a source `end` long.
+pub(super) fn along(head: u64, step: i64, end: u64) -> u64 {
+    head.saturating_add_signed(step).min(end)
 }
 
 const HALF: u64 = 1 << 31;
@@ -282,6 +289,21 @@ impl Playhead {
         }
     }
 
+    /// A hand takes the track, or plays it backwards for a while.
+    pub fn grab(&mut self) {
+        self.held = true;
+        self.hold();
+    }
+
+    /// It lets go: whether it goes back to where slip kept the track.
+    pub fn let_go(&mut self) -> bool {
+        let back = core::mem::take(&mut self.held) && !self.looping && self.shadow.is_some();
+        if back {
+            self.go_back();
+        }
+        back
+    }
+
     fn go_back(&mut self) {
         if self.shadow.is_some() {
             (self.pending, self.due) = (Some(To::Shadow), 0);
@@ -313,7 +335,7 @@ impl Playhead {
         if self.fade.is_some() {
             return;
         }
-        let ready = |_: &To| !self.quantize || self.head >= self.due;
+        let ready = |_: &To| !self.quantize || self.back || self.head >= self.due;
         let to = if let Some(to) = self.pending.take_if(|to| ready(to)) {
             let to = match to {
                 To::Shadow => self.shadow.take().unwrap_or(self.head),
@@ -332,10 +354,13 @@ impl Playhead {
         {
             let (start, length) = (fixed(round.at), fixed(round.length));
             let out = (start + length).min(end);
-            if self.head < out || start >= out {
-                return;
+            let (head, long) = (self.head, out.saturating_sub(start));
+            match self.back {
+                _ if long == 0 => return,
+                false if head >= out => start + (head - out) % long,
+                true if head < start => out - (start - head) % long,
+                _ => return,
             }
-            start + (self.head - out) % (out - start)
         } else {
             return;
         };

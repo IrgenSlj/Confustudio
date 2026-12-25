@@ -129,8 +129,27 @@ pub(super) fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
 /// Paints the looks a test keeps.
 pub(super) type Paint<'a> = dyn Fn(&dyn Fn(usize, &Placed) -> bool) -> Vec<Shape> + 'a;
 
+/// The screen of `kind` as a key: it stays where it is under a finger, and
+/// its number follows the deck.
+fn screen(board: &Board, paint: &Paint, kind: &Kind) -> Option<Lamp> {
+    let own = |p: &Placed| p.control == Some(kind.control) && p.state == 0;
+    let rect = (board.looks.iter().filter(|p| own(p))).map(|p| p.bounds);
+    let still = paint(&|_, p| own(p) && !super::deck::follows(&p.look));
+    Some(Lamp {
+        control: kind.control,
+        rect: rect.reduce(Rect::union)?,
+        act: Act::Key { pressed: None },
+        start: 0,
+        looped: None,
+        looks: vec![(0, still, Vec::new())],
+    })
+}
+
 /// The control of `kind` as a lamp, if it lights.
 pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
+    if name == "tempo_range" {
+        return screen(board, paint, kind);
+    }
     let (mut act, mut start) = act(kind, name)?;
     let waits = super::deck::waits(name);
     if waits || matches!(name, "sync" | "quantize" | "tempo_master") {

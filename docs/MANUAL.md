@@ -621,6 +621,14 @@ Below 1 bar it says **LAST 1** to **LAST 8**: a tap then takes the bars that
 have just played, whole ones up to the last bar line, also after Stop. GB-1
 always keeps the last 24 seconds, so slow songs give fewer.
 
+Put a finger on the **wheel** to scratch: with **VINYL** lit the top holds
+the track, and the side pushes it a little ahead or back. With the deck
+paused, both move it by small steps. A flick throws the track, and **JOG
+WEIGHT** sets how long it runs on. Hold **SEARCH** to run through the track.
+The lever plays it backwards (**REV**), or only while you hold it (**SLIP
+REV**); with **SLIP** lit it then goes on where it would have been. A tap on
+the screen over the tempo fader changes how far the fader reaches.
+
 When the take is ready, SHARE asks where it goes;
 until you choose, it stays. A mark on every bar goes into the file, and its
 tempo: PL-1 shows both and counts its beat loops in them.

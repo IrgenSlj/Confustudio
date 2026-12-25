@@ -99,6 +99,8 @@ struct Hand {
     touch: Touch,
     /// The finger's angle about the centre when last moved.
     last: f32,
+    /// How far it has turned since it landed, in radians.
+    way: f32,
 }
 
 /// The wheel as it turns.
@@ -142,13 +144,16 @@ impl Spin {
             hold,
             touch,
             last: bearing,
+            way: 0.0,
         });
     }
 
     /// The finger `hold` moves to `bearing`.
     pub fn drag(&mut self, hold: u64, bearing: f32) {
         if let Some(h) = self.hand.as_mut().filter(|h| h.hold == hold) {
-            self.aim += wrapped(bearing - h.last);
+            let by = wrapped(bearing - h.last);
+            self.aim += by;
+            h.way += by;
             h.last = bearing;
         }
     }
@@ -160,22 +165,34 @@ impl Spin {
         }
     }
 
+    /// Whatever hand is on it lets go.
+    pub fn release(&mut self) {
+        self.hand = None;
+    }
+
+    /// How the hand on it works it, and how far it has turned it since it
+    /// landed, in radians.
+    pub fn hand(&self) -> Option<(Touch, f32)> {
+        self.hand.map(|h| (h.touch, h.way))
+    }
+
     /// Whether it still moves.
     pub fn moving(&self) -> bool {
         self.hand.is_some() || self.speed != 0.0
     }
 
-    /// Turns the wheel through `dt` seconds, `playing` or not, at its
-    /// `weight`, from 0, light, to 1, heavy. Held, it follows the hand,
+    /// Turns the wheel through `dt` seconds at its `weight`, from 0, light, to
+    /// 1, heavy, its deck going `whirl` times as fast as the record. Held, it follows the hand,
     /// later the heavier it is; nudged, it plays on under the hand; let
     /// go, it returns to playing speed, or a throw coasts to a stop,
     /// longer the heavier it is.
-    pub fn step(&mut self, dt: f32, playing: bool, weight: f32) {
+    pub fn step(&mut self, dt: f32, whirl: f32, weight: f32) {
+        let playing = whirl != 0.0;
         let dt = dt.clamp(0.0, STEP);
         if dt == 0.0 {
             return;
         }
-        let base = if playing { NORMAL } else { 0.0 };
+        let base = NORMAL * whirl;
         let weight = weight.clamp(0.0, 1.0);
         match self.hand {
             Some(h) => {
@@ -226,7 +243,7 @@ mod tests {
 
     fn run(spin: &mut Spin, seconds: f32, playing: bool, weight: f32) {
         for _ in 0..(seconds / FRAME) as usize {
-            spin.step(FRAME, playing, weight);
+            spin.step(FRAME, f32::from(u8::from(playing)), weight);
         }
     }
 
@@ -266,7 +283,7 @@ mod tests {
             spin.grab(1, Touch::Hold, 0.0);
             for k in 1..=6 {
                 spin.drag(1, 0.2 * k as f32);
-                spin.step(FRAME, false, weight);
+                spin.step(FRAME, 0.0, weight);
             }
             spin.free(1);
             let thrown = spin.speed;

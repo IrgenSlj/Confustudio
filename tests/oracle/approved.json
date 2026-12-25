@@ -1,8 +1,8 @@
 {
   "descriptors": {
-    "sha256": "179f176349b4a40388d9fb54a7faa7222e4043e4289de6a72caacdedcb180476",
+    "sha256": "1998a407081df7b9a8dc285c87db7d9a2cbaa1ce1b22302df4a671479d6d6f4d",
     "approved": null,
-    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 4 gains slip, brake, sync, quantize and master, and says its tempo and beat to the decks that follow it; no other module and no render changed"
+    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; no other module and no render changed"
   },
   "render/beat@44100": {
     "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",

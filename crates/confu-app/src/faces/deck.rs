@@ -9,10 +9,23 @@ use confu_widgets::board::{Board, Faces, Look, Ring};
 use confu_widgets::tokens::{Layer, Rgba};
 use egui::{Context, Pos2, Shape, TextureHandle};
 
+use super::wheel::Touch;
 use super::{Act, Console, Live, State};
 
-/// The tempo fader's ends, as printed over it: 8 % either way.
-const RANGE: f32 = 0.08;
+/// The tempo fader's ends, either way, and how the screen over it says them:
+/// the first until the screen is tapped.
+const RANGES: [(f32, &str); 4] = [(0.1, "±10%"), (0.16, "±16%"), (1.0, "100%"), (0.06, "±6%")];
+
+/// The slowest a fader plays, so that a beat still has a length.
+const SLOWEST: f32 = 0.001;
+
+/// Seconds of track a turn of the wheel moves, and a step of SEARCH on a
+/// paused deck.
+const TURN: f32 = 1.8;
+const STEP: f32 = 1.0 / 150.0;
+
+/// How fast the wheel turns on the screen under SEARCH.
+const SCAN: f32 = 8.0;
 
 /// A key of the player that works its deck.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +43,10 @@ pub(super) enum Key {
     Jump(f32),
     /// To the start of the track.
     Start,
+    /// Scans while held, back below 0; paused, a step.
+    Search(f32),
+    /// The next range of the tempo fader.
+    Range,
     /// The groovebox's SHARE, with the length set there.
     Share,
 }
@@ -47,6 +64,9 @@ impl Key {
             "beat_jump_back" => Self::Jump(-1.0),
             "beat_jump_fwd" => Self::Jump(1.0),
             "track_prev" => Self::Start,
+            "search_back" => Self::Search(-1.0),
+            "search_fwd" => Self::Search(1.0),
+            "tempo_range" => Self::Range,
             "share" => Self::Share,
             name => match name.strip_prefix("hot_cue_")?.as_bytes() {
                 [letter @ b'a'..=b'h'] => Self::Hot(letter - b'a' + 1),
@@ -77,6 +97,8 @@ enum Print {
     Tempo,
     /// How far the fader is from the take's own speed.
     Change,
+    /// How far it reaches.
+    Range,
     /// The take's name, round the wheel's middle.
     Name,
     /// The ring under it: how much of the take has played.
@@ -92,6 +114,7 @@ impl Print {
             Look::Text(label) => match &*label.text {
                 "124.0" => Some(Self::Tempo),
                 "+1.92%" => Some(Self::Change),
+                "±8%" => Some(Self::Range),
                 _ => None,
             },
             Look::Curved(name) if name.text == "TRACK NAME · ARTIST" => Some(Self::Name),
@@ -124,6 +147,15 @@ impl Print {
             }
             (Self::Change, Look::Text(label), _) => {
                 label.text = crate::deck::change(face.speed());
+            }
+            (Self::Range, Look::Text(label), _) => {
+                // Set to the right: it grows towards the left.
+                let letters = |text: &str| text.chars().count() as f32;
+                let was = letters(&label.text);
+                label.text = face.range().1.to_owned();
+                let by = label.rect.width() * (letters(&label.text) / was - 1.0);
+                label.rect.min.x -= by;
+                label.room += by;
             }
             (Self::Name, Look::Curved(over), Some((name, _))) => {
                 let long = name.chars().count() > NAME;
@@ -217,7 +249,7 @@ pub(crate) type Presses = Vec<(usize, Vec<f32>)>;
 /// What the player's face asks of its deck.
 pub(crate) struct Transport {
     /// The deck's settings, in the module's order.
-    pub settings: [f32; 7],
+    pub settings: [f32; 10],
     pub presses: Presses,
 }
 
@@ -235,7 +267,12 @@ pub(super) struct Hands {
 
 /// The player's keys whose work is still to come: they go down, and stay
 /// dark.
-const WAITS: [&str; 1] = ["key_lock"];
+const WAITS: [&str; 2] = ["key_lock", "track_next"];
+
+/// Whether the player's deck sets what `look` says.
+pub(super) fn follows(look: &Look) -> bool {
+    Print::of(look).is_some()
+}
 
 /// Whether the key `name` still waits for its work, as all of the mixer's
 /// effects do.
@@ -252,6 +289,20 @@ impl State {
         let face = &self.slots[slot];
         let plays = face.ready && face.live.on(face.live.play, &face.values);
         (plays || face.hands.preview, face.speed())
+    }
+
+    /// How the player's deck goes, 1 at its speed, below 0 backwards and 0
+    /// under a hand, and how far its tempo fader reaches.
+    pub(crate) fn travels(&self, slot: usize) -> (f64, &'static str) {
+        let face = &self.slots[slot];
+        let held = matches!(face.spin.hand(), Some((Touch::Hold, _)));
+        let ahead = match face.searches() {
+            _ if held => 0.0,
+            Some(way) => SCAN * way / face.speed(),
+            None if face.direction() > 0.0 => -1.0,
+            None => 1.0,
+        };
+        (ahead.into(), face.range().1)
     }
 
     /// Follows the player's deck: lights the loop's keys while one plays, so
@@ -324,6 +375,7 @@ impl State {
         let face = &mut self.slots[slot];
         face.ready = true;
         face.park();
+        face.spin.release();
         for (value, lamp) in face.values.iter_mut().zip(&face.live.lamps) {
             if let Act::Pad { empty, .. } = lamp.act {
                 *value = empty;
@@ -357,13 +409,13 @@ impl State {
             known(live.sync),
             known(live.quantize),
             f32::from(u8::from(self.leader == Some(slot))),
+            live.weight.map_or(0.5, |i| face.turns[i]),
+            face.direction(),
+            [0.0, 1.0, 2.0][face
+                .searches()
+                .map_or(0, |way| if way < 0.0 { 1 } else { 2 })],
         ];
-        let mut presses = core::mem::take(&mut face.hands.presses);
-        for (offset, data) in &mut presses {
-            if matches!(*offset, deck::LOOP | deck::JUMP) {
-                data[0] *= face.beat.unwrap_or(beat);
-            }
-        }
+        let presses = core::mem::take(&mut face.hands.presses);
         Transport { settings, presses }
     }
 }
@@ -374,6 +426,11 @@ impl Live {
         [self.sync, self.quantize, self.master]
             .into_iter()
             .flatten()
+    }
+
+    /// Whether `lamp` is the screen over the tempo fader.
+    pub(super) fn ranges(&self, lamp: usize) -> bool {
+        self.key(lamp) == Some(Key::Range)
     }
 
     fn key(&self, lamp: usize) -> Option<Key> {
@@ -410,7 +467,87 @@ impl Console {
     /// The speed its tempo fader sets.
     fn fader(&self) -> f32 {
         let place = self.live.tempo.and_then(|i| self.places.get(i));
-        1.0 + (place.unwrap_or(&0.5) - 0.5) * 2.0 * RANGE
+        let by = (place.unwrap_or(&0.5) - 0.5) * 2.0 * self.range().0;
+        (1.0 + by).max(SLOWEST)
+    }
+
+    /// How far its tempo fader reaches, and how the screen says it.
+    pub(super) fn range(&self) -> (f32, &'static str) {
+        RANGES[self.range % RANGES.len()]
+    }
+
+    /// The direction lever, as the deck counts its places.
+    fn direction(&self) -> f32 {
+        let place = self.live.direction.and_then(|i| self.places.get(i));
+        match place {
+            Some(&place) if place < 0.25 => 2.0,
+            Some(&place) if place > 0.75 => 1.0,
+            _ => 0.0,
+        }
+    }
+
+    /// The finger leaves the slide `i`: SLIP REV lasts while it is held.
+    pub(super) fn spring(&mut self, i: usize) {
+        if self.live.direction == Some(i) && self.places[i] < 0.25 {
+            self.places[i] = 0.5;
+        }
+    }
+
+    /// Whether the deck plays.
+    fn plays(&self) -> bool {
+        self.live.on(self.live.play, &self.values) || self.hands.preview
+    }
+
+    /// Which way a SEARCH key held takes a deck that plays, back below 0.
+    fn searches(&self) -> Option<f32> {
+        let held = self.live.keys.iter().find_map(|&(lamp, key)| match key {
+            Key::Search(way) if self.lamp_down(lamp) => Some(way),
+            _ => None,
+        });
+        held.filter(|_| self.ready && self.plays())
+    }
+
+    /// How fast the wheel turns by itself, 1 at the take's own speed. In
+    /// reverse the hand's way turns round too, so the wheel's stays.
+    pub(super) fn whirl(&self) -> f32 {
+        let back = self.direction() > 0.0;
+        match self.searches() {
+            Some(way) if back => -SCAN * way,
+            Some(way) => SCAN * way,
+            None if self.plays() => self.speed(),
+            None => 0.0,
+        }
+    }
+
+    /// How a finger `on_top` of the wheel or on its side works it: paused,
+    /// both move it by steps.
+    pub(super) fn grip(&self, on_top: bool) -> Touch {
+        let vinyl = self.live.on(self.live.vinyl, &self.values);
+        if on_top && vinyl && self.plays() {
+            Touch::Hold
+        } else {
+            Touch::Nudge
+        }
+    }
+
+    /// The deck feels the hand on its wheel, or that it left.
+    pub(super) fn feel(&mut self) {
+        if !self.ready {
+            return;
+        }
+        let says = match self.spin.hand() {
+            None => vec![0.0, 0.0],
+            Some((touch, way)) => {
+                self.hands.at_cue = false;
+                let how = if touch == Touch::Hold { 1.0 } else { 2.0 };
+                vec![how, way / std::f32::consts::TAU * TURN]
+            }
+        };
+        match self.hands.presses.last_mut() {
+            // Between two frames only the last place of a hand counts.
+            Some((deck::HAND, data)) if data[0] == says[0] => *data = says,
+            _ => self.hands.presses.push((deck::HAND, says)),
+        }
     }
 
     /// Whether the loop that plays lights `lamp`.
@@ -422,19 +559,29 @@ impl Console {
         })
     }
 
+    /// So many beats in seconds: the take's own, or the song's.
+    fn beats(&self, n: f32) -> f32 {
+        n * self.beat.unwrap_or(self.song)
+    }
+
     fn ask(&mut self, offset: usize, data: &[f32]) {
         self.hands.presses.push((offset, data.to_vec()));
     }
 
     /// A finger lands on `lamp`, before its light changes.
     pub(super) fn work(&mut self, lamp: usize) {
+        if self.live.key(lamp) == Some(Key::Range) {
+            self.range += 1;
+        }
         let Some(key) = self.live.key(lamp).filter(|_| self.ready) else {
             return;
         };
         let playing = self.live.on(self.live.play, &self.values);
         let at_cue = core::mem::take(&mut self.hands.at_cue);
         match key {
-            Key::Play | Key::Share => {}
+            Key::Play | Key::Share | Key::Range => self.hands.at_cue = at_cue,
+            Key::Search(way) if !playing => self.ask(deck::JUMP, &[way * STEP]),
+            Key::Search(_) => {}
             Key::Cue if playing => {
                 self.park();
                 self.ask(deck::GO, &[0.0, 0.0]);
@@ -462,9 +609,9 @@ impl Console {
             Key::LoopExit => self.ask(deck::LOOP_EXIT, &[0.0]),
             Key::Loop(beats) => {
                 self.hands.at_cue = at_cue;
-                self.ask(deck::LOOP, &[beats]);
+                self.ask(deck::LOOP, &[self.beats(beats)]);
             }
-            Key::Jump(beats) => self.ask(deck::JUMP, &[beats]),
+            Key::Jump(beats) => self.ask(deck::JUMP, &[self.beats(beats)]),
             Key::Start => self.ask(deck::SEEK, &[0.0]),
         }
     }
@@ -494,6 +641,9 @@ impl Console {
     /// The press on `lamp`, which stood at `before`, was not meant.
     pub(super) fn take_back(&mut self, lamp: usize, before: u8) {
         self.let_go(lamp);
+        if self.live.key(lamp) == Some(Key::Range) {
+            self.range += RANGES.len() - 1;
+        }
         if let Some(Key::Hot(i)) = self.live.key(lamp).filter(|_| self.ready)
             && matches!(self.live.lamps[lamp].act, Act::Pad { empty, .. } if empty == before)
         {
@@ -598,7 +748,7 @@ mod tests {
         let mut b = Bench::new();
         let t = b.0.transport(1, 0.5, 1.0);
         assert_eq!(
-            t.settings,
+            t.settings[..7],
             [0.0, 1.0, 0.0, 500.0, 0.0, 0.0, 0.0],
             "paused, at its own speed"
         );
@@ -672,21 +822,109 @@ mod tests {
         face.places[tempo] = 0.0;
         drop(face.press(slip));
         assert_eq!(
-            b.0.transport(1, 0.5, 1.0).settings,
-            [0.0, 0.92, 1.0, 500.0, 0.0, 0.0, 0.0]
+            b.0.transport(1, 0.5, 1.0).settings[..7],
+            [0.0, 0.9, 1.0, 500.0, 0.0, 0.0, 0.0]
         );
         // SYNC takes the song's tempo, a beat of 0.5 s, whatever the fader.
         let face = &mut b.0.slots[1];
         let (sync, quantize) = (face.live.sync.unwrap(), face.live.quantize.unwrap());
         drop(face.press(sync));
         assert_eq!(face.speed(), 0.8);
-        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [1.0, 0.0, 0.0]);
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..7], [1.0, 0.0, 0.0]);
         // A take without beats has nothing to keep to.
         b.0.follow(1, None, None, None, Light::Off);
         b.0.beatless(1);
         let face = &mut b.0.slots[1];
         drop(face.press(quantize));
-        assert_eq!(face.speed(), 0.92);
-        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [0.0, 0.0, 0.0]);
+        assert_eq!(face.speed(), 0.9);
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..7], [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn pl1_jog_a_hand_reaches_the_deck_and_leaves_it() {
+        let mut b = Bench::new();
+        drop(b.0.transport(1, 0.5, 1.0));
+        let turn = std::f32::consts::TAU / 4.0;
+        let hand = |b: &mut Bench, on_top: bool| {
+            let face = &mut b.0.slots[1];
+            let touch = face.grip(on_top);
+            face.spin.grab(1, touch, 0.0);
+            face.feel();
+            face.spin.drag(1, turn / 2.0);
+            face.feel();
+            face.spin.drag(1, turn);
+            face.feel();
+            let presses = b.0.transport(1, 0.5, 1.0).presses;
+            let face = &mut b.0.slots[1];
+            face.spin.release();
+            face.feel();
+            let left = b.0.transport(1, 0.5, 1.0).presses;
+            assert_eq!(left, [(deck::HAND, vec![0.0, 0.0])]);
+            presses
+        };
+        // Paused, the top steps too; a quarter turn is 0.45 s of the track.
+        assert_eq!(hand(&mut b, true), [(deck::HAND, vec![2.0, 0.45])]);
+        b.press(Key::Play, true);
+        assert_eq!(hand(&mut b, true), [(deck::HAND, vec![1.0, 0.45])]);
+        assert_eq!(hand(&mut b, false), [(deck::HAND, vec![2.0, 0.45])]);
+        // Another take: the hand on the wheel has nothing to do with it.
+        b.0.slots[1].spin.grab(1, Touch::Hold, 0.0);
+        b.0.prepare_take(1, 1);
+        assert!(b.0.slots[1].spin.hand().is_none());
+    }
+
+    #[test]
+    fn pl1_search_scans_a_playing_deck_and_steps_a_paused_one() {
+        let mut b = Bench::new();
+        drop(b.0.transport(1, 0.5, 1.0));
+        let t = b.press(Key::Search(-1.0), false);
+        assert_eq!(t.presses, [(deck::JUMP, vec![-STEP])]);
+        assert_eq!(t.settings[9], 0.0);
+        b.press(Key::Play, true);
+        for (key, says) in [(Key::Search(-1.0), 1.0), (Key::Search(1.0), 2.0)] {
+            let face = &mut b.0.slots[1];
+            let (lamp, _) = *face.live.keys.iter().find(|(_, k)| *k == key).unwrap();
+            face.tapped = vec![lamp];
+            let t = b.0.transport(1, 0.5, 1.0);
+            assert_eq!((t.settings[9], t.presses.len()), (says, 0));
+            b.0.slots[1].tapped.clear();
+        }
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[9], 0.0);
+    }
+
+    #[test]
+    fn pl1_direction_springs_back_from_slip_rev_and_the_range_goes_round() {
+        let mut b = Bench::new();
+        let face = &mut b.0.slots[1];
+        let (lever, tempo) = (face.live.direction.unwrap(), face.live.tempo.unwrap());
+        assert_eq!(face.direction(), 0.0);
+        face.places[lever] = 0.0;
+        assert_eq!(face.direction(), 2.0);
+        face.spring(lever);
+        assert_eq!(face.direction(), 0.0);
+        face.places[lever] = 1.0;
+        face.spring(lever);
+        assert_eq!(face.direction(), 1.0, "REV stays");
+        assert_eq!(b.0.travels(1).0, -1.0);
+        let face = &mut b.0.slots[1];
+        face.places[tempo] = 1.0;
+        let board = crate::product::board(Product::Pl1, false).unwrap();
+        let is = |look: &&Look| Print::of(look) == Some(Print::Range);
+        let eight = board.looks.iter().map(|p| &p.look).find(is);
+        let eight = eight.expect("±8% on the board").clone();
+        let mut ends = Vec::new();
+        for _ in 0..5 {
+            ends.push((b.0.slots[1].range().1, b.0.slots[1].speed()));
+            let said = Print::Range.says(&eight, &b.0.slots[1], [Rgba::default(); 2]);
+            let Some(Look::Text(said)) = said else {
+                panic!("nothing over the fader")
+            };
+            assert_eq!(said.text, b.0.slots[1].range().1);
+            assert!((said.rect.right() - 929.0).abs() < 0.1, "ends where it did");
+            b.press(Key::Range, true);
+        }
+        let all = [("±10%", 1.1), ("±16%", 1.16), ("100%", 2.0), ("±6%", 1.06)];
+        assert_eq!(ends[..4], all);
+        assert_eq!(ends[4], all[0]);
     }
 }

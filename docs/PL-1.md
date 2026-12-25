@@ -26,8 +26,9 @@ follows; this page holds only what is its own.
   memory to keep admitted hot cues ready. If a cue cannot be kept resident,
   show its readiness and prefetch it before use.
 - **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
-  stretched for the speed. While the hand scratches, it reads with the
-  4-point Hermite kernel, as draft quality does (B10).
+  stretched for the speed. Faster than twice its own speed, as under a
+  throw or SEARCH, a track reads with the 4-point Hermite kernel, as draft
+  quality does (B10).
 - **Two heads.** Every jump (cue, hot cue, loop wrap, beat jump, slip
   return) starts the new head and fades the old one out over 5 ms, so
   the transition limits discontinuities. Quantize chooses a grid line the
@@ -40,7 +41,8 @@ follows; this page holds only what is its own.
   speed. Scratching, or a speed outside 0.1–1.9, hands back to the plain
   read over a crossfade.
 - **Rate.** `tempo` is the fader (top is minus), `range` is 6, 10, 16 or
-  100 %, `bend` is the jog's side ring through a leaky integrator, `sync`
+  100 % (a tap on the screen over the fader goes to the next, from 10),
+  `bend` is the jog's side ring through a leaky integrator, `sync`
   is the set clock's correction, `motor` is the platter: 1 while it
   plays, the hand's speed while the top is held with VINYL on, and the
   brake and start ramps between.
@@ -107,8 +109,8 @@ The deck plays only when told to: it starts paused, after a load too.
   beat, whether the song plays or not. One player leads at a time; it may
   keep to the song itself. Paused, it holds the others at its tempo. Alone
   or without bars it stays dark.
-- **Search:** SEARCH scans with sound while held; paused, it steps like
-  the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
+- **Search:** SEARCH scans with sound while held, at eight times the
+  speed; paused, it steps like the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
 - **Direction:** FWD, REV (the jog reverses too), SLIP REV (reverse
   while held; with slip on, the shadow runs forward and the deck ends up
   where it would have been; ends by itself after 8 beats).

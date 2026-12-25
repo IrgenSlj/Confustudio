@@ -91,6 +91,7 @@ pub struct Live {
     quantize: Option<usize>,
     master: Option<usize>,
     tempo: Option<usize>,
+    direction: Option<usize>,
     /// What the mixer's controls set.
     wires: Vec<blend::Wire>,
     meters: Vec<meter::Meter>,
@@ -376,6 +377,9 @@ pub fn live(
             if tempo {
                 live.tempo = Some(i);
             }
+            if &**name == "direction" {
+                live.direction = Some(i);
+            }
             live.slides.push(Slide {
                 rect: rig.rect,
                 rest: if tempo { 0.5 } else { rig.travel.start },
@@ -543,6 +547,8 @@ struct Console {
     hands: deck::Hands,
     /// No other player could follow it.
     alone: bool,
+    /// Taps on the screen over its tempo fader: which range that has.
+    range: usize,
     /// Its ring light.
     light: deck::Light,
     /// The beats of the loop that plays.
@@ -665,7 +671,7 @@ pub fn show(
     if let Some(jog) = &live.jog {
         let weight = live.weight.map_or(0.5, |k| turns[k]);
         let dt = ui.input(|i| i.stable_dt);
-        state.spin.step(dt, live.on(live.play, values), weight);
+        state.spin.step(dt, state.whirl(), weight);
         // The ring repeats every period: turning it by what is left of
         // one draws it at any angle.
         let p = jog.period;
