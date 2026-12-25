@@ -514,7 +514,9 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
                 r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, text.name()));
                 let r = tip(r, text);
                 let corner = CornerRadius::same(round(s.radius_round));
-                ui.painter().rect_filled(face, corner, colour(c.ink_900));
+                // Not cut to whole pixels: as tall as the tapes to a hair.
+                let shape = egui::epaint::RectShape::filled(face, corner, colour(c.ink_900));
+                ui.painter().add(shape.with_round_to_pixels(false));
                 let at = face.center() - word.size() / 2.0;
                 ui.painter().galley(at, word, colour(c.milk_50));
                 crate::side::ring(ui, &r, (face, corner), tokens);

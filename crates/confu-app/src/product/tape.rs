@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui::epaint::{Mesh, PathShape, TextShape};
 use egui::{
     Color32, CornerRadius, EventFilter, Id, Key, Modifiers, Order, Painter, PointerButton, Pos2,
-    Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Rangef, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use confu_widgets::strings::Text;
@@ -48,6 +48,9 @@ const END: f32 = 14.5;
 /// The plus's width, and a cropped row's fading end.
 const PLUS: f32 = 40.0;
 const FADE: f32 = 26.0;
+/// How far a tape goes on behind the console, in the row's points: past
+/// what its tilt lifts.
+const TUCK: f32 = 6.0;
 /// How much of the paper covers what is under it.
 const SHEER: f32 = 0.84;
 
@@ -323,7 +326,7 @@ fn dropped(ui: &Ui, key: u8, (at, places): (usize, &[Rect])) -> Option<usize> {
 fn fade(ui: &Ui, row: Rect, (past, slid): (f32, f32), look: Look) {
     let bench = colour(look.tokens.colours.surface);
     let wide = FADE * look.unit;
-    let rows = row.y_range().expand(3.0 * look.unit);
+    let rows = Rangef::new(row.top() - 3.0 * look.unit, row.bottom());
     let left = (slid > 0.5 - past / 2.0).then_some([row.left(), row.left() + wide]);
     let right = (slid < past / 2.0 - 0.5).then_some([row.right(), row.right() - wide]);
     for [end, inner] in [left, right].into_iter().flatten() {
@@ -616,16 +619,18 @@ fn width(painter: &Painter, tape: &Tape, point: f32) -> f32 {
 
 /// A piece of paper tape at `rect`, stuck on by hand: turned by `tilt`
 /// radians about its middle, and cut so that each end's top leans right of
-/// its foot by `cut` points.
+/// its foot by `cut` points. `behind`, it comes out from behind the console,
+/// whose top edge is the foot of `rect`: stuck on the bench, not on it.
 #[derive(Clone, Copy)]
 struct Paper {
     rect: Rect,
     tilt: f32,
     cut: [f32; 2],
+    behind: bool,
 }
 
 impl Paper {
-    /// The tape of `kind`, or the plus's, at `rect`.
+    /// The tape of `kind`, or the plus's, at `rect` over the console.
     fn of(kind: Option<Kind>, rect: Rect) -> Self {
         let (tilt, cut) = match kind {
             Some(Kind::Groover) => (-0.0095, [2.6, -1.4]),
@@ -633,7 +638,12 @@ impl Paper {
             Some(Kind::Mixer) => (-0.003, [1.2, 2.8]),
             None => (0.012, [-1.8, -2.4]),
         };
-        Self { rect, tilt, cut }
+        Self {
+            rect,
+            tilt,
+            cut,
+            behind: true,
+        }
     }
 
     /// The point `x` along the tape and `y` below its middle line.
@@ -649,16 +659,28 @@ impl Paper {
     /// what is printed on it.
     fn paint(self, painter: &Painter, look: Look) {
         let (c, unit) = (&look.tokens.colours, look.unit);
+        let mut painter = painter.clone();
+        if self.behind {
+            let bench = Rect::everything_above(self.rect.bottom());
+            painter.set_clip_rect(painter.clip_rect().intersect(bench));
+        }
         let shadow = colour(Rgba::hex(0x39_37_36_4d));
         let under = self.rect.translate(vec2(0.0, 1.5 * unit));
         let blurred = egui::epaint::RectShape::filled(under, 2.0 * unit, shadow)
             .with_blur_width(4.0 * unit)
             .with_angle(self.tilt);
         painter.add(blurred);
-        let (wide, half) = (self.rect.width(), self.rect.height() / 2.0);
+        // The outline goes over the edge by half its width.
+        let hair = look.point * 0.8;
+        let (wide, half) = (self.rect.width(), (self.rect.height() - hair) / 2.0);
+        let foot = if self.behind {
+            half + TUCK * unit
+        } else {
+            half
+        };
         // The scissors' one bend is a little off the middle.
         let [left, right] = self.cut.map(|slant| slant * unit);
-        let rows = [(-half, 0.5), (half * 0.2, 0.1), (half, -0.5)];
+        let rows = [(-half, 0.5), (half * 0.2, 0.1), (foot, -0.5)];
         let edge = rows.map(|(y, lean)| {
             let ends = [lean * left, wide + lean * right];
             ends.map(|x| self.at(x, y))
@@ -675,7 +697,7 @@ impl Paper {
         }
         painter.add(Shape::mesh(sheet));
         // A hairline in the paper's own colour smooths its edges.
-        let line = Stroke::new(look.point * 0.8, colour(c.milk_50).gamma_multiply(SHEER));
+        let line = Stroke::new(hair, colour(c.milk_50).gamma_multiply(SHEER));
         let around = (edge.iter().map(|e| e[0])).chain(edge.iter().rev().map(|e| e[1]));
         painter.add(PathShape::closed_line(around.collect(), line));
     }
@@ -873,7 +895,10 @@ fn adding(ui: &Ui, slot: Rect, product: Product, look: Look) -> bool {
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
     let kind = Kind::of(product);
     let size = vec2(slot.width(), TALL * look.unit);
-    let paper = Paper::of(Some(kind), Rect::from_center_size(slot.center(), size));
+    let paper = Paper {
+        behind: false,
+        ..Paper::of(Some(kind), Rect::from_center_size(slot.center(), size))
+    };
     let painter = ui.painter();
     paper.paint(painter, look);
     let at = paper.sized(BAND, Vec2::splat(ICON_SIZE), look);
