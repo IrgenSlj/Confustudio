@@ -100,29 +100,36 @@ pub fn pitch_to_hz(pitch: f32) -> f32 {
     C4_HZ * exp2(pitch)
 }
 
-/// Hyperbolic tangent, by its continued fraction: within 7e-7 (−123 dB),
-/// with no branch and no table.
+/// `tanh(x) / x` as a fraction, `(over, under)`: 1 at zero, `1 / |x|` far
+/// out. From the continued fraction of `tanh`: `x` times it is within 7e-7
+/// of the curve (−123 dB). No branch and no table, so that four at a time
+/// cost what one does; undivided for who divides by more than this.
 #[inline]
-pub fn tanh(x: f32) -> f32 {
-    // From here on it is 1 to the last bit.
-    let x = x.clamp(-9.0, 9.0);
+pub fn tanh_ratio(x: f32) -> (f32, f32) {
+    /// From here on `tanh` is 1 to the last bit.
+    const ONE: f32 = 9.0;
+    let far = (abs(x) * (1.0 / ONE)).max(1.0);
+    let x = x.clamp(-ONE, ONE);
     let z = x * x;
     let n = 0.004_678_362_5 + z * (4.914_246_5e-5 + z * (1.560_078_3e-7 + z * 7.273_092e-11));
     let n = 1.0 + z * (0.142_857_15 + z * n);
     let d = 0.030_075_189 + z * (0.000_550_395_6 + z * (3.276_164_3e-6 + z * 4.800_240_6e-9));
     let d = 1.0 + z * (0.476_190_48 + z * d);
-    (x * (n / d)).clamp(-1.0, 1.0)
+    (n, d * far)
 }
 
-/// `tanh(x) / x` by a ratio of polynomials (the continued fraction of `tanh`),
-/// within 2e-5 and a fraction of the cost of [`tanh`].
+/// `tanh(x) / x`, 1 at zero: the large-signal gain of a differential pair.
 #[inline]
-pub fn tanh_gain_fast(x: f32) -> f32 {
-    let z = x * x;
-    let n = 135_135.0 + z * (17_325.0 + z * (378.0 + z));
-    let d = 135_135.0 + z * (62_370.0 + z * (3_150.0 + 28.0 * z));
-    // Past |x| = 5 the ratio would exceed what one half of a pair can give.
-    (n / d).min(1.0 / abs(x))
+pub fn tanh_gain(x: f32) -> f32 {
+    let (n, d) = tanh_ratio(x);
+    n / d
+}
+
+/// Hyperbolic tangent, by [`tanh_ratio`].
+#[inline]
+pub fn tanh(x: f32) -> f32 {
+    let x = x.clamp(-9.0, 9.0);
+    (x * tanh_gain(x)).clamp(-1.0, 1.0)
 }
 
 /// `x^y`.

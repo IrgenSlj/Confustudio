@@ -3,9 +3,9 @@
 //! [`Saturator`] runs its curve at 4× through [`Oversampler4x`] and removes the
 //! DC that asymmetric curves produce.
 
-use crate::ln_cosh::ln_cosh;
+use crate::ln_cosh::{self, ln_cosh};
 use crate::math;
-use crate::oversample::{self, Oversampler4x};
+use crate::oversample::Oversampler4x;
 
 /// Odd-symmetric `tanh` curve: odd harmonics only.
 #[inline]
@@ -34,7 +34,7 @@ pub struct Tanh;
 
 impl Antiderivative for Tanh {
     fn f(x: f64) -> f64 {
-        libm::tanh(x)
+        ln_cosh::tanh(x)
     }
     fn big_f(x: f64) -> f64 {
         ln_cosh(x)
@@ -253,8 +253,6 @@ impl DcBlocker {
 #[derive(Clone, Copy, Debug)]
 pub struct Saturator {
     oversampler: Oversampler4x,
-    /// The sample rate is a low one.
-    low: bool,
     dc: DcBlocker,
     drive: f32,
     bias: f32,
@@ -269,7 +267,6 @@ impl Default for Saturator {
     fn default() -> Self {
         let mut s = Self {
             oversampler: Oversampler4x::new(),
-            low: false,
             dc: DcBlocker::default(),
             drive: 1.0,
             bias: 0.0,
@@ -297,7 +294,6 @@ impl Saturator {
         self.slope = 1.0 - t * t;
         self.set_drive(drive);
         self.oversampler.set_rate(sample_rate);
-        self.low = oversample::low(sample_rate);
         self.dc.set(10.0, sample_rate);
     }
 
@@ -337,16 +333,9 @@ impl Saturator {
             self.zeros = 0;
         }
         let (drive, bias) = (self.drive, self.bias);
-        let y = if self.low {
-            // Six curves a sample where 48 kHz takes four: the close `tanh`.
-            let tanh = |x: f32| x * math::tanh_gain_fast(x);
-            let rest = tanh(bias);
-            self.oversampler
-                .process(x, |s| tanh(s * drive + bias) - rest)
-        } else {
-            self.oversampler
-                .process(x, |s| asymmetric_curve(s * drive, bias))
-        };
+        let y = self
+            .oversampler
+            .process(x, |s| asymmetric_curve(s * drive, bias));
         self.dc.tick(y * self.makeup)
     }
 }
