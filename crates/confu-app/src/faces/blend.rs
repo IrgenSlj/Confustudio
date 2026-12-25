@@ -162,6 +162,13 @@ impl State {
         &self.desk.settings
     }
 
+    /// Puts the mixer's setting `id` at `value`.
+    #[cfg(test)]
+    pub(crate) fn sets(&mut self, id: &str, value: f32) {
+        self.desk.settings[param(id).unwrap()] = value;
+        self.write_desk();
+    }
+
     /// Whether the mixer has work: a setting has left its rest at some time.
     pub(crate) fn mixing(&mut self) -> bool {
         self.read_desk();

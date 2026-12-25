@@ -239,6 +239,7 @@ impl App {
         if let Some(leader) = leader {
             set.lead(&mut patch, leader as u8);
         }
+        self.insert.join(&mut patch, &mut set);
         patch.cue = phones.then_some((set.mixer, "phones_l", "phones_r"));
         let entered = self.link.set().is_some();
         let waits = |slot: u32, id: &str| {
@@ -247,7 +248,9 @@ impl App {
                 set.strips[deck.strip] == Some(slot) || channel == Some(b'1' + deck.strip as u8)
             })
         };
-        let ours = |slot| slot == set.mixer || set.strips.contains(&Some(slot));
+        let back = set.insert.map(|insert| insert.back);
+        let ours =
+            |slot| slot == set.mixer || Some(slot) == back || set.strips.contains(&Some(slot));
         for (slot, p, value) in controls(set, decks, desk) {
             if entered || !ours(slot) || waits(slot, p.id) {
                 let params = &mut patch.modules[slot as usize].params;
@@ -288,7 +291,11 @@ impl App {
         let works = !decks.is_empty() || strip.is_some() && faces.mixing();
         let mix = works.then(|| (strip, !decks.is_empty() || faces.cueing(), leader));
         let desk = mix.map_or_else(Vec::new, |_| faces.desk().to_vec());
-        let now = (self.session.rev(), self.session.cue(), live, mix);
+        if let Some(&slot) = desk::find("bfx_slot").and_then(|i| desk.get(i)) {
+            self.insert.follow(slot as usize);
+        }
+        let insert = self.insert.at();
+        let now = (self.session.rev(), self.session.cue(), live, mix, insert);
         if self.synced != Some(now) {
             self.silence(None);
             let compile = if live { compile_live } else { compile };

@@ -184,7 +184,7 @@ pub struct App {
     /// The tape stop running or held since Stop.
     tape: Option<confu_session::Tape>,
     /// The session revision and the cue the engine was last brought to.
-    synced: Option<(u64, Cue, bool, Option<blend::Mix>)>,
+    synced: Option<(u64, Cue, bool, Option<blend::Mix>, insert::At)>,
     takes: blend::Takes,
     /// The pedals on MX-1's SEND / RETURN.
     insert: insert::Insert,
