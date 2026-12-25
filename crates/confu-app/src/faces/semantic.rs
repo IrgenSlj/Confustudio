@@ -25,6 +25,8 @@ pub(super) struct Control {
     label: Box<str>,
     rect: Rect,
     binding: Option<Binding>,
+    /// The level it shows, if it is a meter.
+    meter: Option<usize>,
     role: Role,
     value: Box<str>,
     positions: &'static [Text],
@@ -92,6 +94,7 @@ impl Control {
             label: label(name)?.into_boxed_str(),
             rect,
             binding: None,
+            meter: super::meter::source(name),
             role: Role::Unknown,
             value: "".into(),
             positions: &[],
@@ -121,7 +124,11 @@ impl Control {
                     node.set_disabled();
                     node.set_description(self.value.as_ref());
                 } else {
-                    node.set_value(self.value.as_ref());
+                    let level = self.meter.map_or(0, |i| state.levels[i].percent());
+                    match level {
+                        0 => node.set_value(self.value.as_ref()),
+                        n => node.set_value(format!("{n}%")),
+                    }
                 }
             });
             return;

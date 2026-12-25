@@ -297,6 +297,7 @@ impl App {
         let rest = self.rests(now_ms, rolling);
         (self.trips).follow(self.session.project(), now_ms, self.still);
         let fresh = self.engine.filter(|&(_, at)| now_ms - at < STALE_MS);
+        (self.views.faces).hear(&self.views.mixer.meters, fresh.is_some());
         let engine = fresh.filter(|_| self.settings.status || self.views.mixer.meters.sounds());
         if self.sheet == Some(Sheet::Stats) {
             self.stats.frame(now_ms);

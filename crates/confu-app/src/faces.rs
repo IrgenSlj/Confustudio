@@ -11,18 +11,22 @@ use std::sync::Arc;
 
 use egui::emath::Rot2;
 use egui::epaint::Shape;
-use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
+use egui::{Context, Id, Pos2, Rect, TextureHandle, Ui, Vec2, vec2};
 
-use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
+use confu_widgets::board::{Board, Faces, Placed};
 use confu_widgets::sort_few;
 use confu_widgets::tokens::Tokens;
 
 use crate::asks::Asks;
 use crate::seq::mix;
 use crate::sliders;
+pub(crate) use blend::Transport;
+use plan::{dial, digital, lamp, rig};
 
 mod blend;
 mod input;
+mod meter;
+mod plan;
 mod semantic;
 mod wheel;
 
@@ -76,7 +80,11 @@ pub struct Live {
     /// The knob that sets how heavy the wheel is.
     weight: Option<usize>,
     controls: Vec<semantic::Control>,
-    blend: blend::Bindings,
+    /// The key that parks the player at its cue.
+    cue: Option<usize>,
+    /// What the mixer's controls set.
+    wires: Vec<blend::Wire>,
+    meters: Vec<meter::Meter>,
 }
 
 /// The wheel as drawn live, in app points.
@@ -217,6 +225,8 @@ struct Slide {
     /// Where a finger takes it, in points.
     rect: Rect,
     travel: Travel,
+    /// Where it stands until it is moved.
+    rest: f32,
     /// What moves, drawn where it starts: the cap, its line, its light.
     cap: Vec<Shape>,
     /// An unlit light drawn where the cap's light starts, for when the
@@ -235,8 +245,10 @@ struct Knob {
     /// What it turns about, in points.
     centre: Pos2,
     bipolar: bool,
-    /// Where it starts, from 0 fully left to 1.
+    /// Where it is drawn, from 0 fully left to 1.
     start: f32,
+    /// Where it stands until it is moved.
+    rest: f32,
     /// Its pointer, drawn where it starts.
     pointer: Vec<Shape>,
     /// Each dot lit, from the first.
@@ -315,9 +327,7 @@ pub fn live(
             match &**name {
                 PLAY => live.play = Some(i),
                 VINYL => live.vinyl = Some(i),
-                "cue" => live.blend.cue_key = Some(i),
-                "ch1_cue" => live.blend.channel_cue[0] = Some(i),
-                "ch2_cue" => live.blend.channel_cue[1] = Some(i),
+                "cue" => live.cue = Some(i),
                 _ => {}
             }
             live.lamps.push(lamp);
@@ -342,13 +352,9 @@ pub fn live(
                 shapes
             });
             let i = live.slides.len();
-            match &**name {
-                "ch2_fader" => live.blend.fader = Some(i),
-                "phones_mono" => live.blend.mode = Some(i),
-                _ => {}
-            }
             live.slides.push(Slide {
                 rect: rig.rect,
+                rest: rig.travel.start,
                 travel: rig.travel,
                 cap: paint(&moved),
                 socket,
@@ -360,6 +366,7 @@ pub fn live(
             let i = live.slides.len();
             live.slides.push(Slide {
                 rect: well,
+                rest: travel.start,
                 travel,
                 cap: Vec::new(),
                 socket: Vec::new(),
@@ -381,17 +388,15 @@ pub fn live(
                     .collect()
             };
             let i = live.knobs.len();
-            match &**name {
-                WEIGHT => live.weight = Some(i),
-                "phones_mixing" => live.blend.mix = Some(i),
-                "phones_level" => live.blend.level = Some(i),
-                _ => {}
+            if &**name == WEIGHT {
+                live.weight = Some(i);
             }
             live.knobs.push(Knob {
                 rect: dial.rect,
                 centre: dial.centre,
                 bipolar: dial.bipolar || &**name == "phones_mixing",
                 start: dial.start,
+                rest: dial.start,
                 pointer: paint(&|i, _| dial.pointer.contains(&i)),
                 dots: ring(dial.dot),
                 off: dial.off.map_or_else(Vec::new, ring),
@@ -399,10 +404,22 @@ pub fn live(
             live.turned.extend(dial.hidden);
             (Binding::Knob(i), dial.rect)
         } else {
+            if let Some((meter, looks)) = meter::plan(board, kind, name, origin) {
+                live.meters.push(meter);
+                live.turned.extend(looks);
+            }
             live.controls
                 .extend(semantic::Control::readout(board, kind, name, origin));
             continue;
         };
+        if let Some(wire) = blend::Wire::of(name, binding) {
+            match binding {
+                Binding::Slide(i) => live.slides[i].rest = wire.start(),
+                Binding::Knob(i) => live.knobs[i].rest = wire.start(),
+                Binding::Lamp(_) | Binding::Jog => {}
+            }
+            live.wires.push(wire);
+        }
         if let Some(control) =
             semantic::Control::new(name, binding, rect.translate(origin.to_vec2()))
         {
@@ -422,367 +439,6 @@ pub fn live(
     sort_few(&mut live.moved);
     sort_few(&mut live.turned);
     live
-}
-
-/// Where a knob lies on its board, in the board's points.
-#[derive(Debug)]
-struct Dial {
-    rect: Rect,
-    centre: Pos2,
-    /// How far its dots stand from its centre.
-    radius: f32,
-    bipolar: bool,
-    start: f32,
-    /// The board's looks of its pointer.
-    pointer: Vec<usize>,
-    /// One lit dot's look, and its centre.
-    dot: (usize, Pos2),
-    /// One unlit dot's look and centre, if it draws its dots unlit too.
-    off: Option<(usize, Pos2)>,
-    /// The looks it draws live: its dots, then its pointer.
-    hidden: Vec<usize>,
-}
-
-impl Dial {
-    /// The centre of its dot `k`.
-    fn place(&self, k: usize) -> Pos2 {
-        let a = -SWEEP + 2.0 * SWEEP * k as f32 / (DOTS - 1) as f32;
-        self.centre + self.radius * vec2(a.sin(), -a.cos())
-    }
-}
-
-/// The control of `kind` as a knob, if it turns. Its body is its item of
-/// most looks, a picture whose last line, with its round ends, is the
-/// pointer; its small boxes are its lit dots and its largest other box,
-/// if any, its cap. An endless knob starts where its dots are lit to:
-/// those in the first dot's colour.
-fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
-    if &*kind.kind != "knob" {
-        return None;
-    }
-    let own: Vec<(usize, &Placed)> = (board.looks.iter().enumerate())
-        .filter(|(_, p)| p.control == Some(kind.control) && p.state == 0)
-        .collect();
-    let looks_of = |item| own.iter().filter(|(_, p)| p.item == item).count();
-    let body = (own.iter().map(|(_, p)| p.item)).max_by_key(|&i| looks_of(i))?;
-    let looks: Vec<(usize, &Placed)> = (own.iter().copied())
-        .filter(|(_, p)| p.item == body)
-        .collect();
-    let others = || (own.iter().copied()).filter(|(_, p)| p.item != body);
-    let boxes = || others().filter(|(_, p)| matches!(p.look, Look::Box(_)));
-    // A look's bounds are its item's; a box's own rect is its own.
-    let rect_of = |p: &Placed| match &p.look {
-        Look::Box(b) => Some(b.rect),
-        _ => None,
-    };
-    let cap = boxes()
-        .filter_map(|(_, p)| rect_of(p))
-        .filter(|b| b.width() >= DOT)
-        .max_by(|a, b| a.area().total_cmp(&b.area()));
-    let centre = cap
-        .or_else(|| (looks.iter().map(|(_, p)| p.bounds)).reduce(Rect::union))?
-        .center();
-    let [.., (line, l), (_, a), (_, b)] = looks[..] else {
-        return None;
-    };
-    if !matches!(l.look, Look::Art(_)) {
-        return None;
-    }
-    let (a, b) = (rect_of(a)?.center(), rect_of(b)?.center());
-    let (inner, outer) = if a.distance(centre) < b.distance(centre) {
-        (a, b)
-    } else {
-        (b, a)
-    };
-    let along = outer - inner;
-    let start = (along.x.atan2(-along.y) + SWEEP) / (2.0 * SWEEP);
-    let dots: Vec<(usize, &Placed)> = boxes().filter(|(_, p)| p.bounds.width() < DOT).collect();
-    let &(dot, first) = dots.first()?;
-    let dot_at = first.bounds.center();
-    let radius = dot_at.distance(centre);
-    let index = |at: Pos2| {
-        let v = at - centre;
-        nearest((v.x.atan2(-v.y) + SWEEP) / (2.0 * SWEEP))
-    };
-    // A dot is drawn lit when it wears the first dot's colour.
-    let ink = |p: &Placed| match &p.look {
-        Look::Box(b) => match b.fills.first() {
-            Some(Fill::Solid(c)) => Some(*c),
-            _ => None,
-        },
-        _ => None,
-    };
-    let (lit, unlit): (Vec<_>, Vec<_>) = dots.iter().partition(|(_, p)| ink(p) == ink(first));
-    let mut drawn: Vec<usize> = (lit.iter())
-        .map(|(_, p)| index(p.bounds.center()))
-        .collect();
-    let off = unlit.first().map(|&(i, p)| (i, p.bounds.center()));
-    sort_few(&mut drawn);
-    let bipolar = drawn.contains(&(DOTS / 2)) && !drawn.contains(&0);
-    let rect = (own.iter().map(|(_, p)| p.bounds)).reduce(Rect::union)?;
-    let pointer = vec![line, line + 1, line + 2];
-    let hidden = (dots.iter().map(|&(i, _)| i))
-        .chain(pointer.iter().copied())
-        .collect();
-    Some(Dial {
-        rect: rect.union(Rect::from_center_size(
-            centre,
-            Vec2::splat(2.0 * radius + first.bounds.width()),
-        )),
-        centre,
-        radius,
-        bipolar,
-        start: start.clamp(0.0, 1.0),
-        pointer,
-        dot: (dot, dot_at),
-        off,
-        hidden,
-    })
-}
-
-/// Paints the looks a test keeps.
-type Paint<'a> = dyn Fn(&dyn Fn(usize, &Placed) -> bool) -> Vec<Shape> + 'a;
-
-/// The control of `kind` as a lamp, if it lights.
-fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
-    let (act, start) = act(kind, name)?;
-    let own = || (board.looks.iter()).filter(|p| p.control == Some(kind.control));
-    let rect = own().map(|p| p.bounds).reduce(Rect::union)?;
-    let mut states = vec![start];
-    match act {
-        Act::Key { pressed } => states.extend(pressed),
-        Act::Light { off, on, .. } => states.extend([off, on]),
-        Act::Pad { empty, stored } => states.extend([empty, stored]),
-    }
-    sort_few(&mut states);
-    states.dedup();
-    let looks = (states.into_iter())
-        .map(|state| {
-            let socket = own().find(|p| p.state == state);
-            let socket_only = |p: &Placed| socket.is_some_and(|s| std::ptr::eq(s, p));
-            let base = paint(&|_, p| socket_only(p));
-            let cap = paint(&|_, p| {
-                p.control == Some(kind.control) && p.state == state && !socket_only(p)
-            });
-            (state, base, cap)
-        })
-        .collect();
-    Some(Lamp {
-        control: kind.control,
-        rect,
-        act,
-        start,
-        looks,
-    })
-}
-
-/// Rows of keys of which one lights at a time, by control name, after
-/// the sheet's own row of radio keys: the sound colour effects, which may
-/// all be out, and the beat effects, of which one is always picked.
-const ROWS: [(&[&str], bool); 2] = [
-    (
-        &["scfx_dub_echo", "scfx_sweep", "scfx_noise", "scfx_filter"],
-        false,
-    ),
-    (
-        &[
-            "bfx_delay",
-            "bfx_echo",
-            "bfx_reverb",
-            "bfx_trans",
-            "bfx_flanger",
-            "bfx_phaser",
-        ],
-        true,
-    ),
-];
-
-/// What a finger does to the control `name` of `kind`, and the state it
-/// starts in, for a control that lights.
-fn act(kind: &Kind, name: &str) -> Option<(Act, u8)> {
-    // The states as looks count them, from 1; 0 is as the board draws it.
-    let named = |names: &[&str]| {
-        (kind.states.iter().position(|s| names.contains(&&**s)))
-            .and_then(|n| u8::try_from(n + 1).ok())
-    };
-    let start = kind.drawn.map_or(0, |n| n + 1);
-    let unlit = named(&[UNLIT])?;
-    let off = named(&["off", "open", "empty"]).unwrap_or(unlit);
-    // A control drawn lit is on as drawn; else the sheet names its on.
-    let on = match start {
-        s if s != off => s,
-        _ => named(&["on", "muted", "stored"]).unwrap_or(0),
-    };
-    let act = match &*kind.kind {
-        // Play lights while the record plays, from stopped.
-        "key" if name == PLAY => {
-            let act = Act::Light {
-                off,
-                on,
-                row: None,
-                stays: false,
-            };
-            return Some((act, off));
-        }
-        "key" => Act::Key {
-            pressed: named(&["pressed"]),
-        },
-        "toggle" | "radio" => {
-            let row = ROWS.iter().position(|(names, _)| names.contains(&name));
-            let radio = kind.kind.as_ref() == "radio";
-            Act::Light {
-                off,
-                on,
-                row: if radio {
-                    Some(0)
-                } else {
-                    row.and_then(|r| u8::try_from(r + 1).ok())
-                },
-                stays: radio || row.is_some_and(|r| ROWS[r].1),
-            }
-        }
-        "pad" => Act::Pad {
-            empty: off,
-            stored: on,
-        },
-        _ => return None,
-    };
-    Some((act, start))
-}
-
-/// How a control of `kind` named `name` slides, from its sheet's rules:
-/// how far in from its frame's ends its cap stops, in points, its places,
-/// and whether it falls into its centre. Faders run their slot's length.
-fn stops(kind: &str, name: &str) -> Option<(f32, u8, bool)> {
-    Some(match kind {
-        "fader" => (0.0, 0, name == "tempo"),
-        "xfader" => (0.0, 0, false),
-        "switch3" => (12.0, 3, false),
-        "lever3" => (14.0, 3, false),
-        "slide3" => (16.0, if name == "phones_mono" { 2 } else { 3 }, false),
-        _ => return None,
-    })
-}
-
-/// Where a slide lies on its board, in the board's points.
-#[derive(Debug)]
-struct Rig {
-    travel: Travel,
-    /// Where a finger takes it.
-    rect: Rect,
-    /// The items that move, in order.
-    moved: Vec<u16>,
-    /// An unlit light to copy where the cap's light starts, and by how
-    /// far.
-    socket: Option<(u16, Vec2)>,
-}
-
-/// The control of `kind` as a slide, if it slides. Its rail is its
-/// longest thin box; its cap, the largest box across the rail and shorter
-/// than half of it, with what is drawn on the cap after it, and a light
-/// in line with it beside the rail.
-fn rig(board: &Board, kind: &Kind, name: &str) -> Option<Rig> {
-    let (inset, stops, centre) = stops(&kind.kind, name)?;
-    let own: Vec<&Placed> = (board.looks.iter())
-        .filter(|p| p.control == Some(kind.control) && p.state == 0)
-        .collect();
-    let boxes = || (own.iter().copied()).filter(|p| matches!(p.look, Look::Box(_)));
-    let long = |r: Rect| r.width().max(r.height());
-    let short = |r: Rect| r.width().min(r.height());
-    let by_area = |a: &&Placed, b: &&Placed| a.bounds.area().total_cmp(&b.bounds.area());
-    let rail = boxes()
-        .filter(|p| long(p.bounds) >= 10.0 * short(p.bounds))
-        .max_by(|a, b| long(a.bounds).total_cmp(&long(b.bounds)))?;
-    let axis = usize::from(rail.bounds.height() > rail.bounds.width());
-    let along = |r: Rect| if axis == 1 { r.y_range() } else { r.x_range() };
-    let across = |r: Rect| if axis == 1 { r.x_range() } else { r.y_range() };
-    let line = along(rail.bounds);
-    let cap = boxes()
-        .filter(|p| {
-            p.item != rail.item
-                && p.bounds.intersects(rail.bounds)
-                && along(p.bounds).span() < line.span() / 2.0
-                && across(p.bounds).span() >= across(rail.bounds).span()
-        })
-        .max_by(by_area)?;
-    let ends = match stops {
-        0 => line,
-        _ => {
-            let frame = boxes()
-                .filter(|p| {
-                    p.item != rail.item
-                        && p.bounds.contains_rect(rail.bounds)
-                        && along(p.bounds).span() > line.span()
-                })
-                .min_by(by_area)?;
-            let f = along(frame.bounds);
-            Rangef::new(f.min + inset, f.max - inset)
-        }
-    };
-    let middle = along(cap.bounds).center();
-    let circle = |p: &Placed| {
-        matches!(&p.look, Look::Box(b)
-            if b.radii.iter().all(|&r| 2.0 * r >= short(b.rect) - 0.01))
-    };
-    let light = (own.iter().copied()).find(|p| {
-        circle(p)
-            && !p.bounds.intersects(cap.bounds)
-            && (along(p.bounds).center() - middle).abs() < 0.75
-    });
-    let on_cap = cap.bounds.expand(0.5);
-    let mut moved: Vec<u16> = (own.iter())
-        .filter(|p| p.item == cap.item || (p.item > cap.item && on_cap.contains_rect(p.bounds)))
-        .map(|p| p.item)
-        .chain(light.map(|p| p.item))
-        .collect();
-    sort_few(&mut moved);
-    moved.dedup();
-    let socket = light.and_then(|l| {
-        let other = (own.iter()).find(|p| {
-            circle(p) && p.item != l.item && (p.bounds.size() - l.bounds.size()).length() < 0.1
-        })?;
-        Some((other.item, l.bounds.center() - other.bounds.center()))
-    });
-    let shift = |to: f32| {
-        let mut by = Vec2::ZERO;
-        by[axis] = to - middle;
-        cap.bounds.translate(by)
-    };
-    let rect = (own.iter().map(|p| p.bounds))
-        .chain([shift(ends.min), shift(ends.max)])
-        .reduce(Rect::union)?;
-    let travel = Travel {
-        axis,
-        span: ends.span(),
-        stops,
-        centre,
-        start: ((middle - ends.min) / ends.span()).clamp(0.0, 1.0),
-    };
-    Some(Rig {
-        travel,
-        rect,
-        moved,
-        socket,
-    })
-}
-
-/// The control of `kind` as a digital slider, if it is one: its well, how
-/// it slides, and the items it draws live. The board draws the well, then
-/// a bar in it from where it starts to its foot.
-fn digital(board: &Board, kind: &Kind) -> Option<(Rect, Travel, [u16; 2])> {
-    if &*kind.kind != "digital" {
-        return None;
-    }
-    let mut own = (board.looks.iter()).filter(|p| p.control == Some(kind.control));
-    let (well, bar) = (own.next()?, own.next()?);
-    let travel = Travel {
-        axis: 1,
-        span: sliders::reach(well.bounds),
-        stops: 0,
-        centre: false,
-        start: (bar.bounds.top() - well.bounds.top()) / well.bounds.height(),
-    };
-    Some((well.bounds, travel, [well.item, bar.item]))
 }
 
 /// A finger on a control.
@@ -819,6 +475,9 @@ pub struct State {
     slots: [Console; SLOTS],
     drawn: [bool; SLOTS],
     blend: Option<[usize; 2]>,
+    desk: blend::Desk,
+    /// How loud the mixer's channels and its two sides are.
+    levels: meter::Levels,
 }
 
 impl State {
@@ -854,8 +513,11 @@ struct Console {
     /// Momentary keys activated by keyboard or assistive technology this frame.
     tapped: Vec<usize>,
     spin: wheel::Spin,
-    blend_ready: bool,
+    /// The player is drawn, and its take is in.
+    ready: bool,
     seek: bool,
+    /// As [`State::levels`], for what a screen reader is told.
+    levels: meter::Levels,
     /// Where the controls stand, for fingers sent in screen points.
     corner: Vec2,
     /// As [`Asks::turn`]; none for [`TURN`].
@@ -880,25 +542,33 @@ pub fn show(
         return;
     };
     state.drawn[slot] = true;
-    let blend = state.blend.filter(|slots| slots.contains(&slot));
-    let state = &mut state.slots[slot];
+    let incoming = state.blend.is_some_and(|[deck, _]| deck == slot);
+    let all = state;
+    let state = &mut all.slots[slot];
     state.corner = corner;
+    state.levels = all.levels;
     state.turn = asks.turn;
     state.live = Arc::clone(&live);
     if state.values.len() != live.lamps.len() {
         state.values = live.lamps.iter().map(|l| l.start).collect();
     }
     if state.places.len() != live.slides.len() {
-        state.places = live.slides.iter().map(|s| s.travel.start).collect();
+        state.places = live.slides.iter().map(|s| s.rest).collect();
     }
     if state.turns.len() != live.knobs.len() {
-        state.turns = live.knobs.iter().map(|k| k.start).collect();
+        state.turns = live.knobs.iter().map(|k| k.rest).collect();
     }
-    if let Some([incoming, _]) = blend {
-        state.ready_for_blend(slot == incoming);
+    if incoming && !state.ready {
+        state.ready = true;
+        state.park();
     }
+    all.show_desk(slot);
+    let state = &mut all.slots[slot];
     state.tapped.clear();
     semantic::show(ui, tokens, &live, (slot, state));
+    for meter in &live.meters {
+        meter.show(ui.painter(), &all.levels);
+    }
     let values = &state.values;
     let places = &state.places;
     let turns = &state.turns;

@@ -1,9 +1,23 @@
 //! The resident first blend, alongside the current song and its transport.
 
+use confu_sdk::ParamDescriptor;
 use confu_song::blend::{blend_over, compile_blend};
 use confu_song::{SampleRef, compile, compile_live};
 
 use super::App;
+use crate::faces::Transport;
+
+/// What the faces set: the deck's play, then every setting of the mixer.
+fn controls<'a>(
+    [player, mixer]: [u32; 2],
+    deck: &Transport,
+    desk: &'a [f32],
+) -> impl Iterator<Item = (u32, &'static ParamDescriptor, f64)> + 'a {
+    let play = &confu_modules::deck::DESCRIPTOR.params[0];
+    let settings = confu_modules::clubmixer::DESCRIPTOR.params.iter().zip(desk);
+    core::iter::once((player, play, f64::from(deck.playing)))
+        .chain(settings.map(move |(p, &value)| (mixer, p, f64::from(value))))
+}
 
 impl App {
     pub(crate) fn select_take(&mut self, take: SampleRef) -> Result<(), String> {
@@ -34,25 +48,24 @@ impl App {
         self.link.inputs(inputs, &mut self.out);
         let live = self.settings.live;
         let now = (self.session.rev(), self.session.cue(), live);
-        let controls = self.views.faces.blend_controls();
+        let deck = self.views.faces.transport();
+        let desk = match deck {
+            Some(_) => self.views.faces.desk().to_vec(),
+            None => Vec::new(),
+        };
         if self.synced != Some(now) {
             self.silence(None);
             let compile = if live { compile_live } else { compile };
             let patch = compile(self.session.project(), now.1);
-            let blend =
-                controls
-                    .as_ref()
-                    .zip(self.prepared.as_ref())
-                    .and_then(|(controls, take)| {
-                        let mut blend = blend_over(patch.clone(), take).ok()?;
-                        blend.patch.cue = Some((blend.mixer, "phones_l", "phones_r"));
-                        for (slot, id, value) in controls.params(blend.slots()) {
-                            blend.patch.modules[slot as usize]
-                                .params
-                                .insert(id.to_owned(), value);
-                        }
-                        Some(blend)
-                    });
+            let blend = (deck.as_ref().zip(self.prepared.as_ref())).and_then(|(deck, take)| {
+                let mut blend = blend_over(patch.clone(), take).ok()?;
+                blend.patch.cue = Some((blend.mixer, "phones_l", "phones_r"));
+                for (slot, p, value) in controls(blend.slots(), deck, &desk) {
+                    let params = &mut blend.patch.modules[slot as usize].params;
+                    params.insert(p.id.to_owned(), value);
+                }
+                Some(blend)
+            });
             if let Some(blend) = blend {
                 self.link.sync_blend(blend, &mut self.out);
             } else {
@@ -60,11 +73,11 @@ impl App {
             }
             self.synced = Some(now);
         }
-        if let (Some(controls), Some(slots)) = (controls, self.link.blend_slots()) {
-            for (slot, id, value) in controls.params(slots) {
-                self.link.live_param(slot, id, value, &mut self.out);
+        if let (Some(deck), Some(slots)) = (deck, self.link.blend_slots()) {
+            for (slot, p, value) in controls(slots, &deck, &desk) {
+                self.link.live_param(slot, p.id, value, &mut self.out);
             }
-            if controls.seek {
+            if deck.seek {
                 self.link.seek_deck(&mut self.out);
             }
         }

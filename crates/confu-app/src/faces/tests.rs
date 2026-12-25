@@ -1,6 +1,8 @@
+use super::plan::{Dial, act};
 use super::*;
 use crate::mode::Finger;
 use crate::product::Product;
+use confu_widgets::board::Look;
 
 /// A fader 100 points long, at the top.
 const FADER: Travel = Travel {
@@ -24,6 +26,7 @@ fn shown(acts: &[Act]) -> Console {
         })
         .collect();
     let fader = Slide {
+        rest: 0.0,
         rect: Rect::ZERO,
         travel: FADER,
         cap: Vec::new(),
@@ -237,6 +240,7 @@ fn a_digital_slider_rises_with_a_finger() {
     state.places = vec![travel.start];
     state.live = Arc::new(Live {
         slides: vec![Slide {
+            rest: 0.0,
             rect: well,
             travel,
             cap: Vec::new(),
@@ -276,6 +280,7 @@ mod knobs {
             centre: d.centre,
             bipolar: d.bipolar,
             start: d.start,
+            rest: d.start,
             pointer: Vec::new(),
             dots: Vec::new(),
             off: Vec::new(),

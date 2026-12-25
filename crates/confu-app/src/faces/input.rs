@@ -34,7 +34,7 @@ impl Console {
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     pub(super) fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
-        if self.blend_ready && self.live.blend.cue_key == Some(lamp) {
+        if self.ready && self.live.cue == Some(lamp) {
             self.park();
             self.seek = true;
         }
@@ -78,9 +78,9 @@ impl Console {
         let slide = n.checked_sub(live.lamps.len());
         let knob = slide.and_then(|n| n.checked_sub(live.slides.len()));
         if let Some((i, s)) = slide.and_then(|i| Some((i, live.slides.get(i)?))) {
-            self.places[i] = s.travel.start;
+            self.places[i] = s.rest;
         } else if let Some((i, k)) = knob.and_then(|i| Some((i, live.knobs.get(i)?))) {
-            self.turns[i] = k.start;
+            self.turns[i] = k.rest;
         } else {
             return false;
         }
