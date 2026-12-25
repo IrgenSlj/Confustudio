@@ -108,7 +108,7 @@ async function play(context, audio, seconds) {
 }
 
 test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
-  const files = ['index.html', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'trailer.json'];
+  const files = ['index.html', 'manifest.webmanifest', 'icon-32.png', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'trailer.json'];
   const bytes = files.reduce((n, f) => n + gzipSync(served(f)).length, MAC_PACKS_SMALLER);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);

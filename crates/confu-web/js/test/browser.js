@@ -89,7 +89,7 @@ if (globalThis.AudioNode) {
 addEventListener('pointerdown', (e) => { globalThis.__press = { at: Math.min(e.timeStamp, performance.now()) }; }, true);
 addEventListener('pointerdown', () => { globalThis.__press.drawn = performance.now(); });`;
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 
 function serve(root) {
   const server = createServer((request, response) => {

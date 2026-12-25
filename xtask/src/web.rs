@@ -213,6 +213,17 @@ const BOARDS: [&str; 6] = [
     "mx1-controls",
 ];
 
+/// The app's icon in `assets/app-icon`: for the manifest, one of them with
+/// room round the star for a phone that cuts it round; for an iPhone, 180;
+/// for the browser's tab, 32.
+const ICONS: [&str; 5] = [
+    "icon-512.png",
+    "icon-round-512.png",
+    "icon-192.png",
+    "icon-180.png",
+    "icon-32.png",
+];
+
 /// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
 fn build(what: For) -> Result<PathBuf> {
@@ -257,8 +268,13 @@ fn build(what: For) -> Result<PathBuf> {
         let file = format!("{name}.json");
         copy(&root.join("assets/boards").join(&file), &boards.join(&file))?;
     }
+    // What a phone shows when the page is added to its Home Screen.
+    for icon in ICONS {
+        copy(&root.join("assets/app-icon").join(icon), &site.join(icon))?;
+    }
     for file in [
         "index.html",
+        "manifest.webmanifest",
         "host.js",
         "life.js",
         "midi.js",

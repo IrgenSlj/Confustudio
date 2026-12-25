@@ -169,6 +169,10 @@ notes stop. A pen works as a precise finger.
   browser: close the page or lose power, and your song and its undo are
   there when you come back. **START OVER**, on the PROJECT tab, puts the
   first song in its place, one undo away.
+- **On a phone's Home Screen** it opens from its own icon, with the whole
+  screen to itself: open the browser's share menu and pick "Add to Home
+  Screen". On an iPhone it keeps its own songs there, apart from the
+  browser's: take yours along with **EXPORT** and **IMPORT**.
 - **A song is also a file.** On the PROJECT tab, **EXPORT** saves it to
   keep, move or send, and **IMPORT** opens one in this
   song's place, one undo away. Files of every earlier version open; one

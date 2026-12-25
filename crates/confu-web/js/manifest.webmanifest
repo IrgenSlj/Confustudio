@@ -1,0 +1,15 @@
+{
+  "name": "CONFUstudio",
+  "short_name": "CONFUstudio",
+  "description": "A groovebox, a player and a mixer in one studio",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1b1b",
+  "theme_color": "#1b1b1b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-round-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -33,10 +33,7 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **Light, finished:** the setting renders at 32 kHz with a longer buffer, so
-   that a slow device plays without a dropout and is told what it loses. Then
-   the sampler's tap, the recording of a deleted sampler track, and the app's
-   icon for a phone's Home Screen.
+1. **The icon, opened once** from the Home Screen of the owner's phone.
 2. **Offline renders** (B12) and the arrangement's WAV. The stress song's
    export took under 17 seconds on the owner's phone, so no helper threads.
 3. **Autosampling's first part** ([S7](SAMPLER.md#7-sampler-phases)): the
