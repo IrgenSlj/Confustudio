@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 # One feature per module: a build ships the modules it names.
-default = ["osc", "seq", "synth", "drums", "kit", "mixer", "master", "limiter", "delay", "reverb", "punch", "group", "compressor", "ducker", "eq", "overdrive", "saturator", "distortion", "fuzz", "ensemble", "echo", "acid", "mono", "poly", "piano", "sampler", "midi_out", "clubmixer", "deck", "lfo"]
+default = ["osc", "seq", "synth", "drums", "kit", "mixer", "master", "limiter", "delay", "reverb", "punch", "group", "compressor", "ducker", "eq", "overdrive", "saturator", "distortion", "fuzz", "ensemble", "echo", "acid", "mono", "poly", "piano", "sampler", "midi_out", "clubmixer", "deck", "lfo", "strings"]
 osc = []
 seq = []
 synth = []
@@ -40,6 +40,7 @@ midi_out = []
 clubmixer = []
 deck = []
 lfo = []
+strings = []
 
 [dependencies]
 confu-assets.workspace = true

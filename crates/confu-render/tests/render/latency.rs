@@ -140,6 +140,7 @@ fn instrument_onsets_and_master_lookahead_across_sample_rates() {
             ("confu.mono", "{}", false, 39..=44),
             ("confu.poly", "{}", true, 15..=19),
             ("confu.piano", "{}", true, 1..=2),
+            ("confu.strings", "{}", true, 12..=32),
         ] {
             let (first_nonzero, onset, attack) = note_to_bus(rate, module, params, stereo);
             println!(

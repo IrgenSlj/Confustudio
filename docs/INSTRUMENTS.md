@@ -116,6 +116,25 @@ Recordings and performance files stay outside the shipped instrument. Check
 source terms before obtaining or redistributing material. [Aligned performance
 dataset and license](https://magenta.withgoogle.com/datasets/maestro)
 
+### Strings
+
+`confu.strings` is a violin, viola, cello or bass without a recording: a
+string bowed in place, a body of twenty resonances, and up to six players on
+a note. The string is two travelling waves that meet at the bow, where
+friction holds the string and lets it slip; the tone speaks when it slips
+once a period. The engine runs it at 88.2 kHz or more, starts it already in
+that motion, and keeps the bow's speed, force and place where every note
+speaks: that is why Attack shapes the loudness and not the bow, and why
+Pressure and Place also set a tone filter.
+[Woodhouse on bow force](https://euphonics.org/9-3-1-shellengs-bow-force-limits/),
+[on friction](https://euphonics.org/9-6-friction-and-rosin-a-sticky-problem/)
+
+Eight notes share eighteen strings, so a chord divides its players between
+its notes. The ignored test `where_it_speaks` maps the notes that fail over
+Pressure and Place; run it after any change to the string, the friction or
+those ranges. The render tests in `strings.rs` measure tuning, loudness,
+vibrato, glide and width.
+
 ### AcidLove
 
 The sound goal is a single bass oscillator with a strongly interactive

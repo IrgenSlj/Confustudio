@@ -912,5 +912,5 @@ A row of a song: a pattern played for some bars.
 
 | Family | Module IDs |
 |---|---|
-| sound | `confu.osc`, `confu.synth`, `confu.drums`, `confu.kit`, `confu.acid`, `confu.mono`, `confu.poly`, `confu.piano`, `confu.sampler`, `confu.midi_out` |
+| sound | `confu.osc`, `confu.synth`, `confu.drums`, `confu.kit`, `confu.acid`, `confu.mono`, `confu.poly`, `confu.piano`, `confu.sampler`, `confu.midi_out`, `confu.strings` |
 | effect | `confu.delay`, `confu.reverb`, `confu.punch`, `confu.compressor`, `confu.ducker`, `confu.eq`, `confu.overdrive`, `confu.saturator`, `confu.distortion`, `confu.fuzz`, `confu.ensemble`, `confu.echo` |

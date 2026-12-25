@@ -2043,7 +2043,8 @@
             "confu.poly",
             "confu.piano",
             "confu.sampler",
-            "confu.midi_out"
+            "confu.midi_out",
+            "confu.strings"
           ]
         }
       },
@@ -2845,7 +2846,8 @@
             "confu.poly",
             "confu.piano",
             "confu.sampler",
-            "confu.midi_out"
+            "confu.midi_out",
+            "confu.strings"
           ]
         }
       },

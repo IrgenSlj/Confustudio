@@ -31,6 +31,7 @@ const SLEEPERS: &[&str] = &[
     "confu.synth",
     "confu.poly",
     "confu.piano",
+    "confu.strings",
     "confu.mono",
     "confu.acid",
     "confu.echo",

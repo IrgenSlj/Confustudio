@@ -19,6 +19,7 @@ mod quality_dynamic;
 mod readings;
 mod realtime;
 mod silence;
+mod strings;
 mod support;
 mod take;
 mod tempo;

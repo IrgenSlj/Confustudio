@@ -45,12 +45,13 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
     ("confu.sampler", 41.0),   // 8.26, eight notes two octaves up: 256-tap reads (CI: up to 22.35)
     ("confu.piano", 10.0),     // eight notes, three strings per note, soundboard
-    ("confu.poly", 16.5),      // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
-    ("confu.mono", 7.5),       // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
-    ("confu.acid", 3.0),       // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
-    ("confu.midi_out", 0.25),  // encodes events only
-    ("confu.clubmixer", 3.5),  // 1.13, four stereo inputs, both buses (CI: up to 2.32)
-    ("confu.deck", 8.0),       // overlapping reads at twice speed
+    ("confu.strings", 12.0), // 2.43, eight notes on sixteen strings at twice the rate, body (2026-12-25)
+    ("confu.poly", 16.5),    // 3.28, six voices, OTA, chorus, all sources (2026-12-05)
+    ("confu.mono", 7.5),     // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
+    ("confu.acid", 3.0),     // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
+    ("confu.midi_out", 0.25), // encodes events only
+    ("confu.clubmixer", 3.5), // 1.13, four stereo inputs, both buses (CI: up to 2.32)
+    ("confu.deck", 8.0),     // overlapping reads at twice speed
 ];
 
 /// Params that put a module under its worst load where the defaults do not
@@ -67,6 +68,8 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
             ("bridge_coupling", 1.0),
         ],
     ),
+    // All eighteen strings but two, none waiting for a late player.
+    ("confu.strings", &[("players", 5.0), ("drift", 0.0)]),
     (
         "confu.poly",
         &[

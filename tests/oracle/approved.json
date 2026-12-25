@@ -1,8 +1,8 @@
 {
   "descriptors": {
-    "sha256": "f70534138b29079105c12679655e7f0b19c88c6c1712e800c4419cc4477aae28",
+    "sha256": "ed43cb248c761c95cd25a6bd07c9bcf2917dcca88fdfe311437fad0b812f4e32",
     "approved": null,
-    "reason": "2026-12-25: confu.kit goes to version 3: five params come in, Snare Spread, Snare Snap, Hat Grit, Crash Grit and Ride Grit, whose defaults play as before; no other module and no render changed"
+    "reason": "2026-12-25: confu.strings comes in, a bowed and plucked violin, viola, cello and bass; no other module and no render changed"
   },
   "render/beat@44100": {
     "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",

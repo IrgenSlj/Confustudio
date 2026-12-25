@@ -38,6 +38,7 @@ pub mod reverb;
 pub mod sampler;
 pub mod saturator;
 pub mod seq;
+pub mod strings;
 pub mod synth;
 
 /// A plain-named effect's display name: its code name once it has one,
@@ -103,6 +104,7 @@ modules! {
     "clubmixer" clubmixer => clubmixer::ClubMixer::default();
     "deck" deck => deck::Deck::default();
     "lfo" lfo => lfo::Lfo::default();
+    "strings" strings => strings::Strings::new();
 }
 
 /// The first-party modules as a [`ModuleFactory`], for the engine.
