@@ -389,6 +389,7 @@ fn label(name: &str) -> Option<String> {
             "sync" => Text::DeckSync,
             "tempo_master" => Text::TempoMaster,
             "tempo" => Text::TempoFader,
+            "auto_cue" => Text::AutoCue,
             "tempo_range" => Text::TempoRange,
             "direction" => Text::DeckDirection,
             "slip" => Text::Slip,

@@ -4,6 +4,7 @@
 //! know. A page is laid out on a screen of [`HIGH`]; a taller one stretches
 //! it under its head.
 
+use confu_assets::parts::{APART, Auto, WAYS, Way};
 use confu_sdk::track::CUES;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -11,8 +12,8 @@ use confu_widgets::tokens::{Rgba, Tokens};
 use confu_widgets::vector::Icons;
 use egui::epaint::CornerRadius;
 use egui::{
-    Align2, Color32, FontFamily, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, TextureId,
-    Ui, WidgetInfo, vec2,
+    Align2, Color32, Context, FontFamily, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke,
+    TextureId, Ui, WidgetInfo, vec2,
 };
 
 use crate::action::{Action, Ask};
@@ -69,6 +70,17 @@ impl Page {
     }
 }
 
+/// Where the screen of the player in `slot` keeps its page.
+fn page_of(slot: usize) -> Id {
+    Id::unique(("deck page", slot))
+}
+
+/// Brings up the CUES page of the player in `slot`.
+pub(crate) fn show_cues(ctx: &Context, slot: usize) {
+    ctx.data_mut(|d| d.insert_temp(page_of(slot), Page::Cues));
+    ctx.request_repaint();
+}
+
 /// Draws the screen of the player `number`, its page kept by its `slot`; what
 /// a finger picks is `larger` where the console is small.
 pub fn show(
@@ -79,7 +91,7 @@ pub fn show(
     seen: &Seen,
     actions: &mut Vec<Action>,
 ) {
-    let id = Id::unique(("deck page", slot));
+    let id = page_of(slot);
     let mut page: Page = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let keys = chassis.keys();
     for (i, (icon, text, to)) in [
@@ -167,6 +179,7 @@ pub fn show(
         }
         (Page::Cues, Some((take, place))) => {
             pen.cues(take, place);
+            pen.auto(ui, (id, slot), place.auto, actions);
             false
         }
         _ => {
@@ -457,9 +470,9 @@ impl Pen<'_> {
         self.title([LEFT, room], 29.0, take, TITLE, ink);
         self.close([58.0, 146.0], take, place);
         for (i, letter) in LETTERS.into_iter().enumerate() {
-            let x = LEFT + 392.0 * (i % 2) as f32;
-            let top = 176.0 + 49.75 * (i / 2) as f32;
-            let cell = self.rect([x, x + 384.0], [top, top + 43.75]);
+            let x = LEFT + 196.0 * (i % 4) as f32;
+            let top = 176.0 + 49.75 * (i / 4) as f32;
+            let cell = self.rect([x, x + 188.0], [top, top + 43.75]);
             (self.painter).rect_filled(cell, corner(8), colour(c.ink_800));
             let middle = cell.left_center();
             let chip = Rect::from_center_size(middle + vec2(22.0, 0.0), [30.0; 2].into());
@@ -471,6 +484,46 @@ impl Pen<'_> {
             self.plate(chip, face, (letter, LINE, on));
             let said = if on == grey { grey } else { ink };
             self.text(middle + vec2(49.0, 0.0), left, &words, size, said);
+        }
+    }
+
+    /// How AUTO CUE lays cues: what they stand on, then how far apart. A tap
+    /// on a choice lays them so.
+    fn auto(&self, ui: &Ui, (id, slot): (Id, usize), now: Auto, actions: &mut Vec<Action>) {
+        let c = &self.tokens.colours;
+        let words = Text::AutoCue.name().to_uppercase();
+        self.say(LEFT, 304.0, &words, CAPTION, c.grey_500);
+        for i in 0..2 * WAYS.len() {
+            let (n, apart) = (i % WAYS.len(), i >= WAYS.len());
+            let (how, name) = if apart {
+                let far = match now.way {
+                    Way::Hits => Text::BeatsIs,
+                    _ => Text::BarsIs,
+                };
+                (Auto { apart: n, ..now }, far.with(APART[n]))
+            } else {
+                let text = [Text::CueParts, Text::Bars, Text::CueHits][n];
+                (
+                    Auto {
+                        way: WAYS[n],
+                        ..now
+                    },
+                    text.name().to_owned(),
+                )
+            };
+            let x = LEFT + 392.0 * f32::from(u8::from(apart)) + 130.67 * n as f32;
+            let rect = self.rect([x, x + 122.67], [325.25, FOOT]);
+            let r = ui.interact(rect, id.with(("auto", i)), Sense::click());
+            let on = how == now;
+            r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, &name));
+            let (face, ink) = match on {
+                true => (c.screen_key_on, c.screen_key_on_ink),
+                false => (c.ink_800, c.screen_ink),
+            };
+            self.plate(rect, face, (&name.to_uppercase(), LINE, ink));
+            if pressed(ui, &r) {
+                actions.push(Action::AutoCue(slot, how));
+            }
         }
     }
 }

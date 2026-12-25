@@ -42,6 +42,8 @@ pub(super) enum Key {
     Start,
     /// Scans while held, back below 0; paused, a step.
     Search(f32),
+    /// Lays hot cues by itself.
+    Auto,
     /// The next range of the tempo fader.
     Range,
     /// The library's next take.
@@ -66,6 +68,7 @@ impl Key {
             "track_next" => Self::Next,
             "search_back" => Self::Search(-1.0),
             "search_fwd" => Self::Search(1.0),
+            "auto_cue" => Self::Auto,
             "tempo_range" => Self::Range,
             "share" => Self::Share,
             name => match name.strip_prefix("hot_cue_")?.as_bytes() {
@@ -220,13 +223,12 @@ impl State {
         face.ready = true;
         face.park();
         face.spin.release();
-        face.cues = *cues;
-        face.light_pads();
+        face.take_cues(cues);
         let hot = (1..CUES).map(|i| {
-            let [at, length] = cues[i].map_or([-1.0, 0.0], |c| [c.at as f32, c.length as f32]);
+            let [at, length] = cues.at[i].map_or([-1.0, 0.0], |c| [c.at as f32, c.length as f32]);
             (deck::RESTORE, vec![i as f32, at, length])
         });
-        let start = cues[0].map_or(0.0, |cue| cue.at as f32);
+        let start = cues.at[0].map_or(0.0, |cue| cue.at as f32);
         face.hands = Hands {
             presses: [(deck::SEEK, vec![start]), (deck::MARK, vec![0.0])]
                 .into_iter()
@@ -279,7 +281,7 @@ impl Live {
         self.key(lamp) == Some(Key::Range)
     }
 
-    fn key(&self, lamp: usize) -> Option<Key> {
+    pub(super) fn key(&self, lamp: usize) -> Option<Key> {
         self.keys.iter().find(|(i, _)| *i == lamp).map(|&(_, k)| k)
     }
 }
@@ -414,7 +416,7 @@ impl Console {
         n * self.beat.unwrap_or(self.song)
     }
 
-    fn ask(&mut self, offset: usize, data: &[f32]) {
+    pub(super) fn ask(&mut self, offset: usize, data: &[f32]) {
         self.hands.presses.push((offset, data.to_vec()));
     }
 
@@ -432,7 +434,9 @@ impl Console {
         let playing = self.live.on(self.live.play, &self.values);
         let at_cue = core::mem::take(&mut self.hands.at_cue);
         match key {
-            Key::Play | Key::Share | Key::Range | Key::Next => self.hands.at_cue = at_cue,
+            Key::Play | Key::Share | Key::Range | Key::Next | Key::Auto => {
+                self.hands.at_cue = at_cue;
+            }
             Key::Search(way) if !playing => self.ask(deck::JUMP, &[way * STEP]),
             Key::Search(_) => {}
             Key::Cue if playing => {
@@ -472,6 +476,7 @@ impl Console {
     /// A tap on `lamp` ends.
     pub(super) fn lift(&mut self, lamp: usize) {
         self.let_go(lamp);
+        self.auto_up(lamp);
         self.hands.share |= self.live.key(lamp) == Some(Key::Share);
         self.hands.next |= self.live.key(lamp) == Some(Key::Next);
     }
@@ -495,6 +500,7 @@ impl Console {
     /// The press on `lamp`, which stood at `before`, was not meant.
     pub(super) fn take_back(&mut self, lamp: usize, before: u8) {
         self.let_go(lamp);
+        self.auto_cancel(lamp);
         if self.live.key(lamp) == Some(Key::Range) {
             self.range += RANGES.len() - 1;
         }

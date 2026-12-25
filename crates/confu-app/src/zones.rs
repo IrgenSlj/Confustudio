@@ -21,7 +21,7 @@ const TEMPO_TRAVEL: [f32; 2] = [767.0, 1185.0];
 /// taller makes one square.
 const CUES: f32 = 1265.5;
 const CUE: [f32; 2] = [1277.0, 1310.0];
-const CUE_SQUARES: f32 = 45.55;
+const CUE_SQUARES: f32 = 34.44;
 /// Between the left column's square keys, which stay under the performance
 /// strip, and its round ones, which stay over the cue and play keys.
 const LEFT: f32 = 812.0;

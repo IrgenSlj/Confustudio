@@ -124,8 +124,14 @@ impl App {
                     Some(_) => Place::of(take, track, late, hands),
                     None => Place::waiting(take, &self.memory.cues(&take.sample.hash), hands),
                 };
-                Place { range, ..place }
+                let auto = self.views.faces.auto(id);
+                Place {
+                    range,
+                    auto,
+                    ..place
+                }
             });
+            self.auto_cue(id, place);
             let round = place.and_then(|p| p.round);
             let own = place.and_then(|p| p.beat);
             tempos[id] = own.map(|beat| 60.0 / beat * f64::from(self.views.faces.hands(id).1));
@@ -150,6 +156,21 @@ impl App {
             None => song,
         });
         places
+    }
+
+    /// Does what AUTO CUE of the player `id` was asked, its deck at `place`,
+    /// and shows it.
+    fn auto_cue(&mut self, id: usize, place: Option<Place>) {
+        let beat = 60.0 / self.tempo();
+        let faces = &mut self.views.faces;
+        if faces.auto_shows(id) {
+            crate::deck::show_cues(&self.ctx, id);
+        }
+        let cues = place.map(|p| p.cues).unwrap_or_default();
+        let take = self.takes[id].as_ref();
+        faces.auto_cue(id, &cues, |how, kept, n| {
+            take.map_or_else(Vec::new, |take| take.parts(how, beat, kept, n))
+        });
     }
 
     /// The ring light of the player `id`, its deck at `place`: red on air,

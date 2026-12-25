@@ -15,6 +15,7 @@ use crate::product::{Kind, Product};
 use crate::settings::Settings;
 use crate::stage::Shows;
 use crate::strip;
+use confu_assets::parts::Auto;
 
 /// What the device asks of the page around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +98,8 @@ pub enum Action {
     Page(Ask),
     /// Choose a take for the player with this id.
     LoadTake(usize, Ask),
+    /// Lay the hot cues of the player with this id so.
+    AutoCue(usize, Auto),
     /// Bring a sound to this sampler: from the library, or from a file while
     /// there is none.
     FindSound(BlockId),

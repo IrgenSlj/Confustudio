@@ -322,6 +322,10 @@ impl App {
                 self.ask_page(ask, now_ms);
                 true
             }
+            Action::AutoCue(player, how) => {
+                self.views.faces.pick_auto(player, how);
+                true
+            }
             Action::Page(ask) => {
                 self.ask_page(ask, now_ms);
                 true

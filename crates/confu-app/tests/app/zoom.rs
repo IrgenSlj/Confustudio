@@ -878,10 +878,10 @@ fn each_console_of_the_decks_view_has_its_tape_and_the_keys_their_band() {
         d.frame(Vec::new());
         for zoom in ["whole", "near"] {
             let on = d.centre("PLAYER").x;
-            // From its first page key to its last cue: its padding inside
+            // From its first page key to AUTO CUE: its padding inside
             // its two edges.
             let edge = |name: &str| d.node(name).bounds().expect("drawn");
-            let middle = (edge("Deck page").x0 + edge("Hot cue H").x1) as f32 / 2.0 * d.scale();
+            let middle = (edge("Deck page").x0 + edge("Auto cue").x1) as f32 / 2.0 * d.scale();
             assert!((on - middle).abs() < 2.0, "{zoom}: {on} over {middle}");
             let gears = (d.nodes.iter())
                 .filter(|(_, n)| d.name(n).as_deref() == Some(Text::ShowSettings.name()))

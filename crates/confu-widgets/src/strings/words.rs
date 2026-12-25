@@ -949,7 +949,10 @@ strings! {
     // PL-1 and MX-1 faces.
     DeckPage: "Deck page", "The take that plays, close up and whole. Tap it again for both decks.";
     BrowsePage: "Browse page", "The takes in this browser, to load on this deck.";
-    CuesPage: "Cues page", "Where the take's eight hot cues stand.";
+    CuesPage: "Cues page", "Where the take's eight hot cues stand, and how AUTO CUE lays them.";
+    AutoCue: "Auto cue", "Fills the empty hot cues from the take. Tap again to take them away, drag to change how.";
+    CueParts: "Parts";
+    CueHits: "Hits";
     DeckScreen: "Deck screen";
     NoTake: "No take loaded";
     TakeNeeds: "Add a player for this take";

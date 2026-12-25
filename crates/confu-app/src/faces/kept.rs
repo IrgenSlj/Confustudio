@@ -7,14 +7,23 @@ use confu_sdk::track::{CUES, Point};
 
 use super::deck::Key;
 use super::{Act, Console, State};
+use confu_assets::parts::Auto;
 
-/// The cue and the hot cues of a take, those that are set.
-pub(crate) type Cues = [Option<Point>; CUES];
+/// The cues of a take.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Cues {
+    /// The cue and the hot cues, those that are set.
+    pub at: [Option<Point>; CUES],
+    /// The hot cues AUTO CUE laid, A the lowest bit.
+    pub laid: u8,
+}
 
 /// The controls of a player that stay as they were left, by their names in the
 /// kept text: three switches, how far up the tempo fader stands, the wheel's
-/// weight, and how far the fader reaches.
-const CONTROLS: [&str; 6] = ["vinyl", "slip", "quantize", "tempo", "weight", "range"];
+/// weight, how far the fader reaches, and how AUTO CUE lays cues.
+const CONTROLS: [&str; 7] = [
+    "vinyl", "slip", "quantize", "tempo", "weight", "range", "auto",
+];
 
 /// How each of [`CONTROLS`] stands: none for one as it starts.
 #[derive(Clone, Copy, Default)]
@@ -62,6 +71,7 @@ impl State {
             tempo.map(|i| 1.0 - face.places[i]),
             weight.map(|i| face.turns[i]),
             (range > 0).then_some(range as f32),
+            (face.auto.how != Auto::default()).then(|| face.auto.how.code()),
         ])
     }
 
@@ -69,6 +79,7 @@ impl State {
     pub(crate) fn put_hand(&mut self, slot: usize, hand: Hand) {
         let face = &mut self.slots[slot];
         face.range = hand.range();
+        face.auto.how = hand.0[6].map_or_else(Auto::default, Auto::of);
         face.hand = hand;
         if !face.values.is_empty() {
             face.take_hand();
@@ -102,7 +113,7 @@ impl Console {
     /// Its controls stand as they were left.
     pub(super) fn take_hand(&mut self) {
         let live = &self.live;
-        let [vinyl, slip, quantize, tempo, weight, _] = self.hand.0;
+        let [vinyl, slip, quantize, tempo, weight, ..] = self.hand.0;
         for (lamp, lit) in [
             (live.vinyl, vinyl),
             (live.slip, slip),
@@ -122,6 +133,13 @@ impl Console {
         }
     }
 
+    /// Its take has `cues`.
+    pub(super) fn take_cues(&mut self, cues: &Cues) {
+        self.cues = *cues;
+        self.auto.laid = cues.laid;
+        self.light_pads();
+    }
+
     /// Lights the pads of the hot cues its take has.
     pub(super) fn light_pads(&mut self) {
         for &(lamp, key) in &self.live.keys {
@@ -129,9 +147,10 @@ impl Console {
                 && let Act::Pad { empty, stored } = self.live.lamps[lamp].act
                 && let Some(value) = self.values.get_mut(lamp)
             {
-                let set = self.cues[usize::from(i)].is_some();
+                let set = self.cues.at[usize::from(i)].is_some();
                 *value = if set { stored } else { empty };
             }
         }
+        self.light_auto();
     }
 }

@@ -93,6 +93,12 @@ impl Grid {
         pace(&self.lines, bar(&self.lines, frame)) * f64::from(self.beat)
     }
 
+    /// The frames bars begin at. The last line only ends the last bar.
+    pub fn bars(&self) -> impl Iterator<Item = u32> + '_ {
+        let bars = self.lines.iter().filter(|line| line.ticks > 0);
+        bars.map(|line| line.frame)
+    }
+
     /// The beats from `from` up to `to`, in frames, and the number of the bar
     /// each begins, from 1.
     pub fn beats(&self, from: f64, to: f64) -> impl Iterator<Item = (f64, Option<usize>)> + '_ {

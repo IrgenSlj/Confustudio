@@ -7,6 +7,7 @@ use confu_assets::wave::{BANDS, Wave};
 use confu_sdk::track::{CUES, Point, Track};
 use confu_song::SampleRef;
 
+use super::Auto;
 use crate::action::{Action, Ask};
 use crate::faces::Cues;
 use crate::product::DECKS;
@@ -19,7 +20,7 @@ pub(crate) struct Take {
     pub sample: SampleRef,
     /// Its name, shared with the player's face.
     pub name: Arc<str>,
-    wave: Option<Wave>,
+    pub(super) wave: Option<Wave>,
     /// The wave whole, each part the highest of its columns.
     whole: Vec<[f32; BANDS]>,
 }
@@ -72,6 +73,12 @@ impl Take {
         let wave = self.wave.as_ref()?;
         let rate = f64::from(wave.rate);
         Some(wave.grid.as_ref()?.beat(seconds * rate) / rate)
+    }
+
+    /// Where AUTO CUE puts cues: [`Wave::parts`], once its wave is here.
+    pub fn parts(&self, auto: Auto, beat: f64, kept: &[f64], n: usize) -> Vec<u32> {
+        let parts = |wave: &Wave| wave.parts(auto, beat, kept, n);
+        self.wave.as_ref().map_or_else(Vec::new, parts)
     }
 
     /// Its beats between two times, in seconds, and the number of the bar
@@ -129,6 +136,8 @@ pub(crate) struct Place {
     pub round: Option<[f64; 2]>,
     /// The cue and the hot cues that are set.
     pub cues: [Option<f64>; CUES],
+    /// How AUTO CUE lays more.
+    pub auto: Auto,
 }
 
 impl Place {
@@ -136,7 +145,7 @@ impl Place {
     /// `cues` it is to have.
     pub fn waiting(take: &Take, cues: &Cues, hands: (bool, f32)) -> Self {
         let rate = take.wave.as_ref().map_or(1.0, |wave| f64::from(wave.rate));
-        let cues = cues.map(|cue| cue.map(|p| f64::from(p.at) / rate));
+        let cues = cues.at.map(|cue| cue.map(|p| f64::from(p.at) / rate));
         Self {
             at: cues[0].unwrap_or(0.0),
             cues,

@@ -7,6 +7,7 @@ extern crate alloc;
 
 pub mod cuts;
 pub mod grid;
+pub mod parts;
 pub mod sha256;
 pub mod study;
 pub mod take;

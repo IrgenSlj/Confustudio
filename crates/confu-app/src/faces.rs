@@ -24,6 +24,7 @@ pub(crate) use deck::{Light, Transport};
 pub(crate) use kept::{Cues, Hand};
 use plan::{dial, digital, lamp, rig};
 
+mod auto;
 mod blend;
 mod deck;
 mod effects;
@@ -558,6 +559,7 @@ struct Console {
     /// How the player was left, until its face is drawn.
     hand: Hand,
     hands: deck::Hands,
+    auto: auto::AutoCue,
     /// The mixer's beat effects.
     rack: effects::Rack,
     /// When what a finger or a key does now came, in milliseconds.

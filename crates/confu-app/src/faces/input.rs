@@ -111,6 +111,7 @@ impl Console {
                 };
                 let grip = if n < lamps {
                     let before = self.press(n);
+                    self.auto_down(n, at);
                     Grip::Lamp { lamp: n, before }
                 } else if n == lamps + slides + self.live.knobs.len() {
                     let Some(jog) = &self.live.jog else {
@@ -185,7 +186,8 @@ impl Console {
                             self.feel();
                         }
                     }
-                    Grip::Lamp { .. } | Grip::Let => {}
+                    Grip::Lamp { lamp, .. } => self.auto_drag(lamp, at),
+                    Grip::Let => {}
                 }
             }
             Finger::Up { hold } => {

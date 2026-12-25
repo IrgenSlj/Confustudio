@@ -5,7 +5,7 @@
 
 use confu_json::Value;
 use confu_modules::deck::{RESTORE, SEEK};
-use confu_sdk::track::{CUES, Point};
+use confu_sdk::track::Point;
 use confu_song::SampleRef;
 
 use super::App;
@@ -58,11 +58,13 @@ impl Default for Memory {
 
 impl Memory {
     pub fn cues(&self, hash: &str) -> Cues {
-        let mut cues = [None; CUES];
+        let mut cues = Cues::default();
         let track = self.tracks.iter().find(|(of, _)| of == hash);
         let numbers = track.map_or(Vec::new(), |(_, cues)| numbers(cues));
-        for cue in numbers.chunks_exact(3) {
-            if let Some(place) = cues.get_mut(cue[0] as usize) {
+        let set = numbers.chunks_exact(3);
+        cues.laid = set.remainder().first().map_or(0, |&laid| laid as u8);
+        for cue in set {
+            if let Some(place) = cues.at.get_mut(cue[0] as usize) {
                 let [at, length] = [cue[1] as u32, cue[2] as u32];
                 *place = Some(Point { at, length });
             }
@@ -108,13 +110,16 @@ impl Memory {
 }
 
 /// The cues that are set, three numbers each: which, its frame and the length
-/// of its loop.
+/// of its loop; then which of them AUTO CUE laid, if any.
 fn flat(cues: &Cues) -> Vec<f64> {
     let mut numbers = Vec::new();
-    for (i, cue) in cues.iter().enumerate() {
+    for (i, cue) in cues.at.iter().enumerate() {
         if let Some(cue) = cue {
             numbers.extend([i as f64, cue.at.into(), cue.length.into()]);
         }
+    }
+    if cues.laid != 0 {
+        numbers.push(cues.laid.into());
     }
     numbers
 }
@@ -131,7 +136,7 @@ fn list(numbers: Vec<f64>) -> Value {
 /// The deck of a fresh engine with `cues`: at its cue, as
 /// [`crate::faces::State::cue_up`] asks one that runs.
 fn waiting(cues: &Cues) -> Data {
-    let start = cues[0].map_or(0, |cue| cue.at);
+    let start = cues.at[0].map_or(0, |cue| cue.at);
     let mut data = vec![(SEEK as u32, vec![start.into()])];
     for cue in flat(cues).chunks_exact(3) {
         data.push((RESTORE as u32, cue.to_vec()));
@@ -213,7 +218,12 @@ impl App {
             if let Some((take, track)) = take.as_ref().zip(track)
                 && track.cues[0].is_some()
             {
-                self.memory.note(&take.sample.hash, &track.cues);
+                let laid = self.views.faces.laid(id);
+                let cues = Cues {
+                    at: track.cues,
+                    laid,
+                };
+                self.memory.note(&take.sample.hash, &cues);
             }
         }
     }

@@ -120,6 +120,59 @@ fn pl1_screen_shows_the_take_and_the_cues_its_deck_keeps() {
     assert_eq!(d.app.asks(), Some(Ask::Take), "another one");
 }
 
+/// AUTO CUE fills the pads the hand left empty, a drag changes how, a second
+/// tap takes only its own away, and a page that opens again knows which they
+/// are.
+#[test]
+fn pl1_auto_cue_fills_the_empty_pads_and_takes_only_its_own_away() {
+    let mut d = player();
+    // A bar a second.
+    let line = |i: u32| Line {
+        frame: i * 48_000,
+        ticks: if i < 8 { 3_840 } else { 0 },
+    };
+    load_with(&mut d, Grid::new(960, (0..=8).map(line).collect()));
+    let lit = |d: &mut Driver| {
+        d.frame(Vec::new());
+        ('A'..='H')
+            .filter(|l| d.on(&format!("Hot cue {l}")))
+            .count()
+    };
+    d.tap("Hot cue B");
+    d.hear(4_800);
+    assert_eq!(lit(&mut d), 1);
+    d.tap("Auto cue");
+    assert!(d.shows("Parts"), "its choices are on the screen");
+    d.hear(4_800);
+    assert_eq!(
+        lit(&mut d),
+        8,
+        "the start is the hand's, seven bars are left"
+    );
+    let said = screen(&d);
+    assert!(
+        said.contains("B 00:00.0") && said.contains("A 00:01.0"),
+        "{said}"
+    );
+
+    // Sideways from 8 bars apart to 4, up from the parts to the bars.
+    d.drag_by("Auto cue", vec2(-40.0, -40.0));
+    d.hear(4_800);
+    d.frame(Vec::new());
+    assert!(d.on("Bars") && d.on("4 bars"));
+    assert_eq!(lit(&mut d), 2, "the hand's, and the fifth bar");
+    d.tap("Auto cue");
+    d.hear(4_800);
+    assert_eq!(lit(&mut d), 1, "the hand's stays");
+    assert!(!d.on("Auto cue"));
+    d.tap("Parts");
+    d.hear(4_800);
+    assert!(
+        d.on("Auto cue") && lit(&mut d) == 8,
+        "a choice lays them too"
+    );
+}
+
 /// The page's library: `names`, each a second longer than the one before,
 /// the first of them `load`'s take.
 pub fn library(names: &[&str]) -> Vec<(confu_song::SampleRef, Option<confu_assets::wave::Wave>)> {
