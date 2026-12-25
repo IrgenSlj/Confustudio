@@ -9,18 +9,29 @@ use confu_sdk::{
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Quality, Smoothing, Unit,
 };
 
+use crate::punch::MAX_TAPE_SECONDS;
+
+mod playhead;
+#[cfg(test)]
+mod tests;
+
+use playhead::Playhead;
+/// What a write does by its offset; one to zero binds the source.
+pub use playhead::{
+    CUES, GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK, TELEMETRY,
+};
+
 const PLAY: usize = 0;
 const RATE: usize = 1;
+const SLIP: usize = 2;
+const BRAKE: usize = 3;
 const FADE_MS: f32 = 5.0;
-
-/// A source-frame seek. Writes to zero bind the asset on preparation.
-pub const SEEK: usize = 1;
 
 /// A PL-1 source uses its own play state independently of song transport.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.deck",
     name: "PL-1",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -45,6 +56,28 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             smoothing: Smoothing::Linear { ms: FADE_MS },
             labels: &[],
         },
+        ParamDescriptor {
+            id: "slip",
+            name: "Slip",
+            unit: Unit::None,
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            curve: Curve::Stepped(2),
+            smoothing: Smoothing::None,
+            labels: &["Off", "On"],
+        },
+        ParamDescriptor {
+            id: "brake",
+            name: "Brake",
+            unit: Unit::Ms,
+            min: 0.0,
+            max: 1000.0 * MAX_TAPE_SECONDS,
+            default: 0.0,
+            curve: Curve::Linear,
+            smoothing: Smoothing::None,
+            labels: &[],
+        },
     ],
     inputs: &[],
     outputs: &[
@@ -65,18 +98,13 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         family: Family::Sound,
         input: None,
         output: Some(Notch::Sound),
-        controls: &["play", "rate"],
+        controls: &["play", "rate", "slip", "brake"],
         pages: &[Page {
             name: "Playback",
-            params: &["play", "rate"],
+            params: &["play", "rate", "slip", "brake"],
         }],
     },
 };
-
-struct Fade {
-    head: u64,
-    remaining: u32,
-}
 
 /// A position belongs to the source file. Rendering advances it from the
 /// engine's frames, alongside any playing groovebox.
@@ -86,11 +114,12 @@ pub struct Deck {
     /// Bound to a sound since it last ran, so not at rest: it may be told to
     /// play already.
     unheard: bool,
-    head: u64,
-    pending: Option<u32>,
-    fade: Option<Fade>,
+    at: Playhead,
     fade_frames: u32,
     playing: bool,
+    /// Its speed follows its level: down after a pause, as the groovebox's
+    /// tape stop does, and up again.
+    braked: bool,
     sample_rate: f64,
     level: LinearRamp,
     speed: LinearRamp,
@@ -103,11 +132,10 @@ impl Default for Deck {
             key: None,
             sample: None,
             unheard: false,
-            head: 0,
-            pending: None,
-            fade: None,
+            at: Playhead::default(),
             fade_frames: 240,
             playing: false,
+            braked: false,
             sample_rate: 48_000.0,
             level: LinearRamp::new(0.0),
             speed: LinearRamp::new(1.0),
@@ -152,10 +180,8 @@ impl Module for Deck {
     }
 
     fn reset(&mut self, params: &[f32]) {
-        self.head = 0;
-        self.pending = None;
-        self.fade = None;
-        self.playing = false;
+        self.at.reset();
+        (self.playing, self.braked) = (false, false);
         self.level.reset(0.0);
         self.speed.reset(params[RATE]);
     }
@@ -168,13 +194,14 @@ impl Module for Deck {
                 };
                 self.key = Some(key);
             }
-            (SEEK, &[frame])
-                if (0.0..=confu_assets::MAX_FRAMES as f32).contains(&frame)
-                    && frame == (frame as u32) as f32 =>
-            {
-                self.pending = Some(frame as u32);
+            (LOOP | JUMP, &[seconds]) => {
+                let Some(sample) = &self.sample else {
+                    return false;
+                };
+                let frames = (seconds * sample.header().rate as f32).round();
+                return self.at.write(offset, &[frames]);
             }
-            _ => return false,
+            _ => return self.at.write(offset, data),
         }
         true
     }
@@ -186,8 +213,7 @@ impl Module for Deck {
     fn bind_sample(&mut self, _key: &Key, sample: Arc<Sample>) {
         self.sample = Some(sample);
         self.unheard = true;
-        self.head = 0;
-        self.fade = None;
+        self.at.rewind();
         self.level.reset(0.0);
     }
 
@@ -210,34 +236,42 @@ impl Module for Deck {
         let pcm = [sample.channel(0), sample.channel(1)];
         let scale = f64::from(format.rate) / self.sample_rate * sinc::FRAME as f64;
         let playing = ctx.params[PLAY] >= 0.5;
-        if playing && !self.playing && self.head == end && self.pending.is_none() {
-            self.head = 0;
+        if playing && !self.playing && self.at.head == end && !self.at.waits() {
+            self.at.head = 0;
+        }
+        self.at.set_slip(ctx.params[SLIP] >= 0.5);
+        let rate = self.sample_rate as f32;
+        if playing != self.playing {
+            // A pause that also jumps, as CUE does, is at once.
+            let brake = ctx.params[BRAKE];
+            let slows = !playing && brake > FADE_MS && !self.at.waits();
+            self.braked |= slows;
+            self.level
+                .set_time(if slows { brake } else { FADE_MS }, rate);
+        } else if !playing && self.braked && self.at.waits() {
+            self.level.set_time(FADE_MS, rate);
+            self.level.set_target(self.level.value());
         }
         self.playing = playing;
         self.level.set_target(if playing { 1.0 } else { 0.0 });
         self.speed.set_target(ctx.params[RATE]);
         let fade_time = self.fade_frames as f32;
         for i in 0..ctx.frames {
-            if self.fade.is_none()
-                && let Some(frame) = self.pending.take()
-            {
-                let to = u64::from(frame.min(format.frames)) * sinc::FRAME;
-                if self.level.value() > 0.0 && self.head != to {
-                    self.fade = Some(Fade {
-                        head: self.head,
-                        remaining: self.fade_frames,
-                    });
-                }
-                self.head = to;
-            }
+            let heard = self.level.value() > 0.0;
+            self.at.turn_over(end, heard, self.fade_frames);
             let level = self.level.tick();
             if level == 0.0 {
-                self.fade = None;
+                (self.at.fade, self.braked) = (None, false);
                 left[i] = 0.0;
                 right[i] = 0.0;
                 continue;
             }
-            let increment = (scale * f64::from(self.speed.tick())).round().max(1.0) as u64;
+            let mut speed = self.speed.tick();
+            if self.braked {
+                speed *= level;
+                self.braked = level < 1.0;
+            }
+            let increment = (scale * f64::from(speed)).round().max(1.0) as u64;
             let reader = Read {
                 pcm,
                 end,
@@ -246,15 +280,16 @@ impl Module for Deck {
                 fade_phase: fade_time * increment as f32,
                 draft: self.quality == Quality::Draft,
             };
-            let [mut l, mut r] = reader.next(&mut self.head);
-            if let Some(fade) = self.fade.as_mut() {
+            self.at.slide(increment, end);
+            let [mut l, mut r] = reader.next(&mut self.at.head);
+            if let Some(fade) = self.at.fade.as_mut() {
                 let mix = fade.remaining as f32 / fade_time;
                 let [old_l, old_r] = reader.next(&mut fade.head);
                 l += mix * (old_l - l);
                 r += mix * (old_r - r);
                 fade.remaining -= 1;
                 if fade.remaining == 0 {
-                    self.fade = None;
+                    self.at.fade = None;
                 }
             }
             left[i] = l * level;
@@ -263,21 +298,17 @@ impl Module for Deck {
     }
 
     fn telemetry(&self, out: &mut [f32]) -> usize {
-        let Some(first) = out.first_mut() else {
-            return 0;
-        };
-        *first = (self.head >> 32) as f32;
-        1
+        self.at.report(out)
     }
 
     fn at_rest(&self) -> bool {
-        if self.unheard || self.pending.is_some() || self.fade.is_some() || !self.level.settled() {
+        if self.unheard || self.at.waits() || self.at.fade.is_some() || !self.level.settled() {
             return false;
         }
         let ended = self
             .sample
             .as_ref()
-            .is_some_and(|sample| self.head >= u64::from(sample.header().frames) * sinc::FRAME);
-        self.level.value() == 0.0 || (ended && self.speed.settled())
+            .is_some_and(|sample| self.at.head >= u64::from(sample.header().frames) * sinc::FRAME);
+        self.level.value() == 0.0 || (ended && !self.at.loops() && self.speed.settled())
     }
 }

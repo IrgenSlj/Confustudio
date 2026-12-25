@@ -134,6 +134,11 @@ pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Opt
     let (act, start) = act(kind, name)?;
     let own = || (board.looks.iter()).filter(|p| p.control == Some(kind.control));
     let rect = own().map(|p| p.bounds).reduce(Rect::union)?;
+    // A pad waits empty, and shows no time but its cue's.
+    let (start, time) = match act {
+        Act::Pad { empty, .. } => (empty, true),
+        _ => (start, false),
+    };
     let mut states = vec![start];
     match act {
         Act::Key { pressed } => states.extend(pressed),
@@ -148,7 +153,10 @@ pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Opt
             let socket_only = |p: &Placed| socket.is_some_and(|s| std::ptr::eq(s, p));
             let base = paint(&|_, p| socket_only(p));
             let cap = paint(&|_, p| {
-                p.control == Some(kind.control) && p.state == state && !socket_only(p)
+                p.control == Some(kind.control)
+                    && p.state == state
+                    && !socket_only(p)
+                    && !(time && matches!(&p.look, Look::Text(t) if t.text.contains(':')))
             });
             (state, base, cap)
         })

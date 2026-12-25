@@ -20,10 +20,11 @@ use confu_widgets::tokens::Tokens;
 use crate::asks::Asks;
 use crate::seq::mix;
 use crate::sliders;
-pub(crate) use blend::Transport;
+pub(crate) use deck::Transport;
 use plan::{dial, digital, lamp, rig};
 
 mod blend;
+mod deck;
 mod input;
 mod meter;
 mod plan;
@@ -80,8 +81,11 @@ pub struct Live {
     /// The knob that sets how heavy the wheel is.
     weight: Option<usize>,
     controls: Vec<semantic::Control>,
-    /// The key that parks the player at its cue.
-    cue: Option<usize>,
+    /// The keys that work the player's deck, by lamp.
+    keys: Vec<(usize, deck::Key)>,
+    /// The player's slip switch and its tempo fader.
+    slip: Option<usize>,
+    tempo: Option<usize>,
     /// What the mixer's controls set.
     wires: Vec<blend::Wire>,
     meters: Vec<meter::Meter>,
@@ -327,9 +331,10 @@ pub fn live(
             match &**name {
                 PLAY => live.play = Some(i),
                 VINYL => live.vinyl = Some(i),
-                "cue" => live.cue = Some(i),
+                "slip" => live.slip = Some(i),
                 _ => {}
             }
+            live.keys.extend(deck::Key::of(name).map(|key| (i, key)));
             live.lamps.push(lamp);
             (Binding::Lamp(i), rect)
         } else if let Some(plan) = wheel::plan(board, kind) {
@@ -352,9 +357,14 @@ pub fn live(
                 shapes
             });
             let i = live.slides.len();
+            // The tempo fader stands at the track's own speed.
+            let tempo = &**name == "tempo";
+            if tempo {
+                live.tempo = Some(i);
+            }
             live.slides.push(Slide {
                 rect: rig.rect,
-                rest: rig.travel.start,
+                rest: if tempo { 0.5 } else { rig.travel.start },
                 travel: rig.travel,
                 cap: paint(&moved),
                 socket,
@@ -515,7 +525,7 @@ struct Console {
     spin: wheel::Spin,
     /// The player is drawn, and its take is in.
     ready: bool,
-    seek: bool,
+    hands: deck::Hands,
     /// As [`State::levels`], for what a screen reader is told.
     levels: meter::Levels,
     /// Where the controls stand, for fingers sent in screen points.

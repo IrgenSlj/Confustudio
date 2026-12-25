@@ -113,3 +113,22 @@ fn capture_share_bars_go_to_a_file_pl1_or_another_app() {
     d.frame(Vec::new());
     assert!(d.shows(Text::TakeToFile.name()) && !d.shows(Text::TakeToApps.name()));
 }
+
+#[test]
+fn capture_share_on_the_player_takes_what_the_groovebox_would() {
+    use confu_app::product::give;
+    let board = include_str!("../../../../assets/boards/pl1.json");
+    let controls = include_str!("../../../../assets/boards/pl1-controls.json");
+    assert!(give("pl1", board) && give("pl1-controls", controls));
+    let mut d = Driver::new();
+    d.focus_on("Share 4 bars");
+    d.key("ArrowDown", Modifiers::NONE);
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    d.tap(Text::DeckShare.name());
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), Some(Ask::Share(3)));
+    d.tap(Text::DeckShare.name());
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), Some(Ask::EndShare));
+}

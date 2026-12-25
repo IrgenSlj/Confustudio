@@ -884,6 +884,11 @@ impl State {
         }
     }
 
+    /// A tap on SHARE, on any product.
+    pub(crate) fn tap_share(&mut self, share: Share) -> Action {
+        self.bars.tap(share)
+    }
+
     /// SHARE, with its length or how far its take is under it.
     fn share(&mut self, cx: &Cx, ui: &mut Ui, parts: &mut Parts, asks: &mut Asks) {
         let at = (self.sheet, Part::Share);

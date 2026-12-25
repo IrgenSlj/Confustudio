@@ -976,7 +976,7 @@ strings! {
     BeatJumpForward: "Beat jump forward";
     SearchBack: "Search backward";
     SearchForward: "Search forward";
-    DeckShare: "Share track";
+    DeckShare: "Share bars";
     HotCue: "Hot cue {}";
     ChannelInput: "Channel {} input";
     ChannelTrim: "Channel {} trim";

@@ -1,0 +1,276 @@
+use super::*;
+use confu_sdk::{EventQueue, Transport};
+
+const RATE_HZ: u32 = 48_000;
+const HZ: f32 = RATE_HZ as f32;
+const LONG: u32 = 192_000;
+const BLOCK: usize = 128;
+/// Half a second.
+const BLOCKS_HALF: usize = 24_000 / BLOCK;
+
+/// A deck on a slow swell of two sines, which no step of a sample exceeds
+/// [`STEP`] in, playing past its fade in.
+struct Player {
+    deck: Deck,
+    params: [f32; 4],
+    last: Option<f32>,
+}
+
+/// The source's steepest step, the two heads of a fade a unit apart at most.
+const STEP: f32 = 0.013 + 1.0 / 240.0;
+
+impl Player {
+    fn new() -> Self {
+        let mut pcm = b"CFP1".to_vec();
+        for word in [RATE_HZ, 1, LONG] {
+            pcm.extend_from_slice(&word.to_le_bytes());
+        }
+        for i in 0..LONG {
+            let t = i as f32 / RATE_HZ as f32 * std::f32::consts::TAU;
+            let x = 0.25 * (t * 101.0).sin() + 0.25 * (t * 3.3).sin();
+            pcm.extend_from_slice(&x.to_le_bytes());
+        }
+        let mut deck = Deck::default();
+        deck.prepare(&PrepareContext {
+            sample_rate: RATE_HZ as f32,
+            max_block: BLOCK,
+        });
+        deck.reset(&[1.0, 1.0, 0.0, 0.0]);
+        let sample = Arc::new(Sample::from_canonical(&pcm).unwrap());
+        deck.bind_sample(&confu_assets::parse_key(&"b0".repeat(32)).unwrap(), sample);
+        let mut player = Self {
+            deck,
+            params: [1.0, 1.0, 0.0, 0.0],
+            last: None,
+        };
+        player.run(4);
+        player
+    }
+
+    /// Renders `blocks`, no step in them or before them a click.
+    fn run(&mut self, blocks: usize) -> Vec<f32> {
+        let mut all = Vec::new();
+        for _ in 0..blocks {
+            let mut out = [[0.0; BLOCK]; 2];
+            let [l, r] = &mut out;
+            self.deck.process(&mut ProcessContext {
+                frames: BLOCK,
+                params: &self.params,
+                events: &[],
+                events_out: &mut EventQueue::for_block(BLOCK),
+                transport: &Transport::default(),
+                connected_inputs: 0,
+                inputs: &[],
+                outputs: &mut [l, r],
+            });
+            all.extend(out[0]);
+        }
+        for &x in &all {
+            let step = (x - self.last.unwrap_or(x)).abs();
+            assert!(step < STEP, "a click of {step}");
+            self.last = Some(x);
+        }
+        all
+    }
+
+    fn press(&mut self, offset: usize, data: &[f32]) {
+        assert!(self.deck.write_data(offset, data), "{offset} {data:?}");
+    }
+
+    fn report(&self) -> [f32; TELEMETRY] {
+        let mut out = [0.0; TELEMETRY];
+        assert_eq!(self.deck.telemetry(&mut out), TELEMETRY);
+        out
+    }
+
+    fn frame(&self) -> f32 {
+        self.report()[0]
+    }
+}
+
+#[test]
+fn pl1_core_a_cue_takes_the_place_the_deck_is_at() {
+    let mut p = Player::new();
+    p.press(MARK, &[0.0]);
+    p.run(10);
+    p.press(MARK, &[3.0]);
+    p.run(20);
+    p.press(GO, &[3.0, 0.0]);
+    p.run(2);
+    assert_eq!(p.frame(), (4 + 10 + 2) as f32 * 128.0);
+    assert_eq!(
+        p.report()[4..12],
+        [512.0, 0.0, -1.0, 0.0, -1.0, 0.0, 1792.0, 0.0]
+    );
+    assert!(!p.deck.write_data(GO, &[5.0, 0.0]), "an empty cue");
+    p.press(RESTORE, &[5.0, 90_000.0, 0.0]);
+    p.press(GO, &[5.0, 0.0]);
+    p.run(1);
+    assert_eq!(p.frame(), 90_128.0);
+    p.press(RESTORE, &[5.0, -1.0, 0.0]);
+    assert!(!p.deck.write_data(GO, &[5.0, 0.0]));
+}
+
+#[test]
+fn pl1_core_a_loop_turns_on_its_length_exactly() {
+    let mut p = Player::new();
+    let from = p.frame();
+    p.press(LOOP, &[6_000.0 / HZ]);
+    // Three rounds of 6,000 frames, whatever the blocks.
+    p.run(141);
+    assert_eq!(p.frame(), from + (141.0 * 128.0) % 6_000.0);
+    // Twice as long keeps its start; leaving it plays on.
+    p.press(LOOP, &[12_000.0 / HZ]);
+    assert_eq!(p.report()[1..4], [1.0, from, 12_000.0]);
+    p.run(100);
+    p.press(LOOP_EXIT, &[0.0]);
+    let at = p.frame();
+    p.run(200);
+    assert_eq!(p.frame(), at + 200.0 * 128.0);
+    p.press(LOOP_EXIT, &[0.0]);
+    p.run(4);
+    assert_eq!(p.frame(), from + 4.0 * 128.0);
+    // The same length once more leaves the loop too.
+    p.press(LOOP, &[12_000.0 / HZ]);
+    assert_eq!(p.report()[1], 0.0);
+    assert!(!p.deck.write_data(LOOP, &[100.0 / HZ]), "too short to fade");
+}
+
+#[test]
+fn pl1_core_in_and_out_loop_what_was_heard_between_them() {
+    let mut p = Player::new();
+    assert!(!p.deck.write_data(LOOP_OUT, &[0.0]), "no start yet");
+    p.press(LOOP_IN, &[0.0]);
+    p.run(50);
+    p.press(LOOP_OUT, &[0.0]);
+    p.run(60);
+    assert_eq!(p.report()[..4], [512.0 + 1280.0, 1.0, 512.0, 6400.0]);
+    // The cue set in a loop starts that loop again.
+    p.press(MARK, &[8.0]);
+    p.press(LOOP_EXIT, &[0.0]);
+    p.run(100);
+    p.press(GO, &[8.0, 0.0]);
+    p.run(51);
+    assert_eq!(p.report()[..4], [512.0 + 128.0, 1.0, 512.0, 6400.0]);
+}
+
+#[test]
+fn pl1_core_a_beat_jump_keeps_its_loop_and_stops_at_the_ends() {
+    let mut p = Player::new();
+    p.press(JUMP, &[24_000.0 / HZ]);
+    p.run(1);
+    assert_eq!(p.frame(), 24_640.0);
+    p.press(LOOP, &[6_000.0 / HZ]);
+    p.run(10);
+    p.press(JUMP, &[-12_000.0 / HZ]);
+    p.run(2);
+    assert_eq!(
+        p.report()[..4],
+        [12_640.0 + 1_536.0, 1.0, 12_640.0, 6_000.0]
+    );
+    p.press(LOOP_EXIT, &[0.0]);
+    p.press(JUMP, &[-100_000.0 / HZ]);
+    p.run(1);
+    assert_eq!(p.frame(), 128.0);
+}
+
+/// Loops, jumps and a held cue under slip, at three speeds: let go, the deck
+/// plays what it would have played, to the bit.
+#[test]
+fn pl1_core_slip_returns_where_the_track_would_be() {
+    for speed in [1.0, 0.94, 1.37] {
+        let mut slipped = Player::new();
+        let mut plain = Player::new();
+        for p in [&mut slipped, &mut plain] {
+            p.params[RATE] = speed;
+        }
+        slipped.params[SLIP] = 1.0;
+        slipped.press(RESTORE, &[2.0, 60_000.0, 0.0]);
+        let both = |a: &mut Player, b: &mut Player, n| (a.run(n), b.run(n));
+        both(&mut slipped, &mut plain, 7);
+
+        slipped.press(LOOP, &[3_000.0 / HZ]);
+        both(&mut slipped, &mut plain, 80);
+        slipped.press(JUMP, &[1_500.0 / HZ]);
+        let (a, b) = both(&mut slipped, &mut plain, 30);
+        assert_ne!(a, b, "away from its track");
+        slipped.press(LOOP_EXIT, &[0.0]);
+        both(&mut slipped, &mut plain, 4);
+        let (a, b) = both(&mut slipped, &mut plain, 20);
+        assert_eq!(a, b, "back after a loop at {speed}");
+
+        // Let go in the middle of the cue's own fade.
+        slipped.press(GO, &[2.0, 1.0]);
+        both(&mut slipped, &mut plain, 1);
+        slipped.press(RELEASE, &[0.0]);
+        both(&mut slipped, &mut plain, 5);
+        let (a, b) = both(&mut slipped, &mut plain, 20);
+        assert_eq!(a, b, "back after a cue at {speed}");
+    }
+}
+
+#[test]
+fn pl1_core_a_loop_wakes_a_deck_that_ended() {
+    let mut p = Player::new();
+    p.press(SEEK, &[(LONG - 4_000) as f32]);
+    p.run(1);
+    p.press(LOOP_IN, &[0.0]);
+    p.run(40);
+    assert!(p.deck.at_rest(), "ended");
+    p.press(LOOP_OUT, &[0.0]);
+    assert!(!p.deck.at_rest());
+    p.run(1);
+    assert!(p.frame() < LONG as f32);
+}
+
+#[test]
+fn pl1_core_a_jump_on_purpose_makes_a_new_track_place_under_slip() {
+    let mut p = Player::new();
+    p.params[SLIP] = 1.0;
+    p.press(RESTORE, &[1.0, 100_000.0, 0.0]);
+    p.run(1);
+    p.press(LOOP, &[3_000.0 / HZ]);
+    p.run(10);
+    p.press(GO, &[1.0, 0.0]);
+    p.run(10);
+    // The next loop returns to the track from the cue, not the old one.
+    p.press(LOOP, &[3_000.0 / HZ]);
+    p.run(40);
+    p.press(LOOP_EXIT, &[0.0]);
+    p.run(1);
+    assert_eq!(p.frame(), 100_000.0 + 51.0 * 128.0);
+}
+
+#[test]
+fn pl1_core_a_pause_runs_down_like_the_tape_unless_it_jumps() {
+    let mut p = Player::new();
+    p.params[BRAKE] = 500.0;
+    let from = p.frame();
+    p.params[PLAY] = 0.0;
+    p.run(BLOCKS_HALF + 2);
+    // Speed falls in a straight line, so it covers half the way.
+    let run = p.frame() - from;
+    assert!((run - 12_000.0).abs() < 32.0, "{run}");
+    assert!(p.deck.at_rest());
+    // PLAY on the way down brings it back up to speed, with no click.
+    p.params[PLAY] = 1.0;
+    p.run(4);
+    p.params[PLAY] = 0.0;
+    p.run(BLOCKS_HALF / 2);
+    p.params[PLAY] = 1.0;
+    p.run(4);
+    let from = p.frame();
+    p.run(1);
+    assert_eq!(p.frame(), from + BLOCK as f32);
+    // CUE is at once, also on the way down.
+    p.press(MARK, &[0.0]);
+    for late in [0, 8] {
+        p.params[PLAY] = 0.0;
+        p.run(late);
+        p.press(GO, &[0.0, 0.0]);
+        p.run(4);
+        assert!(p.deck.at_rest(), "{late}");
+        p.params[PLAY] = 1.0;
+        p.run(4);
+    }
+}

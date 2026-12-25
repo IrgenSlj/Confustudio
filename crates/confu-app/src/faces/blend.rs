@@ -1,12 +1,11 @@
-//! The mixer's settings, and the player's keys, as the engine takes them. The
-//! settings are one bank for every width of the mixer: the face on show moves
+//! The mixer's settings as the engine takes them: one bank for every width of the mixer: the face on show moves
 //! them, and a wider or narrower one takes over where it stood.
 
 use confu_modules::clubmixer::DESCRIPTOR as MIXER;
 use confu_sdk::ParamDescriptor;
 
 use super::semantic::Binding;
-use super::{Act, Console, State};
+use super::{Act, State};
 
 /// A control of the mixer and the setting it moves.
 #[derive(Clone, Copy)]
@@ -98,19 +97,13 @@ impl Default for Desk {
     }
 }
 
-/// What the player's face asks of its deck.
-pub(crate) struct Transport {
-    pub seek: bool,
-    pub playing: bool,
-}
-
 impl State {
     pub(crate) fn bind_blend(&mut self, slots: Option<[usize; 2]>) {
         if self.blend != slots {
             for [deck, _] in [self.blend, slots].into_iter().flatten() {
                 self.slots[deck].park();
                 self.slots[deck].ready = false;
-                self.slots[deck].seek = false;
+                self.slots[deck].hands = Default::default();
             }
             self.blend = slots;
         }
@@ -120,8 +113,7 @@ impl State {
     /// the headphones.
     pub(crate) fn prepare_take(&mut self) {
         if let Some([deck, _]) = self.blend {
-            self.slots[deck].park();
-            self.slots[deck].seek = true;
+            self.cue_up(deck);
             self.read_desk();
             for (name, value) in [("ch2_fader", 0.0), ("ch2_cue", 1.0)] {
                 if let Some(i) = param(name) {
@@ -130,15 +122,6 @@ impl State {
             }
             self.write_desk();
         }
-    }
-
-    pub(crate) fn transport(&mut self) -> Option<Transport> {
-        let [deck, _] = self.blend?;
-        let player = &mut self.slots[deck];
-        Some(Transport {
-            playing: player.ready && player.live.on(player.live.play, &player.values),
-            seek: core::mem::take(&mut player.seek),
-        })
     }
 
     /// The mixer's settings as its face has them now, in the module's order.
@@ -186,17 +169,6 @@ impl State {
                 Binding::Knob(i) => face.turns[i] = wire.place(value),
                 Binding::Jog => {}
             }
-        }
-    }
-}
-
-impl Console {
-    pub(super) fn park(&mut self) {
-        if let Some(i) = self.live.play
-            && let Act::Light { off, .. } = self.live.lamps[i].act
-            && let Some(value) = self.values.get_mut(i)
-        {
-            *value = off;
         }
     }
 }

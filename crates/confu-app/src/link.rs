@@ -270,10 +270,13 @@ impl Link {
         }
     }
 
-    pub(crate) fn seek_deck(&self, out: &mut Outbox) {
+    /// Hands the deck what its keys ask, in order.
+    pub(crate) fn work_deck(&self, presses: &[(usize, Vec<f32>)], out: &mut Outbox) {
         if let Some([slot, _]) = self.blend {
             out.records(|encoder| {
-                encoder.write_data(wire(slot), confu_song::blend::DECK_SEEK, &[0.0]);
+                for (offset, data) in presses {
+                    encoder.write_data(wire(slot), *offset as u32, data);
+                }
             });
         }
     }

@@ -1,8 +1,8 @@
 {
   "descriptors": {
-    "sha256": "260febe28e9e32cef3c8864bb9aa99a76e9ca99818285d1361386ec054aa9eeb",
+    "sha256": "e76a2e9feb7743222885b46c2c29b59e93a3a5283627c0d17b879bc0c69d7da1",
     "approved": null,
-    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; no other module and no render changed"
+    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 2 gains slip and brake; no other module and no render changed"
   },
   "render/beat@44100": {
     "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",

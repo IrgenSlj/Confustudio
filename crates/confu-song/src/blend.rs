@@ -6,9 +6,6 @@ use confu_graph::{Endpoint, Module, Patch};
 
 use crate::{Cue, Project, SampleRef, compile};
 
-/// The deck data address for a frame seek.
-pub const DECK_SEEK: u32 = confu_modules::deck::SEEK as u32;
-
 /// The mixer and deck have identities outside the groovebox's document.
 pub struct Blend {
     /// One graph and one engine clock.

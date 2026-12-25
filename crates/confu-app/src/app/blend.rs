@@ -7,15 +7,16 @@ use confu_song::{SampleRef, compile, compile_live};
 use super::App;
 use crate::faces::Transport;
 
-/// What the faces set: the deck's play, then every setting of the mixer.
+/// What the faces set: the deck's settings, then every setting of the mixer.
 fn controls<'a>(
     [player, mixer]: [u32; 2],
     deck: &Transport,
     desk: &'a [f32],
 ) -> impl Iterator<Item = (u32, &'static ParamDescriptor, f64)> + 'a {
-    let play = &confu_modules::deck::DESCRIPTOR.params[0];
+    let play = confu_modules::deck::DESCRIPTOR.params.iter();
     let settings = confu_modules::clubmixer::DESCRIPTOR.params.iter().zip(desk);
-    core::iter::once((player, play, f64::from(deck.playing)))
+    (play.zip(deck.settings))
+        .map(move |(p, value)| (player, p, f64::from(value)))
         .chain(settings.map(move |(p, &value)| (mixer, p, f64::from(value))))
 }
 
@@ -48,7 +49,8 @@ impl App {
         self.link.inputs(inputs, &mut self.out);
         let live = self.settings.live;
         let now = (self.session.rev(), self.session.cue(), live);
-        let deck = self.views.faces.transport();
+        let beat = (60.0 / self.tempo()) as f32;
+        let deck = self.views.faces.transport(beat, self.settings.tape as f32);
         let desk = match deck {
             Some(_) => self.views.faces.desk().to_vec(),
             None => Vec::new(),
@@ -77,8 +79,8 @@ impl App {
             for (slot, p, value) in controls(slots, &deck, &desk) {
                 self.link.live_param(slot, p.id, value, &mut self.out);
             }
-            if deck.seek {
-                self.link.seek_deck(&mut self.out);
+            if !deck.presses.is_empty() {
+                self.link.work_deck(&deck.presses, &mut self.out);
             }
         }
         self.perform();

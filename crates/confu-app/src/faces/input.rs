@@ -25,8 +25,11 @@ impl Console {
     }
 
     pub(super) fn hide(&mut self) {
-        for held in self.held.drain(..) {
+        for held in core::mem::take(&mut self.held) {
             self.spin.free(held.hold);
+            if let Grip::Lamp { lamp, .. } = held.grip {
+                self.let_go(lamp);
+            }
         }
         self.zones.clear();
     }
@@ -34,10 +37,7 @@ impl Console {
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     pub(super) fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
-        if self.ready && self.live.cue == Some(lamp) {
-            self.park();
-            self.seek = true;
-        }
+        self.work(lamp);
         let lamps = &self.live.lamps;
         let values = &mut self.values;
         let mut before = vec![(lamp, values[lamp])];
@@ -177,14 +177,19 @@ impl Console {
             }
             Finger::Up { hold } => {
                 self.spin.free(hold);
-                self.held.retain(|h| h.hold != hold);
+                if let Some(h) = held(self, hold)
+                    && let Grip::Lamp { lamp, .. } = self.held.remove(h).grip
+                {
+                    self.lift(lamp);
+                }
             }
             Finger::Cancel { hold } => {
                 let Some(h) = held(self, hold) else {
                     return;
                 };
                 match self.held.remove(h).grip {
-                    Grip::Lamp { before, .. } => {
+                    Grip::Lamp { lamp, before } => {
+                        self.take_back(lamp, before[0].1);
                         for (i, v) in before {
                             self.values[i] = v;
                         }

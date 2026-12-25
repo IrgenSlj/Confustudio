@@ -44,6 +44,10 @@ follows; this page holds only what is its own.
   is the set clock's correction, `motor` is the platter: 1 while it
   plays, the hand's speed while the top is held with VINYL on, and the
   brake and start ramps between.
+  A pause slows it in a straight line over the tape stop that Settings
+  gives GB-1's Stop, at the song's tempo. CUE stops at once.
+- **Share.** SHARE is GB-1's: the same take of what plays, with the
+  length set there.
 - **Slip shadow.** While slip is on and a hold lasts (scratch, loop,
   reverse, hot cue held), a position keeps running at the speed. Releasing
   jumps the play head to it through the two heads. It reads no audio.

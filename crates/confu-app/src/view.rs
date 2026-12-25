@@ -384,6 +384,10 @@ pub fn show(
                 crate::side::switch(ui, &chassis, (set, pair), tokens, actions);
             }
             middle.views.faces.end();
+            if middle.views.faces.shares() {
+                let share = middle.views.perform.tap_share(middle.cx.share);
+                asks.actions.push(share);
+            }
         });
     // After the device, so the keyboard reaches the set's bar last. A drawer
     // lies where it stands.

@@ -165,6 +165,7 @@ impl Control {
                 });
                 for _ in 0..clicks {
                     drop(state.press(i));
+                    state.lift(i);
                 }
                 let act = state.live.lamps[i].act;
                 if matches!(act, Act::Key { .. }) && clicks > 0 {
