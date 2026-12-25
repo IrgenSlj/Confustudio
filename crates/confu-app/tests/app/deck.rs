@@ -263,3 +263,38 @@ fn studio_set_two_players_play_a_take_each() {
     };
     assert!((first.head + 4_000..first.head + 6_000).contains(&left.head));
 }
+
+/// The ring round the wheel is white off air and red while the mixer lets
+/// the deck through, and blinks while the take nears its end.
+#[test]
+fn studio_set_the_ring_light_is_red_on_air() {
+    let mut d = player();
+    let red = Color32::from_rgb(0xff, 0x68, 0x4f);
+    let lit = |d: &Driver| d.ink(Text::Jog.name()).1.contains(&red);
+    load(&mut d);
+    assert!(!lit(&d), "its fader is closed");
+    let slide = |d: &mut Driver, by: f32| {
+        d.tap("MIXER");
+        d.frame(Vec::new());
+        d.drag_by("Channel 2 fader", vec2(0.0, by));
+        d.tap("PLAYER");
+        d.frame(Vec::new());
+    };
+    slide(&mut d, -300.0);
+    assert!(lit(&d), "on air, though it waits");
+    d.tap("Play or pause deck");
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        d.hear(4_800);
+        let now = lit(&d);
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+    }
+    assert!(seen.len() > 6, "twice a second for the last: {seen:?}");
+    d.tap("Play or pause deck");
+    d.hear(48_000);
+    assert!(lit(&d), "paused, it is steady");
+    slide(&mut d, 300.0);
+    assert!(!lit(&d));
+}

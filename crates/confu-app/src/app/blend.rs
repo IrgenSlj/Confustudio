@@ -12,13 +12,18 @@ use confu_song::{Patch, SampleRef, compile, compile_live};
 use super::App;
 use super::saving::titled;
 use crate::deck::{Place, Take};
-use crate::faces::Transport;
+use crate::faces::{Light, Transport};
 use crate::product::DECKS;
 use confu_widgets::strings::Text;
 
 /// The longest a deck's screen runs on past the engine's last word, in
 /// milliseconds: three reports.
 const LATE_MS: f64 = 100.0;
+
+/// The ring light blinks for the last seconds of a take, and faster for the
+/// very last.
+const ENDS: f64 = 30.0;
+const LAST: f64 = 15.0;
 
 /// The players' takes, by the players' ids.
 pub(super) type Takes = [Option<Take>; DECKS as usize];
@@ -105,9 +110,32 @@ impl App {
                 let done = take.seconds().map_or(0.0, |s| place.at / s);
                 (Arc::clone(&take.name), done as f32)
             });
-            (self.views.faces).follow(id, beats, lap, own.map(|beat| beat as f32));
+            let light = self.light(id, place);
+            (self.views.faces).follow(id, beats, lap, own.map(|beat| beat as f32), light);
             place
         })
+    }
+
+    /// The ring light of the player `id`, its deck at `place`: red on air,
+    /// and it blinks as the take nears its end, faster at the last.
+    fn light(&mut self, id: usize, place: Option<Place>) -> Light {
+        let strip = self.set.players().find(|&(_, player)| player == id);
+        let Some((place, (strip, _))) = place.zip(strip) else {
+            return Light::Off;
+        };
+        let length = self.takes[id].as_ref().and_then(Take::seconds);
+        // A loop has no end ahead.
+        let turning = place.playing && place.round.is_none() && !self.still;
+        let left = length.filter(|_| turning).map(|s| s - place.at);
+        let blink = left.is_some_and(|left| {
+            let period = if left > LAST { 1.0 } else { 0.5 };
+            left < ENDS && (left / period).fract() < 0.5
+        });
+        match confu_modules::clubmixer::on_air(strip, self.views.faces.desk()) {
+            _ if blink => Light::Blink,
+            true => Light::Air,
+            false => Light::Off,
+        }
     }
 
     /// The song's `patch` in the set as `mix` has it, with the decks that have

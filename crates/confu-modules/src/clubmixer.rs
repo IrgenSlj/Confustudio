@@ -48,16 +48,10 @@ impl Strip {
         immediate: bool,
     ) {
         let start = channel * PARAMS_PER_STRIP;
-        let [trim, travel, cue, assign] = core::array::from_fn(|i| params[start + i]);
+        let (trim, cue) = (params[start], params[start + 2]);
         let fx = STRIP_EFX + channel * STRIP_EFX_LEN;
         let effects = &params[fx..fx + STRIP_EFX_LEN];
-        let side = match assign.round() as u8 {
-            0 => cross[0],
-            2 => cross[1],
-            _ => 1.0,
-        };
-        let open = f32::from(effects[4] < 0.5);
-        let program = fader::channel(travel, params[MASTER].round() as u8) * side * open;
+        let program = program(channel, params, cross);
         self.eq.set(effects, rate, immediate);
         set(&mut self.trim, math::db_to_gain(trim), immediate);
         set(&mut self.program, program, immediate);
@@ -81,6 +75,25 @@ impl Default for ClubMixer {
             rate: 48_000.0,
         }
     }
+}
+
+/// How much of `channel` its fader, its side of the crossfader and its mute
+/// let through.
+fn program(channel: usize, params: &[f32], cross: [f32; 2]) -> f32 {
+    let start = channel * PARAMS_PER_STRIP;
+    let side = match params[start + 3].round() as u8 {
+        0 => cross[0],
+        2 => cross[1],
+        _ => 1.0,
+    };
+    let open = f32::from(params[STRIP_EFX + channel * STRIP_EFX_LEN + 4] < 0.5);
+    fader::channel(params[start + 1], params[MASTER].round() as u8) * side * open
+}
+
+/// Whether `channel`, from 0, is on air with the mixer's settings `params`.
+#[must_use]
+pub fn on_air(channel: usize, params: &[f32]) -> bool {
+    program(channel, params, cross(params)) > 0.0
 }
 
 fn cross(params: &[f32]) -> [f32; 2] {

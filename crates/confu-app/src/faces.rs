@@ -20,7 +20,7 @@ use confu_widgets::tokens::Tokens;
 use crate::asks::Asks;
 use crate::seq::mix;
 use crate::sliders;
-pub(crate) use deck::Transport;
+pub(crate) use deck::{Light, Transport};
 use plan::{dial, digital, lamp, rig};
 
 mod blend;
@@ -537,6 +537,8 @@ struct Console {
     /// The player has a take.
     ready: bool,
     hands: deck::Hands,
+    /// Its ring light.
+    light: deck::Light,
     /// The beats of the loop that plays.
     round: Option<f32>,
     /// The take's name, and how far through it the deck is, from 0 to 1.
@@ -652,7 +654,7 @@ pub fn show(
         }));
     }
     if let Some(prints) = &live.prints {
-        painter.extend(prints.show(ui.ctx(), state));
+        painter.extend(prints.show(ui.ctx(), state, [c.led_red, c.screen]));
     }
     if let Some(jog) = &live.jog {
         let weight = live.weight.map_or(0.5, |k| turns[k]);

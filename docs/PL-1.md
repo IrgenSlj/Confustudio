@@ -80,8 +80,9 @@ The deck plays only when told to: it starts paused, after a load too.
   simply a hold.
 - **Ring light:** white while the deck is off air, red while on air (its
   MX-1 channel open and on the crossfader's live side), blinking as the
-  track nears its end (30 s, faster at 15 s). The mixer publishes on-air
-  per channel; the app maps channel to deck.
+  track nears its end (30 s, faster at 15 s), but for a loop and a device
+  that holds still. The mixer says which settings let a channel through
+  (`clubmixer::on_air`).
 
 ## Keys
 

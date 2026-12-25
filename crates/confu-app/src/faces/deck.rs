@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use confu_modules::deck;
 use confu_sdk::track::CUES;
-use confu_widgets::board::{Board, Faces, Look};
+use confu_widgets::board::{Board, Faces, Look, Ring};
+use confu_widgets::tokens::{Layer, Rgba};
 use egui::{Context, Pos2, Shape, TextureHandle};
 
 use super::{Act, Console, Live, State};
@@ -55,9 +56,23 @@ impl Key {
     }
 }
 
+/// The ring light round the wheel.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Light {
+    /// White, as the board has it: off air.
+    #[default]
+    Off,
+    /// Red: the mixer lets the deck through.
+    Air,
+    /// Between two blinks: the take nears its end.
+    Blink,
+}
+
 /// What the player's board prints as an example, and its deck sets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Print {
+    /// The ring light, over the board's white one.
+    Light,
     /// The take's tempo, in the wheel.
     Tempo,
     /// How far the fader is from the take's own speed.
@@ -86,9 +101,23 @@ impl Print {
     }
 
     /// `look`, saying what `face`'s deck does; none for nothing.
-    fn says(self, look: &Look, face: &Console) -> Option<Look> {
+    fn says(self, look: &Look, face: &Console, [red, out]: [Rgba; 2]) -> Option<Look> {
         let mut look = look.clone();
         match (self, &mut look, &face.lap) {
+            (Self::Light, Look::Ring(ring), _) => match face.light {
+                Light::Off => return None,
+                Light::Air => {
+                    ring.ink = red;
+                    ring.glow = vec![Layer {
+                        inset: false,
+                        offset: [0.0; 2],
+                        blur: 2.0 * ring.width,
+                        spread: 0.0,
+                        colour: red,
+                    }];
+                }
+                Light::Blink => ring.ink = out,
+            },
             (Self::Tempo, Look::Text(label), _) => {
                 let speed = f64::from(face.speed());
                 label.text = crate::deck::tempo(face.beat.map(f64::from), speed, 1);
@@ -113,6 +142,27 @@ impl Print {
     }
 }
 
+/// The ring light over the board's own: from the edge of the box that glows,
+/// the first of the wheel's to be blurred, in to the box on top of it.
+fn light(board: &Board, jog: u16) -> Option<Look> {
+    let boxes = board.looks.iter().filter(|p| p.control == Some(jog));
+    let mut boxes = boxes.filter_map(|p| match &p.look {
+        Look::Box(b) => Some(b),
+        _ => None,
+    });
+    boxes.find(|b| b.blur > 0.0)?;
+    let (lit, inner) = (boxes.next()?.rect, boxes.next()?.rect);
+    let [out, inside] = [lit, inner].map(|r| r.width() / 2.0);
+    Some(Look::Ring(Ring {
+        centre: lit.center(),
+        radius: (out + inside) / 2.0,
+        width: out - inside,
+        ink: Rgba::default(),
+        arc: None,
+        glow: Vec::new(),
+    }))
+}
+
 /// The player's looks that follow its deck, and what paints them.
 pub(super) struct Prints {
     looks: Vec<(Print, Look)>,
@@ -130,11 +180,12 @@ impl Prints {
         (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
     ) -> Option<(Self, Vec<usize>)> {
         // Only a player has a wheel, and a tempo of its own to print.
-        board.control("jog")?;
+        let jog = board.control("jog")?;
         let found = board.looks.iter().enumerate();
-        let (places, looks) = found
+        let (places, mut looks): (_, Vec<_>) = found
             .filter_map(|(i, p)| Some((i, (Print::of(&p.look)?, p.look.clone()))))
             .unzip();
+        looks.extend(light(board, jog).map(|look| (Print::Light, look)));
         let prints = Self {
             looks,
             board: Board {
@@ -150,9 +201,10 @@ impl Prints {
         Some((prints, places))
     }
 
-    /// The shapes that say what `face`'s deck does.
-    pub(super) fn show(&self, ctx: &Context, face: &Console) -> Vec<Shape> {
-        let said = self.looks.iter().filter_map(|(p, look)| p.says(look, face));
+    /// The shapes that say what `face`'s deck does, its ring light red or out
+    /// in `inks`.
+    pub(super) fn show(&self, ctx: &Context, face: &Console, inks: [Rgba; 2]) -> Vec<Shape> {
+        let said = (self.looks.iter()).filter_map(|(p, look)| p.says(look, face, inks));
         let said: Vec<Look> = said.collect();
         let (origin, ppp, atlas) = &self.at;
         (self.board).paint(ctx, &self.faces, (*origin, *ppp, atlas), said.iter())
@@ -204,16 +256,18 @@ impl State {
 
     /// Follows the player's deck: lights the loop's keys while one plays, so
     /// many beats long, shows the take's name and how far through it is, and
-    /// counts in its own beat, so many seconds long.
+    /// counts in its own beat, so many seconds long. `light` is its ring's.
     pub(crate) fn follow(
         &mut self,
         slot: usize,
         round: Option<f32>,
         lap: Option<(Arc<str>, f32)>,
         beat: Option<f32>,
+        light: Light,
     ) {
         let face = &mut self.slots[slot];
         (face.round, face.lap, face.beat) = (round, lap, beat);
+        face.light = light;
     }
 
     /// The take on the player knows no beats: SYNC and QUANTIZE go out.
@@ -475,10 +529,14 @@ mod tests {
         });
         let print = Print::of(&name).unwrap();
         let mut face = Console::default();
-        assert!(print.says(&name, &face).is_none(), "no take has no name");
+        let inks = [Rgba::default(); 2];
+        assert!(
+            print.says(&name, &face, inks).is_none(),
+            "no take has no name"
+        );
         let mut says = |take: &str| {
             face.lap = Some((take.into(), 0.5));
-            match print.says(&name, &face) {
+            match print.says(&name, &face, inks) {
                 Some(Look::Curved(over)) => over.text,
                 _ => String::new(),
             }
@@ -556,7 +614,7 @@ mod tests {
             [(deck::JUMP, vec![-0.5])]
         );
         // A take that knows its own beat counts in that.
-        b.0.follow(1, None, None, Some(0.4));
+        b.0.follow(1, None, None, Some(0.4), Light::Off);
         assert_eq!(
             b.press(Key::Loop(4.0), true).presses,
             [(deck::LOOP, vec![1.6])]
@@ -576,7 +634,7 @@ mod tests {
         assert_eq!(face.speed(), 0.8);
         assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [1.0, 0.0]);
         // A take without beats has nothing to keep to.
-        b.0.follow(1, None, None, None);
+        b.0.follow(1, None, None, None, Light::Off);
         b.0.beatless(1);
         let face = &mut b.0.slots[1];
         drop(face.press(quantize));
