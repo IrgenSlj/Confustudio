@@ -12,8 +12,10 @@ rests and costs nothing; the 1-channel face also holds assign at THRU.
 Every strip takes a stereo pair. Its source can be the GB-1 master bus
 after master processing, a PL-1 stereo output, another graph source, or
 a stereo pair from the host's [logical inputs](PLATFORM.md#audio-and-midi-io).
-The set patch chooses the source. In the first blend, GB-1 feeds the
-mixer before final output protection, and the set limiter protects the
+The set patch chooses the source. GB-1 plays on its own channel from the
+first control that moves, with or without a take beside it; until then the
+song plays as if it were alone, to the bit. CUE brings the headphones in.
+GB-1 feeds the mixer before final output protection, and the set limiter protects the
 combined program. The host input route is tracked in
 `audio-host.device-cue-and-inputs`.
 

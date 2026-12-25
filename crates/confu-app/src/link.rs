@@ -25,7 +25,7 @@ use confu_engine::metronome::Click;
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
 use confu_sdk::Expr;
 use confu_session::Effect;
-use confu_song::blend::Blend;
+use confu_song::blend::Slots;
 use confu_song::{
     BlockId, EngineOp, Patch, carried_changes, changes, descriptor, module_descriptor, redrawn,
 };
@@ -158,7 +158,8 @@ enum Told {
 #[derive(Debug)]
 pub struct Link {
     held: Option<Patch>,
-    blend: Option<[u32; 2]>,
+    /// The set's mixer and deck in it; none for the song alone.
+    set: Option<Slots>,
     /// The sequencers the engine holds silent, by block.
     silent: BTreeSet<BlockId>,
     told: Told,
@@ -189,7 +190,7 @@ impl Default for Link {
     fn default() -> Self {
         Self {
             held: None,
-            blend: None,
+            set: None,
             silent: BTreeSet::new(),
             told: Told::Stopped(Some(0.0)),
             selected: None,
@@ -211,15 +212,11 @@ impl Link {
     /// after it, a value change sends records, and a graph change a live
     /// patch and then the records that move the carried modules' values.
     pub fn sync(&mut self, next: Patch, out: &mut Outbox) {
-        self.sync_patch(next, None, out);
+        self.sync_set(next, None, out);
     }
 
-    pub(crate) fn sync_blend(&mut self, blend: Blend, out: &mut Outbox) {
-        let slots = blend.slots();
-        self.sync_patch(blend.patch, Some(slots), out);
-    }
-
-    fn sync_patch(&mut self, next: Patch, blend: Option<[u32; 2]>, out: &mut Outbox) {
+    /// The same for the song in a set, whose own modules are at `set`.
+    pub(crate) fn sync_set(&mut self, next: Patch, set: Option<Slots>, out: &mut Outbox) {
         // A sequencer the song lost has no mute to keep.
         self.silent.retain(|seq| next.slots.contains_key(seq));
         // A load may move the module it watches.
@@ -237,19 +234,19 @@ impl Link {
             }
             Some(held) => {
                 let mut carry = held.carry(&next);
-                if let (Some(old), Some(new)) = (self.blend, blend) {
-                    Blend::carry_slots(&held, &next, old, new, &mut carry);
+                if let (Some(old), Some(new)) = (self.set, set) {
+                    old.carry(&held, new, &next, &mut carry);
                 }
                 out.load(self.performed(&next).to_live_value(&carry).to_string());
                 out.ops(&carried_changes(&held, &next, &carry));
             }
         }
         self.held = Some(next);
-        self.blend = blend;
+        self.set = set;
     }
 
-    pub(crate) fn blend_slots(&self) -> Option<[u32; 2]> {
-        self.blend
+    pub(crate) fn set(&self) -> Option<Slots> {
+        self.set
     }
 
     pub(crate) fn live_param(&mut self, slot: u32, id: &str, value: f64, out: &mut Outbox) {
@@ -272,7 +269,7 @@ impl Link {
 
     /// Hands the deck what its keys ask, in order.
     pub(crate) fn work_deck(&self, presses: &[(usize, Vec<f32>)], out: &mut Outbox) {
-        if let Some([slot, _]) = self.blend {
+        if let Some(slot) = self.set.and_then(|set| set.deck) {
             out.records(|encoder| {
                 for (offset, data) in presses {
                     encoder.write_data(wire(slot), *offset as u32, data);
@@ -578,7 +575,7 @@ impl Link {
     /// for a new engine or a song opened.
     pub fn reset(&mut self) {
         self.held = None;
-        self.blend = None;
+        self.set = None;
         self.forget();
     }
 

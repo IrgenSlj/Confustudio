@@ -131,7 +131,15 @@ pub(super) type Paint<'a> = dyn Fn(&dyn Fn(usize, &Placed) -> bool) -> Vec<Shape
 
 /// The control of `kind` as a lamp, if it lights.
 pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
-    let (act, start) = act(kind, name)?;
+    let (mut act, mut start) = act(kind, name)?;
+    if super::deck::waits(name) {
+        // Dark: its off, as the board draws it.
+        start = match act {
+            Act::Light { off, .. } | Act::Pad { empty: off, .. } => off,
+            _ => start,
+        };
+        act = Act::Key { pressed: None };
+    }
     let own = || (board.looks.iter()).filter(|p| p.control == Some(kind.control));
     let rect = own().map(|p| p.bounds).reduce(Rect::union)?;
     // A pad waits empty, and shows no time but its cue's.
@@ -220,9 +228,6 @@ pub(super) fn act(kind: &Kind, name: &str) -> Option<(Act, u8)> {
         s if s != off => s,
         _ => named(&["on", "muted", "stored"]).unwrap_or(0),
     };
-    if super::deck::waits(name) {
-        return Some((Act::Key { pressed: None }, off));
-    }
     let act = match &*kind.kind {
         // Play lights while the record plays, from stopped.
         "key" if name == PLAY => {

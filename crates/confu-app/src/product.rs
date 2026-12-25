@@ -147,6 +147,12 @@ impl Set {
         &self.decks[..usize::from(self.len)]
     }
 
+    /// The mixer's channel the song plays on, from 0: the first GB-1's.
+    pub(crate) fn groover(&self) -> Option<usize> {
+        let mut decks = self.decks().iter();
+        decks.position(|deck| deck.product == Product::Gb1)
+    }
+
     /// The two-source blend has GB-1 on strip one and PL-1 on strip two.
     pub(crate) fn blend_slots(&self) -> Option<[usize; 2]> {
         match self.decks() {

@@ -32,7 +32,7 @@ impl App {
         if status.resting() && !rested {
             self.take_a_break(now_ms);
         }
-        let desk = self.link.blend_slots().map(|[_, mixer]| mixer);
+        let desk = self.link.set().map(|set| set.mixer);
         (self.views.mixer.meters).hear(self.session.project(), &status, desk, now_ms);
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);

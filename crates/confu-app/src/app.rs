@@ -178,7 +178,7 @@ pub struct App {
     /// The tape stop running or held since Stop.
     tape: Option<confu_session::Tape>,
     /// The session revision and the cue the engine was last brought to.
-    synced: Option<(u64, Cue, bool)>,
+    synced: Option<(u64, Cue, bool, Option<blend::Mix>)>,
     prepared: Option<crate::deck::Take>,
     /// What the page is asked for after this frame.
     ask: Option<Ask>,

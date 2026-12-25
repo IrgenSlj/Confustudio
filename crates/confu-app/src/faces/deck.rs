@@ -185,8 +185,13 @@ pub(super) struct Hands {
 /// dark.
 const WAITS: [&str; 4] = ["key_lock", "quantize", "sync", "tempo_master"];
 
+/// Whether the key `name` still waits for its work, as all of the mixer's
+/// effects do.
 pub(super) fn waits(name: &str) -> bool {
+    let effect = name.strip_prefix("bfx_").or(name.strip_prefix("scfx_"));
     WAITS.contains(&name)
+        || name == "sr_on"
+        || effect.is_some_and(|key| !matches!(key, "screen" | "level" | "parameter"))
 }
 
 impl State {

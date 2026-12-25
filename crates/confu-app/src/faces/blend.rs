@@ -86,6 +86,8 @@ pub(super) struct Desk {
     settings: Vec<f32>,
     /// The face that moves them: the last one drawn.
     face: Option<usize>,
+    /// One has left its rest since the start.
+    moved: bool,
 }
 
 impl Default for Desk {
@@ -93,6 +95,7 @@ impl Default for Desk {
         Self {
             settings: MIXER.params.iter().map(rest).collect(),
             face: None,
+            moved: false,
         }
     }
 }
@@ -128,6 +131,20 @@ impl State {
     pub(crate) fn desk(&mut self) -> &[f32] {
         self.read_desk();
         &self.desk.settings
+    }
+
+    /// Whether the mixer has work: a setting has left its rest at some time.
+    pub(crate) fn mixing(&mut self) -> bool {
+        self.read_desk();
+        let mut settings = MIXER.params.iter().zip(&self.desk.settings);
+        self.desk.moved = self.desk.moved || settings.any(|(p, &v)| v != rest(p));
+        self.desk.moved
+    }
+
+    /// Whether a channel, or the master, is in the headphones.
+    pub(crate) fn cueing(&self) -> bool {
+        let mut settings = MIXER.params.iter().zip(&self.desk.settings);
+        settings.any(|(p, &v)| p.id.ends_with("_cue") && v >= 0.5)
     }
 
     /// `slot` is drawn: a mixer's face that was not on show takes the settings.
