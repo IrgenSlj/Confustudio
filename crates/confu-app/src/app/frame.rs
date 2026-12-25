@@ -44,9 +44,7 @@ impl App {
         };
         let typing = self.ctx.text_edit_focused();
         let focused = self.ctx.memory(|m| m.focused());
-        if !input.events.is_empty() {
-            self.memory.stir(now_ms);
-        }
+        let stirred = !input.events.is_empty();
         let events = &mut input.events;
         let keyed = self.type_keys(events, (typing, focused), &mut asks.actions, now_ms);
         self.escape(events, typing, &mut asks.actions);
@@ -94,6 +92,9 @@ impl App {
             self.ask_page(Ask::Library, now_ms);
         }
         self.link.measure(asks.loudness, &mut self.out);
+        if stirred && self.keeps() {
+            self.memory.stir(now_ms);
+        }
         let studio = self.remember(now_ms);
         let again = self.again(&output, acted, now_ms);
         Frame {

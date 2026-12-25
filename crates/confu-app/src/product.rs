@@ -106,8 +106,8 @@ pub struct Deck {
 }
 
 /// The devices of a set: up to [`DECKS`] decks in channel order, MX-1
-/// with a channel for each, and the one on the bench. View state the page keeps apart, never
-/// song data.
+/// with a channel for each, and the one on the bench. View state the page
+/// keeps apart, never song data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Set {
     decks: [Deck; DECKS as usize],

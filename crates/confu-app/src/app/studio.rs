@@ -218,6 +218,17 @@ impl App {
         }
     }
 
+    /// Whether the studio has anything to keep or to forget: with GB-1 alone in
+    /// use, a touch asks for no frame of its own later.
+    pub(super) fn keeps(&mut self) -> bool {
+        let faces = &mut self.views.faces;
+        self.set != Set::default()
+            || self.memory.told.as_ref().is_some_and(|told| told != EMPTY)
+            || self.takes.iter().any(Option::is_some)
+            || faces.moved_desk().next().is_some()
+            || (self.set.players()).any(|(_, id)| faces.hand(id).moved().next().is_some())
+    }
+
     /// The studio's text, once it has changed and rested a while.
     pub(super) fn remember(&mut self, now_ms: f64) -> Option<String> {
         if self.memory.due.is_none_or(|due| now_ms < due) {
