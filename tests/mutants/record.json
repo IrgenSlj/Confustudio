@@ -20,7 +20,7 @@
     "frames e3ccf2f04343668b",
     "holding bb618133df392a48",
     "played 81644dcbed9376f9",
-    "scan e02a2d2b65a7c9e6",
+    "scan 81630173c91d0643",
     "trip b875dbeccd5b22d5",
     "wake 10f60061111165a9"
   ],
@@ -33,7 +33,7 @@
     "run fa0595305d554b4c"
   ],
   "crates/confu-engine/src/lib.rs": [
-    "apply_step 32acf9be63b4ba87",
+    "apply_step 8c5a7291acf5962f",
     "can_install_sample 8c4b61dd016dec8a",
     "deliver 105a6f27448cdb74",
     "execution_order 50c7036504fa993d",
@@ -112,7 +112,7 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block 2475f3759a79a84a",
+    "process_block 272fd5ddd6ce8ae1",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs 6e031d3e2c3e170d"
