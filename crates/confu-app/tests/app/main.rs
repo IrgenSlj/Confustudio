@@ -770,6 +770,7 @@ mod signature;
 mod sliders;
 mod slides;
 mod sounds;
+mod spoken;
 mod synth_faces;
 mod tape;
 mod track_play;
