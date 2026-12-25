@@ -108,8 +108,9 @@ Counts are from 2026-12-23.
 
 - **Long functions.** 57 are over the lint's 100 lines. First
   `Command::run` in `confu-song/src/command/apply.rs` (757 lines), then
-  `command/request.rs` (393 and 300), `edit.rs` (390) and
-  `confu-engine/src/process.rs` (377; measure before and after). A command's
+  `command/request.rs` (393 and 300) and `confu-engine/src/process.rs` (377;
+  measure before and after). `edit.rs` and the app's `frame` show the shape: a
+  table or an order of steps, the work beside it. A command's
   own function holds its check, its edit and its inverse side by side: a
   fault that lost songs hid in a long match.
 - **One place for tests.** 16 of 19 crates mix tests in the file, in a file
