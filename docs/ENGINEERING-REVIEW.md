@@ -34,15 +34,13 @@ to play at `/next`.
 What is left before the switch, in this order:
 
 1. **The icon, opened once** from the Home Screen of the owner's phone.
-2. **Offline renders** (B12) and the arrangement's WAV. The stress song's
-   export took under 17 seconds on the owner's phone, so no helper threads.
-3. **Autosampling's first part** ([S7](SAMPLER.md#7-sampler-phases)): the
-   cutting of one long planned recording. Then a real one by the owner, then
-   key zones: only those change the saved format.
-4. **Faster maths and four voices at a time** (B13). It changes bits, so it
+2. **Autosampling** ([S7](SAMPLER.md#7-sampler-phases)): one long planned
+   recording is cut into its notes, on the command line. Then a real one by
+   the owner, then key zones: only those change the saved format.
+3. **Faster maths and four voices at a time** (B13). It changes bits, so it
    ends with the owner's ears, together with the sound records that wait.
-5. **Timing on the floor device,** on battery, in Auto.
-6. **The switch:** the owner's checks in one sitting, then the root. The
+4. **Timing on the floor device,** on battery, in Auto.
+5. **The switch:** the owner's checks in one sitting, then the root. The
    first version's browser library stays untouched and opens at `/legacy`;
    an old song saved as a file still opens.
 
@@ -217,8 +215,8 @@ through migration and reload.
 ### M7 · Record, render and play on one clock
 
 SHARE records from a B4 tap. Compare offline and live output
-at different block sizes. Keep bus summation order fixed. B12 calls for helper threads only if the stress export
-falls below ten times real time on a phone-class core.
+at different block sizes. Keep bus summation order fixed. The trailer exports at about ten times
+real time on the owner's phone, so B12 needs no helper threads yet.
 
 ### M8 · Trust the saved work
 

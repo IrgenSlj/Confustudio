@@ -71,11 +71,11 @@ pub(crate) fn begins(at: usize, rate: u32) -> usize {
     if at < rate as usize / 100 { 0 } else { at }
 }
 
-fn rms(pcm: &[f32]) -> f32 {
+pub(crate) fn rms(pcm: &[f32]) -> f32 {
     libm::sqrtf(pcm.iter().map(|x| x * x).sum::<f32>() / pcm.len().max(1) as f32)
 }
 
-fn peak(pcm: &[f32]) -> f32 {
+pub(crate) fn peak(pcm: &[f32]) -> f32 {
     pcm.iter().fold(0.0, |peak, x| peak.max(x.abs()))
 }
 
