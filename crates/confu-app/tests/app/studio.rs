@@ -132,6 +132,24 @@ fn studio_sessions_are_kept_while_hands_move() {
     assert!(text.contains("incoming"), "{text}");
 }
 
+/// Up is faster, as on the other faders; a text kept while up was slower
+/// still says the same speed.
+#[test]
+fn pl1_tempo_up_is_faster() {
+    let mut d = player();
+    load(&mut d);
+    d.drag_by("Tempo fader", vec2(0.0, -30.0));
+    let faster = says(&d, "Tempo fader");
+    assert!(faster.starts_with('+') && faster != "+0.00%", "{faster}");
+    d.drag_by("Tempo fader", vec2(0.0, 80.0));
+    assert!(says(&d, "Tempo fader").starts_with('−'));
+
+    let mut d = next_visit(r#"{"version":1,"decks":[{"id":1,"tempo":1}]}"#);
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    assert_eq!(says(&d, "Tempo fader"), "+10.00%");
+}
+
 /// A page that closes right after a move keeps the move.
 #[test]
 fn studio_sessions_a_closing_page_keeps_the_last_move() {

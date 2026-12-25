@@ -1,6 +1,6 @@
 //! What a face's screens and lights say in place of their board's examples.
 
-use confu_widgets::board::{Board, Faces, Look, Ring};
+use confu_widgets::board::{Board, Boxed, Faces, Fill, Look, Ring};
 use confu_widgets::tokens::{Layer, Rgba};
 use egui::{Context, Pos2, Shape, TextureHandle};
 
@@ -18,6 +18,9 @@ pub(super) enum Print {
     Change,
     /// How far it reaches.
     Range,
+    /// A light beside it, by its place down from the middle one: lit from
+    /// there to the cap.
+    Step(i8),
     /// The take's name, round the wheel's middle.
     Name,
     /// The ring under it: how much of the take has played.
@@ -25,6 +28,9 @@ pub(super) enum Print {
     /// What the mixer's beat effect goes by.
     Effect(effects::Print),
 }
+
+/// Lights beside the tempo fader, from the middle one either way.
+const STEPS: f32 = 8.0;
 
 /// Letters of a name the arc over the wheel's middle holds.
 const NAME: usize = 18;
@@ -39,7 +45,7 @@ impl Print {
             Look::Text(label) => match &*label.text {
                 "124.0" => Some(Self::Tempo),
                 "+1.92%" => Some(Self::Change),
-                "±8%" => Some(Self::Range),
+                "±10%" => Some(Self::Range),
                 _ => None,
             },
             Look::Curved(name) if name.text == "TRACK NAME · ARTIST" => Some(Self::Name),
@@ -82,6 +88,11 @@ impl Print {
                 label.rect.min.x -= by;
                 label.room += by;
             }
+            (Self::Step(k), Look::Box(_), _) => {
+                let k = f32::from(k);
+                let far = -k.signum() * face.up() * STEPS;
+                (far > k.abs() - 1.0 && k != 0.0).then_some(())?;
+            }
             (Self::Name, Look::Curved(over), Some((name, _))) => {
                 let long = name.chars().count() > NAME;
                 let shown = name.chars().take(if long { NAME - 1 } else { NAME });
@@ -121,6 +132,33 @@ fn light(board: &Board, jog: u16) -> Option<Look> {
     }))
 }
 
+/// The lights beside the tempo fader, lit: their sockets, the ones in a row
+/// down its side, in the colour and glow of the screen that says its reach.
+fn steps(board: &Board, looks: &[(Print, Look)]) -> Vec<(Print, Look)> {
+    let label = looks.iter().find_map(|(print, look)| match look {
+        Look::Text(label) if *print == Print::Range => Some(label),
+        _ => None,
+    });
+    let (Some(label), Some(tempo)) = (label, board.control("tempo")) else {
+        return Vec::new();
+    };
+    let sockets = board.looks.iter().filter_map(|p| match &p.look {
+        Look::Box(b) if p.control == Some(tempo) && b.radii[0] >= b.rect.height() / 2.0 => Some(b),
+        _ => None,
+    });
+    let lit = |(k, socket): (i8, &Boxed)| {
+        let fills = vec![Fill::Solid(label.ink)];
+        let shadows = label.glow.clone();
+        let lit = Boxed {
+            fills,
+            shadows,
+            ..socket.clone()
+        };
+        (Print::Step(k - STEPS as i8), Look::Box(lit))
+    };
+    (0..).zip(sockets).map(lit).collect()
+}
+
 /// The looks that follow a deck or an effect, and what paints them.
 pub(super) struct Prints {
     looks: Vec<(Print, Look)>,
@@ -144,6 +182,7 @@ impl Prints {
                 Some((i, (Print::of(name, &p.look)?, p.look.clone())))
             })
             .unzip();
+        looks.extend(steps(board, &looks));
         let light = board.control("jog").and_then(|jog| light(board, jog));
         looks.extend(light.map(|look| (Print::Light, look)));
         let prints = Self {

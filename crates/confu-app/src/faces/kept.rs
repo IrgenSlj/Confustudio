@@ -12,7 +12,7 @@ use super::{Act, Console, State};
 pub(crate) type Cues = [Option<Point>; CUES];
 
 /// The controls of a player that stay as they were left, by their names in the
-/// kept text: three switches, the places of the tempo fader and the wheel's
+/// kept text: three switches, how far up the tempo fader stands, the wheel's
 /// weight, and how far the fader reaches.
 const CONTROLS: [&str; 6] = ["vinyl", "slip", "quantize", "tempo", "weight", "range"];
 
@@ -59,7 +59,7 @@ impl State {
             switch(live.vinyl),
             switch(live.slip),
             switch(live.quantize),
-            tempo.map(|i| face.places[i]),
+            tempo.map(|i| 1.0 - face.places[i]),
             weight.map(|i| face.turns[i]),
             (range > 0).then_some(range as f32),
         ])
@@ -114,8 +114,8 @@ impl Console {
                 self.values[i] = if lit > 0.5 { on } else { off };
             }
         }
-        if let Some((i, place)) = live.tempo.zip(tempo) {
-            self.places[i] = place.clamp(0.0, 1.0);
+        if let Some((i, up)) = live.tempo.zip(tempo) {
+            self.places[i] = 1.0 - up.clamp(0.0, 1.0);
         }
         if let Some((i, turn)) = live.weight.zip(weight) {
             self.turns[i] = turn.clamp(0.0, 1.0);

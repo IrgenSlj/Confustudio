@@ -310,11 +310,15 @@ impl Console {
             || self.alone && self.live.master == Some(lamp)
     }
 
-    /// The speed its tempo fader sets.
-    fn fader(&self) -> f32 {
+    /// Where its tempo fader stands: from -1 at the foot to 1 at the top.
+    pub(super) fn up(&self) -> f32 {
         let place = self.live.tempo.and_then(|i| self.places.get(i));
-        let by = (place.unwrap_or(&0.5) - 0.5) * 2.0 * self.range().0;
-        (1.0 + by).max(SLOWEST)
+        1.0 - 2.0 * place.unwrap_or(&0.5)
+    }
+
+    /// The speed it sets: up is faster.
+    pub(super) fn fader(&self) -> f32 {
+        (1.0 + self.up() * self.range().0).max(SLOWEST)
     }
 
     /// How far its tempo fader reaches, and how the screen says it.
@@ -673,7 +677,7 @@ mod tests {
         );
         let face = &mut b.0.slots[1];
         let (tempo, slip) = (face.live.tempo.unwrap(), face.live.slip.unwrap());
-        face.places[tempo] = 0.0;
+        face.places[tempo] = 1.0;
         drop(face.press(slip));
         assert_eq!(
             b.0.transport(1, 0.5, 1.0).settings[..7],
@@ -747,6 +751,31 @@ mod tests {
     }
 
     #[test]
+    fn pl1_tempo_lights_run_from_the_middle_to_the_cap() {
+        let mut b = Bench::new();
+        let board = crate::product::board(Product::Pl1, false).unwrap();
+        let mut looks = board.looks.iter().map(|p| &p.look);
+        let socket = looks.find(|l| matches!(l, Look::Box(_))).unwrap();
+        let face = &mut b.0.slots[1];
+        let tempo = face.live.tempo.unwrap();
+        for (place, lights) in [
+            (0.5, vec![]),
+            (0.49, vec![-1]),
+            (0.31, vec![-4, -3, -2, -1]),
+            (0.75, vec![1, 2, 3, 4]),
+            (0.0, (-8..0).collect()),
+            (1.0, (1..9).collect()),
+        ] {
+            face.places[tempo] = place;
+            let lit = |k: &i8| {
+                let said = Print::Step(*k).says(socket, face, [Rgba::default(); 2]);
+                said.is_some()
+            };
+            assert_eq!((-8..=8).filter(lit).collect::<Vec<_>>(), lights, "{place}");
+        }
+    }
+
+    #[test]
     fn pl1_direction_springs_back_from_slip_rev_and_the_range_goes_round() {
         let mut b = Bench::new();
         let face = &mut b.0.slots[1];
@@ -761,15 +790,15 @@ mod tests {
         assert_eq!(face.direction(), 1.0, "REV stays");
         assert_eq!(b.0.travels(1).0, -1.0);
         let face = &mut b.0.slots[1];
-        face.places[tempo] = 1.0;
+        face.places[tempo] = 0.0;
         let board = crate::product::board(Product::Pl1, false).unwrap();
         let is = |look: &&Look| Print::of("", look) == Some(Print::Range);
-        let eight = board.looks.iter().map(|p| &p.look).find(is);
-        let eight = eight.expect("±8% on the board").clone();
+        let ten = board.looks.iter().map(|p| &p.look).find(is);
+        let ten = ten.expect("±10% on the board").clone();
         let mut ends = Vec::new();
         for _ in 0..5 {
             ends.push((b.0.slots[1].range().1, b.0.slots[1].speed()));
-            let said = Print::Range.says(&eight, &b.0.slots[1], [Rgba::default(); 2]);
+            let said = Print::Range.says(&ten, &b.0.slots[1], [Rgba::default(); 2]);
             let Some(Look::Text(said)) = said else {
                 panic!("nothing over the fader")
             };

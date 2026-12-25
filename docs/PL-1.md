@@ -40,7 +40,7 @@ follows; this page holds only what is its own.
   then the read runs at the pitch ratio and a time-stretch makes up the
   speed. Scratching, or a speed outside 0.1–1.9, hands back to the plain
   read over a crossfade.
-- **Rate.** `tempo` is the fader (top is minus), `range` is 6, 10, 16 or
+- **Rate.** `tempo` is the fader (up is faster), `range` is 6, 10, 16 or
   100 % (a tap on the screen over the fader goes to the next, from 10),
   `bend` is the jog's side ring through a leaky integrator, `sync`
   is the set clock's correction, `motor` is the platter: 1 while it

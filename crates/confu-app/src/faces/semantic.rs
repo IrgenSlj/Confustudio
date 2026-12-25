@@ -219,8 +219,13 @@ impl Control {
                     state.places[i] = travel.settle(orient(to / max));
                 }
                 let value = orient(state.places[i]) * max;
-                let spoken = self.positions.get(value.round() as usize).map(|p| p.name());
-                self.range(ui, r, value, max, travel.stops > 1, spoken);
+                let place = self.positions.get(value.round() as usize);
+                let spoken = if state.live.tempo == Some(i) {
+                    Some(crate::deck::change(state.fader()))
+                } else {
+                    place.map(|p| p.name().to_owned())
+                };
+                self.range(ui, r, value, max, travel.stops > 1, spoken.as_deref());
             }
             Binding::Knob(i) => {
                 if let Some(to) = change(ui, r, state.turns[i], 1.0, false, 0.05) {
