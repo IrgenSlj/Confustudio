@@ -30,11 +30,12 @@
 //   {type: 'status', buffer, at}          about 30 a second; `at` is the
 //                                         context frame after the block
 //   {type: 'warning', text}               at most once a second
-//   {type: 'captured', buffer?, frames, bars, over, short}
+//   {type: 'captured', buffer?, frames, bars, over, whole, short}
 //                                         interleaved stereo of the take, the
-//                                         frames in it bars begin at, whether
-//                                         it is over, and whether that is as
-//                                         the page fell behind
+//                                         frame each bar in it begins at with
+//                                         the ticks it lasts, whether it is
+//                                         over, on a bar line, or as the page
+//                                         fell behind
 //
 // The scope has no TextEncoder or TextDecoder, and in most engines no
 // `performance`: text crosses as bytes, and load timing falls back to
@@ -186,19 +187,20 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ type: 'captured', frames: 0, bars: [], over: true, short: true });
       return;
     }
-    if (bar !== NO_BAR) take.bars.push(take.frames + bar);
+    if (bar !== NO_BAR) take.bars.push([take.frames + bar, this.words[at + 3]]);
     for (let i = 0; i < 2 * frames; i++) to[2 * take.frames + i] = this.floats[samples + i];
     take.frames += frames;
-    if (this.words[at + 3]) {
-      this.hand(true, this.words[at + 3] === 2);
+    const over = this.words[at + 4];
+    if (over) {
+      this.hand(true, over);
       this.capture = undefined;
     }
   }
 
-  hand(over, short = false) {
+  hand(over, how = 0) {
     const take = this.capture;
     const { buffer } = take.pool.shift();
-    this.port.postMessage({ type: 'captured', buffer, frames: take.frames, bars: take.bars, over, short }, [buffer]);
+    this.port.postMessage({ type: 'captured', buffer, frames: take.frames, bars: take.bars, over, whole: how === 1, short: how === 2 }, [buffer]);
     take.frames = 0;
     take.bars = [];
   }

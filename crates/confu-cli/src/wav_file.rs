@@ -57,7 +57,7 @@ impl WavFile {
 
     /// Completes the file; its peak.
     pub(crate) fn finish(mut self) -> Result<f32, String> {
-        let (header, trailer) = self.encoder.finish(&[]).map_err(|e| e.to_string())?;
+        let (header, trailer) = self.encoder.finish(&[], None).map_err(|e| e.to_string())?;
         self.file.write_all(&trailer).map_err(told)?;
         self.file.seek(SeekFrom::Start(0)).map_err(told)?;
         self.file.write_all(&header).map_err(told)?;

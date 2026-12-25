@@ -538,6 +538,8 @@ struct Console {
     round: Option<f32>,
     /// The take's name, and how far through it the deck is, from 0 to 1.
     lap: Option<(Arc<str>, f32)>,
+    /// Seconds a beat of its deck's take lasts, if the take knows.
+    beat: Option<f32>,
     /// As [`State::levels`], for what a screen reader is told.
     levels: meter::Levels,
     /// Where the controls stand, for fingers sent in screen points.

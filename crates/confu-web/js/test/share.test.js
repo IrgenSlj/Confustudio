@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Audio, records } from '../host.js';
+import { decode } from '../importer.js';
 import { STATE, TO, Take } from '../share.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
 import { input, served, worklet } from './site.js';
@@ -43,7 +44,7 @@ async function until(context, done) {
   assert.ok(done(), 'it came');
 }
 
-/** The format, frames and marks of a WAV. */
+/** The format, frames, marks and bar lines of a WAV. */
 async function look(file) {
   const bytes = Buffer.from(await file.arrayBuffer());
   const found = { cues: [] };
@@ -54,6 +55,7 @@ async function look(file) {
     if (id === 'fmt ') Object.assign(found, { channels: bytes.readUInt16LE(body + 2), rate: bytes.readUInt32LE(body + 4), bits: bytes.readUInt16LE(body + 14) });
     if (id === 'data') Object.assign(found, { frames: len / 6, loud: bytes.subarray(body, body + len).some((b) => b) });
     if (id === 'cue ') found.cues = Array.from({ length: bytes.readUInt32LE(body) }, (_, i) => bytes.readUInt32LE(body + 4 + 24 * i + 20));
+    if (id === 'bars') found.grid = Array.from({ length: len / 4 }, (_, i) => bytes.readUInt32LE(body + 4 * i));
     at = body + len + (len & 1);
   }
   return found;
@@ -84,6 +86,30 @@ test('capture.share-bars: whole bars from a bar line, 24-bit, a mark at each', a
   takes = true;
   await take.send(TO.PLAYER);
   assert.deepEqual([states.at(-1), take.file], [[STATE.IDLE, 0], undefined]);
+});
+
+test('studio.take-tempo: a take keeps its bars and their ticks, and a player reads them back', async (t) => {
+  const { context, audio, take } = await asked(t, 2);
+  audio.edit(records.play());
+  await until(context, () => take.file);
+  const { frames, cues, grid } = await look(take.file);
+  assert.deepEqual(grid, [960, 0, 3840, cues[1], 3840, frames, 0], '960 ticks a beat, two bars and the end');
+  const { wave } = await decode(take.file, { seconds: 600, bytes: 1 << 26 }, true);
+  const words = new Uint32Array(wave.slice(12, 16 + 4 * grid.length).buffer);
+  assert.deepEqual([...words], [4 * grid.length, ...grid]);
+
+  // Ended inside its second bar it knows the first; inside the first, none.
+  for (const bars of [2, 1]) {
+    const states = [];
+    const cut = new Take(8, audio, { onstate: (...s) => states.push(s), onerror: assert.fail });
+    await until(context, () => states.length > bars);
+    await run(context, 40);
+    cut.end();
+    await until(context, () => cut.file);
+    const found = await look(cut.file);
+    assert.equal(found.cues.length, bars);
+    assert.deepEqual(found.grid, bars === 2 ? [960, 0, 3840, found.cues[1], 3840] : undefined);
+  }
 });
 
 test('capture.last-bars: the bars that played, also after a stop and to a page that is slow', async (t) => {

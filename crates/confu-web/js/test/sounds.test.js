@@ -109,8 +109,8 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
   assert.equal((await decodeWav(wav(8000), room)).wave, undefined);
   const { bytes, wave } = await decodeWav(wav(8000), room, true);
   assert.equal(bytes.length, 48 + 4 * 8000);
-  const [rate, frames, step] = [0, 4, 8].map((at) => new DataView(wave.buffer, wave.byteOffset).getUint32(at, true));
-  assert.deepEqual([rate, frames, wave.length], [8000, 8000, 12 + 3 * Math.ceil(frames / step)]);
+  const [rate, frames, step, bars] = [0, 4, 8, 12].map((at) => new DataView(wave.buffer, wave.byteOffset).getUint32(at, true));
+  assert.deepEqual([rate, frames, bars, wave.length], [8000, 8000, 0, 16 + 3 * Math.ceil(frames / step)]);
   await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a sound of up to 1 min.' });
   await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a sound of up to 1 min.' });
 });

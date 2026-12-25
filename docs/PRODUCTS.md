@@ -196,8 +196,9 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
   send it: PL-1, a download, a pad, or another app through the system's
   share sheet.
 - **The take carries its tempo.** A cue marker on every bar (the
-  standard `cue ` and `labl` chunks) and the tempo map in a chunk of our
-  own, which other programs skip. Scene changes become named cues. A
+  standard `cue ` and `labl` chunks) and the bar lines with the length of
+  each bar in ticks in a chunk of our own (`bars`, in
+  `confu_assets::grid`), which other programs skip. Scene changes become named cues. A
   deck reads its grid from the file: SYNC, beat jump and quantised cues
   are exact from the first play, with no analysis.
 - **One library.** Takes are written in chunks by the recording worker

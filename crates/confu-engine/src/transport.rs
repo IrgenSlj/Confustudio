@@ -175,13 +175,19 @@ impl Engine {
     /// Offset of the first bar line among the most recently rendered frames.
     /// Uses the same anchored tick-to-frame conversion as scheduled controls.
     pub fn last_bar_offset(&self, frames: usize) -> Option<usize> {
+        self.last_bar(frames).map(|(offset, _)| offset)
+    }
+
+    /// The same, and the ticks the bar that begins there lasts.
+    pub fn last_bar(&self, frames: usize) -> Option<(usize, f64)> {
         if !self.playing() || frames == 0 {
             return None;
         }
         let transport = self.transport;
         let start = self.frame.saturating_sub(frames as u64);
         let bar = self.meter.bar_at(transport.tick_at(start));
-        for tick in [bar.start, bar.end()] {
+        for bar in [bar, self.meter.bar_at(bar.end())] {
+            let tick = bar.start;
             // Before the anchor, frame_of clamps to it. A seek into the
             // middle of a bar must not produce a cue at the seek position.
             if tick < transport.anchor_tick {
@@ -189,7 +195,7 @@ impl Engine {
             }
             let frame = transport.frame_of(tick);
             if (start..self.frame).contains(&frame) {
-                return Some((frame - start) as usize);
+                return Some(((frame - start) as usize, bar.signature.bar_ticks()));
             }
         }
         None

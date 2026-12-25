@@ -93,6 +93,7 @@ The deck plays only when told to: it starts paused, after a load too.
   the deck returns to the shadow on release.
 - **Loops:** IN, OUT, EXIT/RELOOP; beat loops 4 and 8; IN or OUT held
   during a loop adjusts that end. Beat jump moves by the jump size.
+  A beat is the take's own, and the song's for a file without bar lines.
 - **Search:** SEARCH scans with sound while held; paused, it steps like
   the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
 - **Direction:** FWD, REV (the jog reverses too), SLIP REV (reverse

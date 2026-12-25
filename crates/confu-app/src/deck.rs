@@ -304,11 +304,21 @@ impl Pen<'_> {
             take.at(at(LEFT + along))
         });
         let shows = |x: &f32| (LEFT..=RIGHT).contains(x);
+        let grey = self.tokens.colours.grey_500;
+        for (beat, bar) in take.beats(at(LEFT), at(RIGHT)) {
+            let x = x(beat);
+            let up = if bar.is_some() { 6.0 } else { 4.0 };
+            self.down(x, [y[1] - up, y[1]], 1.0, colour(grey));
+            if let Some(bar) = bar {
+                self.down(x, y, 1.0, colour(grey).gamma_multiply(0.4));
+                self.say(x + 5.0, y[0] + 6.0, &bar.to_string(), CAPTION, grey);
+            }
+        }
         if let Some((ends, bed, length)) = looped {
             for x in ends.into_iter().filter(shows) {
                 self.down(x, y, 2.0, colour(green));
             }
-            let beats = length / self.seen.beat;
+            let beats = length / place.beat.unwrap_or(self.seen.beat);
             let words = match (beats - beats.round()).abs() < 0.02 {
                 true => format!("{} {}", Text::Loop.name().to_uppercase(), beats.round()),
                 false => Text::Loop.name().to_uppercase(),
@@ -381,8 +391,11 @@ impl Pen<'_> {
         let (ink, grey) = (c.screen_ink, c.grey_500);
         let room = self.left(29.0, (take, place), TITLE);
         self.title([LEFT, room], 29.0, take, TITLE, ink);
-        self.say(LEFT, 63.0, &change(place.speed), TEMPO, c.led);
-        self.say(231.0, 65.0, "±8", CAPTION, grey);
+        let bpm = tempo(place.beat, place.speed.into(), 2);
+        let bpm = self.say(LEFT, 63.0, &bpm, TEMPO, c.led).right() - self.corner.x;
+        self.say(bpm + 12.0, 65.0, "BPM", CAPTION, grey);
+        let by = self.say(299.0, 64.0, &change(place.speed), LINE, ink);
+        self.say(by.right() - self.corner.x + 12.0, 65.0, "±8", CAPTION, grey);
         self.say_to(RIGHT, 64.0, &time(place.at), LINE, grey);
         self.close([86.0, 288.0], take, place);
         let whole = Stands::Mirrored;
@@ -406,9 +419,14 @@ impl Pen<'_> {
                 continue;
             };
             let room = self.left(line, (take, place), LINE);
-            self.title([174.0, 600.0], line, take, LINE, c.screen_ink);
             let words = change(place.speed);
-            self.say_to(room - 12.0, line, &words, LINE, c.led);
+            let by = self.say_to(room - 12.0, line, &words, LINE, c.screen_ink);
+            let by = by.left() - self.corner.x - 20.0;
+            let unit = self.say_to(by, line + 1.0, "BPM", CAPTION, c.grey_500);
+            let bpm = tempo(place.beat, place.speed.into(), 2);
+            let bpm = self.say_to(unit.left() - self.corner.x - 8.0, line, &bpm, LINE, c.led);
+            let room = bpm.left() - self.corner.x - 12.0;
+            self.title([174.0, room], line, take, LINE, c.screen_ink);
             self.close([top + 30.0, top + 142.0], take, place);
             let x = [half + 24.0, half + 382.0];
             self.whole(x, [324.0, FOOT], Stands::OnFloor, (take, place));
@@ -460,6 +478,14 @@ impl Pen<'_> {
     }
 }
 
+/// The beats a minute at `speed` of a take whose own last `beat` seconds.
+pub(crate) fn tempo(beat: Option<f64>, speed: f64, places: usize) -> String {
+    match beat {
+        Some(beat) => format!("{:.places$}", 60.0 / beat * speed),
+        None => format!("---.{:-<places$}", ""),
+    }
+}
+
 /// How far `speed` is from the take's own.
 pub(crate) fn change(speed: f32) -> String {
     let percent = 100.0 * (speed - 1.0);
@@ -490,6 +516,14 @@ mod tests {
         assert_eq!(
             [1.0, 1.0192, 0.92].map(change),
             ["+0.00%", "+1.92%", "−8.00%"]
+        );
+        assert_eq!(
+            [tempo(Some(0.5), 1.0192, 2), tempo(Some(0.5), 1.0, 1)],
+            ["122.30", "120.0"]
+        );
+        assert_eq!(
+            [tempo(None, 1.0, 2), tempo(None, 1.0, 1)],
+            ["---.--", "---.-"]
         );
     }
 

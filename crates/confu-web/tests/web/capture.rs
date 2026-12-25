@@ -22,6 +22,9 @@ struct Host {
     /// The take's left side, the frames its bars begin at, and its end.
     take: Vec<f32>,
     bars: Vec<usize>,
+    /// The ticks each bar lasts, and whether the take ended on a bar line.
+    ticks: Vec<u32>,
+    whole: bool,
     over: usize,
 }
 
@@ -35,6 +38,8 @@ impl Host {
             heard: Vec::new(),
             take: Vec::new(),
             bars: Vec::new(),
+            ticks: Vec::new(),
+            whole: false,
             over: 0,
         };
         let len = host.put(BEAT.as_bytes());
@@ -88,6 +93,9 @@ impl Host {
                 let (frames, bar, over) = captured.parts();
                 self.bars
                     .extend(bar.map(|at| self.take.len() + at as usize));
+                let (ticks, whole) = captured.bar();
+                self.ticks.extend(bar.map(|_| ticks));
+                self.whole |= whole;
                 self.take
                     .extend(captured.samples().iter().step_by(2).copied());
                 assert_eq!(captured.samples().len(), 2 * frames as usize);
@@ -155,6 +163,7 @@ fn capture_share_bars_run_from_a_bar_line_for_the_chosen_bars() {
         assert_eq!(host.over, 1, "it ends by itself, once");
         assert_eq!(host.take.len(), line(2), "two bars to the frame");
         assert_eq!(host.bars, [0, bar]);
+        assert_eq!((&*host.ticks, host.whole), (&[3_840; 2][..], true));
         assert!(same(&host.take, &host.heard[from..from + line(2)]));
         assert!(host.take.iter().any(|&x| x != 0.0));
 
@@ -187,6 +196,7 @@ fn capture_share_bars_stop_early_and_with_the_transport() {
         "it keeps what it has"
     );
     assert_eq!(host.bars, [0, bar]);
+    assert!(!host.whole, "its last bar is cut");
 
     host.take.clear();
     host.share(8);
@@ -244,6 +254,7 @@ fn capture_last_bars_are_those_heard_up_to_the_last_bar_line() {
         let [from, mid, to] = [1, 2, 3].map(|n| line(n) + late);
         assert_eq!(host.over, 1);
         assert_eq!(host.bars, [0, mid - from], "a mark at each bar");
+        assert_eq!((&*host.ticks, host.whole), (&[3_840; 2][..], true));
         assert!(same(&host.take, &host.heard[from..to]), "bit for bit");
         assert!(host.take.iter().any(|x| x.abs() > 0.01));
     }

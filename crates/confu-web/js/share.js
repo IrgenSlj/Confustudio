@@ -44,10 +44,10 @@ export class Take {
     this.onerror(why);
   }
 
-  hear({ samples, frames, bars, over, short }) {
+  hear({ samples, frames, bars, over, whole, short }) {
     try {
-      for (const at of bars) {
-        this.wav.cue(this.wav.frames + at);
+      for (const [at, ticks] of bars) {
+        this.wav.bar(this.wav.frames + at, ticks);
         this.onstate(STATE.BAR, ++this.bar);
       }
       if (frames) {
@@ -59,6 +59,7 @@ export class Take {
       if (short) this.onerror(WORDS.TAKE_SHORT);
       else if (!this.wav.frames && this.bars < 0) this.onerror(WORDS.TAKE_NONE);
       if (!this.wav.frames) return this.onstate(STATE.IDLE, 0);
+      if (whole) this.wav.bar(this.wav.frames, 0);
       this.file = new File([this.wav.finish()], WORDS.TAKE_NAME, { type: 'audio/wav' });
       this.wav = undefined;
       this.onstate(STATE.READY, Number(!!navigator.canShare?.({ files: [this.file] })));

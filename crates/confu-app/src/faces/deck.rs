@@ -89,8 +89,10 @@ impl Print {
     fn says(self, look: &Look, face: &Console) -> Option<Look> {
         let mut look = look.clone();
         match (self, &mut look, &face.lap) {
-            // No take tells its tempo yet.
-            (Self::Tempo, Look::Text(label), _) => "---.-".clone_into(&mut label.text),
+            (Self::Tempo, Look::Text(label), _) => {
+                let speed = f64::from(face.speed());
+                label.text = crate::deck::tempo(face.beat.map(f64::from), speed, 1);
+            }
             (Self::Change, Look::Text(label), _) => {
                 label.text = crate::deck::change(face.speed());
             }
@@ -197,12 +199,19 @@ impl State {
     }
 
     /// Follows the deck: lights the loop's keys while one plays, so many
-    /// beats long, and shows the take's name and how far through it is.
-    pub(crate) fn follow(&mut self, round: Option<f32>, lap: Option<(Arc<str>, f32)>) {
+    /// beats long, shows the take's name and how far through it is, and
+    /// counts in its own beat, so many seconds long.
+    pub(crate) fn follow(
+        &mut self,
+        round: Option<f32>,
+        lap: Option<(Arc<str>, f32)>,
+        beat: Option<f32>,
+    ) {
         for (slot, face) in self.slots.iter_mut().enumerate() {
             let own = self.blend.is_some_and(|[deck, _]| deck == slot);
             face.round = round.filter(|_| own);
             face.lap = lap.clone().filter(|_| own);
+            face.beat = beat.filter(|_| own);
         }
     }
 
@@ -233,8 +242,8 @@ impl State {
         };
     }
 
-    /// What the player asks, `beat` seconds a beat and paused over `tape`
-    /// beats, and forgets that it did.
+    /// What the player asks, `beat` seconds a beat of the song and paused
+    /// over `tape` of them, and forgets that it did.
     pub(crate) fn transport(&mut self, beat: f32, tape: f32) -> Option<Transport> {
         let [slot, _] = self.blend?;
         let face = &mut self.slots[slot];
@@ -245,7 +254,7 @@ impl State {
         let mut presses = core::mem::take(&mut face.hands.presses);
         for (offset, data) in &mut presses {
             if matches!(*offset, deck::LOOP | deck::JUMP) {
-                data[0] *= beat;
+                data[0] *= face.beat.unwrap_or(beat);
             }
         }
         Some(Transport { settings, presses })
@@ -514,6 +523,12 @@ mod tests {
         assert_eq!(
             b.press(Key::Jump(-1.0), true).presses,
             [(deck::JUMP, vec![-0.5])]
+        );
+        // A take that knows its own beat counts in that.
+        b.0.follow(None, None, Some(0.4));
+        assert_eq!(
+            b.press(Key::Loop(4.0), true).presses,
+            [(deck::LOOP, vec![1.6])]
         );
         let face = &mut b.0.slots[1];
         let (tempo, slip) = (face.live.tempo.unwrap(), face.live.slip.unwrap());

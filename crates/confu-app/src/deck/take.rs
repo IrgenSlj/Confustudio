@@ -50,6 +50,24 @@ impl Take {
         Some(f64::from(wave.frames) / f64::from(wave.rate))
     }
 
+    /// Seconds a beat of its own lasts `seconds` in, if it knows its bars.
+    pub fn beat(&self, seconds: f64) -> Option<f64> {
+        let wave = self.wave.as_ref()?;
+        let rate = f64::from(wave.rate);
+        Some(wave.grid.as_ref()?.beat(seconds * rate) / rate)
+    }
+
+    /// Its beats between two times, in seconds, and the number of the bar
+    /// each begins.
+    pub fn beats(&self, from: f64, to: f64) -> impl Iterator<Item = (f64, Option<usize>)> + '_ {
+        (self.wave.iter())
+            .filter_map(|wave| Some((wave.grid.as_ref()?, f64::from(wave.rate), wave.frames)))
+            .flat_map(move |(grid, rate, frames)| {
+                let to = (to * rate).min(f64::from(frames));
+                (grid.beats(from * rate, to)).map(move |(at, bar)| (at / rate, bar))
+            })
+    }
+
     /// Its bands `seconds` in; silence outside it.
     pub fn at(&self, seconds: f64) -> [f32; BANDS] {
         let Some(wave) = &self.wave else {
@@ -86,6 +104,8 @@ pub(crate) struct Place {
     pub playing: bool,
     /// Its speed, 1 the take's own.
     pub speed: f32,
+    /// Seconds a beat of the take lasts here, if it knows.
+    pub beat: Option<f64>,
     /// The loop that plays: its start and length.
     pub round: Option<[f64; 2]>,
     /// The cue and the hot cues that are set.
@@ -104,6 +124,7 @@ impl Place {
         let place = Self {
             playing,
             speed,
+            beat: take.beat(0.0),
             ..Self::default()
         };
         let (Some(wave), Some(track)) = (&take.wave, track) else {
@@ -124,6 +145,7 @@ impl Place {
         };
         Self {
             at,
+            beat: take.beat(at),
             round,
             cues: track.cues.map(|cue| cue.map(|p| seconds(p.at))),
             ..place
@@ -135,7 +157,8 @@ impl Place {
 pub(crate) struct Seen<'a> {
     /// The loaded take and where its deck is; none before one is in.
     pub take: Option<(&'a Take, Place)>,
-    /// Seconds a beat of the song, which a loop counts in.
+    /// Seconds a beat of the song, which counts for a take that does not
+    /// know its own.
     pub beat: f64,
     /// A take can play in this set.
     pub linked: bool,
@@ -143,6 +166,8 @@ pub(crate) struct Seen<'a> {
 
 #[cfg(test)]
 mod tests {
+    use confu_assets::grid::{Grid, Line};
+
     use super::*;
 
     /// Two seconds: a loud low half, then a softer high one.
@@ -159,6 +184,7 @@ mod tests {
             frames: 96_000,
             step: 480,
             peaks: half([255, 0, 0]).chain(half([0, 0, 51])).collect(),
+            grid: None,
         });
         take
     }
@@ -173,6 +199,27 @@ mod tests {
         assert_eq!([take.at(-0.5), take.at(2.5)], [[0.0; BANDS]; 2]);
         assert_eq!(take.along(0.2), [1.0, 0.0, 0.0]);
         assert_eq!(take.along(1.0), [0.0, 0.0, 0.2]);
+    }
+
+    #[test]
+    fn studio_take_tempo_the_place_tells_the_beat_there() {
+        let mut take = take();
+        assert_eq!((take.beat(0.0), take.beats(0.0, 2.0).count()), (None, 0));
+        // A bar at 240 a minute, then one at 120 that the take cuts.
+        let line = |frame, ticks| Line { frame, ticks };
+        let lines = vec![line(0, 3_840), line(48_000, 3_840), line(144_000, 0)];
+        take.wave.as_mut().unwrap().grid = Grid::new(960, lines);
+        let place = |head| {
+            let track = Track {
+                head,
+                ..Track::default()
+            };
+            Place::of(&take, Some(&track), 0.0, (false, 1.0)).beat
+        };
+        assert_eq!([place(0), place(60_000)], [Some(0.25), Some(0.5)]);
+        assert_eq!(Place::of(&take, None, 0.0, (false, 1.0)).beat, Some(0.25));
+        let beats: Vec<_> = take.beats(0.7, 9.0).collect();
+        assert_eq!(beats, [(0.75, None), (1.0, Some(2)), (1.5, None)]);
     }
 
     #[test]

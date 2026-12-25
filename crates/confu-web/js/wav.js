@@ -46,9 +46,10 @@ export class Wav {
     }
   }
 
-  /** Marks `frame` of the file. */
-  cue(frame) {
-    this.w.wav_cue(frame);
+  /** Marks a bar of `ticks` that begins at `frame` of the file; without
+   * ticks, the end of the last one. */
+  bar(frame, ticks) {
+    this.w.wav_bar(frame, ticks);
   }
 
   finish() {

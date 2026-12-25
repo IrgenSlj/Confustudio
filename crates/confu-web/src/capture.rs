@@ -3,7 +3,7 @@
 
 use crate::Web;
 
-/// What a block gave the take, as the worklet reads it: four words.
+/// What a block gave the take, as the worklet reads it: five words.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Captured {
@@ -13,7 +13,10 @@ pub struct Captured {
     frames: u32,
     /// The frame among them a bar begins at, or [`NO_BAR`].
     bar: u32,
-    /// Whether the take is over: 1, or 2 when it was cut short.
+    /// The ticks that bar lasts.
+    ticks: u32,
+    /// Whether the take is over: 1 when it ends on a bar line, 2 when it was
+    /// cut short, 3 when it was ended inside a bar.
     over: u32,
 }
 
@@ -27,9 +30,14 @@ struct Asked {
     begun: bool,
     /// Whether a press ended it.
     ended: bool,
-    /// The engine frame at which the next bar line is heard.
-    line: Option<u64>,
+    /// The engine frame at which the next bar line is heard, and the ticks
+    /// its bar lasts.
+    line: Option<(u64, u32)>,
 }
+
+/// A bar line of the block just rendered: its frame there and its bar's
+/// ticks.
+pub(crate) type Line = Option<(usize, u32)>;
 
 /// The take under way, if any.
 #[derive(Default)]
@@ -37,8 +45,8 @@ pub(crate) struct Capture {
     asked: Option<Asked>,
     samples: Vec<f32>,
     frames: usize,
-    bar: Option<usize>,
-    over: bool,
+    bar: Line,
+    over: u32,
 }
 
 impl Capture {
@@ -59,9 +67,9 @@ impl Capture {
         &mut self,
         [left, right]: [&[f32]; 2],
         (now, playing): (u64, bool),
-        (line, late): (Option<usize>, usize),
+        (line, late): (Line, usize),
     ) {
-        (self.frames, self.bar, self.over) = (0, None, false);
+        (self.frames, self.bar, self.over) = (0, None, 0);
         let Some(asked) = &mut self.asked else {
             return;
         };
@@ -69,29 +77,29 @@ impl Capture {
         let start = now - n as u64;
         if !playing {
             asked.line = None;
-        } else if let Some(line) = line {
-            asked.line = Some(start + (line + late) as u64);
+        } else if let Some((line, ticks)) = line {
+            asked.line = Some((start + (line + late) as u64, ticks));
         }
         if asked.ended || (asked.begun && !playing) {
-            self.over = true;
+            self.over = 3;
             self.asked = None;
             return;
         }
-        let line = asked.line.filter(|&line| line < now);
-        let line = line.map(|line| line.saturating_sub(start) as usize);
+        let line = asked.line.filter(|&(line, _)| line < now);
+        let line = line.map(|(line, ticks)| (line.saturating_sub(start) as usize, ticks));
         let (mut from, mut to) = (if asked.begun { 0 } else { n }, n);
-        if let Some(line) = line {
+        if let Some((line, ticks)) = line {
             asked.line = None;
             if asked.bars == 0 {
                 to = line;
-                self.over = true;
+                self.over = 1;
             } else {
                 asked.bars -= 1;
                 if !asked.begun {
                     asked.begun = true;
                     from = line;
                 }
-                self.bar = Some(line - from);
+                self.bar = Some((line - from, ticks));
             }
         }
         for (pair, (l, r)) in
@@ -100,7 +108,7 @@ impl Capture {
             pair.copy_from_slice(&[*l, *r]);
         }
         self.frames = to - from;
-        if self.over {
+        if self.over != 0 {
             self.asked = None;
         }
     }
@@ -147,8 +155,9 @@ pub unsafe extern "C" fn confu_captured(web: *mut Web) -> *const Captured {
         web.captured = Captured {
             samples: piece.frames.as_ptr().cast(),
             frames: piece.frames.len() as u32,
-            bar: if piece.bar { 0 } else { NO_BAR },
-            over: u32::from(piece.over) + u32::from(piece.cut),
+            bar: piece.bar.map_or(NO_BAR, |_| 0),
+            ticks: piece.bar.unwrap_or(0),
+            over: piece.over,
         };
         return &raw const web.captured;
     }
@@ -156,8 +165,9 @@ pub unsafe extern "C" fn confu_captured(web: *mut Web) -> *const Captured {
     web.captured = Captured {
         samples: c.samples.as_ptr(),
         frames: c.frames as u32,
-        bar: c.bar.map_or(NO_BAR, |at| at as u32),
-        over: c.over.into(),
+        bar: c.bar.map_or(NO_BAR, |(at, _)| at as u32),
+        ticks: c.bar.map_or(0, |(_, ticks)| ticks),
+        over: c.over,
     };
     &raw const web.captured
 }
@@ -168,6 +178,7 @@ impl Default for Captured {
             samples: core::ptr::null(),
             frames: 0,
             bar: NO_BAR,
+            ticks: 0,
             over: 0,
         }
     }
@@ -185,6 +196,12 @@ impl Captured {
         // SAFETY: the take's buffer holds these frames, and the caller
         // vouches for it.
         unsafe { core::slice::from_raw_parts(self.samples, 2 * self.frames as usize) }
+    }
+
+    /// The ticks of the bar that begins, and whether the take ends on a bar
+    /// line.
+    pub fn bar(&self) -> (u32, bool) {
+        (self.ticks, self.over == 1)
     }
 
     /// The frames taken, the bar that begins among them, and whether the

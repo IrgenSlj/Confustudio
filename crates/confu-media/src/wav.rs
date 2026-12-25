@@ -19,6 +19,8 @@ use alloc::{string::String, vec::Vec};
 use confu_dsp::{math, noise};
 use core::fmt;
 
+use confu_assets::grid::{self, Grid};
+
 const PCM: u16 = 1;
 const FLOAT: u16 = 3;
 const EXTENSIBLE: u16 = 0xFFFE;
@@ -199,7 +201,7 @@ impl Encoder {
     pub fn header(spec: Spec, frames: u32) -> Result<Vec<u8>, Error> {
         let mut whole = Self::new(spec)?;
         whole.samples = u64::from(frames) * u64::from(spec.channels);
-        Ok(whole.finish(&[])?.0)
+        Ok(whole.finish(&[], None)?.0)
     }
 
     /// Bytes of the header, the same for any length.
@@ -246,8 +248,9 @@ impl Encoder {
         math::floor(f64::from(x) * full + dither + 0.5).clamp(-full, full - 1.0) as i32
     }
 
-    /// The header and the trailer (pad byte, markers) for what was pushed.
-    pub fn finish(&self, cues: &[Cue]) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    /// The header and the trailer (pad byte, markers, bar lines) for what was
+    /// pushed.
+    pub fn finish(&self, cues: &[Cue], grid: Option<&Grid>) -> Result<(Vec<u8>, Vec<u8>), Error> {
         let spec = &self.spec;
         if !self.samples.is_multiple_of(u64::from(spec.channels)) {
             return Err(Error("the samples end inside a frame"));
@@ -266,6 +269,11 @@ impl Encoder {
             trailer.push(0);
         }
         markers(cues, &mut trailer);
+        if let Some(bars) = grid.map(Grid::bytes) {
+            trailer.extend_from_slice(&grid::CHUNK);
+            trailer.extend_from_slice(&(bars.len() as u32).to_le_bytes());
+            trailer.extend_from_slice(&bars);
+        }
 
         let riff = (self.header_len() as u64 - 8) + data + trailer.len() as u64;
         let riff = u32::try_from(riff).map_err(|_| too_long)?;
@@ -314,7 +322,7 @@ pub fn write(spec: Spec, interleaved: &[f32], cues: &[Cue]) -> Result<Vec<u8>, E
     let mut encoder = Encoder::new(spec)?;
     let mut data = Vec::new();
     encoder.push(interleaved, &mut data);
-    let (mut file, trailer) = encoder.finish(cues)?;
+    let (mut file, trailer) = encoder.finish(cues, None)?;
     file.extend_from_slice(&data);
     file.extend_from_slice(&trailer);
     Ok(file)
@@ -445,6 +453,9 @@ pub fn read(bytes: &[u8]) -> Result<Wav, Error> {
                 }
             }
             b"LIST" if chunk.get(0..4) == Some(b"adtl") => read_labels(&chunk[4..], &mut labels)?,
+            name if *name == grid::CHUNK => {
+                Grid::parse(chunk).ok_or(Error("bad bar lines"))?;
+            }
             _ => return Err(Error("unexpected chunk")),
         }
         pos = end + (size & 1);
@@ -657,7 +668,7 @@ mod tests {
             for piece in input.chunks(37) {
                 encoder.push(piece, &mut data);
             }
-            let (header, trailer) = encoder.finish(&[]).unwrap();
+            let (header, trailer) = encoder.finish(&[], None).unwrap();
             data[..header.len()].copy_from_slice(&header);
             data.extend_from_slice(&trailer);
             assert_eq!(data, write(spec, &input, &[]).unwrap(), "{encoding:?}");
@@ -692,6 +703,31 @@ mod tests {
         assert!(write(spec, &signal(2, 10), &past).is_err());
     }
 
+    /// studio.take-tempo: a take's grid reads back exactly, beside its marks
+    /// and after a pad byte, and the reader of any WAV passes over it.
+    #[test]
+    fn studio_take_tempo_a_grid_reads_back_exactly() {
+        let line = |frame, ticks| grid::Line { frame, ticks };
+        let lines = vec![line(0, 3_840), line(4, 2_880), line(7, 0)];
+        let bars = Grid::new(960, lines).unwrap();
+        let spec = Spec::new(48_000, 1, Encoding::Pcm24);
+        let mut encoder = Encoder::new(spec).unwrap();
+        let mut data = Vec::new();
+        encoder.push(&signal(1, 7), &mut data);
+        let cues = [Cue {
+            frame: 4,
+            label: "2".into(),
+        }];
+        let (header, trailer) = encoder.finish(&cues, Some(&bars)).unwrap();
+        let file = [header, data, trailer].concat();
+        assert_eq!(Grid::of_wav(&file), Some(bars));
+        assert_eq!(read(&file).unwrap().cues, cues);
+        let plain = write(spec, &signal(1, 7), &cues).unwrap();
+        assert_eq!(Grid::of_wav(&plain), None);
+        let sound = |file: &[u8]| confu_assets::decode_wav(file).unwrap();
+        assert_eq!(sound(&file), sound(&plain));
+    }
+
     #[test]
     fn proto_wav_writer_dither_is_triangular_and_repeatable() {
         let spec = Spec::new(48_000, 1, Encoding::Pcm16);
@@ -718,7 +754,7 @@ mod tests {
         let mut data = Vec::new();
         encoder.push(&[2.0, -2.0, 1.0, -1.0, f32::NAN, f32::INFINITY], &mut data);
         assert_eq!((encoder.clipped(), encoder.non_finite()), (2, 2));
-        let (mut file, trailer) = encoder.finish(&[]).unwrap();
+        let (mut file, trailer) = encoder.finish(&[], None).unwrap();
         file.extend_from_slice(&data);
         file.extend_from_slice(&trailer);
         let full = 8_388_607.0 / 8_388_608.0;

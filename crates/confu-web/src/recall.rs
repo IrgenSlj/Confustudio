@@ -3,6 +3,8 @@
 
 use std::collections::VecDeque;
 
+use crate::capture::Line;
+
 /// Seconds kept: 8 bars at 90 BPM with the one under way.
 const SECONDS: f32 = 24.0;
 /// The most bars handed out.
@@ -18,8 +20,10 @@ const SLACK: u64 = 8192;
 struct Out {
     at: u64,
     to: u64,
-    /// The bar lines still to come.
-    lines: VecDeque<u64>,
+    /// The bar lines still to come, and the ticks each bar lasts.
+    lines: VecDeque<(u64, u32)>,
+    /// Whether it was ended before all of it was out.
+    ended: bool,
 }
 
 /// The last seconds that played. Frames count from the first ever kept.
@@ -28,9 +32,9 @@ pub(crate) struct Recall {
     ring: Vec<[f32; 2]>,
     written: u64,
     /// Where the last bars begin, all of one run of the transport.
-    lines: VecDeque<u64>,
+    lines: VecDeque<(u64, u32)>,
     /// The engine frame at which the next bar line is heard.
-    line: Option<u64>,
+    line: Option<(u64, u32)>,
     playing: bool,
     out: Option<Out>,
 }
@@ -38,11 +42,10 @@ pub(crate) struct Recall {
 /// Some of a take.
 pub(crate) struct Piece<'a> {
     pub frames: &'a [[f32; 2]],
-    /// Whether a bar begins at its first frame.
-    pub bar: bool,
-    pub over: bool,
-    /// Whether it ends early, the rest being written over.
-    pub cut: bool,
+    /// The ticks of the bar that begins at its first frame.
+    pub bar: Option<u32>,
+    /// As [`Captured`](crate::Captured) says it.
+    pub over: u32,
 }
 
 impl Recall {
@@ -64,7 +67,7 @@ impl Recall {
         &mut self,
         [left, right]: [&[f32]; 2],
         (now, playing): (u64, bool),
-        (line, late): (Option<usize>, usize),
+        (line, late): (Line, usize),
     ) {
         if playing && !self.playing {
             self.lines.clear();
@@ -75,15 +78,15 @@ impl Recall {
             return;
         }
         let start = now - left.len() as u64;
-        if let Some(line) = line {
-            self.line = Some(start + (line + late) as u64);
+        if let Some((line, ticks)) = line {
+            self.line = Some((start + (line + late) as u64, ticks));
         }
-        if let Some(line) = self.line.take_if(|line| *line < now) {
+        if let Some((line, ticks)) = self.line.take_if(|line| line.0 < now) {
             if self.lines.len() > MOST {
                 self.lines.pop_front();
             }
             self.lines
-                .push_back(self.written + line.saturating_sub(start));
+                .push_back((self.written + line.saturating_sub(start), ticks));
         }
         let size = self.ring.len();
         let mut at = (self.written % size as u64) as usize;
@@ -102,14 +105,19 @@ impl Recall {
     pub(crate) fn ask(&mut self, bars: usize) {
         let kept = (self.written + SLACK).saturating_sub(self.ring.len() as u64);
         let (first, last) = (
-            self.lines.partition_point(|&at| at < kept),
+            self.lines.partition_point(|&(at, _)| at < kept),
             self.lines.len(),
         );
         let from = first.max(last.saturating_sub(bars.min(MOST) + 1));
-        let mut lines: VecDeque<u64> = self.lines.range(from..).copied().collect();
-        let to = lines.pop_back().unwrap_or(self.written);
-        let at = lines.front().copied().unwrap_or(to);
-        self.out = Some(Out { at, to, lines });
+        let mut lines: VecDeque<_> = self.lines.range(from..).copied().collect();
+        let to = lines.pop_back().map_or(self.written, |line| line.0);
+        let at = lines.front().map_or(to, |line| line.0);
+        self.out = Some(Out {
+            at,
+            to,
+            lines,
+            ended: false,
+        });
     }
 
     /// Forgets what is on its way out.
@@ -119,7 +127,9 @@ impl Recall {
 
     /// Ends what is handed out; whether anything was.
     pub(crate) fn end(&mut self) -> bool {
-        self.out.as_mut().map(|out| out.to = out.at).is_some()
+        let out = self.out.as_mut();
+        out.map(|out| (out.to, out.ended) = (out.at, true))
+            .is_some()
     }
 
     /// The next of the frames asked for, if any were.
@@ -131,20 +141,24 @@ impl Recall {
         if cut {
             out.to = out.at;
         }
-        let bar = out.lines.pop_front_if(|line| *line == out.at).is_some();
+        let bar = out.lines.pop_front_if(|line| line.0 == out.at);
         let from = out.at % size;
-        let line = out.lines.front().copied().unwrap_or(out.to);
+        let line = out.lines.front().map_or(out.to, |line| line.0);
         let n = HAND.min(out.to.min(line) - out.at).min(size - from);
         out.at += n;
-        let over = out.at == out.to;
-        if over {
+        let over = match out.at == out.to {
+            false => 0,
+            true if cut => 2,
+            true if out.ended => 3,
+            true => 1,
+        };
+        if over != 0 {
             self.out = None;
         }
         Some(Piece {
             frames: &self.ring[from as usize..(from + n) as usize],
-            bar: bar && n > 0,
+            bar: bar.filter(|_| n > 0).map(|(_, ticks)| ticks),
             over,
-            cut,
         })
     }
 }
@@ -160,19 +174,19 @@ mod tests {
         for _ in 0..blocks {
             let n = recall.written as usize / BLOCK;
             let sound = [n as f32; BLOCK];
-            let line = lines.contains(&n).then_some(0);
+            let line = lines.contains(&n).then_some((0, 3_840));
             let now = recall.written + BLOCK as u64;
             recall.hear([&sound; 2], (now, true), (line, 0));
         }
     }
 
-    /// All that is handed out: its frames, and whether it was cut short.
-    fn take(recall: &mut Recall) -> (usize, bool) {
+    /// All that is handed out: its frames, and how it ended.
+    fn take(recall: &mut Recall) -> (usize, u32) {
         let mut frames = 0;
         while let Some(piece) = recall.next() {
             frames += piece.frames.len();
-            if piece.over {
-                return (frames, piece.cut);
+            if piece.over != 0 {
+                return (frames, piece.over);
             }
         }
         panic!("it ends");
@@ -188,7 +202,7 @@ mod tests {
         recall.ask(8);
         // A block goes by before the page takes any.
         play(&mut recall, 1, &[]);
-        assert_eq!(take(&mut recall), (400 * BLOCK, false));
+        assert_eq!(take(&mut recall), (400 * BLOCK, 1));
     }
 
     #[test]
@@ -196,8 +210,8 @@ mod tests {
         let mut recall = Recall::new(RATE);
         play(&mut recall, 900, &[400, 600, 800]);
         recall.ask(8);
-        assert!(recall.next().is_some_and(|piece| !piece.over));
+        assert!(recall.next().is_some_and(|piece| piece.over == 0));
         play(&mut recall, 900, &[]);
-        assert_eq!(take(&mut recall), (0, true));
+        assert_eq!(take(&mut recall), (0, 2));
     }
 }

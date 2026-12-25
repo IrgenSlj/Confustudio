@@ -622,8 +622,9 @@ have just played, whole ones up to the last bar line, also after Stop. GB-1
 always keeps the last 24 seconds, so slow songs give fewer.
 
 When the take is ready, SHARE asks where it goes;
-until you choose, it stays. A mark on every bar goes into the file. PL-1
-takes one of up to 4 minutes, 1 on a phone. The metronome is never
+until you choose, it stays. A mark on every bar goes into the file, and its
+tempo: PL-1 shows both and counts its beat loops in them. PL-1 takes one of
+up to 4 minutes, 1 on a phone. The metronome is never
 recorded.
 
 ## The instruments

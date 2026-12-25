@@ -6,6 +6,7 @@
 extern crate alloc;
 
 pub mod cuts;
+pub mod grid;
 pub mod sha256;
 pub mod study;
 pub mod take;
@@ -230,6 +231,8 @@ struct Wave<'a> {
     /// Bytes of a frame.
     align: usize,
     pcm: &'a [u8],
+    /// Its [`grid`], if it brings one.
+    bars: Option<&'a [u8]>,
 }
 
 /// How long a WAV plays, in seconds, without decoding it.
@@ -254,7 +257,7 @@ impl<'a> Wave<'a> {
             .checked_add(8)
             .ok_or(INVALID)?;
         let mut chunks = bytes.get(12..end).ok_or(INVALID)?;
-        let (mut fmt, mut data) = (None, None);
+        let (mut fmt, mut data, mut bars) = (None, None, None);
         while !chunks.is_empty() {
             let head = chunks.get(..8).ok_or(INVALID)?;
             let len = word(&head[4..8]) as usize;
@@ -263,6 +266,7 @@ impl<'a> Wave<'a> {
                 b"fmt " if fmt.is_none() => fmt = Some(body),
                 b"data" if data.is_none() => data = Some(body),
                 b"fmt " | b"data" => return Err(INVALID),
+                name if *name == grid::CHUNK => bars = Some(body),
                 _ => {}
             }
             chunks = chunks.get(8..).and_then(|b| b.get(len..)).ok_or(INVALID)?;
@@ -307,6 +311,7 @@ impl<'a> Wave<'a> {
             bits,
             align,
             pcm,
+            bars,
         })
     }
 }
@@ -321,6 +326,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
         bits,
         align,
         pcm,
+        bars: _,
     } = Wave::read(bytes)?;
     let width = usize::from(bits / 8);
     let header = Header::new(rate, channels, pcm.len() / align)?;

@@ -12,16 +12,21 @@ mod page {
 
     use std::sync::Mutex;
 
+    use confu_assets::grid::{Grid, Line};
     use confu_media::wav::{Cue, Encoder, Encoding, Spec};
+    use confu_sdk::PPQ;
 
     struct Buffers {
         input: Vec<u8>,
         output: Vec<u8>,
+        /// The bar lines the decoded WAV brought.
+        grid: Option<Grid>,
     }
 
     static BUFFERS: Mutex<Buffers> = Mutex::new(Buffers {
         input: Vec::new(),
         output: Vec::new(),
+        grid: None,
     });
 
     /// The page fills these input bytes before decoding.
@@ -46,6 +51,7 @@ mod page {
         if confu_assets::wav_seconds(&input).is_ok_and(|s| s > f64::from(most)) {
             return 0;
         }
+        buffers.grid = Grid::of_wav(&input);
         match confu_media::recording::import(&input) {
             Ok(mut pcm) => {
                 let key = confu_assets::sha256::digest(&pcm);
@@ -71,7 +77,8 @@ mod page {
         let mut buffers = BUFFERS.lock().unwrap();
         let sound = core::mem::take(&mut buffers.output);
         match confu_assets::wave::Wave::of(sound.get(32..).unwrap_or_default()) {
-            Ok(wave) => {
+            Ok(mut wave) => {
+                wave.grid = buffers.grid.take();
                 buffers.output = wave.bytes();
                 buffers.output.len() as i32
             }
@@ -113,6 +120,7 @@ mod page {
         samples: Vec<f32>,
         bytes: Vec<u8>,
         cues: Vec<Cue>,
+        lines: Vec<Line>,
         /// What follows the samples, once the WAV has ended.
         trailer: Vec<u8>,
     }
@@ -133,6 +141,7 @@ mod page {
             samples: vec![0.0; 2 * frames as usize],
             bytes: Vec::new(),
             cues: Vec::new(),
+            lines: Vec::new(),
             trailer: Vec::new(),
         });
         wav.samples.as_mut_ptr()
@@ -152,6 +161,7 @@ mod page {
             samples: Vec::new(),
             bytes,
             cues: Vec::new(),
+            lines: Vec::new(),
             trailer: Vec::new(),
         });
         length
@@ -169,10 +179,15 @@ mod page {
         wav.bytes.len() as u32
     }
 
-    /// Marks `frame`, counted from the first, and numbers the mark from 1.
+    /// Marks `frame`, counted from the first, as the start of a bar of so many
+    /// `ticks`, and numbers it from 1; without ticks the last bar ends there.
     #[unsafe(no_mangle)]
-    extern "C" fn wav_cue(frame: u32) {
+    extern "C" fn wav_bar(frame: u32, ticks: u32) {
         if let Some(wav) = WAV.lock().unwrap().as_mut() {
+            wav.lines.push(Line { frame, ticks });
+            if ticks == 0 {
+                return;
+            }
             let label = (wav.cues.len() + 1).to_string();
             wav.cues.push(Cue { frame, label });
         }
@@ -184,7 +199,9 @@ mod page {
     extern "C" fn wav_finish() -> u32 {
         let mut wav = WAV.lock().unwrap();
         let Some(wav) = wav.as_mut() else { return 0 };
-        (wav.bytes, wav.trailer) = wav.encoder.finish(&wav.cues).unwrap_or_default();
+        let grid = Grid::new(PPQ as u32, core::mem::take(&mut wav.lines));
+        let ends = wav.encoder.finish(&wav.cues, grid.as_ref());
+        (wav.bytes, wav.trailer) = ends.unwrap_or_default();
         wav.bytes.len() as u32
     }
 

@@ -373,13 +373,14 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
         *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
     }
     let engine = &web.engine;
-    let line = (engine.last_bar_offset(n), engine.latency());
+    let bar = engine.last_bar(n).map(|(at, ticks)| (at, ticks as u32));
+    let line = (bar, engine.latency());
     let now = (engine.frame(), engine.playing());
     web.capture.hear([left, right], now, line);
     web.recall.hear([left, right], now, line);
     web.line = match line {
         _ if !now.1 => STOPPED,
-        (Some(line), late) => (line + late) as i32,
+        (Some((line, _)), late) => (line + late) as i32,
         (None, _) => NO_LINE,
     };
     if monitoring {

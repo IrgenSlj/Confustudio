@@ -61,12 +61,16 @@ impl App {
             Place::of(take, track, late.clamp(0.0, LATE_MS) / 1000.0, hands)
         });
         let round = place.and_then(|p| p.round);
-        let beats = round.map(|[_, length]| (length * self.tempo() / 60.0) as f32);
+        let own = place.and_then(|p| p.beat);
+        let beat = own.unwrap_or(60.0 / self.tempo());
+        let beats = round.map(|[_, length]| (length / beat) as f32);
         let lap = self.prepared.as_ref().zip(place).map(|(take, place)| {
             let done = take.seconds().map_or(0.0, |s| place.at / s);
             (Arc::clone(&take.name), done as f32)
         });
-        self.views.faces.follow(beats, lap);
+        self.views
+            .faces
+            .follow(beats, lap, own.map(|beat| beat as f32));
         place
     }
 

@@ -3,6 +3,7 @@
 
 use alloc::vec::Vec;
 
+use crate::grid::Grid;
 use crate::{HEADER_BYTES, Header};
 
 /// Low, middle and high.
@@ -23,6 +24,8 @@ pub struct Wave {
     pub step: u32,
     /// How high each band reaches in each column, the highest of all 255.
     pub peaks: Vec<[u8; BANDS]>,
+    /// Its bar lines, if it knows them.
+    pub grid: Option<Grid>,
 }
 
 impl Wave {
@@ -68,14 +71,17 @@ impl Wave {
             frames: header.frames,
             step,
             peaks: columns.into_iter().map(|c| c.map(small)).collect(),
+            grid: None,
         })
     }
 
     /// As [`Wave::parse`] reads it.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
-        let head = [self.rate, self.frames, self.step];
+        let grid = self.grid.as_ref().map(Grid::bytes).unwrap_or_default();
+        let head = [self.rate, self.frames, self.step, grid.len() as u32];
         let mut bytes: Vec<u8> = head.into_iter().flat_map(u32::to_le_bytes).collect();
+        bytes.extend(grid);
         bytes.extend(self.peaks.iter().flatten());
         bytes
     }
@@ -83,9 +89,10 @@ impl Wave {
     /// The wave in `bytes`; none when they are not whole.
     #[must_use]
     pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let (head, peaks) = bytes.split_first_chunk::<12>()?;
+        let (head, peaks) = bytes.split_first_chunk::<16>()?;
         let (head, _) = head.as_chunks();
-        let [rate, frames, step] = [0, 1, 2].map(|i| u32::from_le_bytes(head[i]));
+        let [rate, frames, step, grid] = [0, 1, 2, 3].map(|i| u32::from_le_bytes(head[i]));
+        let (grid, peaks) = peaks.split_at_checked(grid as usize)?;
         let (peaks, rest) = peaks.as_chunks();
         let whole = rate > 0 && step > 0 && rest.is_empty();
         (whole && peaks.len() == frames.div_ceil(step) as usize).then(|| Self {
@@ -93,6 +100,7 @@ impl Wave {
             frames,
             step,
             peaks: peaks.to_vec(),
+            grid: Grid::parse(grid),
         })
     }
 }
@@ -136,10 +144,13 @@ mod tests {
 
     #[test]
     fn a_wave_reads_back_and_a_cut_one_does_not() {
-        let wave = tones(&[(440.0, 0.5)]);
+        let mut wave = tones(&[(440.0, 0.5)]);
+        assert_eq!(Wave::parse(&wave.bytes()).as_ref(), Some(&wave));
+        let line = |frame, ticks| crate::grid::Line { frame, ticks };
+        wave.grid = Grid::new(960, [line(0, 3_840), line(4_000, 0)].into());
         let bytes = wave.bytes();
         assert_eq!(Wave::parse(&bytes), Some(wave));
         assert_eq!(Wave::parse(&bytes[..bytes.len() - 3]), None);
-        assert_eq!(Wave::parse(&bytes[..11]), None);
+        assert_eq!(Wave::parse(&bytes[..15]), None);
     }
 }
