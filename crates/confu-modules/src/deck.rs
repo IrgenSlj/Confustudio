@@ -223,9 +223,7 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             "sync",
             "quantize",
             "master",
-            "weight",
             "direction",
-            "search",
         ],
         pages: &[
             Page {
