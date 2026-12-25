@@ -231,26 +231,36 @@ const ICONS: [&str; 5] = [
     "icon-32.png",
 ];
 
+/// What the engine runs fast and the interface only draws curves with, built
+/// for size in the interface. Measured 2026-12-25: the first download 7.9 KB
+/// smaller; a knob turned on four synths, the processor slowed four times,
+/// takes 11.8 to 13.3 ms a frame against 11.8 to 13.5. The engine keeps its
+/// own: with libm for size the Trailer costs it 3% more.
+const SMALL: [&str; 4] = ["libm", "confu-dsp", "confu-modules", "confu-engine"];
+
 /// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
 fn build(what: For) -> Result<PathBuf> {
     let root = root();
     let flags = link_flags();
-    let args = [
-        "build",
-        "--locked",
-        "--config",
-        &flags,
-        "-p",
-        "confu-web",
-        "-p",
-        "confu-app",
-        "--target",
-        "wasm32-unknown-unknown",
-        "--profile",
-        what.profile(),
-    ];
-    run(&root, "cargo", &args)?;
+    let compile = |more: &[&str]| {
+        let target = ["--target", "wasm32-unknown-unknown"];
+        let mut args = vec!["build", "--locked", "--config", &flags];
+        args.extend(target.iter().chain(more));
+        args.extend(["--profile", what.profile()]);
+        run(&root, "cargo", &args)
+    };
+    if what == For::Draft {
+        compile(&["-p", "confu-web", "-p", "confu-app"])?;
+    } else {
+        compile(&["-p", "confu-web"])?;
+        let small = SMALL.map(|name| format!("profile.web.package.{name}.opt-level=\"z\""));
+        let mut args = vec!["-p", "confu-app"];
+        for setting in &small {
+            args.extend(["--config", setting]);
+        }
+        compile(&args)?;
+    }
     let site = root.join("target/site/next");
     let says = |e: std::io::Error| format!("{}: {e}", site.display());
     // What is published is what this build makes, not what an older one left.
