@@ -40,11 +40,12 @@ const CAP: [f32; 4] = [745.0, 36.0, 28.0, 32.0];
 const LIGHT: [f32; 2] = [15.5, 7.0];
 /// How far a finger's A and B reach over the fader's ends.
 const OVER_END: f32 = 8.0;
-/// The legends' type; their middles, under the round parts, and over and
-/// under the keys, from their edges.
+/// The legends' type; their middles on one line under every part, and as
+/// far over the band's middle line; and the stick's own, left of its well.
 const LEGEND: f32 = 14.0;
 const FOOT: f32 = 106.5;
-const BESIDE: f32 = 11.0;
+const HEAD: f32 = 2.0 * (TOP + WELL / 2.0) - FOOT;
+const BESIDE: f32 = 12.0;
 /// How strong shows what does nothing now, and a legend at rest.
 const FAINT: f32 = 0.4;
 const REST: f32 = 0.7;
@@ -115,6 +116,17 @@ impl Sheet {
     /// Where the fader's cap lies at `x`, from A to B.
     pub fn cap(self, x: f32) -> Rect {
         self.part(CAP[0] + x * THROW, CAP[1], CAP[2], CAP[3])
+    }
+
+    /// Where the middle of the legend on a `side` of `part` lies.
+    fn stands(self, part: Part, side: Side) -> Pos2 {
+        let place = self.place(part).0;
+        let at = place.center();
+        match side {
+            Side::Over => pos2(at.x, self.0.y + HEAD),
+            Side::Under => pos2(at.x, self.0.y + FOOT),
+            Side::Left => pos2(place.left() - BESIDE, at.y),
+        }
     }
 
     /// The stick's push, up and right positive, within a circle of one,
@@ -269,7 +281,7 @@ pub fn number(
     let (rect, _) = sheet.place(part);
     let ink = colour(tokens.colours.ink);
     let job = word(&n.to_string(), FontFamily::Proportional, LEGEND, 0.0, ink);
-    let under = rect.translate(vec2(0.0, rect.height() / 2.0 + BESIDE));
+    let under = Rect::from_center_size(sheet.stands(part, Side::Under), rect.size());
     centred(worded(ui, active).painter(), under, job, ink);
 }
 
@@ -290,15 +302,7 @@ pub fn legend(
     (name, active): (&str, bool),
     parts: &Parts,
 ) {
-    let place = sheet.place(part).0;
-    let at = place.center();
-    let on_key = matches!(part, Part::Key(_) | Part::Share);
-    let at = match side {
-        Side::Over => place.center_top() - vec2(0.0, BESIDE),
-        Side::Under if on_key => place.center_bottom() + vec2(0.0, BESIDE),
-        Side::Under => pos2(at.x, sheet.0.y + FOOT),
-        Side::Left => at - vec2(WELL / 2.0 + 8.0, 0.0),
-    };
+    let at = sheet.stands(part, side);
     parts.stand(&worded(ui, active), name, at, 1.0);
 }
 
@@ -337,6 +341,29 @@ pub fn focus(ui: &Ui, (sheet, part): (Sheet, Part), tokens: &Tokens) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The legends under the keys stand on one line with those under the
+    /// knobs, and the stick covers none of its own.
+    #[test]
+    fn the_legends_stand_on_one_line_clear_of_the_stick() {
+        let sheet = Sheet(pos2(28.0, 527.0));
+        let line = sheet.stands(Part::Tempo, Side::Under).y;
+        for part in [
+            Part::Stick,
+            Part::Swing,
+            Part::Key(Key::Repeat),
+            Part::Key(Key::Arp),
+            Part::Share,
+            Part::SceneA,
+            Part::SceneB,
+        ] {
+            assert_eq!(sheet.stands(part, Side::Under).y, line);
+        }
+        let well = sheet.place(Part::Stick).0;
+        let left = sheet.stands(Part::Stick, Side::Left).x;
+        assert!(left + LEGEND / 2.0 + 4.0 <= well.left(), "off the well");
+        assert!(left - LEGEND / 2.0 >= sheet.0.x - 2.0, "in the band");
+    }
 
     /// Whatever the stick moves, one short word stands by it.
     #[test]

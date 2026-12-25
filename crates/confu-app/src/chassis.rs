@@ -138,6 +138,9 @@ pub struct Chassis {
     pub middle: Rect,
     /// The tracks.
     pub strip: Rect,
+    /// How much wider than [`SIDE_WIDTH`] the side keys are, for a thumb at
+    /// the window's edge.
+    pub(crate) wider: f32,
 }
 
 impl Chassis {
@@ -165,6 +168,7 @@ impl Chassis {
             under,
             middle,
             strip,
+            wider: 0.0,
         }
     }
 
@@ -235,13 +239,19 @@ impl Chassis {
         })
     }
 
+    /// From the device's side to the window's edge, or as far as its side
+    /// keys go where it is not alone.
+    pub(crate) fn reach(&self) -> f32 {
+        SIDE_WIDTH + self.wider * crate::stage::EDGE / crate::stage::EDGE_TABS
+    }
+
     /// The side keys out past the device's right edge, top to bottom:
     /// the first beside the screen, the rest one height from the under
     /// band's top to the middle's bottom.
     pub fn side(&self) -> [Rect; SIDE] {
         let x = self.device.right();
-        let key =
-            |top: f32, bottom: f32| Rect::from_min_max(pos2(x, top), pos2(x + SIDE_WIDTH, bottom));
+        let out = x + SIDE_WIDTH + self.wider;
+        let key = |top: f32, bottom: f32| Rect::from_min_max(pos2(x, top), pos2(out, bottom));
         let (top, bottom) = (self.under.top(), self.middle.bottom());
         let n = (SIDE - 1) as f32;
         let height = (bottom - top - (n - 1.0) * SIDE_GAP) / n;

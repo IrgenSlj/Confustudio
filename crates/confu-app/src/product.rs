@@ -23,7 +23,7 @@ use crate::stage::DEVICE;
 mod tape;
 
 pub use tape::bar;
-pub(crate) use tape::carried;
+pub(crate) use tape::{NAME, carried};
 
 /// One product, as the bench shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

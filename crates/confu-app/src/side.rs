@@ -84,12 +84,12 @@ pub fn show(
 ) -> egui::Id {
     let keys = chassis.side();
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
-        if tab(ui, rect, text, view == area, tokens) {
+        if tab(ui, rect, (text, view == area), chassis, tokens) {
             actions.push(Action::Area(view));
         }
     }
     let fault = fault.filter(|_| !open.effects);
-    let r = fx(ui, keys[SIDE - 1], (open.effects, fault), tokens);
+    let r = fx(ui, keys[SIDE - 1], (open.effects, fault), (chassis, tokens));
     if pressed(ui, &r) {
         actions.push(Action::Panels(Panels {
             effects: !open.effects,
@@ -111,7 +111,7 @@ pub fn track_pads(
     let c = &tokens.colours;
     let name = Text::PlayTrackPads;
     let well = plate(ui.painter(), chassis, chassis.strip, tokens);
-    let r = key(ui, ("track pads", well), well, tokens);
+    let r = key(ui, ("track pads", well), well, (chassis, tokens));
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, play, name.name()));
     let words = [
         ("SELECT", (!play).then_some(c.milk_50)),
@@ -140,7 +140,7 @@ pub fn switch(
     let c = &tokens.colours;
     let well = plate(ui.painter(), chassis, chassis.screen, tokens);
     if pair {
-        let r = key(ui, ("switch", well), well, tokens);
+        let r = key(ui, ("switch", well), well, (chassis, tokens));
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::Minimize.name()));
         let words = [("MINIMIZE", Some(c.milk_50))];
         upward(ui.painter(), inner(well), &words, tokens);
@@ -153,7 +153,7 @@ pub fn switch(
     let (top, long) = well.split_top_bottom_at_y(well.top() + square + EXPAND_GAP);
     let top = top.with_max_y(top.bottom() - EXPAND_GAP);
     let says = Text::SwitchTo.with(set.name_at(to));
-    let r = key(ui, ("switch", long), long, tokens);
+    let r = key(ui, ("switch", long), long, (chassis, tokens));
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &says));
     if pressed(ui, &r) {
         actions.push(Action::Set(Change::Show(to)));
@@ -170,7 +170,7 @@ pub fn switch(
         .collect();
     upward(ui.painter(), inner(long), &words, tokens);
     let name = Text::ShowPair;
-    let r = key(ui, ("pair", top), top, tokens);
+    let r = key(ui, ("pair", top), top, (chassis, tokens));
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name.name()));
     let ink = Stroke::new(1.6, colour(c.milk_50).gamma_multiply(DIM));
     for by in [-4.0, 4.0] {
@@ -188,7 +188,7 @@ pub fn switch(
 fn plate(painter: &Painter, chassis: &Chassis, band: Rect, tokens: &Tokens) -> Rect {
     let c = &tokens.colours;
     let right = chassis.device.left();
-    let plate = Rect::from_x_y_ranges(right - PLATE..=right, band.y_range());
+    let plate = Rect::from_x_y_ranges(right - PLATE - chassis.wider..=right, band.y_range());
     let left = |corner| CornerRadius {
         nw: corner,
         sw: corner,
@@ -210,10 +210,15 @@ fn inner(well: Rect) -> Rect {
 
 /// The black key `id` that fills the part of a well at `well`: takes a
 /// finger past the plate's outer edge for a thumb, never over the device.
-fn key(ui: &Ui, (id, at): (&str, Rect), well: Rect, tokens: &Tokens) -> egui::Response {
+fn key(
+    ui: &Ui,
+    (id, at): (&str, Rect),
+    well: Rect,
+    (chassis, tokens): (&Chassis, &Tokens),
+) -> egui::Response {
     let c = &tokens.colours;
     let mut reach = at.expand2(vec2(WELL, 0.0));
-    reach.min.x = reach.min.x.min(reach.max.x - tokens.sizes.touch_min);
+    reach.min.x = reach.min.x.min(reach.max.x - thumb(chassis, tokens));
     let r = ui.interact(reach, egui::Id::unique(("left key", id)), Sense::click());
     let (rect, round) = (inner(well), CornerRadius::same(4));
     let down = r.is_pointer_button_down_on();
@@ -273,10 +278,10 @@ fn down(painter: &Painter, rect: Rect, title: String, ink: Color32) {
 }
 
 /// A view's tab, its name down the tab. Says whether it was pressed.
-fn tab(ui: &Ui, rect: Rect, text: Text, lit: bool, tokens: &Tokens) -> bool {
+fn tab(ui: &Ui, rect: Rect, (text, lit): (Text, bool), chassis: &Chassis, tokens: &Tokens) -> bool {
     let c = &tokens.colours;
     let id = egui::Id::unique(("side key", text));
-    let r = ui.interact(reach(rect, tokens), id, Sense::click());
+    let r = ui.interact(reach(rect, chassis, tokens), id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, lit, text.name()));
     let r = tip(r, text);
     if ui.is_rect_visible(rect) {
@@ -347,10 +352,15 @@ pub(crate) fn ink(face: Rgba, tokens: &Tokens) -> Rgba {
 
 /// The effects key, pressed while the rack is `open`, with the light of a
 /// pedal in it that switched itself off.
-fn fx(ui: &Ui, rect: Rect, (open, fault): (bool, Option<Lamp>), tokens: &Tokens) -> egui::Response {
+fn fx(
+    ui: &Ui,
+    rect: Rect,
+    (open, fault): (bool, Option<Lamp>),
+    (chassis, tokens): (&Chassis, &Tokens),
+) -> egui::Response {
     let c = &tokens.colours;
     let r = ui.interact(
-        reach(rect, tokens),
+        reach(rect, chassis, tokens),
         egui::Id::unique("fx key"),
         Sense::click(),
     );
@@ -380,11 +390,17 @@ fn fx(ui: &Ui, rect: Rect, (open, fault): (bool, Option<Lamp>), tokens: &Tokens)
     r
 }
 
-/// Where a side key at `rect` takes a finger: past its outer edge, as
-/// wide as the least touch target, for a thumb.
-fn reach(mut rect: Rect, tokens: &Tokens) -> Rect {
-    rect.max.x = rect.max.x.max(rect.min.x + tokens.sizes.touch_min);
+/// Where a side key at `rect` takes a finger: past its outer edge for a
+/// thumb.
+fn reach(mut rect: Rect, chassis: &Chassis, tokens: &Tokens) -> Rect {
+    rect.max.x = rect.min.x + thumb(chassis, tokens);
     rect
+}
+
+/// How wide the keys on either side take a finger: as the least touch
+/// target, or to the window's edge.
+fn thumb(chassis: &Chassis, tokens: &Tokens) -> f32 {
+    chassis.reach().max(tokens.sizes.touch_min)
 }
 
 /// The FX key's letters' centres about the key's: F over X.

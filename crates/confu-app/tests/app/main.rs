@@ -732,6 +732,7 @@ mod acid;
 mod automation;
 mod curves;
 mod deck;
+mod edges;
 mod edits;
 mod exports;
 mod faders;

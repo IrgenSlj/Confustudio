@@ -141,6 +141,19 @@ impl Bench {
         let in_hand = screen.intersects(self.device);
         [if in_hand { self.device } else { near }, near]
     }
+
+    /// The bands of the console at `device`. Alone, its side tabs reach
+    /// almost to the window's edges; several stand too close for that.
+    fn chassis(&self, device: Rect) -> Chassis {
+        let wider = match self.setup {
+            None => crate::stage::wider(self.scale / self.zoom),
+            Some(_) => 0.0,
+        };
+        Chassis {
+            wider,
+            ..Chassis::of(device)
+        }
+    }
 }
 
 /// What the screen's glass shows: the engine's last fresh status, and
@@ -216,7 +229,7 @@ pub fn show(
                     look: look.id,
                     ..middle.cx
                 };
-                let chassis = Chassis::of(bench.device);
+                let chassis = bench.chassis(bench.device);
                 let row = egui::Layout::left_to_right(egui::Align::Center);
                 let head = chassis.head;
                 let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
@@ -365,7 +378,7 @@ pub fn show(
                 Some(_) => None,
             };
             if let Some(device) = place {
-                let chassis = Chassis::of(device);
+                let chassis = bench.chassis(device);
                 let (set, pair) = (&bench.set, bench.setup.is_some());
                 let actions = &mut asks.actions;
                 crate::side::switch(ui, &chassis, (set, pair), tokens, actions);
@@ -454,41 +467,31 @@ fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
     let point = 1.0 / bench.scale;
     let screen = ui.ctx().content_rect();
     let window = screen.size() * bench.scale;
-    let (corner, tall) = Stage::keys(window, (s.touch_min, s.space_3));
-    let top = corner.y;
-    let share = tall / s.touch_min;
-    let label = &tokens.styles.label_11;
-    let size = label.size * share;
+    let (corner, tall) = Stage::keys(window);
+    // Their words are as large as the tapes' names.
+    let size = tall * product::NAME / crate::stage::TAPE;
     let word = |text: Text| {
-        let word = egui::RichText::new(text.name().to_uppercase())
-            .size(size * point)
-            .extra_letter_spacing(label.tracking * size * point)
-            .color(colour(c.milk_50));
-        egui::WidgetText::from(word).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::FontSelection::Default,
-        )
+        let word = text.name().to_uppercase();
+        let job = crate::side::name(word, size * point, colour(c.milk_50));
+        ui.painter().layout_job(job)
     };
     // From the right edge of a console in the middle; a finger takes each
-    // from the console's padding down to the window's edge, and halfway to
-    // its neighbours.
+    // from the console's padding, clear of its keys, down to the window's
+    // edge, and halfway to its neighbours.
     let mut right = screen.left() + corner.x * point;
-    let foot = Stage::FIT.device(window).bottom() - PAD[2] * Stage::FIT.scale(window);
-    let up = ((s.touch_min - tall) / 2.0).min(top - foot).max(0.0);
-    let (gap, reach) = (s.space_2 * share, egui::Rangef::new(top - up, window.y));
+    let device = Stage::FIT.device(window);
+    let from = device.bottom() - 0.9 * PAD[2] * Stage::FIT.scale(window);
+    let gap = s.space_2;
     let placed: Vec<_> = (keys.into_iter().rev().filter(|k| k.0))
         .map(|(_, text, action)| {
             let word = word(text);
-            let wide = (word.size().x + 2.0 * s.space_4 * share * point).max(tall * point);
-            let at = screen.min + vec2(0.0, top * point);
-            let face =
-                Rect::from_min_size(egui::pos2(right - wide, at.y), vec2(wide, tall * point));
+            let wide = (word.size().x + 1.2 * tall * point).max(s.touch_min * point);
+            let top = screen.top() + corner.y * point;
+            let face = Rect::from_min_size(egui::pos2(right - wide, top), vec2(wide, tall * point));
             right = face.left() - gap * point;
             let takes = Rect::from_x_y_ranges(
                 face.x_range().expand(gap / 2.0 * point),
-                (reach.min * point + screen.top())..=(reach.max * point + screen.top()),
+                screen.top() + from * point..=screen.bottom(),
             );
             (face, takes, word, text, action)
         })

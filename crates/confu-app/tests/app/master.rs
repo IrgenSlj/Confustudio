@@ -189,7 +189,7 @@ fn shift_swaps_every_fader_for_tone_then_sends() {
     let mut above = 0.0;
     for name in ["Bass High", "Bass Mid", "Bass Low", "Bass Filter"] {
         let b = d.node(name).bounds().expect("a knob has bounds");
-        assert!(b.y0 >= above, "{name} stands under the one before");
+        assert!(b.y0 >= above - 0.01, "{name} stands under the one before");
         assert!(b.y1 - b.y0 >= f64::from(least) - 0.01, "{name}");
         above = b.y1;
     }

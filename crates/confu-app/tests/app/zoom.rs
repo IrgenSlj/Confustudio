@@ -180,8 +180,8 @@ fn the_bar_asks_before_it_takes_a_deck_away() {
     );
 }
 
-/// The bar is a tape a kind: a row centred on the console, whole over a
-/// mixer narrower than it. A tape's grip takes it past the others, with
+/// The bar is a tape a kind: a row centred on the console, or as near as
+/// the plus at its end lets it, whole over a mixer narrower than it. A tape's grip takes it past the others, with
 /// a finger or an arrow, and a console still shows from its new place.
 #[test]
 fn the_tapes_centre_on_the_console_and_their_grips_reorder_them() {
@@ -189,12 +189,16 @@ fn the_tapes_centre_on_the_console_and_their_grips_reorder_them() {
     d.frame(Vec::new());
     let middle = d.window.x / 2.0;
     let grip = |name: &str| Text::MoveTape.with(name);
-    // The first grip and the plus stand as far in from the row's ends.
+    // The first grip and the last tape's end stand as far from its middle.
     let centre = |d: &Driver, first: &str| {
-        (d.centre(&grip(first)).x + d.centre("Add a deck").x) / 2.0 - middle
+        let end = |name: &str| d.node(name).bounds().expect("drawn");
+        (end(&grip(first)).x0 + end("Remove PLAYER").x1) as f32 / 2.0 * d.scale() - middle
     };
     let off = centre(&d, "GROOVER");
-    assert!(off.abs() < 8.0, "{off}");
+    let end = |name: &str| d.node(name).bounds().expect("drawn");
+    let left = (end("Add a deck").x0 - end("Remove PLAYER").x1) as f32 * d.scale();
+    // In the middle, or as near as the plus at the console's end lets them.
+    assert!(off.abs() < 8.0 || off < 0.0 && left < 24.0, "{off}, {left}");
     d.tap("MIXER");
     d.frame(Vec::new());
     assert!(d.on("MIXER"), "the mixer is on the bench");
@@ -815,9 +819,10 @@ fn no_tape_moves_when_another_console_shows() {
     stay(&d, at, "two side by side");
 }
 
-/// On a phone the row is wider than the console: it is cropped at both
-/// sides, slides under a finger on a tape and holds there whichever console
-/// shows; the keyboard brings a tape into it.
+/// On a phone the row is wider than its room beside the plus: it is
+/// cropped, slides under a finger on a tape and holds there whichever
+/// console shows; the keyboard brings a tape into it. The plus stays whole
+/// at the console's right end.
 #[test]
 fn a_row_of_tapes_wider_than_the_console_slides_and_stays() {
     let mut d = Driver::sized(vec2(390.0, 844.0));
@@ -829,9 +834,13 @@ fn a_row_of_tapes_wider_than_the_console_slides_and_stays() {
         let (left, right) = (end(&grip).x0 as f32, end("Add a deck").x1 as f32);
         (left * d.scale(), right * d.scale())
     };
-    let (left, right) = ends(&d);
-    assert!((left + right - d.window.x).abs() < 1.0, "{left} to {right}");
-    assert!(left < 0.0 && right > d.window.x, "{left} to {right}");
+    let console = d.node("Clear").bounds().expect("drawn").x1 as f32 * d.scale();
+    let (left, plus) = ends(&d);
+    assert!(left < 12.0, "cropped: {left}");
+    assert!(
+        plus > console && plus < console + 14.0,
+        "{plus} by {console}"
+    );
 
     let (was, on) = (place(&d), d.centre("PLAYER"));
     d.fingers(&[(1, Phase::Down, on)]);
@@ -843,6 +852,7 @@ fn a_row_of_tapes_wider_than_the_console_slides_and_stays() {
     assert!(!d.on("PLAYER"), "a slide is no tap");
     let slid = place(&d);
     assert!((slid - was + 16.0).abs() < 1.0, "{was} to {slid}");
+    assert_eq!(ends(&d).1, plus, "the plus stays");
     for console in ["PLAYER", "MIXER"] {
         d.tap(console);
         d.frame(Vec::new());

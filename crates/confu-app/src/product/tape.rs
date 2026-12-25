@@ -23,19 +23,13 @@ use crate::order;
 use crate::pull::{self, Pull, State};
 use crate::setup::{Console, Setup};
 use crate::side;
-use crate::stage::DEVICE;
+use crate::stage::{DEVICE, TAPE as TALL, larger};
 use crate::view::Bench;
 use crate::wheel;
 
-/// A tape's height and the room between two, in points of the console it
-/// stands on, as are the measures below.
-const TALL: f32 = 29.0;
+/// The room between two tapes, in points of the console they stand on, as
+/// are the measures below.
 const GAP: f32 = 15.5;
-/// A tape is no lower than this many window pixels, up to [`MOST`] times
-/// its size on the console: so it holds one size against the console over
-/// every zoom but those where it can be read as it is.
-const LEAST: f32 = 24.0;
-const MOST: f32 = 1.8;
 /// From a tape's left end: its grip's middle, its band, its icon's middle
 /// and its name.
 const GRIP: f32 = 14.5;
@@ -46,7 +40,7 @@ const WORDS: f32 = 70.0;
 const BAND_SIZE: Vec2 = vec2(6.0, 17.0);
 const ICON_SIZE: f32 = 14.0;
 const GRIP_SIZE: f32 = 19.0;
-const NAME: f32 = 15.5;
+pub(crate) const NAME: f32 = 15.5;
 /// From the name to the cross's middle and from there to the end, or to
 /// the end of a tape without a cross.
 const CROSS: [f32; 2] = [20.0, 18.0];
@@ -56,12 +50,6 @@ const PLUS: f32 = 40.0;
 const FADE: f32 = 26.0;
 /// How much of the paper covers what is under it.
 const SHEER: f32 = 0.84;
-
-/// How much larger than its size on a console a tape is, at `scale` window
-/// pixels a point.
-fn larger(scale: f32) -> f32 {
-    (LEAST / (TALL * scale)).clamp(1.0, MOST)
-}
 
 /// The first key of the consoles' own tapes, past those of the kinds.
 const OWN: u8 = 8;
@@ -99,7 +87,7 @@ pub(crate) fn carried(ui: &Ui, bench: Bench) -> Bench {
 }
 
 /// The set's bar: a tape for each kind of console the set has, centred on
-/// the console as a row, then a plus while there is room. A tape names the
+/// the console as a row, and a plus at its right end while there is room. A tape names the
 /// console of its kind on show, or the last that was, and shows it; its
 /// band is red while that is on the bench. A grip at its left end takes it
 /// to another place in the row, and a cross at its right end takes its
@@ -239,7 +227,8 @@ fn arrow(at: usize, by: i32, last: usize) -> Option<usize> {
 }
 
 /// The tapes of the kinds as a row on the top edge of the console, or of
-/// two of a kind, then a plus while there is room.
+/// two of a kind, and at the console's right end a plus while there is
+/// room, which stays while the tapes slide past it.
 fn row(
     ui: &Ui,
     id: Id,
@@ -253,25 +242,28 @@ fn row(
     let screen = ui.ctx().content_rect();
     let tapes = tapes(set, pair);
     let plus = set.decks().len() < usize::from(DECKS);
-    let mut widths: Vec<f32> = (tapes.iter())
+    let widths: Vec<f32> = (tapes.iter())
         .map(|t| width(ui.painter(), t, look.point))
         .collect();
-    widths.extend(plus.then_some(PLUS));
     let across = widths.iter().sum::<f32>() + GAP * (widths.len() - 1) as f32;
     // As wide as the widest console, whichever is on the bench.
-    let wide = (across * unit)
-        .min(DEVICE.x)
-        .min(screen.width() - 2.0 * space);
+    let whole = DEVICE.x.min(screen.width() - 2.0 * space);
     let foot = bench.room.center_top();
-    let half = wide / 2.0 + space;
+    let half = whole / 2.0 + space;
     let x = (foot.x).clamp(
         screen.left() + half,
         (screen.right() - half).max(screen.left() + half),
     );
     let tall = TALL * unit;
-    let row = Rect::from_min_size(pos2(x - wide / 2.0, foot.y - tall), vec2(wide, tall));
+    let whole = Rect::from_min_size(pos2(x - whole / 2.0, foot.y - tall), vec2(whole, tall));
+    let end = plus.then(|| whole.with_min_x(whole.right() - PLUS * unit));
+    let most = end.map_or(whole, |end| whole.with_max_x(end.left() - GAP * unit));
+    // In the console's middle, or as near as the plus lets them.
+    let wide = (across * unit).min(most.width());
+    let left = (x - wide / 2.0).min(most.right() - wide);
+    let row = Rect::from_min_size(pos2(left, most.top()), vec2(wide, tall));
     let taken = look.reach(ui, row);
-    area(ui, id, taken, |ui| {
+    area(ui, id, taken.union(end.unwrap_or(row)), |ui| {
         let past = across * unit - wide;
         let slid = if past > 0.0 {
             slid(ui, taken, past / unit, look, asks)
@@ -297,20 +289,20 @@ fn row(
         for (at, (tape, &rect)) in tapes.iter().zip(&places).enumerate() {
             let to = hold(ui, rect, tape, (asking, look), told)
                 .and_then(|by| arrow(at, by, tapes.len() - 1))
-                .or_else(|| dropped(ui, tape.key, (at, &places[..tapes.len()])));
+                .or_else(|| dropped(ui, tape.key, (at, &places)));
             if let Some(to) = to {
                 told.picked = Some(Change::Tape(tape.kind, to as u8));
             }
         }
-        if let Some(&rect) = places.last().filter(|_| plus) {
-            let name = Text::AddDeck.name();
-            adds(ui, rect, (name, NONE), (asking, look), Change::Add, told);
-        }
         if past > 0.0 {
             fade(ui, row, (past / unit, slid), look);
             ui.set_clip_rect(Rect::EVERYTHING);
-            let keys = tapes.iter().map(|t| Some(t.key)).chain([None]);
+            let keys = tapes.iter().map(|t| t.key);
             bring(ui, keys.zip(&places), row, (past / unit, look));
+        }
+        if let Some(rect) = end {
+            let name = Text::AddDeck.name();
+            adds(ui, rect, (name, NONE), (asking, look), Change::Add, told);
         }
     });
 }
@@ -461,20 +453,15 @@ fn slid(ui: &Ui, room: Rect, past: f32, look: Look, asks: &mut Asks) -> f32 {
 
 /// Slides the row, `past` points longer than its room `row`, until the tape
 /// the keyboard has just come to is in it whole: each place by its tape's
-/// key, the plus's without one.
+/// key.
 fn bring<'a>(
     ui: &Ui,
-    places: impl Iterator<Item = (Option<u8>, &'a Rect)>,
+    places: impl Iterator<Item = (u8, &'a Rect)>,
     row: Rect,
     (past, look): (f32, Look),
 ) {
     let now = |id: Id| (ui.ctx().read_response(id)).is_some_and(|r| r.gained_focus());
-    let came = |key: Option<u8>| match key {
-        Some(key) => ["tab", "grip", "cross"]
-            .iter()
-            .any(|name| now(part(name, key))),
-        None => now(part("plus", NONE)),
-    };
+    let came = |key: u8| (["tab", "grip", "cross"].iter()).any(|name| now(part(name, key)));
     let Some(place) = places
         .into_iter()
         .find_map(|(key, at)| came(key).then_some(at))

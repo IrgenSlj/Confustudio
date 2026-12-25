@@ -68,12 +68,13 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   Its reach ends where GB-1's pads are square; past it, it scales whole and
   the bench shows around it. Every product shows at the scale the
   widest fits, so a narrower mixer is narrower on screen, never closer.
-  At rest the device itself is centred, across and down; what stands out
-  (the tapes above, the side keys and gear) only keeps a small edge on
-  screen. The zoom keys stay in a stripe of their own under it that no
-  device reaches at rest, and scale whole with it, up to a finger's height;
-  they end at the right edge of the widest device in the middle, whatever
-  shows. A narrower product centres where the widest would, so the bar
+  At rest the device is centred across; its side keys reach almost to the
+  window's edges. The zoom keys are as tall as the tapes and end at the
+  right edge of the widest device in the middle, whatever shows. As much
+  bench lies between them and the device as over the tapes, and twice that
+  under them: a phone's browser keeps the taps along the page's foot for
+  its own bar. A finger takes them from the device down to that foot. The
+  tapes slide past the **+**, which stays at the device's right end. A narrower product centres where the widest would, so the bar
   stays put between products.
 - A tape over one device acts on the press. A deck's **×** asks first; the second
   tap of a double tap never confirms, a keyboard or assistive press does.
