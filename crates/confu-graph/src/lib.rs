@@ -18,6 +18,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
+use confu_json::few::sort_few_by;
 use confu_sdk::{Meter, Over};
 
 /// One end of a cable: slot and port name.
@@ -169,7 +170,7 @@ impl Patch {
                 .then_some((old, new))
             })
             .collect();
-        carry.sort_unstable_by_key(|&(_, new)| new);
+        sort_few_by(&mut carry, |a, b| a.1 > b.1);
         carry
     }
 

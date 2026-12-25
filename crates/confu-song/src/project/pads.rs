@@ -3,6 +3,8 @@
 
 use alloc::{format, string::String, vec::Vec};
 
+use confu_json::few::{sort_few, sort_few_by};
+
 use super::{CHORD_SPAN, Hit, MAX_CHORD, MAX_HITS, Step};
 
 /// How long a pad put among played hits sounds, in steps: a kit's gate.
@@ -18,7 +20,7 @@ impl Step {
             self.hits.iter().map(|hit| hit.note).collect()
         };
         pads.iter_mut().for_each(|pad| *pad += own);
-        pads.sort_unstable();
+        sort_few(&mut pads);
         pads.dedup();
         pads
     }
@@ -40,7 +42,7 @@ impl Step {
             return Err(format!("a step keeps at most {MAX_HITS} hits"));
         }
         self.hits.push(hit(pad - self.note.unwrap_or(0)));
-        (self.hits).sort_by(|a, b| a.time.total_cmp(&b.time).then(a.note.cmp(&b.note)));
+        sort_few_by(&mut self.hits, Hit::after);
         Ok(self)
     }
 

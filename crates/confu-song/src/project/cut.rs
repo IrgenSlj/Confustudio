@@ -1,6 +1,7 @@
 //! What a sampler is given to play, each as one command: a recording over
 //! the keys, a recording on a pad, or a recording cut into pads.
 
+use confu_json::few::{sort_few, sort_few_by};
 use confu_modules::sampler;
 
 use super::*;
@@ -247,7 +248,7 @@ impl Project {
         let whole =
             (self.recordings.get(&recording)).ok_or_else(|| format!("no recording {recording}"))?;
         let mut starts = starts.to_vec();
-        starts.sort_unstable();
+        sort_few(&mut starts);
         starts.dedup();
         if starts.is_empty() {
             return Err("a recording is cut in one place at least".to_owned());
@@ -366,7 +367,7 @@ impl Project {
                     ..Step::on_note(FULL, hits[0].note)
                 });
             } else if !hits.is_empty() {
-                hits.sort_unstable_by(|a, b| a.time.total_cmp(&b.time).then(a.note.cmp(&b.note)));
+                sort_few_by(&mut hits, Hit::after);
                 *place = Some(Step {
                     hits,
                     ..Step::on_note(FULL, 0)
@@ -412,7 +413,7 @@ impl Project {
 
 /// Sorts `regions` by `key`, a pointer so that the browser gets one sort.
 fn sort(regions: &mut [Region], key: fn(&Region) -> Option<u32>) {
-    regions.sort_unstable_by_key(key);
+    sort_few_by(regions, |a, b| key(a) > key(b));
 }
 
 /// Which of the cuts `old` each of the cuts `new` is, if any: in order, as

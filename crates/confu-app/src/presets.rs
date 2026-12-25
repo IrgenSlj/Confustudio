@@ -44,13 +44,7 @@ pub struct Preset {
     pub params: BTreeMap<String, f64>,
 }
 
-/// The map of a few `items`: collected, each kind of them would bring a sort
-/// of its own, 1.5 KB of the download.
-pub(crate) fn keyed<V>(items: impl Iterator<Item = (String, V)>) -> BTreeMap<String, V> {
-    let mut map = BTreeMap::new();
-    items.for_each(|(key, value)| drop(map.insert(key, value)));
-    map
-}
+pub(crate) use confu_json::few::keyed;
 
 impl Preset {
     /// The sounds that come with `module`.

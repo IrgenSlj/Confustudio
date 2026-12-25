@@ -12,6 +12,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
+use confu_json::few::sort_few_by;
 use confu_sdk::{ModuleKind, PortKind};
 
 use crate::automation::{Breakpoint, MAX_POINTS, points_value, read_points, sorted};
@@ -149,7 +150,7 @@ impl Topology {
 
     /// Restores the saved order after a route changed its ends.
     pub(crate) fn sort_routes(&mut self) {
-        self.routes.sort_by(|a, b| a.ends().cmp(&b.ends()));
+        sort_few_by(&mut self.routes, |a, b| a.ends() > b.ends());
     }
 }
 

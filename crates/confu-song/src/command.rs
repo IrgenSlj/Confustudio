@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use confu_json::few::sort_few;
 use confu_sdk::Signature;
 
 use crate::automation::{Breakpoint, Knot, check_curve, fitted};
@@ -413,7 +414,7 @@ fn steps_target(commands: &[Command]) -> Option<Target> {
         steps.push(step);
     }
     let (track, pattern) = at?;
-    steps.sort_unstable();
+    sort_few(&mut steps);
     steps.dedup();
     Some(Target::Steps(track, pattern, steps))
 }
@@ -431,7 +432,7 @@ fn params_target(commands: &[Command]) -> Option<Target> {
         }
         ids.push(id);
     }
-    ids.sort_unstable();
+    sort_few(&mut ids);
     ids.dedup();
     Some(Target::Params(at?, ids))
 }

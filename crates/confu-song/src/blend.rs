@@ -3,6 +3,7 @@
 use alloc::{borrow::ToOwned, string::String, vec, vec::Vec};
 
 use confu_graph::{Endpoint, Module, Patch};
+use confu_json::few::sort_few_by;
 
 use crate::{Cue, Project, SampleRef, compile};
 
@@ -56,7 +57,7 @@ impl Blend {
         if asset(old, old_deck) == asset(next, deck) {
             carry.push((old_deck, deck));
         }
-        carry.sort_unstable_by_key(|&(_, slot)| slot);
+        sort_few_by(carry, |a, b| a.1 > b.1);
     }
 }
 

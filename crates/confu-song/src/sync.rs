@@ -13,6 +13,7 @@ use alloc::vec::Vec;
 
 use confu_graph::Modulation;
 use confu_json::Value;
+use confu_json::few::sort_few;
 use confu_sdk::{Meter, ModuleKind};
 
 use crate::compile::{Module, Patch, module_descriptor};
@@ -275,31 +276,21 @@ pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
             ops.push(EngineOp::Param { slot, index, value });
         }
     }
-    let mut keys: Vec<(u32, u32)> = next
-        .data
-        .keys()
-        .chain(prev.data.keys().filter(|k| !next.data.contains_key(k)))
-        .copied()
-        .collect();
-    keys.sort_unstable();
-    for (slot, offset) in keys {
-        match (
-            prev.data.get(&(slot, offset)),
-            next.data.get(&(slot, offset)),
-        ) {
-            (Some(a), Some(b)) if a == b => {}
-            (_, Some(values)) => ops.push(EngineOp::Data {
-                slot,
-                offset,
+    for (key, values) in &next.data {
+        if prev.data.get(key) != Some(values) {
+            ops.push(EngineOp::Data {
+                slot: key.0,
+                offset: key.1,
                 values: values.clone(),
-            }),
-            (Some(_), None) => ops.push(EngineOp::Data {
-                slot,
-                offset,
-                values: vec![EMPTY[0], EMPTY[1]],
-            }),
-            (None, None) => unreachable!("keys come from one side or the other"),
+            });
         }
+    }
+    for &(slot, offset) in prev.data.keys().filter(|k| !next.data.contains_key(k)) {
+        ops.push(EngineOp::Data {
+            slot,
+            offset,
+            values: vec![EMPTY[0], EMPTY[1]],
+        });
     }
     let mut slots: Vec<u32> = next
         .bypass
@@ -307,7 +298,7 @@ pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
         .chain(prev.bypass.keys())
         .copied()
         .collect();
-    slots.sort_unstable();
+    sort_few(&mut slots);
     slots.dedup();
     for slot in slots {
         let mode = next.bypass.get(&slot).copied().unwrap_or(0);

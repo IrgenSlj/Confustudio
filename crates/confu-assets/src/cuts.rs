@@ -171,7 +171,7 @@ pub fn pitch(pcm: &[f32], rate: u32) -> Option<f32> {
         });
         heard.extend(lag.map(|lag| rate as f32 / lag));
     }
-    heard.sort_by(f32::total_cmp);
+    heard.sort_unstable_by(f32::total_cmp);
     let hz = *heard.get(heard.len() / 2)?;
     let same = |x: &&f32| (**x / hz - 1.0).abs() < SAME;
     let agree = heard.iter().filter(same).count();

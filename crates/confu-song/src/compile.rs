@@ -6,6 +6,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use confu_json::few::{keyed, sort_few, sort_few_by};
 use confu_modules::{lfo, mixer, seq};
 use confu_sdk::{Meter, ModuleFactory, Over, PPQ, ParamDescriptor, Signature};
 
@@ -359,7 +360,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
     let slots = slots(project);
     // Sequencer data in slot order, whatever the bank's display order.
     let mut bank: Vec<_> = project.patterns.iter().collect();
-    bank.sort_unstable_by_key(|p| p.id);
+    sort_few_by(&mut bank, |a, b| a.id > b.id);
     let mut modules: Vec<Module> = project
         .tracks
         .iter()
@@ -462,7 +463,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             },
         }
     }));
-    modules[project.tracks.len()..].sort_by_key(|module| module.slot);
+    sort_few_by(&mut modules[project.tracks.len()..], |a, b| a.slot > b.slot);
 
     let mut cables: Vec<_> = project
         .tracks
@@ -510,7 +511,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         })
         .collect();
     let mut voices: Vec<_> = routing.voices.iter().collect();
-    voices.sort_by_key(|voice| voice.channel);
+    sort_few_by(&mut voices, |a, b| a.channel > b.channel);
     // The end of each voice's chain, by instrument: a track's sound.
     let mut ends = BTreeMap::new();
     // Mono voices that their inserts made stereo keep the mono pan law.
@@ -598,9 +599,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
     let right = output.1.expect("master chain is always stereo");
     let midi = project.tracks.iter().map(|t| route(t, &slots)).collect();
     Patch {
-        assets: (project.sounding())
-            .map(|sample| (sample.hash.clone(), sample.bytes))
-            .collect(),
+        assets: keyed((project.sounding()).map(|sample| (sample.hash.clone(), sample.bytes))),
         tempo: song.tempo,
         meter: cue.meter(project),
         slots,
@@ -653,11 +652,8 @@ pub(crate) fn slots(project: &Project) -> BTreeMap<BlockId, u32> {
         .map(|block| block.id)
         .chain(project.tracks().iter().map(|track| track.seq))
         .collect();
-    ids.sort_unstable();
-    ids.into_iter()
-        .enumerate()
-        .map(|(slot, id)| (id, slot as u32))
-        .collect()
+    sort_few(&mut ids);
+    keyed(ids.into_iter().zip(0..))
 }
 
 fn outputs(block: Block, slots: &BTreeMap<BlockId, u32>) -> (Endpoint, Option<Endpoint>) {

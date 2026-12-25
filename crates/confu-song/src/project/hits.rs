@@ -27,6 +27,15 @@ pub struct Hit {
     pub length: f64,
 }
 
+impl Hit {
+    /// Whether it is saved after `other`: later, or as late and higher.
+    pub(super) fn after(&self, other: &Self) -> bool {
+        (self.time.total_cmp(&other.time))
+            .then(self.note.cmp(&other.note))
+            .is_gt()
+    }
+}
+
 impl Step {
     /// Checks the hits: in their ranges, ascending by time and then note,
     /// and alone, for they play in place of a chord, a ratchet and the
