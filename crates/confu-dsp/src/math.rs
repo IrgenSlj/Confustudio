@@ -37,10 +37,33 @@ pub fn sqrt(x: f32) -> f32 {
     libm::sqrtf(x)
 }
 
-/// Decibels to linear gain.
+/// Decibels to linear gain: a power of two, its fraction by a series, to
+/// the last bit or the one beside it.
 #[inline]
 pub fn db_to_gain(db: f32) -> f32 {
-    libm::powf(10.0, db * 0.05)
+    /// `log2(10) / 20`.
+    const OCTAVES: f64 = core::f64::consts::LOG2_10 / 20.0;
+    /// `ln(2)^n / n!`, the highest first.
+    const SERIES: [f64; 9] = series();
+    let x = f64::from(db) * OCTAVES;
+    if !(-1_000.0..1_000.0).contains(&x) {
+        return libm::powf(10.0, db * 0.05);
+    }
+    // Cut towards zero, from where every `x` is above it.
+    let whole = (x + 1_000.5) as i64 - 1_000;
+    let part = x - whole as f64;
+    let fraction = SERIES.iter().fold(0.0, |sum, c| sum * part + c);
+    (f64::from_bits(((whole + 1_023) as u64) << 52) * fraction) as f32
+}
+
+const fn series() -> [f64; 9] {
+    let mut out = [1.0; 9];
+    let mut n = 1;
+    while n < 9 {
+        out[8 - n] = out[9 - n] * core::f64::consts::LN_2 / n as f64;
+        n += 1;
+    }
+    out
 }
 
 /// A gain asked for in decibels, sample after sample: worked out when they
@@ -77,10 +100,18 @@ pub fn pitch_to_hz(pitch: f32) -> f32 {
     C4_HZ * exp2(pitch)
 }
 
-/// Hyperbolic tangent.
+/// Hyperbolic tangent, by its continued fraction: within 7e-7 (−123 dB),
+/// with no branch and no table.
 #[inline]
 pub fn tanh(x: f32) -> f32 {
-    libm::tanhf(x)
+    // From here on it is 1 to the last bit.
+    let x = x.clamp(-9.0, 9.0);
+    let z = x * x;
+    let n = 0.004_678_362_5 + z * (4.914_246_5e-5 + z * (1.560_078_3e-7 + z * 7.273_092e-11));
+    let n = 1.0 + z * (0.142_857_15 + z * n);
+    let d = 0.030_075_189 + z * (0.000_550_395_6 + z * (3.276_164_3e-6 + z * 4.800_240_6e-9));
+    let d = 1.0 + z * (0.476_190_48 + z * d);
+    (x * (n / d)).clamp(-1.0, 1.0)
 }
 
 /// `tanh(x) / x` by a ratio of polynomials (the continued fraction of `tanh`),
@@ -158,4 +189,41 @@ pub fn floor(x: f64) -> f64 {
 #[inline]
 pub fn ceil(x: f64) -> f64 {
     libm::ceil(x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tanh_is_within_minus_123_db_everywhere_and_never_past_one() {
+        let mut worst = 0.0_f64;
+        for i in -120_000..=120_000 {
+            let x = i as f32 * 1e-4;
+            let y = tanh(x);
+            assert!(y.abs() <= 1.0 && y == -tanh(-x), "{x}: {y}");
+            worst = worst.max((f64::from(y) - libm::tanh(f64::from(x))).abs());
+        }
+        assert!(worst < 7e-7, "{worst}");
+        // As true for the smallest signal as for a loud one.
+        for x in [1e-30, 1e-9, 1e-4, 0.01] {
+            assert!((tanh(x) / libm::tanhf(x) - 1.0).abs() < 3e-7, "{x}");
+        }
+        assert_eq!((tanh(f32::INFINITY), tanh(f32::NEG_INFINITY)), (1.0, -1.0));
+        assert!(tanh(f32::NAN).is_nan());
+    }
+
+    #[test]
+    fn a_gain_is_right_to_the_last_bit_or_the_one_beside_it() {
+        for i in -150_000..=60_000 {
+            let db = i as f32 * 1e-3;
+            let (ours, exact) = (db_to_gain(db), libm::pow(10.0, f64::from(db) / 20.0) as f32);
+            assert!(
+                ours.to_bits().abs_diff(exact.to_bits()) <= 1,
+                "{db}: {ours} {exact}"
+            );
+        }
+        assert_eq!((db_to_gain(0.0), db_to_gain(f32::NEG_INFINITY)), (1.0, 0.0));
+        assert!(db_to_gain(f32::NAN).is_nan());
+    }
 }

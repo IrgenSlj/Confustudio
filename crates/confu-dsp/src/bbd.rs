@@ -114,13 +114,9 @@ impl Filter {
     }
 
     /// `e^{pole·t}`: `t` samples of decay. The costly part of a tick, so
-    /// whatever moves as far takes the same one.
+    /// there is one a tick, and the rest follows from it ([`over`]).
     fn decay(&self, t: f64) -> [Complex; 2] {
-        if t == 1.0 {
-            self.step
-        } else {
-            self.pole.map(|p| p.scale(t).exp())
-        }
+        self.pole.map(|p| p.scale(t).exp())
     }
 
     /// `state` after `decay`, with `u` held since.
@@ -134,6 +130,11 @@ impl Filter {
             Complex::new(free.re + charge.re, free.im + charge.im)
         })
     }
+}
+
+/// The decay that is left of `all` once `part` has gone by.
+fn over(all: &[Complex; 2], part: &[Complex; 2]) -> [Complex; 2] {
+    core::array::from_fn(|i| all[i].div(part[i]))
 }
 
 /// What a filter in `state` puts out.
@@ -271,7 +272,8 @@ impl<const N: usize> BbdLine<N> {
     ) -> [f32; M] {
         let len = buckets.len();
         let u = f64::from(x);
-        let mut at = 0.0;
+        // The decay from the sample's start to the last tick.
+        let mut gone = [Complex::new(1.0, 0.0); 2];
         while self.next < 1.0 {
             // A tick: sample the input filter, shift the line, read the taps.
             let decay = self.filter.decay(self.next);
@@ -289,25 +291,20 @@ impl<const N: usize> BbdLine<N> {
                 }
             }
             self.write = (self.write + 1) % len;
-            // The outputs have moved since the last tick, or as far as the input.
-            let decay = if at == 0.0 {
-                decay
-            } else {
-                self.filter.decay(self.next - at)
-            };
+            let since = over(&decay, &gone);
+            gone = decay;
             for (output, value) in self.outputs.iter_mut().zip(out) {
-                output.advance(&decay);
+                output.advance(&since);
                 output.hold(f64::from(value * gain), &self.filter);
             }
-            at = self.next;
             self.next += period;
         }
         self.next -= 1.0;
         self.input = self.filter.held(&self.input, &self.filter.step, u);
-        let decay = self.filter.decay(1.0 - at);
+        let left = over(&self.filter.step, &gone);
         let mut y = [0.0; M];
         for (y, output) in y.iter_mut().zip(&mut self.outputs) {
-            output.advance(&decay);
+            output.advance(&left);
             *y = output.value();
         }
         y
