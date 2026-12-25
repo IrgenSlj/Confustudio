@@ -265,7 +265,9 @@ class Debugged extends Page {
 }
 
 /** WebDriver's names for the keys the journeys press. */
-const DRIVEN = { Space: ' ', ArrowRight: '\uE014', Escape: '\uE00C', Tab: '\uE004' };
+const DRIVEN = {
+  Space: ' ', ArrowRight: '\uE014', Enter: '\uE007', Escape: '\uE00C', Insert: '\uE016', Tab: '\uE004',
+};
 /** Its modifiers, by the bits `key` takes. */
 const HELD = [[1, '\uE00A'], [2, '\uE009'], [4, '\uE03D'], [8, '\uE008']];
 
