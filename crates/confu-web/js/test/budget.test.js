@@ -22,7 +22,7 @@ const stress = input('stress.json').toString('utf8');
  * shaping. PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, and say in the commit what grew. */
-const FIRST_LOAD_BYTES = 2_580_000;
+const FIRST_LOAD_BYTES = 2_581_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 20_000 : 0;
@@ -108,7 +108,7 @@ async function play(context, audio, seconds) {
 }
 
 test('pattern.F4: a first visit downloads the page, the interface, the engine and the song within budget', (t) => {
-  const files = ['index.html', 'manifest.webmanifest', 'icon-32.png', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'trailer.json'];
+  const files = ['index.html', 'manifest.webmanifest', 'icon-32.png', 'host.js', 'life.js', 'midi.js', 'output.js', 'worklet.js', 'ui.js', 'painter.js', 'wire.js', 'songs.js', 'mirror.js', 'stopwatch.js', 'words.js', 'confu_web.wasm', 'confu_app.wasm', 'trailer.json'];
   const bytes = files.reduce((n, f) => n + gzipSync(served(f)).length, MAC_PACKS_SMALLER);
   t.diagnostic(`first load: ${bytes} bytes gzipped (budget ${FIRST_LOAD_BYTES})`);
   assert.ok(bytes <= FIRST_LOAD_BYTES, `${bytes} bytes`);

@@ -553,7 +553,7 @@ fn kinds_there(source: &str, table: &str) -> Vec<(String, u16)> {
 #[test]
 fn the_page_reads_the_record_kinds_written_here() {
     let here = include_str!("../wire.rs");
-    let page = include_str!("../../../confu-web/js/ui.js");
+    let page = include_str!("../../../confu-web/js/wire.js");
     for (module, table, least) in [
         ("input", "IN", 8),
         ("output", "OUT", 8),

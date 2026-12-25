@@ -302,6 +302,8 @@ fn build(what: For) -> Result<PathBuf> {
         "own-caps.js",
         "worklet.js",
         "ui.js",
+        "painter.js",
+        "wire.js",
         "take.js",
         "importer.js",
         "packer.js",

@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { upgrade } from '../song.js';
 import { Songs, Taken, joined, unframed } from '../songs.js';
-import { IN, Interface, Module } from '../ui.js';
+import { Interface, Module } from '../ui.js';
+import { IN } from '../wire.js';
 import { input, served } from './site.js';
 
 const app = new WebAssembly.Module(served('confu_app.wasm'));
