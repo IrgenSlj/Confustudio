@@ -3,6 +3,7 @@
 //! but the pieces is saved.
 
 use confu_assets::study::Study;
+use confu_modules::sampler;
 use confu_song::{
     BlockId, Command, PADS, PatternId, Place, Project, REGION_GAIN, Region, STEPS, SampleRef,
     SongId, Track, TrackKind,
@@ -103,6 +104,15 @@ impl<'a> Cuts<'a> {
             hand: pieces.iter().position(|r| *r == struck)?,
             pieces,
         })
+    }
+
+    /// The pitch that plays the whole recording, as the piece in hand sounds.
+    pub fn whole(&self) -> Option<f32> {
+        let sound = self.project.sound_of(self.track.target)?;
+        let mut regions = self.project.sounds()[&sound].regions.iter();
+        let hand = self.pieces[self.hand];
+        let at = regions.position(|r| core::ptr::eq(r, hand))?;
+        Some(sampler::WHOLE + at as f32)
     }
 
     /// Where the pieces start.

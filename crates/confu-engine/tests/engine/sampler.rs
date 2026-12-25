@@ -2,6 +2,7 @@
 
 use confu_assets::{Sample, SampleBuilder};
 use confu_engine::{Engine, Patch};
+use confu_modules::sampler;
 
 const SOURCE: &str = r#"{"modules":[{"slot":4,"type":"confu.sampler",
     "params":{"level":1},"data":[[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]}],
@@ -204,6 +205,24 @@ fn start_length_and_direction_choose_a_part_of_the_piece() {
         heard(&mut e, 40),
         (560..600).rev().map(|n| n as f32).collect::<Vec<_>>()
     );
+}
+
+/// To cut a recording by ear, it plays from its first frame to its last,
+/// however it is cut and set.
+#[test]
+fn sampler_taps_a_note_past_the_keys_plays_the_whole_recording() {
+    let set = r#","start":0.5,"length":0.5,"reverse":1,"loop":1"#;
+    let mut e = kit(set, &[piece(0, 100, 300), piece(1, 600, 800)]);
+    e.note(4, true, sampler::WHOLE + 1.0, 1.0);
+    let out = heard(&mut e, 1_100);
+    let ramp: Vec<_> = (0..900).map(|n| n as f32).collect();
+    assert_eq!(out[..900], ramp);
+    assert!(out[1_024..].iter().all(|&x| x == 0.0), "it ends");
+    e.note(4, true, sampler::WHOLE, 1.0);
+    heard(&mut e, 64);
+    e.note(4, false, sampler::WHOLE, 0.0);
+    let out = heard(&mut e, 1_024);
+    assert!(out[800..].iter().all(|&x| x == 0.0), "let go, it stops");
 }
 
 #[test]

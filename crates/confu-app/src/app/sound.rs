@@ -89,8 +89,8 @@ impl App {
         self.sound_key(finger, play::roll_key(midi), self.played(notes), now_ms)
     }
 
-    /// Plays the piece in hand of the focused sampler, held until its end; a
-    /// call while it plays cuts it where it is heard.
+    /// Plays the whole recording in hand from its start, held until its end;
+    /// a call while it plays cuts it where it is heard.
     pub(super) fn tap_cut(&mut self, now_ms: f64) -> bool {
         let project = self.session.project();
         let track = Focus::of(&self.session).map(|focus| focus.track);
@@ -107,14 +107,18 @@ impl App {
         }
         let delay = self.stats.pressed().map(|p| p.mean);
         let taps = Taps::new((project, track), (&cuts, study), delay, now_ms);
-        // A piece over the keys plays as it is on C4.
-        let pad = cuts.pieces[cuts.hand].pad.map(|pad| pad as i32);
-        let Some(note) = pad.or_else(|| Some(60 - play::midi(track, 0)?)) else {
+        let route = (self.link.patch()).and_then(|p| p.midi.iter().find(|r| r.track == track.seq));
+        let slot = route.and_then(|r| u16::try_from(r.slot).ok());
+        let Some((slot, whole)) = slot.zip(cuts.whole()) else {
             return false;
         };
-        let played = self.strike_roll(Some((TAPS, [0.0; 2])), &[note], now_ms);
-        self.taps = played.then_some(taps);
-        played
+        let pitches = vec![whole];
+        let mut live = Vec::new();
+        (self.sounding).press_track(TAPS, Sound { slot, pitches }, &mut live);
+        self.out.notes(&live);
+        self.speaker.say(Text::CutTap.name(), now_ms);
+        self.taps = Some(taps);
+        true
     }
 
     /// Goes on with the tapping: it ends with the recording, and is

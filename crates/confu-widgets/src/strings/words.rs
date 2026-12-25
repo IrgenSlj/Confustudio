@@ -662,7 +662,7 @@ strings! {
     CutHits: "Hits";
     CutEqual: "Equal";
     CutTap: "Tap";
-    CutTapTip: "Play the piece in hand, and tap to cut it where you hear a hit";
+    CutTapTip: "Play the recording from its start, and tap to cut it where you hear a hit";
     CutHere: "Cut here";
     FewerPieces: "Fewer pieces";
     MorePieces: "More pieces";

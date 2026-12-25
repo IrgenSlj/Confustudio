@@ -28,6 +28,10 @@ const BLEND: usize = 12;
 
 /// Pieces a sampler holds: four banks of sixteen pads.
 pub const REGIONS: usize = 64;
+/// The pitch, in octaves, past every key's: from here on a note plays the
+/// whole recording of the piece in that place, so `WHOLE + 2.0` the third's,
+/// for someone who cuts it by ear.
+pub const WHOLE: f32 = 64.0;
 /// Notes that sound together.
 const POLY: usize = 8;
 /// Those, and what a cut one still fades out in.
@@ -508,8 +512,21 @@ impl Sampler {
     }
 
     /// The piece `pitch` plays, and the octaves it is moved by: its pad's,
-    /// or else the one over the keys.
+    /// or else the one over the keys. From [`WHOLE`] on it is all of a
+    /// piece's recording.
     fn region(&self, pitch: f32) -> Option<(Region, f32)> {
+        if pitch >= WHOLE {
+            let piece = (*self.regions.get((pitch - WHOLE) as usize)?)?;
+            let (start, end) = (0, 0);
+            return Some((
+                Region {
+                    start,
+                    end,
+                    ..piece
+                },
+                0.0,
+            ));
+        }
         let pad = math::floor(f64::from(pitch) * 12.0 + 0.5) as f32;
         let regions = || self.regions.iter().flatten();
         let own = regions().find(|r| r.pad.is_some_and(|p| f32::from(p) == pad));
@@ -520,6 +537,23 @@ impl Sampler {
     fn start(&mut self, pitch: f32, velocity: f32, params: &[f32]) {
         let Some((region, moved)) = self.region(pitch) else {
             return;
+        };
+        // All of a recording: forwards, once, and no longer than it is held.
+        let mut all = [0.0; DESCRIPTOR.params.len()];
+        let params = if pitch >= WHOLE {
+            all.copy_from_slice(params);
+            for (id, value) in [
+                (GATE, 1.0),
+                (START, 0.0),
+                (LENGTH, 1.0),
+                (REVERSE, 0.0),
+                (LOOP, 0.0),
+            ] {
+                all[id] = value;
+            }
+            &all
+        } else {
+            params
         };
         let Some(sample) = self.recordings[usize::from(region.recording)].as_deref() else {
             return;

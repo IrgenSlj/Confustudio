@@ -3,6 +3,7 @@
 use super::*;
 use confu_app::{Ask, Mic};
 use confu_assets::study::Study;
+use confu_modules::sampler::WHOLE;
 use confu_song::{BlockId, Place, Region, SampleRef};
 
 const WIDE: Vec2 = vec2(1440.0, 900.0);
@@ -464,7 +465,7 @@ fn sampler_taps_cut_the_recording_where_it_is_heard() {
         d.tap(Text::CutTapTip.name());
         let from = d.time * 1000.0;
         let (.., on, pitch, _) = *d.notes.last().expect("a note");
-        assert_eq!((on, pitch), (true, 0.0), "at its own pitch");
+        assert_eq!((on, pitch), (true, WHOLE), "all of it");
         // A little late on the second hit, early on the third, twice.
         for at in [30.0, 300.0, 760.0, 790.0] {
             while d.time * 1000.0 < from + at {
@@ -484,6 +485,45 @@ fn sampler_taps_cut_the_recording_where_it_is_heard() {
         d.key("KeyZ", Modifiers::COMMAND);
         d.idle(50.0);
         assert!(d.app.session().project() == &whole, "one step");
+    }
+}
+
+/// Cut in pieces, the whole recording plays all the same, from its start
+/// and whatever its ends are set to; the cuts there were stay.
+#[test]
+fn sampler_taps_play_a_cut_recording_from_its_start() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = studied(size);
+        d.tap(Text::CutHits.name());
+        d.idle(50.0);
+        let mut project = d.app.session().project().clone();
+        let (block, id) = (sampler, "start".to_owned());
+        let half = Some(0.5);
+        let set = Command::SetParam {
+            block,
+            id,
+            value: half,
+        };
+        set.apply(&mut project).unwrap();
+        d.app.import(project, false).unwrap();
+        d.idle(50.0);
+        let hits = starts(&d, sampler);
+        assert_eq!(hits.len(), 4);
+        d.tap(Text::CutTapTip.name());
+        let from = d.time * 1000.0;
+        let (.., on, pitch, _) = *d.notes.last().expect("a note");
+        assert!(on && pitch >= WHOLE, "{size} {pitch}");
+        // Far from any hit, in the last piece but one.
+        while d.time * 1000.0 < from + 640.0 {
+            d.idle(10.0);
+        }
+        d.tap(Text::CutTapTip.name());
+        while d.time * 1000.0 < from + 1_100.0 {
+            d.idle(20.0);
+        }
+        let cuts = starts(&d, sampler);
+        assert_eq!(cuts.len(), 5, "{size} {cuts:?}");
+        assert!((27_000..33_000).contains(&cuts[3]), "{size} {cuts:?}");
     }
 }
 

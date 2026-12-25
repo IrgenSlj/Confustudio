@@ -429,8 +429,8 @@ track's little player walks to the point in your hand.
   **Equal** into equal parts, and **−** and **+** for fewer and more, up to
   64. **Split** cuts the piece in hand at the strongest hit inside it, and
   **Join** joins it with the next. **Tap** plays
-  the piece in hand: press it again, or the wave, at every hit you hear, and
-  it is cut there when it ends or on **Done**. On the wave, tap a piece to play it and
+  the whole recording from its start: press it again, or the wave, at every
+  hit you hear, and it is cut there too when it ends or on **Done**. On the wave, tap a piece to play it and
   take it in hand, and drag a line to move a cut; near a hit it stays there. **To
   steps** writes the pieces on the steps of the pattern, in place of what is
   there, in the rhythm of the recording and over as many bars as come nearest

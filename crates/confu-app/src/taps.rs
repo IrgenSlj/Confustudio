@@ -1,6 +1,6 @@
-//! Cuts tapped while a recording plays: the piece in hand sounds, each tap
-//! marks where it is heard, and all of them cut it at the end. A cut while
-//! it sounds would start it over.
+//! Cuts tapped while a recording plays: all of it sounds from its start,
+//! however it is cut, each tap marks where it is heard, and all of them cut
+//! it at the end. A cut while it sounds would start it over.
 
 use confu_assets::study::Study;
 use confu_song::{BlockId, Project, Track};
@@ -13,16 +13,14 @@ const DELAY: f64 = 20.0;
 /// How near a hit takes a tap to itself, in milliseconds.
 const NEAR: f64 = 70.0;
 
-/// A piece that plays to be cut.
+/// A recording that plays to be cut.
 #[derive(Clone, Debug)]
 pub struct Taps {
     track: BlockId,
     recording: String,
     /// How it was cut as it began.
     starts: Vec<u32>,
-    /// The frame it plays first, how many a millisecond it goes on by, and
-    /// how many it plays; backwards, it goes down.
-    from: f64,
+    /// How many frames a millisecond it goes on by, and how many it has.
     speed: f64,
     lasts: f64,
     /// When it was struck, and how much later that was heard.
@@ -35,7 +33,7 @@ pub struct Taps {
 }
 
 impl Taps {
-    /// The piece in hand of `track`'s recording, struck at `now_ms` and
+    /// The recording in hand of `track`, struck at `now_ms` and
     /// heard `delay` milliseconds later, if the page has measured that.
     pub fn new(
         (project, track): (&Project, &Track),
@@ -43,32 +41,18 @@ impl Taps {
         delay: Option<f32>,
         now_ms: f64,
     ) -> Self {
-        let set = |id| {
-            let descriptor = track.target_descriptor();
-            let rest = descriptor.param_index(id).map(|i| &descriptor.params[i]);
-            (project.param(track.target, id))
-                .or_else(|| Some(f64::from(rest?.default)))
-                .unwrap_or_default()
-        };
-        let piece = cuts.pieces[cuts.hand];
-        let (first, end) = (piece.start, piece.end.unwrap_or(study.frames));
-        let whole = f64::from(end - first);
-        let skipped = whole * set("start");
-        let lasts = (whole - skipped) * set("length");
-        let octaves = (set("tune") + piece.tune) / 12.0;
+        let descriptor = track.target_descriptor();
+        let rest = descriptor.param_index("tune");
+        let rest = rest.map_or(0.0, |i| f64::from(descriptor.params[i].default));
+        let tune = project.param(track.target, "tune").unwrap_or(rest);
+        let octaves = (tune + cuts.pieces[cuts.hand].tune) / 12.0;
         let speed = f64::from(study.rate) / 1000.0 * octaves.exp2();
-        let backwards = set("reverse") >= 0.5;
         Self {
             track: track.seq,
             recording: cuts.file.hash.clone(),
             starts: cuts.starts(),
-            from: if backwards {
-                f64::from(end) - skipped
-            } else {
-                f64::from(first) + skipped
-            },
-            speed: if backwards { -speed } else { speed },
-            lasts,
+            speed,
+            lasts: f64::from(study.frames),
             struck: now_ms,
             delay: delay.map_or(DELAY, f64::from),
             at: None,
@@ -84,8 +68,8 @@ impl Taps {
     /// Goes on to `now_ms`. Whether it still plays.
     pub fn hear(&mut self, now_ms: f64) -> bool {
         let gone = (now_ms - self.struck - self.delay).max(0.0) * self.speed;
-        self.at = Some((self.from + gone).max(0.0) as u32);
-        gone.abs() < self.lasts
+        self.at = Some(gone as u32);
+        gone < self.lasts
     }
 
     /// Marks a cut where it is heard now, or at the hit next to that. A tap
@@ -95,7 +79,7 @@ impl Taps {
         let Some(at) = self.at.filter(|_| self.cuts().len() < room) else {
             return false;
         };
-        let near = (NEAR * self.speed.abs()) as u32;
+        let near = (NEAR * self.speed) as u32;
         let hits = study.hits.iter().map(|h| h.0);
         let hit = hits.min_by_key(|h| h.abs_diff(at));
         let at = hit.filter(|h| h.abs_diff(at) <= near).unwrap_or(at);
