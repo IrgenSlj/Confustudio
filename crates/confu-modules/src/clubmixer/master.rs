@@ -150,6 +150,8 @@ pub(super) struct Master {
     cue: LinearRamp,
     phones_level: LinearRamp,
     phones_mix: LinearRamp,
+    /// How far cue and master are split, 1 with the cue on the left, −1 with
+    /// it on the right: a turn from ear to ear passes through both.
     split: LinearRamp,
     mic: Mic,
     filter: Filter,
@@ -200,7 +202,8 @@ impl Master {
         self.mic.set(&params[7..14], rate, immediate);
         set(&mut self.phones_level, params[14], immediate);
         set(&mut self.phones_mix, params[15], immediate);
-        set(&mut self.split, params[16], immediate);
+        let split = [0.0, 1.0, -1.0][(params[16].round() as usize).min(2)];
+        set(&mut self.split, split, immediate);
     }
 
     /// Adds the microphone to the music in `outputs`.
@@ -253,10 +256,14 @@ impl Master {
                     blend(cue_left[i], left[i], position),
                     blend(cue_right[i], right[i], position),
                 ];
-                let mono = [
+                let mut mono = [
                     (cue_left[i] + cue_right[i]) * 0.5,
                     (left[i] + right[i]) * 0.5,
                 ];
+                if split < 0.0 {
+                    mono.reverse();
+                }
+                let split = split.abs();
                 core::array::from_fn(|side| clip(blend(stereo[side], mono[side], split) * level))
             };
             [phones_left[i], phones_right[i]] = phones;

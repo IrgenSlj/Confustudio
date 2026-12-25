@@ -152,7 +152,7 @@ fn every_slide_finds_its_cap_and_starts_where_it_is_drawn() {
     // The assign switch at A carries its light; phones sits at stereo.
     let assign = find(Product::Mx1(4), "ch1_assign");
     assert!(near(assign.travel.start, 0.0) && assign.moved.len() == 3);
-    assert!(near(find(Product::Mx1(4), "phones_mono").travel.start, 1.0));
+    assert!(near(find(Product::Mx1(4), "phones_mono").travel.start, 0.5));
     // The direction lever at forward leaves a socket where its light was.
     let lever = find(Product::Pl1, "direction");
     assert!(near(lever.travel.start, 0.5) && near(lever.travel.span, 56.0));

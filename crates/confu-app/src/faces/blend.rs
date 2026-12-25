@@ -66,6 +66,11 @@ fn pick(name: &str) -> Option<(&'static str, f32)> {
     })
 }
 
+/// The headphones' switch, and its settings from left to right: the cue in the
+/// left ear, both in both, and the cue in the right.
+const SPLIT: &str = "phones_mono";
+const EARS: [f32; 3] = [1.0, 0.0, 2.0];
+
 impl Wire {
     pub(super) fn of(name: &str, binding: Binding) -> Option<Self> {
         let (id, pick) = pick(name).map_or((name, None), |(id, v)| (id, Some(v)));
@@ -73,8 +78,7 @@ impl Wire {
             param: param(id)?,
             binding,
             pick,
-            up: name.ends_with("_fader")
-                || matches!(name, "master_att" | "phones_mono" | "bfx_level"),
+            up: name.ends_with("_fader") || matches!(name, "master_att" | "bfx_level"),
         })
     }
 
@@ -87,6 +91,9 @@ impl Wire {
     /// rest in the middle.
     fn value(&self, t: f32) -> f32 {
         let p = &MIXER.params[self.param];
+        if p.id == SPLIT {
+            return EARS[(2.0 * t).round() as usize];
+        }
         let t = if self.up { 1.0 - t } else { t };
         match self.middle() {
             Some(rest) if t < 0.5 => p.min + (rest - p.min) * 2.0 * t,
@@ -98,6 +105,9 @@ impl Wire {
     /// Where the setting `v` stands on its travel.
     fn place(&self, v: f32) -> f32 {
         let p = &MIXER.params[self.param];
+        if p.id == SPLIT {
+            return EARS.iter().position(|&ear| ear == v).unwrap_or(1) as f32 / 2.0;
+        }
         let t = match self.middle() {
             Some(rest) if v < rest => 0.5 * (v - p.min) / (rest - p.min),
             Some(rest) => 0.5 + 0.5 * (v - rest) / (p.max - rest),
@@ -262,6 +272,13 @@ mod tests {
                 continue;
             }
             let p = &MIXER.params[wire.param];
+            assert_eq!(wire.value(wire.start()), rest(p), "{name}");
+            if p.id == SPLIT {
+                let places = [0.0, 0.5, 1.0];
+                assert_eq!(places.map(|t| wire.value(t)), EARS);
+                assert_eq!(EARS.map(|ear| wire.place(ear)), places);
+                continue;
+            }
             let mut ends = [wire.value(0.0), wire.value(1.0)];
             if wire.up {
                 ends.reverse();
@@ -270,7 +287,6 @@ mod tests {
             for t in [0.0, 0.2, 0.5, 0.9, 1.0] {
                 assert!((wire.place(wire.value(t)) - t).abs() < 1e-5, "{name}");
             }
-            assert_eq!(wire.value(wire.start()), rest(p), "{name}");
         }
         // All but the microphone's low cut and how talk-over ducks, which the
         // face has no control for, and what the effects' keys step and tap.

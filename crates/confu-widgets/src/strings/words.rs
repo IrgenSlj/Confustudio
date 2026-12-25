@@ -1020,8 +1020,6 @@ strings! {
     PhonesCuePercent: "{}% cue";
     PhonesMasterPercent: "{}% master";
     PhonesLevel: "Headphone level";
-    PhonesLarge: "6.3 mm headphone jack";
-    PhonesSmall: "3.5 mm headphone jack";
     SendReturnLevel: "Send and return level";
     SendReturn: "Send and return";
     SoundColour: "Sound colour parameter";
@@ -1059,7 +1057,9 @@ strings! {
     MicOff: "Off";
     MicOn: "On";
     TalkOver: "Talk over";
-    MonoSplit: "Mono split";
+    CueLeft: "Cue left, master right";
+    BothEars: "Both ears";
+    CueRight: "Master left, cue right";
     Stereo: "Stereo";
 
     ShowInstrument: "Instrument";

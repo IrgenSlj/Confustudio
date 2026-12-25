@@ -110,6 +110,25 @@ fn mx1_core_stepped_curves_and_pre_fader_cue_reach_separate_outputs() {
 }
 
 #[test]
+fn mx1_core_split_cue_goes_to_either_ear() {
+    let (master, cue) = ([0.125; FRAMES], [0.375; FRAMES]);
+    for (mode, heard) in [(1.0, [cue[0], master[0]]), (2.0, [master[0], cue[0]])] {
+        let result = render(
+            [&master, &master, &cue, &cue],
+            &[
+                ("ch2_cue", 1.0),
+                ("ch2_fader", 0.0),
+                ("phones_mono", mode),
+                ("phones_level", 1.0),
+            ],
+        );
+        for (ear, level) in ["phones_l", "phones_r"].into_iter().zip(heard) {
+            close(output(&result, ear)[FRAMES - 1], level);
+        }
+    }
+}
+
+#[test]
 fn mx1_core_headphones_blend_stereo_cue_and_master_without_changing_program() {
     let master_l = [0.125; FRAMES];
     let master_r = [-0.25; FRAMES];

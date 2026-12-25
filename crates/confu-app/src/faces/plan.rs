@@ -300,7 +300,7 @@ fn stops(kind: &str, name: &str) -> Option<(f32, u8, bool)> {
         "xfader" => (0.0, 0, false),
         "switch3" => (12.0, 3, false),
         "lever3" => (14.0, 3, false),
-        "slide3" => (16.0, if name == "phones_mono" { 2 } else { 3 }, false),
+        "slide3" => (16.0, 3, false),
         _ => return None,
     })
 }

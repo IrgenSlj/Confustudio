@@ -602,7 +602,13 @@ async function blend(page) {
   await page.until(`(() => {
     const [left, right] = ${levels};
     return left.tone > 0.3 && right.tone < 0.05;
-  })()`, 'Mono Split overrides the mix balance');
+  })()`, 'split, the cue is in the left ear whatever the mix');
+  await setRange('Headphone mode', 2);
+  await page.until(`(() => {
+    const [left, right] = ${levels};
+    return left.tone < 0.05 && right.tone > 0.3;
+  })()`, 'the switch at R puts the cue in the right ear');
+  await setRange('Headphone mode', 0);
   await setRange('Headphone level', 0);
   await page.until(`(${levels}).every((ear) => ear.peak < ${SILENCE}) && ${PLAYING}`, 'headphone level silences both ears without stopping GB-1');
   await setRange('Headphone level', 0.75);

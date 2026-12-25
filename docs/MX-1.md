@@ -81,7 +81,7 @@ monotony and the cut width.
                                                                           └─► × MASTER × ATT ─┬─► limiter ─► MASTER · REC
                                                                                               └─► meter, phones
  MIC ─► LEVEL ─► LOW CUT ─► HI · LOW ─► OFF · ON · TALK ──(level ≥ −10 dB)──► duck depth
- Σ CUE (channel cues + master cue) ─► MIXING (cue ↔ master) ─► MONO SPLIT | STEREO ─► LEVEL ─► PHONES
+ Σ CUE (channel cues + master cue) ─► MIXING (cue ↔ master) ─► SPLIT L | BOTH | R ─► LEVEL ─► PHONES
 ```
 
 - **Talk over** ducks the music, never the mic: by the chosen depth
@@ -92,12 +92,12 @@ monotony and the cut width.
 - **Limiters** are `confu.limiter`, one for the master, one for the
   booth, as the next modules in the graph.
 - **Phones** take the master before the limiter, so cue and master line
-  up with no delay line. MONO SPLIT puts the cue on the left and the
-  master on the right: the same [split cue](PLATFORM.md#dj-cue) the
-  pocket DJ uses. In Stereo, Headphone Mix runs from cue through an
-  equal-gain balance to master. The mix knob has no effect in Mono Split.
-  Level and its soft clip apply in both modes. The browser sends this
-  phones bus to its stereo device during the prepared blend.
+  up with no delay line. SPLIT CUE at L, where it starts, or R puts
+  the cue in that ear and the master in the other, each in mono: the same
+  [split cue](PLATFORM.md#dj-cue) the pocket DJ uses. At BOTH, Headphone
+  Mix runs from cue through an equal-gain balance to master; split, the
+  mix knob has no effect. Level and its soft clip apply in every place.
+  The browser sends this phones bus to its stereo device during the prepared blend.
 
 ## Outputs
 

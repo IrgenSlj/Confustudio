@@ -78,7 +78,7 @@ const KNOBS: [f32; 4] = [290.5, 392.5, 494.5, 597.0];
 const MIC: [f32; 4] = [290.5, 392.5, 506.0, 583.0];
 const EFFECTS: [f32; 4] = [426.0, 535.0, 636.0, 745.0];
 /// Under the sound colour effects, over each part of the headphones'.
-const PHONES: [f32; 4] = [828.0, 913.0, 1062.0, 1208.0];
+const PHONES: [f32; 4] = [828.0, 865.0, 1025.0, 1200.0];
 /// The faders' travel, and the effects' level slider.
 const FADERS: [f32; 2] = [840.0, 1095.0];
 const LEVEL: [f32; 2] = [1056.0, 1200.0];

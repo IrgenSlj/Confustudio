@@ -50,7 +50,7 @@ impl Control {
         control.positions = match name {
             "direction" => &[Text::SlipReverse, Text::Forward, Text::Reverse],
             "mic_mode" => &[Text::MicOff, Text::MicOn, Text::TalkOver],
-            "phones_mono" => &[Text::MonoSplit, Text::Stereo],
+            "phones_mono" => &[Text::CueLeft, Text::BothEars, Text::CueRight],
             name if name.ends_with("_assign") => &[
                 Text::CrossfaderSideA,
                 Text::CrossfaderThru,
@@ -428,8 +428,6 @@ fn label(name: &str) -> Option<String> {
             "phones_mono" => Text::PhonesMode,
             "phones_mixing" => Text::PhonesMix,
             "phones_level" => Text::PhonesLevel,
-            "phones_jack_63" => Text::PhonesLarge,
-            "phones_jack_35" => Text::PhonesSmall,
             "sr_level" => Text::SendReturnLevel,
             "sr_on" => Text::SendReturn,
             "scfx_parameter" => Text::SoundColour,

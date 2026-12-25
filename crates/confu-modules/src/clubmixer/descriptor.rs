@@ -74,7 +74,7 @@ const MASTER_PARAMS: [ParamDescriptor; 17] = [
     choice(
         "phones_mono",
         "Headphones mode",
-        &["Stereo", "Mono split"],
+        &["Stereo", "Mono split", "Mono split, cue right"],
         0.0,
     ),
 ];
@@ -270,7 +270,7 @@ const fn tempo(id: &'static str, name: &'static str) -> PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.clubmixer",
     name: "MX-1",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Mixer,
     params: &params(),
     inputs: &[
