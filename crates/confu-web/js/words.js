@@ -59,7 +59,7 @@ export const WORDS = {
   SOUND_UNREAD: 'This browser cannot read that file.',
   TAKE_SIZE: 'This device takes a sound of up to {} min.',
   NO_IMPORTER: 'The take importer is unavailable.',
-  EXPORTED: '{} is ready. Press Save WAV.',
+  EXPORTED: '{} is ready to save.',
   UNEXPORTED: 'The song was not exported. {}',
   NO_EXPORT: 'The exporter is unavailable.',
   TAKE_NAME: 'CONFUstudio take.wav',

@@ -81,6 +81,8 @@ pub struct Cx<'a> {
     pub trips: &'a Trips,
     /// How far the song is as sound.
     pub export: Export,
+    /// Whether that is its stems.
+    pub stems: bool,
     /// How far the take SHARE asked for is.
     pub share: Share,
     /// How far the microphone's recording is.
@@ -188,6 +190,7 @@ pub(crate) mod tests {
         pub(crate) settings: Settings,
         /// How far the song is as sound.
         pub(crate) export: Export,
+        pub(crate) stems: bool,
         /// The newest tree's nodes.
         pub(crate) nodes: Vec<(NodeId, Node)>,
         /// The owners of the controls fingers hold, and the words drawn.
@@ -213,6 +216,7 @@ pub(crate) mod tests {
                 pulls: Pulls::default(),
                 settings: Settings::default(),
                 export: Export::Idle,
+                stems: false,
                 nodes: Vec::new(),
                 held: Vec::new(),
                 words: Vec::new(),
@@ -249,6 +253,7 @@ pub(crate) mod tests {
                 slop: confu_surface::SLOP,
                 trips: &Trips::default(),
                 export: self.export,
+                stems: self.stems,
                 share: Share::Idle,
                 mic: Mic::Off,
             };

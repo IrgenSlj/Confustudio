@@ -78,12 +78,12 @@ impl Engine {
             let Some(room) = slot.as_mut().and_then(|s| s.module.taps()) else {
                 continue;
             };
-            let mut channels: Vec<_> = (points.iter())
-                .filter(|p| p.slot == i)
-                .filter_map(|p| p.channel)
-                .collect();
-            channels.sort_unstable();
-            channels.dedup();
+            let mut channels = Vec::new();
+            for channel in (points.iter()).filter_map(|p| p.channel.filter(|_| p.slot == i)) {
+                if !channels.contains(&channel) {
+                    channels.push(channel);
+                }
+            }
             *room = (!channels.is_empty()).then(|| Box::new(Taps::new(channels, self.max_block)));
         }
         self.listeners = (!points.is_empty()).then(|| {

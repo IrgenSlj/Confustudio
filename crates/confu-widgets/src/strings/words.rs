@@ -831,7 +831,10 @@ strings! {
     ExportSound: "Export WAV", "Turn the whole song into a sound file, its last echoes too. The music plays on.";
     StopExport: "Stop the export", "The song is being turned into a sound file. A press stops it.";
     SaveExport: "Save WAV", "The sound file is ready, as the song was when you exported it.";
+    ExportStems: "Stems", "Turn each track, group and return into a sound file of its own, all in one ZIP, to mix elsewhere.";
+    SaveStems: "Save stems", "The stems are ready, as the song was when you exported them.";
     SongTooLong: "Song is over 30 minutes";
+    StemsTooLong: "The stems are too much for a browser";
     UndoEdit: "Undo edit", "Take back the last edit. [More](#you-cannot-break-it)";
     RedoEdit: "Redo edit", "Put back what Undo took.";
     SwitchLook: "Look", "Switch between the day and the stage look.";

@@ -354,6 +354,7 @@ dependencies = [
  "confu-media",
  "confu-modules",
  "confu-rt",
+ "confu-sdk",
  "confu-session",
 ]
 

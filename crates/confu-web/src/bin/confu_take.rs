@@ -119,6 +119,25 @@ mod page {
         wav.samples.as_mut_ptr()
     }
 
+    /// Makes the header of a float WAV of `frames` at `rate`, whose samples
+    /// the page writes as they are; its length, 0 when there is no such file.
+    #[unsafe(no_mangle)]
+    extern "C" fn wav_float(rate: u32, frames: u32) -> u32 {
+        let spec = Spec::new(rate, 2, Encoding::Float32);
+        let (Ok(encoder), Ok(bytes)) = (Encoder::new(spec), Encoder::header(spec, frames)) else {
+            return 0;
+        };
+        let length = bytes.len() as u32;
+        *WAV.lock().unwrap() = Some(Wav {
+            encoder,
+            samples: Vec::new(),
+            bytes,
+            cues: Vec::new(),
+            trailer: Vec::new(),
+        });
+        length
+    }
+
     /// Encodes the first `frames` put; the length of their bytes, which
     /// follow the last ones in the file.
     #[unsafe(no_mangle)]

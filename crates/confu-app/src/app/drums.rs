@@ -49,7 +49,7 @@ impl App {
         let drums = self.drums.as_ref()?;
         let patch = compile(&drums.struck.song, drums.struck.cue()).to_json();
         let long = [drums.struck.frames, 0];
-        Some(export::job(&drums.name, long, &patch))
+        Some(export::job(&drums.name, "wav", long, &patch))
     }
 
     /// Has the sampler the drums are for play their recording, which the

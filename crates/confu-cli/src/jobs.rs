@@ -2,8 +2,8 @@
 //! and imports, each inside the granted root. A job looks at `cancel`
 //! between two stretches of work far shorter than 100 ms (E3).
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -13,7 +13,6 @@ use confu_assets::{Sample, cuts};
 use confu_control::{Cut, File, Render, Task, Work};
 use confu_engine::Patch;
 use confu_json::Value;
-use confu_media::wav::{Encoder, Encoding, Spec};
 use confu_render::Mixdown;
 use confu_render::loudness::Meter;
 use confu_song::{PADS, Project, SAMPLE_NAME, SampleRef};
@@ -21,6 +20,7 @@ use confu_song::{PADS, Project, SAMPLE_NAME, SampleRef};
 use crate::media::Media;
 use crate::parts::Parts;
 use crate::song;
+use crate::wav_file::{WavFile, discard};
 
 /// Frames rendered between two looks at `cancel`: 21 ms of music.
 const CHUNK: usize = 1024;
@@ -68,7 +68,7 @@ pub fn export(
     project: Project,
     media: Media,
     out: &str,
-    params: &[(String, f64)],
+    params: &[(String, Value)],
 ) -> Result<Value, String> {
     let out = Path::new(out);
     let name = out.file_name().ok_or("--out names a file")?;
@@ -78,7 +78,7 @@ pub fn export(
         .canonicalize()
         .map_err(|e| format!("{}: {e}", out.display()))?;
     let mut asked = vec![("path".to_string(), Value::from(&*name.to_string_lossy()))];
-    asked.extend(params.iter().map(|(k, v)| (k.clone(), Value::from(*v))));
+    asked.extend_from_slice(params);
     let task = Task::parse("export", &asked, &project).map_err(|e| e.to_string())?;
     let work = Work {
         id: String::new(),
@@ -148,9 +148,9 @@ fn mixdown(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Mi
     Mixdown::new(&patch, render.sample_rate, play, tail).playing(samples)
 }
 
-/// Renders to a WAV. The file is written beside its place and renamed in
-/// when whole, so no one reads half a file and a failed or cancelled job
-/// leaves none.
+/// Renders to a WAV, and with `file.stems` to a folder of stems beside it in
+/// the same pass. All is written beside its place and renamed in when whole,
+/// so no one reads half a file and a failed or cancelled job leaves none.
 fn write(
     job: &Work,
     render: &Render,
@@ -159,80 +159,127 @@ fn write(
     go_on: GoOn,
 ) -> Result<Made, String> {
     let target = inside(&host.root, &file.path)?;
-    let name = target.file_name().unwrap_or_default().to_string_lossy();
     // A name of its own, so that two exports to one place never meet on the way.
     static EXPORTS: AtomicU32 = AtomicU32::new(0);
     let nth = EXPORTS.fetch_add(1, Ordering::Relaxed);
-    let partial = target.with_file_name(format!(".{name}.{}-{nth}.part", std::process::id()));
-    let mut mix = mixdown(job, render, &host.media, go_on)?;
-    let written = write_wav(&mut mix, render.sample_rate, file.bits, &partial, go_on);
-    let peak = match written.and_then(|peak| {
-        fs::rename(&partial, &target).map_err(|e| e.to_string())?;
-        Ok(peak)
-    }) {
-        Ok(peak) => peak,
-        Err(why) => {
-            let _ = fs::remove_file(&partial);
-            return Err(why);
-        }
+    let partial = |of: &Path| {
+        let name = of.file_name().unwrap_or_default().to_string_lossy();
+        of.with_file_name(format!(".{name}.{}-{nth}.part", std::process::id()))
     };
+    let half = partial(&target);
+    // Never into a folder that is there: files of an earlier export among
+    // these would not add up.
+    let name = target.file_stem().unwrap_or_default().to_string_lossy();
+    let folder = target.with_file_name(format!("{name} stems"));
+    let stems = file.stems.then(|| (partial(&folder), folder.as_path()));
+    if stems.is_some() && folder.exists() {
+        return Err(format!(
+            "`{name} stems` is there already: move it, or name another path"
+        ));
+    }
+    let mut mix = mixdown(job, render, &host.media, go_on)?;
+    if file.stems {
+        let listed = job.project.stems();
+        let points: Vec<_> = (listed.iter())
+            .map(|stem| stem.tap.point(&job.project).ok_or("a stem has no place"))
+            .collect::<Result<_, _>>()?;
+        mix = mix.listening(&points, CHUNK);
+    }
+    let written = (|| {
+        let to = stems.as_ref().map(|(half, _)| half.as_path());
+        let peaks = write_wavs(
+            &mut mix,
+            job,
+            render.sample_rate,
+            file.bits,
+            &half,
+            to,
+            go_on,
+        )?;
+        if let Some((half, whole)) = &stems {
+            fs::rename(half, whole).map_err(|e| e.to_string())?;
+        }
+        fs::rename(&half, &target).map_err(|e| e.to_string())?;
+        Ok(peaks)
+    })();
+    let (peak, stems_made) = written.inspect_err(|_: &String| {
+        discard(&half);
+        if let Some((half, _)) = &stems {
+            discard(half);
+        }
+    })?;
     let bytes = fs::metadata(&target).map_or(0, |m| m.len());
-    Ok(vec![
+    let mut made = vec![
         ("path", Value::from(file.path.as_str())),
         ("bytes", Value::from(bytes as f64)),
         ("frames", Value::from(mix.frames() as f64)),
-        ("peakDb", tenths(20.0 * f64::from(peak.max(1e-10)).log10())),
-    ])
+        ("peakDb", decibels(peak)),
+    ];
+    if file.stems {
+        let beside = file.path.trim_end_matches(".wav");
+        let stem = |(name, peak): (String, f32)| {
+            let path = format!("{beside} stems/{name}.wav");
+            let fields = [("path", Value::from(path)), ("peakDb", decibels(peak))];
+            Value::Object(fields.map(|(k, v)| (k.to_string(), v)).into())
+        };
+        let list = stems_made.into_iter().map(stem).collect();
+        made.push(("stems", Value::Array(list)));
+    }
+    Ok(made)
 }
 
-/// Writes `mix` to `path`, which must not exist; returns its peak.
-fn write_wav(
+/// Writes `mix` to `path` and the song's stems, which it listens to, into
+/// the folder `stems`; neither may exist. Returns the mix's peak, and the
+/// name and peak of each stem: one that never sounds gets no file.
+fn write_wavs(
     mix: &mut Mixdown,
+    job: &Work,
     sample_rate: u32,
     bits: u16,
     path: &Path,
+    stems: Option<&Path>,
     go_on: GoOn,
-) -> Result<f32, String> {
-    let encoding = match bits {
-        16 => Encoding::Pcm16,
-        24 => Encoding::Pcm24,
-        _ => Encoding::Float32,
-    };
-    let mut encoder =
-        Encoder::new(Spec::new(sample_rate, 2, encoding)).map_err(|e| e.to_string())?;
-    let io = |e: io::Error| e.to_string();
-    // `create_new` never follows a link someone left at the name.
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(io)?;
-    file.write_all(&vec![0; encoder.header_len()]).map_err(io)?;
+) -> Result<(f32, Vec<(String, f32)>), String> {
+    let mut whole = WavFile::create(path, sample_rate, bits)?;
+    let mut parts = Vec::new();
+    if let Some(folder) = stems {
+        for stem in job.project.stems() {
+            let path = folder.join(format!("{}.wav", stem.name));
+            fs::create_dir_all(path.parent().unwrap_or(folder)).map_err(|e| e.to_string())?;
+            // Float: a channel may be louder than a fixed-point file holds.
+            parts.push((WavFile::create(&path, sample_rate, 32)?, path, stem.name));
+        }
+    }
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
-    let mut interleaved = Vec::with_capacity(2 * CHUNK);
-    let mut bytes = Vec::new();
-    let mut peak = 0.0_f32;
     loop {
         go_on(mix.progress())?;
         let n = mix.next(&mut left, &mut right);
         if n == 0 {
             break;
         }
-        interleaved.clear();
-        for (&l, &r) in left[..n].iter().zip(&right[..n]) {
-            peak = peak.max(l.abs()).max(r.abs());
-            interleaved.extend([l, r]);
+        whole.push(&left[..n], &right[..n])?;
+        for (i, (file, ..)) in parts.iter_mut().enumerate() {
+            let [left, right] = mix.stem(i).unwrap_or_default();
+            file.push(left, right)?;
         }
-        bytes.clear();
-        encoder.push(&interleaved, &mut bytes);
-        file.write_all(&bytes).map_err(io)?;
     }
-    let (header, trailer) = encoder.finish(&[]).map_err(|e| e.to_string())?;
-    file.write_all(&trailer).map_err(io)?;
-    file.seek(SeekFrom::Start(0)).map_err(io)?;
-    file.write_all(&header).map_err(io)?;
-    file.sync_all().map_err(io)?;
-    Ok(peak)
+    let mut made = Vec::new();
+    for (file, path, name) in parts {
+        let peak = file.finish()?;
+        if peak == 0.0 {
+            fs::remove_file(&path).map_err(|e| e.to_string())?;
+            // A group's folder goes with the last of its files.
+            let _ = path.parent().map(fs::remove_dir);
+            continue;
+        }
+        made.push((name, peak));
+    }
+    Ok((whole.finish()?, made))
+}
+
+/// A peak in decibels, to a tenth.
+fn decibels(peak: f32) -> Value {
+    tenths(20.0 * f64::from(peak.max(1e-10)).log10())
 }
 
 /// Measures the music as a listener meets it, writing nothing.
@@ -393,7 +440,7 @@ mod tests {
         fs::write(folder.join(".mix.wav.part"), "half").unwrap();
         let out = folder.join("mix.wav");
         let one = || {
-            let short = [("tail".to_string(), 0.0)];
+            let short = [("tail".to_string(), Value::from(0.0))];
             export(
                 Project::factory(),
                 Media::default(),

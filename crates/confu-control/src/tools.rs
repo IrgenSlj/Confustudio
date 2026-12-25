@@ -93,7 +93,8 @@ pub(crate) const TOOLS: [Tool; 13] = [
         title: "Export a song",
         method: "export",
         doc: "Renders a whole song and `tail` seconds after it to a WAV file at `path`, relative \
-              to the folder this server may write. Replaces a file there.",
+              to the folder this server may write. Replaces a file there. With `stems`, also \
+              writes each channel, group and return that sounds to a new folder beside it.",
         hints: (false, true, false),
     },
     Tool {
@@ -360,6 +361,19 @@ fn input_schema(tool: &str) -> Value {
                 seconds("tail", "The time after the end; 4 if left out."),
                 rate,
                 bits,
+                (
+                    "stems",
+                    object(vec![
+                        ("type", Value::from("boolean")),
+                        (
+                            "description",
+                            Value::from(
+                                "Also the song's stems, in 32-bit float; no if left out. Their \
+                                 folder must not be there yet.",
+                            ),
+                        ),
+                    ]),
+                ),
             ],
             &["path"],
         ),

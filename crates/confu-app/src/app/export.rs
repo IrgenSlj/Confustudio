@@ -12,18 +12,29 @@ const RATE: f64 = 48_000.0;
 const TAIL: f64 = 4.0;
 /// The longest file in seconds: a browser holds it until it is saved.
 const LONGEST: f64 = 1800.0;
+/// The most bytes the stems of a song may have together.
+const MOST: f64 = 2e9;
 
 impl App {
     /// Asks the page for `ask`; a song too long to export it says so
     /// instead.
     pub(super) fn ask_page(&mut self, ask: Ask, now_ms: f64) {
-        if ask == Ask::ExportSound {
-            let cue = self.arranged();
-            if cue.seconds(self.session.project()) + TAIL > LONGEST {
-                self.speaker.say(Text::SongTooLong.name(), now_ms);
+        if let Ask::ExportSound | Ask::ExportStems = ask {
+            let project = self.session.project();
+            let seconds = self.arranged().seconds(project) + TAIL;
+            let stems = ask == Ask::ExportStems;
+            // Stereo, four bytes a sample.
+            let bytes = seconds * RATE * 8.0 * project.stems().len() as f64;
+            let why = match () {
+                () if seconds > LONGEST => Some(Text::SongTooLong),
+                () if stems && bytes > MOST => Some(Text::StemsTooLong),
+                () => None,
+            };
+            if let Some(why) = why {
+                self.speaker.say(why.name(), now_ms);
                 return;
             }
-            self.export = Export::Running(0);
+            (self.export, self.stems) = (Export::Running(0), stems);
         }
         if let Ask::OurKit(..) | Ask::SampleKit(_) = ask {
             self.drums = drums::Drums::of(self.session.project(), ask);
@@ -83,7 +94,9 @@ impl App {
     /// Everything the page needs to render the song as it is now, the
     /// player's mutes with it: `play, tail, rate: u32` in frames and
     /// samples a second, then its file's name, the engine records that
-    /// start and stop it, and its patch, each as a length and bytes.
+    /// start and stop it, and its patch, each as a length and bytes. For
+    /// its stems, a list of them follows: the slot and channel (−1 for none)
+    /// each is heard at, and its file's name as a length and bytes.
     pub fn export_job(&self) -> Vec<u8> {
         let project = self.session.project();
         let cue = self.arranged();
@@ -91,13 +104,29 @@ impl App {
         let song = project.song(cue.song).unwrap_or(&project.songs()[0]);
         let frames = |seconds: f64| (seconds * RATE).round() as u32;
         let long = [frames(cue.seconds(project)), frames(TAIL)];
-        job(&song.name, long, &patch)
+        if !self.stems {
+            return job(&song.name, "wav", long, &patch);
+        }
+        let folder = format!("{} stems", confu_song::file_name(&song.name));
+        let mut out = job(&folder, "zip", long, &patch);
+        for stem in project.stems() {
+            let Some(point) = stem.tap.point(project) else {
+                continue;
+            };
+            let name = format!("{folder}/{}", stem.name);
+            let channel = point.channel.map_or(-1, |n| n as i32);
+            out.extend((point.slot as u32).to_le_bytes());
+            out.extend(channel.to_le_bytes());
+            out.extend((name.len() as u32).to_le_bytes());
+            out.extend(name.as_bytes());
+        }
+        out
     }
 }
 
-/// The record that has the page render `patch` to a file named `name`: for
+/// The record that has the page render `patch` to a file of this `kind` named `name`: for
 /// `play` frames, and `tail` more once it stopped.
-pub(super) fn job(name: &str, [play, tail]: [u32; 2], patch: &str) -> Vec<u8> {
+pub(super) fn job(name: &str, kind: &str, [play, tail]: [u32; 2], patch: &str) -> Vec<u8> {
     let mut out = Vec::new();
     for n in [play, tail, RATE as u32] {
         out.extend(n.to_le_bytes());
@@ -106,7 +135,7 @@ pub(super) fn job(name: &str, [play, tail]: [u32; 2], patch: &str) -> Vec<u8> {
     start.play();
     stop.stop();
     for part in [
-        file_name(name, "wav").as_bytes(),
+        file_name(name, kind).as_bytes(),
         &start.bytes,
         &stop.bytes,
         patch.as_bytes(),
@@ -120,7 +149,5 @@ pub(super) fn job(name: &str, [play, tail]: [u32; 2], patch: &str) -> Vec<u8> {
 /// `name` as the name of a file of this `kind`, without what a file system
 /// refuses.
 pub(super) fn file_name(name: &str, kind: &str) -> String {
-    let safe = |c: char| if r#"/\:*?"<>|"#.contains(c) { '-' } else { c };
-    let name: String = name.chars().map(safe).collect();
-    format!("{}.{kind}", name.trim_matches(['.', ' ']))
+    format!("{}.{kind}", confu_song::file_name(name))
 }

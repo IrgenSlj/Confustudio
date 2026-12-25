@@ -474,15 +474,24 @@ it opens complete on another device.
 
 ### Exporting audio
 
-Render the song to a WAV file to play it anywhere. Stems, in the project
-tab, give one file per track, group and return, ready for another studio.
+Render the song to a WAV file to play it anywhere. **Stems**, in the project
+tab, gives one file per track, group and return, together in a ZIP, ready
+for another studio.
 
 <!-- more -->
 
 - WAV files are 24-bit by default. Settings also offer 32-bit float and
   16-bit with dither.
-- Stems add up exactly to the mix, without the master's processing, so the
-  mixing engineer starts from your balance.
+- Stems all start with the song and are equally long. They add up to the
+  mix, without the master's processing, so the mixing engineer starts from
+  your balance.
+- A group has a file of its own, with its pedals and level. Its tracks are in
+  a folder beside it, for more control: use those or the group's file, not
+  both.
+- Stems are 32-bit float, so a loud track is never cut off. What never
+  sounds, such as a muted track, gets no file.
+- A long song with many tracks can make more than a browser holds, and the
+  studio says so. The command line has no such limit.
 - [Share](MANUAL.md#share) records a live take instead.
 
 ### Presets and knob caps

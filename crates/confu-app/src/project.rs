@@ -515,25 +515,36 @@ fn lamp_key(
     r
 }
 
-/// Where the key for the song as sound stands in the foot.
+/// Where the keys for the song and its stems as sound stand in the foot.
 const SOUND: usize = 4;
+const STEMS: usize = 5;
+/// How wide its keys are to each other: as their longest words need.
+const SHARES: [f32; 11] = [1.2, 1.0, 1.0, 1.0, 1.2, 1.2, 0.75, 0.75, 0.75, 0.75, 1.05];
 
 /// The bar at the foot: the project's files,
 /// undo and redo, then the look, the keys and the settings.
 fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
     let session = cx.session;
     let sheet = |page| Some(Action::Sheet(Some(Sheet::Settings(page))));
-    let (sound, ask) = match cx.export {
-        Export::Idle => (Text::ExportSound, Ask::ExportSound),
-        Export::Running(_) => (Text::StopExport, Ask::StopSound),
-        Export::Ready => (Text::SaveExport, Ask::SaveSound),
+    // The key of the export under way counts, stops and saves it.
+    let export = |stems, start, ask, save| match cx.export {
+        Export::Idle => (start, Some(ask)),
+        Export::Running(_) if stems != cx.stems => (start, None),
+        Export::Ready if stems != cx.stems => (start, Some(ask)),
+        Export::Running(_) => (Text::StopExport, Some(Ask::StopSound)),
+        Export::Ready => (save, Some(Ask::SaveSound)),
     };
+    let (song, stems) = (
+        export(false, Text::ExportSound, Ask::ExportSound, Text::SaveExport),
+        export(true, Text::ExportStems, Ask::ExportStems, Text::SaveStems),
+    );
     let keys = [
         (Text::StartAfresh, Some(Action::Afresh)),
         (Text::OpenTrailer, Some(Action::Page(Ask::Trailer))),
         (Text::ImportSong, Some(Action::Page(Ask::OpenSong))),
         (Text::ExportSong, Some(Action::Page(Ask::SaveSong(None)))),
-        (sound, Some(Action::Page(ask))),
+        (song.0, song.1.map(Action::Page)),
+        (stems.0, stems.1.map(Action::Page)),
         (
             Text::UndoEdit,
             session.history().can_undo().then_some(Action::Undo),
@@ -546,11 +557,12 @@ fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
         (Text::KeyCommands, sheet(Page::KEYBOARD)),
         (Text::AllSettings, sheet(Page::General)),
     ];
-    let n = keys.len() as f32;
-    let wide = (foot.width() - (n - 1.0) * GAP) / n;
+    let unit = (foot.width() - (keys.len() - 1) as f32 * GAP) / SHARES.iter().sum::<f32>();
+    let mut left = foot.left();
     for (i, (text, action)) in keys.into_iter().enumerate() {
-        let left = foot.left() + i as f32 * (wide + GAP);
+        let wide = SHARES[i] * unit;
         let rect = Rect::from_x_y_ranges(left..=left + wide, foot.y_range());
+        left += wide + GAP;
         // The dot display has an Undo and a Redo of its own for assistive
         // tools, so these are named apart.
         let done;
@@ -564,7 +576,11 @@ fn files(cx: &Cx, ui: &Ui, foot: Rect, asks: &mut Asks) {
             _ => text.name(),
         };
         // One key throughout, so the keyboard stays on it.
-        let id = if i == SOUND { Text::ExportSound } else { text };
+        let id = match i {
+            SOUND => Text::ExportSound,
+            STEMS => Text::ExportStems,
+            _ => text,
+        };
         let on = action.is_some();
         let r = key(ui, rect, (id.name(), face), (on, false), cx.tokens);
         r.widget_info(|| WidgetInfo::labeled(Role::Button, on, text.name()));
@@ -691,7 +707,12 @@ mod tests {
     fn project_foot_words_leave_room_beside_them() {
         let mut h = Harness::new();
         h.frame_in(&mut State::default(), MIDDLE, Vec::new());
-        for text in [Text::StartAfresh, Text::ImportSong, Text::ExportSound] {
+        for text in [
+            Text::StartAfresh,
+            Text::ImportSong,
+            Text::ExportSound,
+            Text::ExportStems,
+        ] {
             let node = h.find(text.name(), Role::Button).expect("a key");
             let key = node.bounds().expect("a place").width() as f32;
             let says = text.name().to_uppercase();

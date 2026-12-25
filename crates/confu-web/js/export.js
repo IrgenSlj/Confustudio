@@ -13,7 +13,9 @@ export function read(bytes) {
     at = from + v.getUint32(at, true);
     return bytes.slice(from, at);
   });
-  return { play, tail, rate, start, stop, patch, name: new TextDecoder().decode(name) };
+  const job = { play, tail, rate, start, stop, patch, name: new TextDecoder().decode(name) };
+  // An export of the stems lists them last.
+  return at < bytes.length ? { ...job, stems: bytes.slice(at) } : job;
 }
 
 /** The file of the export `bytes`, for the page's own use. */
@@ -38,7 +40,7 @@ export class Export {
       if (data.percent !== undefined) return onstate(1, data.percent);
       this.stop();
       if (data.wav) {
-        this.file = new File([data.wav], name, { type: 'audio/wav' });
+        this.file = new File([data.wav], name, { type: data.wav.type });
         return onstate(2, 100);
       }
       onstate(0, 0);

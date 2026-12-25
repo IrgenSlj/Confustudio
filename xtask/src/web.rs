@@ -59,6 +59,7 @@ const TAKE: Wasm = Wasm {
         "take_study",
         "take_output",
         "wav_begin",
+        "wav_float",
         "wav_push",
         "wav_cue",
         "wav_finish",
@@ -111,6 +112,10 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_underrun",
     "confu_load_bins",
     "confu_status",
+    "confu_tap",
+    "confu_tap_late",
+    "confu_tapped",
+    "confu_untapped",
 ];
 
 /// Exports the linker adds on its own; harmless, and nothing calls them.
@@ -291,7 +296,9 @@ fn build(what: For) -> Result<PathBuf> {
         "ear.js",
         "songs.js",
         "sounds.js",
+        "stems.js",
         "wav.js",
+        "zip.js",
         "files.js",
         "song.js",
         "render.js",

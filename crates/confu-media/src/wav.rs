@@ -195,6 +195,13 @@ impl Encoder {
         self.non_finite
     }
 
+    /// The header of a file of `frames`, before they are known.
+    pub fn header(spec: Spec, frames: u32) -> Result<Vec<u8>, Error> {
+        let mut whole = Self::new(spec)?;
+        whole.samples = u64::from(frames) * u64::from(spec.channels);
+        Ok(whole.finish(&[])?.0)
+    }
+
     /// Bytes of the header, the same for any length.
     pub const fn header_len(&self) -> usize {
         12 + 8 + self.spec.fmt_len() + if self.spec.has_fact() { 12 } else { 0 } + 8

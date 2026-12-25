@@ -28,6 +28,8 @@ pub enum Ask {
     LoadSettings,
     /// Render the song as sound.
     ExportSound,
+    /// Render its stems, each to a file.
+    ExportStems,
     /// Stop doing so.
     StopSound,
     /// Save the sound it rendered.

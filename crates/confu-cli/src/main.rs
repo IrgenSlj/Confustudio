@@ -11,11 +11,13 @@ mod media;
 mod parts;
 mod serve;
 mod song;
+mod wav_file;
 
 use std::path::Path;
 use std::process::ExitCode;
 
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
+use confu_json::Value;
 use confu_media::wav::{Encoding, Spec};
 use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
 use confu_sdk::{PPQ, PrepareContext};
@@ -42,10 +44,12 @@ USAGE:
         presses.
 
     confu export SONG [--out PATH.wav] [--tail S] [--bits 16|24|32]
-                 [--sample-rate HZ]
+                 [--sample-rate HZ] [--stems]
         Render a saved song from its first row to its end, and its last
         echoes, to a stereo WAV (24-bit unless --bits), as the studio's
-        Export WAV does.
+        Export WAV does. With --stems, also to the new folder `PATH stems`:
+        a 32-bit float WAV for each channel, group and return that sounds,
+        all starting with the mix.
 
     confu load SONG TRACK TAKE.wav... [--pad P | --hits 0..1 | --equal N | --at F,F,...]
                [--out SONG.confu]
@@ -168,13 +172,17 @@ fn export(args: &[String]) -> Result<(), String> {
             "--tail" => "tail",
             "--bits" => "bits",
             "--sample-rate" => "sampleRate",
+            "--stems" => {
+                params.push(("stems".to_string(), Value::from(true)));
+                continue;
+            }
             path if !path.starts_with('-') && song.is_none() => {
                 song = Some(path.to_owned());
                 continue;
             }
             other => return Err(format!("unknown flag `{other}`")),
         };
-        params.push((field.to_string(), parse::<f64>(value()?, flag)?));
+        params.push((field.to_string(), parse::<f64>(value()?, flag)?.into()));
     }
     let (project, media) = read_song("export", song.as_slice())?;
     let made = jobs::export(project, media, &out, &params)?;

@@ -15,6 +15,9 @@ pub struct Mixdown {
     play: usize,
     left: usize,
     frames: usize,
+    /// Frames the engine ran, and had run before the last stretch.
+    ran: usize,
+    before: usize,
 }
 
 impl Mixdown {
@@ -35,6 +38,8 @@ impl Mixdown {
             play,
             left: play + tail,
             frames: play + tail,
+            ran: 0,
+            before: 0,
         }
     }
 
@@ -69,6 +74,17 @@ impl Mixdown {
         self.engine.tapped(index)
     }
 
+    /// The same in the mix's own time: its first frame, over all stretches,
+    /// is the mix's first, and it gives as many. A place before the master
+    /// is heard sooner than the mix, so its stretches come ahead.
+    pub fn stem(&self, index: usize) -> Option<[&[f32]; 2]> {
+        let sound = self.engine.tapped(index)?;
+        let from = sound.late.saturating_sub(self.before);
+        let to = (self.frames + sound.late).saturating_sub(self.before);
+        let to = to.min(sound.left.len());
+        Some([sound.left, sound.right].map(|side| side.get(from..to).unwrap_or(&[])))
+    }
+
     /// The frames it gives in all.
     pub fn frames(&self) -> usize {
         self.frames
@@ -83,6 +99,7 @@ impl Mixdown {
     /// 0 once it is done.
     pub fn next(&mut self, left: &mut [f32], right: &mut [f32]) -> usize {
         self.engine.clear_taps();
+        self.before = self.ran;
         while self.skip > 0 {
             let n = self.skip.min(left.len());
             self.run(&mut left[..n], &mut right[..n]);
@@ -96,6 +113,7 @@ impl Mixdown {
 
     /// Runs the engine, which stops on its exact frame.
     fn run(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.ran += left.len();
         let n = self.play.min(left.len());
         let ((l, l_after), (r, r_after)) = (left.split_at_mut(n), right.split_at_mut(n));
         self.engine.process(l, r);

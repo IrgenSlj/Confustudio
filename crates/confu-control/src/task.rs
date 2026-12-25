@@ -65,6 +65,8 @@ pub struct File {
     pub path: String,
     /// 16 (dithered), 24 or 32 (float).
     pub bits: u16,
+    /// Whether the song's stems go in a folder beside it.
+    pub stems: bool,
 }
 
 impl Task {
@@ -77,7 +79,7 @@ impl Task {
     ) -> Result<Self, Error> {
         let fields: &[&str] = match method {
             "render" => &["path", "song", "pattern", "seconds", "sampleRate", "bits"],
-            "export" => &["path", "song", "tail", "sampleRate", "bits"],
+            "export" => &["path", "song", "tail", "sampleRate", "bits", "stems"],
             "analyze" => &["song", "pattern", "seconds", "sampleRate"],
             _ => &["path", "hits", "equal"],
         };
@@ -143,6 +145,7 @@ impl Task {
             });
         }
         fields.extend(file.map(|f| ("bits", Value::from(f64::from(f.bits)))));
+        fields.extend((file.filter(|f| f.stems)).map(|_| ("stems", Value::from(true))));
         object(fields)
     }
 }
@@ -187,7 +190,8 @@ fn file(p: &Params, path: String) -> Result<File, Error> {
         return Err(Error::new(Code::OutOfRange, "16, 24 or 32").at("bits"));
     }
     let bits = bits as u16;
-    Ok(File { path, bits })
+    let stems = p.flag("stems")?.unwrap_or(false);
+    Ok(File { path, bits, stems })
 }
 
 /// `seconds` of a song from its `pattern`.

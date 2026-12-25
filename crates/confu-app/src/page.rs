@@ -346,7 +346,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         Some(Ask::LoadSettings) => {
             wire::record(&mut ui.page_records, wire::output::LOAD_SETTINGS, |_| {});
         }
-        Some(Ask::ExportSound) => {
+        Some(Ask::ExportSound | Ask::ExportStems) => {
             let job = app.export_job();
             wire::record(&mut ui.page_records, wire::output::EXPORT, |b| {
                 b.extend(job)

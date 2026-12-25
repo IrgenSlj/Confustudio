@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Export, rendered } from '../export.js';
+import { crc32 } from 'node:zlib';
+import { Export, read, rendered } from '../export.js';
 import { records } from '../host.js';
 import { render } from '../render.js';
 import { input, served } from './site.js';
@@ -64,6 +65,46 @@ test('pattern.E2: an export plays the song\'s sounds from the store, and refuses
   await assert.rejects(render(song, () => {}, async () => undefined), /not in this browser/);
 });
 
+test('capture.stems: the page packs each stem as a float WAV that starts with the mix, and leaves out the silent', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (file) => new Response(served(file)));
+  const native = input('native-export.wav');
+  const patch = JSON.parse(input('patch.json'));
+  // The program itself: what the mix has, before it is made 24-bit.
+  const [slot] = patch.output;
+  const place = (slot, channel, name) => {
+    const text = new TextEncoder().encode(name);
+    return Buffer.concat([new Uint8Array(Int32Array.of(slot, channel, text.length).buffer), text]);
+  };
+  const frames = RATE;
+  const zip = Buffer.from(await (await render({
+    play: frames, tail: 0, rate: RATE,
+    start: new Uint8Array(records.play()),
+    stop: new Uint8Array(records.stop()),
+    patch: new Uint8Array(input('patch.json')),
+    stems: new Uint8Array(Buffer.concat([place(slot, -1, 'Säng stems/01 All'), place(9999, -1, 'Säng stems/02 None')])),
+  }, () => {})).arrayBuffer());
+
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  const named = 30 + zip.readUInt16LE(26);
+  assert.equal(zip.toString('utf8', 30, named), 'Säng stems/01 All.wav');
+  const size = zip.readUInt32LE(22);
+  const wav = zip.subarray(named, named + size);
+  assert.equal(zip.readUInt32LE(14), crc32(wav));
+  assert.equal(size, 58 + 8 * frames, 'a whole float WAV');
+  const end = zip.length - 22;
+  assert.equal(zip.readUInt32LE(end), 0x06054b50);
+  assert.equal(zip.readUInt16LE(end + 10), 1, 'nothing for what never sounds');
+  assert.equal(zip.readUInt32LE(zip.readUInt32LE(end + 16)), 0x02014b50);
+
+  // The native export plays on, and the master hears a stop a little early.
+  let far = 0;
+  const data = native.indexOf('data') + 8;
+  for (let i = 0; i < 2 * (frames - 512); i++) {
+    far = Math.max(far, Math.abs(wav.readFloatLE(58 + 4 * i) - native.readIntLE(data + 3 * i, 3) / 2 ** 23));
+  }
+  assert.ok(far < 2 ** -23, `frame for frame the mix: ${far}`);
+});
+
 /** `App::export_job`, as crates/confu-app/src/app/export.rs lays it out. */
 function job(name) {
   const parts = [new TextEncoder().encode(name), Uint8Array.of(1), Uint8Array.of(2), Uint8Array.of(3, 4)];
@@ -109,6 +150,12 @@ test('sampler.drums-recorded: the page has the file of a render for itself, or w
   };
   assert.equal((await made({ wav: new Blob(['x']) })).name, 'Dub.wav');
   await assert.rejects(made({ error: 'No.' }), /No\./);
+});
+
+test('capture.stems: a job that lists stems hands the list on', () => {
+  assert.equal(read(job('Night.wav')).stems, undefined);
+  const listed = read(new Uint8Array([...job('Night stems.zip'), 7, 8, 9]));
+  assert.deepEqual(listed.stems, Uint8Array.of(7, 8, 9));
 });
 
 test('an export that fails says why and is over', () => {

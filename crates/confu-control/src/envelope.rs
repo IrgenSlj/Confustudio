@@ -159,6 +159,15 @@ impl<'a> Params<'a> {
         }
     }
 
+    /// Yes or no.
+    pub fn flag(&self, key: &str) -> Result<Option<bool>, Error> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(*b)),
+            Some(_) => Err(Error::params(key, "true or false")),
+        }
+    }
+
     /// Text of at most [`MAX_STRING`] bytes, with no control characters.
     pub fn string(&self, key: &str) -> Result<Option<&'a str>, Error> {
         match self.get(key) {

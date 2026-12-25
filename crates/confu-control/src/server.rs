@@ -162,7 +162,8 @@ const METHODS: [Method; 21] = [
         Scopes::RENDER.with(Scopes::FILES_WRITE),
         false,
         "Starts a job that renders a song from its first row to its end, with a tail of `tail` \
-         seconds, to a WAV file at `path`, inside the granted root.",
+         seconds, to a WAV file at `path`, inside the granted root; with `stems`, also each \
+         channel, group and return to a WAV file in the new folder `<path> stems` beside it.",
     ),
     method(
         "analyze",

@@ -38,6 +38,7 @@ mod project;
 pub mod registry;
 mod request;
 mod scale;
+mod stems;
 pub mod stick;
 mod struck;
 mod sync;
@@ -72,6 +73,7 @@ pub use project::{
     check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use scale::{Scale, Shape};
+pub use stems::{Stem, file_name};
 pub use struck::Struck;
 pub use sync::{EngineOp, EngineState, carried_changes, changes, diff, redrawn};
 pub use tap::Tap;

@@ -103,6 +103,7 @@ macro_rules! cx {
             slop: SLOP / $app.scale,
             trips: &$app.trips,
             export: $app.export,
+            stems: $app.stems,
             share: $app.share,
             mic: $app.mic,
             engine: ($app.engine.as_ref())
@@ -191,6 +192,8 @@ pub struct App {
     study: Option<String>,
     /// How far the page is with the song as sound.
     export: Export,
+    /// Whether the export is of the stems, not the whole.
+    stems: bool,
     /// How far it is with the take SHARE asked for.
     share: Share,
     /// How far the microphone's recording is.
@@ -367,6 +370,7 @@ impl App {
             taps: None,
             study: None,
             export: Export::Idle,
+            stems: false,
             share: Share::Idle,
             mic: Mic::Off,
             recording: Recording::default(),

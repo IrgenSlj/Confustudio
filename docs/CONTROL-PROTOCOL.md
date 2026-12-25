@@ -294,13 +294,18 @@ resent automatically. After a lost connection, a caller without keys reads
 | Method | Takes, all but `path` optional | `result` once it succeeded |
 | --- | --- | --- |
 | `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb` |
-| `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits` | the same |
+| `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits`, `stems` (false) | the same, and with `stems` a list of them: `path` and `peakDb` |
 | `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb`, and `tracks`: each one's `track`, `name`, `integratedLufs` and `peakDb` after its fader and mute (tracks on one channel share a level) |
 | `import` | `path`, and `hits` (0 to 1) or `equal` (1 to 64) | `recording` as `doc.load` takes it, `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds`, and `starts`, the frames to cut it at |
 
 - `export` plays the song's rows once, or without rows its first pattern
   once. With its tail it lasts an hour at most.
 - A file starts on the first beat: what the engine lags is left out.
+- With `stems`, the same pass writes a 32-bit float WAV for each channel,
+  group and return into the new folder `night stems`, all as long as the
+  mix. The files in it add up to the mix before the master's gain, pedals
+  and limiter; a group's own tracks are in a folder of its name. What never
+  sounds gets no file, and a folder that is there already is an error.
 - Paths are relative to the root and end in `.wav`.
 - States: `queued` → `running` → `succeeded` | `failed` | `cancelled`.
 - `progress` runs from 0 to 1.

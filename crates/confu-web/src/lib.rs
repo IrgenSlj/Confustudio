@@ -41,10 +41,12 @@
 
 mod capture;
 mod recall;
+mod stems;
 mod take;
 
 pub use capture::{Captured, NO_BAR, confu_capture, confu_captured};
 pub use confu_engine::status;
+pub use stems::{confu_tap, confu_tap_late, confu_tapped, confu_untapped};
 pub use take::confu_take;
 
 use confu_engine::counters::{HostCounters, LOAD_BINS};

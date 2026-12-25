@@ -3,7 +3,8 @@
 // of the take importer. Started by export.js, which ends it to stop it.
 //
 // Message from the page: {play, tail, rate, start, stop, patch}, the first
-// three in frames and samples a second, the rest as bytes.
+// three in frames and samples a second, the rest as bytes; with {stems}, the
+// list of them, it makes a ZIP of those instead (stems.js).
 // Messages to the page: {percent}, {wav} or {error}.
 
 import { load } from './files.js';
@@ -24,10 +25,10 @@ async function kept(hash) {
   return new Sounds().find(hash);
 }
 
-/** The WAV of a job as a blob; `progress` hears each new percent, and `find`
+/** The WAV of a job, or the ZIP of its stems, as a blob; `progress` hears each new percent, and `find`
  * has the song's sounds. */
 export async function render(job, progress, find = kept) {
-  const [x, wav] = await Promise.all([load('confu_web.wasm', WORDS.NO_EXPORT), Wav.begin(job.rate, BLOCK)]);
+  const x = await load('confu_web.wasm', WORDS.NO_EXPORT);
   const web = x.confu_create(job.rate, BLOCK);
   const put = (bytes) => {
     const at = x.confu_input(web, bytes.length);
@@ -50,6 +51,9 @@ export async function render(job, progress, find = kept) {
   }
 
   const frames = job.play + job.tail;
+  const stems = job.stems
+    && await (await import('./stems.js')).Stems.begin(x, web, put, { bytes: job.stems, frames, rate: job.rate, block: BLOCK });
+  const wav = stems ?? await Wav.begin(job.rate, BLOCK);
   // What the slowest path lags is left out: the first beat comes first.
   let at = -x.confu_latency(web);
   let left = job.play;
@@ -60,7 +64,9 @@ export async function render(job, progress, find = kept) {
     const n = Math.min(BLOCK, left || BLOCK, at < 0 ? -at : frames - at);
     if (x.confu_process(web, n) !== n) throw new Error(WORDS.NO_EXPORT);
     if (left && !(left -= n)) x.confu_apply(web, put(job.stop));
-    if (at >= 0) {
+    if (stems) {
+      stems.hear(n);
+    } else if (at >= 0) {
       const [l, r] = [0, 1].map((c) => new Float32Array(x.memory.buffer, x.confu_output(web, c), n));
       const both = wav.room(n);
       for (let i = 0; i < n; i++) {

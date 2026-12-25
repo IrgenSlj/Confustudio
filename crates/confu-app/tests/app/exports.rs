@@ -112,3 +112,64 @@ fn a_song_over_half_an_hour_says_so_and_is_not_exported() {
     assert_eq!(d.app.asks(), None);
     assert_eq!(d.said().as_deref(), Some(Text::SongTooLong.name()));
 }
+
+/// Export stems hands the page the same job with a list of what to hear:
+/// each is a place in that very patch, and one of them plays.
+#[test]
+fn capture_stems_are_asked_for_on_the_project_page() {
+    let mut d = Driver::with(arranged(), vec2(1440.0, 900.0));
+    d.tap(Text::ShowProject.name());
+    d.tap(Text::ExportStems.name());
+    assert_eq!(d.app.asks(), Some(Ask::ExportStems));
+    let bytes = d.app.export_job();
+    let n = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let mut at = 12;
+    let mut part = || {
+        let from = at + 4;
+        at = from + n(at) as usize;
+        (at, std::str::from_utf8(&bytes[from..at]).unwrap_or(""))
+    };
+    assert_eq!(part().1, "Night - Day stems.zip");
+    part();
+    part();
+    let (mut at, patch) = part();
+    let patch = Patch::from_json(patch, &confu_modules::MODULES).unwrap();
+    let (mut points, mut names) = (Vec::new(), Vec::new());
+    while at < bytes.len() {
+        let end = at + 12 + n(at + 8) as usize;
+        points.push(confu_sdk::TapPoint {
+            slot: n(at) as usize,
+            channel: usize::try_from(n(at + 4) as i32).ok(),
+        });
+        names.push(std::str::from_utf8(&bytes[at + 12..end]).unwrap());
+        at = end;
+    }
+    assert_eq!(names.len(), d.app.session().project().stems().len());
+    assert!(names[0].starts_with("Night - Day stems/01 "), "{names:?}");
+    let mut engine = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 1024, &patch);
+    engine.tap(&points, 48_000);
+    engine.play();
+    let mut sides = [vec![0.0; 48_000], vec![0.0; 48_000]];
+    let [left, right] = &mut sides;
+    engine.process(left, right);
+    let heard = |i| {
+        engine
+            .tapped(i)
+            .unwrap()
+            .left
+            .iter()
+            .any(|x| x.abs() > 0.01)
+    };
+    assert!((0..points.len()).any(heard), "one is heard");
+
+    // Its own key counts, stops and saves; the other waits.
+    d.app.exported(Export::Running(42));
+    d.frame(Vec::new());
+    assert!(d.shows("42%"));
+    assert!(!d.enabled(Text::ExportSound.name()));
+    d.app.exported(Export::Ready);
+    d.frame(Vec::new());
+    assert!(d.enabled(Text::ExportSound.name()));
+    d.tap(Text::SaveStems.name());
+    assert_eq!(d.app.asks(), Some(Ask::SaveSound));
+}

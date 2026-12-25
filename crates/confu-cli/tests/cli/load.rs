@@ -36,7 +36,7 @@ fn tool(name: &str, arguments: &str) -> String {
     )
 }
 
-fn confu(folder: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn confu(folder: &Path, args: &[&str]) -> Result<String, String> {
     let done = Command::new(env!("CARGO_BIN_EXE_confu"))
         .args(args)
         .current_dir(folder)
