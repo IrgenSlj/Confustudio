@@ -5,7 +5,7 @@ use confu_dsp::{
     isolator::Isolator,
     math,
     noise::WhiteNoise,
-    smooth::LinearRamp,
+    smooth::{LinearRamp, OnePole},
 };
 
 use super::FADE_MS;
@@ -13,6 +13,11 @@ use super::FADE_MS;
 // Starting points for the listening pass.
 pub(super) const LOW_HZ: f32 = 250.0;
 pub(super) const HIGH_HZ: f32 = 2_500.0;
+
+/// A knob that moves glides there as GB-1's does, and tunes the filter every
+/// so many frames.
+const GLIDE_MS: f32 = 8.0;
+const STEP: u8 = 16;
 
 #[cfg_attr(target_arch = "wasm32", inline(never))]
 pub(super) fn set(ramp: &mut LinearRamp, value: f32, immediate: bool) {
@@ -81,10 +86,15 @@ impl Colour {
 pub(super) struct Filter {
     band: [Band; 2],
     coefs: Coefs,
-    position: f32,
+    /// The knob, and PARAMETER, on their way to where they were turned.
+    position: OnePole,
+    amount: OnePole,
+    /// Frames until the next tuning, while either moves.
+    wait: u8,
     colour: Colour,
-    /// The effect that comes in when this one has faded out.
-    next: Colour,
+    /// The effect that comes in when this one has faded out, and its knob. The
+    /// other side of the centre is another effect too.
+    next: (Colour, f32),
     /// The knob is off its centre.
     active: bool,
     noise: WhiteNoise,
@@ -99,9 +109,11 @@ impl Default for Filter {
         Self {
             band: [Band::ZERO; 2],
             coefs: Coefs::FLAT,
-            position: 0.0,
+            position: OnePole::new(0.0),
+            amount: OnePole::new(0.0),
+            wait: 0,
             colour: Colour::default(),
-            next: Colour::default(),
+            next: (Colour::default(), 0.0),
             active: false,
             noise: WhiteNoise::new(1),
             rate: 48_000.0,
@@ -115,12 +127,55 @@ impl Filter {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn prepare(&mut self, rate: f32) {
         self.mix.set_time(FADE_MS, rate);
+        self.position.set_time(GLIDE_MS, rate);
+        self.amount.set_time(GLIDE_MS, rate);
         self.rate = rate;
         self.tune();
     }
 
     fn tune(&mut self) {
-        self.coefs = self.colour.coefs(eq::turned(self.position), self.rate);
+        let colour = Colour {
+            amount: self.amount.value(),
+            ..self.colour
+        };
+        self.coefs = colour.coefs(eq::turned(self.position.value()), self.rate);
+    }
+
+    /// Whether what comes next is what plays, but for how far it is turned.
+    fn stays(&self) -> bool {
+        let (colour, position) = self.next;
+        colour.effect == self.colour.effect && position * self.position.target() >= 0.0
+    }
+
+    /// Turns to what comes next, and stands there with no way to it.
+    fn land(&mut self) {
+        self.turn();
+        self.position.reset(self.position.target());
+        self.amount.reset(self.amount.target());
+        self.wait = 0;
+        self.tune();
+    }
+
+    fn turn(&mut self) {
+        let (colour, position) = self.next;
+        self.colour = colour;
+        self.position.set_target(position);
+        self.amount.set_target(colour.amount);
+    }
+
+    /// Moves the knob and PARAMETER on by a frame, and the filter in steps.
+    fn glide(&mut self) {
+        if self.position.settled() && self.amount.settled() {
+            return;
+        }
+        self.position.tick();
+        self.amount.tick();
+        let there = self.position.settled() && self.amount.settled();
+        if self.wait == 0 || there {
+            self.tune();
+            self.wait = STEP;
+        }
+        self.wait -= 1;
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -128,25 +183,24 @@ impl Filter {
         if immediate {
             self.band = [Band::ZERO; 2];
         }
-        self.next = colour;
-        // One effect fades out before another comes in.
-        let same = colour.effect == self.colour.effect;
-        let swap = same || immediate || self.mix.value() == 0.0;
+        self.next = (colour, position);
         self.active = position.abs() > eq::FILTER_DEAD;
-        if self.active && (position != self.position || (swap && colour != self.colour)) {
-            self.position = position;
-            if swap {
-                self.colour = colour;
+        if self.active {
+            // What nobody hears yet starts where it is to be, and one effect
+            // fades out before another comes in.
+            if immediate || self.mix.value() == 0.0 {
+                self.land();
+            } else if self.stays() {
+                self.turn();
             }
-            self.tune();
         }
-        let on = self.active && colour.effect == self.colour.effect;
+        let on = self.active && self.stays();
         set(&mut self.mix, f32::from(on), immediate);
     }
 
     /// Whether some of the sound goes to the echo.
     pub(super) fn sends(&self) -> bool {
-        (self.colour.effect == Colour::DUB || self.next.effect == Colour::DUB)
+        (self.colour.effect == Colour::DUB || self.next.0.effect == Colour::DUB)
             && (self.mix.value() > 0.0 || self.mix.target() > 0.0)
     }
 
@@ -158,14 +212,14 @@ impl Filter {
         if mix == 0.0 {
             if before > 0.0 {
                 self.band = [Band::ZERO; 2];
-                if self.active && self.next.effect != self.colour.effect {
-                    self.colour = self.next;
-                    self.tune();
+                if self.active && !self.stays() {
+                    self.land();
                     self.mix.set_target(1.0);
                 }
             }
             return stereo;
         }
+        self.glide();
         let effect = self.colour.effect;
         core::array::from_fn(|i| {
             let dry = stereo[i];

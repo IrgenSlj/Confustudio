@@ -39,7 +39,8 @@ combined program. The host input route is tracked in
   skipped in the dead zone at the centre. With a colour key on, the knob
   drives that effect instead, and the centre is still off. One key serves
   every channel; each channel keeps its own state, and one effect fades out
-  before another comes in.
+  before another comes in, and so does one side of the centre before the
+  other. A knob that is thrown glides there.
 
   | Key | Knob left | Knob right | PARAMETER |
   | --- | --- | --- | --- |

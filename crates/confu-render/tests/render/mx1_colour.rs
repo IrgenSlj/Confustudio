@@ -97,6 +97,30 @@ fn mx1_colour_dub_echo_repeats_at_the_channels_tempo_and_rings_out() {
     assert!(desk.hear(&signal) == plain, "rung out");
 }
 
+/// A knob thrown from end to end, or PARAMETER under it, does not click.
+#[test]
+fn mx1_colour_a_thrown_knob_does_not_click() {
+    let signal = tone(220.0, RATE / 5);
+    let step = |heard: &[f32]| (heard.windows(2)).fold(0.0_f32, |m, w| m.max((w[1] - w[0]).abs()));
+    let own = step(&signal);
+    for effect in [0.0, FILTER, SWEEP] {
+        for (id, from, to) in [
+            ("ch1_filter", -1.0, 1.0),
+            ("ch1_filter", 1.0, -1.0),
+            ("ch1_filter", -0.4, -0.9),
+            ("scfx_parameter", 0.0, 1.0),
+        ] {
+            let mut desk = colour(effect, 0.5, -0.5);
+            desk.turn(id, from);
+            let before = desk.hear(&signal);
+            desk.turn(id, to);
+            let moved = [&before[before.len() - 64..], &desk.hear(&signal)[..2_400]].concat();
+            let most = step(&moved);
+            assert!(most < 3.0 * own, "{effect} {id} to {to}: {most} for {own}");
+        }
+    }
+}
+
 /// Whether all of it is heard the same in blocks of any size, and a change of
 /// the effect under a turned knob does not click.
 #[test]
