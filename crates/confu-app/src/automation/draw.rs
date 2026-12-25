@@ -322,7 +322,7 @@ fn curve(
     // A steep edge falls where its points stand, not between two spots.
     let edges = points.iter().map(|p| p.at).filter(|at| *at < end);
     spots.extend(edges.flat_map(|at| [at, (at - hair).max(0.0)]));
-    spots.sort_by(f64::total_cmp);
+    confu_json::few::sort_by(&mut spots, f64::total_cmp);
     let line = Line::of(points, place.kind);
     let read = |at: f64| Some(place.spot(at, line.read(at.min(end - hair))?));
     let runs: Vec<_> = spots.iter().map(|&at| (at, read(at))).collect();

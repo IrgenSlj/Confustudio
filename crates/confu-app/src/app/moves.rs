@@ -321,7 +321,7 @@ fn over(old: &[Breakpoint], pushes: &[Breakpoint], on: &On, rest: f64) -> Vec<Br
         at.extend((0..=(4.0 * (to - from)) as u32).map(|n| from + f64::from(n) / 4.0));
     }
     at.retain(|at| (from..=to).contains(at));
-    at.sort_by(f64::total_cmp);
+    confu_json::few::sort_by(&mut at, f64::total_cmp);
     at.dedup();
     let value = |at: f64| {
         let under = on.plays(old, at).unwrap_or(rest);

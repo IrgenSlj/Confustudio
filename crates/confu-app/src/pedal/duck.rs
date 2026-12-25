@@ -71,7 +71,7 @@ pub fn show(
     // The corners too, so a hard edge is not cut off between two columns.
     let mut phases: Vec<f32> = (0..=COLUMNS).map(|n| n as f32 / COLUMNS as f32).collect();
     phases.extend([shape.attack, shape.hold, shape.release]);
-    phases.sort_unstable_by(f32::total_cmp);
+    confu_json::few::sort_by(&mut phases, f32::total_cmp);
     let points = (phases.iter())
         .map(|&at| place(at, if at < 1.0 { shape.gain(at) } else { 1.0 }))
         .collect();

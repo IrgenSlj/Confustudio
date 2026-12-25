@@ -33,7 +33,7 @@ impl Taps {
 /// tell the beat from its half.
 fn beat(taps: &[f64]) -> Option<f64> {
     let mut gaps: Vec<f64> = taps.windows(2).map(|t| t[1] - t[0]).collect();
-    gaps.sort_by(f64::total_cmp);
+    confu_json::few::sort_by(&mut gaps, f64::total_cmp);
     let about = *gaps.get(gaps.len() / 2)?;
     if about <= 0.0 {
         return None;

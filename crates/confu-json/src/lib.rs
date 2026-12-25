@@ -352,7 +352,7 @@ pub fn escape(s: &str) -> String {
 /// The first key that appears twice, if any.
 fn duplicate(fields: &[(String, Value)]) -> Option<&str> {
     let mut keys: Vec<&str> = fields.iter().map(|(key, _)| key.as_str()).collect();
-    keys.sort_unstable();
+    few::sort(&mut keys);
     keys.windows(2).find(|w| w[0] == w[1]).map(|w| w[0])
 }
 
@@ -525,7 +525,9 @@ fn write_canonical(out: &mut String, value: &Value) -> Result<(), String> {
                 return Err(format!("duplicate key `{key}`"));
             }
             let mut sorted: Vec<&(String, Value)> = fields.iter().collect();
-            sorted.sort_unstable_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+            few::sort_by(&mut sorted, |(a, _), (b, _)| {
+                a.encode_utf16().cmp(b.encode_utf16())
+            });
             out.push('{');
             for (i, (key, item)) in sorted.into_iter().enumerate() {
                 if i > 0 {

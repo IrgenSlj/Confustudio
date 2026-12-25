@@ -5,6 +5,8 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use confu_json::few::{sort, sort_by};
+
 use crate::{Sample, cuts};
 
 /// Seconds of silence before the first note, to hear the noise by.
@@ -60,7 +62,7 @@ impl Plan {
     /// the hardest first: they set the level the recording is made at.
     pub fn new(keys: &[u8], strengths: &[u8], turns: u8, hold: f64, tail: f64) -> Self {
         let mut hardest = strengths.to_vec();
-        hardest.sort_unstable_by(|a, b| b.cmp(a));
+        sort_by(&mut hardest, |a, b| b.cmp(a));
         let mut at = LEAD;
         let mut notes = Vec::with_capacity(keys.len() * strengths.len() * usize::from(turns));
         for &strength in &hardest {
@@ -143,7 +145,7 @@ pub fn delay(hits: &[usize], planned: &[usize], near: usize) -> Option<isize> {
     let mut apart: Vec<isize> = (hits.iter())
         .flat_map(|&hit| planned.iter().map(move |&at| hit as isize - at as isize))
         .collect();
-    apart.sort_unstable();
+    sort(&mut apart);
     let (mut from, mut best) = (0, 0..0);
     for to in 0..apart.len() {
         while apart[to] - apart[from] > near as isize {

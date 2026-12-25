@@ -88,9 +88,9 @@ fn machine_of(kind: &TrackKind, lane: &Track) -> (&'static str, Option<i32>) {
 
 /// A drum has one pitch: no chord, and of hits that fall together the hardest.
 fn as_drum(step: &mut Step) {
-    step.hits.sort_by(|a, b| {
+    confu_json::few::sort_few_by(&mut step.hits, |a, b| {
         let harder = b.velocity.total_cmp(&a.velocity);
-        a.time.total_cmp(&b.time).then(harder)
+        a.time.total_cmp(&b.time).then(harder).is_gt()
     });
     step.hits.dedup_by(|a, b| a.time.total_cmp(&b.time).is_eq());
     step.hits.iter_mut().for_each(|hit| hit.note = 0);

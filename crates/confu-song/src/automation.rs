@@ -395,7 +395,7 @@ pub fn overdub_held(
         .map(|p| p.at.max(from).min(to).rem_euclid(length));
     let old_at = old.iter().map(|p| p.at).filter(|&at| at < length);
     let mut at: Vec<f64> = core::iter::once(0.0).chain(path_at).chain(old_at).collect();
-    at.sort_by(f64::total_cmp);
+    confu_json::few::sort_by(&mut at, f64::total_cmp);
     let mut points: Vec<Breakpoint> = Vec::new();
     for at in at {
         let (value, tension) = value(at).unwrap_or((rest, 0.0));

@@ -5,6 +5,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use confu_json::few::sort_by;
+
 use crate::Sample;
 
 /// The amount [`hits`] rests on.
@@ -171,7 +173,7 @@ pub fn pitch(pcm: &[f32], rate: u32) -> Option<f32> {
         });
         heard.extend(lag.map(|lag| rate as f32 / lag));
     }
-    heard.sort_unstable_by(f32::total_cmp);
+    sort_by(&mut heard, f32::total_cmp);
     let hz = *heard.get(heard.len() / 2)?;
     let same = |x: &&f32| (**x / hz - 1.0).abs() < SAME;
     let agree = heard.iter().filter(same).count();
@@ -300,7 +302,7 @@ pub(crate) fn struck(pcm: &[f32], rate: u32) -> Vec<(usize, f32)> {
             continue;
         }
         let mut usual = growth[near(i, around)].to_vec();
-        usual.sort_unstable_by(f32::total_cmp);
+        sort_by(&mut usual, f32::total_cmp);
         let strength = g - usual[usual.len() / 2];
         if strength > 0.0 {
             found.push((i, strength));

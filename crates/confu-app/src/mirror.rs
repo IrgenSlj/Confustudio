@@ -176,7 +176,7 @@ impl Mirror {
             .filter(|(id, _)| !placed.contains(*id))
             .map(|(_, (n, _))| *n)
             .collect();
-        gone.sort_unstable();
+        confu_json::few::sort(&mut gone);
         self.nodes.retain(|id, _| placed.contains(id));
         self.numbers.retain(|id, _| walk.seen.contains(id));
         if !gone.is_empty() {

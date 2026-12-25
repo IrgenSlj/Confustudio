@@ -78,7 +78,7 @@ pub fn command_schema(spec: &Spec) -> Value {
         refs(&mut of_def(def), &mut used);
         i += 1;
     }
-    used.sort_unstable();
+    confu_json::few::sort(&mut used);
     keywords.insert(0, kw("$schema", DIALECT));
     if !used.is_empty() {
         let defs = used

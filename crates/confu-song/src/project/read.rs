@@ -93,7 +93,7 @@ impl<'a> Reader<'a> {
             seen: Some(&seen),
         })?;
         let mut seen = seen.into_inner();
-        seen.sort_unstable();
+        confu_json::few::sort(&mut seen);
         match unread(value, &seen) {
             None => Ok(out),
             Some(mut path) => {

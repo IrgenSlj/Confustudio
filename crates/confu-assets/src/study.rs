@@ -86,7 +86,7 @@ impl Study {
     /// The starts of the `n` strongest hits, in order.
     pub fn strongest(&self, n: usize) -> Vec<u32> {
         let mut starts: Vec<u32> = self.hits.iter().take(n).map(|h| h.0).collect();
-        starts.sort_unstable();
+        confu_json::few::sort(&mut starts);
         starts
     }
 
