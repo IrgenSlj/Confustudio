@@ -42,6 +42,18 @@ impl Slots {
         Some(decks.find(|deck| deck.id == id)?.slot)
     }
 
+    /// Cables the deck `leader`, once it has a take, to the others: their SYNC
+    /// follows it.
+    pub fn lead(&self, patch: &mut Patch, leader: u8) {
+        let Some(from) = self.deck(leader) else {
+            return;
+        };
+        for to in self.decks.iter().flatten().filter(|to| to.slot != from) {
+            let led = ["tempo", "beat"].map(|port| ((from, port), (to.slot, port)));
+            patch.cables.extend(led);
+        }
+    }
+
     /// Adds the set's live modules to a `carry` determined by song blocks:
     /// the mixer as it stands, and each deck's playhead while it has the same
     /// asset.

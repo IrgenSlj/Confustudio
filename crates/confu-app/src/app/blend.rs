@@ -28,9 +28,9 @@ const LAST: f64 = 15.0;
 /// The players' takes, by the players' ids.
 pub(super) type Takes = [Option<Take>; DECKS as usize];
 
-/// How the mixer stands in the set: the song's channel, and whether what is
-/// heard is the headphones.
-pub(super) type Mix = (Option<usize>, bool);
+/// How the set is cabled: the song's channel, whether what is heard is the
+/// headphones, and the player that leads the others.
+pub(super) type Mix = (Option<usize>, bool, Option<usize>);
 
 /// What a player's face asks of its deck, on the mixer's channel `strip`.
 struct Asked {
@@ -144,7 +144,7 @@ impl App {
     fn in_set(
         &self,
         patch: &Patch,
-        (strip, phones): Mix,
+        (strip, phones, leader): Mix,
         decks: &[Asked],
         desk: &[f32],
     ) -> Result<(Patch, Slots), String> {
@@ -161,6 +161,9 @@ impl App {
             let bars = take.bars().map(|words| (GRID as u32, words));
             patch.modules[slot as usize].data.extend(bars);
             set.decks[strip] = Some(Player { id: id as u8, slot });
+        }
+        if let Some(leader) = leader {
+            set.lead(&mut patch, leader as u8);
         }
         patch.cue = phones.then_some((set.mixer, "phones_l", "phones_r"));
         let entered = self.link.set().is_some();
@@ -194,6 +197,8 @@ impl App {
         let beat = (60.0 / self.tempo()) as f32;
         let tape = self.settings.tape as f32;
         let faces = &mut self.views.faces;
+        let players: Vec<_> = self.set.players().map(|(_, id)| id).collect();
+        let leader = faces.lead(&players, beat);
         let decks: Vec<_> = (self.set.players())
             .filter(|&(_, id)| self.takes[id].is_some())
             .map(|(strip, id)| Asked {
@@ -206,7 +211,7 @@ impl App {
         // it were alone.
         let strip = self.set.groover();
         let works = !decks.is_empty() || strip.is_some() && faces.mixing();
-        let mix = works.then(|| (strip, !decks.is_empty() || faces.cueing()));
+        let mix = works.then(|| (strip, !decks.is_empty() || faces.cueing(), leader));
         let desk = mix.map_or_else(Vec::new, |_| faces.desk().to_vec());
         let now = (self.session.rev(), self.session.cue(), live, mix);
         if self.synced != Some(now) {

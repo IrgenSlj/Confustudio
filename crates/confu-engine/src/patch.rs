@@ -590,7 +590,7 @@ pub(super) fn control_cables(modules: &[PatchModule]) -> Vec<Cable> {
     cables
 }
 
-/// Sources are control outputs, control outputs feed nothing else, and no
+/// Sources are control outputs, which feed control inputs besides, and no
 /// loop runs through a modulator: it would have to run before itself.
 fn check_control(modules: &[PatchModule], cables: &[Cable]) -> Result<(), String> {
     let output = |slot: usize, port: usize| {
@@ -598,6 +598,11 @@ fn check_control(modules: &[PatchModule], cables: &[Cable]) -> Result<(), String
         m.descriptor.outputs.get(port)
     };
     let control = |slot, port| output(slot, port).is_some_and(|p| p.kind == PortKind::Control);
+    let controlled = |slot: usize, port: usize| {
+        let to = modules.iter().find(|m| m.slot == slot);
+        let port = to.and_then(|m| m.descriptor.inputs.get(port));
+        port.is_some_and(|p| p.kind == PortKind::Control)
+    };
     for m in modules {
         for s in m.modulation.iter().flat_map(|spec| &spec.sources) {
             if !control(s.slot, s.port) {
@@ -610,11 +615,8 @@ fn check_control(modules: &[PatchModule], cables: &[Cable]) -> Result<(), String
     }
     for cable in cables {
         match *cable {
-            Cable::Audio { from, .. } if control(from.0, from.1) => {
-                return Err(format!(
-                    "slot {}: a control output carries no sound",
-                    from.0
-                ));
+            Cable::Audio { from, to } if control(from.0, from.1) != controlled(to.0, to.1) => {
+                return Err(format!("slot {}: control carries no sound", from.0));
             }
             Cable::Notes { .. } | Cable::Control { .. } => {
                 let (first, then) = cable.order();

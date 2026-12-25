@@ -625,7 +625,8 @@ When the take is ready, SHARE asks where it goes;
 until you choose, it stays. A mark on every bar goes into the file, and its
 tempo: PL-1 shows both and counts its beat loops in them.
 Its **SYNC** plays the take at the song's tempo, in the song's beat, and
-**QUANTIZE** puts cues, loops and jumps on the take's beats. PL-1 takes one of
+**QUANTIZE** puts cues, loops and jumps on the take's beats. With two players,
+**MASTER** on one makes the other's SYNC follow it instead of the song. PL-1 takes one of
 up to 4 minutes, 1 on a phone. The metronome is never
 recorded.
 

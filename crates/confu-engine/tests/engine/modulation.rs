@@ -179,6 +179,12 @@ fn pattern_a5_a_patch_refuses_loops_and_ports_of_the_wrong_kind() {
     let heard = r#", {"from": [2, "out"], "to": [3, "l"]}"#;
     let limiter = lfo("") + r#", {"slot": 3, "type": "confu.limiter"}"#;
     assert!(refused("", &limiter, heard).contains("carries no sound"));
+    // Control feeds a control input, and a sound does not.
+    let decks =
+        lfo("") + r#", {"slot": 3, "type": "confu.deck"}, {"slot": 4, "type": "confu.deck"}"#;
+    let cable = |from: &str| format!(r#", {{"from": [3, "{from}"], "to": [4, "beat"]}}"#);
+    assert!(patch("", &decks, &cable("beat")).is_ok());
+    assert!(refused("", &decks, &cable("l")).contains("carries no sound"));
     // Nor a slot that is not there.
     assert!(refused(FROM_LFO, "", "").contains("no module in slot 2"));
     // A chain is no loop.

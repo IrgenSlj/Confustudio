@@ -153,11 +153,13 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 ## The set clock
 
 
-Each deck publishes its tempo, its beat phase and whether it is the tempo
-master into one engine table, written before the mixer runs. SYNC on a
-deck corrects its speed and phase toward the master. The mixer reads a
-channel's tempo for its beat effects; TAP overrides it. A GB-1 on a
-channel publishes its song tempo. Following a tempo master is a later
+The song's transport is the clock until a deck becomes the tempo master.
+That deck then says its tempo and beat frame by frame on two control
+outputs, which the set cables to every other deck, so they run after it in
+the same block; a set without a master has no such cables. SYNC on a
+deck corrects its speed and phase toward the master, or the song. The mixer
+reads a channel's tempo for its beat effects; TAP overrides it. A GB-1 on a
+channel has its song's tempo. Following a tempo master is a later
 step for GB-1.
 
 

@@ -16,11 +16,14 @@ const BLOCKS_HALF: usize = 24_000 / BLOCK;
 /// [`STEP`] in, playing past its fade in.
 struct Player {
     deck: Deck,
-    params: [f32; 6],
+    params: [f32; 7],
     /// The song beside it, and the frames of a block.
     song: Transport,
     size: usize,
     last: Option<f32>,
+    /// What the deck that leads says, block by block, and what it says.
+    led: Vec<[[f32; BLOCK]; 2]>,
+    says: Vec<[[f32; BLOCK]; 2]>,
 }
 
 /// The source's steepest step, the two heads of a fade a unit apart at most.
@@ -42,7 +45,7 @@ impl Player {
             sample_rate: RATE_HZ as f32,
             max_block: BLOCK,
         });
-        let params = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        let params = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         deck.reset(&params);
         let sample = Arc::new(Sample::from_canonical(&pcm).unwrap());
         deck.bind_sample(&confu_assets::parse_key(&"b0".repeat(32)).unwrap(), sample);
@@ -52,6 +55,8 @@ impl Player {
             song: Transport::default(),
             size: BLOCK,
             last: None,
+            led: Vec::new(),
+            says: Vec::new(),
         };
         player.run(4);
         player
@@ -61,18 +66,20 @@ impl Player {
     fn run(&mut self, blocks: usize) -> Vec<f32> {
         let mut all = Vec::new();
         for _ in 0..blocks {
-            let mut out = [[0.0; BLOCK]; 2];
-            let [l, r] = &mut out;
+            let mut out = [[0.0; BLOCK]; 4];
+            let [l, r, tempo, beat] = &mut out;
+            let led = (!self.led.is_empty()).then(|| self.led.remove(0));
             self.deck.process(&mut ProcessContext {
                 frames: self.size,
                 params: &self.params,
                 events: &[],
                 events_out: &mut EventQueue::for_block(BLOCK),
                 transport: &self.song,
-                connected_inputs: 0,
-                inputs: &[],
-                outputs: &mut [l, r],
+                connected_inputs: if led.is_some() { 3 } else { 0 },
+                inputs: &led.unwrap_or([[0.0; BLOCK]; 2]).each_ref().map(|b| &b[..]),
+                outputs: &mut [l, r, tempo, beat],
             });
+            self.says.push([out[2], out[3]]);
             self.song.frame += self.size as u64;
             all.extend(&out[0][..self.size]);
         }

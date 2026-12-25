@@ -133,7 +133,7 @@ pub(super) type Paint<'a> = dyn Fn(&dyn Fn(usize, &Placed) -> bool) -> Vec<Shape
 pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
     let (mut act, mut start) = act(kind, name)?;
     let waits = super::deck::waits(name);
-    if waits || matches!(name, "sync" | "quantize") {
+    if waits || matches!(name, "sync" | "quantize" | "tempo_master") {
         // Dark: its off, as the board draws it.
         start = match act {
             Act::Light { off, .. } | Act::Pad { empty: off, .. } => off,

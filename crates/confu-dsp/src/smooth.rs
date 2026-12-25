@@ -175,6 +175,13 @@ impl LinearRamp {
         self.value
     }
 
+    /// Where it is going.
+    #[inline]
+    #[must_use]
+    pub fn target(&self) -> f32 {
+        self.target
+    }
+
     /// Settled: ticking leaves it where it is.
     pub fn settled(&self) -> bool {
         self.remaining == 0

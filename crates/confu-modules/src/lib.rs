@@ -274,7 +274,10 @@ mod tests {
                 }
             };
             let events_in = d.kind == ModuleKind::Instrument && b.input.is_some();
-            assert_eq!(b.input, notch(d.inputs, events_in), "{id}: top notch");
+            // A control input is the set's to cable, not a notch to plug.
+            let plugged = has(d.inputs, PortKind::Audio) || events_in;
+            let top = notch(d.inputs, events_in).filter(|_| plugged);
+            assert_eq!(b.input, top, "{id}: top notch");
             let events_out = d.kind == ModuleKind::Sequencer;
             assert_eq!(b.output, notch(d.outputs, events_out), "{id}: bottom notch");
         }

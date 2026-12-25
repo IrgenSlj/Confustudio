@@ -162,3 +162,46 @@ fn pl1_sync_sounds_the_same_in_blocks_of_any_size() {
     let whole = heard(128);
     assert!(heard(48) == whole && heard(100) == whole);
 }
+
+/// Under MASTER a deck leads those it is cabled to, without a song: they
+/// play at its tempo and in its beat, and go on when it stops.
+#[test]
+fn pl1_sync_a_deck_follows_the_master() {
+    let mut a = Player::new();
+    a.knows_its_bars();
+    a.params[RATE] = 1.1;
+    a.params[MASTER] = 1.0;
+    a.run(20);
+    a.says.clear();
+    a.run(BLOCKS_HALF);
+    let mut b = Player::new();
+    b.knows_its_bars();
+    b.params[SYNC] = 1.0;
+    b.params[RATE] = 0.9;
+    b.params[PLAY] = 0.0;
+    b.run(4);
+    b.press(SEEK, &[50_000.0]);
+    b.params[PLAY] = 1.0;
+    b.led = core::mem::take(&mut a.says);
+    b.run(BLOCKS_HALF);
+    let off = (a.track().head as f64 - b.track().head as f64) / TAKE_BEAT;
+    let off = off - off.round();
+    assert!(off.abs() < TIGHT, "{off} of a beat apart");
+    assert!(a.frame() != b.frame());
+
+    // It stops: the other plays on at the same speed.
+    a.params[PLAY] = 0.0;
+    a.run(200);
+    b.led = core::mem::take(&mut a.says);
+    b.run(100);
+    let from = b.frame();
+    b.run(100);
+    let run = f64::from(b.frame() - from) / (100 * BLOCK) as f64;
+    assert!((run - 1.1).abs() < 0.001, "{run}");
+
+    // Without MASTER it says nothing, and leads nobody.
+    a.params[PLAY] = 1.0;
+    a.params[MASTER] = 0.0;
+    a.run(4);
+    assert_eq!(a.says.last(), Some(&[[0.0; BLOCK]; 2]));
+}

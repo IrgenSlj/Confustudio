@@ -217,7 +217,7 @@ pub(crate) type Presses = Vec<(usize, Vec<f32>)>;
 /// What the player's face asks of its deck.
 pub(crate) struct Transport {
     /// The deck's settings, in the module's order.
-    pub settings: [f32; 6],
+    pub settings: [f32; 7],
     pub presses: Presses,
 }
 
@@ -235,7 +235,7 @@ pub(super) struct Hands {
 
 /// The player's keys whose work is still to come: they go down, and stay
 /// dark.
-const WAITS: [&str; 2] = ["key_lock", "tempo_master"];
+const WAITS: [&str; 1] = ["key_lock"];
 
 /// Whether the key `name` still waits for its work, as all of the mixer's
 /// effects do.
@@ -270,14 +270,47 @@ impl State {
         face.light = light;
     }
 
-    /// The take on the player knows no beats: SYNC and QUANTIZE go out.
+    /// The take on the player knows no beats: the keys that need them go out.
     pub(crate) fn beatless(&mut self, slot: usize) {
         let face = &mut self.slots[slot];
-        for i in [face.live.sync, face.live.quantize].into_iter().flatten() {
-            if let Act::Light { off, .. } = face.live.lamps[i].act {
-                face.values[i] = off;
+        for i in face.live.beats() {
+            face.dim(i);
+        }
+    }
+
+    /// The one of `players` that leads the others: MASTER lit last, on a take
+    /// that knows its beats. Each hears what SYNC follows: the leader's beat,
+    /// or the song's of `beat` seconds.
+    pub(crate) fn lead(&mut self, players: &[usize], beat: f32) -> Option<usize> {
+        let lit = |&slot: &usize| {
+            let face: &Console = &self.slots[slot];
+            let master = face.live.on(face.live.master, &face.values);
+            master && face.ready && face.beat.is_some() && players.len() > 1
+        };
+        let before = self.leader;
+        let new = players
+            .iter()
+            .find(|&slot| Some(*slot) != before && lit(slot));
+        self.leader = new
+            .copied()
+            .or(before.filter(|slot| players.contains(slot) && lit(slot)));
+        for &slot in players {
+            let face = &mut self.slots[slot];
+            (face.song, face.alone) = (beat, players.len() < 2);
+        }
+        // The leader may itself keep to the song.
+        let led = self.leader.map_or(beat, |slot| {
+            let face = &self.slots[slot];
+            face.beat.unwrap_or(beat) / face.speed()
+        });
+        for &slot in players.iter().filter(|&&slot| Some(slot) != self.leader) {
+            let face = &mut self.slots[slot];
+            face.song = led;
+            if let Some(i) = face.live.master {
+                face.dim(i);
             }
         }
+        self.leader
     }
 
     /// Whether SHARE was tapped since it was asked.
@@ -323,8 +356,8 @@ impl State {
             1000.0 * beat * tape,
             known(live.sync),
             known(live.quantize),
+            f32::from(u8::from(self.leader == Some(slot))),
         ];
-        face.song = beat;
         let mut presses = core::mem::take(&mut face.hands.presses);
         for (offset, data) in &mut presses {
             if matches!(*offset, deck::LOOP | deck::JUMP) {
@@ -336,14 +369,30 @@ impl State {
 }
 
 impl Live {
+    /// The keys that count in the take's own beats.
+    fn beats(&self) -> impl Iterator<Item = usize> + use<> {
+        [self.sync, self.quantize, self.master]
+            .into_iter()
+            .flatten()
+    }
+
     fn key(&self, lamp: usize) -> Option<Key> {
         self.keys.iter().find(|(i, _)| *i == lamp).map(|&(_, k)| k)
     }
 }
 
 impl Console {
-    /// The speed its deck plays at: the song's tempo under SYNC, or the
-    /// fader's.
+    /// The light of `lamp` goes out.
+    fn dim(&mut self, lamp: usize) {
+        if let Act::Light { off, .. } = self.live.lamps[lamp].act
+            && let Some(value) = self.values.get_mut(lamp)
+        {
+            *value = off;
+        }
+    }
+
+    /// The speed its deck plays at: under SYNC that of what it follows, or
+    /// the fader's.
     pub(super) fn speed(&self) -> f32 {
         let synced = self.live.on(self.live.sync, &self.values);
         let own = self.beat.filter(|_| synced);
@@ -351,10 +400,11 @@ impl Console {
             .map_or(self.fader(), |speed| speed as f32)
     }
 
-    /// Whether `lamp` counts in the take's beats, and it has none.
-    pub(super) fn lacks_beats(&self, lamp: usize) -> bool {
-        let live = &self.live;
-        self.beat.is_none() && [live.sync, live.quantize].contains(&Some(lamp))
+    /// Whether `lamp` has nothing to do: it counts in the take's beats, and
+    /// it has none, or it would lead nobody.
+    pub(super) fn idle(&self, lamp: usize) -> bool {
+        self.beat.is_none() && self.live.beats().any(|i| i == lamp)
+            || self.alone && self.live.master == Some(lamp)
     }
 
     /// The speed its tempo fader sets.
@@ -453,11 +503,8 @@ impl Console {
 
     /// Stops it: PLAY goes out.
     pub(super) fn park(&mut self) {
-        if let Some(i) = self.live.play
-            && let Act::Light { off, .. } = self.live.lamps[i].act
-            && let Some(value) = self.values.get_mut(i)
-        {
-            *value = off;
+        if let Some(i) = self.live.play {
+            self.dim(i);
         }
     }
 }
@@ -490,6 +537,7 @@ mod tests {
             });
             output.textures_delta.clear();
             state.prepare_take(1, 1);
+            assert_eq!(state.lead(&[1], 0.5), None);
             Self(state)
         }
 
@@ -551,7 +599,7 @@ mod tests {
         let t = b.0.transport(1, 0.5, 1.0);
         assert_eq!(
             t.settings,
-            [0.0, 1.0, 0.0, 500.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 500.0, 0.0, 0.0, 0.0],
             "paused, at its own speed"
         );
         assert_eq!(
@@ -625,20 +673,20 @@ mod tests {
         drop(face.press(slip));
         assert_eq!(
             b.0.transport(1, 0.5, 1.0).settings,
-            [0.0, 0.92, 1.0, 500.0, 0.0, 0.0]
+            [0.0, 0.92, 1.0, 500.0, 0.0, 0.0, 0.0]
         );
         // SYNC takes the song's tempo, a beat of 0.5 s, whatever the fader.
         let face = &mut b.0.slots[1];
         let (sync, quantize) = (face.live.sync.unwrap(), face.live.quantize.unwrap());
         drop(face.press(sync));
         assert_eq!(face.speed(), 0.8);
-        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [1.0, 0.0]);
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [1.0, 0.0, 0.0]);
         // A take without beats has nothing to keep to.
         b.0.follow(1, None, None, None, Light::Off);
         b.0.beatless(1);
         let face = &mut b.0.slots[1];
         drop(face.press(quantize));
         assert_eq!(face.speed(), 0.92);
-        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [0.0, 0.0]);
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [0.0, 0.0, 0.0]);
     }
 }

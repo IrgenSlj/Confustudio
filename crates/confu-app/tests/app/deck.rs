@@ -138,9 +138,7 @@ fn pl1_screen_the_loop_keys_light_with_the_loop_that_plays() {
 #[test]
 fn pl1_screen_a_key_that_does_nothing_yet_does_not_light() {
     let mut d = player();
-    for key in ["Key lock", "Tempo master"] {
-        assert!(d.node(key).is_disabled(), "{key}");
-    }
+    assert!(d.node("Key lock").is_disabled());
     let dark = d.ink("Key lock").1;
     d.tap("Key lock");
     d.idle(300.0);
@@ -297,4 +295,60 @@ fn studio_set_the_ring_light_is_red_on_air() {
     assert!(lit(&d), "paused, it is steady");
     slide(&mut d, 300.0);
     assert!(!lit(&d));
+}
+
+/// MASTER on one player leads the other's SYNC with no song playing. One
+/// leads at a time, and alone it has nobody to lead.
+#[test]
+fn studio_set_a_player_leads_the_others() {
+    let line = |every: u32| {
+        let line = |bar: u32| Line {
+            frame: bar * 4 * every,
+            ticks: 3_840,
+        };
+        Grid::new(960, (0..4).map(line).collect())
+    };
+    let mut d = player();
+    // 100 beats a minute, then 110 on the second player.
+    load_with(&mut d, line(28_800));
+    let master = "Tempo master";
+    let dark = d.ink(master).1;
+    d.tap(master);
+    d.idle(300.0);
+    assert_eq!(d.ink(master).1, dark, "it leads nobody");
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PLAYER");
+    d.frame(Vec::new());
+    load_with(&mut d, line(26_182));
+    d.tap(master);
+    d.idle(300.0);
+    let lit = d.ink(master).1;
+    assert_ne!(lit, dark);
+    d.tap("Play or pause deck");
+    d.hear(20_000);
+    let switch = |d: &mut Driver, to: &str| {
+        d.tap(to);
+        d.frame(Vec::new());
+        d.idle(300.0);
+    };
+    switch(&mut d, "Switch to PLAYER 1");
+    assert_eq!(d.ink(master).1, dark);
+    d.tap("Tempo sync");
+    d.tap("Play or pause deck");
+    d.hear(48_000);
+    let from = decks(&d);
+    d.hear(48_000);
+    let to = decks(&d);
+    let ran = f64::from(to[0].head - from[0].head) / 48_000.0;
+    assert!((ran - 1.1).abs() < 0.001, "{ran}");
+    let off = f64::from(to[0].head) / 28_800.0 - f64::from(to[1].head) / 26_182.0;
+    assert!((off - off.round()).abs() < 0.001, "{off} beats apart");
+
+    // The first takes the lead, and the second's key goes out.
+    d.tap(master);
+    d.idle(300.0);
+    assert_eq!(d.ink(master).1, lit);
+    switch(&mut d, "Switch to PLAYER 2");
+    assert_eq!(d.ink(master).1, dark);
 }

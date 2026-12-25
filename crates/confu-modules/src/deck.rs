@@ -29,6 +29,7 @@ const SLIP: usize = 2;
 const BRAKE: usize = 3;
 const SYNC: usize = 4;
 const QUANTIZE: usize = 5;
+const MASTER: usize = 6;
 const FADE_MS: f32 = 5.0;
 /// The speeds a deck plays at.
 pub const SPEEDS: core::ops::RangeInclusive<f64> = 0.5..=2.0;
@@ -41,7 +42,7 @@ const LEAN: f64 = 0.02;
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.deck",
     name: "PL-1",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Instrument,
     params: &[
         ParamDescriptor {
@@ -110,8 +111,33 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             smoothing: Smoothing::None,
             labels: &["Off", "On"],
         },
+        ParamDescriptor {
+            id: "master",
+            name: "Master",
+            unit: Unit::None,
+            min: 0.0,
+            max: 1.0,
+            default: 0.0,
+            curve: Curve::Stepped(2),
+            smoothing: Smoothing::None,
+            labels: &["Off", "On"],
+        },
     ],
-    inputs: &[],
+    // Where the deck that leads is in its beat, if one does.
+    inputs: &[
+        PortDescriptor {
+            id: "tempo",
+            name: "Tempo",
+            kind: PortKind::Control,
+            channels: 1,
+        },
+        PortDescriptor {
+            id: "beat",
+            name: "Beat",
+            kind: PortKind::Control,
+            channels: 1,
+        },
+    ],
     outputs: &[
         PortDescriptor {
             id: "l",
@@ -125,15 +151,33 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             kind: PortKind::Audio,
             channels: 1,
         },
+        // Under MASTER: its beats a minute, 0 for none, and how far it is
+        // through one, below 0 while it stands.
+        PortDescriptor {
+            id: "tempo",
+            name: "Tempo",
+            kind: PortKind::Control,
+            channels: 1,
+        },
+        PortDescriptor {
+            id: "beat",
+            name: "Beat",
+            kind: PortKind::Control,
+            channels: 1,
+        },
     ],
     block: Block {
         family: Family::Sound,
         input: None,
         output: Some(Notch::Sound),
-        controls: &["play", "rate", "slip", "brake", "sync", "quantize"],
+        controls: &[
+            "play", "rate", "slip", "brake", "sync", "quantize", "master",
+        ],
         pages: &[Page {
             name: "Playback",
-            params: &["play", "rate", "slip", "brake", "sync", "quantize"],
+            params: &[
+                "play", "rate", "slip", "brake", "sync", "quantize", "master",
+            ],
         }],
     },
 };
@@ -146,6 +190,8 @@ pub struct Deck {
     /// Bound to a sound since it last ran, so not at rest: it may be told to
     /// play already.
     unheard: bool,
+    /// Other decks may follow it, so it says where it is while it stands too.
+    leads: bool,
     at: Playhead,
     fade_frames: u32,
     playing: bool,
@@ -164,6 +210,7 @@ impl Default for Deck {
             key: None,
             sample: None,
             unheard: false,
+            leads: false,
             at: Playhead::default(),
             fade_frames: 240,
             playing: false,
@@ -183,9 +230,11 @@ pub fn synced(own: f64, tempo: f64) -> Option<f64> {
     Some(own * tempo / 60.0).filter(|speed| SPEEDS.contains(speed))
 }
 
-/// The song a synced deck follows.
+/// What a synced deck follows: the deck that leads, or else the song.
 struct Lead<'a> {
     song: &'a Transport,
+    /// The leading deck's tempo and beat, frame by frame of this block.
+    deck: Option<[&'a [f32]; 2]>,
     /// Frames a second of the deck's source.
     rate: f64,
     on: bool,
@@ -193,20 +242,31 @@ struct Lead<'a> {
 }
 
 impl Lead<'_> {
+    fn tempo(&self, frame: u64) -> f64 {
+        let song = || self.song.tempo_at(frame);
+        (self.deck).map_or_else(song, |[tempo, _]| self.here(tempo, frame))
+    }
+
+    fn here(&self, of: &[f32], frame: u64) -> f64 {
+        f64::from(of[(frame - self.song.frame) as usize])
+    }
+
     /// The deck's speed at an engine frame, its own beat so many frames long.
     fn speed(&self, frame: u64, length: f64) -> Option<f64> {
-        synced(length / self.rate, self.song.tempo_at(frame)).filter(|_| self.on)
+        synced(length / self.rate, self.tempo(frame)).filter(|_| self.on)
     }
 
-    /// The beat the song is on, while both play.
+    /// The beat what leads is on, while both play.
     fn beat(&self, frame: u64, length: f64) -> Option<f64> {
-        let both = self.playing && self.song.playing;
-        self.speed(frame, length).filter(|_| both)?;
-        Some(self.song.tick_at(frame) / PPQ)
+        self.speed(frame, length).filter(|_| self.playing)?;
+        if let Some([_, beat]) = self.deck {
+            return Some(self.here(beat, frame)).filter(|&beat| beat >= 0.0);
+        }
+        (self.song.playing).then(|| self.song.tick_at(frame) / PPQ)
     }
 
-    /// The speed to play at from an engine frame on: the song's, leaning into
-    /// its beat, or the deck's `own`.
+    /// The speed to play at from an engine frame on: the one that leads,
+    /// leaning into its beat, or the deck's `own`.
     fn pace(&self, at: &mut Playhead, frame: u64, own: f32) -> f32 {
         let Some((beat, length)) = at.beats.at(at.head) else {
             return own;
@@ -216,8 +276,8 @@ impl Lead<'_> {
         };
         // A loop keeps its own length, and a jump under way lands in the beat.
         let steady = !at.loops() && !at.waits() && at.fade.is_none();
-        let miss = (self.beat(frame, length).filter(|_| steady)).map_or(0.0, |song| {
-            let miss = song - beat;
+        let miss = (self.beat(frame, length).filter(|_| steady)).map_or(0.0, |led| {
+            let miss = led - beat;
             miss - nearest(miss)
         });
         if miss.abs() > OFF {
@@ -307,7 +367,13 @@ impl Module for Deck {
     }
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
-        let [left, right] = &mut ctx.outputs else {
+        let leads = ctx.params[MASTER] >= 0.5;
+        if !leads || self.sample.is_none() {
+            for said in &mut ctx.outputs[2..] {
+                said[..ctx.frames].fill(0.0);
+            }
+        }
+        let [left, right, tempo, beat] = &mut ctx.outputs else {
             return;
         };
         let Some(sample) = self.sample.as_deref() else {
@@ -316,6 +382,7 @@ impl Module for Deck {
             return;
         };
         self.unheard = false;
+        self.leads = leads;
         let format = sample.header();
         let end = u64::from(format.frames) * sinc::FRAME;
         let pcm = [sample.channel(0), sample.channel(1)];
@@ -328,6 +395,7 @@ impl Module for Deck {
         self.at.quantize = playing && ctx.params[QUANTIZE] >= 0.5;
         let lead = Lead {
             song: ctx.transport,
+            deck: (ctx.connected_inputs == 3).then(|| [ctx.inputs[0], ctx.inputs[1]]),
             rate: f64::from(format.rate),
             on: ctx.params[SYNC] >= 0.5,
             playing,
@@ -365,6 +433,15 @@ impl Module for Deck {
             }
             let fade = (self.level.value() > 0.0, self.fade_frames);
             (self.at).turn_over(end, fade, |length| lead.beat(frame, length));
+            if leads {
+                let own = self.at.beats.at(self.at.head);
+                let says = own.map(|(at, length)| {
+                    let tempo = 60.0 * lead.rate / length * f64::from(self.speed.target());
+                    (tempo, if playing { at.rem_euclid(1.0) } else { -1.0 })
+                });
+                let (bpm, at) = says.unwrap_or_default();
+                (tempo[i], beat[i]) = (bpm as f32, at as f32);
+            }
             let level = self.level.tick();
             if level == 0.0 {
                 (self.at.fade, self.braked) = (None, false);
@@ -408,7 +485,12 @@ impl Module for Deck {
     }
 
     fn at_rest(&self) -> bool {
-        if self.unheard || self.at.waits() || self.at.fade.is_some() || !self.level.settled() {
+        if self.leads
+            || self.unheard
+            || self.at.waits()
+            || self.at.fade.is_some()
+            || !self.level.settled()
+        {
             return false;
         }
         let ended = self

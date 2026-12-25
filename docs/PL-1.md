@@ -102,7 +102,11 @@ The deck plays only when told to: it starts paused, after a load too.
 - **QUANTIZE** puts a cue and a loop's ends on the take's nearest beat;
   a jump to a cue waits for the next one. Paused, a cue stays where the
   finger put it. SYNC and QUANTIZE need a take that knows its bars, and
-  stay dark without them. MASTER waits for a second deck.
+  stay dark without them.
+- **MASTER** makes the player the one the others' SYNC follows, tempo and
+  beat, whether the song plays or not. One player leads at a time; it may
+  keep to the song itself. Paused, it holds the others at its tempo. Alone
+  or without bars it stays dark.
 - **Search:** SEARCH scans with sound while held; paused, it steps like
   the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
 - **Direction:** FWD, REV (the jog reverses too), SLIP REV (reverse

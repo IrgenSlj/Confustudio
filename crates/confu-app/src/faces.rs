@@ -89,6 +89,7 @@ pub struct Live {
     slip: Option<usize>,
     sync: Option<usize>,
     quantize: Option<usize>,
+    master: Option<usize>,
     tempo: Option<usize>,
     /// What the mixer's controls set.
     wires: Vec<blend::Wire>,
@@ -344,6 +345,7 @@ pub fn live(
                 "slip" => live.slip = Some(i),
                 "sync" => live.sync = Some(i),
                 "quantize" => live.quantize = Some(i),
+                "tempo_master" => live.master = Some(i),
                 _ => {}
             }
             live.keys.extend(deck::Key::of(name).map(|key| (i, key)));
@@ -497,6 +499,8 @@ pub struct State {
     slots: [Console; SLOTS],
     drawn: [bool; SLOTS],
     desk: blend::Desk,
+    /// The player whose tempo the others keep.
+    leader: Option<usize>,
     /// How loud the mixer's channels and its two sides are.
     levels: meter::Levels,
 }
@@ -537,6 +541,8 @@ struct Console {
     /// The player has a take.
     ready: bool,
     hands: deck::Hands,
+    /// No other player could follow it.
+    alone: bool,
     /// Its ring light.
     light: deck::Light,
     /// The beats of the loop that plays.

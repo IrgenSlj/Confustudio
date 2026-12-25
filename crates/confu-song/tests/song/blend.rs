@@ -3,7 +3,8 @@
 use confu_assets::{Sample, parse_key};
 use confu_engine::{Activity, Engine, Patch};
 use confu_modules::{MODULES, deck};
-use confu_song::{Cue, Project, SampleRef, blend::compile_blend, compile};
+use confu_song::blend::{Player, Slots, compile_blend, join, mixed};
+use confu_song::{Cue, Project, SampleRef, compile};
 
 const RATE: u32 = 48_000;
 const SOURCE_FRAMES: u32 = 96_000;
@@ -11,16 +12,20 @@ const FRAMES: usize = 256;
 type Stereo = [[f32; FRAMES]; 2];
 
 fn asset() -> (SampleRef, Sample) {
+    take("b0", |i| if i < 10_000 { 0.125 } else { -0.125 })
+}
+
+/// A mono take, its digest `byte` over and over.
+fn take(byte: &str, at: impl Fn(u32) -> f32) -> (SampleRef, Sample) {
     let mut pcm = b"CFP1".to_vec();
     for word in [RATE, 1, SOURCE_FRAMES] {
         pcm.extend_from_slice(&word.to_le_bytes());
     }
     for i in 0..SOURCE_FRAMES {
-        let sample: f32 = if i < 10_000 { 0.125 } else { -0.125 };
-        pcm.extend_from_slice(&sample.to_le_bytes());
+        pcm.extend_from_slice(&at(i).to_le_bytes());
     }
     let take = SampleRef {
-        hash: "b0".repeat(32),
+        hash: byte.repeat(32),
         name: "Take".to_owned(),
         bytes: pcm.len(),
     };
@@ -185,4 +190,136 @@ fn studio_blend_monitor_reads_program_and_cue_on_the_capture_clock() {
     assert!(!plain.process_with_cue([&mut l, &mut r], [&mut cl, &mut cr]));
     assert_eq!([l, r], [[0.0; FRAMES]; 2]);
     assert_eq!([cl, cr], cue);
+}
+
+/// Two players on MX-1 beside a silent GB-1, one patch: the second leads, the
+/// first keeps its beat, both reach the program, and the split headphones
+/// have the first alone on the left and the program on the right.
+#[test]
+fn studio_set_two_decks_mix_in_sync_and_cue_on_split_phones() {
+    // A soft pulse on every beat: 100 beats a minute, and 120.
+    const BEATS: [u32; 2] = [28_800, 24_000];
+    let pulse = |beat: u32, level: f32| {
+        move |i: u32| {
+            let off = ((i + beat / 2) % beat) as f32 - (beat / 2) as f32;
+            let t = (off / 2_400.0).clamp(-1.0, 1.0);
+            level * 0.5 * (1.0 + (t * std::f32::consts::PI).cos())
+        }
+    };
+    let takes = [
+        take("a1", pulse(BEATS[0], 0.1)),
+        take("a2", pulse(BEATS[1], 0.2)),
+    ];
+    let project = Project::factory();
+    let (mut patch, mixer) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
+    let mut set = Slots {
+        mixer,
+        decks: [None; 4],
+    };
+    for (id, (take, _)) in takes.iter().enumerate() {
+        let slot = join(&mut patch, mixer, id + 1, take).unwrap();
+        set.decks[id + 1] = Some(Player { id: id as u8, slot });
+        // A line on every bar of four beats, 960 ticks each.
+        let next = f64::from(4 * BEATS[id]);
+        let words = vec![960.0, 0.0, 3_840.0, next, 3_840.0];
+        patch.modules[slot as usize]
+            .data
+            .push((deck::GRID as u32, words));
+    }
+    set.lead(&mut patch, 1);
+    patch.cue = Some((mixer, "phones_l", "phones_r"));
+    let patch = Patch::from_json(&patch.to_json(), &MODULES).unwrap();
+    let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+    let [follower, leader] = [0, 1].map(|id| set.deck(id).unwrap() as usize);
+    for (id, value) in [
+        ("ch2_cue", 1.0),
+        ("phones_level", 1.0),
+        ("phones_mono", 1.0),
+    ] {
+        assert!(engine.set_param_by_id(mixer as usize, id, value));
+    }
+    assert!(engine.set_param_by_id(leader, "master", 1.0));
+    assert!(engine.set_param_by_id(follower, "sync", 1.0));
+    for (take, sample) in takes {
+        assert!(engine.install_sample(parse_key(&take.hash).unwrap(), sample));
+    }
+    // The follower comes in off the beat.
+    assert!(engine.set_param_by_id(leader, "play", 1.0));
+    for _ in 0..13 {
+        render(&mut engine);
+    }
+    assert!(engine.set_param_by_id(follower, "play", 1.0));
+    let mut heard: [Vec<f32>; 3] = Default::default();
+    for _ in 0..FRAMES {
+        let [[program, _], phones, _] = render(&mut engine);
+        for (all, bus) in heard.iter_mut().zip([program, phones[0], phones[1]]) {
+            all.extend(bus);
+        }
+    }
+    let [program, cue, master] = heard;
+    // Half a beat of the leader's each side of its third.
+    let from = 36_000 - 13 * FRAMES;
+    let window = from..from + 24_000;
+    let centre = |of: &dyn Fn(usize) -> f32| {
+        let sum = |by: &dyn Fn(usize) -> f64| window.clone().map(by).sum::<f64>();
+        let weight = |i: usize| f64::from(of(i));
+        sum(&|i| weight(i) * i as f64) / sum(&weight)
+    };
+    let first = centre(&|i| cue[i]);
+    let second = centre(&|i| master[i] - cue[i]);
+    assert!((first - second).abs() < 3.0, "{first} and {second}");
+    let top = |of: &[f32]| of[window.clone()].iter().copied().fold(0.0, f32::max);
+    assert!((top(&cue) - 0.1).abs() < 0.001, "{}", top(&cue));
+    assert!((top(&master) - 0.3).abs() < 0.001, "{}", top(&master));
+    assert!((top(&program) - 0.3).abs() < 0.001, "{}", top(&program));
+}
+
+/// The set as it opens is not heard: GB-1 through MX-1 is GB-1 alone, bit for
+/// bit, behind the same limiter and as late; and a flat channel gives a
+/// player's sound back before that limiter.
+#[test]
+fn studio_default_set_nulls_at_rest() {
+    let project = Project::factory();
+    let plain = compile(&project, Cue::first(&project));
+    let (take, _) = take("a3", |i| (i as f32 * 0.071).sin() * 0.4);
+    let set = |cue: &dyn Fn(u32, u32) -> u32| {
+        let (mut patch, mixer) = mixed(plain.clone(), Some(0)).unwrap();
+        let deck = join(&mut patch, mixer, 1, &take).unwrap();
+        patch.cue = Some((cue(mixer, deck), "l", "r"));
+        (patch, deck as usize)
+    };
+    let start = |patch: &confu_song::Patch| {
+        let patch = Patch::from_json(&patch.to_json(), &MODULES).unwrap();
+        Engine::with_patch(&MODULES, RATE as f32, 128, &patch)
+    };
+    let (mut alone, mut through) = (start(&plain), start(&set(&|mixer, _| mixer).0));
+    assert_eq!(alone.latency(), through.latency());
+    alone.play();
+    through.play();
+    let mut loudest = 0.0_f32;
+    for block in 0..750 {
+        let program = render(&mut alone)[0];
+        assert_eq!(program, render(&mut through)[0], "block {block}");
+        loudest = program
+            .iter()
+            .flatten()
+            .fold(loudest, |a, x| a.max(x.abs()));
+    }
+    assert!(loudest > 0.1, "the song plays");
+
+    let played = |cue: &dyn Fn(u32, u32) -> u32| {
+        let (patch, deck) = set(cue);
+        let mut engine = start(&patch);
+        let sample = self::take("a3", |i| (i as f32 * 0.071).sin() * 0.4).1;
+        assert!(engine.install_sample(parse_key(&take.hash).unwrap(), sample));
+        assert!(engine.set_param_by_id(deck, "play", 1.0));
+        let blocks = (0..64).flat_map(|_| render(&mut engine)[1][0]);
+        blocks.skip_while(|&x| x == 0.0).collect::<Vec<_>>()
+    };
+    let (own, mixed) = (played(&|_, deck| deck), played(&|mixer, _| mixer));
+    assert!(mixed.len() > 60 * FRAMES);
+    assert_eq!(
+        own[..mixed.len().min(own.len())],
+        mixed[..mixed.len().min(own.len())]
+    );
 }
