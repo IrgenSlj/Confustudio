@@ -384,19 +384,22 @@ fn digest(project: &Project, cue: Cue, blocks: usize) -> u64 {
 }
 
 /// v22 made a track's LFOs modulators with routes. The same save plays the
-/// same samples as the last build that ran them inside the instrument.
+/// same samples as the build with the faster maths, which the owner heard no
+/// difference in on 2026-12-25; before it, those of the last build that ran
+/// them inside the instrument.
 #[test]
 fn pattern_a5_a_v21_songs_lfo_sounds_as_it_did() {
     let project = confu_legacy::open(&read("v21.json")).unwrap();
     // Four bars at 97.5 BPM and a little more.
     let sounds = digest(&project, Cue::first(&project), 3_750);
-    assert_eq!(sounds, 0x750e_068c_7f83_38f7);
+    assert_eq!(sounds, 0xbe72_499a_8525_3346);
 }
 
-/// The same samples as the last build with lanes: the pattern of the frozen
-/// save that automates its bass and two mixes, and a kit five tracks share,
-/// where a loop of 8 steps has a lane two tracks draw on, beside lanes on a
-/// choice and past the loop's end.
+/// The same samples as the build with the faster maths (above), and before it
+/// as the last build with lanes: the pattern of the frozen save that automates
+/// its bass and two mixes, and a kit five tracks share, where a loop of 8 steps
+/// has a lane two tracks draw on, beside lanes on a choice and past the loop's
+/// end.
 #[test]
 fn pattern_a5_a_v23_songs_curves_sound_as_they_did() {
     let open = |name| confu_legacy::open(&read(name)).unwrap();
@@ -406,10 +409,10 @@ fn pattern_a5_a_v23_songs_curves_sound_as_they_did() {
         pattern: PatternId(1),
         ..Cue::first(&rich)
     };
-    assert_eq!(digest(&rich, second, 3_750), 0x253b_9774_5198_96dd);
+    assert_eq!(digest(&rich, second, 3_750), 0xa972_52f0_1969_479a);
     let shared = open("v23-shared.json");
     let sounds = digest(&shared, Cue::first(&shared), 3_750);
-    assert_eq!(sounds, 0xd699_3ccd_c228_c2c0);
+    assert_eq!(sounds, 0x0a6e_ef07_c53a_5605);
 }
 
 /// What a browser keeps of a v23 song after a crash: its journal's old

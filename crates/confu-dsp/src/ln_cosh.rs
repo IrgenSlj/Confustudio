@@ -32,6 +32,20 @@ pub fn ln_cosh(x: f64) -> f64 {
     a + below
 }
 
+/// `tanh x`, the slope of [`ln_cosh`]: within 1e-7 (−140 dB).
+#[inline]
+pub fn tanh(x: f64) -> f64 {
+    let a = x.abs();
+    let at = a * PER as f64;
+    let Some(c) = PIECES.get(at as usize) else {
+        // 1 on its side, and no number stays one.
+        return x.signum();
+    };
+    let t = at - (at as usize) as f64;
+    let slope = c[1] + t * (2.0 * c[2] + t * (3.0 * c[3] + t * (4.0 * c[4] + t * 5.0 * c[5])));
+    (1.0 + slope * PER as f64).copysign(x)
+}
+
 const fn pieces() -> [[f64; 6]; PER * END] {
     let h = 1.0 / PER as f64;
     // e^{−2h}, by its series.
@@ -121,5 +135,17 @@ mod tests {
             assert_eq!(ln_cosh(x), ln_cosh(-x));
             assert!((ln_cosh(x) - exact(x)).abs() < 2e-9, "{x}");
         }
+    }
+
+    #[test]
+    fn tanh_is_the_curve_to_140_db() {
+        let mut worst = 0.0f64;
+        for i in -200_000..=200_000 {
+            let x = f64::from(i) * 1e-4;
+            worst = worst.max((tanh(x) - libm::tanh(x)).abs());
+        }
+        assert!(worst < 1e-7, "{worst:e}");
+        assert_eq!((tanh(0.0), tanh(f64::NEG_INFINITY)), (0.0, -1.0));
+        assert!(tanh(f64::NAN).is_nan());
     }
 }

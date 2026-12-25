@@ -5,19 +5,19 @@
     "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master; no other module and no render changed"
   },
   "render/beat@44100": {
-    "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",
-    "approved": "2026-12-18",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "3cea3002a141da247aaccc3dcffc0f8a83b424c9b5ec80d6afbb66d8a8139201",
+    "approved": "2026-12-25",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "render/beat@48000": {
-    "sha256": "3f7bdc67a6f5ab7846d78570d3ce7eac14de1d23156146ac421f30e44b52483c",
-    "approved": "2026-12-18",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "7ae6ed4b4d0dd8ce2f2f7df001711e9699088a8a384175089edeaa327d187650",
+    "approved": "2026-12-25",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "render/beat@96000": {
-    "sha256": "a64aff6c887527dd8f95308675792d8aac028fc8895adc3ae83721a87551d6db",
-    "approved": "2026-12-18",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "d3222d9bbc67158359267aa69fb914f83577ebef55182a95da46572a3e8606bf",
+    "approved": "2026-12-25",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "render/piano@44100": {
     "sha256": "9918dabd2bd23e4ec00158e284b1df788d861a5571263ec091cb043c3e5c09d7",
@@ -40,19 +40,19 @@
     "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/gb1-demo.confu-song@48000": {
-    "sha256": "398a3986c08fd1e4e00d56e502242a77061decfb37e7312fd4801d2d3e4f9cc8",
-    "approved": "2026-12-18",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "12fd1582f14a1972d994be917aa80c3c32317460ea158ae5d6806265e5d4422e",
+    "approved": "2026-12-25",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "render/gb1-stress.confu-song@48000": {
-    "sha256": "38e9547bef86052562f61b64be80dab15db031cc2f2ca7a75bca5f7052f63623",
-    "approved": "2026-12-23",
-    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the whole song differs by -142.6 dBFS on average and -108.9 dBFS at most, and renders 1.35 times as fast. Before it: Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "feac058e1f6c250439e3c58cd61ae48290e32fa4f9d87002a72c8fa1d5019a2a",
+    "approved": "2026-12-25",
+    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the whole song differs by -142.6 dBFS on average and -108.9 dBFS at most, and renders 1.35 times as fast. Before it: Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "render/performance-demo@48000": {
-    "sha256": "1f45db0eeeaa9e7123e706f805f39e00e5d17806a437044970ec1dcf29cf3288",
-    "approved": "2026-12-18",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation"
+    "sha256": "ee71a49564026305323bfbb30c4bb0ea64131fff7b3395e7f3f68eff307264a6",
+    "approved": "2026-12-25",
+    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "patch/gb1-demo": {
     "sha256": "ddb4d398ad75897b69f7c0a94233252ec6c872ac2425f2bd87fbe9ffe5c3ff29",
@@ -70,8 +70,33 @@
     "reason": "2026-12-22: as patch/gb1-demo: the compressor's entry gains data [[0,0]]"
   },
   "render/mono@48000": {
-    "sha256": "25556614b35ab09d8028ddb29f3f7007c2fa51617617b08f20c334a05ebea4cd",
-    "approved": "2026-12-23",
-    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the mono synth's mixer stage uses the same curve, and its 16 seconds differ by -147.4 dBFS on average and -126.4 dBFS at the highest peak."
+    "sha256": "8eb0cc37fa2feda815aa1b13f2748fbf1f9845c27af107af6edb07f020172e4f",
+    "approved": "2026-12-25",
+    "reason": "2026-12-23: tanh's antiderivative comes from a table, which the owner asked for to make songs run faster: the mono synth's mixer stage uses the same curve, and its 16 seconds differ by -147.4 dBFS on average and -126.4 dBFS at the highest peak. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+  },
+  "render/acid-circuit@48000": {
+    "sha256": "fc17b96cd9677ab15872b948a5db50c0c70496b51ea615ed7a80f90bfefc616a",
+    "approved": "2026-12-25",
+    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+  },
+  "render/acid@48000": {
+    "sha256": "1a7ed4eba1519605fb277694a1a9eb32b1a4a1b14c9e76a3ac3a14d0dc59a7ff",
+    "approved": "2026-12-25",
+    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+  },
+  "render/chords@48000": {
+    "sha256": "c48317daaf55180175bc19a029764951c7d17e8ddff2b675b334d6e674b5f1ba",
+    "approved": "2026-12-25",
+    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+  },
+  "render/poly-arp@48000": {
+    "sha256": "ab72b19891475ac25141e1d58aada4b70be3907eb1c0f508b0aee1c5680265b3",
+    "approved": "2026-12-25",
+    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+  },
+  "render/poly@48000": {
+    "sha256": "974fa9f4bca19f6379b43db4fc2aa3081a55030e45c549c51c63bc0a5f4161f3",
+    "approved": "2026-12-25",
+    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   }
 }

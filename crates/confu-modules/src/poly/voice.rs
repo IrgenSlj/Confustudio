@@ -458,8 +458,8 @@ impl Poly {
                 let gain = amp * amp_level * (1.0 - p[VEL_AMP] * (1.0 - v.velocity)) * fade;
                 if doubled {
                     let (a, b) = v.up.up(MIX * x);
-                    pair.0 += v.filter.tick_fast(a) * makeup * gain;
-                    pair.1 += v.filter.tick_fast(b) * makeup * gain;
+                    pair.0 += v.filter.tick(a) * makeup * gain;
+                    pair.1 += v.filter.tick(b) * makeup * gain;
                 } else {
                     sum += v.filter.tick(MIX * x) * makeup * gain;
                 }

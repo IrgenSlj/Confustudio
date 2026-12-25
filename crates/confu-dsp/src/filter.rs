@@ -292,16 +292,6 @@ impl Ladder {
     }
 }
 
-/// `tanh(x) / x`, 1 at zero: the large-signal gain of a differential pair.
-#[inline]
-fn tanh_gain(x: f32) -> f32 {
-    if math::abs(x) < 1.0e-4 {
-        1.0 - x * x / 3.0
-    } else {
-        math::tanh(x) / x
-    }
-}
-
 /// Four-pole transistor ladder with a `tanh` in every stage (after
 /// Huovilainen, DAFx 2004): each stage is a differential pair, so a stage
 /// integrates `tanh(in) − tanh(out)`, and the loop input is `tanh`'d too.
@@ -383,11 +373,11 @@ impl TransistorLadder {
         // Secant gains at the current states; t[0] is the loop input's,
         // estimated from the previous output.
         let t = [
-            tanh_gain(x - self.k * self.s[3]),
-            tanh_gain(self.s[0]),
-            tanh_gain(self.s[1]),
-            tanh_gain(self.s[2]),
-            tanh_gain(self.s[3]),
+            math::tanh_gain(x - self.k * self.s[3]),
+            math::tanh_gain(self.s[0]),
+            math::tanh_gain(self.s[1]),
+            math::tanh_gain(self.s[2]),
+            math::tanh_gain(self.s[3]),
         ];
         // Stage i: y = a·y_prev + b, with a = g·t[i] / (1 + g·t[i+1]).
         let mut a = [0.0f32; 4];
@@ -480,32 +470,18 @@ impl OtaLadder {
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
-        self.solve(x, tanh_gain)
-    }
-
-    /// [`Self::tick`] with a close, cheaper `tanh`: for the low sample rate,
-    /// where a voice ticks twice a sample.
-    #[inline]
-    pub fn tick_fast(&mut self, x: f32) -> f32 {
-        self.solve(x, math::tanh_gain_fast)
-    }
-
-    #[inline]
-    fn solve(&mut self, x: f32, tanh_gain: impl Fn(f32) -> f32) -> f32 {
         let g = self.g;
-        let h = Self::HEADROOM;
         // Secant gains: the feedback's at the last state, each stage's at
-        // its estimated difference.
-        let k = self.k * tanh_gain(self.s[3] / Self::FEEDBACK_LEVEL);
-        let mut input = x - k * self.s[3];
+        // its estimated difference. The four stages side by side.
+        let k = self.k * math::tanh_gain(self.s[3] / Self::FEEDBACK_LEVEL);
+        let from = [x - k * self.s[3], self.s[0], self.s[1], self.s[2]];
         let mut a = [0.0f32; 4];
         let mut b = [0.0f32; 4];
         for i in 0..4 {
-            let t = tanh_gain((input - self.s[i]) / h);
-            let den = 1.0 + g * t;
-            a[i] = g * t / den;
-            b[i] = self.s[i] / den;
-            input = self.s[i];
+            let (n, d) = math::tanh_ratio((from[i] - self.s[i]) * (1.0 / Self::HEADROOM));
+            let part = 1.0 / (d + g * n);
+            a[i] = g * n * part;
+            b[i] = self.s[i] * d * part;
         }
         let big_a = a[0] * a[1] * a[2] * a[3];
         let big_b = ((b[0] * a[1] + b[1]) * a[2] + b[2]) * a[3] + b[3];
@@ -858,22 +834,5 @@ mod tests {
                 "{amp}: ota {ota} dB, ladder {ladder} dB"
             );
         }
-    }
-
-    #[test]
-    fn the_cheap_ladder_is_the_ladder() {
-        for i in -4_000..4_000 {
-            let x = i as f32 * 0.005;
-            let (exact, fast) = (tanh_gain(x), math::tanh_gain_fast(x));
-            assert!((exact - fast).abs() < 2.0e-5, "{x}: {exact} vs {fast}");
-        }
-        let (mut a, mut b) = (OtaLadder::default(), OtaLadder::default());
-        a.set(2_000.0, 0.8, 64_000.0);
-        b.set(2_000.0, 0.8, 64_000.0);
-        let off = (0..64_000)
-            .map(|n| math::sin(0.02 * n as f32) * 2.0)
-            .map(|x| math::abs(a.tick(x) - b.tick_fast(x)))
-            .fold(0.0, f32::max);
-        assert!(off < 1.0e-4, "{off}");
     }
 }
