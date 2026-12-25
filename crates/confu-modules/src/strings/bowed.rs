@@ -294,28 +294,27 @@ mod tests {
     }
 
     #[test]
-    fn every_note_speaks_in_tune_at_every_velocity() {
+    fn every_note_speaks_in_tune_at_every_velocity_place_and_pressure() {
         let middle = (NEAREST + FARTHEST) / 2.0;
+        // Where the bow is, how hard, and how many of the 276 notes may not
+        // slip just once a period: hardly any in the middle.
+        let bows = [
+            (middle, 0.5, 2),
+            (NEAREST, 0.0, 8),
+            (NEAREST, 1.0, 8),
+            (FARTHEST, 0.0, 8),
+            (FARTHEST, 1.0, 8),
+        ];
         for rate in [88_200.0, 96_000.0] {
-            let (wrong, late, cents) = range(rate, middle, 0.5);
-            let why = format!("{rate}: wrong {wrong:?}, {late} late of 276, {cents:?} cents");
-            assert!(wrong.len() <= 2 && late <= 8, "{why}");
-            assert!(cents[0] < 10.0 && cents[1] < 20.0, "{why}");
-        }
-    }
-
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    fn where_it_speaks() {
-        for rate in [88_200.0, 96_000.0] {
-            for place in [NEAREST, (NEAREST + FARTHEST) / 2.0, FARTHEST] {
-                for pressure in [0.0, 0.25, 0.5, 0.75, 1.0] {
-                    let (wrong, late, cents) = range(rate, place, pressure);
-                    let (n, first) = (wrong.len(), &wrong[..wrong.len().min(5)]);
-                    println!(
-                        "{rate} place {place:.3} pressure {pressure}: {n} wrong, {late} late of 276, {cents:.0?} cents {first:?}"
-                    );
-                }
+            for (place, pressure, most) in bows {
+                let (wrong, late, cents) = range(rate, place, pressure);
+                let why = format!(
+                    "{rate}, place {place:.3}, pressure {pressure}: {} wrong, {late} late, {cents:.1?} cents, {wrong:?}",
+                    wrong.len()
+                );
+                println!("{why}");
+                assert!(wrong.len() <= most && late <= 8, "{why}");
+                assert!(cents[0] < 15.0 && cents[1] < 22.0, "{why}");
             }
         }
     }

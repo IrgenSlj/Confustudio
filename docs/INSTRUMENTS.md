@@ -18,6 +18,7 @@ and Confu name decals.
 | MonoCeros Mono synth | `confu.mono` | Controllers, three oscillator rows, mixer, filter and loudness contours, output and modulation strip |
 | PolyPragmon Polyphonic synth | `confu.poly` | Short faders for modulation, oscillator mix and envelope, with selectors for chorus and voice mode |
 | Piano | `confu.piano` | Tone controls, including Bridge Coupling, and sustain pedal |
+| Strings | `confu.strings` | Which instrument and its tone, the bow, the players, the vibrato |
 
 Blank areas on a face are deliberate grab areas for panning when zoomed
 in. Keep them clear of controls ([Touch](TOUCH.md#navigation-zoom-and-pan)).
@@ -130,9 +131,10 @@ Pressure and Place also set a tone filter.
 [on friction](https://euphonics.org/9-6-friction-and-rosin-a-sticky-problem/)
 
 Eight notes share eighteen strings, so a chord divides its players between
-its notes. The ignored test `where_it_speaks` maps the notes that fail over
-Pressure and Place; run it after any change to the string, the friction or
-those ranges. The render tests in `strings.rs` measure tuning, loudness,
+its notes. A test in `strings/bowed.rs` counts the notes that fail to speak at
+the ends of Pressure and Place; with `--nocapture` it prints them, which
+helps after a change to the string, the friction or those ranges. The render
+tests in `strings.rs` measure tuning, loudness,
 vibrato, glide and width.
 
 ### AcidLove
