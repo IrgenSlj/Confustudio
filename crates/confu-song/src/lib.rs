@@ -34,6 +34,7 @@ mod lights;
 pub mod modulators;
 mod morph;
 mod pages;
+pub mod pedalboard;
 mod project;
 pub mod registry;
 mod request;

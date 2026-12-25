@@ -372,6 +372,9 @@ fn head(
             }
             cap.left() + s.space_2
         } else {
+            let cap = head.with_max_x(head.left() + width);
+            let r = ui.interact(cap, ui.make_persistent_id("title"), Sense::hover());
+            r.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, &title));
             head.left()
         };
         job.wrap.max_width = head.left() + width - left - s.space_2;

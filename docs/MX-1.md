@@ -141,5 +141,10 @@ sits on.
   cable to its channel, GB-1 has its song's, the master has the leading
   deck's or the song's. A deck that stops keeps the last. TAP sets another
   after four taps, AUTO goes back.
-- **S/R:** a short chain of any pedals, as an insert on the slot channel.
+- **S/R:** a short chain of any pedals, as an insert on the slot channel, three
+  at most. The words SEND / RETURN open their panel; ON without a pedal opens
+  it too. The first pedal lights ON, the last one gone puts it out. With the
+  slot on MASTER, which has no way out, the pedals stay on their channel. They
+  are a document of their own, with its own undo, and the studio keeps it: no
+  song has them.
 

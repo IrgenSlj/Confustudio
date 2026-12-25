@@ -15,7 +15,7 @@ fn mixer_boards() {
 
 /// Rests until everything there is to keep has been handed out; the last of
 /// it.
-fn kept(d: &mut Driver) -> String {
+pub(crate) fn kept(d: &mut Driver) -> String {
     for _ in 0..25 {
         d.hear(4_800);
         d.idle(100.0);
@@ -24,7 +24,7 @@ fn kept(d: &mut Driver) -> String {
 }
 
 /// The next visit: a page that kept `text` and still has the take.
-fn next_visit(text: &str) -> Driver {
+pub(crate) fn next_visit(text: &str) -> Driver {
     let mut d = Driver::sized(vec2(1400.0, 1400.0));
     d.app.studio(text);
     d.frame(Vec::new());

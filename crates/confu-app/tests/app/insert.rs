@@ -2,6 +2,7 @@
 //! and what is heard of them.
 
 use super::desk::{listen, mixing_in};
+use super::studio::{kept, next_visit};
 use super::*;
 
 const ECHO: &str = confu_modules::echo::DESCRIPTOR.name;
@@ -138,5 +139,83 @@ fn mx1_insert_in_a_narrow_window_the_cross_gives_the_keys_back() {
         d.tap(ON);
         shown(&mut d);
         assert!(!lit(&d) && !there(&d, "Add effect"), "{size}");
+    }
+}
+
+/// The next visit finds the pedals as they were: which, how they are set, the
+/// channel they are on and whether they are heard.
+#[test]
+fn mx1_insert_the_pedals_survive_a_reload() {
+    let set = |d: &mut Driver| {
+        d.tap("MIXER");
+        shown(d);
+        d.tap(WORDS);
+        shown(d);
+        let of = |name| d.node(name).value().unwrap_or_default().to_owned();
+        let knobs = ["Intensity", "Wear"].map(of);
+        (lit(d), d.shows("Channel 2"), knobs)
+    };
+    let mut d = mixing();
+    d.tap("Beat effects on channel 2");
+    d.tap(WORDS);
+    shown(&mut d);
+    let fresh = {
+        add(&mut d, ECHO);
+        d.node("Intensity").value().map(str::to_owned)
+    };
+    d.drag_by("Intensity", vec2(0.0, -30.0));
+    // The master has no way out to pedals: they stay on channel 2.
+    d.tap("Beat effects on master");
+    d.tap(ON);
+    let text = kept(&mut d);
+    d.tap(WORDS);
+    shown(&mut d);
+    let was = set(&mut d);
+    assert!(!was.0 && was.1 && Some(&was.2[0]) != fresh.as_ref());
+
+    let mut d = next_visit(&text);
+    assert_eq!(set(&mut d), was);
+    for _ in 0..25 {
+        d.hear(4_800);
+        d.idle(100.0);
+    }
+    assert!(d.studio.is_empty(), "nothing new to keep: {text}");
+    d.tap(&format!("Remove {ECHO}"));
+    shown(&mut d);
+    let text = kept(&mut d);
+    assert!(!text.contains("pedals"), "{text}");
+}
+
+/// A pedal or a setting this build does not know is left out, and the others
+/// play on; a text that makes no sense leaves no pedal.
+#[test]
+fn mx1_insert_a_kept_pedal_nobody_knows_is_left_out() {
+    // As the page has it, with an edit before and after that say nothing here.
+    let mut d = mixing();
+    d.tap(WORDS);
+    shown(&mut d);
+    add(&mut d, ECHO);
+    d.drag_by("Intensity", vec2(0.0, -30.0));
+    let was = d.node("Intensity").value().map(str::to_owned);
+    let text = kept(&mut d);
+    let from = text.find("\"on\":[").expect("the pedals") + 5;
+    let on = &text[from..text.find("],\"channel\"").expect("their channel") + 1];
+    let id = confu_modules::echo::DESCRIPTOR.id;
+    let twice = on
+        .replace(id, "confu.nothing")
+        .replace("2147483648", "2147483649");
+    let on = format!("{},{}", &twice[..twice.len() - 1], &on[1..]);
+    assert!(on.contains("confu.nothing") && on.contains(id), "{on}");
+    for (on, some) in [(&*on, true), ("[7,{}]", false), ("7", false)] {
+        let text = format!(r#"{{"version":1,"pedals":{{"on":{on},"channel":-4}}}}"#);
+        let mut d = next_visit(&text);
+        d.tap("MIXER");
+        shown(&mut d);
+        d.tap(WORDS);
+        shown(&mut d);
+        assert_eq!(there(&d, &format!("Remove {ECHO}")), some, "{on}");
+        if some {
+            assert_eq!(d.node("Intensity").value(), was.as_deref());
+        }
     }
 }

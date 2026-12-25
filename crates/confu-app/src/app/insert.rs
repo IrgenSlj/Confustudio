@@ -3,16 +3,16 @@
 //! that an edit says by its number whose it is, and one that went astray
 //! would be refused.
 
+use confu_json::Value;
 use confu_modules::clubmixer::CHANNELS;
 use confu_session::{Actor, Session, SessionError};
 use confu_song::blend::Slots;
-use confu_song::{Block, BlockId, Chain, Command, Patch, Project, TopologyEdit, compile};
+pub use confu_song::pedalboard::{FIRST, owns};
+use confu_song::{Block, Patch, compile, pedalboard};
 
 use super::App;
+use super::studio::put;
 use crate::control::Control;
-
-/// The first number of a pedal's block.
-pub const FIRST: BlockId = 1 << 31;
 
 /// Where the pedals are: their document's revision and the channel they are
 /// on; none while there is no pedal.
@@ -30,46 +30,15 @@ pub(super) struct Insert {
     rack: Option<(u64, Patch)>,
 }
 
-/// Whether `command` is about a pedal of the document's.
-pub(super) fn owns(command: &Command) -> bool {
-    let block = match command {
-        Command::Batch(all) => return all.first().is_some_and(owns),
-        Command::SetParam { block, .. } => *block,
-        Command::Topology(edit) => match edit {
-            TopologyEdit::InsertBlock { block, .. } => block.id,
-            TopologyEdit::RemoveBlock(block)
-            | TopologyEdit::MoveBlock { block, .. }
-            | TopologyEdit::SetBypass { block, .. }
-            | TopologyEdit::SetKey { block, .. }
-            | TopologyEdit::SetTrails { block, .. } => *block,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    block >= FIRST
-}
-
 /// Whether `control` moves a pedal of the document's.
 pub(super) fn moves(control: &Control) -> bool {
     (control.target.param()).is_some_and(|param| param.block >= FIRST)
 }
 
-/// A document with nothing in it, so that no pedal finds a track to follow.
-fn empty() -> Project {
-    let mut project = Project::factory();
-    let on = project.topology().chain(Chain::Master).unwrap_or_default();
-    let pedals = on.iter().map(|block| TopologyEdit::RemoveBlock(block.id));
-    let tracks = (project.tracks().iter()).map(|track| TopologyEdit::RemoveTrack(track.seq));
-    let gone = pedals.chain(tracks).map(Command::Topology).collect();
-    // The factory's own can always go.
-    Command::Batch(gone).apply(&mut project).ok();
-    project
-}
-
 impl Insert {
     pub fn session(&mut self) -> &mut Session {
         self.session
-            .get_or_insert_with(|| Box::new(Session::new(empty())))
+            .get_or_insert_with(|| Box::new(Session::new(pedalboard::empty())))
     }
 
     /// Ends `gesture`, if it is on a pedal.
@@ -95,8 +64,7 @@ impl Insert {
     /// The pedals, in the order the sound goes through them.
     fn on(&self) -> &[Block] {
         let session = self.session.as_ref();
-        let on = session.and_then(|s| s.project().topology().chain(Chain::Master));
-        on.unwrap_or_default()
+        session.map_or(&[], |session| pedalboard::on(session.project()))
     }
 
     /// The beat effects moved to `slot`, and the pedals with them. The master
@@ -104,6 +72,28 @@ impl Insert {
     pub fn follow(&mut self, slot: usize) {
         if slot < CHANNELS {
             self.channel = slot;
+        }
+    }
+
+    /// What the studio keeps of them: nothing without a pedal.
+    pub fn kept(&self) -> Vec<(String, Value)> {
+        let mut kept = Vec::new();
+        if let Some(session) = self.session.as_ref().filter(|_| !self.on().is_empty()) {
+            put(&mut kept, "on", pedalboard::kept(session.project()));
+            put(&mut kept, "channel", Value::Number(self.channel as f64));
+        }
+        kept
+    }
+
+    /// Takes in what the studio kept. The pedals are no news: ON stays as it
+    /// was.
+    pub fn put(&mut self, kept: &Value) {
+        let board = kept.get("on").map(pedalboard::read);
+        if let Some(board) = board.filter(|board| !pedalboard::on(board).is_empty()) {
+            let channel = kept.get("channel").and_then(Value::as_f64);
+            self.follow(channel.map_or(0, |channel| channel as usize));
+            self.session = Some(Box::new(Session::new(board)));
+            self.some = true;
         }
     }
 
@@ -154,7 +144,7 @@ mod tests {
     use super::*;
     use crate::action::Action;
     use crate::control::{Param, Sideways, Target};
-    use confu_song::SampleRef;
+    use confu_song::{Chain, Command, Project, SampleRef, TopologyEdit};
     use confu_surface::{Hold, Out, Point, Policy};
 
     /// A pedal's knob drawn as the control 7, a hundredth a point.

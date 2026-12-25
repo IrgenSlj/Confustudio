@@ -1,6 +1,6 @@
 //! What the studio keeps between visits (`studio.sessions`), apart from every
 //! song and from the settings: the set, each recording's cues, the takes on
-//! the players with their hands, and the mixer. One text the page stores and
+//! the players with their hands, the mixer and its pedals. One text the page stores and
 //! hands back at start. Nothing in it plays: a deck comes back at its cue.
 
 use confu_json::Value;
@@ -166,6 +166,7 @@ impl App {
                         self.had(deck);
                     }
                 }
+                ("pedals", kept) => self.insert.put(&kept),
                 ("mixer", Value::Object(mixer)) => self.views.faces.put_desk(&mixer),
                 _ => {}
             }
@@ -241,6 +242,7 @@ impl App {
             || self.memory.told.as_ref().is_some_and(|told| told != EMPTY)
             || self.takes.iter().any(Option::is_some)
             || faces.moved_desk().next().is_some()
+            || self.insert.shown().is_some()
             || (self.set.players()).any(|(_, id)| faces.hand(id).moved().next().is_some())
     }
 
@@ -300,6 +302,7 @@ impl App {
             ("tracks", Value::Object(self.memory.tracks.clone())),
             ("decks", Value::Array(decks)),
             ("mixer", Value::Object(mixer)),
+            ("pedals", Value::Object(self.insert.kept())),
         ] {
             put(&mut all, key, value);
         }
@@ -330,7 +333,7 @@ impl App {
 /// Adds a field, but for a list or an object with nothing in it. One copy for
 /// all: the browser downloads this.
 #[inline(never)]
-fn put(fields: &mut Vec<(String, Value)>, name: &str, value: Value) {
+pub(super) fn put(fields: &mut Vec<(String, Value)>, name: &str, value: Value) {
     let empty = match &value {
         Value::Array(list) => list.is_empty(),
         Value::Object(fields) => fields.is_empty(),
