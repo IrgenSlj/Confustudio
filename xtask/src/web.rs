@@ -309,7 +309,7 @@ fn build(what: For) -> Result<PathBuf> {
     ] {
         let from = root.join("crates/confu-web/js").join(file);
         let to = site.join(file);
-        if file.ends_with(".js") {
+        if file.ends_with(".js") || file.ends_with(".html") {
             let source =
                 std::fs::read_to_string(&from).map_err(|e| format!("{}: {e}", from.display()))?;
             write(&to, served_script(&source).as_bytes())?;
@@ -479,21 +479,60 @@ fn write(path: &Path, bytes: &[u8]) -> Result {
     std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Keep source line numbers while omitting the introductory implementation
-/// notes from the shipped script. The rest of the script is copied verbatim.
+/// `source`, a script or the page, without the comments that have lines to
+/// themselves: a first visit downloads what runs. Every line keeps its
+/// number, and text between backticks stays as it is.
 fn served_script(source: &str) -> String {
-    let header = source
-        .split_inclusive('\n')
-        .take_while(|line| line.starts_with("//"));
-    let (bytes, lines) = header.fold((0, 0), |(bytes, lines), line| {
-        (
-            bytes + line.len(),
-            lines + usize::from(line.ends_with('\n')),
-        )
-    });
-    let mut served = "\n".repeat(lines);
-    served.push_str(&source[bytes..]);
+    let mut served = String::with_capacity(source.len());
+    let mut rest = source;
+    let mut quoted = false;
+    while !rest.is_empty() {
+        let line = rest.split_inclusive('\n').next().unwrap_or(rest);
+        let comment = if quoted { 0 } else { comment(rest, line) };
+        let (taken, kept) = rest.split_at(comment.max(line.len()));
+        if comment > 0 {
+            served.extend(taken.matches('\n'));
+        } else {
+            quoted ^= backticks(taken) % 2 == 1;
+            served.push_str(taken);
+        }
+        rest = kept;
+    }
     served
+}
+
+/// How long the comment is that starts `rest` and fills its lines, their
+/// ends with it; 0 if `line`, the first, is none or shares one with code.
+fn comment(rest: &str, line: &str) -> usize {
+    let text = line.trim_start();
+    if text.starts_with("//") {
+        return line.len();
+    }
+    if !text.starts_with("/*") {
+        return 0;
+    }
+    let start = line.len() - text.len() + 2;
+    let Some(end) = rest[start..].find("*/").map(|n| start + n + 2) else {
+        return 0;
+    };
+    let after = rest[end..].split_inclusive('\n').next().unwrap_or("");
+    if after.trim().is_empty() {
+        end + after.len()
+    } else {
+        0
+    }
+}
+
+/// The backticks in `code` that open or close text.
+fn backticks(code: &str) -> usize {
+    let mut escaped = false;
+    code.chars()
+        .filter(|&c| {
+            let counts = c == '`' && !escaped;
+            escaped = c == '\\' && !escaped;
+            counts
+        })
+        .count()
 }
 
 /// Fails when `m` grew past its record by more than [`SIZE_GROWTH`];
@@ -563,6 +602,15 @@ mod tests {
             format!("\n\n{body}")
         );
         assert_eq!(served_script(body), body);
+    }
+
+    #[test]
+    fn served_scripts_leave_out_comments_with_lines_to_themselves() {
+        let source = "/** What it\n * does, by `name. */\nf(); // stays\n  // goes\n\
+                      /* stays */ g();\nh(`\\``); /* stays\n too */\n  /* goes */\nk(`\n/* text */\n`);\n// goes";
+        let served = "\n\nf(); // stays\n\n\
+                      /* stays */ g();\nh(`\\``); /* stays\n too */\n\nk(`\n/* text */\n`);\n";
+        assert_eq!(served_script(source), served);
     }
 
     #[test]
