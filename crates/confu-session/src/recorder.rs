@@ -188,7 +188,7 @@ fn played(track: &Track, notes: &[Heard]) -> Step {
     }
     let above = |n: &Heard| if melodic { n.note - lowest } else { 0 };
     let mut chord: Vec<i32> = notes.iter().map(above).filter(|&n| n != 0).collect();
-    chord.sort_unstable();
+    confu_json::few::sort_few(&mut chord);
     chord.dedup();
     if !notes.iter().any(|n| n.made)
         && chord.len() <= MAX_CHORD

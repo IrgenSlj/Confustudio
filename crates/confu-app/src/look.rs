@@ -151,9 +151,9 @@ fn sheet(picks: &[Pick], of: Option<&str>, palette: &[Rgba; 64]) -> String {
 /// The skins a second, a third and a fourth console of a kind wear, in the
 /// bright look and in the dark, so that nobody takes one for another.
 static SKINS: [&str; 3] = [
-    include_str!("../../../assets/skins/second.css"),
-    include_str!("../../../assets/skins/third.css"),
-    include_str!("../../../assets/skins/fourth.css"),
+    confu_widgets::sheet!("../../../assets/skins/second.css"),
+    confu_widgets::sheet!("../../../assets/skins/third.css"),
+    confu_widgets::sheet!("../../../assets/skins/fourth.css"),
 ];
 
 /// What a console wears.

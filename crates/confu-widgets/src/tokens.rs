@@ -15,8 +15,8 @@ use std::fmt;
 
 /// The sheets the device ships with, in reading order.
 pub static BUILT_IN: [&str; 2] = [
-    include_str!("../../../assets/tokens.css"),
-    include_str!("../../../assets/pedal-tokens.css"),
+    crate::sheet!("../../../assets/tokens.css"),
+    crate::sheet!("../../../assets/pedal-tokens.css"),
 ];
 
 /// The light theme, and the default.
@@ -245,6 +245,8 @@ pub enum Note {
 }
 
 mod apart;
+#[doc(hidden)]
+pub mod bare;
 mod groups;
 mod kinds;
 use groups::STYLES;
