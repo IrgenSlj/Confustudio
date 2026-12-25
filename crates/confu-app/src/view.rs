@@ -19,7 +19,7 @@ use egui::epaint::CornerRadius;
 use egui::{Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2};
 
 use crate::action::Action;
-use crate::action::Area;
+use crate::action::{Area, Panels};
 use crate::action::{Page, Sheet};
 use crate::asks::{Asks, Press, band, press, pressed, tip};
 use crate::card::Notes;
@@ -93,6 +93,8 @@ pub struct Middle<'a> {
     pub views: &'a mut Views,
     /// What they read.
     pub cx: Cx<'a>,
+    /// The document of the mixer's pedals, and the channel they are on.
+    pub(crate) pedals: Option<(&'a Session, usize)>,
     /// What the player's screen shows.
     pub(crate) seen: crate::deck::Seen<'a>,
 }
@@ -265,6 +267,27 @@ pub fn show(
                     wordmark(ui, tokens, &mut asks.actions);
                 });
                 speaker(ui, &chassis, tokens, bench, &mut voice, &mut asks.actions);
+                if let (Product::Mx1(_), Some(slot)) = (bench.product, slot) {
+                    let views = &mut *middle.views;
+                    let pedals = !views.panels.pedals;
+                    if views.faces.opens(!pedals) {
+                        let open = Panels {
+                            pedals,
+                            ..views.panels
+                        };
+                        asks.actions.push(Action::Panels(open));
+                    }
+                    if let Some((session, on)) = middle.pedals {
+                        views.pedals.insert(on);
+                        let cx = Cx {
+                            session,
+                            scene: None,
+                            ..cx
+                        };
+                        let keys = (&icons.close, [crate::faces::pedals_key(slot); 2]);
+                        crate::panel::show(ui, (views, &cx), bench, keys, asks);
+                    }
+                }
                 if bench.product != Product::Gb1 {
                     return;
                 }

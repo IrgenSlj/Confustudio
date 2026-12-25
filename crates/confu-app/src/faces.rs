@@ -34,6 +34,7 @@ mod meter;
 mod plan;
 mod prints;
 mod semantic;
+pub(crate) use semantic::pedals_key;
 mod wheel;
 
 /// How far a cap goes down under a finger, in points.

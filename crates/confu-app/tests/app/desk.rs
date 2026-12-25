@@ -5,11 +5,16 @@ use super::*;
 
 /// The mixer on the bench, its board drawn, and the song playing.
 fn mixing() -> Driver {
+    mixing_in(vec2(1400.0, 1400.0))
+}
+
+/// The same in a window of `size` pixels.
+pub(crate) fn mixing_in(size: Vec2) -> Driver {
     use confu_app::product::give;
     let board = include_str!("../../../../assets/boards/mx1-2ch.json");
     let controls = include_str!("../../../../assets/boards/mx1-controls.json");
     assert!(give("mx1-2ch", board) && give("mx1-controls", controls));
-    let mut d = Driver::sized(vec2(1400.0, 1400.0));
+    let mut d = Driver::sized(size);
     d.frame(Vec::new());
     d.tap("Play");
     d.tap("MIXER");
@@ -19,7 +24,7 @@ fn mixing() -> Driver {
 
 /// What a headphone socket gives for `blocks`: the left side, and whether
 /// it is the headphones' mix.
-fn listen(d: &mut Driver, blocks: usize) -> (Vec<u32>, bool) {
+pub(crate) fn listen(d: &mut Driver, blocks: usize) -> (Vec<u32>, bool) {
     let mut heard = Vec::new();
     let mut phones = false;
     for _ in 0..blocks {
@@ -78,13 +83,12 @@ fn mx1_channel_controls_work_on_the_groovebox_without_a_take() {
 #[test]
 fn mx1_effect_keys_that_do_nothing_yet_do_not_light() {
     let mut d = mixing();
-    for key in ["Beat effects utility", "Send and return"] {
-        assert!(d.node(key).is_disabled(), "{key}");
-        let dark = d.ink(key).1;
-        d.tap(key);
-        d.idle(300.0);
-        assert_eq!(d.ink(key).1, dark, "{key}");
-    }
+    let key = "Beat effects utility";
+    assert!(d.node(key).is_disabled());
+    let dark = d.ink(key).1;
+    d.tap(key);
+    d.idle(300.0);
+    assert_eq!(d.ink(key).1, dark);
 }
 
 /// Every control of the beat effects changes what is heard, once one is on.

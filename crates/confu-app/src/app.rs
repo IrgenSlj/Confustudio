@@ -127,6 +127,7 @@ mod groups;
 mod hand;
 mod host;
 mod insert;
+pub(crate) use insert::FIRST as PEDALS;
 mod locking;
 mod moves;
 mod perform;
@@ -543,6 +544,10 @@ impl App {
         if open.instrument && open.effects && self.drawer_layout() {
             open.instrument = !was.instrument;
             open.effects = was.instrument;
+        }
+        if open.pedals {
+            // There is a document to show.
+            self.insert.session();
         }
         core::mem::replace(&mut self.views.panels, open) != open
     }

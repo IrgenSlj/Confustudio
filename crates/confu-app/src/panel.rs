@@ -36,6 +36,7 @@ use crate::order;
 use crate::picker::{self, Picker};
 use crate::plain;
 use crate::presets;
+use crate::product::Product;
 use crate::pull;
 use crate::seq::Focus;
 use crate::sound;
@@ -69,6 +70,7 @@ const VEIL: u8 = 110;
 enum Side {
     Instrument,
     Effects,
+    Pedals,
 }
 
 impl Side {
@@ -77,6 +79,7 @@ impl Side {
         match self {
             Self::Instrument => Text::InstrumentDrawer,
             Self::Effects => Text::EffectsDrawer,
+            Self::Pedals => Text::SendReturnPedals,
         }
     }
 
@@ -89,6 +92,7 @@ impl Side {
                 Text::ClosePanel,
             ],
             Self::Effects => [Text::EffectsRack, Text::Effect, Text::CloseEffects],
+            Self::Pedals => [Text::SendReturnPedals, Text::Effect, Text::CloseEffects],
         }
     }
 
@@ -103,6 +107,10 @@ impl Side {
                 effects: false,
                 ..open
             },
+            Self::Pedals => Panels {
+                pedals: false,
+                ..open
+            },
         }
     }
 }
@@ -111,7 +119,7 @@ impl Side {
 fn place(side: Side, device: Rect, screen: Rect) -> Rect {
     let x = match side {
         Side::Instrument => device.left() - GAP - WIDTH,
-        Side::Effects => device.right() + OUTBOARD + GAP,
+        Side::Effects | Side::Pedals => device.right() + OUTBOARD + GAP,
     };
     let x = x.clamp(
         screen.left() + MARGIN,
@@ -123,13 +131,16 @@ fn place(side: Side, device: Rect, screen: Rect) -> Rect {
 }
 
 /// Where the drawer on `side` lies: full height, `k` points a pixel,
-/// never past the side keys at the device's right.
+/// never past the side keys at the groovebox's right.
 fn drawer(side: Side, device: Rect, screen: Rect, k: f32) -> Rect {
-    let right = device.right().min(screen.right());
+    let right = match side {
+        Side::Pedals => screen.right(),
+        _ => device.right().min(screen.right()),
+    };
     let width = (DRAWER * k).min(right - screen.left()).max(HEAD * k);
     let x = match side {
         Side::Instrument => screen.left(),
-        Side::Effects => right - width,
+        Side::Effects | Side::Pedals => right - width,
     };
     Rect::from_min_size(pos2(x, screen.top()), vec2(width, screen.height()))
 }
@@ -214,9 +225,12 @@ pub fn show(
         ..*cx
     };
     let mut refocus = None;
+    let song = bench.product == Product::Gb1;
+    let mixer = matches!(bench.product, Product::Mx1(_));
     let sides = [
-        (Side::Instrument, open.instrument, keys[0]),
-        (Side::Effects, open.effects, keys[1]),
+        (Side::Instrument, open.instrument && song, keys[0]),
+        (Side::Effects, open.effects && song, keys[1]),
+        (Side::Pedals, open.pedals && mixer, keys[1]),
     ];
     for (side, shown, key) in sides {
         if !shown {
@@ -254,6 +268,7 @@ pub fn show(
                 let title = match side {
                     Side::Instrument => chains::track(cx.session),
                     Side::Effects => views.effects.title(cx.session),
+                    Side::Pedals => views.pedals.title(cx.session),
                 };
                 let head = head(
                     ui,
@@ -272,6 +287,7 @@ pub fn show(
                 let mode: &mut dyn Mode = match side {
                     Side::Instrument => &mut views.instrument,
                     Side::Effects => &mut views.effects,
+                    Side::Pedals => &mut views.pedals,
                 };
                 ui.scope_builder(UiBuilder::new().max_rect(inside).id_salt(region), |ui| {
                     mode.show(cx, ui, inside, asks);

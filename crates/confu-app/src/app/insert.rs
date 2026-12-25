@@ -12,7 +12,7 @@ use super::App;
 use crate::control::Control;
 
 /// The first number of a pedal's block.
-pub(crate) const FIRST: BlockId = 1 << 31;
+pub const FIRST: BlockId = 1 << 31;
 
 /// Where the pedals are: their document's revision and the channel they are
 /// on; none while there is no pedal.
@@ -24,6 +24,8 @@ pub(super) struct Insert {
     session: Option<Box<Session>>,
     /// The channel they are on.
     channel: usize,
+    /// Whether there was a pedal.
+    some: bool,
     /// Their document compiled, and its revision then.
     rack: Option<(u64, Patch)>,
 }
@@ -52,14 +54,14 @@ pub(super) fn moves(control: &Control) -> bool {
     (control.target.param()).is_some_and(|param| param.block >= FIRST)
 }
 
-/// A document whose master chain is empty.
+/// A document with nothing in it, so that no pedal finds a track to follow.
 fn empty() -> Project {
     let mut project = Project::factory();
     let on = project.topology().chain(Chain::Master).unwrap_or_default();
-    let gone = (on.iter())
-        .map(|block| Command::Topology(TopologyEdit::RemoveBlock(block.id)))
-        .collect();
-    // The factory's own pedal can always go.
+    let pedals = on.iter().map(|block| TopologyEdit::RemoveBlock(block.id));
+    let tracks = (project.tracks().iter()).map(|track| TopologyEdit::RemoveTrack(track.seq));
+    let gone = pedals.chain(tracks).map(Command::Topology).collect();
+    // The factory's own can always go.
     Command::Batch(gone).apply(&mut project).ok();
     project
 }
@@ -103,6 +105,17 @@ impl Insert {
         if slot < CHANNELS {
             self.channel = slot;
         }
+    }
+
+    /// Whether there is a pedal, and whether that is news.
+    pub fn some(&mut self) -> (bool, bool) {
+        let some = !self.on().is_empty();
+        (some, core::mem::replace(&mut self.some, some) != some)
+    }
+
+    /// Their document as it stands, and the channel they are on, from 1.
+    pub fn shown(&self) -> Option<(&Session, usize)> {
+        Some((self.session.as_deref()?, self.channel + 1))
     }
 
     /// Where they are now, their document compiled as it stands.

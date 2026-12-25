@@ -275,6 +275,8 @@ impl App {
         let beat = (60.0 / self.tempo()) as f32;
         let tape = self.settings.tape as f32;
         let faces = &mut self.views.faces;
+        let (some, new) = self.insert.some();
+        faces.pedals(some, new);
         let players: Vec<_> = self.set.players().map(|(_, id)| id).collect();
         let leader = faces.lead(&players, beat);
         let decks: Vec<_> = (self.set.players())

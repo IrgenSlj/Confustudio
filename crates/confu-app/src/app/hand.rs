@@ -224,6 +224,9 @@ impl App {
         &mut self,
         step: fn(&mut Session, Actor) -> Result<bool, SessionError>,
     ) -> Result<bool, SessionError> {
+        if self.views.panels.pedals {
+            return step(self.insert.session(), Actor::User);
+        }
         let own = |session: &Session, (block, id)| session.project().param(block, id);
         let was: Vec<_> = (self.hands.0.iter())
             .map(|o| own(&self.session, o.control))

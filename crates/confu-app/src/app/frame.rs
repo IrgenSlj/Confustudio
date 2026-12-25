@@ -5,6 +5,7 @@ use egui::FullOutput;
 
 use super::*;
 use crate::deck::Seen;
+use crate::stage::Shows;
 
 /// Whether the keyboard goes to a field being typed in, and what has it.
 type Focused = (bool, Option<egui::Id>);
@@ -20,6 +21,8 @@ impl App {
         if let Some(screen) = input.screen_rect {
             self.window = screen.size();
         }
+        let one = self.stage.shows() == Shows::One;
+        self.views.panels.pedals &= !one || matches!(self.set.product(), Product::Mx1(_));
         // The layout can change while both bench panels are open.
         if self.views.panels.instrument && self.drawer_layout() {
             self.views.panels.effects = false;
@@ -273,7 +276,9 @@ impl App {
                 }
             )
         };
-        let picking = self.views.instrument.hold_escape() || self.views.effects.hold_escape();
+        let picking = self.views.instrument.hold_escape()
+            || self.views.effects.hold_escape()
+            || self.views.pedals.hold_escape();
         let mut escaped = events.iter().any(escape);
         escaped &= self.sheet.is_none() && !typing && !picking;
         let deleting = self.views.mixer.asked(&self.session).is_some();
@@ -387,6 +392,7 @@ impl App {
             let middle = Middle {
                 views: &mut self.views,
                 cx: cx!(self, now_ms),
+                pedals: self.insert.shown(),
                 seen: Seen {
                     takes: core::array::from_fn(|id| self.takes[id].as_ref().zip(places[id])),
                     library: self.library.as_deref().unwrap_or_default(),

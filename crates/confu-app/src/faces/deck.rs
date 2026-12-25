@@ -116,7 +116,7 @@ pub(super) struct Hands {
 }
 
 /// The keys whose work is still to come: they go down, and stay dark.
-const WAITS: [&str; 3] = ["key_lock", "sr_on", "bfx_util"];
+const WAITS: [&str; 2] = ["key_lock", "bfx_util"];
 
 /// Whether the key `name` still waits for its work, as some of the mixer's
 /// effects do.
@@ -479,6 +479,7 @@ impl Console {
         self.auto_up(lamp);
         self.hands.share |= self.live.key(lamp) == Some(Key::Share);
         self.hands.next |= self.live.key(lamp) == Some(Key::Next);
+        self.rack.lift(self.live.effect(lamp));
     }
 
     /// The finger leaves `lamp`.

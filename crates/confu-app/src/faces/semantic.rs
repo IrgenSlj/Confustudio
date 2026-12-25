@@ -36,6 +36,16 @@ pub(super) struct Control {
     headphone_mix: bool,
 }
 
+/// A control's place in the page, but for its face.
+fn id(name: &str) -> Id {
+    Id::unique(("face control", name))
+}
+
+/// The key on the mixer in `slot` that opens its pedals.
+pub(crate) fn pedals_key(slot: usize) -> Id {
+    id("sr_pedals").with(slot)
+}
+
 impl Control {
     pub(super) fn new(name: &str, binding: Binding, rect: Rect) -> Option<Self> {
         let mut control = Self::named(name, rect)?;
@@ -97,7 +107,7 @@ impl Control {
 
     fn named(name: &str, rect: Rect) -> Option<Self> {
         Some(Self {
-            id: Id::unique(("face control", name)),
+            id: id(name),
             label: label(name)?.into_boxed_str(),
             rect,
             binding: None,
@@ -430,6 +440,7 @@ fn label(name: &str) -> Option<String> {
             "phones_level" => Text::PhonesLevel,
             "sr_level" => Text::SendReturnLevel,
             "sr_on" => Text::SendReturn,
+            "sr_pedals" => Text::SendReturnPedals,
             "scfx_parameter" => Text::SoundColour,
             "scfx_dub_echo" => Text::ColourDubEcho,
             "scfx_sweep" => Text::ColourSweep,

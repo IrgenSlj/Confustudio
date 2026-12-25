@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use confu_sdk::Family;
 use confu_session::Select;
-use confu_song::{Block, Chain, Command, Project, Topology, TopologyEdit, descriptor};
+use confu_song::{Block, BlockId, Chain, Command, Project, Topology, TopologyEdit, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -60,6 +60,8 @@ const HIT: f32 = 44.0;
 #[derive(Default)]
 pub struct Board {
     open: bool,
+    /// The first number a new pedal may have.
+    pub first: BlockId,
 }
 
 impl Board {
@@ -168,7 +170,8 @@ impl Board {
                         asks.actions.extend(fit_return(project, (send, on), module));
                     }
                     _ => {
-                        let added = add(project, chain, on, module);
+                        let id = project.fresh_ids_from(self.first).next();
+                        let added = id.map(|id| add(id, chain, on, module));
                         asks.actions.extend(added.map(Action::Edit));
                     }
                 }
@@ -332,8 +335,8 @@ fn rows(faces: &[&Face]) -> Vec<f32> {
 }
 
 /// Puts `module` at the end of `chain`, whose pedals are `on`.
-fn add(project: &Project, chain: Chain, on: &[Block], module: &'static str) -> Option<Command> {
-    let block = Block::new(project.fresh_ids().next()?, module);
+fn add(id: BlockId, chain: Chain, on: &[Block], module: &'static str) -> Command {
+    let block = Block::new(id, module);
     let index = on.len();
     let insert = TopologyEdit::InsertBlock {
         chain,
@@ -342,10 +345,10 @@ fn add(project: &Project, chain: Chain, on: &[Block], module: &'static str) -> O
     };
     let mut edits = vec![Command::Topology(insert)];
     edits.extend(starting(&block));
-    Some(match edits.len() {
+    match edits.len() {
         1 => edits.remove(0),
         _ => Command::Batch(edits),
-    })
+    }
 }
 
 /// Puts `module` on the return on `send` in place of the pedal it is

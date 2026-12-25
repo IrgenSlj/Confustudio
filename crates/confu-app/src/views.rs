@@ -37,6 +37,8 @@ pub struct Views {
     pub instrument: panel::Instrument,
     /// The effects rack.
     pub effects: crate::rack::Effects,
+    /// The mixer's pedals.
+    pub pedals: crate::rack::Effects,
     /// The board-drawn faces' controls.
     pub faces: crate::faces::State,
     /// The performance strip over the pads.
@@ -55,7 +57,7 @@ impl Views {
         }
     }
 
-    fn each(&self) -> [&dyn Mode; 9] {
+    fn each(&self) -> [&dyn Mode; 10] {
         [
             &self.seq,
             &self.roll,
@@ -64,12 +66,13 @@ impl Views {
             &self.automation,
             &self.instrument,
             &self.effects,
+            &self.pedals,
             &self.faces,
             &self.perform,
         ]
     }
 
-    pub(crate) fn all(&mut self) -> [&mut dyn Mode; 9] {
+    pub(crate) fn all(&mut self) -> [&mut dyn Mode; 10] {
         [
             &mut self.seq,
             &mut self.roll,
@@ -78,6 +81,7 @@ impl Views {
             &mut self.automation,
             &mut self.instrument,
             &mut self.effects,
+            &mut self.pedals,
             &mut self.faces,
             &mut self.perform,
         ]

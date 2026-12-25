@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use confu_session::{Select, Session};
+use confu_song::blend::PEDALS;
 use confu_song::{Block, BlockId, Chain, Command, TopologyEdit};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -54,9 +55,18 @@ pub struct Effects {
     group: Row,
     /// The band each EQ's knobs turn, once one was touched.
     bands: BTreeMap<BlockId, usize>,
+    /// The channel the mixer's pedals are on, from 1, while it shows them.
+    insert: Option<usize>,
 }
 
 impl Effects {
+    /// The rack of the mixer's pedals, on the channel `on`: in the document
+    /// `cx` is given, whose master chain is all there is.
+    pub fn insert(&mut self, on: usize) {
+        self.insert = Some(on);
+        self.board.first = crate::app::PEDALS;
+    }
+
     /// Whether Escape is the rack's own: it shuts the picker.
     pub fn hold_escape(&self) -> bool {
         self.board.is_open() || self.group.asks()
@@ -85,13 +95,17 @@ impl Effects {
     pub fn chain(&self, session: &Session) -> Option<Chain> {
         match self.opening {
             Some(send) => Some(Chain::Return(send)),
+            None if self.insert.is_some() => Some(Chain::Master),
             None => chains::current(session),
         }
     }
 
     /// What that chain is called.
     pub fn title(&self, session: &Session) -> Option<String> {
-        chains::title(session, self.chain(session)?)
+        match self.insert {
+            Some(channel) => Some(Text::ChannelNumber.with(channel)),
+            None => chains::title(session, self.chain(session)?),
+        }
     }
 
     /// The keys that turn the rack from one chain to another, in `row`:
@@ -190,8 +204,11 @@ impl Effects {
             pos2(rect.left(), rect.top() + s.space_2),
             vec2(rect.width(), s.touch_min),
         );
-        self.tabs(ui, row, (cx, chain), asks);
-        let mut under = row.bottom();
+        let mut under = rect.top();
+        if self.insert.is_none() {
+            self.tabs(ui, row, (cx, chain), asks);
+            under = row.bottom();
+        }
         if let Chain::Return(send) = chain
             && topology.return_on(send).is_some()
         {
@@ -226,14 +243,16 @@ impl Effects {
         let empty = (bare.as_ref()).map_or(0.0, |words| words.size().y / u + PAD);
         // The master ends on its limiter, which nothing takes away.
         let last = match chain {
-            Chain::Master => pedal::face("confu.limiter"),
+            Chain::Master if self.insert.is_none() => pedal::face("confu.limiter"),
             _ => None,
         };
+        let full = self.insert.is_some() && effects.len() >= PEDALS;
+        let more = if full { 0.0 } else { self.board.height() };
         let tall: f32 = (effects.iter())
             .map(|b| head + pedal::face(b.module).map_or(missing::HEIGHT, |f| f.height) + GAP)
             .sum::<f32>()
             + empty
-            + self.board.height()
+            + more
             + last.map_or(0.0, |f| GAP + f.height)
             + 2.0 * PAD;
         // A track's pedals light in its colour, the others in the LED's.
@@ -276,8 +295,10 @@ impl Effects {
         let at = pos2(left, rect.top() + top * u);
         let look = (cx.tokens, cx.icons);
         // Measured before the key may open or shut the list.
-        top += self.board.height() + GAP;
-        (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
+        top += more + GAP;
+        if !full {
+            (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
+        }
         if let Some(face) = last {
             let at = pos2(left, rect.top() + top * u);
             let limiter = Block::new(topology.limiter, face.module);

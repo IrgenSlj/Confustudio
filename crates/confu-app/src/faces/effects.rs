@@ -18,6 +18,9 @@ pub(super) enum Key {
     /// Back to the tempo of what plays.
     Auto,
     Tap,
+    /// ON of SEND / RETURN, and the words over it, which open its pedals.
+    Insert,
+    Pedals,
 }
 
 impl Key {
@@ -27,6 +30,8 @@ impl Key {
             "bfx_beat_up" => Self::Beats(1),
             "bfx_auto" => Self::Auto,
             "bfx_tap" => Self::Tap,
+            "sr_on" => Self::Insert,
+            "sr_pedals" => Self::Pedals,
             _ => return None,
         })
     }
@@ -50,9 +55,22 @@ pub(super) struct Rack {
     /// The tempo it keeps, and whether that was tapped.
     tempo: f32,
     tapped: bool,
+    /// SEND / RETURN has no pedal: ON opens them, and stays dark.
+    pub bare: bool,
+    /// The pedals were asked for: to open, or to open or shut.
+    opens: Option<bool>,
 }
 
 impl Rack {
+    /// The finger leaves the key.
+    pub(super) fn lift(&mut self, key: Option<Key>) {
+        self.opens = match key {
+            Some(Key::Insert) if self.bare => Some(false),
+            Some(Key::Pedals) => Some(true),
+            _ => return,
+        };
+    }
+
     pub(super) fn press(&mut self, key: Key, now_ms: f64) {
         let ask = match key {
             Key::Beats(by) => Some(Ask::Beats(by)),
@@ -64,6 +82,7 @@ impl Rack {
                 let tempo = self.taps.tap(now_ms);
                 tempo.map(|t| Ask::Tempo(t.clamp(*TEMPOS.start(), *TEMPOS.end()) as f32))
             }
+            Key::Insert | Key::Pedals => None,
         };
         self.asks.extend(ask);
     }
@@ -151,6 +170,25 @@ impl Live {
 }
 
 impl State {
+    /// SEND / RETURN has a pedal, or none: ON goes with the first and the
+    /// last.
+    pub(crate) fn pedals(&mut self, some: bool, new: bool) {
+        for face in &mut self.slots {
+            face.rack.bare = !some;
+        }
+        if new {
+            self.sets("sr_on", f32::from(u8::from(some)));
+        }
+    }
+
+    /// Whether the pedals were asked for since it was asked, `open` or not
+    /// now, and the face that did.
+    pub(crate) fn opens(&mut self, open: bool) -> bool {
+        let mut slots = self.slots.iter_mut();
+        let asked = slots.find_map(|face| face.rack.opens.take());
+        asked.is_some_and(|toggles| toggles || !open)
+    }
+
     /// The tempo the beat effect goes by, unless one was tapped: that of its
     /// slot, one of the channels from 0 or the master after them. One that
     /// says none keeps the last.

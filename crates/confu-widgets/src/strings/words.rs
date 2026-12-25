@@ -1022,6 +1022,8 @@ strings! {
     PhonesLevel: "Headphone level";
     SendReturnLevel: "Send and return level";
     SendReturn: "Send and return";
+    SendReturnPedals: "Send and return pedals";
+    ChannelNumber: "Channel {}";
     SoundColour: "Sound colour parameter";
     ColourDubEcho: "Sound colour dub echo";
     ColourSweep: "Sound colour sweep";

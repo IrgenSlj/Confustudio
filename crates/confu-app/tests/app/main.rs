@@ -747,6 +747,7 @@ mod groups;
 mod hand;
 mod held;
 mod home;
+mod insert;
 mod keyboard;
 mod keys;
 mod kit;

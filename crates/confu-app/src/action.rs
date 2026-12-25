@@ -482,11 +482,13 @@ pub struct Panels {
     pub instrument: bool,
     /// The effects rack, at its right.
     pub effects: bool,
+    /// The mixer's pedals, over it.
+    pub pedals: bool,
 }
 
 impl Panels {
     /// Whether either is open.
     pub fn any(self) -> bool {
-        self.instrument || self.effects
+        self.instrument || self.effects || self.pedals
     }
 }

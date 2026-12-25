@@ -1,5 +1,6 @@
 //! Finger ownership and the live face values it changes.
 
+use super::effects::Key;
 use super::{Act, Console, Grip, Held, State, TURN, wheel};
 use crate::action::Action;
 use crate::asks::Asks;
@@ -37,7 +38,7 @@ impl Console {
     /// A finger lands on the lamp `lamp`: what it does to the states, and
     /// what they were before, for a cancel to put back.
     pub(super) fn press(&mut self, lamp: usize) -> Vec<(usize, u8)> {
-        if self.idle(lamp) {
+        if self.idle(lamp) || self.rack.bare && self.live.effect(lamp) == Some(Key::Insert) {
             return Vec::new();
         }
         self.work(lamp);
