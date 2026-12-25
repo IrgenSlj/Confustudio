@@ -599,6 +599,9 @@ inside.
 - **The piano**: strings modelled as travelling waves, stiff enough that
   their overtones run sharp, struck by felt hammers that harden as you play
   louder, all feeding one soundboard.
+- **The strings**: a bow that grips the string and lets it slip once for
+  each cycle of the note, as a real one does. A body of twenty resonances
+  makes it a violin or a bass.
 - **The reverb**: eight delay lines that feed each other through a mixing
   matrix that loses no energy, so the decay time is exact.
 - **FireFighter**: a lookahead limiter that measures peaks at four times

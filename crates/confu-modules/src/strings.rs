@@ -65,6 +65,49 @@ const INSTRUMENTS: [([f32; 3], f32); 4] = [
     ([0.25, 0.48, 0.4], 0.78),
 ];
 
+/// The sounds that come with it: a name, and what differs from a new one.
+pub static SOUNDS: [(&str, &[(&str, f32)]); 9] = [
+    ("Solo Violin", &[]),
+    ("Solo Viola", &[("instrument", 1.0)]),
+    ("Solo Cello", &[("instrument", 2.0), ("vibrato", 0.7)]),
+    (
+        "Double Bass",
+        &[("instrument", 3.0), ("vibrato", 0.3), ("attack", 120.0)],
+    ),
+    (
+        "Violins",
+        &[("players", 5.0), ("attack", 140.0), ("width", 1.0)],
+    ),
+    (
+        "Cellos",
+        &[
+            ("instrument", 2.0),
+            ("players", 5.0),
+            ("attack", 160.0),
+            ("width", 1.0),
+        ],
+    ),
+    (
+        "Slow Section",
+        &[
+            ("instrument", 1.0),
+            ("players", 5.0),
+            ("attack", 400.0),
+            ("release", 900.0),
+            ("drift", 0.6),
+            ("width", 1.0),
+        ],
+    ),
+    (
+        "Slurred",
+        &[("glide", 90.0), ("vibrato", 0.75), ("pressure", 0.35)],
+    ),
+    (
+        "Plucked",
+        &[("stroke", 1.0), ("players", 2.0), ("release", 1_200.0)],
+    ),
+];
+
 const fn param(
     id: &'static str,
     name: &'static str,
@@ -517,6 +560,18 @@ mod tests {
                 *seated.iter().max().unwrap() <= (STRINGS / sounding).max(1),
                 "{seated:?}"
             );
+        }
+    }
+
+    #[test]
+    fn every_sound_sets_what_the_strings_have() {
+        for (n, (name, knobs)) in SOUNDS.iter().enumerate() {
+            assert!(SOUNDS[..n].iter().all(|(_, k)| k != knobs), "{name} twice");
+            for (id, value) in *knobs {
+                let param = &PARAMS[DESCRIPTOR.param_index(id).expect(id)];
+                assert!((param.min..=param.max).contains(value), "{name}: {id}");
+                assert_ne!(*value, param.default, "{name}: {id} says nothing");
+            }
         }
     }
 }

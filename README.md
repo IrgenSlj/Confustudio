@@ -38,7 +38,8 @@ preview can take its place.
   signature, and a piano roll.
 - **Instruments:** a synthesized drum kit, a synth, **AcidLove** (acid bass),
   **MonoCeros** (three-oscillator mono), **PolyPragmon** (six-voice poly
-  with chorus), a modelled piano and a **Sampler** that records or loads a
+  with chorus), a modelled piano, modelled **Strings** (violin to
+  bass, bowed or plucked) and a **Sampler** that records or loads a
   sound, cuts it and plays the pieces on the pads.
 - **Pedals:** any number on a track, a group, a return or the master, among
   them **Partizan** (compressor), **RonaldDuck** (ducker), **Fabulous EQ**,

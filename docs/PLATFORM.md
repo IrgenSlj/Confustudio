@@ -107,7 +107,7 @@ Dependencies point down only. Names in *italics* are new.
 | --- | --- | --- | --- |
 | 0 Primitives | `confu-dsp`, `confu-json`, `confu-rt`, `confu-assets` | no_std filters, smoothing, oversampling, saturation, metering math, strict JSON, real-time transfer primitives, canonical PCM by digest | all |
 | 1 Contract | `confu-sdk` | `Module` trait, descriptors, units, ranges, latency, prepare/reset | all |
-| 2 Modules | `confu-modules` in feature families | `fx`, `strip` (channel, group, master), `voices` (synths, drums, piano, sampler), `seq` | each product takes its families |
+| 2 Modules | `confu-modules` in feature families | `fx`, `strip` (channel, group, master), `voices` (synths, drums, piano, strings, sampler), `seq` | each product takes its families |
 | 2 Media | *`confu-media`* | decode, canonical PCM, resampling, seekable stream source with a bounded decoded window and seek generations, waveform, beat and key analysis, key-locked time-stretch | sampler, deck, radio |
 | 3 Engine | `confu-engine` | graph, slots, anchored clock, transport, telemetry, host ports (inputs, program, cue, record, MIDI out) | all |
 | 4 Session core | *`confu-session`* | revision, history with exact inverses, gestures, migrations, assets by digest, the [`.confu` container](#files-confu-and-interchange) | all |

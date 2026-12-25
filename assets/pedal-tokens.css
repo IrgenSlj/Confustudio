@@ -60,8 +60,10 @@
   --cf-face-poly-cap: var(--kit-polypragmon);  /* the archer's gold */
   --cf-face-mono-cap: var(--kit-monoceros);  /* the rhino's orange */
   --cf-face-acid-cap: var(--kit-acidlove);  /* the pink heart */
+  --cf-face-strings-cap: var(--kit-strings);  /* the varnish */
   --cf-face-piano-sky: var(--pal-ink-700);
   --cf-face-poly-sky: var(--pal-sand);
   --cf-face-mono-sky: var(--pal-umber);
   --cf-face-acid-sky: var(--pal-print-gold);
+  --cf-face-strings-sky: var(--pal-kiln);
 }

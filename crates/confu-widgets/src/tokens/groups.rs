@@ -165,6 +165,7 @@ groups! {
         kit_polypragmon: Colour = "kit-polypragmon",
         kit_monoceros: Colour = "kit-monoceros",
         kit_acidlove: Colour = "kit-acidlove",
+        kit_strings: Colour = "kit-strings",
         pedal_cream: Colour = "pedal-cream",
         fn_column: Colour = "fn-column",
         fn_ink_off: Colour = "fn-ink-off",
@@ -367,10 +368,12 @@ groups! {
         poly_cap: Colour = "cf-face-poly-cap",
         mono_cap: Colour = "cf-face-mono-cap",
         acid_cap: Colour = "cf-face-acid-cap",
+        strings_cap: Colour = "cf-face-strings-cap",
         piano_sky: Colour = "cf-face-piano-sky",
         poly_sky: Colour = "cf-face-poly-sky",
         mono_sky: Colour = "cf-face-mono-sky",
         acid_sky: Colour = "cf-face-acid-sky",
+        strings_sky: Colour = "cf-face-strings-sky",
     }
 }
 

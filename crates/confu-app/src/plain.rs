@@ -201,7 +201,7 @@ pub fn show(
                 let heading = section.heading.name();
                 let label = Text::MoveSection.with(heading);
                 let at = (section.id, index, &frames[..]);
-                if let Some(to) = order::grip(ui, grip, at, &label, tokens) {
+                if let Some(to) = order::grip(ui, (grip, clip), at, &label, tokens) {
                     let ids: Vec<&str> = sections.iter().map(|s| s.id).collect();
                     moved = Some(order::moved(&ids, index, to));
                 }

@@ -772,6 +772,7 @@ mod sliders;
 mod slides;
 mod sounds;
 mod spoken;
+mod strings;
 mod synth_faces;
 mod tape;
 mod track_play;

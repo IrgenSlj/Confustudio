@@ -147,6 +147,8 @@ pub enum Kit {
     Mono,
     /// AcidLove: a melting smiley beside a heart.
     Acid,
+    /// Strings: a varnished back, its print not drawn yet.
+    Strings,
 }
 
 impl Kit {
@@ -158,6 +160,7 @@ impl Kit {
             Kit::Poly => (0.17, p.poly_cap),
             Kit::Mono => (0.12, p.mono_cap),
             Kit::Acid => (0.17, p.acid_cap),
+            Kit::Strings => (0.17, p.strings_cap),
         };
         Cap(1.0 - 2.0 * inset, colour(fill))
     }
@@ -171,6 +174,7 @@ impl Kit {
             Kit::Poly => p.poly_sky,
             Kit::Mono => p.mono_sky,
             Kit::Acid => p.acid_sky,
+            Kit::Strings => p.strings_sky,
         })
     }
 }
@@ -188,7 +192,7 @@ pub enum Kind {
     Lamp,
 }
 
-/// The first version's faces.
+/// The first version's faces, and Strings'.
 pub const FACES: &[Face] = &[
     Face {
         module: "confu.piano",
@@ -517,6 +521,61 @@ pub const FACES: &[Face] = &[
             },
         ],
     },
+    Face {
+        module: "confu.strings",
+        kind: Text::ModelledStrings,
+        height: 1323.0,
+        dark: false,
+        kit: Kit::Strings,
+        sections: &[
+            Section {
+                top: 197.5,
+                height: 455.0,
+                screen: false,
+                items: &[
+                    Item::pick("instrument", 0, [48.0, 255.0], [84.0, 48.0]),
+                    Item::pick("instrument", 1, [48.0, 306.5], [84.0, 48.0]),
+                    Item::pick("instrument", 2, [48.0, 358.0], [84.0, 48.0]),
+                    Item::pick("instrument", 3, [48.0, 409.5], [84.0, 48.0]),
+                    Item::knob("pressure", [200.0, 255.0], 92.0),
+                    Item::knob("place", [200.0, 395.0], 92.0),
+                    Item::knob("body", [44.0, 535.0], 92.0),
+                    Item::knob("level", [200.0, 535.0], 92.0),
+                ],
+            },
+            Section {
+                top: 652.5,
+                height: 315.0,
+                screen: false,
+                items: &[
+                    Item::pick("stroke", 0, [48.0, 710.0], [84.0, 39.0]),
+                    Item::pick("stroke", 1, [48.0, 752.5], [84.0, 39.0]),
+                    Item::knob("attack", [200.0, 710.0], 92.0),
+                    Item::knob("release", [44.0, 850.0], 92.0),
+                    Item::knob("glide", [200.0, 850.0], 92.0),
+                ],
+            },
+            Section {
+                top: 967.5,
+                height: 175.0,
+                screen: false,
+                items: &[
+                    Item::knob("players", [18.5, 1025.0], 92.0),
+                    Item::knob("drift", [122.0, 1025.0], 92.0),
+                    Item::knob("width", [225.5, 1025.0], 92.0),
+                ],
+            },
+            Section {
+                top: 1142.5,
+                height: 175.0,
+                screen: false,
+                items: &[
+                    Item::knob("vibrato", [44.0, 1200.0], 92.0),
+                    Item::knob("vibrato_speed", [200.0, 1200.0], 92.0),
+                ],
+            },
+        ],
+    },
 ];
 
 /// The face showing `module`, if one does.
@@ -633,7 +692,7 @@ pub fn show(
         };
         if slots.len() > 1 {
             let label = Text::MoveSection.with(name);
-            if let Some(to) = order::grip(ui, grip, (name, index, &slots), &label, tokens) {
+            if let Some(to) = order::grip(ui, (grip, clip), (name, index, &slots), &label, tokens) {
                 let names: Vec<&str> = placed.iter().map(|&(_, _, name)| name).collect();
                 moved = Some(order::moved(&names, index, to));
             }

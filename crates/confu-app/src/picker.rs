@@ -115,9 +115,10 @@ struct Tile {
     pick: Pick,
 }
 
-/// The tiles: a kit, then the first version's order. An instrument with a module
+/// The tiles: a kit, then the first version's order, Strings beside the
+/// Piano. An instrument with a module
 /// takes its name from its descriptor.
-const TILES: [Tile; 10] = [
+const TILES: [Tile; 11] = [
     Tile {
         name: Some(Text::Kit),
         icon: |i| &i.drum,
@@ -143,6 +144,17 @@ const TILES: [Tile; 10] = [
             module: "confu.piano",
             track: "Piano",
             kit: Some(Kit::Piano),
+            lane: SYNTH,
+        },
+    },
+    Tile {
+        name: None,
+        icon: |i| &i.melodic,
+        note: None,
+        pick: Pick::Melodic {
+            module: "confu.strings",
+            track: "Strings",
+            kit: Some(Kit::Strings),
             lane: SYNTH,
         },
     },
@@ -741,7 +753,10 @@ mod tests {
             .map(|t| t.get("name").and_then(Value::as_str).expect("a name"))
             .collect();
         assert_eq!(names[0], Text::Kit.name(), "a kit first");
-        assert_eq!(names[1..], want, "then the first version's, in its order");
+        assert_eq!(names[2..4], ["Piano", "Strings"], "side by side");
+        let mut older = names[1..].to_vec();
+        older.retain(|name| *name != "Strings");
+        assert_eq!(older, want, "then the first version's, in its order");
         let was = |tile: &Value, part| sides(tile.get(part).expect("a box"));
         let (first, second) = (was(&tiles[0], "box"), was(&tiles[1], "box"));
         let below = was(&tiles[2], "box")[1] - first[1] - first[3];
@@ -772,8 +787,12 @@ mod tests {
             }
             row = [y, tall];
             let art = tile.art(pos2(x as f32, y as f32), 1.0);
-            // A kit's icon lies as the sampler's does.
-            let old = &tiles[n.saturating_sub(1)];
+            // A kit's icon lies as the sampler's does, and Strings' print as
+            // the piano's.
+            let old = &tiles[match n {
+                0..=2 => n.saturating_sub(1),
+                _ => n - 2,
+            }];
             let (place, picture) = (was(old, "box"), was(old, "art"));
             close(
                 f64::from(art.left()) - x,

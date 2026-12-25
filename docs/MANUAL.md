@@ -69,6 +69,7 @@ Done: you are jamming. Everything below makes it yours.
 - …a fat lead or a deep bass: [MonoCeros](#monoceros).
 - …big soft pads: [PolyPragmon](#polypragmon), then [Ensemble](MANUAL-REFERENCE.md#ensemble).
 - …a piano: [Piano](#piano).
+- …a violin, or a string section: [Strings](#strings).
 - …play my own sound: [Sampler](#sampler).
 - …drums that hit harder: [Partizan](MANUAL-REFERENCE.md#partizan).
 - …everything to pump with the kick: [RonaldDuck](MANUAL-REFERENCE.md#ronaldduck).
@@ -773,6 +774,32 @@ recordings inside. Play softly for a dark tone and hard for a bright one.
 Eight notes play at once. Low notes have one string, the middle two, the
 top three, as on a real piano, and the whole instrument is stretch-tuned
 like one: see [fun facts](MANUAL-REFERENCE.md#fun-facts).
+
+### Strings
+
+A violin, a viola, a cello or a double bass, bowed or plucked: a modelled
+string on a modelled body, with no recordings inside. Play one note for a
+soloist and a chord for a section. Start from a sound in the bar on top.
+
+<!-- more -->
+
+| Control | What it does |
+|---|---|
+| Instrument | Violin, viola, cello or bass. Every one plays every note. |
+| Bow Pressure | Light for a soft, round tone, heavy for one that bites. |
+| Bow Place | Over the fingerboard for a veiled tone, near the bridge for a bright one. |
+| Body | How much the wood sounds around the string. |
+| Level | Output level. |
+| Stroke | Bow holds a note as long as you do; Pluck lets it die away. Lock it on a step for one plucked note. |
+| Attack, Release | How fast a note swells, and how long it rings after you let go. |
+| Glide | Slides into a note that starts while another is held. A chord never slides. |
+| Players | One to six on each note. |
+| Drift | How far the players stray from each other in pitch and time. |
+| Stereo Width | Seats the players across the speakers. |
+| Vibrato, Vibrato Speed | How far and how fast the hand rocks. It sets in after the note does. |
+
+Eight notes play at once and share eighteen strings, so a big chord has
+fewer players on each note. Harder notes are louder and brighter.
 
 ### Sampler
 

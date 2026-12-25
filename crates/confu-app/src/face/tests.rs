@@ -45,9 +45,9 @@ fn pattern_d5_each_instrument_keeps_the_first_versions_controls() {
     let oracle = confu_json::parse(text).expect("the oracle reads");
     let faces = (oracle.get("faces").and_then(Value::as_array)).expect("faces");
     assert_eq!(
-        faces.len(),
+        faces.len() + 1,
         FACES.len(),
-        "a face for each instrument measured"
+        "a face for each instrument measured, and Strings', drawn since"
     );
     let str_of = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
     for want in faces {
@@ -223,4 +223,35 @@ fn instruments_synth_face_keeps_section_order_player() {
         "ends where it did"
     );
     assert!((tall - f64::from(face.height)).abs() <= SLACK);
+}
+
+#[test]
+fn instruments_strings_face_has_a_control_for_every_param() {
+    let face = face("confu.strings").expect("a face");
+    let module = descriptor(face.module).expect("a module");
+    let pages = module.block.pages;
+    assert_eq!(face.sections.len(), pages.len());
+    let mut end = face.sections[0].top;
+    for (section, page) in face.sections.iter().zip(pages) {
+        let mut shown: Vec<&str> = section.items.iter().map(|i| i.param).collect();
+        shown.dedup();
+        let mut wanted = page.params.to_vec();
+        shown.sort_unstable();
+        wanted.sort_unstable();
+        assert_eq!(shown, wanted, "{}", page.name);
+        // The sections follow each other, and each holds its controls.
+        assert_eq!(section.top, end, "{}", page.name);
+        end = section.top + section.height;
+        for item in section.items {
+            let [x, y] = item.at;
+            assert!(
+                x >= RIM && x + item.size[0] <= WIDTH - RIM,
+                "{}",
+                item.param
+            );
+            assert!(y >= section.top + HEAD_Y + HEAD, "{}", item.param);
+            assert!(y + item.size[1] + LEGEND <= end, "{}", item.param);
+        }
+    }
+    assert_eq!(face.height, end + RIM);
 }

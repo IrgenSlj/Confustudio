@@ -3,13 +3,13 @@
 //! preset names its module, so it loads on any track that plays it, and
 //! loading it is one undo step. The bar over the instrument shows the
 //! preset the sound matches, or Custom sound; its arrows load the one
-//! before or after, and Save keeps the sound under a name. The 16 drums
-//! come with kits of ours, before the player's own.
+//! before or after, and Save keeps the sound under a name. The 16 drums and
+//! the Strings come with sounds of ours, before the player's own.
 
 use std::collections::BTreeMap;
 
 use confu_json::Value;
-use confu_modules::kit;
+use confu_modules::{kit, strings};
 use confu_song::{Block, Command, Project, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -47,18 +47,29 @@ pub struct Preset {
 impl Preset {
     /// The sounds that come with `module`.
     pub fn ours(module: &str) -> Vec<Self> {
-        if module != kit::DESCRIPTOR.id {
-            return Vec::new();
-        }
         let knob = |(id, value): (&str, f32)| (id.to_owned(), f64::from(value));
-        (kit::KITS.iter())
-            .map(|setup| Self {
-                name: setup.name.to_owned(),
-                module: module.to_owned(),
-                version: kit::DESCRIPTOR.version,
-                params: setup.knobs().map(knob).collect(),
-            })
-            .collect()
+        let sound = |name: &str, version, params| Self {
+            name: name.to_owned(),
+            module: module.to_owned(),
+            version,
+            params,
+        };
+        if module == kit::DESCRIPTOR.id {
+            let version = kit::DESCRIPTOR.version;
+            let kits = kit::KITS.iter();
+            kits.map(|k| sound(k.name, version, k.knobs().map(knob).collect()))
+                .collect()
+        } else if module == strings::DESCRIPTOR.id {
+            let version = strings::DESCRIPTOR.version;
+            let sounds = strings::SOUNDS.iter();
+            sounds
+                .map(|(name, knobs)| {
+                    sound(name, version, knobs.iter().copied().map(knob).collect())
+                })
+                .collect()
+        } else {
+            Vec::new()
+        }
     }
 
     /// `block`'s sound in `project` as a preset named `name`; values at

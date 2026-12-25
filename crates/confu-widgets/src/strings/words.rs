@@ -129,6 +129,8 @@ strings! {
     BankVoice: "Voice";
     BankSource: "Source";
     BankPlayback: "Playback";
+    BankBow: "Bow";
+    BankPlayers: "Players";
     BankLoop: "Loop";
     BankFilter: "Filter";
     BankEnvelope: "Envelope";
@@ -166,6 +168,14 @@ strings! {
     SlBody: "Body";
     SlWidth: "Width";
     SlPedal: "Pedal";
+    SlBowPressure: "Press";
+    SlBowPlace: "Place";
+    SlStroke: "Stroke";
+    SlWhich: "Kind";
+    SlPlayers: "Players";
+    SlDrift: "Drift";
+    SlVibrato: "Vibrato";
+    SlVibratoSpeed: "Speed";
     SlSweep: "Sweep";
     SlClick: "Click";
     SlWires: "Wires";
@@ -288,6 +298,7 @@ strings! {
 
     // What each instrument is, under its name.
     ModelledGrand: "Modelled grand";
+    ModelledStrings: "Bowed and plucked";
     PolySynth: "Polyphonic synth";
     MonoSynth: "Mono synth";
     BassSynth: "Bass synth";

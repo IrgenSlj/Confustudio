@@ -95,6 +95,7 @@
   --kit-polypragmon: var(--pal-poly-gold);
   --kit-monoceros: var(--pal-orange-led);
   --kit-acidlove: var(--pal-acid-pink);
+  --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
   --fn-column: var(--pal-key-bar);
   --fn-ink-off: var(--pal-socket);
@@ -299,6 +300,7 @@
   --kit-polypragmon: var(--pal-poly-gold);
   --kit-monoceros: var(--pal-orange-led);
   --kit-acidlove: var(--pal-acid-pink);
+  --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
   --fn-column: var(--pal-key-bar);
   --fn-ink-off: var(--pal-socket);

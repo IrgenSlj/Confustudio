@@ -59,20 +59,24 @@ pub(crate) fn dots(painter: &Painter, rect: Rect, ink: Color32) {
 /// sections drawn in `slots`: where the player moved it, if they did.
 pub fn grip(
     ui: &mut Ui,
-    rect: Rect,
+    (rect, clip): (Rect, Rect),
     (name, index, slots): (&str, usize, &[Rect]),
     label: &str,
     tokens: &Tokens,
 ) -> Option<usize> {
+    let shown = rect.intersect(clip);
+    if !shown.is_positive() {
+        return None;
+    }
     let id = Id::unique(("section grip", name));
-    let r = ui.interact(rect, id, Sense::DRAG | Sense::focusable_noninteractive());
+    let r = ui.interact(shown, id, Sense::DRAG | Sense::focusable_noninteractive());
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let c = &tokens.colours;
     let painter = ui.painter();
     let pull = pull::of(ui, &r);
     let strong = r.hovered() || pull.is_some();
     let ink = colour(c.ink).gamma_multiply(if strong { 1.0 } else { 0.6 });
-    dots(painter, rect, ink);
+    dots(&painter.with_clip_rect(clip), rect, ink);
     ring(ui, &r, tokens);
     let last = slots.len().saturating_sub(1);
     let mut to = None;
