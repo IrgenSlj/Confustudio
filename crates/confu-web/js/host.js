@@ -220,6 +220,7 @@ export class Audio {
     this.resident = [];
     this.absent = new Set();
     this.crowded = [];
+    this.takes = [];
     this.room = ROOM.bytes;
     this.mode = 0;
     /** Finds a sound's digest and canonical PCM (`Sounds.find`). */
@@ -463,6 +464,7 @@ export class Audio {
       this.loads.set(id, { resolve, reject, sounds });
       this.node.port.postMessage({ type: 'load', bytes, id }, [bytes]);
       this.played = sounds;
+      this.takes = this.takes.filter((take) => sounds.includes(keyOf(take)));
       this.supply();
     });
   }
@@ -490,7 +492,7 @@ export class Audio {
     try {
       for (let hash; (hash = this.played.find((h) => !this.has(h) && !this.absent.has(h))); ) {
         try {
-          const bytes = this.take && keyOf(this.take) === hash ? this.take : await this.sounds?.(hash);
+          const bytes = this.takes.find((take) => keyOf(take) === hash) ?? await this.sounds?.(hash);
           // Another patch came while the store was read.
           if (!this.played.includes(hash)) continue;
           const held = this.resident.reduce((n, r) => n + r.size, 0);
@@ -534,15 +536,18 @@ export class Audio {
     this.node?.port.postMessage({ type: 'capture', bars });
   }
 
-  /** Keeps one selected take for recovery. The caller can switch its
-   * patch only once these pages are resident in the current processor. */
+  /** Keeps a selected take for recovery, as long as a deck plays it. The
+   * caller can switch its patch only once these pages are resident in the
+   * current processor. */
   async prepareTake(bytes, select) {
     if (this.rebuilding) await this.rebuilding;
     const node = this.node;
+    const others = () => this.takes.filter((take) => keyOf(take) !== keyOf(bytes));
+    if (others().reduce((n, take) => n + take.length, bytes.length) > this.room) throw new Error(WORDS.TAKE_CROWDED);
     await this.sendTake(bytes);
     if (this.node !== node) throw new Error(WORDS.TAKE_AGAIN);
     select();
-    this.take = bytes;
+    this.takes = [...others(), bytes];
   }
 
   /** Sends a sound, its digest and canonical PCM, unless the engine has it. */
@@ -593,7 +598,7 @@ export class Audio {
     try {
       await first?.();
       await this.boot();
-      if (this.take) await this.sendTake(this.take);
+      for (const take of this.takes) await this.sendTake(take);
       if (this.state) await this.send(this.state());
     } catch (error) {
       for (const load of superseded) load.reject(error);

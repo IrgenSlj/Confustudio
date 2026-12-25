@@ -348,7 +348,7 @@ impl App {
         // A discarded pass runs on input already taken, so it adds no
         // presses: every pass's actions are kept, and the last pass's
         // controls.
-        let (place, beat) = (self.deck_place(now_ms), 60.0 / self.tempo());
+        let (places, beat) = (self.deck_places(now_ms), 60.0 / self.tempo());
         let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
@@ -378,9 +378,9 @@ impl App {
                 views: &mut self.views,
                 cx: cx!(self, now_ms),
                 seen: Seen {
-                    take: self.prepared.as_ref().zip(place),
+                    takes: core::array::from_fn(|id| self.takes[id].as_ref().zip(places[id])),
+                    order: core::array::from_fn(|i| Some(self.set.players().nth(i)?.1)),
                     beat,
-                    linked: self.set.blend_slots().is_some(),
                 },
             };
             view::show(

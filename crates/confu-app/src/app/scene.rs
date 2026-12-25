@@ -113,12 +113,12 @@ impl App {
         if !changed {
             return false;
         }
-        if before.blend_slots() != self.set.blend_slots() {
-            self.synced = None;
-            self.bind_blend();
-        }
         if let Some(slot) = gone {
             self.views.faces.forget(slot);
+            self.takes[slot] = None;
+        }
+        if before.decks() != self.set.decks() {
+            self.synced = None;
         }
         if shows != Shows::One || self.set.product() != before.product() {
             self.view(fit);

@@ -268,8 +268,8 @@ impl Link {
     }
 
     /// Hands the deck what its keys ask, in order.
-    pub(crate) fn work_deck(&self, presses: &[(usize, Vec<f32>)], out: &mut Outbox) {
-        if let Some(slot) = self.set.and_then(|set| set.deck) {
+    pub(crate) fn work_deck(&self, id: u8, presses: &[(usize, Vec<f32>)], out: &mut Outbox) {
+        if let Some(slot) = self.set.and_then(|set| set.deck(id)) {
             out.records(|encoder| {
                 for (offset, data) in presses {
                     encoder.write_data(wire(slot), *offset as u32, data);

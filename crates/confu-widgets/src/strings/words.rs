@@ -952,7 +952,7 @@ strings! {
     CuesPage: "Cues page", "Where the take's eight hot cues stand.";
     DeckScreen: "Deck screen";
     NoTake: "No take loaded";
-    TakeNeeds: "A take plays beside one groover and one player";
+    TakeNeeds: "Add a player for this take";
     Loaded: "Loaded";
     Loop: "Loop";
     NotSet: "not set";

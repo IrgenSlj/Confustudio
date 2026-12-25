@@ -201,3 +201,65 @@ fn pl1_sync_keeps_the_take_in_the_songs_beat() {
     let cue = deck.unwrap().cues[2].expect("B is set").at;
     assert_eq!(cue % 28_800, 0, "on a beat");
 }
+
+/// What the engine says of each deck, in the order of the mixer's channels.
+fn decks(d: &Driver) -> Vec<confu_sdk::track::Track> {
+    let tracks = d.engine.tracks();
+    (0..64)
+        .filter_map(|slot| tracks.of(slot).copied())
+        .collect()
+}
+
+/// Two players hold a take each, on the mixer's channels 2 and 3: a key
+/// works on its own player's deck and nothing else, the headphones hear
+/// them both, and one that leaves takes only its own along.
+#[test]
+fn studio_set_two_players_play_a_take_each() {
+    use confu_app::product::give;
+    let four = include_str!("../../../../assets/boards/mx1-4ch.json");
+    let controls = include_str!("../../../../assets/boards/mx1-controls.json");
+    assert!(give("mx1-4ch", four) && give("mx1-controls", controls));
+    let mut d = player();
+    load(&mut d);
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PLAYER");
+    d.frame(Vec::new());
+    assert_eq!(screen(&d), Text::NoTake.name(), "the second has none yet");
+    d.tap("Play or pause deck");
+    d.hear(4_800);
+    assert_eq!(decks(&d).len(), 1, "a key without a take starts no deck");
+    assert_eq!(decks(&d)[0].head, 0);
+
+    d.tap(Text::LoadTake.name());
+    load(&mut d);
+    assert_eq!(screen(&d), "incoming · 00:08.0");
+    d.tap("Play or pause deck");
+    d.hear(24_000);
+    let [first, second] = decks(&d)[..] else {
+        panic!("two decks");
+    };
+    assert!(first.head == 0 && second.head > 20_000);
+
+    d.tap("Switch to PLAYER 1");
+    d.frame(Vec::new());
+    d.tap("Play or pause deck");
+    d.hear(24_000);
+    let [first, second] = decks(&d)[..] else {
+        panic!("two decks");
+    };
+    assert!((20_000..30_000).contains(&first.head) && second.head > 44_000);
+
+    // The second leaves: the first plays on where it was.
+    d.tap("Switch to PLAYER 2");
+    d.frame(Vec::new());
+    d.tap("Remove PLAYER 2");
+    d.frame(Vec::new());
+    d.idle(400.0);
+    d.tap("Confirm delete: PLAYER 2");
+    d.hear(4_800);
+    let [left] = decks(&d)[..] else {
+        panic!("one deck");
+    };
+    assert!((first.head + 4_000..first.head + 6_000).contains(&left.head));
+}

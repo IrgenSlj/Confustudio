@@ -195,35 +195,30 @@ pub(super) fn waits(name: &str) -> bool {
 }
 
 impl State {
-    /// Whether the deck with the take plays, and its speed; none without
-    /// one.
-    pub(crate) fn hands(&self) -> Option<(bool, f32)> {
-        let face = &self.slots[self.blend?[0]];
+    /// Whether the player's deck plays, and its speed.
+    pub(crate) fn hands(&self, slot: usize) -> (bool, f32) {
+        let face = &self.slots[slot];
         let plays = face.ready && face.live.on(face.live.play, &face.values);
-        Some((plays || face.hands.preview, face.speed()))
+        (plays || face.hands.preview, face.speed())
     }
 
-    /// Follows the deck: lights the loop's keys while one plays, so many
-    /// beats long, shows the take's name and how far through it is, and
+    /// Follows the player's deck: lights the loop's keys while one plays, so
+    /// many beats long, shows the take's name and how far through it is, and
     /// counts in its own beat, so many seconds long.
     pub(crate) fn follow(
         &mut self,
+        slot: usize,
         round: Option<f32>,
         lap: Option<(Arc<str>, f32)>,
         beat: Option<f32>,
     ) {
-        for (slot, face) in self.slots.iter_mut().enumerate() {
-            let own = self.blend.is_some_and(|[deck, _]| deck == slot);
-            face.round = round.filter(|_| own);
-            face.lap = lap.clone().filter(|_| own);
-            face.beat = beat.filter(|_| own);
-        }
+        let face = &mut self.slots[slot];
+        (face.round, face.lap, face.beat) = (round, lap, beat);
     }
 
     /// The take on the player knows no beats: SYNC and QUANTIZE go out.
-    pub(crate) fn beatless(&mut self) {
-        let Some([deck, _]) = self.blend else { return };
-        let face = &mut self.slots[deck];
+    pub(crate) fn beatless(&mut self, slot: usize) {
+        let face = &mut self.slots[slot];
         for i in [face.live.sync, face.live.quantize].into_iter().flatten() {
             if let Act::Light { off, .. } = face.live.lamps[i].act {
                 face.values[i] = off;
@@ -240,6 +235,7 @@ impl State {
     /// A take came in: its deck waits at the start, with no cues.
     pub(super) fn cue_up(&mut self, slot: usize) {
         let face = &mut self.slots[slot];
+        face.ready = true;
         face.park();
         for (value, lamp) in face.values.iter_mut().zip(&face.live.lamps) {
             if let Act::Pad { empty, .. } = lamp.act {
@@ -258,10 +254,9 @@ impl State {
         };
     }
 
-    /// What the player asks, `beat` seconds a beat of the song and paused
+    /// What the player in `slot` asks, `beat` seconds a beat of the song and paused
     /// over `tape` of them, and forgets that it did.
-    pub(crate) fn transport(&mut self, beat: f32, tape: f32) -> Option<Transport> {
-        let [slot, _] = self.blend?;
+    pub(crate) fn transport(&mut self, slot: usize, beat: f32, tape: f32) -> Transport {
         let face = &mut self.slots[slot];
         let live = &face.live;
         let on = |lamp| f32::from(u8::from(face.ready && live.on(lamp, &face.values)));
@@ -282,7 +277,7 @@ impl State {
                 data[0] *= face.beat.unwrap_or(beat);
             }
         }
-        Some(Transport { settings, presses })
+        Transport { settings, presses }
     }
 }
 
@@ -431,7 +426,6 @@ mod tests {
             let ctx = egui::Context::default();
             crate::fonts::dress(&ctx, &look.tokens, true);
             let mut state = State::default();
-            state.bind_blend(Some([1, MIXER]));
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 for (slot, product) in [(1, Product::Pl1), (MIXER, Product::Mx1(2))] {
                     let live = crate::product::face(ui, &look, (1.0, 0.0), (product, 0));
@@ -441,7 +435,7 @@ mod tests {
                 }
             });
             output.textures_delta.clear();
-            state.prepare_take();
+            state.prepare_take(1, 1);
             Self(state)
         }
 
@@ -453,7 +447,7 @@ mod tests {
             if lets_go {
                 face.let_go(lamp);
             }
-            self.0.transport(0.5, 1.0).unwrap()
+            self.0.transport(1, 0.5, 1.0)
         }
     }
 
@@ -496,7 +490,7 @@ mod tests {
     #[test]
     fn pl1_keys_a_take_comes_in_paused_at_its_start_with_no_cues() {
         let mut b = Bench::new();
-        let t = b.0.transport(0.5, 1.0).unwrap();
+        let t = b.0.transport(1, 0.5, 1.0);
         assert_eq!(
             t.settings,
             [0.0, 1.0, 0.0, 500.0, 0.0, 0.0],
@@ -507,22 +501,19 @@ mod tests {
             [(deck::SEEK, vec![0.0]), (deck::MARK, vec![0.0])]
         );
         assert_eq!(t.presses.len(), 2 + 8);
-        assert!(
-            b.0.transport(0.5, 1.0).unwrap().presses.is_empty(),
-            "told once"
-        );
+        assert!(b.0.transport(1, 0.5, 1.0).presses.is_empty(), "told once");
     }
 
     #[test]
     fn pl1_keys_cue_plays_while_held_and_brings_a_playing_deck_back() {
         let mut b = Bench::new();
-        drop(b.0.transport(0.5, 1.0));
+        drop(b.0.transport(1, 0.5, 1.0));
         let held = b.press(Key::Cue, false);
         assert_eq!((held.settings[0], held.presses), (1.0, vec![]));
         let cue = b.0.slots[1].live.keys.iter().find(|(_, k)| *k == Key::Cue);
         let cue = cue.unwrap().0;
         b.0.slots[1].let_go(cue);
-        let t = b.0.transport(0.5, 1.0).unwrap();
+        let t = b.0.transport(1, 0.5, 1.0);
         assert_eq!(
             (t.settings[0], t.presses),
             (0.0, vec![(deck::GO, vec![0.0, 0.0])])
@@ -531,7 +522,7 @@ mod tests {
         b.press(Key::Cue, false);
         b.press(Key::Play, true);
         b.0.slots[1].let_go(cue);
-        let t = b.0.transport(0.5, 1.0).unwrap();
+        let t = b.0.transport(1, 0.5, 1.0);
         assert_eq!((t.settings[0], t.presses), (1.0, vec![]));
         let t = b.press(Key::Cue, true);
         assert_eq!(
@@ -550,7 +541,7 @@ mod tests {
     #[test]
     fn pl1_keys_a_pad_stores_then_jumps_and_loops_count_in_beats() {
         let mut b = Bench::new();
-        drop(b.0.transport(0.5, 1.0));
+        drop(b.0.transport(1, 0.5, 1.0));
         let release = (deck::RELEASE, vec![0.0]);
         let t = b.press(Key::Hot(3), true);
         assert_eq!(t.presses, [(deck::MARK, vec![3.0]), release.clone()]);
@@ -565,7 +556,7 @@ mod tests {
             [(deck::JUMP, vec![-0.5])]
         );
         // A take that knows its own beat counts in that.
-        b.0.follow(None, None, Some(0.4));
+        b.0.follow(1, None, None, Some(0.4));
         assert_eq!(
             b.press(Key::Loop(4.0), true).presses,
             [(deck::LOOP, vec![1.6])]
@@ -575,7 +566,7 @@ mod tests {
         face.places[tempo] = 0.0;
         drop(face.press(slip));
         assert_eq!(
-            b.0.transport(0.5, 1.0).unwrap().settings,
+            b.0.transport(1, 0.5, 1.0).settings,
             [0.0, 0.92, 1.0, 500.0, 0.0, 0.0]
         );
         // SYNC takes the song's tempo, a beat of 0.5 s, whatever the fader.
@@ -583,13 +574,13 @@ mod tests {
         let (sync, quantize) = (face.live.sync.unwrap(), face.live.quantize.unwrap());
         drop(face.press(sync));
         assert_eq!(face.speed(), 0.8);
-        assert_eq!(b.0.transport(0.5, 1.0).unwrap().settings[4..], [1.0, 0.0]);
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [1.0, 0.0]);
         // A take without beats has nothing to keep to.
-        b.0.follow(None, None, None);
-        b.0.beatless();
+        b.0.follow(1, None, None, None);
+        b.0.beatless(1);
         let face = &mut b.0.slots[1];
         drop(face.press(quantize));
         assert_eq!(face.speed(), 0.92);
-        assert_eq!(b.0.transport(0.5, 1.0).unwrap().settings[4..], [0.0, 0.0]);
+        assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..], [0.0, 0.0]);
     }
 }

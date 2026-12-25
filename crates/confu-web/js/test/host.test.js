@@ -703,6 +703,42 @@ test('studio.blend-controls: a prepared take goes to the engine once, and takes 
   assert.deepEqual(sent, [a.hash]);
 });
 
+test('studio.set: every take on a deck comes back after a processor is replaced, and one no deck plays is let go', async (t) => {
+  const { context, audio } = await start(t);
+  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
+  // Two decks into one output.
+  const [one, two] = [a, b].map(({ patch }) => JSON.parse(patch));
+  const both = JSON.stringify({
+    ...one,
+    modules: [one.modules[0], { ...two.modules[0], slot: 1 }, { slot: 2, type: 'confu.clubmixer', params: {} }],
+    cables: [0, 1].flatMap((deck) => ['l', 'r'].map((side) => ({ from: [deck, side], to: [2, `ch${deck + 1}_${side}`] }))),
+    output: [2, 'l', 'r'],
+    assets: { ...one.assets, ...two.assets },
+  });
+  const plays = async (patch) => {
+    audio.state = () => patch;
+    await until(context, audio.load(patch));
+    await run(context, 0.2);
+    return context.lastBlock[0].at(-1);
+  };
+  await until(context, audio.prepareTake(a.bytes, () => {}));
+  await plays(a.patch);
+  await until(context, audio.prepareTake(b.bytes, () => {}));
+  const level = await plays(both);
+  assert.ok(level > 0.6, `both are heard: ${level}`);
+  trap(audio);
+  await until(context, rebuilt(audio));
+  await run(context, 0.2);
+  assert.equal(context.lastBlock[0].at(-1), level);
+  // A third does not fit beside them, and does once one has left.
+  audio.room = 2.5 * a.bytes.length;
+  const c = steady(0x77, 0.125);
+  await assert.rejects(until(context, audio.prepareTake(c.bytes, () => assert.fail('selected'))), /no room for another take/);
+  await plays(b.patch);
+  assert.deepEqual(audio.takes.map(keyOf), [b.hash]);
+  await until(context, audio.prepareTake(c.bytes, () => {}));
+});
+
 test('pattern.E2: a sound this device has no room for is silent and told, and plays once another left', async (t) => {
   const { context, audio } = await start(t);
   const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];

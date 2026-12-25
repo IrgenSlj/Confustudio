@@ -496,7 +496,6 @@ enum Grip {
 pub struct State {
     slots: [Console; SLOTS],
     drawn: [bool; SLOTS],
-    blend: Option<[usize; 2]>,
     desk: blend::Desk,
     /// How loud the mixer's channels and its two sides are.
     levels: meter::Levels,
@@ -535,7 +534,7 @@ struct Console {
     /// Momentary keys activated by keyboard or assistive technology this frame.
     tapped: Vec<usize>,
     spin: wheel::Spin,
-    /// The player is drawn, and its take is in.
+    /// The player has a take.
     ready: bool,
     hands: deck::Hands,
     /// The beats of the loop that plays.
@@ -572,7 +571,6 @@ pub fn show(
         return;
     };
     state.drawn[slot] = true;
-    let incoming = state.blend.is_some_and(|[deck, _]| deck == slot);
     let all = state;
     let state = &mut all.slots[slot];
     state.corner = corner;
@@ -581,16 +579,16 @@ pub fn show(
     state.live = Arc::clone(&live);
     if state.values.len() != live.lamps.len() {
         state.values = live.lamps.iter().map(|l| l.start).collect();
+        // A take that came in before its player was drawn waits too.
+        if state.ready {
+            state.park();
+        }
     }
     if state.places.len() != live.slides.len() {
         state.places = live.slides.iter().map(|s| s.rest).collect();
     }
     if state.turns.len() != live.knobs.len() {
         state.turns = live.knobs.iter().map(|k| k.rest).collect();
-    }
-    if incoming && !state.ready {
-        state.ready = true;
-        state.park();
     }
     all.show_desk(slot);
     let state = &mut all.slots[slot];

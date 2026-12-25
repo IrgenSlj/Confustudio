@@ -90,6 +90,10 @@ pub const PAGE: &[(&str, &str)] = &[
         "The audio restarted. Try loading the take again.",
     ),
     ("TAKE_BUSY", "The engine is busy loading audio."),
+    (
+        "TAKE_CROWDED",
+        "This device has no room for another take beside those on the decks.",
+    ),
     ("TAKE_CLOSED", "The audio closed during the take upload."),
     (
         "SOUND_GONE",

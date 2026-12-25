@@ -153,16 +153,11 @@ impl Set {
         decks.position(|deck| deck.product == Product::Gb1)
     }
 
-    /// The two-source blend has GB-1 on strip one and PL-1 on strip two.
-    pub(crate) fn blend_slots(&self) -> Option<[usize; 2]> {
-        match self.decks() {
-            [outgoing, incoming]
-                if outgoing.product == Product::Gb1 && incoming.product == Product::Pl1 =>
-            {
-                Some([usize::from(incoming.id), usize::from(DECKS + 1)])
-            }
-            _ => None,
-        }
+    /// The players: the mixer's channel each is on, from 0, and its id.
+    pub(crate) fn players(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        (self.decks().iter().enumerate())
+            .filter(|(_, deck)| deck.product == Product::Pl1)
+            .map(|(strip, deck)| (strip, usize::from(deck.id)))
     }
 
     /// What the deck or mixer in tab `at` is called: its product's name,

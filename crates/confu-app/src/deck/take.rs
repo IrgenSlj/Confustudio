@@ -7,6 +7,8 @@ use confu_assets::wave::{BANDS, Wave};
 use confu_sdk::track::{CUES, Point, Track};
 use confu_song::SampleRef;
 
+use crate::product::DECKS;
+
 /// Points of a whole track: about one a point of the screen.
 const WHOLE: usize = 776;
 
@@ -161,13 +163,14 @@ impl Place {
 
 /// What the player's screen shows.
 pub(crate) struct Seen<'a> {
-    /// The loaded take and where its deck is; none before one is in.
-    pub take: Option<(&'a Take, Place)>,
+    /// The players' takes and where their decks are, by the players' ids;
+    /// none before one is in.
+    pub takes: [Option<(&'a Take, Place)>; DECKS as usize],
+    /// The players' ids in the mixer's order: the first is player 1.
+    pub order: [Option<usize>; DECKS as usize],
     /// Seconds a beat of the song, which counts for a take that does not
     /// know its own.
     pub beat: f64,
-    /// A take can play in this set.
-    pub linked: bool,
 }
 
 #[cfg(test)]

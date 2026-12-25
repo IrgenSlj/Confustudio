@@ -82,6 +82,8 @@ pub enum Ask {
 pub enum Action {
     /// Something only the page can do.
     Page(Ask),
+    /// Choose a take for the player with this id.
+    LoadTake(usize),
     /// Change the set, or the device of it on the bench.
     Set(Change),
     /// A song edit: one undo step. A param it sets is the hand's from then

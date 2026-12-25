@@ -15,7 +15,7 @@ use egui::{
     Ui, WidgetInfo, vec2,
 };
 
-use crate::action::{Action, Ask};
+use crate::action::Action;
 use crate::asks::pressed;
 use crate::chassis::Chassis;
 use crate::transport::{Button, Tone, tile, transport_key};
@@ -102,7 +102,8 @@ pub fn show(
             ui.data_mut(|d| d.insert_temp(id, page));
         }
     }
-    if matches!(seen.take, Some((_, place)) if place.playing) {
+    let own = &seen.takes[slot];
+    if (seen.takes.iter().flatten()).any(|(_, place)| place.playing) {
         ui.ctx().request_repaint();
     }
     let glass = chassis.glass();
@@ -127,11 +128,11 @@ pub fn show(
         tokens,
         seen,
     };
-    let mut said = match &seen.take {
+    let mut said = match own {
         Some((take, _)) => take.sample.name.clone(),
         None => Text::NoTake.name().to_owned(),
     };
-    match &seen.take {
+    match own {
         Some((_, place)) if page == Page::Cues => {
             for (letter, at, _) in pen.hot(place) {
                 said.extend([" · ", letter, " ", &time(at)]);
@@ -145,7 +146,7 @@ pub fn show(
         None => {}
     }
     crate::screen::label(ui, glass, Text::DeckScreen, &said);
-    let load = match (page, &seen.take) {
+    let load = match (page, own) {
         (Page::Deck, Some((take, place))) => {
             pen.deck(take, place);
             None
@@ -163,18 +164,13 @@ pub fn show(
             Some(FOOT - 46.0)
         }
         (Page::Deck | Page::Cues | Page::Browse, None) => {
-            let words = if seen.linked {
-                Text::NoTake
-            } else {
-                Text::TakeNeeds
-            };
             let at = pen.at((LEFT + RIGHT) / 2.0, 140.0);
             let ink = tokens.colours.screen_ink;
-            pen.text(at, Align2::CENTER_CENTER, words.name(), LINE, ink);
+            pen.text(at, Align2::CENTER_CENTER, Text::NoTake.name(), LINE, ink);
             Some(200.0)
         }
     };
-    if let Some(y) = load.filter(|_| seen.linked) {
+    if let Some(y) = load {
         let rect = Rect::from_center_size(pen.at((LEFT + RIGHT) / 2.0, y), vec2(220.0, 48.0));
         let r = ui.interact(rect, id.with("load"), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::LoadTake.name()));
@@ -182,7 +178,7 @@ pub fn show(
         let word = Text::LoadTake.name().to_uppercase();
         pen.plate(rect, c.screen_key_on, (&word, LINE, c.screen_key_on_ink));
         if pressed(ui, &r) {
-            actions.push(Action::Page(Ask::Take));
+            actions.push(Action::LoadTake(slot));
         }
     }
 }
@@ -406,15 +402,18 @@ impl Pen<'_> {
     /// player so far, `number`.
     fn both(&self, number: usize) {
         let c = &self.tokens.colours;
+        // Players 1 and 2, or 3 and 4.
+        let first = (number - 1) & !1;
         for i in 0..2 {
-            let (top, name) = (16.0 + 146.0 * i as f32, (i + 1).to_string());
+            let (top, name) = (16.0 + 146.0 * i as f32, (first + i + 1).to_string());
             let line = top + 12.0;
             let chip = self.chip(LEFT, line, [26.0, 24.0]);
             self.plate(chip, c.screen_key_fixed, (&name, LINE, c.milk_50));
             let half = LEFT + 394.0 * i as f32;
             let small = Rect::from_min_size(self.at(half, 314.0), vec2(18.0, 18.0));
             self.plate(small, c.screen_key_fixed, (&name, CAPTION, c.milk_50));
-            let Some((take, place)) = self.seen.take.as_ref().filter(|_| i + 1 == number) else {
+            let id = self.seen.order[first + i];
+            let Some((take, place)) = id.and_then(|id| self.seen.takes[id].as_ref()) else {
                 self.say(174.0, line, Text::NoTake.name(), LINE, c.grey_500);
                 continue;
             };

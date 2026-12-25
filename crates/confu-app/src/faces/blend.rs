@@ -101,30 +101,17 @@ impl Default for Desk {
 }
 
 impl State {
-    pub(crate) fn bind_blend(&mut self, slots: Option<[usize; 2]>) {
-        if self.blend != slots {
-            for [deck, _] in [self.blend, slots].into_iter().flatten() {
-                self.slots[deck].park();
-                self.slots[deck].ready = false;
-                self.slots[deck].hands = Default::default();
+    /// A take came in for the player in `slot`: its deck waits at the start,
+    /// the mixer's channel `strip`, from 0, closed and in the headphones.
+    pub(crate) fn prepare_take(&mut self, slot: usize, strip: usize) {
+        self.cue_up(slot);
+        self.read_desk();
+        for (name, value) in [("fader", 0.0), ("cue", 1.0)] {
+            if let Some(i) = param(&format!("ch{}_{name}", strip + 1)) {
+                self.desk.settings[i] = value;
             }
-            self.blend = slots;
         }
-    }
-
-    /// A take came in: its deck waits at the start, its channel closed and in
-    /// the headphones.
-    pub(crate) fn prepare_take(&mut self) {
-        if let Some([deck, _]) = self.blend {
-            self.cue_up(deck);
-            self.read_desk();
-            for (name, value) in [("ch2_fader", 0.0), ("ch2_cue", 1.0)] {
-                if let Some(i) = param(name) {
-                    self.desk.settings[i] = value;
-                }
-            }
-            self.write_desk();
-        }
+        self.write_desk();
     }
 
     /// The mixer's settings as its face has them now, in the module's order.
@@ -272,8 +259,7 @@ mod tests {
         (want[at("ch1_eq_low")], want[at("ch2_fader")]) = (-27.0, 0.75);
         assert_eq!(state.desk(), want);
 
-        state.bind_blend(Some([1, usize::from(crate::product::DECKS) + 2]));
-        state.prepare_take();
+        state.prepare_take(1, 1);
         (want[at("ch2_fader")], want[at("ch2_cue")]) = (0.0, 1.0);
         assert_eq!(state.desk(), want);
     }

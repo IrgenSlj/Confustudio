@@ -179,7 +179,9 @@ pub struct App {
     tape: Option<confu_session::Tape>,
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue, bool, Option<blend::Mix>)>,
-    prepared: Option<crate::deck::Take>,
+    takes: blend::Takes,
+    /// The player that asked for a take, until it is drawn there.
+    asked: Option<usize>,
     /// What the page is asked for after this frame.
     ask: Option<Ask>,
     /// The sampler the page was last asked for a sound for, and whether to
@@ -368,7 +370,8 @@ impl App {
             out: Outbox::default(),
             tape: None,
             synced: None,
-            prepared: None,
+            takes: Default::default(),
+            asked: None,
             ask: None,
             loads: None,
             drums: None,

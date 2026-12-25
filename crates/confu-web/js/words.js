@@ -50,6 +50,7 @@ export const WORDS = {
   TAKE_EARLY: 'Wait for the audio engine to start.',
   TAKE_AGAIN: 'The audio restarted. Try loading the take again.',
   TAKE_BUSY: 'The engine is busy loading audio.',
+  TAKE_CROWDED: 'This device has no room for another take beside those on the decks.',
   TAKE_CLOSED: 'The audio closed during the take upload.',
   SOUND_GONE: 'A sound this song plays is not in this browser.',
   SOUND_CROWDED: 'This device has no room for every sound of this song: one is silent.',
