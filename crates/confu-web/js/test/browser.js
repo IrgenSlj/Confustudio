@@ -1,6 +1,6 @@
 // The journeys (audio-host.browser-journeys): the built site in a real
-// browser. No fakes: the page, the worklet, both modules and the
-// browser's audio thread are the ones a visitor gets.
+// browser. The page, the worklet, both modules and the browser's audio
+// thread are the ones a visitor gets; only the count of dropouts is fake.
 //
 // CONFU_ENGINE picks the browser. chromium: CONFU_BROWSER's executable,
 // headless, over its debugging protocol with Node's own WebSocket;
@@ -45,8 +45,19 @@ const PRESSES = 41;
 
 // Taps whatever the page connects to the speakers, counts what the page
 // asks of the engine and keeps what it throws, before the page's own
-// scripts run: the server puts it first in the page.
+// scripts run: the server puts it first in the page. The one fake is the
+// count of dropouts: a shared machine without a sound card drops out on
+// its own, and three in two seconds stop the music (B10), so the page
+// hears only the ones a journey plays (__drops).
 const INSTRUMENT = `globalThis.__thrown = [];
+globalThis.__drops = 0;
+const own = globalThis.AudioContext && Object.getOwnPropertyDescriptor(AudioContext.prototype, 'playbackStats');
+if (own) {
+  Object.defineProperty(AudioContext.prototype, 'playbackStats', { configurable: true, get() {
+    globalThis.__machine = own.get.call(this)?.underrunEvents;
+    return { underrunEvents: globalThis.__drops };
+  } });
+}
 addEventListener('error', (e) => __thrown.push(e.message));
 addEventListener('unhandledrejection', (e) => __thrown.push(String(e.reason)));
 if (globalThis.AudioNode) {
@@ -182,7 +193,7 @@ class Page {
   async figures() {
     const said = await this.say();
     const figure = (name) => Number(new RegExp(`${name} (\\d+)`).exec(said)?.[1] ?? NaN);
-    return { load: figure('Load'), dropouts: figure('Dropouts'), late: figure('Late events') };
+    return { load: figure('Load'), late: figure('Late events') };
   }
 }
 
@@ -611,6 +622,23 @@ async function stop(page) {
   await page.until(`${HEARD} < ${SILENCE}`, 'the speakers fall silent', 10_000);
 }
 
+/** Three dropouts at once stop the music and say so; the player goes on in
+ * Light, and the choice is put back for the journeys after this one. */
+async function takesABreak(page) {
+  const GO_ON = 'Go on in Light';
+  const kept = await page.eval(`localStorage.getItem('confu.settings')`);
+  await page.key('Space', ' ');
+  await page.until(`${PLAYING} && ${HEARD} > ${SOUND}`, 'the song plays');
+  await page.eval('globalThis.__drops += 3');
+  await holds(page, GO_ON, true, 'the overload is told');
+  await page.until(`${STOPPED} && ${HEARD} < ${SILENCE}`, 'the music stops');
+  await press(page, GO_ON);
+  await page.until(`${PLAYING} && ${HEARD} > ${SOUND}`, 'the song goes on');
+  await holds(page, GO_ON, false, 'the message leaves');
+  await page.until(`localStorage.getItem('confu.settings')?.includes('light')`, 'Light is kept');
+  await page.eval(`(${JSON.stringify(kept)} === null ? localStorage.removeItem('confu.settings') : localStorage.setItem('confu.settings', ${JSON.stringify(kept)})), true`);
+}
+
 /** The load the status line reads after `WINDOW` seconds of play. */
 async function loadOver(page) {
   await new Promise((done) => setTimeout(done, WINDOW * 1000));
@@ -750,10 +778,16 @@ try {
         await page.until(`document.activeElement === document.getElementById('ui')`, 'the groovebox canvas has the keys');
       }));
     await journey('stop, and the speakers fall silent', () => stop(page));
+    if (await page.eval('globalThis.__machine !== undefined')) {
+      await journey('an overload stops the music and says so, and Light goes on', () => takesABreak(page));
+    } else {
+      console.log('# this engine tells no dropouts, so no overload journey');
+    }
     await journey('reload, and the song plays again', async () => {
-      const { dropouts, late } = await page.figures();
+      const { late } = await page.figures();
+      const dropouts = (await page.eval('globalThis.__machine')) ?? 'uncounted';
       await boot(page, url);
-      return `before the reload: ${dropouts} dropouts, ${late} late events`;
+      return `before the reload: ${late} late events; the machine's own dropouts: ${dropouts}`;
     });
     await journey('the song and its undo outlive a reload, and one tab at a time has it', () => outlives(page, url, mod));
     await journey('project.retries-full-storage-save-cached-connection: a full disk is told, and the song goes in once there is room', () =>
