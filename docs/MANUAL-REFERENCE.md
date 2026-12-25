@@ -488,7 +488,7 @@ tab, give one file per track, group and return, ready for another studio.
 ### Presets and knob caps
 
 Every instrument and pedal has a sound menu: pick a preset, or save your
-own. Knob caps change how the knobs look, and you can design your own.
+own. Knob caps, to change how the knobs look, are not in the preview yet.
 
 <!-- more -->
 
@@ -499,7 +499,7 @@ not part of a song, and you can export and import them to share.
 
 Settings open from the orange gear at the device's right edge, or key U.
 Close them with Close, Escape or a tap beside them. They hold the
-metronome, knob caps, the keyboard map, MIDI input, export formats and
+metronome, the engine's power, the keyboard map, MIDI input, export formats and
 this manual.
 
 <!-- more -->
@@ -514,8 +514,8 @@ this manual.
 - **Status**: the line at the foot of the screen says which pattern and
   bar play. Tap it to open the whole status: how hard the sound engine
   works, any dropouts and your MIDI devices. The load is the share of each
-  audio block's time the engine needs; it turns amber past 90%, where the
-  engine plays fewer voices to keep the sound whole. The cross closes it.
+  audio block's time the engine needs; it turns amber past 90%. The cross
+  closes it.
   **Status on screen** switches it off; a message about the audio, such as
   an engine that stopped, still shows. Settings stay with this browser,
   apart from every song.
@@ -523,7 +523,7 @@ this manual.
   the engine's load over the last few seconds, how smoothly the screen
   draws, and a count of anything that went wrong since the audio started,
   such as late events or underruns. **Eases off** says whether the engine
-  is playing fewer voices or a draft sound to keep up. Amber marks
+  is saving work to keep up. Amber marks
   trouble.
 - **Meters before the fader**: the mixer's [lights](#meters) show each
   channel's level before its fader, not after it.
@@ -531,7 +531,15 @@ this manual.
   sounds as soon as your device allows. The switch names them. The limiter
   is one of them, so keep the level down; switch it off again to hear the
   whole mix.
-- **Knob caps**: swap the look of the knobs.
+- **Engine power**: **Auto** and **Full** keep the whole sound; Auto draws
+  fewer pictures sooner when your device is busy. **Light** plays every
+  note for about a fifth less work: the highest treble is gone, also from
+  what you record, and the keys answer a little later. Picked while the
+  music plays, it starts once you stop. Exports are always whole. When a
+  device cannot keep up, the music stops and the screen offers to go on in
+  Light; no note is ever dropped.
+- **Knob caps** will change the look of the knobs; they are not in the
+  preview yet.
 - **Screen reader**: a screen reader always reads every control, and Tab
   walks them. Switch this on to explore them by touch too; a screen
   reader also finds a hidden **Screen reader** button that does the same.
