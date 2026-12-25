@@ -4,7 +4,7 @@
 
 import { WORDS, fill } from './words.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23, OUTPUTS: 24, CAP: 25, LIBRARY: 26 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23, OUTPUTS: 24, CAP: 25, LIBRARY: 26, CLOSING: 27 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {

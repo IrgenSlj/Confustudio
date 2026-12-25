@@ -490,6 +490,13 @@ export class Interface {
     this.request();
   }
 
+  /** The page may close, and no later frame is sure to run: this one hands
+   * out what is still to be kept. */
+  closing() {
+    this.records.push(IN.CLOSING, 0, () => {});
+    this.frame(this.time);
+  }
+
   /** Gives the song a recording, as `Sounds.import` tells it: `to` 0 the
    * player, 1 the sampler that asked for one, 2 a sampler track, 3 the drums it
    * asked for. */

@@ -319,6 +319,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Touch(touch) => app.touch(touch, seconds * 1000.0),
             Host::Act(id, action, value) => input.events.extend(ui.mirror.event(id, action, value)),
             Host::Reader(on) => app.reader(on),
+            Host::Closing => app.closing(),
             Host::Note(slot, text) => app.note(slot, text),
             Host::Press(timing) => app.press(&timing),
             Host::Ports(ports) => app.ports(ports),

@@ -218,6 +218,11 @@ impl App {
         }
     }
 
+    /// The page may close: the next frame hands out what is still to be kept.
+    pub fn closing(&mut self) {
+        self.memory.due = Some(0.0);
+    }
+
     /// Whether the studio has anything to keep or to forget: with GB-1 alone in
     /// use, a touch asks for no frame of its own later.
     pub(super) fn keeps(&mut self) -> bool {

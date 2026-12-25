@@ -132,6 +132,24 @@ fn studio_sessions_are_kept_while_hands_move() {
     assert!(text.contains("incoming"), "{text}");
 }
 
+/// A page that closes right after a move keeps the move.
+#[test]
+fn studio_sessions_a_closing_page_keeps_the_last_move() {
+    let mut d = played();
+    d.tap("MIXER");
+    d.frame(Vec::new());
+    kept(&mut d);
+    d.drag_by("Channel 2 fader", vec2(0.0, -60.0));
+    let was = says(&d, "Channel 2 fader");
+    d.app.closing();
+    d.frame(Vec::new());
+
+    let mut d = next_visit(&d.studio.pop().expect("kept at once"));
+    d.tap("MIXER");
+    d.frame(Vec::new());
+    assert_eq!(says(&d, "Channel 2 fader"), was);
+}
+
 /// Nothing to keep says nothing; what a page kept wrongly is let go; a take
 /// that is gone from the browser leaves its player empty, its cues kept.
 #[test]

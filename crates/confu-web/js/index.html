@@ -464,6 +464,7 @@ else try {
   }
   if (songs) {
     ui.onstudio = (json) => songs?.lost || keep(STUDIO)(json);
+    document.addEventListener('visibilitychange', () => document.hidden && ui.closing());
     ui.onsegment = (bytes) => songs.start(bytes);
     ui.onjournal = (bytes) => songs.append(bytes);
     songs.copies().then((copies) => copies.forEach(rescue), () => {});

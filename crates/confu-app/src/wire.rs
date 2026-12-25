@@ -127,6 +127,8 @@ pub mod input {
     /// each, what a list draws of it, a length and bytes
     /// ([`confu_assets::wave::Wave`]), and its size in bytes: `u32`.
     pub const LIBRARY: u16 = 26;
+    /// The page may close, for [`crate::App::closing`]: no body.
+    pub const CLOSING: u16 = 27;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -336,6 +338,8 @@ pub enum Host {
     Act(u32, u32, f64),
     /// The screen reader switched on or off, for [`crate::App::reader`].
     Reader(bool),
+    /// The page may close, for [`crate::App::closing`].
+    Closing,
     /// A line the page says in a slot, for [`crate::App::note`].
     Note(u32, String),
     /// The MIDI ports there are, for [`crate::App::ports`].
@@ -491,6 +495,7 @@ impl Page {
             input::COARSE => host.push(Host::Coarse(f.u32()? != 0)),
             input::ACT => host.push(Host::Act(f.u32()?, f.u32()?, f.f64()?)),
             input::READER => host.push(Host::Reader(f.u32()? != 0)),
+            input::CLOSING => host.push(Host::Closing),
             input::NOTE => host.push(Host::Note(f.u32()?, f.text()?.to_owned())),
             input::EXPORT => host.push(Host::Export(match (f.u32()?, f.u32()?) {
                 (0, _) => Export::Idle,

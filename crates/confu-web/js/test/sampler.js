@@ -176,11 +176,14 @@ export async function sessions(page, url) {
   await set('Channel 2 fader', 0.75);
   await page.until(`${kept('ch1_eq_low')} && ${kept('ch2_fader')} && ${kept('tracks')}`, 'the page keeps them', 10_000);
   const low = await says('Channel 1 low EQ');
+  // The last move goes in as the page closes.
+  await set('Channel 2 fader', 0.5);
 
   await boot(page, url);
   await press(page, 'MIXER');
   await holds(page, 'Channel 1 low EQ', true, 'the mixer comes back');
   if ((await says('Channel 1 low EQ')) !== low) throw new Error(`the low EQ was ${low}, now ${await says('Channel 1 low EQ')}`);
+  if ((await says('Channel 2 fader')) !== '50%') throw new Error(`the fader was 50%, now ${await says('Channel 2 fader')}`);
   await press(page, 'PLAYER');
   await holds(page, 'Hot cue B', true, 'the player is on the bench');
   await press(page, 'Cues page');
