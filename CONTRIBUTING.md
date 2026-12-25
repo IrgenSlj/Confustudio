@@ -71,12 +71,13 @@ The workflows:
   site that the web job tested.
 - **Ledger**, **Release** and **Phone** rerun passing rows' checks
   (`cargo xtask ledger verify debug|release|phone`), the oracle diffs and
-  browser journeys included. Release also runs `cargo deny check` and
-  builds in the `ledger` profile (release without link-time optimisation).
+  browser journeys included. Release builds in the `ledger` profile
+  (release without link-time optimisation).
   On a push, Ledger runs only the browser journeys and Release only the
   oracle, for what the change touches (`--since`): CI ran the rest.
   Nightly and hand-started runs cover every row. A failure shows red and
   never holds back a deploy.
+- **advice** runs `cargo deny check` on every push.
 - **nightly** runs Miri, an interpreter that finds undefined behaviour,
   over the crates with unsafe code, one job for each. A test that plays
   for long opts out with `#[cfg_attr(miri, ignore = "why")]`.

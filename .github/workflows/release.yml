@@ -1,10 +1,10 @@
 name: Release
 
-# The dependency graph, and the ledger rows built in release. CI runs the
-# same tests in debug, so a push runs only the oracle, which compares every
-# sound and saved shape with its approved hash; the CPU budgets and the other
-# optimised tests run at night. Their own workflow, so the deploy (pages.yml, which waits on CI) never waits on the
-# release builds. Red here means: fix it when you next touch that code.
+# The ledger rows built in release. CI runs the same tests in debug, so a push
+# runs only the oracle, which compares every sound and saved shape with its
+# approved hash; the CPU budgets and the other optimised tests run at night.
+# Its own workflow, so the deploy (pages.yml, which waits on CI) never waits
+# on the release builds. Red here means: fix it when you next touch that code.
 # Only CI must be green.
 
 on:
@@ -43,16 +43,5 @@ jobs:
           workspaces: |
             .
             target/legacy
-      - name: Restore cargo-deny, pinned
-        id: deny
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cargo/bin/cargo-deny
-          key: cargo-deny-0.22.3-${{ runner.os }}
-      - name: Build cargo-deny when the cache has none
-        if: steps.deny.outputs.cache-hit != 'true'
-        run: cargo install cargo-deny --version 0.22.3 --locked
-      - name: Check the whole dependency graph (deny.toml)
-        run: cargo deny --locked check
       - name: Rerun the checks of passing ledger rows built in release
         run: cargo xtask ledger verify $ROWS
