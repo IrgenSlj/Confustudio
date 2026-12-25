@@ -5,6 +5,7 @@
 use confu_session::Session;
 use confu_song::{Chain, Project};
 use confu_widgets::paint;
+use confu_widgets::sort_few;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Layer, Rgba, Tokens};
@@ -47,7 +48,7 @@ fn sends(project: &Project) -> Vec<usize> {
     let mut sends: Vec<usize> = (project.topology().returns.iter())
         .map(|r| r.send)
         .collect();
-    sends.sort_unstable();
+    sort_few(&mut sends);
     sends
 }
 

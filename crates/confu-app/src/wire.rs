@@ -24,6 +24,7 @@ use crate::link::Message;
 use crate::mic::Mic;
 use crate::midi::Port;
 use crate::stats::Timing;
+use confu_widgets::sort_few;
 
 /// The slots of the status card's lines, in the order it shows them.
 pub mod note {
@@ -751,7 +752,7 @@ pub fn write(mut frame: Frame, messages: &[Message], page: &[u8], out: &mut Vec<
     // The page frees these once it has painted the frame: its draws may
     // still use them.
     let mut free: Vec<_> = frame.textures.free.iter().map(|id| texture(*id)).collect();
-    free.sort_unstable();
+    sort_few(&mut free);
     for id in free {
         record(out, output::TEXTURE_FREE, |b| {
             b.extend_from_slice(&id.to_le_bytes())

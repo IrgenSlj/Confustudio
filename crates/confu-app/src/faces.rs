@@ -14,6 +14,7 @@ use egui::epaint::Shape;
 use egui::{Context, Id, Pos2, Rangef, Rect, TextureHandle, Ui, Vec2, vec2};
 
 use confu_widgets::board::{Board, Faces, Fill, Kind, Look, Placed, UNLIT};
+use confu_widgets::sort_few;
 use confu_widgets::tokens::Tokens;
 
 use crate::asks::Asks;
@@ -418,8 +419,8 @@ pub fn live(
     for knob in &mut live.knobs {
         knob.centre += shift;
     }
-    live.moved.sort_unstable();
-    live.turned.sort_unstable();
+    sort_few(&mut live.moved);
+    sort_few(&mut live.turned);
     live
 }
 
@@ -516,7 +517,7 @@ fn dial(board: &Board, kind: &Kind) -> Option<Dial> {
         .map(|(_, p)| index(p.bounds.center()))
         .collect();
     let off = unlit.first().map(|&(i, p)| (i, p.bounds.center()));
-    drawn.sort_unstable();
+    sort_few(&mut drawn);
     let bipolar = drawn.contains(&(DOTS / 2)) && !drawn.contains(&0);
     let rect = (own.iter().map(|(_, p)| p.bounds)).reduce(Rect::union)?;
     let pointer = vec![line, line + 1, line + 2];
@@ -553,7 +554,7 @@ fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
         Act::Light { off, on, .. } => states.extend([off, on]),
         Act::Pad { empty, stored } => states.extend([empty, stored]),
     }
-    states.sort_unstable();
+    sort_few(&mut states);
     states.dedup();
     let looks = (states.into_iter())
         .map(|state| {
@@ -734,7 +735,7 @@ fn rig(board: &Board, kind: &Kind, name: &str) -> Option<Rig> {
         .map(|p| p.item)
         .chain(light.map(|p| p.item))
         .collect();
-    moved.sort_unstable();
+    sort_few(&mut moved);
     moved.dedup();
     let socket = light.and_then(|l| {
         let other = (own.iter()).find(|p| {

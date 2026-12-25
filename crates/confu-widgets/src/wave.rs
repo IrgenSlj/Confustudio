@@ -83,7 +83,7 @@ impl Shades {
         // Spans where every layer covers fully or not at all, each layer's
         // edge pixel between them.
         let mut ends = whole;
-        ends[..n].sort_unstable();
+        crate::sort_few(&mut ends[..n]);
         let mut d = 0;
         for &e in ends[..n].iter().chain([&half]) {
             if e > d {
