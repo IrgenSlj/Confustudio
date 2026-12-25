@@ -57,7 +57,8 @@ impl Module for Mixer {
             s.switching = None;
         }
         for (ch, utility) in self.utilities.iter_mut().enumerate() {
-            utility.aim(params, ch);
+            let trim = math::db_to_gain(params[ch * PER_CHANNEL + TRIM]);
+            utility.aim(params, ch, trim);
             utility.land();
         }
         for (ch, eq) in self.eqs.iter_mut().enumerate() {
@@ -89,11 +90,12 @@ impl Module for Mixer {
         let strips = self.strips.iter_mut().zip(&mut self.eqs);
         for (ch, ((strip, eq), utility)) in strips.zip(&mut self.utilities).enumerate() {
             let meter = &mut self.meters[ch];
-            let (gains, sends) = targets(ctx.params, ch, solo);
-            for (g, t) in strip.gains.iter_mut().zip(gains) {
+            let aim = &mut self.aims[ch];
+            aim.follow(ctx.params, ch, solo);
+            for (g, t) in strip.gains.iter_mut().zip(aim.gains) {
                 g.set_target(t);
             }
-            for (g, t) in strip.sends.iter_mut().zip(sends) {
+            for (g, t) in strip.sends.iter_mut().zip(aim.sends) {
                 g.set_target(t);
             }
             for (s, t) in eq
@@ -103,7 +105,7 @@ impl Module for Mixer {
             {
                 s.set_target(t);
             }
-            utility.aim(ctx.params, ch);
+            utility.aim(ctx.params, ch, aim.trim);
             strip.next = route(ctx.params, ch);
             let stereo = CHANNELS + 2 * ch;
             if connected & ((1 << ch) | (3 << stereo)) == 0 {
@@ -138,14 +140,14 @@ impl Module for Mixer {
                     Some(pos) if pos < SWITCH => end = end.min(start + SWITCH - pos),
                     _ => {}
                 }
+                let span = end - start;
                 // Settings advance per sample but are applied per chunk.
-                for s in &mut eq.settings {
-                    for _ in start..end {
+                for s in eq.settings.iter_mut().filter(|s| !s.settled()) {
+                    for _ in 0..span {
                         s.tick();
                     }
                 }
                 eq.update(rate);
-                let flat = eq.is_flat();
                 // A host may give fewer outputs (no buses): stay on the main sum.
                 let count = outputs.len();
                 let base = match strip.route {
@@ -153,91 +155,81 @@ impl Module for Mixer {
                     bus => STRIDE * bus,
                 };
                 let dest = &mut outputs[base..(base + STRIDE).min(count)];
-                let switching = strip.switching;
-                let fade = |i: usize| Strip::fade(switching.unwrap_or(0) + i - start);
-                // The post-fade, pre-send signal of this chunk.
-                let mut send = [0.0f32; EQ_CHUNK];
-                let [dl, dr, ..] = dest else {
-                    unreachable!("two main outputs")
-                };
-                let input = if mono { [ch; 2] } else { [stereo, stereo + 1] };
-                let mut sound = input.map(|port| &ctx.inputs[port][start..end]);
-                let mut treated = [[0.0; EQ_CHUNK]; 2];
+                // Each stage runs over the whole chunk before the next.
+                let mut sound = [[0.0; EQ_CHUNK]; 2];
+                let ports = if mono { ch..ch + 1 } else { stereo..stereo + 2 };
+                for (side, port) in sound.iter_mut().zip(ports.clone()) {
+                    side[..span].copy_from_slice(&ctx.inputs[port][start..end]);
+                }
                 if !utility.is_off() {
-                    for (treated, sound) in treated.iter_mut().zip(sound) {
-                        treated[..end - start].copy_from_slice(sound);
-                    }
-                    utility.process(rate, &mut treated, end - start, mono);
-                    sound = treated.each_ref().map(|side| &side[..end - start]);
+                    utility.process(rate, &mut sound, span, mono);
+                }
+                for (side, sound) in sound.iter_mut().enumerate().take(ports.len()) {
+                    eq.process(side, &mut sound[..span]);
                 }
                 if mono {
-                    for ((i, &x), s) in (start..end).zip(sound[0]).zip(&mut send) {
-                        let mut x = if flat { x } else { eq.tick(0, x) };
-                        if prefader {
-                            meter.measure(x, x);
-                        }
-                        if let Some([l, r]) = &mut pre {
-                            (l[i], r[i]) = (x, x);
-                        }
-                        let [gl, gr, ..] = strip.gains.each_mut().map(OnePole::tick);
-                        if switching.is_some() {
-                            x *= fade(i);
-                        }
-                        let (l, r) = (x * gl, x * gr);
-                        dl[i] += l;
-                        dr[i] += r;
-                        if !prefader {
-                            meter.measure(l, r);
-                        }
-                        if let Some([tl, tr]) = &mut post {
-                            (tl[i], tr[i]) = (l, r);
-                        }
-                        *s = x;
+                    sound[1] = sound[0];
+                }
+                if prefader {
+                    for (&l, &r) in sound[0][..span].iter().zip(&sound[1]) {
+                        meter.measure(l, r);
                     }
-                } else {
-                    let folded = origin & (1 << ch) != 0;
-                    let sound = sound[0].iter().zip(sound[1]);
-                    for ((i, (&left, &right)), s) in (start..end).zip(sound).zip(&mut send) {
-                        let (mut left, mut right) = (left, right);
-                        if !flat {
-                            left = eq.tick(0, left);
-                            right = eq.tick(1, right);
+                }
+                if let Some(pre) = &mut pre {
+                    for (tap, sound) in pre.iter_mut().zip(&sound) {
+                        tap[start..end].copy_from_slice(&sound[..span]);
+                    }
+                }
+                let mut gains = [[0.0; EQ_CHUNK]; 6];
+                for (smoother, gain) in strip.gains.iter_mut().zip(&mut gains) {
+                    smoother.fill(&mut gain[..span]);
+                }
+                let [ml, mr, sl, sr, fl, fr] = &gains;
+                let folded = !mono && origin & (1 << ch) != 0;
+                let sides = if mono || folded { [ml, mr] } else { [sl, sr] };
+                if folded {
+                    // Fold the far side in; centre (both 0) leaves the sides
+                    // untouched, bit for bit.
+                    let [left, right] = &mut sound;
+                    let far = fl.iter().zip(fr);
+                    for ((left, right), (&fl, &fr)) in left.iter_mut().zip(right).zip(far) {
+                        if fl != 0.0 {
+                            *left += fl * (*right - *left);
                         }
-                        if prefader {
-                            meter.measure(left, right);
+                        if fr != 0.0 {
+                            *right += fr * (*left - *right);
                         }
-                        if let Some([l, r]) = &mut pre {
-                            (l[i], r[i]) = (left, right);
+                    }
+                }
+                let switching = strip.switching;
+                if let Some(pos) = switching {
+                    for side in &mut sound {
+                        for (i, x) in side.iter_mut().enumerate() {
+                            *x *= Strip::fade(pos + i);
                         }
-                        let [ml, mr, sl, sr, fl, fr] = strip.gains.each_mut().map(OnePole::tick);
-                        let (gl, gr) = if folded {
-                            // Fold the far side in; centre (both 0) leaves
-                            // the sides untouched, bit for bit.
-                            if fl != 0.0 {
-                                left += fl * (right - left);
-                            }
-                            if fr != 0.0 {
-                                right += fr * (left - right);
-                            }
-                            (ml, mr)
-                        } else {
-                            (sl, sr)
-                        };
-                        if switching.is_some() {
-                            let f = fade(i);
-                            left *= f;
-                            right *= f;
-                        }
-                        let (l, r) = (left * gl, right * gr);
-                        dl[i] += l;
-                        dr[i] += r;
-                        if !prefader {
-                            meter.measure(l, r);
-                        }
-                        if let Some([tl, tr]) = &mut post {
-                            (tl[i], tr[i]) = (l, r);
-                        }
-                        *s = (left + right) * 0.5;
+                    }
+                }
+                // The post-fade, pre-send signal of this chunk.
+                let send: [f32; EQ_CHUNK] =
+                    core::array::from_fn(|i| (sound[0][i] + sound[1][i]) * 0.5);
+                for (sound, gain) in sound.iter_mut().zip(sides) {
+                    for (x, gain) in sound.iter_mut().zip(gain) {
+                        *x *= gain;
+                    }
+                }
+                for (out, sound) in dest.iter_mut().zip(&sound) {
+                    for (out, x) in out[start..end].iter_mut().zip(sound) {
+                        *out += x;
+                    }
+                }
+                if !prefader {
+                    for (&l, &r) in sound[0][..span].iter().zip(&sound[1]) {
+                        meter.measure(l, r);
+                    }
+                }
+                if let Some(post) = &mut post {
+                    for (tap, sound) in post.iter_mut().zip(&sound) {
+                        tap[start..end].copy_from_slice(&sound[..span]);
                     }
                 }
                 // Sends at rest cost nothing: only a live gain is run.
@@ -245,21 +237,16 @@ impl Module for Mixer {
                     if g.value() == 0.0 && g.target() == 0.0 {
                         continue;
                     }
-                    match dest.get_mut(2 + k) {
-                        Some(d) => {
-                            for (i, &x) in (start..end).zip(&send) {
-                                d[i] += x * g.tick();
-                            }
-                        }
-                        None => {
-                            for _ in start..end {
-                                g.tick();
-                            }
+                    let mut gain = [0.0; EQ_CHUNK];
+                    g.fill(&mut gain[..span]);
+                    if let Some(out) = dest.get_mut(2 + k) {
+                        for ((out, x), gain) in out[start..end].iter_mut().zip(&send).zip(&gain) {
+                            *out += x * gain;
                         }
                     }
                 }
                 if let Some(pos) = switching {
-                    let pos = pos + end - start;
+                    let pos = pos + span;
                     strip.switching = (pos < 2 * SWITCH).then_some(pos);
                 }
                 start = end;

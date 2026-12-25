@@ -128,28 +128,25 @@ impl Guard {
     }
 }
 
-/// One pass over a slot's outputs: the peak of the first two, and whether
-/// any sample is NaN, infinite or above [`RUNAWAY`].
+/// One pass over a slot's outputs: the peak of the first two, whether any
+/// sample is NaN, infinite or above [`RUNAWAY`], and which are silent.
 pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool, u64) {
-    // `x * 0.0` is NaN exactly when `x` is NaN or infinite, so one sum finds
-    // both; `max` ignores NaN, so the probe is needed beside it.
-    let mut probe = 0.0f32;
-    let mut loudest = 0.0f32;
+    // Without their sign, floats order as their bits do, infinity and NaN on
+    // top: one whole-number maximum, many samples at a time, finds it all.
+    let mut loudest = 0;
     let mut level = [0.0f32; 2];
     let mut silent = 0u64;
     for (k, out) in outputs.iter().enumerate() {
-        let mut m = 0.0f32;
-        for &s in &out[..n] {
-            probe += s * 0.0;
-            m = m.max(s.abs());
-        }
-        loudest = loudest.max(m);
+        let peak = out[..n]
+            .iter()
+            .fold(0, |peak, s| peak.max(s.abs().to_bits()));
+        loudest = loudest.max(peak);
         if let Some(l) = level.get_mut(k) {
-            *l = m;
+            *l = f32::from_bits(peak);
         }
-        silent |= u64::from(m == 0.0) << k;
+        silent |= u64::from(peak == 0) << k;
     }
-    (level, probe.is_nan() || loudest > RUNAWAY, silent)
+    (level, loudest > RUNAWAY.to_bits(), silent)
 }
 
 #[cfg(test)]

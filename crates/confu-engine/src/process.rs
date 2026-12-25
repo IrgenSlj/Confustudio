@@ -295,8 +295,10 @@ impl Engine {
             if listening && let Some(Some(taps)) = module.taps() {
                 taps.begin(n);
             }
+            let mut settings_changed = true;
             loop {
                 while let Some(e) = param_events.next_if(|e| e.offset as usize == start) {
+                    settings_changed = true;
                     match e.kind {
                         EventKind::Lock { param, value } => {
                             if let Some(l) = locks.get_mut(usize::from(param)) {
@@ -322,11 +324,16 @@ impl Engine {
                     }
                 }
                 let mut end = param_events.peek().map_or(n, |e| e.offset as usize);
-                for (k, e) in effective.iter_mut().enumerate() {
-                    *e = match locks[k] {
-                        Some(v) if beneath[k].is_none() => descriptor.params[k].clamp(v),
-                        _ => params[k],
-                    };
+                let still = |k: usize| match locks[k] {
+                    Some(v) if beneath[k].is_none() => descriptor.params[k].clamp(v),
+                    _ => params[k],
+                };
+                // Between two events only what is modulated moves.
+                if core::mem::take(&mut settings_changed) {
+                    for (k, e) in effective.iter_mut().enumerate() {
+                        *e = still(k);
+                    }
+                    pushes.apply(descriptor, modulation, effective);
                 }
                 if !modulation.is_empty() {
                     // Evaluate on the absolute 32-sample grid only, never at
@@ -344,11 +351,10 @@ impl Engine {
                     for live in modulation.iter_mut() {
                         let k = live.spec.param;
                         let waits = hands[k] || locks[k].is_some() || beneath[k].is_some();
-                        effective[k] = live.apply(descriptor, effective[k], waits, pushes.of(k));
+                        effective[k] = live.apply(descriptor, still(k), waits, pushes.of(k));
                         live.shown = effective[k];
                     }
                 }
-                pushes.apply(descriptor, modulation, effective);
                 module_events.clear();
                 let piece_len = events
                     .iter()

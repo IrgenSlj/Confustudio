@@ -70,6 +70,16 @@ impl OnePole {
         self.value
     }
 
+    /// Advances over `out`, writing each new value: what
+    /// [`tick`](Self::tick) gives, but one plain fill once settled.
+    pub fn fill(&mut self, out: &mut [f32]) {
+        if self.settled() {
+            out.fill(self.value);
+        } else {
+            out.fill_with(|| self.tick());
+        }
+    }
+
     /// Current value.
     pub fn value(&self) -> f32 {
         self.value
@@ -396,6 +406,32 @@ mod tests {
         assert_eq!(s.tick(), 10_000.0);
         s.reset(31.7);
         assert_eq!(s.tick(), 31.7);
+    }
+
+    #[test]
+    fn filling_gives_what_ticking_gives_bit_for_bit() {
+        // On its way, arriving, at rest, and short of a target it cannot reach.
+        for (from, to) in [
+            (0.0, 1.0),
+            (1.0, 1.0 + 3e-7),
+            (-0.0, 0.0),
+            (20_000.0, 19_999.998),
+        ] {
+            let mut ticked = OnePole::new(from);
+            ticked.set_time(1.0, SR);
+            ticked.set_target(to);
+            let mut filled = ticked;
+            for chunk in 0..200 {
+                let mut out = [f32::NAN; 16];
+                filled.fill(&mut out);
+                let one_by_one: [f32; 16] = core::array::from_fn(|_| ticked.tick());
+                assert_eq!(
+                    out.map(f32::to_bits),
+                    one_by_one.map(f32::to_bits),
+                    "{to}: {chunk}"
+                );
+            }
+        }
     }
 
     #[test]

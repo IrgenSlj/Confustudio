@@ -133,10 +133,10 @@ impl Utility {
         (gentle.computed, steep.computed, self.mono_bass.computed) = (0.0, 0.0, 0.0);
     }
 
-    /// Takes over the channel's settings, to glide there.
-    pub(super) fn aim(&mut self, params: &[f32], ch: usize) {
+    /// Takes over the channel's settings, to glide there; `gain` is what its
+    /// trim comes to.
+    pub(super) fn aim(&mut self, params: &[f32], ch: usize, gain: f32) {
         let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
-        let gain = math::db_to_gain(p[TRIM]);
         let turned = p[POLARITY] >= 0.5;
         self.trim.set_target(if turned { -gain } else { gain });
         let slope = p[LOW_CUT];

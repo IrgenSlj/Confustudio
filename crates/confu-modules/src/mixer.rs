@@ -329,24 +329,58 @@ impl ChannelEq {
         self.coefs = next;
     }
 
-    #[inline]
-    fn tick(&mut self, side: usize, mut x: f32) -> f32 {
+    /// Runs one side through every band that is not flat.
+    fn process(&mut self, side: usize, sound: &mut [f32]) {
         for (band, c) in self.bands[side].iter_mut().zip(&self.coefs) {
             if !c.is_flat() {
-                x = band.tick(x, c);
+                for x in &mut *sound {
+                    *x = band.tick(*x, c);
+                }
             }
         }
-        x
     }
+}
 
-    fn is_flat(&self) -> bool {
-        self.coefs.iter().all(Coefs::is_flat)
+/// What one channel's settings ask of its gains, worked out again only when
+/// they change.
+#[derive(Clone, Copy, Debug)]
+struct Aim {
+    /// The settings, the pan law and whether any channel is soloed.
+    from: ([u32; PER_CHANNEL], u32, bool),
+    gains: [f32; 6],
+    sends: [f32; SENDS],
+    /// The input trim, linear.
+    trim: f32,
+}
+
+impl Aim {
+    /// No settings are all NaN: the first look works everything out.
+    const NEW: Self = Self {
+        from: ([u32::MAX; PER_CHANNEL], u32::MAX, false),
+        gains: [0.0; 6],
+        sends: [0.0; SENDS],
+        trim: 1.0,
+    };
+
+    fn follow(&mut self, params: &[f32], ch: usize, any_solo: bool) {
+        let own = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
+        let from = (
+            core::array::from_fn(|k| own[k].to_bits()),
+            params[PAN_LAW].to_bits(),
+            any_solo,
+        );
+        if from != self.from {
+            self.from = from;
+            (self.gains, self.sends) = targets(params, ch, any_solo);
+            self.trim = math::db_to_gain(own[TRIM]);
+        }
     }
 }
 
 /// The mixer.
 #[derive(Debug)]
 pub struct Mixer {
+    aims: [Aim; CHANNELS],
     strips: [Strip; CHANNELS],
     eqs: [ChannelEq; CHANNELS],
     utilities: [Utility; CHANNELS],
@@ -416,6 +450,7 @@ impl Mixer {
     /// A mixer at default params.
     pub fn new() -> Self {
         let mut m = Self {
+            aims: [Aim::NEW; CHANNELS],
             strips: [Strip::NEW; CHANNELS],
             eqs: [ChannelEq::NEW; CHANNELS],
             utilities: [Utility::NEW; CHANNELS],
