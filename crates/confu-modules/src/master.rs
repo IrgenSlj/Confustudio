@@ -181,6 +181,8 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 pub struct Master {
     /// Gain, then the return levels A–H.
     smoothers: [Smoother; 1 + SENDS],
+    /// Where the gain's fader stood last, and its linear gain there.
+    fader: (f32, f32),
     /// Post-level `[peak_l, peak_r, energy]` per return for the last block.
     meters: [[f32; 3]; SENDS],
     /// The meters measure before the returns' levels.
@@ -200,6 +202,7 @@ impl Master {
     pub fn new() -> Self {
         Self {
             smoothers: PARAMS.map(|p| Smoother::new(p.smoothing, p.default, 48_000.0)),
+            fader: (0.0, confu_sdk::fader_gain(0.0)),
             meters: [[0.0; 3]; SENDS],
             prefader: false,
             taps: None,
@@ -275,7 +278,11 @@ impl Module for Master {
                 r[start..end].copy_from_slice(&out_r[start..end]);
             }
             for i in start..end {
-                let g = confu_sdk::fader_gain(gain[0].tick());
+                let at = gain[0].tick();
+                if at.to_bits() != self.fader.0.to_bits() {
+                    self.fader = (at, confu_sdk::fader_gain(at));
+                }
+                let g = self.fader.1;
                 out_l[i] *= g;
                 out_r[i] *= g;
             }

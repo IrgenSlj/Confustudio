@@ -92,62 +92,60 @@ fn butterworth(cutoff_hz: f32, sample_rate: f32) -> [(Complex, Complex); 2] {
     [(all[0], residue(0)), (all[1], residue(1))]
 }
 
-/// One side's filter: two complex modes.
+/// The filter every side of a line shares: two complex modes.
 #[derive(Clone, Copy, Debug, Default)]
-struct Modes {
+struct Filter {
     pole: [Complex; 2],
     residue: [Complex; 2],
     /// `e^{pole}`: one sample of decay.
     step: [Complex; 2],
-    state: [Complex; 2],
+    /// `residue / pole`: what a step of one adds to each mode.
+    kick: [Complex; 2],
 }
 
-impl Modes {
-    fn set(&mut self, modes: [(Complex, Complex); 2]) {
-        for (i, (p, r)) in modes.into_iter().enumerate() {
-            self.pole[i] = p;
-            self.residue[i] = r;
-            self.step[i] = p.exp();
+impl Filter {
+    fn new(modes: [(Complex, Complex); 2]) -> Self {
+        Self {
+            pole: modes.map(|(p, _)| p),
+            residue: modes.map(|(_, r)| r),
+            step: modes.map(|(p, _)| p.exp()),
+            kick: modes.map(|(p, r)| r.div(p)),
         }
     }
 
-    /// The filter output `t` samples on, with `u` held since now.
-    fn read(&self, t: f64, u: f64) -> f64 {
-        (0..2).map(|i| 2.0 * self.held(i, t, u).re).sum()
-    }
-
-    /// Mode `i`'s state `t` samples on, with `u` held since now.
-    fn held(&self, i: usize, t: f64, u: f64) -> Complex {
-        let decay = if t == 1.0 {
-            self.step[i]
+    /// `e^{pole·t}`: `t` samples of decay. The costly part of a tick, so
+    /// whatever moves as far takes the same one.
+    fn decay(&self, t: f64) -> [Complex; 2] {
+        if t == 1.0 {
+            self.step
         } else {
-            self.pole[i].scale(t).exp()
-        };
-        let charge = self.residue[i]
-            .mul(decay.sub(Complex::new(1.0, 0.0)))
-            .div(self.pole[i])
-            .scale(u);
-        let free = self.state[i].mul(decay);
-        Complex::new(free.re + charge.re, free.im + charge.im)
+            self.pole.map(|p| p.scale(t).exp())
+        }
     }
 
-    /// Moves the states `t` samples on.
-    fn advance(&mut self, t: f64) {
-        for i in 0..2 {
-            let decay = if t == 1.0 {
-                self.step[i]
-            } else {
-                self.pole[i].scale(t).exp()
-            };
-            self.state[i] = self.state[i].mul(decay);
-        }
+    /// `state` after `decay`, with `u` held since.
+    fn held(&self, state: &[Complex; 2], decay: &[Complex; 2], u: f64) -> [Complex; 2] {
+        core::array::from_fn(|i| {
+            let charge = self.residue[i]
+                .mul(decay[i].sub(Complex::new(1.0, 0.0)))
+                .div(self.pole[i])
+                .scale(u);
+            let free = state[i].mul(decay[i]);
+            Complex::new(free.re + charge.re, free.im + charge.im)
+        })
     }
 }
 
-/// One output: its reconstruction filter and the staircase it smooths.
+/// What a filter in `state` puts out.
+fn sum(state: &[Complex; 2]) -> f64 {
+    state.iter().map(|mode| 2.0 * mode.re).sum()
+}
+
+/// One output: its reconstruction filter's state and the staircase it
+/// smooths.
 #[derive(Clone, Copy, Debug, Default)]
 struct Output {
-    modes: Modes,
+    state: [Complex; 2],
     /// The filter's settled level: `H(0)` times the held value.
     level: f64,
     /// The held value (what the last tick read from the taps).
@@ -155,24 +153,27 @@ struct Output {
 }
 
 impl Output {
+    fn advance(&mut self, decay: &[Complex; 2]) {
+        for (state, &decay) in self.state.iter_mut().zip(decay) {
+            *state = state.mul(decay);
+        }
+    }
+
     /// A tick: the staircase steps to `value`.
-    fn hold(&mut self, value: f64) {
+    fn hold(&mut self, value: f64, filter: &Filter) {
         let delta = value - self.held;
         self.held = value;
         if delta != 0.0 {
-            for i in 0..2 {
-                let kick = self.modes.residue[i].div(self.modes.pole[i]).scale(delta);
-                self.modes.state[i] = Complex::new(
-                    self.modes.state[i].re + kick.re,
-                    self.modes.state[i].im + kick.im,
-                );
+            for (state, kick) in self.state.iter_mut().zip(filter.kick) {
+                let kick = kick.scale(delta);
+                *state = Complex::new(state.re + kick.re, state.im + kick.im);
             }
             self.level += delta;
         }
     }
 
     fn value(&self) -> f32 {
-        let y = self.level + self.modes.read(0.0, 0.0);
+        let y = self.level + sum(&self.state);
         if y.abs() < 1.0e-20 { 0.0 } else { y as f32 }
     }
 }
@@ -182,7 +183,9 @@ impl Output {
 /// module docs.
 #[derive(Clone, Copy, Debug)]
 pub struct BbdLine<const N: usize> {
-    input: Modes,
+    filter: Filter,
+    /// The input filter's state.
+    input: [Complex; 2],
     outputs: [Output; N],
     /// Samples from now to the next tick, `0..step`.
     next: f64,
@@ -198,7 +201,8 @@ pub type Bbd = BbdLine<1>;
 impl<const N: usize> Default for BbdLine<N> {
     fn default() -> Self {
         Self {
-            input: Modes::default(),
+            filter: Filter::default(),
+            input: [Complex::default(); 2],
             outputs: [Output::default(); N],
             next: 0.0,
             write: 0,
@@ -211,23 +215,16 @@ impl<const N: usize> Default for BbdLine<N> {
 const UNIT: [[f32; 1]; 8] = [[1.0]; 8];
 
 impl<const N: usize> BbdLine<N> {
-    /// Sets every filter's cutoff. Call between samples; the states carry on.
+    /// Sets the filters' cutoff. Call between samples; the states carry on.
     pub fn set_cutoff(&mut self, cutoff_hz: f32, sample_rate: f32) {
         // Both sides are exact at DC: `H(0) = −Σ r/p = 1`.
-        let modes = butterworth(cutoff_hz, sample_rate);
-        self.input.set(modes);
-        for output in &mut self.outputs {
-            output.modes.set(modes);
-        }
+        self.filter = Filter::new(butterworth(cutoff_hz, sample_rate));
     }
 
     /// Clears the filters and the tick phase (not the buckets).
     pub fn reset(&mut self) {
-        self.input.state = [Complex::default(); 2];
-        for output in &mut self.outputs {
-            output.modes.state = [Complex::default(); 2];
-            (output.level, output.held) = (0.0, 0.0);
-        }
+        self.input = [Complex::default(); 2];
+        self.outputs = [Output::default(); N];
         (self.next, self.write, self.mirrored) = (0.0, 0, true);
     }
 
@@ -277,7 +274,8 @@ impl<const N: usize> BbdLine<N> {
         let mut at = 0.0;
         while self.next < 1.0 {
             // A tick: sample the input filter, shift the line, read the taps.
-            let sampled = self.input.read(self.next, u) as f32;
+            let decay = self.filter.decay(self.next);
+            let sampled = sum(&self.filter.held(&self.input, &decay, u)) as f32;
             buckets[self.write] = if math::abs(sampled) < 1.0e-20 {
                 0.0
             } else {
@@ -291,20 +289,25 @@ impl<const N: usize> BbdLine<N> {
                 }
             }
             self.write = (self.write + 1) % len;
+            // The outputs have moved since the last tick, or as far as the input.
+            let decay = if at == 0.0 {
+                decay
+            } else {
+                self.filter.decay(self.next - at)
+            };
             for (output, value) in self.outputs.iter_mut().zip(out) {
-                output.modes.advance(self.next - at);
-                output.hold(f64::from(value * gain));
+                output.advance(&decay);
+                output.hold(f64::from(value * gain), &self.filter);
             }
             at = self.next;
             self.next += period;
         }
         self.next -= 1.0;
-        for i in 0..2 {
-            self.input.state[i] = self.input.held(i, 1.0, u);
-        }
+        self.input = self.filter.held(&self.input, &self.filter.step, u);
+        let decay = self.filter.decay(1.0 - at);
         let mut y = [0.0; M];
         for (y, output) in y.iter_mut().zip(&mut self.outputs) {
-            output.modes.advance(1.0 - at);
+            output.advance(&decay);
             *y = output.value();
         }
         y
