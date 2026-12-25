@@ -86,6 +86,27 @@ impl Wave {
         bytes
     }
 
+    /// The same in `columns` of them at most, for a list.
+    #[must_use]
+    pub fn small(&self, columns: u32) -> Self {
+        let step = self.frames.div_ceil(columns).max(self.step);
+        let across = |n: u32| (f64::from(n) * f64::from(step) / f64::from(self.step)) as usize;
+        let peaks = (0..self.frames.div_ceil(step))
+            .map(|n| {
+                let from = across(n);
+                let to = across(n + 1).max(from + 1).min(self.peaks.len());
+                let of = &self.peaks[from.min(to)..to];
+                core::array::from_fn(|b| of.iter().map(|p| p[b]).max().unwrap_or(0))
+            })
+            .collect();
+        Self {
+            step,
+            peaks,
+            grid: self.grid.clone(),
+            ..*self
+        }
+    }
+
     /// The wave in `bytes`; none when they are not whole.
     #[must_use]
     pub fn parse(bytes: &[u8]) -> Option<Self> {
@@ -111,6 +132,10 @@ mod tests {
     use crate::canonical;
 
     const RATE: u32 = 48_000;
+
+    fn line(frame: u32, ticks: u32) -> crate::grid::Line {
+        crate::grid::Line { frame, ticks }
+    }
 
     /// A tenth of a second of `hz` at `level` each, one after the other.
     fn tones(tones: &[(f32, f32)]) -> Wave {
@@ -143,10 +168,28 @@ mod tests {
     }
 
     #[test]
+    fn a_small_wave_keeps_the_length_the_bars_and_every_peak() {
+        let mut wave = tones(&[(50.0, 0.8), (700.0, 0.4), (9_000.0, 0.4), (50.0, 0.0)]);
+        wave.grid = Grid::new(960, [line(0, 3_840), line(4_000, 0)].into());
+        let small = wave.small(8);
+        assert_eq!((small.peaks.len(), small.frames), (8, wave.frames));
+        assert_eq!(small.grid, wave.grid);
+        for (n, peaks) in small.peaks.iter().enumerate() {
+            let of = &wave.peaks[5 * n..5 * n + 5];
+            let most = core::array::from_fn(|b| of.iter().map(|p| p[b]).max().unwrap());
+            assert_eq!(*peaks, most, "column {n}");
+        }
+        assert_eq!(Wave::parse(&small.bytes()), Some(small));
+        // One shorter than the list is wide stays as it is.
+        assert_eq!(wave.small(400), wave);
+        let odd = wave.small(7);
+        assert_eq!(odd.peaks.len(), 7);
+    }
+
+    #[test]
     fn a_wave_reads_back_and_a_cut_one_does_not() {
         let mut wave = tones(&[(440.0, 0.5)]);
         assert_eq!(Wave::parse(&wave.bytes()).as_ref(), Some(&wave));
-        let line = |frame, ticks| crate::grid::Line { frame, ticks };
         wave.grid = Grid::new(960, [line(0, 3_840), line(4_000, 0)].into());
         let bytes = wave.bytes();
         assert_eq!(Wave::parse(&bytes), Some(wave));

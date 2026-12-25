@@ -34,7 +34,7 @@ use crate::screen;
 use crate::settings::Settings;
 use crate::setup::{Console, Setup};
 use crate::speaker::Slide;
-use crate::stage::{Shows, Stage};
+use crate::stage::{Shows, Stage, larger};
 use crate::strip::Strip;
 use crate::transport::transport;
 use crate::views::Views;
@@ -253,7 +253,8 @@ pub fn show(
                     if let (Product::Pl1, Some(slot)) = (bench.product, slot) {
                         rule(ui.painter(), &chassis);
                         let number = bench.set.number_of(slot);
-                        let (at, seen) = ((slot, number), &middle.seen);
+                        let at = (slot, number, larger(bench.scale));
+                        let seen = &middle.seen;
                         let look = (tokens, icons);
                         crate::deck::show(ui, &chassis, look, at, seen, &mut asks.actions);
                     }
@@ -392,6 +393,9 @@ pub fn show(
                 let share = middle.views.perform.tap_share(middle.cx.share);
                 asks.actions.push(share);
             }
+            let (faces, seen) = (&mut middle.views.faces, &middle.seen);
+            let next = |&id: &usize| if faces.nexts(id) { seen.next(id) } else { None };
+            (asks.actions).extend(seen.order.iter().flatten().filter_map(next));
         });
     // After the device, so the keyboard reaches the set's bar last. A drawer
     // lies where it stands.

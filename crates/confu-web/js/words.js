@@ -46,6 +46,8 @@ export const WORDS = {
   OLD_ENGINE: 'the engine applies records up to {}, the page sends {}: reload',
   WRONG_RATE: 'the engine renders at {} Hz, the device plays {} Hz',
   TAKE_LOADED: 'PL-1 loaded {}.',
+  TAKE_LOOSE: 'PL-1 loaded {}, but there is no room to keep it here.',
+  TAKE_GONE: 'This browser no longer has it.',
   TAKE_REFUSED: 'PL-1 could not load the take. {}',
   TAKE_EARLY: 'Wait for the audio engine to start.',
   TAKE_AGAIN: 'The audio restarted. Try loading the take again.',

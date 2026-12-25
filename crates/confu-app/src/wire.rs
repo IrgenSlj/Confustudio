@@ -13,8 +13,10 @@ use egui::{
 
 use confu_assets::sha256::letters;
 use confu_assets::study::Study;
+use confu_assets::wave::Wave;
 use confu_engine::status::Status;
 use confu_session::Input;
+use confu_song::SampleRef;
 use confu_surface::{FINGER, Phase, Point, Touch};
 
 use crate::action::Export;
@@ -120,6 +122,11 @@ pub mod input {
     /// its id and name, a length and text each, then the pixels of its
     /// frames in rows of `cols`, each `side` square, as RGBA.
     pub const CAP: u16 = 25;
+    /// The recordings the page keeps, for [`crate::App::library`], the newest
+    /// first: each its digest in letters and its name, a length and text
+    /// each, what a list draws of it, a length and bytes
+    /// ([`confu_assets::wave::Wave`]), and its size in bytes: `u32`.
+    pub const LIBRARY: u16 = 26;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -252,6 +259,11 @@ pub mod output {
     /// [`super::input::CAP`], 1 to choose a file of the person's own, 2 to
     /// hand on the one of number `own: u32`, 3 to forget it.
     pub const CAPS: u16 = 37;
+    /// Tell what the library has, for [`super::input::LIBRARY`].
+    pub const LIBRARY: u16 = 38;
+    /// Load a recording of the library, for `ui_take`: its 32-byte digest and
+    /// where to, as `ui_take` has it: `u32`.
+    pub const PICK: u16 = 39;
 }
 
 /// A cap's largest side, and most frames.
@@ -342,6 +354,8 @@ pub enum Host {
     Elsewhere,
     /// A recording's digest and its study, for [`crate::App::studied`].
     Studied(String, Option<Box<Study>>),
+    /// The recordings the page keeps, for [`crate::App::library`].
+    Library(Vec<(SampleRef, Option<Wave>)>),
 }
 
 impl Page {
@@ -542,6 +556,16 @@ impl Page {
                 host.push(Host::Outputs(outputs));
             }
             input::CAP => host.push(Host::Cap(f.cap()?)),
+            input::LIBRARY => {
+                let mut kept = Vec::new();
+                while !f.0.is_empty() {
+                    let (hash, name) = (f.str()?.to_owned(), f.str()?.to_owned());
+                    let wave = Wave::parse(f.bytes()?);
+                    let bytes = f.u32()? as usize;
+                    kept.push((SampleRef { hash, bytes, name }, wave));
+                }
+                host.push(Host::Library(kept));
+            }
             _ => {}
         }
         Some(())
@@ -724,12 +748,16 @@ impl<'a> Fields<'a> {
             image: ColorImage::from_rgba_unmultiplied(size, pixels),
         })
     }
+    /// Bytes of the length that comes before them.
+    fn bytes(&mut self) -> Option<&'a [u8]> {
+        let len = usize::try_from(self.u32()?).ok()?;
+        let (bytes, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        Some(bytes)
+    }
     /// Text of the length that comes before it.
     fn str(&mut self) -> Option<&'a str> {
-        let len = usize::try_from(self.u32()?).ok()?;
-        let (text, rest) = self.0.split_at_checked(len)?;
-        self.0 = rest;
-        core::str::from_utf8(text).ok()
+        core::str::from_utf8(self.bytes()?).ok()
     }
     /// The rest of the body as text.
     fn text(&mut self) -> Option<&'a str> {

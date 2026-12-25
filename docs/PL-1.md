@@ -74,7 +74,9 @@ The deck plays only when told to: it starts paused, after a load too.
 - **Weight** (the simulated resistance) is the jog weight knob above
   the wheel: platter mass, dry and viscous friction, how much the finger
   slips. Heavier means the platter keeps turning after a throw and takes
-  longer to stop under the finger. Browsing tracks moves to the screen.
+  longer to stop under the finger. Browsing tracks moves to the screen:
+  BROWSE lists the library, newest first, with each take's wave, tempo and
+  length. A tap picks one, LOAD loads it, OPEN FILE brings in a new one.
 - **Position mark:** a mark on the centre screen turns with the platter,
   so a still wheel shows where it stands.
 - **Touch strength:** where a screen reports touch pressure or area, a
@@ -110,7 +112,8 @@ The deck plays only when told to: it starts paused, after a load too.
   keep to the song itself. Paused, it holds the others at its tempo. Alone
   or without bars it stays dark.
 - **Search:** SEARCH scans with sound while held, at eight times the
-  speed; paused, it steps like the jog. TRACK ◀◀ ▶▶ goes to the track's start or the next track.
+  speed; paused, it steps like the jog. TRACK ◀◀ goes to the track's
+  start; TRACK ▶▶ loads the library's next take.
 - **Direction:** FWD, REV (the jog reverses too), SLIP REV (reverse
   while held; with slip on, the shadow runs forward and the deck ends up
   where it would have been; ends by itself after 8 beats).

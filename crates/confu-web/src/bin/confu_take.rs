@@ -16,6 +16,9 @@ mod page {
     use confu_media::wav::{Cue, Encoder, Encoding, Spec};
     use confu_sdk::PPQ;
 
+    /// Columns of a take's wave in a list: one a point.
+    const CARD: u32 = 88;
+
     struct Buffers {
         input: Vec<u8>,
         output: Vec<u8>,
@@ -70,12 +73,15 @@ mod page {
     }
 
     /// The wave of the sound `take_decode` left, in its place, for a
-    /// player's screen ([`confu_assets::wave::Wave`]); a negative length for
-    /// the reason, as there.
+    /// player's screen ([`confu_assets::wave::Wave`]), or of one put in as
+    /// `take_decode` leaves it; a negative length for the reason, as there.
     #[unsafe(no_mangle)]
     extern "C" fn take_wave() -> i32 {
         let mut buffers = BUFFERS.lock().unwrap();
-        let sound = core::mem::take(&mut buffers.output);
+        let mut sound = core::mem::take(&mut buffers.output);
+        if sound.is_empty() {
+            sound = core::mem::take(&mut buffers.input);
+        }
         match confu_assets::wave::Wave::of(sound.get(32..).unwrap_or_default()) {
             Ok(mut wave) => {
                 wave.grid = buffers.grid.take();
@@ -87,6 +93,15 @@ mod page {
                 -(buffers.output.len() as i32)
             }
         }
+    }
+
+    /// That wave in the few columns a list draws, in its place.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_card() -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let wave = confu_assets::wave::Wave::parse(&buffers.output);
+        buffers.output = wave.map_or_else(Vec::new, |wave| wave.small(CARD).bytes());
+        buffers.output.len() as i32
     }
 
     /// The study of the canonical PCM put in, with a negative length for the

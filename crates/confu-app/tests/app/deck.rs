@@ -110,7 +110,100 @@ fn pl1_screen_shows_the_take_and_the_cues_its_deck_keeps() {
 
     d.tap(Text::BrowsePage.name());
     d.frame(Vec::new());
-    assert!(d.shows(Text::LoadTake.name()), "another one");
+    d.tap(Text::OpenFile.name());
+    assert_eq!(d.app.asks(), Some(Ask::Take), "another one");
+}
+
+/// The page's library: `names`, each a second longer than the one before,
+/// the first of them `load`'s take.
+fn library(names: &[&str]) -> Vec<(confu_song::SampleRef, Option<confu_assets::wave::Wave>)> {
+    (names.iter().enumerate())
+        .map(|(i, name)| {
+            let sample = confu_song::SampleRef {
+                hash: format!("{i:02x}").repeat(32),
+                bytes: 100,
+                name: format!("{name}.wav"),
+            };
+            let rate = 48_000;
+            let wave = confu_assets::wave::Wave {
+                rate,
+                frames: rate * (61 + i as u32),
+                step: rate,
+                peaks: vec![[200, 100, 50]; 61 + i],
+                grid: None,
+            };
+            (sample, (i != 1).then_some(wave))
+        })
+        .collect()
+}
+
+/// BROWSE lists what the page keeps. A tap picks a take and leaves the deck
+/// alone; LOAD asks for the one picked, for this deck.
+#[test]
+fn studio_library_browse_lists_the_takes_and_loads_the_one_picked() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), None, "nobody needs it on the groovebox");
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), Some(Ask::Library));
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), None, "asked once");
+    d.tap(Text::BrowsePage.name());
+    d.frame(Vec::new());
+    assert!(d.node(Text::LoadPicked.name()).is_disabled());
+
+    let names: Vec<String> = (0..20).map(|i| format!("take {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    d.app.library(library(&names));
+    d.frame(Vec::new());
+    assert!(d.shows("take 0") && d.shows("take 6"));
+    assert!(!d.shows("take 19"), "past the screen's foot");
+    d.tap("take 1");
+    d.frame(Vec::new());
+    assert!(d.on("take 1") && !d.on("take 0"));
+    assert_eq!(d.app.asks(), None, "picking loads nothing");
+    d.tap(Text::LoadPicked.name());
+    assert_eq!(d.app.asks(), Some(Ask::LoadTake([1; 32])));
+
+    // A finger scrolls it.
+    let at = d.centre("take 5");
+    d.moved(at);
+    d.down(at);
+    for i in 1..=8 {
+        d.moved(at - vec2(0.0, 20.0 * i as f32));
+    }
+    d.up(at - vec2(0.0, 160.0));
+    d.frame(Vec::new());
+    let seen: Vec<_> = names.iter().filter(|n| d.shows(n)).collect();
+    assert!(!d.shows("take 0") && d.shows("take 8"), "{seen:?}");
+    d.tap(Text::LoadPicked.name());
+    let picked = Some(Ask::LoadTake([1; 32]));
+    assert_eq!(d.app.asks(), picked, "a drag picks nothing");
+}
+
+/// TRACK forward loads the library's next take, and the first on a deck
+/// without one; past the last it does nothing.
+#[test]
+fn studio_library_track_forward_loads_the_next_take() {
+    let mut d = player();
+    d.app.asks();
+    let next = |d: &mut Driver| {
+        d.tap("Next track");
+        d.frame(Vec::new());
+        d.app.asks()
+    };
+    assert_eq!(next(&mut d), None, "nothing to load");
+    d.app.library(library(&["one", "two"]));
+    d.frame(Vec::new());
+    assert_eq!(next(&mut d), Some(Ask::LoadTake([0; 32])));
+    let [one, two] = [0, 1].map(|i| library(&["one", "two"]).remove(i).0);
+    d.app.select_take(one).unwrap();
+    d.frame(Vec::new());
+    assert_eq!(next(&mut d), Some(Ask::LoadTake([1; 32])));
+    d.app.select_take(two).unwrap();
+    d.frame(Vec::new());
+    assert_eq!(next(&mut d), None, "the last");
 }
 
 /// The keys over a loop light while the deck turns in it, however it began.

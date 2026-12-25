@@ -6,11 +6,22 @@ import { KEY_BYTES, hex, keyOf } from './host.js';
 
 const NAME = 'confu.sounds';
 /** Digest of the sound → its canonical bytes; with `PACKED` after it → its
- * key and the bytes a song's file holds it as. */
+ * key and the bytes a song's file holds it as, and with `WAVE` → what a
+ * player's screen draws of it. */
 const PCM = 'pcm';
 const PACKED = '.packed';
-/** Digest of a file → the digest of its sound and what the file was. */
+const WAVE = '.wave';
+/** Digest of a file → the digest of its sound, its name and size, the `card`
+ * a list draws of it and its place `n`, from the first kept. */
 const FILES = 'files';
+
+/** `name`, with a number before its ending where one of `others` has it. */
+function free(name, others) {
+  const [, stem, end] = name.match(/^(.*?)(\.[^.]*)?$/s);
+  let made = name;
+  for (let n = 2; others.some((other) => other.name === made); n++) made = `${stem} ${n}${end ?? ''}`;
+  return made;
+}
 
 /** The recordings of one browser, over `idb`. */
 export class Sounds {
@@ -79,18 +90,54 @@ export class Sounds {
     return made;
   }
 
+  /** The library: every recording that came as a file, once, the newest
+   * first. */
+  async list() {
+    const all = await this.get(FILES, (store) => store.getAll());
+    const once = new Map();
+    for (const sound of all.sort((a, b) => (a.n ?? 0) - (b.n ?? 0))) if (!once.has(sound.hash)) once.set(sound.hash, sound);
+    return [...once.values()].reverse();
+  }
+
+  /** What a player loads of the recording `hash`: its name, its canonical
+   * bytes and its wave, which `draw` makes where none is kept; none when this
+   * browser does not have it. */
+  async take(hash, draw) {
+    const [bytes, listed] = [await this.find(hash), await this.list()];
+    if (!bytes) return undefined;
+    let wave = await this.get(PCM, (store) => store.get(hash + WAVE));
+    if (!wave) {
+      const drawn = await draw(hash);
+      wave = drawn.wave;
+      // A full disk: it is made again the next time.
+      await this.drawn(hash, drawn).catch(() => {});
+    }
+    return { name: listed.find((sound) => sound.hash === hash)?.name ?? '', bytes, wave };
+  }
+
+  /** Keeps what is drawn of the recording `hash`. */
+  async drawn(hash, { wave, card }) {
+    const [keys, all] = [await this.get(FILES, (store) => store.getAllKeys()), await this.get(FILES, (store) => store.getAll())];
+    await this.change([PCM, FILES], (tx) => {
+      tx.objectStore(PCM).put(wave, hash + WAVE);
+      all.forEach((sound, i) => sound.hash === hash && tx.objectStore(FILES).put({ ...sound, card }, keys[i]));
+    });
+  }
+
   /** Keeps the sound of `file`, on the disk before it resolves: its digest,
-   * name and size. `decode` makes the importer's bytes, and is not asked for
-   * a file this browser has met. */
+   * name and size. `decode` makes the importer's bytes and what is drawn of
+   * them, and is not asked for a file this browser has met. A name that
+   * another recording has gets a number. */
   async import(file, decode) {
     const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
     const met = await this.get(FILES, (store) => store.get(digest));
-    if (met && (await this.get(PCM, (store) => store.count(met.hash)))) return { ...met, name: file.name };
-    const bytes = await decode(file);
+    if (met && (await this.get(PCM, (store) => store.count(met.hash)))) return { hash: met.hash, name: file.name, bytes: met.bytes };
+    const { bytes, wave, card } = await decode(file);
     const hash = keyOf(bytes);
     const pcm = bytes.slice(KEY_BYTES);
-    const sound = { hash, name: file.name, bytes: pcm.length };
-    await this.put(pcm, sound, digest);
+    const all = await this.list();
+    const sound = { hash, name: free(file.name, all.filter((other) => other.hash !== hash)), bytes: pcm.length };
+    await this.put(pcm, { ...sound, card, n: 1 + (all[0]?.n ?? 0) }, digest, wave);
     return sound;
   }
 
@@ -105,12 +152,12 @@ export class Sounds {
   /** Both entries or neither; the sound alone without a file's `digest`.
    * A sound that finds the disk full takes the room of the packed ones,
    * which can be made again; no recording ever makes room for another. */
-  async put(pcm, sound, digest) {
+  async put(pcm, sound, digest, wave) {
     try {
-      await this.write(pcm, sound, digest);
+      await this.write(pcm, sound, digest, wave);
     } catch (error) {
       if (error?.name !== 'QuotaExceededError' || sound.hash.endsWith(PACKED) || !(await this.shed())) throw error;
-      await this.write(pcm, sound, digest);
+      await this.write(pcm, sound, digest, wave);
     }
   }
 
@@ -123,9 +170,10 @@ export class Sounds {
     return true;
   }
 
-  write(pcm, sound, digest) {
+  write(pcm, sound, digest, wave) {
     return this.change([PCM, FILES], (tx) => {
       tx.objectStore(PCM).put(pcm, sound.hash);
+      if (wave) tx.objectStore(PCM).put(wave, sound.hash + WAVE);
       if (digest) tx.objectStore(FILES).put(sound, digest);
     });
   }

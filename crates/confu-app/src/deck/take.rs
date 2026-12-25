@@ -7,6 +7,7 @@ use confu_assets::wave::{BANDS, Wave};
 use confu_sdk::track::{CUES, Point, Track};
 use confu_song::SampleRef;
 
+use crate::action::{Action, Ask};
 use crate::product::DECKS;
 
 /// Points of a whole track: about one a point of the screen.
@@ -35,10 +36,11 @@ impl Take {
     /// Takes in what the page drew of it.
     pub fn draws(&mut self, wave: Wave) {
         let n = wave.peaks.len();
-        self.whole = (0..WHOLE)
+        let whole = WHOLE.min(n);
+        self.whole = (0..whole)
             .map(|i| {
-                let from = i * n / WHOLE;
-                let to = ((i + 1) * n / WHOLE).max(from + 1).min(n);
+                let from = i * n / whole;
+                let to = (i + 1) * n / whole;
                 let most = |b: usize| wave.peaks[from..to].iter().map(|p| p[b]).max();
                 core::array::from_fn(|b| part(most(b).unwrap_or(0)))
             })
@@ -93,9 +95,9 @@ impl Take {
 
     /// Its bands `t` of the way through, from 0 to 1.
     pub fn along(&self, t: f32) -> [f32; BANDS] {
-        let i = (t * WHOLE as f32) as usize;
+        let i = (t * self.whole.len() as f32) as usize;
         self.whole
-            .get(i.min(WHOLE - 1))
+            .get(i.min(self.whole.len().saturating_sub(1)))
             .copied()
             .unwrap_or_default()
     }
@@ -168,11 +170,30 @@ pub(crate) struct Seen<'a> {
     /// The players' takes and where their decks are, by the players' ids;
     /// none before one is in.
     pub takes: [Option<(&'a Take, Place)>; DECKS as usize],
+    /// The takes there are to load, once the page has `listed` them.
+    pub library: &'a [Take],
+    pub listed: bool,
     /// The players' ids in the mixer's order: the first is player 1.
     pub order: [Option<usize>; DECKS as usize],
     /// Seconds a beat of the song, which counts for a take that does not
     /// know its own.
     pub beat: f64,
+}
+
+impl Seen<'_> {
+    /// TRACK forward on the player `id`: the take after its own in the
+    /// library, the first for one that has none.
+    pub fn next(&self, id: usize) -> Option<Action> {
+        let at = match &self.takes[id] {
+            Some((own, _)) => {
+                let same = |take: &Take| take.sample.hash == own.sample.hash;
+                self.library.iter().position(same)? + 1
+            }
+            None => 0,
+        };
+        let ask = Ask::take(&self.library.get(at)?.sample.hash)?;
+        Some(Action::LoadTake(id, ask))
+    }
 }
 
 #[cfg(test)]

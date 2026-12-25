@@ -16,7 +16,7 @@ let decodes = 0;
 const decode = async (from) => {
   decodes++;
   const pcm = new Uint8Array(await from.arrayBuffer()).subarray(1);
-  return new Uint8Array([...createHash('sha256').update(pcm).digest(), ...pcm]);
+  return { bytes: new Uint8Array([...createHash('sha256').update(pcm).digest(), ...pcm]) };
 };
 
 test('pattern.E2: a sound is kept once however many files it came in, a file is decoded once, and both outlive the page', async () => {
@@ -105,12 +105,12 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
   };
   const room = { seconds: 60, bytes: 64 * 1024 * 1024 };
   assert.equal((await decodeWav(wav(480_000), room)).bytes.length, 48 + 4 * 480_000);
-  // A player's screen gets the wave beside the sound; a sampler, only the sound.
-  assert.equal((await decodeWav(wav(8000), room)).wave, undefined);
-  const { bytes, wave } = await decodeWav(wav(8000), room, true);
+  // The wave comes beside the sound for a player's screen, and small for a list.
+  const { bytes, wave, card } = await decodeWav(wav(8000), room);
   assert.equal(bytes.length, 48 + 4 * 8000);
   const [rate, frames, step, bars] = [0, 4, 8, 12].map((at) => new DataView(wave.buffer, wave.byteOffset).getUint32(at, true));
   assert.deepEqual([rate, frames, bars, wave.length], [8000, 8000, 0, 16 + 3 * Math.ceil(frames / step)]);
+  assert.deepEqual([card.length, card[4]], [16 + 3 * 88, wave[4]]);
   await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a sound of up to 1 min.' });
   await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a sound of up to 1 min.' });
 });
@@ -132,8 +132,8 @@ test('proto.flac-media: a compressed file is decoded once, at its own rate, into
   const worker = () => ({
     postMessage(job, moved) {
       // As a worker gets it: what is handed over leaves the page.
-      const { file, sound, room, wave } = structuredClone(job, { transfer: moved });
-      decodeWav(file ?? wavOf(sound), room, wave).then((data) => this.onmessage({ data }), (e) => this.onmessage({ data: { error: e.message } }));
+      const { file, sound, room } = structuredClone(job, { transfer: moved });
+      decodeWav(file ?? wavOf(sound), room).then((data) => this.onmessage({ data }), (e) => this.onmessage({ data: { error: e.message } }));
     },
     terminate() {},
   });
@@ -222,4 +222,41 @@ test('sampler.wave: a worker answers one question and ends', async () => {
   assert.equal(await studyTake('ab', () => worker({ bytes: undefined })), undefined);
   await assert.rejects(decodeTake(new File(['RIFF'], 'kick.wav'), () => worker({ error: 'Too long.' })), { message: 'Too long.' });
   assert.equal(ended, 3);
+});
+
+const drawn = (n) => ({ wave: new Uint8Array([n, n]), card: new Uint8Array([n]) });
+
+test('studio.library: the recordings are listed once each, the newest first, and same names get a number', async () => {
+  const disk = new Disk();
+  const sounds = new Sounds(disk);
+  let n = 0;
+  const decoded = async (from) => ({ ...(await decode(from)), ...drawn(++n) });
+  const one = await sounds.import(file('take.wav', 1, 10), decoded);
+  const two = await sounds.import(file('take.wav', 1, 20), decoded);
+  await sounds.import(file('again.wav', 2, 10), decoded);
+  const three = await sounds.import(file('take.wav', 1, 30), decoded);
+  assert.deepEqual([one, two, three].map(({ name }) => name), ['take.wav', 'take 2.wav', 'take 3.wav']);
+  const list = await new Sounds(disk).list();
+  assert.deepEqual(list.map(({ name, card }) => [name, ...card]), [['take 3.wav', 4], ['take 2.wav', 2], ['take.wav', 1]]);
+});
+
+test('studio.library: a player gets a recording with its wave, drawn once where the browser has none', async () => {
+  const disk = new Disk();
+  const { hash } = await new Sounds(disk).import(file('kick.wav', 1, 10, 20), decode);
+  let draws = 0;
+  const draw = async (of) => {
+    draws++;
+    assert.equal(of, hash);
+    return drawn(7);
+  };
+  disk.full = true;
+  assert.deepEqual([...(await new Sounds(disk).take(hash, draw)).wave], [7, 7], 'also on a full disk');
+  disk.full = false;
+  for (let i = 0; i < 2; i++) {
+    const take = await new Sounds(disk).take(hash, draw);
+    assert.deepEqual([take.name, ...take.bytes.subarray(32), ...take.wave], ['kick.wav', 10, 20, 7, 7]);
+  }
+  assert.equal(draws, 2);
+  assert.deepEqual([...(await new Sounds(disk).list())[0].card], [7]);
+  assert.equal(await new Sounds(disk).take('00'.repeat(32), draw), undefined);
 });

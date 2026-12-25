@@ -4,7 +4,7 @@
 
 import { WORDS, fill } from './words.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23, OUTPUTS: 24, CAP: 25 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23, OUTPUTS: 24, CAP: 25, LIBRARY: 26 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
@@ -13,7 +13,7 @@ export const OUT = {
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
   SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31, CHOOSE_SOUND: 32,
-  STUDY: 33, MIC: 34, SAMPLE_KIT: 35, OUTPUTS: 36, CAPS: 37,
+  STUDY: 33, MIC: 34, SAMPLE_KIT: 35, OUTPUTS: 36, CAPS: 37, LIBRARY: 38, PICK: 39,
 };
 
 /** Input records for the next frame. */
@@ -47,6 +47,22 @@ export class Records {
   /** Appends a record whose body is `bytes`. */
   raw(kind, bytes) {
     this.push(kind, bytes.length, (_, at) => this.bytes.set(bytes, at));
+  }
+
+  /** Appends a record of numbers, 32 bits each, texts and bytes, a length
+   * before each of the last two. */
+  mixed(kind, parts) {
+    const bytes = parts.map((part) => (typeof part === 'string' ? new TextEncoder().encode(part) : part));
+    const size = bytes.reduce((sum, part) => sum + 4 + (part.length ?? 0), 0);
+    this.push(kind, size, (v, at) => {
+      for (const part of bytes) {
+        v.setUint32(at, part.length ?? part, true);
+        at += 4;
+        if (!part.length) continue;
+        this.bytes.set(part, at);
+        at += part.length;
+      }
+    });
   }
 
   clear() {

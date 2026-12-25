@@ -317,9 +317,9 @@ impl App {
             }
             Action::Fit => self.view(self.stage.refit()),
             Action::SwitchBench(shows) => self.switch_bench(shows),
-            Action::LoadTake(player) => {
+            Action::LoadTake(player, ask) => {
                 self.asked = Some(player);
-                self.ask_page(Ask::Take, now_ms);
+                self.ask_page(ask, now_ms);
                 true
             }
             Action::Page(ask) => {

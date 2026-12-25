@@ -21,6 +21,10 @@ use crate::strip;
 pub enum Ask {
     /// Choose a prepared take for the incoming deck.
     Take,
+    /// Load the recording of this digest from the library on it.
+    LoadTake([u8; 32]),
+    /// Tell what the library has ([`crate::App::library`]).
+    Library,
     /// Choose a sound for this sampler ([`crate::App::load_sound`]).
     Sound(BlockId),
     /// Save the device's settings to a file.
@@ -77,13 +81,20 @@ pub enum Ask {
     Trailer,
 }
 
+impl Ask {
+    /// Loads the recording `hash` on the deck that asks.
+    pub(crate) fn take(hash: &str) -> Option<Self> {
+        confu_assets::parse_key(hash).map(Self::LoadTake)
+    }
+}
+
 /// What a view asks of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Something only the page can do.
     Page(Ask),
     /// Choose a take for the player with this id.
-    LoadTake(usize),
+    LoadTake(usize, Ask),
     /// Change the set, or the device of it on the bench.
     Set(Change),
     /// A song edit: one undo step. A param it sets is the hand's from then

@@ -379,6 +379,8 @@ impl App {
                 cx: cx!(self, now_ms),
                 seen: Seen {
                     takes: core::array::from_fn(|id| self.takes[id].as_ref().zip(places[id])),
+                    library: self.library.as_deref().unwrap_or_default(),
+                    listed: self.library.is_some(),
                     order: core::array::from_fn(|i| Some(self.set.players().nth(i)?.1)),
                     beat,
                 },

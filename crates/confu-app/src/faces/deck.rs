@@ -43,6 +43,8 @@ pub(super) enum Key {
     Search(f32),
     /// The next range of the tempo fader.
     Range,
+    /// The library's next take.
+    Next,
     /// The groovebox's SHARE, with the length set there.
     Share,
 }
@@ -60,6 +62,7 @@ impl Key {
             "beat_jump_back" => Self::Jump(-1.0),
             "beat_jump_fwd" => Self::Jump(1.0),
             "track_prev" => Self::Start,
+            "track_next" => Self::Next,
             "search_back" => Self::Search(-1.0),
             "search_fwd" => Self::Search(1.0),
             "tempo_range" => Self::Range,
@@ -104,10 +107,12 @@ pub(super) struct Hands {
     preview: bool,
     /// SHARE was tapped.
     share: bool,
+    /// So was TRACK forward.
+    next: bool,
 }
 
 /// The keys whose work is still to come: they go down, and stay dark.
-const WAITS: [&str; 4] = ["key_lock", "track_next", "sr_on", "bfx_util"];
+const WAITS: [&str; 3] = ["key_lock", "sr_on", "bfx_util"];
 
 /// Whether the key `name` still waits for its work, as some of the mixer's
 /// effects do.
@@ -202,6 +207,11 @@ impl State {
         (self.slots.iter_mut()).any(|face| core::mem::take(&mut face.hands.share))
     }
 
+    /// Whether the player's TRACK forward was tapped since it was asked.
+    pub(crate) fn nexts(&mut self, slot: usize) -> bool {
+        core::mem::take(&mut self.slots[slot].hands.next)
+    }
+
     /// A take came in: its deck waits at the start, with no cues.
     pub(super) fn cue_up(&mut self, slot: usize) {
         let face = &mut self.slots[slot];
@@ -222,6 +232,7 @@ impl State {
             at_cue: true,
             preview: false,
             share: false,
+            next: false,
         };
     }
 
@@ -414,7 +425,7 @@ impl Console {
         let playing = self.live.on(self.live.play, &self.values);
         let at_cue = core::mem::take(&mut self.hands.at_cue);
         match key {
-            Key::Play | Key::Share | Key::Range => self.hands.at_cue = at_cue,
+            Key::Play | Key::Share | Key::Range | Key::Next => self.hands.at_cue = at_cue,
             Key::Search(way) if !playing => self.ask(deck::JUMP, &[way * STEP]),
             Key::Search(_) => {}
             Key::Cue if playing => {
@@ -455,6 +466,7 @@ impl Console {
     pub(super) fn lift(&mut self, lamp: usize) {
         self.let_go(lamp);
         self.hands.share |= self.live.key(lamp) == Some(Key::Share);
+        self.hands.next |= self.live.key(lamp) == Some(Key::Next);
     }
 
     /// The finger leaves `lamp`.

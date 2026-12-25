@@ -15,11 +15,12 @@ use egui::{
     Ui, WidgetInfo, vec2,
 };
 
-use crate::action::Action;
+use crate::action::{Action, Ask};
 use crate::asks::pressed;
 use crate::chassis::Chassis;
 use crate::transport::{Button, Tone, tile, transport_key};
 
+mod browse;
 mod take;
 mod wave;
 
@@ -68,12 +69,13 @@ impl Page {
     }
 }
 
-/// Draws the screen of the player `number`, its page kept by its `slot`.
+/// Draws the screen of the player `number`, its page kept by its `slot`; what
+/// a finger picks is `larger` where the console is small.
 pub fn show(
     ui: &mut Ui,
     chassis: &Chassis,
     (tokens, icons): (&Tokens, &Icons),
-    (slot, number): (usize, usize),
+    (slot, number, larger): (usize, usize, f32),
     seen: &Seen,
     actions: &mut Vec<Action>,
 ) {
@@ -101,6 +103,9 @@ pub fn show(
             page = page.on_key(to);
             ui.data_mut(|d| d.insert_temp(id, page));
         }
+    }
+    if !seen.listed {
+        actions.push(Action::Page(Ask::Library));
     }
     let own = &seen.takes[slot];
     if (seen.takes.iter().flatten()).any(|(_, place)| place.playing) {
@@ -146,39 +151,41 @@ pub fn show(
         None => {}
     }
     crate::screen::label(ui, glass, Text::DeckScreen, &said);
+    if page == Page::Browse {
+        let take = own.as_ref().map(|(take, _)| *take);
+        pen.browse(ui, (id, slot, larger), take, actions);
+        return;
+    }
     let load = match (page, own) {
         (Page::Deck, Some((take, place))) => {
             pen.deck(take, place);
-            None
+            false
         }
         (Page::Both, _) => {
             pen.both(number);
-            None
+            false
         }
         (Page::Cues, Some((take, place))) => {
             pen.cues(take, place);
-            None
+            false
         }
-        (Page::Browse, Some((take, _))) => {
-            pen.browse(take);
-            Some(FOOT - 46.0)
-        }
-        (Page::Deck | Page::Cues | Page::Browse, None) => {
+        _ => {
             let at = pen.at((LEFT + RIGHT) / 2.0, 140.0);
             let ink = tokens.colours.screen_ink;
             pen.text(at, Align2::CENTER_CENTER, Text::NoTake.name(), LINE, ink);
-            Some(200.0)
+            true
         }
     };
-    if let Some(y) = load {
-        let rect = Rect::from_center_size(pen.at((LEFT + RIGHT) / 2.0, y), vec2(220.0, 48.0));
+    if load {
+        let middle = pen.at((LEFT + RIGHT) / 2.0, 200.0);
+        let rect = Rect::from_center_size(middle, vec2(220.0, 48.0));
         let r = ui.interact(rect, id.with("load"), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::LoadTake.name()));
         let c = &tokens.colours;
         let word = Text::LoadTake.name().to_uppercase();
         pen.plate(rect, c.screen_key_on, (&word, LINE, c.screen_key_on_ink));
         if pressed(ui, &r) {
-            actions.push(Action::LoadTake(slot));
+            actions.push(Action::LoadTake(slot, Ask::Take));
         }
     }
 }
@@ -188,6 +195,10 @@ fn time(seconds: f64) -> String {
     let tenths = (10.0 * seconds.max(0.0)) as u32;
     let (minutes, tenths) = (tenths / 600, tenths % 600);
     format!("{minutes:02}:{:02}.{}", tenths / 10, tenths % 10)
+}
+
+fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
 }
 
 /// Draws a page in its own points, from the screen's corner.
@@ -217,8 +228,8 @@ impl Pen<'_> {
     }
 
     fn text(&self, at: Pos2, stands: Align2, words: &str, size: f32, ink: Rgba) -> Rect {
-        let font = FontId::new(size, FontFamily::Monospace);
-        self.painter.text(at, stands, words, font, colour(ink))
+        self.painter
+            .text(at, stands, words, mono(size), colour(ink))
     }
 
     /// Words from `x`, their middle at `y`.
@@ -363,7 +374,7 @@ impl Pen<'_> {
         let room =
             Rect::from_x_y_ranges(self.at(x[0], y).x..=self.at(x[1], y).x, f32::MIN..=f32::MAX);
         painter.set_clip_rect(painter.clip_rect().intersect(room));
-        let font = FontId::new(size, FontFamily::Monospace);
+        let font = mono(size);
         let left = Align2::LEFT_CENTER;
         painter.text(self.at(x[0], y), left, &take.sample.name, font, colour(ink));
     }
@@ -436,25 +447,6 @@ impl Pen<'_> {
             let x = [half + 24.0, half + 382.0];
             self.whole(x, [324.0, FOOT], Stands::OnFloor, (take, place));
         }
-    }
-
-    /// The take that is loaded, over the key that loads another.
-    fn browse(&self, take: &Take) {
-        let c = &self.tokens.colours;
-        self.say(LEFT, 29.0, Text::Loaded.name(), TITLE, c.screen_ink);
-        let (y, ink) = (96.0, c.screen_key_on_ink);
-        let bar = self.chip(LEFT, y, [RIGHT - LEFT, 32.0]);
-        (self.painter).rect_filled(bar, corner(8), colour(c.screen_key_on));
-        let well = self.chip(142.0, y, [96.0, 26.0]);
-        (self.painter).rect_filled(well, corner(6), colour(c.screen));
-        let strip = self.chip(146.0, y, [88.0, 18.0]);
-        let place = (strip, Stands::Mirrored);
-        wave::draw(&self.painter, self.colours, place, &|along| {
-            take.along(along / strip.width())
-        });
-        self.title([246.0, 820.0], y, take, ROW, ink);
-        let length = take.seconds().map_or_else(String::new, time);
-        self.say_to(RIGHT - 12.0, y, &length, ROW, ink);
     }
 
     /// The take close up, and where its hot cues stand.

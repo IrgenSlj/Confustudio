@@ -6,15 +6,16 @@ import { WORDS, fill } from './words.js';
 
 const start = () => new Worker(new URL('./importer.js', import.meta.url), { type: 'module' });
 
-/** The key of the sound `file` followed by its canonical PCM, if it is no
- * longer than this device takes. */
-export const decodeTake = async (file, worker, browser) => (await playerTake(file, worker, browser, false)).bytes;
-
-/** The same as `bytes`, and the `wave` a player's screen draws of it. */
-export async function playerTake(file, worker = start, browser = OWN, wave = true) {
+/** The key of the sound `file` followed by its canonical PCM as `bytes`, if it
+ * is no longer than this device takes, the `wave` a player's screen draws of
+ * it and the `card` a list does. */
+export async function decodeTake(file, worker = start, browser = OWN) {
   const [job, moved] = await jobOf(file, browser);
-  return ask({ ...job, room: ROOM, wave }, worker(), moved);
+  return ask({ ...job, room: ROOM }, worker(), moved);
 }
+
+/** The `wave` and `card` of the recording `hash` in this browser. */
+export const drawTake = (hash, worker = start) => ask({ hash, wave: true }, worker());
 
 /** The study of the recording `hash` in this browser, for the screen; none
  * when it does not have it. */

@@ -57,6 +57,8 @@ impl App {
         match ask {
             Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,
+            // Once is enough: the page tells of what comes later.
+            Ask::Library => self.library = Some(Vec::new()),
             Ask::Sound(sampler) => self.loads = Some((sampler, false)),
             Ask::Mic(sampler) => {
                 (self.loads, self.mic) = (Some((sampler, true)), Mic::Asked);

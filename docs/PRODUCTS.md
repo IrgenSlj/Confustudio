@@ -203,9 +203,12 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
   `confu_assets::grid`), which other programs skip. Scene changes become named cues. A
   deck reads its grid from the file: SYNC, beat jump and quantised cues
   are exact from the first play, with no analysis.
-- **One library.** Takes are written in chunks by the recording worker
-  into the browser's private storage ([Platform](PLATFORM.md#recording)),
-  and GB-1's sampler and PL-1 list the same library. The app asks for
+- **One library.** Every take a deck or the sampler loads stays in the
+  browser's storage, once per recording: its sound, its whole wave and a
+  small one for lists (`sounds.js`, `library.js`). Without room, a take
+  plays and the page says that it will not stay. Later, takes are written
+  in chunks by the recording worker into the browser's private storage
+  ([Platform](PLATFORM.md#recording)), and GB-1's sampler and PL-1 list the same library. The app asks for
   persistent storage.
 - **Streaming.** A take is never loaded whole: pages stream from storage
   into the pool, 24-bit to float as each page arrives.

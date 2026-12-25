@@ -948,12 +948,17 @@ strings! {
 
     // PL-1 and MX-1 faces.
     DeckPage: "Deck page", "The take that plays, close up and whole. Tap it again for both decks.";
-    BrowsePage: "Browse page", "The take on this deck, and the key that loads another.";
+    BrowsePage: "Browse page", "The takes in this browser, to load on this deck.";
     CuesPage: "Cues page", "Where the take's eight hot cues stand.";
     DeckScreen: "Deck screen";
     NoTake: "No take loaded";
     TakeNeeds: "Add a player for this take";
-    Loaded: "Loaded";
+    Library: "Library";
+    LibraryEmpty: "No takes here yet";
+    LoadPicked: "Load", "Put the picked take on the deck.";
+    OpenFile: "Open file", "Bring in a sound file.";
+    Title: "Title";
+    Time: "Time";
     Loop: "Loop";
     NotSet: "not set";
     DeckPlay: "Play or pause deck";

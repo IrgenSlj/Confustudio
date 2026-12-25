@@ -2,9 +2,10 @@
 // holds no frame. Started by take.js for one job, and ended after it.
 //
 // Message from the page: {file, room}, {sound, room} or {hash}, where a sound
-// is {channels, rate}, as the browser decoded it; `wave` asks for that too.
-// Messages to the page: {bytes, wave}, nothing when this browser does not have the
-// recording, or {error}.
+// is {channels, rate}, as the browser decoded it; with a hash, `wave` asks for
+// that in place of the study.
+// Messages to the page: {bytes, wave, card}, nothing when this browser does not
+// have the recording, or {error}.
 
 import { load } from './files.js';
 import { KEY_BYTES } from './host.js';
@@ -29,10 +30,12 @@ function answer(x, count) {
   return output.slice();
 }
 
+/** What a player's screen draws of the sound `x` has, and a list. */
+const drawn = (x) => ({ wave: answer(x, x.take_wave()), card: answer(x, x.take_card()) });
+
 /** The key of the WAV `file` followed by its canonical PCM, if it is no
- * longer than `room` lets it be, and what a player's screen draws of it when
- * `wave` asks for that. */
-export async function decode(file, room, wave) {
+ * longer than `room` lets it be, and what a screen draws of it. */
+export async function decode(file, room) {
   const long = () => new Error(fill(WORDS.TAKE_SIZE, room.seconds / 60));
   if (file.size > Math.min(room.bytes, MAX_WAV_BYTES)) throw long();
   const x = await importer();
@@ -40,7 +43,7 @@ export async function decode(file, room, wave) {
   const count = x.take_decode(room.seconds);
   if (!count) throw long();
   const bytes = answer(x, count);
-  return { bytes, wave: wave && answer(x, x.take_wave()) };
+  return { bytes, ...drawn(x) };
 }
 
 /** `channels` as a WAV of 32-bit floats. A decoder overshoots a loud master:
@@ -71,17 +74,22 @@ export async function study(pcm) {
   return answer(x, x.take_study());
 }
 
-/** The study of the recording `hash`; none without that recording. */
-async function kept(hash) {
+/** The study of the recording `hash`, or what a screen draws of it with
+ * `wave`; none without that recording. */
+async function kept(hash, wave) {
   const { Sounds } = await import('./sounds.js');
   const bytes = await new Sounds().find(hash);
-  return bytes && study(bytes.subarray(KEY_BYTES));
+  if (!bytes) return {};
+  if (!wave) return { bytes: await study(bytes.subarray(KEY_BYTES)) };
+  const x = await importer();
+  put(x, bytes);
+  return drawn(x);
 }
 
 globalThis.onmessage = async ({ data }) => {
   try {
-    const said = data.hash ? { bytes: await kept(data.hash) } : await decode(data.file ?? wavOf(data.sound), data.room, data.wave);
-    globalThis.postMessage(said, [said.bytes, said.wave].filter(Boolean).map((b) => b.buffer));
+    const said = await (data.hash ? kept(data.hash, data.wave) : decode(data.file ?? wavOf(data.sound), data.room));
+    globalThis.postMessage(said, Object.values(said).filter(Boolean).map((b) => b.buffer));
   } catch (error) {
     globalThis.postMessage({ error: error.message });
   }

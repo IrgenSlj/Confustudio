@@ -59,7 +59,7 @@
   <span id="host"></span>
 </footer>
 <script type="module">
-import { Audio, KEY_BYTES, hex, keyOf, listen } from './host.js';
+import { Audio, hex, listen } from './host.js';
 import { Life, capabilities, inTurn, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
@@ -89,13 +89,12 @@ let power = 0;
 
 const takeInput = $('take');
 const loads = inTurn();
-/** Loads a WAV with `load`, one at a time; whether it did, which it tells
- * in the words of `did`, or those `load` returns, or `refused`. */
-const loader = (load, did, refused) => (file) => loads(async () => {
-  if (!file) return false;
+/** Loads a file or a recording of the library with `load`, one at a time;
+ * whether it did, which it tells in the words `load` returns, or `refused`. */
+const loader = (load, refused) => (from) => loads(async () => {
+  if (!from) return false;
   try {
-    const words = await load(file, await import('./take.js'));
-    tell(fill(words ?? did, file.name));
+    tell(await load(from, await import('./library.js'), await shelf()));
     return true;
   } catch (error) {
     tell(fill(refused, error.message));
@@ -103,26 +102,14 @@ const loader = (load, did, refused) => (file) => loads(async () => {
   }
 });
 /** On PL-1. */
-const loadTake = loader(async (file, { playerTake }) => {
-  const { bytes, wave } = await playerTake(file);
-  const take = { hash: keyOf(bytes), bytes: bytes.length - KEY_BYTES, name: file.name, wave };
-  await audio.prepareTake(bytes, () => ui.take(take, 0));
-}, WORDS.TAKE_LOADED, WORDS.TAKE_REFUSED);
+const loadTake = loader((from, { play }, page) => play(from, page), WORDS.TAKE_REFUSED);
 // The recordings of this browser: the store loads with the first song that
 // plays one.
 let store;
 const sounds = async () => (store ??= new (await import('./sounds.js')).Sounds());
+const shelf = async () => ({ audio, ui, sounds: await sounds() });
 /** In this browser and the song: `to` as `ui.take` has it. */
-const loadsSound = (to) => loader(async (file, { decodeTake }) => {
-  const sound = await (await sounds()).import(file, decodeTake);
-  audio?.found(sound.hash);
-  ui.take(sound, to);
-  // It is the only copy the song has: the browser should not clear it.
-  // It may ask the listener, who may not answer.
-  const late = new Promise((done) => setTimeout(done, 1000));
-  const stays = await Promise.race([navigator.storage?.persist?.().catch(() => false), late]);
-  return stays ? WORDS.SOUND_LOADED : WORDS.SOUND_LOOSE;
-}, WORDS.SOUND_LOADED, WORDS.SOUND_REFUSED);
+const loadsSound = (to) => loader((from, { sample }, page) => sample(from, to, page), WORDS.SOUND_REFUSED);
 /** On the sampler that asked, on a sampler track, and the drums. */
 const [loadSound, keepTake, loadDrums] = [1, 2, 3].map(loadsSound);
 let chosen = loadTake;
@@ -460,6 +447,12 @@ else try {
     else tell(WORDS.TAKE_EARLY);
   };
   ui.onsound = () => choose(loadSound);
+  ui.onlibrary = async () => (await import('./library.js')).list(await shelf()).catch(() => ui.library([]));
+  ui.onpick = (key, to) => {
+    if (to) loadSound(hex(key));
+    else if (audio) loadTake(hex(key));
+    else tell(WORDS.TAKE_EARLY);
+  };
   ui.onstudy = async (key) => {
     const study = import('./take.js').then(({ studyTake }) => studyTake(hex(key)));
     ui.studied(key, await study.catch(() => undefined));

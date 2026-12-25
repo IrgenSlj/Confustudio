@@ -359,6 +359,12 @@ export class Interface {
     this.request();
   }
 
+  /** The library (`Sounds.list`). */
+  library(list) {
+    this.records.mixed(IN.LIBRARY, list.flatMap(({ hash, name, bytes, card = [] }) => [hash, name, card, bytes]));
+    this.request();
+  }
+
   /** Where the audio goes (outputs.js). */
   outputs({ rate, delay, chooses, list }) {
     const words = list.flatMap(({ id, label }) => [id, label]).map((s) => new TextEncoder().encode(s));
@@ -528,6 +534,8 @@ export class Interface {
         // switch.
         case OUT.CHOOSE_TAKE: this.ontake?.(); break;
         case OUT.CHOOSE_SOUND: this.onsound?.(); break;
+        case OUT.LIBRARY: this.onlibrary?.(); break;
+        case OUT.PICK: this.onpick?.(bytes().slice(0, 32), v.getUint32(at + 32, true)); break;
         case OUT.STUDY: this.onstudy?.(bytes().slice()); break;
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
         case OUT.LOAD_SETTINGS: this.onchoose?.(); break;

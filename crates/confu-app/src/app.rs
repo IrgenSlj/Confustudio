@@ -41,6 +41,7 @@ use crate::chains;
 use crate::chassis::Chassis;
 use crate::clear::{Step, Target};
 use crate::control::{Control, Held, Sideways};
+use crate::deck::Take;
 use crate::fonts::{dress, fonts};
 use crate::keys::{self, Keyboard};
 use crate::kit::{self, Kit};
@@ -180,6 +181,9 @@ pub struct App {
     /// The session revision and the cue the engine was last brought to.
     synced: Option<(u64, Cue, bool, Option<blend::Mix>)>,
     takes: blend::Takes,
+    /// The recordings the page keeps, the newest first; none before it was
+    /// asked for them.
+    library: Option<Vec<Take>>,
     /// The player that asked for a take, until it is drawn there.
     asked: Option<usize>,
     /// What the page is asked for after this frame.
@@ -371,6 +375,7 @@ impl App {
             tape: None,
             synced: None,
             takes: Default::default(),
+            library: None,
             asked: None,
             ask: None,
             loads: None,

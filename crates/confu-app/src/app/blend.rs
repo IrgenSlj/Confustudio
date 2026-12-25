@@ -74,6 +74,20 @@ impl App {
         Ok(())
     }
 
+    /// Takes in the recordings the page keeps, the newest first, each with
+    /// its wave in few columns, if the page has drawn it.
+    pub fn library(&mut self, kept: Vec<(SampleRef, Option<Wave>)>) {
+        let take = |(sample, wave)| {
+            let mut take = Take::new(titled(sample));
+            if let Some(wave) = wave {
+                take.draws(wave);
+            }
+            take
+        };
+        self.library = Some(kept.into_iter().map(take).collect());
+        self.ctx.request_repaint();
+    }
+
     /// Takes in what the page drew of the take just chosen.
     pub fn draw_take(&mut self, wave: Wave) {
         let Some(id) = self.asked.take() else {
