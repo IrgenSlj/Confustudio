@@ -1,6 +1,6 @@
 {
   "milestone": "M5",
-  "tests": 1987,
+  "tests": 2003,
   "blocked": [
     {
       "row": "studio.home-screen",
