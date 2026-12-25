@@ -42,7 +42,6 @@ impl Slot {
                 };
                 let silent = silent >> c.port & 1 == 1;
                 if silent && c.delay.holds_silence() {
-                    c.delay.rest(n);
                     continue;
                 }
                 quiet = false;

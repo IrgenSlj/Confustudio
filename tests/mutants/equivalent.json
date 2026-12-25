@@ -6,18 +6,6 @@
     "reason": "At before == clean_frames the candidate already crossed the threshold and was copied; any trip since resets age to 0, so copying it again changes nothing."
   },
   {
-    "file": "crates/confu-engine/src/guard.rs",
-    "line": "probe += s * 0.0;",
-    "change": "+= → -=",
-    "reason": "s * 0.0 is a signed zero or NaN, so adding or subtracting it leaves the probe NaN exactly when some sample was NaN or infinite."
-  },
-  {
-    "file": "crates/confu-engine/src/lib.rs",
-    "line": "if capacity > 1 {",
-    "change": "> → >=",
-    "reason": "At one voice both branches cap at one (half of one rounds up), and a cap at the capacity lifts it."
-  },
-  {
     "file": "crates/confu-engine/src/midi.rs",
     "line": "let port = usize::from(self.port).min(PORTS - 1);",
     "change": "- → +",

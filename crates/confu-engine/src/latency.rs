@@ -70,14 +70,6 @@ impl Ring {
         };
     }
 
-    /// Feeds `frames` of silence to a ring that holds silence: silence comes
-    /// out, and only its place moves.
-    pub fn rest(&mut self, frames: usize) {
-        debug_assert!(self.holds_silence());
-        self.at = (self.at + frames) % self.buf.len().max(1);
-        self.quiet = self.quiet.saturating_add(frames);
-    }
-
     /// Adds `input`, delayed, into `sum`.
     pub fn add(&mut self, input: &[f32], silent: bool, sum: &mut [f32]) {
         self.feed(input, silent, |k, y| sum[k] += y);
@@ -177,8 +169,7 @@ mod tests {
         assert!(!r.holds_silence(), "6 is still inside");
         r.add(&[0.0], true, &mut sum[..1]);
         assert!(r.holds_silence());
-        // At rest, only its place moves: a click after it is as late.
-        r.rest(4);
+        // Silence need not be fed to it now: a click after it is as late.
         let mut out = [0.0; 5];
         r.run(&[1.0, 0.0, 0.0, 0.0, 0.0], &mut out);
         assert_eq!(out, [0.0, 0.0, 0.0, 1.0, 0.0]);

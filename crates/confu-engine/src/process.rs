@@ -252,11 +252,6 @@ impl Engine {
                     });
                     listeners.hear(i, &slot.outputs, taps, n);
                 }
-                self.dropped_events += u64::from(
-                    slot.host_events.take_dropped()
-                        + self.events_in.take_dropped()
-                        + slot.events_out.take_dropped(),
-                );
                 self.slots[i] = Some(slot);
                 continue;
             }
