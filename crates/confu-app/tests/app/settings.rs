@@ -312,7 +312,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     let name = sheet.and_then(|(_, n)| d.name(n));
     assert_eq!(name.as_deref(), Some("Settings"), "the page hears of it");
     let mut met = Vec::new();
-    for _ in 0..13 {
+    for _ in 0..14 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
@@ -327,12 +327,13 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
             "Colours",
             "Keyboard",
             "Decks",
+            "Swap knobs",
+            "Preview screensaver",
             "Status on screen",
             "Screen reader",
             "Meters before the fader",
             "Live playing",
-            "Tape stop on Stop: 0.5 beats",
-            "Motion: As system"
+            "Tape stop on Stop: 0.5 beats"
         ]
     );
     d.tap_at(play);

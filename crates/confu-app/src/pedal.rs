@@ -26,6 +26,7 @@ pub(crate) mod screen;
 
 use crate::action::Action;
 use crate::asks::{Asks, pressed, steer};
+use crate::caps::{self, Place};
 use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::mode::Cx;
 use crate::trips;
@@ -379,7 +380,7 @@ pub fn show(
             ui,
             (id, body, clip, u),
             (project, param, knob.legend.then_some(param.descriptor.name)),
-            (ink, Cap(CAP, colour(c.ink_900)), tokens),
+            (ink, Cap(CAP, colour(c.ink_900), Place::Pedals), tokens),
             asks,
         );
         if let Some(words) = knob.beside {
@@ -606,9 +607,10 @@ fn trails(
     ring(ui, &r, tokens);
 }
 
-/// A knob's cap: its share of the knob's width, and its colour.
+/// A knob's cap: its share of the knob's width, its colour, and where it
+/// is, for one put on it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Cap(pub f32, pub Color32);
+pub(crate) struct Cap(pub f32, pub Color32, pub Place);
 
 /// A pedal knob's cap, inset a little over a tenth of the knob each side.
 const CAP: f32 = 1.0 - 2.0 * 0.106;
@@ -620,7 +622,7 @@ pub(crate) fn turn(
     ui: &mut Ui,
     (id, body, clip, u): (Id, Rect, Rect, f32),
     (project, param, legend): (&Project, Param, Option<&str>),
-    (ink, Cap(share, fill), tokens): (Color32, Cap, &Tokens),
+    (ink, Cap(share, fill, place), tokens): (Color32, Cap, &Tokens),
     asks: &mut Asks,
 ) {
     let c = &tokens.colours;
@@ -633,21 +635,23 @@ pub(crate) fn turn(
     let radius = body.width() / 2.0;
     painter.circle_filled(centre, radius, Color32::from_black_alpha(46));
     let cap = radius * share;
-    painter.circle(
-        centre,
-        cap,
-        fill,
-        Stroke::new(u, colour(tokens.pedal.chrome_edge)),
-    );
-    let angle = -SWEEP + 2.0 * SWEEP * stands as f32;
-    let way = vec2(angle.sin(), -angle.cos());
-    // The pointer is light on a dark cap and dark on a light one.
-    let light = egui::Rgba::from(fill).intensity() < 0.5;
-    let pointer = colour(if light { c.milk_50 } else { print_ink(tokens) });
-    painter.line_segment(
-        [centre + way * cap * 0.35, centre + way * cap * 0.9],
-        Stroke::new(2.0 * u, pointer),
-    );
+    if !caps::wear(&painter, place, (centre, cap), stands as f32) {
+        painter.circle(
+            centre,
+            cap,
+            fill,
+            Stroke::new(u, colour(tokens.pedal.chrome_edge)),
+        );
+        let angle = -SWEEP + 2.0 * SWEEP * stands as f32;
+        let way = vec2(angle.sin(), -angle.cos());
+        // The pointer is light on a dark cap and dark on a light one.
+        let light = egui::Rgba::from(fill).intensity() < 0.5;
+        let pointer = colour(if light { c.milk_50 } else { print_ink(tokens) });
+        painter.line_segment(
+            [centre + way * cap * 0.35, centre + way * cap * 0.9],
+            Stroke::new(2.0 * u, pointer),
+        );
+    }
     asks.curves.mark(&painter, body, u, ink, &target);
     let name = param.descriptor.name;
     let shown = body.intersect(clip);

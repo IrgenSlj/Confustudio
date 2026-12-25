@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::banks::BankId;
+use crate::caps::Drawn;
 use crate::cuts::Cuts;
 
 /// The finger that holds a recording tapped to be cut: no real one.
@@ -362,6 +363,12 @@ impl App {
             }
         }
         changed
+    }
+
+    /// The page hands over a cap for the knobs.
+    pub fn cap(&mut self, cap: Drawn) {
+        self.caps.take(&self.ctx, cap);
+        self.ctx.request_repaint();
     }
 
     /// The page tells where the audio goes, and what else it could go to.

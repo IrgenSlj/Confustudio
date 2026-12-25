@@ -11,8 +11,8 @@ how to use it. **Full** adds every control, the circuits inside, tips and a
 few fun facts, and its deepest parts sit at the bottom. If you get lost, go
 to [I want to](#i-want-to).
 
-**Not in the preview yet:** WAV formats other than 24-bit, knob caps, and this
-manual inside Settings. The text describes them as they will be.
+**Not in the preview yet:** WAV formats other than 24-bit, knob caps of your
+own, and this manual inside Settings. The text describes them as they will be.
 
 Continue with [pedals, mixing, saving, settings and reference](MANUAL-REFERENCE.md#the-pedals).
 

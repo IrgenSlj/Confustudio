@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::action::Ask;
+use crate::caps::Place;
 use crate::look::{Motion, Power};
 use crate::settings::{Metronome, TAPES};
 use confu_engine::metronome::{LEVEL, MAX_CLICKS, Sound};
@@ -196,10 +197,22 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
             }
         };
         match i {
-            0 => switch(Text::StatusOnScreen, &mut next.status),
-            1 => switch(Text::ScreenReader, &mut next.reader),
-            2 => switch(Text::PreFader, &mut next.prefader),
-            3 => {
+            0 => {
+                let [swap, preview] = keys.halves(rect);
+                if keys.key(ui, swap, Text::SwapKnobs, None).clicked() {
+                    actions.push(Action::Sheet(Some(Sheet::Knobs(Place::Tempo))));
+                }
+                if keys
+                    .key(ui, preview, Text::PreviewScreensaver, None)
+                    .clicked()
+                {
+                    actions.push(Action::Preview);
+                }
+            }
+            1 => switch(Text::StatusOnScreen, &mut next.status),
+            2 => switch(Text::ScreenReader, &mut next.reader),
+            3 => switch(Text::PreFader, &mut next.prefader),
+            4 => {
                 let held = now.live.then(|| held_back(device.project));
                 let state = held.as_deref().unwrap_or(Text::Off.name());
                 let key = (Text::LivePlaying, Some(state));
@@ -207,21 +220,16 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
                     next.live = !now.live;
                 }
             }
-            4 => {
+            5 => {
                 let key = (Text::TapeOnStop, Some(&*beats(now.tape)));
                 if keys.keyed(ui, rect, key, None).clicked() {
                     next.tape = after(&TAPES, now.tape);
                 }
             }
-            5 => {
+            6 => {
                 let named = now.motion.text();
                 if keys.choice(ui, rect, Text::Motion, named).clicked() {
                     next.motion = after(&Motion::ALL, now.motion);
-                }
-            }
-            6 => {
-                if keys.key(ui, rect, Text::PreviewScreensaver, None).clicked() {
-                    actions.push(Action::Preview);
                 }
             }
             7 => {

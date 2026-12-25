@@ -6,9 +6,9 @@
 
 use egui::epaint::{ImageData, Primitive};
 use egui::{
-    CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
-    RawInput, Rect, TextureFilter, TextureId, TextureWrapMode, TouchDeviceId, TouchId, TouchPhase,
-    ViewportId, pos2, vec2,
+    ColorImage, CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton,
+    Pos2, RawInput, Rect, TextureFilter, TextureId, TextureWrapMode, TouchDeviceId, TouchId,
+    TouchPhase, ViewportId, pos2, vec2,
 };
 
 use confu_assets::sha256::letters;
@@ -20,6 +20,7 @@ use confu_surface::{FINGER, Phase, Point, Touch};
 use crate::action::Export;
 use crate::action::Share;
 use crate::app::Frame;
+use crate::caps::Drawn;
 use crate::link::Message;
 use crate::mic::Mic;
 use crate::midi::Port;
@@ -114,6 +115,11 @@ pub mod input {
     /// in frames a second and milliseconds, `chooses: u32`, then each
     /// output's id and name, a length and text each.
     pub const OUTPUTS: u16 = 24;
+    /// A cap for the knobs, for [`crate::App::cap`]: `radius, x, y: f32`,
+    /// its body's as shares of a frame, `cols, frames, turns, side: u32`,
+    /// its id and name, a length and text each, then the pixels of its
+    /// frames in rows of `cols`, each `side` square, as RGBA.
+    pub const CAP: u16 = 25;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -242,7 +248,12 @@ pub mod output {
     /// Tell the audio's outputs, for [`super::input::OUTPUTS`]: `ask: u32`,
     /// whether to ask the person to have them named.
     pub const OUTPUTS: u16 = 36;
+    /// Hand over every cap there is, for [`super::input::CAP`].
+    pub const CAPS: u16 = 37;
 }
+
+/// A cap's largest side, and most frames.
+const MAX_CAP: u32 = 512;
 
 /// The page's state between frames: its size and the pointer egui
 /// follows.
@@ -315,6 +326,8 @@ pub enum Host {
     Ports(Vec<Port>),
     /// The audio's way out, for [`crate::App::outputs`].
     Outputs(Outputs),
+    /// A cap for the knobs, for [`crate::App::cap`].
+    Cap(Drawn),
     /// The times of a press and its sound, for [`crate::App::press`].
     Press(Timing),
     /// How far an export is, for [`crate::App::exported`].
@@ -526,6 +539,7 @@ impl Page {
                 }
                 host.push(Host::Outputs(outputs));
             }
+            input::CAP => host.push(Host::Cap(f.cap()?)),
             _ => {}
         }
         Some(())
@@ -681,6 +695,29 @@ impl<'a> Fields<'a> {
     }
     fn f64(&mut self) -> Option<f64> {
         self.take().map(f64::from_le_bytes)
+    }
+    /// A cap, if its picture is as large as it says.
+    fn cap(&mut self) -> Option<Drawn> {
+        let [radius, x, y] = [self.f32()?, self.f32()?, self.f32()?];
+        let [cols, frames, turns, side] = [self.u32()?, self.u32()?, self.u32()?, self.u32()?];
+        let (id, name) = (self.str()?.to_owned(), self.str()?.to_owned());
+        let count = |n: u32| (1..=MAX_CAP).contains(&n).then_some(n as usize);
+        let (across, down) = (count(cols)?, count(frames)?.div_ceil(cols as usize));
+        let size = [across * count(side)?, down * side as usize];
+        let pixels = self.rest();
+        if pixels.len() != 4 * size[0] * size[1] || radius <= 0.0 {
+            return None;
+        }
+        Some(Drawn {
+            id,
+            name,
+            cols,
+            frames,
+            turns: turns != 0,
+            radius,
+            centre: [x, y],
+            image: ColorImage::from_rgba_unmultiplied(size, pixels),
+        })
     }
     /// Text of the length that comes before it.
     fn str(&mut self) -> Option<&'a str> {

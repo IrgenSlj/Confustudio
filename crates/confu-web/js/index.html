@@ -63,7 +63,7 @@ import { Life, capabilities, inTurn, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
 import { Songs } from './songs.js';
-import { Interface, NOTE, TRANSPORT, outputOf, powerOf } from './ui.js';
+import { Interface, NOTE, TRANSPORT, capsOf, outputOf, powerOf } from './ui.js';
 import { WORDS, fill } from './words.js';
 
 const $ = (id) => document.getElementById(id);
@@ -221,6 +221,17 @@ const onmic = async (on) => {
   } catch (error) {
     ui.listening(0, 0, 0);
     tell(fill(WORDS.UNHEARD, error.message));
+  }
+};
+
+// The caps on the knobs: those worn, or with no `ids` every one there is.
+const dress = async (ids) => {
+  if (ids?.length === 0) return;
+  try {
+    const { caps } = await import('./caps.js');
+    await caps(ids, (cap) => ui.cap(cap));
+  } catch (error) {
+    tell(error.message);
   }
 };
 
@@ -454,6 +465,8 @@ else try {
   ui.onshare = onshare;
   ui.onmic = onmic;
   ui.onoutputs = onoutputs;
+  ui.oncaps = () => dress();
+  dress(capsOf(kept(SETTINGS)));
   ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
@@ -465,6 +478,7 @@ else try {
     audio?.setMode(power);
     wanted = outputOf(json);
     playOn();
+    dress(capsOf(json));
     rehouse();
   };
   for (const id of ['state', 'told', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);

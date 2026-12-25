@@ -15,6 +15,7 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
 
 use crate::action::Action;
 use crate::asks::{Asks, pressed, steer};
+use crate::caps::Place;
 use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::order;
 use crate::pedal::{Cap, decal, font, inverted, legend_of, print_ink, ring, screw, turn};
@@ -162,7 +163,7 @@ impl Kit {
             Kit::Acid => (0.17, p.acid_cap),
             Kit::Strings => (0.17, p.strings_cap),
         };
-        Cap(1.0 - 2.0 * inset, colour(fill))
+        Cap(1.0 - 2.0 * inset, colour(fill), Place::Instruments)
     }
 
     /// The colour of its print's top: its art slot's plate until the

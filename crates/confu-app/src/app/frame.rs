@@ -49,6 +49,7 @@ impl App {
         let (engine, wake) = self.hear(now_ms);
         self.follow_bar(now_ms);
         self.pulls.show(&self.ctx, scale);
+        self.caps.dress(&self.ctx, &self.settings.caps);
         let output = self.draw(input, bench, (engine, wake), &mut asks, now_ms);
         self.pulls.settle();
         // The wheel drew, taking the keyboard if it was asked to.
@@ -400,6 +401,7 @@ impl App {
                     settings: &self.settings,
                     midi: (&self.rig, self.notes.midi()),
                     outputs: &self.outputs,
+                    caps: &self.caps,
                     stats: &self.stats,
                     engine,
                     project: self.session.project(),

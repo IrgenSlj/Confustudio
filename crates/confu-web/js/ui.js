@@ -8,7 +8,7 @@ import { Newer, framed } from './songs.js';
 import { stamped, stopwatch } from './stopwatch.js';
 import { WORDS, fill } from './words.js';
 
-export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23, OUTPUTS: 24 };
+export const IN = { RESIZE: 1, POINTER: 2, WHEEL: 3, KEY: 4, TEXT: 5, FOCUS: 6, CLOCK: 7, PASTE: 8, TRANSPORT: 9, STATUS: 10, WORK: 11, MOTION: 12, ACT: 13, READER: 14, NOTE: 15, PRESS: 16, COARSE: 17, PORTS: 18, EXPORT: 19, SHARE: 20, ELSEWHERE: 21, STUDIED: 22, MIC: 23, OUTPUTS: 24, CAP: 25 };
 /** The status card's slots (crates/confu-app/src/wire.rs, `note`). */
 export const NOTE = { STATE: 0, TOLD: 1, PRESS: 2, MIDI: 3, ENGINE: 4, HOST: 5 };
 export const OUT = {
@@ -17,7 +17,7 @@ export const OUT = {
   MIRROR_NODE: 13, MIRROR_GONE: 14, MIRROR_FOCUS: 15, FULL_SCREEN: 16, CHOOSE_TAKE: 17,
   SAVE_SETTINGS: 18, LOAD_SETTINGS: 19, EXPORT: 20, STOP_EXPORT: 21, SAVE_EXPORT: 22, SHARE: 23, SEND_TAKE: 24,
   SEGMENT: 25, JOURNAL: 26, REOPEN: 27, SAVE_SONG: 28, OPEN_SONG: 29, KEPT: 30, TRAILER: 31, CHOOSE_SOUND: 32,
-  STUDY: 33, MIC: 34, SAMPLE_KIT: 35, OUTPUTS: 36,
+  STUDY: 33, MIC: 34, SAMPLE_KIT: 35, OUTPUTS: 36, CAPS: 37,
 };
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
@@ -47,6 +47,14 @@ export function outputOf(settings) {
     return JSON.parse(settings).output ?? '';
   } catch {
     return '';
+  }
+}
+/** The caps kept settings put on the knobs, by their ids. */
+export function capsOf(settings) {
+  try {
+    return Object.values(JSON.parse(settings).caps ?? {});
+  } catch {
+    return [];
   }
 }
 /** Least time between two pictures while the engine eases off: 30 a
@@ -592,6 +600,24 @@ export class Interface {
     this.request();
   }
 
+  /** A cap for the knobs, drawn (caps.js). */
+  cap({ id, name, cols, frames, turns, side, radius, centre, pixels }) {
+    const words = [id, name].map((s) => new TextEncoder().encode(s));
+    const len = 28 + words.reduce((sum, word) => sum + 4 + word.length, 0) + pixels.length;
+    this.records.push(IN.CAP, len, (v, at) => {
+      [radius, ...centre].forEach((n, i) => v.setFloat32(at + 4 * i, n, true));
+      [cols, frames, turns ? 1 : 0, side].forEach((n, i) => v.setUint32(at + 12 + 4 * i, n, true));
+      at += 28;
+      for (const word of words) {
+        v.setUint32(at, word.length, true);
+        this.records.bytes.set(word, at + 4);
+        at += 4 + word.length;
+      }
+      this.records.bytes.set(pixels, at);
+    });
+    this.request();
+  }
+
   /** Where the audio goes (outputs.js). */
   outputs({ rate, delay, chooses, list }) {
     const words = list.flatMap(({ id, label }) => [id, label]).map((s) => new TextEncoder().encode(s));
@@ -770,6 +796,7 @@ export class Interface {
         case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
         case OUT.SHARE: this.onshare?.(v.getInt32(at, true)); break;
         case OUT.OUTPUTS: this.onoutputs?.(v.getUint32(at, true) === 1); break;
+        case OUT.CAPS: this.oncaps?.(); break;
         case OUT.MIC: this.onmic?.(v.getUint32(at, true)); break;
         case OUT.SEND_TAKE: this.onsend?.(v.getUint32(at, true)); break;
         case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;

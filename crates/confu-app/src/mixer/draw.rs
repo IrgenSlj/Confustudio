@@ -21,6 +21,7 @@ use egui::{Color32, FontFamily, Painter, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec
 
 use super::meters::{self, Lights};
 use crate::bar::{centred, word};
+use crate::caps::{self, Place};
 use crate::chassis;
 use crate::parts::Parts;
 use crate::pedal::{SWEEP, against};
@@ -357,6 +358,9 @@ pub fn knob(
         parts.stand(ui, "dot", at - Vec2::splat(DOT / 2.0 * scale), scale);
     }
     let size = if held { HELD } else { 1.0 } * scale;
+    if caps::wear(ui.painter(), Place::Mixer, (centre, KNOB * size), travel) {
+        return;
+    }
     let corner = centre - Vec2::splat(KNOB_BOX / 2.0 * size);
     parts.stand(ui, if held { "knob-held" } else { "knob" }, corner, size);
     let [from, end] = POINTER.map(|r| centre + way(travel) * r * size);

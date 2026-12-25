@@ -497,7 +497,7 @@ for another studio.
 ### Presets and knob caps
 
 Every instrument and pedal has a sound menu: pick a preset, or save your
-own. Knob caps, to change how the knobs look, are not in the preview yet.
+own. How the knobs look is yours too: Swap knobs, under Settings.
 
 <!-- more -->
 
@@ -547,7 +547,10 @@ export formats and this manual.
   music plays, it starts once you stop. Exports are always whole. When a
   device cannot keep up, the music stops and the screen offers to go on in
   Light; no note is ever dropped.
-- **Knob caps** will change the look of the knobs; they are not in the
+- **Swap knobs**: put another cap on the BPM or the Swing knob, on all the
+  mixer's, the instruments' or the pedals': a die that counts, a sweet that
+  opens, a record, a donut. Each knob keeps its value and its feel, and
+  **Factory** gives it its own cap back. Caps of your own are not in the
   preview yet.
 - **Screen reader**: a screen reader always reads every control, and Tab
   walks them. Switch this on to explore them by touch too; a screen

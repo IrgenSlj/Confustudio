@@ -35,6 +35,7 @@ use crate::action::{Page, Roll, Sheet};
 use crate::asks::Asks;
 use crate::banks::{self};
 use crate::bar;
+use crate::caps::Caps;
 use crate::card::{self, Notes};
 use crate::chains;
 use crate::chassis::Chassis;
@@ -205,6 +206,8 @@ pub struct App {
     rig: Devices,
     /// The audio's way out, as the page told it last.
     outputs: Outputs,
+    /// The caps there are for the knobs.
+    caps: Caps,
     /// The controls a hand turns while a take is on.
     moves: moves::Moves,
     /// Those it took over from their curves.
@@ -379,6 +382,7 @@ impl App {
             recording: Recording::default(),
             rig: Devices::default(),
             outputs: Outputs::default(),
+            caps: Caps::default(),
             moves: moves::Moves::default(),
             hands: hand::Hands::default(),
             pulls: Pulls::default(),

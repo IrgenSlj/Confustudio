@@ -442,6 +442,9 @@ impl App {
                 if changed && open == Some(Sheet::Settings(Page::Audio)) {
                     self.ask_page(Ask::Outputs(false), now_ms);
                 }
+                if changed && matches!(open, Some(Sheet::Knobs(_))) {
+                    self.ask_page(Ask::Caps, now_ms);
+                }
                 changed
             }
             Action::Throw(mix, throw) => {

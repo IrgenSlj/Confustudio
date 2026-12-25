@@ -96,7 +96,7 @@ fn settings_scroll_when_the_window_is_short() {
     // Where a control is, on the window: its middle, clear of the edges.
     let inside = |d: &Driver, label: &str| (20.0..=370.0).contains(&d.centre(label).y);
     assert!(inside(&d, Text::Close.name()));
-    let last = Text::PreviewScreensaver.name();
+    let last = Text::SaveSettings.name();
     assert!(!inside(&d, last));
     let first = d.centre(Text::StatusOnScreen.name());
     d.wheel(first, vec2(0.0, -2_000.0));

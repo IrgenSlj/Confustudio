@@ -10,6 +10,7 @@ mod band;
 mod banks;
 mod bar;
 mod board;
+pub mod caps;
 mod card;
 mod chains;
 mod chassis;

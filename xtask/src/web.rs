@@ -273,6 +273,18 @@ fn build(what: For) -> Result<PathBuf> {
         let file = format!("{name}.json");
         copy(&root.join("assets/boards").join(&file), &boards.join(&file))?;
     }
+    // The knobs' caps, which the page draws when one is worn or chosen.
+    let caps = root.join("assets/caps");
+    let site_caps = site.join("caps");
+    std::fs::create_dir_all(&site_caps).map_err(|e| format!("{}: {e}", site_caps.display()))?;
+    for entry in std::fs::read_dir(&caps).map_err(|e| format!("{}: {e}", caps.display()))? {
+        let from = entry.map_err(says)?.path();
+        if let Some(name) = from.file_name().filter(|_| from.is_dir()) {
+            let mut to = site_caps.join(name);
+            to.set_extension("svg");
+            copy(&from.join("art.svg"), &to)?;
+        }
+    }
     // What a phone shows when the page is added to its Home Screen.
     for icon in ICONS {
         copy(&root.join("assets/app-icon").join(icon), &site.join(icon))?;
@@ -285,6 +297,7 @@ fn build(what: For) -> Result<PathBuf> {
         "midi.js",
         "output.js",
         "outputs.js",
+        "caps.js",
         "worklet.js",
         "ui.js",
         "take.js",

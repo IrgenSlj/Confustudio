@@ -22,6 +22,7 @@ use crate::action::{Action, Ask};
 use crate::action::{Page, Sheet};
 use crate::action::{Throw, To};
 use crate::asks::tip;
+use crate::caps::Caps;
 use crate::clear::Target;
 use crate::keys::Command;
 use crate::look::Looks;
@@ -38,6 +39,7 @@ mod decks;
 pub mod dice;
 mod glass;
 mod keyboard;
+mod knobs;
 mod midi;
 mod settings;
 mod stick;
@@ -95,6 +97,8 @@ pub struct Device<'a> {
     pub midi: (&'a Devices, &'a str),
     /// The audio's way out.
     pub outputs: &'a Outputs,
+    /// The caps there are for the knobs.
+    pub caps: &'a Caps,
     pub stats: &'a Stats,
     /// The engine's last report, while it is fresh.
     pub engine: Option<Status>,
@@ -133,6 +137,7 @@ pub fn show(
     };
     let (title, body) = match sheet {
         Sheet::Settings(_) => (Text::ShowSettings, 0.0),
+        Sheet::Knobs(_) => (Text::SwapKnobs, 0.0),
         Sheet::Stick { track, way } => {
             let rows = stick::rows(device.project, track, way);
             (way.map_or(Text::StickTrack, stick::text), list(rows))
@@ -150,7 +155,7 @@ pub fn show(
         Sheet::Delete(target) => title.with(target.name(device.project)),
         _ => title.name().to_owned(),
     };
-    let size = if let Sheet::Settings(_) = sheet {
+    let size = if let Sheet::Settings(_) | Sheet::Knobs(_) = sheet {
         (device.console * SHARE).max(LEAST * point).min(room)
     } else {
         vec2(px(WIDTH).min(room.x), row + body + 3.0 * gap)
@@ -197,6 +202,7 @@ pub fn show(
             let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + gap), inner.max);
             match sheet {
                 Sheet::Settings(page) => settings::pages(ui, body, device, (&keys, page), actions),
+                Sheet::Knobs(place) => knobs::knobs(ui, body, device, (&keys, place), actions),
                 Sheet::Stick { track, way } => {
                     stick::show(ui, body, device.project, (track, way), &keys, actions);
                 }
@@ -255,6 +261,7 @@ pub fn show(
                 track,
                 way: Some(_),
             } => Some(Sheet::Stick { track, way: None }),
+            Sheet::Knobs(_) => Some(Sheet::Settings(Page::General)),
             _ => None,
         };
         actions.push(Action::Sheet(back));

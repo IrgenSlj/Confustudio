@@ -10,6 +10,7 @@ use confu_engine::metronome::{Click, LEVEL, MAX_CLICKS, Sound};
 use confu_json::Value;
 use confu_widgets::tokens::PALETTE;
 
+use crate::caps::{Chosen, Place};
 use crate::keys::Keymap;
 use crate::look::{GROUPS, Motion, Pick, Power};
 use crate::midi::Setups;
@@ -77,6 +78,8 @@ pub struct Settings {
     /// The output the audio plays on, by the browser's id; empty for the
     /// system's. The page reads it here too.
     pub output: String,
+    /// The caps on the knobs.
+    pub caps: Chosen,
 }
 
 impl Default for Settings {
@@ -96,6 +99,7 @@ impl Default for Settings {
             power: Power::Auto,
             midi: Setups::default(),
             output: String::new(),
+            caps: Chosen::default(),
         }
     }
 }
@@ -164,6 +168,13 @@ impl Settings {
         }
         if let Some(output) = value.get("output").and_then(Value::as_str) {
             settings.output = output.to_owned();
+        }
+        if let Some(caps) = value.get("caps") {
+            for (place, worn) in Place::ALL.iter().zip(&mut settings.caps) {
+                if let Some(id) = caps.get(place.id()).and_then(Value::as_str) {
+                    id.clone_into(worn);
+                }
+            }
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -251,6 +262,13 @@ impl Settings {
         if !self.output.is_empty() {
             let output = Value::String(self.output.clone());
             text.push_str(&format!(",\"output\":{output}"));
+        }
+        let caps: Vec<(String, Value)> = (Place::ALL.iter().zip(&self.caps))
+            .filter(|(_, id)| !id.is_empty())
+            .map(|(place, id)| (place.id().to_owned(), Value::String(id.clone())))
+            .collect();
+        if !caps.is_empty() {
+            text.push_str(&format!(",\"caps\":{}", Value::Object(caps)));
         }
         text.push('}');
         text

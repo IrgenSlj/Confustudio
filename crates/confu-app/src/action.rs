@@ -6,6 +6,7 @@ use confu_song::{BlockId, Chain, Command, Cue, Deal, PatternId, Scale};
 use egui::Pos2;
 
 use crate::banks::BankId;
+use crate::caps::Place;
 use crate::clear::Target;
 use crate::cuts::Before;
 use crate::keys;
@@ -47,6 +48,8 @@ pub enum Ask {
     /// Tell the audio's outputs ([`crate::App::outputs`]); `true` asks the
     /// person first, where the browser names none.
     Outputs(bool),
+    /// Hand over every knob cap there is ([`crate::App::cap`]).
+    Caps,
     /// Take the last bars that played, this many.
     Catch(u32),
     /// End the take under way, and keep what it has.
@@ -312,6 +315,8 @@ pub enum Area {
 pub enum Sheet {
     /// The device's own settings, open at a page.
     Settings(Page),
+    /// The caps to put on the knobs, and where.
+    Knobs(Place),
     /// How the engine and the interface keep up.
     Stats,
     /// The engine stopped under too much load, and waits to go on.

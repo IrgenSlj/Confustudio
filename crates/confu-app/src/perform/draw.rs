@@ -10,6 +10,7 @@ use egui::{FontFamily, Pos2, Rect, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 use super::scenes::THROW;
 use super::{Key, Part};
 use crate::bar::{centred, word};
+use crate::caps::{self, Place};
 use crate::mixer::draw::{HELD, lit, ring, round};
 use crate::parts::Parts;
 use crate::pedal::SWEEP;
@@ -29,6 +30,8 @@ const DOTS_OUT: f32 = 41.0;
 const DOT: f32 = 5.19;
 const POINTER: [f32; 2] = [5.5, 25.3];
 const POINTER_WIDTH: f32 = 5.1;
+/// The radius of a cap put on it.
+const CAP_RADIUS: f32 = 31.0;
 /// Everything stands on the band's middle line: the round parts' top; the
 /// keys' block's top and height, and each key's width.
 const TOP: f32 = 8.0;
@@ -196,6 +199,14 @@ pub fn knob(
     } else {
         ("knob", 1.0)
     };
+    let place = if part == Part::Tempo {
+        Place::Tempo
+    } else {
+        Place::Swing
+    };
+    if caps::wear(ui.painter(), place, (centre, CAP_RADIUS * size), travel) {
+        return;
+    }
     parts.stand(ui, cap, centre - Vec2::splat(KNOB / 2.0 * size), size);
     let [from, end] = POINTER.map(|r| centre + way(travel) * r * size);
     let (ink, width) = (colour(tokens.colours.knob_pointer), POINTER_WIDTH * size);

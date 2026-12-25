@@ -1053,6 +1053,13 @@ strings! {
     ConsoleView: "Console", "Go to the console in hand alone.";
     MidiIs: "MIDI: {}";
     AudioMidi: "Audio/MIDI";
+    SwapKnobs: "Swap knobs", "Put another cap on the knobs. Each keeps its value and its feel.";
+    CapTempo: "BPM";
+    CapSwing: "Swing";
+    CapMixer: "Mixer";
+    CapInstruments: "Instruments";
+    CapPedals: "Pedals";
+    OwnCap: "Factory";
     AudioOut: "Output", "The device the sound plays on.";
     SystemOutput: "System";
     OutputFixed: "This browser plays where your device plays. The standalone app will let you choose";

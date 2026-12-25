@@ -744,6 +744,7 @@ mod home;
 mod keyboard;
 mod keys;
 mod kit;
+mod knobs;
 mod lanes;
 mod link;
 mod master;

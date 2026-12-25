@@ -13,6 +13,7 @@ use egui::{Align2, Id, Rect, Stroke, Ui, pos2, vec2};
 
 use crate::asks::Asks;
 use crate::banks::{self, Page};
+use crate::caps::Place;
 use crate::control::Param;
 use crate::order;
 use crate::panel::INSIDE;
@@ -150,7 +151,7 @@ pub fn show(
 ) -> Option<Vec<String>> {
     let c = &tokens.colours;
     let ink = colour(c.ink);
-    let cap = Cap(CAP, colour(c.grey_300));
+    let cap = Cap(CAP, colour(c.grey_300), Place::Instruments);
     let painter = ui.painter_at(clip);
     let (u, side, row) = measure(width);
     let head_tall = HEAD * u;

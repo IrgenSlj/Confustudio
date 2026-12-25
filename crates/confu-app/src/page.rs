@@ -302,6 +302,7 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             Host::Press(timing) => app.press(&timing),
             Host::Ports(ports) => app.ports(ports),
             Host::Outputs(outputs) => app.outputs(outputs),
+            Host::Cap(cap) => app.cap(cap),
             Host::Export(export) => app.exported(export),
             Host::Share(share) => app.shared(share, seconds * 1000.0),
             Host::Mic(mic) => app.listening(mic),
@@ -386,6 +387,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
             wire::record(&mut ui.page_records, wire::output::OUTPUTS, |b| {
                 b.extend(u32::from(ask).to_le_bytes());
             });
+        }
+        Some(Ask::Caps) => {
+            wire::record(&mut ui.page_records, wire::output::CAPS, |_| {});
         }
         Some(Ask::SendTake(to)) => {
             wire::record(&mut ui.page_records, wire::output::SEND_TAKE, |b| {

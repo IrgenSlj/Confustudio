@@ -564,3 +564,31 @@ fn the_page_reads_the_record_kinds_written_here() {
         assert_eq!(kinds, kinds_there(page, table), "{table}");
     }
 }
+
+/// A cap comes whole; one whose picture is not the size it says, or has no
+/// size, is left out.
+#[test]
+fn settings_knob_caps_read_only_whole() {
+    let got = |cols: u32, side: u32, bytes: usize| {
+        let mut body = [0.25_f32, 0.5, 0.5].map(f32::to_le_bytes).concat();
+        body.extend([cols, 3, 1, side].map(u32::to_le_bytes).concat());
+        for word in ["die", "Die"] {
+            body.extend((word.len() as u32).to_le_bytes());
+            body.extend(word.as_bytes());
+        }
+        body.extend(vec![255; bytes]);
+        let mut r = Records::default();
+        r.push(input::CAP, &body);
+        read(&mut Page::default(), &r).1
+    };
+    // Three frames in rows of two take two rows.
+    let host = got(2, 2, 2 * 2 * 4 * 4);
+    let [Host::Cap(cap)] = &host[..] else {
+        panic!("a cap: {host:?}");
+    };
+    assert_eq!((&*cap.id, &*cap.name, cap.frames), ("die", "Die", 3));
+    assert_eq!(cap.image.resolution(), [4, 4]);
+    for (cols, side, bytes) in [(2, 2, 60), (0, 2, 0), (2, 0, 0), (2, 4096, 0)] {
+        assert!(got(cols, side, bytes).is_empty(), "{cols} {side}");
+    }
+}
