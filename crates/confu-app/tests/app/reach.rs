@@ -209,8 +209,8 @@ fn roll(window: Vec2, view: &str, zooms: usize) -> Vec<String> {
     wrong
 }
 
-/// A finger that lands just beside a control is on it, or on one nearer;
-/// zoomed in, it never pans. The mouse is exact: there it pans. Beside a
+/// A finger that lands just beside a control is on it, or on one nearer,
+/// and never pans; zoomed in, a third as far from it. The mouse is exact: there it pans. Beside a
 /// control under a drawer it is on the drawer, which may scroll.
 #[test]
 fn a_finger_just_beside_a_control_never_moves_the_view() {
@@ -237,7 +237,7 @@ fn a_finger_just_beside_a_control_never_moves_the_view() {
             .collect();
         for t in all {
             let hidden = under.contains(&t.id);
-            let off = FINGER / 2.0;
+            let off = FINGER / 3.0;
             for from in [
                 t.at.center_top() - vec2(0.0, off),
                 t.at.center_bottom() + vec2(0.0, off),
@@ -603,4 +603,90 @@ fn a_phones_knob_turns_through_in_about_two_hundred_pixels() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The owner's report: zoomed in on a phone, a finger that means to move
+/// the view always pressed something. Beside a control it now drags the
+/// view; a tap there still presses a small key, and with the whole device in
+/// view a control keeps its reach.
+#[test]
+fn zoomed_in_a_finger_beside_a_control_moves_the_view() {
+    let at = |d: &Driver, name: &str| shows(d, d.node(name)).expect(name);
+    let drag = |d: &mut Driver, from: Pos2| {
+        d.thumb(Phase::Down, from);
+        for by in PUSH {
+            d.thumb(Phase::Move, from + by);
+        }
+        d.thumb(Phase::Up, from + PUSH[8]);
+        d.frame(Vec::new());
+    };
+    // Over a knob, further than it reaches now and nearer than it did.
+    let above = |d: &Driver| at(d, "Tempo").center_top() - vec2(0.0, FINGER * 0.8);
+    for (zooms, pans) in [(0, false), (1, true)] {
+        let mut d = open(UPRIGHT, "sequencer", zooms);
+        let (was, from) = (at(&d, "Tempo"), above(&d));
+        let turned = |d: &Driver| find(&turning(d), "Tempo").expect("it").travel;
+        let tempo = turned(&d);
+        drag(&mut d, from);
+        assert_eq!(
+            (at(&d, "Tempo").min - was.min).length() > 20.0,
+            pans,
+            "×{zooms}"
+        );
+        assert_eq!(turned(&d) == tempo, pans, "×{zooms}");
+    }
+
+    // Over a small key: a drag moves the view, a tap presses the key.
+    let mut d = open(UPRIGHT, "sequencer", 1);
+    let over = |d: &Driver| at(d, "Click").center_top() - vec2(0.0, 3.0);
+    let (was, from) = (at(&d, "Click"), over(&d));
+    drag(&mut d, from);
+    let now = at(&d, "Click");
+    assert!(
+        (now.min - was.min).length() > 20.0,
+        "{was} {now}, from {from}"
+    );
+    assert!(!d.on("Click"), "a drag presses nothing");
+    let mut d = open(UPRIGHT, "sequencer", 1);
+    d.dab(from, Vec2::ZERO);
+    d.frame(Vec::new());
+    assert!(d.on("Click"), "a tap presses it");
+}
+
+/// How much of a phone's page moves the view under a dragged finger one
+/// step in, of a point every 46 pixels: 26, 16, 26 and 39 in a hundred
+/// before keys let go of what is beside them.
+#[test]
+fn zoomed_in_enough_of_the_page_moves_the_view() {
+    std::thread::scope(|scope| {
+        for (view, least) in [
+            ("sequencer", 0.3),
+            ("mixer", 0.17),
+            ("PLAYER", 0.3),
+            ("MIXER", 0.45),
+        ] {
+            scope.spawn(move || {
+                let mut d = open(UPRIGHT, view, 1);
+                let gear = |d: &Driver| shows(d, d.node("Settings"));
+                let (mut all, mut moved) = (0, 0);
+                for i in 0..9 * 15 {
+                    let at = pos2((i % 9) as f32 + 0.5, (i / 9) as f32 + 0.5);
+                    let at = pos2(at.x * 46.0, at.y * 46.0);
+                    let was = gear(&d);
+                    d.thumb(Phase::Down, at);
+                    d.thumb(Phase::Move, at + vec2(9.0, 12.0));
+                    d.frame(Vec::new());
+                    all += 1;
+                    let pans = gear(&d) != was;
+                    moved += usize::from(pans);
+                    d.thumb(Phase::Cancel, at);
+                    if !pans {
+                        d = open(UPRIGHT, view, 1);
+                    }
+                }
+                let share = moved as f32 / all as f32;
+                assert!(share >= least, "{view}: {share:.2}");
+            });
+        }
+    });
 }

@@ -55,8 +55,14 @@ impl App {
     /// in the page's pixels. What it does shows on the next frame. Two
     /// taps on bare space zoom in there, or fit the device again; on or
     /// beside anything that takes a finger they do not.
-    pub fn touch(&mut self, touch: Touch, now_ms: f64) {
+    ///
+    /// Zoomed in, what lies beside a control moves the view: a control is on
+    /// it only from [`App::reach`], and a key not at all, though a tap
+    /// there still presses a small one.
+    pub fn touch(&mut self, mut touch: Touch, now_ms: f64) {
         let at = pos2(touch.at.x, touch.at.y);
+        touch.reach = self.reach(touch.reach);
+        let mut rest: Option<Vec<Zone>> = None;
         let pads = touch.phase == Phase::Down
             && landing(&self.zones, touch.at, touch.reach)
                 .is_some_and(|zone| self.views.seq.owns(zone.owner));
@@ -89,6 +95,15 @@ impl App {
                 let to = on.clamp(at).lerp(on.center(), 0.1);
                 self.nudge.landed.push((touch.at, to - at));
             }
+            // Zoomed in, one that lands beside a key is on what else is
+            // there: a knob, what scrolls, or the bench.
+            let key = |zone: &Zone| self.is_key(zone);
+            if !self.stage.fitted()
+                && landing(&self.zones, touch.at, touch.reach)
+                    .is_some_and(|zone| key(zone) && !zone.rect.contains(touch.at))
+            {
+                rest = Some(self.zones.iter().filter(|z| !key(z)).copied().collect());
+            }
         }
         if self.tapped_twice(touch, now_ms) {
             let mut stage = self.stage.refit();
@@ -100,7 +115,8 @@ impl App {
             }
         }
         let mut out = Vec::new();
-        self.surface.touch(touch, &self.zones, &mut out);
+        let zones = rest.as_deref().unwrap_or(&self.zones);
+        self.surface.touch(touch, zones, &mut out);
         if touch.phase == Phase::Cancel && self.surface.contacts() == 0 {
             // egui keeps its drag until a button lifts, and none will. Here,
             // between frames, no widget takes it for a drop.
@@ -109,6 +125,20 @@ impl App {
         if self.grip(out, now_ms) {
             self.ctx.request_repaint();
         }
+    }
+
+    /// How far beside a control a finger is still on it, of the `reach` it
+    /// has over the whole device: zoomed in the controls are larger, so
+    /// they need less, and what is between them is there to pan.
+    fn reach(&self, reach: f32) -> f32 {
+        reach / self.stage.zoom().max(1.0).powi(2)
+    }
+
+    /// Whether `zone` is pressed, not turned: a key, a pad or a track.
+    fn is_key(&self, zone: &Zone) -> bool {
+        zone.owner == 0 && zone.policy != Policy::Ground
+            || self.views.seq.owns(zone.owner)
+            || self.strip_zones.iter().any(|k| k.0 == zone.owner)
     }
 
     /// Whether what `at` lies on scrolls under a finger.
@@ -120,7 +150,8 @@ impl App {
     /// Whether a finger landing `at`, in the page's pixels, holds a key while
     /// others play: it then leaves egui's pointer to them.
     pub(crate) fn rests_on(&self, at: Point) -> bool {
-        landing(&self.zones, at, FINGER).is_some_and(|zone| crate::perform::holds(zone.owner))
+        landing(&self.zones, at, self.reach(FINGER))
+            .is_some_and(|zone| crate::perform::holds(zone.owner))
     }
 
     /// Whether `touch` lands the second of two quick taps on bare space. A
@@ -129,7 +160,8 @@ impl App {
         match touch.phase {
             Phase::Down => {
                 let last = self.tapped.take();
-                if self.surface.contacts() > 0 || landing(&self.zones, touch.at, FINGER).is_some() {
+                let beside = self.reach(FINGER);
+                if self.surface.contacts() > 0 || landing(&self.zones, touch.at, beside).is_some() {
                     return false;
                 }
                 let twice = last.is_some_and(|(then, at, _)| {

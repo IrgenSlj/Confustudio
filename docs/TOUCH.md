@@ -98,6 +98,11 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
   and a small key of the screen or the ribbon is pressed. One that clears
   or writes over steps, and any other key, is pressed only where it is. The
   mouse and a pen are exact.
+- Zoomed in, the controls are larger and what lies between them is there to
+  pan: the 12 pixels shrink with the square of the zoom (8 at the first
+  step, 5 at the second), and only what turns or slides keeps them. Beside a
+  key a drag moves the view, and a tap still presses a small one. A finger
+  on a control answers at once, as ever.
 - The gaps between the pads and a pad past the pattern's end are no bare
   space. A panel over the device keeps every finger off what is under it.
 - The faces keep deliberate blank areas that act as the bench when zoomed
@@ -111,7 +116,8 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
 
 **The open problem.** Zoomed in, most of the screen is controls:
 - The bench shrinks to the grab areas.
-- A finger meant to pan can land on a control.
+- A finger meant to pan can land on a control: one step in, a third of a
+  phone's page pans, half of MX-1's and a fifth of GB-1's mixer.
 - A pinch needs two fingers on the bench.
 
 **Options to weigh, possibly combined:**
