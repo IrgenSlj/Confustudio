@@ -79,6 +79,10 @@ pub struct Drawn {
     pub frames: u32,
     /// Whether it turns with the value.
     pub turns: bool,
+    /// Its number, if it is the person's own; 0 for one of ours.
+    pub own: u32,
+    /// Whether the person just chose its file: it goes on at once.
+    pub fresh: bool,
     /// Its body's radius and centre, as shares of a frame: the body fits
     /// the knob, and what hangs over it hangs over the lights.
     pub radius: f32,
@@ -94,6 +98,8 @@ pub struct Cap {
     pub id: String,
     /// What people call it.
     pub name: String,
+    /// Its number, if it is the person's own; 0 for one of ours.
+    pub own: u32,
     drawn: [u32; 2],
     turns: bool,
     radius: f32,
@@ -139,7 +145,7 @@ pub(crate) fn wear(painter: &Painter, place: Place, at: (Pos2, f32), travel: f32
     cap.inspect(|cap| cap.paint(painter, at, travel)).is_some()
 }
 
-/// The caps the page has handed over, in its order.
+/// The caps the page has handed over: ours by name, then the person's.
 #[derive(Default)]
 pub struct Caps(pub(crate) Vec<Arc<Cap>>);
 
@@ -150,15 +156,23 @@ impl Caps {
             picture: ctx.load_texture(&cap.id, cap.image, TextureOptions::LINEAR),
             id: cap.id,
             name: cap.name,
+            own: cap.own,
             drawn: [cap.cols, cap.frames],
             turns: cap.turns,
             radius: cap.radius,
             centre: cap.centre.into(),
         });
-        match self.0.iter_mut().find(|kept| kept.id == cap.id) {
-            Some(kept) => *kept = cap,
-            None => self.0.push(cap),
-        }
+        self.0.retain(|kept| kept.id != cap.id);
+        // Put in its place: a sort would weigh kilobytes more.
+        let before = |kept: &&Arc<Cap>| (kept.own > 0, &kept.name) < (cap.own > 0, &cap.name);
+        let at = self.0.iter().filter(before).count();
+        self.0.insert(at, cap);
+    }
+
+    /// Takes away the person's cap of number `own`.
+    pub fn delete(&mut self, own: u32) -> Option<Arc<Cap>> {
+        let at = self.0.iter().position(|cap| cap.own == own && own > 0)?;
+        Some(self.0.remove(at))
     }
 
     /// Dresses the knobs drawn in `ctx` as `chosen`; one whose cap is not

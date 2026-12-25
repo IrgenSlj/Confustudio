@@ -50,6 +50,12 @@ pub enum Ask {
     Outputs(bool),
     /// Hand over every knob cap there is ([`crate::App::cap`]).
     Caps,
+    /// Choose the file of a cap of the person's own, for `Caps`.
+    ImportCap,
+    /// Hand on the file of the person's cap of this number.
+    ShareCap(u32),
+    /// Forget that cap.
+    DeleteCap(u32),
     /// Take the last bars that played, this many.
     Catch(u32),
     /// End the take under way, and keep what it has.
@@ -315,8 +321,9 @@ pub enum Area {
 pub enum Sheet {
     /// The device's own settings, open at a page.
     Settings(Page),
-    /// The caps to put on the knobs, and where.
-    Knobs(Place),
+    /// The caps to put on the knobs, and where; `true` asks whether to
+    /// delete the one worn there.
+    Knobs(Place, bool),
     /// How the engine and the interface keep up.
     Stats,
     /// The engine stopped under too much load, and waits to go on.

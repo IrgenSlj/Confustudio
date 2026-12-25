@@ -601,13 +601,13 @@ export class Interface {
   }
 
   /** A cap for the knobs, drawn (caps.js). */
-  cap({ id, name, cols, frames, turns, side, radius, centre, pixels }) {
+  cap({ id, name, own, fresh, cols, frames, turns, side, radius, centre, pixels }) {
     const words = [id, name].map((s) => new TextEncoder().encode(s));
-    const len = 28 + words.reduce((sum, word) => sum + 4 + word.length, 0) + pixels.length;
+    const len = 36 + words.reduce((sum, word) => sum + 4 + word.length, 0) + pixels.length;
     this.records.push(IN.CAP, len, (v, at) => {
       [radius, ...centre].forEach((n, i) => v.setFloat32(at + 4 * i, n, true));
-      [cols, frames, turns ? 1 : 0, side].forEach((n, i) => v.setUint32(at + 12 + 4 * i, n, true));
-      at += 28;
+      [cols, frames, turns, side, own, fresh].forEach((n, i) => v.setUint32(at + 12 + 4 * i, Number(n ?? 0), true));
+      at += 36;
       for (const word of words) {
         v.setUint32(at, word.length, true);
         this.records.bytes.set(word, at + 4);
@@ -796,7 +796,7 @@ export class Interface {
         case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
         case OUT.SHARE: this.onshare?.(v.getInt32(at, true)); break;
         case OUT.OUTPUTS: this.onoutputs?.(v.getUint32(at, true) === 1); break;
-        case OUT.CAPS: this.oncaps?.(); break;
+        case OUT.CAPS: this.oncaps?.(v.getUint32(at, true), v.getUint32(at + 4, true)); break;
         case OUT.MIC: this.onmic?.(v.getUint32(at, true)); break;
         case OUT.SEND_TAKE: this.onsend?.(v.getUint32(at, true)); break;
         case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;

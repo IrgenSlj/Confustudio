@@ -15,6 +15,8 @@ fn cap(id: &str, name: &str, turns: bool) -> Drawn {
         cols,
         frames,
         turns,
+        own: 0,
+        fresh: false,
         radius: 0.25,
         centre: [0.5, 0.5],
         image: ColorImage::filled([side, side], Color32::RED),
@@ -128,4 +130,59 @@ fn settings_knob_caps_wait_for_their_picture() {
     d.frame(Vec::new());
     d.frame(Vec::new());
     assert_eq!(pictures(&d, Text::TrackSwing.name()).len(), own + 1);
+}
+
+/// The foot of the sheet asks for the file of a cap of one's own; it goes on
+/// at once where the sheet has its caps, and stands after ours. Only such a
+/// cap can be shared or deleted, and deleting it asks first and takes it off
+/// every knob that wears it.
+#[test]
+fn settings_knob_caps_of_your_own_come_in_go_out_and_are_forgotten() {
+    let mut d = Driver::new();
+    open(&mut d);
+    d.app.asks();
+    d.app.cap(cap("sweet", "Sweet", true));
+    d.frame(Vec::new());
+    press(&mut d, Text::CapSwing.name());
+    assert_eq!(d.app.asks(), None, "they are here already");
+    press(&mut d, "Sweet");
+    for text in [Text::ShareCap, Text::DeleteCap] {
+        assert!(!d.shows(text.name()), "ours stay");
+    }
+    press(&mut d, Text::ImportCap.name());
+    assert_eq!(d.app.asks(), Some(Ask::ImportCap));
+    let mine = Drawn {
+        own: 7,
+        fresh: true,
+        ..cap("own-7", "Acorn", true)
+    };
+    d.app.cap(mine.clone());
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    let kept = |d: &Driver| d.kept.last().expect("kept").clone();
+    assert!(kept(&d).contains(r#""caps":{"swing":"own-7"}"#));
+    assert!(d.centre("Sweet").x < d.centre("Acorn").x, "after ours");
+    press(&mut d, Text::ShareCap.name());
+    assert_eq!(d.app.asks(), Some(Ask::ShareCap(7)));
+
+    // Come again from the store, it goes nowhere by itself.
+    press(&mut d, Text::CapMixer.name());
+    d.app.cap(Drawn {
+        fresh: false,
+        ..mine
+    });
+    d.frame(Vec::new());
+    assert!(!kept(&d).contains("mixer"));
+    press(&mut d, "Acorn");
+    assert!(kept(&d).contains(r#""mixer":"own-7""#));
+
+    press(&mut d, Text::DeleteCap.name());
+    press(&mut d, Text::Cancel.name());
+    assert!(d.shows("Acorn") && d.app.asks().is_none());
+    press(&mut d, Text::DeleteCap.name());
+    press(&mut d, "Confirm delete: Acorn");
+    assert_eq!(d.app.asks(), Some(Ask::DeleteCap(7)));
+    d.frame(Vec::new());
+    assert!(!d.shows("Acorn") && !d.shows(Text::DeleteCap.name()));
+    assert!(!kept(&d).contains("caps"), "off both");
 }

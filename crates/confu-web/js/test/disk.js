@@ -27,6 +27,7 @@ export class Disk {
           objectStore: (name) => ({
             get: (key) => later({}, this.stores.get(name).get(key)),
             count: (key) => later({}, Number(this.stores.get(name).has(key))),
+            getAll: () => later({}, [...this.stores.get(name).values()]),
             getAllKeys: () => later({}, [...this.stores.get(name).keys()]),
             put: (value, key) => puts.push([name, key, structuredClone(value)]),
             delete: (key) => puts.push([name, key]),

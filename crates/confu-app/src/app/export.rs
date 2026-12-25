@@ -43,6 +43,17 @@ impl App {
             }
             self.speaker.say(Text::SamplingKit.name(), now_ms);
         }
+        if let Ask::DeleteCap(own) = ask {
+            let Some(cap) = self.caps.delete(own) else {
+                return;
+            };
+            let mut next = self.settings.clone();
+            for worn in next.caps.iter_mut().filter(|id| **id == cap.id) {
+                worn.clear();
+            }
+            self.set(next);
+            self.speaker.say(&Text::DeletedSaid.with(&cap.name), now_ms);
+        }
         match ask {
             Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
             Ask::SendTake(_) => self.sheet = None,

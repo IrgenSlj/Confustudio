@@ -64,20 +64,26 @@ export function slices(svg) {
   });
 }
 
-async function picture(svg) {
+async function picture(src) {
   const image = new Image();
-  image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  image.src = src;
   await image.decode();
   return image;
 }
 
-/** `cap` drawn, as `Interface.cap` takes it. */
+/** One of ours, from its drawing. */
 async function draw(cap) {
-  const { id, name, angle = 0, radius, middle = 100 } = cap;
-  const answer = await fetch(`caps/${id}.svg`);
-  if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
+  const answer = await fetch(`caps/${cap.id}.svg`);
+  if (!answer.ok) throw new Error(`${cap.name}: ${answer.status}`);
   const svg = await answer.text();
   const all = cap.frames?.(svg) ?? [svg];
+  return raster(cap, all.map((one) => `data:image/svg+xml,${encodeURIComponent(one)}`));
+}
+
+/** `cap` with its pictures, `all` by their addresses, as `Interface.cap`
+ * takes it. */
+export async function raster(cap, all) {
+  const { id, name, own, angle = 0, radius, middle = 100 } = cap;
   const cols = Math.ceil(Math.sqrt(all.length));
   const canvas = document.createElement('canvas');
   canvas.width = cols * SIDE;
@@ -92,13 +98,15 @@ async function draw(cap) {
   }
   const { data } = g.getImageData(0, 0, canvas.width, canvas.height);
   return {
-    id, name, cols, frames: all.length, turns: !cap.frames, side: SIDE,
+    id, name, own, cols, frames: all.length, turns: !cap.frames, side: SIDE,
     radius: radius / ART, centre: [0.5, middle / ART], pixels: data,
   };
 }
 
-const told = new Set();
-/** Hands `tell` the caps named in `ids`, or all of them, each once. */
+/** The caps handed over, by their ids. */
+export const told = new Set();
+/** Hands `tell` the caps named in `ids`, or all of them, each once; the
+ * person's own (own-caps.js) after ours. */
 export async function caps(ids, tell) {
   const wanted = CAPS.filter(({ id }) => !told.has(id) && (ids?.includes(id) ?? true));
   for (const cap of wanted) {
@@ -110,4 +118,6 @@ export async function caps(ids, tell) {
       throw error;
     }
   }
+  if (ids?.every((id) => !id.startsWith('own-'))) return;
+  await (await import('./own-caps.js')).owned(ids, tell);
 }

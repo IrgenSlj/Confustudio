@@ -137,7 +137,7 @@ pub fn show(
     };
     let (title, body) = match sheet {
         Sheet::Settings(_) => (Text::ShowSettings, 0.0),
-        Sheet::Knobs(_) => (Text::SwapKnobs, 0.0),
+        Sheet::Knobs(..) => (Text::SwapKnobs, 0.0),
         Sheet::Stick { track, way } => {
             let rows = stick::rows(device.project, track, way);
             (way.map_or(Text::StickTrack, stick::text), list(rows))
@@ -155,7 +155,7 @@ pub fn show(
         Sheet::Delete(target) => title.with(target.name(device.project)),
         _ => title.name().to_owned(),
     };
-    let size = if let Sheet::Settings(_) | Sheet::Knobs(_) = sheet {
+    let size = if let Sheet::Settings(_) | Sheet::Knobs(..) = sheet {
         (device.console * SHARE).max(LEAST * point).min(room)
     } else {
         vec2(px(WIDTH).min(room.x), row + body + 3.0 * gap)
@@ -202,7 +202,9 @@ pub fn show(
             let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + gap), inner.max);
             match sheet {
                 Sheet::Settings(page) => settings::pages(ui, body, device, (&keys, page), actions),
-                Sheet::Knobs(place) => knobs::knobs(ui, body, device, (&keys, place), actions),
+                Sheet::Knobs(place, asks) => {
+                    knobs::knobs(ui, body, device, (&keys, place, asks), actions);
+                }
                 Sheet::Stick { track, way } => {
                     stick::show(ui, body, device.project, (track, way), &keys, actions);
                 }
@@ -261,7 +263,7 @@ pub fn show(
                 track,
                 way: Some(_),
             } => Some(Sheet::Stick { track, way: None }),
-            Sheet::Knobs(_) => Some(Sheet::Settings(Page::General)),
+            Sheet::Knobs(..) => Some(Sheet::Settings(Page::General)),
             _ => None,
         };
         actions.push(Action::Sheet(back));

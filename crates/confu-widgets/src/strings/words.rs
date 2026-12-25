@@ -1063,6 +1063,9 @@ strings! {
     CapInstruments: "Instruments";
     CapPedals: "Pedals";
     OwnCap: "Factory";
+    ImportCap: "Import cap", "Add a cap of your own: a square PNG, or one that someone shared.";
+    ShareCap: "Share cap", "Send this cap to someone as a file.";
+    DeleteCap: "Delete cap", "Take this cap off every knob and forget it. It asks first.";
     AudioOut: "Output", "The device the sound plays on.";
     SystemOutput: "System";
     OutputFixed: "This browser plays where your device plays. The standalone app will let you choose";

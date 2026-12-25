@@ -200,7 +200,7 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
             0 => {
                 let [swap, preview] = keys.halves(rect);
                 if keys.key(ui, swap, Text::SwapKnobs, None).clicked() {
-                    actions.push(Action::Sheet(Some(Sheet::Knobs(Place::Tempo))));
+                    actions.push(Action::Sheet(Some(Sheet::Knobs(Place::Tempo, false))));
                 }
                 if keys
                     .key(ui, preview, Text::PreviewScreensaver, None)

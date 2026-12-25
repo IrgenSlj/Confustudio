@@ -553,8 +553,11 @@ export formats and this manual.
 - **Swap knobs**: put another cap on the BPM or the Swing knob, on all the
   mixer's, the instruments' or the pedals': a die that counts, a sweet that
   opens, a record, a donut. Each knob keeps its value and its feel, and
-  **Factory** gives it its own cap back. Caps of your own are not in the
-  preview yet.
+  **Factory** gives it its own cap back. **Import cap** adds one of your
+  own, a square PNG or a cap someone shared, and puts it on: draw it from
+  above, its pointer at twelve o'clock, with a sixth of the picture free on
+  each side. **Share cap** sends the one worn there as a file, and **Delete
+  cap** forgets it. This browser keeps up to twelve.
 - **Screen reader**: a screen reader always reads every control, and Tab
   walks them. Switch this on to explore them by touch too; a screen
   reader also finds a hidden **Screen reader** button that does the same.

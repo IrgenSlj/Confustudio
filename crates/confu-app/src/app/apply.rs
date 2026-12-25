@@ -435,14 +435,16 @@ impl App {
                 if self.sheet == Some(Sheet::Break) {
                     self.wake_engine();
                 }
-                let changed = core::mem::replace(&mut self.sheet, open) != open;
+                let was = core::mem::replace(&mut self.sheet, open);
+                let changed = was != open;
                 if changed && open == Some(Sheet::Stats) {
                     self.stats.restart();
                 }
                 if changed && open == Some(Sheet::Settings(Page::Audio)) {
                     self.ask_page(Ask::Outputs(false), now_ms);
                 }
-                if changed && matches!(open, Some(Sheet::Knobs(_))) {
+                let knobs = |sheet| matches!(sheet, Some(Sheet::Knobs(..)));
+                if knobs(open) && !knobs(was) {
                     self.ask_page(Ask::Caps, now_ms);
                 }
                 changed

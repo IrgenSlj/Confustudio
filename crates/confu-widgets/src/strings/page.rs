@@ -168,4 +168,13 @@ pub const PAGE: &[(&str, &str)] = &[
     ("LOADED", "Settings loaded from {}."),
     ("UNLOADED", "{} was not loaded. {}"),
     ("NOT_SETTINGS", "It is not a CONFUstudio settings file."),
+    (
+        "NOT_CAP",
+        "Choose a square PNG, at most 512 pixels wide and 180 KB, or a shared cap.",
+    ),
+    (
+        "CAPS_FULL",
+        "Twelve caps of your own are here. Delete one first.",
+    ),
+    ("CAP_ADDED", "{} is on the knob."),
 ];

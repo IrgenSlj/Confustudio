@@ -298,6 +298,7 @@ fn build(what: For) -> Result<PathBuf> {
         "output.js",
         "outputs.js",
         "caps.js",
+        "own-caps.js",
         "worklet.js",
         "ui.js",
         "take.js",

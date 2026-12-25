@@ -50,6 +50,7 @@
 <input id="take" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <input id="song" type="file" hidden>
+<input id="cap" type="file" accept=".png,.json,image/png,application/json" hidden>
 <footer hidden>
   <span id="state"></span>
   <span id="told"></span>
@@ -234,6 +235,27 @@ const dress = async (ids) => {
     tell(error.message);
   }
 };
+// What the keys under them ask: `what` as wire.rs has it (`CAPS`).
+const capInput = $('cap');
+const ownCap = async (work) => {
+  try {
+    const words = await work(await import('./own-caps.js'));
+    if (words) tell(words);
+  } catch (error) {
+    tell(error.message);
+  }
+};
+const oncaps = (what, own) => {
+  if (what === 0) dress();
+  if (what === 1) capInput.click();
+  if (what === 2) ownCap(({ share }) => share(own));
+  if (what === 3) ownCap(({ forget }) => forget(own));
+};
+capInput.addEventListener('change', () => {
+  const file = capInput.files[0];
+  capInput.value = '';
+  if (file) ownCap(({ add }) => add(file, (cap) => ui.cap(cap)));
+});
 
 // Where the audio goes: told to the settings' audio page from when it first
 // asks, again as devices come and go, and moved to the one it picks.
@@ -465,7 +487,7 @@ else try {
   ui.onshare = onshare;
   ui.onmic = onmic;
   ui.onoutputs = onoutputs;
-  ui.oncaps = () => dress();
+  ui.oncaps = oncaps;
   dress(capsOf(kept(SETTINGS)));
   ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();

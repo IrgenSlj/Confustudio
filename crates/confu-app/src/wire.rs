@@ -248,7 +248,9 @@ pub mod output {
     /// Tell the audio's outputs, for [`super::input::OUTPUTS`]: `ask: u32`,
     /// whether to ask the person to have them named.
     pub const OUTPUTS: u16 = 36;
-    /// Hand over every cap there is, for [`super::input::CAP`].
+    /// The knobs' caps: `what: u32`, 0 to hand over every one there is, for
+    /// [`super::input::CAP`], 1 to choose a file of the person's own, 2 to
+    /// hand on the one of number `own: u32`, 3 to forget it.
     pub const CAPS: u16 = 37;
 }
 
@@ -700,6 +702,7 @@ impl<'a> Fields<'a> {
     fn cap(&mut self) -> Option<Drawn> {
         let [radius, x, y] = [self.f32()?, self.f32()?, self.f32()?];
         let [cols, frames, turns, side] = [self.u32()?, self.u32()?, self.u32()?, self.u32()?];
+        let [own, fresh] = [self.u32()?, self.u32()?];
         let (id, name) = (self.str()?.to_owned(), self.str()?.to_owned());
         let count = |n: u32| (1..=MAX_CAP).contains(&n).then_some(n as usize);
         let (across, down) = (count(cols)?, count(frames)?.div_ceil(cols as usize));
@@ -714,6 +717,8 @@ impl<'a> Fields<'a> {
             cols,
             frames,
             turns: turns != 0,
+            own,
+            fresh: fresh != 0,
             radius,
             centre: [x, y],
             image: ColorImage::from_rgba_unmultiplied(size, pixels),

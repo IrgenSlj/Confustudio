@@ -365,8 +365,14 @@ impl App {
         changed
     }
 
-    /// The page hands over a cap for the knobs.
+    /// The page hands over a cap for the knobs. One whose file was just
+    /// chosen goes on where the sheet has its caps.
     pub fn cap(&mut self, cap: Drawn) {
+        if let (true, Some(Sheet::Knobs(place, _))) = (cap.fresh, self.sheet) {
+            let mut next = self.settings.clone();
+            cap.id.clone_into(&mut next.caps[place as usize]);
+            self.set(next);
+        }
         self.caps.take(&self.ctx, cap);
         self.ctx.request_repaint();
     }

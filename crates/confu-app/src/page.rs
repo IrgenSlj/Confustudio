@@ -388,8 +388,16 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
                 b.extend(u32::from(ask).to_le_bytes());
             });
         }
-        Some(Ask::Caps) => {
-            wire::record(&mut ui.page_records, wire::output::CAPS, |_| {});
+        Some(ask @ (Ask::Caps | Ask::ImportCap | Ask::ShareCap(_) | Ask::DeleteCap(_))) => {
+            let (what, own) = match ask {
+                Ask::ImportCap => (1, 0),
+                Ask::ShareCap(own) => (2, own),
+                Ask::DeleteCap(own) => (3, own),
+                _ => (0, 0_u32),
+            };
+            wire::record(&mut ui.page_records, wire::output::CAPS, |b| {
+                b.extend([what, own].map(u32::to_le_bytes).concat());
+            });
         }
         Some(Ask::SendTake(to)) => {
             wire::record(&mut ui.page_records, wire::output::SEND_TAKE, |b| {
