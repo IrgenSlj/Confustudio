@@ -454,6 +454,14 @@ impl App {
                 }
                 changed
             }
+            Action::FindSound(sampler) => {
+                if self.library.as_ref().is_none_or(Vec::is_empty) {
+                    self.ask_page(Ask::Sound(sampler), now_ms);
+                } else {
+                    self.sheet = Some(Sheet::Sounds(sampler));
+                }
+                true
+            }
             Action::Throw(mix, throw) => {
                 self.views.perform.pick(mix, throw);
                 self.sheet = None;

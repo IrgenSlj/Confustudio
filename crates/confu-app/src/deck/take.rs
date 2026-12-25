@@ -54,6 +54,12 @@ impl Take {
         Some(f64::from(wave.frames) / f64::from(wave.rate))
     }
 
+    /// The same as a list writes it: `3:05`.
+    pub fn clock(&self) -> Option<String> {
+        let seconds = self.seconds()?.round() as u32;
+        Some(format!("{}:{:02}", seconds / 60, seconds % 60))
+    }
+
     /// Its bar lines, as its deck takes them.
     pub fn bars(&self) -> Option<Vec<f64>> {
         let grid = self.wave.as_ref()?.grid.as_ref()?;

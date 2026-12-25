@@ -24,6 +24,7 @@ use crate::action::{Throw, To};
 use crate::asks::tip;
 use crate::caps::Caps;
 use crate::clear::Target;
+use crate::deck::Take;
 use crate::keys::Command;
 use crate::look::Looks;
 use crate::midi::Devices;
@@ -42,6 +43,7 @@ mod keyboard;
 mod knobs;
 mod midi;
 mod settings;
+mod sounds;
 mod stick;
 
 impl Page {
@@ -76,6 +78,8 @@ const WIDTH: f32 = 420.0;
 const SIDES: f32 = 12.0;
 /// Most lines a key's value takes.
 const VALUE_ROWS: usize = 3;
+/// How much of a key's width its name takes at most beside a value.
+const NAME_WIDE: f32 = 0.8;
 /// Its corners.
 const CORNER: f32 = 12.0;
 /// The shade over the device under it.
@@ -100,6 +104,8 @@ pub struct Device<'a> {
     /// The caps there are for the knobs.
     pub caps: &'a Caps,
     pub stats: &'a Stats,
+    /// The recordings to load.
+    pub library: &'a [Take],
     /// The engine's last report, while it is fresh.
     pub engine: Option<Status>,
     pub project: &'a Project,
@@ -143,6 +149,7 @@ pub fn show(
             (way.map_or(Text::StickTrack, stick::text), list(rows))
         }
         Sheet::Dice(_) => (Text::Dice, list(dice::COUNT)),
+        Sheet::Sounds(_) => (Text::Library, list(1 + device.library.len())),
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
         Sheet::Delete(_) => (Text::DeleteAsked, list(3)),
@@ -209,6 +216,9 @@ pub fn show(
                     stick::show(ui, body, device.project, (track, way), &keys, actions);
                 }
                 Sheet::Dice(roll) => dice::show(ui, body, device.project, roll, &keys, actions),
+                Sheet::Sounds(sampler) => {
+                    sounds::show(ui, body, device.library, sampler, &keys, actions);
+                }
                 Sheet::Throw { mix, now } => {
                     settings::rows(ui, body, &keys, Throw::ALL.len(), &mut |ui, i, rect| {
                         let throw = Throw::ALL[i];
@@ -452,11 +462,14 @@ impl Keys<'_> {
         let font = FontId::new(px(label.size), FontFamily::Proportional);
         let ink = colour(c.ink);
         let inside = face.shrink2(vec2(px(s.space_3), 0.0));
-        let (at, align) = match value {
-            Some(_) => (inside.left_center(), Align2::LEFT_CENTER),
-            None => (inside.center(), Align2::CENTER_CENTER),
+        let (at, align, wide) = match value {
+            Some(_) => (inside.left_center(), Align2::LEFT_CENTER, NAME_WIDE),
+            None => (inside.center(), Align2::CENTER_CENTER, 1.0),
         };
-        let name = painter.text(at, align, name.to_uppercase(), font.clone(), ink);
+        let look = (font.clone(), ink);
+        let words = paint::fitted(painter, name.to_uppercase(), look, inside.width() * wide);
+        let name = align.anchor_size(at, words.size());
+        painter.galley(name.min, words, ink);
         if let Some(state) = value {
             // A long value wraps in the room its name leaves.
             let room = inside.right() - name.right() - px(s.space_3);

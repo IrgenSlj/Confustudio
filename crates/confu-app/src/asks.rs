@@ -59,6 +59,8 @@ pub struct Asks {
     pub look: Option<(BlockId, bool)>,
     /// The recording that shows and nothing is known of, by its digest.
     pub study: Option<String>,
+    /// A sampler shows, so what the library has is wanted.
+    pub library: bool,
     /// The loudness shows, so the engine is to measure it.
     pub loudness: bool,
 }

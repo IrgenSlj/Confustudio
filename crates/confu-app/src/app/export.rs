@@ -59,7 +59,9 @@ impl App {
             Ask::SendTake(_) => self.sheet = None,
             // Once is enough: the page tells of what comes later.
             Ask::Library => self.library = Some(Vec::new()),
-            Ask::Sound(sampler) => self.loads = Some((sampler, false)),
+            Ask::Sound(sampler) | Ask::LoadSound(sampler, _) => {
+                (self.loads, self.sheet) = (Some((sampler, false)), None);
+            }
             Ask::Mic(sampler) => {
                 (self.loads, self.mic) = (Some((sampler, true)), Mic::Asked);
                 if cx!(self, now_ms).playing().is_some() {

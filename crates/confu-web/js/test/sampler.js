@@ -1,4 +1,4 @@
-// The Sampler's journey, and the sounds journeys load.
+// The Sampler's and the library's journeys, and the sounds journeys load.
 
 import { SOUND, boot, holds, press } from './page.js';
 
@@ -106,4 +106,43 @@ export async function sampler(page, url) {
   await plays('the song out of its file plays the sound');
   await press(page, 'Kick');
   return `${Math.round(file.length * 0.75)} bytes; ${before.toFixed(4)} of the tone before`;
+}
+
+/** A take a deck loads stays in the browser: after a reload PL-1 lists it and
+ * loads it, and so does the song's sampler. */
+export async function library(page, url) {
+  const loaded = 'PL-1 loaded evening.wav.';
+  const browse = async () => {
+    await press(page, 'PLAYER');
+    await holds(page, 'Browse page', true, 'PL-1 has a page that lists');
+    await press(page, 'Browse page');
+    await holds(page, 'Open file', true, 'it brings in a file');
+  };
+  await boot(page, url);
+  await browse();
+  await holds(page, 'evening', false, 'the take is new');
+  await asks(page, 'Open file', 'take');
+  await choose(page, 'take', tone('evening.wav', 2000, 2));
+  await told(page, loaded, 'the deck loads the file');
+  await holds(page, 'evening', true, 'and lists it');
+
+  await boot(page, url);
+  await browse();
+  await holds(page, 'evening', true, 'the take outlives a reload');
+  await press(page, 'evening');
+  await page.until(`document.querySelector('#mirror [aria-label="Load"]')?.getAttribute('aria-disabled') !== 'true'`, 'a picked take can be loaded');
+  await press(page, 'Load');
+  await told(page, loaded, 'a deck loads it out of the library');
+
+  await press(page, 'GROOVER');
+  await holds(page, 'Sampler', true, 'the song has the first journey\'s sampler');
+  await press(page, 'Sampler');
+  await press(page, 'Instrument controls');
+  await holds(page, 'Load sound', true, 'its panel can load a sound');
+  await press(page, 'Load sound');
+  await holds(page, 'evening: 0:02', true, 'the sampler lists the same take');
+  await press(page, 'evening: 0:02');
+  await told(page, 'evening.wav is loaded', 'and loads it');
+  await holds(page, 'evening: 0:02', false, 'the list closes');
+  await press(page, 'Close panel');
 }

@@ -134,10 +134,9 @@ impl Pen<'_> {
             );
         };
         words(NAME, &take.sample.name);
-        if let Some(seconds) = take.seconds() {
+        if let Some(clock) = take.clock() {
             words(BPM, &tempo(take.beat(0.0), 1.0, 1));
-            let seconds = seconds.round() as u32;
-            words(TIME, &format!("{}:{:02}", seconds / 60, seconds % 60));
+            words(TIME, &clock);
         }
     }
 }

@@ -208,8 +208,8 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
   small one for lists (`sounds.js`, `library.js`). Without room, a take
   plays and the page says that it will not stay. Later, takes are written
   in chunks by the recording worker into the browser's private storage
-  ([Platform](PLATFORM.md#recording)), and GB-1's sampler and PL-1 list the same library. The app asks for
-  persistent storage.
+  ([Platform](PLATFORM.md#recording)). GB-1's sampler (Load
+  sound) and PL-1 (BROWSE) list the same library. The app asks for persistent storage.
 - **Streaming.** A take is never loaded whole: pages stream from storage
   into the pool, 24-bit to float as each page arrives.
 - **Exports.** The song and its stems, from SONG and PROJECT, offer the

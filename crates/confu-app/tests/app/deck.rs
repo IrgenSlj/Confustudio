@@ -116,7 +116,7 @@ fn pl1_screen_shows_the_take_and_the_cues_its_deck_keeps() {
 
 /// The page's library: `names`, each a second longer than the one before,
 /// the first of them `load`'s take.
-fn library(names: &[&str]) -> Vec<(confu_song::SampleRef, Option<confu_assets::wave::Wave>)> {
+pub fn library(names: &[&str]) -> Vec<(confu_song::SampleRef, Option<confu_assets::wave::Wave>)> {
     (names.iter().enumerate())
         .map(|(i, name)| {
             let sample = confu_song::SampleRef {

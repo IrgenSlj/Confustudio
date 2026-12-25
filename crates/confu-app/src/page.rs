@@ -338,10 +338,11 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
     match app.asks() {
         Some(Ask::Take) => wire::record(&mut ui.page_records, wire::output::CHOOSE_TAKE, |_| {}),
         Some(Ask::Library) => wire::record(&mut ui.page_records, wire::output::LIBRARY, |_| {}),
-        Some(Ask::LoadTake(key)) => {
+        Some(ask @ (Ask::LoadTake(key) | Ask::LoadSound(_, key))) => {
+            let to = u32::from(matches!(ask, Ask::LoadSound(..)));
             wire::record(&mut ui.page_records, wire::output::PICK, |b| {
                 b.extend(key);
-                b.extend(0_u32.to_le_bytes());
+                b.extend(to.to_le_bytes());
             });
         }
         Some(Ask::Sound(_)) => {

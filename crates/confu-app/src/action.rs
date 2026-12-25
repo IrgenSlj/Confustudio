@@ -27,6 +27,8 @@ pub enum Ask {
     Library,
     /// Choose a sound for this sampler ([`crate::App::load_sound`]).
     Sound(BlockId),
+    /// Load the recording of this digest from the library on it.
+    LoadSound(BlockId, [u8; 32]),
     /// Save the device's settings to a file.
     SaveSettings,
     /// Choose such a file, and take its settings.
@@ -95,6 +97,9 @@ pub enum Action {
     Page(Ask),
     /// Choose a take for the player with this id.
     LoadTake(usize, Ask),
+    /// Bring a sound to this sampler: from the library, or from a file while
+    /// there is none.
+    FindSound(BlockId),
     /// Change the set, or the device of it on the bench.
     Set(Change),
     /// A song edit: one undo step. A param it sets is the hand's from then
@@ -344,6 +349,8 @@ pub enum Sheet {
     /// What the stick's ways move on `track`, and from there what one
     /// `way` moves.
     Stick { track: BlockId, way: Option<Way> },
+    /// The library, for this sampler.
+    Sounds(BlockId),
     /// The effects the stick can throw `mix` into, `now` the one picked.
     Throw { mix: Chain, now: Throw },
     /// What a track rolls in a pattern.

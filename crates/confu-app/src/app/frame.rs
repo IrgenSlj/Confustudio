@@ -87,6 +87,9 @@ impl App {
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);
         self.study = asks.study;
+        if asks.library && self.library.is_none() {
+            self.ask_page(Ask::Library, now_ms);
+        }
         self.link.measure(asks.loudness, &mut self.out);
         let again = self.again(&output, acted, now_ms);
         Frame {
@@ -360,6 +363,7 @@ impl App {
             asks.watch = None;
             asks.look = None;
             asks.study = None;
+            asks.library = false;
             asks.loudness = false;
             // egui forgets a wait asked for between passes.
             if let Some(ms) = wake {
@@ -413,6 +417,7 @@ impl App {
                     outputs: &self.outputs,
                     caps: &self.caps,
                     stats: &self.stats,
+                    library: self.library.as_deref().unwrap_or_default(),
                     engine,
                     project: self.session.project(),
                     set: &self.set,

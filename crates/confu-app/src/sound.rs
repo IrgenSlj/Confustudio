@@ -32,6 +32,7 @@ pub fn show(
     tokens: &Tokens,
     asks: &mut Asks,
 ) {
+    asks.library = true;
     let sound = (project.sound_of(block)).and_then(|id| project.sounds().get(&id));
     let name = sound.map_or(Text::NoSoundYet.name(), |s| &s.name);
     let (gap, c) = (tokens.sizes.space_2, &tokens.colours);
@@ -57,7 +58,7 @@ pub fn show(
     let pressed = actions::key(ui, key, words, look, tokens);
     crate::asks::near(ui, &pressed);
     if pressed.clicked() && free {
-        asks.actions.push(Action::Page(Ask::Sound(block)));
+        asks.actions.push(Action::FindSound(block));
     }
 }
 

@@ -33,6 +33,36 @@ fn driver(size: Vec2) -> (Driver, BlockId) {
     (d, track.target)
 }
 
+/// With recordings in the library, Load sound lists them, the newest first,
+/// and brings the one tapped to the sampler that asked; Open file is there
+/// for another.
+#[test]
+fn studio_library_the_sampler_lists_the_same_recordings() {
+    for size in [WIDE, vec2(390.0, 844.0)] {
+        let (mut d, sampler) = driver(size);
+        assert_eq!(d.app.asks(), Some(Ask::Library), "{size}");
+        let long = "a recording whose name goes on and on past any key";
+        d.app.library(crate::deck::library(&["horn", long, "door"]));
+        d.frame(Vec::new());
+        d.tap(Text::LoadSound.name());
+        d.idle(50.0);
+        assert_eq!(d.app.asks(), None, "{size}: the list, not the chooser");
+        assert!(d.shows("horn: 1:01") && d.shows("door: 1:03"), "{size}");
+        d.tap("door: 1:03");
+        assert_eq!(d.app.asks(), Some(Ask::LoadSound(sampler, [2; 32])));
+        d.frame(Vec::new());
+        assert!(!d.shows("horn: 1:01"), "{size}: it closes");
+        d.app.load_sound(file("door.wav")).unwrap();
+        d.frame(Vec::new());
+        assert!(d.app.session().project().sound_of(sampler).is_some());
+
+        d.tap(Text::LoadSound.name());
+        d.idle(50.0);
+        d.tap(Text::OpenFile.name());
+        assert_eq!(d.app.asks(), Some(Ask::Sound(sampler)), "{size}");
+    }
+}
+
 /// Load sound asks the page for a file; the sampler plays the one it
 /// chose, by its name, in one undo step, and the engine is told.
 #[test]
