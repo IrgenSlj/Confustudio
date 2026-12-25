@@ -4,9 +4,11 @@
 use std::sync::Arc;
 
 use confu_assets::wave::Wave;
+use confu_modules::clubmixer::desk::{self, At};
 use confu_modules::deck::GRID;
+use confu_modules::{clubmixer, clubstrip};
 use confu_sdk::ParamDescriptor;
-use confu_song::blend::{Player, Slots, join, mixed};
+use confu_song::blend::{Slots, mixed};
 use confu_song::{Patch, SampleRef, compile, compile_live};
 
 use super::App;
@@ -39,7 +41,8 @@ struct Asked {
     says: Transport,
 }
 
-/// What the faces set: the decks' settings, then every setting of the mixer.
+/// What the faces set: the decks' settings, then every setting of the mixer,
+/// in the head of its channel or in the mixer itself.
 fn controls<'a>(
     set: Slots,
     decks: &'a [Asked],
@@ -51,8 +54,21 @@ fn controls<'a>(
         let says = play.iter().zip(deck.says.settings);
         Some(says.map(move |(p, value)| (slot, p, f64::from(value))))
     });
-    let settings = confu_modules::clubmixer::DESCRIPTOR.params.iter().zip(desk);
-    (played.flatten()).chain(settings.map(move |(p, &value)| (set.mixer, p, f64::from(value))))
+    let settings = desk.iter().enumerate().flat_map(move |(i, &value)| {
+        let (heads, param) = match desk::at(i) {
+            At::Strip(channel, param) => (channel..channel + 1, param),
+            At::Strips(param) => (0..set.strips.len(), param),
+            At::Mixer(param) => (0..0, param),
+        };
+        let mixer = heads
+            .is_empty()
+            .then_some((set.mixer, &clubmixer::DESCRIPTOR));
+        let heads = heads.filter_map(move |i| Some((set.strips[i]?, &clubstrip::DESCRIPTOR)));
+        heads
+            .chain(mixer)
+            .map(move |(slot, module)| (slot, &module.params[param], f64::from(value)))
+    });
+    (played.flatten()).chain(settings)
 }
 
 impl App {
@@ -150,9 +166,7 @@ impl App {
         let leader = self.views.faces.leader;
         self.views.faces.effect_tempo(|slot| match deck(slot) {
             Some((_, id)) => tempos[id],
-            None if slot == confu_modules::clubmixer::CHANNELS => {
-                leader.map_or(song, |id| tempos[id])
-            }
+            None if slot == clubmixer::CHANNELS => leader.map_or(song, |id| tempos[id]),
             None => song,
         });
         places
@@ -188,7 +202,7 @@ impl App {
             let period = if left > LAST { 1.0 } else { 0.5 };
             left < ENDS && (left / period).fract() < 0.5
         });
-        match confu_modules::clubmixer::on_air(strip, self.views.faces.desk()) {
+        match desk::on_air(strip, self.views.faces.desk()) {
             _ if blink => Light::Blink,
             true => Light::Air,
             false => Light::Off,
@@ -205,33 +219,29 @@ impl App {
         decks: &[Asked],
         desk: &[f32],
     ) -> Result<(Patch, Slots), String> {
-        let (mut patch, mixer) = mixed(patch.clone(), strip)?;
-        let mut set = Slots {
-            mixer,
-            decks: [None; DECKS as usize],
-        };
+        let (mut patch, mut set) = mixed(patch.clone(), strip)?;
         for &Asked { strip, id, .. } in decks {
             let Some(take) = &self.takes[id] else {
                 continue;
             };
-            let slot = join(&mut patch, mixer, strip, &take.sample)?;
+            let slot = set.join(&mut patch, strip, id as u8, &take.sample)?;
             let bars = take.bars().map(|words| (GRID as u32, words));
             patch.modules[slot as usize].data.extend(bars);
-            set.decks[strip] = Some(Player { id: id as u8, slot });
         }
         if let Some(leader) = leader {
             set.lead(&mut patch, leader as u8);
         }
         patch.cue = phones.then_some((set.mixer, "phones_l", "phones_r"));
         let entered = self.link.set().is_some();
-        let waits = |id: &str| {
+        let waits = |slot: u32, id: &str| {
             let channel = id.strip_prefix("ch").and_then(|id| id.bytes().next());
-            decks
-                .iter()
-                .any(|deck| channel == Some(b'1' + deck.strip as u8))
+            decks.iter().any(|deck| {
+                set.strips[deck.strip] == Some(slot) || channel == Some(b'1' + deck.strip as u8)
+            })
         };
+        let ours = |slot| slot == set.mixer || set.strips.contains(&Some(slot));
         for (slot, p, value) in controls(set, decks, desk) {
-            if entered || slot != mixer || waits(p.id) {
+            if entered || !ours(slot) || waits(slot, p.id) {
                 let params = &mut patch.modules[slot as usize].params;
                 params.insert(p.id.to_owned(), value);
             }

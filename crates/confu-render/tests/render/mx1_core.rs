@@ -1,64 +1,17 @@
 //! Render checks for the mixer core and its independent output buses.
 
 use confu_dsp::math;
-use confu_modules::clubmixer::{ClubMixer, DESCRIPTOR};
-use confu_sdk::{EventQueue, Module, PrepareContext, ProcessContext, Transport};
 
-const RATE: f32 = 48_000.0;
+use super::mx1_console::{self, Desk, output};
+
+const RATE: f32 = mx1_console::RATE as f32;
 const FRAMES: usize = 1024;
 
+/// One block of `input` through a console with `controls` set.
 fn render<const N: usize>(input: [&[f32]; N], controls: &[(&str, f32)]) -> Vec<Vec<f32>> {
-    let mut mixer = ClubMixer::default();
-    let mut params: Vec<_> = DESCRIPTOR.params.iter().map(|p| p.default).collect();
-    for &(id, value) in controls {
-        let index = DESCRIPTOR
-            .param_index(id)
-            .unwrap_or_else(|| panic!("missing {id}"));
-        params[index] = value;
-    }
-    mixer.prepare(&PrepareContext {
-        sample_rate: RATE,
-        max_block: FRAMES,
-    });
-    mixer.reset(&params);
-    let silence = [0.0; FRAMES];
-    let mut connected = 0;
-    let inputs: Vec<_> = (0..DESCRIPTOR.inputs.len())
-        .map(|port| {
-            if let Some(&signal) = input.get(port).filter(|signal| !signal.is_empty()) {
-                connected |= 1 << port;
-                signal
-            } else {
-                &silence[..]
-            }
-        })
-        .collect();
-    let mut output = vec![vec![f32::NAN; FRAMES]; DESCRIPTOR.outputs.len()];
-    let mut outputs: Vec<_> = output.iter_mut().map(Vec::as_mut_slice).collect();
-    mixer.process(&mut ProcessContext {
-        frames: FRAMES,
-        params: &params,
-        events: &[],
-        events_out: &mut EventQueue::new(),
-        transport: &Transport {
-            sample_rate: f64::from(RATE),
-            ..Transport::default()
-        },
-        connected_inputs: connected,
-        inputs: &inputs,
-        outputs: &mut outputs,
-    });
-    assert!(output.iter().flatten().all(|sample| sample.is_finite()));
-    output
-}
-
-fn output<'a>(rendered: &'a [Vec<f32>], id: &str) -> &'a [f32] {
-    let index = DESCRIPTOR
-        .outputs
-        .iter()
-        .position(|port| port.id == id)
-        .unwrap_or_else(|| panic!("missing {id}"));
-    &rendered[index]
+    let mut desk = Desk::new(controls);
+    desk.block = FRAMES;
+    desk.run(&input)
 }
 
 fn close(got: f32, expected: f32) {

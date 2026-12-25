@@ -2,7 +2,7 @@
 //! the controls are, so that a face drawn anew takes them.
 
 use confu_json::Value;
-use confu_modules::clubmixer::DESCRIPTOR as MIXER;
+use confu_modules::clubmixer::desk::{self, SETTINGS};
 use confu_sdk::track::{CUES, Point};
 
 use super::deck::Key;
@@ -90,7 +90,7 @@ impl State {
     /// no one's to open but the person's.
     pub(crate) fn moved_desk(&mut self) -> impl Iterator<Item = (&'static str, f32)> + '_ {
         let desk = self.desk().iter();
-        (MIXER.params.iter().zip(desk))
+        (SETTINGS.iter().zip(desk))
             .filter(|&(p, &v)| v != super::blend::rest(p) && p.id != "mic")
             .map(|(p, &v)| (p.id, v))
     }
@@ -98,10 +98,10 @@ impl State {
     /// The mixer stands with `settings`, the others at rest.
     pub(crate) fn put_desk(&mut self, settings: &[(String, Value)]) {
         for (id, value) in settings {
-            if let Some(i) = MIXER.param_index(id).filter(|_| id != "mic")
+            if let Some(i) = desk::find(id).filter(|_| id != "mic")
                 && let Some(value) = value.as_f64()
             {
-                let p = &MIXER.params[i];
+                let p = &SETTINGS[i];
                 self.desk.settings[i] = (value as f32).clamp(p.min, p.max);
             }
         }

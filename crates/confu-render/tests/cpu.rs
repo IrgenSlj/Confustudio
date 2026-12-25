@@ -50,7 +50,8 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.mono", 7.5),     // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
     ("confu.acid", 3.0),     // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
     ("confu.midi_out", 0.25), // encodes events only
-    ("confu.clubmixer", 9.0), // 3.84, four inputs, a dub echo each, a beat effect (CI: twice that)
+    ("confu.clubmixer", 4.0), // 0.76, four inputs, the hall as beat effect (2026-12-25)
+    ("confu.clubstrip", 2.5), // 0.47, isolator, filter and dub echo (2026-12-25)
     ("confu.deck", 8.0),     // overlapping reads at twice speed
 ];
 
@@ -169,23 +170,17 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
     ("confu.ducker", &[("rate", 0.0), ("mix", 0.5)]),
     ("confu.deck", &[("play", 1.0), ("rate", 2.0)]),
     (
+        "confu.clubstrip",
+        &[("eq_low", 6.0), ("filter", -0.5), ("scfx_effect", 4.0)],
+    ),
+    (
         "confu.clubmixer",
         &[
             ("ch1_cue", 1.0),
             ("ch2_cue", 1.0),
             ("ch3_cue", 1.0),
             ("ch4_cue", 1.0),
-            ("ch1_eq_low", 6.0),
-            ("ch2_eq_low", 6.0),
-            ("ch3_eq_low", 6.0),
-            ("ch4_eq_low", 6.0),
-            ("ch1_filter", -0.5),
-            ("ch2_filter", -0.5),
-            ("ch3_filter", 0.5),
-            ("ch4_filter", 0.5),
             ("master_filter", 0.2),
-            // A dub echo on every channel.
-            ("scfx_effect", 4.0),
             // The hall, the dearest of the beat effects, without its lows.
             ("bfx_on", 1.0),
             ("bfx_effect", 2.0),

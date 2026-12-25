@@ -8,7 +8,7 @@ use confu_json::few::sort_few_by;
 
 use crate::{Cue, Project, SampleRef, compile};
 
-/// The left and right ports of each strip.
+/// The left and right ports of each channel.
 const STRIPS: [[&str; 2]; 4] = [
     ["ch1_l", "ch1_r"],
     ["ch2_l", "ch2_r"],
@@ -16,7 +16,7 @@ const STRIPS: [[&str; 2]; 4] = [
     ["ch4_l", "ch4_r"],
 ];
 
-/// Where the source on each strip says its tempo.
+/// Where the source on each channel says its tempo.
 const TEMPOS: [&str; 4] = ["ch1_tempo", "ch2_tempo", "ch3_tempo", "ch4_tempo"];
 
 /// A deck with a take: who it is while it stays in the set, and where its
@@ -34,7 +34,9 @@ pub struct Player {
 pub struct Slots {
     /// The mixer all sources share.
     pub mixer: u32,
-    /// The resident decks, by their strips.
+    /// The head of each channel that has a source, before the mixer.
+    pub strips: [Option<u32>; STRIPS.len()],
+    /// The resident decks, by their channels.
     pub decks: [Option<Player>; STRIPS.len()],
 }
 
@@ -59,14 +61,16 @@ impl Slots {
     }
 
     /// Adds the set's live modules to a `carry` determined by song blocks:
-    /// the mixer as it stands, and each deck's playhead while it has the same
-    /// asset.
+    /// the mixer and its channels as they stand, and each deck's playhead while
+    /// it has the same asset.
     pub fn carry(self, old: &Patch, to: Self, next: &Patch, carry: &mut Vec<(u32, u32)>) {
         fn asset(patch: &Patch, deck: u32) -> Option<&(u32, Vec<f64>)> {
             let deck = patch.modules.iter().find(|module| module.slot == deck)?;
             deck.data.first()
         }
         carry.push((self.mixer, to.mixer));
+        let strips = self.strips.into_iter().zip(to.strips);
+        carry.extend(strips.filter_map(|(from, to)| from.zip(to)));
         for deck in to.decks.into_iter().flatten() {
             if let Some(from) = self.deck(deck.id)
                 && asset(old, from) == asset(next, deck.slot)
@@ -86,6 +90,8 @@ pub struct Blend {
     pub deck: u32,
     /// The mixer shared by both sources.
     pub mixer: u32,
+    /// All of the set's own modules.
+    pub slots: Slots,
 }
 
 impl Blend {
@@ -93,24 +99,8 @@ impl Blend {
     /// The deck's playhead carries only while it has the same asset.
     pub fn carry(&self, next: &Self) -> Vec<(u32, u32)> {
         let mut carry = self.patch.carry(&next.patch);
-        (self.slots()).carry(&self.patch, next.slots(), &next.patch, &mut carry);
+        (self.slots).carry(&self.patch, next.slots, &next.patch, &mut carry);
         carry
-    }
-
-    /// The mixer's and the deck's slots.
-    pub fn slots(&self) -> Slots {
-        Slots {
-            mixer: self.mixer,
-            decks: [
-                None,
-                Some(Player {
-                    id: 1,
-                    slot: self.deck,
-                }),
-                None,
-                None,
-            ],
-        }
     }
 }
 
@@ -118,7 +108,7 @@ impl Blend {
 /// counted from 0, and its output limiter, which stays on the set's program.
 /// With the mixer at rest it sounds as without. A set without a groovebox has
 /// no `strip` for it, and does not hear it.
-pub fn mixed(mut patch: Patch, strip: Option<usize>) -> Result<(Patch, u32), String> {
+pub fn mixed(mut patch: Patch, strip: Option<usize>) -> Result<(Patch, Slots), String> {
     let limiter = patch.output.0;
     let before = |side| {
         patch
@@ -132,51 +122,82 @@ pub fn mixed(mut patch: Patch, strip: Option<usize>) -> Result<(Patch, u32), Str
         before("r").ok_or("The groovebox lacks its right pre-limiter tap.")?,
     ];
     patch.cables.retain(|&(_, (slot, _))| slot != limiter);
-    let mixer = patch.modules.len() as u32;
-    patch.modules.push(module(mixer, "confu.clubmixer"));
+    let mixer = add(&mut patch, "confu.clubmixer");
     patch.cables.extend([
         ((mixer, "l"), (limiter, "l")),
         ((mixer, "r"), (limiter, "r")),
     ]);
+    let mut slots = Slots {
+        mixer,
+        strips: [None; STRIPS.len()],
+        decks: [None; STRIPS.len()],
+    };
     if let Some(strip) = strip {
-        feed(&mut patch, gb1, mixer, strip)?;
+        slots.feed(&mut patch, gb1, strip)?;
     }
-    Ok((patch, mixer))
+    Ok((patch, slots))
 }
 
-/// Cables a stereo source to the mixer's `strip`.
-fn feed(patch: &mut Patch, from: [Endpoint; 2], mixer: u32, strip: usize) -> Result<(), String> {
-    let ports = STRIPS.get(strip).ok_or("The mixer has four strips.")?;
-    let to = ports.map(|port| (mixer, port));
-    patch.cables.extend(from.into_iter().zip(to));
-    Ok(())
+/// Adds a module of `kind`, and says where it is.
+fn add(patch: &mut Patch, kind: &'static str) -> u32 {
+    let slot = patch.modules.len() as u32;
+    patch.modules.push(module(slot, kind));
+    slot
 }
 
-/// Adds a deck with `take` on the mixer's `strip`, and says where it is.
-pub fn join(patch: &mut Patch, mixer: u32, strip: usize, take: &SampleRef) -> Result<u32, String> {
-    let key = confu_assets::parse_key(&take.hash).ok_or("Invalid take digest.")?;
-    if !(confu_assets::HEADER_BYTES + 4
-        ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
-        .contains(&take.bytes)
-    {
-        return Err("The take must fit the resident playback budget.".to_owned());
+impl Slots {
+    /// Cables a stereo source to the head of the channel `strip`, and that to
+    /// the mixer.
+    fn feed(
+        &mut self,
+        patch: &mut Patch,
+        from: [Endpoint; 2],
+        strip: usize,
+    ) -> Result<u32, String> {
+        let ports = STRIPS.get(strip).ok_or("The mixer has four strips.")?;
+        let head = add(patch, "confu.clubstrip");
+        for ((from, side), port) in from.into_iter().zip(["l", "r"]).zip(*ports) {
+            let through = [(from, (head, side)), ((head, side), (self.mixer, port))];
+            patch.cables.extend(through);
+        }
+        self.strips[strip] = Some(head);
+        Ok(head)
     }
-    if let Some(size) = patch.assets.insert(take.hash.clone(), take.bytes)
-        && size != take.bytes
-    {
-        return Err("The take size disagrees with the groovebox asset.".to_owned());
+
+    /// Adds the deck `id` with `take` on the channel `strip`, and says where
+    /// its module is.
+    pub fn join(
+        &mut self,
+        patch: &mut Patch,
+        strip: usize,
+        id: u8,
+        take: &SampleRef,
+    ) -> Result<u32, String> {
+        let key = confu_assets::parse_key(&take.hash).ok_or("Invalid take digest.")?;
+        if !(confu_assets::HEADER_BYTES + 4
+            ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
+            .contains(&take.bytes)
+        {
+            return Err("The take must fit the resident playback budget.".to_owned());
+        }
+        if let Some(size) = patch.assets.insert(take.hash.clone(), take.bytes)
+            && size != take.bytes
+        {
+            return Err("The take size disagrees with the groovebox asset.".to_owned());
+        }
+        let slot = add(patch, "confu.deck");
+        let words = key
+            .chunks_exact(2)
+            .map(|bytes| f64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
+            .collect();
+        patch.modules[slot as usize].data.push((0, words));
+        let head = self.feed(patch, [(slot, "l"), (slot, "r")], strip)?;
+        for to in [(head, "tempo"), (self.mixer, TEMPOS[strip])] {
+            patch.cables.push(((slot, "tempo"), to));
+        }
+        self.decks[strip] = Some(Player { id, slot });
+        Ok(slot)
     }
-    let deck = patch.modules.len() as u32;
-    let words = key
-        .chunks_exact(2)
-        .map(|bytes| f64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
-        .collect();
-    let mut player = module(deck, "confu.deck");
-    player.data.push((0, words));
-    patch.modules.push(player);
-    feed(patch, [(deck, "l"), (deck, "r")], mixer, strip)?;
-    (patch.cables).push(((deck, "tempo"), (mixer, TEMPOS[strip])));
-    Ok(deck)
 }
 
 fn module(slot: u32, kind: &'static str) -> Module {
@@ -198,10 +219,16 @@ pub fn compile_blend(project: &Project, cue: Cue, take: &SampleRef) -> Result<Bl
 
 /// [`compile_blend`] over the groovebox's compiled `patch`.
 fn blend_over(patch: Patch, take: &SampleRef) -> Result<Blend, String> {
-    let (mut patch, mixer) = mixed(patch, Some(0))?;
-    let deck = join(&mut patch, mixer, 1, take)?;
+    let (mut patch, mut slots) = mixed(patch, Some(0))?;
+    let deck = slots.join(&mut patch, 1, 1, take)?;
+    let mixer = slots.mixer;
     patch.modules[mixer as usize].params =
         [("ch2_fader".to_owned(), 0.0), ("ch2_cue".to_owned(), 1.0)].into();
     patch.cue = Some((mixer, "cue_l", "cue_r"));
-    Ok(Blend { patch, deck, mixer })
+    Ok(Blend {
+        patch,
+        deck,
+        mixer,
+        slots,
+    })
 }

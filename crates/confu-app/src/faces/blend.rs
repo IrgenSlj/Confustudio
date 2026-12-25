@@ -1,7 +1,7 @@
 //! The mixer's settings as the engine takes them: one bank for every width of the mixer: the face on show moves
 //! them, and a wider or narrower one takes over where it stood.
 
-use confu_modules::clubmixer::DESCRIPTOR as MIXER;
+use confu_modules::clubmixer::desk::{self, SETTINGS};
 use confu_sdk::ParamDescriptor;
 
 use super::semantic::Binding;
@@ -20,7 +20,7 @@ pub(super) struct Wire {
 
 /// The setting the control `name` moves, by its place in the module.
 fn param(name: &str) -> Option<usize> {
-    MIXER.param_index(match name {
+    desk::find(match name {
         "master_fader" => "master_level",
         "booth" => "booth_level",
         "mic_mode" => "mic",
@@ -30,7 +30,7 @@ fn param(name: &str) -> Option<usize> {
 
 /// What the module calls a setting.
 fn name(param: usize) -> &'static str {
-    MIXER.params[param].id
+    SETTINGS[param].id
 }
 
 /// Where a setting stands until it is moved: as the module has it, and the
@@ -84,13 +84,13 @@ impl Wire {
 
     /// Where it rests, from 0 at the start of its travel to 1.
     pub(super) fn start(&self) -> f32 {
-        self.place(rest(&MIXER.params[self.param]))
+        self.place(rest(&SETTINGS[self.param]))
     }
 
     /// The setting at `t` of its travel. A knob with a cut and a boost has its
     /// rest in the middle.
     fn value(&self, t: f32) -> f32 {
-        let p = &MIXER.params[self.param];
+        let p = &SETTINGS[self.param];
         if p.id == SPLIT {
             return EARS[(2.0 * t).round() as usize];
         }
@@ -104,7 +104,7 @@ impl Wire {
 
     /// Where the setting `v` stands on its travel.
     fn place(&self, v: f32) -> f32 {
-        let p = &MIXER.params[self.param];
+        let p = &SETTINGS[self.param];
         if p.id == SPLIT {
             return EARS.iter().position(|&ear| ear == v).unwrap_or(1) as f32 / 2.0;
         }
@@ -117,7 +117,7 @@ impl Wire {
     }
 
     fn middle(&self) -> Option<f32> {
-        let p = &MIXER.params[self.param];
+        let p = &SETTINGS[self.param];
         (p.min < p.default && p.default < p.max && matches!(self.binding, Binding::Knob(_)))
             .then_some(p.default)
     }
@@ -135,7 +135,7 @@ pub(super) struct Desk {
 impl Default for Desk {
     fn default() -> Self {
         Self {
-            settings: MIXER.params.iter().map(rest).collect(),
+            settings: SETTINGS.iter().map(rest).collect(),
             face: None,
             moved: false,
         }
@@ -165,14 +165,14 @@ impl State {
     /// Whether the mixer has work: a setting has left its rest at some time.
     pub(crate) fn mixing(&mut self) -> bool {
         self.read_desk();
-        let mut settings = MIXER.params.iter().zip(&self.desk.settings);
+        let mut settings = SETTINGS.iter().zip(&self.desk.settings);
         self.desk.moved = self.desk.moved || settings.any(|(p, &v)| v != rest(p));
         self.desk.moved
     }
 
     /// Whether a channel, or the master, is in the headphones.
     pub(crate) fn cueing(&self) -> bool {
-        let mut settings = MIXER.params.iter().zip(&self.desk.settings);
+        let mut settings = SETTINGS.iter().zip(&self.desk.settings);
         settings.any(|(p, &v)| p.id.ends_with("_cue") && v >= 0.5)
     }
 
@@ -266,12 +266,12 @@ mod tests {
             };
             seen.push(wire.param);
             if let Some(pick) = wire.pick {
-                let labels = MIXER.params[wire.param].labels;
+                let labels = SETTINGS[wire.param].labels;
                 let said = labels[pick as usize].to_lowercase().replace(' ', "_");
                 assert!(name.ends_with(&said), "{name} picks {said}");
                 continue;
             }
-            let p = &MIXER.params[wire.param];
+            let p = &SETTINGS[wire.param];
             assert_eq!(wire.value(wire.start()), rest(p), "{name}");
             if p.id == SPLIT {
                 let places = [0.0, 0.5, 1.0];
@@ -290,7 +290,7 @@ mod tests {
         }
         // All but the microphone's low cut and how talk-over ducks, which the
         // face has no control for, and what the effects' keys step and tap.
-        let left: Vec<_> = (MIXER.params.iter().enumerate())
+        let left: Vec<_> = (SETTINGS.iter().enumerate())
             .filter(|(i, _)| !seen.contains(i))
             .map(|(_, p)| p.id)
             .collect();
@@ -320,7 +320,7 @@ mod tests {
             slot
         };
         let at = |id| param(id).unwrap();
-        let resting: Vec<f32> = MIXER.params.iter().map(rest).collect();
+        let resting: Vec<f32> = SETTINGS.iter().map(rest).collect();
         let slot = draw(&mut state, 2);
         assert_eq!(state.desk(), resting, "drawn, nothing has moved");
 

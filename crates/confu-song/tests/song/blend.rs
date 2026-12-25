@@ -3,7 +3,7 @@
 use confu_assets::{Sample, parse_key};
 use confu_engine::{Activity, Engine, Patch};
 use confu_modules::{MODULES, deck};
-use confu_song::blend::{Player, Slots, compile_blend, join, mixed};
+use confu_song::blend::{compile_blend, mixed};
 use confu_song::{Cue, Project, SampleRef, compile};
 
 const RATE: u32 = 48_000;
@@ -211,14 +211,10 @@ fn studio_set_two_decks_mix_in_sync_and_cue_on_split_phones() {
         take("a2", pulse(BEATS[1], 0.2)),
     ];
     let project = Project::factory();
-    let (mut patch, mixer) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
-    let mut set = Slots {
-        mixer,
-        decks: [None; 4],
-    };
+    let (mut patch, mut set) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
+    let mixer = set.mixer;
     for (id, (take, _)) in takes.iter().enumerate() {
-        let slot = join(&mut patch, mixer, id + 1, take).unwrap();
-        set.decks[id + 1] = Some(Player { id: id as u8, slot });
+        let slot = set.join(&mut patch, id + 1, id as u8, take).unwrap();
         // A line on every bar of four beats, 960 ticks each.
         let next = f64::from(4 * BEATS[id]);
         let words = vec![960.0, 0.0, 3_840.0, next, 3_840.0];
@@ -290,13 +286,9 @@ fn mx1_rack_an_echo_repeats_at_the_tempo_of_its_deck() {
             }
         });
         let key = parse_key(&take.hash).unwrap();
-        let (mut patch, mixer) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
-        let slot = join(&mut patch, mixer, 1, &take).unwrap();
-        let mut set = Slots {
-            mixer,
-            decks: [None; 4],
-        };
-        set.decks[1] = Some(Player { id: 1, slot });
+        let (mut patch, mut set) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
+        let mixer = set.mixer;
+        let slot = set.join(&mut patch, 1, 1, &take).unwrap();
         if leads {
             set.lead(&mut patch, 1);
         }
@@ -336,9 +328,9 @@ fn studio_default_set_nulls_at_rest() {
     let plain = compile(&project, Cue::first(&project));
     let (take, _) = take("a3", |i| (i as f32 * 0.071).sin() * 0.4);
     let set = |cue: &dyn Fn(u32, u32) -> u32| {
-        let (mut patch, mixer) = mixed(plain.clone(), Some(0)).unwrap();
-        let deck = join(&mut patch, mixer, 1, &take).unwrap();
-        patch.cue = Some((cue(mixer, deck), "l", "r"));
+        let (mut patch, mut slots) = mixed(plain.clone(), Some(0)).unwrap();
+        let deck = slots.join(&mut patch, 1, 1, &take).unwrap();
+        patch.cue = Some((cue(slots.mixer, deck), "l", "r"));
         (patch, deck as usize)
     };
     let start = |patch: &confu_song::Patch| {

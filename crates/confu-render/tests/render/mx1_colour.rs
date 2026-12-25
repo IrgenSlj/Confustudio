@@ -1,7 +1,8 @@
 //! Render checks for the mixer's sound colour effects: what a channel's
 //! filter knob does with one of their keys lit.
 
-use super::mx1_rack::{Desk, RATE, knock, near, repeat};
+use super::mx1_console::{Desk, RATE};
+use super::mx1_rack::{knock, near, repeat};
 
 const FILTER: f32 = 1.0;
 const SWEEP: f32 = 2.0;
@@ -119,6 +120,13 @@ fn mx1_colour_a_thrown_knob_does_not_click() {
             assert!(most < 3.0 * own, "{effect} {id} to {to}: {most} for {own}");
         }
     }
+}
+
+/// The first echo after a start does not slide in from another time.
+#[test]
+fn mx1_colour_dub_echo_repeats_in_time_from_the_first_knock() {
+    let heard = colour(DUB, 0.5, -0.5).hear(&knock(RATE, 100));
+    near(repeat(&heard, 100), 0.375);
 }
 
 /// Whether all of it is heard the same in blocks of any size, and a change of

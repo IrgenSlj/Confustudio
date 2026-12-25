@@ -51,6 +51,9 @@ combined program. The host input route is tracked in
 
   DUB ECHO is GB-1's tape echo at 3/4 of a beat of the channel's tempo, in
   front of the fader. It rings out when the knob or the key goes back.
+- **A module of its own.** What stands before the insert is
+  `confu.clubstrip`, one for each channel with a source; the mixer has the
+  rest. Pedals go between the two like anywhere in a graph.
 - **S/R insert** runs the rack's insert chain on the slot channel.
 - **The cue and meter tap** sits after the insert and before mute, so a
   muted or closed channel can still be cued and read.

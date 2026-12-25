@@ -1,7 +1,7 @@
 //! The mixer's beat effects on its face: the keys that set what no light of
 //! their own shows, the beats and the tempo, and the screen that says it.
 
-use confu_modules::clubmixer::DESCRIPTOR as MIXER;
+use confu_modules::clubmixer::desk::{self, SETTINGS};
 use confu_widgets::board::Look;
 
 use super::{Live, State};
@@ -70,14 +70,14 @@ impl Rack {
 
     /// Moves the mixer's `settings` as the keys asked.
     pub(super) fn settle(&mut self, settings: &mut [f32]) {
-        let [Some(beats), Some(tempo)] = PARAMS.map(|id| MIXER.param_index(id)) else {
+        let [Some(beats), Some(tempo)] = PARAMS.map(desk::find) else {
             return;
         };
         for ask in self.asks.drain(..) {
             match ask {
                 Ask::Beats(by) => {
                     let to = settings[beats] + f32::from(by);
-                    settings[beats] = to.clamp(0.0, MIXER.params[beats].max);
+                    settings[beats] = to.clamp(0.0, SETTINGS[beats].max);
                 }
                 Ask::Tempo(to) => settings[tempo] = to,
             }
@@ -92,7 +92,7 @@ impl Rack {
 
     /// Takes what the mixer has, `source` being the tempo of what plays.
     pub(super) fn follow(&mut self, settings: &[f32], source: f32) {
-        let [Some(beats), Some(tempo)] = PARAMS.map(|id| MIXER.param_index(id)) else {
+        let [Some(beats), Some(tempo)] = PARAMS.map(desk::find) else {
             return;
         };
         self.beats = settings[beats] as usize;
@@ -134,9 +134,9 @@ impl Print {
             Self::From => "AUTO".to_owned(),
             Self::Tempo => format!("{:.0}", rack.tempo),
             Self::Beats(by) => {
-                let choices = MIXER.param_index(PARAMS[0])?;
+                let choices = desk::find(PARAMS[0])?;
                 let at = rack.beats.checked_add_signed(isize::from(by))?;
-                (*MIXER.params[choices].labels.get(at)?).to_owned()
+                (*SETTINGS[choices].labels.get(at)?).to_owned()
             }
         })
     }
@@ -155,7 +155,7 @@ impl State {
     /// slot, one of the channels from 0 or the master after them. One that
     /// says none keeps the last.
     pub(crate) fn effect_tempo(&mut self, of: impl Fn(usize) -> Option<f64>) {
-        let slot = MIXER.param_index("bfx_slot").map(|i| self.desk()[i]);
+        let slot = desk::find("bfx_slot").map(|i| self.desk()[i]);
         if let Some(tempo) = slot.and_then(|slot| of(slot as usize)) {
             self.pace = tempo as f32;
         }

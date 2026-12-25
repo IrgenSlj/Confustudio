@@ -3,16 +3,14 @@
 //! passes through here, and an effect that is off rings out.
 
 use confu_dsp::{isolator::Isolator, smooth::LinearRamp};
-use confu_sdk::{
-    CONTROL_GRID, EventQueue, Module, PrepareContext, ProcessContext, Quality, Transport,
-};
+use confu_sdk::{EventQueue, PrepareContext, Quality, Transport};
 
 use super::{
     CHANNELS, FADE_MS,
     eq::{HIGH_HZ, LOW_HZ, blend, set},
     motion::{Kind, Motion},
+    pedal::{Clock, Pedal, at},
 };
-use crate::delay::DIVISIONS;
 
 /// The settings, counted from the rack's first.
 const EFFECT: usize = 0;
@@ -25,110 +23,14 @@ const TEMPO: usize = 8;
 
 /// The slot of the master, after the channels'.
 pub(super) const PROGRAM: usize = CHANNELS;
-
-/// The time between repeats of a dub echo: 3/4 of a beat, the classic one.
-const DUB_BEATS: f32 = 2.0;
-
-/// The most settings a pedal here has.
-const MOST: usize = 9;
-
-/// A pedal and what the rack sets on it; the rest stays as the pedal has it.
-struct Pedal {
-    module: Box<dyn Module>,
-    params: [f32; MOST],
-    /// Which of them follow the beat: its time, or its decay.
-    timed: [Option<usize>; 2],
-    /// How much of the send it hears: the chosen one all of it.
-    feed: LinearRamp,
-    /// It comes on in this block: what moves with the beat starts here.
-    wakes: bool,
-    /// It has been heard since the start, and its clocks run.
-    used: bool,
-    /// It sounds, or rings out.
-    awake: bool,
-}
-
-impl Pedal {
-    fn new(mut module: Box<dyn Module>, ctx: &PrepareContext) -> Self {
-        module.prepare(ctx);
-        let mut feed = LinearRamp::new(0.0);
-        feed.set_time(FADE_MS, ctx.sample_rate);
-        let about = module.descriptor();
-        let mut params = [0.0; MOST];
-        for (value, param) in params.iter_mut().zip(about.params) {
-            *value = match param.id {
-                // Only the effect, no dry sound.
-                "dry" => 0.0,
-                "mix" | "echo" => 1.0,
-                // One head of the tape keeps the beat; three play a rhythm.
-                "heads" => 0.0,
-                _ => param.default,
-            };
-        }
-        Self {
-            timed: ["time", "decay"].map(|id| about.param_index(id)),
-            module,
-            params,
-            feed,
-            wakes: false,
-            used: false,
-            awake: false,
-        }
-    }
-
-    /// Whether what it was given still sounds.
-    fn rings(&self) -> bool {
-        !self.module.at_rest()
-    }
-
-    /// Gives its sound for `[left, right]` in the first two buses in the last
-    /// two, at `beats` of the transport's tempo.
-    fn play(
-        &mut self,
-        [in_l, in_r, out_l, out_r]: [&mut [f32]; 4],
-        beats: f32,
-        transport: &Transport,
-        events: &mut EventQueue,
-    ) {
-        self.tune(beats, transport.tempo);
-        let about = self.module.descriptor();
-        // A pedal with a mono send has it first, and leaves it unplugged.
-        let inputs: [&[f32]; 3] = [in_l, in_l, in_r];
-        let mono = about.inputs.len() - 2;
-        self.module.process(&mut ProcessContext {
-            frames: in_l.len(),
-            params: &self.params[..about.params.len()],
-            events: &[],
-            events_out: events,
-            transport,
-            connected_inputs: 0b11 << mono,
-            inputs: &inputs[1 - mono..],
-            outputs: &mut [out_l, out_r],
-        });
-    }
-
-    /// Sets it to `beats`, one of the choices: the time between repeats, or a
-    /// hall gone after four times as long.
-    fn tune(&mut self, beats: f32, tempo: f64) {
-        let length = 60.0 / tempo * DIVISIONS[(beats as usize).min(DIVISIONS.len() - 1)];
-        let decay = ((4.0 * length) as f32).clamp(0.2, 12.0);
-        for (at, value) in self.timed.into_iter().zip([beats, decay]) {
-            if let Some(at) = at {
-                self.params[at] = value;
-            }
-        }
-    }
-}
+pub(super) const SLOTS: usize = CHANNELS + 1;
 
 pub(super) struct Rack {
     pedals: Vec<Pedal>,
-    /// The echo of each channel's DUB ECHO, before its fader, and its tempo.
-    dubs: Vec<Pedal>,
-    dub_tempos: [f64; CHANNELS],
     /// The tempo each slot last said, for when it stops.
-    pub(super) held: [f64; CHANNELS + 1],
+    pub(super) held: [f64; SLOTS],
     /// How much of each channel, then of the master, goes in.
-    sends: [LinearRamp; CHANNELS + 1],
+    sends: [LinearRamp; SLOTS],
     bands: [LinearRamp; 3],
     split: [Isolator; 2],
     /// How much of the send goes through the bands: with all three open none
@@ -151,70 +53,12 @@ pub(super) struct Rack {
     events: EventQueue,
 }
 
-/// Where the rack stands in time: the block, and the tempo of each slot, for
-/// those that say theirs.
-pub(super) struct Clock<'a> {
-    pub(super) transport: &'a Transport,
-    pub(super) frames: usize,
-    pub(super) tempos: [Option<&'a [f32]>; CHANNELS + 1],
-    /// What each said last, before the block.
-    pub(super) held: [f64; CHANNELS + 1],
-}
-
-/// The song's transport from frame `from` of its block on, at `tempo`.
-fn at(song: &Transport, from: usize, tempo: f64) -> Transport {
-    let frame = song.frame + from as u64;
-    Transport {
-        tempo,
-        ramp: 0.0,
-        frame,
-        anchor_frame: frame,
-        anchor_tick: song.tick_at(frame),
-        restarted: song.restarted && from == 0,
-        ..*song
-    }
-}
-
-impl Clock<'_> {
-    /// The tempo of `slot` at frame `i` of the block, on the control grid: the
-    /// source's own, or the song's. A deck that has stopped keeps the last.
-    fn tempo(&self, slot: usize, i: usize) -> f64 {
-        let tempo = match self.tempos[slot] {
-            Some(tempo) => (0..=i)
-                .rev()
-                .step_by(CONTROL_GRID as usize)
-                .map(|i| f64::from(tempo[i]))
-                .find(|&tempo| tempo > 0.0)
-                .unwrap_or(self.held[slot]),
-            None => self.transport.tempo_at(self.transport.frame + i as u64),
-        };
-        tempo.clamp(20.0, 400.0)
-    }
-
-    /// Cuts the block where a tempo changes, on the control grid alone,
-    /// whatever the block: `now` follows it from frame `from` on, as far as
-    /// the frame that comes back.
-    fn span(&self, from: usize, now: &mut f64, tempo: &dyn Fn(usize) -> f64) -> usize {
-        let frame = self.transport.frame + from as u64;
-        if frame.is_multiple_of(CONTROL_GRID) {
-            *now = tempo(from);
-        }
-        let mut to = from + (CONTROL_GRID - frame % CONTROL_GRID) as usize;
-        while to < self.frames && tempo(to) == *now {
-            to += CONTROL_GRID as usize;
-        }
-        to.min(self.frames)
-    }
-}
-
 impl Default for Rack {
     fn default() -> Self {
         Self {
             pedals: Vec::new(),
-            dubs: Vec::new(),
-            dub_tempos: [120.0; CHANNELS],
-            held: [120.0; CHANNELS + 1],
-            sends: [LinearRamp::new(0.0); CHANNELS + 1],
+            held: [120.0; SLOTS],
+            sends: [LinearRamp::new(0.0); SLOTS],
             bands: [LinearRamp::new(1.0); 3],
             split: Default::default(),
             banded: LinearRamp::new(0.0),
@@ -233,12 +77,10 @@ impl Default for Rack {
 
 impl Rack {
     pub(super) fn prepare(&mut self, ctx: &PrepareContext) {
-        let echo = "confu.echo";
-        let ids = ["confu.delay", echo, "confu.reverb", echo, echo, echo, echo];
+        let ids = ["confu.delay", "confu.echo", "confu.reverb"];
         self.pedals = (ids.iter())
             .filter_map(|id| Some(Pedal::new(crate::create(id)?, ctx)))
             .collect();
-        self.dubs = self.pedals.split_off(3);
         let moving = [Kind::Trans, Kind::Flanger, Kind::Phaser];
         (self.pedals).extend(moving.map(|kind| Pedal::new(Box::new(Motion::new(kind)), ctx)));
         let ramps = self.sends.iter_mut().chain(&mut self.bands);
@@ -254,7 +96,7 @@ impl Rack {
     }
 
     pub(super) fn set_quality(&mut self, quality: Quality) {
-        for pedal in self.pedals.iter_mut().chain(&mut self.dubs) {
+        for pedal in &mut self.pedals {
             pedal.module.set_quality(quality);
         }
     }
@@ -265,7 +107,7 @@ impl Rack {
     pub(super) fn set(
         &mut self,
         params: &[f32],
-        slots: [Option<[f32; 2]>; CHANNELS + 1],
+        slots: [Option<[f32; 2]>; SLOTS],
         frames: usize,
         immediate: bool,
     ) {
@@ -309,11 +151,8 @@ impl Rack {
 
     /// Starts over, silent.
     pub(super) fn reset(&mut self) {
-        for pedal in self.pedals.iter_mut().chain(&mut self.dubs) {
-            pedal.tune(self.beats, self.tempo);
-            let params = pedal.module.descriptor().params.len();
-            pedal.module.reset(&pedal.params[..params]);
-            (pedal.used, pedal.awake) = (false, false);
+        for pedal in &mut self.pedals {
+            pedal.reset(self.beats, self.tempo);
         }
     }
 
@@ -352,66 +191,8 @@ impl Rack {
         }
     }
 
-    /// Keeps what each slot says of its tempo by the end of the block.
-    pub(super) fn hold(&mut self, clock: &Clock<'_>) {
-        let frame = clock.transport.frame + clock.frames as u64 - 1;
-        let since = (frame % CONTROL_GRID) as usize;
-        if let Some(i) = (clock.frames - 1).checked_sub(since) {
-            for slot in 0..=CHANNELS {
-                if clock.tempos[slot].is_some() {
-                    self.held[slot] = clock.tempo(slot, i);
-                }
-            }
-        }
-    }
-
-    /// Where a channel's sound waits between its two passes.
-    pub(super) fn strip(&mut self) -> [&mut [f32]; 4] {
-        let [_, _, send_l, send_r, .., left, right] = &mut self.buses;
-        [left, right, send_l, send_r]
-    }
-
-    /// Whether `channel`'s dub echo has something to do, `fed` or ringing.
-    pub(super) fn dubs(&mut self, channel: usize, fed: bool) -> bool {
-        let dub = &mut self.dubs[channel];
-        dub.awake |= fed;
-        dub.used |= fed;
-        dub.awake
-    }
-
-    /// Runs `channel`'s dub echo on, and adds it to the channel if it sounds.
-    pub(super) fn dub(&mut self, channel: usize, clock: &Clock<'_>, amount: f32, fed: bool) {
-        let dub = &mut self.dubs[channel];
-        let now = &mut self.dub_tempos[channel];
-        let tempo = |i| clock.tempo(channel, i);
-        if !dub.awake {
-            if dub.used {
-                dub.module.skip(clock.transport, clock.frames);
-            }
-            return;
-        }
-        if let Some(intensity) = dub.module.descriptor().param_index("intensity") {
-            dub.params[intensity] = amount;
-        }
-        let mut from = 0;
-        while from < clock.frames {
-            let to = clock.span(from, now, &tempo);
-            let [_, _, in_l, in_r, out_l, out_r, left, right] =
-                self.buses.each_mut().map(|bus| &mut bus[from..to]);
-            let transport = at(clock.transport, from, *now);
-            let buses = [in_l, in_r, &mut *out_l, &mut *out_r];
-            dub.play(buses, DUB_BEATS, &transport, &mut self.events);
-            for i in 0..to - from {
-                left[i] += out_l[i];
-                right[i] += out_r[i];
-            }
-            from = to;
-        }
-        dub.awake = fed || dub.rings();
-    }
-
     /// Adds the effect to the block in `out`.
-    pub(super) fn play(&mut self, clock: &Clock<'_>, out: &mut [&mut [f32]; 8]) {
+    pub(super) fn play(&mut self, clock: &Clock<'_, SLOTS>, out: &mut [&mut [f32]; 8]) {
         if self.fed {
             let [left, right, ..] = &mut self.buses;
             for (l, r) in left.iter_mut().zip(right).take(clock.frames) {

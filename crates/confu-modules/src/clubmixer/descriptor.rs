@@ -1,44 +1,11 @@
 //! Stable parameter and bus contract for the club mixer.
-use super::{CHANNELS, CROSSFADE, FADE_MS, PARAMS_PER_STRIP};
+use super::{CROSSFADE, FADE_MS, PARAMS_PER_STRIP};
 use confu_sdk::{
     Block, Curve, Family, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, Smoothing, Unit,
 };
 
-pub(super) const STRIP_EFX: usize = CROSSFADE + 1;
-pub(super) const STRIP_EFX_LEN: usize = 5;
-pub(super) const MASTER: usize = STRIP_EFX + CHANNELS * STRIP_EFX_LEN;
-
-const STRIP_IDS: [[&str; STRIP_EFX_LEN]; CHANNELS] = [
-    [
-        "ch1_eq_low",
-        "ch1_eq_mid",
-        "ch1_eq_hi",
-        "ch1_filter",
-        "ch1_mute",
-    ],
-    [
-        "ch2_eq_low",
-        "ch2_eq_mid",
-        "ch2_eq_hi",
-        "ch2_filter",
-        "ch2_mute",
-    ],
-    [
-        "ch3_eq_low",
-        "ch3_eq_mid",
-        "ch3_eq_hi",
-        "ch3_filter",
-        "ch3_mute",
-    ],
-    [
-        "ch4_eq_low",
-        "ch4_eq_mid",
-        "ch4_eq_hi",
-        "ch4_filter",
-        "ch4_mute",
-    ],
-];
+pub(super) const MASTER: usize = CROSSFADE + 1;
 
 const MASTER_PARAMS: [ParamDescriptor; 17] = [
     choice(
@@ -78,9 +45,9 @@ const MASTER_PARAMS: [ParamDescriptor; 17] = [
         0.0,
     ),
 ];
-/// The beat effects' settings in the rack's order, then the colour effects'.
+/// The beat effects' settings, in the rack's order.
 pub(super) const RACK: usize = MASTER + MASTER_PARAMS.len();
-const RACK_PARAMS: [ParamDescriptor; 11] = [
+const RACK_PARAMS: [ParamDescriptor; 9] = [
     choice(
         "bfx_effect",
         "Beat effect",
@@ -109,19 +76,10 @@ const RACK_PARAMS: [ParamDescriptor; 11] = [
         max: 300.0,
         ..position("bfx_tempo", "Beat effect tempo", 0.0)
     },
-    choice(
-        "scfx_effect",
-        "Sound colour",
-        &["Off", "Filter", "Sweep", "Noise", "Dub echo"],
-        0.0,
-    ),
-    position("scfx_parameter", "Sound colour parameter", 0.5),
 ];
-/// The sound colour effects' settings: which key is lit, and PARAMETER.
-pub(super) const COLOUR: usize = RACK + 9;
 pub(super) const PARAMS: usize = RACK + RACK_PARAMS.len();
 
-const fn db(
+pub(super) const fn db(
     id: &'static str,
     name: &'static str,
     min: f32,
@@ -152,7 +110,7 @@ pub(super) const fn choice(
     }
 }
 
-const fn filter_control(id: &'static str, name: &'static str) -> ParamDescriptor {
+pub(super) const fn filter_control(id: &'static str, name: &'static str) -> ParamDescriptor {
     ParamDescriptor {
         min: -1.0,
         unit: Unit::None,
@@ -164,41 +122,18 @@ const fn channel_params(
     ids: [&'static str; PARAMS_PER_STRIP],
 ) -> [ParamDescriptor; PARAMS_PER_STRIP] {
     [
-        ParamDescriptor {
-            id: ids[0],
-            name: "Trim",
-            unit: Unit::Db,
-            min: -24.0,
-            max: 12.0,
-            default: 0.0,
-            curve: Curve::Linear,
-            smoothing: Smoothing::Linear { ms: FADE_MS },
-            labels: &[],
-        },
-        position(ids[1], "Fader", 1.0),
-        ParamDescriptor {
-            id: ids[2],
-            name: "Cue",
-            curve: Curve::Stepped(2),
-            smoothing: Smoothing::None,
-            labels: &["Off", "On"],
-            ..position(ids[2], "Cue", 0.0)
-        },
-        ParamDescriptor {
-            id: ids[3],
-            name: "Crossfader assign",
-            unit: Unit::None,
-            min: 0.0,
-            max: 2.0,
-            default: 1.0,
-            curve: Curve::Stepped(3),
-            smoothing: Smoothing::None,
-            labels: &["A", "Thru", "B"],
-        },
+        position(ids[0], "Fader", 1.0),
+        choice(ids[1], "Cue", &["Off", "On"], 0.0),
+        choice(ids[2], "Crossfader assign", &["A", "Thru", "B"], 1.0),
+        choice(ids[3], "Mute", &["Off", "On"], 0.0),
     ]
 }
 
-const fn position(id: &'static str, name: &'static str, default: f32) -> ParamDescriptor {
+pub(super) const fn position(
+    id: &'static str,
+    name: &'static str,
+    default: f32,
+) -> ParamDescriptor {
     ParamDescriptor {
         id,
         name,
@@ -215,25 +150,14 @@ const fn position(id: &'static str, name: &'static str, default: f32) -> ParamDe
 const fn params() -> [ParamDescriptor; PARAMS] {
     let mut bank = [position("crossfader", "Crossfader", 0.5); PARAMS];
     let channels = [
-        channel_params(["ch1_trim", "ch1_fader", "ch1_cue", "ch1_assign"]),
-        channel_params(["ch2_trim", "ch2_fader", "ch2_cue", "ch2_assign"]),
-        channel_params(["ch3_trim", "ch3_fader", "ch3_cue", "ch3_assign"]),
-        channel_params(["ch4_trim", "ch4_fader", "ch4_cue", "ch4_assign"]),
+        channel_params(["ch1_fader", "ch1_cue", "ch1_assign", "ch1_mute"]),
+        channel_params(["ch2_fader", "ch2_cue", "ch2_assign", "ch2_mute"]),
+        channel_params(["ch3_fader", "ch3_cue", "ch3_assign", "ch3_mute"]),
+        channel_params(["ch4_fader", "ch4_cue", "ch4_assign", "ch4_mute"]),
     ];
     let mut i = 0;
     while i < CROSSFADE {
         bank[i] = channels[i / PARAMS_PER_STRIP][i % PARAMS_PER_STRIP];
-        i += 1;
-    }
-    let mut i = 0;
-    while i < CHANNELS {
-        let [lo, mid, hi, filter, mute] = STRIP_IDS[i];
-        let offset = STRIP_EFX + i * STRIP_EFX_LEN;
-        bank[offset] = db(lo, "Low isolator", -27.0, 6.0, 0.0);
-        bank[offset + 1] = db(mid, "Mid isolator", -27.0, 6.0, 0.0);
-        bank[offset + 2] = db(hi, "High isolator", -27.0, 6.0, 0.0);
-        bank[offset + 3] = filter_control(filter, "Filter");
-        bank[offset + 4] = choice(mute, "Mute", &["Off", "On"], 0.0);
         i += 1;
     }
     let mut i = 0;
@@ -259,7 +183,7 @@ pub(super) const fn port(id: &'static str, name: &'static str) -> PortDescriptor
 }
 
 /// A source's tempo in BPM, 0 while it has none to say.
-const fn tempo(id: &'static str, name: &'static str) -> PortDescriptor {
+pub(super) const fn tempo(id: &'static str, name: &'static str) -> PortDescriptor {
     PortDescriptor {
         kind: PortKind::Control,
         ..port(id, name)
@@ -270,7 +194,7 @@ const fn tempo(id: &'static str, name: &'static str) -> PortDescriptor {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.clubmixer",
     name: "MX-1",
-    version: 4,
+    version: 5,
     kind: ModuleKind::Mixer,
     params: &params(),
     inputs: &[
@@ -313,59 +237,19 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         pages: &[
             Page {
                 name: "Channel 1",
-                params: &[
-                    "ch1_trim",
-                    "ch1_fader",
-                    "ch1_cue",
-                    "ch1_assign",
-                    "ch1_eq_low",
-                    "ch1_eq_mid",
-                    "ch1_eq_hi",
-                    "ch1_filter",
-                    "ch1_mute",
-                ],
+                params: &["ch1_fader", "ch1_cue", "ch1_assign", "ch1_mute"],
             },
             Page {
                 name: "Channel 2",
-                params: &[
-                    "ch2_trim",
-                    "ch2_fader",
-                    "ch2_cue",
-                    "ch2_assign",
-                    "ch2_eq_low",
-                    "ch2_eq_mid",
-                    "ch2_eq_hi",
-                    "ch2_filter",
-                    "ch2_mute",
-                ],
+                params: &["ch2_fader", "ch2_cue", "ch2_assign", "ch2_mute"],
             },
             Page {
                 name: "Channel 3",
-                params: &[
-                    "ch3_trim",
-                    "ch3_fader",
-                    "ch3_cue",
-                    "ch3_assign",
-                    "ch3_eq_low",
-                    "ch3_eq_mid",
-                    "ch3_eq_hi",
-                    "ch3_filter",
-                    "ch3_mute",
-                ],
+                params: &["ch3_fader", "ch3_cue", "ch3_assign", "ch3_mute"],
             },
             Page {
                 name: "Channel 4",
-                params: &[
-                    "ch4_trim",
-                    "ch4_fader",
-                    "ch4_cue",
-                    "ch4_assign",
-                    "ch4_eq_low",
-                    "ch4_eq_mid",
-                    "ch4_eq_hi",
-                    "ch4_filter",
-                    "ch4_mute",
-                ],
+                params: &["ch4_fader", "ch4_cue", "ch4_assign", "ch4_mute"],
             },
             Page {
                 name: "Crossfader",
@@ -410,10 +294,6 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
                     "bfx_band_mid",
                     "bfx_band_hi",
                 ],
-            },
-            Page {
-                name: "Sound colour",
-                params: &["scfx_effect", "scfx_parameter"],
             },
         ],
     },

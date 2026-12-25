@@ -1,19 +1,25 @@
 //! Four-channel mixing with a stereo pre-fader cue and a separate program bus.
+//! Each channel's trim, isolator and filter stand before it, in a [`strip`] of
+//! their own, so that pedals go between the two like anywhere in a graph.
 
-use confu_dsp::{fader, math, smooth::LinearRamp};
+use confu_dsp::{fader, smooth::LinearRamp};
 use confu_sdk::{Module, ModuleDescriptor, PrepareContext, ProcessContext, Quality};
 
 mod descriptor;
+pub mod desk;
 mod eq;
 mod master;
 mod motion;
+mod pedal;
 mod rack;
+pub mod strip;
 
 pub use descriptor::DESCRIPTOR;
-use descriptor::{COLOUR, MASTER, RACK, STRIP_EFX, STRIP_EFX_LEN};
-use eq::{ChannelEq, Colour, set};
+use descriptor::{MASTER, RACK};
+use eq::set;
 use master::Master;
-use rack::{Clock, PROGRAM, Rack};
+use pedal::Clock;
+use rack::{PROGRAM, Rack, SLOTS};
 
 /// Audio input strips. Narrower consoles use the same strips and settings.
 pub const CHANNELS: usize = 4;
@@ -22,8 +28,6 @@ const CROSSFADE: usize = CHANNELS * PARAMS_PER_STRIP;
 const FADE_MS: f32 = 5.0;
 
 struct Strip {
-    eq: ChannelEq,
-    trim: LinearRamp,
     program: LinearRamp,
     cue: LinearRamp,
     meter: [f32; 3],
@@ -32,8 +36,6 @@ struct Strip {
 impl Default for Strip {
     fn default() -> Self {
         Self {
-            eq: ChannelEq::default(),
-            trim: LinearRamp::new(1.0),
             program: LinearRamp::new(1.0),
             cue: LinearRamp::new(0.0),
             meter: [0.0; 3],
@@ -43,14 +45,12 @@ impl Default for Strip {
 
 impl Strip {
     fn configure(&mut self, channel: usize, params: &[f32], cross: [f32; 2], immediate: bool) {
-        let start = channel * PARAMS_PER_STRIP;
-        let (trim, cue) = (params[start], params[start + 2]);
-        let fx = STRIP_EFX + channel * STRIP_EFX_LEN;
-        let effects = &params[fx..fx + STRIP_EFX_LEN];
-        let program = program(channel, params, cross);
-        self.eq.set(effects, colour(params), immediate);
-        set(&mut self.trim, math::db_to_gain(trim), immediate);
-        set(&mut self.program, program, immediate);
+        let cue = params[channel * PARAMS_PER_STRIP + 1];
+        set(
+            &mut self.program,
+            program(channel, params, cross),
+            immediate,
+        );
         set(&mut self.cue, cue, immediate);
         self.meter = [0.0; 3];
     }
@@ -79,13 +79,13 @@ impl Default for ClubMixer {
 /// side of the crossfader.
 fn gains(channel: usize, params: &[f32], cross: [f32; 2]) -> [f32; 2] {
     let start = channel * PARAMS_PER_STRIP;
-    let side = match params[start + 3].round() as u8 {
+    let side = match params[start + 2].round() as u8 {
         0 => cross[0],
         2 => cross[1],
         _ => 1.0,
     };
-    let open = f32::from(params[STRIP_EFX + channel * STRIP_EFX_LEN + 4] < 0.5);
-    let fader = fader::channel(params[start + 1], params[MASTER].round() as u8);
+    let open = f32::from(params[start + 3] < 0.5);
+    let fader = fader::channel(params[start], params[MASTER].round() as u8);
     [fader * open, side]
 }
 
@@ -95,26 +95,12 @@ fn program(channel: usize, params: &[f32], cross: [f32; 2]) -> f32 {
     open * side
 }
 
-/// Whether `channel`, from 0, is on air with the mixer's settings `params`.
-#[must_use]
-pub fn on_air(channel: usize, params: &[f32]) -> bool {
-    program(channel, params, cross(params)) > 0.0
-}
-
 /// What the rack may hear: each channel `connected`, and the master.
-fn slots(params: &[f32], cross: [f32; 2], connected: u64) -> [Option<[f32; 2]>; CHANNELS + 1] {
+fn slots(params: &[f32], cross: [f32; 2], connected: u64) -> [Option<[f32; 2]>; SLOTS] {
     core::array::from_fn(|slot| match slot {
         PROGRAM => Some([1.0, 1.0]),
         channel => (connected & (3 << (2 * channel)) != 0).then(|| gains(channel, params, cross)),
     })
-}
-
-/// What the channels' filter knobs do.
-fn colour(params: &[f32]) -> Colour {
-    Colour {
-        effect: params[COLOUR].round() as u8,
-        amount: params[COLOUR + 1],
-    }
 }
 
 fn cross(params: &[f32]) -> [f32; 2] {
@@ -131,8 +117,7 @@ impl Module for ClubMixer {
         self.master.prepare(self.rate);
         self.rack.prepare(ctx);
         for strip in &mut self.channels {
-            strip.eq.prepare(self.rate);
-            for ramp in [&mut strip.trim, &mut strip.program, &mut strip.cue] {
+            for ramp in [&mut strip.program, &mut strip.cue] {
                 ramp.set_time(FADE_MS, ctx.sample_rate);
             }
         }
@@ -177,24 +162,13 @@ impl Module for ClubMixer {
             let from = 2 * channel;
             let connected = ctx.connected_inputs & (3 << from) != 0;
             strip.configure(channel, ctx.params, cross, !connected);
-            // An echo rings on when its source is gone.
-            let dubs = strip.eq.filter.sends();
-            if !self.rack.dubs(channel, dubs) && !connected {
+            if !connected {
                 continue;
             }
-            let [left_in, right_in, send_l, send_r] = self.rack.strip();
-            for i in 0..frames {
-                let trim = strip.trim.tick();
-                let [l, r] = strip
-                    .eq
-                    .tick([ctx.inputs[from][i], ctx.inputs[from + 1][i]]);
-                (left_in[i], right_in[i]) = (l * trim, r * trim);
-                [send_l[i], send_r[i]] = strip.eq.filter.sent.map(|x| x * trim);
-            }
-            self.rack.dub(channel, &clock, ctx.params[COLOUR + 1], dubs);
+            let (from_l, from_r) = (ctx.inputs[from], ctx.inputs[from + 1]);
             let sends = self.rack.hears(channel);
             for i in 0..frames {
-                let [l, r, ..] = self.rack.strip().map(|bus| bus[i]);
+                let (l, r) = (from_l[i], from_r[i]);
                 strip.meter[0] = strip.meter[0].max(l.abs());
                 strip.meter[1] = strip.meter[1].max(r.abs());
                 strip.meter[2] += (l * l + r * r) * 0.5;
@@ -243,7 +217,7 @@ impl Module for ClubMixer {
             }
             self.rack.play(&clock, outputs);
         }
-        self.rack.hold(&clock);
+        clock.hold(&mut self.rack.held);
         self.master.process(frames, outputs);
     }
 
