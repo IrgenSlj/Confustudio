@@ -881,6 +881,7 @@ pub(crate) fn project_descriptors() -> impl Iterator<Item = &'static ModuleDescr
         d.id != confu_modules::deck::DESCRIPTOR.id
             && d.id != confu_modules::clubmixer::DESCRIPTOR.id
             && d.id != confu_modules::clubstrip::DESCRIPTOR.id
+            && d.id != confu_modules::clubreturn::DESCRIPTOR.id
     })
 }
 

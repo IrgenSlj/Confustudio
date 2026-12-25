@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use confu_assets::wave::Wave;
-use confu_modules::clubmixer::desk::{self, At};
+use confu_modules::clubmixer::desk::{self, At, SETTINGS};
 use confu_modules::deck::GRID;
-use confu_modules::{clubmixer, clubstrip};
+use confu_modules::{clubmixer, clubreturn, clubstrip};
 use confu_sdk::ParamDescriptor;
 use confu_song::blend::{Slots, mixed};
 use confu_song::{Patch, SampleRef, compile, compile_live};
@@ -56,17 +56,25 @@ fn controls<'a>(
     });
     let settings = desk.iter().enumerate().flat_map(move |(i, &value)| {
         let (heads, param) = match desk::at(i) {
-            At::Strip(channel, param) => (channel..channel + 1, param),
-            At::Strips(param) => (0..set.strips.len(), param),
-            At::Mixer(param) => (0..0, param),
+            At::Strip(channel, param) => (channel..channel + 1, Some(param)),
+            At::Strips(param) => (0..set.strips.len(), Some(param)),
+            // A strip sends to the pedals while their return is on.
+            At::Return(_) => {
+                let shared = clubstrip::DESCRIPTOR.param_index(SETTINGS[i].id);
+                (0..set.strips.len(), shared)
+            }
+            At::Mixer(_) => (0..0, None),
         };
-        let mixer = heads
-            .is_empty()
-            .then_some((set.mixer, &clubmixer::DESCRIPTOR));
-        let heads = heads.filter_map(move |i| Some((set.strips[i]?, &clubstrip::DESCRIPTOR)));
+        let one = match desk::at(i) {
+            At::Return(param) => (set.insert).map(|i| (i.back, &clubreturn::DESCRIPTOR, param)),
+            At::Mixer(param) => Some((set.mixer, &clubmixer::DESCRIPTOR, param)),
+            _ => None,
+        };
+        let heads =
+            heads.filter_map(move |i| Some((set.strips[i]?, &clubstrip::DESCRIPTOR, param?)));
         heads
-            .chain(mixer)
-            .map(move |(slot, module)| (slot, &module.params[param], f64::from(value)))
+            .chain(one)
+            .map(move |(slot, module, param)| (slot, &module.params[param], f64::from(value)))
     });
     (played.flatten()).chain(settings)
 }

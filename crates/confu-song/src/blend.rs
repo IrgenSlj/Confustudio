@@ -1,12 +1,14 @@
 //! The set's topology: a groovebox, and resident decks beside it, into one
 //! mixer and limiter.
 
+use alloc::collections::BTreeMap;
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
-use confu_graph::{Endpoint, Module, Patch};
+use confu_graph::{Endpoint, HELD, Module, Patch};
 use confu_json::few::sort_few_by;
 
-use crate::{Cue, Project, SampleRef, compile};
+use crate::compile::wire_chain;
+use crate::{Block, BlockId, Cue, Project, SampleRef, compile};
 
 /// The left and right ports of each channel.
 const STRIPS: [[&str; 2]; 4] = [
@@ -29,6 +31,18 @@ pub struct Player {
     pub slot: u32,
 }
 
+/// The most pedals on SEND / RETURN.
+pub const PEDALS: usize = 3;
+
+/// Where the pedals on SEND / RETURN are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Insert {
+    /// Where they come back to their channel.
+    pub back: u32,
+    /// Each pedal in their document, and its module.
+    pub pedals: [Option<(BlockId, u32)>; PEDALS],
+}
+
 /// Where the set's own modules are in a patch, outside the song's blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slots {
@@ -38,6 +52,9 @@ pub struct Slots {
     pub strips: [Option<u32>; STRIPS.len()],
     /// The resident decks, by their channels.
     pub decks: [Option<Player>; STRIPS.len()],
+    /// The pedals on SEND / RETURN, while it has some on a channel with a
+    /// source.
+    pub insert: Option<Insert>,
 }
 
 impl Slots {
@@ -71,6 +88,21 @@ impl Slots {
         carry.push((self.mixer, to.mixer));
         let strips = self.strips.into_iter().zip(to.strips);
         carry.extend(strips.filter_map(|(from, to)| from.zip(to)));
+        if let Some((from, to)) = self.insert.zip(to.insert) {
+            let module = |patch: &Patch, slot| {
+                let module = patch.modules.iter().find(|m| m.slot == slot)?;
+                Some((module.kind, module.bypass == HELD))
+            };
+            carry.push((from.back, to.back));
+            for (id, slot) in to.pedals.into_iter().flatten() {
+                let mut old_ones = from.pedals.iter().flatten();
+                if let Some(&(_, was)) = old_ones.find(|pedal| pedal.0 == id)
+                    && module(old, was) == module(next, slot)
+                {
+                    carry.push((was, slot));
+                }
+            }
+        }
         for deck in to.decks.into_iter().flatten() {
             if let Some(from) = self.deck(deck.id)
                 && asset(old, from) == asset(next, deck.slot)
@@ -131,6 +163,7 @@ pub fn mixed(mut patch: Patch, strip: Option<usize>) -> Result<(Patch, Slots), S
         mixer,
         strips: [None; STRIPS.len()],
         decks: [None; STRIPS.len()],
+        insert: None,
     };
     if let Some(strip) = strip {
         slots.feed(&mut patch, gb1, strip)?;
@@ -197,6 +230,52 @@ impl Slots {
         }
         self.decks[strip] = Some(Player { id, slot });
         Ok(slot)
+    }
+
+    /// Puts the pedals `on`, as the document they are in compiled to `rack`,
+    /// between the head of the channel `strip` and the mixer. Without a pedal
+    /// or a source there the set stays as it is.
+    pub fn insert(&mut self, patch: &mut Patch, strip: usize, rack: &Patch, on: &[Block]) {
+        let Some(head) = self.strips.get(strip).copied().flatten() else {
+            return;
+        };
+        let mut slots = BTreeMap::new();
+        for block in on.iter().take(PEDALS) {
+            let from = rack.slots.get(&block.id);
+            let from = from.and_then(|slot| rack.modules.iter().find(|m| m.slot == *slot));
+            if let Some(from) = from {
+                let slot = patch.modules.len() as u32;
+                patch.modules.push(Module {
+                    slot,
+                    ..from.clone()
+                });
+                slots.insert(block.id, slot);
+            }
+        }
+        if slots.is_empty() {
+            return;
+        }
+        let on = on.iter().filter(|block| slots.contains_key(&block.id));
+        let on: Vec<Block> = on.copied().collect();
+        let back = add(patch, "confu.clubreturn");
+        for (from, _) in &mut patch.cables {
+            if from.0 == head {
+                from.0 = back;
+            }
+        }
+        let mut wet = ((head, "send_l"), Some((head, "send_r")));
+        wire_chain(&mut patch.cables, &mut wet, &on, &slots);
+        patch.cables.extend([
+            ((head, "l"), (back, "l")),
+            ((head, "r"), (back, "r")),
+            (wet.0, (back, "back_l")),
+            (wet.1.unwrap_or(wet.0), (back, "back_r")),
+        ]);
+        let mut pedals = [None; PEDALS];
+        for (place, block) in pedals.iter_mut().zip(&on) {
+            *place = Some((block.id, slots[&block.id]));
+        }
+        self.insert = Some(Insert { back, pedals });
     }
 }
 

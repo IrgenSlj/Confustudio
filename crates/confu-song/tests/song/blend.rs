@@ -6,17 +6,17 @@ use confu_modules::{MODULES, deck};
 use confu_song::blend::{compile_blend, mixed};
 use confu_song::{Cue, Project, SampleRef, compile};
 
-const RATE: u32 = 48_000;
-const SOURCE_FRAMES: u32 = 96_000;
-const FRAMES: usize = 256;
-type Stereo = [[f32; FRAMES]; 2];
+pub(super) const RATE: u32 = 48_000;
+pub(super) const SOURCE_FRAMES: u32 = 96_000;
+pub(super) const FRAMES: usize = 256;
+pub(super) type Stereo = [[f32; FRAMES]; 2];
 
 fn asset() -> (SampleRef, Sample) {
     take("b0", |i| if i < 10_000 { 0.125 } else { -0.125 })
 }
 
 /// A mono take, its digest `byte` over and over.
-fn take(byte: &str, at: impl Fn(u32) -> f32) -> (SampleRef, Sample) {
+pub(super) fn take(byte: &str, at: impl Fn(u32) -> f32) -> (SampleRef, Sample) {
     let mut pcm = b"CFP1".to_vec();
     for word in [RATE, 1, SOURCE_FRAMES] {
         pcm.extend_from_slice(&word.to_le_bytes());
@@ -32,7 +32,7 @@ fn take(byte: &str, at: impl Fn(u32) -> f32) -> (SampleRef, Sample) {
     (take, Sample::from_canonical(&pcm).unwrap())
 }
 
-fn render(engine: &mut Engine) -> [Stereo; 3] {
+pub(super) fn render(engine: &mut Engine) -> [Stereo; 3] {
     let mut buses = [[[0.0; FRAMES]; 2]; 3];
     let [[l, r], [cl, cr], [rl, rr]] = &mut buses;
     engine.process_buses([l, r], [cl, cr], [rl, rr]);

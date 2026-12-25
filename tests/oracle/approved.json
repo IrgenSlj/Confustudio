@@ -1,8 +1,8 @@
 {
   "descriptors": {
-    "sha256": "735efc6f3b750754ba0e00a2a26a2b10ca9d2a59ed5f12c0df534dc9783c3156",
+    "sha256": "f8425821baea255201d85a61cefc59106213015919d609416df87c3756036e9b",
     "approved": null,
-    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer; no other module and no render changed"
+    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer, which in version 2 sends to pedals that come back in confu.clubreturn; no other module and no render changed"
   },
   "render/beat@44100": {
     "sha256": "3cea3002a141da247aaccc3dcffc0f8a83b424c9b5ec80d6afbb66d8a8139201",

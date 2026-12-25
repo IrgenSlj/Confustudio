@@ -5,6 +5,7 @@
 use confu_dsp::{fader, smooth::LinearRamp};
 use confu_sdk::{Module, ModuleDescriptor, PrepareContext, ProcessContext, Quality};
 
+pub mod back;
 mod descriptor;
 pub mod desk;
 mod eq;

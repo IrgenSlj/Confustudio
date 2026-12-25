@@ -54,7 +54,11 @@ combined program. The host input route is tracked in
 - **A module of its own.** What stands before the insert is
   `confu.clubstrip`, one for each channel with a source; the mixer has the
   rest. Pedals go between the two like anywhere in a graph.
-- **S/R insert** runs the rack's insert chain on the slot channel.
+- **S/R insert** runs the rack's insert chain on the slot channel: the
+  strip's send, the pedals, then `confu.clubreturn`, which gives the channel's
+  own sound way to theirs by LEVEL. ON put out stops the send alone, so the
+  pedals ring out. The graph lines both ways up in time, whatever a pedal
+  needs, and an edit carries every pedal that stays.
 - **The cue and meter tap** sits after the insert and before mute, so a
   muted or closed channel can still be cued and read.
 - **Mute** sits at the fader: an echo already in the beat-effect slot

@@ -6,6 +6,7 @@ mod cut;
 mod dice;
 mod graft;
 mod hits;
+mod insert;
 mod kit;
 mod live;
 mod mixes;

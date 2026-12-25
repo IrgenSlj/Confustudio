@@ -1,14 +1,17 @@
 //! Every setting of the console, for a face and for what is kept: those of
-//! each channel's head, which its [`strip`] has, then the mixer's own.
+//! each channel's head, which its [`strip`] has, then the return's and the
+//! mixer's own.
 
 use confu_sdk::ParamDescriptor;
 
-use super::{CHANNELS, DESCRIPTOR as MIXER, descriptor::PARAMS, strip};
+use super::{CHANNELS, DESCRIPTOR as MIXER, back::DESCRIPTOR as RETURN, descriptor::PARAMS, strip};
 
 /// How many settings the strips have between them: each channel's own, then
-/// the sound colour's, which every one follows.
+/// the sound colour's, which every one follows. Their last, ON, is the
+/// return's here.
 const OWN: usize = CHANNELS * strip::OWN;
-const HEADS: usize = strip::DESCRIPTOR.params.len() - strip::OWN + OWN;
+const HEADS: usize = strip::DESCRIPTOR.params.len() - 1 - strip::OWN + OWN;
+const RETURNS: usize = HEADS + RETURN.params.len();
 
 const OWN_IDS: [&str; OWN] = [
     "ch1_trim",
@@ -34,7 +37,7 @@ const OWN_IDS: [&str; OWN] = [
 ];
 
 /// The settings, each by a name of its own.
-pub static SETTINGS: [ParamDescriptor; HEADS + PARAMS] = settings();
+pub static SETTINGS: [ParamDescriptor; RETURNS + PARAMS] = settings();
 
 /// The module that has a setting, and its place there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +46,8 @@ pub enum At {
     Strip(usize, usize),
     /// Every strip.
     Strips(usize),
+    /// The pedals' return; a strip has the one of the same name too.
+    Return(usize),
     /// The mixer.
     Mixer(usize),
 }
@@ -54,13 +59,15 @@ pub const fn at(i: usize) -> At {
         At::Strip(i / strip::OWN, i % strip::OWN)
     } else if i < HEADS {
         At::Strips(i - OWN + strip::OWN)
+    } else if i < RETURNS {
+        At::Return(i - HEADS)
     } else {
-        At::Mixer(i - HEADS)
+        At::Mixer(i - RETURNS)
     }
 }
 
-const fn settings() -> [ParamDescriptor; HEADS + PARAMS] {
-    let mut all = [MIXER.params[0]; HEADS + PARAMS];
+const fn settings() -> [ParamDescriptor; RETURNS + PARAMS] {
+    let mut all = [MIXER.params[0]; RETURNS + PARAMS];
     let mut i = 0;
     while i < all.len() {
         all[i] = match at(i) {
@@ -69,6 +76,7 @@ const fn settings() -> [ParamDescriptor; HEADS + PARAMS] {
                 ..strip::DESCRIPTOR.params[param]
             },
             At::Strips(param) => strip::DESCRIPTOR.params[param],
+            At::Return(param) => RETURN.params[param],
             At::Mixer(param) => MIXER.params[param],
         };
         i += 1;
@@ -85,7 +93,7 @@ pub fn find(id: &str) -> Option<usize> {
 /// Whether `channel`, from 0, is on air with the console's `settings`.
 #[must_use]
 pub fn on_air(channel: usize, settings: &[f32]) -> bool {
-    let mixer = &settings[HEADS..];
+    let mixer = &settings[RETURNS..];
     super::program(channel, mixer, super::cross(mixer)) > 0.0
 }
 

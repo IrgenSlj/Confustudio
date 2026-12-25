@@ -61,6 +61,8 @@ impl Desk {
             match desk::at(i) {
                 At::Strip(channel, param) => heads[channel][param] = value,
                 At::Strips(param) => heads.iter_mut().for_each(|head| head[param] = value),
+                // Nothing is on SEND / RETURN here.
+                At::Return(_) => {}
                 At::Mixer(param) => mixer[param] = value,
             }
         }
@@ -109,10 +111,12 @@ impl Desk {
         };
         let (params, settings) = self.params();
         let mut heads = vec![vec![f32::NAN; frames]; 2 * CHANNELS];
+        let mut sends = vec![vec![f32::NAN; frames]; 2];
         for (channel, strip) in self.strips.iter_mut().enumerate() {
             let from = 2 * channel;
             let says = u64::from(channel == 0 && self.tempo.is_some()) << 2;
             let mut outputs: Vec<_> = (heads[from..from + 2].iter_mut())
+                .chain(&mut sends)
                 .map(Vec::as_mut_slice)
                 .collect();
             strip.process(&mut ProcessContext {

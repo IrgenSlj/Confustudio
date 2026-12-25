@@ -51,6 +51,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.acid", 3.0),     // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
     ("confu.midi_out", 0.25), // encodes events only
     ("confu.clubmixer", 4.0), // 0.76, four inputs, the hall as beat effect (2026-12-25)
+    ("confu.clubreturn", 0.5), // 0.01 (2026-12-25)
     ("confu.clubstrip", 2.5), // 0.47, isolator, filter and dub echo (2026-12-25)
     ("confu.deck", 8.0),     // overlapping reads at twice speed
 ];
@@ -169,6 +170,7 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
     ),
     ("confu.ducker", &[("rate", 0.0), ("mix", 0.5)]),
     ("confu.deck", &[("play", 1.0), ("rate", 2.0)]),
+    ("confu.clubreturn", &[("sr_on", 1.0), ("sr_level", 0.5)]),
     (
         "confu.clubstrip",
         &[("eq_low", 6.0), ("filter", -0.5), ("scfx_effect", 4.0)],

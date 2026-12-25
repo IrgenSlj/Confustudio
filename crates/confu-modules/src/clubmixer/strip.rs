@@ -9,7 +9,7 @@ use confu_sdk::{
 };
 
 use super::{
-    FADE_MS,
+    FADE_MS, back,
     descriptor::{choice, db, filter_control, port, position, tempo},
     eq::{ChannelEq, Colour, set},
     pedal::{Clock, Pedal, at},
@@ -20,6 +20,7 @@ const TRIM: usize = 0;
 const EQ: usize = 1;
 const EFFECT: usize = 5;
 const AMOUNT: usize = 6;
+const SEND: usize = 7;
 
 /// How many of them each channel has for itself; the rest are the console's.
 pub(super) const OWN: usize = EFFECT;
@@ -34,7 +35,7 @@ const TEMPO: usize = 2;
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.clubstrip",
     name: "MX-1 channel",
-    version: 1,
+    version: 2,
     kind: ModuleKind::Mixer,
     params: &[
         db("trim", "Trim", -24.0, 12.0, 0.0),
@@ -49,13 +50,19 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             0.0,
         ),
         position("scfx_parameter", "Sound colour parameter", 0.5),
+        back::DESCRIPTOR.params[back::ON],
     ],
     inputs: &[
         port("l", "Left"),
         port("r", "Right"),
         tempo("tempo", "Source tempo"),
     ],
-    outputs: &[port("l", "Left"), port("r", "Right")],
+    outputs: &[
+        port("l", "Left"),
+        port("r", "Right"),
+        port("send_l", "Send left"),
+        port("send_r", "Send right"),
+    ],
     block: Block {
         family: Family::Utility,
         input: Some(Notch::Sound),
@@ -69,6 +76,10 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Page {
                 name: "Sound colour",
                 params: &["scfx_effect", "scfx_parameter"],
+            },
+            Page {
+                name: "Send",
+                params: &["sr_on"],
             },
         ],
     },
@@ -132,6 +143,7 @@ impl Dub {
 /// The head of a channel. At rest it gives its source back bit for bit.
 pub struct ClubStrip {
     trim: LinearRamp,
+    send: LinearRamp,
     eq: ChannelEq,
     dub: Option<Dub>,
 }
@@ -140,6 +152,7 @@ impl Default for ClubStrip {
     fn default() -> Self {
         Self {
             trim: LinearRamp::new(1.0),
+            send: LinearRamp::new(0.0),
             eq: ChannelEq::default(),
             dub: None,
         }
@@ -154,6 +167,7 @@ impl ClubStrip {
         };
         self.eq.set(&params[EQ..EFFECT], colour, immediate);
         set(&mut self.trim, math::db_to_gain(params[TRIM]), immediate);
+        set(&mut self.send, params[SEND], immediate);
     }
 }
 
@@ -165,6 +179,7 @@ impl Module for ClubStrip {
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.eq.prepare(ctx.sample_rate);
         self.trim.set_time(FADE_MS, ctx.sample_rate);
+        self.send.set_time(FADE_MS, ctx.sample_rate);
         self.dub = Dub::new(ctx);
     }
 
@@ -184,7 +199,7 @@ impl Module for ClubStrip {
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         self.set(ctx.params, false);
         let frames = ctx.frames;
-        let (Some(dub), [left, right]) = (&mut self.dub, &mut *ctx.outputs) else {
+        let (Some(dub), [left, right, send_l, send_r]) = (&mut self.dub, &mut *ctx.outputs) else {
             return;
         };
         let fed = self.eq.filter.sends();
@@ -211,6 +226,10 @@ impl Module for ClubStrip {
             dub.play(&clock, ctx.params[AMOUNT], fed, [left, right]);
         } else if dub.pedal.used {
             dub.pedal.module.skip(ctx.transport, frames);
+        }
+        for i in 0..frames {
+            let send = self.send.tick();
+            (send_l[i], send_r[i]) = (left[i] * send, right[i] * send);
         }
         clock.hold(&mut dub.held);
     }

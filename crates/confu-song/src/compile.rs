@@ -721,7 +721,7 @@ fn key_data(project: &Project, block: &Block) -> Vec<(u32, Vec<f64>)> {
     vec![(0, vec![track])]
 }
 
-fn wire_chain(
+pub(crate) fn wire_chain(
     cables: &mut Vec<(Endpoint, Endpoint)>,
     source: &mut (Endpoint, Option<Endpoint>),
     chain: &[Block],

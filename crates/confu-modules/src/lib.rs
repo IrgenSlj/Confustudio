@@ -41,7 +41,7 @@ pub mod seq;
 pub mod strings;
 pub mod synth;
 
-pub use clubmixer::strip as clubstrip;
+pub use clubmixer::{back as clubreturn, strip as clubstrip};
 
 /// A plain-named effect's display name: its code name once it has one,
 /// else its plain name. Delay, Reverb and Ensemble keep an empty code name
@@ -108,6 +108,7 @@ modules! {
     "lfo" lfo => lfo::Lfo::default();
     "strings" strings => strings::Strings::new();
     "clubstrip" clubstrip => clubstrip::ClubStrip::default();
+    "clubreturn" clubreturn => clubreturn::ClubReturn::default();
 }
 
 /// The first-party modules as a [`ModuleFactory`], for the engine.

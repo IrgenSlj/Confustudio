@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 # One feature per module: a build ships the modules it names.
-default = ["osc", "seq", "synth", "drums", "kit", "mixer", "master", "limiter", "delay", "reverb", "punch", "group", "compressor", "ducker", "eq", "overdrive", "saturator", "distortion", "fuzz", "ensemble", "echo", "acid", "mono", "poly", "piano", "sampler", "midi_out", "clubmixer", "clubstrip", "deck", "lfo", "strings"]
+default = ["osc", "seq", "synth", "drums", "kit", "mixer", "master", "limiter", "delay", "reverb", "punch", "group", "compressor", "ducker", "eq", "overdrive", "saturator", "distortion", "fuzz", "ensemble", "echo", "acid", "mono", "poly", "piano", "sampler", "midi_out", "clubmixer", "clubstrip", "clubreturn", "deck", "lfo", "strings"]
 osc = []
 seq = []
 synth = []
@@ -39,6 +39,7 @@ sampler = []
 midi_out = []
 clubmixer = ["delay", "echo", "reverb"]
 clubstrip = ["echo"]
+clubreturn = []
 deck = []
 lfo = []
 strings = []
