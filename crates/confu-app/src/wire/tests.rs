@@ -209,6 +209,17 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             ]
             .concat(),
         )
+        .push(
+            input::OUTPUTS,
+            &[
+                &[48_000.0_f32, 12.5].map(f32::to_le_bytes).concat()[..],
+                &[1_u32, 2].map(u32::to_le_bytes).concat(),
+                b"a1",
+                &4_u32.to_le_bytes(),
+                b"Desk",
+            ]
+            .concat(),
+        )
         .push(input::EXPORT, &[1_u32, 42].map(u32::to_le_bytes).concat())
         .push(input::SHARE, &[2_u32, 3].map(u32::to_le_bytes).concat())
         .push(input::MIC, &[2_u32, 73, 500].map(u32::to_le_bytes).concat())
@@ -250,6 +261,12 @@ fn size_clock_status_and_transport_records_reach_their_owners() {
             Host::Reader(true),
             Host::Note(2, "MIDI: Keys.".to_owned()),
             Host::Ports(vec![port(true, 3, "Keys"), port(false, 0, "")]),
+            Host::Outputs(Outputs {
+                rate: 48_000.0,
+                delay: 12.5,
+                chooses: true,
+                list: vec![("a1".to_owned(), "Desk".to_owned())],
+            }),
             Host::Export(Export::Running(42)),
             Host::Share(Share::Bar(3)),
             Host::Mic(Mic::On {

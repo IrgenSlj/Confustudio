@@ -1,11 +1,26 @@
-//! The settings' MIDI page: each device that is there by its name, whether
+//! The MIDI devices on the settings' audio page: each device that is there by its name, whether
 //! its notes play and on which channel.
 
-use super::settings::{scrolled, stepped};
+use super::settings::stepped;
 use super::*;
 use crate::midi::{Clock, Setup};
 
-/// The page over `body`.
+/// How tall the devices are, or the line that says why there are none.
+pub(super) fn tall(device: &Device<'_>, (row, gap): (f32, f32)) -> f32 {
+    // Its name, its channel, and what goes out to it.
+    let (mut count, mut there) = (0.0, 0.0);
+    for d in device.midi.0.devices() {
+        count += if d.input.is_some() { 3.0 } else { 2.0 };
+        there += 1.0;
+    }
+    if there == 0.0 {
+        row
+    } else {
+        count * (row + gap) + (there - 1.0) * gap - gap
+    }
+}
+
+/// The devices from the top of `body`.
 pub(super) fn midi(
     ui: &mut Ui,
     body: Rect,
@@ -18,7 +33,7 @@ pub(super) fn midi(
     let (row, gap) = (s.touch_min * keys.point, s.space_3 * keys.point);
     let there: Vec<_> = rig.devices().collect();
     if there.is_empty() {
-        let line = body.with_max_y(body.top() + 2.0 * row);
+        let line = body.with_max_y(body.top() + row);
         let why = if why.is_empty() {
             Text::NoMidi.name()
         } else {
@@ -27,73 +42,65 @@ pub(super) fn midi(
         keys.words(ui, line, why);
         return;
     }
-    // Its name, its channel, and what goes out to it.
-    let count: usize = there
-        .iter()
-        .map(|d| if d.input.is_some() { 3 } else { 2 })
-        .sum();
-    let tall = count as f32 * (row + gap) + (there.len() - 1) as f32 * gap - gap;
-    scrolled(ui, body, keys, tall, &mut |ui, at| {
-        let mut top = at.y;
-        let mut line = |more: f32| {
-            let rect = Rect::from_min_size(pos2(at.x, top), vec2(body.width(), row));
-            top += row + gap + more;
-            rect
+    let mut top = body.top();
+    let mut line = |more: f32| {
+        let rect = Rect::from_min_size(pos2(body.left(), top), vec2(body.width(), row));
+        top += row + gap + more;
+        rect
+    };
+    for d in &there {
+        let now = device.settings.midi.of(d.key);
+        let mut next = now;
+        let name = rig.name(d.key);
+        let own = Keys {
+            whose: name,
+            ..*keys
         };
-        for d in &there {
-            let now = device.settings.midi.of(d.key);
-            let mut next = now;
-            let name = rig.name(d.key);
-            let own = Keys {
-                whose: name,
-                ..*keys
-            };
-            ui.push_id(d.key, |ui| {
-                if d.input.is_some() {
-                    let plays = if now.notes {
-                        Text::PlaysNotes
-                    } else {
-                        Text::NoNotes
-                    };
-                    let key = (name, Some(plays.name()));
-                    if keys.named(ui, line(0.0), key, Some(now.notes)).clicked() {
-                        next.notes = !now.notes;
-                    }
-                    let channel = channel(now);
-                    let ends = [Text::ChannelBefore, Text::ChannelAfter];
-                    let step = stepped(ui, line(0.0), &own, (Text::MidiChannel, &channel), ends);
-                    if step != 0.0 {
-                        next.auto = after(now.auto, step > 0.0);
-                    }
+        ui.push_id(d.key, |ui| {
+            if d.input.is_some() {
+                let plays = if now.notes {
+                    Text::PlaysNotes
                 } else {
-                    label(ui, line(0.0), keys, name);
-                }
-                let foot = line(gap);
-                let half = (foot.width() - gap) / 2.0;
-                if let Some(out) = device
-                    .settings
-                    .midi
-                    .out(d.key)
-                    .filter(|_| d.output.is_some())
-                {
-                    let out = Text::MidiOutIs.with(out + 1);
-                    label(ui, foot.with_max_x(foot.left() + half), &own, &out);
-                }
-                let clock = match now.clock {
-                    Clock::Off => Text::Off,
-                    Clock::In => Text::ClockIn,
-                    Clock::Out => Text::ClockOut,
+                    Text::NoNotes
                 };
-                let right = foot.with_min_x(foot.right() - half);
-                own.later(ui, right, (Text::MidiClock, clock));
-            });
-            if next != now {
-                let mut settings = device.settings.clone();
-                settings.midi.set(d.key, next);
-                actions.push(Action::Settings(settings));
+                let key = (name, Some(plays.name()));
+                if keys.named(ui, line(0.0), key, Some(now.notes)).clicked() {
+                    next.notes = !now.notes;
+                }
+                let channel = channel(now);
+                let ends = [Text::ChannelBefore, Text::ChannelAfter];
+                let step = stepped(ui, line(0.0), &own, (Text::MidiChannel, &channel), ends);
+                if step != 0.0 {
+                    next.auto = after(now.auto, step > 0.0);
+                }
+            } else {
+                label(ui, line(0.0), keys, name);
             }
+            let foot = line(gap);
+            let half = (foot.width() - gap) / 2.0;
+            if let Some(out) = device
+                .settings
+                .midi
+                .out(d.key)
+                .filter(|_| d.output.is_some())
+            {
+                let out = Text::MidiOutIs.with(out + 1);
+                label(ui, foot.with_max_x(foot.left() + half), &own, &out);
+            }
+            let clock = match now.clock {
+                Clock::Off => Text::Off,
+                Clock::In => Text::ClockIn,
+                Clock::Out => Text::ClockOut,
+            };
+            let right = foot.with_min_x(foot.right() - half);
+            own.later(ui, right, (Text::MidiClock, clock));
+        });
+        if next != now {
+            let mut settings = device.settings.clone();
+            settings.midi.set(d.key, next);
+            actions.push(Action::Settings(settings));
         }
-    });
+    }
 }
 
 /// `text` in a row of its own, where the names of the values stand.

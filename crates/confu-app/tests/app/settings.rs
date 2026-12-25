@@ -322,11 +322,11 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
         [
             "Close",
             "General",
+            "Audio/MIDI",
             "Metronome",
             "Colours",
             "Keyboard",
             "Decks",
-            "MIDI",
             "Status on screen",
             "Screen reader",
             "Meters before the fader",

@@ -439,6 +439,9 @@ impl App {
                 if changed && open == Some(Sheet::Stats) {
                     self.stats.restart();
                 }
+                if changed && open == Some(Sheet::Settings(Page::Audio)) {
+                    self.ask_page(Ask::Outputs(false), now_ms);
+                }
                 changed
             }
             Action::Throw(mix, throw) => {

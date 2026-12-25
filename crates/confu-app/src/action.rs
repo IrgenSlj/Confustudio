@@ -44,6 +44,9 @@ pub enum Ask {
     Mic(BlockId),
     /// End that recording and keep it.
     EndMic,
+    /// Tell the audio's outputs ([`crate::App::outputs`]); `true` asks the
+    /// person first, where the browser names none.
+    Outputs(bool),
     /// Take the last bars that played, this many.
     Catch(u32),
     /// End the take under way, and keep what it has.
@@ -357,8 +360,8 @@ pub enum Page {
     /// The consoles and their order; `asks` whether to delete the one in
     /// hand.
     Decks { asks: bool },
-    /// The MIDI devices.
-    Midi,
+    /// Where the audio goes, and the MIDI devices.
+    Audio,
 }
 
 /// How far a take is, as the page says.

@@ -23,6 +23,7 @@ use crate::app::Frame;
 use crate::link::Message;
 use crate::mic::Mic;
 use crate::midi::Port;
+use crate::outputs::Outputs;
 use crate::stats::Timing;
 use confu_widgets::sort_few;
 
@@ -109,6 +110,10 @@ pub mod input {
     /// 4 while it ends with the bar, then for how many tenths of a second
     /// and how loud, in thousandths of full scale.
     pub const MIC: u16 = 23;
+    /// The audio's way out, for [`crate::App::outputs`]: `rate, delay: f32`
+    /// in frames a second and milliseconds, `chooses: u32`, then each
+    /// output's id and name, a length and text each.
+    pub const OUTPUTS: u16 = 24;
 
     /// Play, or pause where it plays.
     pub const PLAY_PAUSE: u32 = 0;
@@ -234,6 +239,9 @@ pub mod output {
     /// Render this song of drum strikes, laid out as [`EXPORT`]'s, and give
     /// its recording to `ui_take`.
     pub const SAMPLE_KIT: u16 = 35;
+    /// Tell the audio's outputs, for [`super::input::OUTPUTS`]: `ask: u32`,
+    /// whether to ask the person to have them named.
+    pub const OUTPUTS: u16 = 36;
 }
 
 /// The page's state between frames: its size and the pointer egui
@@ -305,6 +313,8 @@ pub enum Host {
     Note(u32, String),
     /// The MIDI ports there are, for [`crate::App::ports`].
     Ports(Vec<Port>),
+    /// The audio's way out, for [`crate::App::outputs`].
+    Outputs(Outputs),
     /// The times of a press and its sound, for [`crate::App::press`].
     Press(Timing),
     /// How far an export is, for [`crate::App::exported`].
@@ -502,6 +512,19 @@ impl Page {
                     });
                 }
                 host.push(Host::Ports(ports));
+            }
+            input::OUTPUTS => {
+                let mut outputs = Outputs {
+                    rate: f.f32()?,
+                    delay: f.f32()?,
+                    chooses: f.u32()? != 0,
+                    list: Vec::new(),
+                };
+                while !f.0.is_empty() {
+                    let (id, name) = (f.str()?, f.str()?);
+                    outputs.list.push((id.to_owned(), name.to_owned()));
+                }
+                host.push(Host::Outputs(outputs));
             }
             _ => {}
         }

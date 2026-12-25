@@ -284,6 +284,7 @@ fn build(what: For) -> Result<PathBuf> {
         "life.js",
         "midi.js",
         "output.js",
+        "outputs.js",
         "worklet.js",
         "ui.js",
         "take.js",

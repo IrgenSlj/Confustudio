@@ -231,7 +231,7 @@ Plug in and play; wire by hand only when wanted.
   two keyboards on channels 1 and 2 play two tracks.
 - **Settings › I/O** is the advanced view: device channels against ports
   and MIDI ports against roles, with a meter per input, a test tone per
-  output pair and the round trip measured by loopback. The MIDI page
+  output pair and the round trip measured by loopback. The Audio/MIDI page
   lists each device by name: an input's notes on or off and its auto
   channel, the port behind each MIDI out. Rust owns the device settings
   and restores the channel, role and clock choices on reconnect. The page

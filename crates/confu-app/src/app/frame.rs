@@ -399,6 +399,7 @@ impl App {
                 let device = sheet::Device {
                     settings: &self.settings,
                     midi: (&self.rig, self.notes.midi()),
+                    outputs: &self.outputs,
                     stats: &self.stats,
                     engine,
                     project: self.session.project(),

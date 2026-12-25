@@ -63,7 +63,7 @@ import { Life, capabilities, inTurn, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
 import { Songs } from './songs.js';
-import { Interface, NOTE, TRANSPORT, powerOf } from './ui.js';
+import { Interface, NOTE, TRANSPORT, outputOf, powerOf } from './ui.js';
 import { WORDS, fill } from './words.js';
 
 const $ = (id) => document.getElementById(id);
@@ -222,6 +222,28 @@ const onmic = async (on) => {
     ui.listening(0, 0, 0);
     tell(fill(WORDS.UNHEARD, error.message));
   }
+};
+
+// Where the audio goes: told to the settings' audio page from when it first
+// asks, again as devices come and go, and moved to the one it picks.
+let telling = false;
+const onoutputs = async (ask) => {
+  if (!telling) navigator.mediaDevices?.addEventListener('devicechange', () => onoutputs(false));
+  telling = true;
+  if (!audio) return;
+  try {
+    const { outputs } = await import('./outputs.js');
+    ui.outputs(await outputs(audio.output, ask));
+  } catch (error) {
+    tell(error.message);
+  }
+};
+/** The output the settings pick. */
+let wanted = '';
+const playOn = async () => {
+  if (!audio || audio.output.wanted === wanted) return;
+  await audio.output.choose(wanted);
+  if (telling) onoutputs(false);
 };
 
 // The settings as a file: the look and the settings go out together and
@@ -431,14 +453,18 @@ else try {
   ui.onkit = onkit;
   ui.onshare = onshare;
   ui.onmic = onmic;
+  ui.onoutputs = onoutputs;
   ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
   power = powerOf(kept(SETTINGS));
+  wanted = outputOf(kept(SETTINGS));
   ui.onsettings = (json) => {
     keep(SETTINGS)(json);
     power = powerOf(json);
     audio?.setMode(power);
+    wanted = outputOf(json);
+    playOn();
     rehouse();
   };
   for (const id of ['state', 'told', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
@@ -495,6 +521,8 @@ const begin = async () => {
       state: () => ui.patch(),
     });
     audio.setMode(power);
+    playOn();
+    if (telling) onoutputs(false);
     engine();
     const life = new Life({
       onplay: () => audio.status?.playing || ui.transport(TRANSPORT.PLAY_PAUSE),

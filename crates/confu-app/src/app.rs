@@ -49,6 +49,7 @@ use crate::mic::Mic;
 use crate::midi::{Devices, Port};
 use crate::mixer;
 use crate::mode::{Cx, Finger, Mode, Outcome};
+use crate::outputs::Outputs;
 use crate::pads::{COLUMNS, PAGE};
 use crate::play::{self, Function, Guide, Modes, Sound, Sounding};
 use crate::product::{Product, Set};
@@ -202,6 +203,8 @@ pub struct App {
     recording: Recording,
     /// The MIDI devices that are there.
     rig: Devices,
+    /// The audio's way out, as the page told it last.
+    outputs: Outputs,
     /// The controls a hand turns while a take is on.
     moves: moves::Moves,
     /// Those it took over from their curves.
@@ -375,6 +378,7 @@ impl App {
             mic: Mic::Off,
             recording: Recording::default(),
             rig: Devices::default(),
+            outputs: Outputs::default(),
             moves: moves::Moves::default(),
             hands: hand::Hands::default(),
             pulls: Pulls::default(),

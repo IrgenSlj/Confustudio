@@ -124,9 +124,10 @@ From top to bottom:
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
 - **Settings** sit behind the orange gear on the side of the device. Their
-  **MIDI** page lists the keyboards and gear you plug in by name: tap one
-  to have its notes play or not, and pick the one channel it plays, or
-  all. Each is remembered when it comes back.
+  **Audio/MIDI** page picks the output the sound plays on, where your
+  browser allows it, and lists the keyboards and gear you plug in by name:
+  tap one to have its notes play or not, and pick the one channel it plays,
+  or all. Each is remembered when it comes back.
 
 <!-- more -->
 

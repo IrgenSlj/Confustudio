@@ -508,8 +508,8 @@ not part of a song, and you can export and import them to share.
 
 Settings open from the orange gear at the device's right edge, or key U.
 Close them with Close, Escape or a tap beside them. They hold the
-metronome, the engine's power, the keyboard map, MIDI input, export formats and
-this manual.
+metronome, the engine's power, the keyboard map, the sound's output, MIDI input,
+export formats and this manual.
 
 <!-- more -->
 
@@ -559,6 +559,13 @@ this manual.
 - **Save settings to a file**, and **Load settings from a file**: every
   setting, colour, key, sound of your own and MIDI device's setup, to keep
   or to take to another device. Songs are not in it.
+- **Audio output**: on the Audio/MIDI page, press **Output** for the next
+  device; the choice is remembered, and while that device is away the sound
+  plays on the system's. A browser names your devices only after it may use
+  the microphone, so it asks once; nothing is recorded. Some browsers,
+  phones' among them, let no page choose, and the page says so. Under it
+  stand the rate and the delay from the engine to your ears. Separate
+  headphone outputs, inputs and the buffer come with the standalone app.
 - **MIDI input**: play GB-1 from a keyboard or controller. On a kit, note
   36 (C2), where most pad boxes start, plays the first sound.
 - **Tape stop on Stop**: off, or the length of a [tape stop](#punch-fx)

@@ -35,6 +35,7 @@ pub mod mirror;
 mod mixer;
 mod mode;
 mod order;
+pub mod outputs;
 mod pads;
 pub mod page;
 mod panel;

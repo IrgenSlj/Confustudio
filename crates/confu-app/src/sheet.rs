@@ -26,11 +26,13 @@ use crate::clear::Target;
 use crate::keys::Command;
 use crate::look::Looks;
 use crate::midi::Devices;
+use crate::outputs::Outputs;
 use crate::product::Set;
 use crate::settings::Settings;
 use crate::sliders::node;
 use crate::stats::Stats;
 
+mod audio;
 mod colours;
 mod decks;
 pub mod dice;
@@ -46,11 +48,11 @@ impl Page {
     /// The pages as their tabs open them, left to right.
     const ALL: [Self; 6] = [
         Self::General,
+        Self::Audio,
         Self::Metronome,
         Self::Colours { group: 0, of: None },
         Self::KEYBOARD,
         Self::Decks { asks: false },
-        Self::Midi,
     ];
 
     /// Its tab's name.
@@ -61,7 +63,7 @@ impl Page {
             Self::Colours { .. } => Text::Colours,
             Self::Keyboard { .. } => Text::Keyboard,
             Self::Decks { .. } => Text::DecksView,
-            Self::Midi => Text::Midi,
+            Self::Audio => Text::AudioMidi,
         }
     }
 }
@@ -91,6 +93,8 @@ pub struct Device<'a> {
     pub settings: &'a Settings,
     /// The MIDI devices, and what the page says of them.
     pub midi: (&'a Devices, &'a str),
+    /// The audio's way out.
+    pub outputs: &'a Outputs,
     pub stats: &'a Stats,
     /// The engine's last report, while it is fresh.
     pub engine: Option<Status>,

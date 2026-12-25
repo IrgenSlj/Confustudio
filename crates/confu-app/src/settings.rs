@@ -74,6 +74,9 @@ pub struct Settings {
     pub power: Power,
     /// What each MIDI device does.
     pub midi: Setups,
+    /// The output the audio plays on, by the browser's id; empty for the
+    /// system's. The page reads it here too.
+    pub output: String,
 }
 
 impl Default for Settings {
@@ -92,6 +95,7 @@ impl Default for Settings {
             motion: Motion::System,
             power: Power::Auto,
             midi: Setups::default(),
+            output: String::new(),
         }
     }
 }
@@ -157,6 +161,9 @@ impl Settings {
         }
         if let Some(midi) = value.get("midi") {
             settings.midi = Setups::read(midi);
+        }
+        if let Some(output) = value.get("output").and_then(Value::as_str) {
+            settings.output = output.to_owned();
         }
         if let Some(Value::Object(keys)) = value.get("keys") {
             let changes: Vec<(String, Vec<String>)> = (keys.iter())
@@ -240,6 +247,10 @@ impl Settings {
         }
         if let Some(midi) = self.midi.value() {
             text.push_str(&format!(",\"midi\":{midi}"));
+        }
+        if !self.output.is_empty() {
+            let output = Value::String(self.output.clone());
+            text.push_str(&format!(",\"output\":{output}"));
         }
         text.push('}');
         text

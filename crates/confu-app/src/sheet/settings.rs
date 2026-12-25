@@ -74,7 +74,7 @@ pub(super) fn pages(
         Page::Keyboard { listening } => {
             keyboard::keyboard(ui, inside, device, (keys, listening), actions);
         }
-        Page::Midi => midi::midi(ui, inside, device, keys, actions),
+        Page::Audio => audio::audio(ui, inside, device, keys, actions),
         Page::Decks { asks } => {
             let tall = decks::tall((row, gap), keys.point);
             scrolled(ui, inside, keys, tall, &mut |ui, at| {

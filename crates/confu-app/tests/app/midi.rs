@@ -1,7 +1,10 @@
-//! The MIDI devices, set on the settings' MIDI page and heard by the engine.
+//! The settings' audio and MIDI page: the output, and the MIDI devices the
+//! engine hears.
 
 use super::*;
+use confu_app::Ask;
 use confu_app::midi::Port;
+use confu_app::outputs::Outputs;
 
 fn port(input: bool, port: u8, name: &str) -> Port {
     let name = name.to_owned();
@@ -24,11 +27,11 @@ fn sounds(d: &mut Driver, port: u8, channel: u8) -> bool {
     peak > 0.01
 }
 
-/// Opens the settings' MIDI page.
+/// Opens the settings' audio and MIDI page.
 fn open(d: &mut Driver) {
     d.key("U", Modifiers::NONE);
     d.frame(Vec::new());
-    d.tap(Text::Midi.name());
+    d.tap(Text::AudioMidi.name());
     d.frame(Vec::new());
 }
 
@@ -100,4 +103,66 @@ fn settings_midi_says_why_there_is_none() {
     );
     open(&mut d);
     assert!(d.shows("This browser has no MIDI."));
+}
+
+/// The page asks for the outputs as it opens. Without names a press asks
+/// the person; with them it goes round by the system's, and the choice is
+/// kept. Where the browser chooses, no key pretends to.
+#[test]
+fn settings_audio_picks_the_output_and_keeps_it() {
+    let mut d = Driver::sized(vec2(390.0, 844.0));
+    open(&mut d);
+    assert_eq!(d.app.asks(), Some(Ask::Outputs(false)));
+    assert!(d.shows(Text::OutputFixed.name()));
+    assert!(
+        d.shows(Text::NoMidi.name()),
+        "MIDI has its place without any"
+    );
+
+    let mut now = Outputs {
+        rate: 44_100.0,
+        delay: 11.6,
+        chooses: true,
+        list: Vec::new(),
+    };
+    let tell = |d: &mut Driver, now: &Outputs| {
+        d.app.outputs(now.clone());
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    tell(&mut d, &now);
+    assert!(d.shows("Rate: 44.1 kHz") && d.shows("Delay: 12 ms"));
+    d.tap("Output: System");
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), Some(Ask::Outputs(true)));
+
+    now.list = [("a1", "Desk"), ("b2", "Headset")]
+        .map(|(id, name)| (id.to_owned(), name.to_owned()))
+        .to_vec();
+    tell(&mut d, &now);
+    for (shown, next) in [
+        ("Output: System", Some("a1")),
+        ("Output: Desk", Some("b2")),
+        ("Output: Headset", None),
+        ("Output: System", Some("a1")),
+    ] {
+        d.tap(shown);
+        d.frame(Vec::new());
+        let kept = d.kept.last().expect("kept");
+        let id = next.map(|id| format!(r#""output":"{id}""#));
+        match id {
+            Some(id) => assert!(kept.contains(&id), "{shown}: {kept}"),
+            None => assert!(!kept.contains("output"), "{shown}: {kept}"),
+        }
+    }
+    // Back in a new session, and while its device is away the system's.
+    let kept = d.kept.last().expect("kept").clone();
+    let mut d = Driver::sized(vec2(390.0, 844.0));
+    d.app.settings(&kept);
+    open(&mut d);
+    tell(&mut d, &now);
+    assert!(d.shows("Output: Desk"));
+    now.list.remove(0);
+    tell(&mut d, &now);
+    assert!(d.shows("Output: System"));
 }

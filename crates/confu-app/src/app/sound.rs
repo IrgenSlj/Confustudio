@@ -364,6 +364,12 @@ impl App {
         changed
     }
 
+    /// The page tells where the audio goes, and what else it could go to.
+    pub fn outputs(&mut self, outputs: Outputs) {
+        self.outputs = outputs;
+        self.ctx.request_repaint();
+    }
+
     /// The page lists the MIDI `ports` there are: each time a device comes
     /// or goes.
     pub fn ports(&mut self, ports: Vec<Port>) {
