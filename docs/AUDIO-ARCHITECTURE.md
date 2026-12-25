@@ -317,10 +317,11 @@ active, tail or asleep, so idle tracks cost almost nothing.
 goes: the same algorithms and the same bits at any block size, never
 stepped (B10). There is no offline-only quality: Full is the best we ship,
 so an export is what the player heard (B8, the M7 stems null). One desktop
-core renders the reference song at about 33 times real time. Helper
-threads for independent branches, with bus sums in a fixed order, come at
-M7 if the stress song exports under 10 times real time on a phone-class
-core.
+core renders the reference song at about 33 times real time. One thread
+does it: the trailer, 2:46 long, exported in under 17 seconds on the
+owner's phone, about ten times real time. Helper threads for independent
+branches, with bus sums in a fixed order, wait for a song that a phone
+exports slower than that.
 
 **B13 SIMD.** The engine is built with WASM SIMD128, and the hello says so
 (F5). Native and WASM render the same bits: the host's tests play the
