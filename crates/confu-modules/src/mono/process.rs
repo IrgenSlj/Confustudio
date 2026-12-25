@@ -8,11 +8,12 @@ impl Module for Mono {
     }
 
     fn latency_frames(&self) -> usize {
-        osc::LATENCY + oversample::LATENCY_2X
+        osc::LATENCY + oversample::latency_2x(self.sample_rate)
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
+        self.oversampler.set_rate(ctx.sample_rate);
         self.dc.set(10.0, ctx.sample_rate);
         self.smoothers =
             SMOOTHED.map(|i| Smoother::new(PARAMS[i].smoothing, self.params[i], ctx.sample_rate));

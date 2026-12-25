@@ -4,7 +4,7 @@
 //! the master bus and the master inserts and targets −1 dBTP by default.
 //! Latency is [`Limiter::latency`] samples (4 ms plus the detector's).
 
-use confu_dsp::{math, oversample::Oversampler4x};
+use confu_dsp::{math, oversample::Interpolator4x};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
@@ -221,7 +221,7 @@ impl MovingAverage {
 /// lone transient releases quickly and dense limiting stays steady.
 #[derive(Clone, Copy, Debug)]
 struct Lookahead {
-    detectors: [Oversampler4x; 2],
+    detectors: [Interpolator4x; 2],
     hold: SlidingMin,
     fast: f32,
     slow: f32,
@@ -243,7 +243,7 @@ impl Lookahead {
     fn new(sr: f32) -> Self {
         let stage = stage_len(sr);
         Self {
-            detectors: [Oversampler4x::new(); 2],
+            detectors: [Interpolator4x::new(); 2],
             hold: SlidingMin::new(2 * stage + 2 * DETECTOR_SLACK),
             fast: 1.0,
             slow: 1.0,
@@ -274,7 +274,7 @@ impl Lookahead {
             && self.hold.rests()
             && self.stages[0].rests_at(envelope)
             && self.stages[1].rests_at(smoothed)
-            && self.detectors.iter().all(Oversampler4x::is_silent)
+            && self.detectors.iter().all(Interpolator4x::is_silent)
             && self
                 .delay
                 .iter()
@@ -311,7 +311,7 @@ impl Lookahead {
     fn tick(&mut self, l: f32, r: f32, ceiling: f32) -> (f32, f32) {
         let mut peak = 0.0_f32;
         for (detector, sample) in self.detectors.iter_mut().zip([l, r]) {
-            for value in detector.interpolated(sample) {
+            for value in detector.tick(sample) {
                 peak = peak.max(math::abs(value));
             }
         }

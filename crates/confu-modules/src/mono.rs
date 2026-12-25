@@ -867,7 +867,8 @@ impl Mono {
                         0.0
                     };
                 self.cutoff_hz = (cutoff * math::exp2(swept)).clamp(20.0, 20_000.0);
-                self.ladder.set(self.cutoff_hz, emphasis, 2.0 * sr);
+                self.ladder
+                    .set(self.cutoff_hz, emphasis, oversample::rate_2x(sr));
             }
             self.control = (self.control + 1) % CONTROL_RATE;
             let x1 = self.vcos[0].tick();

@@ -334,7 +334,8 @@ struct Fixed {
 impl Channel {
     fn reset(&mut self) {
         let dc = self.state.dc;
-        *self = Self::default();
+        self.oversampler.reset();
+        self.state = State::default();
         self.state.dc = dc;
         self.state.dc.reset();
         self.state.tube.reset_at(TUBE_BIAS);
@@ -474,12 +475,12 @@ impl Module for Saturator {
     }
 
     fn latency_frames(&self) -> usize {
-        oversample::LATENCY_4X
+        oversample::latency_4x(self.sample_rate)
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         let sr = ctx.sample_rate;
-        let fast = sr * 4.0;
+        let fast = oversample::rate_4x(sr);
         self.sample_rate = sr;
         self.drive = Smoother::new(PARAMS[DRIVE].smoothing, PARAMS[DRIVE].default, sr);
         self.tone = Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, sr);
@@ -496,6 +497,7 @@ impl Module for Saturator {
         };
         self.fade_len = ((FADE_MS * 1.0e-3 * sr) as u32).max(1);
         for c in &mut self.channels {
+            c.oversampler.set_rate(sr);
             c.state.dc.set(10.0, fast);
         }
         // The tilt is to be set again, for this rate.
@@ -514,7 +516,7 @@ impl Module for Saturator {
         self.tone.reset(params[TONE]);
         self.mix.reset(params[MIX]);
         self.output.reset(params[OUTPUT]);
-        self.tilt = tilt_coefs(params[TONE], self.sample_rate * 4.0);
+        self.tilt = tilt_coefs(params[TONE], oversample::rate_4x(self.sample_rate));
         self.tilted = params[TONE];
     }
 
@@ -559,7 +561,7 @@ impl Module for Saturator {
         let [out_l, out_r] = ctx.outputs else {
             return;
         };
-        let fast = self.sample_rate * 4.0;
+        let fast = oversample::rate_4x(self.sample_rate);
         let twins = self
             .twins
             .hold(&inp[0][..ctx.frames], &inp[1][..ctx.frames]);

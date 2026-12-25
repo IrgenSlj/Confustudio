@@ -480,6 +480,18 @@ impl OtaLadder {
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
+        self.solve(x, tanh_gain)
+    }
+
+    /// [`Self::tick`] with a close, cheaper `tanh`: for the low sample rate,
+    /// where a voice ticks twice a sample.
+    #[inline]
+    pub fn tick_fast(&mut self, x: f32) -> f32 {
+        self.solve(x, math::tanh_gain_fast)
+    }
+
+    #[inline]
+    fn solve(&mut self, x: f32, tanh_gain: impl Fn(f32) -> f32) -> f32 {
         let g = self.g;
         let h = Self::HEADROOM;
         // Secant gains: the feedback's at the last state, each stage's at
@@ -846,5 +858,22 @@ mod tests {
                 "{amp}: ota {ota} dB, ladder {ladder} dB"
             );
         }
+    }
+
+    #[test]
+    fn the_cheap_ladder_is_the_ladder() {
+        for i in -4_000..4_000 {
+            let x = i as f32 * 0.005;
+            let (exact, fast) = (tanh_gain(x), math::tanh_gain_fast(x));
+            assert!((exact - fast).abs() < 2.0e-5, "{x}: {exact} vs {fast}");
+        }
+        let (mut a, mut b) = (OtaLadder::default(), OtaLadder::default());
+        a.set(2_000.0, 0.8, 64_000.0);
+        b.set(2_000.0, 0.8, 64_000.0);
+        let off = (0..64_000)
+            .map(|n| math::sin(0.02 * n as f32) * 2.0)
+            .map(|x| math::abs(a.tick(x) - b.tick_fast(x)))
+            .fold(0.0, f32::max);
+        assert!(off < 1.0e-4, "{off}");
     }
 }

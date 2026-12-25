@@ -5,7 +5,7 @@
 
 use crate::ln_cosh::ln_cosh;
 use crate::math;
-use crate::oversample::Oversampler4x;
+use crate::oversample::{self, Oversampler4x};
 
 /// Odd-symmetric `tanh` curve: odd harmonics only.
 #[inline]
@@ -253,6 +253,8 @@ impl DcBlocker {
 #[derive(Clone, Copy, Debug)]
 pub struct Saturator {
     oversampler: Oversampler4x,
+    /// The sample rate is a low one.
+    low: bool,
     dc: DcBlocker,
     drive: f32,
     bias: f32,
@@ -267,6 +269,7 @@ impl Default for Saturator {
     fn default() -> Self {
         let mut s = Self {
             oversampler: Oversampler4x::new(),
+            low: false,
             dc: DcBlocker::default(),
             drive: 1.0,
             bias: 0.0,
@@ -293,6 +296,8 @@ impl Saturator {
         let t = math::tanh(self.bias);
         self.slope = 1.0 - t * t;
         self.set_drive(drive);
+        self.oversampler.set_rate(sample_rate);
+        self.low = oversample::low(sample_rate);
         self.dc.set(10.0, sample_rate);
     }
 
@@ -332,9 +337,16 @@ impl Saturator {
             self.zeros = 0;
         }
         let (drive, bias) = (self.drive, self.bias);
-        let y = self
-            .oversampler
-            .process(x, |s| asymmetric_curve(s * drive, bias));
+        let y = if self.low {
+            // Six curves a sample where 48 kHz takes four: the close `tanh`.
+            let tanh = |x: f32| x * math::tanh_gain_fast(x);
+            let rest = tanh(bias);
+            self.oversampler
+                .process(x, |s| tanh(s * drive + bias) - rest)
+        } else {
+            self.oversampler
+                .process(x, |s| asymmetric_curve(s * drive, bias))
+        };
         self.dc.tick(y * self.makeup)
     }
 }

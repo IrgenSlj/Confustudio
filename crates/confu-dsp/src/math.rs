@@ -83,6 +83,17 @@ pub fn tanh(x: f32) -> f32 {
     libm::tanhf(x)
 }
 
+/// `tanh(x) / x` by a ratio of polynomials (the continued fraction of `tanh`),
+/// within 2e-5 and a fraction of the cost of [`tanh`].
+#[inline]
+pub fn tanh_gain_fast(x: f32) -> f32 {
+    let z = x * x;
+    let n = 135_135.0 + z * (17_325.0 + z * (378.0 + z));
+    let d = 135_135.0 + z * (62_370.0 + z * (3_150.0 + 28.0 * z));
+    // Past |x| = 5 the ratio would exceed what one half of a pair can give.
+    (n / d).min(1.0 / abs(x))
+}
+
 /// `x^y`.
 #[inline]
 pub fn pow(x: f32, y: f32) -> f32 {

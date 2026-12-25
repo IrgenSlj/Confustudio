@@ -1,7 +1,7 @@
 //! Loudness after ITU-R BS.1770 and EBU R 128, shared by live and offline
 //! meters.
 
-use crate::oversample::Oversampler4x;
+use crate::oversample::Interpolator4x;
 
 /// Direct-form I biquad coefficients (`a0 = 1`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,7 +150,7 @@ impl Histogram {
 pub struct Meter {
     weights: [KWeight; 2],
     /// Reconstruct the signal between the samples, for the true peak.
-    between: [Oversampler4x; 2],
+    between: [Interpolator4x; 2],
     /// Frames in a step, frames into the present one, and its power so far.
     step: usize,
     frames: usize,
@@ -174,7 +174,7 @@ impl Meter {
     pub fn new(sample_rate: f64) -> Self {
         Self {
             weights: [KWeight::new(sample_rate); 2],
-            between: [Oversampler4x::new(), Oversampler4x::new()],
+            between: [Interpolator4x::new(); 2],
             step: (libm::round(sample_rate / STEPS_PER_SECOND) as usize).max(1),
             frames: 0,
             power: 0.0,
@@ -194,7 +194,7 @@ impl Meter {
     /// Forgets everything heard, and starts anew.
     pub fn reset(&mut self) {
         self.weights.iter_mut().for_each(KWeight::reset);
-        self.between = [Oversampler4x::new(), Oversampler4x::new()];
+        self.between = [Interpolator4x::new(); 2];
         self.steps.fill(0.0);
         self.momentaries.0.fill((0, 0.0));
         self.short_terms.0.fill((0, 0.0));
@@ -211,7 +211,7 @@ impl Meter {
             for ((x, weight), between) in sides.zip(&mut self.between) {
                 let weighted = weight.tick(x);
                 self.power += weighted * weighted;
-                let peaks = between.interpolated(x);
+                let peaks = between.tick(x);
                 self.peak = peaks
                     .iter()
                     .fold(self.peak.max(x.abs()), |p, x| p.max(x.abs()));

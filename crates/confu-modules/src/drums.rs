@@ -518,7 +518,7 @@ impl Module for Drums {
     }
 
     fn latency_frames(&self) -> usize {
-        oversample::LATENCY_4X
+        oversample::latency_4x(self.sample_rate)
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {

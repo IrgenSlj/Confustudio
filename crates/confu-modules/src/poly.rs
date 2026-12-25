@@ -42,6 +42,7 @@ use confu_dsp::{
     math,
     noise::{Rng, WhiteNoise},
     osc::{self, Oscillator, Waveform},
+    oversample::{self, Halfband, LATENCY_2X},
     saturate::DcBlocker,
     smooth::Smoother,
     voice::{Fade, Start, Voices},
@@ -437,6 +438,8 @@ struct Voice {
     saw: Oscillator,
     pulse: Oscillator,
     sub: Oscillator,
+    /// Doubles the rate of what the filter hears, when the poly runs so.
+    up: Halfband,
     filter: OtaLadder,
     env: Adsr,
     gate: Adsr,
@@ -460,6 +463,7 @@ impl Voice {
             saw: Oscillator::new(Waveform::Saw),
             pulse,
             sub,
+            up: Halfband::new(),
             filter: OtaLadder::default(),
             env: Adsr::default(),
             gate: Adsr::default(),
@@ -587,6 +591,8 @@ pub struct Poly {
     stack: Keys,
     noise: WhiteNoise,
     phases: Rng,
+    /// Brings the doubled voices back to the sample rate.
+    down: Halfband,
     hpf: Svf,
     dc: DcBlocker,
     chorus: Chorus,

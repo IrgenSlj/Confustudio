@@ -252,6 +252,16 @@ render never goes lighter.
   at a steady load of 60 % and back under 35 %; Full at 85 % and back under
   60 %; both go back only once the load has held 10 s. Light always eases
   and plays the `Draft` step, which keeps every note.
+- Light runs at 32 kHz with the browser's `balanced` buffer, for about a
+  fifth less work: treble ends below 16 kHz and a key answers a little
+  later. A browser fixes both when an audio context is made, so the host
+  moves the engine to a new one (`Audio.move`), only while the music is
+  stopped and nothing records; picked during play, it waits for Stop.
+  Exports are rendered at their own rate and stay whole.
+- Below 40 kHz the oversamplers' first stage is 3× in place of 2×, so a
+  nonlinear stage runs at the rate it has at 48 kHz, and the poly's filters
+  run at 2×. Check: at 32 kHz every drive and synth keeps its false tones
+  below 14 kHz 60 dB down.
 - Easing: at most 30 pictures a second. A press still paints at once.
 - The break: a steady load of 100 % for 2 s, or three dropouts within 2 s
   while playing. The output fades over 50 ms, the transport stops where it

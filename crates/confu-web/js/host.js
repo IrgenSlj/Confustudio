@@ -130,6 +130,24 @@ function header(type, len) {
   return b;
 }
 
+/** Light's sample rate: the engine then costs a fifth less. */
+const LIGHT_RATE = 32000;
+
+/** A context for the engine. In Light it runs at a lower rate and may keep
+ * more sound ready, which a browser fixes when a context is made: so a
+ * change of mode is a new one (`Audio.move`). `light` says what was asked. */
+export function listen(light) {
+  let context;
+  if (light) {
+    try {
+      context = new AudioContext({ latencyHint: 'balanced', sampleRate: LIGHT_RATE });
+    } catch { /* No such rate here: the engine's lighter ways are left. */ }
+  }
+  context ??= new AudioContext({ latencyHint: 'interactive' });
+  context.light = light;
+  return context;
+}
+
 /** Why the host refused an engine. */
 export class Mismatch extends Error {}
 
@@ -177,7 +195,6 @@ export class Audio {
   }
 
   constructor(context, bytes, module, state, devices) {
-    this.context = context;
     this.bytes = bytes;
     this.module = module;
     this.state = state;
@@ -190,7 +207,6 @@ export class Audio {
     this.loads = new Map();
     this.nextLoad = 1;
     this.reports = 0;
-    this.underruns = context.playbackStats?.underrunEvents ?? 0;
     this.watch = undefined;
     this.rebuilding = undefined;
     this.interrupted = false;
@@ -213,9 +229,35 @@ export class Audio {
     /** The context frame less the engine's, from the last status. */
     this.offset = undefined;
     this.onstatus = this.onheard = this.onresync = this.onrebuild = this.oninterrupted = this.onfailure = this.onwarning = this.onpress = this.onmissing = undefined;
-    this.output = new Output(context, devices);
+    this.devices = devices;
+    this.house(context);
+  }
+
+  /** Makes `context` the one it plays in. */
+  house(context) {
+    const wanted = this.output?.wanted;
+    this.output?.close();
+    this.context = context;
+    this.underruns = context.playbackStats?.underrunEvents ?? 0;
+    this.output = new Output(context, this.devices);
     this.output.onsettle = () => this.stateChanged();
-    context.addEventListener?.('statechange', () => this.stateChanged());
+    // One it left says nothing of the audio as it closes.
+    context.addEventListener?.('statechange', () => context === this.context && this.stateChanged());
+    if (wanted) this.output.choose(wanted);
+  }
+
+  /** Goes on in another `context`, at its sample rate, stopped where it is.
+   * What the page sends from now on is dropped until the engine is there;
+   * then `onresync` asks for all of it, a play among them. */
+  async move(context, worklet) {
+    if (this.rebuilding) await this.rebuilding;
+    const { ticks = 0 } = this.status ?? {};
+    await this.rebuild(undefined, { ticks }, async () => {
+      this.house(context);
+      await context.audioWorklet.addModule(worklet);
+    });
+    this.behind = true;
+    this.caughtUp();
   }
 
   /** Makes a processor, waits for its hello and checks it. */
@@ -521,9 +563,10 @@ export class Audio {
 
   /** Replaces the processor on the same context (D8): loads the page's
    * whole state and puts the transport back. One rebuild runs at a time;
-   * a second request joins it. */
-  rebuild(reason, transport) {
-    this.rebuilding ??= this.replace(reason, transport).finally(() => {
+   * a second request joins it. `first` runs once the old one is gone;
+   * without a `reason` nobody is told. */
+  rebuild(reason, transport, first) {
+    this.rebuilding ??= this.replace(reason, transport, first).finally(() => {
       this.rebuilding = undefined;
     });
     return this.rebuilding;
@@ -534,7 +577,7 @@ export class Audio {
     this.rebuild(reason).catch((error) => this.onfailure?.(error));
   }
 
-  async replace(reason, transport) {
+  async replace(reason, transport, first) {
     const { playing = false, ticks = 0 } = transport ?? this.status ?? {};
     this.stopWatching();
     if (this.node) retire(this.node);
@@ -548,6 +591,7 @@ export class Audio {
     const superseded = [...this.loads.values()];
     this.loads.clear();
     try {
+      await first?.();
       await this.boot();
       if (this.take) await this.sendTake(this.take);
       if (this.state) await this.send(this.state());
@@ -557,7 +601,7 @@ export class Audio {
     }
     for (const load of superseded) load.resolve();
     if (ticks || playing) this.edit(records.join(records.seek(ticks), ...(playing ? [records.play()] : [])));
-    this.onrebuild?.(reason);
+    if (reason) this.onrebuild?.(reason);
   }
 
   /** Watches a running context: a clock that stands still is a device

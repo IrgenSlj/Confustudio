@@ -35,7 +35,9 @@
 //! ([`Oversampler4x`]). The clip is anti-aliased to second order
 //! ([`Adaa2`]); the rectifier's corners are rounded with polyBLAMP. The dry
 //! path is delayed two 4× samples to line up with them, so Mix never combs,
-//! and the blend is held two more, so the whole trip is [`LATENCY`] frames.
+//! and the blend is held two more, so the whole trip is one frame
+//! more than the oversampler's. (At 32 kHz the inner rate is 6× and the blend
+//! is held four.)
 //!
 //! Fuzz is level-matched: [`MAKEUP_DB`] keeps a −18 dBFS sine at its dry
 //! RMS across the Fuzz travel (at full Bias, no Octave, default Tone), so
@@ -62,9 +64,8 @@ const OCTAVE: usize = 3;
 const MIX: usize = 4;
 const LEVEL: usize = 5;
 
-/// Whole frames from input to output: the 4× round trip, plus the half frame
-/// of the rectifier and the clip, held to a whole one.
-pub const LATENCY: usize = oversample::LATENCY_4X + 1;
+/// Samples of the 4× rate the rectifier and the clip take.
+const SHAPED: usize = 2;
 
 /// The gain stage at Fuzz 0, in dB.
 pub const GAIN_MIN_DB: f32 = 12.0;
@@ -369,6 +370,9 @@ fn flush(x: f32) -> f32 {
 struct Fixed {
     charge: f32,
     discharge: f32,
+    /// How many samples hold the blend, to make a whole frame with
+    /// [`SHAPED`].
+    hold: usize,
 }
 
 /// One channel's state at the 4× rate.
@@ -387,8 +391,9 @@ struct State {
     /// The dry input two 4× samples ago (the rectifier's and the clip's
     /// delay).
     dry: [f32; 2],
-    /// The blend, held two 4× samples to round the trip to whole frames.
-    held: [f32; 2],
+    /// The blend, held [`Fixed::hold`] samples to round the trip to whole
+    /// frames, newest first.
+    held: [f32; 4],
 }
 
 /// Per-sample settings shared by both channels.
@@ -416,7 +421,7 @@ impl State {
         self.tone.reset();
         self.dc.reset();
         self.dry = [0.0; 2];
-        self.held = [0.0; 2];
+        self.held = [0.0; 4];
     }
 
     /// At rest with the clip resting at `rest`: silence in gives silence
@@ -432,7 +437,7 @@ impl State {
             && self.tone.is_silent()
             && self.dc.is_silent()
             && self.dry == [0.0; 2]
-            && self.held == [0.0; 2]
+            && self.held == [0.0; 4]
     }
 
     /// One 4× sample: the dry input in, the blend out.
@@ -455,8 +460,9 @@ impl State {
         let wet = self.dc.tick(self.tone.tick(wet, SvfMode::Lowpass)) * s.makeup;
         let dry = self.dry[1];
         self.dry = [v, self.dry[0]];
-        let out = self.held[1];
-        self.held = [dry + s.mix * (wet - dry), self.held[0]];
+        let out = self.held[f.hold - 1];
+        self.held.copy_within(..3, 1);
+        self.held[0] = dry + s.mix * (wet - dry);
         out
     }
 }
@@ -520,7 +526,7 @@ impl Fuzz {
 
     fn tune(&mut self, tone: f32) {
         self.tuned = tone;
-        let fast = self.sample_rate * 4.0;
+        let fast = oversample::rate_4x(self.sample_rate);
         for c in &mut self.channels {
             c.state.tone.set(tone_hz(tone), TONE_Q, fast);
         }
@@ -533,12 +539,12 @@ impl Module for Fuzz {
     }
 
     fn latency_frames(&self) -> usize {
-        LATENCY
+        oversample::latency_4x(self.sample_rate) + 1
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         let sr = ctx.sample_rate;
-        let fast = sr * 4.0;
+        let fast = oversample::rate_4x(sr);
         self.sample_rate = sr;
         let smoother = |i: usize| Smoother::new(PARAMS[i].smoothing, PARAMS[i].default, sr);
         self.fuzz = smoother(FUZZ);
@@ -551,8 +557,10 @@ impl Module for Fuzz {
         self.fixed = Fixed {
             charge: coefficient(SHIFT_CHARGE_MS),
             discharge: coefficient(SHIFT_DISCHARGE_MS),
+            hold: (fast / sr) as usize - SHAPED,
         };
         for c in &mut self.channels {
+            c.oversampler.set_rate(sr);
             c.state.input.set(INPUT_HZ, fast);
             c.state.octave_dc.set(OCTAVE_DC_HZ, fast);
             c.state.dc.set(OUTPUT_HZ, fast);
@@ -878,7 +886,7 @@ mod tests {
                 c(a).total_cmp(&c(b))
             })
             .unwrap();
-        assert_eq!(lag, LATENCY);
+        assert_eq!(lag, Fuzz::new().latency_frames());
         let aligned: Vec<f32> = (4_000..9_000).map(|i| out[i] - input[i - lag]).collect();
         assert!(
             rms(&aligned) < 0.02,

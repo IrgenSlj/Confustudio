@@ -8,7 +8,7 @@ impl Module for Poly {
     }
 
     fn latency_frames(&self) -> usize {
-        osc::LATENCY
+        osc::LATENCY + if self.doubled() { LATENCY_2X } else { 0 }
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
@@ -31,6 +31,7 @@ impl Module for Poly {
         self.stack = Keys::EMPTY;
         self.noise = WhiteNoise::new(0x706f_6c79);
         self.phases = Rng::new(0x7068_6173);
+        self.down.reset();
         self.hpf.reset();
         self.dc.reset();
         self.chorus.reset();

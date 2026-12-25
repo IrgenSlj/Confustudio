@@ -554,6 +554,49 @@ for (const playing of [false, true]) {
   });
 }
 
+test('Light: the engine moves to a context of a lower rate, stopped where it was, and a play sent meanwhile counts', async (t) => {
+  const { context, audio } = await start(t);
+  await play(context, audio);
+  await run(context, 0.5);
+  audio.edit(records.stop());
+  await run(context, 0.1);
+  const { ticks } = audio.status;
+  const [old] = context.nodes;
+  const light = new FakeAudioContext({ sampleRate: 32_000, devices: context.devices });
+  audio.onrebuild = () => assert.fail('nothing failed');
+  // The page's answer when the player pressed Play in the same moment.
+  let asked = 0;
+  audio.onresync = () => (asked++, audio.edit(records.play()));
+  const moved = audio.move(light, worklet);
+  assert.equal(audio.edit(records.play()), false, 'dropped, until the engine is there');
+  await until(light, moved);
+  context.render(1);
+  assert.equal(old.done, true, 'the old processor stopped');
+  assert.equal(audio.context, light);
+  assert.equal(audio.hello.sampleRate, 32_000);
+  assert.equal(asked, 1);
+  await run(light, 0.5);
+  assert.equal(audio.status.playing, true);
+  const beats = (audio.status.ticks - ticks) / 960;
+  const second = JSON.parse(patch).tempo / 60;
+  assert.ok(Math.abs(beats - 0.5 * second) < 0.1 * second, `on from its place, in time: ${beats} beats`);
+});
+
+test('Light: a move with nothing sent meanwhile stays stopped, on the chosen device', async (t) => {
+  const { context, audio } = await start(t);
+  context.devices.ids.add('desk');
+  await audio.output.choose('desk');
+  const light = new FakeAudioContext({ sampleRate: 32_000, devices: context.devices });
+  await until(light, audio.move(light, worklet));
+  await run(light, 0.2);
+  assert.equal(audio.status.playing, false);
+  assert.equal(light.sinkId, 'desk');
+  // The old one closes: that is no interruption, wherever the new one is.
+  audio.oninterrupted = () => assert.fail('the old context spoke');
+  light.state = 'suspended';
+  context.setState('closed');
+});
+
 test('studio.blend-controls: a processor replacement restores the selected take before loading the deck', async (t) => {
   const { context, audio } = await start(t);
   const frames = 16_384;

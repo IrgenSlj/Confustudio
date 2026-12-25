@@ -30,6 +30,10 @@ const INNER_HALFBAND_TAPS: usize = 23;
 /// aliasing metric gets worse than with the 47-tap filter).
 const INNER_HALFBAND_BETA: f64 = 9.0;
 
+/// The third-band FIR (6k + 1 taps, its ends zero): the half-band's length in
+/// base-rate time, so the same transition and rejection for a 3x stage.
+const THIRDBAND_TAPS: usize = 73;
+
 fn bessel_i0(x: f64) -> f64 {
     let mut sum = 1.0;
     let mut term = 1.0;
@@ -139,7 +143,8 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out_dir.join("blep_tables.rs"), src).unwrap();
     let halfbands = halfband(HALFBAND_TAPS, HALFBAND_BETA, "")
-        + &halfband(INNER_HALFBAND_TAPS, INNER_HALFBAND_BETA, "INNER_");
+        + &halfband(INNER_HALFBAND_TAPS, INNER_HALFBAND_BETA, "INNER_")
+        + &thirdband();
     std::fs::write(out_dir.join("halfband.rs"), halfbands).unwrap();
 }
 
@@ -185,4 +190,33 @@ fn halfband(taps: usize, beta: f64, prefix: &str) -> String {
     .unwrap();
     writeln!(src, "pub const {prefix}CENTER_DELAY: usize = {};", c / 2).unwrap();
     src
+}
+
+/// Designs the third-band low-pass and emits its two polyphase branches.
+///
+/// Taps are `h[k] = sinc(m/3)/3 * kaiser(m)` with `m = k - C`. `C` is a multiple
+/// of three, so the branch of `h[3i]` is the centre tap alone, a pure delay;
+/// the others are `THIRD[j - 1][i] = h[3i + j]`, each normalized to a third.
+fn thirdband() -> String {
+    let c = (THIRDBAND_TAPS - 1) / 2;
+    let tap = |k: usize| -> f64 {
+        let m = k as f64 - c as f64;
+        let x = std::f64::consts::PI * m / 3.0;
+        let r = m / c as f64;
+        let window = bessel_i0(HALFBAND_BETA * libm::sqrt(1.0 - r * r)) / bessel_i0(HALFBAND_BETA);
+        libm::sin(x) / x * window
+    };
+    let branches = [1, 2].map(|j| {
+        let taps: Vec<f64> = (j..THIRDBAND_TAPS).step_by(3).map(tap).collect();
+        let sum = 3.0 * taps.iter().sum::<f64>();
+        taps.iter().map(|t| (t / sum) as f32).collect::<Vec<f32>>()
+    });
+    format!(
+        "/// Off-centre polyphase branches of the third-band FIR, newest sample first.\n\
+         pub static THIRD: [[f32; {}]; 2] = {branches:?};\n\
+         /// Delay (in input samples) of its pure-delay branch.\n\
+         pub const THIRD_CENTER_DELAY: usize = {};\n",
+        branches[0].len(),
+        c / 3,
+    )
 }

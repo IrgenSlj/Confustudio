@@ -48,7 +48,7 @@
   <span id="host"></span>
 </footer>
 <script type="module">
-import { Audio, KEY_BYTES, hex, keyOf } from './host.js';
+import { Audio, KEY_BYTES, hex, keyOf, listen } from './host.js';
 import { Life, capabilities, inTurn, onGesture, unsupported } from './life.js';
 import { Speech } from './mirror.js';
 import { Midi } from './midi.js';
@@ -189,6 +189,7 @@ const onkit = (job) => {
 // The microphone's recording for a sampler. One that its sampler no longer
 // waits for gets a track of its own.
 let mic;
+let listening = false;
 let asked = 0;
 const onmic = async (on) => {
   const ask = ++asked;
@@ -199,7 +200,10 @@ const onmic = async (on) => {
     const { Mic } = await import('./mic.js');
     if (ask !== asked) return ui.listening(0, 0, 0);
     mic = new Mic(context, {
-      onstate: (...how) => ui.listening(...how),
+      onstate: (state, ...how) => {
+        listening = state > 0;
+        ui.listening(state, ...how);
+      },
       onerror: (why) => tell(fill(WORDS.UNHEARD, why)),
       // The only copy there is: what no track takes, the person can save.
       keep: async (file) => (await loadSound(file)) || (await keepTake(file)) || offer(WORDS.SAVE_SOUND, () => handed(file)),
@@ -425,6 +429,7 @@ else try {
     keep(SETTINGS)(json);
     power = powerOf(json);
     audio?.setMode(power);
+    rehouse();
   };
   for (const id of ['state', 'told', 'midi', 'engine', 'host']) ui.note(NOTE[id.toUpperCase()], $(id).textContent);
   const retryFaces = $('retry-faces');
@@ -442,28 +447,53 @@ if (!ui) document.querySelector('footer').hidden = false;
 
 let context;
 let starting = false;
+const LIGHT = 2;
+/** Statuses since the music stopped, and how many let its echoes end. */
+let stopped = 0;
+const QUIET = 60;
+const engine = () => {
+  const h = audio.hello;
+  line('engine', NOTE.ENGINE)(
+    fill(WORDS.ENGINE, h.engine.join('.'), h.protocol, h.sampleRate, h.maxBlock, h.flags & 1 ? ', SIMD' : ''),
+  );
+};
+// Light has a context of its own. The engine moves only while the music is
+// stopped and nothing records.
+const rehouse = async () => {
+  if (!audio?.node || context.light === (power === LIGHT)) return;
+  if (audio.rebuilding || audio.status?.playing || audio.capturing || listening) return;
+  const old = context;
+  context = listen(power === LIGHT);
+  if (old.state === 'running') context.resume().catch(() => {});
+  try {
+    await audio.move(context, 'worklet.js');
+    engine();
+  } catch (error) {
+    tell(fill(WORDS.AUDIO_STOPPED, error.message));
+  }
+  old.close();
+};
 const early = [];
 const begin = async () => {
   starting = true;
   try {
     ui.onrecords = (bytes) => early.push(bytes);
-    context ??= new AudioContext({ latencyHint: 'interactive' });
+    context ??= listen(power === LIGHT);
     audio = await Audio.start(context, {
       wasm: 'confu_web.wasm',
       worklet: 'worklet.js',
       state: () => ui.patch(),
     });
     audio.setMode(power);
-    const h = audio.hello;
-    line('engine', NOTE.ENGINE)(
-      fill(WORDS.ENGINE, h.engine.join('.'), h.protocol, h.sampleRate, h.maxBlock, h.flags & 1 ? ', SIMD' : ''),
-    );
+    engine();
     const life = new Life({
       onplay: () => audio.status?.playing || ui.transport(TRANSPORT.PLAY_PAUSE),
       onstop: () => audio.status?.playing && ui.transport(TRANSPORT.PLAY_PAUSE),
     });
     audio.onstatus = (s) => {
-      ui.clock(s.frames, h.sampleRate, s.playing);
+      stopped = s.playing ? 0 : stopped + 1;
+      if (stopped > QUIET) rehouse();
+      ui.clock(s.frames, audio.hello.sampleRate, s.playing);
       life.playing(s.playing);
       const bar = Math.floor(s.ticks / 3840) + 1;
       const beat = Math.floor((s.ticks % 3840) / 960) + 1;

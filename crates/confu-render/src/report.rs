@@ -32,6 +32,39 @@ pub const OSC_BINS: [usize; 3] = [1_377, 5_461, 10_923];
 /// Bin of 16 kHz, the edge of the band where aliasing counts as audible.
 pub const AUDIBLE_BIN: usize = 21_845;
 
+/// A sample rate to measure false tones at, and the edge of the band they
+/// count in.
+struct At {
+    rate: f32,
+    edge_hz: f64,
+}
+
+/// The engine as it always was.
+const FULL: At = At {
+    rate: SR,
+    edge_hz: 16_000.0,
+};
+/// The engine in Light. Its band ends where its converters begin to fall.
+const LIGHT: At = At {
+    rate: 32_000.0,
+    edge_hz: 14_000.0,
+};
+
+impl At {
+    /// The odd bin nearest `hz`, so no false tone lands on a harmonic.
+    fn bin(&self, hz: f64) -> usize {
+        (hz * N as f64 / f64::from(self.rate)).round() as usize | 1
+    }
+
+    fn hz(&self, bin: usize) -> f32 {
+        bin as f32 * self.rate / N as f32
+    }
+
+    fn edge(&self) -> usize {
+        (self.edge_hz * N as f64 / f64::from(self.rate)) as usize
+    }
+}
+
 /// Settling time skipped before a measured window.
 const SKIP: usize = 4_800;
 
@@ -134,15 +167,19 @@ pub fn pedal_aliasing(module: &str, drive_param: &str) -> f64 {
 
 /// [`pedal_aliasing`] with any params set (a saturator's mode, say).
 pub fn pedal_aliasing_with(module: &str, settings: &[(&str, f32)]) -> f64 {
+    pedal_aliasing_at(&FULL, module, settings)
+}
+
+fn pedal_aliasing_at(at: &At, module: &str, settings: &[(&str, f32)]) -> f64 {
     use confu_sdk::{EventQueue, PrepareContext, ProcessContext, Transport};
-    let bin = 6_827;
+    let bin = at.bin(5_000.0);
     let d = confu_modules::REGISTRY
         .iter()
         .find(|d| d.id == module)
         .expect("registered");
     let mut m = confu_modules::create(module).expect("registered");
     m.prepare(&PrepareContext {
-        sample_rate: SR,
+        sample_rate: at.rate,
         max_block: N,
     });
     let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
@@ -165,15 +202,16 @@ pub fn pedal_aliasing_with(module: &str, settings: &[(&str, f32)]) -> f64 {
         inputs: &[&tone, &tone],
         outputs: &mut [&mut l, &mut r],
     });
-    aliasing_below_db(&l[24_000..], bin, AUDIBLE_BIN)
+    aliasing_below_db(&l[24_000..], bin, at.edge())
 }
 
 /// Inharmonic energy below 16 kHz for a held saw note through the complete
 /// synth voice. No noise, drift, modulation or chorus: their intended
 /// sidebands would otherwise be indistinguishable from folded components.
-fn voice_aliasing(module: &str, fundamental: usize, settings: &[(&str, f32)]) -> f64 {
+fn voice_aliasing(at: &At, module: &str, hz: f64, settings: &[(&str, f32)]) -> f64 {
     use confu_sdk::{Event, EventKind, EventQueue, PrepareContext, ProcessContext, Transport};
 
+    let fundamental = at.bin(hz);
     let mut voice = confu_modules::create(module).expect("registered voice");
     let descriptor = voice.descriptor();
     let mut params: Vec<_> = descriptor
@@ -186,12 +224,12 @@ fn voice_aliasing(module: &str, fundamental: usize, settings: &[(&str, f32)]) ->
     }
     let frames = SKIP + N;
     voice.prepare(&PrepareContext {
-        sample_rate: SR,
+        sample_rate: at.rate,
         max_block: frames,
     });
     voice.reset(&params);
-    let pitch =
-        (f64::from(hz(fundamental)) / f64::from(confu_dsp::math::pitch_to_hz(0.0))).log2() as f32;
+    let pitch = (f64::from(at.hz(fundamental)) / f64::from(confu_dsp::math::pitch_to_hz(0.0)))
+        .log2() as f32;
     let mut scratch: Vec<_> = descriptor
         .outputs
         .iter()
@@ -232,7 +270,7 @@ fn voice_aliasing(module: &str, fundamental: usize, settings: &[(&str, f32)]) ->
         let remainder = bin % fundamental;
         if remainder.min(fundamental - remainder) <= 4 {
             wanted += power;
-        } else if bin < AUDIBLE_BIN {
+        } else if bin < at.edge() {
             other += power;
         }
     }
@@ -406,6 +444,102 @@ fn metric(name: impl Into<String>, value: f64) -> Metric {
     }
 }
 
+/// The false tones of every drive flat out and every synth on a bright saw,
+/// at Light's sample rate.
+pub fn light_aliasing() -> Vec<Metric> {
+    let mut m = module_aliasing(&LIGHT);
+    // The note up to C8 with the most of them, at this rate: A sharp 7.
+    for (module, settings) in [
+        ("confu.acid", ACID_SAW),
+        ("confu.mono", MONO_SAW),
+        ("confu.poly", POLY_SAW),
+    ] {
+        m.push(metric(
+            format!("voice.{module}.saw_worst.audible_aliasing_db"),
+            voice_aliasing(&LIGHT, module, 3_729.3, settings),
+        ));
+    }
+    let bin = LIGHT.bin(5_000.0);
+    let mut kit = Saturator::default();
+    kit.set(10.0, 0.0, LIGHT.rate);
+    let heard: Vec<f32> = (0..24_000 + N)
+        .map(|i| 0.8 * (std::f64::consts::TAU * bin as f64 * i as f64 / N as f64).sin())
+        .map(|x| kit.tick(x as f32))
+        .skip(24_000)
+        .collect();
+    m.push(metric(
+        "saturation.tanh_x10_5khz.audible_aliasing_db",
+        aliasing_below_db(&heard, bin, LIGHT.edge()),
+    ));
+    m
+}
+
+fn module_aliasing(at: &At) -> Vec<Metric> {
+    let mut m = Vec::new();
+    for (name, module, settings) in [
+        (
+            "overdrive.full_drive",
+            "confu.overdrive",
+            &[("drive", 1.0)][..],
+        ),
+        ("distortion.full_dist", "confu.distortion", &[("dist", 1.0)]),
+        (
+            "saturator.tape.full_drive",
+            "confu.saturator",
+            &[("mode", 0.0), ("drive", 1.0)],
+        ),
+        (
+            "saturator.tube.full_drive",
+            "confu.saturator",
+            &[("mode", 1.0), ("drive", 1.0)],
+        ),
+        (
+            "saturator.iron.full_drive",
+            "confu.saturator",
+            &[("mode", 2.0), ("drive", 1.0)],
+        ),
+        ("fuzz.full.full_fuzz", "confu.fuzz", &[("fuzz", 1.0)]),
+        (
+            "fuzz.starved.full_fuzz",
+            "confu.fuzz",
+            &[("fuzz", 1.0), ("bias", 0.0)],
+        ),
+        (
+            "fuzz.octave.full_fuzz",
+            "confu.fuzz",
+            &[("fuzz", 1.0), ("octave", 1.0)],
+        ),
+    ] {
+        m.push(metric(
+            format!("pedal.{name}_5khz.audible_aliasing_db"),
+            pedal_aliasing_at(at, module, settings),
+        ));
+    }
+    for (module, settings) in [
+        ("confu.acid", ACID_SAW),
+        ("confu.mono", MONO_SAW),
+        ("confu.poly", POLY_SAW),
+    ] {
+        for (khz, hz) in [(1, 1_008.5), (4, 3_999.8)] {
+            m.push(metric(
+                format!("voice.{module}.saw_{khz}khz.audible_aliasing_db"),
+                voice_aliasing(at, module, hz, settings),
+            ));
+        }
+    }
+    for (module, settings) in [
+        ("confu.acid", ACID_RESONANT),
+        ("confu.mono", MONO_RESONANT),
+        ("confu.poly", POLY_RESONANT),
+    ] {
+        m.push(metric(
+            format!("voice.{module}.saw_1khz_resonant.audible_aliasing_db"),
+            voice_aliasing(at, module, 1_008.5, settings),
+        ));
+    }
+    m
+}
+
 /// Computes every ratchet metric.
 pub fn dsp_metrics() -> Vec<Metric> {
     let mut m = Vec::new();
@@ -439,52 +573,7 @@ pub fn dsp_metrics() -> Vec<Metric> {
         "saturation.tanh_x10_5khz.audible_aliasing_db",
         saturation_aliasing(10.0).1,
     ));
-    m.push(metric(
-        "pedal.overdrive.full_drive_5khz.audible_aliasing_db",
-        pedal_aliasing("confu.overdrive", "drive"),
-    ));
-    m.push(metric(
-        "pedal.distortion.full_dist_5khz.audible_aliasing_db",
-        pedal_aliasing("confu.distortion", "dist"),
-    ));
-    for (mode, name) in [(0.0, "tape"), (1.0, "tube"), (2.0, "iron")] {
-        m.push(metric(
-            format!("pedal.saturator.{name}.full_drive_5khz.audible_aliasing_db"),
-            pedal_aliasing_with("confu.saturator", &[("mode", mode), ("drive", 1.0)]),
-        ));
-    }
-    for (name, settings) in [
-        ("full", &[("fuzz", 1.0)][..]),
-        ("starved", &[("fuzz", 1.0), ("bias", 0.0)][..]),
-        ("octave", &[("fuzz", 1.0), ("octave", 1.0)][..]),
-    ] {
-        m.push(metric(
-            format!("pedal.fuzz.{name}.full_fuzz_5khz.audible_aliasing_db"),
-            pedal_aliasing_with("confu.fuzz", settings),
-        ));
-    }
-    for (module, settings) in [
-        ("confu.acid", ACID_SAW),
-        ("confu.mono", MONO_SAW),
-        ("confu.poly", POLY_SAW),
-    ] {
-        for (khz, fundamental) in [(1, OSC_BINS[0]), (4, OSC_BINS[1])] {
-            m.push(metric(
-                format!("voice.{module}.saw_{khz}khz.audible_aliasing_db"),
-                voice_aliasing(module, fundamental, settings),
-            ));
-        }
-    }
-    for (module, settings) in [
-        ("confu.acid", ACID_RESONANT),
-        ("confu.mono", MONO_RESONANT),
-        ("confu.poly", POLY_RESONANT),
-    ] {
-        m.push(metric(
-            format!("voice.{module}.saw_1khz_resonant.audible_aliasing_db"),
-            voice_aliasing(module, OSC_BINS[0], settings),
-        ));
-    }
+    m.extend(module_aliasing(&FULL));
     m.push(metric(
         "filter.diode.model_error_db",
         diode_model_error_db(),

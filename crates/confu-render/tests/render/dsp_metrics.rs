@@ -6,8 +6,8 @@
 use confu_dsp::filter::{Ladder, Svf, SvfMode};
 use confu_dsp::osc::Waveform;
 use confu_render::report::{
-    N, OSC_BINS, SR, bin, decimation_gain_db, hz, naive_oscillator, oscillator_aliasing,
-    pedal_aliasing, pedal_aliasing_with, pink_slope, saturation_aliasing,
+    N, OSC_BINS, SR, bin, decimation_gain_db, hz, light_aliasing, naive_oscillator,
+    oscillator_aliasing, pedal_aliasing, pedal_aliasing_with, pink_slope, saturation_aliasing,
 };
 use confu_render::spectrum::{bin_amplitude, harmonic_analysis};
 
@@ -299,4 +299,18 @@ fn drive_pedals_keep_their_aliases_far_below_the_tone() {
         println!("confu.fuzz {name} flat out at 5 kHz: audible aliasing {aliasing:.1} dB");
         assert!(aliasing < -60.0, "fuzz {name}: {aliasing:.1} dB");
     }
+}
+
+/// Light runs the engine at 32 kHz. Every drive flat out and every synth on
+/// a bright saw keeps its false tones below 14 kHz at least 60 dB down there
+/// too, the drives' own limit at full rate.
+#[test]
+fn false_tones_stay_60_db_down_at_lights_rate() {
+    let loud: Vec<_> = light_aliasing()
+        .into_iter()
+        .inspect(|m| println!("{}: {:.1} dB", m.name, m.value))
+        .filter(|m| m.value > -60.0)
+        .map(|m| (m.name, m.value))
+        .collect();
+    assert!(loud.is_empty(), "{loud:?}");
 }

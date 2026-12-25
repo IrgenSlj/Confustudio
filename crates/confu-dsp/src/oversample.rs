@@ -1,4 +1,5 @@
-//! 2× and 4× oversampling with polyphase half-band FIR filters.
+//! 2× and 4× oversampling with polyphase half-band FIR filters, or 3× and 6×
+//! where the sample rate is low.
 //!
 //! Nonlinear stages (saturation, waveshaping) create harmonics far above
 //! Nyquist that fold back as inharmonic aliases. Running them at 2× or 4× and
@@ -14,10 +15,14 @@ mod coefficients {
     include!(concat!(env!("OUT_DIR"), "/halfband.rs"));
 }
 
-use coefficients::{BRANCH, CENTER_DELAY, INNER_BRANCH, INNER_CENTER_DELAY};
+use crate::filter::{Svf, SvfMode};
+use coefficients::{
+    BRANCH, CENTER_DELAY, INNER_BRANCH, INNER_CENTER_DELAY, THIRD, THIRD_CENTER_DELAY,
+};
 
 const LEN: usize = BRANCH.len();
 const INNER_LEN: usize = INNER_BRANCH.len();
+const THIRD_LEN: usize = THIRD[0].len();
 
 /// Round-trip latency of [`Oversampler2x`] in base-rate frames.
 pub const LATENCY_2X: usize = 2 * CENTER_DELAY + 1;
@@ -164,10 +169,197 @@ impl<const N: usize, const B: usize, const D: usize> PartialEq for Stage<N, B, D
     }
 }
 
-/// Runs a per-sample function at twice the sample rate.
+/// 2× up and 2× down apart, for a stage whose voices each go up alone and
+/// come down together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Halfband(Outer);
+
+impl Default for Halfband {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Halfband {
+    /// Cleared filters.
+    pub const fn new() -> Self {
+        Self(Outer::new(&BRANCH))
+    }
+
+    /// Clears both histories.
+    pub fn reset(&mut self) {
+        self.0.reset();
+    }
+
+    /// One sample in, two at twice the rate out.
+    #[inline]
+    pub fn up(&mut self, x: f32) -> (f32, f32) {
+        self.0.up(x)
+    }
+
+    /// Two samples at twice the rate in, one out.
+    #[inline]
+    pub fn down(&mut self, even: f32, odd: f32) -> f32 {
+        self.0.down(even, odd)
+    }
+}
+
+/// The 3× stage: 3× up and 3× down through the third-band FIR.
+#[derive(Clone, Copy, Debug)]
+struct Third {
+    up: History<THIRD_LEN, { 2 * THIRD_LEN }>,
+    down: [History<THIRD_LEN, { 2 * THIRD_LEN }>; 2],
+    /// The decimation branch that is only the centre tap.
+    delayed: [f32; THIRD_CENTER_DELAY],
+    pos: usize,
+}
+
+impl Third {
+    const fn new() -> Self {
+        Self {
+            up: History::new(),
+            down: [History::new(); 2],
+            delayed: [0.0; THIRD_CENTER_DELAY],
+            pos: 0,
+        }
+    }
+
+    /// One input sample → three output samples at three times the rate.
+    #[inline]
+    fn up(&mut self, x: f32) -> [f32; 3] {
+        self.up.push(x);
+        [
+            self.up.window()[THIRD_CENTER_DELAY],
+            3.0 * self.up.fir(&THIRD[0]),
+            3.0 * self.up.fir(&THIRD[1]),
+        ]
+    }
+
+    /// Three input samples at three times the rate → one output sample, at
+    /// the time of the first: the others are heard from the next frame on.
+    #[inline]
+    fn down(&mut self, [first, second, third]: [f32; 3]) -> f32 {
+        let centre = core::mem::replace(&mut self.delayed[self.pos], first);
+        self.pos = (self.pos + 1) % THIRD_CENTER_DELAY;
+        let y = centre / 3.0 + self.down[0].fir(&THIRD[0]) + self.down[1].fir(&THIRD[1]);
+        self.down[0].push(third);
+        self.down[1].push(second);
+        y
+    }
+
+    fn is_silent(&self) -> bool {
+        self.up.is_silent()
+            && self.down.iter().all(History::is_silent)
+            && self.delayed.iter().all(|&x| x == 0.0)
+    }
+}
+
+/// Equal when they behave the same, wherever the rings stand.
+impl PartialEq for Third {
+    fn eq(&self, other: &Self) -> bool {
+        let delayed = |t: &Self| {
+            let (newer, older) = t.delayed.split_at(t.pos);
+            let mut line = [0.0; THIRD_CENTER_DELAY];
+            line[..older.len()].copy_from_slice(older);
+            line[older.len()..].copy_from_slice(newer);
+            line
+        };
+        self.up == other.up && self.down == other.down && delayed(self) == delayed(other)
+    }
+}
+
+/// Base rates below this get a first stage of 3× in place of 2×: at 32 kHz
+/// the function then runs at the rate it has at 48 kHz, and sounds the same.
+const LOW_RATE: f32 = 40_000.0;
+
+/// Whether `sample_rate` is one of those.
+pub fn low(sample_rate: f32) -> bool {
+    sample_rate < LOW_RATE
+}
+
+/// The first stage, at the base rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+// One per channel, in place: a box would be a pointer to follow per sample.
+#[allow(clippy::large_enum_variant)]
+enum First {
+    Half(Outer),
+    Third(Third),
+}
+
+impl First {
+    const HALF: Self = Self::Half(Outer::new(&BRANCH));
+
+    /// The stage for `sample_rate`: itself, or a cleared one of the other
+    /// kind.
+    fn set_rate(&mut self, sample_rate: f32) {
+        if low(sample_rate) != matches!(self, Self::Third(_)) {
+            *self = if low(sample_rate) {
+                Self::Third(Third::new())
+            } else {
+                Self::HALF
+            };
+        }
+    }
+
+    fn reset(&mut self) {
+        match self {
+            Self::Half(stage) => stage.reset(),
+            Self::Third(stage) => *stage = Third::new(),
+        }
+    }
+
+    fn is_silent(&self) -> bool {
+        match self {
+            Self::Half(stage) => stage.is_silent(),
+            Self::Third(stage) => stage.is_silent(),
+        }
+    }
+}
+
+/// Runs a per-sample function at twice the sample rate, or three times a low
+/// one ([`rate_2x`]). It serves the synths' filters: at a low rate it first
+/// rounds off the top edge ([`EDGE_HZ`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Oversampler2x {
-    stage: Outer,
+    first: First,
+    edge: Svf,
+}
+
+/// A partial near half a low rate leaves an image just above it, which a
+/// synth's filter mixes down among the notes: at 32 kHz the worst note up to
+/// C8 was -54 dB, and is -65 dB without that edge. It costs 0.2 dB at 12 kHz.
+const EDGE_HZ: f32 = 14_000.0;
+
+/// The rate [`Oversampler2x`] runs its function at.
+pub fn rate_2x(sample_rate: f32) -> f32 {
+    sample_rate * if low(sample_rate) { 3.0 } else { 2.0 }
+}
+
+/// The rate [`Oversampler4x`] runs its function at.
+pub fn rate_4x(sample_rate: f32) -> f32 {
+    rate_2x(sample_rate) * 2.0
+}
+
+/// Round-trip latency of [`Oversampler2x`] at `sample_rate`, in its frames.
+pub fn latency_2x(sample_rate: f32) -> usize {
+    if low(sample_rate) {
+        2 * THIRD_CENTER_DELAY
+    } else {
+        LATENCY_2X
+    }
+}
+
+/// Round-trip latency of [`Oversampler4x`] at `sample_rate`, in its frames.
+/// The padded inner trip, `2 · INNER_CENTER_DELAY + 2` samples, is whole
+/// frames of three samples too.
+pub fn latency_4x(sample_rate: f32) -> usize {
+    if low(sample_rate) {
+        const INNER: usize = 2 * INNER_CENTER_DELAY + 2;
+        const { assert!(INNER.is_multiple_of(3)) };
+        2 * THIRD_CENTER_DELAY + INNER / 3
+    } else {
+        LATENCY_4X
+    }
 }
 
 impl Default for Oversampler2x {
@@ -177,39 +369,60 @@ impl Default for Oversampler2x {
 }
 
 impl Oversampler2x {
-    /// A cleared oversampler.
-    pub const fn new() -> Self {
+    /// A cleared oversampler for the usual rates.
+    pub fn new() -> Self {
         Self {
-            stage: Outer::new(&BRANCH),
+            first: First::HALF,
+            edge: Svf::default(),
+        }
+    }
+
+    /// Fits it to `sample_rate`; clears it if that changes the stage.
+    pub fn set_rate(&mut self, sample_rate: f32) {
+        self.first.set_rate(sample_rate);
+        if low(sample_rate) {
+            self.edge
+                .set(EDGE_HZ, core::f32::consts::FRAC_1_SQRT_2, sample_rate);
         }
     }
 
     /// Clears the filter histories.
     pub fn reset(&mut self) {
-        self.stage.reset();
+        self.first.reset();
+        self.edge.reset();
     }
 
     /// Its histories are all zero: silence in, through a function that
     /// maps zero to zero, gives silence out and leaves them so.
     pub fn is_silent(&self) -> bool {
-        self.stage.is_silent()
+        self.first.is_silent() && self.edge.is_silent()
     }
 
-    /// Upsamples `x`, applies `f` to both high-rate samples, and decimates.
+    /// Upsamples `x`, applies `f` to each high-rate sample, and decimates.
     #[inline]
     pub fn process(&mut self, x: f32, mut f: impl FnMut(f32) -> f32) -> f32 {
-        let (a, b) = self.stage.up(x);
-        let (a, b) = (f(a), f(b));
-        self.stage.down(a, b)
+        match &mut self.first {
+            First::Half(stage) => {
+                let (a, b) = stage.up(x);
+                let (a, b) = (f(a), f(b));
+                stage.down(a, b)
+            }
+            First::Third(stage) => {
+                let x = self.edge.tick(x, SvfMode::Lowpass);
+                let fast = stage.up(x).map(f);
+                stage.down(fast)
+            }
+        }
     }
 }
 
-/// Runs a per-sample function at four times the sample rate.
+/// Runs a per-sample function at four times the sample rate, or six times a
+/// low one ([`rate_4x`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Oversampler4x {
-    outer: Outer,
+    first: First,
     inner: Inner,
-    /// The last 2× sample, held back one 2× sample (see [`LATENCY_4X`]).
+    /// The first stage's last sample, held back one (see [`LATENCY_4X`]).
     held: f32,
 }
 
@@ -220,18 +433,26 @@ impl Default for Oversampler4x {
 }
 
 impl Oversampler4x {
-    /// A cleared oversampler.
+    /// A cleared oversampler for the usual rates.
     pub const fn new() -> Self {
         Self {
-            outer: Outer::new(&BRANCH),
+            first: First::HALF,
             inner: Inner::new(&INNER_BRANCH),
             held: 0.0,
         }
     }
 
+    /// Fits it to `sample_rate`; clears it if that changes the stage.
+    pub fn set_rate(&mut self, sample_rate: f32) {
+        if low(sample_rate) != matches!(self.first, First::Third(_)) {
+            self.reset();
+            self.first.set_rate(sample_rate);
+        }
+    }
+
     /// Clears the filter histories.
     pub fn reset(&mut self) {
-        self.outer.reset();
+        self.first.reset();
         self.inner.reset();
         self.held = 0.0;
     }
@@ -239,28 +460,65 @@ impl Oversampler4x {
     /// Its histories are all zero: silence in, through a function that
     /// maps zero to zero, gives silence out and leaves them so.
     pub fn is_silent(&self) -> bool {
-        self.held == 0.0 && self.outer.is_silent() && self.inner.is_silent()
+        self.held == 0.0 && self.first.is_silent() && self.inner.is_silent()
     }
 
-    /// Reconstructs four samples at the oversampled rate without decimation.
-    /// Use a separate instance from [Self::process] for a continuous meter.
-    pub fn interpolated(&mut self, x: f32) -> [f32; 4] {
+    /// Upsamples `x`, applies `f` to every high-rate sample, and decimates.
+    #[inline]
+    pub fn process(&mut self, x: f32, mut f: impl FnMut(f32) -> f32) -> f32 {
+        let Self { first, inner, held } = self;
+        let mut fast = |x| {
+            let (a, b) = inner.up(x);
+            inner.down(f(a), f(b))
+        };
+        match first {
+            First::Half(stage) => {
+                let (a, b) = stage.up(x);
+                let (a, b) = (fast(a), fast(b));
+                stage.down(core::mem::replace(held, b), a)
+            }
+            First::Third(stage) => {
+                let [a, b, c] = stage.up(x).map(fast);
+                stage.down([core::mem::replace(held, c), a, b])
+            }
+        }
+    }
+}
+
+/// Reconstructs a signal at four times its rate, for a meter that reads
+/// between the samples.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Interpolator4x {
+    outer: Outer,
+    inner: Inner,
+}
+
+impl Default for Interpolator4x {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Interpolator4x {
+    /// Cleared filters.
+    pub const fn new() -> Self {
+        Self {
+            outer: Outer::new(&BRANCH),
+            inner: Inner::new(&INNER_BRANCH),
+        }
+    }
+
+    /// Its histories are all zero.
+    pub fn is_silent(&self) -> bool {
+        self.outer.is_silent() && self.inner.is_silent()
+    }
+
+    /// The four samples around the centre delay of `x`.
+    pub fn tick(&mut self, x: f32) -> [f32; 4] {
         let (a, b) = self.outer.up(x);
         let (a0, a1) = self.inner.up(a);
         let (b0, b1) = self.inner.up(b);
         [a0, a1, b0, b1]
-    }
-
-    /// Upsamples `x` to 4×, applies `f` to all four samples, and decimates.
-    #[inline]
-    pub fn process(&mut self, x: f32, mut f: impl FnMut(f32) -> f32) -> f32 {
-        let (a, b) = self.outer.up(x);
-        let (a0, a1) = self.inner.up(a);
-        let (b0, b1) = self.inner.up(b);
-        let ya = self.inner.down(f(a0), f(a1));
-        let yb = self.inner.down(f(b0), f(b1));
-        let held = core::mem::replace(&mut self.held, yb);
-        self.outer.down(held, ya)
     }
 }
 
@@ -297,6 +555,55 @@ mod tests {
         let mut os = Oversampler2x::new();
         let err = passthrough(|x| os.process(x, |s| s), LATENCY_2X);
         assert!(err < 1e-4, "{err}");
+    }
+
+    /// At 32 kHz the function runs at the rate it has at 48 kHz, and the way
+    /// through is a pure delay of whole frames too.
+    #[test]
+    fn a_low_rate_keeps_the_inner_rate_and_whole_frames() {
+        const LOW: f32 = 32_000.0;
+        assert_eq!(rate_2x(LOW), rate_2x(SR));
+        assert_eq!(rate_4x(LOW), rate_4x(SR));
+        let mut two = Oversampler2x::new();
+        two.set_rate(LOW);
+        let mut four = Oversampler4x::new();
+        four.set_rate(LOW);
+        let mut calls = [0; 2];
+        for (err, name, bound) in [
+            (
+                passthrough(
+                    |x| {
+                        two.process(x, |s| {
+                            calls[0] += 1;
+                            s
+                        })
+                    },
+                    latency_2x(LOW),
+                ),
+                "2x",
+                // The rounded edge turns 1 kHz by a few degrees.
+                0.1,
+            ),
+            (
+                passthrough(
+                    |x| {
+                        four.process(x, |s| {
+                            calls[1] += 1;
+                            s
+                        })
+                    },
+                    latency_4x(LOW),
+                ),
+                "4x",
+                1e-3,
+            ),
+        ] {
+            assert!(err < bound, "{name}: {err}");
+        }
+        assert_eq!(calls, [3 * 4_800, 6 * 4_800]);
+        // Back at the usual rate it is the filter it was, cleared.
+        four.set_rate(SR);
+        assert_eq!(four, Oversampler4x::new());
     }
 
     #[test]

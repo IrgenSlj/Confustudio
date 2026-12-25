@@ -18,6 +18,7 @@ impl Poly {
             stack: Keys::EMPTY,
             noise: WhiteNoise::new(0x706f_6c79),
             phases: Rng::new(0x7068_6173),
+            down: Halfband::new(),
             hpf: Svf::default(),
             dc: DcBlocker::default(),
             chorus: Chorus::new(48_000.0),
@@ -61,6 +62,12 @@ impl Poly {
         self.chorus.set_mode(ChorusMode::from_index(p[CHORUS]));
     }
 
+    /// Whether the filters run at twice the rate. At 48 kHz their loops fold
+    /// back 66 dB down on a bright saw; at 32 kHz it would be 42.
+    pub(super) fn doubled(&self) -> bool {
+        oversample::low(self.sample_rate)
+    }
+
     fn any_active(&self) -> bool {
         let gate = self.gate_mode();
         self.voices.iter().any(|v| v.active(gate))
@@ -77,6 +84,7 @@ impl Poly {
             v.saw.reset(phase);
             v.pulse.reset(phase);
             v.sub.reset(0.5 * phase);
+            v.up.reset();
             v.filter.reset();
             v.sounding = if self.params[GLIDE] > 0.0 {
                 self.last_pitch.unwrap_or(pitch)
@@ -344,6 +352,8 @@ impl Poly {
     #[allow(clippy::needless_range_loop)]
     pub(super) fn render(&mut self, left: &mut [f32], right: &mut [f32], transport: &Transport) {
         let sr = self.sample_rate;
+        let doubled = self.doubled();
+        let fast = if doubled { 2.0 * sr } else { sr };
         let p = self.params;
         let gate_mode = self.gate_mode();
         let arp = self.arp_on();
@@ -383,6 +393,7 @@ impl Poly {
             let (update, noise) = self.run_on(transport, frame);
             let makeup = 1.0 + 0.5 * resonance * OtaLadder::MAX_FEEDBACK;
             let mut sum = 0.0;
+            let mut pair = (0.0, 0.0);
             let mut sounding = false;
             for i in 0..VOICES {
                 if !self.voices[i].active(gate_mode) && !self.alloc.stealing(i) {
@@ -431,8 +442,8 @@ impl Poly {
                         + key_track * v.sounding
                         - p[VEL_CUTOFF] * VEL_CUTOFF_OCTAVES * soft
                         + bend * p[BEND_FILTER] * BEND_FILTER_OCTAVES;
-                    v.cutoff_hz = (cutoff * SPREAD[i] * math::exp2(swept)).clamp(20.0, 0.45 * sr);
-                    v.filter.set(v.cutoff_hz, resonance, sr);
+                    v.cutoff_hz = (cutoff * SPREAD[i] * math::exp2(swept)).clamp(20.0, 0.45 * fast);
+                    v.filter.set(v.cutoff_hz, resonance, fast);
                 }
                 let saw = v.saw.tick();
                 let pulse = v.pulse.tick();
@@ -445,7 +456,16 @@ impl Poly {
                     x += pulse;
                 }
                 let gain = amp * amp_level * (1.0 - p[VEL_AMP] * (1.0 - v.velocity)) * fade;
-                sum += v.filter.tick(MIX * x) * makeup * gain;
+                if doubled {
+                    let (a, b) = v.up.up(MIX * x);
+                    pair.0 += v.filter.tick_fast(a) * makeup * gain;
+                    pair.1 += v.filter.tick_fast(b) * makeup * gain;
+                } else {
+                    sum += v.filter.tick(MIX * x) * makeup * gain;
+                }
+            }
+            if doubled {
+                sum = self.down.down(pair.0, pair.1);
             }
             if unison {
                 sum *= UNISON_GAIN;

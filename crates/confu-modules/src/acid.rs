@@ -579,7 +579,8 @@ impl Acid {
                 let octaves =
                     envelope_octaves(env_mod, self.filter_env, circuit) + SWEEP_SPAN * sweep;
                 self.cutoff_hz = (cutoff * math::exp2(octaves)).clamp(20.0, 20_000.0);
-                self.ladder.set(self.cutoff_hz, resonance, 2.0 * sr);
+                self.ladder
+                    .set(self.cutoff_hz, resonance, oversample::rate_2x(sr));
                 self.osc
                     .set_frequency(math::pitch_to_hz(self.pitch + tuning), sr);
             }
@@ -660,11 +661,12 @@ impl Module for Acid {
     }
 
     fn latency_frames(&self) -> usize {
-        osc::LATENCY + oversample::LATENCY_2X
+        osc::LATENCY + oversample::latency_2x(self.sample_rate)
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
         self.sample_rate = ctx.sample_rate;
+        self.oversampler.set_rate(ctx.sample_rate);
         self.dc.set(20.0, ctx.sample_rate);
         self.smoothers =
             SMOOTHED.map(|i| Smoother::new(PARAMS[i].smoothing, self.params[i], ctx.sample_rate));

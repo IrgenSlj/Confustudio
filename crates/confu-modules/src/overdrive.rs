@@ -180,7 +180,7 @@ impl Overdrive {
 
     fn tune(&mut self, drive: f32, tone: f32) {
         self.tuned = [drive, tone];
-        let fast = self.sample_rate * 4.0;
+        let fast = oversample::rate_4x(self.sample_rate);
         let (_, corner) = loop_shape(drive);
         for c in &mut self.channels {
             c.loop_lp.set(corner, fast);
@@ -195,7 +195,7 @@ impl Module for Overdrive {
     }
 
     fn latency_frames(&self) -> usize {
-        oversample::LATENCY_4X
+        oversample::latency_4x(self.sample_rate)
     }
 
     fn prepare(&mut self, ctx: &PrepareContext) {
@@ -205,7 +205,8 @@ impl Module for Overdrive {
         self.tone = Smoother::new(PARAMS[TONE].smoothing, PARAMS[TONE].default, sr);
         self.level = Smoother::new(PARAMS[LEVEL].smoothing, PARAMS[LEVEL].default, sr);
         for c in &mut self.channels {
-            c.loop_hp.set(LOOP_HP_HZ, sr * 4.0);
+            c.oversampler.set_rate(sr);
+            c.loop_hp.set(LOOP_HP_HZ, oversample::rate_4x(sr));
             c.dc.set(10.0, sr);
         }
         // The corners are to be tuned again, for this rate.

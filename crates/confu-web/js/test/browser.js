@@ -635,6 +635,7 @@ async function takesABreak(page) {
   await press(page, GO_ON);
   await page.until(`${PLAYING} && ${HEARD} > ${SOUND}`, 'the song goes on');
   await holds(page, GO_ON, false, 'the message leaves');
+  await page.until(`document.querySelector('#engine').textContent.includes('32000')`, 'at the lower rate of Light');
   await page.until(`localStorage.getItem('confu.settings')?.includes('light')`, 'Light is kept');
   await page.eval(`(${JSON.stringify(kept)} === null ? localStorage.removeItem('confu.settings') : localStorage.setItem('confu.settings', ${JSON.stringify(kept)})), true`);
 }
