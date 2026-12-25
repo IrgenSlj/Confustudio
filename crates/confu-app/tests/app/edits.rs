@@ -1,6 +1,7 @@
 //! Tests of editing and saving a song: colour, rename, delete and chords.
 
 use super::*;
+use confu_song::{Place, SampleRef};
 
 /// The track's colour key, as the first version had it: a window of the
 /// palette, Auto and an RGB entry. A choice is one undo step and saves
@@ -325,4 +326,95 @@ fn a_melodic_step_takes_a_chord_from_the_step_screen() {
     hold(&mut d, 0);
     assert!(d.shows("Held step condition"), "on the Note bank");
     assert!(!d.shows(chord), "a drum step has no chord");
+}
+
+/// A recording of `name`, told from others by `byte`.
+fn recording(name: &str, byte: &str) -> SampleRef {
+    SampleRef {
+        hash: byte.repeat(32),
+        name: name.into(),
+        bytes: 16 + 4 * 48_000,
+    }
+}
+
+/// The factory song with its last two tracks on samplers that play the
+/// recordings `first` and `second`.
+fn sampled(first: SampleRef, second: SampleRef) -> (Project, [String; 2]) {
+    let mut project = Project::factory();
+    let at = project.tracks().len() - 2;
+    let two = [at, at + 1].map(|n| project.tracks()[n].clone());
+    for (track, recording) in two.iter().zip([first, second]) {
+        let load = project.sampled(track.seq, recording, Place::Keys);
+        load.unwrap().apply(&mut project).unwrap();
+    }
+    (project, two.map(|track| track.name))
+}
+
+/// Deleting a track whose recording nothing else plays asks each time
+/// whether the recording leaves the song too, in place of the second press;
+/// closed, it deletes nothing. Either answer is one undo step.
+#[test]
+fn a_deleted_sampler_track_asks_whether_its_recording_goes_too() {
+    for mixer in [false, true] {
+        let (project, [_, name]) = sampled(recording("Clap", "ab"), recording("Voice", "cd"));
+        let mut d = Driver::with(project, vec2(1440.0, 900.0));
+        d.focus_track(&name);
+        if mixer {
+            d.key("KeyE", Modifiers::NONE);
+        } else {
+            d.tap(Text::InstrumentKey.name());
+        }
+        d.frame(Vec::new());
+        let before = d.app.session().project().clone();
+        let ask = |d: &mut Driver| {
+            let key = Text::DeleteNamed.with(&name);
+            d.tap(if mixer {
+                &key
+            } else {
+                Text::DeleteTrack.name()
+            });
+            d.idle(50.0);
+            assert!(d.shows(&Text::DeleteAsked.with(&name)), "{mixer}: a sheet");
+            assert!(d.shows(&Text::OnlyPlays.with("Voice")), "says which");
+            assert!(*d.app.session().project() == before, "nothing gone yet");
+        };
+        ask(&mut d);
+        d.key("Escape", Modifiers::NONE);
+        d.idle(50.0);
+        assert!(!d.shows(Text::KeepRecording.name()), "closed");
+        assert!(*d.app.session().project() == before, "nothing deleted");
+
+        for (answer, left) in [(Text::KeepRecording, 2), (Text::DeleteRecording, 1)] {
+            ask(&mut d);
+            d.tap(answer.name());
+            d.idle(50.0);
+            let after = d.app.session().project();
+            assert_eq!(after.tracks().len() + 1, before.tracks().len());
+            assert_eq!(after.recordings().len(), left, "{answer:?}");
+            assert_eq!(after.sounds().len(), left, "{answer:?}");
+            assert!(!d.shows(answer.name()), "the sheet closed");
+            d.key("KeyZ", Modifiers::COMMAND);
+            d.idle(50.0);
+            assert!(*d.app.session().project() == before, "one undo step");
+            d.focus_track(&name);
+            d.frame(Vec::new());
+        }
+    }
+}
+
+/// A recording another track plays stays, so there is nothing to ask: the
+/// key asks for its second press as on any track.
+#[test]
+fn a_recording_another_track_plays_stays_unasked() {
+    let (project, [_, name]) = sampled(recording("Voice", "ab"), recording("Voice", "ab"));
+    let mut d = Driver::with(project, vec2(1440.0, 900.0));
+    d.focus_track(&name);
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    d.tap(Text::DeleteTrack.name());
+    d.frame(Vec::new());
+    assert!(d.shows(Text::ConfirmDelete.name()));
+    d.tap(Text::ConfirmDelete.name());
+    d.frame(Vec::new());
+    assert_eq!(d.app.session().project().recordings().len(), 1);
 }

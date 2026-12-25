@@ -14,8 +14,9 @@ use egui::text_selection::CCursorRange;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
 use crate::action::Action;
-use crate::action::Press;
+use crate::action::{Press, Sheet};
 use crate::asks::Asks;
+use crate::clear::Target;
 use crate::colour::Picker;
 use crate::panel::INSIDE;
 
@@ -109,7 +110,8 @@ impl Actions {
 
     /// Delete track, `pressed` by its key command or here: the first press
     /// asks, the second deletes the track and, when no other track plays
-    /// it, its voice. The last track stays.
+    /// it, its voice. A recording only it plays has a sheet ask instead.
+    /// The last track stays.
     fn delete(
         &mut self,
         ui: &Ui,
@@ -138,13 +140,19 @@ impl Actions {
         if !enabled || !(pressed || r.clicked()) {
             return;
         }
+        let target = Target::Track(track.seq);
         if !asking {
-            self.deleting = Some(track.seq);
+            if target.recordings(project).is_empty() {
+                self.deleting = Some(track.seq);
+            } else {
+                asks.actions
+                    .push(Action::Sheet(Some(Sheet::Delete(target))));
+            }
             return;
         }
         self.deleting = None;
-        let command = Command::Batch(crate::clear::remove(project, &[track]));
-        asks.actions.push(Action::Edit(command));
+        asks.actions
+            .extend(target.command(project).map(Action::Edit));
     }
 }
 

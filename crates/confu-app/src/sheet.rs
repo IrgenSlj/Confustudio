@@ -22,6 +22,7 @@ use crate::action::{Action, Ask};
 use crate::action::{Page, Sheet};
 use crate::action::{Throw, To};
 use crate::asks::tip;
+use crate::clear::Target;
 use crate::keys::Command;
 use crate::look::Looks;
 use crate::midi::Devices;
@@ -133,10 +134,15 @@ pub fn show(
         }
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
+        Sheet::Delete(_) => (Text::DeleteAsked, list(3)),
         Sheet::Elsewhere => (Text::OpenElsewhere, list(1)),
         Sheet::Newer => (Text::FromNewer, list(1)),
         Sheet::Stats => (Text::Stats, px(glass::GLASS)),
         Sheet::Break => (Text::NeedABreak, list(2)),
+    };
+    let title = match sheet {
+        Sheet::Delete(target) => title.with(target.name(device.project)),
+        _ => title.name().to_owned(),
     };
     let size = if let Sheet::Settings(_) = sheet {
         (device.console * SHARE).max(LEAST * point).min(room)
@@ -149,7 +155,7 @@ pub fn show(
         .show(ui.ctx(), |ui| {
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             // The page holds back what lies under it (`mirror.rs`).
-            let ui = &mut node(ui, rect, "sheet", (Role::Dialog, title.name()));
+            let ui = &mut node(ui, rect, "sheet", (Role::Dialog, &title));
             ui.ctx()
                 .accesskit_node_builder(ui.unique_id(), |n| n.set_modal());
             let raise = scaled(&tokens.shadows.raise, point);
@@ -166,8 +172,8 @@ pub fn show(
             let font = FontId::proportional(size);
             let whole = ui
                 .painter()
-                .layout_no_wrap(title.name().to_owned(), font, colour(c.ink));
-            let title = RichText::new(title.name())
+                .layout_no_wrap(title.clone(), font, colour(c.ink));
+            let title = RichText::new(&title)
                 .size(size * (words.width() / whole.size().x).min(1.0))
                 .family(FontFamily::Proportional)
                 .color(colour(c.ink));
@@ -205,6 +211,7 @@ pub fn show(
                         }
                     });
                 }
+                Sheet::Delete(target) => delete(ui, body, (device.project, target), &keys, actions),
                 Sheet::Elsewhere | Sheet::Newer => {
                     let back = if sheet == Sheet::Newer {
                         Text::BackToMine
@@ -245,6 +252,40 @@ pub fn show(
         };
         actions.push(Action::Sheet(back));
     }
+}
+
+/// Asks whether the recordings only `target` plays go with it.
+fn delete(
+    ui: &mut Ui,
+    body: Rect,
+    (project, target): (&Project, Target),
+    keys: &Keys<'_>,
+    actions: &mut Vec<Action>,
+) {
+    let recordings = target.recordings(project);
+    let mut names = (recordings.iter()).filter_map(|id| project.recordings().get(id));
+    let (says, all, keep) = match (names.next(), names.next()) {
+        (Some(one), None) => (
+            Text::OnlyPlays.with(&one.name),
+            Text::DeleteRecording,
+            Text::KeepRecording,
+        ),
+        _ => (
+            Text::OnlyPlaysMany.with(recordings.len()),
+            Text::DeleteRecordings,
+            Text::KeepRecordings,
+        ),
+    };
+    settings::rows(ui, body, keys, 3, &mut |ui, i, rect| {
+        let (text, recordings) = match i {
+            0 => return keys.words(ui, rect, &says),
+            1 => (all, true),
+            _ => (keep, false),
+        };
+        if keys.key(ui, rect, text, None).clicked() {
+            actions.push(Action::Remove { target, recordings });
+        }
+    });
 }
 
 /// The text keys on a sheet: their look, and the sheet's pixel.

@@ -2,6 +2,8 @@
 //! return; or, with the master selected, every move made on the mix, the
 //! same key then being Reset. Each is one undo step.
 
+use std::collections::BTreeSet;
+
 use confu_session::Session;
 use confu_song::{BlockId, Chain, Command, Project, TopologyEdit, Track};
 use confu_widgets::strings::Text;
@@ -102,6 +104,11 @@ impl Target {
         (!commands.is_empty()).then_some(Command::Batch(commands))
     }
 
+    /// The recordings that would go unplayed with it, by number.
+    pub fn recordings(self, project: &Project) -> BTreeSet<u32> {
+        project.only_played_by(&voices(project, &self.tracks(project)))
+    }
+
     /// What goes, for the screen, in a few words.
     pub fn warning(self, project: &Project) -> String {
         match self {
@@ -116,8 +123,8 @@ impl Target {
     }
 }
 
-/// Removing `tracks`, and each voice no other track plays.
-pub fn remove(project: &Project, tracks: &[&Track]) -> Vec<Command> {
+/// The voices that only `tracks` play.
+fn voices(project: &Project, tracks: &[&Track]) -> Vec<BlockId> {
     let goes = |seq| tracks.iter().any(|track| track.seq == seq);
     let mut voices: Vec<BlockId> = Vec::new();
     for track in tracks {
@@ -127,6 +134,12 @@ pub fn remove(project: &Project, tracks: &[&Track]) -> Vec<Command> {
             voices.push(track.target);
         }
     }
+    voices
+}
+
+/// Removing `tracks`, and each voice no other track plays.
+fn remove(project: &Project, tracks: &[&Track]) -> Vec<Command> {
+    let voices = voices(project, tracks);
     (tracks
         .iter()
         .map(|track| TopologyEdit::RemoveTrack(track.seq)))

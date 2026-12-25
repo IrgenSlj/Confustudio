@@ -203,7 +203,8 @@ selection in place. Tap the key again for selection, mute and reorder.
 <!-- more -->
 
 - **Add** a track with Shift N, **rename** it with F2 and **delete** it
-  with Delete. Deleting is one undo away, like everything else.
+  with Delete. Deleting is one undo away, like everything else. When only
+  this track plays a recording, you choose whether the recording goes too.
 - **Numbers** 1 to 9 select tracks, 0 the master, and 0 again shows or
   hides the returns; the up and down arrows
   step through them. Alt and the left and right arrows move the selected

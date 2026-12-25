@@ -126,6 +126,33 @@ impl Project {
         Ok(Command::Batch(draft.commands))
     }
 
+    /// The recordings, by number, that the samplers `blocks` play and no
+    /// other sampler does.
+    pub fn only_played_by(&self, blocks: &[BlockId]) -> BTreeSet<u32> {
+        let played = |theirs: bool| {
+            let samplers = self.samplers.iter();
+            samplers
+                .filter(move |(block, _)| blocks.contains(block) == theirs)
+                .flat_map(|(_, sound)| &self.sounds[sound].regions)
+                .map(|region| region.recording)
+                .collect::<BTreeSet<_>>()
+        };
+        &played(true) - &played(false)
+    }
+
+    /// The commands that take `recordings` out of the song, with every sound
+    /// cut from them, once no sampler plays one.
+    pub fn forget_recordings(&self, recordings: &BTreeSet<u32>) -> Vec<Command> {
+        let cut = |sound: &Sound| (sound.regions.iter()).any(|r| recordings.contains(&r.recording));
+        let sounds = self.sounds.iter().filter(|(_, sound)| cut(sound));
+        let sounds = sounds.map(|(&sound, _)| Command::SetSound { sound, value: None });
+        let recordings = recordings.iter().map(|&recording| Command::SetRecording {
+            recording,
+            value: None,
+        });
+        sounds.chain(recordings).collect()
+    }
+
     /// The recording the sampler `block` plays, of those that are `lost`,
     /// that `file` stands in for: the same sound, or else one as large, or
     /// else one of its name and no shorter, but for the hundredth that two

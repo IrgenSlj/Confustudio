@@ -348,6 +348,10 @@ impl App {
             Action::Fold(strip) => self.fold(strip, now_ms),
             Action::Unpick => self.strip.unpick(),
             Action::Delete(step) => self.delete(step, now_ms),
+            Action::Remove { target, recordings } => {
+                self.sheet = None;
+                self.remove(target, recordings, now_ms)
+            }
             Action::Shift => {
                 self.views.mixer.turn();
                 true
@@ -697,6 +701,12 @@ impl App {
     fn delete(&mut self, step: Step, now_ms: f64) -> bool {
         let target = match step {
             Step::Ask => {
+                let project = self.session.project();
+                let target = crate::clear::target(&self.session);
+                if let Some(target) = target.filter(|t| !t.recordings(project).is_empty()) {
+                    self.sheet = Some(Sheet::Delete(target));
+                    return true;
+                }
                 let asks = self.views.mixer.ask(&self.session);
                 if asks {
                     self.speaker.say(Text::SlideLeftToUndo.name(), now_ms);
@@ -710,10 +720,21 @@ impl App {
             return false;
         };
         self.views.mixer.unask();
+        self.remove(target, false, now_ms)
+    }
+
+    /// Takes `target` away, with the `recordings` only it plays or without,
+    /// or resets the mix, in one undo step.
+    fn remove(&mut self, target: Target, recordings: bool, now_ms: f64) -> bool {
         let project = self.session.project();
         let mutes = self.session.mutes();
         let live = (project.tracks().iter()).any(|t| mutes.silenced(t.seq));
-        let (name, command) = (target.name(project), target.command(project));
+        let (name, mut command) = (target.name(project), target.command(project));
+        if let Some(Command::Batch(commands)) = &mut command
+            && recordings
+        {
+            commands.extend(project.forget_recordings(&target.recordings(project)));
+        }
         let reset = target == Target::Mix;
         if command.is_none() && !(reset && live) {
             self.speaker.say(Text::MixFresh.name(), now_ms);

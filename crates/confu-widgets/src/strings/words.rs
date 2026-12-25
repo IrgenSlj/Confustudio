@@ -516,6 +516,12 @@ strings! {
     ToneKey: "EQ";
     SendKey: "Send";
     DeleteAsked: "Delete {}?";
+    OnlyPlays: "Nothing else in the song plays its recording, {}";
+    OnlyPlaysMany: "Nothing else in the song plays its {} recordings";
+    DeleteRecording: "Delete the recording too";
+    DeleteRecordings: "Delete the recordings too";
+    KeepRecording: "Keep the recording";
+    KeepRecordings: "Keep the recordings";
     ResetAsked: "Reset the mix?";
     ResetWarning: "Faders, EQ, sends and pedal settings go back to neutral; the music keeps playing";
     ReturnWarning: "Return {} and its pedal go; every send to it stops";

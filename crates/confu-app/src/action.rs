@@ -6,6 +6,7 @@ use confu_song::{BlockId, Chain, Command, Cue};
 use egui::Pos2;
 
 use crate::banks::BankId;
+use crate::clear::Target;
 use crate::cuts::Before;
 use crate::keys;
 use crate::play::Function;
@@ -174,6 +175,13 @@ pub enum Action {
     Master,
     /// The mixer's Delete key, a press on its way.
     Delete(crate::clear::Step),
+    /// Delete what the sheet asked about.
+    Remove {
+        /// What goes.
+        target: Target,
+        /// Whether the recordings only it plays go too.
+        recordings: bool,
+    },
     /// Turn every channel of the mixer to its next page of controls.
     Shift,
     /// Open the instrument panel and press this action of its track.
@@ -310,6 +318,8 @@ pub enum Sheet {
     Throw { mix: Chain, now: Throw },
     /// Where the take goes, to other `apps` too where the browser can.
     Take { apps: bool },
+    /// Whether the recordings only this plays go with it.
+    Delete(Target),
     /// The song is open in another tab, and can go on here.
     Elsewhere,
     /// The song is a newer build's, for reading only.
