@@ -415,7 +415,7 @@ fn the_mutes_land_on_their_bar_and_ride_every_load() {
         muted(&engine, &link, seq),
         "a module built afresh starts with it"
     );
-    let fresh = parse(&link.fresh().expect("a song"));
+    let fresh = parse(&link.fresh(Vec::new()).expect("a song"));
     let fresh = Engine::with_patch(&confu_modules::MODULES, RATE, BLOCK, &fresh);
     assert!(muted(&fresh, &link, seq), "and so does a new engine");
     assert!(!muted(&fresh, &link, other));

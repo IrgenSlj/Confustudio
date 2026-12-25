@@ -5,7 +5,7 @@ use confu_modules::clubmixer::DESCRIPTOR as MIXER;
 use confu_sdk::ParamDescriptor;
 
 use super::semantic::Binding;
-use super::{Act, State};
+use super::{Act, Cues, State};
 
 /// A control of the mixer and the setting it moves.
 #[derive(Clone, Copy)]
@@ -35,7 +35,7 @@ fn name(param: usize) -> &'static str {
 
 /// Where a setting stands until it is moved: as the module has it, and the
 /// headphones ready to cue.
-fn rest(p: &ParamDescriptor) -> f32 {
+pub(super) fn rest(p: &ParamDescriptor) -> f32 {
     match p.id {
         "phones_level" => 0.75,
         "phones_mixing" => 0.5,
@@ -115,7 +115,7 @@ impl Wire {
 
 /// The mixer's settings, by their places in the module.
 pub(super) struct Desk {
-    settings: Vec<f32>,
+    pub(super) settings: Vec<f32>,
     /// The face that moves them: the last one drawn.
     face: Option<usize>,
     /// One has left its rest since the start.
@@ -133,10 +133,10 @@ impl Default for Desk {
 }
 
 impl State {
-    /// A take came in for the player in `slot`: its deck waits at the start,
+    /// A take with `cues` came in for the player in `slot`: its deck waits,
     /// the mixer's channel `strip`, from 0, closed and in the headphones.
-    pub(crate) fn prepare_take(&mut self, slot: usize, strip: usize) {
-        self.cue_up(slot);
+    pub(crate) fn prepare_take(&mut self, slot: usize, strip: usize, cues: &Cues) {
+        self.cue_up(slot, cues);
         self.read_desk();
         for (name, value) in [("fader", 0.0), ("cue", 1.0)] {
             if let Some(i) = param(&format!("ch{}_{name}", strip + 1)) {
@@ -211,7 +211,7 @@ impl State {
         }
     }
 
-    fn write_desk(&mut self) {
+    pub(super) fn write_desk(&mut self) {
         let Some(face) = self.desk.face.map(|slot| &mut self.slots[slot]) else {
             return;
         };
@@ -321,7 +321,7 @@ mod tests {
         (want[at("ch1_eq_low")], want[at("ch2_fader")]) = (-27.0, 0.75);
         assert_eq!(state.desk(), want);
 
-        state.prepare_take(1, 1);
+        state.prepare_take(1, 1, &Cues::default());
         (want[at("ch2_fader")], want[at("ch2_cue")]) = (0.0, 1.0);
         assert_eq!(state.desk(), want);
     }

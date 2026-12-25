@@ -133,6 +133,9 @@ impl Outbox {
     }
 }
 
+/// What a module is given to start from: words, each run at its offset.
+pub type Data = Vec<(u32, Vec<f64>)>;
+
 /// The engine addresses slots and params in 16 bits; no patch has more.
 fn wire(n: u32) -> u16 {
     u16::try_from(n).expect("a slot or param index beyond 16 bits")
@@ -563,12 +566,17 @@ impl Link {
     }
 
     /// The song as a new engine starts from it, as patch JSON: as last
-    /// sent, the mutes with it. The selection, the click and the metering
+    /// sent, the mutes with it, and `data` for the modules in these slots.
+    /// The selection, the click and the metering
     /// follow in the next records.
-    pub fn fresh(&mut self) -> Option<String> {
+    pub fn fresh(&mut self, data: Vec<(u32, Data)>) -> Option<String> {
         self.forget();
         let held = self.held.as_ref()?;
-        Some(self.performed(held).to_json())
+        let mut patch = self.performed(held);
+        for (slot, words) in data {
+            patch.modules[slot as usize].data.extend(words);
+        }
+        Some(patch.to_json())
     }
 
     /// Forgets the engine: the next [`sync`](Self::sync) loads fresh, as

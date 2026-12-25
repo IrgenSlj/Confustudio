@@ -8,6 +8,7 @@ use confu_sdk::track::{CUES, Point, Track};
 use confu_song::SampleRef;
 
 use crate::action::{Action, Ask};
+use crate::faces::Cues;
 use crate::product::DECKS;
 
 /// Points of a whole track: about one a point of the screen.
@@ -131,6 +132,18 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    /// The deck before the engine has said anything: at its cue, with the
+    /// `cues` it is to have.
+    pub fn waiting(take: &Take, cues: &Cues, hands: (bool, f32)) -> Self {
+        let rate = take.wave.as_ref().map_or(1.0, |wave| f64::from(wave.rate));
+        let cues = cues.map(|cue| cue.map(|p| f64::from(p.at) / rate));
+        Self {
+            at: cues[0].unwrap_or(0.0),
+            cues,
+            ..Self::of(take, None, 0.0, hands)
+        }
+    }
+
     /// The deck as the engine said `late` seconds ago; at the start before
     /// it has said anything.
     pub fn of(

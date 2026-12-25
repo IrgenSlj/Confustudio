@@ -157,15 +157,6 @@ impl App {
         self.link.resync(&mut self.out);
     }
 
-    /// The song as the engine was last sent it, as patch JSON for a fresh
-    /// load: what a new engine starts from. The next frame tells it the
-    /// selected track.
-    pub fn patch(&mut self) -> Option<String> {
-        self.ctx.request_repaint();
-        self.recording = Recording::default();
-        self.link.fresh()
-    }
-
     /// Takes the messages queued for the engine, in order.
     pub fn messages(&mut self) -> Vec<Message> {
         self.out.take()

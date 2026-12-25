@@ -264,6 +264,8 @@ pub mod output {
     /// Load a recording of the library, for `ui_take`: its 32-byte digest and
     /// where to, as `ui_take` has it: `u32`.
     pub const PICK: u16 = 39;
+    /// What the studio keeps between visits: JSON, for `ui_studio`.
+    pub const STUDIO: u16 = 40;
 }
 
 /// A cap's largest side, and most frames.
@@ -873,15 +875,15 @@ pub fn write(mut frame: Frame, messages: &[Message], page: &[u8], out: &mut Vec<
             }
         }
     }
-    if let Some(theme) = frame.theme {
-        record(out, output::THEME, |b| {
-            b.extend_from_slice(theme.as_bytes())
-        });
-    }
-    if let Some(settings) = &frame.settings {
-        record(out, output::SETTINGS, |b| {
-            b.extend_from_slice(settings.as_bytes())
-        });
+    let texts = [
+        (output::THEME, frame.theme),
+        (output::SETTINGS, frame.settings.as_deref()),
+        (output::STUDIO, frame.studio.as_deref()),
+    ];
+    for (kind, text) in texts {
+        if let Some(text) = text {
+            record(out, kind, |b| b.extend_from_slice(text.as_bytes()));
+        }
     }
     if frame.full {
         record(out, output::FULL_SCREEN, |_| {});

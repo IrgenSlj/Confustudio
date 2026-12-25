@@ -208,8 +208,14 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
   small one for lists (`sounds.js`, `library.js`). Without room, a take
   plays and the page says that it will not stay. Later, takes are written
   in chunks by the recording worker into the browser's private storage
-  ([Platform](PLATFORM.md#recording)). GB-1's sampler (Load
-  sound) and PL-1 (BROWSE) list the same library. The app asks for persistent storage.
+  ([Platform](PLATFORM.md#recording)). GB-1's sampler (Load sound) and PL-1
+  (BROWSE) list the same library. The app asks for persistent storage.
+- **The next visit.** The page keeps one small text apart from every song and
+  from the settings (`confu.studio` in the browser, written by
+  `app/studio.rs`): which consoles there are and their order; the cues and
+  loops of the last 256 recordings, by digest, so that a take brings its cues
+  to any deck; each player's take and controls; and the mixer. After a reload
+  every deck waits at its cue, paused. The microphone stays closed.
 - **Streaming.** A take is never loaded whole: pages stream from storage
   into the pool, 24-bit to float as each page arrives.
 - **Exports.** The song and its stems, from SONG and PROJECT, offer the
@@ -232,7 +238,7 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 | `confu-engine` | The set clock table; booth and cue ports |
 | `confu-widgets` | The board painter |
 | `confu-app` | `chassis` and `view` (the shared chassis), `product` (the range, the set, the bar), `faces` (board-drawn controls) |
-| Session schemas | Deck library (cues, loops, grids), mixer settings, set layout: later |
+| The studio's own text | The set, each recording's cues, the players' takes and controls, the mixer |
 
 ## Plan
 

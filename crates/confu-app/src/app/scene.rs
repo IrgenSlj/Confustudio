@@ -69,7 +69,7 @@ impl App {
 
     /// The bench at rest with what `shows` asks for, or with the console in
     /// hand where it has no pair.
-    fn fit(&self, shows: Shows) -> Stage {
+    pub(super) fn fit(&self, shows: Shows) -> Stage {
         let product = self.set.product();
         Setup::showing(self.set, shows)
             .map_or_else(|| Stage::fit(product.size(), REACH), |setup| setup.fit())

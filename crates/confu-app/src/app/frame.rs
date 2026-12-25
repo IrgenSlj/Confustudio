@@ -44,6 +44,9 @@ impl App {
         };
         let typing = self.ctx.text_edit_focused();
         let focused = self.ctx.memory(|m| m.focused());
+        if !input.events.is_empty() {
+            self.memory.stir(now_ms);
+        }
         let events = &mut input.events;
         let keyed = self.type_keys(events, (typing, focused), &mut asks.actions, now_ms);
         self.escape(events, typing, &mut asks.actions);
@@ -91,6 +94,7 @@ impl App {
             self.ask_page(Ask::Library, now_ms);
         }
         self.link.measure(asks.loudness, &mut self.out);
+        let studio = self.remember(now_ms);
         let again = self.again(&output, acted, now_ms);
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
@@ -100,6 +104,7 @@ impl App {
             again,
             theme: self.switched.take(),
             settings: self.kept.take(),
+            studio,
             keyed,
             full: core::mem::take(&mut self.full),
         }
@@ -458,7 +463,8 @@ impl App {
         } else {
             // A latched scene keeps its gesture.
             let latched = self.locking.map(|_| RENEW_MS);
-            [waits, due, turned, latched]
+            let kept = self.memory.due().map(|t| (t - now_ms).max(0.0));
+            [waits, due, turned, latched, kept]
                 .into_iter()
                 .flatten()
                 .reduce(f64::min)

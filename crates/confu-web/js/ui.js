@@ -129,6 +129,14 @@ export class Module {
     return this.x.ui_settings(this.ui, bytes.length) === 1;
   }
 
+  /** Takes what the page kept of the studio (JSON); its takes follow
+   * (library.js, `recall`). */
+  studio(json) {
+    const bytes = new TextEncoder().encode(json);
+    this.input(bytes);
+    return this.x.ui_studio(this.ui, bytes.length) === 1;
+  }
+
   /** Hands over the board-drawn face file `name`; false when it is no such
    * file or came before. */
   board(name, text) {
@@ -197,7 +205,8 @@ export class Module {
  * and `onrecords(bytes)`, which returns whether the engine took them; a
  * press whose frame sent records goes to `onpress(timeStamp)`; a look the
  * device switches to goes to `ontheme(name)`, and its settings as they
- * change to `onsettings(json)`, for the page to keep. */
+ * change to `onsettings(json)`, for the page to keep; what the studio keeps
+ * besides, to `onstudio(json)`. */
 export class Interface {
   /** Fetches the interface module, opens `song` (JSON) and draws it on
    * `canvas` in `theme`, or the first theme, with the `settings` (JSON) the
@@ -206,7 +215,7 @@ export class Interface {
    * page's live region (mirror.js). */
   /** Starts the interface in `wasm` on `canvas`; `open` opens a song in its
    * module. */
-  static async start(canvas, { wasm, open, theme, settings, mirror, speech }) {
+  static async start(canvas, { wasm, open, theme, settings, studio, mirror, speech }) {
     const response = await fetch(wasm, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${wasm}: ${response.status} ${response.statusText}`);
     // Compiled as it downloads, and kept compiled by the browser, where the
@@ -219,6 +228,7 @@ export class Interface {
     await open(module);
     if (theme && !module.theme(theme)) console.warn(fill(WORDS.NO_THEME, theme));
     if (settings) module.settings(settings);
+    if (studio) module.studio(studio);
     const ui = new Interface(canvas, module);
     if (mirror) ui.mirrorTo(mirror, speech);
     if (settings) ui.mirror?.reader(reading(settings));
@@ -534,6 +544,7 @@ export class Interface {
         // switch.
         case OUT.CHOOSE_TAKE: this.ontake?.(); break;
         case OUT.CHOOSE_SOUND: this.onsound?.(); break;
+        case OUT.STUDIO: this.onstudio?.(text()); break;
         case OUT.LIBRARY: this.onlibrary?.(); break;
         case OUT.PICK: this.onpick?.(bytes().slice(0, 32), v.getUint32(at + 32, true)); break;
         case OUT.STUDY: this.onstudy?.(bytes().slice()); break;

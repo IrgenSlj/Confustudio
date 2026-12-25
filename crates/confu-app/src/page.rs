@@ -16,6 +16,7 @@
 //! ui_keep(ui, 0): from here on the frames give out the journal
 //! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
 //! write the kept settings at ui_input(ui, n); ui_settings(ui, n) 1: taken
+//! write the kept studio at ui_input(ui, n); ui_studio(ui, n)   1: taken
 //! write a face file's name, a line feed and the file at ui_input(ui, n);
 //!       ui_board(ui, n)                                         1: taken
 //! each frame: write input records at ui_input(ui, n);
@@ -259,6 +260,26 @@ pub unsafe extern "C" fn ui_settings(ui: *mut Ui, len: u32) -> u32 {
     }
 }
 
+/// Takes what the page kept of the studio ([`App::studio`]), in the first
+/// `len` input bytes. 1 when a song is open to take it; 0 otherwise.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_studio(ui: *mut Ui, len: u32) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let Some(ui) = (unsafe { ui.as_mut() }) else {
+        return 0;
+    };
+    let text = (ui.input.get(..len as usize)).and_then(|b| core::str::from_utf8(b).ok());
+    let taken = ui
+        .app
+        .as_mut()
+        .zip(text)
+        .map(|(app, text)| app.studio(text));
+    u32::from(taken.is_some())
+}
+
 /// Runs a frame on the input records in the first `len` input bytes, at
 /// `seconds` on the page's display clock. Returns the length of the output
 /// records at [`ui_output`]: a frame record last, or none when no song is
@@ -437,8 +458,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
 /// Takes a recording by its key, its canonical byte length, its name's
 /// length and the name, then the wave a player's screen draws of it:
 /// the player when `to` is 0, whose engine has it already, with 1 the
-/// sampler [`Ask::Sound`] was for, with 2 a sampler track, or with 3 the
-/// drums asked for ([`App::kit_sampled`]). Returns zero on success or the
+/// sampler [`Ask::Sound`] was for, with 2 a sampler track, with 3 the
+/// drums asked for ([`App::kit_sampled`]), or from 4 the player with that id
+/// less 4, which had it ([`App::recall`]; no bytes: it is gone). Returns zero on success or the
 /// reason's length at `ui_output`.
 ///
 /// # Safety
@@ -469,6 +491,10 @@ pub unsafe extern "C" fn ui_take(ui: *mut Ui, len: u32, to: u32) -> u32 {
             1 => app.load_sound(take),
             3 => app.kit_sampled(take),
             2 => app.take_on_track(take),
+            4.. => {
+                app.recall(to as usize - 4, take, confu_assets::wave::Wave::parse(wave));
+                Ok(())
+            }
             _ => {
                 app.select_take(take)?;
                 if let Some(wave) = confu_assets::wave::Wave::parse(wave) {

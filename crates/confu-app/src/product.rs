@@ -106,7 +106,7 @@ pub struct Deck {
 }
 
 /// The devices of a set: up to [`DECKS`] decks in channel order, MX-1
-/// with a channel for each, and the one on the bench. View state, never
+/// with a channel for each, and the one on the bench. View state the page keeps apart, never
 /// song data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Set {
@@ -359,6 +359,65 @@ impl Set {
             Some(_) => None,
             None => Some(usize::from(DECKS + self.len - 1)),
         }
+    }
+
+    /// The row's ids, then each deck's kind (1 for a player), id and skin, as
+    /// the page keeps them: nothing for the set a studio starts with. Which one
+    /// is on the bench is not kept.
+    pub(crate) fn kept(&self) -> Vec<f64> {
+        let numbers = |set: &Self| {
+            let mut numbers = set.ids();
+            for deck in set.decks() {
+                let player = u8::from(deck.product == Product::Pl1);
+                numbers.extend([player, deck.id, deck.skin]);
+            }
+            numbers
+        };
+        let mut own = numbers(self);
+        if own == numbers(&Self::default()) {
+            own.clear();
+        }
+        own.into_iter().map(f64::from).collect()
+    }
+
+    /// The set of [`kept`](Self::kept)'s numbers, none unless it is whole.
+    pub(crate) fn read(numbers: &[f64]) -> Option<Self> {
+        let len = numbers.len() / 4;
+        if !(1..=usize::from(DECKS)).contains(&len) || numbers.len() != 4 * len + 1 {
+            return None;
+        }
+        let mut set = Self {
+            len: len as u8,
+            ..Self::default()
+        };
+        let id = |n: f64| (n as u8).min(MIXER);
+        let (row, decks) = numbers.split_at(len + 1);
+        let mut ids = 1 << MIXER;
+        for (at, deck) in decks.chunks_exact(3).enumerate() {
+            let product = if deck[0] == 1.0 {
+                Product::Pl1
+            } else {
+                Product::Gb1
+            };
+            set.decks[at] = Deck {
+                product,
+                id: id(deck[1]),
+                skin: id(deck[2]),
+            };
+            ids |= 1 << id(deck[1]);
+        }
+        // Each console once in the row, and no other.
+        let row: Vec<u8> = row.iter().map(|&n| id(n)).collect();
+        let stand = row.iter().fold(0u8, |all, id| all | 1 << id);
+        if ids != stand || ids.count_ones() as usize != len + 1 {
+            return None;
+        }
+        set.lay(&row);
+        set.on = set.groover().unwrap_or(0) as u8;
+        for deck in set.decks[..len].iter().rev() {
+            set.last[Kind::of(deck.product) as usize] = deck.id;
+        }
+        Some(set)
     }
 
     /// Makes `change`: whether the set or the device on the bench changed.

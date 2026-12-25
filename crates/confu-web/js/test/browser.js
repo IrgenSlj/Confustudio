@@ -19,7 +19,7 @@ import { extname, join, normalize, sep } from 'node:path';
 
 import { FRAME, HEARD, NAMES, PLAYING, RUNNING, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
 import { budgetsFor, judge } from './press.js';
-import { asks, catchSong, choose, library, sampler, told, tone as toneFile } from './sampler.js';
+import { asks, catchSong, choose, library, sampler, sessions, told, tone as toneFile } from './sampler.js';
 import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
 import { ownCap } from './swap.js';
 
@@ -798,13 +798,15 @@ try {
     await journey('project.next-keeps-legacy-library-intact: the first version\'s library stays byte for byte', () => legacyLibrary(page, url));
     await journey('pattern.E1: the song goes out as a file and comes back in one undo step', () => songFile(page, url, mod));
     await journey('project.sampler-plays-sequences-wav-that-survives: a WAV on a sampler survives a reload and its song\'s file', () => sampler(page, url));
-    await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));
     await journey('settings.knob-caps: a cap of one\'s own is worn, kept, shared and deleted', () => ownCap(page, url));
     await journey('studio.blend-controls: prepared take and split monitoring', () => blend(page));
     if (!webkit) {
       await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));
       await journey('instruments.landscape-touch: Release stays touch sized', () => landscapeDrawer(page, url));
     }
+    // These leave a take on the deck.
+    await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));
+    await journey('studio.sessions: cues survive a reload, and the mixer', () => sessions(page, url));
   }
   await page.kept();
   if (page.errors.length) {

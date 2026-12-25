@@ -37,6 +37,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_import",
         "ui_theme",
         "ui_settings",
+        "ui_studio",
         "ui_board",
         "ui_board_failed",
         "ui_frame",

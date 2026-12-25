@@ -33,6 +33,23 @@ export async function play(from, page) {
   return fill(loose ? WORDS.TAKE_LOOSE : WORDS.TAKE_LOADED, name);
 }
 
+/** Puts the takes back on the players that had them, by `text`, what the page
+ * kept of the studio: whether one is no longer in this browser. Their sounds
+ * reach the engine as the song's do. */
+export async function recall(text, { ui, sounds }) {
+  let gone = false;
+  for (const { id, hash } of JSON.parse(text).decks ?? []) {
+    if (!hash) continue;
+    // One that cannot be read now may be at the next visit.
+    const take = await sounds.take(hash, drawTake).catch(() => null);
+    if (take === null) continue;
+    gone ||= !take;
+    const { bytes, name, wave } = take ?? {};
+    ui.take({ hash, bytes: take ? bytes.length - KEY_BYTES : 0, name, wave }, 4 + id);
+  }
+  return gone;
+}
+
 /** The take in `file`, kept if there is room; `loose` when there is not. */
 async function fresh(file, sounds, decode = decodeTake) {
   let made;

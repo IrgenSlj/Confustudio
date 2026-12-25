@@ -376,6 +376,7 @@ else try {
   // switched to.
   const LOOK = 'confu.theme';
   const SETTINGS = 'confu.settings';
+  const STUDIO = 'confu.studio';
   const theme = query.get('theme') ?? kept(LOOK);
   // A first visit opens the trailer, the song the studio brings along.
   const fresh = async () => {
@@ -441,7 +442,8 @@ else try {
     }
     module.open((await first) ?? (await fresh()), true);
   };
-  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', open, theme, settings: kept(SETTINGS), mirror: $('mirror'), speech });
+  const studio = songs && kept(STUDIO);
+  ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', open, theme, settings: kept(SETTINGS), studio, mirror: $('mirror'), speech });
   ui.ontake = () => {
     if (audio) choose(loadTake);
     else tell(WORDS.TAKE_EARLY);
@@ -457,7 +459,11 @@ else try {
     const study = import('./take.js').then(({ studyTake }) => studyTake(hex(key)));
     ui.studied(key, await study.catch(() => undefined));
   };
+  if (studio?.includes('"hash"')) {
+    import('./library.js').then(async ({ recall }) => (await recall(studio, await shelf())) && tell(fill(WORDS.TAKE_REFUSED, WORDS.TAKE_GONE))).catch(() => {});
+  }
   if (songs) {
+    ui.onstudio = (json) => songs?.lost || keep(STUDIO)(json);
     ui.onsegment = (bytes) => songs.start(bytes);
     ui.onjournal = (bytes) => songs.append(bytes);
     songs.copies().then((copies) => copies.forEach(rescue), () => {});

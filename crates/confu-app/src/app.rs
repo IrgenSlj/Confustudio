@@ -132,6 +132,7 @@ mod perform;
 mod saving;
 mod scene;
 mod sound;
+mod studio;
 mod touch;
 
 pub(crate) use sound::tempo;
@@ -157,6 +158,9 @@ pub struct Frame {
     /// The device's settings as they changed in this frame, for the page
     /// to keep (see [`crate::settings`]).
     pub settings: Option<String>,
+    /// The set as it changed, its takes, cues and mixer, for the page to keep
+    /// ([`App::studio`]).
+    pub studio: Option<String>,
     /// A key ran a command: the page keeps it from its own shortcuts.
     pub keyed: bool,
     /// The window switches to full screen, or back from it.
@@ -184,6 +188,8 @@ pub struct App {
     /// The recordings the page keeps, the newest first; none before it was
     /// asked for them.
     library: Option<Vec<Take>>,
+    /// What is kept between visits.
+    memory: studio::Memory,
     /// The player that asked for a take, until it is drawn there.
     asked: Option<usize>,
     /// What the page is asked for after this frame.
@@ -376,6 +382,7 @@ impl App {
             synced: None,
             takes: Default::default(),
             library: None,
+            memory: studio::Memory::default(),
             asked: None,
             ask: None,
             loads: None,

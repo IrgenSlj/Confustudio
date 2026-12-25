@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use super::wheel::Touch;
-use super::{Act, Console, Live, State};
+use super::{Act, Console, Cues, Live, State};
 use confu_modules::deck;
 use confu_sdk::track::CUES;
 
 /// The tempo fader's ends, either way, and how the screen over it says them:
 /// the first until the screen is tapped.
-const RANGES: [(f32, &str); 4] = [(0.1, "±10%"), (0.16, "±16%"), (1.0, "100%"), (0.06, "±6%")];
+pub(super) const RANGES: [(f32, &str); 4] =
+    [(0.1, "±10%"), (0.16, "±16%"), (1.0, "100%"), (0.06, "±6%")];
 
 /// The slowest a fader plays, so that a beat still has a length.
 const SLOWEST: f32 = 0.001;
@@ -212,22 +213,24 @@ impl State {
         core::mem::take(&mut self.slots[slot].hands.next)
     }
 
-    /// A take came in: its deck waits at the start, with no cues.
-    pub(super) fn cue_up(&mut self, slot: usize) {
+    /// A take came in: its deck waits at its cue, with the hot cues it had, or
+    /// at the start.
+    pub(crate) fn cue_up(&mut self, slot: usize, cues: &Cues) {
         let face = &mut self.slots[slot];
         face.ready = true;
         face.park();
         face.spin.release();
-        for (value, lamp) in face.values.iter_mut().zip(&face.live.lamps) {
-            if let Act::Pad { empty, .. } = lamp.act {
-                *value = empty;
-            }
-        }
-        let empty = (1..CUES).map(|i| (deck::RESTORE, vec![i as f32, -1.0, 0.0]));
+        face.cues = *cues;
+        face.light_pads();
+        let hot = (1..CUES).map(|i| {
+            let [at, length] = cues[i].map_or([-1.0, 0.0], |c| [c.at as f32, c.length as f32]);
+            (deck::RESTORE, vec![i as f32, at, length])
+        });
+        let start = cues[0].map_or(0.0, |cue| cue.at as f32);
         face.hands = Hands {
-            presses: [(deck::SEEK, vec![0.0]), (deck::MARK, vec![0.0])]
+            presses: [(deck::SEEK, vec![start]), (deck::MARK, vec![0.0])]
                 .into_iter()
-                .chain(empty)
+                .chain(hot)
                 .collect(),
             at_cue: true,
             preview: false,
@@ -537,7 +540,7 @@ mod tests {
                 }
             });
             output.textures_delta.clear();
-            state.prepare_take(1, 1);
+            state.prepare_take(1, 1, &Cues::default());
             assert_eq!(state.lead(&[1], 0.5), None);
             Self(state)
         }
@@ -720,7 +723,7 @@ mod tests {
         assert_eq!(hand(&mut b, false), [(deck::HAND, vec![2.0, 0.45])]);
         // Another take: the hand on the wheel has nothing to do with it.
         b.0.slots[1].spin.grab(1, Touch::Hold, 0.0);
-        b.0.prepare_take(1, 1);
+        b.0.prepare_take(1, 1, &Cues::default());
         assert!(b.0.slots[1].spin.hand().is_none());
     }
 

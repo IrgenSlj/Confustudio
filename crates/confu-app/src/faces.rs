@@ -5,7 +5,7 @@
 //! ring of dots. Each draws live over the
 //! face as it stands, from the looks its board and control sheet give
 //! it. Where they stand lives here, one set per product, kept while
-//! another shows and never saved.
+//! another shows; what a next visit finds again is in `kept`.
 
 use std::sync::Arc;
 
@@ -21,12 +21,14 @@ use crate::asks::Asks;
 use crate::seq::mix;
 use crate::sliders;
 pub(crate) use deck::{Light, Transport};
+pub(crate) use kept::{Cues, Hand};
 use plan::{dial, digital, lamp, rig};
 
 mod blend;
 mod deck;
 mod effects;
 mod input;
+mod kept;
 mod meter;
 mod plan;
 mod prints;
@@ -551,6 +553,10 @@ struct Console {
     spin: wheel::Spin,
     /// The player has a take.
     ready: bool,
+    /// The cues its take came with.
+    cues: Cues,
+    /// How the player was left, until its face is drawn.
+    hand: Hand,
     hands: deck::Hands,
     /// The mixer's beat effects.
     rack: effects::Rack,
@@ -602,18 +608,23 @@ pub fn show(
     state.levels = all.levels;
     state.turn = asks.turn;
     state.live = Arc::clone(&live);
-    if state.values.len() != live.lamps.len() {
+    let fresh = state.values.len() != live.lamps.len();
+    if fresh {
         state.values = live.lamps.iter().map(|l| l.start).collect();
-        // A take that came in before its player was drawn waits too.
-        if state.ready {
-            state.park();
-        }
     }
     if state.places.len() != live.slides.len() {
         state.places = live.slides.iter().map(|s| s.rest).collect();
     }
     if state.turns.len() != live.knobs.len() {
         state.turns = live.knobs.iter().map(|k| k.rest).collect();
+    }
+    if fresh {
+        state.take_hand();
+        // A take that came in before its player was drawn waits too.
+        if state.ready {
+            state.park();
+            state.light_pads();
+        }
     }
     all.show_desk(slot);
     all.show_effects(slot);

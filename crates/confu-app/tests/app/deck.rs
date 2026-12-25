@@ -44,7 +44,7 @@ fn each_player_keeps_the_page_its_keys_bring_up() {
 }
 
 /// The player on the bench, its board drawn, and nothing loaded.
-fn player() -> Driver {
+pub fn player() -> Driver {
     use confu_app::product::give;
     let board = include_str!("../../../../assets/boards/pl1.json");
     let controls = include_str!("../../../../assets/boards/pl1-controls.json");
@@ -57,29 +57,35 @@ fn player() -> Driver {
 }
 
 /// Loads eight seconds of a tone as the page does.
-fn load(d: &mut Driver) {
+pub fn load(d: &mut Driver) {
     load_with(d, None);
 }
 
 /// [`load`], a take that knows its bars by `grid`.
 fn load_with(d: &mut Driver, grid: Option<Grid>) {
+    let (take, wave) = tone(&mut d.engine);
+    d.app.select_take(take).unwrap();
+    d.app.draw_take(confu_assets::wave::Wave { grid, ..wave });
+    d.frame(Vec::new());
+}
+
+/// Eight seconds of a tone, which `engine` has: as the page names it, and its
+/// wave.
+pub fn tone(engine: &mut Engine) -> (confu_song::SampleRef, confu_assets::wave::Wave) {
     let pcm: Vec<f32> = (0..8 * 48_000).map(|i| (i as f32 * 0.05).sin()).collect();
     let sound = confu_assets::canonical(48_000, &[&pcm]).unwrap();
     let key = confu_assets::sha256::digest(&sound);
     let sample = confu_assets::Sample::from_canonical(&sound).unwrap();
-    assert!(d.engine.install_sample(key, sample));
+    assert!(engine.install_sample(key, sample));
     let take = confu_song::SampleRef {
         hash: confu_assets::sha256::letters(&key),
         bytes: sound.len(),
         name: "incoming.wav".to_owned(),
     };
-    d.app.select_take(take).unwrap();
-    let wave = confu_assets::wave::Wave::of(&sound).unwrap();
-    d.app.draw_take(confu_assets::wave::Wave { grid, ..wave });
-    d.frame(Vec::new());
+    (take, confu_assets::wave::Wave::of(&sound).unwrap())
 }
 
-fn screen(d: &Driver) -> String {
+pub fn screen(d: &Driver) -> String {
     let screen = d.node(Text::DeckScreen.name());
     screen.value().unwrap_or_default().to_owned()
 }
@@ -294,7 +300,7 @@ fn pl1_sync_keeps_the_take_in_the_songs_beat() {
 }
 
 /// What the engine says of each deck, in the order of the mixer's channels.
-fn decks(d: &Driver) -> Vec<confu_sdk::track::Track> {
+pub fn decks(d: &Driver) -> Vec<confu_sdk::track::Track> {
     let tracks = d.engine.tracks();
     (0..64)
         .filter_map(|slot| tracks.of(slot).copied())

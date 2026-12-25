@@ -57,7 +57,7 @@ fn controls<'a>(
 
 impl App {
     /// Loads `take` on the player that asked for one, else on the first
-    /// without: its deck waits at the start, its channel closed and in the
+    /// without: its deck waits at its cue, its channel closed and in the
     /// headphones.
     pub fn select_take(&mut self, take: SampleRef) -> Result<(), String> {
         let asked = self.asked;
@@ -66,10 +66,13 @@ impl App {
             .or_else(|| find(&|id| self.takes[id].is_none()))
             .or_else(|| find(&|_| true));
         let (strip, id) = to.ok_or_else(|| Text::TakeNeeds.name().to_owned())?;
+        self.note_cues();
+        self.memory.loads(id);
+        let cues = self.memory.cues(&take.hash);
         self.takes[id] = Some(Take::new(titled(take)));
         self.asked = Some(id);
         self.synced = None;
-        self.views.faces.prepare_take(id, strip);
+        self.views.faces.prepare_take(id, strip, &cues);
         self.ctx.request_repaint();
         Ok(())
     }
@@ -117,10 +120,11 @@ impl App {
                 // A host that stopped reporting holds the deck where it was.
                 let late = (self.engine.as_ref()).map_or(0.0, |(_, at)| now_ms - at);
                 let late = late.clamp(0.0, LATE_MS) / 1000.0 * ahead;
-                Place {
-                    range,
-                    ..Place::of(take, track, late, hands)
-                }
+                let place = match track {
+                    Some(_) => Place::of(take, track, late, hands),
+                    None => Place::waiting(take, &self.memory.cues(&take.sample.hash), hands),
+                };
+                Place { range, ..place }
             });
             let round = place.and_then(|p| p.round);
             let own = place.and_then(|p| p.beat);

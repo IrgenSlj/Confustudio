@@ -145,6 +145,23 @@ test('the device\'s settings reach the page to keep, and come back at the next s
   assert.equal(next.module.settings('not settings'), true, 'and starts as it starts');
 });
 
+test('studio.sessions: what the studio keeps reaches the page, and comes back at the next start', () => {
+  const ui = open();
+  const kept = [];
+  ui.onstudio = (text) => kept.push(text);
+  const hash = '0a'.repeat(32);
+  const text = `{"version":1,"decks":[{"id":1,"hash":"${hash}","name":"evening"}]}`;
+  assert.equal(ui.module.studio(text), true);
+  ui.frame(0);
+  press(ui, 'KeyU', 'u', 0);
+  ui.frame(1_000);
+  assert.deepEqual(kept, [], 'nothing changed');
+  ui.module.take({ hash, bytes: 0 }, 5);
+  ui.frame(2_000);
+  ui.frame(3_000);
+  assert.deepEqual(kept, ['{"version":1}'], 'the recording is gone');
+});
+
 test('a key the interface runs stays out of the page\'s own shortcuts', (t) => {
   const listeners = new Map();
   const canvas = { style: {}, addEventListener: (type, f) => listeners.set(type, f), focus() {} };

@@ -1,0 +1,137 @@
+//! How a player's hands and the mixer stand, for the studio to keep: by what
+//! the controls are, so that a face drawn anew takes them.
+
+use confu_json::Value;
+use confu_modules::clubmixer::DESCRIPTOR as MIXER;
+use confu_sdk::track::{CUES, Point};
+
+use super::deck::Key;
+use super::{Act, Console, State};
+
+/// The cue and the hot cues of a take, those that are set.
+pub(crate) type Cues = [Option<Point>; CUES];
+
+/// The controls of a player that stay as they were left, by their names in the
+/// kept text: three switches, the places of the tempo fader and the wheel's
+/// weight, and how far the fader reaches.
+const CONTROLS: [&str; 6] = ["vinyl", "slip", "quantize", "tempo", "weight", "range"];
+
+/// How each of [`CONTROLS`] stands: none for one as it starts.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Hand([Option<f32>; CONTROLS.len()]);
+
+impl Hand {
+    /// Reads it from a deck of the kept text.
+    pub fn read(deck: &Value) -> Self {
+        Self(CONTROLS.map(|name| Some(deck.get(name)?.as_f64()? as f32)))
+    }
+
+    /// Those that left their rest, with their names.
+    pub fn moved(self) -> impl Iterator<Item = (&'static str, f32)> {
+        let all = CONTROLS.into_iter().zip(self.0);
+        all.filter_map(|(name, value)| Some((name, value?)))
+    }
+
+    fn range(&self) -> usize {
+        self.0[5].unwrap_or(0.0) as usize % super::deck::RANGES.len()
+    }
+}
+
+impl State {
+    /// How the player in `slot` was left.
+    pub(crate) fn hand(&self, slot: usize) -> Hand {
+        let face = &self.slots[slot];
+        // A face not drawn yet stands as it is to be.
+        if face.values.is_empty() {
+            return face.hand;
+        }
+        let live = &face.live;
+        let switch = |lamp: Option<usize>| {
+            let moved = lamp.filter(|&i| face.values[i] != live.lamps[i].start);
+            moved.map(|_| f32::from(live.on(lamp, &face.values)))
+        };
+        let tempo = live
+            .tempo
+            .filter(|&i| face.places[i] != live.slides[i].rest);
+        let weight = live.weight.filter(|&i| face.turns[i] != live.knobs[i].rest);
+        let range = face.range % super::deck::RANGES.len();
+        Hand([
+            switch(live.vinyl),
+            switch(live.slip),
+            switch(live.quantize),
+            tempo.map(|i| face.places[i]),
+            weight.map(|i| face.turns[i]),
+            (range > 0).then_some(range as f32),
+        ])
+    }
+
+    /// The player in `slot` stands as `hand`, at once or when it is drawn.
+    pub(crate) fn put_hand(&mut self, slot: usize, hand: Hand) {
+        let face = &mut self.slots[slot];
+        face.range = hand.range();
+        face.hand = hand;
+        if !face.values.is_empty() {
+            face.take_hand();
+        }
+    }
+
+    /// The mixer's settings that left their rest, by name. The microphone is
+    /// no one's to open but the person's.
+    pub(crate) fn moved_desk(&mut self) -> impl Iterator<Item = (&'static str, f32)> + '_ {
+        let desk = self.desk().iter();
+        (MIXER.params.iter().zip(desk))
+            .filter(|&(p, &v)| v != super::blend::rest(p) && p.id != "mic")
+            .map(|(p, &v)| (p.id, v))
+    }
+
+    /// The mixer stands with `settings`, the others at rest.
+    pub(crate) fn put_desk(&mut self, settings: &[(String, Value)]) {
+        for (id, value) in settings {
+            if let Some(i) = MIXER.param_index(id).filter(|_| id != "mic")
+                && let Some(value) = value.as_f64()
+            {
+                let p = &MIXER.params[i];
+                self.desk.settings[i] = (value as f32).clamp(p.min, p.max);
+            }
+        }
+        self.write_desk();
+    }
+}
+
+impl Console {
+    /// Its controls stand as they were left.
+    pub(super) fn take_hand(&mut self) {
+        let live = &self.live;
+        let [vinyl, slip, quantize, tempo, weight, _] = self.hand.0;
+        for (lamp, lit) in [
+            (live.vinyl, vinyl),
+            (live.slip, slip),
+            (live.quantize, quantize),
+        ] {
+            if let (Some(i), Some(lit)) = (lamp, lit)
+                && let Act::Light { off, on, .. } = live.lamps[i].act
+            {
+                self.values[i] = if lit > 0.5 { on } else { off };
+            }
+        }
+        if let Some((i, place)) = live.tempo.zip(tempo) {
+            self.places[i] = place.clamp(0.0, 1.0);
+        }
+        if let Some((i, turn)) = live.weight.zip(weight) {
+            self.turns[i] = turn.clamp(0.0, 1.0);
+        }
+    }
+
+    /// Lights the pads of the hot cues its take has.
+    pub(super) fn light_pads(&mut self) {
+        for &(lamp, key) in &self.live.keys {
+            if let Key::Hot(i) = key
+                && let Act::Pad { empty, stored } = self.live.lamps[lamp].act
+                && let Some(value) = self.values.get_mut(lamp)
+            {
+                let set = self.cues[usize::from(i)].is_some();
+                *value = if set { stored } else { empty };
+            }
+        }
+    }
+}

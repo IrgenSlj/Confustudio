@@ -146,3 +146,47 @@ export async function library(page, url) {
   await holds(page, 'evening: 0:02', false, 'the list closes');
   await press(page, 'Close panel');
 }
+
+/** The deck with its take, a cue on it and the mixer stand after a reload as
+ * they were: goes after `library`, whose take is on the deck. */
+export async function sessions(page, url) {
+  const says = (name) => page.eval(`document.querySelector('#mirror [aria-label="${name}"]')?.getAttribute('aria-valuetext') ?? ''`);
+  const kept = (what) => `(localStorage.getItem('confu.studio') ?? '').includes(${JSON.stringify(what)})`;
+  const shows = (words, what) => page.until(`[...document.querySelectorAll('#mirror *')].some((el) => el.textContent.startsWith('Deck screen: evening · ${words}'))`, what, 10_000);
+  const cued = () => shows('B 00:0', 'the screen lists the cue');
+  await page.until(kept('evening'), 'the page keeps the take');
+  await boot(page, url);
+  await press(page, 'PLAYER');
+  await holds(page, 'Hot cue B', true, 'the player is on the bench');
+  await shows('00:02', 'the take is back');
+  await press(page, 'Play or pause deck');
+  await new Promise((done) => setTimeout(done, 500));
+  await press(page, 'Hot cue B');
+  await press(page, 'Play or pause deck');
+  await press(page, 'Cues page');
+  await cued();
+  await press(page, 'MIXER');
+  await holds(page, 'Channel 1 low EQ', true, 'the mixer has its low EQ');
+  const set = (name, value) => page.eval(`(() => {
+    const range = document.querySelector('#mirror [aria-label="${name}"]');
+    range.value = ${value};
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await set('Channel 1 low EQ', 0.25);
+  await set('Channel 2 fader', 0.75);
+  await page.until(`${kept('ch1_eq_low')} && ${kept('ch2_fader')} && ${kept('tracks')}`, 'the page keeps them', 10_000);
+  const low = await says('Channel 1 low EQ');
+
+  await boot(page, url);
+  await press(page, 'MIXER');
+  await holds(page, 'Channel 1 low EQ', true, 'the mixer comes back');
+  if ((await says('Channel 1 low EQ')) !== low) throw new Error(`the low EQ was ${low}, now ${await says('Channel 1 low EQ')}`);
+  await press(page, 'PLAYER');
+  await holds(page, 'Hot cue B', true, 'the player is on the bench');
+  await press(page, 'Cues page');
+  await cued();
+  await press(page, 'Play or pause deck');
+  await page.until(`${heard(2000)} > 0.1`, 'the deck plays its take', 10_000);
+  await press(page, 'Play or pause deck');
+  return `low EQ ${low}`;
+}

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { hex, keyOf } from '../host.js';
-import { play, sample } from '../library.js';
+import { play, recall, sample } from '../library.js';
 import { Sounds } from '../sounds.js';
 import { Disk } from './disk.js';
 
@@ -62,6 +62,23 @@ test('studio.library: a take a player loads stays for the next visit, on a deck 
   const gone = hex(new Uint8Array(32));
   await assert.rejects(play(gone, later), /no longer has it/);
   await assert.rejects(sample(gone, 1, later), /no longer has it/);
+});
+
+test('studio.sessions: each player gets the take it had, and one that is gone is told', async () => {
+  const first = page();
+  await play(file('set.wav', 1), first);
+  const [{ hash }] = await first.sounds.list();
+  const decks = [{ id: 1, hash }, { id: 2, range: 1 }];
+  const later = page(first.disk);
+  assert.equal(await recall(JSON.stringify({ decks }), later), false);
+  assert.deepEqual(later.heard.takes, [['set.wav', 5]], 'the engine asks for its sound itself');
+  decks[1].hash = hex(new Uint8Array(32));
+  assert.equal(await recall(JSON.stringify({ decks }), later), true);
+  assert.deepEqual(later.heard.takes.slice(1), [['set.wav', 5], [undefined, 6]]);
+  assert.equal(await recall('{"version":1}', later), false);
+  later.sounds.db = async () => { throw new Error('refused'); };
+  assert.equal(await recall(JSON.stringify({ decks }), later), false, 'it may be there the next time');
+  assert.equal(later.heard.takes.length, 3);
 });
 
 test('studio.library: a take plays where there is no room to keep it, and a file that is no sound says so', async () => {

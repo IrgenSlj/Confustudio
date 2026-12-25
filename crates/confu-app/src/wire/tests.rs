@@ -465,6 +465,7 @@ fn meshes_share_one_buffer_and_draw_in_order() {
         again: Some(41.5),
         theme: Some("stage"),
         settings: Some("{}".to_owned()),
+        studio: None,
         keyed: true,
         full: true,
     };

@@ -42,6 +42,8 @@ struct Driver {
     /// Times the page was asked to switch full screen.
     fulls: u32,
     kept: Vec<String>,
+    /// What the page was given of the studio to keep.
+    studio: Vec<String>,
     /// The song's journal as the page stores it, a segment an entry.
     stored: Vec<Vec<u8>>,
     /// The window, in the page's pixels.
@@ -104,6 +106,7 @@ impl Driver {
             themes: Vec::new(),
             fulls: 0,
             kept: Vec::new(),
+            studio: Vec::new(),
             stored: Vec::new(),
             window,
             notes: Vec::new(),
@@ -150,6 +153,7 @@ impl Driver {
         self.themes.extend(frame.theme);
         self.fulls += u32::from(frame.full);
         self.kept.extend(frame.settings);
+        self.studio.extend(frame.studio);
         let saved = self.app.saved();
         self.stored.extend(saved.segment);
         if !saved.journal.is_empty() {
@@ -777,6 +781,7 @@ mod slides;
 mod sounds;
 mod spoken;
 mod strings;
+mod studio;
 mod synth_faces;
 mod tape;
 mod track_play;
