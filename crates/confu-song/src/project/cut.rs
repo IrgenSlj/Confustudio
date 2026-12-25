@@ -132,13 +132,14 @@ impl Project {
     pub fn only_played_by(&self, blocks: &[BlockId]) -> BTreeSet<u32> {
         let played = |theirs: bool| {
             let samplers = self.samplers.iter();
-            samplers
+            let regions = samplers
                 .filter(move |(block, _)| blocks.contains(block) == theirs)
-                .flat_map(|(_, sound)| &self.sounds[sound].regions)
-                .map(|region| region.recording)
-                .collect::<BTreeSet<_>>()
+                .flat_map(|(_, sound)| &self.sounds[sound].regions);
+            set_of(regions.map(|region| region.recording))
         };
-        &played(true) - &played(false)
+        let (mut own, others) = (played(true), played(false));
+        own.retain(|recording| !others.contains(recording));
+        own
     }
 
     /// The commands that take `recordings` out of the song, with every sound

@@ -137,31 +137,27 @@ impl Project {
             id: PatternId(0),
             name: "P1".to_owned(),
             curves: BTreeMap::new(),
-            tracks: tracks
-                .iter()
-                .zip(steps)
-                .map(|(track, steps)| {
-                    let sequence = Sequence {
-                        steps,
-                        ..Sequence::default()
-                    };
-                    (track.seq, sequence)
-                })
-                .collect(),
+            tracks: keyed(tracks.iter().zip(steps).map(|(track, steps)| {
+                let sequence = Sequence {
+                    steps,
+                    ..Sequence::default()
+                };
+                (track.seq, sequence)
+            })),
         };
 
         let map = |pairs: &[(&str, f64)]| -> BTreeMap<String, f64> {
-            pairs.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
+            keyed(pairs.iter().map(|&(k, v)| (k.to_owned(), v)))
         };
         #[rustfmt::skip]
-        let params = BTreeMap::from([
+        let params = keyed([
             (Slot::BASS, map(&[("waveform", 0.0), ("detune", 0.05), ("cutoff", 260.0), ("resonance", 0.45), ("env_amount", 3.5), ("filter_decay", 180.0), ("attack", 1.0), ("decay", 250.0), ("sustain", 0.4), ("release", 80.0), ("level", 1.0)])),
             (Slot::LEAD, map(&[("waveform", 1.0), ("pulse_width", 0.35), ("cutoff", 1400.0), ("resonance", 0.3), ("env_amount", 2.5), ("filter_decay", 220.0), ("attack", 2.0), ("decay", 220.0), ("sustain", 0.2), ("release", 300.0), ("level", 0.5)])),
             (Slot::MIXER, map(&[("ch1_send_b", 0.08), ("ch3_gain", -5.0), ("ch3_pan", 0.2), ("ch3_send_a", 0.35), ("ch3_send_b", 0.3)])),
             (Slot::DELAY, map(&[("time", 2.0), ("feedback", 0.4)])),
             (Slot::REVERB, map(&[("size", 0.7), ("decay", 2.5)])),
             (Slot::MASTER, map(&[("gain", 3.0)])),
-        ]);
+        ].into_iter());
 
         Self {
             songs: vec![Song {

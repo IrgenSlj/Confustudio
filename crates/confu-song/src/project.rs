@@ -14,6 +14,7 @@ use core::cell::RefCell;
 use core::fmt;
 
 use confu_json::Value;
+use confu_json::few::{keyed, set_of};
 use confu_modules::seq;
 use confu_sdk::{ModuleDescriptor, ParamDescriptor, Signature};
 
@@ -645,12 +646,8 @@ impl Project {
     /// block or track may take. An ID freed by a removal is offered again,
     /// which is safe because a removal forgets everything stored under it.
     pub fn fresh_ids(&self) -> impl Iterator<Item = BlockId> + use<> {
-        let used: BTreeSet<BlockId> = self
-            .topology
-            .blocks()
-            .map(|block| block.id)
-            .chain(self.tracks.iter().map(|track| track.seq))
-            .collect();
+        let blocks = self.topology.blocks().map(|block| block.id);
+        let used = set_of(blocks.chain(self.tracks.iter().map(|track| track.seq)));
         (0..=BlockId::MAX).filter(move |id| !used.contains(id))
     }
 

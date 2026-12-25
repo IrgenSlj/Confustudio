@@ -1,9 +1,9 @@
 //! Morphing between two scenes with one control.
 
-use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use confu_json::few::set_of;
 use confu_sdk::{Curve, ParamDescriptor, Unit, fader_gain};
 
 use crate::BlockId;
@@ -28,11 +28,12 @@ pub fn morph(project: &Project, [a, b]: [usize; 2], x: f32) -> Vec<Morphed> {
     };
     let empty = Scene::default();
     let [from, to] = [a, b].map(|i| project.scenes.get(i).unwrap_or(&empty));
-    let held: BTreeSet<(BlockId, &String)> = [from, to]
-        .into_iter()
-        .flat_map(|scene| &scene.params)
-        .flat_map(|(block, ids)| ids.keys().map(|id| (*block, id)))
-        .collect();
+    let held = set_of(
+        [from, to]
+            .into_iter()
+            .flat_map(|scene| &scene.params)
+            .flat_map(|(block, ids)| ids.keys().map(|id| (*block, id))),
+    );
     let morphed = |(block, id): (BlockId, &String)| {
         let d = project.block_descriptor(block)?;
         let p = &d.params[d.param_index(id)?];

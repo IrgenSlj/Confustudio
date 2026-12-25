@@ -131,11 +131,9 @@ impl Project {
 
     /// The recordings a sampler plays now, each once.
     pub(crate) fn sounding(&self) -> impl Iterator<Item = &SampleRef> {
-        let sounds: BTreeSet<_> = self.samplers.values().collect();
-        let recordings: BTreeSet<_> = (sounds.into_iter())
-            .flat_map(|id| &self.sounds[id].regions)
-            .map(|region| region.recording)
-            .collect();
+        let sounds = set_of(self.samplers.values());
+        let regions = sounds.into_iter().flat_map(|id| &self.sounds[id].regions);
+        let recordings = set_of(regions.map(|region| region.recording));
         recordings.into_iter().map(|id| &self.recordings[&id])
     }
 
@@ -184,7 +182,7 @@ impl Project {
         if let Some(new) = &value {
             new.check()?;
             let others = self.recordings.iter().filter(|(other, _)| **other != id);
-            let mut sizes = BTreeMap::from([(&new.hash, new.bytes)]);
+            let mut sizes = keyed([(&new.hash, new.bytes)].into_iter());
             for (_, other) in others {
                 let size = sizes.insert(&other.hash, other.bytes);
                 if size.is_some_and(|size| size != other.bytes) {

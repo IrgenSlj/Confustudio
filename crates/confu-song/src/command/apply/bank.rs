@@ -3,6 +3,7 @@
 use super::*;
 use crate::project::hits_in;
 use alloc::collections::BTreeMap;
+use confu_json::few::keyed;
 
 /// Adds a pattern to the bank, a copy of `copy` if it names one.
 pub(super) fn add_pattern(
@@ -33,9 +34,7 @@ pub(super) fn add_pattern(
         None => Pattern {
             id: pattern,
             name,
-            tracks: (project.tracks.iter())
-                .map(|t| (t.seq, Sequence::default()))
-                .collect(),
+            tracks: keyed((project.tracks.iter()).map(|t| (t.seq, Sequence::default()))),
             curves: BTreeMap::new(),
         },
     };

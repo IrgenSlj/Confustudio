@@ -99,7 +99,7 @@ impl Capture {
         // half a step makes no round trip of it.
         let room = if free { length - 0.5 } else { length };
         notes.retain(|h| start(h) > last - room);
-        notes.sort_by(|a, b| start(a).total_cmp(&start(b)));
+        confu_json::few::sort_few_by(&mut notes, |a, b| start(a) > start(b));
         if free {
             let first = notes.first().map_or(0.0, start);
             notes = notes

@@ -1,7 +1,7 @@
 //! Sorts and maps of a few items. The library's bring a sort of their own,
 //! 1.5 to 5 KB of the download, for each type they are given.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use core::cmp::Ordering;
 
 /// Sorts a few items.
@@ -56,6 +56,13 @@ pub fn keyed<K: Ord, V>(items: impl Iterator<Item = (K, V)>) -> BTreeMap<K, V> {
     let mut map = BTreeMap::new();
     items.for_each(|(key, value)| drop(map.insert(key, value)));
     map
+}
+
+/// The set of a few `items`.
+pub fn set_of<K: Ord>(items: impl Iterator<Item = K>) -> BTreeSet<K> {
+    let mut set = BTreeSet::new();
+    set.extend(items);
+    set
 }
 
 #[cfg(test)]

@@ -8,10 +8,11 @@
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+
+use confu_json::few::keyed;
 
 use crate::command::Command;
 use crate::edit::TopologyEdit;
@@ -55,7 +56,7 @@ impl Project {
         let blocks = (core::iter::once(&voice.instrument).chain(&voice.effects))
             .chain(heard.iter().map(|m| &m.block))
             .filter(|b| !b.is_missing());
-        let new: BTreeMap<BlockId, BlockId> = blocks.map(|b| b.id).zip(ids).collect();
+        let new = keyed(blocks.map(|b| b.id).zip(ids));
         let moved = |block: &Block| {
             Some(Block {
                 id: *new.get(&block.id)?,

@@ -399,7 +399,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                     (row_offset(r), values)
                 });
             let swing = project.swing(song, t);
-            let mut params = BTreeMap::from([("swing".to_owned(), swing)]);
+            let mut params = keyed([("swing".to_owned(), swing)].into_iter());
             if song.grid == SwingGrid::Eighth {
                 params.insert("grid".to_owned(), 1.0);
             }
