@@ -33,27 +33,25 @@ to play at `/next`.
 
 What is left before the switch, in this order:
 
-1. **The owner's look at Automation.** One model for people and agents
-   covers every control: a curve loops with its pattern or belongs to a
-   section of the song; where nothing is drawn, the knob rules. The page
-   has all its tools in today's design; the owner designs its look.
-2. **Autosampling,** which the owner has asked for
-   ([S7](SAMPLER.md#7-sampler-phases)): the cutting of one long planned
-   recording on the command line, then a real one by the owner, then key
-   zones, so that one sound plays many recordings. Only the zones change the
-   saved format; a real recording settles what they need.
-3. **Offline renders:** the stress song's export timed on the owner's
-   phone; that says whether B12 needs helper threads, and closes the row
-   of the arrangement's WAV.
-4. **Timing on the floor device,** with the owner's phone.
-5. **The switch:** the owner's checks in one sitting, then the root. The
+1. **Light, finished:** the setting renders at 32 kHz with a longer buffer, so
+   that a slow device plays without a dropout and is told what it loses. Then
+   the sampler's tap, the recording of a deleted sampler track, and the app's
+   icon for a phone's Home Screen.
+2. **Offline renders** (B12) and the arrangement's WAV. The stress song's
+   export took under 17 seconds on the owner's phone, so no helper threads.
+3. **Autosampling's first part** ([S7](SAMPLER.md#7-sampler-phases)): the
+   cutting of one long planned recording. Then a real one by the owner, then
+   key zones: only those change the saved format.
+4. **Faster maths and four voices at a time** (B13). It changes bits, so it
+   ends with the owner's ears, together with the sound records that wait.
+5. **Timing on the floor device,** on battery, in Auto.
+6. **The switch:** the owner's checks in one sitting, then the root. The
    first version's browser library stays untouched and opens at `/legacy`;
    an old song saved as a file still opens.
 
 Project, Automation, the groups' look, the fault light and SHARE's sheet
-are drafts from today's tokens and parts, for the owner to fine-tune. Only
-the Home Screen icon waits for a drawing. MIDI out, clock, learn and
-expression follow the switch (M10).
+are drafts from today's tokens and parts, for the owner to fine-tune. MIDI
+out, clock, learn and expression follow the switch (M10).
 
 **Format 26 is frozen.** Browsers keep songs in it (C10). The next change to
 the saved shape is format 27: a migration, and in `confu_legacy::command`
