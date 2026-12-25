@@ -683,7 +683,7 @@ pub fn write(mut frame: Frame, messages: &[Message], page: &[u8], out: &mut Vec<
     out.clear();
     // In id order, so a frame's bytes depend on nothing but the frame.
     let mut set: Vec<_> = frame.textures.set.iter().collect();
-    set.sort_by_key(|(id, _)| texture(**id));
+    confu_widgets::sort_few_by(&mut set, |a, b| texture(*a.0) > texture(*b.0));
     for (id, delta) in set
         .into_iter()
         .flat_map(|(id, d)| d.iter().map(move |d| (id, d)))

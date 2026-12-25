@@ -84,7 +84,7 @@ impl Board {
             .filter(|(_, c)| is_key(c, row))
             .filter_map(|(at, c)| Some((at as u16, self.span(c)?)))
             .collect();
-        keys.sort_by(|a, b| a.1.min.total_cmp(&b.1.min));
+        crate::sort_few_by(&mut keys, |a, b| a.1.min.total_cmp(&b.1.min).is_gt());
         let [(_, first), (_, second), ..] = keys[..] else {
             return;
         };

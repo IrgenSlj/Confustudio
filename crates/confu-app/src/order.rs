@@ -28,7 +28,7 @@ pub fn ordered<T>(items: Vec<T>, name: impl Fn(&T) -> &str, order: &[String]) ->
             (at.unwrap_or(order.len() + i), item)
         })
         .collect();
-    ranked.sort_by_key(|&(rank, _)| rank);
+    confu_widgets::sort_few_by(&mut ranked, |a, b| a.0 > b.0);
     ranked.into_iter().map(|(_, item)| item).collect()
 }
 

@@ -63,7 +63,7 @@ impl Font {
             }
             glyphs.push((c, glyph));
         }
-        glyphs.sort_by_key(|&(c, _)| c);
+        crate::sort_few_by(&mut glyphs, |a, b| a.0 > b.0);
         if let Some(pair) = glyphs.windows(2).find(|pair| pair[0].0 == pair[1].0) {
             return Err(format!("{:?} is in the font twice", pair[0].0));
         }
