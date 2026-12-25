@@ -71,14 +71,18 @@ strip = "debuginfo"
 # 2026-12-12: the interface module 83 KB smaller gzipped, its frames as
 # fast, a frame that rescales the atlas 0.7 ms slower on a laptop. Built
 # whole for size, every frame took four times as long.
+# Shaping and reading at "z", measured 2026-12-25: the first download 15.8 KB
+# smaller again; with the processor slowed four times, the best start 767 ms
+# for 761 and a frame that rescales the atlas as fast. Drawing stays at "s":
+# "z" saves 0.7 KB there.
 [profile.web.package.harfrust]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.read-fonts]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.skrifa]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.font-types]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.vello_cpu]
 opt-level = "s"
 [profile.web.package.vello_common]
@@ -86,11 +90,11 @@ opt-level = "s"
 [profile.web.package.kurbo]
 opt-level = "s"
 [profile.web.package.peniko]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.color]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.unicode-segmentation]
-opt-level = "s"
+opt-level = "z"
 
 # The document: parsed, compiled and undone once per edit, not per frame
 # or per sample, so built for size too. Measured 2026-12-16: the
@@ -103,11 +107,11 @@ opt-level = "z"
 [profile.web.package.confu-session]
 opt-level = "z"
 [profile.web.package.confu-graph]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.confu-json]
 opt-level = "z"
 [profile.web.package.confu-assets]
-opt-level = "s"
+opt-level = "z"
 [profile.web.package.confu-control]
 opt-level = "z"
 
