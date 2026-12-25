@@ -50,8 +50,8 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.mono", 7.5),     // 1.49, three VCOs, noise, loop, filter FM, 2x ladder (2026-12-05)
     ("confu.acid", 3.0),     // 0.65, accent and full resonance, 2x diode ladder (2026-12-05)
     ("confu.midi_out", 0.25), // encodes events only
-    ("confu.clubmixer", 3.5), // 1.13, four stereo inputs, both buses (CI: up to 2.32)
-    ("confu.deck", 8.0),     // overlapping reads at twice speed
+    ("confu.clubmixer", 5.0), // 1.88, four stereo inputs, both buses, a beat effect (CI: twice that)
+    ("confu.deck", 8.0),      // overlapping reads at twice speed
 ];
 
 /// Params that put a module under its worst load where the defaults do not
@@ -184,6 +184,11 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
             ("ch3_filter", 0.5),
             ("ch4_filter", 0.5),
             ("master_filter", 0.2),
+            // The hall, the dearest of the beat effects, without its lows.
+            ("bfx_on", 1.0),
+            ("bfx_effect", 2.0),
+            ("bfx_slot", 4.0),
+            ("bfx_band_low", 0.0),
             ("mic", 2.0),
             ("phones_level", 1.0),
             ("phones_mixing", 0.5),

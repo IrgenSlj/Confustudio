@@ -252,6 +252,8 @@ pub struct Deck {
     unheard: bool,
     /// Other decks may follow it, so it says where it is while it stands too.
     leads: bool,
+    /// Its tempo and beat, as it last said them.
+    says: [f32; 2],
     at: Playhead,
     fade_frames: u32,
     playing: bool,
@@ -282,6 +284,7 @@ impl Default for Deck {
             sample: None,
             unheard: false,
             leads: false,
+            says: [0.0; 2],
             at: Playhead::default(),
             fade_frames: 240,
             playing: false,
@@ -601,7 +604,8 @@ impl Module for Deck {
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let leads = ctx.params[MASTER] >= 0.5;
-        if !leads || self.sample.is_none() {
+        if self.sample.is_none() {
+            self.says = [0.0; 2];
             for said in &mut ctx.outputs[2..] {
                 said[..ctx.frames].fill(0.0);
             }
@@ -646,22 +650,21 @@ impl Module for Deck {
             (self.at).turn_over(end, fade, |length| {
                 lead.beat(frame, length).filter(|_| !loose)
             });
-            if leads {
+            // Its tempo for the effects on its channel; its beat, frame by
+            // frame, for the decks that follow it.
+            if leads || frame.is_multiple_of(CONTROL_GRID) {
                 let own = self.at.beats.at(self.at.head);
-                let says = own.map(|(at, length)| {
+                self.says = own.map_or([0.0; 2], |(at, length)| {
                     let tempo = 60.0 * lead.rate / length * f64::from(self.speed.target());
-                    (
-                        tempo,
-                        if playing && !loose {
-                            at.rem_euclid(1.0)
-                        } else {
-                            -1.0
-                        },
-                    )
+                    let at = if leads && playing && !loose {
+                        at.rem_euclid(1.0)
+                    } else {
+                        -1.0
+                    };
+                    [tempo as f32, at as f32]
                 });
-                let (bpm, at) = says.unwrap_or_default();
-                (tempo[i], beat[i]) = (bpm as f32, at as f32);
             }
+            [tempo[i], beat[i]] = self.says;
             let runs = playing || self.moved();
             self.level.set_target(if runs { 1.0 } else { 0.0 });
             let level = self.level.tick();

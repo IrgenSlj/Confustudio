@@ -245,7 +245,7 @@ impl Mode for State {
             .any(|face| face.held.iter().any(|h| h.hold == hold))
     }
 
-    fn finger(&mut self, _cx: &Cx, (finger, _): (Finger, f64), _out: &mut Vec<Action>) {
+    fn finger(&mut self, _cx: &Cx, (finger, now_ms): (Finger, f64), _out: &mut Vec<Action>) {
         let takes = |face: &&mut Console| match finger {
             Finger::Down { owner, .. } => face.zones.contains(&owner),
             Finger::Move { hold, .. } | Finger::Up { hold } | Finger::Cancel { hold } => {
@@ -268,6 +268,7 @@ impl Mode for State {
             },
             other => other,
         };
+        face.now = now_ms;
         face.touch(finger);
     }
 

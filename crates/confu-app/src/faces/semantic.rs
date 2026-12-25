@@ -27,6 +27,8 @@ pub(super) struct Control {
     binding: Option<Binding>,
     /// The level it shows, if it is a meter.
     meter: Option<usize>,
+    /// It says what the beat effects go by.
+    effects: bool,
     role: Role,
     value: Box<str>,
     positions: &'static [Text],
@@ -100,6 +102,7 @@ impl Control {
             rect,
             binding: None,
             meter: super::meter::source(name),
+            effects: name == "bfx_screen",
             role: Role::Unknown,
             value: "".into(),
             positions: &[],
@@ -131,6 +134,7 @@ impl Control {
                 } else {
                     let level = self.meter.map_or(0, |i| state.levels[i].percent());
                     match level {
+                        _ if self.effects => node.set_value(state.rack.text()),
                         0 => node.set_value(self.value.as_ref()),
                         n => node.set_value(format!("{n}%")),
                     }

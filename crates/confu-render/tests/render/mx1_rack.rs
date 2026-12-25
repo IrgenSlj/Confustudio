@@ -1,0 +1,210 @@
+//! Render checks for the mixer's beat effects.
+
+use confu_modules::clubmixer::{ClubMixer, DESCRIPTOR};
+use confu_sdk::{EventQueue, Module, PrepareContext, ProcessContext, Transport};
+
+const RATE: usize = 48_000;
+
+/// A mixer that hears `signal` on both sides of channel 1.
+struct Desk {
+    mixer: ClubMixer,
+    params: Vec<f32>,
+    frame: u64,
+    block: usize,
+    /// What the source on channel 1 says of its tempo, if it says any.
+    tempo: Option<f32>,
+}
+
+impl Desk {
+    fn new(controls: &[(&str, f32)]) -> Self {
+        let mut desk = Self {
+            mixer: ClubMixer::default(),
+            params: DESCRIPTOR.params.iter().map(|p| p.default).collect(),
+            frame: 0,
+            block: 128,
+            tempo: None,
+        };
+        controls
+            .iter()
+            .for_each(|&(id, value)| desk.turn(id, value));
+        desk.mixer.prepare(&PrepareContext {
+            sample_rate: RATE as f32,
+            max_block: 1_024,
+        });
+        desk.mixer.reset(&desk.params);
+        desk
+    }
+
+    fn turn(&mut self, id: &str, value: f32) {
+        self.params[DESCRIPTOR.param_index(id).expect(id)] = value;
+    }
+
+    /// The program's left side for `signal`, the song at 120.
+    fn hear(&mut self, signal: &[f32]) -> Vec<f32> {
+        let mut heard = Vec::new();
+        let port = |id: &str| DESCRIPTOR.inputs.iter().position(|p| p.id == id).unwrap();
+        for part in signal.chunks(self.block) {
+            let silence = vec![0.0; part.len()];
+            let tempo = vec![self.tempo.unwrap_or(0.0); part.len()];
+            let mut inputs = vec![&silence[..]; DESCRIPTOR.inputs.len()];
+            (inputs[0], inputs[1]) = (part, part);
+            inputs[port("ch1_tempo")] = &tempo;
+            let says = u64::from(self.tempo.is_some()) << port("ch1_tempo");
+            let mut out = vec![vec![f32::NAN; part.len()]; DESCRIPTOR.outputs.len()];
+            let mut outputs: Vec<_> = out.iter_mut().map(Vec::as_mut_slice).collect();
+            self.mixer.process(&mut ProcessContext {
+                frames: part.len(),
+                params: &self.params,
+                events: &[],
+                events_out: &mut EventQueue::new(),
+                transport: &Transport {
+                    sample_rate: RATE as f64,
+                    frame: self.frame,
+                    ..Transport::default()
+                },
+                connected_inputs: 0b11 | says,
+                inputs: &inputs,
+                outputs: &mut outputs,
+            });
+            self.frame += part.len() as u64;
+            heard.append(&mut out[0]);
+        }
+        heard
+    }
+}
+
+/// Silence, but for a short knock at `at`.
+fn knock(frames: usize, at: usize) -> Vec<f32> {
+    let mut signal = vec![0.0; frames];
+    for (i, x) in signal[at..at + 480].iter_mut().enumerate() {
+        *x = (i as f32 * 0.13).sin() * 0.5;
+    }
+    signal
+}
+
+/// Where the first repeat after the knock at `at` is loudest.
+fn repeat(heard: &[f32], at: usize) -> usize {
+    let from = at + 2_400;
+    let energy = |i: usize| heard[i..i + 480].iter().map(|x| x * x).sum::<f32>();
+    let best = (from..heard.len() - 480).step_by(48);
+    // The first to come near the loudest of all, not a later one.
+    let most = best.clone().map(energy).fold(0.0, f32::max);
+    assert!(most > 1e-3, "nothing comes back: {most}");
+    best.into_iter().find(|&i| energy(i) > 0.7 * most).unwrap() - at
+}
+
+const ON: [(&str, f32); 2] = [("bfx_on", 1.0), ("bfx_level", 1.0)];
+
+fn near(got: usize, seconds: f32) {
+    let want = seconds * RATE as f32;
+    assert!((got as f32 - want).abs() < 600.0, "{got} for {want}");
+}
+
+#[test]
+fn mx1_rack_a_synced_echo_follows_its_channels_tempo() {
+    for effect in [0.0, 1.0] {
+        let mut desk = Desk::new(&ON);
+        desk.turn("bfx_effect", effect);
+        // The pedal's time glides from the start's tempo first.
+        let after = |desk: &mut Desk| {
+            desk.hear(&vec![0.0; 4 * RATE]);
+            repeat(&desk.hear(&knock(2 * RATE, 100)), 100)
+        };
+        near(after(&mut desk), 0.5); // The song's 120.
+        desk.tempo = Some(80.0);
+        near(after(&mut desk), 0.75);
+        desk.tempo = Some(0.0); // A deck that stops keeps the last.
+        near(after(&mut desk), 0.75);
+        desk.turn("bfx_beats", 1.0);
+        near(after(&mut desk), 0.375);
+        desk.turn("bfx_tempo", 150.0); // Tapped.
+        near(after(&mut desk), 0.2);
+    }
+}
+
+#[test]
+fn mx1_rack_off_and_rung_out_the_mixer_is_what_it_was() {
+    let signal = knock(RATE, 100);
+    let plain = Desk::new(&[]).hear(&signal);
+    let mut desk = Desk::new(&[("bfx_level", 1.0)]);
+    assert_eq!(desk.hear(&signal), plain, "never on");
+    desk.turn("bfx_on", 1.0);
+    assert_ne!(desk.hear(&signal), plain);
+    desk.turn("bfx_on", 0.0);
+    let tail = desk.hear(&vec![0.0; RATE]);
+    assert!(tail.iter().any(|x| x.abs() > 1e-3), "it rings out");
+    desk.hear(&vec![0.0; 60 * RATE]);
+    assert_eq!(desk.hear(&signal), plain, "rung out");
+}
+
+#[test]
+fn mx1_rack_a_closed_fader_lets_the_echo_ring_and_the_crossfader_cuts_it() {
+    let after = |id: &str, value: f32| {
+        let mut desk = Desk::new(&ON);
+        desk.turn("ch1_assign", 0.0);
+        desk.turn("crossfader", 0.0);
+        desk.hear(&knock(RATE / 4, 100));
+        desk.turn(id, value);
+        let heard = desk.hear(&vec![0.0; RATE]);
+        heard[480..]
+            .iter()
+            .fold(0.0_f32, |most, x| most.max(x.abs()))
+    };
+    assert!(after("ch1_fader", 0.0) > 0.05);
+    assert!(after("ch1_mute", 1.0) > 0.05);
+    assert_eq!(after("crossfader", 1.0), 0.0);
+}
+
+#[test]
+fn mx1_rack_bands_choose_what_the_effect_hears() {
+    let returned = |hz: f32, bands: [f32; 3]| {
+        let mut desk = Desk::new(&ON);
+        for (id, open) in ["bfx_band_low", "bfx_band_mid", "bfx_band_hi"]
+            .iter()
+            .zip(bands)
+        {
+            desk.turn(id, open);
+        }
+        let step = hz * core::f32::consts::TAU / RATE as f32;
+        let tone: Vec<_> = (0..RATE / 5)
+            .map(|i| (i as f32 * step).sin() * 0.5)
+            .collect();
+        desk.hear(&tone);
+        desk.hear(&vec![0.0; RATE])
+            .iter()
+            .map(|x| x * x)
+            .sum::<f32>()
+    };
+    let low = returned(60.0, [1.0, 0.0, 0.0]);
+    assert!(low > 100.0 * returned(60.0, [0.0, 1.0, 1.0]), "{low}");
+    let high = returned(3_800.0, [0.0, 0.0, 1.0]);
+    assert!(high > 20.0 * returned(3_800.0, [1.0, 0.0, 0.0]), "{high}");
+}
+
+#[test]
+fn mx1_rack_sounds_the_same_in_blocks_of_any_size_and_without_clicks() {
+    let render = |block: usize| {
+        let mut desk = Desk::new(&ON);
+        desk.block = block;
+        desk.tempo = Some(100.0);
+        let step = 220.0 * core::f32::consts::TAU / RATE as f32;
+        let tone: Vec<_> = (0..RATE / 2)
+            .map(|i| (i as f32 * step).sin() * 0.3)
+            .collect();
+        let mut heard = desk.hear(&tone);
+        for (id, value) in [
+            ("bfx_slot", 4.0),
+            ("bfx_effect", 2.0),
+            ("bfx_effect", 1.0),
+            ("bfx_on", 0.0),
+        ] {
+            desk.turn(id, value);
+            heard.extend(desk.hear(&tone));
+        }
+        heard
+    };
+    let whole = render(960);
+    for block in [1, 32, 96] {
+        assert!(render(block) == whole, "blocks of {block}");
+    }
+}

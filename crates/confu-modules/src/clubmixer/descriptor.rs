@@ -78,7 +78,39 @@ const MASTER_PARAMS: [ParamDescriptor; 17] = [
         0.0,
     ),
 ];
-pub(super) const PARAMS: usize = MASTER + MASTER_PARAMS.len();
+/// The beat effects' settings, in the rack's order.
+pub(super) const RACK: usize = MASTER + MASTER_PARAMS.len();
+const RACK_PARAMS: [ParamDescriptor; 9] = [
+    choice(
+        "bfx_effect",
+        "Beat effect",
+        &["Delay", "Echo", "Reverb"],
+        0.0,
+    ),
+    choice(
+        "bfx_slot",
+        "Beat effect on",
+        &["1", "2", "3", "4", "Master"],
+        0.0,
+    ),
+    choice("bfx_on", "Beat effect", &["Off", "On"], 0.0),
+    position("bfx_level", "Beat effect level", 0.5),
+    choice(
+        "bfx_beats",
+        "Beat effect beats",
+        &["1/4", "1/2", "3/4", "1", "3/2", "2"],
+        3.0,
+    ),
+    choice("bfx_band_low", "Beat effect low", &["Off", "On"], 1.0),
+    choice("bfx_band_mid", "Beat effect mid", &["Off", "On"], 1.0),
+    choice("bfx_band_hi", "Beat effect high", &["Off", "On"], 1.0),
+    // The tempo tapped; 0 follows what plays in the slot.
+    ParamDescriptor {
+        max: 300.0,
+        ..position("bfx_tempo", "Beat effect tempo", 0.0)
+    },
+];
+pub(super) const PARAMS: usize = RACK + RACK_PARAMS.len();
 
 const fn db(
     id: &'static str,
@@ -200,6 +232,11 @@ const fn params() -> [ParamDescriptor; PARAMS] {
         bank[MASTER + i] = MASTER_PARAMS[i];
         i += 1;
     }
+    i = 0;
+    while i < RACK_PARAMS.len() {
+        bank[RACK + i] = RACK_PARAMS[i];
+        i += 1;
+    }
     bank
 }
 
@@ -212,11 +249,19 @@ const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     }
 }
 
+/// A source's tempo in BPM, 0 while it has none to say.
+const fn tempo(id: &'static str, name: &'static str) -> PortDescriptor {
+    PortDescriptor {
+        kind: PortKind::Control,
+        ..port(id, name)
+    }
+}
+
 /// The mixer has program and cue outputs. Output protection is a later graph stage.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.clubmixer",
     name: "MX-1",
-    version: 2,
+    version: 3,
     kind: ModuleKind::Mixer,
     params: &params(),
     inputs: &[
@@ -229,6 +274,11 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
         port("ch4_l", "Channel 4 left"),
         port("ch4_r", "Channel 4 right"),
         port("mic", "Microphone"),
+        tempo("ch1_tempo", "Channel 1 tempo"),
+        tempo("ch2_tempo", "Channel 2 tempo"),
+        tempo("ch3_tempo", "Channel 3 tempo"),
+        tempo("ch4_tempo", "Channel 4 tempo"),
+        tempo("tempo", "Leading tempo"),
     ],
     outputs: &[
         port("l", "Program left"),
@@ -337,6 +387,20 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
             Page {
                 name: "Headphones",
                 params: &["phones_level", "phones_mixing", "phones_mono"],
+            },
+            Page {
+                name: "Beat effects",
+                params: &[
+                    "bfx_effect",
+                    "bfx_slot",
+                    "bfx_on",
+                    "bfx_level",
+                    "bfx_beats",
+                    "bfx_tempo",
+                    "bfx_band_low",
+                    "bfx_band_mid",
+                    "bfx_band_hi",
+                ],
             },
         ],
     },

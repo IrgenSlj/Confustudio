@@ -11,6 +11,7 @@ mod hostile;
 mod latency;
 mod midi_out;
 mod mx1_core;
+mod mx1_rack;
 mod overload;
 mod piano;
 mod pitch;

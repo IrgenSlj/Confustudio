@@ -25,9 +25,11 @@ use plan::{dial, digital, lamp, rig};
 
 mod blend;
 mod deck;
+mod effects;
 mod input;
 mod meter;
 mod plan;
+mod prints;
 mod semantic;
 mod wheel;
 
@@ -81,10 +83,13 @@ pub struct Live {
     /// The knob that sets how heavy the wheel is.
     weight: Option<usize>,
     controls: Vec<semantic::Control>,
-    /// The player's printed numbers, which follow its deck.
-    prints: Option<Arc<deck::Prints>>,
+    /// The printed numbers that follow the player's deck or the mixer's
+    /// effects.
+    prints: Option<Arc<prints::Prints>>,
     /// The keys that work the player's deck, by lamp.
     keys: Vec<(usize, deck::Key)>,
+    /// The keys that work the mixer's beat effects, by lamp.
+    effects: Vec<(usize, effects::Key)>,
     /// The player's switches its deck reads, and its tempo fader.
     slip: Option<usize>,
     sync: Option<usize>,
@@ -330,10 +335,9 @@ pub fn live(
     let at = (origin, ppp, atlas);
     let paint = |keep: &dyn Fn(usize, &Placed) -> bool| board.shapes(ctx, faces, at, keep);
     let mut live = Live::default();
-    if let Some((prints, looks)) = deck::Prints::of(board, faces, at) {
-        live.prints = Some(Arc::new(prints));
-        live.turned.extend(looks);
-    }
+    let (prints, looks) = prints::Prints::of(board, faces, at);
+    live.prints = Some(Arc::new(prints));
+    live.turned.extend(looks);
     for kind in &board.kinds {
         use semantic::Binding;
         let name = &board.controls[usize::from(kind.control)];
@@ -350,6 +354,7 @@ pub fn live(
                 _ => {}
             }
             live.keys.extend(deck::Key::of(name).map(|key| (i, key)));
+            (live.effects).extend(effects::Key::of(name).map(|key| (i, key)));
             live.lamps.push(lamp);
             (Binding::Lamp(i), rect)
         } else if let Some(plan) = wheel::plan(board, kind) {
@@ -503,8 +508,10 @@ pub struct State {
     slots: [Console; SLOTS],
     drawn: [bool; SLOTS],
     desk: blend::Desk,
+    /// The tempo of what plays where the beat effect is.
+    pace: f32,
     /// The player whose tempo the others keep.
-    leader: Option<usize>,
+    pub(crate) leader: Option<usize>,
     /// How loud the mixer's channels and its two sides are.
     levels: meter::Levels,
 }
@@ -545,6 +552,10 @@ struct Console {
     /// The player has a take.
     ready: bool,
     hands: deck::Hands,
+    /// The mixer's beat effects.
+    rack: effects::Rack,
+    /// When what a finger or a key does now came, in milliseconds.
+    now: f64,
     /// No other player could follow it.
     alone: bool,
     /// Taps on the screen over its tempo fader: which range that has.
@@ -605,8 +616,10 @@ pub fn show(
         state.turns = live.knobs.iter().map(|k| k.rest).collect();
     }
     all.show_desk(slot);
+    all.show_effects(slot);
     let state = &mut all.slots[slot];
     state.tapped.clear();
+    state.now = ui.input(|i| i.time) * 1000.0;
     semantic::show(ui, tokens, &live, (slot, state));
     for meter in &live.meters {
         meter.show(ui.painter(), &all.levels);

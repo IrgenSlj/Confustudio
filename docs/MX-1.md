@@ -108,9 +108,17 @@ the parent through installs; each gets its own parameters and a transport
 whose tempo is the slot's tempo, so a synced pedal follows the deck it
 sits on.
 
-- **Beat FX:** one child per type (DELAY, ECHO, REVERB, TRANS, FLANGER,
-  PHASER). Only the selected one and any still ringing out run; a child
-  at rest is skipped. DELAY, ECHO and REVERB are GB-1's pedals; TRANS,
-  FLANGER and PHASER are new pedals that GB-1 gains too.
+- **Beat FX:** one child per type. DELAY, ECHO and REVERB are GB-1's
+  pedals and play now; TRANS, FLANGER and PHASER are to come, as pedals
+  GB-1 gains too. The slot's signal is *sent* to the chosen child, after
+  LOW, MID and HI, and what returns is added, scaled by LEVEL: the dry
+  sound never passes through, and an effect turned off rings out. Only the
+  chosen child and any still ringing run; with none, the mixer is what it
+  is without a rack, bit for bit.
+- **Time:** ◀ and ▶ choose 1/4 to 2 beats: the time between repeats, or a
+  quarter of the hall's decay. The tempo is the slot's: a deck says its
+  own on a cable to its channel, GB-1 has its song's, the master has the
+  leading deck's or the song's. A deck that stops keeps the last. TAP sets
+  another after four taps, AUTO goes back.
 - **S/R:** a short chain of any pedals, as an insert on the slot channel.
 

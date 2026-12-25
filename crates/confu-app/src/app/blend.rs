@@ -92,7 +92,8 @@ impl App {
     /// Where each player's deck is in its take at `now_ms`, by the players'
     /// ids; none without a take. Its loop's keys light by it.
     pub(super) fn deck_places(&mut self, now_ms: f64) -> [Option<Place>; DECKS as usize] {
-        core::array::from_fn(|id| {
+        let mut tempos = [None; DECKS as usize];
+        let places = core::array::from_fn(|id| {
             let place = self.takes[id].as_ref().map(|take| {
                 let hands = self.views.faces.hands(id);
                 let (ahead, range) = self.views.faces.travels(id);
@@ -109,6 +110,7 @@ impl App {
             });
             let round = place.and_then(|p| p.round);
             let own = place.and_then(|p| p.beat);
+            tempos[id] = own.map(|beat| 60.0 / beat * f64::from(self.views.faces.hands(id).1));
             let beat = own.unwrap_or(60.0 / self.tempo());
             let beats = round.map(|[_, length]| (length / beat) as f32);
             let lap = self.takes[id].as_ref().zip(place).map(|(take, place)| {
@@ -118,7 +120,18 @@ impl App {
             let light = self.light(id, place);
             (self.views.faces).follow(id, beats, lap, own.map(|beat| beat as f32), light);
             place
-        })
+        });
+        let song = Some(self.tempo());
+        let deck = |strip| (self.set.players()).find(|&(at, _)| at == strip);
+        let leader = self.views.faces.leader;
+        self.views.faces.effect_tempo(|slot| match deck(slot) {
+            Some((_, id)) => tempos[id],
+            None if slot == confu_modules::clubmixer::CHANNELS => {
+                leader.map_or(song, |id| tempos[id])
+            }
+            None => song,
+        });
+        places
     }
 
     /// The ring light of the player `id`, its deck at `place`: red on air,

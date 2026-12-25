@@ -12,6 +12,8 @@ use super::{Act, State};
 pub(super) struct Wire {
     param: usize,
     binding: Binding,
+    /// For a light in a row: the value it stands for.
+    pick: Option<f32>,
     /// It rises towards the start of its rail.
     up: bool,
 }
@@ -37,12 +39,30 @@ fn rest(p: &ParamDescriptor) -> f32 {
     }
 }
 
+/// The setting a light in a row picks a value of, and which.
+fn pick(name: &str) -> Option<(&'static str, f32)> {
+    Some(match name {
+        "bfx_delay" => ("bfx_effect", 0.0),
+        "bfx_echo" => ("bfx_effect", 1.0),
+        "bfx_reverb" => ("bfx_effect", 2.0),
+        "bfx_ch1" => ("bfx_slot", 0.0),
+        "bfx_ch2" => ("bfx_slot", 1.0),
+        "bfx_ch3" => ("bfx_slot", 2.0),
+        "bfx_ch4" => ("bfx_slot", 3.0),
+        "bfx_master" => ("bfx_slot", 4.0),
+        _ => return None,
+    })
+}
+
 impl Wire {
     pub(super) fn of(name: &str, binding: Binding) -> Option<Self> {
+        let (id, pick) = pick(name).map_or((name, None), |(id, v)| (id, Some(v)));
         Some(Self {
-            param: param(name)?,
+            param: param(id)?,
             binding,
-            up: name.ends_with("_fader") || matches!(name, "master_att" | "phones_mono"),
+            pick,
+            up: name.ends_with("_fader")
+                || matches!(name, "master_att" | "phones_mono" | "bfx_level"),
         })
     }
 
@@ -143,12 +163,28 @@ impl State {
         }
     }
 
+    /// `slot` is drawn: its screen says what the beat effects go by.
+    pub(super) fn show_effects(&mut self, slot: usize) {
+        if self.desk.face == Some(slot) {
+            self.read_desk();
+            let source = if self.pace > 0.0 { self.pace } else { 120.0 };
+            (self.slots[slot].rack).follow(&self.desk.settings, source);
+        }
+    }
+
     fn read_desk(&mut self) {
-        let Some(face) = self.desk.face.map(|slot| &self.slots[slot]) else {
+        let Some(face) = self.desk.face.map(|slot| &mut self.slots[slot]) else {
             return;
         };
+        face.rack.settle(&mut self.desk.settings);
         for wire in &face.live.wires {
             self.desk.settings[wire.param] = match wire.binding {
+                Binding::Lamp(i) if wire.pick.is_some() => {
+                    match wire.pick.filter(|_| face.live.on(Some(i), &face.values)) {
+                        Some(value) => value,
+                        None => continue,
+                    }
+                }
                 Binding::Lamp(i) => f32::from(face.live.on(Some(i), &face.values)),
                 Binding::Slide(i) => wire.value(face.places[i]),
                 Binding::Knob(i) => wire.value(face.turns[i]),
@@ -166,7 +202,8 @@ impl State {
             match wire.binding {
                 Binding::Lamp(i) => {
                     if let Act::Light { off, on, .. } = face.live.lamps[i].act {
-                        face.values[i] = if value >= 0.5 { on } else { off };
+                        let lit = wire.pick.map_or(value >= 0.5, |pick| value == pick);
+                        face.values[i] = if lit { on } else { off };
                     }
                 }
                 Binding::Slide(i) => face.places[i] = wire.place(value),
@@ -192,13 +229,20 @@ mod tests {
             let name = &*board.controls[usize::from(kind.control)];
             let binding = match &*kind.kind {
                 "knob" => Binding::Knob(0),
-                "toggle" => Binding::Lamp(0),
-                "fader" | "xfader" | "switch3" | "slide3" => Binding::Slide(0),
+                "toggle" | "radio" => Binding::Lamp(0),
+                "digital" | "fader" | "xfader" | "switch3" | "slide3" => Binding::Slide(0),
                 _ => continue,
             };
             let Some(wire) = Wire::of(name, binding) else {
                 continue;
             };
+            seen.push(wire.param);
+            if let Some(pick) = wire.pick {
+                let labels = MIXER.params[wire.param].labels;
+                let said = labels[pick as usize].to_lowercase();
+                assert!(name.ends_with(&said), "{name} picks {said}");
+                continue;
+            }
             let p = &MIXER.params[wire.param];
             let mut ends = [wire.value(0.0), wire.value(1.0)];
             if wire.up {
@@ -209,15 +253,15 @@ mod tests {
                 assert!((wire.place(wire.value(t)) - t).abs() < 1e-5, "{name}");
             }
             assert_eq!(wire.value(wire.start()), rest(p), "{name}");
-            seen.push(wire.param);
         }
         // All but the microphone's low cut and how talk-over ducks, which the
-        // face has no control for.
+        // face has no control for, and what the effects' keys step and tap.
         let left: Vec<_> = (MIXER.params.iter().enumerate())
             .filter(|(i, _)| !seen.contains(i))
             .map(|(_, p)| p.id)
             .collect();
-        assert_eq!(left, ["mic_low_cut", "talk_over_mode", "talk_over_depth"]);
+        let without = ["mic_low_cut", "talk_over_mode", "talk_over_depth"];
+        assert_eq!(left, [&without[..], &["bfx_beats", "bfx_tempo"]].concat());
     }
 
     /// A deck more makes the mixer wider: its settings stay as they were, and

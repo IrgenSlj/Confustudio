@@ -39,7 +39,7 @@ mod draw;
 pub(crate) use draw::LIST;
 mod scenes;
 mod share;
-mod taps;
+pub(crate) mod taps;
 mod throw;
 
 use draw::{Sheet, Side};

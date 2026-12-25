@@ -78,11 +78,98 @@ fn mx1_channel_controls_work_on_the_groovebox_without_a_take() {
 #[test]
 fn mx1_effect_keys_that_do_nothing_yet_do_not_light() {
     let mut d = mixing();
-    for key in ["Beat effects echo", "Beat effects on", "Sound colour sweep"] {
+    for key in [
+        "Beat effects trans",
+        "Send and return",
+        "Sound colour sweep",
+    ] {
         assert!(d.node(key).is_disabled(), "{key}");
         let dark = d.ink(key).1;
         d.tap(key);
         d.idle(300.0);
         assert_eq!(d.ink(key).1, dark, "{key}");
     }
+}
+
+/// Every control of the beat effects changes what is heard, once one is on.
+#[test]
+fn mx1_rack_every_beat_effect_control_changes_the_sound() {
+    let heard = |act: &dyn Fn(&mut Driver)| {
+        let mut d = mixing();
+        d.tap("Beat effects on channel 1");
+        listen(&mut d, 100);
+        act(&mut d);
+        listen(&mut d, 600).0
+    };
+    let off = heard(&|_| {});
+    assert!(off == heard(&|d| d.tap("Beat effects echo")), "none is on");
+    let on = heard(&|d| d.tap("Beat effects on"));
+    assert!(on != off);
+    for (name, by) in [
+        ("Beat effects echo", 0.0),
+        ("Beat effects reverb", 0.0),
+        ("Beat effects on channel 2", 0.0),
+        ("Beat effects low band", 0.0),
+        ("Beat effects mid band", 0.0),
+        ("Beat effects high band", 0.0),
+        ("Shorten beat effect", 0.0),
+        ("Lengthen beat effect", 0.0),
+        ("Beat effects level", 60.0),
+    ] {
+        let moved = heard(&|d| {
+            d.tap("Beat effects on");
+            match by {
+                0.0 => d.tap(name),
+                by => d.drag_by(name, vec2(0.0, by)),
+            }
+        });
+        assert!(moved != on, "{name} changes the sound");
+    }
+    // On an empty channel it has nothing to play; on the master, it all.
+    let slot = |to: &'static str| {
+        heard(&|d| {
+            d.tap("Beat effects on");
+            d.tap("Beat effects on channel 2");
+            d.tap(to);
+        })
+    };
+    assert!(slot("Beat effects on master") != slot("Beat effects on channel 2"));
+}
+
+/// The screen says what the effect goes by: the song's tempo or the one
+/// tapped, and the beats chosen.
+#[test]
+fn mx1_rack_the_screen_says_the_tempo_and_the_beats() {
+    let mut d = mixing();
+    let says = |d: &Driver| d.node("Beat effects display").value().unwrap().to_owned();
+    let song = says(&d);
+    assert!(song.starts_with("AUTO ") && song.ends_with(" 1"), "{song}");
+    d.tap("Shorten beat effect");
+    d.frame(Vec::new());
+    assert!(says(&d).ends_with(" 3/4"), "{}", says(&d));
+    for _ in 0..9 {
+        d.tap("Shorten beat effect");
+    }
+    d.frame(Vec::new());
+    assert!(says(&d).ends_with(" 1/4"), "{}", says(&d));
+    // Four taps, 400 ms apart, and back to the song.
+    for _ in 0..4 {
+        d.tap("Tap beat effects tempo");
+        d.idle(24.0 * 1000.0 / 60.0 - 1.0);
+    }
+    let tapped = says(&d);
+    let bpm: f32 = tapped["TAP ".len()..]
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        tapped.starts_with("TAP ") && (bpm - 150.0).abs() < 20.0,
+        "{tapped}"
+    );
+    d.tap("Automatic beat effects tempo");
+    d.frame(Vec::new());
+    let bpm = |says: &str| says.split(' ').nth(1).unwrap().to_owned();
+    assert!(says(&d).starts_with("AUTO ") && bpm(&says(&d)) == bpm(&song));
 }

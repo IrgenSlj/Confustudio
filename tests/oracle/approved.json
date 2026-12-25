@@ -1,8 +1,8 @@
 {
   "descriptors": {
-    "sha256": "4f2a13291bd1bc0bbb71d9ef724ea95bf7a0c22d40559f7ac19b520dbe7cab53",
+    "sha256": "6e2c8620f369b13da1eed93b477907a4f2dcc7044c0de6c7e8dedc2f95c5a6c2",
     "approved": null,
-    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; no other module and no render changed"
+    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects and a tempo input for each channel and the master; no other module and no render changed"
   },
   "render/beat@44100": {
     "sha256": "1b96fb58b73bb1b4004235ee3e2c8dac873375f2ef99664d7a30f31145d2a970",

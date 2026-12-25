@@ -203,13 +203,23 @@ impl Master {
         set(&mut self.split, params[16], immediate);
     }
 
-    pub(super) fn process(
+    /// Adds the microphone to the music in `outputs`.
+    pub(super) fn speak(
         &mut self,
         frames: usize,
         outputs: &mut [&mut [f32]; 8],
         mic: &[f32],
         connected: bool,
     ) {
+        let [left, right, ..] = outputs;
+        if self.mic.active(connected) {
+            for i in 0..frames {
+                [left[i], right[i]] = self.mic.add([left[i], right[i]], mic[i]);
+            }
+        }
+    }
+
+    pub(super) fn process(&mut self, frames: usize, outputs: &mut [&mut [f32]; 8]) {
         let [
             left,
             right,
@@ -220,15 +230,8 @@ impl Master {
             phones_left,
             phones_right,
         ] = outputs;
-        let voice = self.mic.active(connected);
         for i in 0..frames {
-            let music = [left[i], right[i]];
-            let music = if voice {
-                self.mic.add(music, mic[i])
-            } else {
-                music
-            };
-            let mix = self.filter.tick(music);
+            let mix = self.filter.tick([left[i], right[i]]);
             let booth = self.booth.tick();
             booth_left[i] = mix[0] * booth;
             booth_right[i] = mix[1] * booth;

@@ -199,9 +199,10 @@ fn pl1_sync_a_deck_follows_the_master() {
     let run = f64::from(b.frame() - from) / (100 * BLOCK) as f64;
     assert!((run - 1.1).abs() < 0.001, "{run}");
 
-    // Without MASTER it says nothing, and leads nobody.
+    // Without MASTER it says its tempo, to its channel's effect, and no
+    // beat: it leads nobody.
     a.params[PLAY] = 1.0;
     a.params[MASTER] = 0.0;
     a.run(4);
-    assert_eq!(a.says.last(), Some(&[[0.0; BLOCK]; 2]));
+    assert_eq!(a.says.last(), Some(&[[110.0; BLOCK], [-1.0; BLOCK]]));
 }

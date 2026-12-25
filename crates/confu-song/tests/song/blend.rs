@@ -274,6 +274,59 @@ fn studio_set_two_decks_mix_in_sync_and_cue_on_split_phones() {
     assert!((top(&program) - 0.3).abs() < 0.001, "{}", top(&program));
 }
 
+/// A beat effect repeats at the deck's own tempo, 100, beside a song at
+/// another: on the deck's channel, and on the whole set while it leads.
+#[test]
+fn mx1_rack_an_echo_repeats_at_the_tempo_of_its_deck() {
+    const BEAT: usize = 28_800;
+    let project = Project::factory();
+    for (on, leads) in [(1.0, false), (4.0, true)] {
+        let (take, sample) = take("a4", |i| {
+            let t = i as f32 - 40_000.0;
+            if t.abs() < 1_000.0 {
+                0.5 * (t * 0.1).sin() * (-t * t / 80_000.0).exp()
+            } else {
+                0.0
+            }
+        });
+        let key = parse_key(&take.hash).unwrap();
+        let (mut patch, mixer) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
+        let slot = join(&mut patch, mixer, 1, &take).unwrap();
+        let mut set = Slots {
+            mixer,
+            decks: [None; 4],
+        };
+        set.decks[1] = Some(Player { id: 1, slot });
+        if leads {
+            set.lead(&mut patch, 1);
+        }
+        let bar = 4.0 * BEAT as f64;
+        let words = vec![960.0, 0.0, 3_840.0, bar, 3_840.0];
+        (patch.modules[slot as usize].data).push((deck::GRID as u32, words));
+        let patch = Patch::from_json(&patch.to_json(), &MODULES).unwrap();
+        let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
+        assert!((patch.tempo - 100.0).abs() > 5.0);
+        let (mixer, deck) = (mixer as usize, slot as usize);
+        for (id, value) in [("bfx_slot", on), ("bfx_on", 1.0), ("bfx_level", 1.0)] {
+            assert!(engine.set_param_by_id(mixer, id, value));
+        }
+        assert!(engine.install_sample(key, sample));
+        assert!(engine.set_param_by_id(deck, "play", 1.0));
+        let heard: Vec<f32> = (0..90_000 / FRAMES)
+            .flat_map(|_| render(&mut engine)[0][0])
+            .collect();
+        let loudest = |from: usize, to: usize| {
+            let energy = |i: usize| heard[i..i + 800].iter().map(|x| x * x).sum::<f32>();
+            (from..to)
+                .step_by(50)
+                .max_by(|&a, &b| energy(a).total_cmp(&energy(b)))
+        };
+        let knock = loudest(0, 44_000).unwrap();
+        let repeat = loudest(knock + 4_000, 80_000).unwrap() - knock;
+        assert!(repeat.abs_diff(BEAT) < 300, "{repeat}, led: {leads}");
+    }
+}
+
 /// The set as it opens is not heard: GB-1 through MX-1 is GB-1 alone, bit for
 /// bit, behind the same limiter and as late; and a flat channel gives a
 /// player's sound back before that limiter.

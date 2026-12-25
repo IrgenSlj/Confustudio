@@ -134,7 +134,11 @@ pub(super) type Paint<'a> = dyn Fn(&dyn Fn(usize, &Placed) -> bool) -> Vec<Shape
 fn screen(board: &Board, paint: &Paint, kind: &Kind) -> Option<Lamp> {
     let own = |p: &Placed| p.control == Some(kind.control) && p.state == 0;
     let rect = (board.looks.iter().filter(|p| own(p))).map(|p| p.bounds);
-    let still = paint(&|_, p| own(p) && !super::deck::follows(&p.look));
+    let still = paint(&|_, p| {
+        own(p)
+            && super::prints::Print::of(&board.controls[usize::from(kind.control)], &p.look)
+                .is_none()
+    });
     Some(Lamp {
         control: kind.control,
         rect: rect.reduce(Rect::union)?,

@@ -16,6 +16,9 @@ const STRIPS: [[&str; 2]; 4] = [
     ["ch4_l", "ch4_r"],
 ];
 
+/// Where the source on each strip says its tempo.
+const TEMPOS: [&str; 4] = ["ch1_tempo", "ch2_tempo", "ch3_tempo", "ch4_tempo"];
+
 /// A deck with a take: who it is while it stays in the set, and where its
 /// module is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,11 +46,12 @@ impl Slots {
     }
 
     /// Cables the deck `leader`, once it has a take, to the others: their SYNC
-    /// follows it.
+    /// follows it, and so does an effect on the whole set.
     pub fn lead(&self, patch: &mut Patch, leader: u8) {
         let Some(from) = self.deck(leader) else {
             return;
         };
+        (patch.cables).push(((from, "tempo"), (self.mixer, "tempo")));
         for to in self.decks.iter().flatten().filter(|to| to.slot != from) {
             let led = ["tempo", "beat"].map(|port| ((from, port), (to.slot, port)));
             patch.cables.extend(led);
@@ -171,6 +175,7 @@ pub fn join(patch: &mut Patch, mixer: u32, strip: usize, take: &SampleRef) -> Re
     player.data.push((0, words));
     patch.modules.push(player);
     feed(patch, [(deck, "l"), (deck, "r")], mixer, strip)?;
+    (patch.cables).push(((deck, "tempo"), (mixer, TEMPOS[strip])));
     Ok(deck)
 }
 

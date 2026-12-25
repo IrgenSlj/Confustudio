@@ -137,7 +137,7 @@ mod tests {
             assert_eq!(MODULES.create(d.id).unwrap().descriptor().id, d.id);
             let name = d.id.strip_prefix("confu.").unwrap();
             assert!(
-                manifest.contains(&format!("\n{name} = []")),
+                manifest.contains(&format!("\n{name} = [")),
                 "{} has no feature",
                 d.id
             );

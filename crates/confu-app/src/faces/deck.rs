@@ -3,14 +3,10 @@
 
 use std::sync::Arc;
 
-use confu_modules::deck;
-use confu_sdk::track::CUES;
-use confu_widgets::board::{Board, Faces, Look, Ring};
-use confu_widgets::tokens::{Layer, Rgba};
-use egui::{Context, Pos2, Shape, TextureHandle};
-
 use super::wheel::Touch;
 use super::{Act, Console, Live, State};
+use confu_modules::deck;
+use confu_sdk::track::CUES;
 
 /// The tempo fader's ends, either way, and how the screen over it says them:
 /// the first until the screen is tapped.
@@ -88,161 +84,6 @@ pub(crate) enum Light {
     Blink,
 }
 
-/// What the player's board prints as an example, and its deck sets.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Print {
-    /// The ring light, over the board's white one.
-    Light,
-    /// The take's tempo, in the wheel.
-    Tempo,
-    /// How far the fader is from the take's own speed.
-    Change,
-    /// How far it reaches.
-    Range,
-    /// The take's name, round the wheel's middle.
-    Name,
-    /// The ring under it: how much of the take has played.
-    Lap,
-}
-
-/// Letters of a name the arc over the wheel's middle holds.
-const NAME: usize = 18;
-
-impl Print {
-    fn of(look: &Look) -> Option<Self> {
-        match look {
-            Look::Text(label) => match &*label.text {
-                "124.0" => Some(Self::Tempo),
-                "+1.92%" => Some(Self::Change),
-                "±8%" => Some(Self::Range),
-                _ => None,
-            },
-            Look::Curved(name) if name.text == "TRACK NAME · ARTIST" => Some(Self::Name),
-            Look::Ring(ring) if ring.arc.is_some() => Some(Self::Lap),
-            _ => None,
-        }
-    }
-
-    /// `look`, saying what `face`'s deck does; none for nothing.
-    fn says(self, look: &Look, face: &Console, [red, out]: [Rgba; 2]) -> Option<Look> {
-        let mut look = look.clone();
-        match (self, &mut look, &face.lap) {
-            (Self::Light, Look::Ring(ring), _) => match face.light {
-                Light::Off => return None,
-                Light::Air => {
-                    ring.ink = red;
-                    ring.glow = vec![Layer {
-                        inset: false,
-                        offset: [0.0; 2],
-                        blur: 2.0 * ring.width,
-                        spread: 0.0,
-                        colour: red,
-                    }];
-                }
-                Light::Blink => ring.ink = out,
-            },
-            (Self::Tempo, Look::Text(label), _) => {
-                let speed = f64::from(face.speed());
-                label.text = crate::deck::tempo(face.beat.map(f64::from), speed, 1);
-            }
-            (Self::Change, Look::Text(label), _) => {
-                label.text = crate::deck::change(face.speed());
-            }
-            (Self::Range, Look::Text(label), _) => {
-                // Set to the right: it grows towards the left.
-                let letters = |text: &str| text.chars().count() as f32;
-                let was = letters(&label.text);
-                label.text = face.range().1.to_owned();
-                let by = label.rect.width() * (letters(&label.text) / was - 1.0);
-                label.rect.min.x -= by;
-                label.room += by;
-            }
-            (Self::Name, Look::Curved(over), Some((name, _))) => {
-                let long = name.chars().count() > NAME;
-                let shown = name.chars().take(if long { NAME - 1 } else { NAME });
-                over.text = shown.flat_map(char::to_uppercase).collect();
-                over.text.extend(long.then_some('…'));
-            }
-            (Self::Lap, Look::Ring(ring), Some((_, done))) => {
-                let (start, _) = ring.arc?;
-                ring.arc = (*done > 0.0).then_some((start, done * std::f32::consts::TAU));
-                ring.arc?;
-            }
-            _ => return None,
-        }
-        Some(look)
-    }
-}
-
-/// The ring light over the board's own: from the edge of the box that glows,
-/// the first of the wheel's to be blurred, in to the box on top of it.
-fn light(board: &Board, jog: u16) -> Option<Look> {
-    let boxes = board.looks.iter().filter(|p| p.control == Some(jog));
-    let mut boxes = boxes.filter_map(|p| match &p.look {
-        Look::Box(b) => Some(b),
-        _ => None,
-    });
-    boxes.find(|b| b.blur > 0.0)?;
-    let (lit, inner) = (boxes.next()?.rect, boxes.next()?.rect);
-    let [out, inside] = [lit, inner].map(|r| r.width() / 2.0);
-    Some(Look::Ring(Ring {
-        centre: lit.center(),
-        radius: (out + inside) / 2.0,
-        width: out - inside,
-        ink: Rgba::default(),
-        arc: None,
-        glow: Vec::new(),
-    }))
-}
-
-/// The player's looks that follow its deck, and what paints them.
-pub(super) struct Prints {
-    looks: Vec<(Print, Look)>,
-    /// The board's ramps, without its looks.
-    board: Board,
-    faces: Faces,
-    at: (Pos2, f32, TextureHandle),
-}
-
-impl Prints {
-    /// Those of `board`, with their places in its looks.
-    pub(super) fn of(
-        board: &Board,
-        faces: &Faces,
-        (origin, ppp, atlas): (Pos2, f32, &TextureHandle),
-    ) -> Option<(Self, Vec<usize>)> {
-        // Only a player has a wheel, and a tempo of its own to print.
-        let jog = board.control("jog")?;
-        let found = board.looks.iter().enumerate();
-        let (places, mut looks): (_, Vec<_>) = found
-            .filter_map(|(i, p)| Some((i, (Print::of(&p.look)?, p.look.clone()))))
-            .unzip();
-        looks.extend(light(board, jog).map(|look| (Print::Light, look)));
-        let prints = Self {
-            looks,
-            board: Board {
-                size: board.size,
-                looks: Vec::new(),
-                controls: Vec::new(),
-                ramps: board.ramps.clone(),
-                kinds: Vec::new(),
-            },
-            faces: faces.clone(),
-            at: (origin, ppp, atlas.clone()),
-        };
-        Some((prints, places))
-    }
-
-    /// The shapes that say what `face`'s deck does, its ring light red or out
-    /// in `inks`.
-    pub(super) fn show(&self, ctx: &Context, face: &Console, inks: [Rgba; 2]) -> Vec<Shape> {
-        let said = (self.looks.iter()).filter_map(|(p, look)| p.says(look, face, inks));
-        let said: Vec<Look> = said.collect();
-        let (origin, ppp, atlas) = &self.at;
-        (self.board).paint(ctx, &self.faces, (*origin, *ppp, atlas), said.iter())
-    }
-}
-
 /// Writes to the deck, in order: where, and what.
 pub(crate) type Presses = Vec<(usize, Vec<f32>)>;
 
@@ -265,22 +106,22 @@ pub(super) struct Hands {
     share: bool,
 }
 
-/// The player's keys whose work is still to come: they go down, and stay
-/// dark.
-const WAITS: [&str; 2] = ["key_lock", "track_next"];
+/// The keys whose work is still to come: they go down, and stay dark.
+const WAITS: [&str; 7] = [
+    "key_lock",
+    "track_next",
+    "sr_on",
+    "bfx_trans",
+    "bfx_flanger",
+    "bfx_phaser",
+    "bfx_util",
+];
 
-/// Whether the player's deck sets what `look` says.
-pub(super) fn follows(look: &Look) -> bool {
-    Print::of(look).is_some()
-}
-
-/// Whether the key `name` still waits for its work, as all of the mixer's
+/// Whether the key `name` still waits for its work, as some of the mixer's
 /// effects do.
 pub(super) fn waits(name: &str) -> bool {
-    let effect = name.strip_prefix("bfx_").or(name.strip_prefix("scfx_"));
-    WAITS.contains(&name)
-        || name == "sr_on"
-        || effect.is_some_and(|key| !matches!(key, "screen" | "level" | "parameter"))
+    let colour = name.strip_prefix("scfx_");
+    WAITS.contains(&name) || colour.is_some_and(|key| key != "parameter")
 }
 
 impl State {
@@ -570,6 +411,9 @@ impl Console {
 
     /// A finger lands on `lamp`, before its light changes.
     pub(super) fn work(&mut self, lamp: usize) {
+        if let Some(key) = self.live.effect(lamp) {
+            self.rack.press(key, self.now);
+        }
         if self.live.key(lamp) == Some(Key::Range) {
             self.range += 1;
         }
@@ -661,8 +505,12 @@ impl Console {
 
 #[cfg(test)]
 mod tests {
+    use super::super::prints::Print;
     use super::*;
     use crate::product::{DECKS, Product};
+    use confu_widgets::board::Look;
+    use confu_widgets::tokens::Rgba;
+    use egui::Pos2;
 
     /// A player and a mixer drawn, a take in.
     struct Bench(State);
@@ -725,7 +573,7 @@ mod tests {
                 a: 0,
             },
         });
-        let print = Print::of(&name).unwrap();
+        let print = Print::of("jog", &name).unwrap();
         let mut face = Console::default();
         let inks = [Rgba::default(); 2];
         assert!(
@@ -909,7 +757,7 @@ mod tests {
         let face = &mut b.0.slots[1];
         face.places[tempo] = 1.0;
         let board = crate::product::board(Product::Pl1, false).unwrap();
-        let is = |look: &&Look| Print::of(look) == Some(Print::Range);
+        let is = |look: &&Look| Print::of("", look) == Some(Print::Range);
         let eight = board.looks.iter().map(|p| &p.look).find(is);
         let eight = eight.expect("±8% on the board").clone();
         let mut ends = Vec::new();
