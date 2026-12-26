@@ -120,6 +120,34 @@ fn pl1_screen_shows_the_take_and_the_cues_its_deck_keeps() {
     assert_eq!(d.app.asks(), Some(Ask::Take), "another one");
 }
 
+/// Each hot cue has a colour of its own, the pad's light the same as the
+/// screen's: the one its token names.
+#[test]
+fn pl1_pads_light_in_eight_colours_as_the_screen_does() {
+    for look in ["studio", "stage"] {
+        let mut d = player();
+        d.app.theme(look);
+        let line = |i: u32| Line {
+            frame: i * 48_000,
+            ticks: if i < 8 { 3_840 } else { 0 },
+        };
+        load_with(&mut d, Grid::new(960, (0..=8).map(line).collect()));
+        d.tap("Auto cue");
+        d.hear(4_800);
+        d.frame(Vec::new());
+        let of = d.app.tokens().deck.clone();
+        let named = [
+            of.cue_a, of.cue_b, of.cue_c, of.cue_d, of.cue_e, of.cue_f, of.cue_g, of.cue_h,
+        ];
+        let inks = named.map(confu_widgets::style::colour);
+        for (letter, ink) in ('A'..='H').zip(inks) {
+            let painted = d.ink(&format!("Hot cue {letter}")).1;
+            let lights: Vec<_> = (inks.iter()).filter(|c| painted.contains(c)).collect();
+            assert_eq!(lights, [&ink], "{letter}, {look}");
+        }
+    }
+}
+
 /// AUTO CUE fills the pads the hand left empty, a drag changes how, a second
 /// tap takes only its own away, and a page that opens again knows which they
 /// are.

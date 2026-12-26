@@ -1,4 +1,4 @@
-/* CONFUstudio tokens: design round 3. Every colour is one of the 64 palette
+/* CONFUstudio tokens: design round 3. Every colour is one of the 128 palette
    colours (pal-*), as is, or with an alpha. Studio is the default; set
    data-theme="stage" on any element for Stage. */
 :root, [data-theme="studio"] {
@@ -199,6 +199,70 @@
   --pal-poly-gold: #deb260;
   --pal-ochre: #d8a23e;
   --pal-print-gold: #be9f4a;
+  --pal-petal: #ffd2cc;
+  --pal-rose: #f3a3bf;
+  --pal-candy: #f08db0;
+  --pal-raspberry: #ec4f7c;
+  --pal-mauve: #c95f84;
+  --pal-wine: #b8405e;
+  --pal-mulberry: #7a3550;
+  --pal-aubergine: #3f0b3a;
+  --pal-coral: #fe8f76;
+  --pal-blossom: #ee7f82;
+  --pal-tomato: #f04d3f;
+  --pal-signal: #e3191f;
+  --pal-brick: #b65a3c;
+  --pal-crimson: #a3262c;
+  --pal-garnet: #721f26;
+  --pal-maroon: #250f0f;
+  --pal-lilac: #cbbbef;
+  --pal-wisteria: #b5a1e2;
+  --pal-lavender: #a28bd2;
+  --pal-violet-led: #a55cff;
+  --pal-iris: #7d68b4;
+  --pal-orchid: #8a3fd1;
+  --pal-grape: #6a4fa3;
+  --pal-plum: #4a1458;
+  --pal-frost: #c9f6ff;
+  --pal-cyan-led: #34d6f0;
+  --pal-sky: #79c7ec;
+  --pal-azure: #56b4e3;
+  --pal-lagoon: #3db3cf;
+  --pal-cobalt: #2e98d4;
+  --pal-harbour: #1d8fae;
+  --pal-denim: #2f6db5;
+  --pal-mint: #a8efd9;
+  --pal-aqua: #62dcc6;
+  --pal-turquoise: #36c2b4;
+  --pal-teal: #168073;
+  --pal-petrol: #0e6f8a;
+  --pal-spruce: #2f6f73;
+  --pal-deep-sea: #0b4a52;
+  --pal-tide: #06282e;
+  --pal-pistachio: #b9d3b4;
+  --pal-celadon: #a3c0a0;
+  --pal-clover: #3fae6a;
+  --pal-grass: #4fae3a;
+  --pal-moss: #4f8a37;
+  --pal-fern: #3f7a5c;
+  --pal-pine: #0b6b45;
+  --pal-forest: #002818;
+  --pal-lemon: #fff3a8;
+  --pal-chartreuse: #cbe637;
+  --pal-lime: #a9e637;
+  --pal-neon: #71e637;
+  --pal-wasabi: #a3c20c;
+  --pal-khaki: #7a7b4b;
+  --pal-olive: #4f502c;
+  --pal-thyme: #3c3d22;
+  --pal-honey: #f7b316;
+  --pal-apricot: #ffa477;
+  --pal-tangerine: #f28a3c;
+  --pal-copper: #cf8e4d;
+  --pal-mango: #f2690a;
+  --pal-caramel: #b8621a;
+  --pal-bronze: #8d6a26;
+  --pal-walnut: #6b4327;
   --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3937360f, 0 4px 0 #d4d1ce, 0 5px 0 #39373629, 0 14px 20px -9px #39373673;
   --shadow-press: inset 0 2px 0 #ffffff80, 0 1px 0 #d4d1ce, 0 2px 5px -1px #39373647;
   --shadow-well: inset 0 3px 5px -1px #3937364d, inset 0 0 6px 1px #39373640, inset 0 -2px 0 #ffffffa6;
@@ -399,6 +463,9 @@
   --cue-c: var(--pal-green-led);
   --cue-d: var(--pal-amber-led);
   --cue-e: var(--pal-orange-led);
+  --cue-f: var(--pal-cyan-led);
+  --cue-g: var(--pal-violet-led);
+  --cue-h: var(--pal-acid-pink);
   --played-veil: #0f0c0b8c;
   --room-dot-pitch: 14px;
   --room-dot-size: 2.2px;

@@ -278,10 +278,10 @@ const TEXT: [(&str, &str); 20] = [
 ];
 const MARKS: [(&str, &str); 2] = [("edge", "body"), ("focus", "body")];
 
-/// The 64 palette colours by token, in the design's order: eight
+/// The 128 palette colours by token, in the design's order: sixteen
 /// families of eight, lightest first. Every colour the sheets draw is one
 /// of them, as is or with an alpha; Settings recolours from them.
-pub const PALETTE: [&str; 64] = [
+pub const PALETTE: [&str; 128] = [
     "pal-white",
     "pal-milk",
     "pal-paper",
@@ -346,6 +346,70 @@ pub const PALETTE: [&str; 64] = [
     "pal-poly-gold",
     "pal-ochre",
     "pal-print-gold",
+    "pal-petal",
+    "pal-rose",
+    "pal-candy",
+    "pal-raspberry",
+    "pal-mauve",
+    "pal-wine",
+    "pal-mulberry",
+    "pal-aubergine",
+    "pal-coral",
+    "pal-blossom",
+    "pal-tomato",
+    "pal-signal",
+    "pal-brick",
+    "pal-crimson",
+    "pal-garnet",
+    "pal-maroon",
+    "pal-lilac",
+    "pal-wisteria",
+    "pal-lavender",
+    "pal-violet-led",
+    "pal-iris",
+    "pal-orchid",
+    "pal-grape",
+    "pal-plum",
+    "pal-frost",
+    "pal-cyan-led",
+    "pal-sky",
+    "pal-azure",
+    "pal-lagoon",
+    "pal-cobalt",
+    "pal-harbour",
+    "pal-denim",
+    "pal-mint",
+    "pal-aqua",
+    "pal-turquoise",
+    "pal-teal",
+    "pal-petrol",
+    "pal-spruce",
+    "pal-deep-sea",
+    "pal-tide",
+    "pal-pistachio",
+    "pal-celadon",
+    "pal-clover",
+    "pal-grass",
+    "pal-moss",
+    "pal-fern",
+    "pal-pine",
+    "pal-forest",
+    "pal-lemon",
+    "pal-chartreuse",
+    "pal-lime",
+    "pal-neon",
+    "pal-wasabi",
+    "pal-khaki",
+    "pal-olive",
+    "pal-thyme",
+    "pal-honey",
+    "pal-apricot",
+    "pal-tangerine",
+    "pal-copper",
+    "pal-mango",
+    "pal-caramel",
+    "pal-bronze",
+    "pal-walnut",
 ];
 
 /// One theme, every token resolved.
@@ -370,7 +434,7 @@ pub struct Tokens {
     /// A player's screen.
     pub deck: Deck,
     /// The palette, as [`PALETTE`] names it.
-    pub palette: [Rgba; 64],
+    pub palette: [Rgba; PALETTE.len()],
     /// Type styles.
     pub styles: Styles,
 }
@@ -640,8 +704,8 @@ impl Values {
     }
 
     /// The palette's colours in [`PALETTE`]'s order.
-    fn palette(&self) -> Result<[Rgba; 64], Error> {
-        let mut colours = [Rgba::hex(0); 64];
+    fn palette(&self) -> Result<[Rgba; PALETTE.len()], Error> {
+        let mut colours = [Rgba::hex(0); PALETTE.len()];
         for (colour, name) in colours.iter_mut().zip(PALETTE) {
             *colour = self.get::<Colour>(name)?;
         }

@@ -381,7 +381,7 @@ strings! {
     NeedABreak: "Overload. I need a break!";
     GoOnInLight: "Go on in Light", "Play on from here. The song, its undo steps and what you recorded are all kept.";
     LightIs: "Light plays every note, with less treble, also in what you record, and the keys answer a little later";
-    Colours: "Colours", "Recolour all the consoles or one from the 64 palette colours, over both themes.";
+    Colours: "Colours", "Recolour all the consoles or one from the 128 palette colours, over both themes.";
     AllConsoles: "All", "A colour picked now goes on every console, over what each had of its own.";
     ResetColours: "Reset to theme", "Every group back to the theme's own colour, on all the consoles or the chosen one.";
     ColourBackground: "Background";

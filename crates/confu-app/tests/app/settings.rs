@@ -164,7 +164,7 @@ fn settings_switch_the_screen_reader() {
     assert_eq!(d.kept.len(), 2, "no change, nothing to keep");
 }
 
-/// Settings recolours the device from the 64 palette colours, one set
+/// Settings recolours the device from the 128 palette colours, one set
 /// over both themes: a pick is kept in the settings, text on a recoloured
 /// pad wears the ink that stands out, and Reset brings the theme's own
 /// back. Theme and Motion are keys of their own.

@@ -1,5 +1,5 @@
 //! The player's colours: groups of the device's colour roles, each
-//! recoloured from the 64 palette colours and kept in the device settings,
+//! recoloured from the 128 palette colours and kept in the device settings,
 //! one set over both themes, for all the consoles or for one. The picks
 //! become more sheets after the built-in ones, so a role that reads the
 //! group's token follows it, and text on a recoloured pad or track wears
@@ -102,7 +102,7 @@ pub const GROUPS: [Group; 9] = [
 const INKS: [&str; 2] = ["pal-milk", "pal-ink-800"];
 
 /// The ink that stands out most on `colour`: its place in [`PALETTE`].
-pub fn ink(palette: &[Rgba; 64], colour: Rgba) -> usize {
+pub fn ink(palette: &[Rgba], colour: Rgba) -> usize {
     let [light, dark] = INKS.map(|name| PALETTE.iter().position(|&p| p == name).unwrap_or(0));
     if colour.contrast(palette[light]) >= colour.contrast(palette[dark]) {
         light
@@ -123,7 +123,7 @@ pub struct Pick {
 }
 
 /// The sheet the `picks` for `of` make; empty with none.
-fn sheet(picks: &[Pick], of: Option<&str>, palette: &[Rgba; 64]) -> String {
+fn sheet(picks: &[Pick], of: Option<&str>, palette: &[Rgba]) -> String {
     let mut lines = String::new();
     for group in &GROUPS {
         let mut own = picks.iter().filter(|p| p.of.as_deref() == of);

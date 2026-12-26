@@ -312,6 +312,9 @@ groups! {
         cue_c: Colour = "cue-c",
         cue_d: Colour = "cue-d",
         cue_e: Colour = "cue-e",
+        cue_f: Colour = "cue-f",
+        cue_g: Colour = "cue-g",
+        cue_h: Colour = "cue-h",
         veil: Colour = "played-veil",
     }
 

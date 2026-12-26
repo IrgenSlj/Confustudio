@@ -80,7 +80,7 @@ fn pattern_d5_both_themes_read_every_token() {
 }
 
 /// Design round 3: every colour the built-in sheets write is one of the
-/// 64 palette colours, as is or with an alpha, in both themes.
+/// 128 palette colours, as is or with an alpha, in both themes.
 #[test]
 fn pattern_d5_every_colour_is_a_palette_colour() {
     let studio = Tokens::built_in(STUDIO).expect("studio");

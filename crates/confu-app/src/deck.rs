@@ -298,9 +298,8 @@ impl Pen<'_> {
     /// The hot cues that are set: their letters, places and colours.
     fn hot(&self, place: &Place) -> impl Iterator<Item = (&'static str, f64, Rgba)> {
         let d = &self.tokens.deck;
-        let more = self.tokens.colours.milk_200;
         let inks = [
-            d.cue_a, d.cue_b, d.cue_c, d.cue_d, d.cue_e, more, more, more,
+            d.cue_a, d.cue_b, d.cue_c, d.cue_d, d.cue_e, d.cue_f, d.cue_g, d.cue_h,
         ];
         let cues = place.cues;
         (LETTERS.into_iter().zip(inks).enumerate())
