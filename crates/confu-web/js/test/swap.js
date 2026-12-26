@@ -3,6 +3,26 @@
 import { boot, holds, press } from './page.js';
 import { asks, catchSong, choose, told } from './sampler.js';
 
+/** Says how far the picture gets on its own: the page has one sentence for
+ * every fault of a file. */
+const STEPS = `(async () => {
+  const file = globalThis.__cap;
+  const seen = [file.size + ' bytes'];
+  const step = async (name, work) => {
+    const late = new Promise((done) => setTimeout(done, 3000, 'no answer'));
+    seen.push(name + ': ' + (await Promise.race([work().then(() => 'ok', (error) => String(error)), late])));
+  };
+  const { all, read } = await import('./own-caps.js');
+  await step('read', () => read(file));
+  await step('decode', async () => {
+    const image = new Image();
+    image.src = URL.createObjectURL(file);
+    await image.decode();
+  });
+  await step('stored caps', () => all());
+  return seen.join(', ');
+})()`;
+
 /** A PNG `side` pixels wide and `tall` high goes on the BPM knob, outlives a
  * reload, goes out as a file, is deleted and comes back out of that file; one
  * that is not square is refused. */
@@ -30,7 +50,9 @@ export async function ownCap(page, url) {
   await told(page, 'square PNG', 'one that is not square is refused');
   await picture(128, 128);
   await choose(page, 'cap', 'globalThis.__cap');
-  await told(page, 'Acorn is on the knob', 'the cap comes in');
+  await told(page, 'Acorn is on the knob', 'the cap comes in').catch(async (error) => {
+    throw new Error(`${error.message}; ${await page.eval(STEPS)}`);
+  });
   await page.until(`(${settings}).includes('"bpm":"own-')`, 'and is worn');
 
   await boot(page, url);

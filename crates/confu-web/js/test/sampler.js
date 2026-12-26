@@ -175,7 +175,11 @@ export async function sessions(page, url) {
   await set('Channel 1 low EQ', 0.25);
   await set('Channel 2 fader', 0.75);
   await page.until(`${kept('ch1_eq_low')} && ${kept('ch2_fader')} && ${kept('tracks')}`, 'the page keeps them', 10_000);
-  const low = await says('Channel 1 low EQ');
+  // What assistive technology reads follows the picture; a slow machine kept
+  // the move before it told of it.
+  const low = '25%';
+  const reads = `document.querySelector('#mirror [aria-label="Channel 1 low EQ"]')?.getAttribute('aria-valuetext') === '${low}'`;
+  await page.until(reads, 'the low EQ is told as it was set', 10_000);
   // The last move goes in as the page closes.
   await set('Channel 2 fader', 0.5);
 
