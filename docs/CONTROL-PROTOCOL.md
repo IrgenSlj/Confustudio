@@ -423,7 +423,7 @@ process's trust.
   adapter holds no logic of its own.
 - **Loopback socket.** `confu serve --listen 127.0.0.1:0` and the native
   app's opt-in setting. Authenticated as above.
-- **In-page.** `confu-app` calls the dispatcher directly with
+- **In-page** (not built). `confu-app` calls the dispatcher directly with
   `request(line) → line`. The in-app assistant calls it with an agent
   identity. Dev and e2e builds also expose it to Playwright. Production builds never expose it
   to page scripts other than our own.
