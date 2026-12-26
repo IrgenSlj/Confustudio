@@ -202,7 +202,7 @@ fn write(
         fs::rename(&half, &target).map_err(|e| e.to_string())?;
         Ok(peaks)
     })();
-    let (peak, stems_made) = written.inspect_err(|_: &String| {
+    let (peak, meter, stems_made) = written.inspect_err(|_: &String| {
         discard(&half);
         if let Some((half, _)) = &stems {
             discard(half);
@@ -214,6 +214,9 @@ fn write(
         ("bytes", Value::from(bytes as f64)),
         ("frames", Value::from(mix.frames() as f64)),
         ("peakDb", decibels(peak)),
+        ("truePeakDb", tenths(meter.true_peak())),
+        ("integratedLufs", tenths(meter.integrated())),
+        ("rangeLu", tenths(meter.range())),
     ];
     if file.stems {
         let beside = file.path.trim_end_matches(".wav");
@@ -229,8 +232,8 @@ fn write(
 }
 
 /// Writes `mix` to `path` and the song's stems, which it listens to, into
-/// the folder `stems`; neither may exist. Returns the mix's peak, and the
-/// name and peak of each stem: one that never sounds gets no file.
+/// the folder `stems`; neither may exist. Returns the mix's peak and loudness,
+/// and the name and peak of each stem: one that never sounds gets no file.
 fn write_wavs(
     mix: &mut Mixdown,
     job: &Work,
@@ -239,8 +242,9 @@ fn write_wavs(
     path: &Path,
     stems: Option<&Path>,
     go_on: GoOn,
-) -> Result<(f32, Vec<(String, f32)>), String> {
+) -> Result<(f32, Box<Meter>, Vec<(String, f32)>), String> {
     let mut whole = WavFile::create(path, sample_rate, bits)?;
+    let mut meter = Box::new(Meter::new(f64::from(sample_rate)));
     let mut parts = Vec::new();
     if let Some(folder) = stems {
         for stem in job.project.stems() {
@@ -258,6 +262,7 @@ fn write_wavs(
             break;
         }
         whole.push(&left[..n], &right[..n])?;
+        meter.process(&left[..n], &right[..n]);
         for (i, (file, ..)) in parts.iter_mut().enumerate() {
             let [left, right] = mix.stem(i).unwrap_or_default();
             file.push(left, right)?;
@@ -274,7 +279,7 @@ fn write_wavs(
         }
         made.push((name, peak));
     }
-    Ok((whole.finish()?, made))
+    Ok((whole.finish()?, meter, made))
 }
 
 /// A peak in decibels, to a tenth.
@@ -430,6 +435,43 @@ pub(crate) fn tenths(x: f64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every format it offers, the loudness told with it the one the music
+    /// has at that rate.
+    #[test]
+    fn capture_export_formats() {
+        let folder = std::env::temp_dir().join(format!("confu-formats-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let get = |made: &Value, key: &str| made.get(key).and_then(Value::as_f64).unwrap();
+        let mut told = Vec::new();
+        for (rate, bits) in [(44_100_u32, 16_u32), (48_000, 24), (96_000, 32)] {
+            let out = folder.join(format!("{rate}.wav"));
+            let asked = [
+                ("tail", 0.0),
+                ("sampleRate", f64::from(rate)),
+                ("bits", f64::from(bits)),
+            ]
+            .map(|(name, x)| (name.to_string(), Value::from(x)));
+            let song = Project::factory();
+            let made = export(song, Media::default(), out.to_str().unwrap(), &asked).unwrap();
+            let file = confu_media::wav::read(&fs::read(&out).unwrap())
+                .unwrap()
+                .spec;
+            assert_eq!((file.sample_rate, file.channels), (rate, 2));
+            let sound = get(&made, "frames") * f64::from(2 * bits / 8);
+            let head = get(&made, "bytes") - sound;
+            assert!((44.0..200.0).contains(&head), "{bits} bits: {head}");
+            assert!(get(&made, "truePeakDb") >= get(&made, "peakDb") - 0.1);
+            told.push(["integratedLufs", "rangeLu"].map(|key| get(&made, key)));
+        }
+        assert!((-40.0..0.0).contains(&told[0][0]), "{told:?}");
+        for other in &told[1..] {
+            for (a, b) in told[0].iter().zip(other) {
+                assert!((a - b).abs() <= 0.3, "{told:?}");
+            }
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     /// As a person and an agent may ask, and beside what an export that broke off left.
     #[test]

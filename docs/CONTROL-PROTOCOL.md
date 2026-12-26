@@ -294,7 +294,7 @@ resent automatically. After a lost connection, a caller without keys reads
 
 | Method | Takes, all but `path` optional | `result` once it succeeded |
 | --- | --- | --- |
-| `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb` |
+| `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb`, `truePeakDb`, `integratedLufs`, `rangeLu` |
 | `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits`, `stems` (false) | the same, and with `stems` a list of them: `path` and `peakDb` |
 | `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb`, and `tracks`: each one's `track`, `name`, `integratedLufs` and `peakDb` after its fader and mute (tracks on one channel share a level) |
 | `import` | `path`, and `hits` (0 to 1) or `equal` (1 to 64) | `recording` as `doc.load` takes it, `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds`, and `starts`, the frames to cut it at |
