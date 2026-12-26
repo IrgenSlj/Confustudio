@@ -17,6 +17,8 @@ const WHEEL_GROWS: f32 = 40.0;
 /// The middle of the tempo panel, and its fader's travel.
 const TEMPO: f32 = 941.75;
 const TEMPO_TRAVEL: [f32; 2] = [767.0, 1185.0];
+/// The foot of the performance strip's keys, over the words printed there.
+const KEYS_FOOT: f32 = 605.0;
 /// The hot cues' tops, what stretches in one under its light, and how much
 /// taller makes one square.
 const CUES: f32 = 1265.5;
@@ -30,22 +32,20 @@ const LEFT_EDGE: f32 = 152.5;
 
 /// PL-1: the screen as GB-1's, and the performance strip under it; the hot
 /// cues, as the pads, until they are square; the wheel, and the tempo
-/// fader beside it as far, in the middle of what the strip and the hot
-/// cues leave.
+/// fader beside it as far, in the middle between the strip's keys and the
+/// hot cues.
 fn player(grown: f32) -> Vec<Zone> {
     let frame = chassis::shares(grown);
     let (x, y, radius) = WHEEL;
     let (left, right) = (x - radius, x + radius);
-    // The wheel stands a little over the middle of its room by design:
-    // twice that much more over it than under it centres it.
-    let middle = f32::midpoint(chassis::UNDER_FOOT, CUES);
-    let centres = 2.0 * (middle - y);
-    let left_over = (grown - frame.screen - centres).max(0.0);
-    let cues = frame.pads.min(CUE_SQUARES).min(left_over);
+    let middle = f32::midpoint(KEYS_FOOT, CUES);
+    let cues = frame.pads.min(CUE_SQUARES);
     let free = grown - frame.screen - cues;
-    let wheel = WHEEL_GROWS.min((free - centres).max(0.0));
+    let wheel = WHEEL_GROWS.min(free);
     let around = free - wheel;
-    let over = |at: f32| (around / 2.0 + middle - at).min(around);
+    // The wheel stands in the middle by design, the tempo panel a little
+    // under it: the first room goes under the panel, until it does too.
+    let over = |at: f32| (around / 2.0 + middle - at).clamp(0.0, around);
     let gaps = |at: f32, from: f32, to: f32| {
         [
             Zone::gap(chassis::UNDER_FOOT + 8.0, over(at)).within(from, to),
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn the_player_keeps_the_grooveboxs_frame_and_centres_its_wheel() {
         let board = board(Product::Pl1).unwrap();
-        for quarter in 1..=4 {
+        for quarter in 0..=4 {
             let grown = REACH / 4.0 * quarter as f32;
             let tall = board.grown(&Stretch::new(&of(Product::Pl1, grown)));
             assert!((tall.size.y - board.size.y - grown).abs() < 1e-3);
@@ -245,7 +245,7 @@ mod tests {
             // The wheel's rim and the tempo panel, between the strip and the
             // hot cues.
             let cue = named(&tall, "hot_cue_a");
-            let middle = f32::midpoint(frame.under.bottom(), cue.top());
+            let middle = f32::midpoint(named(&tall, "loop_in").bottom(), cue.top());
             let wheel = named(&tall, "jog").center().y;
             near(wheel, middle, "the wheel");
             // Its recess grows round it.
@@ -278,6 +278,35 @@ mod tests {
             if quarter == 4 {
                 near(cue.height(), cue.width(), "a hot cue is square");
             }
+        }
+    }
+
+    /// As a window grows, the wheel stays in the middle and the tempo panel
+    /// comes to it, and nothing jumps or turns back.
+    #[test]
+    fn the_players_wheel_and_tempo_glide_as_the_window_grows() {
+        let board = board(Product::Pl1).unwrap();
+        let steps = 200;
+        let step = REACH / steps as f32;
+        let mut last: Option<[f32; 3]> = None;
+        for n in 0..=steps {
+            let grown = step * n as f32;
+            let tall = board.grown(&Stretch::new(&of(Product::Pl1, grown)));
+            let [foot, top] = [
+                named(&tall, "loop_in").bottom(),
+                named(&tall, "hot_cue_a").top(),
+            ];
+            let wheel = named(&tall, "jog");
+            let tempo = bounds(&tall, |p| p.item == 134).center().y;
+            let middle = f32::midpoint(foot, top);
+            let off = (wheel.center().y - middle).abs();
+            assert!(off < 0.6, "the wheel is {off} off at {grown}");
+            let now = [wheel.center().y, tempo, wheel.width()];
+            for (was, now) in last.into_iter().flatten().zip(now) {
+                let by = now - was;
+                assert!((-0.01..=step + 0.01).contains(&by), "{by} at {grown}");
+            }
+            last = Some(now);
         }
     }
 
