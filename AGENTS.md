@@ -4,7 +4,7 @@ How to work in this repository, for coding agents and people alike.
 
 ## Working on CONFUstudio
 
-This branch builds GB-1, PL-1 and MX-1 in Rust with egui. Start with
+This repository builds GB-1, PL-1 and MX-1 in Rust with egui. Start with
 `cargo xtask status`, read the [engineering handoff](docs/ENGINEERING-REVIEW.md#next-session)
 and follow [the loop](CONTRIBUTING.md#the-loop).
 

@@ -34,15 +34,14 @@ to play at `/next`.
 What is left before the switch, in this order:
 
 1. **The icon, opened once** from the Home Screen of the owner's phone.
-2. **Autosampling** ([S7](SAMPLER.md#7-sampler-phases)): one long planned
-   recording is cut into its notes, on the command line. Then a real one by
-   the owner, then key zones: only those change the saved format.
-3. **Faster maths and four voices at a time** (B13). It changes bits, so it
-   ends with the owner's ears, together with the sound records that wait.
-4. **Timing on the floor device,** on battery, in Auto.
-5. **The switch:** the owner's checks in one sitting, then the root. The
+2. **Timing on the floor device,** on battery, in Auto.
+3. **The switch:** the owner's checks in one sitting, then the root. The
    first version's browser library stays untouched and opens at `/legacy`;
    an old song saved as a file still opens.
+
+[Autosampling](SAMPLER.md#7-sampler-phases) has its plan and its cut
+(`confu_assets::take`); the rest waits for research on the instruments it
+records. Only key zones will change the saved format.
 
 Project, Automation, the groups' look, the fault light and SHARE's sheet
 are drafts from today's tokens and parts, for the owner to fine-tune. MIDI
@@ -99,10 +98,9 @@ must always open.
 Take one when a step already opens that code; none is a step of its own.
 Counts are from 2026-12-23.
 
-- **Long functions.** 57 are over the lint's 100 lines. First
-  `Command::run` in `confu-song/src/command/apply.rs` (757 lines), then
-  `command/request.rs` (393 and 300) and `confu-engine/src/process.rs` (377;
-  measure before and after). `edit.rs` and the app's `frame` show the shape: a
+- **Long functions.** First `Command::run` in
+  `confu-song/src/command/apply.rs` (330 lines), then the block in
+  `confu-engine/src/process.rs` (measure before and after). `edit.rs` and the app's `frame` show the shape: a
   table or an order of steps, the work beside it. A command's
   own function holds its check, its edit and its inverse side by side: a
   fault that lost songs hid in a long match.
@@ -121,8 +119,9 @@ Counts are from 2026-12-23.
   `split_at_checked` where the text comes from a person or a file.
 - **Public but unused:** 33 of 3,011 items, six by nobody at all.
   `agora check` will list them.
-- **Files near the limit:** `board.rs`, `acid.rs` and `faces.rs` are at 982 to
-  996 lines. Split by responsibility at the next change.
+- **Files over the limit** of 1,000 lines on 2026-12-26: `confu-widgets`'
+  `board.rs` and `strings/words.rs`, and `host.test.js`. Split by
+  responsibility at the next change.
 
 ## Open research
 

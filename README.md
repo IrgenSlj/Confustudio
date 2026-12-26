@@ -43,7 +43,8 @@ preview can take its place.
   sound, cuts it and plays the pieces on the pads.
 - **Pedals:** any number on a track, a group, a return or the master, among
   them **Partizan** (compressor), **RonaldDuck** (ducker), **Fabulous EQ**,
-  **BadDog** (overdrive), **BatCat** (distortion) and **Marsattacks** (echo).
+  **BadDog** (overdrive), **BatCat** (distortion), **Marsattacks** (echo) and
+  **Panama Automatic** (autopan).
 - **Mixer:** faders, equalizers, sends, returns, mutes and solos, with a
   loudness meter and a true-peak limiter, **FireFighter**, at the end.
 - **Undo** for every edit of the song, step by step.
@@ -51,16 +52,17 @@ preview can take its place.
   or a single track goes out and comes back as a `.confu` file, the whole song
   goes out as a WAV, and SHARE records the next bars of what you hear.
 
-**PL-1 and MX-1** are early. Their faces are drawn and their controls move.
-You can load a WAV on the player, cue it in the headphones and fade it into
-what GB-1 plays.
+**PL-1, the player, and MX-1, the mixer,** are younger. Load a WAV on a player,
+set cues and loops, turn the jog wheel and let it follow the tempo. Listen in
+the headphones and fade it into what GB-1 plays, with the mixer's beat and
+sound colour effects, or GB-1's pedals on SEND / RETURN.
 
 ![The decks view: GB-1, MX-1 and PL-1 side by side, GB-1 playing](./docs/images/decks.webp)
 
 ## Planned
 
-- A sampler that plays a recording for each key, stems and MIDI clock.
-- PL-1's jog wheel, loops, hot cues and key lock, and MX-1's effects.
+- A sampler that plays a recording for each key, and MIDI clock.
+- PL-1's key lock and the wave to touch, and playing SHARE's takes on it.
 
 [Products](./docs/PRODUCTS.md) and the
 [engineering review](./docs/ENGINEERING-REVIEW.md) say what comes when.
