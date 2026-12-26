@@ -1,5 +1,6 @@
 // The journey of a cap of one's own (settings.knob-caps), for browser.js.
 
+import { crc32, deflateSync } from 'node:zlib';
 import { boot, holds, press } from './page.js';
 import { asks, catchSong, choose, told } from './sampler.js';
 
@@ -23,19 +24,33 @@ const STEPS = `(async () => {
   return seen.join(', ');
 })()`;
 
+/** A pink PNG, made here: GitHub's phone engine makes none from a canvas. */
+function png(side, tall) {
+  const part = (name, data) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, sum]);
+  };
+  const head = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]);
+  head.writeUInt32BE(side, 0);
+  head.writeUInt32BE(tall, 4);
+  const row = Buffer.from([0, ...Array(side).fill([0xdb, 0x62, 0xbf]).flat()]);
+  const rows = deflateSync(Buffer.concat(Array(tall).fill(row)));
+  return Buffer.concat([
+    Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), part('IHDR', head), part('IDAT', rows), part('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 /** A PNG `side` pixels wide and `tall` high goes on the BPM knob, outlives a
  * reload, goes out as a file, is deleted and comes back out of that file; one
  * that is not square is refused. */
 export async function ownCap(page, url) {
   const settings = `localStorage.getItem('confu.settings') ?? ''`;
-  const picture = (side, tall) => page.eval(`new Promise((done) => {
-    const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [${side}, ${tall}];
-    const g = canvas.getContext('2d');
-    g.fillStyle = '#db62bf';
-    g.fillRect(${side} / 6, ${tall} / 6, ${side} / 1.5, ${tall} / 1.5);
-    canvas.toBlob((blob) => done((globalThis.__cap = new File([blob], 'Acorn.png', { type: 'image/png' })).size), 'image/png');
-  })`);
+  const picture = (side, tall) => page.eval(`globalThis.__cap = new File(
+    [Uint8Array.from(atob('${png(side, tall).toString('base64')}'), (c) => c.charCodeAt(0))],
+    'Acorn.png', { type: 'image/png' })`);
   const open = async () => {
     await press(page, 'Settings');
     await holds(page, 'Swap knobs', true, 'the settings open');
