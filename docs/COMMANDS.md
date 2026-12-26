@@ -67,11 +67,11 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setKey`](#setkey) | structural | Set what a ducker or a compressor follows. A ducker hears its key only while its `source` is 1 (Key). |
 | [`moveBlock`](#moveblock) | structural | Move an effect, within its chain or to another. |
 | [`replaceInstrument`](#replaceinstrument) | structural | Swap a voice's instrument, keeping its ID and chain. |
-| [`replaceTrackMachine`](#replacetrackmachine) | structural | Make a track drum or melodic, or change its note or scale. |
+| [`replaceTrackMachine`](#replacetrackmachine) | structural | Make a track a drum lane, melodic or a kit, or change its note or scale. A drum lane given another note keeps its instrument; most changes of kind bring a new one. |
 | [`insertTrack`](#inserttrack) | structural | Add a track, with a voice of its own or on an existing one. |
 | [`moveTrack`](#movetrack) | structural | Move a track. |
-| [`removeTrack`](#removetrack) | structural | Remove a track; its voice goes when no other track plays it. |
-| [`removeVoice`](#removevoice) | structural | Remove a voice and the tracks that play it. |
+| [`removeTrack`](#removetrack) | structural | Remove a track. Its voice stays, on its channel: `removeVoice` takes it out. |
+| [`removeVoice`](#removevoice) | structural | Remove a voice that no track plays any more, with its effects, and free its channel. |
 | [`splitTrack`](#splittrack) | structural | Give a track that shares a voice one of its own: a copy of the instrument on a free channel. |
 | [`groupTracks`](#grouptracks) | structural | Group adjacent tracks on a new group strip. |
 | [`ungroup`](#ungroup) | structural | Remove a group; its tracks feed the master. |
@@ -556,7 +556,7 @@ Swap a voice's instrument, keeping its ID and chain. Undo: structural.
 
 ## `replaceTrackMachine`
 
-Make a track drum or melodic, or change its note or scale. Undo: structural.
+Make a track a drum lane, melodic or a kit, or change its note or scale. A drum lane given another note keeps its instrument; most changes of kind bring a new one. Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -584,7 +584,7 @@ Move a track. Undo: structural.
 
 ## `removeTrack`
 
-Remove a track; its voice goes when no other track plays it. Undo: structural.
+Remove a track. Its voice stays, on its channel: `removeVoice` takes it out. Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -592,7 +592,7 @@ Remove a track; its voice goes when no other track plays it. Undo: structural.
 
 ## `removeVoice`
 
-Remove a voice and the tracks that play it. Undo: structural.
+Remove a voice that no track plays any more, with its effects, and free its channel. Undo: structural.
 
 | Field | Type | Meaning |
 |---|---|---|

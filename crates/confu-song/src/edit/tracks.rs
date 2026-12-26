@@ -77,6 +77,10 @@ fn machine_of(kind: &TrackKind, lane: &Track) -> (&'static str, Option<i32>) {
         _ => 0,
     };
     match kind {
+        // Another drum of what it plays: the lane keeps its kit.
+        TrackKind::Drum { .. } if matches!(lane.kind, TrackKind::Drum { .. }) => {
+            (lane.target_type, None)
+        }
         TrackKind::Drum { .. } => ("confu.drums", None),
         TrackKind::Melodic { .. } => ("confu.synth", Some(0)),
         TrackKind::Kit => match lane.target_type {

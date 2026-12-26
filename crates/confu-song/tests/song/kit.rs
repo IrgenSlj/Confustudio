@@ -1,7 +1,8 @@
 //! A kit on one track: a step's notes are pads, each a sound of its own.
 
 use confu_song::{
-    BlockId, Command, Hit, PatternId, Project, ProjectError, Sound, Step, TopologyEdit, TrackKind,
+    BlockId, Command, Hit, PatternId, Project, ProjectError, Sound, Step, TopologyEdit, Track,
+    TrackKind,
 };
 
 const P1: PatternId = PatternId(0);
@@ -170,4 +171,40 @@ fn seq_kit_on_one_track_keeps_a_drum_tracks_sampler() {
     assert_eq!(project.sound_of(track.target), Some(5));
     let steps = &project.sequence(hat.seq, P1).unwrap().steps;
     assert_eq!(steps[0].as_ref().unwrap().note, Some(2));
+}
+
+/// Lanes that each play one drum of a shared kit keep the kit, and its
+/// sound, when one is given another drum.
+#[test]
+fn seq_kit_on_one_track_a_drum_lane_keeps_its_kit() {
+    let mut project = Project::factory();
+    let lane = project.tracks()[0].clone();
+    let module = "confu.kit";
+    let block = lane.target;
+    let kit = TopologyEdit::ReplaceInstrument { block, module };
+    Command::Topology(kit).apply(&mut project).unwrap();
+    let knob = Command::SetParam {
+        block,
+        id: "deep_decay".into(),
+        value: Some(250.0),
+    };
+    knob.apply(&mut project).unwrap();
+    let id = project.fresh_ids().next().unwrap();
+    let second = Track::empty(id, "Open".into(), block, TrackKind::Drum { note: 6 });
+    let second = TopologyEdit::InsertTrack {
+        index: 1,
+        track: Box::new(second),
+        voice: None,
+    };
+    Command::Topology(second).apply(&mut project).unwrap();
+    let before = project.clone();
+    let undo = machine(lane.seq, TrackKind::Drum { note: 1 })
+        .apply(&mut project)
+        .unwrap();
+    let now = project.tracks().iter().find(|t| t.seq == lane.seq).unwrap();
+    assert_eq!(now.kind, TrackKind::Drum { note: 1 });
+    assert_eq!(now.target_descriptor().id, module);
+    assert_eq!(project.param(block, "deep_decay"), Some(250.0));
+    undo.apply(&mut project).unwrap();
+    assert_eq!(project, before);
 }

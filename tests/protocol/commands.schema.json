@@ -2091,7 +2091,7 @@
       "additionalProperties": false
     },
     "replaceTrackMachine": {
-      "description": "Make a track drum or melodic, or change its note or scale.",
+      "description": "Make a track a drum lane, melodic or a kit, or change its note or scale. A drum lane given another note keeps its instrument; most changes of kind bring a new one.",
       "type": "object",
       "properties": {
         "type": {
@@ -2179,7 +2179,7 @@
       "additionalProperties": false
     },
     "removeTrack": {
-      "description": "Remove a track; its voice goes when no other track plays it.",
+      "description": "Remove a track. Its voice stays, on its channel: `removeVoice` takes it out.",
       "type": "object",
       "properties": {
         "type": {
@@ -2199,7 +2199,7 @@
       "additionalProperties": false
     },
     "removeVoice": {
-      "description": "Remove a voice and the tracks that play it.",
+      "description": "Remove a voice that no track plays any more, with its effects, and free its channel.",
       "type": "object",
       "properties": {
         "type": {

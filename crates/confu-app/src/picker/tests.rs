@@ -274,3 +274,28 @@ fn instruments_adds_mono_synth_track_oscillator_ladder() {
     let knobs = ["Emphasis", "Loop", "Glide"];
     added(&mut h, &mut panel, "MonoCeros", (knobs, "Detune"));
 }
+
+/// A lane that plays one drum of a kit keeps the kit when its note moves,
+/// so the picker's drum voices bring their own module; and one that shares
+/// its kit is not offered them, which would take the kit from the others.
+#[test]
+fn a_drum_voice_replaces_a_lanes_kit() {
+    let mut project = Project::factory();
+    let lane = project.tracks()[0].clone();
+    let kit = TopologyEdit::ReplaceInstrument {
+        block: lane.target,
+        module: "confu.kit",
+    };
+    Command::Topology(kit).apply(&mut project).unwrap();
+    let on_kit = project.tracks()[0].clone();
+    let TrackKind::Drum { note } = on_kit.kind else {
+        panic!("a drum lane")
+    };
+    assert!(keeps(&on_kit, false, note) && !keeps(&on_kit, true, note));
+    let choice = Choice::Drum(note + 1);
+    swap(&on_kit, choice).unwrap().apply(&mut project).unwrap();
+    let now = &project.tracks()[0];
+    assert_eq!(now.target_descriptor().id, DRUMS_ID);
+    assert_eq!(now.kind, TrackKind::Drum { note: note + 1 });
+    assert!(!keeps(now, false, note + 1) && keeps(now, true, note));
+}

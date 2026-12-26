@@ -670,7 +670,8 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "replaceTrackMachine",
-        "Make a track drum or melodic, or change its note or scale.",
+        "Make a track a drum lane, melodic or a kit, or change its note or scale. A drum \
+         lane given another note keeps its instrument; most changes of kind bring a new one.",
         Undo::Structural,
         &[
             TRACK,
@@ -699,13 +700,13 @@ pub const COMMANDS: &[Spec] = &[
     ),
     spec(
         "removeTrack",
-        "Remove a track; its voice goes when no other track plays it.",
+        "Remove a track. Its voice stays, on its channel: `removeVoice` takes it out.",
         Undo::Structural,
         &[TRACK],
     ),
     spec(
         "removeVoice",
-        "Remove a voice and the tracks that play it.",
+        "Remove a voice that no track plays any more, with its effects, and free its channel.",
         Undo::Structural,
         &[field(
             "instrument",

@@ -623,11 +623,15 @@ fn text_key(
     enabled && pressed(ui, &r)
 }
 
+/// The module of the drum voices, one drum to a track.
+const DRUMS_ID: &str = "confu.drums";
+
 /// Whether a replacement may give `track` the drum voice `note`: not the
 /// one it plays, and, sharing its instrument, only while it is a drum.
 fn keeps(track: &Track, shared: bool, note: u32) -> bool {
     match track.kind {
-        TrackKind::Drum { note: now } => now != note,
+        TrackKind::Drum { note: now } if track.target_descriptor().id == DRUMS_ID => now != note,
+        TrackKind::Drum { .. } => !shared,
         TrackKind::Melodic { .. } | TrackKind::Kit => !shared,
     }
 }
@@ -642,10 +646,24 @@ fn swap(track: &Track, choice: Choice) -> Option<Command> {
             track: track.seq,
             kind: TrackKind::Kit,
         })),
-        Choice::Drum(note) => Some(edit(TopologyEdit::ReplaceTrackMachine {
-            track: track.seq,
-            kind: TrackKind::Drum { note },
-        })),
+        Choice::Drum(note) => {
+            let lane = edit(TopologyEdit::ReplaceTrackMachine {
+                track: track.seq,
+                kind: TrackKind::Drum { note },
+            });
+            // A drum lane keeps what it plays: one on a kit is given the
+            // drum voices first.
+            if !matches!(track.kind, TrackKind::Drum { .. })
+                || track.target_descriptor().id == DRUMS_ID
+            {
+                return Some(lane);
+            }
+            let voices = edit(TopologyEdit::ReplaceInstrument {
+                block: track.target,
+                module: DRUMS_ID,
+            });
+            Some(Command::Batch(vec![voices, lane]))
+        }
         Choice::Machine(tile) => {
             let Pick::Melodic { module, lane, .. } = tile.pick else {
                 return None;
