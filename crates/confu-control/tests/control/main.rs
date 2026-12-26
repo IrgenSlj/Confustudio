@@ -8,4 +8,5 @@ mod load;
 mod mcp;
 mod moves;
 mod outline;
+mod preset;
 mod server;

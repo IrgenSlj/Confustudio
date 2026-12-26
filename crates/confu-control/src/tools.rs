@@ -20,7 +20,7 @@ pub(crate) struct Tool {
     pub(crate) hints: (bool, bool, bool),
 }
 
-pub(crate) const TOOLS: [Tool; 13] = [
+pub(crate) const TOOLS: [Tool; 14] = [
     Tool {
         name: "outline",
         title: "See the project at a glance",
@@ -52,7 +52,8 @@ pub(crate) const TOOLS: [Tool; 13] = [
         method: "doc.controls",
         doc: "The controls of `block`, with the `value` each stands at, or of any block of \
               `module`: the `id` that `setParam` takes, the range, the unit and the choices. \
-              `query` keeps those whose ID or name holds every word; `more` counts those left out.",
+              `query` keeps those whose ID or name holds every word; `more` counts those left out; \
+              `presets` names the sounds `preset` takes.",
         hints: (true, false, true),
     },
     Tool {
@@ -79,6 +80,15 @@ pub(crate) const TOOLS: [Tool; 13] = [
         doc: "Applies `commands` in order, all or none, as one undo step labelled `label`, if \
               the project is still at `expectedRevision`.",
         hints: (false, true, false),
+    },
+    Tool {
+        name: "preset",
+        title: "Give instruments a sound we ship",
+        method: "doc.preset",
+        doc: "Gives each of `blocks` the sound `name` that comes with its module, as the kit \
+              `909`: every control set to it or back to its default, one undo step. `controls` \
+              lists the names as `presets`.",
+        hints: (false, true, true),
     },
     Tool {
         name: "render",
@@ -309,6 +319,26 @@ fn input_schema(tool: &str) -> Value {
                 ),
             ],
             &["path"],
+        ),
+        "preset" => (
+            vec![
+                (
+                    "expectedRevision",
+                    integer("The revision the change was decided on."),
+                ),
+                (
+                    "blocks",
+                    object(vec![
+                        ("type", Value::from("array")),
+                        ("description", Value::from("The instruments' block IDs.")),
+                        ("items", object(vec![("type", Value::from("integer"))])),
+                        ("minItems", Value::from(1.0)),
+                        ("maxItems", Value::from(MAX_BATCH as f64)),
+                    ]),
+                ),
+                ("name", text("The sound's name, as `909` or `Solo Cello`.")),
+            ],
+            &["expectedRevision", "blocks", "name"],
         ),
         "load" => (
             vec![

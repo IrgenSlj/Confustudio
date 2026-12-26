@@ -23,6 +23,7 @@ use crate::jobs::{Jobs, Work};
 use crate::load;
 use crate::moves;
 use crate::outline::outline;
+use crate::preset;
 use crate::task::Task;
 use crate::{
     Caller, Code, Error, JobState, MAX_BATCH, MAX_ID, MAX_QUEUED, MAX_REPLY, MAX_REQUEST,
@@ -49,7 +50,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-const METHODS: [Method; 21] = [
+const METHODS: [Method; 22] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -90,7 +91,7 @@ const METHODS: [Method; 21] = [
         false,
         "What can be set on `block`, with the `value` each control stands at, or on any block of \
          `module`: ranges, units and choices; with `query`, those whose ID or name holds every \
-         word. `more` counts those left out.",
+         word. `more` counts those left out; `presets` names the sounds `doc.preset` takes.",
     ),
     method(
         "doc.moves",
@@ -122,6 +123,14 @@ const METHODS: [Method; 21] = [
         true,
         "Applies `commands` to the project at `expectedRevision`: all or none, one undo step, \
          logged with `label`.",
+    ),
+    method(
+        "doc.preset",
+        Scopes::EDIT,
+        true,
+        "Gives each of `blocks` the sound `name` that comes with its module, as the kit \
+         `909`, at `expectedRevision`: every control set to it or back to its default, one \
+         undo step. `doc.controls` lists the names as `presets`.",
     ),
     method(
         "doc.load",
@@ -318,6 +327,7 @@ impl Server {
             "doc.preview" => self.preview(params),
             "doc.execute" => self.execute(actor, params, now_ms),
             "doc.batch" => self.batch(actor, params, now_ms),
+            "doc.preset" => self.preset(actor, params, now_ms),
             "doc.load" => self.load(actor, params, now_ms),
             "doc.undo" => self.step(actor, params, true),
             "doc.redo" => self.step(actor, params, false),
@@ -571,6 +581,25 @@ impl Server {
             self.labels
                 .push_back((self.session.rev(), label.to_string()));
         }
+        Ok(self.applied(changed, &sets))
+    }
+
+    fn preset(
+        &mut self,
+        actor: Actor,
+        params: &[(String, Value)],
+        now_ms: f64,
+    ) -> Result<Value, Error> {
+        let p = Params::new(params, &preset::FIELDS)?;
+        let base = p.revision()?;
+        if base != self.session.rev() {
+            return Err(Error::stale(self.session.rev()));
+        }
+        let batch = Command::Batch(preset::commands(self.session.project(), &p)?);
+        let mut sets = Vec::new();
+        moves::sets(&batch, &mut sets);
+        let changed = (self.session.apply(actor, Some(base), batch, now_ms))
+            .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
         Ok(self.applied(changed, &sets))
     }
 

@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 confu-json.workspace = true
+confu-modules.workspace = true
 confu-sdk.workspace = true
 confu-session.workspace = true
 confu-song.workspace = true

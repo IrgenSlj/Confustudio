@@ -22,6 +22,7 @@ mod load;
 pub mod mcp;
 mod moves;
 mod outline;
+mod preset;
 mod server;
 mod task;
 mod tools;

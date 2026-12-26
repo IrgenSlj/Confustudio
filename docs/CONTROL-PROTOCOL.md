@@ -240,11 +240,12 @@ feedback, but the Rust check is the one that counts.
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
 | `doc.outline` | no | read | The project at a glance, a tenth of its size or less: `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2.patterns.0`), with `revision`. |
-| `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64. |
+| `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |
 | `doc.preview` | no | read | Validates a command or batch against the current document and returns the diff it would make, without applying it. |
 | `doc.execute` | yes | edit | One command, with optional `gesture` and `requestKey`. `moved` in the answer, a batch's too, names each control it set that steps or curves move elsewhere. A `setRows` that leaves out the `curves` or `tracks` a song's rows have is refused: every new row names them, `{}` for none. |
 | `doc.batch` | yes | edit | Up to 256 commands, atomic, one undo step. |
+| `doc.preset` | yes | edit | Gives each of `blocks` the sound `name` that comes with its module, as the kit `909`: every control set to it or back to its default, one undo step. |
 | `doc.load` | yes | edit | Has `track` play `recording`, by its number in the song or as `import` gave it: over the keys, on `pad`, or cut at `starts` into pads from 0 up. The track becomes a sampler, with pads a kit. Answers with `block`, `sound` and `pads`. |
 | `doc.undo`, `doc.redo` | yes | edit | Need `expectedRevision`. |
 | `doc.log` | no | read | Applied requests since a revision: request key, caller, command names, resulting revision. |
@@ -416,9 +417,9 @@ process's trust.
   the conformance suite runs here. Edits stay in memory unless `--write`
   saves the song, whole and before the reply, after each change.
 - **`confu mcp`.** The same over MCP for agents: read only until `--grant`
-  says more. Eleven tools call the dispatcher: `outline` (`doc.outline`), `inspect`, `find`
+  says more. Fourteen tools call the dispatcher: `outline` (`doc.outline`), `inspect`, `find`
   (`commands`), `controls` (`doc.controls`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`),
-  `undo` (`doc.undo`), and `render`, `export` and `analyze`, whose jobs are tasks for clients with the tasks extension. The
+  `preset` (`doc.preset`), `import`, `load` (`doc.load`), `undo` (`doc.undo`), and `render`, `export` and `analyze`, whose jobs are tasks for clients with the tasks extension. The
   adapter holds no logic of its own.
 - **Loopback socket.** `confu serve --listen 127.0.0.1:0` and the native
   app's opt-in setting. Authenticated as above.

@@ -435,6 +435,7 @@ pub(crate) fn check_name(name: &str, max: usize) -> Result<(), String> {
 }
 
 mod clock;
+mod dress;
 pub use clock::SwingGrid;
 pub use cut::Place;
 mod hits;

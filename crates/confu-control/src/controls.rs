@@ -12,6 +12,7 @@ use confu_song::{BlockId, MISSING, Project, check_param_value};
 
 use crate::envelope::Params;
 use crate::error::{Code, Error};
+use crate::preset;
 use crate::server::object;
 
 /// The most controls one answer holds: every module's but the mixer's.
@@ -32,7 +33,8 @@ fn plain(value: f32) -> f64 {
 
 /// The answer to `doc.controls`: the controls of `block` with the values
 /// they stand at, or of any block of `module`; with `query`, those whose ID
-/// or name holds every word of it.
+/// or name holds every word of it. A module that comes with sounds of its own
+/// names them in `presets`.
 pub(crate) fn controls(
     project: &Project,
     revision: Value,
@@ -79,6 +81,13 @@ pub(crate) fn controls(
             Value::from(found.len().saturating_sub(MAX_CONTROLS) as f64),
         ),
     ]);
+    let presets: Vec<Value> = preset::names(module.id)
+        .into_iter()
+        .map(Value::from)
+        .collect();
+    if !presets.is_empty() {
+        answer.push(("presets", Value::Array(presets)));
+    }
     Ok(object(answer))
 }
 

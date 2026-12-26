@@ -111,6 +111,24 @@ modules! {
     "clubreturn" clubreturn => clubreturn::ClubReturn::default();
 }
 
+/// The sounds that come with the module `id`: a name, and the knobs that
+/// differ from a new one. None for most.
+pub fn sounds(id: &str) -> Vec<(&'static str, Vec<(&'static str, f32)>)> {
+    #[cfg(feature = "kit")]
+    if id == kit::DESCRIPTOR.id {
+        let kits = kit::KITS.iter();
+        return kits.map(|k| (k.name, k.knobs().collect())).collect();
+    }
+    #[cfg(feature = "strings")]
+    if id == strings::DESCRIPTOR.id {
+        let sounds = strings::SOUNDS.iter();
+        return sounds
+            .map(|&(name, knobs)| (name, knobs.to_vec()))
+            .collect();
+    }
+    Vec::new()
+}
+
 /// The first-party modules as a [`ModuleFactory`], for the engine.
 pub struct Modules;
 

@@ -96,22 +96,7 @@ impl Preset {
     /// The one undo step that gives `block` this sound: each param that
     /// differs set to the preset's value, in range, or back to its default.
     pub fn load(&self, project: &Project, block: &Block) -> Option<Command> {
-        let module = descriptor(block.module)?;
-        let commands: Vec<Command> = (module.params.iter())
-            .filter_map(|p| {
-                let default = f64::from(p.default);
-                let want = (self.params.get(p.id))
-                    .map(|&v| v.clamp(f64::from(p.min), f64::from(p.max)))
-                    .filter(|&v| v != default);
-                let have = project.param(block.id, p.id).filter(|&v| v != default);
-                (want != have).then(|| Command::SetParam {
-                    block: block.id,
-                    id: p.id.to_owned(),
-                    value: want,
-                })
-            })
-            .collect();
-        (!commands.is_empty()).then_some(Command::Batch(commands))
+        project.dress(block.id, &self.params)
     }
 
     /// Whether `block` plays this sound now.
@@ -359,6 +344,22 @@ mod tests {
 
     /// The panel's inside.
     const TALL: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(320.0, 2000.0));
+
+    /// The sounds listed here are those the control protocol gives by name.
+    /// One list for both would cost the page 358 bytes.
+    #[test]
+    fn our_sounds_are_the_ones_agents_find() {
+        for module in confu_modules::REGISTRY {
+            let ours: Vec<_> = (Preset::ours(module.id).into_iter())
+                .map(|p| (p.name, p.params))
+                .collect();
+            let knob = |(id, value): (&str, f32)| (id.to_owned(), f64::from(value));
+            let theirs: Vec<_> = (confu_modules::sounds(module.id).into_iter())
+                .map(|(name, knobs)| (name.to_owned(), keyed(knobs.into_iter().map(knob))))
+                .collect();
+            assert_eq!(ours, theirs, "{}", module.id);
+        }
+    }
 
     /// The Bass's instrument, with the Bass in focus.
     fn bass(h: &mut Harness) -> Block {

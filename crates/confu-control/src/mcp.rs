@@ -399,7 +399,8 @@ const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` s
      `controls`, check a change with `propose`, and make \
      it with `apply` at the revision `outline`, `inspect` or `propose` gave: a stale revision is refused, \
      so read again and decide again. Where a curve moves a control its own value is not heard: \
-     `moves` says what does, and `setCurve` draws. Each `apply` is one undo step for the person at the \
+     `moves` says what does, and `setCurve` draws. `preset` gives instruments a sound we ship, such as \
+     a drum kit by its name. Each `apply` is one undo step for the person at the \
      device. `undo` takes your newest back. `analyze` measures how loud it sounds; `render` writes \
      some seconds as a WAV file and `export` the whole song. `import` reads a WAV and finds its \
      hits; `load` puts it on a track, whole or cut into the pads of a kit.";
