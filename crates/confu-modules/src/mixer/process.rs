@@ -154,7 +154,9 @@ impl Module for Mixer {
                     bus if STRIDE * (bus + 1) > count => 0,
                     bus => STRIDE * bus,
                 };
-                let dest = &mut outputs[base..(base + STRIDE).min(count)];
+                let (dest, rights) = outputs.split_at_mut(RIGHT.min(count));
+                let dest = &mut dest[base..(base + STRIDE).min(count)];
+                let mut rights = rights.iter_mut().skip(SENDS * base / STRIDE);
                 // Each stage runs over the whole chunk before the next.
                 let mut sound = [[0.0; EQ_CHUNK]; 2];
                 let ports = if mono { ch..ch + 1 } else { stereo..stereo + 2 };
@@ -180,11 +182,11 @@ impl Module for Mixer {
                         tap[start..end].copy_from_slice(&sound[..span]);
                     }
                 }
-                let mut gains = [[0.0; EQ_CHUNK]; 6];
+                let mut gains = [[0.0; EQ_CHUNK]; 8];
                 for (smoother, gain) in strip.gains.iter_mut().zip(&mut gains) {
                     smoother.fill(&mut gain[..span]);
                 }
-                let [ml, mr, sl, sr, fl, fr] = &gains;
+                let [ml, mr, sl, sr, fl, fr, pl, pr] = &gains;
                 let folded = !mono && origin & (1 << ch) != 0;
                 let sides = if mono || folded { [ml, mr] } else { [sl, sr] };
                 if folded {
@@ -210,8 +212,7 @@ impl Module for Mixer {
                     }
                 }
                 // What the sends take, before the fader: it is in their gains.
-                let send: [f32; EQ_CHUNK] =
-                    core::array::from_fn(|i| (sound[0][i] + sound[1][i]) * 0.5);
+                let send = sound;
                 for (sound, gain) in sound.iter_mut().zip(sides) {
                     for (x, gain) in sound.iter_mut().zip(gain) {
                         *x *= gain;
@@ -234,14 +235,19 @@ impl Module for Mixer {
                 }
                 // Sends at rest cost nothing: only a live gain is run.
                 for (k, g) in strip.sends.iter_mut().enumerate() {
+                    let right = rights.next();
                     if g.value() == 0.0 && g.target() == 0.0 {
                         continue;
                     }
                     let mut gain = [0.0; EQ_CHUNK];
                     g.fill(&mut gain[..span]);
-                    if let Some(out) = dest.get_mut(2 + k) {
-                        for ((out, x), gain) in out[start..end].iter_mut().zip(&send).zip(&gain) {
-                            *out += x * gain;
+                    let sides = send.iter().zip([pl, pr]);
+                    for (out, (send, pan)) in
+                        dest.get_mut(2 + k).into_iter().chain(right).zip(sides)
+                    {
+                        let sent = send.iter().zip(pan).zip(&gain);
+                        for (out, ((x, pan), gain)) in out[start..end].iter_mut().zip(sent) {
+                            *out += x * pan * gain;
                         }
                     }
                 }

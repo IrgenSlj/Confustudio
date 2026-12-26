@@ -368,7 +368,7 @@ impl Stager {
         for m in &patch.modules {
             let d = m.descriptor;
             assert!(
-                d.inputs.len() <= MAX_PORTS && d.outputs.len() <= MAX_PORTS,
+                d.inputs.len() <= u64::BITS as usize && d.outputs.len() <= MAX_PORTS,
                 "{} declares more than {MAX_PORTS} ports",
                 d.id
             );

@@ -499,7 +499,7 @@ pub(super) const INPUTS: [PortDescriptor; 3 * CHANNELS] = [
     port("ch16_r", "Ch 16 Right"),
 ];
 
-const OUTPUTS: [PortDescriptor; STRIDE * (1 + BUSES)] = [
+const OUTPUTS: [PortDescriptor; OUTS] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Send A"),
@@ -550,6 +550,47 @@ const OUTPUTS: [PortDescriptor; STRIDE * (1 + BUSES)] = [
     port("bus_d_send_f", "Bus D Send F"),
     port("bus_d_send_g", "Bus D Send G"),
     port("bus_d_send_h", "Bus D Send H"),
+    // The right side of every send, the main sum's first.
+    port("send_a_r", "Send A Right"),
+    port("send_b_r", "Send B Right"),
+    port("send_c_r", "Send C Right"),
+    port("send_d_r", "Send D Right"),
+    port("send_e_r", "Send E Right"),
+    port("send_f_r", "Send F Right"),
+    port("send_g_r", "Send G Right"),
+    port("send_h_r", "Send H Right"),
+    port("bus_a_send_a_r", "Bus A Send A Right"),
+    port("bus_a_send_b_r", "Bus A Send B Right"),
+    port("bus_a_send_c_r", "Bus A Send C Right"),
+    port("bus_a_send_d_r", "Bus A Send D Right"),
+    port("bus_a_send_e_r", "Bus A Send E Right"),
+    port("bus_a_send_f_r", "Bus A Send F Right"),
+    port("bus_a_send_g_r", "Bus A Send G Right"),
+    port("bus_a_send_h_r", "Bus A Send H Right"),
+    port("bus_b_send_a_r", "Bus B Send A Right"),
+    port("bus_b_send_b_r", "Bus B Send B Right"),
+    port("bus_b_send_c_r", "Bus B Send C Right"),
+    port("bus_b_send_d_r", "Bus B Send D Right"),
+    port("bus_b_send_e_r", "Bus B Send E Right"),
+    port("bus_b_send_f_r", "Bus B Send F Right"),
+    port("bus_b_send_g_r", "Bus B Send G Right"),
+    port("bus_b_send_h_r", "Bus B Send H Right"),
+    port("bus_c_send_a_r", "Bus C Send A Right"),
+    port("bus_c_send_b_r", "Bus C Send B Right"),
+    port("bus_c_send_c_r", "Bus C Send C Right"),
+    port("bus_c_send_d_r", "Bus C Send D Right"),
+    port("bus_c_send_e_r", "Bus C Send E Right"),
+    port("bus_c_send_f_r", "Bus C Send F Right"),
+    port("bus_c_send_g_r", "Bus C Send G Right"),
+    port("bus_c_send_h_r", "Bus C Send H Right"),
+    port("bus_d_send_a_r", "Bus D Send A Right"),
+    port("bus_d_send_b_r", "Bus D Send B Right"),
+    port("bus_d_send_c_r", "Bus D Send C Right"),
+    port("bus_d_send_d_r", "Bus D Send D Right"),
+    port("bus_d_send_e_r", "Bus D Send E Right"),
+    port("bus_d_send_f_r", "Bus D Send F Right"),
+    port("bus_d_send_g_r", "Bus D Send G Right"),
+    port("bus_d_send_h_r", "Bus D Send H Right"),
 ];
 
 /// The output port IDs of a group bus, zero based (A = 0): left, right,
@@ -559,9 +600,14 @@ pub fn bus_ports(bus: usize) -> Option<[&'static str; STRIDE]> {
     (bus < BUSES).then(|| core::array::from_fn(|i| OUTPUTS[STRIDE * (bus + 1) + i].id))
 }
 
-/// The main output port of a send, zero based (A = 0).
-pub fn send_port(send: usize) -> Option<&'static str> {
-    (send < SENDS).then(|| OUTPUTS[2 + send].id)
+/// The main output ports of a send, zero based (A = 0): left and right.
+pub fn send_ports(send: usize) -> Option<[&'static str; 2]> {
+    (send < SENDS).then(|| [OUTPUTS[2 + send].id, OUTPUTS[RIGHT + send].id])
+}
+
+/// The right sides of a group bus's sends A–H.
+pub fn bus_rights(bus: usize) -> Option<[&'static str; SENDS]> {
+    (bus < BUSES).then(|| core::array::from_fn(|i| OUTPUTS[RIGHT + SENDS * (bus + 1) + i].id))
 }
 
 macro_rules! page {
@@ -613,7 +659,7 @@ macro_rules! page {
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.mixer",
     name: "Mixer",
-    version: 12,
+    version: 13,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,

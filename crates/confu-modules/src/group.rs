@@ -2,7 +2,7 @@
 //!
 //! The mixer routes any channel to bus A–D instead of the main sum; each
 //! group's inserts process that bus, and this strip ends it: gain (dB),
-//! balance, mute, and eight post-fader sends (A–H) to the return channels. It feeds
+//! balance, mute, and eight post-fader stereo sends (A–H) to the return channels. It feeds
 //! the master bus. Sends taken on the member channels go straight to the
 //! returns, as on a console: the group's inserts never colour them.
 //!
@@ -19,6 +19,8 @@ const GAIN: usize = 0;
 const PAN: usize = 1;
 const MUTE: usize = 2;
 const SEND_A: usize = 3;
+/// Where the sends start among the gains.
+const SEND: usize = 5;
 use crate::mixer::{Measure, SENDS};
 
 /// Frames per inner chunk: the fader gain and send source are staged here.
@@ -160,7 +162,7 @@ const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     }
 }
 
-const INPUTS: [PortDescriptor; 2 + SENDS] = [
+const INPUTS: [PortDescriptor; 2 + 2 * SENDS] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Members' Send A"),
@@ -171,8 +173,16 @@ const INPUTS: [PortDescriptor; 2 + SENDS] = [
     port("send_f", "Members' Send F"),
     port("send_g", "Members' Send G"),
     port("send_h", "Members' Send H"),
+    port("send_a_r", "Members' Send A Right"),
+    port("send_b_r", "Members' Send B Right"),
+    port("send_c_r", "Members' Send C Right"),
+    port("send_d_r", "Members' Send D Right"),
+    port("send_e_r", "Members' Send E Right"),
+    port("send_f_r", "Members' Send F Right"),
+    port("send_g_r", "Members' Send G Right"),
+    port("send_h_r", "Members' Send H Right"),
 ];
-const OUTPUTS: [PortDescriptor; 2 + SENDS] = [
+const OUTPUTS: [PortDescriptor; 2 + 2 * SENDS] = [
     port("l", "Left"),
     port("r", "Right"),
     port("send_a", "Send A"),
@@ -183,13 +193,21 @@ const OUTPUTS: [PortDescriptor; 2 + SENDS] = [
     port("send_f", "Send F"),
     port("send_g", "Send G"),
     port("send_h", "Send H"),
+    port("send_a_r", "Send A Right"),
+    port("send_b_r", "Send B Right"),
+    port("send_c_r", "Send C Right"),
+    port("send_d_r", "Send D Right"),
+    port("send_e_r", "Send E Right"),
+    port("send_f_r", "Send F Right"),
+    port("send_g_r", "Send G Right"),
+    port("send_h_r", "Send H Right"),
 ];
 
 /// Descriptor for `confu.group`.
 pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     id: "confu.group",
     name: "Group",
-    version: 3,
+    version: 4,
     kind: ModuleKind::Mixer,
     params: &PARAMS,
     inputs: &INPUTS,
@@ -210,8 +228,9 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 };
 
 /// Target linear gains: left, right, the plain fader gain that carries the
-/// members' own sends, then sends A–H.
-fn targets(p: &[f32]) -> [f32; 3 + SENDS] {
+/// members' own sends, then what the balance leaves of each side in the
+/// strip's own sends, then those, A–H.
+fn targets(p: &[f32]) -> [f32; SEND + SENDS] {
     let gain = if p[MUTE] < 0.5 {
         confu_sdk::fader_gain(p[GAIN])
     } else {
@@ -235,14 +254,16 @@ fn targets(p: &[f32]) -> [f32; 3 + SENDS] {
         0 => gain * left,
         1 => gain * right,
         2 => gain,
-        k => gain * p[SEND_A + k - 3],
+        3 => left,
+        4 => right,
+        k => gain * p[SEND_A + k - SEND],
     })
 }
 
 /// The group strip.
 #[derive(Debug)]
 pub struct Group {
-    gains: [OnePole; 3 + SENDS],
+    gains: [OnePole; SEND + SENDS],
     /// Over the last `process` (see `channel_meter`).
     meter: [f32; 3],
     /// The meter measures before the fader.
@@ -259,7 +280,7 @@ impl Group {
     /// A strip at default params.
     pub fn new() -> Self {
         let mut g = Self {
-            gains: [OnePole::new(0.0); 3 + SENDS],
+            gains: [OnePole::new(0.0); SEND + SENDS],
             meter: [0.0; 3],
             prefader: false,
         };
@@ -310,17 +331,18 @@ impl Module for Group {
         let [l, r, sends @ ..] = &mut *ctx.outputs else {
             return;
         };
-        let (fader, rest) = self.gains.split_at_mut(3);
-        let [gl, gr, g] = fader else {
-            unreachable!("three fader gains")
+        let (fader, rest) = self.gains.split_at_mut(SEND);
+        let [gl, gr, g, pl, pr] = fader else {
+            unreachable!("five fader gains")
         };
+        let (lefts, rights) = sends.split_at_mut(SENDS.min(sends.len()));
         let mut meter = [0.0; 3];
         let mut start = 0;
         while start < ctx.frames {
             let end = (start + CHUNK).min(ctx.frames);
             // The fader gain and the strip's own send source, per frame.
             let mut gain = [0.0f32; CHUNK];
-            let mut source = [0.0f32; CHUNK];
+            let mut source = [[0.0f32; CHUNK]; 2];
             for (j, i) in (start..end).enumerate() {
                 let (x, y) = (inp[0][i], inp[1][i]);
                 l[i] = x * gl.tick();
@@ -331,26 +353,36 @@ impl Module for Group {
                     meter.measure(l[i], r[i]);
                 }
                 gain[j] = g.tick();
-                source[j] = (x + y) * 0.5;
+                source[0][j] = x * pl.tick();
+                source[1][j] = y * pr.tick();
             }
-            for (k, (out, gk)) in sends.iter_mut().zip(rest.iter_mut()).enumerate() {
-                let members = connected & (1 << (2 + k)) != 0;
+            let mut rights = rights.iter_mut();
+            for (k, (left, gk)) in lefts.iter_mut().zip(rest.iter_mut()).enumerate() {
                 let live = gk.value() != 0.0 || gk.target() != 0.0;
-                let out = &mut out[start..end];
-                match (members, live) {
-                    (false, false) => out.fill(0.0),
-                    // The members' sends follow the fader and mute, so the
-                    // group acts as one instrument: muted, its echoes stop too.
-                    (true, false) => {
-                        let members = &inp[2 + k][start..end];
-                        for ((o, &m), &g) in out.iter_mut().zip(members).zip(&gain) {
-                            *o = m * g;
+                let mut own = [0.0f32; CHUNK];
+                if live {
+                    gk.fill(&mut own[..end - start]);
+                }
+                let sides = [Some(left), rights.next()].into_iter().flatten();
+                for (side, out) in sides.enumerate() {
+                    let port = 2 + k + SENDS * side;
+                    let members = connected & (1 << port) != 0;
+                    let out = &mut out[start..end];
+                    match (members, live) {
+                        (false, false) => out.fill(0.0),
+                        // The members' sends follow the fader and mute, so the
+                        // group acts as one instrument: muted, its echoes stop too.
+                        (true, false) => {
+                            let members = &inp[port][start..end];
+                            for ((o, &m), &g) in out.iter_mut().zip(members).zip(&gain) {
+                                *o = m * g;
+                            }
                         }
-                    }
-                    (members, true) => {
-                        for (j, o) in out.iter_mut().enumerate() {
-                            let m = if members { inp[2 + k][start + j] } else { 0.0 };
-                            *o = m * gain[j] + source[j] * gk.tick();
+                        (members, true) => {
+                            for (j, o) in out.iter_mut().enumerate() {
+                                let m = if members { inp[port][start + j] } else { 0.0 };
+                                *o = m * gain[j] + source[side][j] * own[j];
+                            }
                         }
                     }
                 }
@@ -435,9 +467,9 @@ mod tests {
         g.reset(&p);
         let left: Vec<f32> = (0..N).map(|i| math::sin(i as f32 * 0.03)).collect();
         let silence = vec![0.0; N];
-        let mut inputs: Vec<&[f32]> = vec![&silence; 2 + SENDS];
+        let mut inputs: Vec<&[f32]> = vec![&silence; INPUTS.len()];
         inputs[0] = &left;
-        let mut outs: Vec<Vec<f32>> = vec![vec![1.0; N]; 2 + SENDS];
+        let mut outs: Vec<Vec<f32>> = vec![vec![1.0; N]; OUTPUTS.len()];
         let mut outputs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..]).collect();
         let mut queue = confu_sdk::EventQueue::new();
         let transport = confu_sdk::Transport::default();
@@ -451,8 +483,9 @@ mod tests {
             events_out: &mut queue,
             transport: &transport,
         });
-        let h: Vec<f32> = left.iter().map(|x| x * 0.5).collect();
-        assert_eq!(outs[2 + 7], h);
-        assert!(outs[2..2 + 7].iter().all(|o| o.iter().all(|&x| x == 0.0)));
+        assert_eq!(outs[2 + 7], left);
+        outs.drain(..2);
+        outs.remove(7);
+        assert!(outs.iter().all(|o| o.iter().all(|&x| x == 0.0)));
     }
 }

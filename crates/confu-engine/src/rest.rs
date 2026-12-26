@@ -71,7 +71,7 @@ impl Slot {
             self.outputs.iter_mut().for_each(|o| o.fill(0.0));
         }
         self.guard.played(&self.params, n);
-        self.silent = u64::MAX;
+        self.silent = u128::MAX;
         self.activity = Activity::Asleep;
     }
 

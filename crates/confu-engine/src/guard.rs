@@ -130,12 +130,12 @@ impl Guard {
 
 /// One pass over a slot's outputs: the peak of the first two, whether any
 /// sample is NaN, infinite or above [`RUNAWAY`], and which are silent.
-pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool, u64) {
+pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool, u128) {
     // Without their sign, floats order as their bits do, infinity and NaN on
     // top: one whole-number maximum, many samples at a time, finds it all.
     let mut loudest = 0;
     let mut level = [0.0f32; 2];
-    let mut silent = 0u64;
+    let mut silent = 0u128;
     for (k, out) in outputs.iter().enumerate() {
         let peak = out[..n]
             .iter()
@@ -144,7 +144,7 @@ pub fn scan(outputs: &[Vec<f32>], n: usize) -> ([f32; 2], bool, u64) {
         if let Some(l) = level.get_mut(k) {
             *l = f32::from_bits(peak);
         }
-        silent |= u64::from(peak == 0) << k;
+        silent |= u128::from(peak == 0) << k;
     }
     (level, loudest > RUNAWAY.to_bits(), silent)
 }

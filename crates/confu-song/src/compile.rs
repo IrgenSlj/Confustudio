@@ -496,11 +496,8 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             let pedal = r.effects.first().filter(|p| !p.is_missing())?;
             let slot = slots[&pedal.id];
             let d = descriptor(pedal.module).expect("validated module");
-            let has = |id| d.inputs.iter().any(|p| p.id == id);
             let inputs: Vec<Endpoint> = if pedal.bypass {
                 Vec::new()
-            } else if has("in") {
-                vec![(slot, "in")]
             } else {
                 let (l, r) = stereo_input(d).expect("validated return pedal");
                 vec![(slot, l), (slot, r)]
@@ -537,6 +534,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         let [left, right, sends @ ..] = mixer::bus_ports(index).expect("groups validated");
         let mut source = ((mix, left), Some((mix, right)));
         wire_chain(&mut cables, &mut source, &group.effects, &slots);
+        let rights = mixer::bus_rights(index).expect("groups validated");
         let strip = slots[&group.strip.id];
         cables.extend([
             (source.0, (strip, "l")),
@@ -545,15 +543,19 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             ((strip, "r"), (bus, "r")),
         ]);
         for (send, inputs, _) in &returns {
-            let port = mixer::send_port(*send).expect("validated send");
-            cables.push(((mix, sends[*send]), (strip, port)));
-            cables.extend(inputs.iter().map(|&input| ((strip, port), input)));
+            let ports = mixer::send_ports(*send).expect("validated send");
+            for (port, member) in ports.into_iter().zip([sends[*send], rights[*send]]) {
+                cables.push(((mix, member), (strip, port)));
+            }
+            let sides = ports.into_iter().zip(inputs);
+            cables.extend(sides.map(|(port, &input)| ((strip, port), input)));
         }
     }
     cables.extend([((mix, "l"), (bus, "l")), ((mix, "r"), (bus, "r"))]);
     for (send, inputs, output) in &returns {
-        let port = mixer::send_port(*send).expect("validated send");
-        cables.extend(inputs.iter().map(|&input| ((mix, port), input)));
+        let ports = mixer::send_ports(*send).expect("validated send");
+        let sides = ports.into_iter().zip(inputs);
+        cables.extend(sides.map(|(port, &input)| ((mix, port), input)));
         if let Some((l, r)) = *output {
             let master = &confu_modules::master::DESCRIPTOR;
             let (ml, mr) = (

@@ -95,7 +95,7 @@ struct Scheduled {
 
 /// Most ports a module may declare in each direction: the input mask
 /// (`connected_inputs`) is 64 bits.
-pub const MAX_PORTS: usize = 64;
+pub const MAX_PORTS: usize = 96;
 
 struct Slot {
     module: Box<dyn Module>,
@@ -150,7 +150,7 @@ struct Slot {
     /// change wakes it (see [`Activity`]).
     heard: Vec<f32>,
     /// Output ports whose last block was all zeros, one bit each.
-    silent: u64,
+    silent: u128,
     /// The outputs hold +0.0 written for a skipped block.
     zeroed: bool,
     /// Input ports whose buffers hold +0.0 throughout, one bit each.

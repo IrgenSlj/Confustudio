@@ -1,11 +1,11 @@
 //! `confu.mixer`: sixteen mono or stereo channels to a stereo bus plus eight
-//! mono sends (A–H), one per return channel.
+//! stereo sends (A–H), one per return channel.
 //!
 //! Per channel: input trim, polarity, a low cut, stereo width and mono bass,
 //! first in the strip and skipped while unused; gain (dB), pan, mute, solo, sends A–H,
 //! and a three-band console EQ (low shelf, mid bell, high shelf, each with
 //! a sweepable frequency; the bell's width is adjustable) before the fader.
-//! A send leaves after the fader, or before it by its own choice. If any
+//! A send follows the pan. It leaves after the fader, or before it by its own choice. If any
 //! channel is soloed, unsoloed channels are silent. Every gain change, including mute, solo and
 //! EQ, is smoothed, so nothing clicks. A band resting at 0 dB is skipped, so
 //! a flat channel is bit-exact with no EQ at all. After the EQ, one FILTER
@@ -53,6 +53,10 @@ pub const SEND_LETTERS: [&str; SENDS] = ["a", "b", "c", "d", "e", "f", "g", "h"]
 /// Outputs per destination (the main sum or a group bus): left, right,
 /// then the sends.
 pub const STRIDE: usize = 2 + SENDS;
+/// Where the sends' right sides start among the outputs, eight a bus.
+const RIGHT: usize = STRIDE * (1 + BUSES);
+/// All outputs.
+const OUTS: usize = RIGHT + SENDS * (1 + BUSES);
 /// Group buses a channel can be routed to instead of the main sum.
 pub const BUSES: usize = 4;
 /// Display labels of the output switch: the main sum, then buses A–D.
@@ -106,10 +110,11 @@ const SMOOTH_MS: f32 = 8.0;
 
 /// Smoothed linear gains of one channel: mono left, mono right, stereo
 /// left, stereo right; then how much of the right side a mono-origin
-/// channel folds into the left, and the left into the right.
+/// channel folds into the left, and the left into the right; then what the
+/// pan leaves of each side in the sends.
 #[derive(Clone, Copy, Debug)]
 struct Strip {
-    gains: [OnePole; 6],
+    gains: [OnePole; 8],
     /// Send gains, A–H, the fader in those that leave after it.
     sends: [OnePole; SENDS],
     /// Where the fader and pan go: 0 the main sum, 1.. a group bus.
@@ -126,7 +131,7 @@ const SWITCH: usize = 256;
 
 impl Strip {
     const NEW: Self = Self {
-        gains: [OnePole::new(0.0); 6],
+        gains: [OnePole::new(0.0); 8],
         sends: [OnePole::new(0.0); SENDS],
         route: 0,
         next: 0,
@@ -351,7 +356,7 @@ impl ChannelEq {
 struct Aim {
     /// The settings, the pan law and whether any channel is soloed.
     from: ([u32; PER_CHANNEL], u32, bool),
-    gains: [f32; 6],
+    gains: [f32; 8],
     sends: [f32; SENDS],
     /// The input trim, linear.
     trim: f32,
@@ -361,7 +366,7 @@ impl Aim {
     /// No settings are all NaN: the first look works everything out.
     const NEW: Self = Self {
         from: ([u32::MAX; PER_CHANNEL], u32::MAX, false),
-        gains: [0.0; 6],
+        gains: [0.0; 8],
         sends: [0.0; SENDS],
         trim: 1.0,
     };
@@ -406,7 +411,7 @@ impl Default for Mixer {
 }
 
 /// Target gains for one channel, in [`Strip`] order, then its sends.
-fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 6], [f32; SENDS]) {
+fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 8], [f32; SENDS]) {
     let p = &params[ch * PER_CHANNEL..(ch + 1) * PER_CHANNEL];
     let audible = p[MUTE] < 0.5 && (!any_solo || p[SOLO] >= 0.5);
     let heard = f32::from(audible);
@@ -446,6 +451,8 @@ fn targets(params: &[f32], ch: usize, any_solo: bool) -> ([f32; 6], [f32; SENDS]
             // input stays whole.
             (-p[PAN]).max(0.0) * 0.5,
             p[PAN].max(0.0) * 0.5,
+            balance_left,
+            balance_right,
         ],
         sends,
     )
@@ -490,7 +497,7 @@ mod descriptor;
 mod process;
 mod utility;
 use descriptor::INPUTS;
-pub use descriptor::{DESCRIPTOR, bus_ports, send_port};
+pub use descriptor::{DESCRIPTOR, bus_ports, bus_rights, send_ports};
 pub(crate) use process::Measure;
 use utility::Utility;
 

@@ -44,12 +44,12 @@ fn render_routed(
     n: usize,
     block: usize,
     params_at: impl Fn(usize) -> Vec<f32>,
-) -> [Vec<f32>; STRIDE * (1 + BUSES)] {
+) -> [Vec<f32>; OUTS] {
     let mut m = Mixer::new();
     m.reset(&params_at(0));
     let tone: Vec<f32> = (0..n).map(|i| math::sin(i as f32 * 0.02) * 0.5).collect();
     let silence = vec![0.0; n];
-    let mut outs: [Vec<f32>; STRIDE * (1 + BUSES)] = core::array::from_fn(|_| vec![0.0; n]);
+    let mut outs: [Vec<f32>; OUTS] = core::array::from_fn(|_| vec![0.0; n]);
     let mut q = confu_sdk::EventQueue::new();
     let transport = confu_sdk::Transport::default();
     let mut start = 0;
@@ -96,9 +96,34 @@ fn a_routed_channel_moves_whole_from_the_main_sum_to_its_bus() {
             "output {out} carries sound"
         );
     }
-    for other in (0..20).chain(30..50) {
+    for (bus, out) in (RIGHT + 2 * SENDS..).zip(RIGHT..RIGHT + 2) {
+        assert_eq!(on_b[bus], main[out], "output {bus}");
+        assert!(main[out].iter().any(|&x| x != 0.0), "output {out}");
+    }
+    for other in (0..20)
+        .chain(30..RIGHT + 2 * SENDS)
+        .chain(RIGHT + 3 * SENDS..OUTS)
+    {
         assert!(on_b[other].iter().all(|&x| x == 0.0), "output {other}");
     }
+}
+
+/// A send keeps the two sides apart and follows the pan; a channel in the
+/// centre sends as much as it plays.
+#[test]
+fn a_send_is_stereo_and_follows_the_pan() {
+    let sent = |pan: f32| {
+        let mut p = defaults();
+        (p[SEND_A], p[PAN]) = (1.0, pan);
+        let outs = render_routed(2_048, 128, |_| p.clone());
+        [2, RIGHT].map(|out| outs[out].iter().fold(0.0f32, |most, x| most.max(x.abs())))
+    };
+    let [left, right] = sent(0.0);
+    assert!(left > 0.1 && left == right, "{left} {right}");
+    assert_eq!(sent(-1.0)[0], left);
+    assert!(sent(-1.0)[1] < 1e-6);
+    assert_eq!(sent(1.0)[1], right);
+    assert!(sent(1.0)[0] < 1e-6);
 }
 
 #[test]
