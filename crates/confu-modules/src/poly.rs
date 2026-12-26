@@ -1,4 +1,4 @@
-//! `confu.poly`: a six-voice polysynth, one digital-clock oscillator per
+//! `confu.poly`: an eight-voice polysynth, one digital-clock oscillator per
 //! voice, an OTA four-pole low-pass, and a stereo bucket-brigade chorus.
 //!
 //! ```text
@@ -25,7 +25,7 @@
 //!   clock, faded in over Delay after the first key from silence. It moves
 //!   pitch, pulse width and cutoff.
 //! - **Voices.** Poly (round-robin, so release tails ring under the next
-//!   chord), Unison (all six on one note, detuned symmetrically), Mono
+//!   chord), Unison (six on one note, detuned symmetrically), Mono
 //!   (one voice, last-note priority, legato). Portamento glides every note.
 //! - **Arpeggio.** Up, down, up-down or random over 1–4 octaves of the keys
 //!   held, at a note division of the transport's anchored clock while
@@ -54,7 +54,9 @@ use confu_sdk::{
 };
 
 /// Voices.
-pub const VOICES: usize = 6;
+pub const VOICES: usize = 8;
+/// Voices a note takes in Unison.
+const UNISON: usize = 6;
 /// Samples between pitch and filter updates.
 pub const CONTROL_RATE: u32 = 8;
 
@@ -112,10 +114,10 @@ const PW_SPAN: f32 = 0.45;
 /// Footage multipliers: 16′, 8′, 4′.
 const RANGES: [f32; 3] = [0.5, 1.0, 2.0];
 /// Each voice's cutoff, as matched parts never quite match.
-const SPREAD: [f32; VOICES] = [1.0, 1.013, 0.988, 1.02, 0.993, 1.007];
+const SPREAD: [f32; VOICES] = [1.0, 1.013, 0.988, 1.02, 0.993, 1.007, 0.984, 1.016];
 /// Unison detune at full Detune, cents either side.
 const DETUNE_CENTS: f32 = 25.0;
-const UNISON_SPREAD: [f32; VOICES] = [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0];
+const UNISON_SPREAD: [f32; UNISON] = [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0];
 /// Unison sums six uncorrelated voices; this keeps it near one voice's
 /// level plus a few dB of size.
 const UNISON_GAIN: f32 = 0.57;

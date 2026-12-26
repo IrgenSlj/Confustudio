@@ -770,7 +770,7 @@ up.
 
 ### PolyPragmon
 
-Six voices of warm, wide chords with a built-in chorus and arpeggiator.
+Eight voices of warm, wide chords with a built-in chorus and arpeggiator.
 Play a chord, switch **Chorus** to I or II, and lengthen **Attack** and
 **Release** for pads. Turn on **Arpeggio** to turn chords into figures.
 
@@ -795,7 +795,7 @@ Play a chord, switch **Chorus** to I or II, and lengthen **Attack** and
   sweeps once per note.
 - **High-pass Boost** lifts the lows; 240 and 720 thin the sound out so it
   sits above a bass.
-- **Unison** stacks all six voices on one note, spread by Detune.
+- **Unison** stacks six voices on one note, spread by Detune.
 - The **arpeggiator** follows the song's tempo and turns a chord step into
   a pattern.
 - **Chorus I** is gentle, **II** deeper, **I+II** both at once. The screen

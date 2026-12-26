@@ -132,7 +132,7 @@ impl Poly {
                 self.stack.push(pitch, velocity);
                 let unison = mode == 1;
                 let detune = self.params[DETUNE] * DETUNE_CENTS / 1_200.0;
-                let count = if unison { VOICES } else { 1 };
+                let count = if unison { UNISON } else { 1 };
                 for (i, spread) in UNISON_SPREAD.iter().enumerate().take(count) {
                     let offset = if unison { spread * detune } else { 0.0 };
                     if first {
@@ -159,7 +159,7 @@ impl Poly {
                 if !self.stack.remove(pitch) {
                     return;
                 }
-                let count = if mode == 1 { VOICES } else { 1 };
+                let count = if mode == 1 { UNISON } else { 1 };
                 match self.stack.last() {
                     Some((back, _)) => {
                         for v in &mut self.voices[..count] {

@@ -37,16 +37,16 @@ fn sounding(m: &Poly) -> usize {
 }
 
 #[test]
-fn a_six_note_chord_takes_six_voices_and_a_seventh_steals_cleanly() {
+fn a_chord_takes_eight_voices_and_a_ninth_steals_cleanly() {
     let mut m = synth();
-    for n in 0..6 {
+    for n in 0..VOICES {
         m.key_on(n as f32 / 12.0, 1.0);
     }
     run(&mut m, 50.0);
-    assert_eq!(sounding(&m), 6);
-    m.key_on(0.5, 1.0);
+    assert_eq!(sounding(&m), VOICES);
+    m.key_on(0.75, 1.0);
     let (l, _) = run(&mut m, 50.0);
-    assert_eq!(sounding(&m), 6);
+    assert_eq!(sounding(&m), VOICES);
     // The steal fades: no sample-to-sample jump bigger than the wave's.
     let jump = l
         .windows(2)
@@ -101,7 +101,7 @@ fn an_octave_does_not_cancel_the_lower_notes_harmonic() {
 }
 
 #[test]
-fn unison_stacks_all_voices_and_mono_plays_one_legato() {
+fn unison_stacks_six_voices_and_mono_plays_one_legato() {
     let mut m = with(&[(VOICE_MODE, 1.0)]);
     m.key_on(0.0, 1.0);
     run(&mut m, 20.0);

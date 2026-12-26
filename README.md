@@ -37,7 +37,7 @@ preview can take its place.
 - **Arrangement:** patterns, songs and sections, each with its own time
   signature, and a piano roll.
 - **Instruments:** a synthesized drum kit, a synth, **AcidLove** (acid bass),
-  **MonoCeros** (three-oscillator mono), **PolyPragmon** (six-voice poly
+  **MonoCeros** (three-oscillator mono), **PolyPragmon** (eight-voice poly
   with chorus), a modelled piano, modelled **Strings** (violin to
   bass, bowed or plucked) and a **Sampler** that records or loads a
   sound, cuts it and plays the pieces on the pads.
