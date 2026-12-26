@@ -231,9 +231,12 @@ fn write(
     Ok(made)
 }
 
+/// The mix's peak and loudness, and the name and peak of each stem.
+type Written = (f32, Box<Meter>, Vec<(String, f32)>);
+
 /// Writes `mix` to `path` and the song's stems, which it listens to, into
-/// the folder `stems`; neither may exist. Returns the mix's peak and loudness,
-/// and the name and peak of each stem: one that never sounds gets no file.
+/// the folder `stems`; neither may exist. A stem that never sounds gets no
+/// file.
 fn write_wavs(
     mix: &mut Mixdown,
     job: &Work,
@@ -242,7 +245,7 @@ fn write_wavs(
     path: &Path,
     stems: Option<&Path>,
     go_on: GoOn,
-) -> Result<(f32, Box<Meter>, Vec<(String, f32)>), String> {
+) -> Result<Written, String> {
     let mut whole = WavFile::create(path, sample_rate, bits)?;
     let mut meter = Box::new(Meter::new(f64::from(sample_rate)));
     let mut parts = Vec::new();
