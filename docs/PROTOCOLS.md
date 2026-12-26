@@ -91,9 +91,6 @@ for going live. Private project formats, post-production interchange
 **Sounds after parity.** Each is a module behind `module!` with its own
 face, named by the owner or by what it is; a model follows a circuit or an
 instrument, never a product.
-- **Panama Automatic**, an autopan pedal: equal-power pan from an LFO
-  synced to the engine clock (sine, triangle, slewed square, random),
-  with depth, width and a tremolo mode.
 - **NaughtyCEO**, an orange four-stage phaser pedal: four all-pass stages
   swept by one LFO through a modelled transistor bias, Speed and a
   feedback switch.

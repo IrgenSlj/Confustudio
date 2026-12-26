@@ -292,6 +292,20 @@ pub const FACES: &[Face] = &[
         ],
     },
     Face {
+        module: "confu.autopan",
+        kind: Text::Autopan,
+        height: 479.0,
+        dark: false,
+        led: [18.0, 399.5],
+        footswitch: Some(387.0),
+        knobs: &[
+            Knob::new("rate", [14.0, 266.0], 70.5, true),
+            Knob::new("depth", [78.5, 266.0], 70.5, true),
+            Knob::new("width", [143.0, 266.0], 70.5, true),
+            Knob::new("wave", [207.5, 266.0], 70.5, true),
+        ],
+    },
+    Face {
         module: "confu.limiter",
         kind: Text::Limiter,
         height: 479.0,
@@ -849,7 +863,10 @@ pub(crate) mod tests {
         let text = include_str!("../../../tests/oracle/faces.json");
         let oracle = confu_json::parse(text).expect("the oracle reads");
         let pedals = (oracle.get("pedals").and_then(Value::as_array)).expect("pedals");
-        assert_eq!(pedals.len(), FACES.len(), "a face for each pedal measured");
+        // The first version had no autopan.
+        let since = ["confu.autopan"];
+        let kept = FACES.iter().filter(|f| !since.contains(&f.module));
+        assert_eq!(pedals.len(), kept.count(), "a face for each pedal measured");
         for p in pedals {
             let module = (p.get("module").and_then(Value::as_str)).expect("a module");
             let face = face(module).unwrap_or_else(|| panic!("no face for {module}"));

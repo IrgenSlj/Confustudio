@@ -43,6 +43,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.ensemble", 6.0),   // 1.23, three BBD lines with hiss, Strings at full mix
     ("confu.echo", 2.0),       // 0.90, BBD at 1/16 with every tap (tape: 0.37)
     ("confu.ducker", 0.5),     // 0.05, ducking every 1/16
+    ("confu.autopan", 0.5),    // 0.16 (2026-12-26)
     ("confu.sampler", 41.0),   // 8.26, eight notes two octaves up: 256-tap reads (CI: up to 22.35)
     ("confu.piano", 10.0),     // eight notes, three strings per note, soundboard
     ("confu.strings", 12.0), // 2.43, eight notes on sixteen strings at twice the rate, body (2026-12-25)

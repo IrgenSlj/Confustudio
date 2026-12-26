@@ -251,6 +251,21 @@ A chorus that turns one sound into a section. Pick a **Mode** and turn
 - The bass below 150 Hz stays dry and centred, so the low end survives.
 - On a return, turn **Dry** down.
 
+### Panama Automatic
+
+An autopan: it walks a sound from left to right and back, in time with the
+song. Set **Rate** and **Depth**.
+
+<!-- more -->
+
+- **Rate** is how long one round takes, from 1/16 to four bars.
+- **Width** sets how far apart the two sides move. At 100% the sound pans;
+  at 0% both sides move together and it is a tremolo.
+- **Wave** is the way it moves: **Sine** and **Triangle** glide, **Square**
+  hops from side to side, **Random** goes somewhere new each round.
+- The sound stays as loud wherever it stands, and it keeps moving while the
+  song is stopped, for playing live.
+
 ## The 16 drums
 
 A [kit on one track](MANUAL.md#a-kit-on-one-track) has these drums, made

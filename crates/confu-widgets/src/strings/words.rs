@@ -315,6 +315,7 @@ strings! {
     Distortion: "Distortion";
     Fuzz: "Fuzz";
     EnsembleChorus: "Ensemble chorus";
+    Autopan: "Autopan";
     TapeEcho: "Tape echo";
     Limiter: "Limiter";
     HouseDelay: "House delay";
@@ -493,6 +494,7 @@ strings! {
     ShortSaturator: "Sat";
     ShortFuzz: "Fuzz";
     ShortEnsemble: "Chorus";
+    ShortAutopan: "Pan";
     ShortOverdrive: "Drive";
     ShortDistortion: "Dist";
     ShortCompressor: "Comp";

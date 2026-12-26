@@ -9,6 +9,7 @@
 use confu_sdk::{Module, ModuleDescriptor, ModuleFactory};
 
 pub mod acid;
+pub mod autopan;
 pub mod clubmixer;
 pub mod compressor;
 pub mod deck;
@@ -109,6 +110,7 @@ modules! {
     "strings" strings => strings::Strings::new();
     "clubstrip" clubstrip => clubstrip::ClubStrip::default();
     "clubreturn" clubreturn => clubreturn::ClubReturn::default();
+    "autopan" autopan => autopan::Autopan::default();
 }
 
 /// The sounds that come with the module `id`: a name, and the knobs that

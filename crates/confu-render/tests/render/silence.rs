@@ -41,6 +41,7 @@ const SLEEPERS: &[&str] = &[
     "confu.compressor",
     "confu.ducker",
     "confu.ensemble",
+    "confu.autopan",
     "confu.punch",
     "confu.distortion",
     "confu.overdrive",

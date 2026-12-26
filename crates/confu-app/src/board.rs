@@ -473,11 +473,13 @@ mod tests {
         step(&mut h, &mut rack, Vec::new());
         let events = h.click(Text::AddEffect.name());
         step(&mut h, &mut rack, events);
-        // The picker: every effect, in the first version's order, at its sizes.
+        // The picker: every effect, in the first version's order, at its sizes,
+        // and the ones it lacked.
         let want: Vec<_> = (cards.iter())
             .map(|c| c.get("name").and_then(Value::as_str).expect("a name"))
             .collect();
         let mut keys = want.clone();
+        keys.push("Panama Automatic");
         keys.push(Text::CloseEffectList.name());
         assert_eq!(h.buttons(), keys, "the cards, then the key that shuts them");
         let first = sides(cards[0].get("card").expect("a card"));
