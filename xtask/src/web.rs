@@ -197,16 +197,20 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 /// What the modules' link adds to the target's flags (joined to those in
 /// `.cargo/config.toml`): relocated numbers at their shortest, names that
 /// say whose generic code is whose, and no machine's paths in panic
-/// messages. The names go before the site gets the module.
-fn link_flags() -> String {
+/// messages. The names go before the site gets the module. `more` are the
+/// compiler's own, for one call.
+fn link_flags(more: &[&str]) -> String {
     let home = std::env::var("CARGO_HOME")
         .unwrap_or_else(|_| format!("{}/.cargo", std::env::var("HOME").unwrap_or_default()));
     format!(
         "target.wasm32-unknown-unknown.rustflags = [\
          \"-C\", \"link-arg=--compress-relocations\", \
          \"-C\", \"symbol-mangling-version=v0\", \
-         {:?}]",
-        format!("--remap-path-prefix={home}=/cargo")
+         {:?}{}]",
+        format!("--remap-path-prefix={home}=/cargo"),
+        more.iter()
+            .map(|flag| format!(", \"-C\", {flag:?}"))
+            .collect::<String>()
     )
 }
 
@@ -239,12 +243,22 @@ const ICONS: [&str; 5] = [
 /// own: with libm for size the Trailer costs it 3% more.
 const SMALL: [&str; 4] = ["libm", "confu-dsp", "confu-modules", "confu-engine"];
 
+/// Less code for the same work, in the interface alone: only short functions
+/// are copied into their callers, and no loop is unrolled into vectors.
+/// Measured 2026-12-26: 24.8 KB less to download; the same knobs turned take
+/// 12.2 to 12.8 ms a frame against 11.1 to 13.0, and the page is up as soon.
+const LEAN: [&str; 3] = [
+    "llvm-args=-inlinehint-threshold=100",
+    "no-vectorize-loops",
+    "no-vectorize-slp",
+];
+
 /// Builds and audits the modules, assembles `target/site/next`, and
 /// returns the site's directory.
 fn build(what: For) -> Result<PathBuf> {
     let root = root();
-    let flags = link_flags();
-    let compile = |more: &[&str]| {
+    let compile = |flags: &[&str], more: &[&str]| {
+        let flags = link_flags(flags);
         let target = ["--target", "wasm32-unknown-unknown"];
         let mut args = vec!["build", "--locked", "--config", &flags];
         args.extend(target.iter().chain(more));
@@ -252,15 +266,15 @@ fn build(what: For) -> Result<PathBuf> {
         run(&root, "cargo", &args)
     };
     if what == For::Draft {
-        compile(&["-p", "confu-web", "-p", "confu-app"])?;
+        compile(&[], &["-p", "confu-web", "-p", "confu-app"])?;
     } else {
-        compile(&["-p", "confu-web"])?;
+        compile(&[], &["-p", "confu-web"])?;
         let small = SMALL.map(|name| format!("profile.web.package.{name}.opt-level=\"z\""));
         let mut args = vec!["-p", "confu-app"];
         for setting in &small {
             args.extend(["--config", setting]);
         }
-        compile(&args)?;
+        compile(&LEAN, &args)?;
     }
     let site = root.join("target/site/next");
     let says = |e: std::io::Error| format!("{}: {e}", site.display());
