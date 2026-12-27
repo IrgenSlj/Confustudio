@@ -2,9 +2,10 @@
 
 **Today.** `confu serve` and `confu mcp` run on stdio. The dispatcher
 handles edits, gestures, leases, preview, log and jobs. Use `methods`,
-`commands` and MCP `tools/list` for the installed contracts. Request keys,
-transport control, watches, sockets, `ui.*` and the
-[assistant](#the-assistant) profiles are planned.
+`commands` and MCP `tools/list` for the installed contracts.
+[Retries](#resending), [named hits](#named-hits) and both
+[MCP profiles](#mcp-profiles) work on stdio. Transport control, watches,
+sockets and `ui.*` are planned.
 
 ## Rules
 
@@ -221,7 +222,7 @@ feedback, but the Rust check is the one that counts.
 | --- | --- | --- | --- |
 | `session.hello` | no | none | Protocol version, server build, `sessionId`, granted scopes, limits, and the challenge on socket transports. Must come first. |
 | `methods` | no | read | Methods available to this caller. |
-| `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
+| `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. Use `tool` alone for full MCP tool help. |
 | `doc.outline` | no | read | The project at a glance with `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2`), with `sessionId` and `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
@@ -507,25 +508,36 @@ explicit grants. Creative changes require a local decision.
 
 ### MCP profiles
 
-**Planned.** One stdio server with `confu mcp --profile compact|guided`.
-Choose at launch and keep the catalog stable for that connection. Start
-with compact as the default after both pass the same contract tests.
-Expose help on demand in either. A host for a small model can select
-guided directly. Never infer permissions or ability from a model name.
+Run `confu mcp` for the compact catalog or `confu mcp --profile guided`
+for examples and suggested next steps. Choose at launch. Both default to
+read access. Pass `--grant` separately. The model name has no effect.
 
 | | Compact | Guided |
 | --- | --- | --- |
-| Discovery | Short schemas and searchable operations | The same operations grouped by task, with examples and prerequisites |
-| Context | A focused song map and changes since the last read | Add relevant choices, valid ranges and units for the current target |
-| Result | Resolved IDs, revision, changed values, concise errors | Also explain the outcome and the next valid action or clarification |
+| Discovery | Short descriptions | Task titles, examples and prerequisites |
+| Context | Song map or changes since a revision | Same data with guidance on what to inspect |
+| Result | Structured result and its text copy | Same fields with an extra text block for next actions and clarification when relevant |
 
-**Shared contract.** Derive names, fields, grants, mutability, units and
-defaults from the registry or check them against it. Expose session,
-persistence mode, effective grants and output scope. Label unavailable
-operations. Scope catalog caches by build, profile and grants. Check every
-call in the dispatcher. A shorter response must still flag truncation,
-missing media and uncertainty. Keep raw inspection and command discovery
-available to both profiles.
+Both catalogs use the same schema and list required grants from the
+dispatcher. Discovery and list replies expire immediately so a client
+cannot reuse another launch's catalog. `find` with `{"tool":"propose"}`
+returns the full tool definition in either profile. Search for a command
+by `query` or get its schema by `name`. Use `controls` for ranges and units.
+
+Start with `outline`. For the change log alone, pass `{"since":12}` with
+the revision last read in this session. Both `outline` and `inspect` give
+the session ID, revision and `access`. Check the effective grants,
+unavailable tools, whether edits stay in memory or save to the song,
+and whether audio output is allowed under the granted root. Saving to
+a text song prevents import. Paths stay private.
+
+`access.missingRecordings` lists recording IDs absent from the host,
+or `null` if unknown. Audio jobs also report `missingRecordings` when
+references were absent from the decoded samples. Check this warning
+before trusting silence. The [stdio replay](../crates/confu-cli/tests/cli/stdio/profiles.rs)
+compares both catalogs, resolved commands, refusals, exported audio
+and undo. It measures bytes and calls with a scripted client. Model
+performance needs separate trials.
 
 ### Named hits
 

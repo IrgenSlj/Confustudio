@@ -1,12 +1,15 @@
 //! The tools an agent gets over MCP: each names a method of the dispatcher.
 
+use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
 use confu_song::PADS;
 
+use crate::Scopes;
 use crate::envelope::{MAX_BATCH, MAX_ID, MAX_STRING};
+use crate::mcp::Profile;
 use crate::server::object;
 
 /// A tool: a method of the protocol, described for a model.
@@ -70,7 +73,9 @@ pub(crate) const TOOLS: [Tool; 14] = [
         title: "Preview a change",
         method: "doc.preview",
         doc: "Preview commands or resolve a named hit without editing. Check the target and \
-              changes. A hit returns a revision-guarded batch for apply.",
+              changes. A hit returns a revision-guarded batch for apply. For example, use the \
+              observed revision and a hit with track Kick, section Verse, occurrence 2, step 2, \
+              scope occurrence and edit {\"velocity\":0.3}. Supply the song ID.",
         hints: (true, false, true),
     },
     Tool {
@@ -138,34 +143,59 @@ pub(crate) const TOOLS: [Tool; 14] = [
         name: "undo",
         title: "Take back a change",
         method: "doc.undo",
-        doc: "Undoes your newest step, if the project is still at `expectedRevision`.",
+        doc: "Undoes the project’s newest step at `expectedRevision`.",
         hints: (false, true, false),
     },
 ];
 
-pub(crate) fn tools() -> Value {
-    let list = TOOLS
-        .iter()
-        .map(|tool| {
-            let (read_only, destructive, idempotent) = tool.hints;
-            object(vec![
-                ("name", Value::from(tool.name)),
-                ("title", Value::from(tool.title)),
-                ("description", Value::from(tool.doc)),
-                ("inputSchema", input_schema(tool.name)),
-                (
-                    "annotations",
-                    object(vec![
-                        ("readOnlyHint", Value::Bool(read_only)),
-                        ("destructiveHint", Value::Bool(destructive)),
-                        ("idempotentHint", Value::Bool(idempotent)),
-                        ("openWorldHint", Value::Bool(false)),
-                    ]),
-                ),
-            ])
-        })
-        .collect();
-    Value::Array(list)
+impl Tool {
+    pub(crate) fn required(&self) -> Scopes {
+        crate::server::required(self.method)
+    }
+
+    pub(crate) fn definition(&self, profile: Profile) -> Value {
+        let (read_only, destructive, idempotent) = self.hints;
+        let scopes = self.required().names().join(", ");
+        let mut fields = vec![
+            ("name", Value::from(self.name)),
+            ("inputSchema", input_schema(self.name)),
+            (
+                "annotations",
+                object(vec![
+                    ("readOnlyHint", Value::Bool(read_only)),
+                    ("destructiveHint", Value::Bool(destructive)),
+                    ("idempotentHint", Value::Bool(idempotent)),
+                    ("openWorldHint", Value::Bool(false)),
+                ]),
+            ),
+        ];
+        let doc = match profile {
+            Profile::Compact => match self.name {
+                "outline" => "Song map, revision and access, or changes since a revision",
+                "propose" => "Preview commands or a named hit. Returns a batch for a hit",
+                "render" => "Render pattern to WAV, replacing path",
+                "export" => "Export arrangement to WAV, replacing path",
+                "apply" => "One undoable batch at expectedRevision",
+                _ => self.title,
+            },
+            Profile::Guided => {
+                let task = match self.name {
+                    "propose" | "apply" | "preset" | "undo" => "Edit",
+                    "render" | "export" | "analyze" => "Audio",
+                    "import" | "load" => "Samples",
+                    _ => "Explore",
+                };
+                fields.push(("title", Value::from(format!("{task} · {}", self.title))));
+                self.doc
+            }
+        };
+        fields.push(("description", Value::from(format!("{doc} [{scopes}]"))));
+        object(fields)
+    }
+}
+
+pub(crate) fn tools(profile: Profile) -> Value {
+    Value::Array(TOOLS.iter().map(|t| t.definition(profile)).collect())
 }
 
 fn input_schema(tool: &str) -> Value {
@@ -244,7 +274,13 @@ fn input_schema(tool: &str) -> Value {
         )
     };
     let (mut properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
-        "outline" => (vec![], &[]),
+        "outline" => (
+            vec![(
+                "since",
+                integer("Return the change log after this revision instead of the full map."),
+            )],
+            &[],
+        ),
         "inspect" => (
             vec![(
                 "path",
@@ -259,6 +295,10 @@ fn input_schema(tool: &str) -> Value {
                     text("What to do, in everyday words, as `louder` or `add track`."),
                 ),
                 ("name", text("A command's exact name.")),
+                (
+                    "tool",
+                    text("Full help for one tool instead of a command search."),
+                ),
             ],
             &[],
         ),

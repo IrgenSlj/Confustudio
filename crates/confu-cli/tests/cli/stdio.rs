@@ -2,6 +2,7 @@
 //! spoken to one line at a time.
 
 mod musical;
+mod profiles;
 
 use std::{io::Read as _, path::PathBuf};
 

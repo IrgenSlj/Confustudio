@@ -4,6 +4,9 @@
 //! [`finish`] when its job ends. A client that declares the tasks
 //! extension gets a task for each render instead and polls it.
 
+mod profile;
+pub use profile::{Adapter, Persistence, Profile};
+
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -23,9 +26,8 @@ const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 
-/// How long a client may keep the discovery result and the tool list: they
-/// change only with the program.
-const LIST_TTL_MS: f64 = 3_600_000.0;
+// A new stdio process can have another build, profile or grant set.
+const LIST_TTL_MS: f64 = 0.0;
 /// How often a client should poll a task.
 const POLL_MS: f64 = 500.0;
 
@@ -58,56 +60,65 @@ pub enum Outcome {
 
 /// Answers one line from `caller`, `now_ms` being the host's time.
 pub fn handle(server: &mut Server, caller: &Caller, line: &str, now_ms: f64) -> Outcome {
-    if line.len() > MAX_REQUEST {
-        return reply_error(
-            &Value::Null,
-            INVALID_REQUEST,
-            "the request is too large",
-            None,
-        );
-    }
-    let Ok(Value::Object(fields)) = confu_json::parse(line) else {
-        return reply_error(&Value::Null, PARSE_ERROR, "not a JSON object", None);
-    };
-    let field = |key: &str| fields.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-    let id = match field("id") {
-        None => None,
-        Some(id @ Value::String(s)) if s.len() <= MAX_ID => Some(id.clone()),
-        Some(id @ Value::Number(n)) if n.fract() == 0.0 && n.abs() <= MAX_SAFE => Some(id.clone()),
-        Some(_) => {
+    Adapter::default().handle(server, caller, line, now_ms)
+}
+
+impl Adapter<'_> {
+    /// Handle one request with the host's fixed profile and file policy.
+    pub fn handle(&self, server: &mut Server, caller: &Caller, line: &str, now_ms: f64) -> Outcome {
+        if line.len() > MAX_REQUEST {
             return reply_error(
                 &Value::Null,
                 INVALID_REQUEST,
-                "id: a string of at most 64 bytes or a safe integer",
+                "the request is too large",
                 None,
             );
         }
-    };
-    let reply_id = id.clone().unwrap_or(Value::Null);
-    let (Some(Value::String(version)), Some(Value::String(method))) =
-        (field("jsonrpc"), field("method"))
-    else {
-        return reply_error(&reply_id, INVALID_REQUEST, "a JSON-RPC 2.0 request", None);
-    };
-    if version != "2.0" {
-        return reply_error(&reply_id, INVALID_REQUEST, "jsonrpc: \"2.0\"", None);
-    }
-    let empty = Value::Object(Vec::new());
-    let params = match field("params") {
-        None => &empty,
-        Some(params @ Value::Object(_)) => params,
-        Some(_) => return reply_error(&reply_id, INVALID_REQUEST, "params: an object", None),
-    };
-    let Some(id) = id else {
-        return match (method.as_str(), params.get("requestId")) {
-            ("notifications/cancelled", Some(request)) => Outcome::Cancelled(request.clone()),
-            _ => Outcome::Silent,
+        let Ok(Value::Object(fields)) = confu_json::parse(line) else {
+            return reply_error(&Value::Null, PARSE_ERROR, "not a JSON object", None);
         };
-    };
-    match request(server, caller, method, params, &id, now_ms) {
-        Ok(Outcome::Reply(result)) => Outcome::Reply(result),
-        Ok(other) => other,
-        Err((code, message, data)) => reply_error(&id, code, &message, data),
+        let field = |key: &str| fields.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        let id = match field("id") {
+            None => None,
+            Some(id @ Value::String(s)) if s.len() <= MAX_ID => Some(id.clone()),
+            Some(id @ Value::Number(n)) if n.fract() == 0.0 && n.abs() <= MAX_SAFE => {
+                Some(id.clone())
+            }
+            Some(_) => {
+                return reply_error(
+                    &Value::Null,
+                    INVALID_REQUEST,
+                    "id: a string of at most 64 bytes or a safe integer",
+                    None,
+                );
+            }
+        };
+        let reply_id = id.clone().unwrap_or(Value::Null);
+        let (Some(Value::String(version)), Some(Value::String(method))) =
+            (field("jsonrpc"), field("method"))
+        else {
+            return reply_error(&reply_id, INVALID_REQUEST, "a JSON-RPC 2.0 request", None);
+        };
+        if version != "2.0" {
+            return reply_error(&reply_id, INVALID_REQUEST, "jsonrpc: \"2.0\"", None);
+        }
+        let empty = Value::Object(Vec::new());
+        let params = match field("params") {
+            None => &empty,
+            Some(params @ Value::Object(_)) => params,
+            Some(_) => return reply_error(&reply_id, INVALID_REQUEST, "params: an object", None),
+        };
+        let Some(id) = id else {
+            return match (method.as_str(), params.get("requestId")) {
+                ("notifications/cancelled", Some(request)) => Outcome::Cancelled(request.clone()),
+                _ => Outcome::Silent,
+            };
+        };
+        match request(self, server, caller, method, params, &id, now_ms) {
+            Ok(Outcome::Reply(result)) => Outcome::Reply(result),
+            Ok(other) => other,
+            Err((code, message, data)) => reply_error(&id, code, &message, data),
+        }
     }
 }
 
@@ -118,6 +129,7 @@ fn refusal(code: f64, message: impl Into<String>) -> Refusal {
 }
 
 fn request(
+    adapter: &Adapter,
     server: &mut Server,
     caller: &Caller,
     method: &str,
@@ -175,7 +187,7 @@ fn request(
                     ("extensions", object(vec![(TASKS, object(vec![]))])),
                 ]),
             ),
-            ("instructions", Value::from(INSTRUCTIONS)),
+            ("instructions", Value::from(adapter.profile.instructions())),
             ("ttlMs", Value::from(LIST_TTL_MS)),
             ("cacheScope", Value::from("public")),
         ]),
@@ -184,12 +196,12 @@ fn request(
                 return Err(refusal(INVALID_PARAMS, "cursor: the list has one page"));
             }
             complete(vec![
-                ("tools", tools()),
+                ("tools", tools(adapter.profile)),
                 ("ttlMs", Value::from(LIST_TTL_MS)),
                 ("cacheScope", Value::from("public")),
             ])
         }
-        "tools/call" => return call(server, caller, params, id, tasks, now_ms),
+        "tools/call" => return call(adapter, server, caller, params, id, tasks, now_ms),
         "tasks/get" => {
             let task = task_id(params)?;
             let (state, created, updated, job) =
@@ -224,6 +236,7 @@ fn request(
 }
 
 fn call(
+    adapter: &Adapter,
     server: &mut Server,
     caller: &Caller,
     params: &Value,
@@ -242,7 +255,20 @@ fn call(
         Some(Value::Object(fields)) => fields.as_slice(),
         Some(_) => return Err(refusal(INVALID_PARAMS, "arguments: an object")),
     };
-    let outcome = server.call(caller, tool.method, arguments, now_ms);
+    let method = if name == "outline" && arguments.iter().any(|(key, _)| key == "since") {
+        "doc.log"
+    } else {
+        tool.method
+    };
+    let mut outcome = server.call(caller, method, arguments, now_ms);
+    if matches!(name, "outline" | "inspect")
+        && let Ok(Value::Object(fields)) = &mut outcome
+    {
+        if name == "outline" {
+            fields.push(("sessionId".into(), Value::from(server.session_id())));
+        }
+        fields.push(("access".into(), adapter.access(server, caller)));
+    }
     let job = match (tool.method, &outcome) {
         ("render" | "export" | "analyze" | "import", Ok(job)) => job
             .get("job")
@@ -251,7 +277,8 @@ fn call(
         _ => None,
     };
     let Some(job) = job else {
-        return Ok(Outcome::Reply(reply(id, tool_result(outcome))));
+        let hint = adapter.profile.guidance(name, &outcome, caller.scopes);
+        return Ok(Outcome::Reply(reply(id, explained(outcome, hint))));
     };
     if !tasks {
         server.own_job_reply(&job);
@@ -339,6 +366,10 @@ fn task_fields(
 /// A tool's outcome as a CallToolResult: the value as structured content
 /// and as text; a refusal as an error result the model reads.
 fn tool_result(outcome: Result<Value, Error>) -> Value {
+    explained(outcome, None)
+}
+
+fn explained(outcome: Result<Value, Error>, hint: Option<&str>) -> Value {
     let (value, error) = match outcome {
         Ok(value) => (value, false),
         Err(e) => (object(vec![("error", e.to_value())]), true),
@@ -347,9 +378,16 @@ fn tool_result(outcome: Result<Value, Error>) -> Value {
         ("type", Value::from("text")),
         ("text", Value::from(value.to_string())),
     ]);
+    let mut content = vec![text];
+    if let Some(hint) = hint {
+        content.push(object(vec![
+            ("type", Value::from("text")),
+            ("text", Value::from(hint)),
+        ]));
+    }
     let mut fields = vec![
         ("resultType", Value::from("complete")),
-        ("content", Value::Array(vec![text])),
+        ("content", Value::Array(content)),
         ("structuredContent", value),
     ];
     if error {
@@ -403,17 +441,6 @@ fn error_line(id: &Value, code: f64, message: &str, data: Option<Value>) -> Stri
     ])
     .to_string()
 }
-
-const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` shows it at a glance and `inspect` any part in full; \
-     look up the commands that change it with `find` and what a block can be set to with \
-     `controls`, check a change with `propose`, and make \
-     it with `apply` at the revision `outline`, `inspect` or `propose` gave: a stale revision is refused, \
-     so read again and decide again. Where a curve moves a control its own value is not heard: \
-     `moves` says what does, and `setCurve` draws. `preset` gives instruments a sound we ship, such as \
-     a drum kit by its name. Each `apply` is one undo step for the person at the \
-     device. `undo` takes your newest back. `analyze` measures how loud it sounds; `render` writes \
-     some seconds as a WAV file and `export` the whole song. `import` reads a WAV and finds its \
-     hits; `load` puts it on a track, whole or cut into the pads of a kit.";
 
 /// Unix time in ms as an ISO 8601 UTC date, to the millisecond.
 pub fn iso8601(ms: f64) -> String {

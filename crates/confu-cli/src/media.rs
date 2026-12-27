@@ -48,6 +48,24 @@ impl Media {
         Ok(())
     }
 
+    /// References whose packed recording is absent. Does not unpack samples.
+    pub fn missing(&self, project: &Project) -> Vec<u32> {
+        let files = self.files();
+        Self::absent(project, |key| files.contains_key(key))
+    }
+
+    /// Check the references against the files on hand or the decoded samples.
+    pub fn absent(project: &Project, present: impl Fn(&Key) -> bool) -> Vec<u32> {
+        project
+            .recordings()
+            .iter()
+            .filter_map(|(&id, recording)| {
+                let found = parse_key(&recording.hash).as_ref().is_some_and(&present);
+                (!found).then_some(id)
+            })
+            .collect()
+    }
+
     /// The file of each recording `project` has, once, as far as it is here.
     pub fn played(&self, project: &Project) -> Files {
         let files = self.files();

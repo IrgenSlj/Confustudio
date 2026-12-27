@@ -171,6 +171,21 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// The registry rows: every command, a query's matches, best first, or one by name.
 pub(crate) fn commands(params: &[(String, Value)]) -> Result<Value, Error> {
+    if let [(field, name)] = params
+        && field == "tool"
+    {
+        let name = name
+            .as_str()
+            .ok_or_else(|| Error::params("tool", "a tool name"))?;
+        let tool = crate::tools::TOOLS
+            .iter()
+            .find(|t| t.name == name)
+            .ok_or_else(|| Error::new(Code::NotFound, "unknown tool").at("tool"))?;
+        return Ok(object(vec![(
+            "tool",
+            tool.definition(crate::mcp::Profile::Guided),
+        )]));
+    }
     let p = Params::new(params, &["query", "name"])?;
     let row = |spec: &Spec, schema: bool| {
         let mut fields = vec![

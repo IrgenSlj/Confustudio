@@ -40,6 +40,7 @@ struct Options {
     root: PathBuf,
     scopes: Scopes,
     write: bool,
+    profile: mcp::Profile,
 }
 
 impl Options {
@@ -48,6 +49,7 @@ impl Options {
         let mut root = None;
         let mut scopes = None;
         let mut write = false;
+        let mut profile = mcp::Profile::default();
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -56,6 +58,13 @@ impl Options {
                 "--root" => root = Some(PathBuf::from(value()?)),
                 "--grant" => scopes = Some(Scopes::parse(value()?)?),
                 "--write" => write = true,
+                "--profile" if wire == Wire::Mcp => {
+                    profile = match value()?.as_str() {
+                        "compact" => mcp::Profile::Compact,
+                        "guided" => mcp::Profile::Guided,
+                        _ => return Err("--profile needs compact or guided".into()),
+                    }
+                }
                 other => return Err(format!("unknown flag `{other}`")),
             }
         }
@@ -87,6 +96,7 @@ impl Options {
             root,
             scopes,
             write,
+            profile,
         })
     }
 }
@@ -177,6 +187,16 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let session_id = format!("s-{}", unguessable());
     let ids = Box::new(move || format!("j-{}", unguessable()));
     let mut server = Server::new(Session::new(project), session_id, ids);
+    let missing = |project: &Project| media.missing(project);
+    let adapter = mcp::Adapter {
+        profile: options.profile,
+        persistence: match &writer {
+            None => mcp::Persistence::Memory,
+            Some(w) if w.is_text() => mcp::Persistence::Text,
+            Some(_) => mcp::Persistence::Song,
+        },
+        missing: Some(&missing),
+    };
     let caller = Caller {
         actor: Actor::Client(1),
         name: match wire {
@@ -194,7 +214,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let host = Host {
         root: options.root.clone(),
         media: media.clone(),
-        text: writer.as_ref().is_some_and(song::Writer::is_text),
+        text: adapter.persistence == mcp::Persistence::Text,
     };
     let worker = events.clone();
     std::thread::spawn(move || work(&queue, &worker, &host));
@@ -233,7 +253,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
             Event::Line(line) => {
                 let reply = match wire {
                     Wire::Control => Some(server.handle(&mut connection, &line, now_ms())),
-                    Wire::Mcp => match mcp::handle(&mut server, &caller, &line, now_ms()) {
+                    Wire::Mcp => match adapter.handle(&mut server, &caller, &line, now_ms()) {
                         mcp::Outcome::Reply(reply) => Some(reply),
                         mcp::Outcome::Silent => None,
                         mcp::Outcome::Wait { job, id } => {

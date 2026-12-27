@@ -160,13 +160,31 @@ fn apart<T: Send + 'static>(
 }
 
 /// The music of `render`, ready to run.
-fn mixdown(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Mixdown, String> {
+fn mixdown(
+    job: &Work,
+    render: &Render,
+    media: &Media,
+    go_on: GoOn,
+) -> Result<(Mixdown, Option<Value>), String> {
     let patch = confu_song::compile(&job.project, render.cue).to_json();
     let patch = Patch::from_json(&patch, &confu_modules::MODULES)?;
     let (play, tail) = render.frame_counts();
     let (media, project) = (media.clone(), job.project.clone());
     let samples = apart(move || Ok(media.samples(&project)?), &mut || go_on(0.0))?;
-    Mixdown::new(&patch, render.sample_rate, play, tail).playing(samples)
+    // Report what this job actually decoded, including damaged or missing files.
+    let missing = Media::absent(&job.project, |key| {
+        samples.iter().any(|(loaded, _)| loaded == key)
+    });
+    let warning = (!missing.is_empty()).then(|| {
+        Value::Array(
+            missing
+                .into_iter()
+                .map(|n| Value::from(f64::from(n)))
+                .collect(),
+        )
+    });
+    let mix = Mixdown::new(&patch, render.sample_rate, play, tail).playing(samples)?;
+    Ok((mix, warning))
 }
 
 /// Writes the mix and any stems in one pass into the job's own directory.
@@ -178,7 +196,7 @@ fn write(
     files: &Output,
     go_on: GoOn,
 ) -> Result<Made, String> {
-    let mut mix = mixdown(job, render, media, go_on)?;
+    let (mut mix, missing) = mixdown(job, render, media, go_on)?;
     if file.stems {
         let listed = job.project.stems();
         let points: Vec<_> = (listed.iter())
@@ -206,6 +224,7 @@ fn write(
         ("integratedLufs", tenths(meter.integrated())),
         ("rangeLu", tenths(meter.range())),
     ];
+    made.extend(missing.map(|ids| ("missingRecordings", ids)));
     if file.stems {
         let beside = file.path.trim_end_matches(".wav");
         let stem = |(name, peak): (String, f32)| {
@@ -282,7 +301,8 @@ fn decibels(peak: f32) -> Value {
 fn analyze(job: &Work, analysis: &Analysis, media: &Media, go_on: GoOn) -> Result<Made, String> {
     let rate = f64::from(analysis.render.sample_rate);
     let mut parts = Parts::of(&job.project, rate);
-    let mut mix = mixdown(job, &analysis.render, media, go_on)?.listening(&parts.points, CHUNK);
+    let (mix, missing) = mixdown(job, &analysis.render, media, go_on)?;
+    let mut mix = mix.listening(&parts.points, CHUNK);
     let mut master = Signal::new(rate);
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
     let window = &analysis.window;
@@ -300,6 +320,7 @@ fn analyze(job: &Work, analysis: &Analysis, media: &Media, go_on: GoOn) -> Resul
     }
     let mut fields = analysis.fields();
     fields.extend(master.report());
+    fields.extend(missing.map(|ids| ("missingRecordings", ids)));
     fields.extend([
         ("revision", Value::from(job.revision as f64)),
         ("tap", Value::from("master")),

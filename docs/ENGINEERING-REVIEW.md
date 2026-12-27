@@ -36,10 +36,15 @@ isolate a kick in the second verse and check changed paths and undo.
 The [control tests](../crates/confu-control/tests/control/moves.rs)
 cover a track override in 7/8 with competing automation.
 
-**Next — `proto.mcp-profiles`.** Replay [the same edits](CONTROL-PROTOCOL.md#named-hits)
-through both [catalogs](CONTROL-PROTOCOL.md#mcp-profiles). Measure bytes,
-calls and wrong targets. Compare grants, audio, refusals and undo on
-songs outside the examples before adding approval.
+**MCP profiles.** The [stdio replay](../crates/confu-cli/tests/cli/stdio/profiles.rs)
+compares compact and guided catalogs, audio, undo and grants. Run
+`cargo test -p confu-cli proto_mcp_profiles -- --nocapture` for bytes,
+calls and targeting errors. This measures the adapter with a script.
+
+**Next — `proto.proposals`.** Follow [approval and listening](CONTROL-PROTOCOL.md#approval-and-listening).
+Start with the scripted tempo preview and a separate local owner. Check
+that an intervening edit or a reopened session invalidates approval.
+Keep preview access separate from permission to edit.
 
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.
