@@ -47,8 +47,8 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
                  earlier: move all by `by` steps, going round; thin: take out every second hit; \
                  higher and lower: move all notes by `by` semitones; soft, hard and normal: how \
                  hard these hits are, or all";
-            let steps = "As `look` writes them: `1 5 9 13 (soft 5)`, with notes `1 A1, 5 C2+E2`, \
-                 or `every beat`, `beats 2 4`, `off-beats`";
+            let steps = "As `look` writes them: `1 5 9 13`, with notes `1 A1, 5 C2+E2`; `3 soft` \
+                 or `7 hard`; or `every beat`, `beats 2 4`, `off-beats`";
             let change = vec![
                 ("track", text("Its name, such as Kick.")),
                 ("do", word(does, &HITS)),
@@ -72,7 +72,8 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
         }
         "sound" => {
             let track = "Its name; or a group, a return, `Master` or `Song` (Tempo, Swing).";
-            let to = "The new value, as `look` writes it: `-6 dB`, `450`, `on`";
+            let to = "The new value, as `look` writes it: `-6 dB`, `450`, `on`; for a drum's Kit \
+                 `808`, `909`, `Jungle`...";
             let ways = TURNS.map(|(name, _)| name);
             let change = vec![
                 ("track", text(track)),
