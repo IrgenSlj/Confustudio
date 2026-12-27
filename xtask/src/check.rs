@@ -138,8 +138,8 @@ pub fn all(part: Part, fast: bool, strict: bool) -> Result {
                 (held, built.join().expect("the web build does not panic"))
             });
             let held = held?;
-            built?;
-            step("web tests", || web::cli(&["test"]))?;
+            let site = built?;
+            step("web tests", || web::test(&site, None))?;
             held
         } else {
             run_tests()?

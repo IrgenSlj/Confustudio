@@ -66,6 +66,11 @@ codegen-units = 16
 inherits = "release"
 strip = "debuginfo"
 
+# Separate build folders keep the interface's compiler flags from
+# invalidating the engine's shared crates on every web build.
+[profile.worklet]
+inherits = "web"
+
 # The interface's text: fonts read, shaped and drawn into the glyph atlas
 # once per size, not every frame, so these are built for size. Measured
 # 2026-12-12: the interface module 83 KB smaller gzipped, its frames as

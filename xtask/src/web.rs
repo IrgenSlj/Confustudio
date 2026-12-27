@@ -142,10 +142,11 @@ enum For {
 
 impl For {
     /// The cargo profile, which also names the folder the linker writes to.
-    fn profile(self) -> &'static str {
+    fn profile(self, module: &Wasm) -> &'static str {
         match self {
-            Self::Site | Self::Record => "web",
             Self::Draft => "draft",
+            Self::Site | Self::Record if module.file == INTERFACE.file => "web",
+            Self::Site | Self::Record => "worklet",
         }
     }
 }
@@ -155,8 +156,8 @@ pub fn cli(args: &[&str]) -> Result {
         [] => build(For::Site).map(drop),
         ["--record"] => build(For::Record).map(drop),
         ["draft"] => build(For::Draft).map(drop),
-        ["test"] => test(None),
-        ["test", row] => test(Some(row)),
+        ["test"] => test(&ready()?, None),
+        ["test", row] => test(&ready()?, Some(row)),
         ["browser"] => browser(false),
         ["browser", "phone"] => browser(true),
         ["size"] => weigh(),
@@ -169,8 +170,8 @@ pub fn cli(args: &[&str]) -> Result {
 
 /// Builds the site for the gate, whose Rust tests run meanwhile: the modules
 /// compile in folders of their own.
-pub fn ready() -> Result {
-    build(For::Site).map(drop)
+pub fn ready() -> Result<PathBuf> {
+    build(For::Site)
 }
 
 /// Builds the site, then says where each module's bytes come from.
@@ -187,7 +188,7 @@ fn weigh() -> Result {
 /// Where the linker leaves `m`, with its function names.
 fn built(root: &Path, what: For, m: &Wasm) -> PathBuf {
     let folder = root.join("target/wasm32-unknown-unknown");
-    folder.join(what.profile()).join(m.file)
+    folder.join(what.profile(m)).join(m.file)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
@@ -257,24 +258,24 @@ const LEAN: [&str; 3] = [
 /// returns the site's directory.
 fn build(what: For) -> Result<PathBuf> {
     let root = root();
-    let compile = |flags: &[&str], more: &[&str]| {
+    let compile = |module: &Wasm, flags: &[&str], more: &[&str]| {
         let flags = link_flags(flags);
         let target = ["--target", "wasm32-unknown-unknown"];
         let mut args = vec!["build", "--locked", "--config", &flags];
         args.extend(target.iter().chain(more));
-        args.extend(["--profile", what.profile()]);
+        args.extend(["--profile", what.profile(module)]);
         run(&root, "cargo", &args)
     };
     if what == For::Draft {
-        compile(&[], &["-p", "confu-web", "-p", "confu-app"])?;
+        compile(&ENGINE, &[], &["-p", "confu-web", "-p", "confu-app"])?;
     } else {
-        compile(&[], &["-p", "confu-web"])?;
+        compile(&ENGINE, &[], &["-p", "confu-web"])?;
         let small = SMALL.map(|name| format!("profile.web.package.{name}.opt-level=\"z\""));
         let mut args = vec!["-p", "confu-app"];
         for setting in &small {
             args.extend(["--config", setting]);
         }
-        compile(&LEAN, &args)?;
+        compile(&INTERFACE, &LEAN, &args)?;
     }
     let site = root.join("target/site/next");
     let says = |e: std::io::Error| format!("{}: {e}", site.display());
@@ -374,9 +375,8 @@ fn made(args: &[&str]) -> Result<Vec<u8>> {
 /// Runs the host's tests on the built module, against a native render of
 /// the same patch: all of them, or those named by a ledger row (`<id>: …`),
 /// of which there must be one at least.
-fn test(row: Option<&str>) -> Result {
+pub fn test(site: &Path, row: Option<&str>) -> Result {
     let root = root();
-    let site = build(For::Site)?;
     // Beside the site, which is published as it is.
     let inputs = root.join("target/site/inputs");
     std::fs::create_dir_all(&inputs).map_err(|e| format!("{}: {e}", inputs.display()))?;
@@ -428,7 +428,7 @@ fn test(row: Option<&str>) -> Result {
     args.extend(files);
     let status = std::process::Command::new("node")
         .args(&args)
-        .env("CONFU_SITE", &site)
+        .env("CONFU_SITE", site)
         .env("CONFU_INPUTS", &inputs)
         .current_dir(&root)
         .status()
@@ -637,6 +637,21 @@ mod tests {
     use super::*;
     use crate::wasm::IMPORT_SECTION;
     use crate::wasm::tests::{exports, module, section};
+
+    #[test]
+    fn perf_web_build_keeps_the_two_sets_of_compiler_flags_apart() {
+        let path = |what, module| built(Path::new("."), what, module);
+        let engine = path(For::Site, &ENGINE);
+        let page = path(For::Site, &INTERFACE);
+        assert_ne!(engine.parent(), page.parent());
+        for m in MODULES {
+            let site = path(For::Site, m);
+            let draft = path(For::Draft, m);
+            assert_eq!(site, path(For::Record, m));
+            assert_ne!(site.parent(), draft.parent());
+            assert_eq!(draft.parent(), path(For::Draft, &ENGINE).parent());
+        }
+    }
 
     #[test]
     fn served_scripts_keep_executable_source_and_line_numbers() {

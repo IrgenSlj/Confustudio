@@ -69,16 +69,17 @@ evidence. Record the revision, fixture, command, host and remaining risk.
   logic and browser journeys for storage, focus, loading and real audio.
 - Keep [checks](../CONTRIBUTING.md#checks) fast. Use the existing light
   app builds, optimized audio tests, isolated timing runs and parallel
-  sweeps. First remove the song worker test's idle wait with a test
-  clock. Assert exactly one URL revocation at expiry. Keep the production
-  delay. Measure the isolated test before and after.
+  sweeps. Advance download cleanup on a test clock. The local gate tests
+  its fresh site once. Separate build folders keep different engine and
+  interface flags from invalidating each other's compiled dependencies.
 - Report each journey separately, including skips. Keep the first failed
   action, screenshot, audio status and timeline for a synthetic fixture.
   Show pending oracle differences and the last completed slow runs.
   Keep slow checks advisory or scheduled. A retry preserves the failure.
-- Before adding runners, measure duplicate builds. Let journeys consume
-  the tested site only when commit, profile, toolchain and artifact digest
-  match. Keep a scheduled independent rebuild and full ledger verification.
+- Time each CI job and optimize the slowest. Separate compilation from
+  suite time. Before adding runners, batch the ledger's web checks with
+  a result per row. Reuse a tested site across jobs only with matching
+  commit, profile, toolchain and digest. Keep an independent scheduled build.
 
 ## What should decide quality
 

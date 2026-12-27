@@ -148,9 +148,11 @@ test('pattern.E1: a song is packed in a worker of its own, which ends, and says 
 test('pattern.E1: a song is saved with its recordings and opened again, each in a worker', async (t) => {
   const module = served('confu_file.wasm');
   const saved = [];
+  const revoked = [];
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(globalThis, 'fetch', async () => new Response(module, { headers: { 'content-type': 'application/wasm' } }));
   t.mock.method(URL, 'createObjectURL', (file) => saved.push(file) && 'blob:test');
-  t.mock.method(URL, 'revokeObjectURL', () => {});
+  t.mock.method(URL, 'revokeObjectURL', (url) => revoked.push(url));
   let disk;
   let started = 0;
   /** The worker's module, run on this side. */
@@ -175,6 +177,12 @@ test('pattern.E1: a song is saved with its recordings and opened again, each in 
   const json = JSON.stringify({ ...JSON.parse(song), recordings });
   assert.deepEqual(await save(record('a.confu', json)), { name: 'a.confu', lacks: 1 });
   await assert.rejects(save(record('a.confu', '{}')), /version|song/i);
+  t.mock.timers.tick(59_999);
+  assert.deepEqual(revoked, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(revoked, ['blob:test']);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(revoked, ['blob:test']);
 
   // In another browser, which has none of its recordings.
   browser();
