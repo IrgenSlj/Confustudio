@@ -49,8 +49,8 @@ pub(crate) static TOOLS: [Tool; 18] = [
         title: "Look at the song",
         method: "doc.look",
         doc: "Read before you answer or change. Without arguments: the song, its tracks with their \
-              effects, its sections. With `pattern`: every track's hits and notes. With `track`: \
-              its sound's controls, their values and what turning them up does.",
+              effects, its sections. With `pattern` or `section`: every track's hits and notes. \
+              With `track`: its sound's controls, their values and what turning them up does.",
         hints: (true, false, true),
         plain: true,
     },
@@ -58,8 +58,9 @@ pub(crate) static TOOLS: [Tool; 18] = [
         name: "hits",
         title: "Change what tracks play",
         method: "doc.hits",
-        doc: "Change what tracks play in one pattern: all changes at once, as one undo step. The \
-              answer says what was there and what is there now.",
+        doc: "Change what tracks play, in a pattern wherever the song plays it, or in one section \
+              alone: all changes at once, as one undo step. The answer says what was there and \
+              what is there now.",
         hints: (false, true, false),
         plain: true,
     },

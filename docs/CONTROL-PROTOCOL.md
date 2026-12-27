@@ -225,7 +225,7 @@ feedback, but the Rust check is the one that counts.
 | `session.hello` | no | none | Protocol version, server build, `sessionId`, granted scopes, limits, and the challenge on socket transports. Must come first. |
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
-| `doc.look` | no | read | The project [in plain words](#in-plain-words): the song, or what `pattern` plays, or what can be set on `track`. |
+| `doc.look` | no | read | The project [in plain words](#in-plain-words): the song, or what a `pattern` or a `section` plays, or what can be set on `track`. |
 | `doc.hits`, `doc.sound`, `doc.arrange` | yes | edit | Edits [in plain words](#in-plain-words): what tracks play, controls, sections. |
 | `doc.outline` | no | read | The project at a glance with `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. A track's `mixer` names the block and the start of its `controls` there, as `ch3_`: these count from 1, the saved `routing` from 0. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2`), with `sessionId` and `revision`. |
@@ -257,20 +257,26 @@ the Rust side finds the IDs and does the sums. Each answer has a `text`.
 
 - **`doc.look`.** Without a name, one page: tempo, key and length; each
   track with its instrument, effects and group; each section with its bars,
-  the tracks that play and what curves move. With `pattern`, every track's
-  steps: `1 5 9 13`, or `1 A1, 5 C2+E2`. With `track`, each control with its
-  value, its range and what turning it up does, and the IDs the other
-  methods take. Of two things with one name the second is `Groove (2)`.
-- **`doc.hits`.** `pattern` and `changes`, each a `track` and what to `do`:
-  `set`, `add` or `remove` `steps`, `clear`, `thin`, or move all `by` steps
-  `later` or `earlier` or semitones `higher` or `lower`. Steps read as a page
-  writes them, and as `every beat`, `beats 2 4`, `off-beats`, `every 2 steps`
-  and `all`. A step that stays keeps its strength, chance and locks.
+  the tracks that play and what curves move. With `pattern` or `section`,
+  every track's steps: `1 5 9 13 (soft 5; hard 9)`, or `1 A1, 5 C2+E2`, and
+  the pattern a track has its steps from where it is another. With `track`,
+  each control with its value, its range and what turning it up does, and the
+  IDs the other methods take. Of two things with one name the second is
+  `Groove (2)`.
+- **`doc.hits`.** `changes`, each a `track` and what to `do`: `set`, `add` or
+  `remove` `steps`, `clear`, `thin`, make them `soft`, `hard` or `normal`, or
+  move all `by` steps `later` or `earlier` or semitones `higher` or `lower`.
+  Steps read as a page writes them, and as `every beat`, `beats 2 4`,
+  `off-beats`, `every 2 steps` and `all`. A step that stays keeps its
+  strength, chance and locks. A `pattern` changes in every section that plays
+  it; a `section` changes alone. Where others share its pattern, the changed
+  tracks get a copy there, one for all of them, and the answer names it.
 - **`doc.sound`.** `changes`, each a `track` (or a group, a return, `Master`
   or `Song`), a `control` and one of `to`, a value; `by`, a change; or
   `turn`, a direction. An effect's own name switches it on and off, and a
   send, shown as a share, also takes decibels. A pan is `30% left`,
-  `centre` or `30% right`.
+  `centre` or `30% right`. `Kit` gives a drum track one of our kits by its
+  name, and `Sound` an instrument that comes with sounds.
 - **`doc.arrange`.** A `section` and what to `do`: `move` or `copy` it
   `before` or `after` another, `remove` it, or give it `bars`.
 

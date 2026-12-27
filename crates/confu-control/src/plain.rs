@@ -15,8 +15,10 @@ use crate::envelope::{MAX_BATCH, Params};
 use crate::error::{Code, Error, join};
 
 mod arrange;
+mod dress;
 mod hits;
 mod page;
+mod place;
 mod sound;
 mod steps;
 mod strip;
@@ -25,6 +27,7 @@ mod words;
 pub(crate) use arrange::arrange;
 pub(crate) use hits::{HITS, hits};
 pub(crate) use page::look;
+pub(crate) use place::copied;
 pub(crate) use sound::{TURNS, sound};
 
 /// An edit worked out: one undo step, and what it does in words.
@@ -48,7 +51,7 @@ fn each(
     make: impl Fn(&Project, &Params) -> Result<(Command, String), Error>,
 ) -> Result<Edit, Error> {
     let Some(Value::Array(changes)) = p.get("changes") else {
-        return Err(Error::params("changes", "give a list of changes."));
+        return Err(Error::params("changes", "Give a list of `changes`."));
     };
     if changes.is_empty() || changes.len() > MAX_BATCH {
         let message = format!("give 1 to {MAX_BATCH} changes.");
@@ -63,8 +66,9 @@ fn each(
                 1 => String::new(),
                 _ => format!("Change {}: ", i + 1),
             };
+            let e = kept(e);
             Error {
-                message: format!("{which}{} Nothing was changed.", e.sentence()),
+                message: format!("{which}{}", e.message),
                 path: join(&format!("changes.{i}"), &e.path),
                 ..e
             }
@@ -76,6 +80,14 @@ fn each(
         said += &words;
     }
     Ok(Edit { commands, said })
+}
+
+/// `error`, saying that it left everything as it was.
+fn kept(error: Error) -> Error {
+    Error {
+        message: format!("{} Nothing was changed.", error.sentence()),
+        ..error
+    }
 }
 
 fn one(

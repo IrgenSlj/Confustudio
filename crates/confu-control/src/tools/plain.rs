@@ -37,6 +37,7 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
         "look" => closed(
             vec![
                 ("pattern", text("A pattern's name.")),
+                ("section", text("Or a section's, as `Groove (2)`.")),
                 ("track", text("A track's name.")),
             ],
             &[],
@@ -44,9 +45,10 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
         "hits" => {
             let does = "set: exactly these; add and remove: these too; clear: none; later and \
                  earlier: move all by `by` steps, going round; thin: take out every second hit; \
-                 higher and lower: move all notes by `by` semitones";
-            let steps = "As `look` writes them: `1 5 9 13`, with notes `1 A1, 5 C2+E2`, or \
-                 `every beat`, `beats 2 4`, `off-beats`";
+                 higher and lower: move all notes by `by` semitones; soft, hard and normal: how \
+                 hard these hits are, or all";
+            let steps = "As `look` writes them: `1 5 9 13 (soft 5)`, with notes `1 A1, 5 C2+E2`, \
+                 or `every beat`, `beats 2 4`, `off-beats`";
             let change = vec![
                 ("track", text("Its name, such as Kick.")),
                 ("do", word(does, &HITS)),
@@ -55,10 +57,17 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
             ];
             closed(
                 vec![
-                    ("pattern", text("Its name.")),
+                    (
+                        "pattern",
+                        text("Its name: changes every section that plays it."),
+                    ),
+                    (
+                        "section",
+                        text("Or a section's name, as `Groove (2)`: changes that one alone."),
+                    ),
                     changes(change, &["track", "do"]),
                 ],
-                &["pattern", "changes"],
+                &["changes"],
             )
         }
         "sound" => {
@@ -69,7 +78,7 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
                 ("track", text(track)),
                 (
                     "control",
-                    text("Its name: Volume, Mute, Pan, Cutoff, Reverb Send..."),
+                    text("Its name: Volume, Mute, Pan, Cutoff, Reverb Send, Kit..."),
                 ),
                 ("to", text(to)),
                 ("by", text("Or a change: `+3 dB`, `-20%`")),

@@ -4,6 +4,7 @@
 use confu_control::{Connection, Server};
 use confu_json::Value;
 use confu_song::Project;
+use proptest::prelude::*;
 
 use crate::server::{ask, error, number, open, open_as, result, server_with, text};
 
@@ -273,6 +274,204 @@ fn sections_move_copy_go_and_change_length() {
     assert_eq!(t.sections().len(), 13);
 }
 
+/// The trailer with its Groove once more after the Solo, as `Groove (2)`.
+fn twice() -> Talk {
+    let mut t = Talk::trailer();
+    t.say(
+        "doc.arrange",
+        r#"{"section":"Groove","do":"copy","after":"Solo"}"#,
+    );
+    t
+}
+
+#[test]
+fn one_section_changes_alone() {
+    let mut t = twice();
+    let before = t.project().clone();
+    let kick = t.steps("Groove", "Kick");
+    let said = t.say(
+        "doc.hits",
+        r#"{"section":"Groove (2)","changes":[{"track":"Kick","do":"clear"},{"track":"Clap","do":"add","steps":"3"}]}"#,
+    );
+    assert!(said.contains("\nSection 10 Groove (2) only\n"), "{said}");
+    assert!(
+        said.contains("Kick (now from Take 1): was 1 ") && said.contains("; now silent."),
+        "{said}"
+    );
+    assert!(said.contains("Clap (now from Take 1): was 5 13; now 3 5 13."));
+    assert_eq!(t.steps("Groove", "Kick"), kick);
+    assert_eq!(t.steps("Groove", "Clap"), [5, 13]);
+    let patterns = |t: &Talk| t.project().patterns().len();
+    assert_eq!(patterns(&t), before.patterns().len() + 1, "one for both");
+
+    // The section has patterns of its own now, and keeps to them.
+    let said = t.say(
+        "doc.hits",
+        r#"{"section":"10","changes":[{"track":"Kick","do":"set","steps":"1"}]}"#,
+    );
+    assert!(
+        said.contains("Kick (from Take 1): was silent; now 1."),
+        "{said}"
+    );
+    assert_eq!(patterns(&t), before.patterns().len() + 1);
+    assert_eq!(t.steps("Take 1", "Kick"), [1]);
+
+    let page = t.say("doc.look", r#"{"section":"Groove (2)"}"#);
+    assert!(
+        page.starts_with("Section 10 Groove (2), bars 61-68 (8)."),
+        "{page}"
+    );
+    assert!(page.contains("Kick (from Take 1), 16 steps: 1\n"), "{page}");
+    let page = t.say("doc.look", r#"{"pattern":"Groove"}"#);
+    let played = "Played in: 3 Groove (8 bars), 10 Groove (2) (8 bars, its own Kick, Clap).";
+    assert!(page.contains(played), "{page}");
+
+    // An edit of the pattern says where it is not heard.
+    let said = t.say(
+        "doc.hits",
+        r#"{"pattern":"Groove","changes":[{"track":"Kick","do":"add","steps":"4"},{"track":"Hat","do":"thin"}]}"#,
+    );
+    assert!(
+        said.contains("\nPattern Groove, in Groove, Groove (2)\n"),
+        "{said}"
+    );
+    assert!(
+        said.contains(" 16. Not in Groove (2), which has its own Kick."),
+        "{said}"
+    );
+    assert_eq!(said.matches("Not in").count(), 1);
+
+    for _ in 0..3 {
+        t.say("doc.undo", "{}");
+    }
+    assert!(*t.project() == before);
+}
+
+#[test]
+fn a_section_edit_makes_no_pattern_it_does_not_need() {
+    // The only section that plays its pattern, a change that changes nothing,
+    // and a section given as a pattern.
+    let mut t = twice();
+    let before = t.project().patterns().len();
+    let edit = |place: &str, what: &str| format!(r#"{{{place},"changes":[{{{what}}}]}}"#);
+    let kick = r#""track":"Kick","do":"set","steps":"1 5""#;
+    let said = t.say("doc.hits", &edit(r#""section":"Break""#, kick));
+    assert!(said.contains("Kick: was silent; now 1 5."), "{said}");
+    assert_eq!(t.steps("Break", "Kick"), [1, 5]);
+    let same = r#""track":"Clap","do":"set","steps":"5 13""#;
+    let said = t.say("doc.hits", &edit(r#""section":"Groove (2)""#, same));
+    assert!(said.contains("Clap: stays 5 13."), "{said}");
+    assert_eq!(t.project().patterns().len(), before);
+    let said = t.say("doc.hits", &edit(r#""pattern":"Groove (2)""#, kick));
+    assert!(said.contains("\nSection 10 Groove (2) only\n"), "{said}");
+    assert_eq!(t.project().patterns().len(), before + 1);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    /// Whatever is changed in one section, every other plays what it played.
+    #[test]
+    fn a_section_edit_is_heard_nowhere_else(
+        edits in prop::collection::vec((0usize..14, 0usize..12, 1usize..9), 1..5)
+    ) {
+        let mut t = twice();
+        for (section, track, step) in edits {
+            let before = t.project().clone();
+            let name = &before.tracks()[track].name;
+            let note = if track < 6 { "" } else { " C3" };
+            let change = format!(r#"{{"track":"{name}","do":"set","steps":"{step}{note}"}}"#);
+            t.say("doc.hits", &format!(r#"{{"section":"{}","changes":[{change}]}}"#, section + 1));
+            let after = t.project();
+            let rows = before.songs()[0].rows.iter().zip(&after.songs()[0].rows);
+            for (i, (was, now)) in rows.enumerate() {
+                for (j, lane) in before.tracks().iter().enumerate() {
+                    let old = before.sequence(lane.seq, was.plays(lane.seq)).unwrap();
+                    let new = after.sequence(lane.seq, now.plays(lane.seq)).unwrap();
+                    if (i, j) == (section, track) {
+                        let mut on = new.steps.iter().take(new.length as usize);
+                        prop_assert_eq!(on.position(Option::is_some), Some(step - 1));
+                    } else {
+                        prop_assert_eq!(old, new, "section {}, track {}", i + 1, lane.name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hits_are_soft_and_hard() {
+    let mut t = Talk::trailer();
+    let mut hits = |what: &str| {
+        let params = format!(r#"{{"pattern":"Break","changes":[{{"track":"Kick",{what}}}]}}"#);
+        t.say("doc.hits", &params)
+    };
+    let said = hits(r#""do":"set","steps":"1 5 9 13 (soft 3 7; hard 9)""#);
+    assert!(
+        said.contains("now 1 3 5 7 9 13 (soft 3 7; hard 9)."),
+        "{said}"
+    );
+    let said = hits(r#""do":"soft","steps":"every beat""#);
+    assert!(said.contains("(soft 1 3 5 7 9 13)."), "{said}");
+    let said = hits(r#""do":"normal""#);
+    assert!(said.contains("now 1 3 5 7 9 13."), "{said}");
+    let said = hits(r#""do":"hard","steps":"1 2""#);
+    assert!(said.contains("(hard 1)."), "{said}");
+    let said = hits(r#""do":"add","steps":"4 soft, 16 hard""#);
+    assert!(
+        said.contains("now 1 3 4 5 7 9 13 16 (soft 4; hard 1 16)."),
+        "{said}"
+    );
+    let told = t.refused(
+        "doc.hits",
+        r#"{"pattern":"Break","changes":[{"track":"Kick","do":"soft","steps":"2"}]}"#,
+    );
+    assert!(told.contains("no hit there"), "{told}");
+    // A soft hit keeps how soft it is when it is written back.
+    let page = t.say("doc.look", r#"{"pattern":"Groove","track":"Snare"}"#);
+    assert!(page.contains("(soft "), "{page}");
+}
+
+#[test]
+fn drums_take_a_kit_by_its_name() {
+    let mut t = Talk::trailer();
+    let steps = t.steps("Groove", "Clap");
+    let page = t.say("doc.look", r#"{"track":"Clap"}"#);
+    let line = "Kit: its own (one of Main Stage, 808, 909,";
+    assert!(page.contains(line), "{page}");
+    let kit =
+        |to: &str| format!(r#"{{"changes":[{{"track":"Clap","control":"Kit","to":"{to}"}}]}}"#);
+    let said = t.say("doc.sound", &kit("909"));
+    assert!(
+        said.ends_with("\nClap Kit: was its own, now 909."),
+        "{said}"
+    );
+    assert_eq!(t.steps("Groove", "Clap"), steps);
+    assert_eq!(t.server.session().rev(), 1);
+    let page = t.say("doc.look", r#"{"track":"Clap"}"#);
+    assert!(
+        page.contains("Clap Tail: ") && !page.contains("Kick"),
+        "{page}"
+    );
+    let said = t.say("doc.sound", &kit("909"));
+    assert!(said.contains("Clap Kit: is 909 already."), "{said}");
+    assert_eq!(t.server.session().rev(), 1, "nothing to do is no step");
+    let said = t.say("doc.sound", &kit("main stage"));
+    assert!(said.contains("was 909, now Main Stage."), "{said}");
+    let told = t.refused("doc.sound", &kit("707"));
+    assert!(told.contains("There are: Main Stage, 808, 909,"), "{told}");
+    // Turned by hand, it is no kit by name.
+    let knob = r#"{"changes":[{"track":"Clap","control":"Clap Decay","turn":"up"}]}"#;
+    t.say("doc.sound", knob);
+    assert!(t.say("doc.look", r#"{"track":"Clap"}"#).contains(line));
+    // The Rim is a snare voice, and finds the pad of its name.
+    let rim = r#"{"changes":[{"track":"Rim","control":"Kit","to":"808"}]}"#;
+    t.say("doc.sound", rim);
+    let page = t.say("doc.look", r#"{"track":"Rim"}"#);
+    assert!(page.contains("Rim Bite: "), "{page}");
+}
+
 #[test]
 fn a_refusal_names_what_there_is_and_changes_nothing() {
     let mut t = Talk::trailer();
@@ -283,6 +482,16 @@ fn a_refusal_names_what_there_is_and_changes_nothing() {
             "There are: Intro, Pulse",
         ),
         ("doc.look", r#"{"track":"Flute"}"#, "There are: Kick"),
+        (
+            "doc.hits",
+            r#"{"changes":[{"track":"Kick","do":"clear"}]}"#,
+            "Say which `pattern`, or which `section`",
+        ),
+        (
+            "doc.hits",
+            r#"{"section":"Chorus","changes":[{"track":"Kick","do":"clear"}]}"#,
+            "no section called Chorus",
+        ),
         (
             "doc.hits",
             r#"{"pattern":"Groove","changes":[{"track":"Kick","do":"set","steps":"1 5"},{"track":"Clap","do":"add","steps":"99"}]}"#,

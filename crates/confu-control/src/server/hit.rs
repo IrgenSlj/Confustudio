@@ -178,22 +178,11 @@ impl<'a> Target<'a> {
                 .admit(&mut probe)
                 .map_err(|e| Error::project(e, "hit"))?;
             if probe != *project {
-                pattern = project.fresh_pattern_id().ok_or_else(|| {
+                let (copy, add) = crate::plain::copied(project, self.source).ok_or_else(|| {
                     Error::new(Code::Disabled, "no room to isolate this occurrence").at("hit.scope")
                 })?;
-                let name = (1..=project.patterns().len() + 1)
-                    .map(|n| format!("Take {n}"))
-                    .find(|name| project.patterns().iter().all(|p| p.name != *name))
-                    .expect("one more candidate than existing names");
-                commands.push(
-                    Command::AddPattern {
-                        pattern,
-                        name,
-                        copy: Some(self.source),
-                        at: project.patterns().len(),
-                    }
-                    .to_value(),
-                );
+                pattern = copy;
+                commands.push(add.to_value());
                 let mut rows = self.song.rows.clone();
                 rows[self.row].tracks.insert(self.track.seq, pattern);
                 commands.push(explicit_rows(

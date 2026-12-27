@@ -220,8 +220,8 @@ fn plain_tools_answer_in_words_once() {
         text.starts_with("There is no track called Flute.") && bad,
         "{text}"
     );
-    let (text, bad) = said(&mut s, "hits", r#"{"changes":[]}"#);
-    assert!(text.starts_with("`pattern`: missing.") && bad, "{text}");
+    let (text, bad) = said(&mut s, "hits", r#"{"pattern":"P1"}"#);
+    assert!(text == "Give a list of `changes`." && bad, "{text}");
 }
 
 #[test]

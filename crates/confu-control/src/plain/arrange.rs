@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_song::{Command, MAX_BARS, Project, Row, SONG_ROWS};
 
-use super::page::sections;
-use super::{Edit, REVISION, patterns, pick, text};
+use super::place::{section, sections};
+use super::{Edit, REVISION, kept, patterns, pick, text};
 use crate::envelope::Params;
 use crate::error::{Code, Error};
 
@@ -21,10 +21,7 @@ pub(crate) fn arrange(project: &Project, params: &[(String, Value)]) -> Result<E
         params,
         &["section", "do", "before", "after", "bars", REVISION],
     )?;
-    made(project, &p).map_err(|e| Error {
-        message: format!("{} Nothing was changed.", e.sentence()),
-        ..e
-    })
+    made(project, &p).map_err(kept)
 }
 
 fn made(project: &Project, p: &Params) -> Result<Edit, Error> {
@@ -117,20 +114,5 @@ fn made(project: &Project, p: &Params) -> Result<Edit, Error> {
     Ok(Edit {
         commands: [command].into(),
         said,
-    })
-}
-
-/// The place of the section called `asked`: by its name, its number, or
-/// both as a page writes them.
-fn section(names: &[String], asked: &str) -> Result<usize, Error> {
-    let asked = asked.trim();
-    pick("section", names, asked).or_else(|e| {
-        let (number, name) = asked.split_once(' ').unwrap_or((asked, ""));
-        let at = number.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
-        at.filter(|&i| {
-            let named = names.get(i);
-            named.is_some_and(|n| name.is_empty() || n.eq_ignore_ascii_case(name.trim()))
-        })
-        .ok_or(e)
     })
 }

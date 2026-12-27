@@ -18,6 +18,8 @@ use super::{labels, tracks, words};
 /// A line of the mixer, or the song, with what can be set on it.
 pub(super) struct Strip {
     pub name: String,
+    /// The instrument, of a track.
+    pub voice: Option<BlockId>,
     pub controls: Vec<Control>,
 }
 
@@ -294,13 +296,18 @@ impl Gather<'_> {
     }
 }
 
-/// The controls a drum track's own voice has on the drum machine, by the
-/// note it plays; the rest are other drums'.
+/// Whether `id` is a control of the drum `track` plays, or of its whole
+/// instrument; the rest are other drums'.
 fn drum(track: &Track, id: &str) -> bool {
-    let voices = ["kick_", "snare_", "hat_", "open_", "clap_"];
     let TrackKind::Drum { note } = track.kind else {
         return true;
     };
+    let is = track.target_descriptor();
+    if is.id == kit::DESCRIPTOR.id && (note as usize) < kit::PADS.len() {
+        let mut own = kit::knobs(note as usize);
+        return id == "level" || own.any(|i| is.params[i].id == id);
+    }
+    let voices = ["kick_", "snare_", "hat_", "open_", "clap_"];
     let mine = voices.get(note as usize).copied().unwrap_or("");
     let open = note == 3 && id == "hat_tone";
     open || id.starts_with(mine) || !voices.iter().any(|v| id.starts_with(v))
@@ -325,12 +332,19 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
                 return;
             };
             g.channel(topology.mixer, Some(voice.channel));
+            let many = track.target_descriptor().params.len() > MANY;
             g.add(track.target, |is| {
-                drum(track, is.id).then(|| (is.name.to_string(), false))
+                let mine = drum(track, is.id);
+                mine.then(|| (is.name.to_string(), many && track.kind == TrackKind::Kit))
             });
             g.chain(&voice.effects, true);
         });
-        strips.push(Strip { name, controls });
+        let voice = Some(track.target);
+        strips.push(Strip {
+            name,
+            voice,
+            controls,
+        });
     }
     for group in &topology.groups {
         let controls = gathered(&|g| {
@@ -338,7 +352,11 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
             g.chain(&group.effects, true);
         });
         let name = format!("{} group", group.name);
-        strips.push(Strip { name, controls });
+        strips.push(Strip {
+            name,
+            voice: None,
+            controls,
+        });
     }
     for back in &topology.returns {
         let Some(name) = return_name(project, back.send) else {
@@ -355,7 +373,11 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
             }
         });
         let name = format!("{name} return");
-        strips.push(Strip { name, controls });
+        strips.push(Strip {
+            name,
+            voice: None,
+            controls,
+        });
     }
     let controls = gathered(&|g| {
         g.add(topology.bus, |is| {
@@ -368,6 +390,7 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
     });
     strips.push(Strip {
         name: "Master".to_string(),
+        voice: None,
         controls,
     });
     if let Some(song) = project.songs().first() {
@@ -385,6 +408,7 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
         ];
         strips.push(Strip {
             name: "Song".to_string(),
+            voice: None,
             controls: controls.into(),
         });
     }

@@ -402,6 +402,10 @@ fn any_request() -> impl Strategy<Value = (String, String)> {
             "doc.hits".to_string(),
             format!(r#"{{"pattern":"PATTERN","changes":[{{"track":"Kick","do":"add","steps":"{a}"}},{{"track":"Bass","do":"higher","by":{b}}}]}}"#)
         )),
+        (0u32..3, 0u32..20).prop_map(|(at, step)| (
+            "doc.hits".to_string(),
+            format!(r#"{{"section":"{at}","changes":[{{"track":"Kick","do":"add","steps":"{step} soft"}},{{"track":"Hat","do":"hard"}}]}}"#)
+        )),
         (base.clone(), 0u32..3).prop_map(|(at, bars)| (
             "doc.arrange".to_string(),
             format!(r#"{{"section":"{at}","do":"copy","bars":{bars}}}"#)

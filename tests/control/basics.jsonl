@@ -31,3 +31,5 @@
 {"send":{"id":30,"method":"doc.undo","params":{}},"expect":{"id":30,"ok":false,"error":{"code":"invalid_params","path":"expectedRevision"}}}
 {"send":{"id":31,"method":"doc.hits","params":{"pattern":"Nowhere","changes":[{"track":"Kick","do":"clear"}]}},"expect":{"id":31,"ok":false,"error":{"code":"not_found","path":"pattern"}}}
 {"send":{"id":32,"method":"doc.arrange","params":{"section":"Nowhere","do":"remove"}},"expect":{"id":32,"ok":false,"error":{"code":"not_found","path":"section"}}}
+{"send":{"id":33,"method":"doc.hits","params":{"changes":[{"track":"Kick","do":"clear"}]}},"expect":{"id":33,"ok":false,"error":{"code":"invalid_params","path":"pattern"}}}
+{"send":{"id":34,"method":"doc.look","params":{"section":"Nowhere"}},"expect":{"id":34,"ok":false,"error":{"code":"not_found","path":"section"}}}

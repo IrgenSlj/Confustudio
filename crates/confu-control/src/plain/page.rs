@@ -1,6 +1,6 @@
 //! `doc.look`: the project as a page of text. Without a name, the song: its
-//! tracks and its sections. With one, a pattern's hits, or what can be set
-//! on a track.
+//! tracks and its sections. With one, the hits of a pattern or a section, or
+//! what can be set on a track.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -9,9 +9,11 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_song::{Block, BlockId, FILL, PatternId, Project, Row, Shape, Song, Track, TrackKind};
 
+use super::dress::Sounds;
+use super::place::{Place, bar, sections};
 use super::sound::strip;
-use super::strip::{Control, Place, Strip, kinds, pads, return_name, short, strips};
-use super::{labels, patterns, pick, steps, text, tracks};
+use super::strip::{self, Control, Strip, kinds, pads, return_name, short, strips};
+use super::{patterns, pick, steps, text, tracks};
 use crate::envelope::Params;
 use crate::error::Error;
 
@@ -21,33 +23,18 @@ pub(crate) fn look(
     revision: u64,
     params: &[(String, Value)],
 ) -> Result<String, Error> {
-    let p = Params::new(params, &["pattern", "track"])?;
+    let p = Params::new(params, &["pattern", "section", "track"])?;
     // An empty name is none: some callers fill in every field.
     let given = |key| Ok(text(&p, key)?.filter(|name| !name.trim().is_empty()));
-    match (given("pattern")?, given("track")?) {
-        (None, None) => Ok(song(project)),
-        (None, Some(track)) => sound(project, revision, &track),
-        (Some(pattern), track) => hits(project, &pattern, track.as_deref()),
+    let (pattern, section, track) = (given("pattern")?, given("section")?, given("track")?);
+    match (&pattern, &section, track) {
+        (None, None, None) => Ok(song(project)),
+        (None, None, Some(track)) => sound(project, revision, &track),
+        (_, _, track) => {
+            let place = Place::find(project, pattern.as_deref(), section.as_deref())?;
+            hits(project, &place, track.as_deref())
+        }
     }
-}
-
-/// The song's sections as pages name them: by their patterns, the second
-/// of two alike as `Groove (2)`.
-pub(super) fn sections(project: &Project, song: &Song) -> Vec<String> {
-    let name = |id: PatternId| project.pattern(id).map_or("?", |p| p.name.as_str());
-    labels(song.rows.iter().map(|row| name(row.pattern)))
-}
-
-/// The steps in a bar of `row`.
-fn bar(song: &Song, row: &Row) -> usize {
-    usize::from(row.signature.unwrap_or(song.signature).eighths()) * 2
-}
-
-/// How many steps of `pattern` the song gets through where it plays it
-/// longest; none where it never does.
-pub(super) fn heard(song: &Song, track: BlockId, pattern: PatternId) -> Option<usize> {
-    let rows = song.rows.iter().filter(|row| row.plays(track) == pattern);
-    rows.map(|row| bar(song, row) * row.bars as usize).max()
 }
 
 /// `blocks` as a chain in words, `none` when there are none.
@@ -64,7 +51,7 @@ fn chain(blocks: &[Block], none: &str) -> String {
 
 /// A control by its strip and its name: `Acid Cutoff`.
 fn named(project: &Project, strips: &[Strip], block: BlockId, param: &str) -> String {
-    let here = |c: &&Control| c.place == Place::Param(block) && c.is.id == param;
+    let here = |c: &&Control| c.place == strip::Place::Param(block) && c.is.id == param;
     let found = strips.iter().find_map(|s| {
         let control = s.controls.iter().find(here)?;
         Some(format!("{} {}", s.name, control.name))
@@ -72,7 +59,7 @@ fn named(project: &Project, strips: &[Strip], block: BlockId, param: &str) -> St
     let modulator = || {
         let module = project.block_descriptor(block)?;
         let is = module.params.iter().find(|is| is.id == param)?;
-        Some(format!("{} {}", super::strip::kind(module.id), is.name))
+        Some(format!("{} {}", strip::kind(module.id), is.name))
     };
     let fill = || (param == FILL).then(|| "Fill".to_string());
     found
@@ -262,36 +249,20 @@ fn plays(project: &Project, row: &Row, names: &[String]) -> String {
     }
 }
 
-fn hits(project: &Project, pattern: &str, track: Option<&str>) -> Result<String, Error> {
-    let pattern_names = patterns(project);
-    let at = pick("pattern", &pattern_names, pattern)?;
-    let (pattern, name) = (&project.patterns()[at], &pattern_names[at]);
+/// What every track plays in `place`, or `track` alone.
+fn hits(project: &Project, place: &Place, track: Option<&str>) -> Result<String, Error> {
     let names = tracks(project);
     let only = track.map(|t| pick("track", &names, t)).transpose()?;
-    let Some(song) = project.songs().first() else {
-        return Ok(String::new());
-    };
-    let own = song.signature_of(pattern.id);
+    let own = place.signature();
     let mut page = format!(
-        "Pattern {name}. A bar is {} steps, a beat {}; steps count from 1.",
+        "{} A bar is {} steps, a beat {}; steps count from 1.\n",
+        place.title(&names),
         usize::from(own.eighths()) * 2,
         16 / own.unit()
     );
-    let labels = sections(project, song);
-    let played: Vec<String> = (song.rows.iter().zip(&labels).enumerate())
-        .filter(|(_, (row, _))| row.pattern == pattern.id)
-        .map(|(i, (row, label))| {
-            let bars = if row.bars == 1 { "bar" } else { "bars" };
-            format!("{} {label} ({} {bars})", i + 1, row.bars)
-        })
-        .collect();
-    page += &match played.is_empty() {
-        true => " No section plays it.\n".to_string(),
-        false => format!(" Played in: {}.\n", played.join(", ")),
-    };
     let mut silent: Vec<&str> = Vec::new();
     for (i, (track, name)) in project.tracks().iter().zip(&names).enumerate() {
-        let Some(sequence) = pattern.sequence(track.seq) else {
+        let Some(sequence) = place.sequence(track.seq) else {
             continue;
         };
         if only.is_some_and(|only| only != i) {
@@ -307,7 +278,11 @@ fn hits(project: &Project, pattern: &str, track: Option<&str>) -> Result<String,
         } else {
             &written
         };
-        page += &format!("{name}, {} steps: {written}\n", sequence.length);
+        page += &format!(
+            "{name}{}, {} steps: {written}\n",
+            place.from(track.seq),
+            sequence.length
+        );
     }
     if !silent.is_empty() {
         page += &format!("Silent: {}\n", silent.join(", "));
@@ -322,6 +297,9 @@ fn sound(project: &Project, revision: u64, track: &str) -> Result<String, Error>
         "{}. Its controls, each with its value and range:\n",
         strip.name
     );
+    if let Some(sounds) = Sounds::of(project, strip) {
+        page += &sounds.line();
+    }
     for control in strip.controls.iter().filter(|c| !c.rest) {
         page += &format!(
             "{}: {} ({})\n",

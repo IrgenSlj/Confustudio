@@ -8,6 +8,7 @@ use confu_json::Value;
 use confu_sdk::{Curve, Unit};
 use confu_song::{Command, Project};
 
+use super::dress::Sounds;
 use super::strip::{Control, Place, Strip, strips};
 use super::{Edit, REVISION, each, page, pick, text, words};
 use crate::envelope::Params;
@@ -38,8 +39,13 @@ pub(crate) fn sound(project: &Project, params: &[(String, Value)]) -> Result<Edi
 fn change(project: &Project, p: &Params) -> Result<(Command, String), Error> {
     let strips = strips(project);
     let strip = strip(&strips, &Params::need("track", text(p, "track")?)?)?;
-    let control = control(strip, &Params::need("control", text(p, "control")?)?)?;
+    let asked = Params::need("control", text(p, "control")?)?;
     let ways = [text(p, "to")?, text(p, "by")?, text(p, "turn")?];
+    if let Some(sounds) = Sounds::of(project, strip).filter(|s| s.called(&asked)) {
+        let to = Params::need("to", ways[0].clone())?;
+        return sounds.set(strip, &to);
+    }
+    let control = control(strip, &asked)?;
     let value = match &ways {
         [Some(to), None, None] => set(control, to),
         [None, Some(_), None] | [None, None, Some(_)] if matches!(control.place, Place::On(_)) => {

@@ -1,54 +1,59 @@
-//! `doc.hits`: what tracks play in one pattern.
+//! `doc.hits`: what tracks play in one pattern, or in one section.
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 
 use confu_json::Value;
-use confu_song::{
-    Command, DEFAULT_VELOCITY, PatternId, Project, STEPS, Sequence, Step, Steps, Track,
-};
+use confu_sdk::Signature;
+use confu_song::{Command, DEFAULT_VELOCITY, Project, STEPS, Sequence, Step, Steps, Track};
 
-use super::steps::{Voicing, read, written};
-use super::{Edit, REVISION, each, page, patterns, pick, text, tracks};
+use super::place::Place;
+use super::steps::{Force, Named, Voicing, read, written};
+use super::{Edit, REVISION, each, kept, pick, text, tracks};
 use crate::envelope::Params;
 use crate::error::{Code, Error};
 
 /// What a change can do with a track's hits.
-pub(crate) const HITS: [&str; 9] = [
-    "set", "add", "remove", "clear", "later", "earlier", "thin", "higher", "lower",
+pub(crate) const HITS: [&str; 12] = [
+    "set", "add", "remove", "clear", "later", "earlier", "thin", "higher", "lower", "soft", "hard",
+    "normal",
 ];
 
 /// The edit `doc.hits` asks for.
 pub(crate) fn hits(project: &Project, params: &[(String, Value)]) -> Result<Edit, Error> {
-    let p = Params::new(params, &["pattern", "changes", REVISION])?;
-    let names = patterns(project);
-    let at = pick(
-        "pattern",
-        &names,
-        &Params::need("pattern", text(&p, "pattern")?)?,
-    )?;
-    let id = project.patterns()[at].id;
+    let p = Params::new(params, &["pattern", "section", "changes", REVISION])?;
+    let given = |key| Ok::<_, Error>(text(&p, key)?.filter(|name| !name.trim().is_empty()));
+    let (pattern, section) = (given("pattern")?, given("section")?);
+    let (pattern, section) = (pattern.as_deref(), section.as_deref());
+    let head = Place::find(project, pattern, section).map_err(kept)?.head();
     let mut edit = each(
         project,
         &p,
         &["track", "do", "steps", "by"],
-        |project, p| change(project, id, p),
+        |project, p| change(project, &Place::find(project, pattern, section)?, p),
     )?;
-    edit.said = format!("Pattern {}\n{}", names[at], edit.said);
+    edit.said = format!("{head}\n{}", edit.said);
     Ok(edit)
 }
 
-fn change(project: &Project, id: PatternId, p: &Params) -> Result<(Command, String), Error> {
+fn change(project: &Project, place: &Place, p: &Params) -> Result<(Command, String), Error> {
     let names = tracks(project);
     let at = pick("track", &names, &Params::need("track", text(p, "track")?)?)?;
     let track = &project.tracks()[at];
-    let sequence = project.sequence(track.seq, id);
+    let sequence = place.sequence(track.seq);
     let sequence =
         sequence.ok_or_else(|| Error::new(Code::NotFound, "no sequence").at("pattern"))?;
     let word = Params::need("do", text(p, "do")?)?.to_lowercase();
     let by = p.integer("by", STEPS as u64)?.unwrap_or(1) as usize;
     let given = listed(p)?;
-    let steps = changed(project, track, id, sequence, &word, given.as_deref(), by)
+    let lane = Lane {
+        track,
+        sequence,
+        voicing: Voicing::of(project, track),
+        signature: place.signature(),
+    };
+    let steps = (lane.changed(&word, given.as_deref(), by))
         .map_err(|message| Error::new(Code::OutOfRange, message).at("steps"))?;
 
     let (was, now) = (written(project, track, sequence), {
@@ -66,26 +71,34 @@ fn change(project: &Project, id: PatternId, p: &Params) -> Result<(Command, Stri
         }
         .to_string()
     };
-    let mut said = match was == now {
-        true => format!("{}: stays {}.", names[at], say(&now)),
-        false => format!("{}: was {}; now {}.", names[at], say(&was), say(&now)),
-    };
     // A hit nobody hears, where the song leaves a pattern early.
-    let song = project.songs().first();
-    if let Some(heard) = song.and_then(|song| page::heard(song, track.seq, id))
-        && steps
-            .iter()
-            .take(sequence.length as usize)
-            .skip(heard)
-            .any(Option::is_some)
-    {
+    let heard = place.heard(track.seq).filter(|&heard| {
+        let mut late = steps.iter().take(sequence.length as usize).skip(heard);
+        late.any(Option::is_some)
+    });
+    let changed = sequence.steps != steps;
+    let (command, new) = place.put(track.seq, steps)?;
+    let from = match new {
+        Some(pattern) => format!(" (now from {pattern})"),
+        None => place.from(track.seq),
+    };
+    let head = format!("{}{from}", names[at]);
+    let mut said = match was == now {
+        true => format!("{head}: stays {}.", say(&now)),
+        false => format!("{head}: was {}; now {}.", say(&was), say(&now)),
+    };
+    if let Some(heard) = heard {
         said += &format!(" The song only gets to step {heard} of it.");
     }
-    let command = Command::SetSteps {
-        track: track.seq,
-        pattern: id,
-        steps,
-    };
+    let without = place.without(track.seq);
+    if changed && !without.is_empty() {
+        let has = if without.len() == 1 { "has" } else { "have" };
+        said += &format!(
+            " Not in {}, which {has} its own {}.",
+            without.join(", "),
+            names[at]
+        );
+    }
     Ok((command, said))
 }
 
@@ -105,81 +118,104 @@ fn listed(p: &Params) -> Result<Option<String>, Error> {
     Ok(Some(line))
 }
 
-/// The steps of `sequence` once `word` is done to it.
-fn changed(
-    project: &Project,
-    track: &Track,
-    id: PatternId,
-    sequence: &Sequence,
-    word: &str,
-    given: Option<&str>,
-    by: usize,
-) -> Result<Steps, String> {
-    let length = sequence.length as usize;
-    let voicing = Voicing::of(project, track);
-    let signature = project.songs().first().map(|s| s.signature_of(id));
-    let signature = signature.unwrap_or_default();
-    let beat = 16 / usize::from(signature.unit());
-    let named = || read(given.unwrap_or(""), &voicing, length, signature);
-    let old = &sequence.steps;
-    let mut steps = old.clone();
-    match word {
-        "set" | "add" | "remove" => {
-            let named = named()?;
-            if named.is_empty() {
-                return Err(format!(
-                    "`{word}` needs `steps`: which ones? To empty the track, `clear`."
-                ));
+/// What one track plays, to change.
+struct Lane<'a> {
+    track: &'a Track,
+    sequence: &'a Sequence,
+    voicing: Voicing,
+    signature: Signature,
+}
+
+impl Lane<'_> {
+    /// The steps once `word` is done to them.
+    fn changed(&self, word: &str, given: Option<&str>, by: usize) -> Result<Steps, String> {
+        let length = self.sequence.length as usize;
+        let old = &self.sequence.steps;
+        let mut steps = old.clone();
+        match word {
+            "set" | "add" | "remove" => self.placed(word, given.unwrap_or(""), &mut steps)?,
+            "clear" => (0..length).for_each(|i| steps[i] = None),
+            "later" => (0..length).for_each(|i| steps[(i + by) % length] = old[i].clone()),
+            "earlier" => (0..length).for_each(|i| steps[i] = old[(i + by) % length].clone()),
+            "thin" => {
+                let on = (0..length).filter(|&i| old[i].is_some());
+                on.skip(1).step_by(2).for_each(|i| steps[i] = None);
             }
-            if word == "set" {
-                (0..length).for_each(|i| steps[i] = None);
-            }
-            for (i, sounds) in named {
-                steps[i] = match word {
-                    "remove" => old[i].clone().and_then(|step| without(step, &sounds)),
-                    "add" => Some(with(old[i].clone(), &sounds, &voicing, (i, beat))?),
-                    _ if sounds.is_empty() && old[i].is_some() => old[i].clone(),
-                    _ => {
-                        let bare = old[i].clone().map(|step| Step {
-                            note: None,
-                            chord: [].into(),
-                            hits: [].into(),
-                            ..step
-                        });
-                        Some(with(bare, &sounds, &voicing, (i, beat))?)
-                    }
+            "higher" | "lower" => {
+                let Voicing::Notes(_) = self.voicing else {
+                    return Err(format!(
+                        "{} plays no notes: there is nothing to move {word}.",
+                        self.track.name
+                    ));
                 };
-            }
-        }
-        "clear" => (0..length).for_each(|i| steps[i] = None),
-        "later" => (0..length).for_each(|i| steps[(i + by) % length] = old[i].clone()),
-        "earlier" => (0..length).for_each(|i| steps[i] = old[(i + by) % length].clone()),
-        "thin" => {
-            let on = (0..length).filter(|&i| old[i].is_some());
-            on.skip(1).step_by(2).for_each(|i| steps[i] = None);
-        }
-        "higher" | "lower" => {
-            let Voicing::Notes(_) = voicing else {
-                return Err(format!(
-                    "{} plays no notes: there is nothing to move {word}.",
-                    track.name
-                ));
-            };
-            let by = if word == "higher" {
-                by as i32
-            } else {
-                -(by as i32)
-            };
-            for i in 0..length {
-                if let Some(step) = &mut steps[i] {
+                let by = if word == "higher" {
+                    by as i32
+                } else {
+                    -(by as i32)
+                };
+                for step in steps.iter_mut().take(length).flatten() {
                     step.note = Some(step.note.unwrap_or(0) + by);
                 }
             }
+            _ => {
+                let force = Force::called(word)
+                    .ok_or_else(|| format!("`do` is one of {}.", HITS.join(", ")))?;
+                let named = self.named(given.unwrap_or("all"))?;
+                let mut struck = false;
+                for (i, _) in named {
+                    if let Some(step) = &mut steps[i] {
+                        force.strike(step);
+                        struck = true;
+                    }
+                }
+                if !struck {
+                    return Err(format!("There is no hit there to make {word}."));
+                }
+            }
         }
-        _ => return Err(format!("`do` is one of {}.", HITS.join(", "))),
+        in_range(self.track, &steps[..length])?;
+        Ok(steps)
     }
-    in_range(track, &steps[..length])?;
-    Ok(steps)
+
+    fn named(&self, given: &str) -> Result<BTreeMap<usize, Named>, String> {
+        let length = self.sequence.length as usize;
+        read(given, &self.voicing, length, self.signature)
+    }
+
+    /// Sets, adds or removes the steps `given` names.
+    fn placed(&self, word: &str, given: &str, steps: &mut Steps) -> Result<(), String> {
+        let named = self.named(given)?;
+        if named.is_empty() {
+            return Err(format!(
+                "`{word}` needs `steps`: which ones? To empty the track, `clear`."
+            ));
+        }
+        let old = &self.sequence.steps;
+        if word == "set" {
+            (0..self.sequence.length as usize).for_each(|i| steps[i] = None);
+        }
+        let beat = 16 / usize::from(self.signature.unit());
+        for (i, Named { sounds, force }) in named {
+            steps[i] = match word {
+                "remove" => old[i].clone().and_then(|step| without(step, &sounds)),
+                "add" => Some(with(old[i].clone(), &sounds, &self.voicing, (i, beat))?),
+                _ if sounds.is_empty() && old[i].is_some() => old[i].clone(),
+                _ => {
+                    let bare = old[i].clone().map(|step| Step {
+                        note: None,
+                        chord: [].into(),
+                        hits: [].into(),
+                        ..step
+                    });
+                    Some(with(bare, &sounds, &self.voicing, (i, beat))?)
+                }
+            };
+            if let (Some(force), Some(step)) = (force, &mut steps[i]) {
+                force.strike(step);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `step`, or a plain one where there is none, with `sounds` on it: step

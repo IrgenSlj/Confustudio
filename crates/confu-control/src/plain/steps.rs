@@ -1,6 +1,7 @@
 //! Steps as text: `1 5 9 13`, with notes `1 A1, 5 C2+E2`, on a kit
 //! `1 Deep Kick, 5 Snare+Clap`, and in words `every beat`, `beats 2 4`,
-//! `off-beats`, `every 2 steps`, `all`. Steps count from 1.
+//! `off-beats`, `every 2 steps`, `all`. Steps count from 1. How hard they are
+//! comes after: `1 5 9 13 (soft 5; hard 9)`, or `5 soft`.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -8,7 +9,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use confu_sdk::Signature;
-use confu_song::{Project, Sequence, Step, Track, TrackKind};
+use confu_song::{DEFAULT_VELOCITY, Project, Sequence, Step, Track, TrackKind};
 
 use super::strip::pads;
 
@@ -112,6 +113,54 @@ fn midi(name: &str) -> Option<i32> {
     Some(note + by + 12 * (octave + 1))
 }
 
+/// How hard a hit is, as far as a page tells hits apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Force {
+    Soft,
+    Normal,
+    Hard,
+}
+
+impl Force {
+    /// A hit up to this velocity is soft, and one made soft plays at
+    /// [`Self::SOFT`].
+    const SOFTEST: f64 = 0.5;
+    const SOFT: f64 = 0.4;
+    /// A hit from this velocity up is hard, and so is every accent.
+    const HARDEST: f64 = 0.95;
+
+    /// The force people call `word`.
+    pub fn called(word: &str) -> Option<Self> {
+        Some(match word {
+            "soft" | "softer" | "quiet" | "quieter" | "ghost" => Self::Soft,
+            "hard" | "harder" | "loud" | "louder" | "accent" | "accented" => Self::Hard,
+            "normal" | "medium" => Self::Normal,
+            _ => return None,
+        })
+    }
+
+    fn of(step: &Step) -> Self {
+        match step.velocity {
+            _ if step.accent => Self::Hard,
+            v if v <= Self::SOFTEST => Self::Soft,
+            v if v >= Self::HARDEST => Self::Hard,
+            _ => Self::Normal,
+        }
+    }
+
+    /// Makes `step` this hard; one that is keeps its velocity.
+    pub fn strike(self, step: &mut Step) {
+        if Self::of(step) != self {
+            step.accent = self == Self::Hard;
+            step.velocity = match self {
+                Self::Soft => Self::SOFT,
+                Self::Normal => DEFAULT_VELOCITY,
+                Self::Hard => 1.0,
+            };
+        }
+    }
+}
+
 /// The steps `sequence` plays before it loops, as a caller writes them;
 /// empty when it is silent.
 pub(super) fn written(project: &Project, track: &Track, sequence: &Sequence) -> String {
@@ -120,36 +169,64 @@ pub(super) fn written(project: &Project, track: &Track, sequence: &Sequence) -> 
     let on = steps
         .enumerate()
         .filter_map(|(i, s)| Some((i + 1, s.as_ref()?)));
-    if let Voicing::Drum = voicing {
-        return on
-            .map(|(at, _)| at.to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
-    }
+    let drum = matches!(voicing, Voicing::Drum);
     let one = |(at, step): (usize, &Step)| {
+        if drum {
+            return at.to_string();
+        }
         let names: Vec<String> = step.pads().iter().map(|&n| voicing.name(n)).collect();
         format!("{at} {}", names.join("+"))
     };
-    on.map(one).collect::<Vec<_>>().join(", ")
+    let line: Vec<String> = on.clone().map(one).collect();
+    let marks: Vec<String> = [("soft", Force::Soft), ("hard", Force::Hard)]
+        .into_iter()
+        .filter_map(|(word, force)| {
+            let of = on.clone().filter(|(_, step)| Force::of(step) == force);
+            let of: Vec<String> = of.map(|(at, _)| at.to_string()).collect();
+            (!of.is_empty()).then(|| format!("{word} {}", of.join(" ")))
+        })
+        .collect();
+    let mut line = line.join(if drum { " " } else { ", " });
+    if !marks.is_empty() {
+        line += &format!(" ({})", marks.join("; "));
+    }
+    line
 }
 
-/// The steps `text` names, from 0, and the sounds it gives each, none for
-/// a step alone: of a sequence of `length`, in bars of `signature`.
+/// What a caller says of a step.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Named {
+    /// The sounds it gives it, none for the step alone.
+    pub sounds: Vec<i32>,
+    /// How hard it is, if it says so.
+    pub force: Option<Force>,
+}
+
+/// The steps `text` names, from 0, with what it says of each: of a sequence
+/// of `length`, in bars of `signature`.
 pub(super) fn read(
     text: &str,
     voicing: &Voicing,
     length: usize,
     signature: Signature,
-) -> Result<BTreeMap<usize, Vec<i32>>, String> {
+) -> Result<BTreeMap<usize, Named>, String> {
     let bar = usize::from(signature.eighths()) * 2;
     let beat = 16 / usize::from(signature.unit());
-    let mut found: BTreeMap<usize, Vec<i32>> = BTreeMap::new();
-    for part in text.split([',', ';', '\n']) {
+    let text = text.replace("(soft)", "soft").replace("(hard)", "hard");
+    let mut found: BTreeMap<usize, Named> = BTreeMap::new();
+    for part in text.split([',', ';', '\n', '(']) {
         let words: Vec<String> = part.split_whitespace().map(clean).collect();
         let words: Vec<&str> = (words.iter().map(String::as_str))
             .filter(|w| !matches!(*w, "" | "on" | "at" | "the" | "step" | "and"))
             .collect();
-        for group in groups(&words) {
+        // `soft 3 7` says it of all that follow, `3 soft` of what it is after.
+        let (all, words) = match words.split_first() {
+            Some((first, rest)) if Force::called(first).is_some() => (Force::called(first), rest),
+            _ => (None, &words[..]),
+        };
+        for group in groups(words) {
+            let last = group.last().and_then(|word| Force::called(word));
+            let group = &group[..group.len() - usize::from(last.is_some())];
             let (steps, sounds) = place(group, bar, beat, length).ok_or_else(|| {
                 format!("`{}`: write steps as {}.", group.join(" "), voicing.shown())
             })?;
@@ -163,7 +240,9 @@ pub(super) fn read(
                 names => (names.split('+').map(|n| voicing.number(n))).collect::<Result<_, _>>()?,
             };
             for step in steps {
-                found.entry(step - 1).or_default().extend(&sounds);
+                let named = found.entry(step - 1).or_default();
+                named.sounds.extend(&sounds);
+                named.force = last.or(all).or(named.force);
             }
         }
     }
@@ -238,7 +317,7 @@ mod tests {
         let found = read(text, voicing, 16, Signature::COMMON)?;
         Ok(found
             .into_iter()
-            .map(|(at, sounds)| (at + 1, sounds))
+            .map(|(at, named)| (at + 1, named.sounds))
             .collect())
     }
 
@@ -265,6 +344,44 @@ mod tests {
         }
         assert_eq!(drum("all").len(), 16);
         assert_eq!(drum(""), []);
+    }
+
+    #[test]
+    fn a_hit_says_how_hard_it_is_before_or_after() {
+        use Force::{Hard, Soft};
+        let bass = Voicing::Notes(33);
+        for (text, voicing, right) in [
+            (
+                "1 3 5 (soft 3; hard 5)",
+                &Voicing::Drum,
+                [None, Some(Soft), Some(Hard)],
+            ),
+            (
+                "1, 3 soft, 5 hard",
+                &Voicing::Drum,
+                [None, Some(Soft), Some(Hard)],
+            ),
+            ("1 3 soft 5", &Voicing::Drum, [Some(Soft), Some(Soft), None]),
+            (
+                "ghost 1 3, 5",
+                &Voicing::Drum,
+                [Some(Soft), Some(Soft), None],
+            ),
+            (
+                "1 A1, 3 C2 soft, 5 E2 (hard 5)",
+                &bass,
+                [None, Some(Soft), Some(Hard)],
+            ),
+        ] {
+            let found = read(text, voicing, 16, Signature::COMMON).unwrap();
+            assert_eq!(
+                found.keys().copied().collect::<Vec<_>>(),
+                [0, 2, 4],
+                "{text}"
+            );
+            let forces: Vec<_> = found.into_values().map(|n| n.force).collect();
+            assert_eq!(forces, right, "{text}");
+        }
     }
 
     #[test]
