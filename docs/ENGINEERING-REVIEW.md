@@ -18,14 +18,15 @@ for the remaining race with outside writers. Export cancellation also
 protects an earlier mix (`capture.publish`). Power loss between the
 separate stems and mix renames remains open.
 
-**Next — `capture.measure`.** Run `confu measure` to reproduce the LFO
-failing the audio DC check and the unbound sampler passing silently. Share
-the fixture and signal checks with the [quality suite](../crates/confu-render/tests/render/quality.rs).
-Require a control reading for the LFO and audio from the sampler. Test a
-failed check against an existing golden file before changing the ledger row.
+**Diagnostics.** `confu measure` shares its recording fixture and
+per-port checks with the [quality suite](../crates/confu-render/tests/render/quality.rs).
+Failed audio checks leave the golden metrics alone.
 
-Then make analysis ranges trustworthy and exercise the whole callback
-under load. Use those results for [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
+**Next — `capture.analysis`.** Match a window of an arrangement to the
+same frames of its export, including the state left by earlier audio.
+Distinguish a short hit, silence and a complete loudness window. Then
+exercise the whole callback under load. Use those results for
+[headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.
 

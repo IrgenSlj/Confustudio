@@ -4,6 +4,7 @@
 mod support;
 
 mod audition;
+mod diagnostics;
 mod laid;
 mod load;
 mod render_origin;

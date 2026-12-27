@@ -21,10 +21,9 @@ use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_json::Value;
 use confu_media::wav::{Encoding, Spec};
 use confu_render::{
-    Mixdown, bind_samples, interleave, loudness, measure, quality, render_engine, render_module,
-    report,
+    Mixdown, bind_samples, interleave, loudness, measure, quality, render_engine, report,
 };
-use confu_sdk::{PPQ, PrepareContext};
+use confu_sdk::{PPQ, PortKind};
 use confu_song::Project;
 
 use crate::media::Media;
@@ -77,8 +76,8 @@ USAGE:
         arrangement instead of repeating its first pattern.
 
     confu measure [--write-golden [PATH]]
-        Print the module report (level, loudness, quality bar per module) and
-        every DSP metric. --write-golden stores the metrics as the new
+        Print audio levels, control ranges, and the DSP metrics.
+        After a successful check, --write-golden stores the metrics as the new
         baseline (default tests/legacy/golden/metrics.json); do this only after a
         genuine improvement.
 
@@ -443,35 +442,53 @@ fn measure_command(args: &[String]) -> Result<(), String> {
         }
     };
 
-    println!("modules (1 s at defaults, 48 kHz)");
+    println!("modules (1 s, 48 kHz)");
     let mut failed = false;
     for descriptor in confu_modules::REGISTRY {
-        let mut module = confu_modules::create(descriptor.id)
-            .ok_or_else(|| format!("{} is registered but not creatable", descriptor.id))?;
-        module.prepare(&PrepareContext {
-            sample_rate: report::SR,
-            max_block: DEFAULT_MAX_BLOCK,
-        });
-        let params: Vec<f32> = descriptor.params.iter().map(|p| p.default).collect();
-        module.reset(&params);
-        let samples = render_module(module.as_mut(), &params, 48_000, DEFAULT_MAX_BLOCK);
-        let stats = measure::analyze(&samples);
-        let lufs = loudness::measure(&[&samples], f64::from(report::SR)).integrated();
-        let failures = quality::basic(&stats);
-        failed |= !failures.is_empty();
-        println!(
-            "  {:<16} peak {:>6.1} dBFS  rms {:>6.1} dBFS  {:>6.1} LUFS  dc {:>8.1e}  {}",
-            descriptor.id,
-            stats.peak_db(),
-            stats.rms_db(),
-            lufs,
-            stats.dc,
-            if failures.is_empty() {
-                "ok".to_owned()
+        let fixture = quality::diagnose(descriptor, report::SR, DEFAULT_MAX_BLOCK)?;
+        if fixture.outputs.is_empty() {
+            println!("  {}  no signal outputs", descriptor.id);
+        }
+        for (port, samples) in descriptor.outputs.iter().zip(&fixture.outputs) {
+            let stats = measure::analyze(samples);
+            let failures = quality::signal(descriptor, port, &stats, fixture.recording);
+            failed |= !failures.is_empty();
+            let reading = match port.kind {
+                PortKind::Audio => {
+                    let lufs = loudness::measure(&[samples], f64::from(report::SR)).integrated();
+                    let source = if fixture.recording {
+                        "recording"
+                    } else {
+                        "audio"
+                    };
+                    format!(
+                        "{source}  peak {:.1} dBFS  rms {:.1} dBFS  {lufs:.1} LUFS  dc {:.1e}",
+                        stats.peak_db(),
+                        stats.rms_db(),
+                        stats.dc
+                    )
+                }
+                PortKind::Control => {
+                    let (lo, hi) = samples
+                        .iter()
+                        .copied()
+                        .filter(|x| x.is_finite())
+                        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), x| {
+                            (lo.min(x), hi.max(x))
+                        });
+                    format!("control  {lo:.3} to {hi:.3}")
+                }
+            };
+            let verdict = if failures.is_empty() {
+                "ok".into()
             } else {
                 failures.join("; ")
-            }
-        );
+            };
+            println!(
+                "  {:<20} {:<8} {reading}  {verdict}",
+                descriptor.id, port.id
+            );
+        }
     }
 
     println!("\ndsp metrics (lower is better)");
@@ -480,16 +497,24 @@ fn measure_command(args: &[String]) -> Result<(), String> {
         println!("  {:<48} {:>10.4}", m.name, m.value);
     }
 
-    if let Some(path) = golden_path {
-        std::fs::write(&path, report::to_golden_json(&metrics))
-            .map_err(|e| format!("cannot write {path}: {e}"))?;
-        println!("\nwrote {path}");
-    }
+    finish_measure(failed, golden_path.as_deref().map(Path::new), &metrics)
+}
+
+fn finish_measure(
+    failed: bool,
+    golden_path: Option<&Path>,
+    metrics: &[report::Metric],
+) -> Result<(), String> {
     if failed {
-        Err("a module failed the quality bar".to_owned())
-    } else {
-        Ok(())
+        return Err("a module failed the quality bar".to_owned());
     }
+    if let Some(path) = golden_path {
+        let name = path.display();
+        std::fs::write(path, report::to_golden_json(metrics))
+            .map_err(|e| format!("cannot write {name}: {e}"))?;
+        println!("\nwrote {name}");
+    }
+    Ok(())
 }
 
 fn parse<T: std::str::FromStr>(text: &str, flag: &str) -> Result<T, String> {
@@ -500,6 +525,23 @@ fn parse<T: std::str::FromStr>(text: &str, flag: &str) -> Result<T, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_measure_keeps_the_golden_when_audio_fails() {
+        let path = std::env::temp_dir().join(format!("confu-measure-{}.json", std::process::id()));
+        std::fs::write(&path, "previous metrics").unwrap();
+        let descriptor = &confu_modules::sampler::DESCRIPTOR;
+        let biased = measure::analyze(&[0.5; 64]);
+        let failed = quality::signal(descriptor, &descriptor.outputs[0], &biased, true);
+        assert!(
+            failed
+                .iter()
+                .any(|message| message.starts_with("DC offset"))
+        );
+        assert!(finish_measure(!failed.is_empty(), Some(&path), &[]).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "previous metrics");
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn performance_demo_returns_to_the_dry_groove_after_each_gesture() {

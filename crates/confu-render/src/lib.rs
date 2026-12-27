@@ -60,7 +60,21 @@ pub fn render_module(
     frames: usize,
     max_block: usize,
 ) -> Vec<f32> {
-    let sample_rate = 48_000.0;
+    render_outputs(module, params, frames, max_block, 48_000.0, 1)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| vec![0.0; frames])
+}
+
+/// Renders the diagnostic fixture and retains one buffer per output port.
+fn render_outputs(
+    module: &mut dyn Module,
+    params: &[f32],
+    frames: usize,
+    max_block: usize,
+    sample_rate: f64,
+    output_count: usize,
+) -> Vec<Vec<f32>> {
     let descriptor = module.descriptor();
     let mut scratch: Vec<Vec<f32>> = descriptor
         .outputs
@@ -70,7 +84,12 @@ pub fn render_module(
     let mut tone = vec![0.0; max_block];
     let mut events_out = EventQueue::new();
     let release = frames / 2;
-    let mut out = Vec::with_capacity(frames);
+    let mut out: Vec<_> = descriptor
+        .outputs
+        .iter()
+        .take(output_count)
+        .map(|_| Vec::with_capacity(frames))
+        .collect();
     let mut done = 0;
     while done < frames {
         let n = (frames - done).min(max_block);
@@ -121,10 +140,8 @@ pub fn render_module(
             };
             module.process(&mut ctx);
         }
-        if let Some(first) = scratch.first() {
-            out.extend_from_slice(&first[..n]);
-        } else {
-            out.resize(out.len() + n, 0.0);
+        for (port, block) in out.iter_mut().zip(&scratch) {
+            port.extend_from_slice(&block[..n]);
         }
         done += n;
     }
