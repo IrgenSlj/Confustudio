@@ -309,7 +309,8 @@ receipt exists. A retry must never repeat an edit, save or undo step.
 
 **Job lifetime.** The table holds up to 64 jobs, with at most 16 waiting.
 Pollable jobs and MCP tasks keep their result for an hour after completion.
-A synchronous MCP job releases its slot when the host sends the result.
+A synchronous MCP job releases its slot when the host queues the reply
+for its writer.
 If the client cancels that request, a queued job releases at once and a
 running job releases when the worker stops.
 
@@ -414,17 +415,26 @@ process's trust.
 | String field | 4 KiB |
 | Batch | 256 commands |
 | Remembered request keys | 1024 |
-| Open requests per connection | 64 |
+| Stdio input queue | 16 events |
+| Stdio replies in flight | 16 queued, 16 MiB including the writer's line |
 | Queued jobs | 16 |
 | Watch queue | 256 events |
 | Lease expiry | 2 s after the last update |
 | Contacts at once in a `ui.pointer` script | 10 (live input is limited by the device) |
 
-`session.hello` reports the current request, reply, string, batch, queue
-and log limits. The open-request cap and retry and watch limits are
-targets. Bound pending bytes as well as requests in the host. Check the
-final encoded MCP response, including text and structured data, against
-the reply budget. Page large reads and reserve room for cancellation.
+`session.hello` reports the current request, reply, string, batch, job
+queue and log limits. Both stdio adapters stop reading when their input
+queue fills. The reader keeps at most a request line plus one byte of an
+oversized line before draining it. Worker progress may skip updates when
+the queue is full. Completion is delivered.
+
+The stdio writer preserves reply order while the session owner handles
+input, including cancellation. If pending replies reach the line or
+byte limit, the process exits with an explanation on stderr and cancels
+work it has in flight. A caller should drain replies while sending
+requests. Both adapters enforce the reply limit after encoding the whole
+line, including both copies of a tool result in MCP. A `too_large` reply
+calls for a narrower read. The retry and watch limits are targets.
 
 ## Transports
 

@@ -27,9 +27,10 @@ compares the master and return with the same frames of an export after
 play-in, checks shared track membership and distinguishes short audio,
 silence and complete loudness windows.
 
-**Next — protocol limits and retries.** Keep cancellation serviceable
-under a backlog and bound request and reply bytes. Bind mutation receipts
-to the session and caller before allowing automatic retries. Use those results for
+**Next — `proto.retry`.** Drop a saved mutation reply and repeat its
+request. Return the original result, with one edit and save. Bind the
+receipt to the caller, session and exact payload. Test a changed request
+and a reconnect. Use those results for
 [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.

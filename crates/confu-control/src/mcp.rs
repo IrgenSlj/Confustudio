@@ -11,8 +11,9 @@ use alloc::vec::Vec;
 
 use confu_json::Value;
 
+use crate::envelope::{MAX_SAFE, too_large};
 use crate::tools::{TOOLS, tools};
-use crate::{Caller, Error, JobState, MAX_REQUEST, Server, TTL_MS};
+use crate::{Caller, Error, JobState, MAX_ID, MAX_REPLY, MAX_REQUEST, Server, TTL_MS};
 
 /// The protocol version served.
 pub const VERSION: &str = "2026-07-28";
@@ -32,6 +33,7 @@ const PARSE_ERROR: f64 = -32700.0;
 const INVALID_REQUEST: f64 = -32600.0;
 const METHOD_NOT_FOUND: f64 = -32601.0;
 const INVALID_PARAMS: f64 = -32602.0;
+const SERVER_ERROR: f64 = -32000.0;
 const UNSUPPORTED_VERSION: f64 = -32022.0;
 
 /// What the host does with a line.
@@ -70,13 +72,13 @@ pub fn handle(server: &mut Server, caller: &Caller, line: &str, now_ms: f64) -> 
     let field = |key: &str| fields.iter().find(|(k, _)| k == key).map(|(_, v)| v);
     let id = match field("id") {
         None => None,
-        Some(id @ Value::String(_)) => Some(id.clone()),
-        Some(id @ Value::Number(n)) if n.fract() == 0.0 => Some(id.clone()),
+        Some(id @ Value::String(s)) if s.len() <= MAX_ID => Some(id.clone()),
+        Some(id @ Value::Number(n)) if n.fract() == 0.0 && n.abs() <= MAX_SAFE => Some(id.clone()),
         Some(_) => {
             return reply_error(
                 &Value::Null,
                 INVALID_REQUEST,
-                "id: a string or an integer",
+                "id: a string of at most 64 bytes or a safe integer",
                 None,
             );
         }
@@ -371,28 +373,35 @@ fn with_server(mut fields: Vec<(&'static str, Value)>) -> Value {
 }
 
 fn reply(id: &Value, result: Value) -> String {
-    object(vec![
+    let line = object(vec![
         ("jsonrpc", Value::from("2.0")),
         ("id", id.clone()),
         ("result", result),
     ])
-    .to_string()
+    .to_string();
+    if line.len() <= MAX_REPLY {
+        return line;
+    }
+    let error = too_large("reply", MAX_REPLY);
+    error_line(id, SERVER_ERROR, &error.message, Some(error.to_value()))
 }
 
 fn reply_error(id: &Value, code: f64, message: &str, data: Option<Value>) -> Outcome {
+    Outcome::Reply(error_line(id, code, message, data))
+}
+
+fn error_line(id: &Value, code: f64, message: &str, data: Option<Value>) -> String {
     let mut error = vec![
         ("code", Value::from(code)),
         ("message", Value::from(message)),
     ];
     error.extend(data.map(|d| ("data", d)));
-    Outcome::Reply(
-        object(vec![
-            ("jsonrpc", Value::from("2.0")),
-            ("id", id.clone()),
-            ("error", object(error)),
-        ])
-        .to_string(),
-    )
+    object(vec![
+        ("jsonrpc", Value::from("2.0")),
+        ("id", id.clone()),
+        ("error", object(error)),
+    ])
+    .to_string()
 }
 
 const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` shows it at a glance and `inspect` any part in full; \
@@ -445,6 +454,23 @@ fn object(fields: Vec<(&str, Value)>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proto_flow_checks_the_encoded_reply_with_both_mcp_copies() {
+        let value = Value::from("\"".repeat(crate::MAX_REPLY / 4));
+        assert!(value.to_string().len() < crate::MAX_REPLY);
+        let id = Value::from("large-read");
+        let line = reply(&id, tool_result(Ok(value)));
+        assert!(
+            line.len() <= crate::MAX_REPLY,
+            "encoded reply was {} bytes",
+            line.len()
+        );
+        let got = confu_json::parse(&line).unwrap();
+        assert_eq!(got.get("id"), Some(&id));
+        let error = got.get("error").unwrap().get("data").unwrap();
+        assert_eq!(error.get("code").and_then(Value::as_str), Some("too_large"));
+    }
 
     #[test]
     fn dates_are_utc_to_the_millisecond() {

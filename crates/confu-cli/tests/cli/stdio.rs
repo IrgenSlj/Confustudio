@@ -298,6 +298,69 @@ fn capture_publish_failed_mix_leaves_no_stems_and_can_retry() {
 }
 
 #[test]
+fn proto_flow_services_cancellation_while_the_client_is_slow_to_read() {
+    let dir = folder("slow-reader");
+    let mut project = confu_song::Project::factory();
+    let first = confu_song::Cue::first(&project).pattern;
+    for at in 1..confu_song::MAX_PATTERNS {
+        confu_song::Command::AddPattern {
+            pattern: confu_song::PatternId(at as u32),
+            name: format!("P{at}"),
+            copy: Some(first),
+            at,
+        }
+        .apply(&mut project)
+        .unwrap();
+    }
+    let path = dir.join("song.json");
+    std::fs::write(&path, project.to_json()).unwrap();
+    let mut c = Client::start(
+        &[
+            "mcp",
+            "--song",
+            "song.json",
+            "--write",
+            "--grant",
+            "read,edit,render,files.write",
+        ],
+        &dir,
+    );
+    c.send(&tool(1, "render", r#"{"path":"long.wav","seconds":600}"#));
+    c.send(&tool(2, "inspect", "{}"));
+    c.send(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#);
+    c.send(&tool(
+        3,
+        "apply",
+        r#"{"expectedRevision":0,"commands":[{"type":"setTrackMidiChannel","track":0,"channel":10}]}"#,
+    ));
+
+    // The following edit must reach disk before we drain the large reply.
+    // Reading it first would allow a blocked stdout write to start moving.
+    let applied = (0..500).any(|_| {
+        if std::fs::read_to_string(&path)
+            .unwrap()
+            .contains(r#""midiChannel":10"#)
+        {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        false
+    });
+    assert!(applied, "the owner is blocked on stdout");
+    let large = c.read();
+    assert_eq!(at(&large, "id").as_f64(), Some(2.0));
+    assert!(large.to_string().len() > 128 * 1024);
+    assert_eq!(at(&c.read(), "id").as_f64(), Some(3.0));
+    let (rest, ok) = c.close();
+    assert!(ok && rest.is_empty());
+    assert!(
+        !dir.join("long.wav").exists(),
+        "the abandoned render did not publish"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn proto_job_retention_releases_plain_replies_and_keeps_pollable_tasks() {
     let dir = folder("job-retention");
     let mut c = Client::start(&["mcp", "--grant", "read,render"], &dir);

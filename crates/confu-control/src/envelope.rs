@@ -22,7 +22,7 @@ pub const MAX_ID: usize = 64;
 pub const MAX_BATCH: usize = 256;
 
 /// The largest integer every JSON reader holds exactly.
-const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
+pub(crate) const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// A request whose envelope is well formed.
 pub(crate) struct Request {
@@ -97,7 +97,7 @@ pub(crate) fn reply(id: &Value, outcome: Result<Value, Error>) -> String {
     line(false, "error", too_large("reply", MAX_REPLY).to_value())
 }
 
-fn too_large(limit: &str, bytes: usize) -> Error {
+pub(crate) fn too_large(limit: &str, bytes: usize) -> Error {
     Error::new(Code::TooLarge, format!("the {limit} exceeds {bytes} bytes"))
         .detail("limit", limit)
         .detail("bytes", bytes as f64)

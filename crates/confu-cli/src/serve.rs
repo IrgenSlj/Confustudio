@@ -1,17 +1,17 @@
 //! `confu serve` and `confu mcp`: the control protocol on standard input
-//! and output over one project, one JSON line each way. Lines are read on
-//! their own thread and renders run on a worker, so requests are answered
-//! while a job runs; the main thread owns the server and alone writes.
+//! and output over one project, one JSON line each way. Bounded queues
+//! keep input and output off the session owner, which orders replies
+//! and publishes the render worker's results.
 
 use std::hash::BuildHasher;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use confu_control::{Caller, Connection, MAX_REQUEST, Scopes, Server, Work, mcp};
+use confu_control::{Caller, Connection, MAX_REPLY, MAX_REQUEST, Scopes, Server, Work, mcp};
 use confu_json::Value;
 use confu_session::{Actor, Session};
 use confu_song::Project;
@@ -19,6 +19,12 @@ use confu_song::Project;
 use crate::jobs::{self, Host};
 use crate::media::Media;
 use crate::song;
+
+// Request and reply lines are individually capped by the protocol.
+const PENDING_EVENTS: usize = 16;
+const PENDING_REPLIES: usize = 16;
+const PENDING_REPLY_BYTES: usize = 2 * MAX_REPLY;
+const REPLIES_FULL: &str = "too many queued replies; read stdout before sending more requests";
 
 /// What the lines speak.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,12 +100,53 @@ enum Event {
     Progress(String, f64),
     /// The running job ended.
     Done(String, Result<jobs::Prepared, String>),
+    /// Standard output stopped accepting replies.
+    OutputFailed(String),
 }
 
 /// The job the worker has.
 struct Running {
     id: String,
     cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+struct Reply {
+    line: String,
+    pending: Arc<AtomicUsize>,
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        self.pending.fetch_sub(self.line.len(), Ordering::Relaxed);
+    }
+}
+
+fn queue_reply(
+    out: &SyncSender<Reply>,
+    pending: &Arc<AtomicUsize>,
+    line: String,
+) -> Result<(), String> {
+    pending
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |bytes| {
+            bytes
+                .checked_add(line.len())
+                .filter(|sum| *sum <= PENDING_REPLY_BYTES)
+        })
+        .map_err(|_| REPLIES_FULL.to_owned())?;
+    let reply = Reply {
+        line,
+        pending: Arc::clone(pending),
+    };
+    out.try_send(reply).map_err(|e| match e {
+        TrySendError::Full(_) => REPLIES_FULL.to_owned(),
+        TrySendError::Disconnected(_) => "the output writer stopped".to_owned(),
+    })
 }
 
 /// Serves `wire` until the caller closes its input and every job it asked
@@ -140,23 +187,21 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     };
     let mut connection = Connection::new(caller.clone());
 
-    let (events, inbox) = mpsc::channel();
+    let (events, inbox) = mpsc::sync_channel(PENDING_EVENTS);
     let reader = events.clone();
-    std::thread::spawn(move || read_lines(&reader));
-    let (jobs, queue) = mpsc::channel::<(Work, Arc<AtomicBool>)>();
+    std::thread::spawn(move || read_lines(io::stdin().lock(), &reader));
+    let (jobs, queue) = mpsc::sync_channel::<(Work, Arc<AtomicBool>)>(1);
     let host = Host {
         root: options.root.clone(),
         media: media.clone(),
         text: writer.as_ref().is_some_and(song::Writer::is_text),
     };
-    std::thread::spawn(move || work(&queue, &events, &host));
-
-    let mut out = io::stdout().lock();
-    let mut send = |line: &str| -> Result<(), String> {
-        writeln!(out, "{line}")
-            .and_then(|()| out.flush())
-            .map_err(|e| format!("cannot answer: {e}"))
-    };
+    let worker = events.clone();
+    std::thread::spawn(move || work(&queue, &worker, &host));
+    let (replies, outgoing) = mpsc::sync_channel(PENDING_REPLIES);
+    let output = std::thread::spawn(move || write_replies(&outgoing, &events));
+    let pending = Arc::new(AtomicUsize::new(0));
+    let send = |line| queue_reply(&replies, &pending, line);
     let mut saved = server.session().rev();
     let mut running: Option<Running> = None;
     // A cancelled request loses its wire ID. Its running job still needs
@@ -176,7 +221,10 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                 .map_err(|_| "the render worker stopped".to_string())?;
         }
         if ended && running.is_none() {
-            return Ok(());
+            drop(replies);
+            return output
+                .join()
+                .map_err(|_| "the output writer stopped".to_owned())?;
         }
         let Ok(event) = inbox.recv() else {
             return Err("the render worker stopped".into());
@@ -227,10 +275,11 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                     saved = server.session().rev();
                 }
                 if let Some(reply) = reply {
-                    send(&reply)?;
+                    send(reply)?;
                 }
             }
             Event::End => ended = true,
+            Event::OutputFailed(error) => return Err(error),
             Event::Progress(id, progress) => server.job_progress(&id, progress, now_ms()),
             Event::Done(id, outcome) => {
                 running = None;
@@ -246,7 +295,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                 if let Some(at) = waiting.iter().position(|(job, _)| *job == id) {
                     let (_, request) = waiting.remove(at);
                     if let Some(request) = request {
-                        send(&mcp::finish(&server, &id, &request))?;
+                        send(mcp::finish(&server, &id, &request))?;
                     }
                     server.release_job_reply(&id);
                 }
@@ -270,8 +319,7 @@ fn now_ms() -> f64 {
 /// Sends each line of standard input, then `End`. A line longer than the
 /// protocol allows is cut there, so the server refuses it by its size, and
 /// one that is not UTF-8 becomes one the server refuses as not JSON.
-fn read_lines(events: &Sender<Event>) {
-    let mut input = io::stdin().lock();
+fn read_lines(mut input: impl BufRead, events: &SyncSender<Event>) {
     let limit = MAX_REQUEST as u64 + 1;
     loop {
         let mut line = Vec::new();
@@ -293,7 +341,7 @@ fn read_lines(events: &Sender<Event>) {
                 rest.clear();
             }
         }
-        if line.iter().all(u8::is_ascii_whitespace) {
+        if line.len() <= MAX_REQUEST && line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
         let line = String::from_utf8(line).unwrap_or_else(|_| "\u{fffd}".into());
@@ -304,19 +352,61 @@ fn read_lines(events: &Sender<Event>) {
     let _ = events.send(Event::End);
 }
 
+/// Flushes replies in order, even while the owner dispatches more input.
+fn write_replies(outgoing: &Receiver<Reply>, events: &SyncSender<Event>) -> Result<(), String> {
+    let mut out = io::stdout().lock();
+    for reply in outgoing {
+        if let Err(e) = writeln!(out, "{}", reply.line).and_then(|()| out.flush()) {
+            let error = format!("cannot answer: {e}");
+            let _ = events.try_send(Event::OutputFailed(error.clone()));
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 /// Runs the jobs it is given, one at a time.
-fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &Sender<Event>, host: &Host) {
+fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &SyncSender<Event>, host: &Host) {
     for (job, cancel) in queue {
         let mut reported = 0.0;
         let progress = |done: f64| {
             if done - reported >= 0.01 {
                 reported = done;
-                let _ = events.send(Event::Progress(job.id.clone(), done));
+                let _ = events.try_send(Event::Progress(job.id.clone(), done));
             }
         };
         let outcome = jobs::run(&job, host, &cancel, progress);
         if events.send(Event::Done(job.id.clone(), outcome)).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proto_flow_limits_pending_reply_lines_and_bytes() {
+        let (out, inbox) = mpsc::sync_channel(PENDING_REPLIES);
+        let pending = Arc::new(AtomicUsize::new(0));
+        for _ in 0..2 {
+            queue_reply(&out, &pending, "x".repeat(MAX_REPLY)).unwrap();
+        }
+        let first = inbox.recv().unwrap();
+        assert!(
+            queue_reply(&out, &pending, "next".into()).is_err(),
+            "the writer is still holding it"
+        );
+        drop(first);
+        queue_reply(&out, &pending, "next".into()).unwrap();
+        for _ in inbox.try_iter() {}
+        assert_eq!(pending.load(Ordering::Relaxed), 0);
+
+        for _ in 0..PENDING_REPLIES {
+            queue_reply(&out, &pending, "x".into()).unwrap();
+        }
+        assert!(queue_reply(&out, &pending, "overflow".into()).is_err());
+        assert_eq!(pending.load(Ordering::Relaxed), PENDING_REPLIES);
     }
 }
