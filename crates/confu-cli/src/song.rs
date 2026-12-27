@@ -89,6 +89,7 @@ pub struct Writer {
     saved: Snapshot,
 }
 
+/// What the file holds, and the rights a copy of it gets.
 struct Snapshot {
     metadata: Metadata,
     digest: [u8; 32],
@@ -100,21 +101,6 @@ impl Snapshot {
             metadata: file.metadata()?,
             digest: sha256::digest(bytes),
         })
-    }
-
-    fn matches(&self, current: &Self) -> bool {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt as _;
-            if (self.metadata.dev(), self.metadata.ino())
-                != (current.metadata.dev(), current.metadata.ino())
-            {
-                return false;
-            }
-        }
-        self.metadata.modified().ok() == current.metadata.modified().ok()
-            && self.metadata.created().ok() == current.metadata.created().ok()
-            && self.digest == current.digest
     }
 }
 
@@ -159,7 +145,8 @@ impl Writer {
                 let (_, current) = snapshot(&self.path).map_err(|e| {
                     io::Error::other(format!("cannot verify the song on disk: {e}"))
                 })?;
-                if !self.saved.matches(&current) {
+                // A backup or a sync tool may give the same song a new date.
+                if self.saved.digest != current.digest {
                     return Err(io::Error::other("the song changed outside this session"));
                 }
             }

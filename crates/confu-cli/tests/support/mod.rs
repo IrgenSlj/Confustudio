@@ -43,6 +43,12 @@ impl Client {
         }
     }
 
+    /// Its input, for a client that sends from a thread of its own.
+    #[allow(dead_code)] // Only the CLI suite sends ahead.
+    pub fn input(&mut self) -> ChildStdin {
+        self.input.take().unwrap()
+    }
+
     pub fn send(&mut self, line: &str) {
         let input = self.input.as_mut().unwrap();
         writeln!(input, "{line}").unwrap();

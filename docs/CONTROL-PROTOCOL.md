@@ -431,24 +431,23 @@ process's trust.
 | String field | 4 KiB |
 | Batch | 256 commands |
 | Remembered request keys | 1024 per session, up to 16 MiB of encoded parameters and outcomes |
-| Stdio input queue | 16 events |
-| Stdio replies in flight | 16 queued, 16 MiB including the writer's line |
+| Stdio requests read ahead | 16 |
+| Stdio replies in flight | 16 lines, 16 MiB including the writer's line |
 | Queued jobs | 16 |
 | Watch queue | 256 events |
 | Lease expiry | 2 s after the last update |
 | Contacts at once in a `ui.pointer` script | 10 (live input is limited by the device) |
 
 `session.hello` reports the current request, reply, string, batch, job
-queue, request key count and log limits. Both stdio adapters stop reading when their input
-queue fills. The reader keeps at most a request line plus one byte of an
-oversized line before draining it. Worker progress may skip updates when
-the queue is full. Completion is delivered.
+queue, request key count and log limits. The reader keeps at most a request
+line plus one byte of an oversized line before draining it. Worker progress
+may skip updates when the queue is full. Completion is delivered.
 
-The stdio writer preserves reply order while the session owner handles
-input, including cancellation. If queuing a reply would exceed the
-line or byte limit, the process exits with an explanation on stderr and cancels
-work it has in flight. A caller should drain replies while sending
-requests. Both adapters enforce the reply limit after encoding the whole
+A client may send before it reads. While the replies in flight leave no
+room for another, no further request runs and, once 16 are read ahead, both
+stdio adapters stop reading: what the client sends waits in the pipe. Jobs
+still end and publish meanwhile, and their replies always go out. Replies
+keep the order of their requests. Both adapters enforce the reply limit after encoding the whole
 line, including both copies of a tool result in MCP. A `too_large` reply
 calls for a narrower read. The watch limit is a target.
 
@@ -458,7 +457,8 @@ calls for a narrower read. The watch limit is a target.
   (`--song path --root dir --grant scopes --write`), with the engine
   headless on a worker thread for render jobs. The reference transport;
   the conformance suite runs here. Edits stay in memory unless `--write`
-  saves the song, whole and before the reply, after each change.
+  saves the song, whole and before the reply, after each change. If the
+  file holds another song by then, the edit goes to a recovery copy.
 - **`confu mcp`.** Read only until `--grant` says more. Discover with
   `server/discover` and `tools/list`. The adapter speaks the
   [version in the implementation](../crates/confu-control/src/mcp.rs)

@@ -1,6 +1,7 @@
 //! `confu serve` and `confu mcp` as a client sees them: a child process
 //! spoken to one line at a time.
 
+mod flow;
 mod musical;
 mod profiles;
 
