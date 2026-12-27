@@ -282,7 +282,7 @@ receipt exists. A retry must never repeat an edit, save or undo step.
 | --- | --- | --- |
 | `render` | `path`, `song`, `pattern`, `seconds` (8, at most 600), `sampleRate` (48000), `bits` (24) | `path`, `bytes`, `frames`, `peakDb`, `truePeakDb`, `integratedLufs`, `rangeLu` |
 | `export` | `path`, `song`, `tail` (4 seconds, at most 600), `sampleRate`, `bits`, `stems` (false) | the same, and with `stems` a list of them: `path` and `peakDb` |
-| `analyze` | `song`, `pattern`, `seconds`, `sampleRate` | `frames`, `integratedLufs`, `shortTermLufs`, `rangeLu`, `truePeakDb`, `peakDb`, `rmsDb`, `crestDb`, and `tracks`: each one's `track`, `name`, `integratedLufs` and `peakDb` after its fader and mute (tracks on one channel share a level) |
+| `analyze` | `mode`, `song`, `pattern`, `startFrame`, `frames` or `seconds`, `sampleRate`, arrangement `tail` | Timeline, master readings, and aligned sources as described below |
 | `import` | `path`, and `hits` (0 to 1) or `equal` (1 to 64) | `recording` as `doc.load` takes it, `sample` (its key), `frames`, `channels`, `sampleRate`, `seconds`, and `starts`, the frames to cut it at |
 
 - `export` plays the song's rows once, or without rows its first pattern
@@ -313,14 +313,24 @@ a synchronous MCP result on delivery. Preserve the advertised lifetime
 for tasks and pollable jobs. Test a long session separately from a full
 queue. Keep progress bounded and allow cancellation during a backlog.
 
-**Planned analysis.** Today `analyze` measures a pattern. Select pattern
-or arrangement explicitly and return the revision, source, start frame,
-frame count, rate, play-in, tail and tap. Process earlier audio to recover
-the section's effect state, then measure just the requested window.
-Align channels to the bounce, report each once with member tracks and
-distinguish returns from the master. Mark insufficient duration separately
-from silence for each metric. A short hit can have a valid peak before
-the first complete loudness window.
+**Analysis windows.** `mode` defaults to `pattern` and measures eight
+seconds. `arrangement` defaults to the whole song and a zero-second
+tail. Supply `frames` or `seconds` to choose a shorter window and
+`startFrame` to count from the first output sample. The job plays through
+earlier frames to establish delay, reverb and automation state before
+measuring. Its result identifies the revision, song, pattern in pattern
+mode, `startFrame`, `frames`, `sampleRate`, `playInFrames`, and the
+configured `tailFrames`.
+
+The master reports `truePeakDb`, `peakDb`, `rmsDb`, `crestDb`,
+`integratedLufs`, `maxShortTermLufs` and `rangeLu`. The latter three
+are null until measurable. `loudnessStatus` reports `measured`,
+`insufficient_window`, `silence` or `below_gate` for each. A short hit
+can have a valid peak before the first full loudness window.
+`sources` lists each exported tap once, identified by `tap` (`post`,
+`group` or `return`), its index and stem name. Each entry has member
+`tracks`, its window's `peakDb` and `integratedLufs`, and the
+`integratedLufsStatus`. Returns do not have a fixed track membership.
 
 ### Watch
 

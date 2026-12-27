@@ -34,4 +34,4 @@ pub use grant::{Caller, Scopes};
 pub use jobs::{JobState, MAX_JOBS, MAX_QUEUED, TTL_MS, Work};
 pub use load::loaded;
 pub use server::{Connection, PROTOCOL, Server};
-pub use task::{Cut, File, Render, TAIL, Task};
+pub use task::{Analysis, Cut, File, Render, TAIL, Task};

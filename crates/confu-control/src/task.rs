@@ -3,6 +3,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use confu_json::Value;
 use confu_song::{Cue, PADS, PatternId, Project, SongId};
@@ -30,7 +31,7 @@ pub enum Task {
     /// file.
     Export(Render, File),
     /// Renders some seconds of a song and measures them.
-    Analyze(Render),
+    Analyze(Analysis),
     /// Reads the WAV file at this path as a recording, and says where to cut
     /// it if asked how.
     Import(String, Option<Cut>),
@@ -58,6 +59,60 @@ pub struct Render {
     pub sample_rate: u32,
 }
 
+impl Render {
+    /// Play and release lengths on the output timeline.
+    pub fn frame_counts(&self) -> (usize, usize) {
+        let frames = |seconds| rounded_frames(seconds, f64::from(self.sample_rate));
+        (frames(self.seconds), frames(self.tail))
+    }
+}
+
+fn rounded_frames(seconds: f64, rate: f64) -> usize {
+    let frames = seconds * rate;
+    let whole = frames as usize;
+    whole + usize::from(frames - whole as f64 >= 0.5)
+}
+
+/// A window of a render. Audio before it establishes the effect state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Analysis {
+    /// Timeline that supplies the window.
+    pub render: Render,
+    /// Half-open range of output frames to measure.
+    pub window: Range<usize>,
+}
+
+impl Analysis {
+    /// The source and window the caller can use to interpret the readings.
+    pub fn fields(&self) -> Vec<(&'static str, Value)> {
+        let cue = self.render.cue;
+        let mode = if cue.song_mode {
+            "arrangement"
+        } else {
+            "pattern"
+        };
+        let mut fields = alloc::vec![
+            ("mode", Value::from(mode)),
+            ("song", Value::from(f64::from(cue.song.0))),
+            (
+                "sampleRate",
+                Value::from(f64::from(self.render.sample_rate))
+            ),
+            ("startFrame", Value::from(self.window.start as f64)),
+            ("frames", Value::from(self.window.len() as f64)),
+            ("playInFrames", Value::from(self.window.start as f64)),
+            (
+                "tailFrames",
+                Value::from(self.render.frame_counts().1 as f64)
+            ),
+        ];
+        if !cue.song_mode {
+            fields.push(("pattern", Value::from(f64::from(cue.pattern.0))));
+        }
+        fields
+    }
+}
+
 /// The WAV file a job writes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct File {
@@ -80,7 +135,16 @@ impl Task {
         let fields: &[&str] = match method {
             "render" => &["path", "song", "pattern", "seconds", "sampleRate", "bits"],
             "export" => &["path", "song", "tail", "sampleRate", "bits", "stems"],
-            "analyze" => &["song", "pattern", "seconds", "sampleRate"],
+            "analyze" => &[
+                "song",
+                "pattern",
+                "seconds",
+                "sampleRate",
+                "mode",
+                "startFrame",
+                "frames",
+                "tail",
+            ],
             _ => &["path", "hits", "equal"],
         };
         let p = Params::new(params, fields)?;
@@ -91,8 +155,8 @@ impl Task {
         };
         let task = match method {
             "render" => Self::Render(stretch(&p, project)?, file(&p, path()?)?),
-            "export" => Self::Export(whole(&p, project)?, file(&p, path()?)?),
-            "analyze" => Self::Analyze(stretch(&p, project)?),
+            "export" => Self::Export(whole(&p, project, TAIL)?, file(&p, path()?)?),
+            "analyze" => Self::Analyze(analysis(&p, project)?),
             _ => Self::Import(path()?, cut(&p)?),
         };
         Ok(task)
@@ -122,7 +186,7 @@ impl Task {
             Self::Render(render, file) | Self::Export(render, file) => {
                 (Some(render), Some(file), Some(&file.path))
             }
-            Self::Analyze(render) => (Some(render), None, None),
+            Self::Analyze(analysis) => return object(analysis.fields()),
             Self::Import(path, _) => (None, None, Some(path)),
         };
         let mut fields = Vec::new();
@@ -225,12 +289,12 @@ fn stretch(p: &Params, project: &Project) -> Result<Render, Error> {
 }
 
 /// A song from its first row to its end, and its tail.
-fn whole(p: &Params, project: &Project) -> Result<Render, Error> {
+fn whole(p: &Params, project: &Project, default_tail: f64) -> Result<Render, Error> {
     let cue = Cue {
         song: song(p, project)?,
         ..Cue::arrangement(project)
     };
-    let tail = p.number("tail")?.unwrap_or(TAIL);
+    let tail = p.number("tail")?.unwrap_or(default_tail);
     if !(0.0..=MAX_SECONDS).contains(&tail) {
         return Err(Error::new(Code::OutOfRange, format!("0 to {MAX_SECONDS} seconds")).at("tail"));
     }
@@ -247,6 +311,68 @@ fn whole(p: &Params, project: &Project) -> Result<Render, Error> {
         seconds,
         tail,
         sample_rate: sample_rate(p)?,
+    })
+}
+
+fn analysis(p: &Params, project: &Project) -> Result<Analysis, Error> {
+    let mut render = match p.string("mode")? {
+        None | Some("pattern") => {
+            if p.get("tail").is_some() {
+                return Err(Error::params(
+                    "tail",
+                    "only an arrangement has a release tail",
+                ));
+            }
+            stretch(p, project)?
+        }
+        Some("arrangement") => {
+            if p.get("pattern").is_some() {
+                return Err(Error::params(
+                    "pattern",
+                    "the arrangement selects its own patterns",
+                ));
+            }
+            whole(p, project, 0.0)?
+        }
+        _ => return Err(Error::params("mode", "pattern or arrangement")),
+    };
+    let rate = f64::from(render.sample_rate);
+    let max = (rate * MAX_SECONDS) as usize;
+    let (play, tail) = render.frame_counts();
+    let available = if render.cue.song_mode {
+        play + tail
+    } else {
+        max
+    };
+    let start = p.integer("startFrame", available as u64)?.unwrap_or(0) as usize;
+    let exact = p.integer("frames", max as u64)?.map(|n| n as usize);
+    let seconds = p.number("seconds")?;
+    let length = match (exact, seconds, render.cue.song_mode) {
+        (Some(_), Some(_), _) => return Err(Error::params("frames", "give frames or seconds")),
+        (Some(frames), None, _) => frames,
+        (None, Some(s), _) if s > 0.0 && s <= MAX_SECONDS => rounded_frames(s, rate),
+        (None, Some(_), _) => {
+            return Err(
+                Error::new(Code::OutOfRange, "more than 0 and at most 600 seconds").at("seconds"),
+            );
+        }
+        (None, None, true) => available - start,
+        (None, None, false) => play,
+    };
+    if length == 0 || length > available - start {
+        return Err(Error::new(
+            Code::OutOfRange,
+            "the window must contain frames and fit its timeline",
+        )
+        .at("frames"));
+    }
+    let end = start + length;
+    if !render.cue.song_mode {
+        render.seconds = end as f64 / rate;
+    }
+    Ok(Analysis {
+        render,
+        window: start..end,
     })
 }
 

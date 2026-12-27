@@ -101,10 +101,14 @@ fn proto_an_agent_cuts_a_beat_into_a_kit_and_hears_it() {
     );
     call("apply", &step);
     let ears = call("analyze", r#"{"seconds":1}"#);
-    let tracks = at(&ears, "result.tracks").as_array().unwrap();
-    let kit = tracks
-        .iter()
-        .find(|t| at(t, "track").as_f64() == Some(f64::from(track)));
+    let sources = at(&ears, "result.sources").as_array().unwrap();
+    let kit = sources.iter().find(|source| {
+        at(source, "tracks")
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| at(t, "track").as_f64() == Some(f64::from(track)))
+    });
     let peak = at(kit.unwrap(), "peakDb").as_f64().unwrap();
     assert!(peak > -40.0, "the kit is heard: {peak}");
     call("render", r#"{"path":"mix.wav","seconds":1}"#);

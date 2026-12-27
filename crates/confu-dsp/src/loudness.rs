@@ -87,6 +87,17 @@ impl KWeight {
 /// below which integrated loudness and range hear nothing.
 pub const SILENCE_LUFS: f64 = -70.0;
 
+/// Whether a loudness metric has enough signal and time to be reported.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reading {
+    /// There is a value in the metric's unit.
+    Measured(f64),
+    /// No complete window of the required length has arrived.
+    InsufficientWindow,
+    /// The complete windows were below the loudness floor or gate.
+    BelowGate,
+}
+
 /// Loudness of a K-weighted mean square, summed over the channels.
 fn lufs(power: f64) -> f64 {
     if power > 0.0 {
@@ -272,11 +283,37 @@ impl Meter {
         lufs(self.max_short_term)
     }
 
+    /// The maximum of complete short-term windows.
+    pub fn max_short_term_reading(&self) -> Reading {
+        if self.heard < SHORT_TERM {
+            return Reading::InsufficientWindow;
+        }
+        let value = self.max_short_term();
+        if value > SILENCE_LUFS {
+            Reading::Measured(value)
+        } else {
+            Reading::BelowGate
+        }
+    }
+
     /// Loudness of everything heard, in LUFS, without the parts more than
     /// 10 LU below the rest.
     pub fn integrated(&self) -> f64 {
         let (_, count, power) = self.momentaries.gated(10.0);
         lufs(power / f64::from(count.max(1)))
+    }
+
+    /// Integrated loudness with the state of its windows.
+    pub fn integrated_reading(&self) -> Reading {
+        if self.heard < MOMENTARY {
+            return Reading::InsufficientWindow;
+        }
+        let value = self.integrated();
+        if value > SILENCE_LUFS {
+            Reading::Measured(value)
+        } else {
+            Reading::BelowGate
+        }
     }
 
     /// From the quiet parts to the loud, in LU: the 10th to the 95th
@@ -295,6 +332,17 @@ impl Meter {
             SILENCE_LUFS
         };
         at(95.0) - at(10.0)
+    }
+
+    /// Loudness range with the state of its short-term windows.
+    pub fn range_reading(&self) -> Reading {
+        if self.heard < SHORT_TERM {
+            Reading::InsufficientWindow
+        } else if self.short_terms.gated(20.0).1 == 0 {
+            Reading::BelowGate
+        } else {
+            Reading::Measured(self.range())
+        }
     }
 
     /// The highest peak of the signal the samples stand for, in dBTP.

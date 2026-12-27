@@ -111,9 +111,9 @@ pub(crate) const TOOLS: [Tool; 14] = [
         name: "analyze",
         title: "Measure the sound",
         method: "analyze",
-        doc: "Renders `seconds` of a song, from `pattern`, and measures them without a file: \
-              loudness (LUFS), range, true peak, peak and RMS in dB, and the loudness and peak \
-              of each track in the mix. Measure before and after a change to hear what it did.",
+        doc: "Measures a pattern or an arrangement without writing a file. Choose `mode`, optionally \
+              `startFrame` and `frames` or `seconds`. Earlier audio establishes the effect state. \
+              Returns master levels, loudness validity and each source tap once.",
         hints: (true, false, true),
     },
     Tool {
@@ -411,7 +411,20 @@ fn input_schema(tool: &str) -> Value {
             vec![
                 song,
                 pattern,
-                seconds("seconds", "The length; 8 if left out."),
+                ("mode", text("pattern (default) or arrangement.")),
+                (
+                    "startFrame",
+                    integer("First output frame to measure; 0 if left out."),
+                ),
+                (
+                    "frames",
+                    integer("Window length in frames, when seconds is omitted."),
+                ),
+                seconds(
+                    "seconds",
+                    "Window length; 8 for a pattern if omitted with frames.",
+                ),
+                seconds("tail", "Arrangement release tail; 0 if left out."),
                 rate,
             ],
             &[],

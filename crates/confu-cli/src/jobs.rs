@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use confu_assets::{Sample, cuts};
-use confu_control::{Cut, File, Render, Task, Work};
+use confu_control::{Analysis, Cut, File, Render, Task, Work};
 use confu_engine::Patch;
 use confu_json::Value;
 use confu_render::Mixdown;
@@ -18,7 +18,7 @@ use confu_render::loudness::Meter;
 use confu_song::{PADS, Project, SAMPLE_NAME, SampleRef};
 
 use crate::media::Media;
-use crate::parts::Parts;
+use crate::parts::{Parts, Signal};
 use crate::song;
 use crate::wav_file::{Output, WavFile};
 
@@ -163,8 +163,7 @@ fn apart<T: Send + 'static>(
 fn mixdown(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Mixdown, String> {
     let patch = confu_song::compile(&job.project, render.cue).to_json();
     let patch = Patch::from_json(&patch, &confu_modules::MODULES)?;
-    let frames = |seconds: f64| (seconds * f64::from(render.sample_rate)).round() as usize;
-    let (play, tail) = (frames(render.seconds), frames(render.tail));
+    let (play, tail) = render.frame_counts();
     let (media, project) = (media.clone(), job.project.clone());
     let samples = apart(move || Ok(media.samples(&project)?), &mut || go_on(0.0))?;
     Mixdown::new(&patch, render.sample_rate, play, tail).playing(samples)
@@ -280,39 +279,33 @@ fn decibels(peak: f32) -> Value {
 }
 
 /// Measures the music as a listener meets it, writing nothing.
-fn analyze(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Made, String> {
-    let mut parts = Parts::of(&job.project, f64::from(render.sample_rate));
-    let mut mix = mixdown(job, render, media, go_on)?.listening(&parts.points, CHUNK);
-    let mut meter = Box::new(Meter::new(f64::from(render.sample_rate)));
+fn analyze(job: &Work, analysis: &Analysis, media: &Media, go_on: GoOn) -> Result<Made, String> {
+    let rate = f64::from(analysis.render.sample_rate);
+    let mut parts = Parts::of(&job.project, rate);
+    let mut mix = mixdown(job, &analysis.render, media, go_on)?.listening(&parts.points, CHUNK);
+    let mut master = Signal::new(rate);
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);
-    let (mut peak, mut squares) = (0.0_f32, 0.0_f64);
-    loop {
-        go_on(mix.progress())?;
-        let n = mix.next(&mut left, &mut right);
+    let window = &analysis.window;
+    let mut done = 0;
+    while done < window.end {
+        go_on(done as f64 / window.end as f64)?;
+        let count = (window.end - done).min(CHUNK);
+        let n = mix.next(&mut left[..count], &mut right[..count]);
         if n == 0 {
-            break;
+            return Err("analysis window ran past the render".into());
         }
-        parts.hear(&mix);
-        meter.process(&left[..n], &right[..n]);
-        for x in left[..n].iter().chain(&right[..n]) {
-            peak = peak.max(x.abs());
-            squares += f64::from(*x) * f64::from(*x);
-        }
+        parts.hear(&mix, window);
+        master.hear(&left[..n], &right[..n], window);
+        done += n;
     }
-    let peak = 20.0 * f64::from(peak.max(1e-10)).log10();
-    let mean = squares / (2 * mix.frames()).max(1) as f64;
-    let rms = 10.0 * mean.max(1e-20).log10();
-    Ok(vec![
-        ("frames", Value::from(mix.frames() as f64)),
-        ("integratedLufs", tenths(meter.integrated())),
-        ("shortTermLufs", tenths(meter.max_short_term())),
-        ("rangeLu", tenths(meter.range())),
-        ("truePeakDb", tenths(meter.true_peak())),
-        ("peakDb", tenths(peak)),
-        ("rmsDb", tenths(rms)),
-        ("crestDb", tenths(peak - rms)),
-        ("tracks", parts.levels(&job.project)),
-    ])
+    let mut fields = analysis.fields();
+    fields.extend(master.report());
+    fields.extend([
+        ("revision", Value::from(job.revision as f64)),
+        ("tap", Value::from("master")),
+        ("sources", parts.levels(&job.project)),
+    ]);
+    Ok(fields)
 }
 
 /// Reads a WAV as a recording: how a song names it, what it holds, and

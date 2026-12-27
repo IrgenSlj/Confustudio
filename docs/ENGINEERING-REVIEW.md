@@ -22,10 +22,14 @@ separate stems and mix renames remains open.
 per-port checks with the [quality suite](../crates/confu-render/tests/render/quality.rs).
 Failed audio checks leave the golden metrics alone.
 
-**Next — `capture.analysis`.** Match a window of an arrangement to the
-same frames of its export, including the state left by earlier audio.
-Distinguish a short hit, silence and a complete loudness window. Then
-exercise the whole callback under load. Use those results for
+**Analysis.** The [window test](../crates/confu-cli/tests/cli/analysis.rs)
+compares the master and return with the same frames of an export after
+play-in, checks shared track membership and distinguishes short audio,
+silence and complete loudness windows.
+
+**Next — `audio-host.edit-load`.** Extend the whole-callback stress test
+to report distributions and show what the timing harness can measure.
+Use those results for
 [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.

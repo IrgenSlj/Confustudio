@@ -1,6 +1,6 @@
 //! Loudness of a finished render, by the live meter ([`Meter`]).
 
-pub use confu_dsp::loudness::Meter;
+pub use confu_dsp::loudness::{Meter, Reading};
 
 /// Measures equally long channels: two sides, or one alone.
 ///
