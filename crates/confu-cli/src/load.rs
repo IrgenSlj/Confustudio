@@ -61,6 +61,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if song::is_text(to) {
         return Err(format!("{}: {}", to.display(), song::NO_SOUND));
     }
+    let (to, _writer) = song::claim(to)?;
+    if song::is_text(&to) {
+        return Err(format!("{}: {}", to.display(), song::NO_SOUND));
+    }
     let (mut project, media) = song::read(from)?;
     let track = find(&project, track)?;
     for (i, take) in takes.iter().enumerate() {
@@ -86,7 +90,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         command.apply(&mut project).map_err(|why| why.to_string())?;
         media.keep(&pcm)?;
     }
-    song::write(to, &project, &media)?;
+    song::write(&to, &project, &media)?;
     let field = |(name, value): (&str, Value)| (name.to_string(), value);
     let loaded = confu_control::loaded(&project, track);
     println!("{}", Value::Object(loaded.into_iter().map(field).collect()));

@@ -11,23 +11,12 @@ Start with `cargo xtask status`, recent failed runs and
 sets order and dependencies. [State](../rewrite/state.json) holds questions
 for real devices. Development can proceed while those checks wait.
 
-**First open risk — `project.file-writer`.** File replacement protects a
-single save. Each `--write` process still checks its own revision. Two
-successful saves can silently lose the first edit.
-
-1. In [CLI stdio tests](../crates/confu-cli/tests/cli/stdio.rs), start
-   two writable sessions on a disposable song before either edits.
-   At revision zero have one set the first track's MIDI channel and the
-   other set the second's. Reopen the file and assert the first edit
-   survived. Today the second save replaces it.
-2. Follow [file ownership](CONTROL-PROTOCOL.md#revisions) in
-   [serve](../crates/confu-cli/src/serve.rs) and
-   [song I/O](../crates/confu-cli/src/song.rs). Prove conflict and
-   recovery through both `serve` and `mcp`. Include an alias, outside
-   replacement and handover after exit. Preserve read-only access.
-3. Make that proof the row's runnable check. Follow the ledger after it.
-   Export cancellation now protects an earlier mix (`capture.publish`).
-   Power loss between the separate stems and mix renames remains open.
+**File ownership.** The [stdio tests](../crates/confu-cli/tests/cli/stdio.rs)
+cover a second writer through an alias, read-only access, external
+changes, recovery and handover. See [the file contract](CONTROL-PROTOCOL.md#revisions)
+for the remaining race with outside writers. Export cancellation also
+protects an earlier mix (`capture.publish`). Power loss between the
+separate stems and mix renames remains open.
 
 **Next risks.** Restore the deck audition. Align song renders, then make
 diagnostics and ranges trustworthy. Exercise the whole callback under

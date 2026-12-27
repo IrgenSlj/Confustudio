@@ -1,7 +1,7 @@
 //! `confu serve` and `confu mcp` as a client sees them: a child process
 //! spoken to one line at a time.
 
-use std::path::PathBuf;
+use std::{io::Read as _, path::PathBuf};
 
 use crate::support::{Client, at, folder, text, until_done};
 use confu_json::Value;
@@ -19,6 +19,141 @@ fn tool(id: u32, name: &str, arguments: &str) -> String {
         "tools/call",
         &format!(r#","name":"{name}","arguments":{arguments}"#),
     )
+}
+
+#[test]
+fn project_file_writer_claims_the_song_until_exit() {
+    let dir = folder("writer");
+    let path = dir.join("song.json");
+    std::fs::write(&path, confu_song::Project::factory().to_json()).unwrap();
+    let mut serve = Client::start(&["serve", "--song", "song.json", "--write"], &dir);
+    serve.ask(r#"{"id":1,"method":"session.hello","params":{"client":"test"}}"#);
+    #[cfg(unix)]
+    let alias = {
+        std::os::unix::fs::symlink("song.json", dir.join("alias.confu")).unwrap();
+        "alias.confu"
+    };
+    #[cfg(not(unix))]
+    let alias = "./song.json";
+
+    let refused = std::process::Command::new(env!("CARGO_BIN_EXE_confu"))
+        .args(["mcp", "--song", alias, "--write"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("another writer"),
+        "{refused:?}"
+    );
+
+    let edit = r#"{"type":"setTrackMidiChannel","track":0,"channel":10}"#;
+    let reply = serve.ask(&format!(
+        r#"{{"id":2,"method":"doc.execute","params":{{"expectedRevision":0,"command":{edit}}}}}"#
+    ));
+    assert_eq!(at(&reply, "result.revision").as_f64(), Some(1.0));
+    let refused = std::process::Command::new(env!("CARGO_BIN_EXE_confu"))
+        .args(["open", "song.json", "--out", alias])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("another writer"));
+    let mut reader = Client::start(&["mcp", "--song", alias], &dir);
+    let read = reader.ask(&tool(3, "inspect", r#"{"path":"tracks.0.midiChannel"}"#));
+    assert_eq!(
+        at(&read, "result.structuredContent.value").as_f64(),
+        Some(10.0)
+    );
+    assert!(reader.close().1);
+    assert!(serve.close().1);
+
+    let mut mcp = Client::start(
+        &["mcp", "--song", alias, "--write", "--grant", "read,edit"],
+        &dir,
+    );
+    let reply = mcp.ask(&tool(4, "apply",
+        r#"{"expectedRevision":0,"commands":[{"type":"setTrackMidiChannel","track":1,"channel":11}]}"#,
+    ));
+    assert_eq!(
+        at(&reply, "result.structuredContent.revision").as_f64(),
+        Some(1.0)
+    );
+    assert!(mcp.close().1);
+    let saved = std::fs::read_to_string(path).unwrap();
+    assert!(saved.contains(r#""midiChannel":10"#));
+    assert!(saved.contains(r#""midiChannel":11"#));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn project_file_writer_recovers_an_edit_after_external_replacement() {
+    for mode in ["serve", "mcp"] {
+        let dir = folder(mode);
+        let path = dir.join("song.json");
+        std::fs::write(&path, confu_song::Project::factory().to_json()).unwrap();
+        let (mut writer, mut stderr) = Client::capture_errors(
+            &[
+                mode,
+                "--song",
+                "song.json",
+                "--write",
+                "--grant",
+                "read,edit",
+            ],
+            &dir,
+        );
+        if mode == "mcp" {
+            writer.ask(&mcp(1, "server/discover", ""));
+        } else {
+            writer.ask(r#"{"id":1,"method":"session.hello","params":{"client":"test"}}"#);
+        }
+        let replacement = confu_song::Project::trailer().to_json();
+        if mode == "mcp" {
+            std::fs::write(&path, &replacement).unwrap();
+        } else {
+            let staging = dir.join("external.json");
+            std::fs::write(&staging, &replacement).unwrap();
+            std::fs::rename(staging, &path).unwrap();
+        }
+        let command = r#"{"type":"setTrackMidiChannel","track":0,"channel":10}"#;
+        if mode == "mcp" {
+            writer.send(&tool(
+                2,
+                "apply",
+                &format!(r#"{{"expectedRevision":0,"commands":[{command}]}}"#),
+            ));
+        } else {
+            writer.send(&format!(
+                r#"{{"id":2,"method":"doc.execute","params":{{"expectedRevision":0,"command":{command}}}}}"#
+            ));
+        }
+        let (replies, ok) = writer.close();
+        assert!(!ok && replies.is_empty(), "{replies:?}");
+        let mut error = String::new();
+        stderr.read_to_string(&mut error).unwrap();
+        assert!(error.contains("the song changed outside this session"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), replacement);
+        let recovered = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains(".recovered-")
+            })
+            .expect("recovery song");
+        assert!(error.contains(recovered.file_name().unwrap().to_str().unwrap()));
+        let mut reader = Client::start(&["mcp", "--song", recovered.to_str().unwrap()], &dir);
+        let read = reader.ask(&tool(3, "inspect", r#"{"path":"tracks.0.midiChannel"}"#));
+        assert_eq!(
+            at(&read, "result.structuredContent.value").as_f64(),
+            Some(10.0)
+        );
+        assert!(reader.close().1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]
@@ -90,7 +225,9 @@ fn proto_mcp_stdio_tools_edit_the_song_and_render_into_the_root() {
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(left.len(), 2, "no partial files: {left:?}");
+    let mut left = left;
+    left.sort();
+    assert_eq!(left, [".song.json.writer.lock", "mix.wav", "song.json"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -106,9 +106,16 @@ struct Running {
 /// for has ended.
 pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let options = Options::parse(wire, args)?;
-    let (project, media) = match &options.song {
-        Some(path) => song::read(path)?,
-        None => (Project::factory(), Media::default()),
+    let (mut writer, project, media) = match &options.song {
+        Some(path) if options.write => {
+            let (writer, project, media) = song::Writer::open(path)?;
+            (Some(writer), project, media)
+        }
+        Some(path) => {
+            let (project, media) = song::read(path)?;
+            (None, project, media)
+        }
+        None => (None, Project::factory(), Media::default()),
     };
     let random = std::collections::hash_map::RandomState::new();
     let mut count = 0_u64;
@@ -140,7 +147,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let host = Host {
         root: options.root.clone(),
         media: media.clone(),
-        text: options.write && options.song.as_deref().is_some_and(song::is_text),
+        text: writer.as_ref().is_some_and(song::Writer::is_text),
     };
     std::thread::spawn(move || work(&queue, &events, &host));
 
@@ -195,15 +202,19 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                     },
                 };
                 // A change is saved before the reply that confirms it.
-                if options.write && server.session().rev() != saved {
+                if let Some(writer) = &mut writer
+                    && server.session().rev() != saved
+                {
                     let path = options.song.as_deref().expect("--write needs --song");
-                    song::save(path, server.session().project(), &media).map_err(|e| {
-                        format!(
-                            "cannot save {}: {e}; revision {} is not saved",
-                            path.display(),
-                            server.session().rev()
-                        )
-                    })?;
+                    writer
+                        .save(server.session().project(), &media)
+                        .map_err(|e| {
+                            format!(
+                                "cannot confirm saving revision {} to {}: {e}",
+                                server.session().rev(),
+                                path.display(),
+                            )
+                        })?;
                     saved = server.session().rev();
                 }
                 if let Some(reply) = reply {

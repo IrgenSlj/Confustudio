@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
 use confu_json::Value;
 
@@ -15,11 +15,23 @@ pub struct Client {
 
 impl Client {
     pub fn start(args: &[&str], folder: &Path) -> Self {
+        Self::spawn(args, folder, Stdio::inherit())
+    }
+
+    #[allow(dead_code)] // Only the CLI suite inspects stderr.
+    pub fn capture_errors(args: &[&str], folder: &Path) -> (Self, ChildStderr) {
+        let mut client = Self::spawn(args, folder, Stdio::piped());
+        let stderr = client.child.stderr.take().unwrap();
+        (client, stderr)
+    }
+
+    fn spawn(args: &[&str], folder: &Path, stderr: Stdio) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_confu"))
             .args(args)
             .current_dir(folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         let input = child.stdin.take();

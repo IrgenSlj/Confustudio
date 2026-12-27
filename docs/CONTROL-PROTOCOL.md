@@ -125,15 +125,21 @@ those variants.
   On `stale_revision` read again before deciding whether to edit.
 - Setting the same value returns `changed: false` without advancing.
 
-**Planned file ownership.** For `--write`, claim the canonical song path
-before reading it. Hold a lock on a stable sibling across file replacement.
-Refuse a second writer explicitly and allow read-only access. Recheck
-identity and contents against the last opened or saved file before
-replacement. An external change must stop the save and leave the in-memory
-edit recoverable as a copy. Report a conflict, never a successful save.
-Test aliases, replacement, failed saves, process exit and handover. The
-lock coordinates cooperating hosts. An unrelated writer can still race
-the last check, so retain recoverable prior contents where needed.
+**File ownership.** With `--write`, both stdio adapters claim the
+canonical song path before reading it. `load` and `open --out` claim
+their destination too. The hidden `.NAME.writer.lock` file stays in
+place so all writers can lock the same file across saves. The operating
+system releases the lock when the process exits. Read-only access is
+available while a writer holds the lock.
+
+Before replacing the song, the session compares contents and file
+metadata with the last open or save. On a conflict, it keeps the file
+on disk, tries to write the edited song into a sibling named
+`NAME.recovered-….json` or `NAME.recovered-….confu`, reports the result
+on stderr and exits before sending a success reply. Open the reported
+copy to recover the edit. The lock coordinates these CLI commands on
+filesystems that support file locking. An outside writer can still
+change the song between the last check and replacement.
 
 ## Gestures and leases
 

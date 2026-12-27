@@ -201,8 +201,9 @@ fn read_song(command: &str, args: &[String]) -> Result<(Project, Media), String>
 fn open_project(args: &[String]) -> Result<(), String> {
     match args {
         [from, flag, to] if flag == "--out" => {
+            let (to, _writer) = song::claim(Path::new(to))?;
             let (project, media) = song::read(Path::new(from))?;
-            song::write(Path::new(to), &project, &media)
+            song::write(&to, &project, &media)
         }
         _ => {
             println!("{}", read_song("open", args)?.0.to_json());
