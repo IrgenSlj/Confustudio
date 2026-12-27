@@ -33,6 +33,21 @@ fn rewrite(project: &mut Project, track: BlockId, mut f: impl FnMut(&mut Step)) 
     }
 }
 
+/// The pad of `confu.kit` for each voice of `confu.drums`, and back: a pad
+/// without a voice of its own gets the nearest.
+const PADS: [u32; 5] = [0, 2, 4, 6, 3];
+const VOICES: [u32; 16] = [0, 0, 1, 4, 2, 2, 3, 1, 0, 0, 0, 2, 3, 3, 1, 2];
+
+/// The number of the drum `note` of the machine `from` on the machine `to`.
+fn same_drum(note: u32, from: &str, to: &str) -> u32 {
+    let numbers = match (from, to) {
+        ("confu.drums", "confu.kit") => &PADS[..],
+        ("confu.kit", "confu.drums") => &VOICES[..],
+        _ => return note,
+    };
+    numbers.get(note as usize).copied().unwrap_or(note)
+}
+
 pub(super) fn replace_instrument(
     project: &mut Project,
     block: BlockId,
@@ -45,12 +60,15 @@ pub(super) fn replace_instrument(
     if registered(module).is_none() {
         return Err(not_found(format!("unknown module {module}")));
     }
-    voice.instrument.module = module;
+    let was = core::mem::replace(&mut voice.instrument.module, module);
     forget_params(project, block);
     let mut played = Vec::new();
     for track in project.tracks.iter_mut().filter(|t| t.target == block) {
         track.target_type = module;
         track.stick = None;
+        if let TrackKind::Drum { note } = &mut track.kind {
+            *note = same_drum(*note, was, module);
+        }
         played.push(track.seq);
     }
     // Locks address the old instrument's params.

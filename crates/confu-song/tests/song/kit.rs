@@ -208,3 +208,42 @@ fn seq_kit_on_one_track_a_drum_lane_keeps_its_kit() {
     undo.apply(&mut project).unwrap();
     assert_eq!(project, before);
 }
+
+/// A drum lane that gets another drum machine plays the same drum on it,
+/// and one undo gives the old one back.
+#[test]
+fn a_drum_stays_that_drum_on_another_machine() {
+    let project = Project::trailer();
+    let kinds = |p: &Project| -> Vec<TrackKind> {
+        p.tracks()[..6].iter().map(|t| t.kind.clone()).collect()
+    };
+    let swap = |p: &mut Project, module| {
+        let blocks: Vec<_> = p.tracks()[..6].iter().map(|t| t.target).collect();
+        let edit = |block| Command::Topology(TopologyEdit::ReplaceInstrument { block, module });
+        let all = Command::Batch(blocks.into_iter().map(edit).collect());
+        all.apply(p).unwrap()
+    };
+    let mut kit = project.clone();
+    let undo = swap(&mut kit, "confu.kit");
+    let pads: Vec<&str> = (kinds(&kit).iter())
+        .map(|kind| match kind {
+            TrackKind::Drum { note } => confu_modules::kit::PADS[*note as usize].name,
+            _ => "no drum",
+        })
+        .collect();
+    // The trailer's Rim is a snare voice, tuned up.
+    let right = [
+        "Deep Kick",
+        "Snare",
+        "Clap",
+        "Closed Hat",
+        "Open Hat",
+        "Snare",
+    ];
+    assert_eq!(pads, right);
+    let mut back = kit.clone();
+    swap(&mut back, "confu.drums");
+    assert_eq!(kinds(&back), kinds(&project));
+    undo.apply(&mut kit).unwrap();
+    assert!(kit == project);
+}
