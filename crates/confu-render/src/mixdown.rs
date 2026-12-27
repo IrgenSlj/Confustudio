@@ -49,15 +49,8 @@ impl Mixdown {
     /// # Errors
     /// They do not fit the engine, or the patch plays more than these.
     pub fn playing(mut self, samples: Vec<(Key, Sample)>) -> Result<Self, String> {
-        for (key, sample) in samples {
-            if !self.engine.install_sample(key, sample) {
-                return Err("the song's recordings do not fit the engine".into());
-            }
-        }
-        match self.engine.missing_samples() {
-            0 => Ok(self),
-            n => Err(format!("{n} of the song's recordings are not in its file")),
-        }
+        crate::bind_samples(&mut self.engine, samples)?;
+        Ok(self)
     }
 
     /// Listens at `points` too: [`Mixdown::tapped`] gives what each played
@@ -88,6 +81,11 @@ impl Mixdown {
     /// The frames it gives in all.
     pub fn frames(&self) -> usize {
         self.frames
+    }
+
+    /// Returns the engine, including its accumulated peaks for diagnostics.
+    pub fn into_engine(self) -> Engine {
+        self.engine
     }
 
     /// How far it is, 0 to 1.

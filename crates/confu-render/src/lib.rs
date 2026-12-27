@@ -14,8 +14,25 @@ pub mod wav;
 
 pub use mixdown::Mixdown;
 
+use confu_assets::{Key, Sample};
 use confu_engine::Engine;
 use confu_sdk::{Event, EventKind, EventQueue, Module, ProcessContext, Transport};
+
+/// Binds the recordings to an offline engine before rendering.
+///
+/// # Errors
+/// They exceed the engine's budget or the patch asks for missing recordings.
+pub fn bind_samples(engine: &mut Engine, samples: Vec<(Key, Sample)>) -> Result<(), String> {
+    for (key, sample) in samples {
+        if !engine.install_sample(key, sample) {
+            return Err("the song's recordings do not fit the engine".into());
+        }
+    }
+    match engine.missing_samples() {
+        0 => Ok(()),
+        n => Err(format!("{n} of the song's recordings are not in the file")),
+    }
+}
 
 /// Renders `frames` of stereo audio from an engine: `(left, right)`.
 pub fn render_engine(engine: &mut Engine, frames: usize) -> (Vec<f32>, Vec<f32>) {

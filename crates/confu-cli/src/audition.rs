@@ -6,12 +6,10 @@ use confu_assets::{MAX_WAV_BYTES, Sample, sha256};
 use confu_engine::{Engine, Patch};
 use confu_media::wav::{self, Encoding, Spec};
 use confu_modules::{MODULES, deck};
+use confu_render::bind_samples;
 use confu_song::{Cue, Project, SampleRef, blend::compile_blend};
 
-use crate::{
-    media::{self, Media},
-    song,
-};
+use crate::{media::Media, song};
 
 const RATE: u32 = 48_000;
 const BLOCK: usize = 128;
@@ -52,7 +50,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !engine.install_sample(sha256::digest(&canonical), sample) {
         return Err("The deck could not bind the take.".to_owned());
     }
-    media::bind(&mut engine, media.samples(&project)?)?;
+    bind_samples(&mut engine, media.samples(&project)?)?;
     let deck = blend.deck as usize;
     let mixer = blend.mixer as usize;
     let strip = blend.slots.strips[1].ok_or("The deck has no mixer strip.")? as usize;

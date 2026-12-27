@@ -18,9 +18,14 @@ for the remaining race with outside writers. Export cancellation also
 protects an earlier mix (`capture.publish`). Power loss between the
 separate stems and mix renames remains open.
 
-**Next risks.** Align song renders, then make
-diagnostics and ranges trustworthy. Exercise the whole callback under
-load. Use those results for [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
+**Next — `capture.measure`.** Run `confu measure` to reproduce the LFO
+failing the audio DC check and the unbound sampler passing silently. Share
+the fixture and signal checks with the [quality suite](../crates/confu-render/tests/render/quality.rs).
+Require a control reading for the LFO and audio from the sampler. Test a
+failed check against an existing golden file before changing the ledger row.
+
+Then make analysis ranges trustworthy and exercise the whole callback
+under load. Use those results for [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.
 
@@ -130,18 +135,17 @@ frames in the headless driver and the browser.
 
 ### M7 · Record, render and play on one clock
 
-SHARE records from a B4 tap. For [B12](AUDIO-ARCHITECTURE.md) keep raw
-engine output for patch and worklet parity. Use `Mixdown` for songs. Compensate
-graph latency once and preserve bus summation order. Compare decoded float
-samples across CLI, jobs and export with identical mode, duration, seed,
-quality, rate and tail. Test an impulse, unequal paths and a final release.
+SHARE records from a B4 tap. For [B12](AUDIO-ARCHITECTURE.md), `confu render`
+uses `Mixdown` on a saved song's first pattern, as the render and analyze
+jobs do. Use `confu export` for the whole arrangement and its release
+tail. `confu render` on a compiled patch retains engine latency for
+worklet parity. The [native timing tests](../crates/confu-cli/tests/cli/render_origin.rs)
+compare decoded samples at all supported job rates with an opening impulse,
+unequal paths and a final release.
 
-`confu measure` must share the quality suite's signal classes and sample
-bindings. A control oscillator may have a deliberate offset. An audio
-output still needs a DC check. Use [analysis windows](CONTROL-PROTOCOL.md#jobs)
-for gain decisions. Check the loudest section as well as the whole song,
-a mono fold, true peaks and level-matched playback on small speakers
-before changing a mix.
+Use [analysis windows](CONTROL-PROTOCOL.md#jobs) for gain decisions.
+Check the loudest section as well as the whole song, a mono fold, true
+peaks and level-matched playback on small speakers before changing a mix.
 
 ### M8 · Trust the saved work
 

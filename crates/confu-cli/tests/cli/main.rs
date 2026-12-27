@@ -6,5 +6,6 @@ mod support;
 mod audition;
 mod laid;
 mod load;
+mod render_origin;
 mod stdio;
 mod stems;

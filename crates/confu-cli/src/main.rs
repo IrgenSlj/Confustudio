@@ -16,10 +16,14 @@ mod wav_file;
 use std::path::Path;
 use std::process::ExitCode;
 
+use confu_assets::{Key, Sample};
 use confu_engine::{DEFAULT_MAX_BLOCK, Engine, Patch};
 use confu_json::Value;
 use confu_media::wav::{Encoding, Spec};
-use confu_render::{interleave, loudness, measure, quality, render_engine, render_module, report};
+use confu_render::{
+    Mixdown, bind_samples, interleave, loudness, measure, quality, render_engine, render_module,
+    report,
+};
 use confu_sdk::{PPQ, PrepareContext};
 use confu_song::Project;
 
@@ -32,11 +36,12 @@ USAGE:
     confu render [PATCH.json | SONG] [--out PATH] [--seconds S] [--sample-rate HZ]
                  [--bits 16|24|32] [--freq HZ] [--level 0..1]
                  [--waveform saw|pulse|triangle|sine] [--pw 0.01..0.99]
-        Render a patch, or a saved song (any version), playing from the
-        start, to a stereo WAV (32-bit float unless --bits; 16 is dithered)
-        and check it against the quality bar. Without a file, renders one
-        oscillator, which the oscillator flags configure. Exits non-zero if a
-        check fails.
+        Render a saved song's first pattern on the song timeline, or a
+        patch with its engine latency, to a stereo WAV (32-bit float
+        unless --bits; 16 is dithered) and check it against the quality
+        bar. For the whole arrangement, use export. Without a file,
+        renders one oscillator, which the oscillator flags configure.
+        Exits non-zero if a check fails.
 
     confu render --performance-demo [--out PATH] [--seconds S] [--sample-rate HZ]
         Render the factory song with timed repeat, filter, crush and
@@ -283,7 +288,7 @@ fn render(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown flag `{other}`")),
         }
     }
-    let seconds = seconds.unwrap_or(if performance_demo { 16.0_f32 } else { 2.0 });
+    let seconds = seconds.unwrap_or(if performance_demo { 16.0 } else { 2.0 });
     if !(seconds > 0.0 && seconds <= 600.0) {
         return Err("--seconds must be in (0, 600]".to_owned());
     }
@@ -294,7 +299,7 @@ fn render(args: &[String]) -> Result<(), String> {
         return Err("oscillator flags only apply without a patch file".to_owned());
     }
 
-    let mut samples = Vec::new();
+    let mut samples = None;
     let patch = if performance_demo {
         let project = confu_song::Project::factory();
         let factory = confu_song::compile(&project, confu_song::Cue::first(&project)).to_json();
@@ -308,31 +313,22 @@ fn render(args: &[String]) -> Result<(), String> {
             patch.to_owned()
         } else {
             let (project, media) = song::parse(Path::new(&path), &bytes)?;
-            samples = media.samples(&project)?;
+            samples = Some(media.samples(&project)?);
             song_patch(&project, false)
         };
         Patch::from_json(&text, &confu_modules::MODULES)?
     } else {
         Patch::from_json(TONE_PATCH, &confu_modules::MODULES)?
     };
-    let mut engine = Engine::with_patch(
-        &confu_modules::MODULES,
-        sample_rate as f32,
-        DEFAULT_MAX_BLOCK,
+    let frames = (seconds * f64::from(sample_rate)).round() as usize;
+    let (left, right, mut engine) = render_audio(
         &patch,
-    );
-    for (id, value) in params {
-        engine.set_param_by_id(0, id, value);
-    }
-    media::bind(&mut engine, samples)?;
-    engine.reset();
-    engine.play();
-    if performance_demo {
-        schedule_performance_demo(&mut engine, &patch)?;
-    }
-
-    let frames = (seconds * sample_rate as f32).round() as usize;
-    let (left, right) = render_engine(&mut engine, frames);
+        sample_rate,
+        frames,
+        samples,
+        params,
+        performance_demo,
+    )?;
 
     let bytes = confu_media::wav::write(
         Spec::new(sample_rate, 2, encoding),
@@ -370,6 +366,42 @@ fn render(args: &[String]) -> Result<(), String> {
     } else {
         Err(format!("quality check failed: {}", failures.join("; ")))
     }
+}
+
+fn render_audio(
+    patch: &Patch,
+    sample_rate: u32,
+    frames: usize,
+    samples: Option<Vec<(Key, Sample)>>,
+    params: Vec<(&str, f32)>,
+    performance_demo: bool,
+) -> Result<(Vec<f32>, Vec<f32>, Engine), String> {
+    if let Some(samples) = samples {
+        let mut mix = Mixdown::new(patch, sample_rate, frames, 0).playing(samples)?;
+        let mut left = vec![0.0; frames];
+        let mut right = vec![0.0; frames];
+        if frames > 0 {
+            mix.next(&mut left, &mut right);
+        }
+        return Ok((left, right, mix.into_engine()));
+    }
+    let mut engine = Engine::with_patch(
+        &confu_modules::MODULES,
+        sample_rate as f32,
+        DEFAULT_MAX_BLOCK,
+        patch,
+    );
+    for (id, value) in params {
+        engine.set_param_by_id(0, id, value);
+    }
+    bind_samples(&mut engine, Vec::new())?;
+    engine.reset();
+    engine.play();
+    if performance_demo {
+        schedule_performance_demo(&mut engine, patch)?;
+    }
+    let (left, right) = render_engine(&mut engine, frames);
+    Ok((left, right, engine))
 }
 
 /// Holds four Punch FX gestures over the factory song: the dry groove plays
