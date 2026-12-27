@@ -35,8 +35,8 @@ fn rewrite(project: &mut Project, track: BlockId, mut f: impl FnMut(&mut Step)) 
 
 /// The pad of `confu.kit` for each voice of `confu.drums`, and back: a pad
 /// without a voice of its own gets the nearest.
-const PADS: [u32; 5] = [0, 2, 4, 6, 3];
-const VOICES: [u32; 16] = [0, 0, 1, 4, 2, 2, 3, 1, 0, 0, 0, 2, 3, 3, 1, 2];
+const PADS: [u8; 5] = [0, 2, 4, 6, 3];
+const VOICES: [u8; 16] = [0, 0, 1, 4, 2, 2, 3, 1, 0, 0, 0, 2, 3, 3, 1, 2];
 
 /// The number of the drum `note` of the machine `from` on the machine `to`.
 fn same_drum(note: u32, from: &str, to: &str) -> u32 {
@@ -45,7 +45,7 @@ fn same_drum(note: u32, from: &str, to: &str) -> u32 {
         ("confu.kit", "confu.drums") => &VOICES[..],
         _ => return note,
     };
-    numbers.get(note as usize).copied().unwrap_or(note)
+    numbers.get(note as usize).map_or(note, |&n| n.into())
 }
 
 pub(super) fn replace_instrument(

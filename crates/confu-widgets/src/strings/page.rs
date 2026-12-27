@@ -186,8 +186,4 @@ pub const PAGE: &[(&str, &str)] = &[
         "Twelve caps of your own are here. Delete one first.",
     ),
     ("CAP_ADDED", "{} is on the knob."),
-    (
-        "CAP_UNDRAWN",
-        "Not drawn: {}. Open Swap knobs to try again.",
-    ),
 ];

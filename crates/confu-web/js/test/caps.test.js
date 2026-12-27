@@ -72,7 +72,7 @@ test('settings.knob-caps: one that never draws is named, and the rest come', asy
   browser(() => drawn++ < 2);
   const came = [];
   const both = () => caps([first.id, second.id], (cap) => came.push(cap.id));
-  await assert.rejects(both, { message: fill(WORDS.CAP_UNDRAWN, first.name) });
+  await assert.rejects(both, { message: fill(WORDS.UNLOADED, first.name, 'The object is in an invalid state.') });
   assert.deepEqual(came, [second.id]);
   await both();
   assert.deepEqual(came, [second.id, first.id], 'asked again, it gets another try');

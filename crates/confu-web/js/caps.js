@@ -113,12 +113,14 @@ export const told = new Set();
  * fails again holds up no other, and is named at the end. */
 export async function caps(ids, tell) {
   const undrawn = [];
+  let why;
   const hand = async (cap, drawn) => {
     if (told.has(cap.id) || !(ids?.includes(cap.id) ?? true)) return;
     told.add(cap.id);
     try {
       tell(await drawn(cap).catch(() => drawn(cap)));
-    } catch {
+    } catch (error) {
+      why = error.message;
       told.delete(cap.id);
       undrawn.push(cap.name);
     }
@@ -128,5 +130,5 @@ export async function caps(ids, tell) {
     const { drawn, owned } = await import('./own-caps.js');
     for (const cap of await owned()) await hand(cap, drawn);
   }
-  if (undrawn.length > 0) throw new Error(fill(WORDS.CAP_UNDRAWN, undrawn.join(', ')));
+  if (undrawn.length > 0) throw new Error(fill(WORDS.UNLOADED, undrawn.join(', '), why));
 }

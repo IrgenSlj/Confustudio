@@ -95,5 +95,4 @@ export const WORDS = {
   NOT_CAP: 'Choose a square PNG, at most 512 pixels wide and 180 KB, or a shared cap.',
   CAPS_FULL: 'Twelve caps of your own are here. Delete one first.',
   CAP_ADDED: '{} is on the knob.',
-  CAP_UNDRAWN: 'Not drawn: {}. Open Swap knobs to try again.',
 };
