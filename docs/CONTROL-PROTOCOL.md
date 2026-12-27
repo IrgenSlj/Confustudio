@@ -573,17 +573,17 @@ Today `propose` validates on a copy and returns a diff. `apply` takes a
 fresh batch. A preview grants no authority. A caller with `edit` can
 already change the song directly.
 
-1. Begin with an external scripted client and a fixture. Read the session
-   and revision, preview a tempo edit with read access and compare the
-   returned revision. Have the host submit the exact approved command
-   through `doc.execute`. Test a human edit, session replacement at
-   revision zero, successful keep and undo. Use the existing document
-   tests as the oracle. Keep this experiment outside the audio build.
-2. The host holds a proposal by opaque ID, bound to caller, session,
-   project, revision, resolved commands, media identities and audition
-   settings. Give a creative caller preview access only. The local owner
-   checks approval, grants, leases and freshness at commit. A fresh
-   `apply`, `preset` or `load` must never bypass that decision.
+The scripted tempo preview checked separate reader and owner connections,
+session replacement and undo. The [local review](../crates/confu-control/src/server/proposal.rs)
+now uses one shared session.
+
+1. Give the creative client read access only. Pass its resolved batch,
+   analysis window and expiry to `Server::prepare_proposal`. The host
+   holds the immutable snapshots and displays the opaque review ID.
+2. On local approval, `Proposal::keep` consumes the review and checks the
+   ID, caller, current grants, session, revision, project and expiry.
+   The host must verify recording identities against the available audio.
+   The original batch goes through the usual lease and undo checks.
 3. Render both snapshots offline over identical frames with the same
    play-in, seed, quality, latency and taps. Let the artist switch at the
    same musical position with loudness matched and hear the raw levels

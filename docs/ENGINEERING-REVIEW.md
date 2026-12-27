@@ -11,43 +11,34 @@ Start with `cargo xtask status`, recent failed runs and
 sets order and dependencies. [State](../rewrite/state.json) holds questions
 for real devices. Development can proceed while those checks wait.
 
-**File ownership.** The [stdio tests](../crates/confu-cli/tests/cli/stdio.rs)
-cover a second writer through an alias, read-only access, external
-changes, recovery and handover. See [the file contract](CONTROL-PROTOCOL.md#revisions)
-for the remaining race with outside writers. Export cancellation also
-protects an earlier mix (`capture.publish`). Power loss between the
-separate stems and mix renames remains open.
+**Next — `proto.proposals`.** The [shared-session tests](../crates/confu-control/tests/control/proposal.rs)
+cover tempo approval, expiry, grants, leases, media and undo. Run
+`cargo test -p confu-control proto_proposals`. Only the local host can
+keep a proposal. The adapter exposes no approval method.
 
-**Diagnostics.** `confu measure` shares its recording fixture and
-per-port checks with the [quality suite](../crates/confu-render/tests/render/quality.rs).
-Failed audio checks leave the golden metrics alone.
+Finish [approval and listening](CONTROL-PROTOCOL.md#approval-and-listening)
+with an offline section comparison. Use the [analysis test](../crates/confu-cli/tests/cli/analysis.rs)
+for play-in and aligned frames. Verify raw and matched listening, then
+compare the kept render with B and the undone render with A. Check that
+cancelling leaves the document intact. Keep this row open until the host
+can play the comparison and those checks pass.
 
-**Analysis.** The [window test](../crates/confu-cli/tests/cli/analysis.rs)
-compares the master and return with the same frames of an export after
-play-in, checks shared track membership and distinguishes short audio,
-silence and complete loudness windows.
+**Regression checks**
 
-**Lost replies.** The [stdio tests](../crates/confu-cli/tests/cli/stdio.rs)
-check the original result, one file replacement and one undo for both
-adapters. [Resending](CONTROL-PROTOCOL.md#resending) covers expiry and restart.
+- [File ownership and retries](../crates/confu-cli/tests/cli/stdio.rs)
+  cover aliases, handover and lost replies. See [outside writers](CONTROL-PROTOCOL.md#revisions).
+  A power loss between stem and mix renames remains open.
+- [Audio quality](../crates/confu-render/tests/render/quality.rs) shares
+  the recording fixture and port checks with `confu measure`.
+- [Named hits](../crates/confu-cli/tests/cli/stdio/musical.rs) isolate
+  the second verse. [Control tests](../crates/confu-control/tests/control/moves.rs)
+  cover a 7/8 override with competing automation.
+- [MCP profiles](../crates/confu-cli/tests/cli/stdio/profiles.rs) compare
+  audio, undo and grants. `cargo test -p confu-cli proto_mcp_profiles -- --nocapture`
+  reports bytes, calls and targeting errors for a scripted client.
 
-**Named hits.** The [stdio tests](../crates/confu-cli/tests/cli/stdio/musical.rs)
-isolate a kick in the second verse and check changed paths and undo.
-The [control tests](../crates/confu-control/tests/control/moves.rs)
-cover a track override in 7/8 with competing automation.
-
-**MCP profiles.** The [stdio replay](../crates/confu-cli/tests/cli/stdio/profiles.rs)
-compares compact and guided catalogs, audio, undo and grants. Run
-`cargo test -p confu-cli proto_mcp_profiles -- --nocapture` for bytes,
-calls and targeting errors. This measures the adapter with a script.
-
-**Next — `proto.proposals`.** Follow [approval and listening](CONTROL-PROTOCOL.md#approval-and-listening).
-Start with the scripted tempo preview and a separate local owner. Check
-that an intervening edit or a reopened session invalidates approval.
-Keep preview access separate from permission to edit.
-
-A feature that depends on a listener, device or provider needs its own
-evidence. Record the revision, fixture, command, host and remaining risk.
+For listener, device or provider checks, record the revision, fixture,
+command, host and remaining risk.
 
 ## Engineering, beside the rows
 
