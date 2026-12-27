@@ -1,6 +1,5 @@
 //! The tools an agent gets over MCP: each names a method of the dispatcher.
 
-use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -8,8 +7,7 @@ use confu_json::Value;
 use confu_song::PADS;
 
 use crate::Scopes;
-use crate::envelope::{MAX_BATCH, MAX_ID, MAX_STRING};
-use crate::mcp::Profile;
+use crate::envelope::{MAX_BATCH, MAX_STRING};
 use crate::server::object;
 
 /// A tool: a method of the protocol, described for a model.
@@ -29,8 +27,10 @@ pub(crate) const TOOLS: [Tool; 14] = [
         title: "See the project at a glance",
         method: "doc.outline",
         doc: "Songs, tracks and routing with every ID, and each pattern's `steps` by track ID, \
-              `x` played and `.` not, with the params its `curves` draw by block. Start here; \
-              `controls` lists what a block is set to.",
+              `x` played and `.` not, with the params its `curves` draw by block. A track's \
+              `mixer` is the block and the start of the IDs of its volume, mute and sends there, \
+              as `ch3_` of `ch3_mute`. Start here; `controls` lists what a block is set to. With \
+              `since`, only the changes after that revision.",
         hints: (true, false, true),
     },
     Tool {
@@ -72,10 +72,9 @@ pub(crate) const TOOLS: [Tool; 14] = [
         name: "propose",
         title: "Preview a change",
         method: "doc.preview",
-        doc: "Preview commands or resolve a named hit without editing. Check the target and \
-              changes. A hit returns a revision-guarded batch for apply. For example, use the \
-              observed revision and a hit with track Kick, section Verse, occurrence 2, step 2, \
-              scope occurrence and edit {\"velocity\":0.3}. Supply the song ID.",
+        doc: "What `commands`, applied in order, would change, path by path, without changing \
+              anything; or the error the first failing command would give. Or a `hit` by its names: \
+              the answer says where it is and gives the `batch` for `apply`. Give one of the two.",
         hints: (true, false, true),
     },
     Tool {
@@ -153,11 +152,12 @@ impl Tool {
         crate::server::required(self.method)
     }
 
-    pub(crate) fn definition(&self, profile: Profile) -> Value {
+    pub(crate) fn definition(&self) -> Value {
         let (read_only, destructive, idempotent) = self.hints;
-        let scopes = self.required().names().join(", ");
-        let mut fields = vec![
+        object(vec![
             ("name", Value::from(self.name)),
+            ("title", Value::from(self.title)),
+            ("description", Value::from(self.doc)),
             ("inputSchema", input_schema(self.name)),
             (
                 "annotations",
@@ -168,34 +168,12 @@ impl Tool {
                     ("openWorldHint", Value::Bool(false)),
                 ]),
             ),
-        ];
-        let doc = match profile {
-            Profile::Compact => match self.name {
-                "outline" => "Song map, revision and access, or changes since a revision",
-                "propose" => "Preview commands or a named hit. Returns a batch for a hit",
-                "render" => "Render pattern to WAV, replacing path",
-                "export" => "Export arrangement to WAV, replacing path",
-                "apply" => "One undoable batch at expectedRevision",
-                _ => self.title,
-            },
-            Profile::Guided => {
-                let task = match self.name {
-                    "propose" | "apply" | "preset" | "undo" => "Edit",
-                    "render" | "export" | "analyze" => "Audio",
-                    "import" | "load" => "Samples",
-                    _ => "Explore",
-                };
-                fields.push(("title", Value::from(format!("{task} · {}", self.title))));
-                self.doc
-            }
-        };
-        fields.push(("description", Value::from(format!("{doc} [{scopes}]"))));
-        object(fields)
+        ])
     }
 }
 
-pub(crate) fn tools(profile: Profile) -> Value {
-    Value::Array(TOOLS.iter().map(|t| t.definition(profile)).collect())
+pub(crate) fn tools() -> Value {
+    Value::Array(TOOLS.iter().map(Tool::definition).collect())
 }
 
 fn input_schema(tool: &str) -> Value {
@@ -273,7 +251,7 @@ fn input_schema(tool: &str) -> Value {
             ]),
         )
     };
-    let (mut properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
+    let (properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
         "outline" => (
             vec![(
                 "since",
@@ -295,10 +273,6 @@ fn input_schema(tool: &str) -> Value {
                     text("What to do, in everyday words, as `louder` or `add track`."),
                 ),
                 ("name", text("A command's exact name.")),
-                (
-                    "tool",
-                    text("Full help for one tool instead of a command search."),
-                ),
             ],
             &[],
         ),
@@ -481,30 +455,11 @@ fn input_schema(tool: &str) -> Value {
             &["path"],
         ),
     };
-    if required.contains(&"expectedRevision") {
-        properties.push(("requestKey", object(vec![
-            ("type", Value::from("string")),
-            ("minLength", Value::from(1.0)),
-            ("maxLength", Value::from(MAX_ID as f64)),
-            ("description", Value::from("Unique edit key (up to 64 bytes). With retryToken, resend unchanged only after a lost reply.")),
-        ])));
-        properties.push((
-            "retryToken",
-            text("From inspect. Send with requestKey and keep both unchanged on retry."),
-        ));
-    }
     let mut schema = vec![
         ("type", Value::from("object")),
         ("properties", object(properties)),
         ("additionalProperties", Value::Bool(false)),
     ];
-    if tool == "propose" {
-        let choice = |name: &str| object(vec![("required", Value::Array(vec![Value::from(name)]))]);
-        schema.push((
-            "oneOf",
-            Value::Array(vec![choice("commands"), choice("hit")]),
-        ));
-    }
     if !required.is_empty() {
         schema.push((
             "required",

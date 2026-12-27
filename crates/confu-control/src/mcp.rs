@@ -4,8 +4,8 @@
 //! [`finish`] when its job ends. A client that declares the tasks
 //! extension gets a task for each render instead and polls it.
 
-mod profile;
-pub use profile::{Adapter, Persistence, Profile};
+mod host;
+pub use host::{Adapter, Persistence};
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -26,7 +26,7 @@ const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 
-// A new stdio process can have another build, profile or grant set.
+// A new stdio process can be another build with other grants.
 const LIST_TTL_MS: f64 = 0.0;
 /// How often a client should poll a task.
 const POLL_MS: f64 = 500.0;
@@ -37,6 +37,18 @@ const METHOD_NOT_FOUND: f64 = -32601.0;
 const INVALID_PARAMS: f64 = -32602.0;
 const SERVER_ERROR: f64 = -32000.0;
 const UNSUPPORTED_VERSION: f64 = -32022.0;
+
+/// What a model reads before the tools.
+const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` shows it at a glance, with \
+     your access, and `inspect` any part in full; look up the commands that change it with `find` \
+     and what a block can be set to with `controls`, check a change with `propose`, and make it \
+     with `apply` at the revision `outline`, `inspect` or `propose` gave: a stale revision is \
+     refused, so read again and decide again. Where a curve moves a control its own value is not \
+     heard: `moves` says what does, and `setCurve` draws. `preset` gives instruments a sound we \
+     ship, such as a drum kit by its name. Each `apply` is one undo step for the person at the \
+     device; `undo` takes the newest step back. `analyze` measures how loud it sounds; `render` \
+     writes some seconds as a WAV file and `export` the whole song. `import` reads a WAV and finds \
+     its hits, and `load` has a track play it.";
 
 /// What the host does with a line.
 #[derive(Debug, PartialEq)]
@@ -64,7 +76,7 @@ pub fn handle(server: &mut Server, caller: &Caller, line: &str, now_ms: f64) -> 
 }
 
 impl Adapter<'_> {
-    /// Handle one request with the host's fixed profile and file policy.
+    /// Handle one request under the host's file policy.
     pub fn handle(&self, server: &mut Server, caller: &Caller, line: &str, now_ms: f64) -> Outcome {
         if line.len() > MAX_REQUEST {
             return reply_error(
@@ -187,7 +199,7 @@ fn request(
                     ("extensions", object(vec![(TASKS, object(vec![]))])),
                 ]),
             ),
-            ("instructions", Value::from(adapter.profile.instructions())),
+            ("instructions", Value::from(INSTRUCTIONS)),
             ("ttlMs", Value::from(LIST_TTL_MS)),
             ("cacheScope", Value::from("public")),
         ]),
@@ -196,7 +208,7 @@ fn request(
                 return Err(refusal(INVALID_PARAMS, "cursor: the list has one page"));
             }
             complete(vec![
-                ("tools", tools(adapter.profile)),
+                ("tools", tools()),
                 ("ttlMs", Value::from(LIST_TTL_MS)),
                 ("cacheScope", Value::from("public")),
             ])
@@ -277,8 +289,7 @@ fn call(
         _ => None,
     };
     let Some(job) = job else {
-        let hint = adapter.profile.guidance(name, &outcome, caller.scopes);
-        return Ok(Outcome::Reply(reply(id, explained(outcome, hint))));
+        return Ok(Outcome::Reply(reply(id, tool_result(outcome))));
     };
     if !tasks {
         server.own_job_reply(&job);
@@ -366,10 +377,6 @@ fn task_fields(
 /// A tool's outcome as a CallToolResult: the value as structured content
 /// and as text; a refusal as an error result the model reads.
 fn tool_result(outcome: Result<Value, Error>) -> Value {
-    explained(outcome, None)
-}
-
-fn explained(outcome: Result<Value, Error>, hint: Option<&str>) -> Value {
     let (value, error) = match outcome {
         Ok(value) => (value, false),
         Err(e) => (object(vec![("error", e.to_value())]), true),
@@ -378,16 +385,9 @@ fn explained(outcome: Result<Value, Error>, hint: Option<&str>) -> Value {
         ("type", Value::from("text")),
         ("text", Value::from(value.to_string())),
     ]);
-    let mut content = vec![text];
-    if let Some(hint) = hint {
-        content.push(object(vec![
-            ("type", Value::from("text")),
-            ("text", Value::from(hint)),
-        ]));
-    }
     let mut fields = vec![
         ("resultType", Value::from("complete")),
-        ("content", Value::Array(content)),
+        ("content", Value::Array(vec![text])),
         ("structuredContent", value),
     ];
     if error {

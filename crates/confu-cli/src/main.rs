@@ -93,7 +93,7 @@ USAGE:
         files.write, assets.import. Edits stay in memory unless --write saves the song
         after each. At the end of input, the jobs asked for finish first.
 
-    confu mcp [--profile compact|guided] [--song FILE] [--root DIR] [--grant SCOPES] [--write]
+    confu mcp [--song FILE] [--root DIR] [--grant SCOPES] [--write]
         The same for agents, as MCP tools. An agent may only read until
         --grant gives it more. Compact is the default. Guided adds examples and next steps.
 

@@ -1,12 +1,13 @@
 //! A project at a glance: its saved form without the settings, and each
 //! track's steps as a line of text, so an agent reads a page, not a book.
 
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
-use confu_song::Project;
+use confu_song::{Project, Track};
 
 use crate::server::object;
 
@@ -17,10 +18,30 @@ pub(crate) fn outline(project: &Project) -> Vec<(&'static str, Value)> {
         .into_iter()
         .filter_map(|part| Some((part, saved.get(part)?.clone())))
         .collect();
+    let tracks = parts.iter_mut().find(|(part, _)| *part == "tracks");
+    if let Some((_, Value::Array(tracks))) = tracks {
+        for (track, shown) in project.tracks().iter().zip(tracks) {
+            if let Value::Object(fields) = shown {
+                fields.extend(mixer(project, track).map(|m| ("mixer".to_string(), m)));
+            }
+        }
+    }
     let patterns = saved.get("patterns").and_then(Value::as_array);
     let patterns = patterns.unwrap_or_default().iter().map(pattern).collect();
     parts.push(("patterns", Value::Array(patterns)));
     parts
+}
+
+/// Where `track`'s volume, mute and sends are: the mixer's block, and how
+/// their IDs start there. The routing counts channels from 0 and these IDs
+/// from 1, so nobody should have to work it out.
+fn mixer(project: &Project, track: &Track) -> Option<Value> {
+    let topology = project.topology();
+    let channel = topology.voice(track.target)?.channel + 1;
+    Some(object(vec![
+        ("block", Value::from(f64::from(topology.mixer))),
+        ("controls", Value::from(format!("ch{channel}_"))),
+    ]))
 }
 
 fn pattern(saved: &Value) -> Value {

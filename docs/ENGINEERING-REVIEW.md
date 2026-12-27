@@ -33,9 +33,8 @@ can play the comparison and those checks pass.
 - [Named hits](../crates/confu-cli/tests/cli/stdio/musical.rs) isolate
   the second verse. [Control tests](../crates/confu-control/tests/control/moves.rs)
   cover a 7/8 override with competing automation.
-- [MCP profiles](../crates/confu-cli/tests/cli/stdio/profiles.rs) compare
-  audio, undo and grants. `cargo test -p confu-cli proto_mcp_profiles -- --nocapture`
-  reports bytes, calls and targeting errors for a scripted client.
+- [MCP tools](../crates/confu-cli/tests/cli/stdio/profiles.rs) check a named
+  hit, audio, undo and grants. `cargo test -p confu-cli proto_mcp_profiles`.
 
 For listener, device or provider checks, record the revision, fixture,
 command, host and remaining risk.

@@ -26,7 +26,7 @@ fn the_outline_names_what_the_commands_take() {
     let page = result(&reply);
     let project: &Project = s.session().project();
     let saved = project.to_value();
-    for part in ["songs", "tracks", "routing"] {
+    for part in ["songs", "routing"] {
         assert_eq!(page.get(part), saved.get(part), "{part}");
     }
     assert_eq!(page.get("revision").and_then(Value::as_f64), Some(0.0));
@@ -41,4 +41,27 @@ fn the_outline_names_what_the_commands_take() {
         assert_eq!(step.is_some(), mark == 'x');
     }
     assert!(page.get("params").is_none());
+}
+
+/// The saved routing counts channels from 0 and the mixer's controls from 1:
+/// a caller who reads one and sets the other mutes the wrong track.
+#[test]
+fn the_outline_says_which_mixer_controls_are_a_tracks() {
+    let mut s = server();
+    let mut c = open(&mut s);
+    let reply = ask(&mut s, &mut c, "doc.outline", "{}");
+    let page = result(&reply).clone();
+    let project = s.session().project().clone();
+    let tracks = page.get("tracks").and_then(Value::as_array).unwrap();
+    assert_eq!(tracks.len(), project.tracks().len());
+    for (track, shown) in project.tracks().iter().zip(tracks) {
+        let mixer = shown.get("mixer").expect("a track's mixer controls");
+        let block = mixer.get("block").and_then(Value::as_f64).unwrap();
+        let mute = format!("{}mute", text(mixer, &["controls"]));
+        let params = format!(r#"{{"block":{block},"param":"{mute}"}}"#);
+        let reply = ask(&mut s, &mut c, "doc.moves", &params);
+        assert!(result(&reply).get("value").is_some(), "{mute}: {reply}");
+        let voice = project.topology().voice(track.target).unwrap();
+        assert_eq!(mute, format!("ch{}_mute", voice.channel + 1));
+    }
 }

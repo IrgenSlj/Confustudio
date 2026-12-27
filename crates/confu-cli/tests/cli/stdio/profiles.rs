@@ -1,4 +1,4 @@
-//! Replay the same decisions through each catalog on a project outside the examples.
+//! What an MCP client is told and may do, on a project outside the examples.
 use super::{Client, Value, at, folder, mcp, text, tool};
 use confu_song::{Command, Project, Row};
 use std::fs;
@@ -26,25 +26,14 @@ fn song() -> Project {
     project
 }
 
-struct Replay {
-    catalog: usize,
-    bytes: usize,
-    calls: u32,
-    wrong: usize,
-    batch: Value,
-    audio: Vec<u8>,
-    refusal: Value,
-}
-
-fn replay(profile: &str) -> Replay {
-    let dir = folder(&format!("catalog-{profile}"));
+#[test]
+fn proto_mcp_profiles_resolve_render_and_undo_a_named_hit() {
+    let dir = folder("catalog");
     let project = song();
     fs::write(dir.join("song.json"), project.to_json()).unwrap();
     let mut c = Client::start(
         &[
             "mcp",
-            "--profile",
-            profile,
             "--song",
             "song.json",
             "--grant",
@@ -53,24 +42,15 @@ fn replay(profile: &str) -> Replay {
         &dir,
     );
     let list = c.ask(&mcp(1, "tools/list", ""));
-    let catalog = list.to_string().len();
     assert_eq!(at(&list, "result.ttlMs"), &Value::from(0.0));
-    let mut calls = 0;
-    let mut bytes = 0;
     let mut call = |name: &str, args: &str| {
-        calls += 1;
-        let reply = c.ask(&tool(calls + 1, name, args));
-        let content = at(&reply, "result.content").as_array().unwrap();
-        bytes += content.iter().map(|v| text(v, "text").len()).sum::<usize>();
-        if name == "propose" {
-            assert_eq!(content.len(), if profile == "guided" { 2 } else { 1 });
-        }
+        let reply = c.ask(&tool(2, name, args));
+        assert_eq!(at(&reply, "result.content").as_array().unwrap().len(), 1);
         at(&reply, "result.structuredContent").clone()
     };
     let outline = call("outline", "{}");
     assert_eq!(text(&outline, "access.persistence"), "memory");
     assert_eq!(text(&outline, "access.output"), "root");
-    assert_eq!(text(&outline, "access.profile"), profile);
     assert!(
         at(&outline, "access.unavailable")
             .as_array()
@@ -80,14 +60,13 @@ fn replay(profile: &str) -> Replay {
     assert!(!text(&outline, "sessionId").is_empty());
     let ask = r#"{"hit":{"expectedRevision":0,"song":0,"section":"Bridge","occurrence":2,"track":"Rim","scope":"occurrence","step":3,"edit":{"velocity":0.55}}}"#;
     let preview = call("propose", ask);
-    let wrong = [
+    for (key, n) in [
         ("target.row", 2.0),
         ("target.track", 1.0),
         ("target.step", 3.0),
-    ]
-    .iter()
-    .filter(|(k, n)| at(&preview, k).as_f64() != Some(*n))
-    .count();
+    ] {
+        assert_eq!(at(&preview, key), &Value::from(n), "{key}");
+    }
     let batch = at(&preview, "batch").clone();
     assert_eq!(
         at(&call("apply", &batch.to_string()), "revision"),
@@ -109,59 +88,24 @@ fn replay(profile: &str) -> Replay {
     assert!(audio != fs::read(dir.join("mix.wav")).unwrap());
     assert!(c.close().1);
     fs::remove_dir_all(dir).unwrap();
-    eprintln!(
-        "{profile} catalog bytes {catalog}, tool text bytes {bytes}, calls {calls}, wrong targets {wrong}"
-    );
-    Replay {
-        catalog,
-        bytes,
-        calls,
-        wrong,
-        batch,
-        audio,
-        refusal,
-    }
 }
 
 #[test]
-fn proto_mcp_profiles_resolve_render_and_undo_the_same_hit() {
-    let a = replay("compact");
-    let b = replay("guided");
-    assert!(a.catalog < b.catalog);
-    assert!(a.bytes < b.bytes);
-    assert_eq!(a.calls, b.calls);
-    assert_eq!((a.wrong, b.wrong), (0, 0));
-    assert_eq!(a.batch, b.batch);
-    assert_eq!(a.refusal, b.refusal);
-    assert!(a.audio == b.audio);
-}
-
-#[test]
-fn proto_mcp_profiles_same_read_only_boundary_and_help() {
+fn proto_mcp_profiles_read_only_until_granted_more() {
     let dir = folder("catalog-read");
-    let mut previous = None;
-    for profile in ["compact", "guided"] {
-        let mut c = Client::start(&["mcp", "--profile", profile], &dir);
-        let got = c.ask(&tool(1, "outline", "{}"));
-        let access = at(&got, "result.structuredContent.access");
-        assert_eq!(text(access, "output"), "none");
-        assert_eq!(at(access, "grants").to_string(), r#"["read"]"#);
-        let got = c.ask(&tool(2, "find", r#"{"tool":"propose"}"#));
-        let tool_help = at(&got, "result.structuredContent.tool");
-        at(tool_help, "inputSchema.properties.hit");
-        let denied = c.ask(&tool(
-            3,
-            "apply",
-            r#"{"expectedRevision":0,"commands":[{"type":"setTempo","song":0,"tempo":112}]}"#,
-        ));
-        let refusal = at(&denied, "result.structuredContent.error");
-        assert_eq!(text(refusal, "code"), "forbidden");
-        if let Some(first) = previous {
-            assert_eq!(refusal, &first);
-        }
-        previous = Some(refusal.clone());
-        assert!(c.close().1);
-    }
+    let mut c = Client::start(&["mcp"], &dir);
+    let got = c.ask(&tool(1, "outline", "{}"));
+    let access = at(&got, "result.structuredContent.access");
+    assert_eq!(text(access, "output"), "none");
+    assert_eq!(at(access, "grants").to_string(), r#"["read"]"#);
+    let denied = c.ask(&tool(
+        2,
+        "apply",
+        r#"{"expectedRevision":0,"commands":[{"type":"setTempo","song":0,"tempo":112}]}"#,
+    ));
+    let refusal = at(&denied, "result.structuredContent.error");
+    assert_eq!(text(refusal, "code"), "forbidden");
+    assert!(c.close().1);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -180,34 +124,22 @@ fn proto_mcp_profiles_warn_on_missing_media_in_the_map_and_audio_result() {
     .admit(&mut project)
     .unwrap();
     fs::write(dir.join("song.json"), project.to_json()).unwrap();
-    for profile in ["compact", "guided"] {
-        let mut c = Client::start(
-            &[
-                "mcp",
-                "--profile",
-                profile,
-                "--song",
-                "song.json",
-                "--grant",
-                "read,render",
-            ],
-            &dir,
-        );
-        let map = c.ask(&tool(1, "outline", "{}"));
-        let missing = at(&map, "result.structuredContent.access.missingRecordings");
-        assert_eq!(missing.to_string(), "[2]");
-        let report = c.ask(&tool(2, "analyze", r#"{"frames":128}"#));
-        assert_eq!(
-            at(&report, "result.structuredContent.result.missingRecordings"),
-            missing
-        );
-        assert!(c.close().1);
-    }
+    let args = ["mcp", "--song", "song.json", "--grant", "read,render"];
+    let mut c = Client::start(&args, &dir);
+    let map = c.ask(&tool(1, "outline", "{}"));
+    let missing = at(&map, "result.structuredContent.access.missingRecordings");
+    assert_eq!(missing.to_string(), "[2]");
+    let report = c.ask(&tool(2, "analyze", r#"{"frames":128}"#));
+    assert_eq!(
+        at(&report, "result.structuredContent.result.missingRecordings"),
+        missing
+    );
+    assert!(c.close().1);
     fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
-fn proto_mcp_profiles_default_compact_reports_a_text_songs_import_limit() {
+fn proto_mcp_profiles_report_a_text_songs_import_limit() {
     let dir = folder("catalog-save");
     fs::write(dir.join("song.json"), song().to_json()).unwrap();
     let mut c = Client::start(
@@ -223,7 +155,6 @@ fn proto_mcp_profiles_default_compact_reports_a_text_songs_import_limit() {
     );
     let response = c.ask(&tool(1, "inspect", r#"{"path":"songs.0.name"}"#));
     let access = at(&response, "result.structuredContent.access");
-    assert_eq!(text(access, "profile"), "compact");
     assert_eq!(text(access, "persistence"), "song");
     assert!(
         at(access, "unavailable")
@@ -232,32 +163,5 @@ fn proto_mcp_profiles_default_compact_reports_a_text_songs_import_limit() {
             .contains(&Value::from("import"))
     );
     assert!(c.close().1);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn proto_mcp_profiles_share_constraints_and_guide_the_reader_by_task() {
-    let dir = folder("catalog-schema");
-    let list = |profile: &str| {
-        let mut c = Client::start(&["mcp", "--profile", profile], &dir);
-        let discovery = c.ask(&mcp(1, "server/discover", ""));
-        assert_eq!(at(&discovery, "result.ttlMs"), &Value::from(0.0));
-        let reply = c.ask(&mcp(2, "tools/list", ""));
-        let tools = at(&reply, "result.tools").as_array().unwrap().to_vec();
-        assert!(c.close().1);
-        tools
-    };
-    let compact = list("compact");
-    let guided = list("guided");
-    assert_eq!(compact.len(), guided.len());
-    for (a, b) in compact.iter().zip(&guided) {
-        for field in ["name", "inputSchema", "annotations"] {
-            assert_eq!(at(a, field), at(b, field));
-        }
-        if text(b, "name") == "propose" {
-            assert!(text(b, "title").starts_with("Edit"));
-            assert!(text(b, "description").contains("occurrence"));
-        }
-    }
     fs::remove_dir_all(dir).unwrap();
 }

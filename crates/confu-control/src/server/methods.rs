@@ -37,7 +37,8 @@ pub(super) const METHODS: [Method; 22] = [
         "commands",
         Scopes::READ,
         false,
-        "List commands, search by `query`, look up a command by `name` or get help for one `tool`.",
+        "The command registry: every command, or those that answer to `query`, everyday words \
+         such as `bpm` too, best first, or the one called `name`; the last two with their schemas.",
     ),
     method(
         "doc.outline",
@@ -45,7 +46,8 @@ pub(super) const METHODS: [Method; 22] = [
         false,
         "The project at a glance: songs, tracks and routing in their saved form, and each \
          pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` \
-         draw by block. No settings: `doc.controls` lists a block's.",
+         draw by block. Each track also has its `mixer`: the `block` and how the IDs of its \
+         `controls` there start, as `ch3_`. No settings: `doc.controls` lists a block's.",
     ),
     method(
         "doc.inspect",

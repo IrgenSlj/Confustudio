@@ -497,22 +497,54 @@ fn proto_retry_preserves_refusals_and_checks_the_method_and_fields() {
     assert_eq!(s.session().rev(), 1);
 }
 
-#[test]
-fn proto_retry_only_revision_guarded_tools_offer_keys() {
+/// Every tool's definition, as a client lists them.
+fn listed(s: &mut Server) -> Vec<Value> {
     let v = ask(
-        &mut server(),
+        s,
         Scopes::ALL,
         "tools/list",
         &format!("{{{}}}", meta(false)),
     );
-    for tool in at(&v, &["result", "tools"]).as_array().unwrap() {
-        let name = tool.get("name").unwrap().as_str().unwrap();
-        let edit = matches!(name, "apply" | "undo" | "preset" | "load");
-        let fields = at(tool, &["inputSchema", "properties"]);
+    at(&v, &["result", "tools"]).as_array().unwrap().to_vec()
+}
+
+/// A model that sees the retry pair fills it in; it is the host's to send.
+#[test]
+fn proto_retry_the_pair_is_never_offered_to_a_model() {
+    for tool in listed(&mut server()) {
+        let text = tool.to_string();
         for key in ["requestKey", "retryToken"] {
-            assert_eq!(fields.get(key).is_some(), edit, "{name}.{key}");
+            assert!(!text.contains(key), "{key} in {text}");
         }
     }
+}
+
+/// Some clients leave out a tool, or refuse the list, over a schema whose
+/// root is a choice.
+#[test]
+fn every_tools_schema_is_a_plain_object_at_its_root() {
+    for tool in listed(&mut server()) {
+        let schema = at(&tool, &["inputSchema"]);
+        assert_eq!(at(schema, &["type"]).as_str(), Some("object"));
+        for key in ["oneOf", "anyOf", "allOf", "not", "enum"] {
+            assert!(schema.get(key).is_none(), "{key} in {schema}");
+        }
+    }
+}
+
+/// The words that say how to read steps and what may be left out: without
+/// them small models wrote over hits they had not seen.
+#[test]
+fn the_tool_list_says_how_to_read_what_it_gives() {
+    let tools = listed(&mut server());
+    let doc = |name: &str| {
+        let named = |t: &&Value| t.get("name").and_then(Value::as_str) == Some(name);
+        let tool = tools.iter().find(named).unwrap();
+        at(tool, &["description"]).as_str().unwrap().to_string()
+    };
+    assert!(doc("outline").contains("`x` played and `.` not"));
+    assert!(doc("controls").contains("the `id` that `setParam` takes"));
+    assert!(doc("undo").contains("newest step"));
 }
 
 #[test]
@@ -550,8 +582,7 @@ fn proto_musical_targets_discover_hit_as_an_alternative_to_raw_commands() {
         .find(|t| t.get("name").unwrap().as_str() == Some("propose"))
         .unwrap();
     let schema = at(propose, &["inputSchema"]);
-    let choices = at(schema, &["oneOf"]).as_array().unwrap();
-    assert_eq!(choices.len(), 2);
+    at(schema, &["properties", "commands"]);
     let hit = at(schema, &["properties", "hit"]);
     for key in [
         "song",
