@@ -1,25 +1,22 @@
 # Control protocol
 
-**Status:** built through jobs (mix renders) and the MCP adapter, served
-on stdio by `confu serve` and `confu mcp`. Not yet built: request keys,
-gestures and leases, `transport.*`, `watch`, the socket and `ui.*`.
-
-How every caller changes a
-CONFU session: touch, keys, MIDI, the CLI, tests, the
-[assistant](#the-assistant) and outside agents. A session can build it
-slice by slice ([Build order](#build-order)). Architecture:
-[Platform](PLATFORM.md).
+**Today.** `confu serve` and `confu mcp` run on stdio. The dispatcher
+handles edits, gestures, leases, preview, log and jobs. Use `methods`,
+`commands` and MCP `tools/list` for the installed contracts. Request keys,
+transport control, watches, sockets, `ui.*` and the
+[assistant](#the-assistant) profiles are planned.
 
 ## Rules
 
-1. **One registry.** Every caller reaches the same commands through the
-   same validation, revision check and undo history. The UI has no private
-   edit path.
+1. **One session owner.** The app edits its own session directly. A CLI
+   process owns a separate snapshot, even for the same file. Share typed
+   commands, admission, history and engine updates through the session.
+   Keep JSON at the boundary. A live client must join the app's owner.
 2. **Nothing changes until everything is checked.** A rejected request
    leaves the document, the revision, the history and the engine as they
    were.
-3. **Every edit names the revision it was made against.** A stale edit is
-   rejected, never merged silently.
+3. **Reject stale edits.** Check the revision at admission and the target
+   lease for continuing gestures.
 4. **One gesture, one undo step.** A drag, a held pad or a batch undoes as
    one step, and cancelling a gesture leaves no step.
 5. **Long work runs as jobs.** A render or an export never blocks edits and
@@ -35,8 +32,8 @@ slice by slice ([Build order](#build-order)). Architecture:
 | --- | --- | --- |
 | Envelope, dispatcher, registry, validation, gestures, leases, jobs table, permissions | `confu-control` | `no_std` + `alloc`, no I/O, no clock: the host passes time in. |
 | Command declarations | each session schema (`confu-song` for the song) | One declaration per command (see [Registry](#registry)). |
-| History, revision | `confu-session` | Exact inverses already exist (`History::apply`). |
-| Transports | `confu serve` and `confu mcp` (stdio, later a loopback socket), `confu-app` (in-page) | Framing and auth only; every transport calls the same dispatcher. |
+| History, revision | `confu-session` | One undo step per batch or gesture with exact inverses. |
+| Stdio transports | `confu serve` and `confu mcp` | Both call the same dispatcher. The in-page transport and socket are planned. |
 | Semantic tree and pointer injection | `confu-surface` | `ui.*` methods. |
 
 ## Framing
@@ -46,8 +43,8 @@ slice by slice ([Build order](#build-order)). Architecture:
 - Requests at most **1 MiB**, replies at most **8 MiB**. Larger data
   (audio, images, songs with media) moves by reference: an asset digest
   (`sha256:<hex>`) or a job artifact ID.
-- Requests on one connection run in order. Watch events can arrive between
-  replies.
+- Dispatch in input order. Match replies by ID because a job can finish
+  after a later read. Future watch events can arrive between replies.
 
 ## Envelope
 
@@ -120,16 +117,23 @@ those variants.
 - A session's revision is a `u64` that grows by one with every applied
   change, including undo and redo. It never wraps and never repeats within
   a session.
-- Opening or replacing the document starts a new `sessionId` (random, 128
-  bits) and revision 0. Every reply that reads or changes the document
-  carries `sessionId` and `revision`.
-- **Every mutation must carry `expectedRevision`.** It is required, not
-  optional. A request that omits it gets `invalid_params`.
-- A mismatch returns `stale_revision`. The caller reads, rebases its intent
-  and sends again. The UI does this without the user noticing: it holds one
-  parsed snapshot per revision already.
-- No-op edits (assigning the value already there) succeed, return
-  `changed: false` and do not advance the revision.
+- `session.hello` and `doc.inspect` identify the session and revision.
+  Reopening starts a new session at revision zero. Bind a revision to the
+  session that produced it. Refresh after reconnect.
+- Send `expectedRevision` for a mutation or a gesture start. Continuing
+  gestures use their lease. A missing required revision is `invalid_params`.
+  On `stale_revision` read again before deciding whether to edit.
+- Setting the same value returns `changed: false` without advancing.
+
+**Planned file ownership.** For `--write`, claim the canonical song path
+before reading it. Hold a lock on a stable sibling across file replacement.
+Refuse a second writer explicitly and allow read-only access. Recheck
+identity and contents against the last opened or saved file before
+replacement. An external change must stop the save and leave the in-memory
+edit recoverable as a copy. Report a conflict, never a successful save.
+Test aliases, replacement, failed saves, process exit and handover. The
+lock coordinates cooperating hosts. An unrelated writer can still race
+the last check, so retain recoverable prior contents where needed.
 
 ## Gestures and leases
 
@@ -140,7 +144,7 @@ morph.
 ```json
 {"method": "doc.execute", "params": {
   "expectedRevision": 412,
-  "command": {"name": "track.param.set", "block": 3, "param": "cutoff", "value": 0.42},
+  "command": {"type": "setTempo", "song": 0, "tempo": 110},
   "gesture": {"id": "g-1f2", "phase": "begin"}
 }}
 ```
@@ -173,43 +177,15 @@ morph.
 
 ## Registry
 
-Each command is declared once in Rust. The declaration generates the
-parser, the validator, the listing row, the permission scope and the
-documentation. Parameters that set module values take their range, unit
-and default from the module descriptor, so they cannot drift.
+Use the [generated commands](COMMANDS.md) and [schema](../tests/protocol/commands.schema.json).
+Commands use a `type` tag such as `setParam`. Query `commands` for
+names and aliases and `doc.controls` for module ranges, units and choices.
+Keep old tags readable in stored logs. If dotted names are introduced,
+map them to existing commands.
 
-Listing row (`commands` method):
-
-```json
-{
-  "name": "track.param.set",
-  "label": "Set a module parameter",
-  "group": "track",
-  "params": {
-    "block": {"type": "blockId"},
-    "param": {"type": "paramId", "of": "block"},
-    "value": {"type": "number", "range": "fromDescriptor", "nullable": true}
-  },
-  "mutates": true,
-  "undo": "gesture",
-  "scope": "edit",
-  "enabled": true,
-  "disabledReason": null
-}
-```
-
-- Names are dotted lower case, stable once shipped. Renames keep an alias.
-  The current JSON tags (`{"type": "setParam", ...}` read by
-  `Command::from_value`) become aliases of the new names, so saved command
-  logs and e2e fixtures keep working.
-- `undo` is `step` (one edit, one step), `gesture` (accepts the gesture
-  object) or `none` (transport, selection, view).
-- `enabled` and `disabledReason` are computed against the current
-  document, for example "no sample loaded" or "the master chain is full".
-- Parameter types: `number` (with `range` and `unit`), `integer`, `bool`,
-  `string` (`maxLength`), `enum`, `blockId`, `paramId`, `assetRef`, and
-  arrays and objects of these. This is a closed set, so the MCP adapter and
-  the assistant can turn it into JSON Schema mechanically.
+Extend the registry with grant, undo mode, target, availability and
+reason when disabled. Generate tool schemas from the same constrained
+types and descriptors. Check examples against the real dispatcher.
 
 ## Validation
 
@@ -238,7 +214,7 @@ feedback, but the Rust check is the one that counts.
 | `session.hello` | no | none | Protocol version, server build, `sessionId`, granted scopes, limits, and the challenge on socket transports. Must come first. |
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
-| `doc.outline` | no | read | The project at a glance, a tenth of its size or less: `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. No settings. |
+| `doc.outline` | no | read | The project at a glance with `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2.patterns.0`), with `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |
@@ -248,7 +224,7 @@ feedback, but the Rust check is the one that counts.
 | `doc.preset` | yes | edit | Gives each of `blocks` the sound `name` that comes with its module, as the kit `909`: every control set to it or back to its default, one undo step. |
 | `doc.load` | yes | edit | Has `track` play `recording`, by its number in the song or as `import` gave it: over the keys, on `pad`, or cut at `starts` into pads from 0 up. The track becomes a sampler, with pads a kit. Answers with `block`, `sound` and `pads`. |
 | `doc.undo`, `doc.redo` | yes | edit | Need `expectedRevision`. |
-| `doc.log` | no | read | Applied requests since a revision: request key, caller, command names, resulting revision. |
+| `doc.log` | no | read | Applied requests since a revision with caller, command names and resulting revision. |
 | `transport.*` | no | perform | `play`, `stop`, `locate`, `state`. Never saved, never undone. |
 | `render` | no | render, files.write | Starts a job: some seconds of a pattern as a WAV. |
 | `export` | no | render, files.write | Starts a job: a whole song and its tail as a WAV. |
@@ -265,8 +241,8 @@ feedback, but the Rust check is the one that counts.
 ```json
 {"method": "doc.batch", "params": {
   "expectedRevision": 412,
-  "label": "Make the drums punchier",
-  "commands": [{"name": "...", ...}, {"name": "...", ...}]
+  "label": "Set tempo to 110",
+  "commands": [{"type": "setTempo", "song": 0, "tempo": 110}]
 }}
 ```
 
@@ -278,12 +254,16 @@ nest and cannot contain gestures.
 
 ### Resending
 
-A mutation may carry `requestKey` (a string of at most 64 bytes, unique per
-caller). The session remembers the last 1024 keys with their replies. A
-repeated key returns the stored reply without applying again. Clients that
-retry automatically **must** send a key, and edits without one are never
-resent automatically. After a lost connection, a caller without keys reads
-`doc.log` to see what landed.
+**Today** `requestKey` is rejected. Never resend a mutation automatically.
+Inspect the session, document and `doc.log` after a lost reply. The log
+alone cannot prove which request landed across a restart.
+
+**Planned.** Bind each key (up to 64 bytes) to caller, session and exact
+request content excluding the transport ID. After checking authority,
+return the stored result for an exact retry before checking the old
+revision. Reject a different payload. Bound receipts to the last 1024
+keys. After expiry or restart require fresh inspection unless a durable
+receipt exists. A retry must never repeat an edit, save or undo step.
 
 ### Jobs
 
@@ -320,6 +300,21 @@ resent automatically. After a lost connection, a caller without keys reads
 - Each method answers at once with the queued job, and `jobs.get` polls it.
   Over MCP, a client without the tasks extension gets its reply when the
   job ends, and requests sent meanwhile are answered first.
+
+**Planned job lifetime.** Today up to 64 jobs, including completed ones,
+stay in the table. Finished results remain available for an hour. Release
+a synchronous MCP result on delivery. Preserve the advertised lifetime
+for tasks and pollable jobs. Test a long session separately from a full
+queue. Keep progress bounded and allow cancellation during a backlog.
+
+**Planned analysis.** Today `analyze` measures a pattern. Select pattern
+or arrangement explicitly and return the revision, source, start frame,
+frame count, rate, play-in, tail and tap. Process earlier audio to recover
+the section's effect state, then measure just the requested window.
+Align channels to the bounce, report each once with member tracks and
+distinguish returns from the master. Mark insufficient duration separately
+from silence for each metric. A short hit can have a valid peak before
+the first complete loudness window.
 
 ### Watch
 
@@ -372,15 +367,14 @@ Callers and their default grants:
 | --- | --- |
 | The local user (UI, keys, MIDI) | everything |
 | Tests (dev and e2e builds) | everything except accounts |
-| CLI on stdio | read, edit, perform, render, files within `--root` |
+| `confu serve` | read, edit, render, files.write under `--root`, assets.import |
 | Agents (assistant, MCP, socket) | read only, until the user grants more |
 
-Scopes: `read`, `edit`, `perform`, `render`, `ui`, `files.read:<root>`,
-`files.write:<root>`, `assets.import`. **Never grantable to an agent:**
-publishing, going on air, accounts, payments, deleting projects, and
-changing grants. These need the local user's hand in the UI.
+Future scopes include `perform`, `ui` and per-root file access.
+Only the local user can publish, go on air, manage accounts and payments,
+delete projects or change grants.
 
-- The user grants scopes per session in a visible panel, and can revoke
+- In the planned panel the user grants scopes per session and can revoke
   them at any time. Revocation also ends the agent's leases.
 - File roots fail closed. Paths are resolved, symlinks followed, and
   anything outside every granted root is `forbidden`.
@@ -410,7 +404,11 @@ process's trust.
 | Lease expiry | 2 s after the last update |
 | Contacts at once in a `ui.pointer` script | 10 (live input is limited by the device) |
 
-`session.hello` reports these values so clients do not hard-code them.
+`session.hello` reports the current request, reply, string, batch, queue
+and log limits. The open-request cap and retry and watch limits are
+targets. Bound pending bytes as well as requests in the host. Check the
+final encoded MCP response, including text and structured data, against
+the reply budget. Page large reads and reserve room for cancellation.
 
 ## Transports
 
@@ -419,25 +417,24 @@ process's trust.
   headless on a worker thread for render jobs. The reference transport;
   the conformance suite runs here. Edits stay in memory unless `--write`
   saves the song, whole and before the reply, after each change.
-- **`confu mcp`.** The same over MCP for agents: read only until `--grant`
-  says more. Fourteen tools call the dispatcher: `outline` (`doc.outline`), `inspect`, `find`
-  (`commands`), `controls` (`doc.controls`), `moves` (`doc.moves`), `propose` (`doc.preview`), `apply` (`doc.batch`),
-  `preset` (`doc.preset`), `import`, `load` (`doc.load`), `undo` (`doc.undo`), and `render`, `export` and `analyze`, whose jobs are tasks for clients with the tasks extension. The
-  adapter holds no logic of its own.
-- **Loopback socket.** `confu serve --listen 127.0.0.1:0` and the native
-  app's opt-in setting. Authenticated as above.
-- **In-page** (not built). `confu-app` calls the dispatcher directly with
-  `request(line) → line`. The in-app assistant calls it with an agent
-  identity. Dev and e2e builds also expose it to Playwright. Production builds never expose it
-  to page scripts other than our own.
+- **`confu mcp`.** Read only until `--grant` says more. Discover with
+  `server/discover` and `tools/list`. The adapter speaks the
+  [version in the implementation](../crates/confu-control/src/mcp.rs)
+  and rejects the older `initialize` handshake. Use the same dispatcher
+  and jobs. Test a compatibility adapter only for a client that needs it.
+- **Loopback socket** (planned). `confu serve --listen 127.0.0.1:0` and
+  the native app's opt-in setting. Authenticate as above.
+- **In-page** (planned). `confu-app` calls the dispatcher directly.
+  The assistant uses an agent identity. Expose browser test hooks only
+  in development and test builds.
 
 ## Conformance
 
-- `tests/control/*.jsonl`: one `{"send", "expect"}` pair per line. `send`
-  is a request, or a raw line when a string; the reply must hold what
-  `expect` names (objects as subsets, `"<any>"` for any value). They run
-  against `confu serve`, and the in-page dispatcher must pass the same
-  files.
+- Today use the [dispatcher tests](../crates/confu-control/tests/control/server.rs)
+  and [stdio tests](../crates/confu-cli/tests/cli/stdio.rs). For transport
+  parity, replay the same request and expected reply pairs against
+  `confu serve` and the future in-page dispatcher. Match named fields
+  and allow wildcards only for variable values.
 - Property tests:
   - Any rejected request leaves the document hash, the revision and the
     history unchanged.
@@ -454,162 +451,128 @@ process's trust.
 
 ## Build order
 
-Each slice ships to main with its conformance files.
-
-1. **Envelope and strict commands.** `confu-control` dispatcher, `confu
-   serve` on stdio, `session.hello`, `doc.inspect`, `doc.execute`,
-   `doc.undo`/`redo`, error codes, `u64` revision, required
-   `expectedRevision`, and unknown keys rejected in `Command::from_value`.
-2. **Registry listing.** Declarations with generated rows, names and
-   aliases. `commands` and `methods`.
-3. **Gestures and leases.** Gesture phases on `doc.execute` and in the
-   app's calls. Scene A/B hold next.
-4. **Batch, preview, request keys, log.**
-5. **Jobs.** Render and stems through `confu-render`.
-6. **Watch.**
-7. **Permissions and socket auth.** Grants panel in the app.
-8. **MCP adapter.**
-9. **UI methods.** After `confu-surface` owns the gestures.
+Follow the [ledger](../rewrite/ledger.json). Prove the writable file boundary
+first, then job lifetime, bounded replies and safe retries. Add musical
+targeting once in Rust. Exercise it through stdio before introducing
+profiles, approval or a provider. The live path must join the app's
+session owner. Watch, transport, local grants, socket authentication and
+`ui.*` can follow when a caller needs them.
 
 ## The assistant
 
-A language model working as the artist's producer, mix engineer and studio
-manager, through this protocol only.
+The artist chooses the sound. A producer proposes arrangements, fills and
+presets. An engineer measures and compares mixes. A studio manager handles
+names, versions, assets, licences and delivery. A role grants nothing.
+Chores such as exporting stems or setting a stated peak may run within
+explicit grants. Creative changes require a local decision.
 
-For the first shared harness experiment, use the existing native control
-dispatcher from an external scripted driver. Inspect a fixture song and
-preview a tempo edit with a read grant. The driver binds the preview to
-the greeted connection's session, the observed base revision and the exact
-command. Compare the returned preview revision with the inspection
-revision. The host checks approval and the current session before
-submitting that command through `doc.execute`, which checks its base.
-Exercise an intervening human edit, session replacement, and an approved
-edit followed by undo. Use the existing control tests for the document
-oracle and keep the experiment outside the audio and Wasm build graphs.
+### MCP profiles
 
-- **The artist decides taste.** Creative moves are proposals the artist
-  auditions; chores (tidying, exports, gain staging to a stated target)
-  may apply within grants.
-- **Heard before kept.** A proposal plays as a real-time A/B; keeping it
-  is one undo step labelled with what it did.
-- **Measure, don't guess.** Numbers come from our own analysis.
-- **Small context, exact tools.** A compact digest and seven tools, not
-  hundreds of tool definitions or the raw document.
-- **Any provider, same behaviour.** One harness; scenario tests pass on
-  each model before it is offered.
+**Planned.** One stdio server with `confu mcp --profile compact|guided`.
+Choose at launch and keep the catalog stable for that connection. Start
+with compact as the default after both pass the same contract tests.
+Expose help on demand in either. A host for a small model can select
+guided directly. Never infer permissions or ability from a model name.
 
-| Role | Does | Grants |
+| | Compact | Guided |
 | --- | --- | --- |
-| Producer | Arrangement, sounds and presets, variations, fills, transitions, scene sets, "what's missing", reference-driven direction | read, edit (proposals) |
-| Engineer | Gain staging, EQ and compression, masking fixes, buses and returns, loudness and true peak for a target, translation checks | read, edit, render |
-| Studio manager | Tidy names, colours and unused blocks; versions; stems and an open-in-DAW package for collaborators; asset and licence report; backups; notes | read, edit, render, files in the project root |
+| Discovery | Short schemas and searchable operations | The same operations grouped by task, with examples and prerequisites |
+| Context | A focused song map and changes since the last read | Add relevant choices, valid ranges and units for the current target |
+| Result | Resolved IDs, revision, changed values, concise errors | Also explain the outcome and the next valid action or clarification |
 
-### Context
+**Shared contract.** Derive names, fields, grants, mutability, units and
+defaults from the registry or check them against it. Expose session,
+persistence mode, effective grants and output scope. Label unavailable
+operations. Scope catalog caches by build, profile and grants. Check every
+call in the dispatcher. A shorter response must still flag truncation,
+missing media and uncertainty. Keep raw inspection and command discovery
+available to both profiles.
 
-Stable layers first, so providers that cache prompt prefixes reuse them.
+**Resolve once.** Read named sections, bar spans, meter, track and channel
+IDs, shared patterns, routing and the revision behind each measurement.
+Ask for details only where needed. Present musical positions from one,
+including the subdivision. Convert to zero-based command positions once.
+Resolve names against the observed revision and return stable IDs.
+Missing or duplicate names require a choice. Never guess by list order.
 
-| Layer | Content | Target | Changes |
-| --- | --- | --- | --- |
-| 0 Charter | Role, principles, the artist's preferences, output style | ≤ 1.5k tokens | rarely |
-| 1 Grammar | Command grammar generated from the registry, plus a manual excerpt per module family in use | ≤ 4k | per build |
-| 2 Digest | `doc.digest` | ≤ 2.5k | per revision |
-| 3 Focus | Selection, view, last few actions, playhead | ≤ 0.5k | per turn |
-| 4 On demand | Tool results, trimmed | as needed | per call |
+For “add a quiet kick on step 2 of the second verse”, show the resolved
+track, row, grid and hit before and after. Distinguish one occurrence
+from every use of a pattern. If necessary copy the pattern and redirect
+just that occurrence in the same batch, or refuse if it cannot be
+isolated. Show which lock, scene, curve or modulation changes what will
+be heard. Check the actual changed paths and untouched neighbours.
 
-`doc.digest` is a Rust method: tempo, key, length and sections; tracks
-with stable ID, name, guessed role, chain, level, pan, sends, mute;
-groups, returns and master; the last analysis with its revision; analyzer
-issues (clipping, masking pairs, mono bass, DC, silence, unused blocks).
-Short IDs, no defaults, under budget on the largest reference song (CI).
+### Approval and listening
 
-### Tools
+Today `propose` validates on a copy and returns a diff. `apply` takes a
+fresh batch. A preview grants no authority. A caller with `edit` can
+already change the song directly.
 
-| Tool | Protocol | Purpose |
-| --- | --- | --- |
-| `inspect(path)` | `doc.inspect` | Read any part of the document. |
-| `find(query)` | registry + digest | Commands, modules, presets or tracks by meaning. |
-| `analyze(target, metrics, range)` | analysis job | The ears (below). |
-| `propose(label, commands)` | `doc.preview` | Validate a batch and build an audible A/B without applying it. |
-| `apply(proposalId)` | `doc.batch` | Apply a kept proposal (granted chores only; otherwise the artist keeps it). |
-| `point(nodeId, note)` | `ui.inspect` | Highlight a control with a short note. |
-| `task(kind, params)` | `render`, jobs | Exports, stems, snapshots, reports. |
+1. Begin with an external scripted client and a fixture. Read the session
+   and revision, preview a tempo edit with read access and compare the
+   returned revision. Have the host submit the exact approved command
+   through `doc.execute`. Test a human edit, session replacement at
+   revision zero, successful keep and undo. Use the existing document
+   tests as the oracle. Keep this experiment outside the audio build.
+2. The host holds a proposal by opaque ID, bound to caller, session,
+   project, revision, resolved commands, media identities and audition
+   settings. Give a creative caller preview access only. The local owner
+   checks approval, grants, leases and freshness at commit. A fresh
+   `apply`, `preset` or `load` must never bypass that decision.
+3. Render both snapshots offline over identical frames with the same
+   play-in, seed, quality, latency and taps. Let the artist switch at the
+   same musical position with loudness matched and hear the raw levels
+   too. Add live switching only within the measured callback budget.
+4. Discard, cancellation or expiry leaves no edit. A changed input needs
+   a new preview and approval. Keep commits once as one labelled undo
+   step. Read back the target and verify undo restores state and audio.
 
-A wrong command costs one error, never a broken song: every proposal
-passes full validation.
+### Context and analysis
 
-**Ears.** `analyze` renders the current or proposed revision offline with
-`confu-render`: integrated and short-term loudness, true peak and crest
-per track, bus and master; octave-band balance, low-end mono and stereo
-correlation; a masking matrix; transient density and dynamic range per
-section; differences against a reference the artist loads, analysed on
-the device. Results are cached by revision plus analyzer version. Raw
-audio reaches a model only if the artist allows it for that turn.
+Build a useful issues view without any model first. Put stable material
+before changing context. Budget up to 1.5k tokens for preferences and
+role, 4k for requested grammar and module help, 2.5k for the song digest
+and 0.5k for selection, playhead and recent actions. These are ceilings.
+Measure serialized bytes in CI on the largest fixture and count tokens
+with each model. Page detail and show what was left out.
 
-**Audition.** `propose` forks the document at the current revision; the
-engine runs it as a second patch the transport swaps instantly, and the
-artist flips A/B at matched loudness. Keep applies one labelled undo step;
-Discard leaves nothing. If the song changed meanwhile, the proposal is
-revalidated, rebuilt or dropped. The outcome feeds back to the session.
+The digest extends `doc.outline` with levels, pan, sends, mute, groups,
+returns, master, signal chains and revisioned findings. Label inferred
+roles. Use [analysis jobs](#jobs) for peaks, loudness, dynamics and silence.
+Add band balance, low-end mono, stereo correlation, masking, transient
+density and on-device reference comparisons as scenarios need them.
+Cache by snapshot and media, range, tap, render settings and analysis
+version. A missing or invalid reading cannot justify a gain change.
 
-### Scenarios
+### Scenarios and harness
 
-A declarative playbook per job in `assistant/scenarios/`, doubling as a
-test:
-
-```toml
-name = "gain-stage"
-role = "engineer"
-goal = "Every track peaks between -18 and -6 dBFS before the master; master true peak at most -1 dBTP."
-needs = ["digest", "analyze:peak,loudness"]
-groups = ["track.level", "track.param", "master"]
-autonomy = "chore"          # may apply within grants
-budget = { turns = 8, tokens = 60000 }
-[[check]]
-metric = "track.peak_dbfs"
-range = [-18, -6]
-[[check]]
-metric = "master.true_peak_dbtp"
-max = -1
-```
-
-`groups` limits the commands the model sees and uses. Rust measures the
-checks after the run; producer scenarios are graded by keep rate and an
-owner listening panel. First set: gain stage, loudness for a target, low-end
-masking, phone translation, mastering prep; loop to song form, a drop,
-fills, a variation scene, a reference's energy curve; tidy, stems for a
-collaborator, a version snapshot, an asset and licence report. Free talk
-loads the closest scenarios' groups and checks.
-
-### Harness
-
-- **`confu-assist`,** a Rust crate: context, tool loop, scenarios and
-  checks, shared by web, native and `confu-cli`. The host supplies one
-  HTTP streaming port and a key store.
-- **Providers.** Adapters normalise messages, streaming, tool calls,
-  structured output and cache hints across the hosted API families, the
-  common chat-completions shape and local models. Each model has a
-  capability row; one without dependable tool calling is not offered.
-- **Keys.** Bring your own (native keychain, or browser storage with a
-  warning); the CONFU account relay, which meters use and serves providers
-  that refuse browser calls; local models need none.
-- **Loop control.** Turn, token and time budgets per scenario; a visible
-  cost and progress line; cancel any time. Leases keep model and fingers
-  from overwriting each other.
-- **Memory and privacy.** Preferences live as visible, editable notes in
-  the profile, project notes in the project. Nothing leaves the device
-  until a provider is enabled; each turn shows what is sent; projects and
-  stems are never sent by default.
-- **Outside agents.** The MCP adapter exposes the same seven tools and
-  scenarios as prompts, under the same grants.
-
-**Tests.** Recorded provider transcripts replay offline in CI to the same
-protocol calls. Scenario evals run per model before release, with pass
-rate and cost; a model is offered for a role only above its threshold.
-Out-of-grant, stale or held requests are refused by the protocol, never by
-the prompt. The digest's token size is checked in CI.
-
-**Build order.** 1. `doc.digest` and the analysis job (an issues panel
-without any model). 2. Proposals with A/B audition (also for presets and
-undo previews). 3. `confu-assist` with one adapter, BYO key and the
-engineer scenarios. 4. More adapters, local models, the relay.
-5. Producer and studio-manager scenarios, `point`, memory. 6. MCP.
+- Run the same unseen songs through both profiles on a small and a
+  frontier model. Include reordered and duplicate tracks, repeated
+  sections, odd meter, conflicting automation, silent or short material,
+  stale revisions, denied grants and deliberately unclear requests.
+  Score correct edits, correct refusals, silent wrong targets, calls,
+  tokens, time and cost. An unintended edit fails even if the answer
+  sounds right. Keep guided detail where it improves completion. If a
+  single profile with optional help does as well, keep only that one.
+- Store the goal, permitted command groups, grants, autonomy, turn,
+  time and token limits and executable checks per scenario. For a gain
+  staging exercise, ask for track peaks between −18 and −6 dBFS and
+  master true peak at most −1 dBTP. Check in Rust. These are task
+  targets, never mix defaults. Judge creative work by listening and
+  keep rate. Include variations, translation, stem delivery and recovery.
+- Replay recorded, synthetic transcripts offline in CI. Check discovery,
+  unsupported versions, calls, task polling, cancellation, bad arguments,
+  out-of-order replies and disconnect. Compare final document, audible
+  range and undo. Run live evaluations separately and record models,
+  versions, fixtures and role thresholds before enabling a model.
+- Prove one provider through the external driver before extracting
+  `confu-assist` for shared native, CLI and web use. The host supplies
+  streaming and key storage. Adapters normalize tool calls, structured
+  replies and caching. Show cost, progress and cancel. Later options are
+  local models, a metered relay, more providers, scenario prompts and
+  pointing at a control.
+- Providers start disabled. Show each outgoing payload. Keep projects,
+  stems and audio local unless shared explicitly for that turn. Save
+  editable preferences in the profile and project notes in the project.
+  Use the native key store, warn before browser key storage and let local
+  models run without keys.

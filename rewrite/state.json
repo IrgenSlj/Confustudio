@@ -5,6 +5,14 @@
     {
       "row": "studio.home-screen",
       "question": "The icon is in. Added to the test phone's Home Screen, does the studio open from it with no address bar?"
+    },
+    {
+      "row": "device.floor-calibrates-ci",
+      "question": "On battery in Auto, what steady load and compile-to-first-frame time does the floor device record on the stress song? Include device, build, rate and block size for the CI comparison."
+    },
+    {
+      "row": "cutover.screen-readers",
+      "question": "On the phone, tablet and desktop, can each screen reader reach and adjust the controls, toggle a pad once per double tap, stay quiet during playback and let Tab leave?"
     }
   ]
 }

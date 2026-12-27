@@ -1,195 +1,117 @@
 # CONFUstudio engineering review
 
-**Recommendation.** Bring GB-1 to everything the first version does, switch
-the site root to it, then finish PL-1 and MX-1 and the set. Make a song,
-mix it, save, reopen and play it again: use that sequence to find
-integration failures while the individual ledger rows are still small
-enough to fix. Keep the same engine clock, signal path and document edits
-across live playback, automation, export and recovery.
+Build around one playing test. Record a phrase, edit one occurrence while
+it loops, mix it, undo, save, reopen and bounce. A good result keeps the
+musician's intent, the downbeat and the previous take intact.
 
 ## Next session
 
-Start with `cargo xtask status` and [the loop](../CONTRIBUTING.md#the-loop).
-[The ledger](../rewrite/ledger.json) owns the scope and order;
-[state](../rewrite/state.json) owns the unanswered questions.
+Start with `cargo xtask status`, recent failed runs and
+[the loop](../CONTRIBUTING.md#the-loop). The [ledger](../rewrite/ledger.json)
+sets order and dependencies. [State](../rewrite/state.json) holds questions
+for real devices. Development can proceed while those checks wait.
 
-The ledger's rows are in working order, grouped by the code they change,
-so each part of the code is opened, changed and checked once. A **slice**
-is one step: two to four rows that share a test setup and end in something
-to play at `/next`.
+**First open risk — `project.file-writer`.** File replacement protects a
+single save. Each `--write` process still checks its own revision. Two
+successful saves can silently lose the first edit.
 
-1. **Look first.** Read the nightly runs (`gh run list --status failure
-   -L 5`) and the owner's latest word. A broken journey or a changed mind
-   goes before the next slice.
-2. **Proof first.** Write one named test per row, sharing one setup. Run
-   them against today's app and build only what fails. Break the
-   behaviour once to see a test that passed at once go red.
-3. **Check once.** While editing, run the one crate's tests and look at
-   screens in a draft build (`cargo xtask web draft`). Then `ledger pass`
-   on the slice's ids, one full gate and one push. The gate holds
-   everything a push can fail on but the oracle and the journeys.
-4. **Plan near, not far.** Cut only the next part below into slices,
-   when it starts. A slice whose gate fails twice is cut again.
+1. In [CLI stdio tests](../crates/confu-cli/tests/cli/stdio.rs), start
+   two writable sessions on a disposable song before either edits.
+   At revision zero have one set the first track's MIDI channel and the
+   other set the second's. Reopen the file and assert the first edit
+   survived. Today the second save replaces it.
+2. Follow [file ownership](CONTROL-PROTOCOL.md#revisions) in
+   [serve](../crates/confu-cli/src/serve.rs) and
+   [song I/O](../crates/confu-cli/src/song.rs). Prove conflict and
+   recovery through both `serve` and `mcp`. Include an alias, outside
+   replacement and handover after exit. Preserve read-only access.
+3. Make that proof the row's runnable check. Follow the ledger after it.
+   Export cancellation now protects an earlier mix (`capture.publish`).
+   Power loss between the separate stems and mix renames remains open.
 
-What is left before the switch, in this order:
-
-1. **The icon, opened once** from the Home Screen of the owner's phone.
-2. **Timing on the floor device,** on battery, in Auto.
-3. **The switch:** the owner's checks in one sitting, then the root. The
-   first version's browser library stays untouched and opens at `/legacy`;
-   an old song saved as a file still opens.
-
-[Autosampling](SAMPLER.md#7-sampler-phases) has its plan and its cut
-(`confu_assets::take`); the rest waits for research on the instruments it
-records. Only key zones will change the saved format.
-
-Project, Automation, the groups' look, the fault light and SHARE's sheet
-are drafts from today's tokens and parts, for the owner to fine-tune. MIDI
-out, clock, learn and expression follow the switch (M10).
-
-**Format 26 is frozen.** Browsers keep songs in it (C10). The next change to
-the saved shape is format 27: a migration, and in `confu_legacy::command`
-what each command of a stored journal becomes. Songs in released formats
-must always open.
-
-## Where time goes
-
-`cargo xtask status` counts the rows.
-
-- **Building, not testing.** Over two days of work (to 2026-12-22) test
-  commands took 198 minutes, 24 of them running tests. So the crate edited
-  most, `confu-app`, builds lightly for tests and drafts: an edit reaches
-  its test in 6 s, not 40, and a picture in 3 s, not 50. Keep every other
-  crate at full optimisation: the tests that render or time need it, and
-  the document crates gain nothing.
-- **The gate** runs test programs three at a time, the slowest of the
-  last run first and the timed ones alone at the end, and builds the web
-  modules beside them. Four of the five red CI runs of 2026-12-22 were
-  the first download over its budget, which the gate now weighs.
-- **Deploy.** Only CI gates `/next`: the gate's three parts and the JS
-  tests, side by side ([Checks](../CONTRIBUTING.md#checks)). In one job
-  they took 470 s on 2026-12-22, 126 s of it the render tests.
-- **Render tests** share their long lists out over the cores
-  (`support::on_every_core`). A new sweep over every module does the same,
-  or one slow module holds up the whole run.
-- **Release rows** build in the `ledger` profile, without link-time
-  optimisation: 436 s to 229 s locally for the same 76 rows, every CPU
-  budget still met.
-- **Each package set builds its own engine.** `confu-render`'s
-  dev-dependency turns on `heap-guard`, so a test run that leaves
-  `confu-render` out builds `confu-engine` again. Locally this costs
-  about 5 s after an engine edit; leave it.
-- **Commits are cheap; gates are not.** A commit and push take seconds and
-  CI runs while the next step starts. What one step costs is the local full
-  gate and the context reload, so a step carries a slice, not one row.
-  A larger step risks a late failure that is harder to find.
-- **Push once per slice.** CI on `main` never cancels a run, so a second
-  push waits behind the first. A run took 14 minutes on 2026-12-21 and
-  5 on 2026-12-22, so each slice is pushed when it is green.
-- **Keep risks separate.** A passing meter display cannot establish
-  loudness accuracy; a passing mixer interface cannot establish phase
-  alignment. Merge rows into one test file, never into one assertion.
-- **Measure progress by what plays.** A handoff gives the last green
-  commit, what now works, any measured regression and the first remaining
-  risk.
+**Next risks.** Restore the deck audition. Align song renders, then make
+diagnostics and ranges trustworthy. Exercise the whole callback under
+load. Use those results for [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
+A feature that depends on a listener, device or provider needs its own
+evidence. Record the revision, fixture, command, host and remaining risk.
 
 ## Engineering, beside the rows
 
-Take one when a step already opens that code; none is a step of its own.
-Counts are from 2026-12-23.
+- Keep song → patch → scheduled graph. Reuse typed commands and one
+  session owner per open document. Keep view state, transport and live
+  gestures transient. Move validation, edit and inverse together when
+  extracting a command family from `Command::run`.
+- Share render inputs across bounce, analysis, audition and playback.
+  Pin recording identities for each snapshot. Measure graph conversion
+  and media decoding separately before optimizing. Keep preparation,
+  installation, processing, observation and reclamation distinct in traces.
+- Preserve allocation and lock guards, bounded work, deterministic block
+  sizes and native/web parity when changing `process_block`. Measure
+  before splitting it. Keep the worklet import-free and weigh first load.
+- Use [the project version](../crates/confu-song/src/project.rs) for the
+  current saved shape. Retain the frozen browser baseline. A saved change
+  needs a migration, stored journal command mapping in `confu_legacy`,
+  round trips and old-file fixtures. Research newer and oversized files
+  against [E1 and E2](ARCHITECTURE.md#e-files-and-assets).
+- Split oversized files by responsibility on touch. Check boundaries
+  before slicing user text. Treat unused public items as review prompts.
 
-- **Long functions.** First `Command::run` in
-  `confu-song/src/command/apply.rs` (330 lines), then the block in
-  `confu-engine/src/process.rs` (measure before and after). `edit.rs` and the app's `frame` show the shape: a
-  table or an order of steps, the work beside it. A command's
-  own function holds its check, its edit and its inverse side by side: a
-  fault that lost songs hid in a long match.
-- **One place for tests.** 16 of 19 crates mix tests in the file, in a file
-  of their own and in `tests/`. New ones follow this: a private rule beside
-  its code; everything seen from outside in the crate's one program,
-  `tests/NAME/main.rs`, a file a feature. `confu-web` keeps two
-  apart, `callback.rs` and `memory.rs`: each counts allocations. 29 tests
-  are longer than 80 lines: split one when it fails.
-- **Slow tests.** The suite takes 68 s; eight tests take 16 to 29 s each
-  (`render` hostile, quality_dynamic and silence, `zipper`, the piano's
-  stiffness, `app` reach). Share their lists over the cores as
-  `support::on_every_core` does, or move the widest sweep to the night and
-  keep a small one in the gate.
-- **Strings cut by byte** in 65 places, outside tests: use `get(..n)` or
-  `split_at_checked` where the text comes from a person or a file.
-- **Public but unused:** 33 of 3,011 items, six by nobody at all.
-  `agora check` will list them.
-- **Files over the limit** of 1,000 lines on 2026-12-26: `confu-widgets`'
-  `board.rs` and `strings/words.rs`, and `host.test.js`. Split by
-  responsibility at the next change.
+## Testing and CI
 
-## Open research
-
-One note each, before the code it decides.
-
-- **The saved format's last open parts:** what a newer file may keep that an
-  older app does not know, a file too large to read. One
-  standard is shared with the owner's other products; this product's part is
-  [E1 and E2](ARCHITECTURE.md#e-files-and-assets).
-- **Stem separation:** quality, licence and phone cost, before any model.
-- **Four decks on screen** at 60 frames a second on the oldest phone: the test
-  screen (`studio.screen-spike`) answers it.
-- **Real devices.** What the phone and the floor device do under load is
-  measured nowhere else; without it the native budgets are a guess.
+- Prove each risk at the lowest layer that can see it. Test a private
+  rule beside its code and public behaviour in one suite per crate.
+  Keep separate processes for allocation counters. Give every row an
+  assertion that can fail independently. Add each new edit to a chain
+  that saves, reopens and undoes.
+- Run the documented CLI with real inputs. Exercise the actual stdio
+  adapter as well as the dispatcher. Replay synthetic transcripts offline.
+  Use the headless app for touch and painted state, host tests for page
+  logic and browser journeys for storage, focus, loading and real audio.
+- Keep [checks](../CONTRIBUTING.md#checks) fast. Use the existing light
+  app builds, optimized audio tests, isolated timing runs and parallel
+  sweeps. First remove the song worker test's idle wait with a test
+  clock. Assert exactly one URL revocation at expiry. Keep the production
+  delay. Measure the isolated test before and after.
+- Report each journey separately, including skips. Keep the first failed
+  action, screenshot, audio status and timeline for a synthetic fixture.
+  Show pending oracle differences and the last completed slow runs.
+  Keep slow checks advisory or scheduled. A retry preserves the failure.
+- Before adding runners, measure duplicate builds. Let journeys consume
+  the tested site only when commit, profile, toolchain and artifact digest
+  match. Keep a scheduled independent rebuild and full ledger verification.
 
 ## What should decide quality
 
-Start with the failure a player would notice. The repository already has
-several ways to isolate it. Use the smallest relevant one while editing.
+| Risk | Evidence to collect |
+| --- | --- |
+| Harshness or aliasing | [DSP metrics](../crates/confu-render/tests/render/dsp_metrics.rs), [limits](../crates/confu-render/tests/render/golden.rs), affected frequencies and matched-level listening. Keep the existing 0.05 dB tolerance until an improvement is demonstrated. |
+| Seek or bounce moves the beat | [Block-size matrix](../crates/confu-render/tests/render/determinism.rs), first differing frame, final release and tail. |
+| Edit dropouts | [Real-time guards](../crates/confu-render/tests/render/realtime.rs) and [edit budget](../crates/confu-app/tests/budget.rs) plus the whole callback during graph swaps. |
+| Late or missed touches | [Touch tests](TOUCH.md#tests), hit regions and actual touches on a narrow screen. Trace press, draw, queue and audible onset separately. |
 
-| Risk | Existing evidence | What to check on the change |
-| --- | --- | --- |
-| Harshness or aliasing | [DSP measurements](../crates/confu-render/tests/render/dsp_metrics.rs) and [metric limits](../crates/confu-render/tests/render/golden.rs) | Compare the affected frequencies, drive settings and level-matched sound. Keep the existing 0.05 dB test tolerance. Tighten the baseline only for a demonstrated improvement. |
-| Timing changes after a seek | [Block-size matrix](../crates/confu-render/tests/render/determinism.rs) | Compare the same input and location across host and prepared block sizes. Check the first differing frame. |
-| Dropouts while editing | [Real-time guards](../crates/confu-render/tests/render/realtime.rs) and [edit budget](../crates/confu-app/tests/budget.rs) | Separate the cost of preparing an edit from installing it and processing audio. Measure on the stress song in release mode. |
-| A control feels late | [Platform budgets](PLATFORM.md) and [touch tests](TOUCH.md#tests) | Trace one press through frame draw, queue arrival and output. Record steady load separately from peaks and missed deadlines. |
-
-The edit budget uses a provisional slowdown factor of eight. Get the
-steady load requested in state before calibrating it. A native edit
-benchmark cannot establish the oldest device's audio headroom.
-
-## The tests, judged on 2026-12-23
-
-The suite fits the architecture; no layer is to be added or thrown away.
-What each layer is for, and what changes:
-
-| Layer | Holds | Verdict |
-| --- | --- | --- |
-| Tests in the crates (1,665) | one rule each, at the lowest level that shows the fault | Keep. They missed the worst fault of the review, because each starts from a clean song. |
-| Chains of edits, saved, reopened and undone | everything rows do to each other | The pattern for whatever edits a song. A new kind of edit joins the chain in the same change. |
-| Sound hashes (20) | nothing audible changes unseen | Keep. A hash cannot say better or worse: pair a wanted change with a measured property. |
-| Songs of the first version (`tests/legacy`, `confu-legacy`) | songs in released formats open | Keep for good: this is the format's promise, not the old app. |
-| Rebuild of the first version (2 rows) | the frozen hashes can be made again | Of no use to today's app. It goes with the root switch, below. |
-| Browser journeys | loading, focus, storage, real audio | About ten. Page logic belongs in Node. |
-
-On 2026-12-23, 186 of the 368 rows named the first version. In 167 it is only where the
-idea came from, and 19 test old songs. Two of those have since gone: the
-browser library is not brought over. The branch `legacy` is gone; the tag
-`legacy-final` stays while the site root is built from it.
-
-When a file is next changed: fold a crate's extra test programs into one,
-and make sure a test without a visible check has one (33 were listed; many
-check through a helper).
+Use the same stress song, rate and block size for cold and steady runs.
+Load a sample, ride a fader, change routing and undo while playing.
+Record callback p95, p99, worst and missed deadlines alongside DSP time,
+staging and telemetry. A passing staging budget can coexist with a late
+block. Flag ineffective browser slowdown as unmeasured. Use loopback for
+audible delay. Calibrate the provisional native slowdown factor of eight
+against a floor device on battery in Auto before changing budgets.
 
 ## Delivery by milestone
 
 ### M6 · Controls, mixing and performance
 
-**First blend.** Build on the [bus tests](../crates/confu-engine/tests/engine/buses.rs)
-and [resident blend](../crates/confu-song/tests/song/blend.rs). They exercise a
-common frame clock, live cue removal and a closed incoming fader. Prove a
-flat MX-1 channel passes its input bit for bit. Check the gain curves,
-isolator, filter, talk over and phones. Then operate play, cue, fader and
-the outgoing track together in the browser. Solo the incoming cue in
-split monitoring and verify the captured stereo program stays clean.
+**First blend.** The [bus tests](../crates/confu-engine/tests/engine/buses.rs)
+and [resident blend](../crates/confu-song/tests/song/blend.rs) cover the
+graph. Run `confu audition-blend` too. Its starting trim belongs to the
+incoming strip. Bind the song's recordings as well as the deck take.
+With only a sampled kick in GB-1, require a clean program behind a closed
+incoming fader, isolated cue, correct split channels and a working fade.
+Check the flat MX-1 path bit for bit, gain curves, isolator, filter,
+talk over and phones. In the browser operate cue, play, fader and the
+outgoing track together. Monitor the incoming track without recording it.
 
-**GB-1.** Finish the instrument faces, pedalboard and mixer using the
-shared controls. Put an undo test beside each document edit. Preserve the
+**GB-1.** Use shared controls on faces, pedalboard and mixer. Preserve the
 always-on master limiter. Name the B4 taps before the sidechain key and
 loudness read them. Exercise sidechain keys with a kick on unequal
 latency paths. Verify the duck lands on the kick. Check the R 128 meters
@@ -211,33 +133,51 @@ recorded paths. Removing modulation must restore the exact base value.
 Keep time signatures, grid positions and MIDI song position consistent
 through migration and reload.
 
+**Playing test.** Repeat a phrase in uneven meter. Record a late hit,
+change only the second occurrence, show the range before Copy or Clear
+and identify what overrides an automated value. Keep transport and undo
+reachable in a close view. Cancel a second touch while the first rides a
+fader. Verify the audible result after undo and reload. Compare notes and
+frames in the headless driver and the browser.
+
 ### M7 · Record, render and play on one clock
 
-SHARE records from a B4 tap. Compare offline and live output
-at different block sizes. Keep bus summation order fixed. The trailer exports at about ten times
-real time on the owner's phone, so B12 needs no helper threads yet.
+SHARE records from a B4 tap. For [B12](AUDIO-ARCHITECTURE.md) keep raw
+engine output for patch and worklet parity. Use `Mixdown` for songs. Compensate
+graph latency once and preserve bus summation order. Compare decoded float
+samples across CLI, jobs and export with identical mode, duration, seed,
+quality, rate and tail. Test an impulse, unequal paths and a final release.
+
+`confu measure` must share the quality suite's signal classes and sample
+bindings. A control oscillator may have a deliberate offset. An audio
+output still needs a DC check. Use [analysis windows](CONTROL-PROTOCOL.md#jobs)
+for gain decisions. Check the loudest section as well as the whole song,
+a mono fold, true peaks and level-matched playback on small speakers
+before changing a mix.
 
 ### M8 · Trust the saved work
 
-Build storage and job contracts before their consumers. Cancel jobs
-within 100 ms. Preserve native sample rates and test lossless PCM round
-trips. Pin audible pages during eviction. Recover the last durable edit
+Cancel jobs within 100 ms. Preserve native sample rates and test lossless
+PCM round trips. Pin audible pages during eviction. Recover the last durable edit
 at every interrupted write, including a torn journal record. Test a full
 disk, a schema upgrade and writer handover across tabs. Verify
 that the first version's library is unchanged after the new app has saved.
 
 Reopen a song, an exported track and a sampler WAV.
+[Autosampling](SAMPLER.md#7-sampler-phases) reuses `confu_assets::take`.
+Research the recorded instruments before extending it. Only key zones
+need a saved change.
 
 ### M9 · Prove the switch is reversible
 
-Run the heaviest demo on the floor device and measure the actual
-bottleneck before changing voice layout. Keep press-to-frame, press-to-queue and audible latency separate.
-A browser that omits output latency can only give a lower bound.
+Check the Home Screen icon and the heaviest demo on actual devices.
+Measure the bottleneck before changing voice layout. Without reported
+output delay the browser can give only a lower bound.
 
 Before changing the root, inspect every open row through M9. Only the
 switch and subsequent rebase should remain. Resolve owner questions and
-proposals. Get the owner's screen-reader check on the actual devices. Verify both routes and rehearse the one-revert
-rollback. Keep the rebase in its own following commit.
+proposals. Get the owner's screen-reader check on the actual devices.
+Verify both routes and rehearse the one-revert rollback. Keep the rebase in its own following commit.
 
 ### M10 · Complete the scheduled upgrades
 
@@ -260,22 +200,19 @@ Check key lock with metrics and a level-matched listen. Test the effects
 rack against the channel tempo. Compare standalone and default-set program
 with matched latency and limiter settings.
 
-**Then.** Follow ledger order for export formats and reports, input and cue routing,
-per-note expression, extended WAV files, pedals, master processing, tuning
-and pattern generators. Test long input capture for dropped frames and
-keep the new processors transparent at rest. Research separation quality,
+**Then.** Follow ledger order for export formats and reports, input and cue
+routing, MIDI out, clock, learn, per-note expression, extended WAV files,
+pedals, master processing, tuning and pattern generators. Check for dropped
+frames on long recordings. Keep new processors transparent at rest. Research separation quality,
 licensing and phone cost before committing to a model. Finish face art,
 caps and the first-load pass with measured size, start time and first
-note. Keep unplanned product ideas outside this sequence.
+note. Project, Automation, group styling, fault light and the SHARE sheet
+still need the owner's design review.
 
 ## Retiring the legacy oracle
 
 The [G1 rules](ARCHITECTURE.md#g-quality-and-tooling) govern approval.
-At the review commit, `cargo xtask oracle diff all` produced 20 expected
-results. Six matched the frozen version and ten matched approved changes.
-The four proposals were `patch/gb1-demo`, `patch/gb1-stress`, `descriptors`
-and `factory-song`. There were no unexpected results. Rerun the command
-before acting on this snapshot.
+Rerun `cargo xtask oracle diff all` for current verdicts.
 
 **Now.** Give each upgrade a direct test of the current contract. A changed
 patch needs a structural comparison. A descriptor change needs version
@@ -308,13 +245,3 @@ can reject a proposal but cannot undo a deployment.
 4. Verify the replacement checks and all ledger partitions, including
    the phone journeys on their host. Run the full gate and milestone
    checks. A clean checkout must work without building the old CLI.
-
-## Boundaries for every step
-
-Keep allocation, locks, I/O and unbounded work out of `process`. Prepare
-graph and media changes off the audio thread. Verify deterministic block
-sizes, continuity across graph swaps, native and web agreement, and the
-real-time guards when those paths change. Preserve descriptor versions,
-migrations, command fixtures, import-free worklet builds and size budgets.
-Use the [architecture](ARCHITECTURE.md), [platform](PLATFORM.md) and
-[product recipe](PRODUCTS.md#the-recipe) for the detailed contracts.

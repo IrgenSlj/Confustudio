@@ -216,8 +216,10 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
   loops of the last 256 recordings, by digest, so that a take brings its cues
   to any deck; each player's take and controls; and the mixer. After a reload
   every deck waits at its cue, paused. The microphone stays closed.
-- **Streaming.** A take is never loaded whole: pages stream from storage
-  into the pool, 24-bit to float as each page arrives.
+- **Take loading.** Today the host transfers chunks and binds the complete
+  recording. With `pl1.media` the player will convert pages to float on
+  demand, pin the playhead, loops and armed cues, and wait for a cold seek
+  without interrupting the other deck.
 - **Exports.** The song and its stems, from SONG and PROJECT, offer the
   same choices as SHARE.
 - **Later sources.** Outside WAV and AIFF need analysis. Compressed
