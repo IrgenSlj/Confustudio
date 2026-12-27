@@ -6,7 +6,8 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_song::Project;
 
-use super::{TOOLS, object};
+use super::object;
+use crate::tools::{Set, TOOLS};
 use crate::{Caller, Server};
 
 /// Where a successful edit is saved.
@@ -30,6 +31,8 @@ pub struct Adapter<'a> {
     pub persistence: Persistence,
     /// Recording IDs absent from the host, or unknown if no lookup is set.
     pub missing: Option<&'a Missing<'a>>,
+    /// The tools the client gets.
+    pub tools: Set,
 }
 
 impl Adapter<'_> {

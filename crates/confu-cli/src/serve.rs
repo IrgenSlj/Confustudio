@@ -43,6 +43,7 @@ struct Options {
     root: PathBuf,
     scopes: Scopes,
     write: bool,
+    tools: mcp::Set,
 }
 
 impl Options {
@@ -51,6 +52,7 @@ impl Options {
         let mut root = None;
         let mut scopes = None;
         let mut write = false;
+        let mut tools = mcp::Set::Plain;
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -59,6 +61,13 @@ impl Options {
                 "--root" => root = Some(PathBuf::from(value()?)),
                 "--grant" => scopes = Some(Scopes::parse(value()?)?),
                 "--write" => write = true,
+                "--tools" if wire == Wire::Mcp => {
+                    tools = match value()?.as_str() {
+                        "plain" => mcp::Set::Plain,
+                        "full" => mcp::Set::Full,
+                        other => return Err(format!("--tools {other}: `plain` or `full`")),
+                    }
+                }
                 other => return Err(format!("unknown flag `{other}`")),
             }
         }
@@ -90,6 +99,7 @@ impl Options {
             root,
             scopes,
             write,
+            tools,
         })
     }
 }
@@ -277,6 +287,7 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
             Some(_) => mcp::Persistence::Song,
         },
         missing: Some(&missing),
+        tools: options.tools,
     };
     let caller = Caller {
         actor: Actor::Client(1),
@@ -458,6 +469,19 @@ fn work(queue: &Receiver<(Work, Arc<AtomicBool>)>, events: &SyncSender<Event>, h
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_gets_the_plain_tools_unless_it_asks_for_all() {
+        let set = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+            Options::parse(Wire::Mcp, &args).map(|options| options.tools)
+        };
+        assert_eq!(set(&[]), Ok(mcp::Set::Plain));
+        assert_eq!(set(&["--tools", "plain"]), Ok(mcp::Set::Plain));
+        assert_eq!(set(&["--tools", "full"]), Ok(mcp::Set::Full));
+        let told = set(&["--tools", "small"]).unwrap_err();
+        assert_eq!(told, "--tools small: `plain` or `full`");
+    }
 
     #[test]
     fn proto_flow_limits_pending_reply_lines_and_bytes() {

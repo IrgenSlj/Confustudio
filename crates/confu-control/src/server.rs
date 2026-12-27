@@ -30,6 +30,7 @@ use crate::jobs::{Jobs, Work};
 use crate::load;
 use crate::moves;
 use crate::outline::outline;
+use crate::plain;
 use crate::preset;
 use crate::task::Task;
 use crate::{
@@ -39,6 +40,9 @@ use crate::{
 
 /// The protocol version `session.hello` reports.
 pub const PROTOCOL: u32 = 1;
+
+/// Longest label the log gives an edit in plain words, in characters.
+const LABEL: usize = 120;
 
 /// One connection: its caller, and whether it has said hello.
 #[derive(Clone, Debug)]
@@ -78,6 +82,9 @@ pub struct Server {
     gestures: Vec<(Actor, String, u64)>,
     /// The number of the next gesture.
     gesture: u64,
+    /// The newest edits in a row that one caller made, for an undo that
+    /// names no revision: whose, how many, and the revision they left.
+    own: (Actor, usize, u64),
 }
 
 impl Server {
@@ -98,6 +105,7 @@ impl Server {
             gestures: Vec::new(),
             gesture: 0,
             labels: VecDeque::new(),
+            own: (Actor::User, 0, 0),
         }
     }
 
@@ -168,6 +176,11 @@ impl Server {
             "session.hello" => self.hello(caller, params),
             "methods" => self.methods(caller, params),
             "commands" => find::commands(params),
+            "doc.look" => {
+                let text = plain::look(self.session.project(), self.session.rev(), params)?;
+                let page = vec![("revision", self.revision()), ("text", Value::from(text))];
+                Ok(object(page))
+            }
             "doc.outline" => {
                 Params::new(params, &[])?;
                 let mut page = vec![("revision", self.revision())];
@@ -201,15 +214,27 @@ impl Server {
     ) -> Result<Value, Error> {
         self.name(caller);
         let actor = caller.actor;
-        match method {
-            "doc.execute" => self.execute(actor, params, now_ms),
+        let before = self.session.rev();
+        let outcome = match method {
+            "doc.undo" => return self.step(actor, params, true),
+            "doc.redo" => return self.step(actor, params, false),
+            // Its command may be one value of a gesture, no step of its own.
+            "doc.execute" => return self.execute(actor, params, now_ms),
             "doc.batch" => self.batch(actor, params, now_ms),
             "doc.preset" => self.preset(actor, params, now_ms),
             "doc.load" => self.load(actor, params, now_ms),
-            "doc.undo" => self.step(actor, params, true),
-            "doc.redo" => self.step(actor, params, false),
+            "doc.hits" => self.plain(actor, params, plain::hits, now_ms),
+            "doc.sound" => self.plain(actor, params, plain::sound, now_ms),
+            "doc.arrange" => self.plain(actor, params, plain::arrange, now_ms),
             _ => unreachable!("mutating method in METHODS"),
+        };
+        let rev = self.session.rev();
+        if rev != before {
+            let (whose, count, left) = self.own;
+            let more = whose == actor && left == before;
+            self.own = (actor, if more { count + 1 } else { 1 }, rev);
         }
+        outcome
     }
 
     fn name(&mut self, caller: &Caller) {
@@ -455,13 +480,48 @@ impl Server {
             Err(e) => return Err(Error::session(e, "", |a| self.caller_name(a))),
         };
         if changed && let Some(label) = label {
-            if self.labels.len() == LOG_LIMIT {
-                self.labels.pop_front();
-            }
-            self.labels
-                .push_back((self.session.rev(), label.to_string()));
+            self.label(label.to_string());
         }
         Ok(self.applied(changed, &sets))
+    }
+
+    /// Names the newest change for the log.
+    fn label(&mut self, label: String) {
+        if self.labels.len() == LOG_LIMIT {
+            self.labels.pop_front();
+        }
+        self.labels.push_back((self.session.rev(), label));
+    }
+
+    /// An edit in plain words: `make` works it out on the project as it is.
+    fn plain(
+        &mut self,
+        actor: Actor,
+        params: &[(String, Value)],
+        make: plain::Make,
+        now_ms: f64,
+    ) -> Result<Value, Error> {
+        let rev = self.session.rev();
+        let given = Params::some(params).integer("expectedRevision", envelope::MAX_SAFE as u64)?;
+        if given.is_some_and(|given| given != rev) {
+            return Err(Error::stale(rev));
+        }
+        let edit = make(self.session.project(), params)?;
+        let batch = Command::Batch(edit.commands);
+        let changed = (self.session.apply(actor, None, batch, now_ms))
+            .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
+        if changed {
+            self.label(edit.said.replace('\n', "; ").chars().take(LABEL).collect());
+        }
+        let how = match changed {
+            true => "Done, as one undo step.",
+            false => "Nothing had to change.",
+        };
+        Ok(object(vec![
+            ("revision", self.revision()),
+            ("changed", Value::Bool(changed)),
+            ("text", Value::from(format!("{how}\n{}", edit.said))),
+        ]))
     }
 
     fn preset(
@@ -512,6 +572,9 @@ impl Server {
         undo: bool,
     ) -> Result<Value, Error> {
         let p = Params::new(params, &["expectedRevision"])?;
+        if undo && p.get("expectedRevision").is_none() {
+            return self.undo_own(actor);
+        }
         let base = p.revision()?;
         if base != self.session.rev() {
             return Err(Error::stale(self.session.rev()));
@@ -523,6 +586,27 @@ impl Server {
         }
         .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
         Ok(self.applied(changed, &[]))
+    }
+
+    /// Undoes the caller's newest edit, which nobody's change may follow:
+    /// without a revision, that is the only step it can mean.
+    fn undo_own(&mut self, actor: Actor) -> Result<Value, Error> {
+        let rev = self.session.rev();
+        let (whose, count, left) = self.own;
+        if whose != actor || left != rev || count == 0 {
+            let message = format!(
+                "missing: the newest change is not yours. To undo it all the same, give {rev}"
+            );
+            return Err(Error::params("expectedRevision", message));
+        }
+        let changed = (self.session.undo(actor))
+            .map_err(|e| Error::session(e, "", |a| self.caller_name(a)))?;
+        self.own = (actor, count - 1, self.session.rev());
+        Ok(object(vec![
+            ("revision", self.revision()),
+            ("changed", Value::Bool(changed)),
+            ("text", Value::from("Took back your last change.")),
+        ]))
     }
 
     /// The answer to an edit that set the values of the controls `sets`.

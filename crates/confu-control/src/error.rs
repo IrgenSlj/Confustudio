@@ -223,6 +223,16 @@ impl Error {
         .detail("currentRevision", rev as f64)
     }
 
+    /// The message as a sentence that stands alone: one that names no field
+    /// is told which it is about.
+    pub(crate) fn sentence(&self) -> String {
+        match (self.message.ends_with('.'), self.path.as_str()) {
+            (true, _) => self.message.clone(),
+            (false, "") => format!("{}.", self.message),
+            (false, path) => format!("`{path}`: {}.", self.message),
+        }
+    }
+
     /// The error as the reply's `error` object.
     pub fn to_value(&self) -> Value {
         let mut fields = vec![

@@ -7,25 +7,38 @@ use confu_song::Project;
 use proptest::prelude::*;
 
 pub fn server() -> Server {
+    server_with(Project::factory())
+}
+
+pub fn server_with(project: Project) -> Server {
     let mut n = 0;
     let ids = Box::new(move || {
         n += 1;
         format!("job-{n}")
     });
-    Server::new(Session::new(Project::factory()), "s1".to_string(), ids)
+    Server::new(Session::new(project), "s1".to_string(), ids)
 }
 
 fn connection(scopes: Scopes) -> Connection {
+    numbered(7, scopes)
+}
+
+fn numbered(n: u32, scopes: Scopes) -> Connection {
     Connection::new(Caller {
-        actor: Actor::Client(7),
-        name: "client 7".to_string(),
+        actor: Actor::Client(n),
+        name: format!("client {n}"),
         scopes,
     })
 }
 
 /// A greeted connection with every scope.
 pub fn open(server: &mut Server) -> Connection {
-    let mut c = connection(Scopes::ALL);
+    open_as(server, 7)
+}
+
+/// The same for client `n`.
+pub fn open_as(server: &mut Server, n: u32) -> Connection {
+    let mut c = numbered(n, Scopes::ALL);
     ask(server, &mut c, "session.hello", r#"{"client":"tests"}"#);
     c
 }
@@ -381,6 +394,19 @@ fn any_request() -> impl Strategy<Value = (String, String)> {
             "doc.batch".to_string(),
             format!(r#"{{"expectedRevision":{b},"commands":[{{"type":"setTempo","song":SONG,"tempo":{t}}},{{"type":"setSwing","song":SONG,"swing":{u}}}]}}"#)
         )),
+        tempo.clone().prop_map(|t| (
+            "doc.sound".to_string(),
+            format!(r#"{{"changes":[{{"track":"Song","control":"Tempo","to":{t}}},{{"track":"Bass","control":"Volume","turn":"up"}}]}}"#)
+        )),
+        (0u32..40, 0u32..70).prop_map(|(a, b)| (
+            "doc.hits".to_string(),
+            format!(r#"{{"pattern":"PATTERN","changes":[{{"track":"Kick","do":"add","steps":"{a}"}},{{"track":"Bass","do":"higher","by":{b}}}]}}"#)
+        )),
+        (base.clone(), 0u32..3).prop_map(|(at, bars)| (
+            "doc.arrange".to_string(),
+            format!(r#"{{"section":"{at}","do":"copy","bars":{bars}}}"#)
+        )),
+        Just(("doc.undo".to_string(), "{}".to_string())),
         base.clone().prop_map(|b| ("doc.undo".to_string(), format!(r#"{{"expectedRevision":{b}}}"#))),
         base.clone().prop_map(|b| ("doc.redo".to_string(), format!(r#"{{"expectedRevision":{b}}}"#))),
         base.clone().prop_map(|b| (
@@ -405,6 +431,7 @@ proptest! {
         let mut s = server();
         let mut c = open(&mut s);
         let id = song(&s).to_string();
+        let pattern = s.session().project().patterns()[0].name.clone();
         for (method, params) in requests {
             let before = (
                 s.session().project().clone(),
@@ -412,7 +439,7 @@ proptest! {
                 s.session().history().next_undo().cloned(),
                 s.session().history().next_redo().cloned(),
             );
-            let reply = ask(&mut s, &mut c, &method, &params.replace("SONG", &id));
+            let reply = ask(&mut s, &mut c, &method, &params.replace("SONG", &id).replace("PATTERN", &pattern));
             if reply.get("ok") == Some(&Value::Bool(false)) {
                 let after = (
                     s.session().project().clone(),

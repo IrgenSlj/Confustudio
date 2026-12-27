@@ -1,5 +1,7 @@
 //! The tools an agent gets over MCP: each names a method of the dispatcher.
 
+mod plain;
+
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -19,9 +21,65 @@ pub(crate) struct Tool {
     /// Whether it only reads, whether it may destroy, whether repeating it
     /// changes nothing more.
     pub(crate) hints: (bool, bool, bool),
+    /// Whether it speaks in names and sentences and needs no ID and no
+    /// revision: the few that are enough for most jobs.
+    pub(crate) plain: bool,
 }
 
-pub(crate) const TOOLS: [Tool; 14] = [
+/// Which tools a client gets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Set {
+    /// Only the plain ones: a short list that a small model gets right.
+    #[default]
+    Plain,
+    /// Every tool, the plain ones first.
+    Full,
+}
+
+impl Set {
+    /// Its tools.
+    pub(crate) fn tools(self) -> impl Iterator<Item = &'static Tool> {
+        (TOOLS.iter()).filter(move |tool| tool.plain || self == Self::Full)
+    }
+}
+
+pub(crate) static TOOLS: [Tool; 18] = [
+    Tool {
+        name: "look",
+        title: "Look at the song",
+        method: "doc.look",
+        doc: "Read before you answer or change. Without arguments: the song, its tracks with their \
+              effects, its sections. With `pattern`: every track's hits and notes. With `track`: \
+              its sound's controls, their values and what turning them up does.",
+        hints: (true, false, true),
+        plain: true,
+    },
+    Tool {
+        name: "hits",
+        title: "Change what tracks play",
+        method: "doc.hits",
+        doc: "Change what tracks play in one pattern: all changes at once, as one undo step. The \
+              answer says what was there and what is there now.",
+        hints: (false, true, false),
+        plain: true,
+    },
+    Tool {
+        name: "sound",
+        title: "Change controls",
+        method: "doc.sound",
+        doc: "Change volumes, effects and other controls, all at once, as one undo step. Each \
+              change gives `to`, `by` or `turn`. The answer says what was and what is now.",
+        hints: (false, true, false),
+        plain: true,
+    },
+    Tool {
+        name: "arrange",
+        title: "Change the sections",
+        method: "doc.arrange",
+        doc: "Change the order or the length of the song's sections.",
+        hints: (false, true, false),
+        plain: true,
+    },
     Tool {
         name: "outline",
         title: "See the project at a glance",
@@ -29,9 +87,10 @@ pub(crate) const TOOLS: [Tool; 14] = [
         doc: "Songs, tracks and routing with every ID, and each pattern's `steps` by track ID, \
               `x` played and `.` not, with the params its `curves` draw by block. A track's \
               `mixer` is the block and the start of the IDs of its volume, mute and sends there, \
-              as `ch3_` of `ch3_mute`. Start here; `controls` lists what a block is set to. With \
+              as `ch3_` of `ch3_mute`. For `apply`; `controls` lists what a block is set to. With \
               `since`, only the changes after that revision.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "inspect",
@@ -40,6 +99,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
         doc: "The project in its saved form, with its revision, or the part at `path`: keys and \
               array indices joined by dots, as `songs.0.name`.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "find",
@@ -48,6 +108,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
         doc: "The commands that change the project: all of them by name, or those that answer to \
               `query`, best first, or the one called `name`, with the schema each must follow.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "controls",
@@ -58,6 +119,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               `query` keeps those whose ID or name holds every word; `more` counts those left out; \
               `presets` names the sounds `preset` takes.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "moves",
@@ -67,6 +129,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               (steps, a section's curve, a pattern's, a scene), strongest first, and the \
               modulators `added` to that.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "propose",
@@ -76,6 +139,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               anything; or the error the first failing command would give. Or a `hit` by its names: \
               the answer says where it is and gives the `batch` for `apply`. Give one of the two.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "apply",
@@ -84,6 +148,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
         doc: "Applies `commands` in order, all or none, as one undo step labelled `label`, if \
               the project is still at `expectedRevision`.",
         hints: (false, true, false),
+        plain: false,
     },
     Tool {
         name: "preset",
@@ -93,6 +158,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               `909`: every control set to it or back to its default, one undo step. `controls` \
               lists the names as `presets`.",
         hints: (false, true, true),
+        plain: false,
     },
     Tool {
         name: "render",
@@ -101,6 +167,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
         doc: "Renders `seconds` of a song, from `pattern` (its first by default), to a WAV file \
               at `path`, relative to the folder this server may write. Replaces a file there.",
         hints: (false, true, false),
+        plain: false,
     },
     Tool {
         name: "export",
@@ -110,6 +177,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               to the folder this server may write. Replaces a file there. With `stems`, also \
               writes each channel, group and return that sounds to a new folder beside it.",
         hints: (false, true, false),
+        plain: false,
     },
     Tool {
         name: "analyze",
@@ -119,6 +187,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               `startFrame` and `frames` or `seconds`. Earlier audio establishes the effect state. \
               Returns master levels, loudness validity and each source tap once.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "import",
@@ -128,6 +197,7 @@ pub(crate) const TOOLS: [Tool; 14] = [
               gives the `recording` that `load` takes; with `hits` or `equal`, the `starts` to \
               cut it at too. Changes nothing in the project.",
         hints: (true, false, true),
+        plain: false,
     },
     Tool {
         name: "load",
@@ -137,13 +207,15 @@ pub(crate) const TOOLS: [Tool; 14] = [
               pads from 0 up. The track becomes a sampler, with pads a kit, whose steps' notes \
               are the pads the answer lists. One undo step.",
         hints: (false, true, false),
+        plain: false,
     },
     Tool {
         name: "undo",
         title: "Take back a change",
         method: "doc.undo",
-        doc: "Undoes the project’s newest step at `expectedRevision`.",
+        doc: "Takes back your newest step.",
         hints: (false, true, false),
+        plain: true,
     },
 ];
 
@@ -172,25 +244,30 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools() -> Value {
-    Value::Array(TOOLS.iter().map(Tool::definition).collect())
+pub(crate) fn tools(set: Set) -> Value {
+    Value::Array(set.tools().map(Tool::definition).collect())
+}
+
+fn text(doc: &str) -> Value {
+    object(vec![
+        ("type", Value::from("string")),
+        ("maxLength", Value::from(MAX_STRING as f64)),
+        ("description", Value::from(doc)),
+    ])
+}
+
+fn integer(doc: &str) -> Value {
+    object(vec![
+        ("type", Value::from("integer")),
+        ("minimum", Value::from(0.0)),
+        ("description", Value::from(doc)),
+    ])
 }
 
 fn input_schema(tool: &str) -> Value {
-    let text = |doc: &str| {
-        object(vec![
-            ("type", Value::from("string")),
-            ("maxLength", Value::from(MAX_STRING as f64)),
-            ("description", Value::from(doc)),
-        ])
-    };
-    let integer = |doc: &str| {
-        object(vec![
-            ("type", Value::from("integer")),
-            ("minimum", Value::from(0.0)),
-            ("description", Value::from(doc)),
-        ])
-    };
+    if let Some(schema) = plain::schema(tool) {
+        return schema;
+    }
     let choice = |doc: &str, values: &[f64]| {
         object(vec![
             ("description", Value::from(doc)),
@@ -307,8 +384,11 @@ fn input_schema(tool: &str) -> Value {
             &["expectedRevision", "commands"],
         ),
         "undo" => (
-            vec![("expectedRevision", integer("The revision to take back."))],
-            &["expectedRevision"],
+            vec![(
+                "expectedRevision",
+                integer("Only to take back a change that may not be yours: the revision it left."),
+            )],
+            &[],
         ),
         "import" => (
             vec![
@@ -455,6 +535,11 @@ fn input_schema(tool: &str) -> Value {
             &["path"],
         ),
     };
+    closed(properties, required)
+}
+
+/// The schema of an object with these fields and no others.
+fn closed(properties: Vec<(&str, Value)>, required: &[&str]) -> Value {
     let mut schema = vec![
         ("type", Value::from("object")),
         ("properties", object(properties)),

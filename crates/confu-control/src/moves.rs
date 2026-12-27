@@ -14,7 +14,7 @@ use crate::server::object;
 
 /// What sets `param` of `block` in place of its own value somewhere in the
 /// project, strongest first: a step's lock, a section's curve, a pattern's.
-fn drawn(project: &Project, block: BlockId, param: &str) -> Vec<Value> {
+pub(crate) fn drawn(project: &Project, block: BlockId, param: &str) -> Vec<Value> {
     let id = |n: u32| Value::from(f64::from(n));
     let mut set = Vec::new();
     for track in project.tracks().iter().filter(|t| t.target == block) {

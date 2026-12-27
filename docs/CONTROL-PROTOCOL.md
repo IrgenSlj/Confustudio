@@ -17,7 +17,9 @@ sockets and `ui.*` are planned.
    leaves the document, the revision, the history and the engine as they
    were.
 3. **Reject stale edits.** Check the revision at admission and the target
-   lease for continuing gestures.
+   lease for continuing gestures. Edits [in plain words](#in-plain-words)
+   may leave the revision out: they hold names, not IDs, and are worked out
+   on the project as it is.
 4. **One gesture, one undo step.** A drag, a held pad or a batch undoes as
    one step, and cancelling a gesture leaves no step.
 5. **Long work runs as jobs.** A render or an export never blocks edits and
@@ -223,6 +225,8 @@ feedback, but the Rust check is the one that counts.
 | `session.hello` | no | none | Protocol version, server build, `sessionId`, granted scopes, limits, and the challenge on socket transports. Must come first. |
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
+| `doc.look` | no | read | The project [in plain words](#in-plain-words): the song, or what `pattern` plays, or what can be set on `track`. |
+| `doc.hits`, `doc.sound`, `doc.arrange` | yes | edit | Edits [in plain words](#in-plain-words): what tracks play, controls, sections. |
 | `doc.outline` | no | read | The project at a glance with `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. A track's `mixer` names the block and the start of its `controls` there, as `ch3_`: these count from 1, the saved `routing` from 0. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2`), with `sessionId` and `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
@@ -232,7 +236,7 @@ feedback, but the Rust check is the one that counts.
 | `doc.batch` | yes | edit | Up to 256 commands, atomic, one undo step. |
 | `doc.preset` | yes | edit | Gives each of `blocks` the sound `name` that comes with its module, as the kit `909`: every control set to it or back to its default, one undo step. |
 | `doc.load` | yes | edit | Has `track` play `recording`, by its number in the song or as `import` gave it: over the keys, on `pad`, or cut at `starts` into pads from 0 up. The track becomes a sampler, with pads a kit. Answers with `block`, `sound` and `pads`. |
-| `doc.undo`, `doc.redo` | yes | edit | Need `expectedRevision`. |
+| `doc.undo`, `doc.redo` | yes | edit | Need `expectedRevision`. An undo without it takes back the caller's own newest edit, unless that was a `doc.execute`, and is refused when the newest change is another's. |
 | `doc.log` | no | read | Applied requests since a revision with caller, command names and resulting revision. |
 | `transport.*` | no | perform | `play`, `stop`, `locate`, `state`. Never saved, never undone. |
 | `render` | no | render, files.write | Starts a job: some seconds of a pattern as a WAV. |
@@ -244,6 +248,37 @@ feedback, but the Rust check is the one that counts.
 | `ui.inspect` | no | ui | The semantic tree. |
 | `ui.pointer`, `ui.key` | through commands | ui | Simulated input. |
 | `ui.screenshot` | no | ui | A PNG of a region. Dev and test builds only. |
+
+### In plain words
+
+Four methods for language models, small ones too. They take names as a page
+shows them, whatever the capitals, and count steps, beats and bars from 1;
+the Rust side finds the IDs and does the sums. Each answer has a `text`.
+
+- **`doc.look`.** Without a name, one page: tempo, key and length; each
+  track with its instrument, effects and group; each section with its bars,
+  the tracks that play and what curves move. With `pattern`, every track's
+  steps: `1 5 9 13`, or `1 A1, 5 C2+E2`. With `track`, each control with its
+  value, its range and what turning it up does, and the IDs the other
+  methods take. Of two things with one name the second is `Groove (2)`.
+- **`doc.hits`.** `pattern` and `changes`, each a `track` and what to `do`:
+  `set`, `add` or `remove` `steps`, `clear`, `thin`, or move all `by` steps
+  `later` or `earlier` or semitones `higher` or `lower`. Steps read as a page
+  writes them, and as `every beat`, `beats 2 4`, `off-beats`, `every 2 steps`
+  and `all`. A step that stays keeps its strength, chance and locks.
+- **`doc.sound`.** `changes`, each a `track` (or a group, a return, `Master`
+  or `Song`), a `control` and one of `to`, a value; `by`, a change; or
+  `turn`, a direction. An effect's own name switches it on and off, and a
+  send, shown as a share, also takes decibels. A pan is `30% left`,
+  `centre` or `30% right`.
+- **`doc.arrange`.** A `section` and what to `do`: `move` or `copy` it
+  `before` or `after` another, `remove` it, or give it `bars`.
+
+Changes run in order, each on what the one before it leaves; all or none,
+one undo step. The answer says for each what was there and what is there
+now, and what would surprise: a curve that still moves the control, tracks
+that share it, hits the song never gets to. A refusal names what there is to
+choose from and which change it was.
 
 ### `doc.batch`
 
@@ -509,12 +544,19 @@ explicit grants. Creative changes require a local decision.
 
 ### MCP tools
 
-`confu mcp` lists every tool with its full words: what each answer means
-and what may be left out. Shorter words cost more, since a model then
-calls again to find out. Each input is a plain object at its root. Every
-caller gets the same list; `--grant` decides what a call may do.
+`confu mcp` lists the five plain tools: `look`, `hits`, `sound`, `arrange`
+and `undo` are the methods [in plain words](#in-plain-words), enough for
+most jobs, and answer with their text alone. `--tools full` adds those that
+work with IDs, for a client that needs new tracks, effects, curves, audio
+or recordings. Both sets make the same edits with the same grants, refusals
+and undo steps. A plain tool given `expectedRevision` answers in full.
 
-Start with `outline`. For the change log alone, pass `{"since":12}` with
+Each tool says what its answer means and what may be left out. Shorter
+words cost more, since a model then calls again to find out. Each input is a
+plain object at its root. Every caller of a set gets the same list;
+`--grant` decides what a call may do.
+
+Of the full set, start with `outline`. For the change log alone, pass `{"since":12}` with
 the revision last read in this session. Both `outline` and `inspect` give
 the session ID, revision and `access`. Check the effective grants,
 unavailable tools, whether edits stay in memory or save to the song,

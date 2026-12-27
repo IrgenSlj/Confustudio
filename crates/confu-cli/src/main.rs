@@ -94,8 +94,10 @@ USAGE:
         after each. At the end of input, the jobs asked for finish first.
 
     confu mcp [--song FILE] [--root DIR] [--grant SCOPES] [--write]
+              [--tools plain|full]
         The same for agents, as MCP tools. An agent may only read until
-        --grant gives it more. Compact is the default. Guided adds examples and next steps.
+        --grant gives it more. It gets the few plain tools, which take names
+        and answer in words; `full` adds those that work with IDs.
 
     confu audition-blend TAKE.wav OUT-DIR [SONG]
         Hear a resident take in cue first, then fade it into the groovebox.

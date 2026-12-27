@@ -26,8 +26,11 @@ impl Client {
     }
 
     fn spawn(args: &[&str], folder: &Path, stderr: Stdio) -> Self {
+        // The suites speak to the tools that work with IDs.
+        let full = args.first() == Some(&"mcp") && !args.contains(&"--tools");
         let mut child = Command::new(env!("CARGO_BIN_EXE_confu"))
             .args(args)
+            .args(if full { &["--tools", "full"][..] } else { &[] })
             .current_dir(folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

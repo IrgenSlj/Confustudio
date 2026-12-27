@@ -19,7 +19,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-pub(super) const METHODS: [Method; 22] = [
+pub(super) const METHODS: [Method; 26] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -39,6 +39,38 @@ pub(super) const METHODS: [Method; 22] = [
         false,
         "The command registry: every command, or those that answer to `query`, everyday words \
          such as `bpm` too, best first, or the one called `name`; the last two with their schemas.",
+    ),
+    method(
+        "doc.look",
+        Scopes::READ,
+        false,
+        "A page of `text` in plain words, names in place of IDs: the song, its tracks and its \
+         sections; every hit and note of `pattern`; or what can be set on `track`, with what \
+         turning it up does.",
+    ),
+    method(
+        "doc.hits",
+        Scopes::EDIT,
+        true,
+        "Does `changes` to what tracks play in `pattern`, all or none, one undo step. Each names \
+         a `track` and what to `do`: set, add or remove `steps`, clear, thin, or move all `by` \
+         steps later or earlier or semitones higher or lower. `text` says what was and what is. \
+         With `expectedRevision`, only at that revision.",
+    ),
+    method(
+        "doc.sound",
+        Scopes::EDIT,
+        true,
+        "Does `changes` to controls, all or none, one undo step. Each names a `track`, or a \
+         group, a return, `Master` or `Song`, a `control`, and the value `to` give it, a change \
+         `by` some, or a `turn` up or down. Answers as `doc.hits`.",
+    ),
+    method(
+        "doc.arrange",
+        Scopes::EDIT,
+        true,
+        "Moves, copies or removes a `section` of the song, `before` or `after` another, or gives \
+         it `bars`. Answers as `doc.hits`.",
     ),
     method(
         "doc.outline",
@@ -115,7 +147,8 @@ pub(super) const METHODS: [Method; 22] = [
         "doc.undo",
         Scopes::EDIT,
         true,
-        "Undoes the newest step, if the project is at `expectedRevision`.",
+        "Undoes the newest step, if the project is at `expectedRevision`; without it, the \
+         caller's own newest edit, if no other change followed it.",
     ),
     method(
         "doc.redo",

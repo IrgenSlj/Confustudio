@@ -15,7 +15,8 @@ use alloc::vec::Vec;
 use confu_json::Value;
 
 use crate::envelope::{MAX_SAFE, too_large};
-use crate::tools::{TOOLS, tools};
+pub use crate::tools::Set;
+use crate::tools::tools;
 use crate::{Caller, Error, JobState, MAX_ID, MAX_REPLY, MAX_REQUEST, Server, TTL_MS};
 
 /// The protocol version served.
@@ -38,15 +39,21 @@ const INVALID_PARAMS: f64 = -32602.0;
 const SERVER_ERROR: f64 = -32000.0;
 const UNSUPPORTED_VERSION: f64 = -32022.0;
 
-/// What a model reads before the tools.
-const INSTRUCTIONS: &str = "Tools over one open CONFUstudio project. `outline` shows it at a glance, with \
-     your access, and `inspect` any part in full; look up the commands that change it with `find` \
+/// What a model reads before the plain tools.
+const PLAIN: &str = "Tools over one open CONFUstudio project. `look` first: a page in plain words, with the names \
+     that the other tools take. Then `hits` for what tracks play, `sound` for volumes, effects and \
+     the tempo, `arrange` for the sections; put all changes of a kind in one call. Each answer says \
+     what was and what is now, so there is no need to look again. `undo` takes your last change back.";
+
+/// And before the rest.
+const REST: &str = "For everything else, such as new tracks and effects, curves, modulators and recordings, work \
+     with IDs: `outline` shows them at a glance, with your access, and `inspect` any part in full; look up the commands that change it with `find` \
      and what a block can be set to with `controls`, check a change with `propose`, and make it \
      with `apply` at the revision `outline`, `inspect` or `propose` gave: a stale revision is \
      refused, so read again and decide again. Where a curve moves a control its own value is not \
      heard: `moves` says what does, and `setCurve` draws. `preset` gives instruments a sound we \
      ship, such as a drum kit by its name. Each `apply` is one undo step for the person at the \
-     device; `undo` takes the newest step back. `analyze` measures how loud it sounds; `render` \
+     device. `analyze` measures how loud it sounds; `render` \
      writes some seconds as a WAV file and `export` the whole song. `import` reads a WAV and finds \
      its hits, and `load` has a track play it.";
 
@@ -70,9 +77,14 @@ pub enum Outcome {
     Cancelled(Value),
 }
 
-/// Answers one line from `caller`, `now_ms` being the host's time.
+/// Answers one line from `caller`, who gets every tool, `now_ms` being the
+/// host's time.
 pub fn handle(server: &mut Server, caller: &Caller, line: &str, now_ms: f64) -> Outcome {
-    Adapter::default().handle(server, caller, line, now_ms)
+    let adapter = Adapter {
+        tools: Set::Full,
+        ..Adapter::default()
+    };
+    adapter.handle(server, caller, line, now_ms)
 }
 
 impl Adapter<'_> {
@@ -199,7 +211,13 @@ fn request(
                     ("extensions", object(vec![(TASKS, object(vec![]))])),
                 ]),
             ),
-            ("instructions", Value::from(INSTRUCTIONS)),
+            (
+                "instructions",
+                Value::from(match adapter.tools {
+                    Set::Plain => PLAIN.to_string(),
+                    Set::Full => format!("{PLAIN} {REST}"),
+                }),
+            ),
             ("ttlMs", Value::from(LIST_TTL_MS)),
             ("cacheScope", Value::from("public")),
         ]),
@@ -208,7 +226,7 @@ fn request(
                 return Err(refusal(INVALID_PARAMS, "cursor: the list has one page"));
             }
             complete(vec![
-                ("tools", tools()),
+                ("tools", tools(adapter.tools)),
                 ("ttlMs", Value::from(LIST_TTL_MS)),
                 ("cacheScope", Value::from("public")),
             ])
@@ -259,7 +277,7 @@ fn call(
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err(refusal(INVALID_PARAMS, "name: the tool to call"));
     };
-    let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
+    let Some(tool) = adapter.tools.tools().find(|t| t.name == name) else {
         return Err(refusal(INVALID_PARAMS, format!("no tool `{name}`")));
     };
     let arguments = match params.get("arguments") {
@@ -289,7 +307,12 @@ fn call(
         _ => None,
     };
     let Some(job) = job else {
-        return Ok(Outcome::Reply(reply(id, tool_result(outcome))));
+        let dated = arguments.iter().any(|(key, _)| key == "expectedRevision");
+        let result = match tool.plain && !dated {
+            true => said(outcome),
+            false => tool_result(outcome),
+        };
+        return Ok(Outcome::Reply(reply(id, result)));
     };
     if !tasks {
         server.own_job_reply(&job);
@@ -372,6 +395,30 @@ fn task_fields(
         fields.push(("pollIntervalMs", Value::from(POLL_MS)));
     }
     fields
+}
+
+/// A plain tool's outcome as a CallToolResult: its text and nothing else,
+/// which a model would read twice.
+fn said(outcome: Result<Value, Error>) -> Value {
+    let (text, error) = match &outcome {
+        Ok(value) => {
+            let text = value.get("text").and_then(Value::as_str);
+            (text.unwrap_or_default().to_string(), false)
+        }
+        Err(e) => (e.sentence(), true),
+    };
+    let text = object(vec![
+        ("type", Value::from("text")),
+        ("text", Value::from(text)),
+    ]);
+    let mut fields = vec![
+        ("resultType", Value::from("complete")),
+        ("content", Value::Array(vec![text])),
+    ];
+    if error {
+        fields.push(("isError", Value::Bool(true)));
+    }
+    object(fields)
 }
 
 /// A tool's outcome as a CallToolResult: the value as structured content

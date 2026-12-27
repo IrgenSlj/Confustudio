@@ -121,6 +121,12 @@ impl<'a> Params<'a> {
         }
     }
 
+    /// The params, whatever keys they hold: another reader refuses those
+    /// its method does not take.
+    pub fn some(fields: &'a [(String, Value)]) -> Self {
+        Self { fields }
+    }
+
     pub fn get(&self, key: &str) -> Option<&'a Value> {
         field(self.fields, key)
     }

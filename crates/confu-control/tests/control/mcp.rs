@@ -1,6 +1,6 @@
 //! The MCP adapter from outside: JSON-RPC lines over the factory project.
 
-use confu_control::mcp::{self, Outcome, VERSION};
+use confu_control::mcp::{self, Adapter, Outcome, VERSION};
 use confu_control::{Caller, JobState, Scopes, Server};
 use confu_json::Value;
 use confu_session::{Actor, Session};
@@ -155,8 +155,8 @@ fn the_tool_list_is_the_same_for_every_caller() {
     assert_eq!(
         names,
         [
-            "outline", "inspect", "find", "controls", "moves", "propose", "apply", "preset",
-            "render", "export", "analyze", "import", "load", "undo"
+            "look", "hits", "sound", "arrange", "outline", "inspect", "find", "controls", "moves",
+            "propose", "apply", "preset", "render", "export", "analyze", "import", "load", "undo"
         ]
     );
     for tool in tools {
@@ -167,6 +167,61 @@ fn the_tool_list_is_the_same_for_every_caller() {
         code(&ask(&mut s, Scopes::READ, "tools/list", &paged)),
         -32602.0
     );
+}
+
+#[test]
+fn a_small_model_gets_the_plain_tools_alone() {
+    let mut s = server();
+    let ask = |s: &mut Server, method: &str, params: &str| {
+        let line = line(1, method, params);
+        reply(Adapter::default().handle(s, &caller(Scopes::ALL), &line, 0.0))
+    };
+    let listed = ask(&mut s, "tools/list", &format!("{{{}}}", meta(false)));
+    let tools = at(&listed, &["result", "tools"]);
+    let names = tools.as_array().unwrap().iter().map(|t| at(t, &["name"]));
+    let names: Vec<&str> = names.map(|n| n.as_str().unwrap()).collect();
+    assert_eq!(names, ["look", "hits", "sound", "arrange", "undo"]);
+    assert!(
+        tools.to_string().len() < 5_000,
+        "{}",
+        tools.to_string().len()
+    );
+    let told = ask(&mut s, "server/discover", &format!("{{{}}}", meta(false)));
+    let told = at(&told, &["result", "instructions"]).as_str().unwrap();
+    assert!(
+        told.contains("`look`") && !told.contains("`apply`"),
+        "{told}"
+    );
+    let other = format!(r#"{{{},"name":"outline"}}"#, meta(false));
+    assert_eq!(code(&ask(&mut s, "tools/call", &other)), -32602.0);
+}
+
+#[test]
+fn plain_tools_answer_in_words_once() {
+    let mut s = server();
+    let said = |s: &mut Server, tool: &str, arguments: &str| {
+        let answer = reply(call(s, tool, arguments, false));
+        let result = at(&answer, &["result"]).clone();
+        assert!(result.get("structuredContent").is_none(), "{result}");
+        let text = at(&at(&result, &["content"]).as_array().unwrap()[0], &["text"]);
+        let bad = result.get("isError") == Some(&Value::Bool(true));
+        (text.as_str().unwrap().to_string(), bad)
+    };
+    let quieter = r#"{"changes":[{"track":"Bass","control":"Volume","by":"-3 dB"}]}"#;
+    let (text, bad) = said(&mut s, "sound", quieter);
+    assert!(
+        text.starts_with("Done, as one undo step.\nBass Volume: was ") && !bad,
+        "{text}"
+    );
+    let (text, bad) = said(&mut s, "undo", "{}");
+    assert!(text == "Took back your last change." && !bad, "{text}");
+    let (text, bad) = said(&mut s, "look", r#"{"track":"Flute"}"#);
+    assert!(
+        text.starts_with("There is no track called Flute.") && bad,
+        "{text}"
+    );
+    let (text, bad) = said(&mut s, "hits", r#"{"changes":[]}"#);
+    assert!(text.starts_with("`pattern`: missing.") && bad, "{text}");
 }
 
 #[test]
