@@ -103,9 +103,9 @@ optionally a dotted `path` to the bad field and `details`.
 | `cancelled` | inspect | A job or gesture was cancelled. |
 | `internal` | inspect | A bug. The state is unchanged (rule 2 still holds), and the report goes to the log. |
 
-There is no "outcome unknown" code: when a reply never arrives (a dropped
-connection, a crashed client), the caller learns the outcome by idempotency
-key or by reading the log ([Resending](#resending)).
+A missing reply leaves the outcome unknown. A save can succeed before
+the connection closes or the reply queue fills. Follow
+[Resending](#resending) before deciding whether to edit again.
 
 `DocError` maps as follows: `Json` → `parse_error`, `Schema` →
 `invalid_params` with its path, `UnknownVersion` → `invalid_params`, and
@@ -221,11 +221,11 @@ feedback, but the Rust check is the one that counts.
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
 | `doc.outline` | no | read | The project at a glance with `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. No settings. |
-| `doc.inspect` | no | read | The document or a part of it by path (`tracks.2.patterns.0`), with `revision`. |
+| `doc.inspect` | no | read | The document or a part of it by path (`tracks.2`), with `sessionId` and `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |
 | `doc.preview` | no | read | Validates a command or batch against the current document and returns the diff it would make, without applying it. |
-| `doc.execute` | yes | edit | One command, with optional `gesture` and `requestKey`. `moved` in the answer, a batch's too, names each control it set that steps or curves move elsewhere. A `setRows` that leaves out the `curves` or `tracks` a song's rows have is refused: every new row names them, `{}` for none. |
+| `doc.execute` | yes | edit | One command with an optional `gesture`. `moved` in the answer, a batch's too, names each control it set that steps or curves move elsewhere. A `setRows` that leaves out the `curves` or `tracks` a song's rows have is refused: every new row names them, `{}` for none. |
 | `doc.batch` | yes | edit | Up to 256 commands, atomic, one undo step. |
 | `doc.preset` | yes | edit | Gives each of `blocks` the sound `name` that comes with its module, as the kit `909`: every control set to it or back to its default, one undo step. |
 | `doc.load` | yes | edit | Has `track` play `recording`, by its number in the song or as `import` gave it: over the keys, on `pad`, or cut at `starts` into pads from 0 up. The track becomes a sampler, with pads a kit. Answers with `block`, `sound` and `pads`. |
@@ -414,7 +414,7 @@ process's trust.
 | Reply | 8 MiB |
 | String field | 4 KiB |
 | Batch | 256 commands |
-| Remembered request keys | 1024 |
+| Remembered request keys (planned) | 1024 |
 | Stdio input queue | 16 events |
 | Stdio replies in flight | 16 queued, 16 MiB including the writer's line |
 | Queued jobs | 16 |
@@ -429,8 +429,8 @@ oversized line before draining it. Worker progress may skip updates when
 the queue is full. Completion is delivered.
 
 The stdio writer preserves reply order while the session owner handles
-input, including cancellation. If pending replies reach the line or
-byte limit, the process exits with an explanation on stderr and cancels
+input, including cancellation. If queuing a reply would exceed the
+line or byte limit, the process exits with an explanation on stderr and cancels
 work it has in flight. A caller should drain replies while sending
 requests. Both adapters enforce the reply limit after encoding the whole
 line, including both copies of a tool result in MCP. A `too_large` reply

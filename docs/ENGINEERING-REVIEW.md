@@ -27,11 +27,19 @@ compares the master and return with the same frames of an export after
 play-in, checks shared track membership and distinguishes short audio,
 silence and complete loudness windows.
 
-**Next — `proto.retry`.** Drop a saved mutation reply and repeat its
-request. Return the original result, with one edit and save. Bind the
-receipt to the caller, session and exact payload. Test a changed request
-and a reconnect. Use those results for
-[headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
+**Next — `proto.retry`.** Both stdio adapters currently reject
+`requestKey`. Start in [the dispatcher](../crates/confu-control/src/server.rs)
+with [Resending](CONTROL-PROTOCOL.md#resending). Recheck grants before
+looking up a receipt and check the receipt before the revision. Cover a
+changed payload, a different caller, revoked access, eviction and restart.
+Include a no-op, which leaves the revision unchanged.
+
+Drive `serve` and `mcp` through the [stdio tests](../crates/confu-cli/tests/cli/stdio.rs).
+Lose the first reply after save and retry with a new transport ID.
+Check the original result, one file replacement and one undo. Keep
+`proto_flow` and `proto_job_retention` green. Then resolve
+[musical targets](CONTROL-PROTOCOL.md#the-assistant) before proposals.
+
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.
 
