@@ -94,6 +94,8 @@ optionally a dotted `path` to the bad field and `details`.
 | `not_found` | inspect | A track, block, pattern, asset or job that does not exist. |
 | `disabled` | inspect | The command exists but cannot run now. `message` is its `disabledReason`. |
 | `stale_revision` | inspect | `expectedRevision` is not the current revision. `details.currentRevision`. |
+| `stale_session` | inspect | The session changed or the retry receipt may have expired. |
+| `request_key_mismatch` | never | This caller already used the key with a different method or parameters. |
 | `target_held` | inspect | A gesture lease from another caller holds the target. `details.holder`. |
 | `busy` | safe | A queue is full. `details.retryAfterMs`. |
 | `not_run` | safe | The deadline passed while the request was still queued. It was removed and did not run. |
@@ -260,16 +262,27 @@ nest and cannot contain gestures.
 
 ### Resending
 
-**Today** `requestKey` is rejected. Never resend a mutation automatically.
-Inspect the session, document and `doc.log` after a lost reply. The log
-alone cannot prove which request landed across a restart.
+For `doc.execute` without a gesture, `doc.batch`, `doc.preset`, `doc.load`,
+`doc.undo` and `doc.redo`, optionally send both fields with the first edit.
 
-**Planned.** Bind each key (up to 64 bytes) to caller, session and exact
-request content excluding the transport ID. After checking authority,
-return the stored result for an exact retry before checking the old
-revision. Reject a different payload. Bound receipts to the last 1024
-keys. After expiry or restart require fresh inspection unless a durable
-receipt exists. A retry must never repeat an edit, save or undo step.
+- Copy `retryToken` from `session.hello` or `doc.inspect` (MCP `inspect`).
+- Choose a fresh `requestKey` for each decision, 1–64 bytes of text.
+
+After a lost reply resend the same method and parameters, including both
+fields and the original `expectedRevision`. The transport ID may change.
+The dispatcher checks current grants first. For the same caller and key
+it compares canonical JSON, so object field order is immaterial. A match
+returns the original result or refusal before the revision check. The
+reported revision belongs to that result. A different request gets
+`request_key_mismatch`. Neither case edits, saves or adds history.
+
+Receipts live in memory. When the oldest receipt for the current token
+is evicted, the token changes even if the revision stayed the same.
+Retained requests still replay. An unknown key with an old token or a
+request from another opening gets `stale_session`. Inspect the document
+and `doc.log` before deciding on a new edit. Never substitute a fresh
+token on a retry. If the original edit had no key, inspect after a lost
+reply. The log alone cannot prove which request landed across a restart.
 
 ### Jobs
 
@@ -414,7 +427,7 @@ process's trust.
 | Reply | 8 MiB |
 | String field | 4 KiB |
 | Batch | 256 commands |
-| Remembered request keys (planned) | 1024 |
+| Remembered request keys | 1024 per session, up to 16 MiB of encoded parameters and outcomes |
 | Stdio input queue | 16 events |
 | Stdio replies in flight | 16 queued, 16 MiB including the writer's line |
 | Queued jobs | 16 |
@@ -423,7 +436,7 @@ process's trust.
 | Contacts at once in a `ui.pointer` script | 10 (live input is limited by the device) |
 
 `session.hello` reports the current request, reply, string, batch, job
-queue and log limits. Both stdio adapters stop reading when their input
+queue, request key count and log limits. Both stdio adapters stop reading when their input
 queue fills. The reader keeps at most a request line plus one byte of an
 oversized line before draining it. Worker progress may skip updates when
 the queue is full. Completion is delivered.
@@ -434,7 +447,7 @@ line or byte limit, the process exits with an explanation on stderr and cancels
 work it has in flight. A caller should drain replies while sending
 requests. Both adapters enforce the reply limit after encoding the whole
 line, including both copies of a tool result in MCP. A `too_large` reply
-calls for a narrower read. The retry and watch limits are targets.
+calls for a narrower read. The watch limit is a target.
 
 ## Transports
 

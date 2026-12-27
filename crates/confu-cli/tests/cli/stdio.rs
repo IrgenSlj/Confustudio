@@ -298,6 +298,102 @@ fn capture_publish_failed_mix_leaves_no_stems_and_can_retry() {
 }
 
 #[test]
+fn proto_retry_control_after_lost_reply() {
+    replay_saved_edit("serve");
+}
+
+#[test]
+fn proto_retry_mcp_after_lost_reply() {
+    replay_saved_edit("mcp");
+}
+
+fn replay_saved_edit(mode: &str) {
+    let dir = folder(&format!("retry-{mode}"));
+    let path = dir.join("song.json");
+    std::fs::write(&path, confu_song::Project::factory().to_json()).unwrap();
+    let args = [
+        mode,
+        "--song",
+        "song.json",
+        "--write",
+        "--grant",
+        "read,edit",
+    ];
+    let mut c = Client::start(&args, &dir);
+    let hello = if mode == "mcp" {
+        c.ask(&tool(1, "inspect", r#"{"path":"tracks.0"}"#))
+    } else {
+        c.ask(r#"{"id":1,"method":"session.hello","params":{"client":"test"}}"#)
+    };
+    let prefix = if mode == "mcp" {
+        "result.structuredContent"
+    } else {
+        "result"
+    };
+    let token = text(&hello, &format!("{prefix}.retryToken"));
+    let request = |id, channel| {
+        let edit = format!(r#"{{"type":"setTrackMidiChannel","track":0,"channel":{channel}}}"#);
+        let body = format!(r#""requestKey":"take-1","retryToken":"{token}","expectedRevision":0"#);
+        if mode == "mcp" {
+            tool(id, "apply", &format!(r#"{{{body},"commands":[{edit}]}}"#))
+        } else {
+            format!(r#"{{"id":{id},"method":"doc.execute","params":{{{body},"command":{edit}}}}}"#)
+        }
+    };
+    // The harness keeps the first reply. The client retries without using it.
+    let original = c.ask(&request(2, 10));
+    assert_eq!(
+        at(&original, &format!("{prefix}.revision")).as_f64(),
+        Some(1.0)
+    );
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains(r#""midiChannel":10"#)
+    );
+    // A second atomic save would replace the file even for identical bytes.
+    #[cfg(unix)]
+    let inode = || {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(&path).unwrap().ino()
+    };
+    #[cfg(unix)]
+    let saved = inode();
+    let replay = c.ask(&request(3, 10));
+    #[cfg(unix)]
+    assert_eq!(inode(), saved, "replay saved twice");
+    assert_eq!(at(&replay, "id").as_f64(), Some(3.0));
+    assert_eq!(at(&original, prefix), at(&replay, prefix));
+    let bad = c.ask(&request(4, 11));
+    let code = if mode == "mcp" {
+        "result.structuredContent.error.code"
+    } else {
+        "error.code"
+    };
+    assert_eq!(text(&bad, code), "request_key_mismatch");
+    let undo = if mode == "mcp" {
+        c.ask(&tool(5, "undo", r#"{"expectedRevision":1}"#))
+    } else {
+        c.ask(r#"{"id":5,"method":"doc.undo","params":{"expectedRevision":1}}"#)
+    };
+    assert_eq!(at(&undo, &format!("{prefix}.revision")).as_f64(), Some(2.0));
+    assert!(
+        !std::fs::read_to_string(&path)
+            .unwrap()
+            .contains(r#""midiChannel":10"#)
+    );
+    assert!(c.close().1);
+
+    let mut reopened = Client::start(&args, &dir);
+    if mode == "serve" {
+        reopened.ask(r#"{"id":1,"method":"session.hello","params":{"client":"test"}}"#);
+    }
+    assert_eq!(text(&reopened.ask(&request(6, 10)), code), "stale_session");
+    assert!(reopened.close().1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn proto_flow_services_cancellation_while_the_client_is_slow_to_read() {
     let dir = folder("slow-reader");
     let mut project = confu_song::Project::factory();

@@ -1,12 +1,15 @@
 //! The dispatcher: every method, checked whole before anything changes,
 //! over one session.
 
+mod receipt;
+
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
+use receipt::{MAX_KEYS, Receipts};
 
 use confu_json::Value;
 use confu_session::{Actor, LOG_LIMIT, Session};
@@ -224,6 +227,7 @@ impl Connection {
 pub struct Server {
     session: Session,
     session_id: String,
+    receipts: Receipts,
     jobs: Jobs,
     /// New job ids, which callers cannot guess.
     ids: Box<dyn FnMut() -> String + Send>,
@@ -248,6 +252,7 @@ impl Server {
         Self {
             session,
             session_id,
+            receipts: Receipts::default(),
             jobs: Jobs::default(),
             ids,
             names: Vec::new(),
@@ -308,9 +313,14 @@ impl Server {
             .detail("scope", scope));
         }
         if spec.mutates {
-            self.name(caller);
+            if params
+                .iter()
+                .any(|(k, _)| matches!(k.as_str(), "requestKey" | "retryToken"))
+            {
+                return self.keyed_edit(caller, spec.name, params, now_ms);
+            }
+            return self.edit(caller, method, params, now_ms);
         }
-        let actor = caller.actor;
         match method {
             "session.hello" => self.hello(caller, params),
             "methods" => self.methods(caller, params),
@@ -325,12 +335,6 @@ impl Server {
             "doc.controls" => controls(self.session.project(), self.revision(), params),
             "doc.moves" => self.moves(params),
             "doc.preview" => self.preview(params),
-            "doc.execute" => self.execute(actor, params, now_ms),
-            "doc.batch" => self.batch(actor, params, now_ms),
-            "doc.preset" => self.preset(actor, params, now_ms),
-            "doc.load" => self.load(actor, params, now_ms),
-            "doc.undo" => self.step(actor, params, true),
-            "doc.redo" => self.step(actor, params, false),
             "doc.log" => self.log(params),
             "render" | "export" | "analyze" | "import" => self.start(method, params, now_ms),
             "jobs.list" => {
@@ -342,6 +346,26 @@ impl Server {
             "jobs.get" => self.job(params, now_ms, false),
             "jobs.cancel" => self.job(params, now_ms, true),
             _ => unreachable!("every method has a handler"),
+        }
+    }
+
+    fn edit(
+        &mut self,
+        caller: &Caller,
+        method: &str,
+        params: &[(String, Value)],
+        now_ms: f64,
+    ) -> Result<Value, Error> {
+        self.name(caller);
+        let actor = caller.actor;
+        match method {
+            "doc.execute" => self.execute(actor, params, now_ms),
+            "doc.batch" => self.batch(actor, params, now_ms),
+            "doc.preset" => self.preset(actor, params, now_ms),
+            "doc.load" => self.load(actor, params, now_ms),
+            "doc.undo" => self.step(actor, params, true),
+            "doc.redo" => self.step(actor, params, false),
+            _ => unreachable!("mutating method in METHODS"),
         }
     }
 
@@ -376,6 +400,7 @@ impl Server {
             ("batch", Value::from(MAX_BATCH as f64)),
             ("queuedJobs", Value::from(MAX_QUEUED as f64)),
             ("log", Value::from(LOG_LIMIT as f64)),
+            ("requestKeys", Value::from(MAX_KEYS as f64)),
         ]);
         let scopes = caller.scopes.names().into_iter().map(Value::from).collect();
         Ok(object(vec![
@@ -386,6 +411,10 @@ impl Server {
             ),
             ("registry", Value::from(f64::from(registry::VERSION))),
             ("sessionId", Value::from(self.session_id.as_str())),
+            (
+                "retryToken",
+                Value::from(self.receipts.token(&self.session_id)),
+            ),
             ("revision", self.revision()),
             ("scopes", Value::Array(scopes)),
             ("limits", limits),
@@ -426,6 +455,10 @@ impl Server {
         })?;
         Ok(object(vec![
             ("sessionId", Value::from(self.session_id.as_str())),
+            (
+                "retryToken",
+                Value::from(self.receipts.token(&self.session_id)),
+            ),
             ("revision", self.revision()),
             ("path", Value::from(path)),
             ("value", value.clone()),

@@ -55,6 +55,10 @@ pub enum Code {
     /// `expectedRevision` is not the current revision, which
     /// `details.currentRevision` gives.
     StaleRevision,
+    /// The retry token belongs to another opening or its receipts have expired.
+    StaleSession,
+    /// This caller already used the key for a different request.
+    RequestKeyMismatch,
     /// Another caller's gesture holds the target; `details.holder` names
     /// the holder.
     TargetHeld,
@@ -69,7 +73,7 @@ pub enum Code {
 
 impl Code {
     /// Every code.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::ParseError,
         Self::TooLarge,
         Self::UnknownMethod,
@@ -79,6 +83,8 @@ impl Code {
         Self::NotFound,
         Self::Disabled,
         Self::StaleRevision,
+        Self::StaleSession,
+        Self::RequestKeyMismatch,
         Self::TargetHeld,
         Self::Busy,
         Self::Unauthenticated,
@@ -97,6 +103,8 @@ impl Code {
             Self::NotFound => "not_found",
             Self::Disabled => "disabled",
             Self::StaleRevision => "stale_revision",
+            Self::StaleSession => "stale_session",
+            Self::RequestKeyMismatch => "request_key_mismatch",
             Self::TargetHeld => "target_held",
             Self::Busy => "busy",
             Self::Unauthenticated => "unauthenticated",
@@ -108,10 +116,13 @@ impl Code {
     pub const fn retry(self) -> Retry {
         match self {
             Self::Busy => Retry::Safe,
-            Self::NotFound | Self::Disabled | Self::StaleRevision | Self::TargetHeld => {
-                Retry::Inspect
-            }
+            Self::NotFound
+            | Self::Disabled
+            | Self::StaleRevision
+            | Self::StaleSession
+            | Self::TargetHeld => Retry::Inspect,
             Self::ParseError
+            | Self::RequestKeyMismatch
             | Self::TooLarge
             | Self::UnknownMethod
             | Self::InvalidParams

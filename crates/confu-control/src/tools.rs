@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_song::PADS;
 
-use crate::envelope::{MAX_BATCH, MAX_STRING};
+use crate::envelope::{MAX_BATCH, MAX_ID, MAX_STRING};
 use crate::server::object;
 
 /// A tool: a method of the protocol, described for a model.
@@ -243,7 +243,7 @@ fn input_schema(tool: &str) -> Value {
             ]),
         )
     };
-    let (properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
+    let (mut properties, required): (Vec<(&str, Value)>, &[&str]) = match tool {
         "outline" => (vec![], &[]),
         "inspect" => (
             vec![(
@@ -441,6 +441,18 @@ fn input_schema(tool: &str) -> Value {
             &["path"],
         ),
     };
+    if required.contains(&"expectedRevision") {
+        properties.push(("requestKey", object(vec![
+            ("type", Value::from("string")),
+            ("minLength", Value::from(1.0)),
+            ("maxLength", Value::from(MAX_ID as f64)),
+            ("description", Value::from("Unique edit key (up to 64 bytes). With retryToken, resend unchanged only after a lost reply.")),
+        ])));
+        properties.push((
+            "retryToken",
+            text("From inspect. Send with requestKey and keep both unchanged on retry."),
+        ));
+    }
     let mut schema = vec![
         ("type", Value::from("object")),
         ("properties", object(properties)),

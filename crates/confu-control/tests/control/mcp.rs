@@ -380,3 +380,156 @@ fn an_agent_takes_its_own_step_back() {
     );
     assert_eq!(*s.session().project(), before);
 }
+
+fn retry_token(s: &mut Server) -> String {
+    let v = reply(call(s, "inspect", r#"{"path":"tracks.0"}"#, false));
+    at(&v, &["result", "structuredContent", "retryToken"])
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn keyed(token: &str, key: &str, rev: u32) -> Vec<(String, Value)> {
+    vec![
+        ("requestKey".into(), Value::from(key)),
+        ("retryToken".into(), Value::from(token)),
+        ("expectedRevision".into(), Value::from(f64::from(rev))),
+    ]
+}
+
+#[test]
+fn proto_retry_receipts_are_scoped_to_the_actor_and_current_grants() {
+    let mut s = server();
+    let first = caller(Scopes::ALL);
+    let song = s.session().project().songs()[0].id;
+    let token = retry_token(&mut s);
+    let request = |base, tempo| {
+        let Value::Object(params) = confu_json::parse(&format!(
+            r#"{{"requestKey":"change","retryToken":"{token}","expectedRevision":{base},"commands":[{{"type":"setTempo","song":{song},"tempo":{tempo}}}]}}"#,
+        )).unwrap() else { panic!("request params") };
+        params
+    };
+    let original = request(0, 100);
+    let result = s.call(&first, "doc.batch", &original, 0.0).unwrap();
+    assert_eq!(s.call(&first, "doc.batch", &original, 1.0).unwrap(), result);
+    assert_eq!(s.session().rev(), 1);
+    let revoked = caller(Scopes::READ);
+    assert_eq!(
+        s.call(&revoked, "doc.batch", &original, 2.0)
+            .unwrap_err()
+            .code,
+        confu_control::Code::Forbidden,
+    );
+    let other = Caller {
+        actor: Actor::Client(2),
+        ..first.clone()
+    };
+    let second = s.call(&other, "doc.batch", &request(1, 110), 3.0).unwrap();
+    assert_eq!(at(&second, &["revision"]).as_f64(), Some(2.0));
+    assert_eq!(s.call(&first, "doc.batch", &original, 4.0).unwrap(), result);
+    assert_eq!(s.session().rev(), 2);
+}
+
+#[test]
+fn proto_retry_no_op_survives_until_eviction_then_requires_inspection() {
+    let mut s = server();
+    let actor = caller(Scopes::ALL);
+    let token = retry_token(&mut s);
+    let undo = |s: &mut Server, token, i: u32| {
+        s.call(&actor, "doc.undo", &keyed(token, &i.to_string(), 0), 0.0)
+    };
+    let no_op = undo(&mut s, &token, 0).unwrap();
+    assert_eq!(no_op.get("changed"), Some(&Value::Bool(false)));
+    for i in 1..=1024 {
+        assert_eq!(undo(&mut s, &token, i).unwrap(), no_op);
+    }
+    let expired = undo(&mut s, &token, 0).unwrap_err();
+    assert_eq!(expired.code.retry().name(), "inspect");
+    assert_eq!(undo(&mut s, &token, 1).unwrap(), no_op);
+    let fresh = retry_token(&mut s);
+    assert_ne!(fresh, token);
+    assert_eq!(undo(&mut s, &fresh, 1025).unwrap(), no_op);
+    assert_eq!(s.session().rev(), 0);
+}
+
+#[test]
+fn proto_retry_preserves_refusals_and_checks_the_method_and_fields() {
+    let mut s = server();
+    let actor = caller(Scopes::ALL);
+    let token = retry_token(&mut s);
+    let mut params = keyed(&token, "step", 1);
+    let first = s.call(&actor, "doc.undo", &params, 0.0).unwrap_err();
+    assert_eq!(first.code.name(), "stale_revision");
+    let edit = r#"{"expectedRevision":0,"commands":[{"type":"setTrackMidiChannel","track":0,"channel":10}]}"#;
+    reply(call(&mut s, "apply", edit, false));
+    assert_eq!(s.session().rev(), 1);
+    params.reverse();
+    assert_eq!(s.call(&actor, "doc.undo", &params, 0.0).unwrap_err(), first);
+    assert_eq!(
+        s.call(&actor, "doc.redo", &params, 0.0)
+            .unwrap_err()
+            .code
+            .name(),
+        "request_key_mismatch"
+    );
+    for key in ["", &"é".repeat(33)] {
+        assert_eq!(
+            s.call(&actor, "doc.undo", &keyed(&token, key, 1), 0.0)
+                .unwrap_err()
+                .path,
+            "requestKey"
+        );
+    }
+    let mut lone = keyed(&token, "alone", 1);
+    lone.remove(1);
+    assert_eq!(
+        s.call(&actor, "doc.undo", &lone, 0.0).unwrap_err().path,
+        "retryToken"
+    );
+    let mut gesture = keyed(&token, "gesture", 1);
+    gesture.push(("gesture".into(), Value::Null));
+    assert_eq!(
+        s.call(&actor, "doc.execute", &gesture, 0.0)
+            .unwrap_err()
+            .path,
+        "gesture"
+    );
+    assert_eq!(s.session().rev(), 1);
+}
+
+#[test]
+fn proto_retry_only_revision_guarded_tools_offer_keys() {
+    let v = ask(
+        &mut server(),
+        Scopes::ALL,
+        "tools/list",
+        &format!("{{{}}}", meta(false)),
+    );
+    for tool in at(&v, &["result", "tools"]).as_array().unwrap() {
+        let name = tool.get("name").unwrap().as_str().unwrap();
+        let edit = matches!(name, "apply" | "undo" | "preset" | "load");
+        let fields = at(tool, &["inputSchema", "properties"]);
+        for key in ["requestKey", "retryToken"] {
+            assert_eq!(fields.get(key).is_some(), edit, "{name}.{key}");
+        }
+    }
+}
+
+#[test]
+fn proto_retry_an_old_opening_stays_stale_after_key_reuse() {
+    let old = retry_token(&mut server());
+    let mut reopened = Server::new(
+        Session::new(Project::factory()),
+        "s2".into(),
+        Box::new(|| unreachable!()),
+    );
+    let actor = caller(Scopes::ALL);
+    let new = retry_token(&mut reopened);
+    reopened
+        .call(&actor, "doc.undo", &keyed(&new, "x", 0), 0.0)
+        .unwrap();
+    let err = reopened
+        .call(&actor, "doc.undo", &keyed(&old, "x", 0), 0.0)
+        .unwrap_err();
+    assert_eq!(err.code.name(), "stale_session");
+}
