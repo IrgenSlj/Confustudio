@@ -69,8 +69,8 @@ pub(crate) const TOOLS: [Tool; 14] = [
         name: "propose",
         title: "Preview a change",
         method: "doc.preview",
-        doc: "What `commands`, applied in order, would change, path by path, without changing \
-              anything; or the error the first failing command would give.",
+        doc: "Preview commands or resolve a named hit without editing. Check the target and \
+              changes. A hit returns a revision-guarded batch for apply.",
         hints: (true, false, true),
     },
     Tool {
@@ -277,7 +277,7 @@ fn input_schema(tool: &str) -> Value {
             ],
             &["block", "param"],
         ),
-        "propose" => (vec![("commands", commands)], &["commands"]),
+        "propose" => (vec![("commands", commands), ("hit", hit_schema())], &[]),
         "apply" => (
             vec![
                 (
@@ -458,6 +458,13 @@ fn input_schema(tool: &str) -> Value {
         ("properties", object(properties)),
         ("additionalProperties", Value::Bool(false)),
     ];
+    if tool == "propose" {
+        let choice = |name: &str| object(vec![("required", Value::Array(vec![Value::from(name)]))]);
+        schema.push((
+            "oneOf",
+            Value::Array(vec![choice("commands"), choice("hit")]),
+        ));
+    }
     if !required.is_empty() {
         schema.push((
             "required",
@@ -465,4 +472,83 @@ fn input_schema(tool: &str) -> Value {
         ));
     }
     object(schema)
+}
+
+fn hit_schema() -> Value {
+    let name = |doc: &str| {
+        object(vec![
+            (
+                "type",
+                Value::Array(vec![Value::from("integer"), Value::from("string")]),
+            ),
+            ("minimum", Value::from(0.0)),
+            ("description", Value::from(doc)),
+        ])
+    };
+    let count = |start: f64, doc: &str| {
+        object(vec![
+            ("type", Value::from("integer")),
+            ("minimum", Value::from(start)),
+            ("description", Value::from(doc)),
+        ])
+    };
+    let properties = object(vec![
+        (
+            "expectedRevision",
+            count(0.0, "Revision observed before choosing the hit."),
+        ),
+        ("song", name("Song name or ID.")),
+        ("track", name("Track name or ID.")),
+        ("section", name("Main pattern name or ID of the section.")),
+        (
+            "occurrence",
+            count(
+                1.0,
+                "Which use of this section in the song. Required if repeated.",
+            ),
+        ),
+        ("bar", count(1.0, "Bar within this section, default 1.")),
+        ("step", count(1.0, "Sixteenth within this bar, from 1.")),
+        (
+            "scope",
+            object(vec![
+                (
+                    "enum",
+                    Value::Array(vec![Value::from("occurrence"), Value::from("pattern")]),
+                ),
+                (
+                    "description",
+                    Value::from("One isolated hit or every use of its pattern."),
+                ),
+            ]),
+        ),
+        (
+            "edit",
+            object(vec![
+                ("type", Value::from("object")),
+                (
+                    "description",
+                    Value::from("One editStep edit, e.g. {\"velocity\":0.3}."),
+                ),
+            ]),
+        ),
+    ]);
+    let required = [
+        "expectedRevision",
+        "song",
+        "track",
+        "section",
+        "step",
+        "scope",
+        "edit",
+    ]
+    .into_iter()
+    .map(Value::from)
+    .collect();
+    object(vec![
+        ("type", Value::from("object")),
+        ("properties", properties),
+        ("required", Value::Array(required)),
+        ("additionalProperties", Value::Bool(false)),
+    ])
 }

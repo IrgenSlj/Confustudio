@@ -1,6 +1,8 @@
 //! `confu serve` and `confu mcp` as a client sees them: a child process
 //! spoken to one line at a time.
 
+mod musical;
+
 use std::{io::Read as _, path::PathBuf};
 
 use crate::support::{Client, at, folder, text, until_done};

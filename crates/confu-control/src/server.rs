@@ -1,6 +1,7 @@
 //! The dispatcher: every method, checked whole before anything changes,
 //! over one session.
 
+mod hit;
 mod receipt;
 
 use alloc::boxed::Box;
@@ -108,7 +109,7 @@ const METHODS: [Method; 22] = [
         "doc.preview",
         Scopes::READ,
         false,
-        "What `command`, or `commands` as one batch, would change, without changing anything.",
+        "Preview a command or batch, or resolve a named hit into a batch without applying it.",
     ),
     method(
         "doc.execute",
@@ -477,8 +478,13 @@ impl Server {
     }
 
     fn preview(&self, params: &[(String, Value)]) -> Result<Value, Error> {
-        let p = Params::new(params, &["command", "commands"])?;
         let project = self.session.project();
+        if let [(field, hit)] = params
+            && field == "hit"
+        {
+            return hit::preview(project, self.session.rev(), hit);
+        }
+        let p = Params::new(params, &["command", "commands"])?;
         let mut scratch = project.clone();
         match (p.get("command"), p.get("commands")) {
             (Some(command), None) => {
@@ -487,26 +493,25 @@ impl Server {
                     .map_err(|e| Error::project(e, "command"))
                     .map_err(|e| find::control(project, command, "command", e))?;
             }
-            (None, Some(_)) => {
-                let commands = commands_at(project, &p)?;
-                if let Err(e) = Command::Batch(commands.clone()).admit(&mut scratch) {
-                    return Err(failed_step(project, &commands, e));
-                }
-            }
+            (None, Some(_)) => preview_batch(project, &mut scratch, &p)?,
             _ => return Err(Error::params("", "give `command` or `commands`, not both")),
         }
-        let changed = scratch != *project;
+        Ok(object(Self::changes(project, &scratch, self.session.rev())))
+    }
+
+    fn changes(project: &Project, scratch: &Project, revision: u64) -> Vec<(&'static str, Value)> {
+        let changed = scratch != project;
         let (changes, truncated) = if changed {
             diff(&project.to_value(), &scratch.to_value())
         } else {
             (Vec::new(), false)
         };
-        Ok(object(vec![
-            ("revision", self.revision()),
+        vec![
+            ("revision", Value::from(revision as f64)),
             ("changed", Value::Bool(changed)),
             ("changes", Value::Array(changes)),
             ("truncated", Value::Bool(truncated)),
-        ]))
+        ]
     }
 
     fn execute(
@@ -924,6 +929,14 @@ fn commands_at(project: &Project, p: &Params<'_>) -> Result<Vec<Command>, Error>
                 .map_err(|e| e.detail("step", i as f64))
         })
         .collect()
+}
+
+fn preview_batch(project: &Project, scratch: &mut Project, p: &Params) -> Result<(), Error> {
+    let commands = commands_at(project, p)?;
+    Command::Batch(commands.clone())
+        .admit(scratch)
+        .map(|_| ())
+        .map_err(|e| failed_step(project, &commands, e))
 }
 
 /// The error of the first of `commands` that fails, applied in turn to

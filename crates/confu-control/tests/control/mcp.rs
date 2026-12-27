@@ -533,3 +533,41 @@ fn proto_retry_an_old_opening_stays_stale_after_key_reuse() {
         .unwrap_err();
     assert_eq!(err.code.name(), "stale_session");
 }
+
+#[test]
+fn proto_musical_targets_discover_hit_as_an_alternative_to_raw_commands() {
+    let mut s = server();
+    let tools = ask(
+        &mut s,
+        Scopes::READ,
+        "tools/list",
+        &format!("{{{}}}", meta(false)),
+    );
+    let propose = at(&tools, &["result", "tools"])
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t.get("name").unwrap().as_str() == Some("propose"))
+        .unwrap();
+    let schema = at(propose, &["inputSchema"]);
+    let choices = at(schema, &["oneOf"]).as_array().unwrap();
+    assert_eq!(choices.len(), 2);
+    let hit = at(schema, &["properties", "hit"]);
+    for key in [
+        "song",
+        "track",
+        "section",
+        "step",
+        "expectedRevision",
+        "scope",
+        "edit",
+    ] {
+        assert!(
+            at(hit, &["required"])
+                .as_array()
+                .unwrap()
+                .contains(&Value::from(key))
+        );
+        at(hit, &["properties", key]);
+    }
+}

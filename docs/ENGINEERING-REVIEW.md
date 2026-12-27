@@ -31,12 +31,15 @@ silence and complete loudness windows.
 check the original result, one file replacement and one undo for both
 adapters. [Resending](CONTROL-PROTOCOL.md#resending) covers expiry and restart.
 
-**Next — `proto.musical-targets`.** Start with the second-verse example in
-[the assistant contract](CONTROL-PROTOCOL.md#the-assistant). Resolve against
-the observed revision in Rust. Reorder tracks, duplicate a name, repeat a
-section, change meter and try a stale selection. Verify the exact paths,
-untouched neighbours and one undo through stdio before adding profiles
-or approval.
+**Named hits.** The [stdio tests](../crates/confu-cli/tests/cli/stdio/musical.rs)
+isolate a kick in the second verse and check changed paths and undo.
+The [control tests](../crates/confu-control/tests/control/moves.rs)
+cover a track override in 7/8 with competing automation.
+
+**Next — `proto.mcp-profiles`.** Replay [the same edits](CONTROL-PROTOCOL.md#named-hits)
+through both [catalogs](CONTROL-PROTOCOL.md#mcp-profiles). Measure bytes,
+calls and wrong targets. Compare grants, audio, refusals and undo on
+songs outside the examples before adding approval.
 
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.

@@ -136,3 +136,48 @@ fn moves_of_a_section_are_not_dropped_unsaid() {
     // With none left there is nothing to lose.
     result(&apply(&mut s, &rows("")));
 }
+
+#[test]
+fn proto_musical_targets_follow_overrides_and_report_the_selected_controls() {
+    let mut s = server();
+    let mut c = open(&mut s);
+    let (block, track) = bass(&s);
+    let setup = format!(
+        r#"
+        {{"type":"addPattern","pattern":4,"name":"Alt","at":1,"copy":0}},
+        {{"type":"setLength","track":{track},"pattern":4,"length":32}},
+        {{"type":"setCurve","block":{block},"param":"cutoff","over":{{"pattern":4}},"points":[[0,300],[8,2000]]}},
+        {{"type":"setRows","song":0,"rows":[{{"pattern":0,"bars":1}},{{"pattern":0,"bars":1,"tracks":{{"{track}":4}}}},
+        {{"pattern":0,"bars":2,"signature":"7/8","tracks":{{"{track}":4}},"curves":{{"{block}":{{"cutoff":[[0,500],[16,4000]]}}}}}}]}},
+        {{"type":"setScene","index":1,"params":{{"{block}":{{"cutoff":800}}}}}}"#
+    );
+    result(&apply(&mut s, &setup.replace('\n', "")));
+    let original = s.session().project().clone();
+    let request = r#"{"hit":{"expectedRevision":1,"song":0,"section":0,"occurrence":3,"track":"Bass","bar":2,"step":1,"scope":"occurrence","edit":{"lock":"cutoff","value":900}}}"#;
+    let answer = ask(&mut s, &mut c, "doc.preview", request);
+    let target = result(&answer).get("target").unwrap();
+    assert_eq!(number(target, &["sourcePattern"]), 4.0);
+    assert_eq!(number(target, &["after", "locks", "cutoff"]), 900.0);
+    assert_eq!(
+        kinds(target, "sources"),
+        ["lock", "section", "pattern", "scene"]
+    );
+    let batch = result(&answer).get("batch").unwrap();
+    result(&ask(&mut s, &mut c, "doc.batch", &batch.to_string()));
+    let updated = s.session().project();
+    let rows = &updated.songs()[0].rows;
+    assert_eq!(rows[..2], original.songs()[0].rows[..2]);
+    assert_eq!(rows[2].curves, original.songs()[0].rows[2].curves);
+    let lane = updated.sequence(track, rows[2].plays(track)).unwrap();
+    assert_eq!(
+        lane.steps[14].as_ref().unwrap().locks,
+        [("cutoff".into(), 900.0)]
+    );
+    result(&ask(
+        &mut s,
+        &mut c,
+        "doc.undo",
+        r#"{"expectedRevision":2}"#,
+    ));
+    assert_eq!(*s.session().project(), original);
+}

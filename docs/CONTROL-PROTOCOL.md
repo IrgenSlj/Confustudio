@@ -226,7 +226,7 @@ feedback, but the Rust check is the one that counts.
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2`), with `sessionId` and `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
 | `doc.moves` | no | read | What moves the control `param` of `block`: its own `value`; what `set`s it instead, strongest first (`steps`, the curve of a `section` or a `pattern`, `scene`); the modulators `added` to that. |
-| `doc.preview` | no | read | Validates a command or batch against the current document and returns the diff it would make, without applying it. |
+| `doc.preview` | no | read | Preview a command, batch or [named hit](#named-hits) and see its changes without applying it. |
 | `doc.execute` | yes | edit | One command with an optional `gesture`. `moved` in the answer, a batch's too, names each control it set that steps or curves move elsewhere. A `setRows` that leaves out the `curves` or `tracks` a song's rows have is refused: every new row names them, `{}` for none. |
 | `doc.batch` | yes | edit | Up to 256 commands, atomic, one undo step. |
 | `doc.preset` | yes | edit | Gives each of `blocks` the sound `name` that comes with its module, as the kit `909`: every control set to it or back to its default, one undo step. |
@@ -527,19 +527,33 @@ call in the dispatcher. A shorter response must still flag truncation,
 missing media and uncertainty. Keep raw inspection and command discovery
 available to both profiles.
 
-**Resolve once.** Read named sections, bar spans, meter, track and channel
-IDs, shared patterns, routing and the revision behind each measurement.
-Ask for details only where needed. Present musical positions from one,
-including the subdivision. Convert to zero-based command positions once.
-Resolve names against the observed revision and return stable IDs.
-Missing or duplicate names require a choice. Never guess by list order.
+### Named hits
 
-For “add a quiet kick on step 2 of the second verse”, show the resolved
-track, row, grid and hit before and after. Distinguish one occurrence
-from every use of a pattern. If necessary copy the pattern and redirect
-just that occurrence in the same batch, or refuse if it cannot be
-isolated. Show which lock, scene, curve or modulation changes what will
-be heard. Check the actual changed paths and untouched neighbours.
+Pass `hit` to `doc.preview` (MCP `propose`) instead of raw commands. For
+a quiet kick on the second sixteenth of the second verse, use the revision
+from the current session and an explicit velocity.
+
+```json
+{"hit":{"expectedRevision":12,"song":0,"section":"Verse","occurrence":2,"track":"Kick","bar":1,"step":2,"scope":"occurrence","edit":{"velocity":0.3}}}
+```
+
+- Select the song, track and section by exact name or stable numeric ID.
+  A section uses its row's main pattern name and ID. Missing and duplicate
+  names return choices. Count occurrences of that pattern from one in
+  song order. Specify which when it appears more than once.
+- Count bars within the row from one (default 1), then sixteenths within
+  the bar from one. The row's meter and the track's own pattern and loop
+  length determine the stored step. Use one [step edit](COMMANDS.md#editstep).
+- `occurrence` copies a shared pattern and redirects only this track in
+  this row when needed. It refuses to guess when the step plays more
+  than once in that row. `pattern` edits every use of the played pattern.
+- Check `target` for the resolved IDs, one-based row, bar span, meter,
+  grid, number of rows using the source across songs, and hit before
+  and after. `sources` lists saved locks, curves, scenes and modulators
+  on the track. A saved scene does not establish a live fader position.
+- Review `changes` and `truncated`. The returned `batch` is ready for
+  `doc.batch` (MCP `apply`) as one undo step. Its command indices are
+  already zero-based. Inspect again after a stale revision or reconnect.
 
 ### Approval and listening
 
