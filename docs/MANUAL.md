@@ -436,7 +436,6 @@ makes a shuffle.
   down, or turning the wheel over it, moves it as far as you like. Hold a
   BAR key, or hold Shift, to set every track at once. Steps past a shortened end are kept for when the
   track grows again.
-- **Rate**: a step is a 1/8, a 1/16 or a 1/32 note.
 - **Transpose**: moves a whole track up to two octaves either way.
 
 Different lengths drift apart and meet again. A 12-step hat over a 16-step

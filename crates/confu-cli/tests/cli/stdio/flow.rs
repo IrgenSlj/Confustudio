@@ -60,7 +60,7 @@ fn project_file_writer_accepts_the_same_song_under_a_new_date() {
     c.ask(&mcp(1, "server/discover", ""));
     let other = dir.join("other.json");
     std::fs::write(&other, &song).unwrap();
-    let date = std::time::SystemTime::now() + Duration::from_secs(60);
+    let date = std::time::UNIX_EPOCH + Duration::from_secs(86_400);
     let file = std::fs::File::options().write(true).open(&other).unwrap();
     file.set_modified(date).unwrap();
     std::fs::rename(other, &path).unwrap();
