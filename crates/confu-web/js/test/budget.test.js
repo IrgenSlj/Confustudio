@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { Audio, records } from '../host.js';
 import { Interface, Module } from '../ui.js';
-import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { FakeAudioContext, FakeAudioWorkletNode, settle, steady } from './fake-audio.js';
 import { input, served, worklet } from './site.js';
 
 globalThis.AudioWorkletNode = FakeAudioWorkletNode;
@@ -185,61 +185,134 @@ test('pattern.F4: the shipped engine plays the factory song within its load budg
   assert.ok(load <= SONG_LOAD, `mean load ${load}`);
 });
 
-test('audio-host.whole-callback-timing: the status times the whole callback beside the render, through a stress run of loads', async (t) => {
-  const { context, audio } = await start(t, { realClock: true });
-  const processor = context.nodes.at(-1).processor;
-  const budget = context.renderQuantumSize / context.sampleRate;
+// Build the same test console around either routing graph, so the deck and
+// its incoming fader can carry on through the live loads.
+function withDeck(source, take, [deckSlot, mixerSlot], channel, carry = false) {
+  const song = JSON.parse(source);
+  const deck = JSON.parse(take.patch).modules[0];
+  const [slot, left, right = left] = song.output;
+  song.modules.push({ ...deck, slot: deckSlot });
+  song.modules.push({ slot: mixerSlot, type: 'confu.clubmixer', params: { ch2_fader: 0 } });
+  song.cables.push(...['l', 'r'].flatMap((side, i) => [
+    { from: [slot, [left, right][i]], to: [mixerSlot, `ch1_${side}`] },
+    { from: [deckSlot, side], to: [mixerSlot, `ch${channel}_${side}`] },
+  ]));
+  song.output = [mixerSlot, 'l', 'r'];
+  song.assets = { ...song.assets, [take.hash]: take.bytes.length - 32 };
+  if (carry) song.carry = [[deckSlot, deckSlot], [mixerSlot, mixerSlot]];
+  return JSON.stringify(song);
+}
+
+function incomingFader(slot, value) {
+  // SetParam, with ch2_fader after the four parameters of the first strip.
+  const v = new DataView(new ArrayBuffer(12));
+  v.setUint16(0, 1, true);
+  v.setUint16(2, 8, true);
+  v.setUint16(4, slot, true);
+  v.setUint16(6, 4, true);
+  v.setFloat32(8, value, true);
+  return v.buffer;
+}
+
+function callbackTrace(processor) {
+  const rows = [];
   const exports = processor.x;
+  let phase = 'start';
   let renders = 0;
-  let callbacks = 0;
   let reports = 0;
+  let cost = {};
+  const timed = (key, f) => (...args) => {
+    const part = typeof key === 'function' ? key() : key;
+    const began = performance.now();
+    const result = f(...args);
+    cost[part] = (cost[part] ?? 0) + (performance.now() - began) / 1000;
+    return result;
+  };
+  for (const method of ['apply', 'upload', 'report']) {
+    processor[method] = timed(method, processor[method].bind(processor));
+  }
   processor.x = {
     ...exports,
-    confu_timed(...args) {
+    confu_stage: timed(() => processor.staging ? 'buildOrInstall' : 'reclaimOrIdle', exports.confu_stage),
+    confu_load: timed('parse', exports.confu_load),
+    confu_timed(web, seconds) {
       renders++;
-      return exports.confu_timed(...args);
+      cost.dsp = (cost.dsp ?? 0) + seconds;
+      return exports.confu_timed(web, seconds);
     },
-    confu_callback(...args) {
-      callbacks++;
-      return exports.confu_callback(...args);
+    confu_callback(web, frames, seconds) {
+      rows.push({ phase, ...cost, whole: seconds });
+      cost = {};
+      return exports.confu_callback(web, frames, seconds);
     },
     confu_status(...args) {
-      assert.equal(renders, callbacks, 'the report describes completed callbacks');
+      assert.equal(renders, rows.length, 'the report describes completed callbacks');
       reports++;
       return exports.confu_status(...args);
     },
   };
-  // Staging alone, timed as the worklet runs it.
-  const apply = processor.apply.bind(processor);
-  let staging = 0;
-  processor.apply = (offset) => {
-    const began = performance.now();
-    apply(offset);
-    staging = Math.max(staging, (performance.now() - began) / 1000 / budget);
-  };
+  return { rows, phase: (name) => { phase = name; }, reports: () => reports };
+}
+
+test('audio-host.edit-load: callback distributions during upload, a fader ride and routing changes', async (t) => {
+  const { context, audio } = await start(t, { realClock: true });
+  const processor = context.nodes.at(-1).processor;
+  const budget = context.renderQuantumSize / context.sampleRate;
+  const trace = callbackTrace(processor);
+  const warnings = [];
+  audio.onwarning = (message) => warnings.push(message);
+  const take = steady(0x71, 0.125, context.sampleRate * 4);
+  const high = Math.max(...[patch, stress].flatMap((song) => JSON.parse(song).modules.map((m) => m.slot)));
+  const slots = [high + 1, high + 2];
+
   await until(context, audio.load(patch));
   await play(context, audio, 1);
-  // The heaviest demo's modules inserted, removed, and the removal undone,
-  // each a whole load while the song plays.
-  const staged = {};
-  for (const [step, song] of [['insert', stress], ['remove', patch], ['undo', stress]]) {
-    staging = 0;
-    await until(context, audio.load(song));
-    await play(context, audio, 0.5);
-    staged[step] = staging;
+  trace.phase('upload');
+  await until(context, audio.prepareTake(take.bytes, () => {}));
+  assert.ok(audio.has(take.hash));
+  trace.phase('deck joins');
+  await until(context, audio.load(withDeck(patch, take, slots, 2)));
+  await play(context, audio, 0.25);
+  trace.phase('fader');
+  for (const gain of [0.25, 0.5, 0.75, 1, 0.75, 0.5]) {
+    assert.ok(audio.edit(incomingFader(slots[1], gain)));
+    await settle();
+    context.render(12);
+    await settle();
   }
+  assert.equal(audio.ticket, audio.drained, 'the worklet applied the fader changes');
+  for (const [phase, song, channel] of [['insert', stress, 2], ['route', patch, 3], ['undo', stress, 2]]) {
+    trace.phase(phase);
+    await until(context, audio.load(withDeck(song, take, slots, channel, true)));
+    await play(context, audio, 0.5);
+  }
+
   const s = audio.status;
-  assert.ok(reports > 0, 'the worklet published its timing');
-  const pc = (share) => `${(share * 100).toFixed(0)}%`;
-  t.diagnostic(
-    `render: worst ${pc(s.worst)}, meter ${pc(s.load)}; whole callback: worst ${pc(s.callbackWorst)}, meter ${pc(s.callbackLoad)}, ` +
-      `${s.callbackOver} over budget; staging: ${Object.entries(staged).map(([k, v]) => `${k} ${pc(v)}`).join(', ')} (budget ${pc(STAGING_SHARE)})`,
-  );
+  assert.ok(trace.reports() > 0, 'the worklet published its timing');
+  assert.deepEqual(warnings, []);
+  assert.equal(processor.fault, undefined);
   assert.ok(s.worst > 0 && s.load > 0, 'the render was not timed');
-  // The callback holds the render: never shorter, and counted over budget
-  // exactly when its worst reached it.
   assert.ok(s.callbackWorst >= s.worst, `callback ${s.callbackWorst} under render ${s.worst}`);
   assert.ok(s.callbackLoad > 0, 'the callback was not timed');
   assert.equal(s.callbackOver > 0, s.callbackWorst >= 1);
-  assert.ok(staged.undo <= STAGING_SHARE, `staging took ${pc(staged.undo)} of a block`);
+  assert.ok(trace.rows.every(({ whole, dsp }) => dsp > 0 && whole >= dsp));
+  const maximum = (rows, key) => Math.max(...rows.map((row) => row[key] ?? 0));
+  const undo = trace.rows.filter((row) => row.phase === 'undo');
+  assert.ok(maximum(undo, 'apply') <= STAGING_SHARE * budget, 'warm staging exceeds one block');
+  const ms = (s) => (s * 1000).toFixed(3);
+  const distribution = (key) => {
+    const samples = trace.rows.map((row) => row[key]).sort((a, b) => a - b);
+    const quantile = (p) => ms(samples[Math.ceil(samples.length * p) - 1]);
+    return `p95 ${quantile(0.95)}, p99 ${quantile(0.99)}, worst ${quantile(1)} ms`;
+  };
+  const overflow = trace.rows.filter(({ whole }) => whole >= budget).length;
+  const load = trace.rows.reduce((sum, { whole }) => sum + whole, 0) / (trace.rows.length * budget);
+  const parts = ['parse', 'buildOrInstall', 'reclaimOrIdle', 'apply', 'upload', 'report'];
+  const stage = parts.map((key) => `${key} ${ms(maximum(trace.rows, key))}`).join(', ');
+  assert.ok(parts.every((key) => maximum(trace.rows, key) > 0), 'all stages were timed');
+  t.diagnostic(
+    `synthetic worklet at ${context.sampleRate} Hz, ${context.renderQuantumSize} frames, ${trace.rows.length} callbacks: ` +
+    `whole ${distribution('whole')}; DSP ${distribution('dsp')}; mean load ${(load * 100).toFixed(1)}%; ${overflow} over ${ms(budget)} ms; stage maxima (ms) ${stage}. ` +
+    'Device deadline misses and CPU slowdown are unmeasured by this harness.',
+  );
 });

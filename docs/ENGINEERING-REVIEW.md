@@ -27,8 +27,10 @@ compares the master and return with the same frames of an export after
 play-in, checks shared track membership and distinguishes short audio,
 silence and complete loudness windows.
 
-**Next — `audio-host.edit-load`.** Extend the whole-callback stress test
-to report distributions and show what the timing harness can measure.
+**Next — `proto.job-retention`.** Complete more synchronous MCP requests
+than the job table can hold, while keeping a pollable task readable.
+Use a controlled clock for expiry and fill the queue to check busy,
+cancellation and recovery.
 Use those results for
 [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
@@ -89,13 +91,15 @@ evidence. Record the revision, fixture, command, host and remaining risk.
 | Edit dropouts | [Real-time guards](../crates/confu-render/tests/render/realtime.rs) and [edit budget](../crates/confu-app/tests/budget.rs) plus the whole callback during graph swaps. |
 | Late or missed touches | [Touch tests](TOUCH.md#tests), hit regions and actual touches on a narrow screen. Trace press, draw, queue and audible onset separately. |
 
-Use the same stress song, rate and block size for cold and steady runs.
-Load a sample, ride a fader, change routing and undo while playing.
-Record callback p95, p99, worst and missed deadlines alongside DSP time,
-staging and telemetry. A passing staging budget can coexist with a late
-block. Flag ineffective browser slowdown as unmeasured. Use loopback for
-audible delay. Calibrate the provisional native slowdown factor of eight
-against a floor device on battery in Auto before changing budgets.
+The [callback stress test](../crates/confu-web/js/test/budget.test.js)
+uploads a recording, rides its fader, changes routing and undoes the
+change while playing. It records whole-callback and DSP p95, p99, worst
+and over-budget counts on the test clock, with staging and telemetry
+costs. Those counts measure computation time in the harness. Device
+deadlines and audible delay need an actual audio device and loopback.
+The browser journey reports whether slowdown reaches its audio thread.
+Calibrate the provisional native slowdown factor of eight against a
+floor device on battery in Auto before changing budgets.
 
 ## Delivery by milestone
 

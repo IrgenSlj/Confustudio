@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, keyOf, records } from '../host.js';
-import { FakeAudioContext, FakeAudioWorkletNode, FakeDevices, readWav, settle } from './fake-audio.js';
+import { FakeAudioContext, FakeAudioWorkletNode, FakeDevices, readWav, settle, steady } from './fake-audio.js';
 import { input, served, worklet } from './site.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -625,26 +625,6 @@ test('studio.blend-controls: a processor replacement restores the selected take 
   await run(context, 0.03);
   assert.equal(context.lastBlock[0].at(-1), 0.25);
 });
-
-/** A steady sound of `frames` at `value` under the digest `byte` repeated, as
- * the importer makes it, and the patch of a deck that plays it. */
-function steady(byte, value, frames = 96_000) {
-  const bytes = new Uint8Array(48 + 4 * frames);
-  const view = new DataView(bytes.buffer);
-  bytes.fill(byte, 0, 32);
-  bytes.set(new TextEncoder().encode('CFP1'), 32);
-  [48_000, 1, frames].forEach((n, i) => view.setUint32(36 + 4 * i, n, true));
-  for (let i = 0; i < frames; i++) view.setFloat32(48 + 4 * i, value, true);
-  const hash = byte.toString(16).padStart(2, '0').repeat(32);
-  const patch = JSON.stringify({
-    tempo: 120,
-    modules: [{ slot: 0, type: 'confu.deck', params: { play: 1 }, data: [[0, ...Array(16).fill(byte * 257)]] }],
-    cables: [],
-    output: [0, 'l', 'r'],
-    assets: { [hash]: bytes.length - 32 },
-  });
-  return { hash, bytes, patch };
-}
 
 test('pattern.E2: the engine gets each sound a patch plays from the store, again after the patch drops it and after a rebuild', async (t) => {
   const { context, audio } = await start(t);
