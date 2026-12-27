@@ -18,7 +18,7 @@ for the remaining race with outside writers. Export cancellation also
 protects an earlier mix (`capture.publish`). Power loss between the
 separate stems and mix renames remains open.
 
-**Next risks.** Restore the deck audition. Align song renders, then make
+**Next risks.** Align song renders, then make
 diagnostics and ranges trustworthy. Exercise the whole callback under
 load. Use those results for [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
@@ -93,13 +93,11 @@ against a floor device on battery in Auto before changing budgets.
 
 **First blend.** The [bus tests](../crates/confu-engine/tests/engine/buses.rs)
 and [resident blend](../crates/confu-song/tests/song/blend.rs) cover the
-graph. Run `confu audition-blend` too. Its starting trim belongs to the
-incoming strip. Bind the song's recordings as well as the deck take.
-With only a sampled kick in GB-1, require a clean program behind a closed
-incoming fader, isolated cue, correct split channels and a working fade.
-Check the flat MX-1 path bit for bit, gain curves, isolator, filter,
-talk over and phones. In the browser operate cue, play, fader and the
-outgoing track together. Monitor the incoming track without recording it.
+graph. The [native audition test](../crates/confu-cli/tests/cli/audition.rs)
+checks sampled-kick playback, closed-fader isolation, cue trim, split
+channels, the fade and missing recordings. In the browser operate cue,
+play, fader and the outgoing track together. Monitor the incoming track
+without recording it.
 
 **GB-1.** Use shared controls on faces, pedalboard and mixer. Preserve the
 always-on master limiter. Name the B4 taps before the sidechain key and

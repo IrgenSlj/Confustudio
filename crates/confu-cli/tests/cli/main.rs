@@ -3,6 +3,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod audition;
 mod laid;
 mod load;
 mod stdio;

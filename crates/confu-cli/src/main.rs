@@ -324,17 +324,7 @@ fn render(args: &[String]) -> Result<(), String> {
     for (id, value) in params {
         engine.set_param_by_id(0, id, value);
     }
-    for (key, sample) in samples {
-        if !engine.install_sample(key, sample) {
-            return Err("the song's recordings do not fit the engine".to_owned());
-        }
-    }
-    let missing = engine.missing_samples();
-    if missing > 0 {
-        return Err(format!(
-            "{missing} of the song's recordings are not in the file"
-        ));
-    }
+    media::bind(&mut engine, samples)?;
     engine.reset();
     engine.play();
     if performance_demo {

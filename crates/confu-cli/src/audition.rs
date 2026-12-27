@@ -8,6 +8,11 @@ use confu_media::wav::{self, Encoding, Spec};
 use confu_modules::{MODULES, deck};
 use confu_song::{Cue, Project, SampleRef, blend::compile_blend};
 
+use crate::{
+    media::{self, Media},
+    song,
+};
+
 const RATE: u32 = 48_000;
 const BLOCK: usize = 128;
 
@@ -18,10 +23,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         [wav, destination, song] => (wav, destination, Some(song)),
         _ => return Err("Usage: confu audition-blend TAKE.wav OUT-DIR [SONG]".to_owned()),
     };
-    let project = if let Some(song) = song {
-        crate::song::read(Path::new(song))?.0
+    let (project, media) = if let Some(song) = song {
+        song::read(Path::new(song))?
     } else {
-        Project::factory()
+        (Project::factory(), Media::default())
     };
     let mut bytes = Vec::new();
     fs::File::open(wav)
@@ -47,12 +52,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !engine.install_sample(sha256::digest(&canonical), sample) {
         return Err("The deck could not bind the take.".to_owned());
     }
+    media::bind(&mut engine, media.samples(&project)?)?;
     let deck = blend.deck as usize;
     let mixer = blend.mixer as usize;
+    let strip = blend.slots.strips[1].ok_or("The deck has no mixer strip.")? as usize;
     let bar = (f64::from(RATE) * 240.0 / patch.tempo).round() as usize;
-    if !engine.set_param_by_id(deck, "play", 1.0)
-        || !engine.set_param_by_id(mixer, "ch2_trim", -6.0)
-    {
+    if !engine.set_param_by_id(deck, "play", 1.0) || !engine.set_param_by_id(strip, "trim", -6.0) {
         return Err("The blend graph did not accept its starting controls.".to_owned());
     }
     engine.play();
