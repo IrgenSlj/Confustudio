@@ -9,5 +9,4 @@ mod mcp;
 mod moves;
 mod outline;
 mod preset;
-mod proposal;
 mod server;

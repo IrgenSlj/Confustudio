@@ -135,9 +135,9 @@ place so all writers can lock the same file across saves. The operating
 system releases the lock when the process exits. Read-only access is
 available while a writer holds the lock.
 
-Before replacing the song, the session compares contents and file
-metadata with the last open or save. On a conflict, it keeps the file
-on disk, tries to write the edited song into a sibling named
+Before replacing the song, the session compares the contents with the last
+open or save; the same song under a new date is no conflict. On a conflict,
+it keeps the file on disk, tries to write the edited song into a sibling named
 `NAME.recovered-….json` or `NAME.recovered-….confu`, reports the result
 on stderr and exits before sending a success reply. Open the reported
 copy to recover the edit. The lock coordinates these CLI commands on
@@ -457,8 +457,7 @@ calls for a narrower read. The watch limit is a target.
   (`--song path --root dir --grant scopes --write`), with the engine
   headless on a worker thread for render jobs. The reference transport;
   the conformance suite runs here. Edits stay in memory unless `--write`
-  saves the song, whole and before the reply, after each change. If the
-  file holds another song by then, the edit goes to a recovery copy.
+  saves the song, whole and before the reply, after each change.
 - **`confu mcp`.** Read only until `--grant` says more. Discover with
   `server/discover` and `tools/list`. The adapter speaks the
   [version in the implementation](../crates/confu-control/src/mcp.rs)
@@ -563,17 +562,16 @@ Today `propose` validates on a copy and returns a diff. `apply` takes a
 fresh batch. A preview grants no authority. A caller with `edit` can
 already change the song directly.
 
-The scripted tempo preview checked separate reader and owner connections,
-session replacement and undo. The [local review](../crates/confu-control/src/server/proposal.rs)
-now uses one shared session.
+Not built yet: a review that the person at the device keeps or discards.
+It needs a screen first. What a trial with one shared session settled:
 
-1. Give the creative client read access only. Pass its resolved batch,
-   analysis window and expiry to `Server::prepare_proposal`. The host
-   holds the immutable snapshots and displays the opaque review ID.
-2. On local approval, `Proposal::keep` consumes the review and checks the
-   ID, caller, current grants, session, revision, project and expiry.
-   The host must verify recording identities against the available audio.
-   The original batch goes through the usual lease and undo checks.
+1. The creative client has read access only. The host freezes its resolved
+   batch, both projects and the analysis window, and shows its own ID for
+   the review. No field of a request can approve one.
+2. A local yes uses the review up, after checking the caller, current
+   grants, session, revision, project, expiry and the recordings against
+   the available audio. The original batch then goes through the usual
+   lease and undo checks.
 3. Render both snapshots offline over identical frames with the same
    play-in, seed, quality, latency and taps. Let the artist switch at the
    same musical position with loudness matched and hear the raw levels

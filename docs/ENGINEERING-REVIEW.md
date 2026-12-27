@@ -11,17 +11,9 @@ Start with `cargo xtask status`, recent failed runs and
 sets order and dependencies. [State](../rewrite/state.json) holds questions
 for real devices. Development can proceed while those checks wait.
 
-**Next — `proto.proposals`.** The [shared-session tests](../crates/confu-control/tests/control/proposal.rs)
-cover tempo approval, expiry, grants, leases, media and undo. Run
-`cargo test -p confu-control proto_proposals`. Only the local host can
-keep a proposal. The adapter exposes no approval method.
-
-Finish [approval and listening](CONTROL-PROTOCOL.md#approval-and-listening)
-with an offline section comparison. Use the [analysis test](../crates/confu-cli/tests/cli/analysis.rs)
-for play-in and aligned frames. Verify raw and matched listening, then
-compare the kept render with B and the undone render with A. Check that
-cancelling leaves the document intact. Keep this row open until the host
-can play the comparison and those checks pass.
+**Next.** The [plain tools](CONTROL-PROTOCOL.md#mcp-tools) for small models.
+`proto.proposals` waits until a person has a screen to
+[keep or discard](CONTROL-PROTOCOL.md#approval-and-listening) a change on.
 
 **Regression checks**
 

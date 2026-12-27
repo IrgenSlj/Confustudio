@@ -3,10 +3,7 @@
 
 mod hit;
 mod methods;
-mod proposal;
 mod receipt;
-
-pub use proposal::Proposal;
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
