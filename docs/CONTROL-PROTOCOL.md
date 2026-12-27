@@ -307,11 +307,11 @@ receipt exists. A retry must never repeat an edit, save or undo step.
   Over MCP, a client without the tasks extension gets its reply when the
   job ends, and requests sent meanwhile are answered first.
 
-**Planned job lifetime.** Today up to 64 jobs, including completed ones,
-stay in the table. Finished results remain available for an hour. Release
-a synchronous MCP result on delivery. Preserve the advertised lifetime
-for tasks and pollable jobs. Test a long session separately from a full
-queue. Keep progress bounded and allow cancellation during a backlog.
+**Job lifetime.** The table holds up to 64 jobs, with at most 16 waiting.
+Pollable jobs and MCP tasks keep their result for an hour after completion.
+A synchronous MCP job releases its slot when the host sends the result.
+If the client cancels that request, a queued job releases at once and a
+running job releases when the worker stops.
 
 **Analysis windows.** `mode` defaults to `pattern` and measures eight
 seconds. `arrangement` defaults to the whole song and a zero-second

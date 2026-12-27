@@ -27,11 +27,9 @@ compares the master and return with the same frames of an export after
 play-in, checks shared track membership and distinguishes short audio,
 silence and complete loudness windows.
 
-**Next — `proto.job-retention`.** Complete more synchronous MCP requests
-than the job table can hold, while keeping a pollable task readable.
-Use a controlled clock for expiry and fill the queue to check busy,
-cancellation and recovery.
-Use those results for
+**Next — protocol limits and retries.** Keep cancellation serviceable
+under a backlog and bound request and reply bytes. Bind mutation receipts
+to the session and caller before allowing automatic retries. Use those results for
 [headless edits and auditions](CONTROL-PROTOCOL.md#the-assistant).
 A feature that depends on a listener, device or provider needs its own
 evidence. Record the revision, fixture, command, host and remaining risk.

@@ -77,6 +77,7 @@ pub(crate) struct Job {
     /// Held until the host takes the job.
     project: Option<Project>,
     cancel: bool,
+    reply_owned: bool,
     result: Option<Value>,
     error: Option<String>,
 }
@@ -158,6 +159,7 @@ impl Jobs {
             task: work.task,
             project: Some(work.project),
             cancel: false,
+            reply_owned: false,
             result: None,
             error: None,
         });
@@ -170,6 +172,21 @@ impl Jobs {
 
     pub fn all(&self) -> &[Job] {
         &self.list
+    }
+
+    /// Marks a job whose result belongs to one waiting request.
+    pub fn reply_owned(&mut self, id: &str) {
+        if let Some(job) = self.list.iter_mut().find(|job| job.id == id) {
+            job.reply_owned = true;
+        }
+    }
+
+    /// Discards a finished reply-owned job after delivery or abandonment.
+    pub fn release_reply(&mut self, id: &str) -> bool {
+        let before = self.list.len();
+        self.list
+            .retain(|job| !(job.id == id && job.reply_owned && job.state.finished()));
+        self.list.len() != before
     }
 
     /// Cancels a queued job at once and asks the host to stop a running one.
@@ -311,6 +328,44 @@ mod tests {
             Some(JobState::Cancelled)
         );
         assert!(jobs.next(3.0).is_none(), "b never runs");
+    }
+
+    #[test]
+    fn proto_job_retention_preserves_expiry_and_reuses_cancelled_waiters() {
+        let mut jobs = Jobs::default();
+        for i in 0..MAX_QUEUED {
+            add(&mut jobs, &format!("j{i}"), 0.0).unwrap();
+        }
+        assert_eq!(add(&mut jobs, "over", 0.0).unwrap_err().code, Code::Busy);
+        jobs.reply_owned("j0");
+        assert!(
+            !jobs.release_reply("j0"),
+            "a queued request still owns its job"
+        );
+        assert_eq!(jobs.cancel("j0", 1.0).unwrap().state, JobState::Cancelled);
+        assert!(jobs.release_reply("j0"));
+        add(&mut jobs, "replacement", 1.0).unwrap();
+
+        assert_eq!(jobs.next(2.0).unwrap().id, "j1");
+        jobs.reply_owned("j1");
+        jobs.cancel("j1", 3.0).unwrap();
+        assert!(!jobs.release_reply("j1"), "the worker still owns the job");
+        assert_eq!(
+            jobs.finish("j1", Ok(Value::Null), 4.0),
+            Some(JobState::Cancelled)
+        );
+        assert!(jobs.release_reply("j1"));
+
+        assert_eq!(jobs.next(5.0).unwrap().id, "j2");
+        assert_eq!(
+            jobs.finish("j2", Ok(Value::Null), 6.0),
+            Some(JobState::Succeeded)
+        );
+        assert!(!jobs.release_reply("j2"), "pollable jobs keep their result");
+        jobs.prune(5.0 + TTL_MS);
+        assert!(jobs.get("j2").is_some());
+        jobs.prune(6.0 + TTL_MS);
+        assert!(jobs.get("j2").is_none());
     }
 
     #[test]

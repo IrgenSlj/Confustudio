@@ -159,7 +159,9 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     };
     let mut saved = server.session().rev();
     let mut running: Option<Running> = None;
-    let mut waiting: Vec<(String, Value)> = Vec::new();
+    // A cancelled request loses its wire ID. Its running job still needs
+    // to finish before the slot can be released.
+    let mut waiting: Vec<(String, Option<Value>)> = Vec::new();
     let mut ended = false;
     loop {
         if running.is_none()
@@ -187,15 +189,22 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                         mcp::Outcome::Reply(reply) => Some(reply),
                         mcp::Outcome::Silent => None,
                         mcp::Outcome::Wait { job, id } => {
-                            waiting.push((job, id));
+                            waiting.push((job, Some(id)));
                             None
                         }
                         mcp::Outcome::Cancelled(request) => {
-                            if let Some(at) = waiting.iter().position(|(_, id)| *id == request) {
-                                let (job, _) = waiting.remove(at);
-                                let job = [("job".to_string(), Value::from(job.as_str()))];
+                            if let Some(at) = waiting
+                                .iter()
+                                .position(|(_, id)| id.as_ref() == Some(&request))
+                            {
+                                let (job, id) = &mut waiting[at];
+                                let params = [("job".to_string(), Value::from(job.as_str()))];
                                 // A job the caller asked for is one it may cancel.
-                                let _ = server.call(&caller, "jobs.cancel", &job, now_ms());
+                                let _ = server.call(&caller, "jobs.cancel", &params, now_ms());
+                                *id = None;
+                                if server.release_job_reply(job) {
+                                    waiting.remove(at);
+                                }
                             }
                             None
                         }
@@ -234,9 +243,12 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
                     }
                 });
                 server.finish_job(&id, outcome, now_ms());
-                while let Some(at) = waiting.iter().position(|(job, _)| *job == id) {
+                if let Some(at) = waiting.iter().position(|(job, _)| *job == id) {
                     let (_, request) = waiting.remove(at);
-                    send(&mcp::finish(&server, &id, &request))?;
+                    if let Some(request) = request {
+                        send(&mcp::finish(&server, &id, &request))?;
+                    }
+                    server.release_job_reply(&id);
                 }
             }
         }

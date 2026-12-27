@@ -756,6 +756,16 @@ impl Server {
         self.jobs.cancelled(id)
     }
 
+    pub(crate) fn own_job_reply(&mut self, id: &str) {
+        self.jobs.reply_owned(id);
+    }
+
+    /// Releases the slot after a synchronous result is sent or abandoned.
+    /// A running job or any pollable job keeps its slot.
+    pub fn release_job_reply(&mut self, id: &str) -> bool {
+        self.jobs.release_reply(id)
+    }
+
     /// Ends the running job `id`. Check [`Self::job_cancelled`] before
     /// publishing its files and finish in the same dispatch turn.
     pub fn finish_job(

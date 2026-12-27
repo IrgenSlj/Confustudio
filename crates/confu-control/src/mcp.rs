@@ -252,6 +252,7 @@ fn call(
         return Ok(Outcome::Reply(reply(id, tool_result(outcome))));
     };
     if !tasks {
+        server.own_job_reply(&job);
         return Ok(Outcome::Wait {
             job,
             id: id.clone(),

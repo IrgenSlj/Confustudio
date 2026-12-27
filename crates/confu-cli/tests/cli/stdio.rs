@@ -298,6 +298,45 @@ fn capture_publish_failed_mix_leaves_no_stems_and_can_retry() {
 }
 
 #[test]
+fn proto_job_retention_releases_plain_replies_and_keeps_pollable_tasks() {
+    let dir = folder("job-retention");
+    let mut c = Client::start(&["mcp", "--grant", "read,render"], &dir);
+    let task = c.ask(&format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{{TASKS_META},"name":"analyze","arguments":{{"seconds":0.01}}}}}}"#
+    ));
+    let id = text(&task, "result.taskId");
+    let poll = mcp(2, "tasks/get", &format!(r#","taskId":"{id}""#));
+    let retained = loop {
+        let got = c.ask(&poll);
+        if text(&got, "result.status") != "working" {
+            break got;
+        }
+    };
+    assert_eq!(text(&retained, "result.status"), "completed");
+    for request in 3..68 {
+        let got = c.ask(&tool(request, "analyze", r#"{"seconds":0.01}"#));
+        assert_eq!(at(&got, "id").as_f64(), Some(f64::from(request)));
+        assert_eq!(
+            text(&got, "result.structuredContent.state"),
+            "succeeded",
+            "{got}"
+        );
+        if request == 3 {
+            let finished = text(&got, "result.structuredContent.job");
+            let gone = c.ask(&mcp(70, "tasks/get", &format!(r#","taskId":"{finished}""#)));
+            assert!(gone.get("error").is_some(), "{gone}");
+        }
+    }
+    assert_eq!(
+        c.ask(&poll),
+        retained,
+        "a pollable result survives delivery"
+    );
+    assert!(c.close().1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn proto_mcp_stdio_renders_are_tasks_and_a_cancel_leaves_nothing() {
     let dir = folder("tasks");
     let mut c = Client::start(&["mcp", "--grant", "read,render,files.write"], &dir);
