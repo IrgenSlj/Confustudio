@@ -3,6 +3,8 @@
 // mark at twelve o'clock, and the app turns the picture; the die shows a
 // face and the sweet a slice for each value, so theirs are several.
 
+import { WORDS, fill } from './words.js';
+
 /** The side of a frame, and of the drawings' own square. */
 const SIDE = 256;
 const ART = 200;
@@ -106,18 +108,25 @@ export async function raster(cap, all) {
 /** The caps handed over, by their ids. */
 export const told = new Set();
 /** Hands `tell` the caps named in `ids`, or all of them, each once; the
- * person's own (own-caps.js) after ours. */
+ * person's own (own-caps.js) after ours. One that fails is drawn once more:
+ * a phone's engine at times refuses a picture it has just decoded. One that
+ * fails again holds up no other, and is named at the end. */
 export async function caps(ids, tell) {
-  const wanted = CAPS.filter(({ id }) => !told.has(id) && (ids?.includes(id) ?? true));
-  for (const cap of wanted) {
+  const undrawn = [];
+  const hand = async (cap, drawn) => {
+    if (told.has(cap.id) || !(ids?.includes(cap.id) ?? true)) return;
     told.add(cap.id);
     try {
-      tell(await draw(cap));
-    } catch (error) {
+      tell(await drawn(cap).catch(() => drawn(cap)));
+    } catch {
       told.delete(cap.id);
-      throw error;
+      undrawn.push(cap.name);
     }
+  };
+  for (const cap of CAPS) await hand(cap, draw);
+  if (ids?.some((id) => id.startsWith('own-')) ?? true) {
+    const { drawn, owned } = await import('./own-caps.js');
+    for (const cap of await owned()) await hand(cap, drawn);
   }
-  if (ids?.every((id) => !id.startsWith('own-'))) return;
-  await (await import('./own-caps.js')).owned(ids, tell);
+  if (undrawn.length > 0) throw new Error(fill(WORDS.CAP_UNDRAWN, undrawn.join(', ')));
 }

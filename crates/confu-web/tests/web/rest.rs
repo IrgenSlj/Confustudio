@@ -41,6 +41,7 @@ fn pick(host: &Host, mode: u32) {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays ten seconds")]
 fn an_overloaded_engine_fades_stops_and_goes_on_when_the_player_picks() {
     let host = playing();
     run(&host, 0.7, 10.0);
@@ -86,6 +87,7 @@ fn resting() -> Host {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays into a break")]
 fn a_play_that_comes_before_the_pick_still_plays() {
     let host = resting();
     host.play();
@@ -96,6 +98,7 @@ fn a_play_that_comes_before_the_pick_still_plays() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays into a break")]
 fn the_first_note_after_a_break_starts_at_its_full_level() {
     let peak = |host: &Host| (0..4).fold(0.0_f32, |peak, _| peak.max(host.block()));
     let host = resting();
@@ -111,6 +114,7 @@ fn the_first_note_after_a_break_starts_at_its_full_level() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays half a second, twice")]
 fn the_fade_to_a_break_has_no_step() {
     let [host, plain] = [playing(), playing()];
     for h in [&host, &plain] {
@@ -143,4 +147,14 @@ fn dropouts_while_stopped_never_call_for_a_break() {
         unsafe { confu_underrun(host.0, 0) };
     }
     assert_eq!(flags(&host), 0);
+}
+
+#[test]
+fn a_mode_picked_while_stopped_holds_with_no_song() {
+    let host = Host::new();
+    for (mode, eased) in [(2, status::EASED), (1, 0)] {
+        pick(&host, mode);
+        host.block();
+        assert_eq!(flags(&host) & status::EASED, eased);
+    }
 }

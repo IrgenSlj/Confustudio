@@ -101,28 +101,21 @@ export async function keep(cap, idb) {
 export const forget = (own, idb) => store('readwrite', (caps) => caps.delete(own), idb);
 
 const idOf = (own) => `own-${own}`;
-const draw = async (cap) =>
+/** A kept cap, drawn as `raster` gives it. */
+export const drawn = async (cap) =>
   raster({ id: idOf(cap.own), name: cap.name, own: cap.own, radius: RADIUS * 200 }, [picture(cap)]);
 
-/** Hands `tell` the kept caps among `ids`, or all of them, each once. */
-export async function owned(ids, tell) {
-  // A browser that keeps nothing has none.
-  for (const cap of await all().catch(() => [])) {
-    const id = idOf(cap.own);
-    if (told.has(id) || !(ids?.includes(id) ?? true)) continue;
-    tell(await draw(cap));
-    told.add(id);
-  }
-}
+/** The kept caps with their ids; none where the browser keeps nothing. */
+export const owned = async () => (await all().catch(() => [])).map((cap) => ({ ...cap, id: idOf(cap.own) }));
 
 /** Takes the person's `file`, and hands `tell` its cap; what to say of it. */
 export async function add(file, tell) {
   const cap = await read(file);
   // One that will not draw is not kept.
-  await draw({ ...cap, own: 1 }).catch(refuse);
+  await drawn({ ...cap, own: 1 }).catch(refuse);
   const kept = await keep(cap);
   told.add(idOf(kept.own));
-  tell({ ...(await draw(kept)), fresh: true });
+  tell({ ...(await drawn(kept)), fresh: true });
   return fill(WORDS.CAP_ADDED, cap.name);
 }
 
