@@ -756,9 +756,8 @@ impl Server {
         self.jobs.cancelled(id)
     }
 
-    /// Ends the running job `id` with its result, or why it failed, and
-    /// returns its final state. When that is `Cancelled`, the host removes
-    /// whatever the job wrote.
+    /// Ends the running job `id`. Check [`Self::job_cancelled`] before
+    /// publishing its files and finish in the same dispatch turn.
     pub fn finish_job(
         &mut self,
         id: &str,

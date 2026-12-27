@@ -495,9 +495,12 @@ Saving and reading:
   song files. It never drops a recording.
 - The browser is asked for persistent storage and the page tells the answer.
 
-**E3 Jobs.** Render, export, analysis and import are jobs with progress,
-cancel and a result, through the protocol. Cancel takes effect within
-100 ms.
+**E3 Jobs.** Render, export, analysis and import run on a snapshot. The
+[job protocol](CONTROL-PROTOCOL.md#jobs) defines their results and limits.
+The worker prepares the mix and stems privately. The session owner orders
+cancellation and publication. A cancel before publication keeps the old
+mix, even after the last sample. A failed mix rename rolls back the new
+stems. Once published, a result survives a late cancel.
 
 **E4 Settings** live in a separate versioned store, never in the song. A text
 from an older version is upgraded one step a version, and one from a newer

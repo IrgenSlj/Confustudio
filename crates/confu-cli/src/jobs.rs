@@ -5,7 +5,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use confu_song::{PADS, Project, SAMPLE_NAME, SampleRef};
 use crate::media::Media;
 use crate::parts::Parts;
 use crate::song;
-use crate::wav_file::{WavFile, discard};
+use crate::wav_file::{Output, WavFile};
 
 /// Frames rendered between two looks at `cancel`: 21 ms of music.
 const CHUNK: usize = 1024;
@@ -37,13 +37,28 @@ pub struct Host {
     pub text: bool,
 }
 
-/// Runs `job` and says what it made, or why it could not.
+/// A finished worker result. Only the owner may publish its files.
+pub struct Prepared {
+    result: Value,
+    output: Option<Output>,
+}
+
+impl Prepared {
+    pub fn publish(self) -> Result<Value, String> {
+        if let Some(output) = self.output {
+            output.publish()?;
+        }
+        Ok(self.result)
+    }
+}
+
+/// Prepares the result without touching the destination.
 pub fn run(
     job: &Work,
     host: &Host,
     cancel: &AtomicBool,
     mut progress: impl FnMut(f64),
-) -> Result<Value, String> {
+) -> Result<Prepared, String> {
     let mut go_on = |done: f64| {
         progress(done);
         if cancel.load(Ordering::Relaxed) {
@@ -51,15 +66,22 @@ pub fn run(
         }
         Ok(())
     };
+    let mut output = None;
     let made = match &job.task {
         Task::Render(render, file) | Task::Export(render, file) => {
-            write(job, render, file, host, &mut go_on)?
+            let files = Output::new(inside(&host.root, &file.path)?, file.stems)?;
+            let made = write(job, render, file, &host.media, &files, &mut go_on)?;
+            output = Some(files);
+            made
         }
         Task::Analyze(render) => analyze(job, render, &host.media, &mut go_on)?,
         Task::Import(path, cut) => import(path, *cut, host, &mut go_on)?,
     };
     let field = |(name, value): (&str, Value)| (name.to_string(), value);
-    Ok(Value::Object(made.into_iter().map(field).collect()))
+    Ok(Prepared {
+        result: Value::Object(made.into_iter().map(field).collect()),
+        output,
+    })
 }
 
 /// Exports `project`, whose recordings are in `media`, to `out` as the protocol's `export` does with
@@ -88,7 +110,7 @@ pub fn export(
     };
     let text = false;
     let host = Host { root, media, text };
-    run(&work, &host, &AtomicBool::new(false), |_| {})
+    run(&work, &host, &AtomicBool::new(false), |_| {})?.publish()
 }
 
 type Made = Vec<(&'static str, Value)>;
@@ -148,36 +170,16 @@ fn mixdown(job: &Work, render: &Render, media: &Media, go_on: GoOn) -> Result<Mi
     Mixdown::new(&patch, render.sample_rate, play, tail).playing(samples)
 }
 
-/// Renders to a WAV, and with `file.stems` to a folder of stems beside it in
-/// the same pass. All is written beside its place and renamed in when whole,
-/// so no one reads half a file and a failed or cancelled job leaves none.
+/// Writes the mix and any stems in one pass into the job's own directory.
 fn write(
     job: &Work,
     render: &Render,
     file: &File,
-    host: &Host,
+    media: &Media,
+    files: &Output,
     go_on: GoOn,
 ) -> Result<Made, String> {
-    let target = inside(&host.root, &file.path)?;
-    // A name of its own, so that two exports to one place never meet on the way.
-    static EXPORTS: AtomicU32 = AtomicU32::new(0);
-    let nth = EXPORTS.fetch_add(1, Ordering::Relaxed);
-    let partial = |of: &Path| {
-        let name = of.file_name().unwrap_or_default().to_string_lossy();
-        of.with_file_name(format!(".{name}.{}-{nth}.part", std::process::id()))
-    };
-    let half = partial(&target);
-    // Never into a folder that is there: files of an earlier export among
-    // these would not add up.
-    let name = target.file_stem().unwrap_or_default().to_string_lossy();
-    let folder = target.with_file_name(format!("{name} stems"));
-    let stems = file.stems.then(|| (partial(&folder), folder.as_path()));
-    if stems.is_some() && folder.exists() {
-        return Err(format!(
-            "`{name} stems` is there already: move it, or name another path"
-        ));
-    }
-    let mut mix = mixdown(job, render, &host.media, go_on)?;
+    let mut mix = mixdown(job, render, media, go_on)?;
     if file.stems {
         let listed = job.project.stems();
         let points: Vec<_> = (listed.iter())
@@ -185,30 +187,17 @@ fn write(
             .collect::<Result<_, _>>()?;
         mix = mix.listening(&points, CHUNK);
     }
-    let written = (|| {
-        let to = stems.as_ref().map(|(half, _)| half.as_path());
-        let peaks = write_wavs(
-            &mut mix,
-            job,
-            render.sample_rate,
-            file.bits,
-            &half,
-            to,
-            go_on,
-        )?;
-        if let Some((half, whole)) = &stems {
-            fs::rename(half, whole).map_err(|e| e.to_string())?;
-        }
-        fs::rename(&half, &target).map_err(|e| e.to_string())?;
-        Ok(peaks)
-    })();
-    let (peak, meter, stems_made) = written.inspect_err(|_: &String| {
-        discard(&half);
-        if let Some((half, _)) = &stems {
-            discard(half);
-        }
-    })?;
-    let bytes = fs::metadata(&target).map_or(0, |m| m.len());
+    let path = files.mix();
+    let (peak, meter, stems_made) = write_wavs(
+        &mut mix,
+        job,
+        render.sample_rate,
+        file.bits,
+        &path,
+        files.stems().as_deref(),
+        go_on,
+    )?;
+    let bytes = fs::metadata(path).map_err(|e| e.to_string())?.len();
     let mut made = vec![
         ("path", Value::from(file.path.as_str())),
         ("bytes", Value::from(bytes as f64)),
@@ -438,6 +427,39 @@ pub(crate) fn tenths(x: f64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_publish_cancel_after_the_last_sample_keeps_the_old_mix() {
+        let root = std::env::temp_dir().join(format!("confu-late-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let mix = root.join("mix.wav");
+        fs::write(&mix, b"previous mix").unwrap();
+        let project = Project::factory();
+        let params = [
+            ("path".to_string(), Value::from("mix.wav")),
+            ("stems".to_string(), Value::Bool(true)),
+            ("tail".to_string(), Value::from(0.0)),
+        ];
+        let task = Task::parse("export", &params, &project).unwrap();
+        let work = Work {
+            id: "late".into(),
+            revision: 0,
+            project,
+            task,
+        };
+        let host = Host {
+            root: root.canonicalize().unwrap(),
+            media: Media::default(),
+            text: false,
+        };
+        let ready = run(&work, &host, &AtomicBool::new(false), |_| {}).unwrap();
+        // The cancellation beat the worker's completion message to the owner.
+        assert!(fs::read(&mix).unwrap() == b"previous mix");
+        assert!(!host.root.join("mix stems").exists());
+        drop(ready);
+        assert_eq!(fs::read_dir(&host.root).unwrap().count(), 1);
+        fs::remove_dir_all(host.root).unwrap();
+    }
 
     /// Every format it offers, the loudness told with it the one the music
     /// has at that rate.

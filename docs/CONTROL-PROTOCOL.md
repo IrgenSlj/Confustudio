@@ -312,8 +312,11 @@ resent automatically. After a lost connection, a caller without keys reads
 - `progress` runs from 0 to 1.
 - A job renders the revision it was asked for at. Later edits do not affect it.
 - One job runs at a time. At most 16 wait, then `busy`.
-- Jobs never change the document. A cancelled or failed job leaves no
-  file. A cancel takes effect within 100 ms.
+- Jobs never change the document. A cancel takes effect within 100 ms.
+  Until the owner publishes the mix, a cancellation discards only this
+  job's temporary files. A failed mix rename rolls back the new stems.
+  A late cancel leaves the finished result alone. The two renames are
+  separate, so a crash between them can leave the stems alone.
 - Each method answers at once with the queued job, and `jobs.get` polls it.
   Over MCP, a client without the tasks extension gets its reply when the
   job ends, and requests sent meanwhile are answered first.

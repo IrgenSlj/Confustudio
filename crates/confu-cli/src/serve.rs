@@ -3,7 +3,6 @@
 //! their own thread and renders run on a worker, so requests are answered
 //! while a job runs; the main thread owns the server and alone writes.
 
-use std::fs;
 use std::hash::BuildHasher;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use confu_control::{Caller, Connection, JobState, MAX_REQUEST, Scopes, Server, Work, mcp};
+use confu_control::{Caller, Connection, MAX_REQUEST, Scopes, Server, Work, mcp};
 use confu_json::Value;
 use confu_session::{Actor, Session};
 use confu_song::Project;
@@ -94,15 +93,13 @@ enum Event {
     /// How far the running job has come.
     Progress(String, f64),
     /// The running job ended.
-    Done(String, Result<Value, String>),
+    Done(String, Result<jobs::Prepared, String>),
 }
 
 /// The job the worker has.
 struct Running {
     id: String,
     cancel: Arc<AtomicBool>,
-    /// The file it writes, if it writes one.
-    path: Option<PathBuf>,
 }
 
 /// Serves `wire` until the caller closes its input and every job it asked
@@ -165,7 +162,6 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
             running = Some(Running {
                 id: work.id.clone(),
                 cancel: cancel.clone(),
-                path: work.task.writes().map(|path| options.root.join(path)),
             });
             jobs.send((work, cancel))
                 .map_err(|_| "the render worker stopped".to_string())?;
@@ -217,12 +213,16 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
             Event::End => ended = true,
             Event::Progress(id, progress) => server.job_progress(&id, progress, now_ms()),
             Event::Done(id, outcome) => {
-                let job = running.take().filter(|r| r.id == id);
-                let state = server.finish_job(&id, outcome, now_ms());
-                // Cancelled after the worker finished: the file goes too.
-                if let (Some(path), Some(JobState::Cancelled)) = (job.and_then(|j| j.path), state) {
-                    let _ = fs::remove_file(path);
-                }
+                running = None;
+                // This thread alone accepts cancellation and publishes completed jobs.
+                let outcome = outcome.and_then(|ready| {
+                    if server.job_cancelled(&id) {
+                        Err("cancelled".into())
+                    } else {
+                        ready.publish()
+                    }
+                });
+                server.finish_job(&id, outcome, now_ms());
                 while let Some(at) = waiting.iter().position(|(job, _)| *job == id) {
                     let (_, request) = waiting.remove(at);
                     send(&mcp::finish(&server, &id, &request))?;

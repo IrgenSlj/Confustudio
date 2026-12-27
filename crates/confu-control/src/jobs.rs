@@ -218,9 +218,7 @@ impl Jobs {
             .is_some_and(|j| j.cancel || j.state == JobState::Cancelled)
     }
 
-    /// Ends a running job and returns its final state: `Cancelled` when it
-    /// was asked to stop, whatever the outcome, and then the host removes
-    /// anything it wrote.
+    /// A cancellation accepted before completion wins over the worker's result.
     pub fn finish(
         &mut self,
         id: &str,

@@ -2,7 +2,8 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use confu_media::wav::{Encoder, Encoding, Spec};
 
@@ -66,12 +67,66 @@ impl WavFile {
     }
 }
 
-/// Removes what a job that broke off left at `path`, a file or a folder.
-pub(crate) fn discard(path: &Path) {
-    let _ = match path.is_dir() {
-        true => fs::remove_dir_all(path),
-        false => fs::remove_file(path),
-    };
+/// A job owns only the directory it created beside the destination.
+/// Dropping an unpublished export leaves the previous mix alone.
+pub(crate) struct Output {
+    stage: PathBuf,
+    target: PathBuf,
+    folder: Option<PathBuf>,
+}
+
+impl Output {
+    pub(crate) fn new(target: PathBuf, stems: bool) -> Result<Self, String> {
+        static EXPORTS: AtomicU32 = AtomicU32::new(0);
+        let name = target.file_stem().unwrap_or_default().to_string_lossy();
+        let folder = stems.then(|| target.with_file_name(format!("{name} stems")));
+        if folder.as_ref().is_some_and(|p| p.exists()) {
+            return Err(format!(
+                "`{name} stems` is there already: move it, or name another path"
+            ));
+        }
+        let nth = EXPORTS.fetch_add(1, Ordering::Relaxed);
+        let stage = target.with_file_name(format!(".confu-{}-{nth}.part", std::process::id()));
+        fs::create_dir(&stage).map_err(told)?;
+        Ok(Self {
+            stage,
+            target,
+            folder,
+        })
+    }
+
+    pub(crate) fn mix(&self) -> PathBuf {
+        self.stage.join("mix.wav")
+    }
+
+    pub(crate) fn stems(&self) -> Option<PathBuf> {
+        self.folder.as_ref().map(|_| self.stage.join("stems"))
+    }
+
+    /// The mix rename commits the export. Until then the old mix stays in place.
+    pub(crate) fn publish(self) -> Result<(), String> {
+        if let Some(folder) = &self.folder {
+            let stems = self.stage.join("stems");
+            if folder.exists() {
+                return Err("The stems folder appeared during export.".into());
+            }
+            fs::rename(&stems, folder).map_err(told)?;
+            if let Err(e) = fs::rename(self.mix(), &self.target) {
+                fs::rename(folder, stems)
+                    .map_err(|why| format!("{e}. Could not roll back stems: {why}"))?;
+                return Err(told(e));
+            }
+            Ok(())
+        } else {
+            fs::rename(self.mix(), &self.target).map_err(told)
+        }
+    }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.stage);
+    }
 }
 
 fn told(e: io::Error) -> String {

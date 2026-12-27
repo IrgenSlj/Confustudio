@@ -125,6 +125,42 @@ fn proto_mcp_stdio_an_agent_reads_until_granted_more() {
 }
 
 #[test]
+fn capture_publish_cancel_keeps_the_previous_mix() {
+    let dir = folder("cancel-existing");
+    let mix = dir.join("mix.wav");
+    std::fs::write(&mix, b"previous mix").unwrap();
+    let mut c = Client::start(&["mcp", "--grant", "read,render,files.write"], &dir);
+    c.send(&tool(1, "render", r#"{"path":"mix.wav","seconds":600}"#));
+    // Let the server start the job before the cancellation arrives.
+    let read = c.ask(&tool(2, "inspect", r#"{"path":"songs.0.name"}"#));
+    assert_eq!(at(&read, "id").as_f64(), Some(2.0));
+    c.send(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#);
+    let (rest, ok) = c.close();
+    assert!(ok && rest.is_empty());
+    assert_eq!(std::fs::read(mix).unwrap(), b"previous mix");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn capture_publish_failed_mix_leaves_no_stems_and_can_retry() {
+    let dir = folder("publish-retry");
+    let mix = dir.join("mix.wav");
+    std::fs::create_dir(&mix).unwrap();
+    let mut c = Client::start(&["mcp", "--grant", "read,render,files.write"], &dir);
+    let args = r#"{"path":"mix.wav","tail":0,"stems":true}"#;
+    let failed = c.ask(&tool(1, "export", args));
+    assert_eq!(at(&failed, "result.isError"), &Value::Bool(true));
+    std::fs::remove_dir(&mix).unwrap();
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    let retry = c.ask(&tool(2, "export", args));
+    assert_eq!(text(&retry, "result.structuredContent.state"), "succeeded");
+    assert!(mix.is_file() && dir.join("mix stems").is_dir());
+    assert!(c.close().1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn proto_mcp_stdio_renders_are_tasks_and_a_cancel_leaves_nothing() {
     let dir = folder("tasks");
     let mut c = Client::start(&["mcp", "--grant", "read,render,files.write"], &dir);
