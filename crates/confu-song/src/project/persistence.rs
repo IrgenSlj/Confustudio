@@ -49,6 +49,9 @@ impl Project {
             if t.swing != 0.0 {
                 f.push(("swing", Value::Number(t.swing)));
             }
+            if t.fine != 0.0 {
+                f.push(("fine", Value::Number(t.fine)));
+            }
             if let Some(stick) = &t.stick {
                 f.push(("stick", stick.to_value()));
             }
@@ -80,7 +83,9 @@ impl Project {
             || !self.sounds.is_empty()
             || self.tracks.iter().any(|t| t.kind == TrackKind::Kit);
         let rolled = |p: &Pattern| p.tracks.values().any(|s| !s.dice.is_empty());
-        let min_reader = if self.patterns.iter().any(rolled) {
+        let min_reader = if self.tracks.iter().any(|t| t.fine != 0.0) {
+            TUNED
+        } else if self.patterns.iter().any(rolled) {
             ROLLED
         } else if banked {
             BANKED

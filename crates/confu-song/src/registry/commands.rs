@@ -1,7 +1,7 @@
 //! The command table, with its input shapes and undo policies.
 
 use super::*;
-use crate::project::{RECORDINGS, SOUNDS};
+use crate::project::{FINE, RECORDINGS, SOUNDS};
 
 const TRACK: Field = field("track", ID, "The track, by ID.");
 const BLOCK: Field = field("block", ID, "The block, by ID.");
@@ -166,6 +166,19 @@ pub const COMMANDS: &[Spec] = &[
         &[
             TRACK,
             field("swing", UNIT, "Swing: 0 follows its group and the song."),
+        ],
+    ),
+    spec(
+        "setTrackFine",
+        "Tune a melodic track's notes, on whatever instrument plays them.",
+        Undo::Merge,
+        &[
+            TRACK,
+            field(
+                "cents",
+                number(-FINE, FINE, "cents"),
+                "How far up, or down below 0.",
+            ),
         ],
     ),
     spec(

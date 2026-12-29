@@ -25,6 +25,14 @@ const CAPTION: f32 = 13.0;
 const CAPTION_SIZE: f32 = 10.0;
 /// The caption under the top, the figures from the sides.
 const INSIDE: Vec2 = vec2(5.0, 4.0);
+/// The least space there is, where a point is a point.
+const SPACE_1: f32 = 4.0;
+
+/// How long a point is: more in a panel that draws at the window's own
+/// size, by its tokens.
+fn long(look: &Look<'_>) -> f32 {
+    look.tokens.sizes.space_1 / SPACE_1
+}
 
 /// What a dial shows and how it turns.
 pub(crate) struct Dial<'a> {
@@ -69,7 +77,7 @@ pub(crate) fn show(
                 ui.data_mut(|d| d.insert_temp(id, value));
             }
             let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
-            let by = locks::quickened(-pull.gone.y) / dial.unit;
+            let by = locks::quickened(-pull.gone.y / long(look)) / dial.unit;
             let key = r.id.value();
             let step = turn(within(from + by.round() as i32));
             asks.actions.extend(match pull.state {
@@ -166,13 +174,14 @@ pub(crate) fn face(painter: &Painter, rect: Rect, (caption, text): (Text, &str),
     let family = FontFamily::Name(fonts::DISPLAY.into());
     let display = &look.tokens.styles.display_28;
     let ink = colour(c.screen_ink);
-    let top = rect.top() + INSIDE.y;
-    let band = Rect::from_x_y_ranges(rect.x_range(), top..=top + CAPTION);
+    let u = long(look);
+    let top = rect.top() + INSIDE.y * u;
+    let band = Rect::from_x_y_ranges(rect.x_range(), top..=top + CAPTION * u);
     let words = caption.name().to_uppercase();
-    let job = bar::word(&words, family, CAPTION_SIZE, display.tracking, ink);
+    let job = bar::word(&words, family, CAPTION_SIZE * u, display.tracking, ink);
     bar::centred(painter, band, job, ink);
     let figure = Rect::from_x_y_ranges(rect.x_range(), band.bottom()..=rect.bottom());
-    let figure = figure.shrink2(vec2(INSIDE.x, 0.0));
+    let figure = figure.shrink2(vec2(INSIDE.x * u, 0.0));
     bar::figures(painter, figure, text, look);
 }
 

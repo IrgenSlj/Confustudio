@@ -34,6 +34,9 @@
       "$ref": "#/$defs/setTrackSwing"
     },
     {
+      "$ref": "#/$defs/setTrackFine"
+    },
+    {
       "$ref": "#/$defs/setTrackName"
     },
     {
@@ -495,6 +498,33 @@
         "type",
         "track",
         "swing"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackFine": {
+      "description": "Tune a melodic track's notes, on whatever instrument plays them.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackFine"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "cents": {
+          "description": "How far up, or down below 0. In cents.",
+          "type": "number",
+          "minimum": -50,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "cents"
       ],
       "additionalProperties": false
     },

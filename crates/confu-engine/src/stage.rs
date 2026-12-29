@@ -81,6 +81,7 @@ struct Carried {
     wiring: Wiring,
     modulation: Vec<Live>,
     bypass: BypassMode,
+    fine: f32,
 }
 
 #[derive(Default)]
@@ -214,6 +215,7 @@ impl Engine {
                 slot.heard.copy_from_slice(&slot.effective);
                 slot.guard.wake(self.frame);
             }
+            slot.fine.set(c.fine);
             graph.slots[c.to] = Some(slot);
         }
         core::mem::swap(&mut self.slots, &mut graph.slots);
@@ -427,6 +429,7 @@ impl Stager {
                     wiring: core::mem::take(&mut wiring[m.slot]),
                     modulation: Slot::modulated(m.descriptor, &m.modulation),
                     bypass: m.bypass,
+                    fine: m.fine,
                 })
             })
             .collect();
@@ -541,6 +544,7 @@ impl Slot {
             bypass: (d.kind == ModuleKind::Effect || m.bypass == BypassMode::Held)
                 .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block, latency))
                 .flatten(),
+            fine: Fine::new(d.kind, m.fine),
             repeat: NoteRepeat::default(),
             heard: m.params.clone(),
             silent: 0,

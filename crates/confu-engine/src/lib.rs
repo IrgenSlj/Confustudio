@@ -19,6 +19,7 @@
 
 pub mod bypass;
 pub mod counters;
+pub mod fine;
 pub mod guard;
 pub mod heap_guard;
 mod heard;
@@ -56,6 +57,7 @@ use confu_sdk::{
 
 use bypass::Bypass;
 pub use bypass::Mode as BypassMode;
+use fine::Fine;
 use guard::Guard;
 pub use guard::RUNAWAY;
 use later::Later;
@@ -136,6 +138,8 @@ struct Slot {
     stale_modulation: bool,
     /// Footswitch state of an insert (effects only).
     bypass: Option<Bypass>,
+    /// The track's fine tuning (instruments only).
+    fine: Fine,
     /// Live notes retriggered on the grid (see [`repeat`]).
     repeat: NoteRepeat,
     /// Bad-audio state (see [`guard`]).
@@ -443,6 +447,13 @@ impl Engine {
             s.guard.wake(frame);
         }
         true
+    }
+
+    /// Tunes the notes `slot` plays from now on by `cents`, up to
+    /// [`fine::FINE`] either way (see [`fine`]). Returns false if `slot`
+    /// holds no instrument or `cents` is not a number.
+    pub fn set_fine(&mut self, slot: usize, cents: f32) -> bool {
+        self.slot_mut(slot).is_some_and(|s| s.fine.set(cents))
     }
 
     /// Sets a param immediately, clamping the value to its range and replacing
@@ -762,6 +773,7 @@ impl Engine {
         for s in self.slots.iter_mut().flatten() {
             s.locks.fill(None);
             s.repeat.forget();
+            s.fine.forget();
             s.module.reset(&s.params);
             s.heard.copy_from_slice(&s.params);
             if let Some(b) = s.bypass.as_mut() {

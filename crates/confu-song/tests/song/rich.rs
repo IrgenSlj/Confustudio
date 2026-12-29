@@ -197,6 +197,10 @@ fn rich() -> Project {
             track: lead,
             colour: Some("#d05a3c".into()),
         },
+        Command::SetTrackFine {
+            track: lead,
+            cents: -7.0,
+        },
         Command::SetTrackMidiChannel {
             track: lead,
             channel: Some(2),

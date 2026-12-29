@@ -32,6 +32,9 @@ pub struct Track {
     /// The track's own swing, `0..=1`, on top of its group's and the
     /// song's ([`Project::swing`]).
     pub swing: f64,
+    /// Fine tuning of a melodic track's notes in cents, `-50..=50`, on
+    /// whatever instrument plays them.
+    pub fine: f64,
     /// What the stick moves on it; `None` starts as its kind does
     /// ([`Track::pushed`]).
     pub stick: Option<Stick>,
@@ -80,6 +83,18 @@ pub fn check_midi_channel(channel: u8) -> Result<(), String> {
     }
 }
 
+/// The furthest a track is tuned either way, in cents: a quarter tone.
+pub const FINE: f64 = 50.0;
+
+/// Checks a track's fine tuning.
+pub(crate) fn check_fine(cents: f64) -> Result<(), String> {
+    if (-FINE..=FINE).contains(&cents) {
+        Ok(())
+    } else {
+        Err(format!("fine tuning {cents} outside -{FINE}..={FINE}"))
+    }
+}
+
 /// The design palette a track colour can name.
 pub const TRACK_COLOURS: [&str; 6] = ["green", "marine", "orange", "ember", "ice", "amber"];
 
@@ -119,8 +134,20 @@ impl Track {
             midi_channel: None,
             input: None,
             swing: 0.0,
+            fine: 0.0,
             stick: None,
         }
+    }
+
+    /// Whether it plays notes, and not drums or pads: what can be tuned.
+    pub fn melodic(&self) -> bool {
+        matches!(self.kind, TrackKind::Melodic { .. })
+    }
+
+    /// Whether [`Self::fine`] is heard: a pitch is a key number for the gear
+    /// a MIDI port plays.
+    pub fn tunes(&self) -> bool {
+        self.melodic() && self.target_descriptor().id != confu_modules::midi_out::DESCRIPTOR.id
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
@@ -143,6 +170,7 @@ impl Track {
         if let Some(input) = self.input {
             input.check()?;
         }
+        check_fine(self.fine)?;
         if let Some(stick) = &self.stick {
             self.check_stick(stick)?;
         }

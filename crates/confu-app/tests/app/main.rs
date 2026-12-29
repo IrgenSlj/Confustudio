@@ -743,6 +743,7 @@ mod edges;
 mod edits;
 mod exports;
 mod faders;
+mod fine;
 mod groups;
 mod hand;
 mod held;

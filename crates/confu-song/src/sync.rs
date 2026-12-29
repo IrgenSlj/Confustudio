@@ -42,6 +42,13 @@ pub enum EngineOp {
         /// Protocol mode code.
         mode: u16,
     },
+    /// Tune an instrument's notes.
+    Fine {
+        /// Slot.
+        slot: u32,
+        /// Cents.
+        cents: f64,
+    },
     /// Write module data at an offset.
     Data {
         /// Slot.
@@ -67,6 +74,8 @@ pub struct EngineState {
     data: BTreeMap<(u32, u32), Vec<f64>>,
     /// Footswitch codes of the effect slots that have one (non-zero).
     bypass: BTreeMap<u32, u16>,
+    /// The instrument slots that are tuned, and by how many cents.
+    fine: Vec<(u32, f64)>,
 }
 
 impl EngineState {
@@ -93,6 +102,9 @@ impl EngineState {
             }
             if m.bypass != 0 {
                 state.bypass.insert(m.slot, m.bypass);
+            }
+            if m.fine != 0.0 {
+                state.fine.push((m.slot, m.fine));
             }
         }
         state
@@ -131,6 +143,12 @@ impl EngineState {
         self.params.get(&(slot, index)).copied()
     }
 
+    /// The cents the instrument at `slot` is tuned by.
+    fn tuning(&self, slot: u32) -> f64 {
+        let found = self.fine.iter().find(|&&(at, _)| at == slot);
+        found.map_or(0.0, |&(_, cents)| cents)
+    }
+
     /// Applies `ops` as the engine would.
     pub fn apply(&mut self, ops: &[EngineOp]) {
         for op in ops {
@@ -142,6 +160,12 @@ impl EngineState {
                 }
                 EngineOp::Bypass { slot, mode } => {
                     self.bypass.insert(*slot, *mode);
+                }
+                EngineOp::Fine { slot, cents } => {
+                    self.fine.retain(|(at, _)| at != slot);
+                    if *cents != 0.0 {
+                        self.fine.push((*slot, *cents));
+                    }
                 }
                 EngineOp::Param { slot, index, value } => {
                     self.params.insert((*slot, *index), *value);
@@ -260,7 +284,8 @@ pub fn carried_changes(prev: &Patch, next: &Patch, carry: &[(u32, u32)]) -> Vec<
 }
 
 /// The ops that turn the engine state `prev` into `next`, in a deterministic
-/// order (tempo, meter, then params, then data, then footswitches, each by slot).
+/// order (tempo, meter, then params, then data, then footswitches, each by slot,
+/// then tunings).
 pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
     let mut ops = Vec::new();
     if prev.tempo != next.tempo {
@@ -304,6 +329,16 @@ pub fn diff(prev: &EngineState, next: &EngineState) -> Vec<EngineOp> {
         let mode = next.bypass.get(&slot).copied().unwrap_or(0);
         if prev.bypass.get(&slot).copied().unwrap_or(0) != mode {
             ops.push(EngineOp::Bypass { slot, mode });
+        }
+    }
+    let gone = prev
+        .fine
+        .iter()
+        .filter(|(slot, _)| next.tuning(*slot) == 0.0);
+    for &(slot, _) in next.fine.iter().chain(gone) {
+        let now = next.tuning(slot);
+        if prev.tuning(slot) != now {
+            ops.push(EngineOp::Fine { slot, cents: now });
         }
     }
     ops

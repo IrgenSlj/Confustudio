@@ -86,6 +86,8 @@ pub struct Module {
     /// 2 bypassed with trails, 3 [`HELD`]. A bypassed insert stays wired;
     /// the engine crossfades it.
     pub bypass: u16,
+    /// Cents an instrument's notes are tuned by, `-50..=50`: its track's.
+    pub fine: f64,
 }
 
 /// The bypass code of a pedal held back while playing live: its input passes
@@ -237,10 +239,13 @@ impl Patch {
                     HELD => Some(("bypass", Value::from("held"))),
                     _ => None,
                 };
+                // And the track's tuning.
+                let fine = (m.fine != 0.0).then_some(("fine", Value::Number(m.fine)));
                 if carried(m.slot) {
                     let mut fields = vec![("slot", n(m.slot)), ("type", Value::from(m.kind))];
                     fields.extend(modulation);
                     fields.extend(bypass);
+                    fields.extend(fine);
                     return object(fields);
                 }
                 let params = m
@@ -264,6 +269,7 @@ impl Patch {
                 }
                 fields.extend(modulation);
                 fields.extend(bypass);
+                fields.extend(fine);
                 object(fields)
             })
             .collect();

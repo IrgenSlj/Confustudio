@@ -9,8 +9,8 @@ use alloc::vec::Vec;
 use confu_modules::kit;
 use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Smoothing, Unit};
 use confu_song::{
-    Block, BlockId, Command, MISSING, Project, SongId, TEMPO_RANGE, TopologyEdit, Track, TrackKind,
-    check_param_value,
+    Block, BlockId, Command, FINE, MISSING, Project, SongId, TEMPO_RANGE, TopologyEdit, Track,
+    TrackKind, check_param_value,
 };
 
 use super::{labels, tracks, words};
@@ -61,6 +61,8 @@ pub(super) enum Place {
     On(BlockId),
     Tempo(SongId),
     Swing(SongId),
+    /// How far a track is tuned.
+    Fine(BlockId),
 }
 
 impl Control {
@@ -78,6 +80,10 @@ impl Control {
             }),
             Place::Tempo(song) => Command::SetTempo { song, tempo: value },
             Place::Swing(song) => Command::SetSwing { song, swing: value },
+            Place::Fine(track) => Command::SetTrackFine {
+                track,
+                cents: value,
+            },
         }
     }
 
@@ -118,6 +124,7 @@ impl Control {
             Unit::Ms => format!("{} ms", short(value)),
             Unit::Semitones => format!("{} semitones", short(value)),
             Unit::None if self.is.id == "tempo" => format!("{} bpm", short(value)),
+            Unit::None if self.is.id == "fine" => format!("{} cents", short(value)),
             Unit::None => short(value),
         }
     }
@@ -190,10 +197,26 @@ const TEMPO: ParamDescriptor = own(
     (TEMPO_RANGE.0 as f32, TEMPO_RANGE.1 as f32),
 );
 const SWING: ParamDescriptor = own("swing", "Swing", Unit::Percent, (0.0, 1.0));
+const TUNING: ParamDescriptor = ParamDescriptor {
+    default: 0.0,
+    ..own("fine", "Fine", Unit::None, (-FINE as f32, FINE as f32))
+};
 const ON: ParamDescriptor = ParamDescriptor {
     curve: Curve::Stepped(2),
     ..own("on", "On", Unit::None, (0.0, 1.0))
 };
+
+/// The control `is`, which no module has, at `value`.
+fn own_control(is: ParamDescriptor, place: Place, value: f64) -> Control {
+    Control {
+        name: is.name.to_string(),
+        place,
+        turned: words::turned("", &is),
+        is,
+        value,
+        rest: false,
+    }
+}
 
 /// Of a block with more controls than this, a page names those left as
 /// they came in one line.
@@ -354,6 +377,10 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
                 let mine = drum(track, is.id);
                 mine.then(|| (is.name.to_string(), many && track.kind == TrackKind::Kit))
             });
+            if track.tunes() {
+                g.controls
+                    .push(own_control(TUNING, Place::Fine(track.seq), track.fine));
+            }
             g.chain(&voice.effects, true);
         });
         let voice = Some(track.target);
@@ -411,17 +438,9 @@ pub(super) fn strips(project: &Project) -> Vec<Strip> {
         controls,
     });
     if let Some(song) = project.songs().first() {
-        let set = |is: ParamDescriptor, place, value| Control {
-            name: is.name.to_string(),
-            place,
-            turned: words::turned("", &is),
-            is,
-            value,
-            rest: false,
-        };
         let controls = [
-            set(TEMPO, Place::Tempo(song.id), song.tempo),
-            set(SWING, Place::Swing(song.id), song.swing),
+            own_control(TEMPO, Place::Tempo(song.id), song.tempo),
+            own_control(SWING, Place::Swing(song.id), song.swing),
         ];
         strips.push(Strip {
             name: "Song".to_string(),

@@ -115,6 +115,9 @@ impl Outbox {
                     EngineOp::Bypass { slot, mode } => {
                         e.bypass(wire(*slot), *mode);
                     }
+                    EngineOp::Fine { slot, cents } => {
+                        e.fine(wire(*slot), *cents as f32);
+                    }
                     EngineOp::Data {
                         slot,
                         offset,

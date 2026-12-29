@@ -218,6 +218,11 @@ fn a_sound_edit_says_which_way_it_went() {
             "is on already",
         ),
         (
+            r#""track":"Lead","control":"Fine","to":"-7 cents""#,
+            "was 0 cents, now -7 cents (lower)",
+        ),
+        (r#""track":"Lead","control":"fine","by":10"#, "now 3 cents"),
+        (
             r#""track":"Song","control":"Tempo","to":140"#,
             "was 122 bpm, now 140 bpm (faster)",
         ),

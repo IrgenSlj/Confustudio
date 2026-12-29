@@ -50,9 +50,32 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save without what its tracks roll.
-fn as_v26() -> Project {
+/// The current save without its tracks' fine tuning.
+fn as_v27() -> Project {
     let mut project = current();
+    let tuned: Vec<_> = (project.tracks().iter())
+        .filter(|t| t.fine != 0.0)
+        .map(|t| t.seq)
+        .collect();
+    assert!(!tuned.is_empty());
+    for track in tuned {
+        let none = Command::SetTrackFine { track, cents: 0.0 };
+        none.apply(&mut project).unwrap();
+    }
+    project
+}
+
+/// v28 tunes a track: a v27 save plays as it is, and nothing else changes.
+#[test]
+fn pattern_e2_a_v27_save_is_not_tuned() {
+    let v27 = confu_legacy::open(&read("v27.json")).unwrap();
+    assert_eq!(v27, as_v27());
+    assert_ne!(v27, current());
+}
+
+/// That save without what its tracks roll.
+fn as_v26() -> Project {
+    let mut project = as_v27();
     let rolls: Vec<_> = (project.patterns().iter())
         .flat_map(|p| {
             p.tracks

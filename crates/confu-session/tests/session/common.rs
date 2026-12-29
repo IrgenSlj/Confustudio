@@ -19,6 +19,9 @@ pub fn send(engine: &mut Engine, ops: &[EngineOp]) {
                 let mode = confu_engine::BypassMode::from_code(*mode).expect("known mode");
                 assert!(engine.set_bypass(*slot as usize, mode));
             }
+            EngineOp::Fine { slot, cents } => {
+                assert!(engine.set_fine(*slot as usize, *cents as f32));
+            }
             EngineOp::Param { slot, index, value } => {
                 assert!(engine.set_param(*slot as usize, *index as usize, *value as f32));
             }

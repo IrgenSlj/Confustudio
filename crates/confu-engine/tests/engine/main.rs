@@ -2,6 +2,7 @@
 
 mod buses;
 mod counters;
+mod fine;
 mod graph;
 mod heard;
 mod lanes;

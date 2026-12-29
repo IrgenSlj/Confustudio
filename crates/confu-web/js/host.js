@@ -6,7 +6,7 @@ import { Output } from './output.js';
 import { WORDS, fill } from './words.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
-export const PROTOCOL = 27;
+export const PROTOCOL = 28;
 /** Bytes as lowercase hexadecimal. */
 export const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 /** The digest that leads what the importer decodes. */

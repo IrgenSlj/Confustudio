@@ -96,6 +96,13 @@ pub enum Command {
         /// Swing.
         swing: f64,
     },
+    /// Tune a melodic track's notes, on whatever instrument plays them.
+    SetTrackFine {
+        /// Stable track ID.
+        track: BlockId,
+        /// Cents, `-50..=50`.
+        cents: f64,
+    },
     /// Change the display name of a track without replacing its audio graph.
     SetTrackName {
         /// Stable track ID.
@@ -463,6 +470,8 @@ pub enum Target {
     GroupSwing(BlockId),
     /// A track's swing.
     TrackSwing(BlockId),
+    /// A track's fine tuning.
+    TrackFine(BlockId),
     /// The display name of a track.
     TrackName(BlockId),
     /// The colour of a track.
@@ -580,6 +589,7 @@ impl Command {
             Self::SetScale { song, .. } => Target::Scale(*song),
             Self::SetGroupSwing { group, .. } => Target::GroupSwing(*group),
             Self::SetTrackSwing { track, .. } => Target::TrackSwing(*track),
+            Self::SetTrackFine { track, .. } => Target::TrackFine(*track),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),
             Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
             Self::SetTrackMidiChannel { track, .. } => Target::TrackMidiChannel(*track),

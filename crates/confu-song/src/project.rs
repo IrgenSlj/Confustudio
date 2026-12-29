@@ -41,8 +41,9 @@ use crate::write;
 /// the control's own unit, with holds and gaps; v25 lets a song's row give a
 /// track its own pattern and draw curves over the whole section; v26 keeps
 /// a bank of sounds cut from the song's recordings, and tracks whose notes
-/// are pads; v27 keeps what a track rolls in a pattern; see `migrate`.
-pub const VERSION: u32 = 27;
+/// are pads; v27 keeps what a track rolls in a pattern; v28 tunes a track;
+/// see `migrate`.
+pub const VERSION: u32 = 28;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -67,6 +68,8 @@ const SECTIONED: u32 = 25;
 const BANKED: u32 = 26;
 /// The format whose readers know what a track rolls.
 const ROLLED: u32 = 27;
+/// The format whose readers know a track's fine tuning.
+const TUNED: u32 = 28;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -454,7 +457,8 @@ mod cut;
 mod sounds;
 pub use sounds::{PADS, RECORDINGS, REGION_GAIN, REGION_TUNE, Region, SOUNDS, SampleRef, Sound};
 mod track;
-pub use track::{Input, TRACK_COLOURS, Track, check_colour, check_midi_channel};
+pub(crate) use track::check_fine;
+pub use track::{FINE, Input, TRACK_COLOURS, Track, check_colour, check_midi_channel};
 
 /// A project: songs, the pattern bank they arrange, and the one sound
 /// every pattern plays through (tracks, routing, params, sounds, scenes).

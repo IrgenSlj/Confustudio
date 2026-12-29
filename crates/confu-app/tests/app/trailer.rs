@@ -24,7 +24,7 @@ const QUIET: [(&str, &str); 7] = [
 ];
 
 /// Commands that leave nothing in a song to show.
-const UNSEEN: [(&str, &str); 31] = [
+const UNSEEN: [(&str, &str); 32] = [
     ("setRecording", "waits for the sampler"),
     ("setSound", "waits for the sampler"),
     ("playSound", "waits for the sampler"),
@@ -41,6 +41,7 @@ const UNSEEN: [(&str, &str); 31] = [
     ("setTrackName", "a name is given when a track is added"),
     ("setTrackMidiChannel", "the player's own keyboard decides"),
     ("setTrackGroup", "a group takes its tracks when it is made"),
+    ("setTrackFine", "its instruments are in tune already"),
     ("setBypass", "a pedal switched off is not heard"),
     ("assignScene", "the fader starts on the first two"),
     ("moveNote", "a note reads the same wherever it was before"),

@@ -190,6 +190,7 @@ fn number(control: &Control, text: &str) -> Result<(f64, bool), String> {
         (Unit::Semitones, "st" | "semitone" | "semitones") => 1.0,
         (Unit::Semitones, "octave" | "octaves") => 12.0,
         (Unit::None, "bpm") if control.is.id == "tempo" => 1.0,
+        (Unit::None, "cent" | "cents") if control.is.id == "fine" => 1.0,
         (Unit::None, "s" | "sec" | "seconds") => 1.0,
         _ => return Err(of("")),
     };
@@ -378,6 +379,7 @@ mod tests {
             ("Bass", "loudness", "-6 dB", -6.0),
             ("Bass", "Mute", "on", 1.0),
             ("Song", "bpm", "140", 140.0),
+            ("Lead", "Fine", "-7 cents", -7.0),
         ] {
             assert_eq!(
                 value(track, name, ("to", to)),

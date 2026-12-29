@@ -129,6 +129,17 @@ impl Command {
                     swing: core::mem::replace(&mut lane.swing, swing),
                 })
             }
+            Self::SetTrackFine { track, cents } => {
+                crate::project::check_fine(cents).map_err(out_of_range)?;
+                let lane = track_mut(project, track)?;
+                if !lane.melodic() {
+                    return Err(invalid(format!("track {track} has no notes to tune")));
+                }
+                Ok(Self::SetTrackFine {
+                    track,
+                    cents: core::mem::replace(&mut lane.fine, cents),
+                })
+            }
             Self::SetTrackName { track, name } => {
                 let lane = project
                     .tracks

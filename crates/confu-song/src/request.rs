@@ -124,6 +124,10 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             "setGroupSwing",
             vec![("group", id(*group)), ("swing", num(*swing))],
         ),
+        Command::SetTrackFine { track, cents } => (
+            "setTrackFine",
+            vec![("track", id(*track)), ("cents", num(*cents))],
+        ),
         Command::SetTrackSwing { track, swing } => (
             "setTrackSwing",
             vec![("track", id(*track)), ("swing", num(*swing))],

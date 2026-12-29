@@ -126,6 +126,7 @@ impl Patch {
             w.word(m.slot)?;
             w.word(kind)?;
             w.word(m.bypass.code().into())?;
+            w.float(m.fine);
             if m.params.len() != m.descriptor.params.len() {
                 return Err(BAD);
             }
@@ -249,7 +250,7 @@ impl Patch {
         let meter = Meter::new(runs);
         let count = r.word()?;
         let mut descriptors = [None; MAX_SLOTS];
-        let modules = r.list(count, MAX_SLOTS, 20, |r| {
+        let modules = r.list(count, MAX_SLOTS, 24, |r| {
             let slot = r.word()?;
             let descriptor = *factory.descriptors().get(r.word()?).ok_or(BAD)?;
             if descriptors
@@ -263,6 +264,10 @@ impl Patch {
             let bypass =
                 BypassMode::from_code(u16::try_from(r.word()?).map_err(|_| BAD)?).ok_or(BAD)?;
             if bypass != BypassMode::Active && descriptor.kind != confu_sdk::ModuleKind::Effect {
+                return Err(BAD);
+            }
+            let fine = r.float()?;
+            if !tunes(descriptor, fine) {
                 return Err(BAD);
             }
             let count = descriptor.params.len();
@@ -339,6 +344,7 @@ impl Patch {
                 data,
                 modulation,
                 bypass,
+                fine,
             })
         })?;
 

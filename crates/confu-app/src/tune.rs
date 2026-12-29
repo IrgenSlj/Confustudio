@@ -1,9 +1,10 @@
-//! The song's key and scale on the ribbon, and the key that folds the notes
-//! on show to them.
+//! The song's key and scale on the ribbon, the key that folds the notes on
+//! show to them, and how far a track is tuned.
 
 use confu_session::Session;
-use confu_song::{Command, Scale, Shape};
+use confu_song::{Command, FINE, Scale, Shape, Track};
 use confu_widgets::strings::Text;
+use confu_widgets::tokens::Tokens;
 use egui::{Id, Rect, Ui, WidgetInfo};
 
 use crate::action::Action;
@@ -12,6 +13,7 @@ use crate::asks::near;
 use crate::bar::{self, Lamp, Look};
 use crate::dial::{self, Dial};
 use crate::play::{self, Function, Guide, Modes};
+use crate::seq::light;
 
 /// Each scale as its dial shows it and as it is read out, in
 /// [`Shape::ALL`]'s order.
@@ -112,6 +114,43 @@ pub(crate) fn dials(
         })
     };
     dial::show(ui, (scale_at, id.with(1)), &scale, &to, look, asks);
+}
+
+/// Points of drag that turn the fine tuning a cent.
+const CENT: f32 = 3.0;
+
+/// The dial that tunes `track`, whatever it plays.
+pub(crate) fn fine(ui: &Ui, row: Rect, track: &Track, tokens: &Tokens, asks: &mut Asks) {
+    let look = Look {
+        tokens,
+        led: light(track, &tokens.colours)[1],
+    };
+    let dial = Dial {
+        name: Text::TrackFine,
+        caption: Text::TrackFine,
+        value: Some(track.fine.round() as i32),
+        range: -(FINE as i32)..=FINE as i32,
+        unit: CENT,
+        stride: 10,
+        shown: &|cents| {
+            let spoken = Text::Cents.with(cents);
+            let shown = if cents > 0 {
+                Text::CentsUp.with(cents)
+            } else {
+                cents.to_string()
+            };
+            (shown, spoken)
+        },
+        dim: false,
+    };
+    let to = |cents: i32| {
+        Some(Command::SetTrackFine {
+            track: track.seq,
+            cents: f64::from(cents),
+        })
+    };
+    let at = (row, Id::unique(("fine", track.seq)));
+    dial::show(ui, at, &dial, &to, &look, asks);
 }
 
 /// The fold key, lit while the scale's lights are on and latched while

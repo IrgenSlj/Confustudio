@@ -56,6 +56,10 @@ const HEAD: f32 = 56.0;
 pub(crate) const INSET: f32 = 20.0;
 /// The inside's width: what a panel's content is measured by.
 pub(crate) const INSIDE: f32 = WIDTH - 2.0 * INSET;
+/// The fine tuning's width in a row that wide, and Replace instrument's
+/// beside it.
+const FINE: f32 = 50.0;
+const REPLACE: f32 = 152.0;
 /// The board kept under a scrolled content's end.
 const END: f32 = 16.0;
 /// The close key's icon.
@@ -495,11 +499,22 @@ impl Instrument {
             return;
         };
         let s = &cx.tokens.sizes;
-        let replace = Rect::from_min_size(
+        let top = Rect::from_min_size(
             pos2(rect.left(), rect.top() + s.space_3),
-            vec2((rect.width() - s.space_2) / 2.0, s.touch_min),
+            vec2(rect.width(), s.touch_min),
         );
-        let export = replace.translate(vec2(replace.width() + s.space_2, 0.0));
+        let mut keys = top;
+        let mut wide = (rect.width() - s.space_2) / 2.0;
+        if focus.track.tunes() {
+            let u = rect.width() / INSIDE;
+            let fine = top.with_min_x(top.right() - FINE * u);
+            let inside = fine.shrink2(vec2(0.0, s.space_1));
+            crate::tune::fine(ui, inside, focus.track, cx.tokens, asks);
+            keys.max.x = fine.left() - s.space_2;
+            wide = REPLACE * u;
+        }
+        let replace = keys.with_max_x(keys.left() + wide);
+        let export = keys.with_min_x(replace.right() + s.space_2);
         let words = ("export track", Text::ExportTrack.name());
         if actions::key(ui, export, words, (true, false), cx.tokens).clicked() {
             let ask = Ask::SaveSong(Some(focus.track.seq));

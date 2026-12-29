@@ -114,6 +114,13 @@ pub enum Op<'a> {
         /// 0 on, 1 bypassed (cut), 2 bypassed with trails.
         mode: u16,
     },
+    /// Tune an instrument's notes ([`Engine::set_fine`]).
+    Fine {
+        /// Slot.
+        slot: u16,
+        /// Cents, either way.
+        cents: f32,
+    },
     /// Click every beat while playing (runtime only).
     Click {
         /// `true` to click.
@@ -248,7 +255,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::HAND;
+pub const VERSION: u16 = code::FINE;
 
 /// Record type codes.
 pub mod code {
@@ -306,6 +313,8 @@ pub mod code {
     pub const HEAR: u16 = 26;
     /// `Hand`.
     pub const HAND: u16 = 27;
+    /// `Fine`.
+    pub const FINE: u16 = 28;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -390,6 +399,10 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::BYPASS, 4) => Op::Bypass {
                     slot: u16_at(p, 0),
                     mode: u16_at(p, 2),
+                },
+                (code::FINE, 8) => Op::Fine {
+                    slot: u16_at(p, 0),
+                    cents: f32_at(p, 4),
                 },
                 (code::CLICK, 4) => Op::Click {
                     on: u16_at(p, 0) != 0,
@@ -523,6 +536,9 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                     engine.set_bypass(slot.into(), mode);
                 }
             }
+            Op::Fine { slot, cents } => {
+                engine.set_fine(slot.into(), cents);
+            }
             Op::Click { on } => engine.set_click(on),
             Op::ClickAs(click) => engine.set_click_as(click),
             Op::PreFader { on } => engine.set_prefader(on),
@@ -646,6 +662,15 @@ impl Encoder {
         self.header(code::BYPASS, 4);
         self.bytes.extend_from_slice(&slot.to_le_bytes());
         self.bytes.extend_from_slice(&mode.to_le_bytes());
+        self
+    }
+
+    /// Appends a `Fine`.
+    pub fn fine(&mut self, slot: u16, cents: f32) -> &mut Self {
+        self.header(code::FINE, 8);
+        self.bytes.extend_from_slice(&slot.to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
+        self.bytes.extend_from_slice(&cents.to_le_bytes());
         self
     }
 

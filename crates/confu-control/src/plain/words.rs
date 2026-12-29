@@ -5,7 +5,7 @@ use confu_sdk::{ParamDescriptor, Unit};
 
 /// A control's ID, or what it ends in after a `_`, and what turning it up
 /// and down does. The first that fits counts.
-const TURNED: [(&str, &str, &str); 58] = [
+const TURNED: [(&str, &str, &str); 59] = [
     ("sc_hpf", "ignores more bass", "hears more bass"),
     ("key_hpf", "ignores more bass", "hears more bass"),
     ("low_cut", "thinner", "fuller"),
@@ -46,6 +46,7 @@ const TURNED: [(&str, &str, &str); 58] = [
     ("detune", "wider and thicker", "tighter"),
     ("width", "wider", "narrower"),
     ("spread", "wider", "narrower"),
+    ("fine", "higher", "lower"),
     ("tune", "higher", "lower"),
     ("tuning", "higher", "lower"),
     ("transpose", "higher", "lower"),
@@ -141,7 +142,7 @@ pub(super) fn turned(
         return None;
     }
     // A length in a share of the travel, as an LFO's fade, says nothing.
-    (control.unit != Unit::None || matches!(found.0, "tempo" | "pan" | "decay" | "tone"))
+    (control.unit != Unit::None || matches!(found.0, "tempo" | "fine" | "pan" | "decay" | "tone"))
         .then_some((found.1, found.2))
 }
 

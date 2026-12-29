@@ -287,6 +287,7 @@ fn module(slot: u32, kind: &'static str) -> Module {
         data: Vec::new(),
         modulation: Vec::new(),
         bypass: 0,
+        fine: 0.0,
     }
 }
 

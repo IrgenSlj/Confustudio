@@ -420,6 +420,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                     .collect(),
                 modulation: Vec::new(),
                 bypass: 0,
+                fine: 0.0,
             }
         })
         .collect();
@@ -461,6 +462,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             } else {
                 bypass_code(block.module, block.bypass, block.trails)
             },
+            fine: tuning(project, &block),
         }
     }));
     sort_few_by(&mut modules[project.tracks.len()..], |a, b| a.slot > b.slot);
@@ -610,6 +612,12 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         record: None,
         midi,
     }
+}
+
+/// The cents its track tunes `block`, an instrument, by.
+fn tuning(project: &Project, block: &Block) -> f64 {
+    let plays = |t: &&Track| t.target == block.id && t.tunes();
+    (project.tracks.iter().find(plays)).map_or(0.0, |track| track.fine)
 }
 
 /// How MIDI input plays `track`: on its instrument, from the channel it

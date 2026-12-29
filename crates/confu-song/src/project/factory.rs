@@ -64,6 +64,7 @@ impl Project {
                 midi_channel: None,
                 input: None,
                 swing: 0.0,
+                fine: 0.0,
                 stick: None,
             };
             (track, steps)
@@ -93,6 +94,7 @@ impl Project {
                 midi_channel: None,
                 input: None,
                 swing: 0.0,
+                fine: 0.0,
                 stick: None,
             };
             (track, steps)

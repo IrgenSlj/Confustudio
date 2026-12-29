@@ -12,6 +12,7 @@
 {"type":"setScale","song":0,"scale":null}
 {"type":"setGroupSwing","group":9,"swing":0.1}
 {"type":"setTrackSwing","track":0,"swing":0.15}
+{"type":"setTrackFine","track":3,"cents":-7.5}
 {"type":"setTrackName","track":0,"name":"Kick"}
 {"type":"setTrackColour","track":0,"colour":"#a1b2c3"}
 {"type":"setTrackColour","track":0,"colour":null}

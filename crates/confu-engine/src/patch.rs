@@ -45,6 +45,8 @@
 //!   Without `carry`, loading starts fresh and stops the transport.
 //! - Optional `bypass` on an effect: `"cut"`, `"trails"` or `"held"` (see
 //!   [`crate::bypass`]). The slot stays wired; the engine crossfades.
+//! - Optional `fine` on an instrument: cents its notes are tuned by (see
+//!   [`crate::fine`]).
 //! - Optional `midi`, `[{ "track": id, "slot": n, "channel": 1..16, "pitch":
 //!   octaves, "up": octaves }, ...]`: the tracks MIDI in plays, in track order (see
 //!   [`crate::receive`]). `track` is the host's name for the track, unique;
@@ -57,6 +59,7 @@ use confu_sdk::{
 
 use crate::BypassMode;
 use crate::bypass::Bypass;
+use crate::fine::FINE;
 use crate::json::{self, Value};
 use crate::modulation::{Lane, MAX_LANES, MAX_POINTS, MAX_SOURCES, Modulation, Point, Source};
 use crate::receive::Route;
@@ -87,6 +90,9 @@ pub struct PatchModule {
     /// Footswitch of an insert (`"bypass": "cut" | "trails" | "held"`; absent: on).
     /// It always comes from the new patch, carried or not.
     pub bypass: BypassMode,
+    /// Fine tuning of an instrument in cents (`"fine": -12`; absent: 0),
+    /// from the new patch too.
+    pub fine: f32,
 }
 
 /// A connection.
@@ -530,6 +536,16 @@ fn parse_module(
         }
     };
 
+    let fine = match m.get("fine") {
+        None | Some(Value::Null) => 0.0,
+        Some(v) => (v.as_f64())
+            .map(|cents| cents as f32)
+            .filter(|&cents| tunes(descriptor, cents))
+            .ok_or_else(|| {
+                format!("slot {slot}: `fine` tunes an instrument up to {FINE} cents either way")
+            })?,
+    };
+
     Ok(PatchModule {
         slot,
         descriptor,
@@ -537,7 +553,14 @@ fn parse_module(
         data,
         modulation,
         bypass,
+        fine,
     })
+}
+
+/// Whether a module like `descriptor` can be tuned by `cents`.
+fn tunes(descriptor: &ModuleDescriptor, cents: f32) -> bool {
+    (-FINE..=FINE).contains(&cents)
+        && (cents == 0.0 || descriptor.kind == confu_sdk::ModuleKind::Instrument)
 }
 
 /// Each modulation names as its sequencer a slot that sends it events, so

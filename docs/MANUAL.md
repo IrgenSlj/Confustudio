@@ -437,6 +437,11 @@ makes a shuffle.
   BAR key, or hold Shift, to set every track at once. Steps past a shortened end are kept for when the
   track grows again.
 - **Transpose**: moves a whole track up to two octaves either way.
+- **FINE**, in the instrument panel, tunes a track up to 50 cents up or
+  down: half the way to the next key. Drag it up or down. It is the
+  track's own, so a new instrument keeps it. A note that sounds keeps its
+  pitch; the next one has the new one. Drums, pads and gear on a MIDI port
+  have none.
 
 Different lengths drift apart and meet again. A 12-step hat over a 16-step
 kick lines up every 48 steps, which is three bars: instant polyrhythm from

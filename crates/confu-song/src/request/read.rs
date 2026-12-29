@@ -77,6 +77,10 @@ pub(super) fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             track: track()?,
             swing: r.field("swing")?.number()?,
         }),
+        "setTrackFine" => Ok(Command::SetTrackFine {
+            track: track()?,
+            cents: r.field("cents")?.number()?,
+        }),
         "setTrackName" => Ok(Command::SetTrackName {
             track: track()?,
             name: r.field("name")?.string()?.to_owned(),

@@ -19,12 +19,13 @@ const MAX_MATCHES: usize = 8;
 
 /// Everyday words for a command that neither its name nor its description
 /// holds. A word may stand at several.
-const WORDS: [(&str, &str); 36] = [
+const WORDS: [(&str, &str); 37] = [
     ("setTempo", "bpm speed faster slower"),
     ("setSwing", "groove shuffle"),
     ("setSwingGrid", "groove shuffle eighths sixteenths"),
     ("setSignature", "meter metre beats bar waltz"),
     ("setTrackSwing", "groove shuffle"),
+    ("setTrackFine", "tune tuning detune pitch"),
     ("setGroupSwing", "groove shuffle"),
     ("setTrackName", "name label"),
     ("setTrackColour", "color"),

@@ -29,6 +29,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setScale`](#setscale) | merge | Set a song's key and scale: what the piano roll and the pads light on every melodic track. It moves no note. |
 | [`setGroupSwing`](#setgroupswing) | merge | Set the swing a group's tracks add to the song's. |
 | [`setTrackSwing`](#settrackswing) | merge | Set the swing a track adds to its group's and the song's. |
+| [`setTrackFine`](#settrackfine) | merge | Tune a melodic track's notes, on whatever instrument plays them. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
 | [`setTrackColour`](#settrackcolour) | merge | Colour a track. |
 | [`setTrackMidiChannel`](#settrackmidichannel) | merge | Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together. |
@@ -170,6 +171,15 @@ Set the swing a track adds to its group's and the song's. Undo: merge.
 |---|---|---|
 | `track` | ID | The track, by ID. |
 | `swing` | number in [0, 1] | Swing: 0 follows its group and the song. |
+
+## `setTrackFine`
+
+Tune a melodic track's notes, on whatever instrument plays them. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `cents` | number in [-50, 50] cents | How far up, or down below 0. |
 
 ## `setTrackName`
 

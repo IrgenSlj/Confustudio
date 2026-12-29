@@ -4,6 +4,7 @@ mod blend;
 mod chains;
 mod cut;
 mod dice;
+mod fine;
 mod graft;
 mod hits;
 mod insert;
