@@ -11,7 +11,6 @@ Start with `cargo xtask status`, recent failed runs and
 sets order and dependencies. [State](../rewrite/state.json) holds questions
 for real devices. Development can proceed while those checks wait.
 
-**Next.** The [plain tools](CONTROL-PROTOCOL.md#mcp-tools) for small models.
 `proto.proposals` waits until a person has a screen to
 [keep or discard](CONTROL-PROTOCOL.md#approval-and-listening) a change on.
 
@@ -97,6 +96,16 @@ Calibrate the provisional native slowdown factor of eight against a
 floor device on battery in Auto before changing budgets.
 
 ## Delivery by milestone
+
+What each milestone ships and its gate, then how to prove it.
+
+| Milestone | Ships | Gate |
+| --- | --- | --- |
+| M0–M4, M7, M8 | Done: the frozen baseline, the core, engine, song, web host, renders and files | Every oracle render is exact, every legacy song loads, offline and live renders give the same bits, and the first version's library stays untouched |
+| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
+| M6 Modes | Playable slices in ledger order. Studio accessibility and views, MX-1 core and first blend, instruments, B5 and FX, B4 taps, mixer with R 128 and sidechains, settings (E4), time signatures, automation and scenes with A5, recording with A3, MIDI, Roll and press budgets | Each area's ledger rows |
+| M9 Parity | GB-1 does what the first version does; PL-1 and MX-1 may be unfinished. Meet floor-device budgets, check screen readers, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
+| M10 Studio upgrades | Ready rows can proceed during development. Stems, PL-1's deck, media, jog, waves and key lock; MX-1's rack; the set on one clock, its takes, library and messages; MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, pattern generators, stem separation after its research, final face art and the measured first-load pass | Each area's ledger rows |
 
 ### M6 · Controls, mixing and performance
 
