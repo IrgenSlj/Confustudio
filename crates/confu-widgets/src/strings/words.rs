@@ -596,6 +596,10 @@ strings! {
     Copy: "Copy", "Copy the picked steps, or else this bar of every track.";
     Paste: "Paste", "Paste from the first picked step, or else onto this bar.";
     Clear: "Clear", "Empty the picked steps, or else the whole pattern of every track.";
+    // What each of the three reaches, on the screen while it is in hand.
+    ReachAll: "all";
+    ReachOf: "of {}, every track";
+    ReachFrom: "from step {}";
     LengthSaid: "Length {}";
     AllLengths: "All lengths {}";
     BarCopied: "Bar {} copied";

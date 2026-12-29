@@ -685,6 +685,65 @@ fn the_tools_copy_paste_and_clear_in_one_step_each() {
     assert_eq!(d.step_at(2), d.step_at(0));
 }
 
+/// S1: while a finger is on COPY, PASTE or CLEAR the screen says what the key
+/// reaches, and a finger that slides off it first changes nothing.
+#[test]
+fn the_tools_say_what_they_reach_before_they_act() {
+    let mut d = Driver::new();
+    let song = d.app.session().project().clone();
+    // Holds `key`, reads whether the screen says `reach`, and slides off.
+    let slides = |d: &mut Driver, key: Text, reach: &str| {
+        let at = d.centre(key.name());
+        assert!(!d.shows(reach), "{reach}: not before");
+        d.down(at);
+        d.frame(Vec::new());
+        assert!(d.shows(reach), "{reach}: {:?}", d.foot());
+        let off = at - vec2(0.0, 60.0 * d.scale());
+        d.moved(off);
+        d.frame(Vec::new());
+        assert!(!d.shows(reach), "{reach}: off the key it is called off");
+        d.up(off);
+        d.frame(Vec::new());
+        assert!(!d.shows(reach), "{reach}: not after");
+    };
+    slides(&mut d, Text::Clear, "Clear: all of P1, every track");
+    slides(&mut d, Text::Copy, "Copy: bar 1 of P1, every track");
+    assert!(!d.shows(Text::Paste.name()), "nothing was copied");
+    d.tap(Text::Copy.name());
+    d.frame(Vec::new());
+    slides(&mut d, Text::Paste, "Paste: bar 1 of P1, every track");
+
+    // Picked steps, of the track in hand.
+    let held = d.pad(4);
+    d.fingers(&[(1, Phase::Down, held)]);
+    d.idle(400.0);
+    d.fingers(&[(1, Phase::Up, held)]);
+    slides(&mut d, Text::Clear, "Clear: Kick, Step 5");
+    d.later(400.0);
+    d.tap(&Text::Pad.with(7));
+    d.frame(Vec::new());
+    slides(&mut d, Text::Copy, "Copy: Kick, 2 steps");
+    d.tap(Text::Copy.name());
+    d.frame(Vec::new());
+    slides(&mut d, Text::Paste, "Paste: Kick, from step 5");
+    assert!(*d.app.session().project() == song && !d.can_undo());
+
+    // The keyboard's focus says it too, but not over a knob in a finger's
+    // hold.
+    let reach = "Clear: Kick, 2 steps";
+    d.focus_on(Text::Clear.name());
+    d.frame(Vec::new());
+    assert!(d.shows(reach));
+    let knob = d.centre("Track Swing");
+    d.fingers(&[(1, Phase::Down, knob)]);
+    d.fingers(&[(1, Phase::Move, knob - vec2(0.0, 20.0))]);
+    d.frame(Vec::new());
+    assert!(!d.shows(reach), "the knob's value shows: {:?}", d.foot());
+    d.fingers(&[(1, Phase::Up, knob - vec2(0.0, 20.0))]);
+    d.frame(Vec::new());
+    assert!(d.shows(reach));
+}
+
 /// S1: a track lengthened shows its later bars; shortened, the steps past
 /// its end are kept, and lengthened again they come back.
 #[test]

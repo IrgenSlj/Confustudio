@@ -237,6 +237,30 @@ fn perform_scene_copy_paste_clear_with_the_edit_keys_each_one_undo() {
     assert_eq!(*d.app.session().project(), song, "no step went with them");
 }
 
+/// With a scene held the edit keys reach that scene and nothing else, and
+/// say so before they act.
+#[test]
+fn perform_scene_edit_keys_say_the_scene_they_reach() {
+    let mut d = Driver::in_mixer();
+    d.lock_level(A, 0, -30.0);
+    d.key("KeyQ", Modifiers::NONE);
+    d.hold(B, true);
+    for key in ["Copy", "Clear", "Paste"] {
+        if key == "Paste" {
+            d.tap("Copy");
+            d.frame(Vec::new());
+        }
+        let at = d.centre(key);
+        d.down(at);
+        d.frame(Vec::new());
+        assert!(d.shows(&format!("{key}: Scene 2")), "{key}: {:?}", d.foot());
+        let off = at - vec2(0.0, 60.0 * d.scale());
+        d.moved(off);
+        d.up(off);
+    }
+    d.hold(B, false);
+}
+
 #[test]
 fn perform_scene_mute_plays_the_songs_values_and_the_fader_stays() {
     let mut d = Driver::in_mixer();

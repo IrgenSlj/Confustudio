@@ -46,6 +46,7 @@ use crate::locks::{self, Lock};
 use crate::mode::Cx;
 use crate::pads::{COLUMNS, Grid, KEY_SPACE};
 use crate::pull::{self, State};
+use crate::reach;
 use crate::seq::{Focus, layer, mix};
 use crate::tune;
 use crate::wheel;
@@ -286,7 +287,7 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
     let n = tools.iter().flatten().count();
     for (i, (text, action)) in tools.into_iter().flatten().enumerate() {
         let face = text.name().to_uppercase();
-        let at = (layout.tool(i, n), Id::unique("tools").with(text));
+        let at = (layout.tool(i, n), reach::key(text));
         let r = key(ui, at, (text, &face), true, &look);
         // The others write over steps.
         if text == Text::Copy {

@@ -1,10 +1,11 @@
 //! The two lines at the display's foot, and the status card they open. The
-//! upper line says what a finger turns, else what the picture's gestures
-//! are; the lower what plays, or what the page told. A tap on them opens
-//! the card: every line the page says about the engine and itself, as far
-//! as the display's top, a finger or the wheel scrolling the rest through
-//! it, with a cross that closes it and lets go of what was told. With the
-//! status off, only what the page told opens it.
+//! upper line says what a finger turns or a key would reach, else what the
+//! picture's gestures are; the lower what plays, or what the page told. A
+//! tap on them opens the card: every line the page says about the engine
+//! and itself, as far as the display's top, a finger or the wheel
+//! scrolling the rest through it, with a cross that closes it and lets go
+//! of what was told. With the status off, only what the page told opens
+//! it.
 
 use confu_engine::status::{self, Status};
 use confu_session::Session;
@@ -104,7 +105,7 @@ pub struct Foot<'a> {
     pub notes: &'a Notes,
     /// Whether the settings show the status.
     pub on: bool,
-    /// What a finger turns, and its value.
+    /// What a finger turns, and its value, or what the key in hand reaches.
     pub touched: Option<String>,
     /// What the picture's points do.
     pub hint: Option<Text>,

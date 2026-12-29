@@ -29,6 +29,7 @@ use crate::look::{Look, Looks};
 use crate::mode::{Cx, Mode as _};
 use crate::product::{self, Product, Set};
 use crate::pull;
+use crate::reach;
 use crate::saver::{self, Saver};
 use crate::screen;
 use crate::settings::Settings;
@@ -328,11 +329,14 @@ pub fn show(
                         engine: glass.engine.as_ref(),
                         notes: glass.notes,
                         on: glass.settings.status,
-                        touched: (glass.touched).map(|t| {
-                            let project = session.project();
-                            let value = asks.curves.shown(&t.target, project).0;
-                            t.target.says(project, value)
-                        }),
+                        touched: match glass.touched {
+                            Some(t) => {
+                                let project = session.project();
+                                let value = asks.curves.shown(&t.target, project).0;
+                                Some(t.target.says(project, value))
+                            }
+                            None => reach::says(ui.ctx(), session, middle.cx.scene),
+                        },
                         hint: crate::picture::hint(&scene),
                         waits: asks.curves.wait(),
                     };

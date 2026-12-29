@@ -403,6 +403,12 @@ impl Driver {
             .any(|(_, n)| n.value() == Some(text) || self.name(n).as_deref() == Some(text))
     }
 
+    /// The labels that say something, for a failure to tell of.
+    fn foot(&self) -> Vec<String> {
+        let labels = self.nodes.iter().filter(|(_, n)| n.role() == Role::Label);
+        labels.filter_map(|(_, n)| self.name(n)).collect()
+    }
+
     /// What reads `text`, not its runs of text.
     fn node_reading(&self, text: &str) -> &Node {
         (self.nodes.iter().map(|(_, n)| n))

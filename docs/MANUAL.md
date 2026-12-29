@@ -275,6 +275,9 @@ the knobs under the screen edit its step:
   of every track. **PASTE** shows once something is copied: it puts copied
   steps from the first picked step, and a copied bar on the bar on show.
   **CLEAR** empties the picked steps or, with none picked, the whole pattern.
+  While you hold or point at one of the three, the screen says what it
+  reaches, such as "Clear: all of Intro, every track"; slide your finger
+  off the key to call it off.
 - **The keys beside the pads.** **▲** and **▼** show the bar before and
   after; in Chromatic they move the keys an octave, two at most either way.
   **Hold** keeps played notes sounding until it goes off, or until you
