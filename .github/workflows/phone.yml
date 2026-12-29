@@ -41,3 +41,11 @@ jobs:
         run: sudo "$CONFU_DRIVER" --enable
       - name: Rerun the checks of passing ledger rows in the phone engine
         run: cargo xtask ledger verify phone
+      - name: Keep what a failed journey left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journeys
+          path: target/journeys
+          if-no-files-found: ignore
+          retention-days: 7

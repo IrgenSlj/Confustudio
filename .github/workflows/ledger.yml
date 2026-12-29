@@ -47,3 +47,11 @@ jobs:
           # The browser the journeys drive, and the flags this runner needs.
           CONFU_BROWSER: ${{ vars.CONFU_BROWSER }}
           CONFU_BROWSER_FLAGS: ${{ vars.CONFU_BROWSER_FLAGS }}
+      - name: Keep what a failed journey left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journeys
+          path: target/journeys
+          if-no-files-found: ignore
+          retention-days: 7

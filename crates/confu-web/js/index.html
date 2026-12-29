@@ -579,7 +579,11 @@ const begin = async () => {
     };
     audio.onheard = (bytes) => ui.status(bytes);
     audio.onresync = () => ui.resync();
-    audio.oninterrupted = (on) => on && tell(WORDS.INTERRUPTED);
+    audio.oninterrupted = (on) => {
+      if (on) tell(WORDS.INTERRUPTED);
+      // Back again: it takes away its own words, not later ones.
+      else if ($('told').textContent === WORDS.INTERRUPTED) told('');
+    };
     audio.onrebuild = (reason) => tell(fill(WORDS.RECOVERED, reason));
     audio.onfailure = (error) => tell(fill(WORDS.AUDIO_STOPPED, error.message));
     audio.onwarning = tell;

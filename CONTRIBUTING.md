@@ -86,6 +86,11 @@ The workflows:
 - **repeat**, started by hand, runs every test and journey many times to
   find the flaky ones.
 
+A journey that fails leaves a folder in `target/journeys`: the first
+failed action with those before it, how the page sounded, a picture, and
+every journey's result. GitHub keeps it with the run for a week, and no
+later run writes over it.
+
 The journeys run the browser that `CONFU_BROWSER` names, with any extra
 flags in `CONFU_BROWSER_FLAGS`; CI takes both from repository variables.
 

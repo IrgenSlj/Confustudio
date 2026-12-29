@@ -3,6 +3,9 @@
 /** The least peak that is sound. */
 export const SOUND = 0.01;
 
+/** The peak the ear calls silence (-60 dB). */
+export const SILENCE = 0.001;
+
 /** The peak the speakers got in the last block. */
 export const HEARD = `(() => {
   const ear = globalThis.__ear;
@@ -43,11 +46,11 @@ export async function boot(page, url) {
 export const NAMES = `[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`;
 
 /** Presses the mirrored control named `name`, as a screen reader does. */
-export const press = (page, name) => page.eval(`(() => {
+export const press = (page, name) => page.did(`press ${name}`).then(() => page.eval(`(() => {
   const named = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === ${JSON.stringify(name)});
   named?.click();
   return !!named;
-})()`);
+})()`));
 
 /** Waits until the mirror holds `name`, or no longer holds it. */
 export const holds = (page, name, held, what) => page.until(`${NAMES}.includes(${JSON.stringify(name)}) === ${held}`, what);

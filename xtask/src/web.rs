@@ -476,6 +476,7 @@ fn browser(phone: bool) -> Result {
         .arg(root.join("crates/confu-web/js/test/browser.js"))
         .env("CONFU_SITE", &site)
         .env("CONFU_CLI", root.join("target/debug/confu"))
+        .env("CONFU_EVIDENCE", root.join("target/journeys"))
         .env("CONFU_ENGINE", if phone { "webkit" } else { "chromium" })
         .current_dir(&root)
         .status()
