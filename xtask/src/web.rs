@@ -463,9 +463,19 @@ fn browser(phone: bool) -> Result {
         return Err("set CONFU_BROWSER to a browser that speaks the debugging protocol".into());
     }
     let site = build(For::Site)?;
+    // The command line serves the site to a person and an agent at once.
+    let built = std::process::Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "-p", "confu-cli"])
+        .current_dir(&root)
+        .status()
+        .map_err(|e| format!("cargo: {e}"))?;
+    if !built.success() {
+        return Err("the command line did not build".into());
+    }
     let status = std::process::Command::new("node")
         .arg(root.join("crates/confu-web/js/test/browser.js"))
         .env("CONFU_SITE", &site)
+        .env("CONFU_CLI", root.join("target/debug/confu"))
         .env("CONFU_ENGINE", if phone { "webkit" } else { "chromium" })
         .current_dir(&root)
         .status()

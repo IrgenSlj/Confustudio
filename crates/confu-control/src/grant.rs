@@ -7,6 +7,8 @@ use alloc::vec::Vec;
 
 use confu_session::Actor;
 
+use crate::{Code, Error};
+
 /// A set of scopes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Scopes(u8);
@@ -92,4 +94,17 @@ pub struct Caller {
     pub name: String,
     /// What it may do.
     pub scopes: Scopes,
+}
+
+impl Caller {
+    /// Refuses `method` to a caller that lacks one of the scopes it `needs`.
+    pub(crate) fn may(&self, method: &str, needs: Scopes) -> Result<(), Error> {
+        match self.scopes.missing(needs) {
+            None => Ok(()),
+            Some(scope) => {
+                let message = format!("`{method}` needs the `{scope}` scope");
+                Err(Error::new(Code::Forbidden, message).detail("scope", scope))
+            }
+        }
+    }
 }

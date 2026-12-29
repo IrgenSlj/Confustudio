@@ -509,6 +509,8 @@ calls for a narrower read. The watch limit is a target.
   [version in the implementation](../crates/confu-control/src/mcp.rs)
   and rejects the older `initialize` handshake. Use the same dispatcher
   and jobs. Test a compatibility adapter only for a client that needs it.
+- **`confu mcp --live SITE`.** The project is the [song open in the
+  person's browser](#a-song-in-the-persons-window).
 - **Loopback socket** (planned). `confu serve --listen 127.0.0.1:0` and
   the native app's opt-in setting. Authenticate as above.
 - **In-page** (planned). `confu-app` calls the dispatcher directly.
@@ -580,6 +582,32 @@ references were absent from the decoded samples. Check this warning
 before trusting silence. The [stdio replay](../crates/confu-cli/tests/cli/stdio/profiles.rs)
 checks a resolved hit, its refusal once stale, the exported audio and
 undo with a scripted client. How well a model does needs separate trials.
+
+### A song in the person's window
+
+`confu mcp --live target/site/next --grant read,edit` serves the built
+studio at `http://127.0.0.1:5317/`, and the agent works on the song open
+there. The window owns the song:
+
+- Each call starts from the song as it stands in the window, so what a
+  hand did there is seen, and a revision read before it is stale.
+- A change goes in at once, while the song plays, as one undo step there.
+  The reply comes after the window has stored it.
+- A change waits up to two seconds for held keys and fingers to let go,
+  and is refused when the song changed meanwhile. A hand that was quicker
+  by a moment gets its song back.
+- `undo` takes back only the agent's own newest change.
+- `play` starts and stops the music, with the `edit` scope, and is for when
+  the person asks. A browser makes no sound before a first touch.
+- The person loads recordings in the window: `import` and `load` are
+  refused, and a render lists the recordings it lacks.
+
+The page is the one every visitor gets, with a
+[script](../crates/confu-cli/src/live.js) at its end that this server adds.
+It reads the journal the page keeps and puts a change in as a file the
+person picks. The server binds to loopback, answers only to its own address
+and refuses requests that another site's page makes. A program on the same
+computer could pose as the window: nothing secret goes through it.
 
 ### Named hits
 

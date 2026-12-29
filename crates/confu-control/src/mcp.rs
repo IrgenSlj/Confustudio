@@ -5,7 +5,9 @@
 //! extension gets a task for each render instead and polls it.
 
 mod host;
+mod page;
 pub use host::{Adapter, Persistence};
+pub use page::Page;
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -213,9 +215,12 @@ fn request(
             ),
             (
                 "instructions",
-                Value::from(match adapter.tools {
-                    Set::Plain => PLAIN.to_string(),
-                    Set::Full => format!("{PLAIN} {REST}"),
+                Value::from({
+                    let window = adapter.page.map_or("", |_| page::TOLD);
+                    match adapter.tools {
+                        Set::Plain => format!("{PLAIN}{window}"),
+                        Set::Full => format!("{PLAIN}{window} {REST}"),
+                    }
                 }),
             ),
             ("ttlMs", Value::from(LIST_TTL_MS)),
@@ -225,8 +230,10 @@ fn request(
             if params.get("cursor").is_some() {
                 return Err(refusal(INVALID_PARAMS, "cursor: the list has one page"));
             }
+            let mut listed = tools(adapter.tools);
+            listed.extend(adapter.page.map(|_| page::definition()));
             complete(vec![
-                ("tools", tools(adapter.tools)),
+                ("tools", Value::Array(listed)),
                 ("ttlMs", Value::from(LIST_TTL_MS)),
                 ("cacheScope", Value::from("public")),
             ])
@@ -277,20 +284,36 @@ fn call(
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err(refusal(INVALID_PARAMS, "name: the tool to call"));
     };
-    let Some(tool) = adapter.tools.tools().find(|t| t.name == name) else {
-        return Err(refusal(INVALID_PARAMS, format!("no tool `{name}`")));
-    };
     let arguments = match params.get("arguments") {
         None => &[][..],
         Some(Value::Object(fields)) => fields.as_slice(),
         Some(_) => return Err(refusal(INVALID_PARAMS, "arguments: an object")),
+    };
+    if let Some(page) = adapter.page
+        && name == page::PLAY.name
+    {
+        let result = said(page::play(page, caller, arguments));
+        return Ok(Outcome::Reply(reply(id, result)));
+    }
+    let Some(tool) = adapter.tools.tools().find(|t| t.name == name) else {
+        return Err(refusal(INVALID_PARAMS, format!("no tool `{name}`")));
     };
     let method = if name == "outline" && arguments.iter().any(|(key, _)| key == "since") {
         "doc.log"
     } else {
         tool.method
     };
-    let mut outcome = server.call(caller, method, arguments, now_ms);
+    let run = |server: &mut Server| server.call(caller, method, arguments, now_ms);
+    let mut outcome = match adapter.page {
+        // Its sounds are the window's: a recording read here would be
+        // missing there.
+        Some(_) if matches!(name, "import" | "load") => Err(Error::new(
+            crate::Code::Disabled,
+            "the song is open in the person's window: they load a recording there",
+        )),
+        Some(page) => page::call(page, server, caller, arguments, run),
+        None => run(server),
+    };
     if matches!(name, "outline" | "inspect")
         && let Ok(Value::Object(fields)) = &mut outcome
     {

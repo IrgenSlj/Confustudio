@@ -1,6 +1,6 @@
 //! The tools an agent gets over MCP: each names a method of the dispatcher.
 
-mod plain;
+pub(crate) mod plain;
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -233,12 +233,17 @@ impl Tool {
     }
 
     pub(crate) fn definition(&self) -> Value {
+        self.described(input_schema(self.name))
+    }
+
+    /// Its definition, with the schema of what it takes.
+    pub(crate) fn described(&self, schema: Value) -> Value {
         let (read_only, destructive, idempotent) = self.hints;
         object(vec![
             ("name", Value::from(self.name)),
             ("title", Value::from(self.title)),
             ("description", Value::from(self.doc)),
-            ("inputSchema", input_schema(self.name)),
+            ("inputSchema", schema),
             (
                 "annotations",
                 object(vec![
@@ -252,8 +257,8 @@ impl Tool {
     }
 }
 
-pub(crate) fn tools(set: Set) -> Value {
-    Value::Array(set.tools().map(Tool::definition).collect())
+pub(crate) fn tools(set: Set) -> Vec<Value> {
+    set.tools().map(Tool::definition).collect()
 }
 
 fn text(doc: &str) -> Value {
@@ -547,7 +552,7 @@ fn input_schema(tool: &str) -> Value {
 }
 
 /// The schema of an object with these fields and no others.
-fn closed(properties: Vec<(&str, Value)>, required: &[&str]) -> Value {
+pub(crate) fn closed(properties: Vec<(&str, Value)>, required: &[&str]) -> Value {
     let mut schema = vec![
         ("type", Value::from("object")),
         ("properties", object(properties)),

@@ -440,12 +440,14 @@ fn portable() -> Result {
 /// journeys' timeouts), CPU measurement (the browser worklet times its
 /// blocks, B10, the page its frames and its events' stamps, G3, and the
 /// edit-time and wave budgets, F4, and a cancelled job's, E3)
-/// and the control host, which dates jobs; none places a sound.
+/// and the control host, which dates jobs and waits for the person's window;
+/// none places a sound.
 const WALL_CLOCK_ALLOWED: &[&str] = &[
     ":!crates/confu-web/js/worklet.js",
     ":!crates/confu-web/js/stopwatch.js",
     ":!xtask",
     ":!crates/confu-cli/src/serve.rs",
+    ":!crates/confu-cli/src/live.js",
     ":!crates/confu-cli/tests/budget.rs",
     ":!crates/confu-render/tests/cpu.rs",
     ":!crates/confu-app/tests/budget.rs",
@@ -453,6 +455,7 @@ const WALL_CLOCK_ALLOWED: &[&str] = &[
     ":!crates/confu-widgets/tests/budget.rs",
     ":!crates/confu-web/js/test/budget.test.js",
     ":!crates/confu-web/js/test/browser.js",
+    ":!crates/confu-web/js/test/live.js",
     ":!crates/confu-render/tests/stage.rs",
     ":!crates/confu-render/examples",
 ];

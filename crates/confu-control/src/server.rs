@@ -118,6 +118,19 @@ impl Server {
         &self.session
     }
 
+    /// Goes on from `song`, which the person has in their own window, unless
+    /// it is the one here. What came before it is theirs to undo there.
+    pub(crate) fn follow(&mut self, song: &Project) {
+        if song != self.session.project() {
+            self.session.load(Actor::User, song.clone());
+        }
+    }
+
+    /// Forgets the edit that `actor` made under `key`: it came to nothing.
+    pub(crate) fn forget(&mut self, actor: Actor, key: &str) {
+        self.receipts.forget(actor, key);
+    }
+
     /// Answers one request line with one reply line, `now_ms` being the
     /// host's time.
     pub fn handle(&mut self, connection: &mut Connection, line: &str, now_ms: f64) -> String {
@@ -156,13 +169,7 @@ impl Server {
                 format!("no method `{method}`"),
             ));
         };
-        if let Some(scope) = caller.scopes.missing(spec.scopes) {
-            return Err(Error::new(
-                Code::Forbidden,
-                format!("`{method}` needs the `{scope}` scope"),
-            )
-            .detail("scope", scope));
-        }
+        caller.may(method, spec.scopes)?;
         if spec.mutates {
             if params
                 .iter()

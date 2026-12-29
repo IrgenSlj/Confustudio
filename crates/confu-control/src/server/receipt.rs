@@ -39,6 +39,13 @@ impl Receipts {
         format!("{session}:{}", self.generation)
     }
 
+    pub fn forget(&mut self, actor: Actor, key: &str) {
+        let at = (self.recent.iter()).position(|r| r.actor == actor && r.key == key);
+        if let Some(gone) = at.and_then(|at| self.recent.remove(at)) {
+            self.bytes -= gone.bytes;
+        }
+    }
+
     fn remember(&mut self, receipt: Receipt) {
         self.bytes += receipt.bytes;
         self.recent.push_back(receipt);

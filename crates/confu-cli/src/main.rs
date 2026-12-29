@@ -6,6 +6,7 @@
 mod audition;
 mod jobs;
 mod json;
+mod live;
 mod load;
 mod media;
 mod parts;
@@ -95,9 +96,13 @@ USAGE:
 
     confu mcp [--song FILE] [--root DIR] [--grant SCOPES] [--write]
               [--tools plain|full]
+    confu mcp --live SITE [--port N] [--grant SCOPES] [--tools plain|full]
         The same for agents, as MCP tools. An agent may only read until
         --grant gives it more. It gets the few plain tools, which take names
         and answer in words; `full` adds those that work with IDs.
+        --live works on the song open in your browser. It serves the studio
+        built at SITE (target/site/next) to this computer alone, at
+        http://127.0.0.1:5317/ or another port.
 
     confu audition-blend TAKE.wav OUT-DIR [SONG]
         Hear a resident take in cue first, then fade it into the groovebox.

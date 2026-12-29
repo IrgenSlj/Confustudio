@@ -7,6 +7,7 @@ mod analysis;
 mod audition;
 mod diagnostics;
 mod laid;
+mod live;
 mod load;
 mod render_origin;
 mod stdio;

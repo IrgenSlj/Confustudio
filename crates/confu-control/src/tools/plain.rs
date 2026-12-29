@@ -27,7 +27,7 @@ fn integer(doc: &str) -> Value {
     typed("integer", doc)
 }
 
-fn word(doc: &str, words: &[&str]) -> Value {
+pub(crate) fn word(doc: &str, words: &[&str]) -> Value {
     let words = words.iter().map(|w| Value::from(*w)).collect();
     object(vec![
         ("type", Value::from("string")),

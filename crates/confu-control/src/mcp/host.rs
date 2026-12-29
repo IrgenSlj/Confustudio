@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_song::Project;
 
-use super::object;
+use super::{Page, object};
 use crate::tools::{Set, TOOLS};
 use crate::{Caller, Server};
 
@@ -20,6 +20,8 @@ pub enum Persistence {
     Song,
     /// A text project cannot persist imported recordings.
     Text,
+    /// The window that has the song open keeps it.
+    Window,
 }
 
 type Missing<'a> = dyn Fn(&Project) -> Vec<u32> + 'a;
@@ -33,6 +35,8 @@ pub struct Adapter<'a> {
     pub missing: Option<&'a Missing<'a>>,
     /// The tools the client gets.
     pub tools: Set,
+    /// The window that has the song open, if the project is not this host's.
+    pub page: Option<&'a dyn Page>,
 }
 
 impl Adapter<'_> {
@@ -43,6 +47,7 @@ impl Adapter<'_> {
             .filter(|t| {
                 !grants.contains(t.required())
                     || (self.persistence == Persistence::Text && t.name == "import")
+                    || (self.page.is_some() && matches!(t.name, "import" | "load"))
             })
             .map(|t| Value::from(t.name))
             .collect();
@@ -62,10 +67,10 @@ impl Adapter<'_> {
             ("unavailable", Value::Array(unavailable)),
             (
                 "persistence",
-                Value::from(if self.persistence == Persistence::Memory {
-                    "memory"
-                } else {
-                    "song"
+                Value::from(match self.persistence {
+                    Persistence::Memory => "memory",
+                    Persistence::Song | Persistence::Text => "song",
+                    Persistence::Window => "window",
                 }),
             ),
             (

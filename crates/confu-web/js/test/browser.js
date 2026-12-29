@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 
 import { FRAME, HEARD, NAMES, PLAYING, RUNNING, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
+import { live } from './live.js';
 import { budgetsFor, judge } from './press.js';
 import { asks, catchSong, choose, library, sampler, sessions, told, tone as toneFile } from './sampler.js';
 import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
@@ -834,6 +835,9 @@ try {
     if (!webkit) {
       await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));
       await journey('instruments.landscape-touch: Release stays touch sized', () => landscapeDrawer(page, url));
+    }
+    if (process.env.CONFU_CLI) {
+      await journey('proto.live-window: a hand and an agent change the playing song in turn', () => live(page, process.env.CONFU_CLI, site, mod));
     }
     // These leave a take on the deck.
     await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));

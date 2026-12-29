@@ -19,6 +19,7 @@ use confu_session::{Actor, Session};
 use confu_song::Project;
 
 use crate::jobs::{self, Host};
+use crate::live;
 use crate::media::Media;
 use crate::song;
 
@@ -44,6 +45,9 @@ struct Options {
     scopes: Scopes,
     write: bool,
     tools: mcp::Set,
+    /// The built studio to serve, and the port: the song is the one open in
+    /// its window.
+    live: Option<(PathBuf, u16)>,
 }
 
 impl Options {
@@ -53,6 +57,8 @@ impl Options {
         let mut scopes = None;
         let mut write = false;
         let mut tools = mcp::Set::Plain;
+        let mut live = None;
+        let mut port = None;
         let mut it = args.iter();
         while let Some(flag) = it.next() {
             let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -61,6 +67,11 @@ impl Options {
                 "--root" => root = Some(PathBuf::from(value()?)),
                 "--grant" => scopes = Some(Scopes::parse(value()?)?),
                 "--write" => write = true,
+                "--live" if wire == Wire::Mcp => live = Some(PathBuf::from(value()?)),
+                "--port" if wire == Wire::Mcp => {
+                    let number = value()?.parse();
+                    port = Some(number.map_err(|_| "--port: a number up to 65535")?);
+                }
                 "--tools" if wire == Wire::Mcp => {
                     tools = match value()?.as_str() {
                         "plain" => mcp::Set::Plain,
@@ -70,6 +81,12 @@ impl Options {
                 }
                 other => return Err(format!("unknown flag `{other}`")),
             }
+        }
+        if live.is_some() && song.is_some() {
+            return Err("--live works on the song open in the window; name no --song".into());
+        }
+        if port.is_some() && live.is_none() {
+            return Err("--port is where --live serves the studio".into());
         }
         if write && song.is_none() {
             return Err("--write saves the --song file; name one".into());
@@ -100,6 +117,7 @@ impl Options {
             scopes,
             write,
             tools,
+            live: live.map(|site| (site, port.unwrap_or(live::PORT))),
         })
     }
 }
@@ -266,6 +284,13 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
         }
         None => (None, Project::factory(), Media::default()),
     };
+    let window = match &options.live {
+        None => None,
+        Some((site, port)) => Some(live::Window::open(site, *port)?),
+    };
+    if let Some(window) = &window {
+        eprintln!("The studio is at {}", window.address());
+    }
     let random = std::collections::hash_map::RandomState::new();
     let mut count = 0_u64;
     let mut unguessable = move || {
@@ -282,12 +307,14 @@ pub fn run(wire: Wire, args: &[String]) -> Result<(), String> {
     let missing = |project: &Project| media.missing(project);
     let adapter = mcp::Adapter {
         persistence: match &writer {
+            None if window.is_some() => mcp::Persistence::Window,
             None => mcp::Persistence::Memory,
             Some(w) if w.is_text() => mcp::Persistence::Text,
             Some(_) => mcp::Persistence::Song,
         },
         missing: Some(&missing),
         tools: options.tools,
+        page: window.as_ref().map(|window| window as &dyn mcp::Page),
     };
     let caller = Caller {
         actor: Actor::Client(1),
