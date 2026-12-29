@@ -41,13 +41,13 @@
   },
   "render/gb1-demo.confu-song@48000": {
     "sha256": "e34bc3b53e7f5c33f4317edb64bd707e55324a6a4b7c3b541cf826011b0efe9c",
-    "approved": null,
-    "reason": "B12 song timeline: both files contain 768000 frames. All 767755 overlapping frames match the previous render after a 245-frame shift. The raw patch still reproduces the previous hash. Compared with continued raw playback, stopping at the requested frame changes 23 frames at the very end, with a residual peak of -32.5 dBFS."
+    "approved": "2026-12-29",
+    "reason": "B12 song timeline: both files contain 768000 frames. All 767755 overlapping frames match the previous render after a 245-frame shift. The raw patch still reproduces the previous hash. Compared with continued raw playback, stopping at the requested frame changes 23 frames at the very end, with a residual peak of -32.5 dBFS. Owner, 2026-12-29: approved, the file starts on the beat."
   },
   "render/gb1-stress.confu-song@48000": {
     "sha256": "93c41abc01bb6515ee822bdd41fc9850b0b519de7aa7504a08bd5def0b51699a",
-    "approved": null,
-    "reason": "B12 song timeline: both files contain 768000 frames. All 767726 overlapping frames match the previous render after a 274-frame shift. The raw patch still reproduces the previous hash. Compared with continued raw playback, stopping at the requested frame changes 27 frames at the very end, with a residual peak of -82.5 dBFS."
+    "approved": "2026-12-29",
+    "reason": "B12 song timeline: both files contain 768000 frames. All 767726 overlapping frames match the previous render after a 274-frame shift. The raw patch still reproduces the previous hash. Compared with continued raw playback, stopping at the requested frame changes 27 frames at the very end, with a residual peak of -82.5 dBFS. Owner, 2026-12-29: approved, the file starts on the beat."
   },
   "render/performance-demo@48000": {
     "sha256": "ee71a49564026305323bfbb30c4bb0ea64131fff7b3395e7f3f68eff307264a6",
