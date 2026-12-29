@@ -633,7 +633,17 @@ try {
       await journey('studio.wave-sync: the screen takes each report as its sound leaves a late speaker', () => heard(page, url));
     }
     if (process.env.CONFU_CLI) {
-      await journey('proto.live-window: a hand and an agent change the playing song in turn', () => live(page, process.env.CONFU_CLI, site, mod));
+      await journey('proto.live-window: a hand and an agent change the playing song in turn', async () => {
+        // The program serves this page, not the server above. The phone engine
+        // tells no dropouts.
+        if (webkit) return live(page, process.env.CONFU_CLI, site, mod);
+        const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
+        try {
+          return await live(page, process.env.CONFU_CLI, site, mod);
+        } finally {
+          await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+        }
+      });
     }
     // These leave a take on the deck.
     await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));
