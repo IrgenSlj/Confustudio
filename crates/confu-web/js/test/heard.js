@@ -10,6 +10,8 @@ const BEHIND = 0.15;
  * bears the time it was asked for: half of them within 14 here, and 57 on
  * CI's runner, which draws in software. */
 const OFF = 100;
+/** Reports to time: the first few were on their way when the speaker fell behind. */
+const [REPORTS, EARLY] = [40, 5];
 
 /** Plays through a speaker `BEHIND` and times each report the interface
  * takes against the moment its sound leaves. */
@@ -48,14 +50,14 @@ export async function heard(page, url) {
         return own.call(this);
       }),
     ];
-    await new Promise((done) => setTimeout(done, 2000));
+    // A screen that draws slowly takes fewer of them a second.
+    for (let n = 0; n < 100 && late.length < ${REPORTS}; n++) await new Promise((done) => setTimeout(done, 100));
     for (const back of undo) back();
     return late;
   })()`);
-  // The first few were on their way when the speaker fell behind.
-  const sorted = late.slice(5).sort((a, b) => a - b);
+  const sorted = late.slice(EARLY).sort((a, b) => a - b);
   const [first, middle] = [sorted[0], sorted[sorted.length >> 1]];
-  if (sorted.length < 20) throw new Error(`the screen took ${late.length} reports as they were heard`);
+  if (late.length < REPORTS) throw new Error(`the screen took ${late.length} reports as they were heard`);
   if (first < -OFF || middle > OFF) throw new Error(`reports are drawn ${first} ms, half of them ${middle} ms after their sound`);
   return `${sorted.length} reports, half of them within ${middle.toFixed(1)} ms of their sound`;
 }

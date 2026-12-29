@@ -20,20 +20,15 @@ const SONG = 28 * SIXTEENTH;
 /** Takes tried until both hits land: a busy machine can be late itself. */
 const TAKES = 6;
 
-/** The bar and beat the screen shows once the count-in is over. */
-const POSITION = `(() => {
-  const says = (start) => [...document.querySelectorAll('#mirror *')].map((el) => el.getAttribute('aria-label') ?? el.textContent).find((name) => name.startsWith(start))?.slice(start.length);
-  return says('Transport: ') === 'Rec' ? says('Transport position: ') : '';
-})()`;
-
 /** The steps that are on, from 0. */
 const ON = `[...document.querySelectorAll('#mirror [aria-pressed="true"]')].map((el) => /^Step (\\d+)$/.exec(el.getAttribute('aria-label') ?? el.textContent)?.[1] - 1).filter((n) => n >= 0).join()`;
 
-/** Every frame the speakers get, from an audio node of its own: an
- * analyser's windows would overlap or leave gaps. */
+/** Every frame the speakers get, in blocks with the frame each begins at,
+ * from an audio node of its own: an analyser's windows would overlap or
+ * leave gaps. */
 const TAPE = `(async () => {
   const code = \`registerProcessor('tape', class extends AudioWorkletProcessor {
-    process([[left]]) { if (left) this.port.postMessage(left.slice()); return true; }
+    process([[left]]) { if (left) this.port.postMessage([currentFrame, left.slice()]); return true; }
   })\`;
   const { context } = __ear;
   await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
@@ -84,23 +79,34 @@ const focus = (page, name) => page.until(`new Promise((done) => {
   requestAnimationFrame(() => requestAnimationFrame(() => done(!!named?.isConnected && document.activeElement === named)));
 })`, `${name} has the focus`);
 
-/** Hits the kick's key at each of `sixteenths` of the first whole bar that
- * begins from now: the page sets a timer for each on its downbeat, and draws
- * three times a second from there on, as a slow phone may. */
-async function hits(page, sixteenths) {
+/** Plays, and hits the kick's key at each of `sixteenths` of the bar after the
+ * count-in. The first click on the tape says when that is, to the block: the
+ * screen would tell it a picture late. From there on the page draws three
+ * times a second at most, as a slow phone may, and nothing in the `STILL` ms
+ * before a hit, which a picture in the making would hold up. */
+const STILL = 250;
+async function hits(page, sixteenths, play) {
+  await page.eval('__tape.length = 0');
+  await play();
   const { x, y } = await page.eval(`new Promise((done) => {
-    let last;
+    const { context } = __ear;
     const look = () => {
-      const now = ${POSITION};
-      if (last !== undefined && now !== last && now?.endsWith('.1')) {
-        const key = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === 'Kick').getBoundingClientRect();
-        globalThis.__hits = ${JSON.stringify(sixteenths)}.map((at) => new Promise((hit) => setTimeout(hit, at * 125)));
-        const draw = globalThis.__draw = requestAnimationFrame;
-        globalThis.requestAnimationFrame = (frame) => setTimeout(() => draw(frame), 300);
-        return done({ x: key.x + key.width / 2, y: key.y + key.height / 2 });
-      }
-      last = now;
-      requestAnimationFrame(look);
+      const click = __tape.find(([, block]) => block.some((x) => Math.abs(x) > 0.1));
+      if (!click) return setTimeout(look, 10);
+      const until = (at) => (click[0] / context.sampleRate + (14 + at) / 8 - context.currentTime) * 1000;
+      const draw = globalThis.__draw = requestAnimationFrame;
+      let [still, waits] = [false, []];
+      globalThis.__still = (on) => {
+        still = on;
+        if (!on) waits.splice(0).forEach((frame) => draw(frame));
+      };
+      globalThis.requestAnimationFrame = (frame) => setTimeout(() => still ? waits.push(frame) : draw(frame), 300);
+      globalThis.__hits = ${JSON.stringify(sixteenths)}.map((at) => {
+        setTimeout(__still, until(at) - ${STILL}, true);
+        return new Promise((hit) => setTimeout(hit, until(at)));
+      });
+      const key = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === 'Kick').getBoundingClientRect();
+      done({ x: key.x + key.width / 2, y: key.y + key.height / 2 });
     };
     look();
   })`);
@@ -110,6 +116,7 @@ async function hits(page, sixteenths) {
     await mouse('mousePressed');
     await page.eval('new Promise((done) => setTimeout(done, 40))');
     await mouse('mouseReleased');
+    await page.eval('__still(false)');
   }
   await page.eval('globalThis.requestAnimationFrame = __draw; 0');
   await page.did('two hits on the kick');
@@ -137,7 +144,7 @@ export async function through(page, url, confu, mod) {
     await page.until(PLAYING, 'it plays');
     const rate = await page.eval('__ear.context.sampleRate');
     await page.until(`__tape.length * 128 > ${4.2 * rate}`, 'two bars were heard', 10_000);
-    const heard = await page.eval(`(${onsets})(__tape.flatMap((block) => [...block]), ${rate})`);
+    const heard = await page.eval(`(${onsets})(__tape.flatMap(([, block]) => [...block]), ${rate})`);
     await stop();
     same(name, heard, want, 10, rate);
   };
@@ -178,15 +185,15 @@ export async function through(page, url, confu, mod) {
   // it is the next bar's first. A computer that is slow to press plays them
   // again, as much earlier as they were late; but whenever they land, both
   // are in the take.
-  let [takes, early] = [0, 0];
-  for (let on; on !== '0,4';) {
-    if (++takes > TAKES) throw new Error(`the hits landed on steps ${on} (from 0), not on 0 and 4`);
+  const landed = [];
+  let early = 0;
+  for (let on; on !== '0,4'; landed.push(on)) {
+    if (landed.length === TAKES) throw new Error(`the hits landed on steps ${landed.join(' then ')} (from 0), not on 0 and 4`);
     if (on) await page.key('KeyZ', 'z', mod);
     await reads(0, 'nothing is on');
     await tap('Track pad play mode');
     await tap('Record');
-    await tap('Play');
-    await hits(page, [4.1, 13.8].map((at) => at - early));
+    await hits(page, [4.1, 13.8].map((at) => at - early), () => tap('Play'));
     await stop();
     await tap('Record');
     await tap('Track pad play mode');
@@ -233,7 +240,7 @@ export async function through(page, url, confu, mod) {
     const heard = onsets(left(wav), RATE);
     if (heard[0] > 4) throw new Error(`the file begins ${heard[0]} frames late`);
     same('the sound file', heard, shared.changed);
-    return `${takes === 1 ? 'one take' : `${takes} takes, the last ${early} steps early`}, ${wav.length} bytes of sound the same`;
+    return `${landed.length === 1 ? 'one take' : `${landed.length} takes (steps ${landed.join(' then ')})`}, ${wav.length} bytes of sound the same`;
   } finally {
     rmSync(folder, { recursive: true });
   }
