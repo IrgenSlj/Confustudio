@@ -22,6 +22,7 @@ import { budgetsFor, judge } from './press.js';
 import { asks, catchSong, choose, library, sampler, sessions, told, tone as toneFile } from './sampler.js';
 import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
 import { ownCap } from './swap.js';
+import { WORDS } from '../words.js';
 
 const site = process.env.CONFU_SITE;
 const webkit = process.env.CONFU_ENGINE === 'webkit';
@@ -360,6 +361,25 @@ async function journey(name, run) {
   }
 }
 
+/** The device took the audio, as a phone does for a call, and the page says so. */
+const TAKEN = `document.getElementById('told').textContent === ${JSON.stringify(WORDS.INTERRUPTED)}`;
+
+/** Does what the page then asks: a key is a gesture as a tap is. */
+async function giveBack(page) {
+  // Taken, the speakers' last block stays as it was: only the clock tells.
+  const clock = 'globalThis.__ear.context.currentTime';
+  const at = await page.eval(clock);
+  await page.key('Digit1', '1');
+  await page.until(`${clock} > ${at} + 0.2 && ${PLAYING} && ${HEARD} > ${SOUND}`, 'a key gives the audio back, and the song goes on');
+}
+
+/** The device takes the audio in mid-song (audio-host.shows-interrupted-audio-resumes-next-gesture). */
+async function interrupted(page) {
+  await page.eval('globalThis.__ear.context.suspend().then(() => true)');
+  await page.until(TAKEN, 'the page says that the device took the audio');
+  await giveBack(page);
+}
+
 /** A live edit while the song plays, and its undo: each reaches the
  * engine, the song keeps sounding, and nothing recovers or fails. */
 async function editAndUndo(page, mod) {
@@ -373,9 +393,11 @@ async function editAndUndo(page, mod) {
   await page.key('KeyZ', 'z', mod);
   await page.until(`globalThis.__asked.load + globalThis.__asked.edit > ${before}`, 'its undo reaches the engine');
   if (!((await page.heard()) > SOUND)) throw new Error('the song went quiet after the undo');
-  await page.until(`${PLAYING} && ${UNHURT}`, 'the song plays on');
+  await page.until(`${PLAYING} && ${UNHURT} || ${TAKEN}`, 'the song plays on');
+  const gave = await page.eval(TAKEN);
+  if (gave) await giveBack(page);
   const { load, edit } = await page.eval('globalThis.__asked');
-  return `the engine has had ${load} loads and ${edit} edits`;
+  return `the engine has had ${load} loads and ${edit} edits${gave ? '; the device took the audio, and a key gave it back' : ''}`;
 }
 
 /** Tab walks every mirrored control in order, then leaves the page;
@@ -754,6 +776,7 @@ try {
   // The rest start from a playing song, so a failed boot ends the run.
   if (await journey('boot, start the audio, play and hear', () => boot(page, url))) {
     await journey('a live edit and its undo while the song plays', () => editAndUndo(page, mod));
+    await journey('the device takes the audio, and a key gives it back', () => interrupted(page));
     if (page.slow) {
       let slowed = false;
       await journey(`a ${SLOWDOWN}x CPU slowdown reaches the audio thread, or is shown not to`, async () => {
