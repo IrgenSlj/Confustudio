@@ -570,12 +570,10 @@ const begin = async () => {
       if (stopped > QUIET) rehouse();
       ui.clock(s.frames, audio.hello.sampleRate, s.playing);
       life.playing(s.playing);
-      const bar = Math.floor(s.ticks / 3840) + 1;
-      const beat = Math.floor((s.ticks % 3840) / 960) + 1;
       const step = s.step ? WORDS.LIGHT : s.eased ? WORDS.EASED : '';
       ui.eased = s.eased;
       const [load, peak] = [s.steady, s.load].map((share) => Math.round(share * 100));
-      say(fill(s.playing ? WORDS.PLAYING : WORDS.STOPPED, bar, beat, load, peak, step, s.xruns, s.lateEvents));
+      say(fill(s.playing ? WORDS.PLAYING : WORDS.STOPPED, load, peak, step, s.xruns, s.lateEvents));
     };
     audio.onheard = (bytes) => ui.status(bytes);
     audio.onresync = () => ui.resync();

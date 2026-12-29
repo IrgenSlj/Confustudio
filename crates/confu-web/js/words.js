@@ -5,8 +5,8 @@
 export const fill = (words, ...values) => words.replace(/\{\}/g, () => values.shift());
 
 export const WORDS = {
-  PLAYING: 'Playing at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
-  STOPPED: 'Stopped at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
+  PLAYING: 'Playing. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
+  STOPPED: 'Stopped. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
   EASED: ', easing off',
   LIGHT: ', light sound',
   ENGINE: 'Engine {}, protocol {}, {} Hz, blocks of {}{}.',

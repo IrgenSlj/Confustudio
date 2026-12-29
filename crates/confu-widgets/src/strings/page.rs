@@ -7,11 +7,11 @@ pub const PAGE: &[(&str, &str)] = &[
     // The status line.
     (
         "PLAYING",
-        "Playing at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.",
+        "Playing. Load {}%, peak {}%{}. Dropouts {}. Late events {}.",
     ),
     (
         "STOPPED",
-        "Stopped at {}.{}. Load {}%, peak {}%{}. Dropouts {}. Late events {}.",
+        "Stopped. Load {}%, peak {}%{}. Dropouts {}. Late events {}.",
     ),
     ("EASED", ", easing off"),
     ("LIGHT", ", light sound"),

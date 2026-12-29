@@ -34,6 +34,10 @@ test('audio-host.page-messages-in-strings: the page holds no wording of its own'
   assert.deepEqual([...used].sort(), Object.keys(WORDS).sort());
 });
 
+test('audio-host.page-messages-in-strings: the status line leaves the bar and beat to the screen, which knows the time signature', () => {
+  for (const line of [WORDS.PLAYING, WORDS.STOPPED]) assert.doesNotMatch(line, /\{\}\.\{\}/);
+});
+
 test('audio-host.page-messages-in-strings: each value takes its place, whatever it holds', () => {
   assert.equal(fill(WORDS.UNLOADED, '{} $&.json', WORDS.NOT_SETTINGS),
     '{} $&.json was not loaded. It is not a CONFUstudio settings file.');
