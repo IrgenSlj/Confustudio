@@ -50,6 +50,11 @@ impl Take {
         self.wave = Some(wave);
     }
 
+    /// Its length in frames; 0 before the page has heard it.
+    pub fn frames(&self) -> u32 {
+        self.wave.as_ref().map_or(0, |wave| wave.frames)
+    }
+
     /// Seconds it lasts; none before the page has heard it.
     pub fn seconds(&self) -> Option<f64> {
         let wave = self.wave.as_ref()?;
@@ -92,15 +97,22 @@ impl Take {
             })
     }
 
-    /// Its bands `seconds` in; silence outside it.
-    pub fn at(&self, seconds: f64) -> [f32; BANDS] {
+    /// Its bands `seconds` in, the highest of `few` columns at a time;
+    /// silence outside it.
+    pub fn at(&self, seconds: f64, few: usize) -> [f32; BANDS] {
         let Some(wave) = &self.wave else {
             return [0.0; BANDS];
         };
-        let column = seconds * f64::from(wave.rate) / f64::from(wave.step);
+        let column = seconds * f64::from(wave.rate) / (f64::from(wave.step) * few as f64);
         let peak = |n: f64| {
-            let of = (n >= 0.0).then(|| wave.peaks.get(n as usize)).flatten();
-            of.map_or([0.0; BANDS], |p| p.map(part))
+            let from = if n < 0.0 {
+                usize::MAX
+            } else {
+                n as usize * few
+            };
+            let columns = wave.peaks.iter().skip(from).take(few);
+            let most = |a: [u8; BANDS], b: &[u8; BANDS]| core::array::from_fn(|i| a[i].max(b[i]));
+            columns.fold([0; BANDS], most).map(part)
         };
         let (from, to) = (peak(column.floor()), peak(column.floor() + 1.0));
         let along = (column - column.floor()) as f32;
@@ -126,6 +138,8 @@ fn part(peak: u8) -> f32 {
 pub(crate) struct Place {
     pub at: f64,
     pub playing: bool,
+    /// The mixer lets it through.
+    pub air: bool,
     /// Its speed, 1 the take's own.
     pub speed: f32,
     /// How far its tempo fader reaches, in words.
@@ -253,10 +267,12 @@ mod tests {
     fn pl1_screen_a_wave_reads_at_a_time_and_whole() {
         let take = take();
         assert_eq!(take.seconds(), Some(2.0));
-        assert_eq!(take.at(0.5), [1.0, 0.0, 0.0]);
-        assert_eq!(take.at(1.5), [0.0, 0.0, 0.2]);
-        assert_eq!(take.at(0.995), [0.5, 0.0, 0.1], "between two columns");
-        assert_eq!([take.at(-0.5), take.at(2.5)], [[0.0; BANDS]; 2]);
+        assert_eq!(take.at(0.5, 1), [1.0, 0.0, 0.0]);
+        assert_eq!(take.at(1.5, 1), [0.0, 0.0, 0.2]);
+        assert_eq!(take.at(0.995, 1), [0.5, 0.0, 0.1], "between two columns");
+        assert_eq!([take.at(-0.5, 1), take.at(2.5, 1)], [[0.0; BANDS]; 2]);
+        // Further away a point has four columns, and shows the highest.
+        assert_eq!(take.at(0.98, 4), [0.5, 0.0, 0.1]);
         assert_eq!(take.along(0.2), [1.0, 0.0, 0.0]);
         assert_eq!(take.along(1.0), [0.0, 0.0, 0.2]);
     }

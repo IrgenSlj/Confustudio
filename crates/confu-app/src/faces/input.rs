@@ -76,7 +76,7 @@ impl Console {
     }
 
     /// The finger `hold` leaves the wheel, if it is the hand on it.
-    fn lift_hand(&mut self, hold: u64) {
+    pub(super) fn lift_hand(&mut self, hold: u64) {
         let had = self.spin.hand().is_some();
         self.spin.free(hold);
         if had && self.spin.hand().is_none() {
@@ -124,11 +124,7 @@ impl Console {
                     } else {
                         let bearing = wheel::bearing(jog.centre, at);
                         let touch = self.grip(r < jog.top);
-                        // One hand at a time: the last lets go of it.
-                        self.spin.release();
-                        self.feel();
-                        self.spin.grab(hold, touch, bearing);
-                        self.feel();
+                        self.grab(hold, touch, bearing);
                         Grip::Jog
                     }
                 } else if n >= lamps + slides {
@@ -242,16 +238,26 @@ impl Mode for State {
     fn show(&mut self, _cx: &Cx, _ui: &mut Ui, _rect: Rect, _asks: &mut Asks) {}
 
     fn owns(&self, owner: u64) -> bool {
-        self.slots.iter().any(|face| face.zones.contains(&owner))
+        self.slots.iter().any(|face| face.zones.contains(&owner)) || self.waves.owns(owner)
     }
 
     fn has(&self, hold: u64) -> bool {
         self.slots
             .iter()
             .any(|face| face.held.iter().any(|h| h.hold == hold))
+            || self.waves.has(hold)
     }
 
-    fn finger(&mut self, _cx: &Cx, (finger, now_ms): (Finger, f64), _out: &mut Vec<Action>) {
+    fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
+        let on_wave = match finger {
+            Finger::Down { owner, .. } => self.waves.owns(owner),
+            Finger::Move { hold, .. } | Finger::Up { hold } | Finger::Cancel { hold } => {
+                self.waves.has(hold)
+            }
+        };
+        if on_wave {
+            return self.on_wave((finger, now_ms), cx.slop, out);
+        }
         let takes = |face: &&mut Console| match finger {
             Finger::Down { owner, .. } => face.zones.contains(&owner),
             Finger::Move { hold, .. } | Finger::Up { hold } | Finger::Cancel { hold } => {
@@ -278,7 +284,11 @@ impl Mode for State {
         face.touch(finger);
     }
 
+    fn tick(&mut self, _cx: &Cx, now_ms: f64, _out: &mut Vec<Action>) {
+        self.stays(now_ms);
+    }
+
     fn idle(&self) -> bool {
-        self.slots.iter().all(|face| face.held.is_empty())
+        self.slots.iter().all(|face| face.held.is_empty()) && self.waves.idle()
     }
 }

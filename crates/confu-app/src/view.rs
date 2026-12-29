@@ -257,9 +257,9 @@ pub fn show(
                         rule(ui.painter(), &chassis);
                         let number = bench.set.number_of(slot);
                         let at = (slot, number, larger(bench.scale));
-                        let seen = &middle.seen;
+                        let (seen, faces) = (&middle.seen, &mut middle.views.faces);
                         let look = (tokens, icons);
-                        crate::deck::show(ui, &chassis, look, at, seen, &mut asks.actions);
+                        crate::deck::show(ui, &chassis, look, at, seen, faces, asks);
                     }
                 } else {
                     body(ui, &chassis, tokens.colours.body, tokens);

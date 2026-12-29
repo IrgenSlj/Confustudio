@@ -382,6 +382,32 @@ impl Console {
         }
     }
 
+    /// The finger `hold` takes the wheel. One hand at a time: the last lets
+    /// go of it.
+    pub(super) fn grab(&mut self, hold: u64, touch: Touch, bearing: f32) {
+        self.spin.release();
+        self.feel();
+        self.spin.grab(hold, touch, bearing);
+        self.feel();
+    }
+
+    /// The finger `hold` takes its track `seconds` on, and the wheel along:
+    /// in reverse that turns the other way.
+    pub(super) fn pull(&mut self, hold: u64, seconds: f32) {
+        let back = self.direction() > 0.0;
+        let way = if back { -seconds } else { seconds };
+        self.spin.push(hold, way / TURN * std::f32::consts::TAU);
+        self.feel();
+    }
+
+    /// Its deck goes to `frame` of the take.
+    pub(super) fn seek(&mut self, frame: f32) {
+        if self.ready {
+            self.hands.at_cue = false;
+            self.ask(deck::SEEK, &[frame]);
+        }
+    }
+
     /// The deck feels the hand on its wheel, or that it left.
     pub(super) fn feel(&mut self) {
         if !self.ready {

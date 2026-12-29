@@ -282,29 +282,41 @@ impl Control {
         discrete: bool,
         spoken: Option<&str>,
     ) {
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_role(Role::Slider);
-            node.set_label(self.label.as_ref());
-            node.set_numeric_value(f64::from(value));
-            node.set_min_numeric_value(0.0);
-            node.set_max_numeric_value(f64::from(max));
-            if discrete {
-                node.set_numeric_value_step(1.0);
-            }
-            if let Some(spoken) = spoken {
-                node.set_value(spoken);
-            } else if !discrete {
-                node.set_value(Text::Percent.with((100.0 * value).round()));
-            }
-            node.add_action(Action::SetValue);
-            if value < max {
-                node.add_action(Action::Increment);
-            }
-            if value > 0.0 {
-                node.add_action(Action::Decrement);
-            }
-        });
+        slider(ui, r, self.label.as_ref(), (value, max), discrete, spoken);
     }
+}
+
+/// Reads `r` to a screen reader as a slider from 0 to `max`.
+fn slider(
+    ui: &Ui,
+    r: &Response,
+    label: &str,
+    (value, max): (f32, f32),
+    discrete: bool,
+    spoken: Option<&str>,
+) {
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_role(Role::Slider);
+        node.set_label(label);
+        node.set_numeric_value(f64::from(value));
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(f64::from(max));
+        if discrete {
+            node.set_numeric_value_step(1.0);
+        }
+        if let Some(spoken) = spoken {
+            node.set_value(spoken);
+        } else if !discrete {
+            node.set_value(Text::Percent.with((100.0 * value).round()));
+        }
+        node.add_action(Action::SetValue);
+        if value < max {
+            node.add_action(Action::Increment);
+        }
+        if value > 0.0 {
+            node.add_action(Action::Decrement);
+        }
+    });
 }
 
 /// Registers focus and access actions in the same order as the control sheet.
@@ -312,6 +324,21 @@ pub(super) fn show(ui: &Ui, tokens: &Tokens, live: &Live, (slot, state): (usize,
     for control in &live.controls {
         control.show(ui, tokens, (slot, state));
     }
+}
+
+/// The keys, the wheel and assistive tools set `(id, rect)`, by name and as it
+/// is said to stand, on one of so many steps: the one they ask for.
+pub(crate) fn stepped(
+    ui: &Ui,
+    (id, rect): (egui::Id, Rect),
+    (name, said): (&str, &str),
+    (at, steps): (usize, usize),
+) -> Option<usize> {
+    let r = ui.interact(rect, id, Sense::focusable_noninteractive());
+    let most = (steps - 1) as f32;
+    let to = change(ui, &r, at as f32, most, true, 1.0);
+    slider(ui, &r, name, (at as f32, most), true, Some(said));
+    to.map(|to| to as usize)
 }
 
 /// Folds each request once, so a held key or rapid series of steps can

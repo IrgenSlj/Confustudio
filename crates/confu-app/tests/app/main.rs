@@ -811,4 +811,5 @@ mod tracks;
 mod trailer;
 mod transport;
 mod trips;
+mod waves;
 mod zoom;

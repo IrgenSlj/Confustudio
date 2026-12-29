@@ -34,7 +34,9 @@ mod meter;
 mod plan;
 mod prints;
 mod semantic;
-pub(crate) use semantic::pedals_key;
+mod waves;
+pub(crate) use semantic::{pedals_key, stepped};
+pub(crate) use waves::{Aim, Part, Shown};
 mod wheel;
 
 /// How far a cap goes down under a finger, in points.
@@ -518,17 +520,20 @@ pub struct State {
     pub(crate) leader: Option<usize>,
     /// How loud the mixer's channels and its two sides are.
     levels: meter::Levels,
+    waves: waves::Waves,
 }
 
 impl State {
     /// A deck left the set: its slot starts at rest when next shown.
     pub fn forget(&mut self, slot: usize) {
         self.slots[slot] = Console::default();
+        self.waves.forget(slot);
     }
 
     /// Starts a pass in which the view marks every face it draws.
     pub(crate) fn begin(&mut self) {
         self.drawn.fill(false);
+        self.waves.begin();
     }
 
     /// Releases the zones of faces that left the view.
@@ -538,6 +543,7 @@ impl State {
                 face.hide();
             }
         }
+        self.unseen();
     }
 }
 

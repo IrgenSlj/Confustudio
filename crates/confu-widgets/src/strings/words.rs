@@ -963,6 +963,9 @@ strings! {
     CueParts: "Parts";
     CueHits: "Hits";
     DeckScreen: "Deck screen";
+    WavesNear: "Waves close up";
+    SecondsAcross: "{} seconds across";
+    HoldToJump: "Hold to jump";
     NoTake: "No take loaded";
     TakeNeeds: "Add a player for this take";
     Library: "Library";

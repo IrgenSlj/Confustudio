@@ -27,6 +27,7 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    | Pads, keys, roll | Each finger is its own note or step. |
    | Knob, fader, crossfader | The newest finger takes over from the current value, with no jump. The earlier finger goes idle until it lifts. The whole hold is one undo step. |
    | XY pad, joystick, morph | The first finger owns it. Later fingers are ignored. |
+   | A deck's wave close up | The second finger zooms with the first, which lets the track go. Later fingers are ignored. |
 
 4. **The sound answers the touch, not the frame.**
    - The kernel sends the live value to the engine on the input event and
@@ -54,6 +55,21 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    - Contacts larger than a finger count as a palm and are ignored, where
      the platform reports contact size.
    - A pen counts as a precise finger.
+
+## Waves
+
+On a deck's screen, wherever a wave shows:
+
+- **One finger close up** has the track once it has gone 8 pixels across. It
+  works as the wheel's side does. Paused, the wave stays under the finger and
+  the track goes with it by steps. Playing, it nudges the timing: to the left
+  the deck runs ahead, to the right it falls behind, and it goes back to its
+  own tempo when the finger lifts.
+- **Two fingers** zoom in steps: 4, 8, 16 or 32 seconds across. Both decks
+  on a screen keep one scale. A mouse's wheel over the wave does the same, as
+  do the arrow keys.
+- **A tap on the whole wave** jumps there. A deck that plays on air jumps only
+  when the finger stays half a second: a line grows under it until it does.
 
 ## Navigation: zoom and pan
 

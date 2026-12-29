@@ -4,21 +4,25 @@
 //! know. A page is laid out on a screen of [`HIGH`]; a taller one stretches
 //! it under its head.
 
+use std::cell::RefCell;
+
 use confu_assets::parts::{APART, Auto, WAYS, Way};
 use confu_sdk::track::CUES;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use confu_widgets::vector::Icons;
-use egui::epaint::CornerRadius;
+use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
     Align2, Color32, Context, FontFamily, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke,
     TextureId, Ui, WidgetInfo, vec2,
 };
 
 use crate::action::{Action, Ask};
-use crate::asks::pressed;
+use crate::asks::{Asks, pressed};
 use crate::chassis::Chassis;
+use crate::faces::{Aim, Part, Shown, State};
+use crate::product::DECKS;
 use crate::transport::{Button, Tone, tile, transport_key};
 
 mod browse;
@@ -39,9 +43,9 @@ const TEMPO: f32 = 18.0;
 const LINE: f32 = 15.0;
 const ROW: f32 = 13.0;
 const CAPTION: f32 = 11.0;
-/// The playhead close up, and a second there.
+/// The playhead close up, and points a second there for a column a point.
 const PLAYHEAD: f32 = 524.0;
-const SECOND: f32 = 96.0;
+const COLUMNS: f32 = 96.0;
 /// The hot cues' letters.
 const LETTERS: [&str; CUES - 1] = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
@@ -89,7 +93,8 @@ pub fn show(
     (tokens, icons): (&Tokens, &Icons),
     (slot, number, larger): (usize, usize, f32),
     seen: &Seen,
-    actions: &mut Vec<Action>,
+    faces: &mut State,
+    asks: &mut Asks,
 ) {
     let id = page_of(slot);
     let mut page: Page = ui.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -117,7 +122,7 @@ pub fn show(
         }
     }
     if !seen.listed {
-        actions.push(Action::Page(Ask::Library));
+        asks.actions.push(Action::Page(Ask::Library));
     }
     let own = &seen.takes[slot];
     if (seen.takes.iter().flatten()).any(|(_, place)| place.playing) {
@@ -144,6 +149,10 @@ pub fn show(
         colours: wave::lookup(ui, tokens),
         tokens,
         seen,
+        second: faces.second(slot),
+        aims: core::array::from_fn(|deck| faces.aims(slot, deck)),
+        now_ms: ui.input(|i| i.time) * 1000.0,
+        shown: RefCell::default(),
     };
     let mut said = match own {
         Some((take, _)) => take.sample.name.clone(),
@@ -165,12 +174,12 @@ pub fn show(
     crate::screen::label(ui, glass, Text::DeckScreen, &said);
     if page == Page::Browse {
         let take = own.as_ref().map(|(take, _)| *take);
-        pen.browse(ui, (id, slot, larger), take, actions);
+        pen.browse(ui, (id, slot, larger), take, &mut asks.actions);
         return;
     }
     let load = match (page, own) {
         (Page::Deck, Some((take, place))) => {
-            pen.deck(take, place);
+            pen.deck(slot, take, place);
             false
         }
         (Page::Both, _) => {
@@ -178,8 +187,8 @@ pub fn show(
             false
         }
         (Page::Cues, Some((take, place))) => {
-            pen.cues(take, place);
-            pen.auto(ui, (id, slot), place.auto, actions);
+            pen.cues(slot, take, place);
+            pen.auto(ui, (id, slot), place.auto, &mut asks.actions);
             false
         }
         _ => {
@@ -189,6 +198,9 @@ pub fn show(
             true
         }
     };
+    let shown = pen.shown.take();
+    pen.nearer(ui, id.with("near"), &shown, faces.nearness(slot));
+    faces.waves(slot, &shown, asks);
     if load {
         let middle = pen.at((LEFT + RIGHT) / 2.0, 200.0);
         let rect = Rect::from_center_size(middle, vec2(220.0, 48.0));
@@ -198,7 +210,7 @@ pub fn show(
         let word = Text::LoadTake.name().to_uppercase();
         pen.plate(rect, c.screen_key_on, (&word, LINE, c.screen_key_on_ink));
         if pressed(ui, &r) {
-            actions.push(Action::LoadTake(slot, Ask::Take));
+            asks.actions.push(Action::LoadTake(slot, Ask::Take));
         }
     }
 }
@@ -223,6 +235,13 @@ struct Pen<'a> {
     colours: TextureId,
     tokens: &'a Tokens,
     seen: &'a Seen<'a>,
+    /// Points a second close up.
+    second: f32,
+    /// Where fingers are about to jump on the decks' whole waves.
+    aims: [Option<Aim>; DECKS as usize],
+    now_ms: f64,
+    /// The waves it drew.
+    shown: RefCell<Vec<Shown>>,
 }
 
 impl Pen<'_> {
@@ -306,10 +325,17 @@ impl Pen<'_> {
             .filter_map(move |(i, (letter, ink))| Some((letter, cues[i + 1]?, ink)))
     }
 
-    /// The take close up, on the playhead: its loop, its wave and its cues.
-    fn close(&self, y: [f32; 2], take: &Take, place: &Place) {
-        let at = |x: f32| place.at + f64::from((x - PLAYHEAD) / SECOND);
-        let x = |seconds: f64| PLAYHEAD + (seconds - place.at) as f32 * SECOND;
+    /// A wave of the player `deck` is in `rect`, for fingers.
+    fn shows(&self, deck: usize, part: Part, rect: Rect) {
+        self.shown.borrow_mut().push(Shown { deck, part, rect });
+    }
+
+    /// The take of the player `deck` close up, on the playhead: its loop, its
+    /// wave and its cues.
+    fn close(&self, deck: usize, y: [f32; 2], take: &Take, place: &Place) {
+        let second = self.second;
+        let at = |x: f32| place.at + f64::from((x - PLAYHEAD) / second);
+        let x = |seconds: f64| PLAYHEAD + (seconds - place.at) as f32 * second;
         let green = self.tokens.deck.cue_c;
         let looped = place.round.map(|[from, length]| {
             let ends = [x(from), x(from + length)];
@@ -319,8 +345,10 @@ impl Pen<'_> {
             (ends, bed, length)
         });
         let wide = (self.rect([LEFT, RIGHT], y), Stands::Mirrored);
+        self.shows(deck, Part::Close, wide.0);
+        let few = (COLUMNS / second).max(1.0) as usize;
         wave::draw(&self.painter, self.colours, wide, &|along| {
-            take.at(at(LEFT + along))
+            take.at(at(LEFT + along), few)
         });
         let shows = |x: &f32| (LEFT..=RIGHT).contains(x);
         let grey = self.tokens.colours.grey_500;
@@ -356,9 +384,16 @@ impl Pen<'_> {
         self.playhead(y);
     }
 
-    /// The whole take across `x`: its wave, what has played of it veiled,
-    /// and its hot cues.
-    fn whole(&self, x: [f32; 2], y: [f32; 2], stands: Stands, (take, place): (&Take, &Place)) {
+    /// The whole take of the player `deck` across `x`: its wave, what has
+    /// played of it veiled, its hot cues and where a finger is to jump.
+    fn whole(
+        &self,
+        deck: usize,
+        x: [f32; 2],
+        y: [f32; 2],
+        stands: Stands,
+        (take, place): (&Take, &Place),
+    ) {
         let wide = x[1] - x[0];
         let box_ = (self.rect(x, y), stands);
         wave::draw(&self.painter, self.colours, box_, &|along| {
@@ -378,6 +413,39 @@ impl Pen<'_> {
         }
         let red = colour(self.tokens.speaker.led);
         self.down(head, [y[0] - 2.0, y[1] + 1.0], 2.0, red);
+        let (frames, air) = (take.frames(), place.playing && place.air);
+        let rect = self.rect(x, y);
+        if let Some(aim) = self.aims[deck] {
+            // On a dark bed, as the wave is as light as the mark.
+            let c = &self.tokens.colours;
+            let to = x[0] + aim.along(rect) * wide;
+            let up = y[1] - aim.grown(air, self.now_ms) * (y[1] - y[0]);
+            self.down(to, y, 9.0, colour(c.screen));
+            self.down(to, [up, y[1]], 3.0, colour(c.screen_ink));
+        }
+        self.shows(deck, Part::Whole { frames, air }, rect);
+    }
+
+    /// The keys, the mouse's wheel and assistive tools bring the waves `shown`
+    /// close up nearer, `near` being the step they are on and how many there
+    /// are.
+    fn nearer(&self, ui: &Ui, id: Id, shown: &[Shown], (near, steps): (&mut usize, usize)) {
+        let close = shown.iter().filter(|s| s.part == Part::Close);
+        let Some(rect) = close.map(|s| s.rect).reduce(Rect::union) else {
+            return;
+        };
+        let across = ((RIGHT - LEFT) / self.second).round();
+        let said = Text::SecondsAcross.with(across);
+        let name = Text::WavesNear.name();
+        if let Some(to) = crate::faces::stepped(ui, (id, rect), (name, &said), (*near, steps)) {
+            *near = to;
+            ui.ctx().request_repaint();
+        }
+        if ui.memory(|m| m.has_focus(id)) {
+            let ink = colour(self.tokens.colours.focus_led);
+            let stroke = Stroke::new(self.tokens.sizes.stroke_bold, ink);
+            (self.painter).rect_stroke(rect, 4, stroke, StrokeKind::Inside);
+        }
     }
 
     /// A take's name from `x`, as much as fits before `to`.
@@ -405,7 +473,7 @@ impl Pen<'_> {
     }
 
     /// The deck's take: what it is, close up on the playhead, and whole.
-    fn deck(&self, take: &Take, place: &Place) {
+    fn deck(&self, id: usize, take: &Take, place: &Place) {
         let c = &self.tokens.colours;
         let (ink, grey) = (c.screen_ink, c.grey_500);
         let room = self.left(29.0, (take, place), TITLE);
@@ -422,9 +490,9 @@ impl Pen<'_> {
             grey,
         );
         self.say_to(RIGHT, 64.0, &time(place.at), LINE, grey);
-        self.close([86.0, 288.0], take, place);
+        self.close(id, [86.0, 288.0], take, place);
         let whole = Stands::Mirrored;
-        self.whole([LEFT, RIGHT], [302.0, FOOT], whole, (take, place));
+        self.whole(id, [LEFT, RIGHT], [302.0, FOOT], whole, (take, place));
     }
 
     /// Both decks, each on its playhead and whole. A take plays on one
@@ -441,8 +509,9 @@ impl Pen<'_> {
             let half = LEFT + 394.0 * i as f32;
             let small = Rect::from_min_size(self.at(half, 314.0), vec2(18.0, 18.0));
             self.plate(small, c.screen_key_fixed, (&name, CAPTION, c.milk_50));
-            let id = self.seen.order[first + i];
-            let Some((take, place)) = id.and_then(|id| self.seen.takes[id].as_ref()) else {
+            let own = (self.seen.order[first + i])
+                .and_then(|id| Some((id, self.seen.takes[id].as_ref()?)));
+            let Some((id, (take, place))) = own else {
                 self.say(174.0, line, Text::NoTake.name(), LINE, c.grey_500);
                 continue;
             };
@@ -455,19 +524,19 @@ impl Pen<'_> {
             let bpm = self.say_to(unit.left() - self.corner.x - 8.0, line, &bpm, LINE, c.led);
             let room = bpm.left() - self.corner.x - 12.0;
             self.title([174.0, room], line, take, LINE, c.screen_ink);
-            self.close([top + 30.0, top + 142.0], take, place);
+            self.close(id, [top + 30.0, top + 142.0], take, place);
             let x = [half + 24.0, half + 382.0];
-            self.whole(x, [324.0, FOOT], Stands::OnFloor, (take, place));
+            self.whole(id, x, [324.0, FOOT], Stands::OnFloor, (take, place));
         }
     }
 
     /// The take close up, and where its hot cues stand.
-    fn cues(&self, take: &Take, place: &Place) {
+    fn cues(&self, id: usize, take: &Take, place: &Place) {
         let c = &self.tokens.colours;
         let (ink, grey) = (c.screen_ink, c.grey_500);
         let room = self.left(29.0, (take, place), TITLE);
         self.title([LEFT, room], 29.0, take, TITLE, ink);
-        self.close([58.0, 146.0], take, place);
+        self.close(id, [58.0, 146.0], take, place);
         for (i, letter) in LETTERS.into_iter().enumerate() {
             let x = LEFT + 196.0 * (i % 4) as f32;
             let top = 176.0 + 49.75 * (i / 4) as f32;

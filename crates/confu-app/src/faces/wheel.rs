@@ -152,9 +152,16 @@ impl Spin {
     pub fn drag(&mut self, hold: u64, bearing: f32) {
         if let Some(h) = self.hand.as_mut().filter(|h| h.hold == hold) {
             let by = wrapped(bearing - h.last);
+            h.last = bearing;
+            self.push(hold, by);
+        }
+    }
+
+    /// The finger `hold` takes it `by` radians on.
+    pub fn push(&mut self, hold: u64, by: f32) {
+        if let Some(h) = self.hand.as_mut().filter(|h| h.hold == hold) {
             self.aim += by;
             h.way += by;
-            h.last = bearing;
         }
     }
 

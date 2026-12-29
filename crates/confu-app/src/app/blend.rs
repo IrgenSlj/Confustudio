@@ -135,6 +135,7 @@ impl App {
     pub(super) fn deck_places(&mut self, now_ms: f64) -> [Option<Place>; DECKS as usize] {
         let mut tempos = [None; DECKS as usize];
         let places = core::array::from_fn(|id| {
+            let air = self.airs(id);
             let place = self.takes[id].as_ref().map(|take| {
                 let hands = self.views.faces.hands(id);
                 let (ahead, range) = self.views.faces.travels(id);
@@ -152,6 +153,7 @@ impl App {
                 Place {
                     range,
                     auto,
+                    air,
                     ..place
                 }
             });
@@ -198,8 +200,7 @@ impl App {
     /// The ring light of the player `id`, its deck at `place`: red on air,
     /// and it blinks as the take nears its end, faster at the last.
     fn light(&mut self, id: usize, place: Option<Place>) -> Light {
-        let strip = self.set.players().find(|&(_, player)| player == id);
-        let Some((place, (strip, _))) = place.zip(strip) else {
+        let Some(place) = place else {
             return Light::Off;
         };
         let length = self.takes[id].as_ref().and_then(Take::seconds);
@@ -210,11 +211,17 @@ impl App {
             let period = if left > LAST { 1.0 } else { 0.5 };
             left < ENDS && (left / period).fract() < 0.5
         });
-        match desk::on_air(strip, self.views.faces.desk()) {
+        match place.air {
             _ if blink => Light::Blink,
             true => Light::Air,
             false => Light::Off,
         }
+    }
+
+    /// Whether the mixer lets the player `id` through.
+    fn airs(&mut self, id: usize) -> bool {
+        let strip = self.set.players().find(|&(_, player)| player == id);
+        strip.is_some_and(|(strip, _)| desk::on_air(strip, self.views.faces.desk()))
     }
 
     /// The song's `patch` in the set as `mix` has it, with the decks that have
