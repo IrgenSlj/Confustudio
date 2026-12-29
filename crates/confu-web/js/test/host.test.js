@@ -6,15 +6,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, keyOf, records } from '../host.js';
-import { FakeAudioContext, FakeAudioWorkletNode, FakeDevices, readWav, settle, steady } from './fake-audio.js';
-import { input, served, worklet } from './site.js';
+import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
+import { FakeAudioContext, FakeDevices, readWav, settle } from './fake-audio.js';
+import { module, patch, rebuilt, run, start, trap, until, wasm } from './running.js';
+import { input, worklet } from './site.js';
 
 const repo = new URL('../../../../', import.meta.url);
-const wasm = new Uint8Array(served('confu_web.wasm')).buffer;
-const module = new WebAssembly.Module(wasm);
-const patch = input('patch.json').toString('utf8');
-globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
 const fixture = (name) => {
   const hex = readFileSync(new URL(`tests/protocol/${name}`, repo), 'utf8').trim();
@@ -59,59 +56,12 @@ const pedals = JSON.parse(patch)
   .modules.filter((m) => /delay|reverb|drive|chorus|punch/.test(m.type))
   .map((m) => m.slot);
 
-async function start(t, options = {}) {
-  const context = new FakeAudioContext(options);
-  await context.audioWorklet.addModule(worklet);
-  const audio = new Audio(context, wasm, module, () => patch, context.devices);
-  await audio.boot();
-  t.after(() => audio.close());
-  return { context, audio };
-}
-
-/** Renders `seconds` in steps of about one status report, letting the
- * messages between the threads through after each. */
-async function run(context, seconds) {
-  const step = Math.ceil(context.sampleRate / 30 / context.renderQuantumSize);
-  const quanta = Math.round((seconds * context.sampleRate) / context.renderQuantumSize);
-  for (let done = 0; done < quanta; done += step) {
-    context.render(Math.min(step, quanta - done));
-    await settle();
-  }
-}
-
-/** Renders a quantum at a time until `promise` settles, as the device
- * would. */
-async function until(context, promise) {
-  let settled = false;
-  const result = promise.finally(() => (settled = true));
-  // Handled here, so a rejection is the caller's to see, not an unhandled one.
-  result.catch(() => {});
-  for (let i = 0; i < 4000 && !settled; i++) {
-    context.render(1);
-    await settle();
-  }
-  return result;
-}
-
 /** Loads the song and plays it in the block it is in place. */
 async function play(context, audio) {
   const loaded = audio.load(patch);
   audio.edit(records.play());
   await until(context, loaded);
 }
-
-/** Makes the processor's next block trap, as a fault in the engine would. */
-function trap(audio) {
-  const processor = audio.node.processor;
-  processor.x = {
-    ...processor.x,
-    confu_process() {
-      throw new Error('a trap');
-    },
-  };
-}
-
-const rebuilt = (audio) => new Promise((resolve) => (audio.onrebuild = resolve));
 
 test('pattern.F5: the page reads the hello and the status as the engine writes them', () => {
   assert.deepEqual(decodeHello(fixture('hello.hex').buffer), {
@@ -595,163 +545,6 @@ test('Light: a move with nothing sent meanwhile stays stopped, on the chosen dev
   audio.oninterrupted = () => assert.fail('the old context spoke');
   light.state = 'suspended';
   context.setState('closed');
-});
-
-test('studio.blend-controls: a processor replacement restores the selected take before loading the deck', async (t) => {
-  const { context, audio } = await start(t);
-  const frames = 16_384;
-  const bytes = new Uint8Array(48 + 4 * frames);
-  const view = new DataView(bytes.buffer);
-  bytes.fill(0x55, 0, 32);
-  bytes.set(new TextEncoder().encode('CFP1'), 32);
-  [48_000, 1, frames].forEach((value, i) => view.setUint32(36 + 4 * i, value, true));
-  for (let i = 0; i < frames; i++) view.setFloat32(48 + 4 * i, 0.25, true);
-  const deck = {
-    tempo: 120,
-    modules: [{ slot: 0, type: 'confu.deck', params: { play: 1 }, data: [[0, ...Array(16).fill(0x5555)]] }],
-    cables: [],
-    output: [0, 'l', 'r'],
-    assets: { ['55'.repeat(32)]: bytes.length - 32 },
-  };
-  const broken = bytes.slice(0, 48);
-  await assert.rejects(until(context, audio.prepareTake(broken, () => assert.fail('an incomplete take was selected'))),
-    /Incomplete sample/);
-  await until(context, audio.prepareTake(bytes, () => { audio.state = () => JSON.stringify(deck); }));
-  await until(context, audio.load(audio.state()));
-  await run(context, 0.03);
-  assert.equal(context.lastBlock[0].at(-1), 0.25);
-  trap(audio);
-  assert.equal(await until(context, rebuilt(audio)), 'the audio processor failed');
-  await run(context, 0.03);
-  assert.equal(context.lastBlock[0].at(-1), 0.25);
-});
-
-test('pattern.E2: the engine gets each sound a patch plays from the store, again after the patch drops it and after a rebuild', async (t) => {
-  const { context, audio } = await start(t);
-  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
-  const asked = [];
-  const absent = [];
-  const kept = [a, b];
-  audio.sounds = async (hash) => {
-    asked.push(hash);
-    return kept.find((sound) => sound.hash === hash)?.bytes;
-  };
-  audio.onmissing = (hash) => absent.push(hash);
-  const plays = async (patch, level) => {
-    audio.state = () => patch;
-    await until(context, audio.load(patch));
-    await run(context, 0.2);
-    assert.equal(context.lastBlock[0].at(-1), level);
-  };
-  await plays(a.patch, 0.25);
-  await plays(a.patch, 0.25);
-  assert.deepEqual(asked, [a.hash], 'a sound the engine has is not sent again');
-  await plays(b.patch, 0.5);
-  await plays(a.patch, 0.25);
-  assert.deepEqual(asked, [a.hash, b.hash, a.hash], 'a sound the engine let go comes back');
-  trap(audio);
-  await until(context, rebuilt(audio));
-  await run(context, 0.2);
-  assert.equal(context.lastBlock[0].at(-1), 0.25);
-
-  const gone = steady(0x77, 1);
-  await plays(gone.patch, 0);
-  await plays(gone.patch, 0);
-  assert.deepEqual(absent, [gone.hash], 'a sound nobody has is told once, and stays silent');
-  kept.push(gone);
-  audio.found(gone.hash);
-  await run(context, 0.2);
-  assert.equal(context.lastBlock[0].at(-1), 1, 'until its file is loaded again');
-  await plays(b.patch, 0.5);
-});
-
-test('studio.blend-controls: a prepared take goes to the engine once, and takes its room', async (t) => {
-  const { context, audio } = await start(t);
-  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
-  const sent = [];
-  audio.sendTake = (bytes) => {
-    sent.push(keyOf(bytes));
-    return Audio.prototype.sendTake.call(audio, bytes);
-  };
-  audio.room = a.bytes.length + 1000;
-  audio.sounds = async (hash) => [a, b].find((sound) => sound.hash === hash)?.bytes;
-  await until(context, audio.prepareTake(a.bytes, () => {}));
-  const both = { ...JSON.parse(a.patch), assets: { ...JSON.parse(a.patch).assets, ...JSON.parse(b.patch).assets } };
-  await until(context, audio.load(JSON.stringify(both)));
-  await run(context, 0.2);
-  assert.equal(context.lastBlock[0].at(-1), 0.25);
-  assert.deepEqual(sent, [a.hash]);
-});
-
-test('studio.set: every take on a deck comes back after a processor is replaced, and one no deck plays is let go', async (t) => {
-  const { context, audio } = await start(t);
-  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
-  // Two decks into one output.
-  const [one, two] = [a, b].map(({ patch }) => JSON.parse(patch));
-  const both = JSON.stringify({
-    ...one,
-    modules: [one.modules[0], { ...two.modules[0], slot: 1 }, { slot: 2, type: 'confu.clubmixer', params: {} }],
-    cables: [0, 1].flatMap((deck) => ['l', 'r'].map((side) => ({ from: [deck, side], to: [2, `ch${deck + 1}_${side}`] }))),
-    output: [2, 'l', 'r'],
-    assets: { ...one.assets, ...two.assets },
-  });
-  const plays = async (patch) => {
-    audio.state = () => patch;
-    await until(context, audio.load(patch));
-    await run(context, 0.2);
-    return context.lastBlock[0].at(-1);
-  };
-  await until(context, audio.prepareTake(a.bytes, () => {}));
-  await plays(a.patch);
-  await until(context, audio.prepareTake(b.bytes, () => {}));
-  const level = await plays(both);
-  assert.ok(level > 0.6, `both are heard: ${level}`);
-  trap(audio);
-  await until(context, rebuilt(audio));
-  await run(context, 0.2);
-  assert.equal(context.lastBlock[0].at(-1), level);
-  // A third does not fit beside them, and does once one has left.
-  audio.room = 2.5 * a.bytes.length;
-  const c = steady(0x77, 0.125);
-  await assert.rejects(until(context, audio.prepareTake(c.bytes, () => assert.fail('selected'))), /no room for another take/);
-  await plays(b.patch);
-  assert.deepEqual(audio.takes.map(keyOf), [b.hash]);
-  await until(context, audio.prepareTake(c.bytes, () => {}));
-});
-
-test('pattern.E2: a sound this device has no room for is silent and told, and plays once another left', async (t) => {
-  const { context, audio } = await start(t);
-  const [a, b] = [steady(0x55, 0.25), steady(0x66, 0.5)];
-  const told = [];
-  audio.room = a.bytes.length + 1000;
-  audio.sounds = async (hash) => [a, b].find((sound) => sound.hash === hash)?.bytes;
-  audio.onmissing = (hash, crowded) => told.push([hash, crowded]);
-  const plays = async (patch, level) => {
-    await until(context, audio.load(patch));
-    await run(context, 0.2);
-    assert.equal(context.lastBlock[0].at(-1), level);
-  };
-  // The song has both; the deck of `a` plays, then that of `b`.
-  const { assets } = JSON.parse(b.patch);
-  const both = (patch) => JSON.stringify({ ...JSON.parse(patch), assets: { ...JSON.parse(a.patch).assets, ...assets } });
-  await plays(both(a.patch), 0.25);
-  await plays(both(b.patch), 0);
-  assert.deepEqual(told, [[b.hash, true]], 'told once');
-  await plays(b.patch, 0.5);
-  await plays(a.patch, 0.25);
-  assert.equal(told.length, 1, 'one that waits for the other to leave is not told');
-});
-
-test('pattern.E2: a sound that came in before an older patch did plays all the same', async (t) => {
-  const { context, audio } = await start(t);
-  const sound = steady(0x55, 0.25, 16_384);
-  audio.sounds = async () => sound.bytes;
-  // The song has no sound and takes the engine a block a module: it is in
-  // after the sound, which then leaves with the patch before.
-  audio.load(patch);
-  await until(context, audio.load(sound.patch));
-  await run(context, 0.1);
-  assert.equal(context.lastBlock[0].at(-1), 0.25);
 });
 
 test('pattern.D8: an injected failure recovers within one second', async (t) => {

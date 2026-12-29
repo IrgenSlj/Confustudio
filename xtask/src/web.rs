@@ -100,6 +100,8 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_input",
     "confu_load",
     "confu_take",
+    "confu_want",
+    "confu_page",
     "confu_stage",
     "confu_error",
     "confu_apply",

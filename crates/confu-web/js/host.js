@@ -12,6 +12,9 @@ export const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2
 /** The digest that leads what the importer decodes. */
 export const KEY_BYTES = 32;
 export const keyOf = (bytes) => hex(bytes.subarray(0, KEY_BYTES));
+/** What `bytes`, a key and canonical PCM, take of the engine's room: one whose
+ * header says that it comes in pages takes that of 32 in each channel. */
+const roomOf = (bytes) => (bytes[KEY_BYTES + 3] === 80 ? bytes[KEY_BYTES + 8] * 4_227_072 : bytes.length);
 
 /** Frames a buffer of a take holds. */
 export const CAPTURE_FRAMES = 4096;
@@ -223,8 +226,9 @@ export class Audio {
     this.takes = [];
     this.room = ROOM.bytes;
     this.mode = 0;
-    /** Finds a sound's digest and canonical PCM (`Sounds.find`). */
-    this.sounds = undefined;
+    /** Finds a sound's digest and canonical PCM (`Sounds.find`), and a page
+     * of one by its digest and number. */
+    this.sounds = this.pages = undefined;
     /** Statuses whose sound has not left the device yet. */
     this.unheard = [];
     /** The context frame less the engine's, from the last status. */
@@ -343,6 +347,8 @@ export class Audio {
       if (m.bytes) return reject(new Refused(text(m.bytes)));
       this.resident.push({ hash, size });
       resolve();
+    } else if (m.type === 'want') {
+      this.fetch(node, m.name);
     } else if (m.type === 'captured') {
       this.capturing = !m.over;
       this.oncaptured?.({ ...m, samples: m.buffer && new Float32Array(m.buffer) });
@@ -497,7 +503,7 @@ export class Audio {
           if (!this.played.includes(hash)) continue;
           const held = this.resident.reduce((n, r) => n + r.size, 0);
           if (!bytes) this.lacks(hash);
-          else if (held + bytes.length <= this.room) await this.sendTake(bytes);
+          else if (held + roomOf(bytes) <= this.room) await this.sendTake(bytes);
           // A patch on its way may make room; once it is in, this runs again.
           else if (this.loads.size) return;
           else {
@@ -512,6 +518,19 @@ export class Audio {
     } finally {
       this.supplying = false;
     }
+  }
+
+  /** Hands `node` the page `name` of a take, a digest and a number, or word
+   * that there is none to be had: it asks again while a deck needs it. */
+  async fetch(node, name) {
+    const [hash, number] = [keyOf(new Uint8Array(name)), new DataView(name).getUint32(KEY_BYTES, true)];
+    let sound;
+    try {
+      sound = await this.pages?.(hash, number);
+    } catch {
+      // The engine asks for it again.
+    }
+    node.port.postMessage({ type: 'page', name, sound }, sound ? [sound] : []);
   }
 
   /** The engine goes without the sound `hash`, for want of room when
@@ -543,7 +562,7 @@ export class Audio {
     if (this.rebuilding) await this.rebuilding;
     const node = this.node;
     const others = () => this.takes.filter((take) => keyOf(take) !== keyOf(bytes));
-    if (others().reduce((n, take) => n + take.length, bytes.length) > this.room) throw new Error(WORDS.TAKE_CROWDED);
+    if (others().reduce((n, take) => n + roomOf(take), roomOf(bytes)) > this.room) throw new Error(WORDS.TAKE_CROWDED);
     await this.sendTake(bytes);
     if (this.node !== node) throw new Error(WORDS.TAKE_AGAIN);
     select();
@@ -560,7 +579,7 @@ export class Audio {
     const copy = bytes.slice().buffer;
     const sent = new Promise((resolve, reject) => {
       this.node.port.postMessage({ type: 'take', id, bytes: copy }, [copy]);
-      this.uploading = { id, hash, size: bytes.length, resolve, reject };
+      this.uploading = { id, hash, size: roomOf(bytes), resolve, reject };
     });
     this.uploading.over = sent.catch(() => {});
     return sent;

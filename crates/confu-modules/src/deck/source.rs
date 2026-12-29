@@ -26,7 +26,7 @@ impl Source {
     pub fn has(&self, at: u64) -> bool {
         match self {
             Self::Whole(_) => true,
-            Self::Paged(pages) => pages.has(whole(at)),
+            Self::Paged(pages) => pages.has(pages.page(whole(at))),
         }
     }
 

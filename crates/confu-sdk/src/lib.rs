@@ -16,8 +16,8 @@ extern crate std;
 extern crate alloc;
 
 use alloc::{boxed::Box, sync::Arc};
-use confu_assets::pages::Pages;
-use confu_assets::{Key, Sample};
+use confu_assets::pages::Want;
+use confu_assets::{Header, Key, Sample};
 
 mod descriptor;
 pub mod midi;
@@ -150,8 +150,7 @@ pub trait Module: Send {
         false
     }
 
-    /// The assets this module binds to whole, not one that comes in pages.
-    /// Read during graph or asset updates.
+    /// The assets this module binds to. Read during graph or asset updates.
     fn sample_keys(&self) -> &[Key] {
         &[]
     }
@@ -160,17 +159,23 @@ pub trait Module: Send {
     /// host render calls.
     fn bind_sample(&mut self, _key: &Key, _sample: Arc<Sample>) {}
 
-    /// Binds the asset `key` with none of its pages there yet, between host
-    /// render calls: whether the module asks for it and takes pages.
-    fn bind_pages(&mut self, _key: &Key, _pages: Pages) -> bool {
-        false
+    /// Plays the asset `key`, one of [`Module::sample_keys`], from pages from
+    /// here on, unless it does; none are there yet. Between host render calls;
+    /// may allocate.
+    fn bind_pages(&mut self, _key: &Key, _header: Header) {}
+
+    /// The page this module needs most, of those that `asked` does not say are
+    /// on their way.
+    fn wants_page(&self, _asked: &dyn Fn(&Key, u32) -> bool) -> Option<Want> {
+        None
     }
 
-    /// Puts `page` of the asset `key` into `slot` ([`Pages::put`]), between
-    /// host render calls; must not allocate. False when the page is of another
-    /// asset or no good, or while what the slot has is being read: the same
-    /// page may come again.
-    fn put_page(&mut self, _key: &Key, _slot: usize, _page: u32, _pcm: &[f32]) -> bool {
+    /// Takes `page` of the asset `key` ([`Pages::put`]), between host render
+    /// calls; must not allocate. False when it has no use for it, or it is no
+    /// good: a page it needs is one it wants again.
+    ///
+    /// [`Pages::put`]: confu_assets::pages::Pages::put
+    fn put_page(&mut self, _key: &Key, _page: u32, _pcm: &[u8]) -> bool {
         false
     }
 

@@ -26,8 +26,12 @@ follows; this page holds only what is its own.
   memory to keep admitted hot cues ready. If a cue cannot be kept resident,
   show its readiness and prefetch it before use.
   Built in the engine: a deck plays a whole take or one in pages, 32 at once
-  (8 MiB in stereo), the same sound to the bit. Who supplies the pages says
-  which slot each goes into; the deck refuses one over a page it is reading.
+  (8 MiB in stereo), the same sound to the bit. The deck says which page it
+  needs next: where it plays and the two pages ahead, its loop's ends, its
+  cues, then the rest nearby. The browser page fetches that one alone, at
+  most four at a time, and asks again after half a second for one that did
+  not come. A new page goes over the farthest one that is neither needed nor
+  fading out.
   Before a page that is not there it fades out in 5 ms, keeps its time, and
   fades in once the page has come. A jump to a page that is not there waits
   while the deck plays on; a deck that stands goes there and starts when it

@@ -38,18 +38,19 @@ const KEY: Key = [0xb0; 32];
 
 impl Player {
     fn new() -> Self {
-        Self::with(|deck, pcm| {
+        Self::with(LONG, |deck, pcm| {
             deck.bind_sample(&KEY, Arc::new(Sample::from_canonical(pcm).unwrap()));
         })
     }
 
-    /// On what `bind` makes of the source's canonical bytes.
-    fn with(bind: impl FnOnce(&mut Deck, &[u8])) -> Self {
+    /// On what `bind` makes of the canonical bytes of the source, `long`
+    /// frames of it.
+    fn with(long: u32, bind: impl FnOnce(&mut Deck, &[u8])) -> Self {
         let mut pcm = b"CFP1".to_vec();
-        for word in [RATE_HZ, 1, LONG] {
+        for word in [RATE_HZ, 1, long] {
             pcm.extend_from_slice(&word.to_le_bytes());
         }
-        for i in 0..LONG {
+        for i in 0..long {
             let t = i as f32 / RATE_HZ as f32 * std::f32::consts::TAU;
             let x = 0.25 * (t * 101.0).sin() + 0.25 * (t * 3.3).sin();
             pcm.extend_from_slice(&x.to_le_bytes());

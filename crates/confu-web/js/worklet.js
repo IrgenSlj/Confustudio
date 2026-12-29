@@ -7,7 +7,11 @@
 //   {type: 'load', bytes, id}             patch JSON as UTF-8, built a module
 //                                         a block; what follows it waits
 //   {type: 'take', bytes, id}             key and canonical PCM, staged
-//                                         beside the running edit queue
+//                                         beside the running edit queue; no PCM
+//                                         after a header that says it comes in
+//                                         pages
+//   {type: 'page', name, sound?}          the page `name` that was wanted, or
+//                                         word that there is none to be had
 //   {type: 'underrun', count}             the device played without audio
 //   {type: 'mode', mode}                  how much of the device to use: 0 auto,
 //                                         1 full, 2 light; ends a break
@@ -23,6 +27,8 @@
 //   {type: 'loaded', id}                  the load is in place
 //   {type: 'rejected', id, bytes}         its reason, as UTF-8
 //   {type: 'take-ready', id, bytes?}      resident, or a UTF-8 refusal
+//   {type: 'want', name}                  a deck needs a page of a take: the
+//                                         take's key, then the page's number
 //   {type: 'drained', ticket, at}         every edit up to it was applied;
 //                                         `at` is the context frame they
 //                                         sound from
@@ -49,6 +55,8 @@ const BLOCK_EDITS = 16;
 const BLOCK_BYTES = 12 * 1024;
 const TAKE_HEADER_BYTES = 48;
 const TAKE_PAGE_BYTES = 128 * 1024;
+/** A page's name (crates/confu-web/src/pages.rs). */
+const NAME_BYTES = 36;
 /** The edit backlog the worklet holds before dropping edits. Previews
  * (edits with a key) stop short of it so commits and releases still fit.
  * Loads always queue: the host bounds them. */
@@ -86,6 +94,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.views();
     this.queue = [];
     this.queuedBytes = 0;
+    // Pages of long takes, one a callback.
+    this.pages = [];
     // The load being built, a module a block; nothing after it applies yet.
     this.staging = undefined;
     // The highest edit ticket applied, and the highest dropped; a dropped
@@ -130,13 +140,15 @@ class ConfuProcessor extends AudioWorkletProcessor {
     return this.memory.slice(at, at + len).buffer;
   }
 
-  /** Copies `bytes` to the engine's input; returns their length. May grow
-   * the memory, so only on receipt or between blocks. */
-  put(bytes) {
-    const at = this.x.confu_input(this.web, bytes.byteLength);
+  /** Copies `bytes`, and `more` after them, to the engine's input; returns
+   * their length. May grow the memory, so only on receipt or between blocks. */
+  put(bytes, more = []) {
+    const len = bytes.length + more.length;
+    const at = this.x.confu_input(this.web, len);
     this.views();
     this.memory.set(bytes, at);
-    return bytes.byteLength;
+    this.memory.set(more, at + bytes.length);
+    return len;
   }
 
   receive(m) {
@@ -150,6 +162,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.take = { id: m.id, bytes: new Uint8Array(m.bytes), at: 0 };
       this.x.confu_input(this.web, TAKE_PAGE_BYTES);
       this.views();
+    } else if (m.type === 'page') {
+      this.pages.push(m);
     } else if (m.type === 'edit' || m.type === 'load') {
       this.enqueue(m);
     } else if (m.type === 'underrun') {
@@ -289,7 +303,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
   /** Pays for one page per callback while the previous take still plays. */
   upload() {
     const take = this.take;
-    if (!take) return;
+    if (!take) {
+      const page = this.pages.shift();
+      if (page) this.x.confu_page(this.web, this.put(new Uint8Array(page.name), page.sound && new Uint8Array(page.sound)));
+      return;
+    }
     const begin = take.at === 0;
     const end = Math.min(take.at + (begin ? TAKE_HEADER_BYTES : TAKE_PAGE_BYTES), take.bytes.length);
     const len = this.put(take.bytes.subarray(take.at, end));
@@ -360,6 +378,11 @@ class ConfuProcessor extends AudioWorkletProcessor {
       const at = this.x.confu_status(this.web);
       new Uint8Array(buffer).set(this.memory.subarray(at, at + STATUS_LEN));
       this.port.postMessage({ type: 'status', buffer, at: this.statusAt }, [buffer]);
+      for (let name; (name = this.x.confu_want(this.web)); ) {
+        this.views();
+        this.port.postMessage({ type: 'want', name: this.bytes(name, NAME_BYTES) });
+      }
+      this.views();
     }
   }
 

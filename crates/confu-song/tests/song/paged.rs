@@ -1,7 +1,7 @@
 //! A deck whose take comes in pages, in the whole studio beside another.
 
-use confu_assets::pages::{GUARD, PAGE, PAGED};
-use confu_assets::{Key, Sample, parse_key};
+use confu_assets::pages::{GUARD, PAGE, PAGED, SLOTS, Want, page_bytes};
+use confu_assets::{Key, MAX_PROJECT_BYTES, Sample, parse_key};
 use confu_engine::{Engine, Patch};
 use confu_modules::MODULES;
 use confu_song::blend::mixed;
@@ -9,7 +9,7 @@ use confu_song::{Cue, Project, compile};
 
 use super::blend::{RATE, SOURCE_FRAMES, Stereo, render, take};
 
-fn page(sample: &Sample, n: usize) -> Vec<f32> {
+fn page(sample: &Sample, n: usize) -> Vec<u8> {
     let from = (n * PAGE) as isize - GUARD as isize;
     let at = |i| {
         usize::try_from(i)
@@ -17,7 +17,7 @@ fn page(sample: &Sample, n: usize) -> Vec<f32> {
             .and_then(|i| sample.channel(0).get(i))
     };
     (from..from + PAGED as isize)
-        .map(|i| at(i).copied().unwrap_or(0.0))
+        .flat_map(|i| at(i).copied().unwrap_or(0.0).to_le_bytes())
         .collect()
 }
 
@@ -49,23 +49,25 @@ fn pl1_media_a_late_page_leaves_the_other_deck_playing() {
     }
     let [first, _] = samples();
     let pages = [0, 1, 2].map(|n| page(&first, n));
-    assert!(
-        !paged.put_page(decks[0], &keys[0], 0, 0, &pages[0]),
-        "early"
-    );
-    assert!(
-        !paged.bind_pages(decks[1], &keys[0], first.header()),
-        "not its"
-    );
-    assert!(paged.bind_pages(decks[0], &keys[0], first.header()));
-    assert_eq!(paged.missing_samples(), 0, "it waits for no whole take");
-    for n in [0, 2] {
-        assert!(paged.put_page(decks[0], &keys[0], n, n as u32, &pages[n]));
+    let none = |_: &Key, _| false;
+    assert_eq!(paged.wants_page(none), None, "nothing is known of it");
+    assert!(!paged.put_page(&keys[0], 0, &pages[0]), "early");
+    let header = first.header();
+    assert!(paged.install_pages(keys[0], header));
+    assert_eq!(paged.missing_samples(), 0);
+    let room = MAX_PROJECT_BYTES - header.pcm_bytes() - SLOTS * page_bytes(header);
+    assert!(paged.can_install_sample(room) && !paged.can_install_sample(room + 1));
+    for n in [0, 1] {
+        let want = Want {
+            key: keys[0],
+            page: n,
+            rank: n as usize,
+        };
+        assert_eq!(paged.wants_page(|_, page| page < n), Some(want));
     }
-    // Whole after all, for another module: this deck keeps its pages.
-    let [same, _] = samples();
-    assert!(both.install_sample(keys[0], same));
-    assert!(paged.install_sample(keys[0], first));
+    assert!(paged.put_page(&keys[0], 0, &pages[0]));
+    assert!(paged.put_page(&keys[0], 2, &pages[2]));
+    assert!(both.install_sample(keys[0], first));
     for engine in [&mut both, &mut paged] {
         assert!(engine.set_param_by_id(decks[0], "play", 1.0));
     }
@@ -89,12 +91,13 @@ fn pl1_media_a_late_page_leaves_the_other_deck_playing() {
             _ => {}
         }
         if i == edge + 20 {
-            let mut bad = pages[1].clone();
-            bad[PAGE] = f32::NAN;
-            assert!(!paged.put_page(decks[0], &keys[0], 1, 1, &bad), "refused");
+            let half = &pages[1][..PAGE];
+            assert!(!paged.put_page(&keys[0], 1, half), "refused");
         }
         if i == edge + 40 {
-            assert!(paged.put_page(decks[0], &keys[0], 1, 1, &pages[1]), "again");
+            assert_eq!(paged.wants_page(none).map(|want| want.page), Some(1));
+            assert!(paged.put_page(&keys[0], 1, &pages[1]), "again");
+            assert_eq!(paged.wants_page(none), None);
         }
         let place = |engine: &Engine| engine.tracks().of(decks[0] as u16).unwrap().head;
         assert_eq!(place(&paged), place(&both), "{i}: in time all along");

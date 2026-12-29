@@ -70,7 +70,7 @@ pub struct Graph {
     /// The patch's MIDI routes; the old ones after the install.
     routes: Vec<Route>,
     /// Room for the samples no module uses any more.
-    samples: Vec<(Key, Arc<Sample>)>,
+    samples: Vec<(Key, Asset)>,
 }
 
 /// A running module's new wiring and modulation.
@@ -240,9 +240,7 @@ impl Engine {
             };
             slot.module.meter_before_fader(self.prefader);
             for (key, sample) in &self.samples {
-                if slot.module.sample_keys().contains(key) {
-                    slot.module.bind_sample(key, Arc::clone(sample));
-                }
+                sample.bind(key, slot.module.as_mut());
             }
         }
         // Samples no module uses leave with the old graph.

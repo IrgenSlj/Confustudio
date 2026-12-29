@@ -18,7 +18,8 @@
 //! a take of what plays: confu_capture(web, bars), then each block
 //!             what it gave at confu_captured(web)
 //! on a dropout the page heard of: confu_underrun(web, frames)
-//! now and then: status at confu_status(web), status::LEN bytes
+//! now and then: status at confu_status(web), status::LEN bytes, and the
+//!             pages of long takes: confu_want(web), confu_page(web, n)
 //! ```
 //!
 //! The hello names the output channels, in port order (the program pair
@@ -30,8 +31,8 @@
 //! built (B2): the worklet's clock is too coarse to time a budget, and one
 //! module is the smallest step there is.
 //!
-//! `confu_create`, `confu_input`, `confu_load`, `confu_stage`, `confu_take`
-//! and `confu_capture` can allocate.
+//! `confu_create`, `confu_input`, `confu_load`, `confu_stage`, `confu_take`,
+//! `confu_want` and `confu_capture` can allocate.
 //! The memory `confu_create` reserves holds the loads of any demo; one
 //! beyond it grows the memory, which detaches every view on it: the
 //! worklet makes its views again after those calls. Nothing else
@@ -40,12 +41,14 @@
 #![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
 
 mod capture;
+mod pages;
 mod recall;
 mod stems;
 mod take;
 
 pub use capture::{Captured, NO_BAR, confu_capture, confu_captured};
 pub use confu_engine::status;
+pub use pages::{confu_page, confu_want};
 pub use stems::{confu_tap, confu_tap_late, confu_tapped, confu_untapped};
 pub use take::confu_take;
 
@@ -68,6 +71,7 @@ pub const RESERVE_SECONDS: f32 = 256.0;
 pub struct Web {
     engine: Engine,
     take: take::Take,
+    asked: pages::Asked,
     capture: capture::Capture,
     captured: Captured,
     recall: recall::Recall,
@@ -126,6 +130,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         collector,
         engine,
         take: take::Take::default(),
+        asked: pages::Asked::default(),
         capture: capture::Capture::default(),
         captured: Captured::default(),
         recall: recall::Recall::new(sample_rate),

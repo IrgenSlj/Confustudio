@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use confu_assets::pages::Pages;
-use confu_assets::{Key, Sample};
+use confu_assets::pages::{Pages, Want};
+use confu_assets::{Header, Key, Sample};
 use confu_dsp::{sinc, smooth::LinearRamp};
 use confu_sdk::track::Track;
 use confu_sdk::{
@@ -15,6 +15,7 @@ use confu_sdk::{
 use crate::punch::MAX_TAPE_SECONDS;
 
 mod beats;
+mod needs;
 mod platter;
 mod playhead;
 mod source;
@@ -607,33 +608,38 @@ impl Module for Deck {
     }
 
     fn sample_keys(&self) -> &[Key] {
-        match self.source {
-            Some(Source::Paged(_)) => &[],
-            _ => self.key.as_slice(),
-        }
+        self.key.as_slice()
     }
 
     fn bind_sample(&mut self, _key: &Key, sample: Arc<Sample>) {
         self.bind(Source::Whole(sample));
     }
 
-    fn bind_pages(&mut self, key: &Key, pages: Pages) -> bool {
-        let known = self.key.as_ref() == Some(key);
-        if known {
+    fn bind_pages(&mut self, _key: &Key, header: Header) {
+        // Without the memory for it the deck stays silent, and is asked again.
+        if !matches!(self.source, Some(Source::Paged(_)))
+            && let Ok(pages) = Pages::new(header)
+        {
             self.bind(Source::Paged(Box::new(pages)));
         }
-        known
     }
 
-    fn put_page(&mut self, key: &Key, slot: usize, page: u32, pcm: &[f32]) -> bool {
+    fn wants_page(&self, asked: &dyn Fn(&Key, u32) -> bool) -> Option<Want> {
+        let (Some(Source::Paged(pages)), Some(key)) = (&self.source, self.key) else {
+            return None;
+        };
+        let needs = self.at.needs(pages);
+        let mut needs = needs.pages().iter().copied().enumerate();
+        needs
+            .find(|&(_, page)| !pages.has(page) && !asked(&key, page))
+            .map(|(rank, page)| Want { key, page, rank })
+    }
+
+    fn put_page(&mut self, key: &Key, page: u32, pcm: &[u8]) -> bool {
         let Some(Source::Paged(pages)) = &mut self.source else {
             return false;
         };
-        let heads = [Some(self.at.head), self.at.fade.as_ref().map(|f| f.head)];
-        let mut read = (heads.into_iter().flatten()).map(|head| pages.page(playhead::whole(head)));
-        // Not over what is being read, nor for a recording it had before.
-        let taken = pages.holds(slot).is_some_and(|old| read.any(|r| r == old));
-        if taken || self.key.as_ref() != Some(key) || !pages.put(slot, page, pcm) {
+        if self.key.as_ref() != Some(key) || !pages.put(page, pcm, self.at.spare(pages, page)) {
             return false;
         }
         self.unheard = true;

@@ -1,9 +1,12 @@
-//! A recording too long to be resident: some of its pages, in slots that who
-//! supplies them fills and reuses.
+//! A recording too long to be resident: some of its pages, in slots that the
+//! ones who need them reuse.
+//!
+//! What a deck calls as it plays is `#[inline]`, to be built with the deck: the
+//! browser's build of this crate is for size, and took five times as long.
 
 use alloc::vec::Vec;
 
-use crate::{Header, valid};
+use crate::{HEADER_BYTES, Header, Key};
 
 /// Frames a page has of its own.
 pub const PAGE: usize = 32_768;
@@ -15,15 +18,61 @@ pub const PAGED: usize = GUARD + PAGE + GUARD;
 /// Pages that are there at once: 8 MiB in stereo.
 pub const SLOTS: usize = 32;
 
+/// A page that a module needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Want {
+    /// The recording.
+    pub key: Key,
+    /// Its page.
+    pub page: u32,
+    /// How many others the module needs more.
+    pub rank: usize,
+}
+
+/// What a header starts with when no PCM follows it, but comes in pages.
+pub const MAGIC: &[u8; 4] = b"CFPP";
+
+/// The header of a recording that comes in pages; none for one that follows
+/// whole.
+#[must_use]
+pub fn parse(header: &[u8]) -> Option<Header> {
+    let rest = header.strip_prefix(MAGIC)?;
+    let mut whole = *b"CFP1            ";
+    whole[4..].copy_from_slice(rest.get(..HEADER_BYTES - 4)?);
+    Header::parse(&whole).ok()
+}
+
+/// Bytes a page of a recording comes as.
+#[must_use]
+pub fn page_bytes(header: Header) -> usize {
+    header.channels as usize * PAGED * 4
+}
+
 /// No slot has the page.
 const NONE: u8 = u8::MAX;
+
+/// Whether every sample of `pcm` is one an asset may have: four at a time, as this runs on
+/// the audio thread.
+#[inline]
+fn sound(pcm: &[u8]) -> bool {
+    const MINUS: u32 = 1 << 31;
+    let bad = pcm.chunks_exact(4).fold(0, |bad, b| {
+        let bits = u32::from_le_bytes(b.try_into().unwrap());
+        let size = bits & !MINUS;
+        // Above 8; below the smallest normal number and not 0; or minus 0.
+        let loud = u32::from(size > 8.0_f32.to_bits());
+        let faint = u32::from(size.wrapping_sub(1) < f32::MIN_POSITIVE.to_bits() - 1);
+        bad | loud | faint | u32::from(bits == MINUS)
+    });
+    bad == 0
+}
 
 /// The slots, and where each page of the recording is.
 #[derive(Debug)]
 pub struct Pages {
     header: Header,
-    /// The page in each slot.
-    holds: [Option<u32>; SLOTS],
+    /// The page in each slot that has one.
+    held: Vec<u32>,
     /// The slot of each page.
     slots: Vec<u8>,
     pcm: Vec<f32>,
@@ -32,17 +81,17 @@ pub struct Pages {
 impl Pages {
     /// Room for the pages of the recording `header` tells of, none there yet.
     pub fn new(header: Header) -> Result<Self, &'static str> {
-        let (mut slots, mut pcm) = (Vec::new(), Vec::new());
+        let (mut held, mut slots, mut pcm) = (Vec::new(), Vec::new(), Vec::new());
         let count = (header.frames as usize).div_ceil(PAGE);
-        let samples = SLOTS * header.channels as usize * PAGED;
+        let room = SLOTS.min(count);
         (slots.try_reserve_exact(count))
-            .and_then(|()| pcm.try_reserve_exact(samples))
+            .and_then(|()| held.try_reserve_exact(room))
+            .and_then(|()| pcm.try_reserve_exact(room * page_bytes(header) / 4))
             .map_err(|_| "Could not reserve sample memory.")?;
         slots.resize(count, NONE);
-        pcm.resize(samples, 0.0);
         Ok(Self {
             header,
-            holds: [None; SLOTS],
+            held,
             slots,
             pcm,
         })
@@ -56,26 +105,35 @@ impl Pages {
 
     /// The page `frame` is on; the end is on the last.
     #[must_use]
+    #[inline]
     pub fn page(&self, frame: u32) -> u32 {
         (frame / PAGE as u32).min(self.slots.len() as u32 - 1)
     }
 
-    /// Whether the page `frame` is on is there.
+    /// The pages that are there.
     #[must_use]
-    pub fn has(&self, frame: u32) -> bool {
-        self.slots[self.page(frame) as usize] != NONE
+    pub fn held(&self) -> &[u32] {
+        &self.held
     }
 
-    /// The page in `slot`.
+    /// Whether `page` is there.
     #[must_use]
-    pub fn holds(&self, slot: usize) -> Option<u32> {
-        *self.holds.get(slot)?
+    #[inline]
+    pub fn has(&self, page: u32) -> bool {
+        self.slots.get(page as usize).is_some_and(|&s| s != NONE)
+    }
+
+    /// Whether a page finds a slot without taking another's.
+    #[must_use]
+    pub fn room(&self) -> bool {
+        self.held.len() < SLOTS
     }
 
     /// Both channels around `frame`, as far as the page it is on goes, and the
     /// place of `frame` in them; none while that page is not there. Mono is on
     /// both sides.
     #[must_use]
+    #[inline]
     pub fn around(&self, frame: u32) -> Option<([&[f32]; 2], u32)> {
         let page = self.page(frame);
         let slot = self.slots[page as usize];
@@ -93,24 +151,32 @@ impl Pages {
         Some(([side(0), side(1)], frame - first + GUARD as u32))
     }
 
-    /// Puts `page` into `slot`, over the one there: `pcm` has [`PAGED`] frames
-    /// of each channel, one channel after the other, silent outside the
-    /// recording. Whether it was a page of it and sound.
-    pub fn put(&mut self, slot: usize, page: u32, pcm: &[f32]) -> bool {
-        let long = self.header.channels as usize * PAGED;
-        let known = slot < SLOTS && (page as usize) < self.slots.len();
-        if !known || pcm.len() != long || !pcm.iter().all(|&x| valid(x)) {
+    /// Puts `page` into a free slot, or without one over the page `old`: `pcm`
+    /// has [`PAGED`] frames of each channel, one channel after the other, in
+    /// little-endian floats, silent outside the recording. Whether it was a
+    /// page of it, sound and with a slot to go to. Never allocates.
+    #[inline]
+    pub fn put(&mut self, page: u32, pcm: &[u8], old: Option<u32>) -> bool {
+        let long = page_bytes(self.header);
+        let samples = || (pcm.chunks_exact(4)).map(|b| f32::from_le_bytes(b.try_into().unwrap()));
+        let known = (page as usize) < self.slots.len() && !self.has(page);
+        if !known || pcm.len() != long || !sound(pcm) {
             return false;
         }
-        self.pcm[slot * long..][..long].copy_from_slice(pcm);
-        if let Some(old) = self.holds[slot].replace(page) {
-            self.slots[old as usize] = NONE;
-        }
-        // It moved: the slot it was in is free.
-        let was = core::mem::replace(&mut self.slots[page as usize], slot as u8);
-        if was != NONE && usize::from(was) != slot {
-            self.holds[usize::from(was)] = None;
-        }
+        let slot = if self.room() {
+            self.held.push(page);
+            self.pcm.extend(samples());
+            self.held.len() - 1
+        } else if let Some(slot) = self.held.iter().position(|&held| Some(held) == old) {
+            let to = &mut self.pcm[slot * long / 4..][..long / 4];
+            to.iter_mut().zip(samples()).for_each(|(to, x)| *to = x);
+            self.slots[self.held[slot] as usize] = NONE;
+            self.held[slot] = page;
+            slot
+        } else {
+            return false;
+        };
+        self.slots[page as usize] = slot as u8;
         true
     }
 }
@@ -118,22 +184,25 @@ impl Pages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::valid;
 
-    /// Two pages and a bit, in stereo.
-    const FRAMES: u32 = 2 * PAGE as u32 + 100;
+    /// More pages than slots, the last of a few frames.
+    const COUNT: u32 = SLOTS as u32 + 3;
+    const FRAMES: u32 = (COUNT - 1) * PAGE as u32 + 100;
 
     fn at(channel: usize, frame: i64) -> f32 {
         if (0..i64::from(FRAMES)).contains(&frame) {
-            (frame as f32 + 1.0) / 1e5 * [1.0, -1.0][channel]
+            (frame as f32 + 1.0) / 1e6 * [1.0, -1.0][channel]
         } else {
             0.0
         }
     }
 
-    fn page(n: u32) -> Vec<f32> {
+    fn page(n: u32) -> Vec<u8> {
         let from = i64::from(n) * PAGE as i64 - GUARD as i64;
         (0..2)
             .flat_map(|c| (from..from + PAGED as i64).map(move |frame| at(c, frame)))
+            .flat_map(f32::to_le_bytes)
             .collect()
     }
 
@@ -144,8 +213,23 @@ mod tests {
     #[test]
     fn a_page_reads_as_the_recording_does_around_it() {
         let mut pages = pages();
-        assert!((0..3).all(|n| pages.put(7 - n as usize, n, &page(n))));
-        for frame in [0, 1, 32_767, 32_768, 40_000, 65_535, 65_536, FRAMES - 1] {
+        assert!(
+            [2, COUNT - 1, 0, 1]
+                .into_iter()
+                .all(|n| pages.put(n, &page(n), None))
+        );
+        let last = FRAMES - 100;
+        for frame in [
+            0,
+            1,
+            32_767,
+            32_768,
+            40_000,
+            65_535,
+            65_536,
+            last,
+            FRAMES - 1,
+        ] {
             let (pcm, here) = pages.around(frame).expect("it is there");
             for (c, side) in pcm.into_iter().enumerate() {
                 for by in -128..=128 {
@@ -158,32 +242,79 @@ mod tests {
         // The end is on the last page, just past what it reads.
         let (pcm, here) = pages.around(FRAMES).unwrap();
         assert_eq!(pcm[0].len(), here as usize);
+        assert!(pages.around(3 * PAGE as u32).is_none());
     }
 
     #[test]
-    fn a_slot_has_one_page_and_a_page_one_slot() {
+    fn a_sound_page_has_valid_samples_alone() {
+        let tiny = f32::MIN_POSITIVE;
+        for x in [
+            0.0,
+            tiny,
+            tiny / 2.0,
+            f32::from_bits(1),
+            1.0,
+            8.0,
+            8.000001,
+            f32::MAX,
+            f32::INFINITY,
+            f32::NAN,
+        ] {
+            for x in [x, -x] {
+                let mut pcm = [0; 40];
+                pcm[36..].copy_from_slice(&x.to_le_bytes());
+                assert_eq!(sound(&pcm), valid(x), "{x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_header_says_whether_its_recording_comes_in_pages() {
+        let header = Header::new(48_000, 2, 1_000_000).unwrap();
+        let mut bytes = b"CFP1".to_vec();
+        for word in [48_000_u32, 2, 1_000_000] {
+            bytes.extend(word.to_le_bytes());
+        }
+        assert_eq!(parse(&bytes), None, "whole");
+        bytes[..4].copy_from_slice(MAGIC);
+        assert_eq!(parse(&bytes), Some(header));
+        assert!(
+            Header::parse(&bytes).is_err(),
+            "never taken for a whole one"
+        );
+        assert_eq!(parse(&bytes[..15]), None);
+    }
+
+    #[test]
+    fn a_page_takes_a_free_slot_and_then_the_one_it_is_told() {
         let mut pages = pages();
-        assert!(!pages.has(0) && pages.around(0).is_none());
-        assert!(pages.put(3, 0, &page(0)));
-        assert!(pages.put(3, 1, &page(1)), "over it");
-        assert!(!pages.has(0) && pages.has(32_768));
-        assert!(pages.put(4, 1, &page(1)), "elsewhere");
-        assert_eq!((pages.holds(3), pages.holds(4)), (None, Some(1)));
-        assert!(pages.put(3, 2, &page(2)), "the slot it left is free");
-        assert!(pages.has(32_768) && pages.has(FRAMES));
+        let room = pages.pcm.capacity();
+        for n in 0..SLOTS as u32 {
+            assert!(pages.room() && pages.put(n, &page(n), None), "{n}");
+        }
+        let next = SLOTS as u32;
+        assert!(!pages.room() && !pages.put(next, &page(next), None), "full");
+        assert!(!pages.put(next, &page(next), Some(COUNT - 1)), "not there");
+        assert!(pages.put(next, &page(next), Some(7)));
+        assert!(pages.has(next) && !pages.has(7) && pages.around(7 * PAGE as u32).is_none());
+        let (pcm, here) = pages.around(next * PAGE as u32 + 5).unwrap();
+        assert_eq!(
+            pcm[1][here as usize],
+            at(1, i64::from(next) * PAGE as i64 + 5)
+        );
+        assert_eq!((pages.held().len(), pages.pcm.capacity()), (SLOTS, room));
     }
 
     #[test]
     fn what_is_no_page_of_it_changes_nothing() {
         let mut pages = pages();
-        assert!(pages.put(0, 0, &page(0)));
+        assert!(pages.put(0, &page(0), None));
         let mut loud = page(1);
-        loud[70] = f32::NAN;
-        assert!(!pages.put(0, 1, &loud));
-        assert!(!pages.put(0, 3, &page(1)), "past its end");
-        assert!(!pages.put(SLOTS, 1, &page(1)));
-        assert!(!pages.put(0, 1, &page(1)[1..]));
-        assert_eq!(pages.holds(0), Some(0));
-        assert_eq!(pages.around(5).unwrap().0[0][GUARD + 5], at(0, 5));
+        loud[70 * 4..][..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(!pages.put(1, &loud, None));
+        assert!(!pages.put(COUNT, &page(1), None), "past its end");
+        assert!(!pages.put(1, &page(1)[4..], None));
+        assert!(!pages.put(0, &page(0), None), "there already");
+        assert_eq!(pages.held(), [0]);
     }
 }

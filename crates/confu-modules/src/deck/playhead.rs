@@ -129,8 +129,22 @@ impl Playhead {
         self.rewind();
     }
 
+    /// The loop that plays.
+    pub fn turning(&self) -> Option<Point> {
+        self.round.filter(|_| self.looping)
+    }
+
+    /// Where the track would be, while slip keeps it.
+    pub fn shadow(&self) -> Option<u64> {
+        self.shadow
+    }
+
+    pub fn cues(&self) -> impl Iterator<Item = Point> {
+        self.points.iter().copied().flatten()
+    }
+
     /// Where it plays, or will after the jump that waits.
-    fn here(&self) -> u64 {
+    pub fn here(&self) -> u64 {
         match self.pending {
             Some(To::Place(at)) => at,
             Some(To::Cue(point)) => fixed(point.at),
@@ -193,7 +207,7 @@ impl Playhead {
                     at: self.mark(),
                     length: 0,
                 };
-                self.points[cue(i)?] = self.round.filter(|_| self.looping).or(Some(here));
+                self.points[cue(i)?] = self.turning().or(Some(here));
             }
             (GO, &[i, held]) => {
                 let to = self.points[cue(i)?]?;
@@ -213,7 +227,7 @@ impl Playhead {
             }
             (LOOP, &[length]) => {
                 let length = frame(length)?;
-                match self.round.filter(|_| self.looping) {
+                match self.turning() {
                     Some(round) if round.length == length => self.leave(),
                     Some(round) => self.turn(round.at, length)?,
                     None => self.turn(self.mark(), length)?,
@@ -381,7 +395,7 @@ impl Playhead {
 
     /// Where a head at `at` goes on, if the loop that plays turns there.
     fn turned(&self, at: u64, end: u64) -> Option<u64> {
-        let round = self.round.filter(|_| self.looping)?;
+        let round = self.turning()?;
         let (start, length) = (fixed(round.at), fixed(round.length));
         let out = (start + length).min(end);
         let long = out.saturating_sub(start);

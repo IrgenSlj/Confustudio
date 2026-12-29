@@ -1,10 +1,11 @@
 //! Installs prepared PCM in bounded pages outside the engine render.
 
-use confu_assets::{HEADER_BYTES, Header, Key, SampleBuilder};
+use confu_assets::{HEADER_BYTES, Header, Key, SampleBuilder, pages};
 
 use crate::Web;
 
 pub(crate) const PAGE_BYTES: usize = 128 * 1024;
+const FULL: &str = "The engine's resident audio budget is full.";
 
 #[derive(Default)]
 pub(crate) struct Take(Option<(Key, Option<SampleBuilder>)>);
@@ -19,13 +20,17 @@ impl Web {
             if header.len() != HEADER_BYTES {
                 return Err("Invalid take header size.");
             }
-            let size = Header::parse(header)?.pcm_bytes();
             let builder = if self.engine.has_sample(&key) {
                 None
-            } else if self.engine.can_install_sample(size) {
+            } else if let Some(header) = pages::parse(header) {
+                if !self.engine.install_pages(key, header) {
+                    return Err(FULL);
+                }
+                None
+            } else if (self.engine).can_install_sample(Header::parse(header)?.pcm_bytes()) {
                 Some(SampleBuilder::new(header)?)
             } else {
-                return Err("The engine's resident audio budget is full.");
+                return Err(FULL);
             };
             self.take.0 = Some((key, builder));
         } else if bytes.is_empty() {
@@ -49,7 +54,9 @@ impl Web {
 }
 
 /// Starts, appends or commits a prepared take. The starting page has its
-/// 32-byte key and canonical header, and the final page is empty.
+/// 32-byte key and canonical header, and the final page is empty. None comes
+/// between them for a header of [`pages::MAGIC`]: the engine asks for the
+/// pages as it needs them ([`confu_want`](crate::confu_want)).
 /// Returns zero on success or the reason's length at `confu_error`.
 ///
 /// # Safety

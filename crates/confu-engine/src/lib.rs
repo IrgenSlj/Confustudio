@@ -38,6 +38,7 @@ mod receive;
 mod redraw;
 pub mod repeat;
 mod rest;
+mod samples;
 mod stage;
 pub mod status;
 mod tap;
@@ -46,10 +47,9 @@ mod transport;
 pub mod trip;
 mod watch;
 
-use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
+use std::{cmp::Reverse, collections::BinaryHeap};
 
-use confu_assets::pages::Pages;
-use confu_assets::{Header, Key, MAX_PROJECT_BYTES, MAX_PROJECT_SAMPLES, Sample};
+use confu_assets::Key;
 
 use confu_sdk::{
     Event, EventKind, EventQueue, Expr, Flags, Meter, Module, ModuleDescriptor, ModuleFactory,
@@ -67,6 +67,7 @@ pub use load::Step;
 pub use midi::{MIDI_QUEUE, MidiEvent};
 use modulation::{Live, Pushes};
 use repeat::NoteRepeat;
+use samples::Asset;
 
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
@@ -223,7 +224,7 @@ pub struct Engine {
     trips: u32,
     /// The trip the status reports ([`Engine::trip`]).
     report: trip::Report,
-    samples: Vec<(Key, Arc<Sample>)>,
+    samples: Vec<(Key, Asset)>,
     /// Runtime click and count-in, beside the program.
     metronome: metronome::Metronome,
     /// Where the bar lines fall.
@@ -337,67 +338,6 @@ impl Engine {
         let mut patch = patch.clone();
         patch.carry = Some(carry.to_vec());
         self.load_ordered(patch, None);
-    }
-
-    /// Whether this canonical asset is already resident.
-    pub fn has_sample(&self, key: &Key) -> bool {
-        self.samples.iter().any(|(id, _)| id == key)
-    }
-
-    /// Check the sample budget before reserving an upload buffer.
-    pub fn can_install_sample(&self, bytes: usize) -> bool {
-        bytes
-            <= MAX_PROJECT_BYTES.saturating_sub(
-                self.samples
-                    .iter()
-                    .map(|(_, sample)| sample.header().pcm_bytes())
-                    .sum(),
-            )
-    }
-
-    /// How many sounds the instruments ask for and do not have.
-    pub fn missing_samples(&self) -> usize {
-        (self.slots.iter().flatten())
-            .flat_map(|slot| slot.module.sample_keys())
-            .filter(|key| !self.has_sample(key))
-            .count()
-    }
-
-    /// Publish an immutable asset and bind it to each matching instrument.
-    /// Call between engine renders.
-    pub fn install_sample(&mut self, key: Key, sample: Sample) -> bool {
-        if self.has_sample(&key) {
-            return true;
-        }
-        if self.samples.len() >= MAX_PROJECT_SAMPLES
-            || !self.can_install_sample(sample.header().pcm_bytes())
-        {
-            return false;
-        }
-        let sample = Arc::new(sample);
-        for slot in self.slots.iter_mut().flatten() {
-            if slot.module.sample_keys().contains(&key) {
-                slot.module.bind_sample(&key, Arc::clone(&sample));
-            }
-        }
-        self.samples.push((key, sample));
-        true
-    }
-
-    /// Binds the asset `key` to the module in `slot` alone, its pages to come
-    /// ([`Engine::put_page`]). Call between engine renders; allocates.
-    pub fn bind_pages(&mut self, slot: usize, key: &Key, header: Header) -> bool {
-        let pages = Pages::new(header).ok();
-        (self.slot_mut(slot).zip(pages))
-            .is_some_and(|(slot, pages)| slot.module.bind_pages(key, pages))
-    }
-
-    /// Puts `page` of the asset `key` into the place `to` of the module in
-    /// `slot`; false when it was refused ([`Module::put_page`]). Call between
-    /// engine renders.
-    pub fn put_page(&mut self, slot: usize, key: &Key, to: usize, page: u32, pcm: &[f32]) -> bool {
-        self.slot_mut(slot)
-            .is_some_and(|slot| slot.module.put_page(key, to, page, pcm))
     }
 
     /// Sample rate.

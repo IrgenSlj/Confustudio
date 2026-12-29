@@ -6,43 +6,53 @@ use confu_assets::pages::{GUARD, PAGE, PAGED, SLOTS};
 
 use super::*;
 
-const LAST: u32 = LONG / PAGE as u32;
 const EDGE: f32 = PAGE as f32;
 /// The blocks a fade takes, and one.
 const FADED: usize = 3;
 
 /// The page `n` of the canonical take `pcm`.
-fn page(pcm: &[u8], n: u32) -> Vec<f32> {
+fn page(pcm: &[u8], n: u32) -> Vec<u8> {
     let from = (n as usize * PAGE) as isize - GUARD as isize;
     let sample = |i| {
         let at = 16 + 4 * usize::try_from(i).ok()?;
-        Some(f32::from_le_bytes(pcm.get(at..at + 4)?.try_into().unwrap()))
+        pcm.get(at..at + 4)
     };
     (from..from + PAGED as isize)
-        .map(|i| sample(i).unwrap_or(0.0))
+        .flat_map(|i| sample(i).unwrap_or(&[0; 4]))
+        .copied()
         .collect()
 }
 
-/// A deck on the take with the pages that `has` names, each in the slot of its
-/// number, and the take's bytes.
-fn paged(has: impl Fn(u32) -> bool) -> (Player, Vec<u8>) {
+/// A deck on a take of `long` frames with the pages that `has` names, and the
+/// take's bytes.
+fn paged_of(long: u32, has: impl Fn(u32) -> bool) -> (Player, Vec<u8>) {
     let mut take = Vec::new();
-    let player = Player::with(|deck, pcm| {
+    let player = Player::with(long, |deck, pcm| {
         take = pcm.to_vec();
         let words: Vec<f32> = (0..16).map(|_| f32::from(0xb0b0_u16)).collect();
         assert!(deck.write_data(0, &words), "its key");
-        let pages = Pages::new(Header::parse(pcm).unwrap()).unwrap();
-        assert!(deck.bind_pages(&KEY, pages));
-        for n in (0..=LAST).filter(|&n| has(n)) {
-            assert!(deck.put_page(&KEY, n as usize, n, &page(pcm, n)), "{n}");
+        deck.bind_pages(&KEY, Header::parse(pcm).unwrap());
+        for n in (0..long.div_ceil(PAGE as u32)).filter(|&n| has(n)) {
+            assert!(deck.put_page(&KEY, n, &page(pcm, n)), "{n}");
         }
     });
     (player, take)
 }
 
+fn paged(has: impl Fn(u32) -> bool) -> (Player, Vec<u8>) {
+    paged_of(LONG, has)
+}
+
 impl Player {
-    fn put(&mut self, pcm: &[u8], slot: usize, n: u32) -> bool {
-        self.deck.put_page(&KEY, slot, n, &page(pcm, n))
+    fn put(&mut self, pcm: &[u8], n: u32) -> bool {
+        self.deck.put_page(&KEY, n, &page(pcm, n))
+    }
+
+    /// The page it wants, but for those that `asked` names.
+    fn wants(&self, asked: &[u32]) -> Option<u32> {
+        let want = self.deck.wants_page(&|_, page| asked.contains(&page))?;
+        assert_eq!(want.key, KEY);
+        Some(want.page)
     }
 }
 
@@ -105,7 +115,7 @@ fn pl1_media_a_late_page_leaves_the_deck_in_time() {
     assert!(p.run(100).iter().all(|&x| x == 0.0), "nothing to hear");
     plain.run(FADED + 100);
     assert_eq!(p.track(), plain.track(), "in time");
-    assert!(p.put(&pcm, 1, 1), "it comes");
+    assert!(p.put(&pcm, 1), "it comes");
     p.run(FADED);
     plain.run(FADED);
     assert!(p.run(60) == plain.run(60), "as if nothing had been");
@@ -129,7 +139,7 @@ fn pl1_media_a_loop_fades_before_a_page_past_its_turn() {
         let turns = 3 * PAGE / BLOCK;
         assert!(p.run(turns) != plain.run(turns), "{back}: it dips");
         assert_eq!(p.track(), plain.track(), "in time");
-        assert!(p.put(&pcm, 9, past));
+        assert!(p.put(&pcm, past));
         p.run(FADED);
         plain.run(FADED);
         assert!(
@@ -161,7 +171,7 @@ fn pl1_media_a_jump_waits_for_its_page_and_the_deck_plays_on() {
     p.press(RESTORE, &[2.0, there, 0.0]);
     p.press(GO, &[2.0, 0.0]);
     assert!(p.run(50) == plain.run(50), "it plays on");
-    assert!(p.put(&pcm, 3, 3));
+    assert!(p.put(&pcm, 3));
     p.run(1);
     assert_eq!(p.frame(), there + 128.0, "there at once");
     // Another place in its stead is the one it goes to.
@@ -190,35 +200,144 @@ fn pl1_media_a_standing_deck_starts_when_its_page_is_there() {
         assert_eq!(p.frame(), 2.5 * EDGE, "it waits, whatever the lever does");
     }
     assert!(p.deck.at_rest(), "and may sleep");
-    assert!(p.put(&pcm, 30, 2));
+    assert!(p.put(&pcm, 2));
     assert!(!p.deck.at_rest(), "the page wakes it");
     plain.params[PLAY] = 1.0;
     assert!(p.run(50) == plain.run(50), "from its first frame");
 }
 
-/// A page that is refused leaves the deck as it was, and may come again.
+/// A page that is refused leaves the deck as it was, and is wanted still.
 #[test]
-fn pl1_media_no_page_goes_over_the_one_that_plays() {
+fn pl1_media_a_page_that_is_no_good_may_come_again() {
     let ((mut p, pcm), mut plain) = (paged(|n| n < 2), Player::new());
-    assert!(!p.put(&pcm, 0, 2), "it is read");
-    assert!(p.put(&pcm, 1, 2), "over another");
+    assert_eq!((p.wants(&[]), p.wants(&[2, 3])), (Some(2), Some(4)));
+    let mut bad = page(&pcm, 2);
+    bad[36..40].copy_from_slice(&f32::INFINITY.to_le_bytes());
+    assert!(!p.deck.put_page(&KEY, 2, &bad));
     assert!(
-        !p.deck.put_page(&[1; 32], 1, 1, &page(&pcm, 1)),
-        "not its take"
+        !p.deck.put_page(&[1; 32], 2, &page(&pcm, 2)),
+        "another take's"
     );
-    let mut bad = page(&pcm, 1);
-    bad[9] = f32::INFINITY;
-    assert!(!p.deck.put_page(&KEY, 1, 1, &bad));
-    assert!(!p.put(&pcm, SLOTS, 1));
+    assert_eq!(p.wants(&[]), Some(2));
+    assert!(p.put(&pcm, 2), "the same page, again");
+    assert_eq!(p.wants(&[]), Some(3));
     assert!(p.run(100) == plain.run(100));
-    // The head that a jump left is read until it has faded.
-    p.press(SEEK, &[2.25 * EDGE]);
+    // A deck on a whole take has no use for any.
+    assert!(plain.wants(&[]).is_none() && !plain.put(&pcm, 1));
+}
+
+/// More pages than a deck has slots for, each a few blocks late, four on their
+/// way at once.
+struct Supply {
+    pcm: Vec<u8>,
+    late: usize,
+    coming: Vec<(u32, usize)>,
+    now: usize,
+}
+
+impl Supply {
+    fn run(&mut self, p: &mut Player, blocks: usize) -> Vec<f32> {
+        let mut all = Vec::new();
+        for _ in 0..blocks {
+            self.now += 1;
+            while self.coming.len() < 4 {
+                let asked: Vec<u32> = self.coming.iter().map(|&(page, _)| page).collect();
+                let Some(page) = p.wants(&asked) else { break };
+                self.coming.push((page, self.now + self.late));
+            }
+            while let Some(&(page, due)) = self.coming.first()
+                && due <= self.now
+            {
+                p.put(&self.pcm, page);
+                self.coming.remove(0);
+            }
+            all.extend(p.run(1));
+        }
+        all
+    }
+}
+
+#[test]
+fn pl1_media_a_deck_asks_for_what_it_needs_before_it_needs_it() {
+    const PAGES: u32 = 3 * SLOTS as u32;
+    const FAR: f32 = 90.4 * EDGE;
+    let long = PAGES * PAGE as u32;
+    let (mut p, pcm) = paged_of(long, |_| false);
+    let mut plain = Player::with(long, |deck, pcm| {
+        deck.bind_sample(&KEY, Arc::new(Sample::from_canonical(pcm).unwrap()));
+    });
+    let mut supply = Supply {
+        pcm,
+        late: 15,
+        coming: Vec::new(),
+        now: 0,
+    };
+    // Loaded and paused, eight cues far apart.
+    for p in [&mut p, &mut plain] {
+        p.params[PLAY] = 0.0;
+        p.steep = 2.5;
+        p.run(FADED);
+        for i in 0..8 {
+            p.press(RESTORE, &[i as f32, (8 * i + 9) as f32 * EDGE - 64.0, 0.0]);
+        }
+        p.press(SEEK, &[0.0]);
+    }
+    assert_eq!((p.wants(&[]), p.wants(&[0])), (Some(0), Some(1)));
+    supply.run(&mut p, 200);
+    plain.run(200);
+    assert!(p.wants(&[]).is_none(), "all it has room for");
+
+    type Hand = fn(&mut Player);
+    let hands: [(&str, usize, Hand); 9] = [
+        ("from the start", 1_500, |p| p.params[PLAY] = 1.0),
+        ("a cue at the edge of a page", 900, |p| {
+            p.press(GO, &[3.0, 0.0]);
+        }),
+        ("another", 300, |p| p.press(GO, &[7.0, 0.0])),
+        ("fast", 1_500, |p| p.params[RATE] = 1.9),
+        ("back at the first", 600, |p| p.press(GO, &[0.0, 0.0])),
+        ("a loop", 900, |p| p.press(LOOP, &[1.3 * EDGE / HZ])),
+        ("out of it", 300, |p| p.press(LOOP_EXIT, &[0.0])),
+        ("the last cue, backwards", 1_500, |p| {
+            p.press(GO, &[6.0, 0.0]);
+            p.params[DIRECTION] = 1.0;
+        }),
+        ("a cue on the way", 600, |p| p.press(GO, &[2.0, 0.0])),
+    ];
+    for (name, blocks, hand) in hands {
+        hand(&mut p);
+        hand(&mut plain);
+        let (pages, whole) = (supply.run(&mut p, blocks), plain.run(blocks));
+        assert!(whole.iter().any(|&x| x != 0.0), "{name}: something plays");
+        assert!(pages == whole, "{name}");
+        assert_eq!(p.track(), plain.track(), "{name}");
+    }
+    // A place it could not know of is asked for first, and reached when the
+    // page has come: fifteen blocks and the one it is put before.
+    p.params[DIRECTION] = 0.0;
+    supply.run(&mut p, 600);
+    p.press(SEEK, &[FAR.round()]);
+    assert_eq!(p.wants(&[]), Some(90));
+    supply.run(&mut p, 15);
+    assert!(p.frame() < 80.0 * EDGE, "it plays on");
+    supply.run(&mut p, 1);
+    assert!((p.frame() - FAR).abs() < 2.0 * 128.0, "{}", p.frame());
+}
+
+/// The head that a jump left is read until it has faded: its page stays.
+#[test]
+fn pl1_media_no_page_goes_over_the_one_that_fades() {
+    const PAGES: u32 = 3 * SLOTS as u32;
+    // Every slot taken, the page that plays far from all it will need.
+    let (mut p, pcm) = paged_of(PAGES * PAGE as u32, |n| n < 30 || n == 70 || n == 71);
+    p.press(SEEK, &[10.5 * EDGE]);
+    p.run(10);
+    p.press(SEEK, &[70.5 * EDGE]);
     p.run(1);
-    assert!(!p.put(&pcm, 0, 1), "it fades");
+    for n in 72..=99.min(PAGES - 1) {
+        assert!(p.put(&pcm, n), "{n} goes over one that is not needed");
+    }
+    assert_eq!(p.wants(&[]), Some(69), "but the pages behind it");
+    // Page 10 was not taken before the fade was over: no click.
     p.run(FADED);
-    assert!(p.put(&pcm, 0, 1), "the same page, again");
-    // A deck on a whole take has no slots.
-    assert!(!plain.deck.put_page(&KEY, 5, 1, &page(&pcm, 1)));
-    let pages = Pages::new(Header::parse(&pcm).unwrap()).unwrap();
-    assert!(!plain.deck.bind_pages(&[2; 32], pages));
 }
