@@ -68,7 +68,7 @@ jobs:
           : > failed.txt
           bad=0
           for i in $(seq "$RUNS"); do
-            cargo xtask ledger verify debug > "run-$i.txt" 2>&1 || bad=$((bad + 1))
+            cargo xtask ledger verify browser > "run-$i.txt" 2>&1 || bad=$((bad + 1))
             cat "run-$i.txt"
             grep -E '^not ok - ' "run-$i.txt" | sed -E 's/^(not ok - [^:]*: [^:]*):.*/\1/' >> failed.txt || true
           done

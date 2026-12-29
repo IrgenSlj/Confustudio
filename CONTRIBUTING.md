@@ -65,18 +65,20 @@ the last two; one slow test sets the length of a run, so give it the cores
 
 The workflows:
 
-- **CI** runs the gate in three parts (`--part tests`, `render`, `lints`)
-  and the web host's JS tests (`cargo xtask web test`), side by side.
-  Only CI gates the deploy to `/next`, and what is deployed is the very
-  site that the web job tested.
-- **Ledger**, **Release** and **Phone** rerun passing rows' checks
-  (`cargo xtask ledger verify debug|release|phone`), the oracle diffs and
-  browser journeys included. Release builds in the `ledger` profile
-  (release without link-time optimisation).
-  On a push, Ledger runs only the browser journeys and Release only the
-  oracle, for what the change touches (`--since`): CI ran the rest.
-  Nightly and hand-started runs cover every row. A failure shows red and
-  never holds back a deploy.
+- **CI** runs the gate in four parts (`--part tests`, `app`, `render`,
+  `lints`) and the web host's JS tests (`cargo xtask web test`), side by
+  side. Each saves its results in `target/gate`; the last job, `rows`, holds
+  every ledger row's named tests against them and counts the tests
+  (`cargo xtask ledger judge`). The whole gate does the same on your machine,
+  so a renamed test shows at once. Only CI gates the deploy to `/next`, and
+  what is deployed is the very site that the web job tested.
+- **Ledger** runs the browser journeys, **Release** the rows built in
+  release, **Phone** the journeys in the phone engine
+  (`cargo xtask ledger verify browser|release|phone`). Release builds in the
+  `ledger` profile (release without link-time optimisation).
+  On a push, Release runs only the oracle, and both run only what the change
+  touches (`--since`); nightly and hand-started runs cover every row. A
+  failure shows red and never holds back a deploy.
 - **advice** runs `cargo deny check` on every push.
 - **nightly** runs Miri, an interpreter that finds undefined behaviour,
   over the crates with unsafe code, one job for each. A test that plays

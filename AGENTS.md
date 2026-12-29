@@ -23,11 +23,11 @@ intentional differences and retirement of the legacy baseline.
 cargo xtask status                # milestone, rows ready next, parked questions
 cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
 cargo xtask check --strict        # lints, mutants and loom fail (nightly)
-cargo xtask check --part render   # one of CI's parts: tests, render, lints
+cargo xtask check --part render   # one of CI's parts: tests, app, render, lints
 cargo test -p confu-engine NAME   # one crate, one test (test builds are optimised)
 cargo test -p confu-app --test app NAME  # one interface test, no window needed
 cargo xtask ledger pass <id>...   # run each distinct check once for these rows
-cargo xtask ledger verify [debug|release|browser|oracle|phone] [--since REV]  # rerun rows' checks
+cargo xtask ledger verify [release|browser|oracle|phone] [--since REV]  # rerun rows' checks
 cargo xtask ledger fmt            # rewrite the ledger one row per line
 cargo xtask web                   # build the browser WASM modules into target/site/next
 cargo xtask web draft             # the same in seconds, to look at: never weighed or shipped

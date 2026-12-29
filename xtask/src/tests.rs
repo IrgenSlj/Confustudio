@@ -4,7 +4,8 @@
 //! A program that passes prints one line, one that fails its whole output.
 
 use crate::json::{self, Fields};
-use crate::{Result, output, root};
+use crate::ledger::{self, Binary, verdicts};
+use crate::{Result, root};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,18 +28,22 @@ struct Program {
     path: PathBuf,
     /// The crate's folder, where cargo would run it.
     dir: PathBuf,
+    package: String,
+    binary: Binary,
 }
 
 struct Ran {
-    name: String,
+    program: Program,
     /// How many tests it holds, or `None` if it failed.
     held: Option<u64>,
     secs: f64,
+    log: String,
 }
 
-/// Runs the programs that `cargo <args>` builds and returns how many tests
-/// they hold. One that fails does not hide the results of the rest.
-pub fn run(args: &[&str]) -> Result<u64> {
+/// Runs the programs that `cargo <args>` builds and saves each test's verdict
+/// as `<part>.txt` for `ledger judge`. One that fails does not hide the
+/// results of the rest.
+pub fn run(part: &str, args: &[&str]) -> Result {
     let (timed, mut rest): (Vec<_>, Vec<_>) = (build(args)?.into_iter()).partition(|p| {
         p.path
             .file_name()
@@ -49,35 +54,27 @@ pub fn run(args: &[&str]) -> Result<u64> {
     slowest_first(&mut rest, &times);
     let mut results = side_by_side(rest, AT_ONCE);
     results.extend(side_by_side(timed, 1));
-    times.extend(results.iter().map(|r| (r.name.clone(), r.secs)));
+    times.extend(results.iter().map(|r| (r.program.name.clone(), r.secs)));
     let lines = times
         .iter()
         .map(|(name, secs)| format!("{secs:.1} {name}\n"));
     // Without it the next run only starts in cargo's order.
     let _ = std::fs::write(&file, lines.collect::<String>());
     let failed: Vec<&str> = (results.iter())
-        .filter_map(|r| r.held.is_none().then_some(r.name.as_str()))
+        .filter_map(|r| r.held.is_none().then_some(r.program.name.as_str()))
         .collect();
-    if failed.is_empty() {
-        Ok(results.iter().filter_map(|r| r.held).sum())
-    } else {
-        Err(format!("failed in {}", failed.join(", ")))
+    if !failed.is_empty() {
+        return Err(format!("failed in {}", failed.join(", ")));
     }
-}
-
-/// How many tests the programs that `cargo <args>` builds hold.
-pub fn count(args: &[&str]) -> Result<u64> {
-    let mut count = 0;
-    for p in build(args)? {
-        let list = output(
-            &p.dir,
-            &p.path.to_string_lossy(),
-            &["--list", "--format", "terse"],
-        )?;
-        let list = String::from_utf8_lossy(&list);
-        count += list.lines().filter(|l| l.ends_with(": test")).count() as u64;
-    }
-    Ok(count)
+    let programs = results.iter().map(|r| ledger::Program {
+        package: &r.program.package,
+        binary: &r.program.binary,
+        log: &r.log,
+    });
+    ledger::save_proof(
+        &root().join(ledger::PROOF).join(format!("{part}.txt")),
+        programs,
+    )
 }
 
 /// Builds the test programs and reads where cargo put each.
@@ -117,10 +114,23 @@ fn programs(messages: &str) -> Result<Vec<Program>> {
         let manifest = PathBuf::from(message.text("manifest_path")?);
         let dir = manifest.parent().unwrap_or(Path::new("/")).to_path_buf();
         let package = dir.file_name().unwrap_or_default().to_string_lossy();
+        let package = package.into_owned();
+        let target = message.field("target")?;
+        let name = target.text("name")?;
+        let kinds = target.list("kind")?;
+        let is = |kind: &str| kinds.iter().any(|k| k.to_string() == format!("\"{kind}\""));
         programs.push(Program {
-            name: format!("{package}/{}", message.field("target")?.text("name")?),
+            name: format!("{package}/{name}"),
             path: PathBuf::from(path),
             dir,
+            package,
+            binary: if is("test") {
+                Binary::Test(name.replace('-', "_"))
+            } else if is("bin") {
+                Binary::Main
+            } else {
+                Binary::Lib
+            },
         });
     }
     Ok(programs)
@@ -160,7 +170,7 @@ fn side_by_side(programs: Vec<Program>, at_once: usize) -> Vec<Ran> {
 
 fn one(p: Program) -> Ran {
     let start = Instant::now();
-    let out = Command::new(&p.path).arg("-q").current_dir(&p.dir).output();
+    let out = Command::new(&p.path).current_dir(&p.dir).output();
     let secs = start.elapsed().as_secs_f64();
     let (passed, text) = match out {
         Ok(o) => {
@@ -172,14 +182,24 @@ fn one(p: Program) -> Ran {
         }
         Err(e) => (false, e.to_string()),
     };
-    let held = held(&text).filter(|_| passed);
+    let lines = verdicts(&text).count() as u64;
+    // A test whose line is lost would be missing from the ledger's proof.
+    let held = held(&text).filter(|&n| passed && n == lines);
     match held {
         Some(0) => {}
         Some(n) => println!("tests: {} {n} in {secs:.1} s", p.name),
-        None => println!("{text}\ntests: {} FAILED", p.name),
+        None => {
+            let quiet = text.lines().filter(|l| !l.ends_with(" ... ok"));
+            let quiet: Vec<&str> = quiet.collect();
+            println!("{}\ntests: {} FAILED", quiet.join("\n"), p.name);
+        }
     }
-    let name = p.name;
-    Ran { name, held, secs }
+    Ran {
+        program: p,
+        held,
+        secs,
+        log: text,
+    }
 }
 
 /// How many tests a program said it runs, the ignored ones included.
@@ -197,6 +217,8 @@ mod test {
             name: name.into(),
             path: path.into(),
             dir: "/".into(),
+            package: name.into(),
+            binary: Binary::Lib,
         }
     }
 
@@ -204,7 +226,7 @@ mod test {
     fn the_run_takes_the_test_programs_from_cargos_messages() {
         let artifact = |name: &str, executable: &str, test: bool| {
             format!(
-                r#"{{"reason":"compiler-artifact","manifest_path":"/r/crates/confu-app/Cargo.toml","target":{{"name":"{name}"}},"profile":{{"test":{test}}},"executable":{executable}}}"#
+                r#"{{"reason":"compiler-artifact","manifest_path":"/r/crates/confu-app/Cargo.toml","target":{{"kind":["test"],"name":"{name}"}},"profile":{{"test":{test}}},"executable":{executable}}}"#
             )
         };
         let messages = [
@@ -216,6 +238,8 @@ mod test {
         let programs = programs(&messages.join("\n")).unwrap();
         assert_eq!(programs.len(), 1);
         assert_eq!(programs[0].name, "confu-app/app");
+        assert_eq!(programs[0].package, "confu-app");
+        assert_eq!(programs[0].binary, Binary::Test("app".into()));
         assert_eq!(programs[0].path, Path::new("/t/app-1"));
         assert_eq!(programs[0].dir, Path::new("/r/crates/confu-app"));
     }

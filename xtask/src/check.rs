@@ -42,16 +42,20 @@ const ALLOWED_DEPENDENCIES: &[(&str, &str)] = &[
     ),
 ];
 
-/// What one run covers. CI runs the three parts side by side, with the web
-/// host's tests beside them; together they are the whole gate.
+/// What one run covers. CI runs the four parts side by side, with the web
+/// host's tests beside them, then holds the ledger's rows against their
+/// results (`ledger judge`); together they are the whole gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     All,
-    /// The guards over the source, and every test but the render crate's.
+    /// The guards over the source, and the tests of the crates with no part of
+    /// their own.
     Tests,
+    /// The interface's tests: the longest program of the gate.
+    App,
     /// The render crate's tests: most of the gate's test time.
     Render,
-    /// Clippy, the portable build, the mutants record, loom, the test count.
+    /// Clippy, the portable build, the mutants record, loom.
     Lints,
 }
 
@@ -59,9 +63,10 @@ impl Part {
     pub fn named(name: &str) -> Result<Self> {
         match name {
             "tests" => Ok(Self::Tests),
+            "app" => Ok(Self::App),
             "render" => Ok(Self::Render),
             "lints" => Ok(Self::Lints),
-            _ => Err(format!("no part `{name}`: tests, render or lints")),
+            _ => Err(format!("no part `{name}`: tests, app, render or lints")),
         }
     }
 
@@ -69,7 +74,8 @@ impl Part {
     fn tests(self) -> Option<Vec<&'static str>> {
         let which: &[&str] = match self {
             Self::All => &["--workspace"],
-            Self::Tests => &["--workspace", "--exclude", RENDER],
+            Self::Tests => &["--workspace", "--exclude", RENDER, "--exclude", APP],
+            Self::App => &["-p", APP],
             Self::Render => &["-p", RENDER],
             Self::Lints => return None,
         };
@@ -79,11 +85,23 @@ impl Part {
         Some([&["test"], which, &flags].concat())
     }
 
+    /// The name its results are saved under.
+    fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Tests => "tests",
+            Self::App => "app",
+            Self::Render => "render",
+            Self::Lints => "lints",
+        }
+    }
+
     fn covers(self, part: Self) -> bool {
         self == Self::All || self == part
     }
 }
 
+const APP: &str = "confu-app";
 const RENDER: &str = "confu-render";
 
 /// Runs the checks; `fast` skips clippy and the test suite. Lints, the
@@ -124,26 +142,28 @@ pub fn all(part: Part, fast: bool, strict: bool) -> Result {
         if part.covers(Part::Lints) {
             note(&mut advice, strict, step("clippy", clippy))?;
         }
-        let run_tests = || {
-            step("tests", || {
-                part.tests().map(|args| tests::run(&args)).transpose()
-            })
+        let run_tests = || match part.tests() {
+            Some(args) => step("tests", || tests::run(part.name(), &args)),
+            None => Ok(()),
         };
-        let held = if part == Part::All {
+        if part == Part::All {
+            // Results of an earlier run prove nothing about this one.
+            let proof = root.join(ledger::PROOF);
+            let _ = std::fs::remove_dir_all(&proof);
             // CI's web job, which holds the first download to its budget.
             // Its own tests time the engine, so they wait for the rest.
-            let (held, built) = std::thread::scope(|scope| {
+            let (ran, built) = std::thread::scope(|scope| {
                 let built = scope.spawn(|| step("web build", web::ready));
-                let held = run_tests();
-                (held, built.join().expect("the web build does not panic"))
+                let ran = run_tests();
+                (ran, built.join().expect("the web build does not panic"))
             });
-            let held = held?;
+            ran?;
             let site = built?;
             step("web tests", || web::test(&site, None))?;
-            held
+            step("rows", || ledger::judge(&proof))?;
         } else {
-            run_tests()?
-        };
+            run_tests()?;
+        }
         if strict && part.covers(Part::Tests) {
             step("documentation tests", || {
                 run(
@@ -155,15 +175,6 @@ pub fn all(part: Part, fast: bool, strict: bool) -> Result {
         }
         if part.covers(Part::Lints) {
             note(&mut advice, strict, step("loom", loom))?;
-            // The number of tests may never drop (G5). The whole gate has
-            // just run them all; the lints alone ask the programs.
-            step("test count", || {
-                let count = match held {
-                    Some(count) => count,
-                    None => tests::count(&Part::All.tests().expect("the whole gate runs tests"))?,
-                };
-                ledger::ratchet_tests(count)
-            })?;
         }
     }
     for line in &advice {
@@ -501,6 +512,8 @@ mod test {
         let run = |part: &str| Part::named(part).unwrap().tests();
         let rest = run("tests").unwrap();
         assert_eq!(rest[1..4], ["--workspace", "--exclude", RENDER]);
+        assert_eq!(rest[4..6], ["--exclude", APP]);
+        assert_eq!(run("app").unwrap()[1..3], ["-p", APP]);
         assert_eq!(run("render").unwrap()[1..3], ["-p", RENDER]);
         assert_eq!(run("lints"), None);
         assert_eq!(Part::All.tests().unwrap()[1], "--workspace");

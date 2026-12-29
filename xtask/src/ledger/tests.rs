@@ -1,3 +1,4 @@
+use super::proof::Ran;
 use super::*;
 
 #[test]
@@ -130,13 +131,11 @@ fn ledger_verify_splits_release_rows_from_the_rest() {
     let debug = "cargo test -p confu-app keys";
     for check in [release, oracle, debug] {
         assert!(Part::All.takes(check));
-        assert_ne!(Part::Debug.takes(check), Part::Release.takes(check));
+        assert_eq!(Part::Release.takes(check), check != debug);
     }
-    assert!(Part::Release.takes(release) && Part::Release.takes(oracle));
-    assert!(Part::Debug.takes(debug));
     let phone = "cargo xtask web browser phone";
     assert!(Part::Phone.takes(phone) && !Part::Phone.takes(debug));
-    for part in [Part::All, Part::Debug, Part::Release] {
+    for part in [Part::All, Part::Release] {
         assert!(!part.takes(phone));
     }
 }
@@ -146,7 +145,7 @@ fn ledger_verify_splits_release_rows_from_the_rest() {
 fn a_push_reruns_the_journeys_and_the_oracle_only() {
     let journeys = "cargo xtask web browser";
     let oracle = "cargo xtask oracle diff descriptors";
-    assert!(Part::Browser.takes(journeys) && Part::Debug.takes(journeys));
+    assert!(Part::Browser.takes(journeys) && !Part::Release.takes(journeys));
     assert!(Part::Oracle.takes(oracle) && Part::Release.takes(oracle));
     for check in [
         "cargo test -p confu-app keys",
@@ -247,4 +246,51 @@ fn oracle_verdicts_proposed_fails_parity() {
         unfinished(&[], &[], &proposed, PARITY).unwrap(),
         ["oracle render/a is proposed: it waits for the owner's approval"]
     );
+}
+
+/// The gate's one run proves the rows: a name no test carries fails its row,
+/// also when the results come from the parts of CI, each in a file.
+#[test]
+fn core_ledger_judges_the_gates_own_results() {
+    let dir = root().join("target/xtask-tests/proof");
+    let _ = std::fs::remove_dir_all(&dir);
+    let save = |part: &str, package: &str, binary: &Binary, log: &str| {
+        let program = Program {
+            package,
+            binary,
+            log,
+        };
+        save_proof(&dir.join(part), [program].into_iter()).unwrap();
+    };
+    let app = "running 3 tests\ntest keys::a_key_plays ... ok\n\
+               test keys::panics - should panic ... ok\n\
+               test open_time ... ignored, timed in a release build\n\n\
+               test result: ok. 2 passed; 0 failed; 1 ignored\n";
+    save("app.txt", "confu-app", &Binary::Test("app".into()), app);
+    let wave = "test wave::draws ... ok\ntest wave::zooms ... FAILED\n";
+    save("tests.txt", "confu-media", &Binary::Lib, wave);
+    std::fs::write(dir.join("web.tap"), "ok 1 - input.tab: leaves\n").unwrap();
+
+    let proof = proof::read(&dir).unwrap();
+    assert_eq!(proof.count(), 5);
+    let judge = |check: &str| {
+        let args: Vec<&str> = check.split(' ').collect();
+        proof.judge(&args)
+    };
+    let holds = |check: &str| judge(check).unwrap();
+    assert_eq!(holds("test -p confu-app --test app keys::"), Ok(()));
+    assert_eq!(
+        holds("test -p confu-app -p confu-media -- a_key draws"),
+        Ok(())
+    );
+    let gone = holds("test -p confu-app -- a_key the_old_name");
+    assert_eq!(gone.unwrap_err(), "no test is named the_old_name");
+    assert!(holds("test -p confu-media wave").is_err(), "one failed");
+    assert!(holds("test -p confu-media a_key").is_err(), "not its crate");
+    // Left out of a debug build: only a release row may name it.
+    assert!(holds("test -p confu-app open_time").is_err());
+    assert_eq!(holds("test --release -p confu-app open_time"), Ok(()));
+    assert_eq!(holds("xtask web test input.tab"), Ok(()));
+    assert!(holds("xtask web test input").is_err());
+    assert!(judge("xtask web browser").is_none(), "the journeys do");
 }

@@ -1,17 +1,16 @@
 name: Ledger
 
-# Reruns the checks of passing ledger rows built in debug. CI already runs
-# every one of their tests but the browser journeys, so a push runs only
-# those, and the nightly run also proves that each row's own check finds its
-# test. The deploy (pages.yml, which waits on CI) never waits on it. Red here means: fix it
-# when you next touch that code. Only CI must be green.
+# The browser journeys: the one check of the ledger's debug rows that CI does
+# not hold (its `rows` job does the rest). The deploy (pages.yml, which waits
+# on CI) never waits on it. Red here means: fix it when you next touch that
+# code. Only CI must be green.
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Nightly: every passing row, as a push reruns only those it reaches.
+  # Nightly: a push reruns them only when its change reaches them.
   schedule:
     - cron: "17 3 * * *"
 
@@ -24,9 +23,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # A push reruns only the journeys, and only when its change reaches them;
-  # the nightly and hand-started runs, and pull requests, rerun every row.
-  ROWS: ${{ github.event_name == 'push' && format('browser --since {0}', github.event.before) || 'debug' }}
+  # A push reruns the journeys only when its change reaches them.
+  ROWS: ${{ github.event_name == 'push' && format('browser --since {0}', github.event.before) || 'browser' }}
 
 jobs:
   ledger:
@@ -43,7 +41,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 26
-      - name: Rerun the checks of passing ledger rows built in debug
+      - name: Run the journeys of the passing ledger rows
         run: cargo xtask ledger verify $ROWS
         env:
           # The browser the journeys drive, and the flags this runner needs.

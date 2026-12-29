@@ -409,9 +409,12 @@ pub fn test(site: &Path, row: Option<&str>) -> Result {
         .map(|path| path.to_string_lossy().into_owned())
         .collect();
     files.sort();
-    // The summary goes to a file as TAP, the progress to the terminal.
+    // The summary goes to a file as TAP, where `ledger judge` reads it, the
+    // progress to the terminal.
     // One file at a time: the budgets time the engine on this machine.
-    let tap = inputs.join("test.tap");
+    let proof = root.join(crate::ledger::PROOF);
+    std::fs::create_dir_all(&proof).map_err(|e| format!("{}: {e}", proof.display()))?;
+    let tap = proof.join("web.tap");
     let mut args = vec![
         "--test".to_owned(),
         // A test that never ends fails by itself.
@@ -476,7 +479,7 @@ fn browser(phone: bool) -> Result {
 /// The passing tests in a TAP report named `<row>: …`. A file whose tests
 /// all fall outside the name filter passes as a test of its own, so the
 /// summary's count would not do.
-fn passed(tap: &str, row: &str) -> usize {
+pub fn passed(tap: &str, row: &str) -> usize {
     tap.lines()
         .filter_map(|line| line.trim_start().strip_prefix("ok "))
         .filter_map(|rest| rest.split_once(" - "))

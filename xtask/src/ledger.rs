@@ -7,7 +7,12 @@
 use crate::json::{self, Fields, Value, object};
 use crate::{Result, oracle, root, run, touched};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::process::{Command, Stdio};
+
+mod proof;
+pub use proof::{Binary, DIR as PROOF, Program, save as save_proof, verdicts};
+use proof::{TestCheck, batch_args, results};
 
 pub const LEDGER: &str = "rewrite/ledger.json";
 const STATE: &str = "rewrite/state.json";
@@ -514,9 +519,8 @@ fn mark_passes(rows: &mut [Row], indexes: &[usize]) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     All,
-    Debug,
     Release,
-    /// Only the browser journeys: on a push, CI runs the rest of `Debug`.
+    /// Only the browser journeys: CI's own run proves the other debug rows.
     Browser,
     /// Only the oracle: on a push, CI runs the rest of `Release` in debug.
     Oracle,
@@ -530,7 +534,6 @@ impl Part {
         let phone = check == "cargo xtask web browser phone";
         match self {
             Part::All => !phone,
-            Part::Debug => !release && !phone,
             Part::Release => release,
             Part::Browser => check == "cargo xtask web browser",
             Part::Oracle => oracle,
@@ -555,25 +558,24 @@ fn builds(check: &str) -> Option<Vec<&str>> {
     }
 }
 
-/// `ledger verify [debug | release | phone] [--since REV]`.
+/// `ledger verify [release | browser | oracle | phone] [--since REV]`.
 pub fn verify_cli(args: &[&str]) -> Result {
     let (part, rest) = match args.split_first() {
-        Some((&"debug", rest)) => (Part::Debug, rest),
         Some((&"release", rest)) => (Part::Release, rest),
         Some((&"browser", rest)) => (Part::Browser, rest),
         Some((&"oracle", rest)) => (Part::Oracle, rest),
         Some((&"phone", rest)) => (Part::Phone, rest),
         _ => (Part::All, args),
     };
-    let scope =
-        match rest {
-            [] => touched::Scope::All("no --since".into()),
-            ["--since", rev] => touched::since(rev)?,
-            _ => return Err(
-                "usage: ledger verify [debug | release | browser | oracle | phone] [--since REV]"
-                    .into(),
-            ),
-        };
+    let scope = match rest {
+        [] => touched::Scope::All("no --since".into()),
+        ["--since", rev] => touched::since(rev)?,
+        _ => {
+            return Err(
+                "usage: ledger verify [release | browser | oracle | phone] [--since REV]".into(),
+            );
+        }
+    };
     verify(part, &scope, rev_rows(rest)?)
 }
 
@@ -674,146 +676,6 @@ fn verify(part: Part, scope: &touched::Scope, changed: BTreeSet<String>) -> Resu
     }
 }
 
-/// A test target a check names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Target<'a> {
-    Lib,
-    Test(&'a str),
-}
-
-/// A `cargo test` check taken apart: what it builds and which tests count.
-#[derive(Debug, PartialEq)]
-struct TestCheck<'a> {
-    release: bool,
-    packages: Vec<&'a str>,
-    /// Empty: every target of the packages.
-    targets: Vec<Target<'a>>,
-    /// Empty: every test.
-    filters: Vec<&'a str>,
-    exact: bool,
-}
-
-impl<'a> TestCheck<'a> {
-    /// `None` for anything but `cargo test` with the flags batching knows.
-    fn parse(args: &[&'a str]) -> Option<Self> {
-        let (&"test", rest) = args.split_first()? else {
-            return None;
-        };
-        let mut t = Self {
-            release: false,
-            packages: Vec::new(),
-            targets: Vec::new(),
-            filters: Vec::new(),
-            exact: false,
-        };
-        let mut words = rest.iter().copied();
-        let mut harness = false;
-        while let Some(w) = words.next() {
-            match (harness, w) {
-                (false, "--") => harness = true,
-                (false, "--release") => t.release = true,
-                (false, "-p") => t.packages.push(words.next()?),
-                (false, "--test") => t.targets.push(Target::Test(words.next()?)),
-                (false, "--lib") => t.targets.push(Target::Lib),
-                (true, "--exact") => t.exact = true,
-                (_, flag) if flag.starts_with('-') => return None,
-                (_, filter) => t.filters.push(filter),
-            }
-        }
-        t.packages.sort_unstable();
-        (!t.packages.is_empty()).then_some(t)
-    }
-
-    /// Checks with the same key share one invocation.
-    fn batch(&self) -> (bool, Vec<&'a str>, bool) {
-        (self.release, self.packages.clone(), self.exact)
-    }
-
-    /// Whether a test that ran falls under this check.
-    fn counts(&self, r: &Ran) -> bool {
-        let target = self.targets.is_empty()
-            || self.targets.iter().any(|t| match (t, &r.binary) {
-                (Target::Lib, Binary::Lib) => true,
-                (Target::Test(name), Binary::Test(b)) => name.replace('-', "_") == *b,
-                _ => false,
-            });
-        target && (self.filters.is_empty() || self.filters.iter().any(|f| self.names(f, &r.test)))
-    }
-
-    fn names(&self, filter: &str, test: &str) -> bool {
-        if self.exact {
-            test == filter
-        } else {
-            test.contains(filter)
-        }
-    }
-
-    /// Each of its filters names one of `tests`.
-    fn all_named(&self, tests: &[&str]) -> Result {
-        let gone = |f: &&&str| !tests.iter().any(|t| self.names(f, t));
-        match self.filters.iter().find(gone) {
-            Some(filter) => Err(format!("no test is named {filter}")),
-            None => Ok(()),
-        }
-    }
-
-    /// Passes when a test of its own passed for each filter and none failed.
-    fn judge(&self, ran: &[Ran]) -> Result {
-        let mine: Vec<&Ran> = ran.iter().filter(|r| self.counts(r)).collect();
-        let failing: Vec<&str> = mine
-            .iter()
-            .filter(|r| !r.ok)
-            .map(|r| r.test.as_str())
-            .collect();
-        if !failing.is_empty() {
-            Err(format!("failing: {}", failing.join(", ")))
-        } else if mine.is_empty() {
-            Err("ran no test".into())
-        } else {
-            self.all_named(&mine.iter().map(|r| r.test.as_str()).collect::<Vec<_>>())
-        }
-    }
-}
-
-/// One invocation for a batch: the union of its targets and filters, or
-/// all of them when any check takes all.
-fn batch_args<'a>(checks: &[&TestCheck<'a>]) -> Vec<&'a str> {
-    let first = checks[0];
-    let mut args = vec!["test", "--no-fail-fast", "--color", "never"];
-    if first.release {
-        // Optimised as the row asks, without the shipped build's
-        // whole-program link (Cargo.toml, `[profile.ledger]`).
-        args.extend(["--profile", "ledger"]);
-    }
-    for p in &first.packages {
-        args.extend(["-p", p]);
-    }
-    if checks.iter().all(|c| !c.targets.is_empty()) {
-        let targets: BTreeSet<Target> = checks
-            .iter()
-            .flat_map(|c| c.targets.iter().copied())
-            .collect();
-        for t in targets {
-            match t {
-                Target::Lib => args.push("--lib"),
-                Target::Test(name) => args.extend(["--test", name]),
-            }
-        }
-    }
-    args.push("--");
-    if first.exact {
-        args.push("--exact");
-    }
-    if checks.iter().all(|c| !c.filters.is_empty()) {
-        let filters: BTreeSet<&str> = checks
-            .iter()
-            .flat_map(|c| c.filters.iter().copied())
-            .collect();
-        args.extend(filters);
-    }
-    args
-}
-
 /// Runs cargo with its output and the tests' in one stream, in order.
 fn capture(args: &[&str]) -> Result<(bool, String)> {
     let (mut reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
@@ -828,65 +690,6 @@ fn capture(args: &[&str]) -> Result<(bool, String)> {
     std::io::Read::read_to_string(&mut reader, &mut log).map_err(|e| e.to_string())?;
     let status = child.wait().map_err(|e| e.to_string())?;
     Ok((status.success(), log))
-}
-
-/// The binary a test ran in.
-#[derive(Debug, Clone, PartialEq)]
-enum Binary {
-    Lib,
-    Main,
-    Test(String),
-    Doc,
-}
-
-/// A test that ran, and whether it passed.
-#[derive(Debug, PartialEq)]
-struct Ran {
-    binary: Binary,
-    test: String,
-    ok: bool,
-}
-
-/// The tests in a `cargo test` log, each with the binary that ran it.
-fn results(log: &str) -> Vec<Ran> {
-    let mut binary = None;
-    let mut ran = Vec::new();
-    for line in log.lines() {
-        let line = line.trim();
-        if let Some(what) = line.strip_prefix("Running ") {
-            binary = Some(if what.starts_with("unittests src/lib.rs") {
-                Binary::Lib
-            } else if what.starts_with("unittests ") {
-                Binary::Main
-            } else {
-                let file = what.rsplit(['/', '\\']).next().unwrap_or("");
-                let name = file
-                    .trim_end_matches(')')
-                    .rsplit_once('-')
-                    .map_or(file, |(n, _)| n);
-                Binary::Test(name.to_string())
-            });
-        } else if line.starts_with("Doc-tests ") {
-            binary = Some(Binary::Doc);
-        } else if let Some((test, verdict)) = line
-            .strip_prefix("test ")
-            .and_then(|l| l.rsplit_once(" ... "))
-        {
-            let ok = match verdict {
-                "ok" => true,
-                "FAILED" => false,
-                _ => continue,
-            };
-            if let Some(binary) = binary.clone() {
-                ran.push(Ran {
-                    binary,
-                    test: test.to_string(),
-                    ok,
-                });
-            }
-        }
-    }
-    ran
 }
 
 /// Fails unless every row up to `m` passes; when the current milestone is
@@ -953,8 +756,29 @@ pub fn normalize() -> Result {
     save(&load()?)
 }
 
+/// Holds the gate's saved results (`dir`) against every passing row: each test
+/// its check names ran and passed, or for a row built in release, at least
+/// exists, as `ledger verify release` runs it at night. Then counts the tests.
+pub fn judge(dir: &Path) -> Result {
+    let proof = proof::read(dir)?;
+    let mut failed = Vec::new();
+    let mut held = 0;
+    for row in load()?.iter().filter(|r| r.passes) {
+        match runnable(&row.check).and_then(|args| proof.judge(&args)) {
+            Some(Ok(())) => held += 1,
+            Some(Err(why)) => failed.push(format!("{} ({why})", row.id)),
+            None => {}
+        }
+    }
+    if !failed.is_empty() {
+        return Err(format!("passing rows now fail:\n  {}", failed.join("\n  ")));
+    }
+    println!("ledger: {held} passing rows hold");
+    ratchet_tests(proof.count())
+}
+
 /// Fails when the workspace has fewer tests than recorded; records a rise.
-pub fn ratchet_tests(count: u64) -> Result {
+fn ratchet_tests(count: u64) -> Result {
     let mut state = load_state()?;
     if count < state.tests {
         return Err(format!(

@@ -23,14 +23,14 @@ env:
   CARGO_TERM_COLOR: always
 
 # The gate in parts, side by side, so the deploy (pages.yml, which waits on
-# CI) waits only for the slowest. The ledger's rows rerun in ledger.yml and
-# release.yml, which it never waits on.
+# CI) waits only for the slowest. Each saves its tests' results, and the last
+# job holds the ledger's rows against them: no test runs twice.
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, render, lints]
+        part: [tests, app, render, lints]
     name: check (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -46,6 +46,14 @@ jobs:
           key: ${{ matrix.part }}
       # Lints, mutants and loom advise on a push; the nightly and manual runs are strict.
       - run: cargo xtask check ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--strict' || '' }} --part ${{ matrix.part }}
+      - name: Keep the tests' results
+        if: matrix.part != 'lints'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-${{ matrix.part }}
+          path: target/gate/${{ matrix.part }}.txt
+          if-no-files-found: error
+          retention-days: 7
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -59,6 +67,13 @@ jobs:
           node-version: 26
       - name: Run the browser host's tests on the engine built for it
         run: cargo xtask web test
+      - name: Keep the tests' results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-web
+          path: target/gate/web.tap
+          if-no-files-found: error
+          retention-days: 7
       # The deploy publishes the very site these tests ran on.
       - name: Keep the tested site
         if: github.event_name != 'pull_request'
@@ -68,3 +83,18 @@ jobs:
           path: target/site/next
           if-no-files-found: error
           retention-days: 30
+  rows:
+    needs: [check, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: target/gate
+          merge-multiple: true
+      - name: Hold the ledger's rows against the results, and count the tests
+        run: cargo xtask ledger judge target/gate

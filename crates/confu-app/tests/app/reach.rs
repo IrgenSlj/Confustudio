@@ -209,75 +209,86 @@ fn roll(window: Vec2, view: &str, zooms: usize) -> Vec<String> {
     wrong
 }
 
+/// The places just beside a control of `view` where a finger moves the view.
+fn moved_beside(window: Vec2, view: &str) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let mut d = open(window, view, 1);
+    let page = Rect::from_min_size(Pos2::ZERO, window);
+    let under = veiled(window, view, 1);
+    // The tree lists them in no fixed order.
+    let mut all = turning(&d);
+    all.sort_by(|a, b| a.name.cmp(&b.name));
+    // A finger on one of the keys under the device does what it says.
+    let keys: Vec<Rect> = (d.nodes.iter())
+        .filter(|(_, n)| {
+            let name = d.name(n);
+            (["Decks", "Zoom in", "Fit"].iter()).any(|k| name.as_deref() == Some(*k))
+        })
+        .filter_map(|(_, n)| shows(&d, n))
+        .collect();
+    for t in all {
+        let hidden = under.contains(&t.id);
+        let off = FINGER / 3.0;
+        for from in [
+            t.at.center_top() - vec2(0.0, off),
+            t.at.center_bottom() + vec2(0.0, off),
+            t.at.left_center() - vec2(off, 0.0),
+            t.at.right_center() + vec2(off, 0.0),
+        ] {
+            let shown = turning(&d);
+            if !page.contains(from)
+                || shown.iter().any(|t| t.at.contains(from))
+                || keys.iter().any(|k| k.contains(from))
+            {
+                continue;
+            }
+            let mut before = shown.clone();
+            if hidden {
+                before.retain(|b| under.contains(&b.id));
+            }
+            d.thumb(Phase::Down, from);
+            for by in PUSH {
+                d.thumb(Phase::Move, from + by);
+            }
+            d.frame(Vec::new());
+            if !still(&before, &turning(&d)) {
+                wrong.push(format!("{window} {view}: beside {} at {from:?}", t.name));
+            }
+            d.thumb(Phase::Cancel, from);
+            d.idle(400.0);
+            // A key under the finger may have changed what is there.
+            let now = turning(&d);
+            if now.len() != shown.len() || !still(&shown, &now) {
+                d = open(window, view, 1);
+            }
+        }
+    }
+    wrong
+}
+
 /// A finger that lands just beside a control is on it, or on one nearer,
 /// and never pans; zoomed in, a third as far from it. The mouse is exact: there it pans. Beside a
 /// control under a drawer it is on the drawer, which may scroll.
 #[test]
 fn a_finger_just_beside_a_control_never_moves_the_view() {
-    let mut wrong = Vec::new();
-    for (window, view) in [
-        (UPRIGHT, "mixer"),
-        (UPRIGHT, "sequencer"),
-        (UPRIGHT, "effects"),
-        (SIDEWAYS, "mixer"),
-    ] {
-        let mut d = open(window, view, 1);
-        let page = Rect::from_min_size(Pos2::ZERO, window);
-        let under = veiled(window, view, 1);
-        // The tree lists them in no fixed order.
-        let mut all = turning(&d);
-        all.sort_by(|a, b| a.name.cmp(&b.name));
-        // A finger on one of the keys under the device does what it says.
-        let keys: Vec<Rect> = (d.nodes.iter())
-            .filter(|(_, n)| {
-                let name = d.name(n);
-                (["Decks", "Zoom in", "Fit"].iter()).any(|k| name.as_deref() == Some(*k))
-            })
-            .filter_map(|(_, n)| shows(&d, n))
-            .collect();
-        for t in all {
-            let hidden = under.contains(&t.id);
-            let off = FINGER / 3.0;
-            for from in [
-                t.at.center_top() - vec2(0.0, off),
-                t.at.center_bottom() + vec2(0.0, off),
-                t.at.left_center() - vec2(off, 0.0),
-                t.at.right_center() + vec2(off, 0.0),
-            ] {
-                let shown = turning(&d);
-                if !page.contains(from)
-                    || shown.iter().any(|t| t.at.contains(from))
-                    || keys.iter().any(|k| k.contains(from))
-                {
-                    continue;
-                }
-                let mut before = shown.clone();
-                if hidden {
-                    before.retain(|b| under.contains(&b.id));
-                }
-                d.thumb(Phase::Down, from);
-                for by in PUSH {
-                    d.thumb(Phase::Move, from + by);
-                }
-                d.frame(Vec::new());
-                if !still(&before, &turning(&d)) {
-                    wrong.push(format!("{window} {view}: beside {} at {from:?}", t.name));
-                }
-                d.thumb(Phase::Cancel, from);
-                d.idle(400.0);
-                // A key under the finger may have changed what is there.
-                let now = turning(&d);
-                if now.len() != shown.len() || !still(&shown, &now) {
-                    d = open(window, view, 1);
-                }
-            }
+    // Each window on a core of its own: they share nothing.
+    std::thread::scope(|scope| {
+        for (window, view) in [
+            (UPRIGHT, "mixer"),
+            (UPRIGHT, "sequencer"),
+            (UPRIGHT, "effects"),
+            (SIDEWAYS, "mixer"),
+        ] {
+            scope.spawn(move || {
+                let wrong = moved_beside(window, view);
+                assert!(
+                    wrong.is_empty(),
+                    "{} moved the view: {wrong:#?}",
+                    wrong.len()
+                );
+            });
         }
-    }
-    assert!(
-        wrong.is_empty(),
-        "{} moved the view: {wrong:#?}",
-        wrong.len()
-    );
+    });
 
     // The control it is beside is the one that turns.
     let mut d = open(UPRIGHT, "mixer", 1);

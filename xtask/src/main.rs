@@ -29,15 +29,17 @@ const HELP: &str = "\
 cargo xtask <task>
 
   status [MILESTONE]     ledger progress, next rows, blocked questions
-  check [--fast | --strict] [--part tests | render | lints]
+  check [--fast | --strict] [--part tests | app | render | lints]
                          the gate (--fast: format, layers, ledger, guards, build;
                          --strict: lints, mutants and loom fail, not advise);
-                         --part: one of the three CI runs side by side
+                         --part: one of the four CI runs side by side
   ledger pass <id>...    batch compatible checks and mark the proven rows passing
-  ledger verify [debug | release | browser | oracle | phone] [--since REV]
+  ledger judge DIR       hold the results the gate's parts saved in DIR against every
+                         passing row, and count the tests
+  ledger verify [release | browser | oracle | phone] [--since REV]
                          rerun the check of every passing row (release: the rows
                          built in release and the oracle; phone: the journeys in
-                         the phone engine, left out otherwise; debug: the others;
+                         the phone engine, left out otherwise;
                          browser, oracle: only the journeys, only the oracle);
                          --since: only rows a change since REV can reach
   ledger fmt             rewrite the ledger one row per line
@@ -75,6 +77,7 @@ fn main() -> ExitCode {
             check::Part::named(part).and_then(|part| check::all(part, false, true))
         }
         ["ledger", "pass", ids @ ..] if !ids.is_empty() => ledger::pass(ids),
+        ["ledger", "judge", dir] => ledger::judge(Path::new(dir)),
         ["ledger", "verify", rest @ ..] => ledger::verify_cli(rest),
         ["ledger", "fmt"] => ledger::normalize(),
         ["milestone", m] => ledger::milestone(m),
