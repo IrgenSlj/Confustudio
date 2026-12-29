@@ -169,6 +169,7 @@ dependencies = [
  "confu-json",
  "confu-legacy",
  "confu-modules",
+ "confu-render",
  "confu-sdk",
  "confu-session",
  "confu-song",

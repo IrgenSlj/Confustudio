@@ -61,6 +61,8 @@ struct Driver {
     selected: Vec<Option<u32>>,
     /// Hears what the engine plays, once a test sets it.
     meter: Option<Box<Meter>>,
+    /// The left speaker's samples, once a test starts it.
+    tape: Option<Vec<f32>>,
     /// The last frame's meshes, in paint order.
     painted: Vec<egui::ClippedPrimitive>,
 }
@@ -116,6 +118,7 @@ impl Driver {
             freed: Vec::new(),
             selected: Vec::new(),
             meter: None,
+            tape: None,
             painted: Vec::new(),
         };
         d.engine.prepare_watch();
@@ -535,6 +538,9 @@ impl Driver {
             if let Some(meter) = &mut self.meter {
                 meter.process(&left[..n], &right[..n]);
             }
+            if let Some(tape) = &mut self.tape {
+                tape.extend(&left[..n]);
+            }
             peak = (left[..n].iter().chain(&right[..n])).fold(peak, |p, x| p.max(x.abs()));
         }
         let mut status = Status {
@@ -766,6 +772,7 @@ mod perform;
 mod piano;
 mod picture;
 mod pinned;
+mod play_through;
 mod rack;
 mod reach;
 mod recording;

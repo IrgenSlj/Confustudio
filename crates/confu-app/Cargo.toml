@@ -25,6 +25,7 @@ confu-widgets.workspace = true
 [dev-dependencies]
 confu-dsp.workspace = true
 confu-legacy.workspace = true
+confu-render.workspace = true
 
 [lints]
 workspace = true

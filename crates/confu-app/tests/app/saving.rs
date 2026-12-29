@@ -9,7 +9,7 @@ use confu_session::Session;
 const WIDE: egui::Vec2 = vec2(1440.0, 900.0);
 
 /// The app a page opens on the newest two segments it stored.
-fn reopened(d: &Driver) -> App {
+pub(super) fn reopened(d: &Driver) -> App {
     let last = &d.stored[d.stored.len().saturating_sub(2)..];
     let last: Vec<&[u8]> = last.iter().map(Vec::as_slice).collect();
     let found = Session::recover(&last, Project::from_json).expect("our format");

@@ -8,14 +8,14 @@ use confu_song::{Pages, Row};
 
 impl Driver {
     /// Chooses `to` from the song strip's signatures, which stand at `from`.
-    fn sign(&mut self, from: &str, to: &str) {
+    pub(super) fn sign(&mut self, from: &str, to: &str) {
         self.tap(&Text::SignatureOf.with(from));
         self.frame(Vec::new());
         self.tap(&Text::SignatureOf.with(to));
         self.frame(Vec::new());
     }
 
-    fn song(&self) -> confu_song::Song {
+    pub(super) fn song(&self) -> confu_song::Song {
         let session = self.app.session();
         let song = session.project().song(session.selection().song());
         song.expect("a song").clone()
