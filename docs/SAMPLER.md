@@ -172,7 +172,7 @@ capture and exact whole-bar extraction for Share → pad.
  ┌────────────────────────────────────────────────────────────────────┐
  │ engine │ modules │ pool pages ┌G┬──── 32768 frames ────┬G┐ ┌G┬─ … │
  └────────────────────────────────────────────────────────────────────┘
-                                  G = 32 guard frames (copied neighbours)
+                                  G = 128 guard frames (copied neighbours)
 
  SamplePool
    samples: [Option<SampleRef>; 1024]     pool id → { rate, channels, frames,
@@ -180,11 +180,13 @@ capture and exact whole-bar extraction for Share → pad.
    pages:   free list of fixed pages (no fragmentation, no compaction)
 ```
 
-- **Fixed pages** of 32,768 frames per channel plus 32 guard frames on each
-  side, about 128 KiB each. A read is `page = i >> 15` and `offset = i &
-  32767`. The guards hold copies of the neighbouring pages' edges, so a
-  32-tap kernel never branches at a page edge. Freeing returns pages and
-  nothing has to move. Recording appends pages.
+- **Fixed pages** of 32,768 frames per channel plus 128 guard frames on each
+  side, about 129 KiB each. A read is `page = i >> 15` and `offset = i &
+  32767`. The guards hold copies of the neighbouring pages' edges, so the
+  widest kernel (256 taps) never branches at a page edge. Freeing returns
+  pages and nothing has to move. Recording appends pages. A deck's pages are
+  built this way, in slots of its own (`confu_assets::pages`,
+  [PL-1](PL-1.md)).
 - **Budget:** a 64 MiB pool by default (about 2.9 min of stereo at 48 kHz),
   growing on desktop up to 512 MiB. Growth happens between blocks in the
   worklet's message handler, never in `process`. Phase S1 measures the cost

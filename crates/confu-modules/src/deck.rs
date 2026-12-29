@@ -1,7 +1,8 @@
-//! A paused-by-default deck for a resident canonical PCM asset.
+//! A paused-by-default deck for a canonical PCM asset, resident or in pages.
 
 use std::sync::Arc;
 
+use confu_assets::pages::Pages;
 use confu_assets::{Key, Sample};
 use confu_dsp::{sinc, smooth::LinearRamp};
 use confu_sdk::track::Track;
@@ -16,6 +17,7 @@ use crate::punch::MAX_TAPE_SECONDS;
 mod beats;
 mod platter;
 mod playhead;
+mod source;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +27,7 @@ use platter::{FAINT, Platter};
 /// What a write does by its offset; one to zero binds the source.
 pub use playhead::{GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK};
 use playhead::{Playhead, along, nearest};
+use source::Source;
 
 const PLAY: usize = 0;
 const RATE: usize = 1;
@@ -246,9 +249,9 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
 /// engine's frames, alongside any playing groovebox.
 pub struct Deck {
     key: Option<Key>,
-    sample: Option<Arc<Sample>>,
-    /// Bound to a sound since it last ran, so not at rest: it may be told to
-    /// play already.
+    source: Option<Source>,
+    /// Bound to a sound or given a page since it last ran, so not at rest: it
+    /// may be told to play already.
     unheard: bool,
     /// Other decks may follow it, so it says where it is while it stands too.
     leads: bool,
@@ -262,6 +265,9 @@ pub struct Deck {
     braked: bool,
     sample_rate: f64,
     level: LinearRamp,
+    /// Down where the page under the head is not there yet: the deck keeps its
+    /// time, unheard.
+    gate: LinearRamp,
     speed: LinearRamp,
     platter: Platter,
     /// The speed of the last frame, below 0 backwards.
@@ -281,7 +287,7 @@ impl Default for Deck {
     fn default() -> Self {
         Self {
             key: None,
-            sample: None,
+            source: None,
             unheard: false,
             leads: false,
             says: [0.0; 2],
@@ -291,6 +297,7 @@ impl Default for Deck {
             braked: false,
             sample_rate: 48_000.0,
             level: LinearRamp::new(0.0),
+            gate: LinearRamp::new(1.0),
             speed: LinearRamp::new(1.0),
             platter: Platter::default(),
             now: 0.0,
@@ -371,7 +378,7 @@ impl Lead<'_> {
 }
 
 struct Read<'a> {
-    pcm: [&'a [f32]; 2],
+    source: &'a Source,
     end: u64,
     /// Below 0 backwards.
     increment: i64,
@@ -391,7 +398,9 @@ impl Read<'_> {
         if left == 0 {
             return [0.0; 2];
         }
-        let audio = sinc::read_fixed(self.pcm, *head, step, self.stretch, self.draft);
+        let audio = (self.source.around(*head)).map_or([0.0; 2], |(pcm, at)| {
+            sinc::read_fixed(pcm, at, step, self.stretch, self.draft)
+        });
         let level = (left.saturating_sub(step) as f32 / self.fade_phase).min(1.0);
         *head = along(*head, self.increment, self.end);
         audio.map(|x| x * level)
@@ -472,7 +481,8 @@ impl Deck {
     fn face(&mut self, back: bool) {
         if back != self.back {
             self.back = back;
-            if self.playing {
+            // One that waits to start has nothing to slow down from.
+            if self.playing && self.level.value() > 0.0 {
                 self.platter.run(self.now);
             }
         }
@@ -518,6 +528,14 @@ impl Deck {
         (speed, track)
     }
 
+    fn bind(&mut self, source: Source) {
+        self.source = Some(source);
+        self.unheard = true;
+        self.at.rewind();
+        self.level.reset(0.0);
+        self.gate.reset(1.0);
+    }
+
     /// A hand on the platter: whether it was understood.
     fn touch(&mut self, data: &[f32]) -> bool {
         let &[how, seconds] = data else {
@@ -551,6 +569,7 @@ impl Module for Deck {
         self.sample_rate = f64::from(ctx.sample_rate);
         self.fade_frames = (ctx.sample_rate * FADE_MS * 0.001).round().max(1.0) as u32;
         self.level.set_time(FADE_MS, ctx.sample_rate);
+        self.gate.set_time(FADE_MS, ctx.sample_rate);
         self.speed.set_time(FADE_MS, ctx.sample_rate);
     }
 
@@ -574,10 +593,10 @@ impl Module for Deck {
                 self.key = Some(key);
             }
             (LOOP | JUMP, &[seconds]) => {
-                let Some(sample) = &self.sample else {
+                let Some(source) = &self.source else {
                     return false;
                 };
-                let frames = (seconds * sample.header().rate as f32).round();
+                let frames = (seconds * source.header().rate as f32).round();
                 return self.at.write(offset, &[frames]);
             }
             (HAND, hand) => return self.touch(hand),
@@ -588,14 +607,37 @@ impl Module for Deck {
     }
 
     fn sample_keys(&self) -> &[Key] {
-        self.key.as_slice()
+        match self.source {
+            Some(Source::Paged(_)) => &[],
+            _ => self.key.as_slice(),
+        }
     }
 
     fn bind_sample(&mut self, _key: &Key, sample: Arc<Sample>) {
-        self.sample = Some(sample);
+        self.bind(Source::Whole(sample));
+    }
+
+    fn bind_pages(&mut self, key: &Key, pages: Pages) -> bool {
+        let known = self.key.as_ref() == Some(key);
+        if known {
+            self.bind(Source::Paged(Box::new(pages)));
+        }
+        known
+    }
+
+    fn put_page(&mut self, key: &Key, slot: usize, page: u32, pcm: &[f32]) -> bool {
+        let Some(Source::Paged(pages)) = &mut self.source else {
+            return false;
+        };
+        let heads = [Some(self.at.head), self.at.fade.as_ref().map(|f| f.head)];
+        let mut read = (heads.into_iter().flatten()).map(|head| pages.page(playhead::whole(head)));
+        // Not over what is being read, nor for a recording it had before.
+        let taken = pages.holds(slot).is_some_and(|old| read.any(|r| r == old));
+        if taken || self.key.as_ref() != Some(key) || !pages.put(slot, page, pcm) {
+            return false;
+        }
         self.unheard = true;
-        self.at.rewind();
-        self.level.reset(0.0);
+        true
     }
 
     fn set_quality(&mut self, quality: Quality) {
@@ -604,7 +646,7 @@ impl Module for Deck {
 
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let leads = ctx.params[MASTER] >= 0.5;
-        if self.sample.is_none() {
+        if self.source.is_none() {
             self.says = [0.0; 2];
             for said in &mut ctx.outputs[2..] {
                 said[..ctx.frames].fill(0.0);
@@ -614,16 +656,15 @@ impl Module for Deck {
             return;
         };
         // Out of the deck while the deck moves, and back at the end.
-        let Some(sample) = self.sample.take() else {
+        let Some(source) = self.source.take() else {
             left[..ctx.frames].fill(0.0);
             right[..ctx.frames].fill(0.0);
             return;
         };
         self.unheard = false;
         self.leads = leads;
-        let format = sample.header();
+        let format = source.header();
         let end = u64::from(format.frames) * sinc::FRAME;
-        let pcm = [sample.channel(0), sample.channel(1)];
         let scale = f64::from(format.rate) / self.sample_rate * sinc::FRAME as f64;
         let playing = ctx.params[PLAY] >= 0.5;
         if playing && !self.playing && self.at.head == end && !self.at.waits() {
@@ -647,9 +688,14 @@ impl Module for Deck {
             }
             let fade = (self.level.value() > 0.0, self.fade_frames);
             self.at.back = self.now < 0.0;
-            (self.at).turn_over(end, fade, |length| {
-                lead.beat(frame, length).filter(|_| !loose)
-            });
+            let follow = |length| lead.beat(frame, length).filter(|_| !loose);
+            if (self.at).turn_over(end, fade, |at| source.has(at), follow) {
+                if let Some(fade) = &mut self.at.fade {
+                    fade.gate = self.gate;
+                }
+                self.gate
+                    .reset(if source.has(self.at.head) { 1.0 } else { 0.0 });
+            }
             // Its tempo for the effects on its channel; its beat, frame by
             // frame, for the decks that follow it.
             if leads || frame.is_multiple_of(CONTROL_GRID) {
@@ -665,13 +711,20 @@ impl Module for Deck {
                 });
             }
             [tempo[i], beat[i]] = self.says;
-            let runs = playing || self.moved();
+            // From standing it starts where there is something to hear.
+            let starts = self.level.value() > 0.0 || source.has(self.at.head);
+            let runs = playing && starts || self.moved();
             self.level.set_target(if runs { 1.0 } else { 0.0 });
             let level = self.level.tick();
             if level == 0.0 {
                 (self.at.fade, self.braked, self.led) = (None, false, false);
                 self.now = 0.0;
-                self.platter.hush();
+                self.gate.reset(1.0);
+                if playing {
+                    self.platter.settle(); // it waits, ready to start
+                } else {
+                    self.platter.hush();
+                }
                 left[i] = 0.0;
                 right[i] = 0.0;
                 continue;
@@ -680,7 +733,7 @@ impl Module for Deck {
             let increment = (scale * speed).round() as i64;
             let pace = increment.unsigned_abs().max(1) as f32;
             let reader = Read {
-                pcm,
+                source: &source,
                 end,
                 increment,
                 stretch: sinc::stretch_for(pace / sinc::FRAME as f32),
@@ -688,10 +741,13 @@ impl Module for Deck {
                 draft: self.quality == Quality::Draft || speed.abs() > FAST,
             };
             self.at.slide((scale * track).round() as u64, end);
-            let [mut l, mut r] = reader.next(&mut self.at.head);
+            let ahead = increment.saturating_mul(i64::from(self.fade_frames) + 1);
+            let gate = source.opens(&mut self.gate, self.at.head, ahead, end);
+            let [mut l, mut r] = reader.next(&mut self.at.head).map(|x| x * gate);
             if let Some(fade) = self.at.fade.as_mut() {
                 let mix = fade.remaining as f32 / fade_time;
-                let [old_l, old_r] = reader.next(&mut fade.head);
+                let gate = source.opens(&mut fade.gate, fade.head, ahead, end);
+                let [old_l, old_r] = reader.next(&mut fade.head).map(|x| x * gate);
                 l += mix * (old_l - l);
                 r += mix * (old_r - r);
                 fade.remaining -= 1;
@@ -706,7 +762,7 @@ impl Module for Deck {
             left[i] = l * level;
             right[i] = r * level;
         }
-        self.sample = Some(sample);
+        self.source = Some(source);
     }
 
     fn track(&self) -> Option<Track> {
@@ -724,9 +780,9 @@ impl Module for Deck {
             return false;
         }
         let ended = self
-            .sample
+            .source
             .as_ref()
-            .is_some_and(|sample| self.at.head >= u64::from(sample.header().frames) * sinc::FRAME);
+            .is_some_and(|source| self.at.head >= u64::from(source.header().frames) * sinc::FRAME);
         self.level.value() == 0.0 || (ended && !self.at.loops() && self.speed.settled())
     }
 }

@@ -11,6 +11,7 @@ mod insert;
 mod kit;
 mod live;
 mod mixes;
+mod paged;
 mod reach;
 mod recorded;
 mod rich;

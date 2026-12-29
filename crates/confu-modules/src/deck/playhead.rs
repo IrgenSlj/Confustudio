@@ -4,6 +4,7 @@
 //! the place the deck is at, not the one a screen was last told.
 
 use confu_dsp::math;
+use confu_dsp::smooth::LinearRamp;
 use confu_sdk::track::{CUES, Point, Track};
 
 use super::beats::Beats;
@@ -47,6 +48,8 @@ enum To {
 pub(super) struct Fade {
     pub head: u64,
     pub remaining: u32,
+    /// Its own, as it was when the head was left: a page may be missing ahead.
+    pub gate: LinearRamp,
 }
 
 #[derive(Default)]
@@ -73,7 +76,7 @@ pub(super) struct Playhead {
     shadow: Option<u64>,
 }
 
-fn whole(at: u64) -> u32 {
+pub(super) fn whole(at: u64) -> u32 {
     (at >> 32) as u32
 }
 
@@ -323,54 +326,71 @@ impl Playhead {
     }
 
     /// Makes the jump that waits, or the loop's, once the last one has faded:
-    /// before each frame of a source `end` long. `heard`: with a fade of
-    /// `frames`. `lead` tells the beat to fall in with, if one leads a deck
-    /// whose beat lasts so many frames.
+    /// before each frame of a source `end` long; whether it did. `heard`: with
+    /// a fade of `frames`, and only to where `there` says it can be heard at
+    /// once: until then the deck plays on where it is. `lead` tells the beat
+    /// to fall in with, if one leads a deck whose beat lasts so many frames.
     pub fn turn_over(
         &mut self,
         end: u64,
         (heard, frames): (bool, u32),
+        there: impl Fn(u64) -> bool,
         lead: impl Fn(f64) -> Option<f64>,
-    ) {
+    ) -> bool {
         if self.fade.is_some() {
-            return;
+            return false;
         }
-        let ready = |_: &To| !self.quantize || self.back || self.head >= self.due;
-        let to = if let Some(to) = self.pending.take_if(|to| ready(to)) {
-            let to = match to {
-                To::Shadow => self.shadow.take().unwrap_or(self.head),
+        let due = !self.quantize || self.back || self.head >= self.due;
+        let jump = self.pending.filter(|_| due).and_then(|to| {
+            let at = match to {
+                To::Shadow => self.shadow.unwrap_or(self.head),
                 To::Place(at) => self.in_beat(at, lead),
+                To::Cue(point) => self.in_beat(fixed(point.at), lead),
+            };
+            let at = at.min(end);
+            (!heard || there(at)).then_some((to, at))
+        });
+        let at = if let Some((to, at)) = jump {
+            self.pending = None;
+            match to {
+                To::Shadow => self.shadow = None,
+                To::Place(_) => {}
                 To::Cue(point) => {
                     self.looping = point.length > 0;
                     if self.looping {
                         self.round = Some(point);
                     }
-                    self.in_beat(fixed(point.at), lead)
                 }
-            };
-            to.min(end)
-        } else if self.looping
-            && let Some(round) = self.round
-        {
-            let (start, length) = (fixed(round.at), fixed(round.length));
-            let out = (start + length).min(end);
-            let (head, long) = (self.head, out.saturating_sub(start));
-            match self.back {
-                _ if long == 0 => return,
-                false if head >= out => start + (head - out) % long,
-                true if head < start => out - (start - head) % long,
-                _ => return,
             }
+            at
+        } else if let Some(at) = self.turned(self.head, end) {
+            at
         } else {
-            return;
+            return false;
         };
-        if heard && self.head != to {
+        if heard && self.head != at {
             self.fade = Some(Fade {
                 head: self.head,
                 remaining: frames,
+                gate: LinearRamp::new(1.0),
             });
         }
-        self.head = to;
+        self.head = at;
+        true
+    }
+
+    /// Where a head at `at` goes on, if the loop that plays turns there.
+    fn turned(&self, at: u64, end: u64) -> Option<u64> {
+        let round = self.round.filter(|_| self.looping)?;
+        let (start, length) = (fixed(round.at), fixed(round.length));
+        let out = (start + length).min(end);
+        let long = out.saturating_sub(start);
+        match self.back {
+            _ if long == 0 => None,
+            false if at >= out => Some(start + (at - out) % long),
+            true if at < start => Some(out - (start - at) % long),
+            _ => None,
+        }
     }
 
     /// The place nearest `at` in the beat that leads.

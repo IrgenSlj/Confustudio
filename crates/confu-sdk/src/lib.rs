@@ -16,6 +16,7 @@ extern crate std;
 extern crate alloc;
 
 use alloc::{boxed::Box, sync::Arc};
+use confu_assets::pages::Pages;
 use confu_assets::{Key, Sample};
 
 mod descriptor;
@@ -149,7 +150,8 @@ pub trait Module: Send {
         false
     }
 
-    /// The assets this module binds to. Read during graph or asset updates.
+    /// The assets this module binds to whole, not one that comes in pages.
+    /// Read during graph or asset updates.
     fn sample_keys(&self) -> &[Key] {
         &[]
     }
@@ -157,6 +159,20 @@ pub trait Module: Send {
     /// Bind the immutable asset `key`, one of [`Module::sample_keys`], between
     /// host render calls.
     fn bind_sample(&mut self, _key: &Key, _sample: Arc<Sample>) {}
+
+    /// Binds the asset `key` with none of its pages there yet, between host
+    /// render calls: whether the module asks for it and takes pages.
+    fn bind_pages(&mut self, _key: &Key, _pages: Pages) -> bool {
+        false
+    }
+
+    /// Puts `page` of the asset `key` into `slot` ([`Pages::put`]), between
+    /// host render calls; must not allocate. False when the page is of another
+    /// asset or no good, or while what the slot has is being read: the same
+    /// page may come again.
+    fn put_page(&mut self, _key: &Key, _slot: usize, _page: u32, _pcm: &[f32]) -> bool {
+        false
+    }
 
     /// The step a note played at `tick` belongs to, once the block with
     /// that tick has rendered.

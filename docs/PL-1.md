@@ -25,6 +25,13 @@ follows; this page holds only what is its own.
   playhead and stored cues are the first candidates for eviction. Reserve
   memory to keep admitted hot cues ready. If a cue cannot be kept resident,
   show its readiness and prefetch it before use.
+  Built in the engine: a deck plays a whole take or one in pages, 32 at once
+  (8 MiB in stereo), the same sound to the bit. Who supplies the pages says
+  which slot each goes into; the deck refuses one over a page it is reading.
+  Before a page that is not there it fades out in 5 ms, keeps its time, and
+  fades in once the page has come. A jump to a page that is not there waits
+  while the deck plays on; a deck that stands goes there and starts when it
+  can.
 - **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
   stretched for the speed. Faster than twice its own speed, as under a
   throw or SEARCH, a track reads with the 4-point Hermite kernel, as draft

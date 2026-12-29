@@ -48,7 +48,8 @@ mod watch;
 
 use std::{cmp::Reverse, collections::BinaryHeap, sync::Arc};
 
-use confu_assets::{Key, MAX_PROJECT_BYTES, MAX_PROJECT_SAMPLES, Sample};
+use confu_assets::pages::Pages;
+use confu_assets::{Header, Key, MAX_PROJECT_BYTES, MAX_PROJECT_SAMPLES, Sample};
 
 use confu_sdk::{
     Event, EventKind, EventQueue, Expr, Flags, Meter, Module, ModuleDescriptor, ModuleFactory,
@@ -381,6 +382,22 @@ impl Engine {
         }
         self.samples.push((key, sample));
         true
+    }
+
+    /// Binds the asset `key` to the module in `slot` alone, its pages to come
+    /// ([`Engine::put_page`]). Call between engine renders; allocates.
+    pub fn bind_pages(&mut self, slot: usize, key: &Key, header: Header) -> bool {
+        let pages = Pages::new(header).ok();
+        (self.slot_mut(slot).zip(pages))
+            .is_some_and(|(slot, pages)| slot.module.bind_pages(key, pages))
+    }
+
+    /// Puts `page` of the asset `key` into the place `to` of the module in
+    /// `slot`; false when it was refused ([`Module::put_page`]). Call between
+    /// engine renders.
+    pub fn put_page(&mut self, slot: usize, key: &Key, to: usize, page: u32, pcm: &[f32]) -> bool {
+        self.slot_mut(slot)
+            .is_some_and(|slot| slot.module.put_page(key, to, page, pcm))
     }
 
     /// Sample rate.

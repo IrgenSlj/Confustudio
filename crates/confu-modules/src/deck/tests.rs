@@ -2,6 +2,7 @@ use super::*;
 
 mod beats;
 mod jog;
+mod pages;
 
 use confu_sdk::track::Point;
 use confu_sdk::{EventQueue, Transport};
@@ -32,8 +33,18 @@ struct Player {
 /// The source's steepest step, the two heads of a fade a unit apart at most.
 const STEP: f32 = 0.013 + 1.0 / 240.0;
 
+/// The digest the takes here go by.
+const KEY: Key = [0xb0; 32];
+
 impl Player {
     fn new() -> Self {
+        Self::with(|deck, pcm| {
+            deck.bind_sample(&KEY, Arc::new(Sample::from_canonical(pcm).unwrap()));
+        })
+    }
+
+    /// On what `bind` makes of the source's canonical bytes.
+    fn with(bind: impl FnOnce(&mut Deck, &[u8])) -> Self {
         let mut pcm = b"CFP1".to_vec();
         for word in [RATE_HZ, 1, LONG] {
             pcm.extend_from_slice(&word.to_le_bytes());
@@ -50,8 +61,7 @@ impl Player {
         });
         let params = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0];
         deck.reset(&params);
-        let sample = Arc::new(Sample::from_canonical(&pcm).unwrap());
-        deck.bind_sample(&confu_assets::parse_key(&"b0".repeat(32)).unwrap(), sample);
+        bind(&mut deck, &pcm);
         let mut player = Self {
             deck,
             params,
