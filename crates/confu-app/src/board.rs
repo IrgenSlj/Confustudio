@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 use confu_sdk::Family;
 use confu_session::Select;
-use confu_song::{Block, BlockId, Chain, Command, Project, Topology, TopologyEdit, descriptor};
+use confu_song::{
+    Block, BlockId, Chain, Command, Project, Topology, TopologyEdit, add_pedal, descriptor,
+    starting,
+};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -171,7 +174,7 @@ impl Board {
                     }
                     _ => {
                         let id = project.fresh_ids_from(self.first).next();
-                        let added = id.map(|id| add(id, chain, on, module));
+                        let added = id.map(|id| add_pedal(chain, on.len(), Block::new(id, module)));
                         asks.actions.extend(added.map(Action::Edit));
                     }
                 }
@@ -334,23 +337,6 @@ fn rows(faces: &[&Face]) -> Vec<f32> {
         .collect()
 }
 
-/// Puts `module` at the end of `chain`, whose pedals are `on`.
-fn add(id: BlockId, chain: Chain, on: &[Block], module: &'static str) -> Command {
-    let block = Block::new(id, module);
-    let index = on.len();
-    let insert = TopologyEdit::InsertBlock {
-        chain,
-        index,
-        block,
-    };
-    let mut edits = vec![Command::Topology(insert)];
-    edits.extend(starting(&block));
-    match edits.len() {
-        1 => edits.remove(0),
-        _ => Command::Batch(edits),
-    }
-}
-
 /// Puts `module` on the return on `send` in place of the pedal it is
 /// `on`, opening the return if it is not open, selects it and says so.
 fn fit_return(
@@ -383,22 +369,6 @@ fn fit_return(
         Action::Select(Select::Block(id)),
         Action::Say(format!("{} {name}", said.with(chains::letter(send)))),
     ]
-}
-
-/// The params a new pedal starts with past its defaults: the EQ has its
-/// low and high cuts and two bells on, as the first version's did.
-fn starting(block: &Block) -> Vec<Command> {
-    let bands: &[u8] = match block.module {
-        "confu.eq" => &[1, 3, 6, 8],
-        _ => &[],
-    };
-    (bands.iter())
-        .map(|band| Command::SetParam {
-            block: block.id,
-            id: format!("b{band}_on"),
-            value: Some(1.0),
-        })
-        .collect()
 }
 
 #[cfg(test)]

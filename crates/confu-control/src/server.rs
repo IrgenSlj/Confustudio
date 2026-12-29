@@ -225,6 +225,7 @@ impl Server {
             "doc.load" => self.load(actor, params, now_ms),
             "doc.hits" => self.plain(actor, params, plain::hits, now_ms),
             "doc.sound" => self.plain(actor, params, plain::sound, now_ms),
+            "doc.add" => self.plain(actor, params, plain::add, now_ms),
             "doc.arrange" => self.plain(actor, params, plain::arrange, now_ms),
             _ => unreachable!("mutating method in METHODS"),
         };

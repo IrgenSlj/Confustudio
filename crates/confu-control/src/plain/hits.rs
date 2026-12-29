@@ -195,7 +195,12 @@ impl Lane<'_> {
             (0..self.sequence.length as usize).for_each(|i| steps[i] = None);
         }
         let beat = 16 / usize::from(self.signature.unit());
-        for (i, Named { sounds, force }) in named {
+        for (i, named) in named {
+            let Named {
+                sounds,
+                force,
+                long,
+            } = named;
             steps[i] = match word {
                 "remove" => old[i].clone().and_then(|step| without(step, &sounds)),
                 "add" => Some(with(old[i].clone(), &sounds, &self.voicing, (i, beat))?),
@@ -212,6 +217,9 @@ impl Lane<'_> {
             };
             if let (Some(force), Some(step)) = (force, &mut steps[i]) {
                 force.strike(step);
+            }
+            if let (Some(_), Some(step)) = (long, &mut steps[i]) {
+                step.length = long;
             }
         }
         Ok(())

@@ -155,8 +155,9 @@ fn the_tool_list_is_the_same_for_every_caller() {
     assert_eq!(
         names,
         [
-            "look", "hits", "sound", "arrange", "outline", "inspect", "find", "controls", "moves",
-            "propose", "apply", "preset", "render", "export", "analyze", "import", "load", "undo"
+            "look", "hits", "sound", "add", "arrange", "outline", "inspect", "find", "controls",
+            "moves", "propose", "apply", "preset", "render", "export", "analyze", "import", "load",
+            "undo"
         ]
     );
     for tool in tools {
@@ -180,7 +181,7 @@ fn a_small_model_gets_the_plain_tools_alone() {
     let tools = at(&listed, &["result", "tools"]);
     let names = tools.as_array().unwrap().iter().map(|t| at(t, &["name"]));
     let names: Vec<&str> = names.map(|n| n.as_str().unwrap()).collect();
-    assert_eq!(names, ["look", "hits", "sound", "arrange", "undo"]);
+    assert_eq!(names, ["look", "hits", "sound", "add", "arrange", "undo"]);
     assert!(
         tools.to_string().len() < 5_000,
         "{}",

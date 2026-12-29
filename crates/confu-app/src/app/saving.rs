@@ -14,6 +14,9 @@ const STEPS: usize = 200;
 const BYTES: usize = 256 << 10;
 const LASTS_MS: f64 = 120_000.0;
 
+/// What a track made for a sound plays it with.
+const SAMPLER: &str = "confu.sampler";
+
 /// What the page stores of the song after a frame, the segment first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saved {
@@ -41,7 +44,7 @@ pub(super) fn new_sampler(
     name: &str,
     load: impl FnOnce(&Project, &Track) -> Result<Command, String>,
 ) -> Result<(Command, BlockId), String> {
-    let added = crate::picker::add_sampler(project, name);
+    let added = confu_song::add_track(project, SAMPLER, name, confu_song::lane(SAMPLER));
     let (add, seq) = added.ok_or(format!("{}.", Text::NoChannel.name()))?;
     let mut then = project.clone();
     (add.clone().apply(&mut then)).map_err(|why| why.to_string())?;

@@ -77,6 +77,8 @@ fn requests() -> &'static (Vec<String>, Vec<String>) {
             ("tools/call", r#","name":"hits","arguments":{"section":"1 A1","changes":[{"track":"Hat","do":"set","steps":"1 3 5 (soft 3; hard 5)"},{"track":"Kick","do":"soft"}]}"#.into()),
             ("tools/call", r#","name":"hits","arguments":{"pattern":"1","changes":[{"track":"Bass","do":"set","steps":"1 A1, 5 C2+E2"},{"track":"Kick","do":"later","by":3}]}"#.into()),
             ("tools/call", r#","name":"sound","arguments":{"changes":[{"track":"Bass","control":"Cutoff","by":"-20%"},{"track":"Bass","control":"Volume","turn":"up a lot"}]}"#.into()),
+            ("tools/call", r#","name":"add","arguments":{"what":"Reverb","track":"Bass"}"#.into()),
+            ("tools/call", r#","name":"add","arguments":{"what":"Strings","name":"Pad"}"#.into()),
             ("tools/call", r#","name":"arrange","arguments":{"section":"1","do":"copy","after":"1","bars":4}"#.into()),
             ("tools/call", r#","name":"propose","arguments":{"commands":[{"type":"setSwing","song":0,"swing":0.2}]}"#.into()),
             ("tools/call", r#","name":"apply","arguments":{"expectedRevision":0,"commands":[{"type":"setTempo","song":0,"tempo":99}],"label":"faster"}"#.into()),

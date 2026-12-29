@@ -19,7 +19,7 @@ const fn method(name: &'static str, scopes: Scopes, mutates: bool, doc: &'static
     }
 }
 
-pub(super) const METHODS: [Method; 26] = [
+pub(super) const METHODS: [Method; 27] = [
     method(
         "session.hello",
         Scopes::NONE,
@@ -64,6 +64,13 @@ pub(super) const METHODS: [Method; 26] = [
         "Does `changes` to controls, all or none, one undo step. Each names a `track`, or a \
          group, a return, `Master` or `Song`, a `control`, and the value `to` give it, a change \
          `by` some, or a `turn` up or down. Answers as `doc.hits`.",
+    ),
+    method(
+        "doc.add",
+        Scopes::EDIT,
+        true,
+        "Adds `what`: an instrument, on a new track called `name`, or an effect, last on `track`, \
+         a group or `Master`. Answers as `doc.hits`.",
     ),
     method(
         "doc.arrange",

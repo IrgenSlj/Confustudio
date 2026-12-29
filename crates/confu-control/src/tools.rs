@@ -43,7 +43,7 @@ impl Set {
     }
 }
 
-pub(crate) static TOOLS: [Tool; 18] = [
+pub(crate) static TOOLS: [Tool; 19] = [
     Tool {
         name: "look",
         title: "Look at the song",
@@ -59,8 +59,7 @@ pub(crate) static TOOLS: [Tool; 18] = [
         title: "Change what tracks play",
         method: "doc.hits",
         doc: "Change what tracks play, in a pattern wherever the song plays it, or in one section \
-              alone: all changes at once, as one undo step. The answer says what was there and \
-              what is there now.",
+              alone: all changes at once, as one undo step.",
         hints: (false, true, false),
         plain: true,
     },
@@ -69,8 +68,16 @@ pub(crate) static TOOLS: [Tool; 18] = [
         title: "Change controls",
         method: "doc.sound",
         doc: "Change volumes, effects and other controls, all at once, as one undo step. Each \
-              change gives `to`, `by` or `turn`. The answer says what was and what is now.",
+              change gives `to`, `by` or `turn`.",
         hints: (false, true, false),
+        plain: true,
+    },
+    Tool {
+        name: "add",
+        title: "Add a track or an effect",
+        method: "doc.add",
+        doc: "Add a new track with an instrument, or an effect to a track. One at a time.",
+        hints: (false, false, false),
         plain: true,
     },
     Tool {
@@ -387,7 +394,7 @@ fn input_schema(tool: &str) -> Value {
         "undo" => (
             vec![(
                 "expectedRevision",
-                integer("Only to take back a change that may not be yours: the revision it left."),
+                integer("Only for a change that may not be yours: the revision it left."),
             )],
             &[],
         ),

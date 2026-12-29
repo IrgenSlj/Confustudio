@@ -8,7 +8,7 @@
 //! off, and a lane sharing its drum kit picks only another drum voice.
 
 use confu_song::{
-    Block, BlockId, Command, Project, TopologyEdit, Track, TrackKind, Voice, descriptor,
+    Block, Command, Project, TopologyEdit, Track, TrackKind, add_track, descriptor, lane, starting,
 };
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -64,12 +64,11 @@ enum Pick {
     /// A track from a file.
     Import,
     /// An instrument on a melodic track: its module, its name on a new
-    /// track, its print if it has one, and its lane.
+    /// track and its print if it has one.
     Melodic {
         module: &'static str,
         track: &'static str,
         kit: Option<Kit>,
-        lane: Lane,
     },
     /// The drums, one a pad, on one track.
     Kit,
@@ -80,31 +79,6 @@ enum Pick {
     /// Not built yet: shown, not pressed.
     Proposed,
 }
-
-/// A melodic lane's setting: its lowest row's octave and its gate.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Lane {
-    root: f64,
-    gate: f64,
-}
-
-/// A synth's lane: two octaves up from C3, three-quarter gates.
-const SYNTH: Lane = Lane {
-    root: -1.0,
-    gate: 0.75,
-};
-/// An acid line's: an octave lower, half gates.
-const ACID: Lane = Lane {
-    root: -2.0,
-    gate: 0.5,
-};
-/// The sampler's: from C4.
-const SAMPLER: Lane = Lane {
-    root: 0.0,
-    gate: 0.75,
-};
-/// A melodic lane's rows: two octaves and the top note.
-const ROWS: usize = 25;
 
 /// A tile: its name (an instrument's own when none), its icon when it
 /// has no print, its note, what it is.
@@ -133,7 +107,6 @@ const TILES: [Tile; 11] = [
             module: "confu.sampler",
             track: "Sampler",
             kit: None,
-            lane: SAMPLER,
         },
     },
     Tile {
@@ -144,7 +117,6 @@ const TILES: [Tile; 11] = [
             module: "confu.piano",
             track: "Piano",
             kit: Some(Kit::Piano),
-            lane: SYNTH,
         },
     },
     Tile {
@@ -155,7 +127,6 @@ const TILES: [Tile; 11] = [
             module: "confu.strings",
             track: "Strings",
             kit: Some(Kit::Strings),
-            lane: SYNTH,
         },
     },
     Tile {
@@ -172,7 +143,6 @@ const TILES: [Tile; 11] = [
             module: "confu.poly",
             track: "Poly",
             kit: Some(Kit::Poly),
-            lane: SYNTH,
         },
     },
     Tile {
@@ -183,7 +153,6 @@ const TILES: [Tile; 11] = [
             module: "confu.mono",
             track: "Mono",
             kit: Some(Kit::Mono),
-            lane: SYNTH,
         },
     },
     Tile {
@@ -194,7 +163,6 @@ const TILES: [Tile; 11] = [
             module: "confu.acid",
             track: "Acid",
             kit: Some(Kit::Acid),
-            lane: ACID,
         },
     },
     Tile {
@@ -490,19 +458,13 @@ impl Picker {
         }
         let added = match choice {
             Choice::Machine(tile) => {
-                let Pick::Melodic {
-                    module,
-                    track,
-                    lane,
-                    ..
-                } = tile.pick
-                else {
+                let Pick::Melodic { module, track, .. } = tile.pick else {
                     return;
                 };
-                add(project, module, track, melodic(lane))
+                add_track(project, module, track, lane(module))
             }
-            Choice::Kit => add(project, "confu.kit", Text::Kit.name(), TrackKind::Kit),
-            Choice::Drum(note) => add(
+            Choice::Kit => add_track(project, "confu.kit", Text::Kit.name(), TrackKind::Kit),
+            Choice::Drum(note) => add_track(
                 project,
                 "confu.drums",
                 DRUMS[note as usize].name(),
@@ -638,7 +600,7 @@ fn keeps(track: &Track, shared: bool, note: u32) -> bool {
 
 /// The edit that gives `track` the machine `choice`, as one undo step:
 /// its place, channel and pedals stay. A drum lane turned melodic keeps
-/// the tile's lane setting; a melodic lane keeps its own.
+/// the instrument's own lane; a melodic lane keeps its own.
 fn swap(track: &Track, choice: Choice) -> Option<Command> {
     let edit = |e| Command::Topology(e);
     match choice {
@@ -665,84 +627,24 @@ fn swap(track: &Track, choice: Choice) -> Option<Command> {
             Some(Command::Batch(vec![voices, lane]))
         }
         Choice::Machine(tile) => {
-            let Pick::Melodic { module, lane, .. } = tile.pick else {
+            let Pick::Melodic { module, .. } = tile.pick else {
                 return None;
             };
             let mut commands = Vec::new();
             if !matches!(track.kind, TrackKind::Melodic { .. }) {
                 commands.push(edit(TopologyEdit::ReplaceTrackMachine {
                     track: track.seq,
-                    kind: melodic(lane),
+                    kind: lane(module),
                 }));
             }
             commands.push(edit(TopologyEdit::ReplaceInstrument {
                 block: track.target,
                 module,
             }));
-            commands.extend(voicing(module, track.target));
+            commands.extend(starting(&Block::new(track.target, module)));
             Some(Command::Batch(commands))
         }
     }
-}
-
-/// A new instrument's own starting settings: the acid line starts with
-/// its own voicing, as the first version's did.
-fn voicing(module: &str, instrument: BlockId) -> Option<Command> {
-    (module == "confu.acid").then(|| Command::SetParam {
-        block: instrument,
-        id: "voicing".into(),
-        value: Some(1.0),
-    })
-}
-
-/// A melodic lane from its setting.
-fn melodic(lane: Lane) -> TrackKind {
-    TrackKind::Melodic {
-        root: lane.root,
-        rows: (0..ROWS).map(|i| i as f64).collect(),
-        gate: lane.gate,
-    }
-}
-
-/// The edit that adds a sampler track named `name`, as [`add`] does.
-pub(crate) fn add_sampler(project: &Project, name: &str) -> Option<(Command, BlockId)> {
-    TILES.iter().find_map(|tile| match tile.pick {
-        Pick::Melodic { module, lane, .. } if crate::sound::plays(module) => {
-            add(project, module, name, melodic(lane))
-        }
-        _ => None,
-    })
-}
-
-/// The edit that adds a track playing `module` on a voice of its own,
-/// last, on the first free mixer channel, named `name` or, when a track
-/// has that, numbered after it; and the new track's ID. None when every
-/// channel is taken.
-fn add(
-    project: &Project,
-    module: &'static str,
-    name: &str,
-    kind: TrackKind,
-) -> Option<(Command, BlockId)> {
-    let channel = project.free_channel()?;
-    let mut ids = project.fresh_ids();
-    let (seq, instrument) = (ids.next()?, ids.next()?);
-    let track = Track::empty(seq, project.free_track_name(name), instrument, kind);
-    let insert = Command::Topology(TopologyEdit::InsertTrack {
-        index: project.tracks().len(),
-        track: Box::new(track),
-        voice: Some(Voice {
-            channel,
-            instrument: Block::new(instrument, module),
-            effects: Vec::new(),
-            group: None,
-        }),
-    });
-    let command = match voicing(module, instrument) {
-        Some(set) => Command::Batch(vec![insert, set]),
-        None => insert,
-    };
-    Some((command, seq))
 }
 
 #[cfg(test)]

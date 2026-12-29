@@ -184,8 +184,9 @@ fn proto_mcp_stdio_tools_edit_the_song_and_render_into_the_root() {
     assert_eq!(
         names,
         [
-            "look", "hits", "sound", "arrange", "outline", "inspect", "find", "controls", "moves",
-            "propose", "apply", "preset", "render", "export", "analyze", "import", "load", "undo"
+            "look", "hits", "sound", "add", "arrange", "outline", "inspect", "find", "controls",
+            "moves", "propose", "apply", "preset", "render", "export", "analyze", "import", "load",
+            "undo"
         ]
     );
 

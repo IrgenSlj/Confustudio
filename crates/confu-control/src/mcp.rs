@@ -42,11 +42,11 @@ const UNSUPPORTED_VERSION: f64 = -32022.0;
 /// What a model reads before the plain tools.
 const PLAIN: &str = "Tools over one open CONFUstudio project. `look` first: a page in plain words, with the names \
      that the other tools take. Then `hits` for what tracks play, `sound` for volumes, effects and \
-     the tempo, `arrange` for the sections; put all changes of a kind in one call. Each answer says \
+     the tempo, `add` for a new track or effect, `arrange` for the sections; put all changes of a kind in one call. Each answer says \
      what was and what is now, so there is no need to look again. `undo` takes your last change back.";
 
 /// And before the rest.
-const REST: &str = "For everything else, such as new tracks and effects, curves, modulators and recordings, work \
+const REST: &str = "For everything else, such as curves, modulators and recordings, work \
      with IDs: `outline` shows them at a glance, with your access, and `inspect` any part in full; look up the commands that change it with `find` \
      and what a block can be set to with `controls`, check a change with `propose`, and make it \
      with `apply` at the revision `outline`, `inspect` or `propose` gave: a stale revision is \

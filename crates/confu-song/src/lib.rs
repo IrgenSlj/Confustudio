@@ -31,6 +31,7 @@ mod graft;
 mod key;
 mod layout;
 mod lights;
+mod machine;
 pub mod modulators;
 mod morph;
 mod pages;
@@ -61,6 +62,7 @@ pub use error::ProjectError;
 pub use key::{KeySource, takes_key};
 pub use layout::Slot;
 pub use lights::{StepLight, TrigKind, step_lights};
+pub use machine::{add_pedal, add_track, lane, starting};
 pub use morph::morph;
 pub use pages::{PAGE_STEPS, Pages};
 pub use project::{

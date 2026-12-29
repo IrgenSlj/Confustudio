@@ -14,6 +14,7 @@ use confu_song::{Command, Project};
 use crate::envelope::{MAX_BATCH, Params};
 use crate::error::{Code, Error, join};
 
+mod add;
 mod arrange;
 mod dress;
 mod hits;
@@ -24,6 +25,7 @@ mod steps;
 mod strip;
 mod words;
 
+pub(crate) use add::{add, names as addable};
 pub(crate) use arrange::arrange;
 pub(crate) use hits::{HITS, hits};
 pub(crate) use page::look;

@@ -1,7 +1,8 @@
 //! Steps as text: `1 5 9 13`, with notes `1 A1, 5 C2+E2`, on a kit
 //! `1 Deep Kick, 5 Snare+Clap`, and in words `every beat`, `beats 2 4`,
 //! `off-beats`, `every 2 steps`, `all`. Steps count from 1. How hard they are
-//! comes after: `1 5 9 13 (soft 5; hard 9)`, or `5 soft`.
+//! comes after: `1 5 9 13 (soft 5; hard 9)`, or `5 soft`. So does how long a
+//! note is held: `1 A1 for 16`, or `for 2 beats`, `for a bar`.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -9,9 +10,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use confu_sdk::Signature;
-use confu_song::{DEFAULT_VELOCITY, Project, Sequence, Step, Track, TrackKind};
+use confu_song::{DEFAULT_VELOCITY, NOTE_LENGTH, Project, Sequence, Step, Track, TrackKind};
 
-use super::strip::pads;
+use super::strip::{pads, short};
 
 /// The notes of an octave.
 pub(super) const LETTERS: [&str; 12] = [
@@ -84,7 +85,7 @@ impl Voicing {
     }
 
     /// How steps are written here, to show a caller.
-    fn shown(&self) -> String {
+    pub fn shown(&self) -> String {
         match self {
             Self::Drum => "`1 5 9 13`, `every beat`, `beats 2 4` or `off-beats`".to_string(),
             Self::Notes(_) => "`1 A1, 5 C2+E2`, or `1 5 9 13 A1`".to_string(),
@@ -175,7 +176,13 @@ pub(super) fn written(project: &Project, track: &Track, sequence: &Sequence) -> 
             return at.to_string();
         }
         let names: Vec<String> = step.pads().iter().map(|&n| voicing.name(n)).collect();
-        format!("{at} {}", names.join("+"))
+        let long = match (step.length, &voicing) {
+            (Some(long), Voicing::Notes(_)) if step.hits.is_empty() => {
+                format!(" for {}", short(long))
+            }
+            _ => String::new(),
+        };
+        format!("{at} {}{long}", names.join("+"))
     };
     let line: Vec<String> = on.clone().map(one).collect();
     let marks: Vec<String> = [("soft", Force::Soft), ("hard", Force::Hard)]
@@ -200,6 +207,8 @@ pub(super) struct Named {
     pub sounds: Vec<i32>,
     /// How hard it is, if it says so.
     pub force: Option<Force>,
+    /// How many steps its notes are held, if it says so.
+    pub long: Option<f64>,
 }
 
 /// The steps `text` names, from 0, with what it says of each: of a sequence
@@ -227,6 +236,13 @@ pub(super) fn read(
         for group in groups(words) {
             let last = group.last().and_then(|word| Force::called(word));
             let group = &group[..group.len() - usize::from(last.is_some())];
+            let (group, long) = match group.iter().position(|&w| w == "for") {
+                Some(at) => {
+                    let long = held(&group[at + 1..], bar, beat, voicing)?;
+                    (&group[..at], Some(long))
+                }
+                None => (group, None),
+            };
             let (steps, sounds) = place(group, bar, beat, length).ok_or_else(|| {
                 format!("`{}`: write steps as {}.", group.join(" "), voicing.shown())
             })?;
@@ -243,10 +259,34 @@ pub(super) fn read(
                 let named = found.entry(step - 1).or_default();
                 named.sounds.extend(&sounds);
                 named.force = last.or(all).or(named.force);
+                named.long = long.or(named.long);
             }
         }
     }
     Ok(found)
+}
+
+/// The steps a note is held `for`: `16`, `2 beats`, `a bar`.
+fn held(words: &[&str], bar: usize, beat: usize, voicing: &Voicing) -> Result<f64, String> {
+    if !matches!(voicing, Voicing::Notes(_)) {
+        return Err("Only notes are held `for` some steps: this track plays drums.".to_string());
+    }
+    let count = |word: &str| match word {
+        "a" | "one" => Some(1.0),
+        _ => word.parse::<f64>().ok(),
+    };
+    let long = match words {
+        [n] | [n, "steps" | "step"] => count(n),
+        [n, "beats" | "beat"] => count(n).map(|n| n * beat as f64),
+        [n, "bars" | "bar"] => count(n).map(|n| n * bar as f64),
+        _ => None,
+    };
+    let (least, most) = NOTE_LENGTH;
+    long.filter(|long| (least..=most).contains(long))
+        .ok_or_else(|| {
+            let said = words.join(" ");
+            format!("`for {said}`: hold a note `for 4`, in steps, at most {most}.")
+        })
 }
 
 /// A word without what a caller may wrap it in.
@@ -259,7 +299,9 @@ fn clean(word: &str) -> String {
 fn groups<'a>(words: &'a [&'a str]) -> impl Iterator<Item = &'a [&'a str]> {
     let number = |w: &str| w.parse::<usize>().is_ok();
     words.chunk_by(move |a, b| {
-        number(a) || !number(b) || matches!(*a, "beats" | "every" | "beat" | "steps" | "pad")
+        number(a)
+            || !number(b)
+            || matches!(*a, "beats" | "every" | "beat" | "steps" | "pad" | "for")
     })
 }
 
@@ -311,6 +353,8 @@ fn place<'a>(
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
 
     fn steps(text: &str, voicing: &Voicing) -> Result<Vec<(usize, Vec<i32>)>, String> {
@@ -411,6 +455,33 @@ mod tests {
         for text in ["1 H1", "1 A", "A1", "0", "17", "first"] {
             assert!(steps(text, &bass).unwrap_err().ends_with('.'), "{text}");
         }
+    }
+
+    #[test]
+    fn a_note_is_held_for_steps_beats_or_bars() {
+        let pad = Voicing::Notes(57);
+        for (text, right) in [
+            ("1 A3+C4+E4 for 16", Ok(vec![(0, Some(16.0))])),
+            (
+                "1 a3 for a bar soft, 5 c4 for 2 beats, 9 e4",
+                Ok(vec![(0, Some(16.0)), (4, Some(8.0)), (8, None)]),
+            ),
+            ("1 A3 for 0.5", Ok(vec![(0, Some(0.5))])),
+            ("1 A3 for 5 bars", Err("at most 64")),
+            ("1 A3 for ever", Err("hold a note")),
+        ] {
+            let found = read(text, &pad, 16, Signature::COMMON);
+            match (found, right) {
+                (Ok(found), Ok(right)) => {
+                    let long: Vec<_> = found.iter().map(|(&at, n)| (at, n.long)).collect();
+                    assert_eq!(long, right, "{text}");
+                }
+                (Err(told), Err(right)) => assert!(told.contains(right), "{text}: {told}"),
+                (found, _) => panic!("{text}: {found:?}"),
+            }
+        }
+        let drum = read("1 for 4", &Voicing::Drum, 16, Signature::COMMON);
+        assert!(drum.unwrap_err().contains("Only notes"));
     }
 
     #[test]

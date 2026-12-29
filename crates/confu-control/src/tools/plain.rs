@@ -1,15 +1,31 @@
 //! What the tools in plain words take, described for a small model: few
 //! fields, each with an example of what to write.
 
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
 
-use super::{closed, integer, text};
-use crate::envelope::MAX_BATCH;
-use crate::plain::{HITS, TURNS};
+use super::closed;
+use crate::plain::{HITS, TURNS, addable};
 use crate::server::object;
+
+// No limits here: a short list is read better, and the server holds them.
+fn typed(kind: &str, doc: &str) -> Value {
+    object(vec![
+        ("type", Value::from(kind)),
+        ("description", Value::from(doc)),
+    ])
+}
+
+fn text(doc: &str) -> Value {
+    typed("string", doc)
+}
+
+fn integer(doc: &str) -> Value {
+    typed("integer", doc)
+}
 
 fn word(doc: &str, words: &[&str]) -> Value {
     let words = words.iter().map(|w| Value::from(*w)).collect();
@@ -24,14 +40,12 @@ fn word(doc: &str, words: &[&str]) -> Value {
 fn changes(fields: Vec<(&str, Value)>, required: &[&str]) -> (&'static str, Value) {
     let list = object(vec![
         ("type", Value::from("array")),
-        ("minItems", Value::from(1.0)),
-        ("maxItems", Value::from(MAX_BATCH as f64)),
         ("items", closed(fields, required)),
     ]);
     ("changes", list)
 }
 
-/// The schema of `tool`, if it is one of the four.
+/// The schema of `tool`, if it is one of the five.
 pub(super) fn schema(tool: &str) -> Option<Value> {
     Some(match tool {
         "look" => closed(
@@ -46,11 +60,11 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
             let does = "set: exactly these; add and remove: these too; clear: none; later and \
                  earlier: move all by `by` steps, going round; thin: take out every second hit; \
                  higher and lower: move all notes by `by` semitones; soft, hard and normal: how \
-                 hard these hits are, or all";
-            let steps = "As `look` writes them: `1 5 9 13`, with notes `1 A1, 5 C2+E2`; `3 soft` \
-                 or `7 hard`; or `every beat`, `beats 2 4`, `off-beats`";
+                 hard these are, or all";
+            let steps = "As `look` writes them: `1 5 9 13`, with notes `1 A1, 5 C2+E2 for 4` (steps long); `3 soft` \
+                 or `7 hard`; or `every beat`, `beats 2 4`, `off-beats` (3 7 11 15)";
             let change = vec![
-                ("track", text("Its name, such as Kick.")),
+                ("track", text("Its name.")),
                 ("do", word(does, &HITS)),
                 ("steps", text(steps)),
                 ("by", integer("1 if left out")),
@@ -63,7 +77,7 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
                     ),
                     (
                         "section",
-                        text("Or a section's name, as `Groove (2)`: changes that one alone."),
+                        text("Or a section's, as `Groove (2)`: changes that one alone."),
                     ),
                     changes(change, &["track", "do"]),
                 ],
@@ -87,16 +101,31 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
             ];
             closed(vec![changes(change, &["track", "control"])], &["changes"])
         }
+        "add" => {
+            let names = addable();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            closed(
+                vec![
+                    ("what", word("Instrument or effect", &names)),
+                    ("name", text("The new track's name, 8 letters at most")),
+                    (
+                        "track",
+                        text("What gets the effect; a group or `Master` too"),
+                    ),
+                ],
+                &["what"],
+            )
+        }
         "arrange" => closed(
             vec![
                 ("section", text("Its name.")),
                 (
                     "do",
-                    word("What to do with it", &["move", "copy", "remove", "bars"]),
+                    word("What to do", &["move", "copy", "remove", "bars"]),
                 ),
-                ("before", text("Put it before this section")),
+                ("before", text("Before this section")),
                 ("after", text("Or after this one")),
-                ("bars", integer("How long it is, in bars")),
+                ("bars", integer("Its length")),
             ],
             &["section", "do"],
         ),

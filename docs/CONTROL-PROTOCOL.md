@@ -226,7 +226,7 @@ feedback, but the Rust check is the one that counts.
 | `methods` | no | read | Methods available to this caller. |
 | `commands` | no | read | Registry rows: all, the one called `name`, or those that answer to `query`, best first, by name, everyday word (`bpm`, `sidechain`) or description. |
 | `doc.look` | no | read | The project [in plain words](#in-plain-words): the song, or what a `pattern` or a `section` plays, or what can be set on `track`. |
-| `doc.hits`, `doc.sound`, `doc.arrange` | yes | edit | Edits [in plain words](#in-plain-words): what tracks play, controls, sections. |
+| `doc.hits`, `doc.sound`, `doc.add`, `doc.arrange` | yes | edit | Edits [in plain words](#in-plain-words): what tracks play, controls, new tracks and effects, sections. |
 | `doc.outline` | no | read | The project at a glance with `songs`, `tracks` and `routing` in their saved form, and each pattern's `steps` by track ID, `x` played and `.` not, with the params its `curves` draw by block. A track's `mixer` names the block and the start of its `controls` there, as `ch3_`: these count from 1, the saved `routing` from 0. No settings. |
 | `doc.inspect` | no | read | The document or a part of it by path (`tracks.2`), with `sessionId` and `revision`. |
 | `doc.controls` | no | read | The controls of `block`, with the `value` each stands at, or of any block of `module`: `id`, range, unit, `choices` or `step`. `query` keeps those whose ID or name holds every word; `more` counts those left out past 64; `presets` names the sounds that come with the module. |
@@ -251,7 +251,7 @@ feedback, but the Rust check is the one that counts.
 
 ### In plain words
 
-Four methods for language models, small ones too. They take names as a page
+Five methods for language models, small ones too. They take names as a page
 shows them, whatever the capitals, and count steps, beats and bars from 1;
 the Rust side finds the IDs and does the sums. Each answer has a `text`.
 
@@ -267,7 +267,8 @@ the Rust side finds the IDs and does the sums. Each answer has a `text`.
   `remove` `steps`, `clear`, `thin`, make them `soft`, `hard` or `normal`, or
   move all `by` steps `later` or `earlier` or semitones `higher` or `lower`.
   Steps read as a page writes them, and as `every beat`, `beats 2 4`,
-  `off-beats`, `every 2 steps` and `all`. A step that stays keeps its
+  `off-beats`, `every 2 steps` and `all`. A note is held `1 A1 for 16`, in
+  steps, or `for 2 beats`, `for a bar`. A step that stays keeps its
   strength, chance and locks. A `pattern` changes in every section that plays
   it; a `section` changes alone. Where others share its pattern, the changed
   tracks get a copy there, one for all of them, and the answer names it.
@@ -277,6 +278,10 @@ the Rust side finds the IDs and does the sums. Each answer has a `text`.
   send, shown as a share, also takes decibels. A pan is `30% left`,
   `centre` or `30% right`. `Kit` gives a drum track one of our kits by its
   name, and `Sound` an instrument that comes with sounds.
+- **`doc.add`.** `what`: an instrument or a drum, on a new track with an
+  optional `name`, or an effect, which goes last on `track`: a track, a group
+  or `Master`. The answer names the controls the effect has, or how the track
+  is given steps.
 - **`doc.arrange`.** A `section` and what to `do`: `move` or `copy` it
   `before` or `after` another, `remove` it, or give it `bars`.
 
@@ -550,11 +555,11 @@ explicit grants. Creative changes require a local decision.
 
 ### MCP tools
 
-`confu mcp` lists the five plain tools: `look`, `hits`, `sound`, `arrange`
-and `undo` are the methods [in plain words](#in-plain-words), enough for
-most jobs, and answer with their text alone. `--tools full` adds those that
-work with IDs, for a client that needs new tracks, effects, curves, audio
-or recordings. Both sets make the same edits with the same grants, refusals
+`confu mcp` lists the six plain tools: `look`, `hits`, `sound`, `add`,
+`arrange` and `undo` are the methods [in plain words](#in-plain-words), enough
+for most jobs, and answer with their text alone. `--tools full` adds those that
+work with IDs, for a client that needs curves, modulators, audio or recordings.
+Both sets make the same edits with the same grants, refusals
 and undo steps. A plain tool given `expectedRevision` answers in full.
 
 Each tool says what its answer means and what may be left out. Shorter

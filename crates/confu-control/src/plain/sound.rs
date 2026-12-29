@@ -69,19 +69,10 @@ fn change(project: &Project, p: &Params) -> Result<(Command, String), Error> {
 
 /// What there is to turn on the effect that `switch` turns on and off.
 fn knobs(strip: &Strip, switch: &Control) -> String {
-    let own = strip.controls.iter().filter(|c| {
-        matches!((switch.place, c.place), (Place::On(a), Place::Param(b)) if a == b) && !c.rest
-    });
-    let own: Vec<String> = own
-        .map(|c| match c.turned {
-            Some((up, _)) => format!("{} (up: {up})", c.name),
-            None => c.name.clone(),
-        })
-        .collect();
     format!(
         "{} is only on or off. Turn one of its own controls: {}.",
         switch.name,
-        own.join(", ")
+        strip.knobs(switch)
     )
 }
 

@@ -23,6 +23,23 @@ pub(super) struct Strip {
     pub controls: Vec<Control>,
 }
 
+impl Strip {
+    /// The controls of the effect that `switch` turns on and off, and what
+    /// turning each up does.
+    pub fn knobs(&self, switch: &Control) -> String {
+        let own = self.controls.iter().filter(|c| {
+            matches!((switch.place, c.place), (Place::On(a), Place::Param(b)) if a == b) && !c.rest
+        });
+        let own: Vec<String> = own
+            .map(|c| match c.turned {
+                Some((up, _)) => format!("{} (up: {up})", c.name),
+                None => c.name.clone(),
+            })
+            .collect();
+        own.join(", ")
+    }
+}
+
 /// One control.
 pub(super) struct Control {
     /// Its name on its strip: `Cutoff`, `Distortion Tone`.

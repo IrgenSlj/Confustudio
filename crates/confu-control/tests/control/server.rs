@@ -410,6 +410,10 @@ fn any_request() -> impl Strategy<Value = (String, String)> {
             "doc.arrange".to_string(),
             format!(r#"{{"section":"{at}","do":"copy","bars":{bars}}}"#)
         )),
+        (0u32..4).prop_map(|n| {
+            let what = ["Strings", "Reverb", "Kick", "Banjo"][n as usize];
+            ("doc.add".to_string(), format!(r#"{{"what":"{what}","track":"Bass"}}"#))
+        }),
         Just(("doc.undo".to_string(), "{}".to_string())),
         base.clone().prop_map(|b| ("doc.undo".to_string(), format!(r#"{{"expectedRevision":{b}}}"#))),
         base.clone().prop_map(|b| ("doc.redo".to_string(), format!(r#"{{"expectedRevision":{b}}}"#))),

@@ -1,8 +1,10 @@
 //! The project in plain words: what a page says, and that each edit does
 //! what its words say, whole or not at all.
 
-use confu_control::{Connection, Server};
+use confu_control::mcp::{self, Outcome};
+use confu_control::{Caller, Connection, Scopes, Server};
 use confu_json::Value;
+use confu_session::Actor;
 use confu_song::Project;
 use proptest::prelude::*;
 
@@ -535,6 +537,110 @@ fn a_refusal_names_what_there_is_and_changes_nothing() {
             "{told}"
         );
     }
+}
+
+#[test]
+fn a_new_track_comes_by_its_instruments_name_and_takes_notes() {
+    let mut t = Talk::trailer();
+    let before = t.project().clone();
+    let said = t.say("doc.add", r#"{"what":"strings","name":"Choir"}"#);
+    assert!(said.contains("Choir: a new track, Strings,"), "{said}");
+    assert!(said.contains("silent until"), "{said}");
+    assert_eq!(t.project().tracks().len(), before.tracks().len() + 1);
+    let notes = r#"{"pattern":"Break","changes":[{"track":"Choir","do":"set","steps":"1 A3+C4+E4 for a bar"}]}"#;
+    let said = t.say("doc.hits", notes);
+    assert!(said.contains("now 1 A3+C4+E4 for 16."), "{said}");
+    let read = t.say("doc.look", r#"{"pattern":"Break"}"#);
+    assert!(read.contains("1 A3+C4+E4 for 16"), "{read}");
+    assert_eq!(t.steps("Break", "Choir"), [1]);
+    t.say("doc.undo", "{}");
+    t.say("doc.undo", "{}");
+    assert_eq!(*t.project(), before);
+}
+
+/// The words the tool `add` lists for `what`.
+fn offered(t: &mut Talk) -> Value {
+    let caller = Caller {
+        actor: Actor::Client(7),
+        name: "agent".to_string(),
+        scopes: Scopes::ALL,
+    };
+    let line = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{{"_meta":{{"io.modelcontextprotocol/protocolVersion":"{}","io.modelcontextprotocol/clientCapabilities":{{}}}}}}}}"#,
+        mcp::VERSION
+    );
+    let Outcome::Reply(listed) = mcp::handle(&mut t.server, &caller, &line, 0.0) else {
+        panic!("a list of tools")
+    };
+    let listed = confu_json::parse(&listed).unwrap();
+    let tools = listed.get("result").unwrap().get("tools").unwrap();
+    let mut tools = tools.as_array().unwrap().iter();
+    let add = tools.find(|tool| text(tool, &["name"]) == "add").unwrap();
+    ["inputSchema", "properties", "what", "enum"]
+        .iter()
+        .fold(add, |v, key| v.get(key).unwrap())
+        .clone()
+}
+
+#[test]
+fn every_instrument_and_effect_on_offer_goes_in() {
+    let mut t = Talk::new(Project::factory());
+    let Value::Array(offered) = offered(&mut t) else {
+        panic!("a list of words")
+    };
+    assert!(offered.len() > 20, "{offered:?}");
+    for what in offered {
+        let what = what.as_str().unwrap();
+        let before = t.project().clone();
+        let said = t.say("doc.add", &format!(r#"{{"what":"{what}","track":"Bass"}}"#));
+        assert!(
+            said.starts_with("Done, as one undo step."),
+            "{what}: {said}"
+        );
+        assert_ne!(*t.project(), before, "{what}");
+        t.say("doc.undo", "{}");
+        assert_eq!(*t.project(), before, "{what}: one undo step");
+    }
+}
+
+#[test]
+fn an_effect_goes_last_on_a_track_a_group_or_the_master() {
+    let mut t = Talk::trailer();
+    let said = t.say("doc.add", r#"{"what":"Reverb","track":"the bass"}"#);
+    let line = t.say("doc.look", "{}");
+    let line = line.lines().find(|l| l.starts_with("Bass:")).unwrap();
+    assert!(line.contains("Reverb,"), "{line}");
+    assert!(
+        said.contains("Reverb") && said.contains("Reverb Wet"),
+        "{said}"
+    );
+    t.say(
+        "doc.sound",
+        r#"{"changes":[{"track":"Bass","control":"Reverb Wet","turn":"down"}]}"#,
+    );
+    let said = t.say("doc.add", r#"{"what":"eq","track":"Master"}"#);
+    assert!(said.contains("> EQ (2)."), "{said}");
+}
+
+#[test]
+fn an_addition_that_cannot_be_says_why() {
+    let mut t = Talk::trailer();
+    for (params, right) in [
+        (r#"{"what":"Banjo"}"#, "There are: Kit, "),
+        (r#"{"what":"Reverb"}"#, "Which `track`"),
+        (r#"{"what":"Reverb","track":"Flute"}"#, "There are: Kick"),
+        (r#"{"what":"Reverb","track":"Song"}"#, "no effects"),
+        (r#"{}"#, "what"),
+    ] {
+        let told = t.refused("doc.add", params);
+        assert!(told.contains(right), "{params}: {told}");
+        assert!(told.ends_with("Nothing was changed."), "{told}");
+    }
+    while t.project().free_channel().is_some() {
+        t.say("doc.add", r#"{"what":"Kick"}"#);
+    }
+    let told = t.refused("doc.add", r#"{"what":"Kick"}"#);
+    assert!(told.contains("mixer channel"), "{told}");
 }
 
 #[test]
