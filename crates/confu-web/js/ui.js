@@ -11,6 +11,10 @@ import { WORDS, fill } from './words.js';
 
 const PHASE = { pointermove: 0, pointerdown: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const KIND = { mouse: 0, pen: 1, touch: 2 };
+/** Where a status counts the notes heard since the one before, 16 at most
+ * (crates/confu-engine/src/status.rs), and how many wait for a frame. */
+const HEARD_AT = 1436;
+const KEPT = 60;
 /** Transport inputs from outside the canvas, such as media keys. */
 export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
 /** The board-drawn faces' files, as product.rs names them. */
@@ -303,8 +307,10 @@ export class Interface {
     this.painted = -Infinity;
     this.keyed = false;
     this.pending = this.timer = 0;
-    /** The engine's latest clock and status, for the next frame. */
-    this.transportClock = this.engine = undefined;
+    /** The engine's latest clock, for the next frame. */
+    this.transportClock = undefined;
+    /** The engine's reports for the next frame, the latest last. */
+    this.engine = [];
     this.mirror = undefined;
   }
 
@@ -447,22 +453,26 @@ export class Interface {
   }
 
   /** The engine's transport, from its status: every status asks for a
-   * frame, so a count-in or a tape stop ends on time. Like the status,
-   * only the latest goes to the frame, so reports that come while no
-   * frame runs, in a hidden page, never pile up. */
+   * frame, so a count-in or a tape stop ends on time. Only the latest goes
+   * to the frame, so reports that come while no frame runs, in a hidden
+   * page, never pile up. */
   clock(frame, rate, playing) {
     this.transportClock = { frame, rate, playing };
     this.request();
   }
 
   /** The engine's status as its host sent it
-   * (crates/confu-engine/src/status.rs). */
+   * (crates/confu-engine/src/status.rs). Only the latest goes to the frame,
+   * with those before it that tell of notes heard: each note is told once,
+   * and a take must have them all, however slow the frames are. A hidden
+   * page has none, so a full list goes at once. */
   status(bytes) {
-    this.engine = bytes.slice();
+    if (!this.engine.at(-1)?.[HEARD_AT]) this.engine.pop();
+    if (this.engine.push(bytes.slice()) > KEPT) this.frame(this.time);
     this.request();
   }
 
-  /** The latest clock and status, for the frame about to run. */
+  /** The clock and the statuses, for the frame about to run. */
   reports() {
     const clock = this.transportClock;
     if (clock) {
@@ -472,10 +482,10 @@ export class Interface {
         v.setUint32(at + 16, clock.playing ? 1 : 0, true);
       });
     }
-    if (this.engine) this.records.raw(IN.STATUS, this.engine);
+    for (const status of this.engine.splice(0)) this.records.raw(IN.STATUS, status);
     const work = this.work;
     if (work !== undefined) this.records.push(IN.WORK, 4, (v, at) => v.setFloat32(at, work, true));
-    this.transportClock = this.engine = this.work = undefined;
+    this.transportClock = this.work = undefined;
   }
 
   /** A transport input from outside the canvas (`TRANSPORT`). */

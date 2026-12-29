@@ -421,6 +421,38 @@ test('reports that come while no frame runs reach the next frame as the latest o
   assert.deepEqual(kinds.filter(([kind]) => kind !== IN.WORK), [], 'each goes once');
 });
 
+test('pattern.A3: no note played is lost between two frames, however slow', (t) => {
+  const raf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = () => 1;
+  t.after(() => (globalThis.requestAnimationFrame = raf));
+  const told = [];
+  const frame = (records) => {
+    const v = new DataView(records.buffer, records.byteOffset, records.byteLength);
+    for (let at = 0; at < records.byteLength; at += 8 + Math.ceil(v.getUint32(at + 4, true) / 4) * 4) {
+      if (v.getUint16(at, true) === IN.STATUS) told.push(v.getUint8(at + 8 + 4));
+    }
+    return new Uint8Array(0);
+  };
+  const ui = new Interface({ style: {} }, { frame }, new Painter());
+  // The engine's own report, which tells of notes, and one that does not.
+  const heard = Buffer.from(readFileSync(new URL('../../../../tests/protocol/status.hex', import.meta.url), 'utf8').replace(/\s/g, ''), 'hex');
+  const quiet = Buffer.from(heard).fill(0, 1436, 1438);
+  // A slow frame: ten reports, the third and the sixth with a note.
+  for (let n = 0; n < 10; n++) {
+    const bytes = Uint8Array.from(n === 3 || n === 6 ? heard : quiet);
+    bytes[4] = n;
+    ui.status(bytes);
+  }
+  ui.frame(16);
+  assert.deepEqual(told, [3, 6, 9], 'both, in order, and the latest');
+  told.length = 0;
+  ui.frame(32);
+  assert.deepEqual(told, [], 'each goes once');
+  // A hidden page draws no frame, and a take can be long.
+  for (let n = 0; n < 1000; n++) ui.status(Uint8Array.from(heard));
+  assert.ok(told.length > 900, `${told.length} handed on without a frame drawn`);
+});
+
 test('each frame tells the next what it cost the page, for the stats', (t) => {
   const raf = globalThis.requestAnimationFrame;
   globalThis.requestAnimationFrame = () => 1;

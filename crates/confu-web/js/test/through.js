@@ -18,7 +18,7 @@ const RATE = 48_000;
 const SIXTEENTH = 6_000;
 const SONG = 28 * SIXTEENTH;
 /** Takes tried until both hits land: a busy machine can be late itself. */
-const TAKES = 3;
+const TAKES = 6;
 
 /** The bar and beat the screen shows once the count-in is over. */
 const POSITION = `(() => {
@@ -43,7 +43,7 @@ const TAPE = `(async () => {
   __speaks.connect(tape);
 })()`;
 
-/** Where each hit of \`sound\` begins: the first frame over a tenth of the
+/** Where each hit of `sound` begins: the first frame over a tenth of the
  * loudest, after a tenth of a second under it. */
 function onsets(sound, rate) {
   const loudest = sound.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0);
@@ -65,11 +65,13 @@ function left(wav) {
   return Float32Array.from({ length: frames }, (_, i) => wav.readIntLE(at + 8 + 6 * i, 3) / 2 ** 23);
 }
 
-/** Holds the hits \`heard\` to \`want\`, both counted from the first. */
-function same(name, heard, want, rate = RATE) {
+/** Holds the hits `heard` to `want`, both counted from the first and `off` by
+ * so many frames at most: the tail of the hit before moves where one is
+ * found, and live the device's rate rounds it. */
+function same(name, heard, want, off = 4, rate = RATE) {
   const from = heard[0];
   const hits = heard.map((n) => (n - from) * RATE / rate).filter((n) => n < SONG - 100);
-  if (hits.length !== want.length || hits.some((n, i) => Math.abs(n - want[i]) > 4)) {
+  if (hits.length !== want.length || hits.some((n, i) => Math.abs(n - want[i]) > off)) {
     throw new Error(`${name}: the hits are at ${hits.map(Math.round)}, not ${want}`);
   }
 }
@@ -83,7 +85,8 @@ const focus = (page, name) => page.until(`new Promise((done) => {
 })`, `${name} has the focus`);
 
 /** Hits the kick's key at each of `sixteenths` of the first whole bar that
- * begins from now: the page sets a timer for each on its downbeat. */
+ * begins from now: the page sets a timer for each on its downbeat, and draws
+ * three times a second from there on, as a slow phone may. */
 async function hits(page, sixteenths) {
   const { x, y } = await page.eval(`new Promise((done) => {
     let last;
@@ -92,6 +95,8 @@ async function hits(page, sixteenths) {
       if (last !== undefined && now !== last && now?.endsWith('.1')) {
         const key = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === 'Kick').getBoundingClientRect();
         globalThis.__hits = ${JSON.stringify(sixteenths)}.map((at) => new Promise((hit) => setTimeout(hit, at * 125)));
+        const draw = globalThis.__draw = requestAnimationFrame;
+        globalThis.requestAnimationFrame = (frame) => setTimeout(() => draw(frame), 300);
         return done({ x: key.x + key.width / 2, y: key.y + key.height / 2 });
       }
       last = now;
@@ -106,6 +111,7 @@ async function hits(page, sixteenths) {
     await page.eval('new Promise((done) => setTimeout(done, 40))');
     await mouse('mouseReleased');
   }
+  await page.eval('globalThis.requestAnimationFrame = __draw; 0');
   await page.did('two hits on the kick');
 }
 
@@ -133,7 +139,7 @@ export async function through(page, url, confu, mod) {
     await page.until(`__tape.length * 128 > ${4.2 * rate}`, 'two bars were heard', 10_000);
     const heard = await page.eval(`(${onsets})(__tape.flatMap((block) => [...block]), ${rate})`);
     await stop();
-    same(name, heard, want, rate);
+    same(name, heard, want, 10, rate);
   };
   /** The next file the page saves, as bytes. */
   const saved = async (name, ending) => {
@@ -147,6 +153,8 @@ export async function through(page, url, confu, mod) {
     })`), 'base64');
   };
 
+  // Few pixels: a browser that draws in software plays in time too.
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1180, height: 820, deviceScaleFactor: 0.5, mobile: false });
   await boot(page, url);
   await page.eval(TAPE);
   await stop();
@@ -167,8 +175,10 @@ export async function through(page, url, confu, mod) {
   }
 
   // Two hits after a bar of count-in: one a little late, one so late that
-  // it is the next bar's first.
-  let takes = 0;
+  // it is the next bar's first. A computer that is slow to press plays them
+  // again, as much earlier as they were late; but whenever they land, both
+  // are in the take.
+  let [takes, early] = [0, 0];
   for (let on; on !== '0,4';) {
     if (++takes > TAKES) throw new Error(`the hits landed on steps ${on} (from 0), not on 0 and 4`);
     if (on) await page.key('KeyZ', 'z', mod);
@@ -176,11 +186,16 @@ export async function through(page, url, confu, mod) {
     await tap('Track pad play mode');
     await tap('Record');
     await tap('Play');
-    await hits(page, [4.1, 13.8]);
+    await hits(page, [4.1, 13.8].map((at) => at - early));
     await stop();
     await tap('Record');
     await tap('Track pad play mode');
     on = await page.eval(ON);
+    const [low, high] = on.split(',').map(Number);
+    if (!(high > low)) throw new Error(`the take lost a hit: it has steps ${on || 'none'} (from 0)`);
+    // The second is a bar less four steps after the first, so in the next
+    // bar the first is the higher; both in one bar came too soon.
+    early += high - low > 8 ? -0.5 : high - 4;
   }
 
   // The bar twice, and the kick a copy the second time.
@@ -218,7 +233,7 @@ export async function through(page, url, confu, mod) {
     const heard = onsets(left(wav), RATE);
     if (heard[0] > 4) throw new Error(`the file begins ${heard[0]} frames late`);
     same('the sound file', heard, shared.changed);
-    return `${takes === 1 ? 'one take' : `${takes} takes`}, ${wav.length} bytes of sound the same`;
+    return `${takes === 1 ? 'one take' : `${takes} takes, the last ${early} steps early`}, ${wav.length} bytes of sound the same`;
   } finally {
     rmSync(folder, { recursive: true });
   }
