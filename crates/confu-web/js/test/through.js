@@ -1,0 +1,225 @@
+// studio.play-through in the browser: the way through a song in 7/8 that
+// crates/confu-app/tests/app/play_through.rs goes without a window. Both
+// begin with the same song and are held to the same one at the end, to the
+// same hits, and to the same frames in the file.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { HEARD, PLAYING, SILENCE, STOPPED, boot, holds, press, steps } from './page.js';
+import { asks, catchSong, choose, told } from './sampler.js';
+
+const SHARED = new URL('../../../../tests/project/play-through.json', import.meta.url);
+/** Frames in a sixteenth at 120 BPM and in two bars of 7/8, as an export has them. */
+const RATE = 48_000;
+const SIXTEENTH = 6_000;
+const SONG = 28 * SIXTEENTH;
+/** Takes tried until both hits land: a busy machine can be late itself. */
+const TAKES = 3;
+
+/** The bar and beat the screen shows once the count-in is over. */
+const POSITION = `(() => {
+  const says = (start) => [...document.querySelectorAll('#mirror *')].map((el) => el.getAttribute('aria-label') ?? el.textContent).find((name) => name.startsWith(start))?.slice(start.length);
+  return says('Transport: ') === 'Rec' ? says('Transport position: ') : '';
+})()`;
+
+/** The steps that are on, from 0. */
+const ON = `[...document.querySelectorAll('#mirror [aria-pressed="true"]')].map((el) => /^Step (\\d+)$/.exec(el.getAttribute('aria-label') ?? el.textContent)?.[1] - 1).filter((n) => n >= 0).join()`;
+
+/** Every frame the speakers get, from an audio node of its own: an
+ * analyser's windows would overlap or leave gaps. */
+const TAPE = `(async () => {
+  const code = \`registerProcessor('tape', class extends AudioWorkletProcessor {
+    process([[left]]) { if (left) this.port.postMessage(left.slice()); return true; }
+  })\`;
+  const { context } = __ear;
+  await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  globalThis.__tape = [];
+  const tape = new AudioWorkletNode(context, 'tape', { numberOfOutputs: 0 });
+  tape.port.onmessage = ({ data }) => __tape.push(data);
+  __speaks.connect(tape);
+})()`;
+
+/** Where each hit of \`sound\` begins: the first frame over a tenth of the
+ * loudest, after a tenth of a second under it. */
+function onsets(sound, rate) {
+  const loudest = sound.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0);
+  const found = [];
+  let quiet = Infinity;
+  sound.forEach((x, n) => {
+    if (Math.abs(x) <= loudest / 10) return quiet++;
+    if (quiet >= rate / 10) found.push(n);
+    quiet = 0;
+  });
+  return found;
+}
+
+/** The left side of a stereo 24-bit WAV. */
+function left(wav) {
+  let at = 12;
+  while (wav.toString('latin1', at, at + 4) !== 'data') at += 8 + wav.readUInt32LE(at + 4);
+  const frames = wav.readUInt32LE(at + 4) / 6;
+  return Float32Array.from({ length: frames }, (_, i) => wav.readIntLE(at + 8 + 6 * i, 3) / 2 ** 23);
+}
+
+/** Holds the hits \`heard\` to \`want\`, both counted from the first. */
+function same(name, heard, want, rate = RATE) {
+  const from = heard[0];
+  const hits = heard.map((n) => (n - from) * RATE / rate).filter((n) => n < SONG - 100);
+  if (hits.length !== want.length || hits.some((n, i) => Math.abs(n - want[i]) > 4)) {
+    throw new Error(`${name}: the hits are at ${hits.map(Math.round)}, not ${want}`);
+  }
+}
+
+/** Gives the mirrored control `name` the focus, and the interface two frames
+ * to take it, so that the next key is its own. */
+const focus = (page, name) => page.until(`new Promise((done) => {
+  const named = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === ${JSON.stringify(name)});
+  named?.focus();
+  requestAnimationFrame(() => requestAnimationFrame(() => done(!!named?.isConnected && document.activeElement === named)));
+})`, `${name} has the focus`);
+
+/** Hits the kick's key at each of `sixteenths` of the first whole bar that
+ * begins from now: the page sets a timer for each on its downbeat. */
+async function hits(page, sixteenths) {
+  const { x, y } = await page.eval(`new Promise((done) => {
+    let last;
+    const look = () => {
+      const now = ${POSITION};
+      if (last !== undefined && now !== last && now?.endsWith('.1')) {
+        const key = [...document.querySelectorAll('#mirror *')].find((el) => (el.getAttribute('aria-label') ?? el.textContent) === 'Kick').getBoundingClientRect();
+        globalThis.__hits = ${JSON.stringify(sixteenths)}.map((at) => new Promise((hit) => setTimeout(hit, at * 125)));
+        return done({ x: key.x + key.width / 2, y: key.y + key.height / 2 });
+      }
+      last = now;
+      requestAnimationFrame(look);
+    };
+    look();
+  })`);
+  const mouse = (type) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  for (const n of sixteenths.keys()) {
+    await page.eval(`__hits[${n}]`);
+    await mouse('mousePressed');
+    await page.eval('new Promise((done) => setTimeout(done, 40))');
+    await mouse('mouseReleased');
+  }
+  await page.did('two hits on the kick');
+}
+
+/** Goes the whole way on `page`; `confu` is the command line. */
+export async function through(page, url, confu, mod) {
+  const shared = JSON.parse(readFileSync(SHARED));
+  // A tap a drawn frame, as a hand is never faster.
+  const tap = async (name) => {
+    await holds(page, name, true, `${name} is there`);
+    await press(page, name);
+    await page.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+  };
+  const stop = async () => {
+    await tap('Stop');
+    await page.until(STOPPED, 'Stop stops');
+    await page.until(`${HEARD} < ${SILENCE}`, 'the speakers fall silent', 10_000);
+  };
+  const reads = (count, what) => page.until(`${steps()} === '${count}/14 steps'`, what);
+  /** The song's two bars as the speakers get them. */
+  const listen = async (name, want) => {
+    await page.eval('__tape.length = 0');
+    await tap('Play');
+    await page.until(PLAYING, 'it plays');
+    const rate = await page.eval('__ear.context.sampleRate');
+    await page.until(`__tape.length * 128 > ${4.2 * rate}`, 'two bars were heard', 10_000);
+    const heard = await page.eval(`(${onsets})(__tape.flatMap((block) => [...block]), ${rate})`);
+    await stop();
+    same(name, heard, want, rate);
+  };
+  /** The next file the page saves, as bytes. */
+  const saved = async (name, ending) => {
+    await catchSong(page);
+    await tap(name);
+    await page.until(`globalThis.__song?.name.endsWith('${ending}')`, `${name} saves a file`, 10_000);
+    return Buffer.from(await page.eval(`new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result.split(',')[1]);
+      reader.readAsDataURL(__song);
+    })`), 'base64');
+  };
+
+  await boot(page, url);
+  await page.eval(TAPE);
+  await stop();
+  await tap('Project');
+  await holds(page, 'Import', true, 'the Project screen shows');
+  await asks(page, 'Import', 'song');
+  await choose(page, 'song', `new File([${JSON.stringify(JSON.stringify(shared.begins))}], 'through.confu')`);
+  await told(page, 'Undo brings back', 'the song opens');
+  await tap('Time signature 4/4');
+  await tap('Time signature 7/8');
+  await tap('Sequencer');
+  await tap('Kick');
+  for (const count of [15, 14]) {
+    await holds(page, 'One step shorter', true, 'the length has its keys');
+    await focus(page, 'One step shorter');
+    await page.key('Enter', 'Enter', 8);
+    await page.until(`document.querySelector('#mirror [aria-label="Steps"]').valueAsNumber === ${count}`, `the length is ${count}`);
+  }
+
+  // Two hits after a bar of count-in: one a little late, one so late that
+  // it is the next bar's first.
+  let takes = 0;
+  for (let on; on !== '0,4';) {
+    if (++takes > TAKES) throw new Error(`the hits landed on steps ${on} (from 0), not on 0 and 4`);
+    if (on) await page.key('KeyZ', 'z', mod);
+    await reads(0, 'nothing is on');
+    await tap('Track pad play mode');
+    await tap('Record');
+    await tap('Play');
+    await hits(page, [4.1, 13.8]);
+    await stop();
+    await tap('Record');
+    await tap('Track pad play mode');
+    on = await page.eval(ON);
+  }
+
+  // The bar twice, and the kick a copy the second time.
+  await tap('Project');
+  for (const name of ['Add A01 to the song', 'Add A01 to the song', 'Copy what plays', 'Row 2 A01, 1 bar', 'Tracks', 'Kick A01 in this row', 'Song mode', 'Sequencer']) await tap(name);
+  await listen('the take', shared.twice);
+  await tap('Step 12');
+  await reads(3, 'a hit more in the copy');
+  await listen('a hit in the second bar alone', shared.changed);
+  await page.key('KeyZ', 'z', mod);
+  await reads(2, 'undo takes it back');
+  await page.key('KeyZ', 'z', mod | 8);
+  await reads(3, 'redo brings it again');
+  await tap('Clear');
+  await reads(0, 'Clear empties the pattern in view');
+  await listen('Clear leaves the first bar', shared.cleared);
+  await page.key('KeyZ', 'z', mod);
+  await reads(3, 'undo brings it back');
+
+  // Opened again it is the song the way without a window ends with, and
+  // its sound file is the one the command line writes.
+  await boot(page, url);
+  await stop();
+  await tap('Project');
+  const folder = mkdtempSync(join(tmpdir(), 'confu-through-'));
+  try {
+    const [song, native] = ['through.confu', 'native.wav'].map((name) => join(folder, name));
+    writeFileSync(song, await saved('Export', '.confu'));
+    assert.deepEqual(JSON.parse(execFileSync(confu, ['open', song])), shared.ends, 'it ends with another song than the way without a window');
+    await tap('Export WAV');
+    await holds(page, 'Save WAV', true, 'the sound file is ready');
+    const wav = await saved('Save WAV', '.wav');
+    execFileSync(confu, ['export', song, '--out', native], { stdio: 'ignore' });
+    if (!wav.equals(readFileSync(native))) throw new Error('the sound file is not the command line\'s');
+    const heard = onsets(left(wav), RATE);
+    if (heard[0] > 4) throw new Error(`the file begins ${heard[0]} frames late`);
+    same('the sound file', heard, shared.changed);
+    return `${takes === 1 ? 'one take' : `${takes} takes`}, ${wav.length} bytes of sound the same`;
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}

@@ -1,7 +1,9 @@
 //! studio.play-through: one musician's whole way through a song in 7/8.
 //! They record a late hit, change only the second time it comes, listen,
 //! ride a knob, clear, take each back, save, open it again and bounce it.
-//! What sounds is held to the same frames all the way.
+//! What sounds is held to the same frames all the way. The browser's journey
+//! (`crates/confu-web/js/test/through.js`) does the same from the song this
+//! one begins with, and is held to the song and the hits it ends with.
 
 use super::lanes::Lane;
 use super::moves::{beat, plays, song, until};
@@ -183,6 +185,30 @@ fn sounds(d: &mut Driver, want: &[usize]) {
     }
 }
 
+/// The journey's file holds the song this way `begins` with, the one it
+/// `ends` with, and the hits of each listening. After a change to any:
+/// `CONFU_BLESS=1 cargo test -p confu-app --test app studio_play_through`.
+fn shared(begins: &Project, ends: &Project, hits: [(&str, &[usize]); 3]) {
+    let mut text = format!(
+        "{{\n\"begins\": {},\n\"ends\": {}",
+        begins.to_json(),
+        ends.to_json()
+    );
+    for (name, hits) in hits {
+        text += &format!(",\n\"{name}\": {hits:?}");
+    }
+    text += "\n}\n";
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/project/play-through.json"
+    );
+    if std::env::var_os("CONFU_BLESS").is_some() {
+        std::fs::write(path, &text).expect("it writes");
+    }
+    let kept = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(kept == text, "the browser's journey has another song");
+}
+
 #[test]
 fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
     let mut d = Driver::with(quiet(), vec2(1440.0, 900.0));
@@ -246,6 +272,12 @@ fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
     sounds(&mut d, &twice);
     d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
     let after = now(&d);
+    let heard: [(&str, &[usize]); 3] = [
+        ("twice", &twice),
+        ("changed", &changed),
+        ("cleared", &twice[..2]),
+    ];
+    shared(&quiet(), &after, heard);
 
     // Clear empties the pattern in view, of every track, and no other.
     tap(&mut d, Text::Clear.name());

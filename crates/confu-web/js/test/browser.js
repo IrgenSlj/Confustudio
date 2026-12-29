@@ -25,6 +25,7 @@ import { budgetsFor, judge } from './press.js';
 import { asks, catchSong, choose, library, sampler, sessions, told } from './sampler.js';
 import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
 import { ownCap } from './swap.js';
+import { through } from './through.js';
 import { WORDS } from '../words.js';
 
 const site = process.env.CONFU_SITE;
@@ -71,6 +72,7 @@ if (globalThis.AudioNode) {
   AudioNode.prototype.connect = function (to, ...rest) {
     const made = connect.call(this, to, ...rest);
     if (to instanceof AudioDestinationNode) {
+      globalThis.__speaks = this;
       globalThis.__ear = new AnalyserNode(this.context, { fftSize: 2048 });
       connect.call(this, globalThis.__ear);
       const split = new ChannelSplitterNode(this.context, { numberOfOutputs: 2 });
@@ -634,6 +636,13 @@ try {
     // These leave a take on the deck.
     await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));
     await journey('studio.sessions: cues survive a reload, and the mixer', () => sessions(page, url));
+    // Its hits fall between two beats, by the mouse that only Chromium's
+    // protocol has here. By another name the site is a studio nobody has
+    // touched: the others leave a take, and the cue alone in the left ear.
+    if (!webkit && process.env.CONFU_CLI) {
+      await journey('studio.play-through: a song in 7/8 from the take to the sound file, as without a window', () =>
+        through(page, url.replace('127.0.0.1', 'localhost'), process.env.CONFU_CLI, mod));
+    }
   } else {
     journeys.skip('every other journey', 'the song does not play');
   }
