@@ -4,6 +4,7 @@
 //! What a deck calls as it plays is `#[inline]`, to be built with the deck: the
 //! browser's build of this crate is for size, and took five times as long.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::{HEADER_BYTES, Header, Key};
@@ -51,6 +52,23 @@ pub const MAX_FRAMES: usize = 1 << 28;
 #[must_use]
 pub fn page_bytes(header: Header) -> usize {
     header.channels as usize * PAGED * 4
+}
+
+/// A page as [`Pages::put`] takes it, of the `canonical` frames the recording
+/// has for it, its neighbours' with them: after `lead` silent ones, which are
+/// [`GUARD`] on the first page and none on the others.
+pub fn cut(canonical: &[u8], lead: usize) -> Result<Vec<u8>, &'static str> {
+    let header = Header::parse(canonical)?;
+    let pcm = &canonical[HEADER_BYTES..];
+    let side = 4 * header.frames as usize;
+    if pcm.len() != header.pcm_bytes() || 4 * lead + side > 4 * PAGED {
+        return Err("Not a page.");
+    }
+    let mut page = vec![0; page_bytes(header)];
+    for (to, from) in page.chunks_exact_mut(4 * PAGED).zip(pcm.chunks_exact(side)) {
+        to[4 * lead..][..side].copy_from_slice(from);
+    }
+    Ok(page)
 }
 
 /// No slot has the page.
@@ -213,6 +231,23 @@ mod tests {
 
     fn pages() -> Pages {
         Pages::new(Header::new(48_000, 2, FRAMES as usize).unwrap()).unwrap()
+    }
+
+    /// Cut from the frames the recording has around it, each page is the one
+    /// the slots take: the first with silence before it, the last after it.
+    #[test]
+    fn pl1_media_a_page_is_cut_with_its_neighbours_edges() {
+        for n in [0, 1, COUNT - 1] {
+            let from = (i64::from(n) * PAGE as i64 - GUARD as i64).max(0);
+            let to = (i64::from(n + 1) * PAGE as i64 + GUARD as i64).min(i64::from(FRAMES));
+            let sides = [0, 1].map(|c| (from..to).map(|frame| at(c, frame)).collect::<Vec<_>>());
+            let piece = crate::canonical(48_000, &[&sides[0], &sides[1]]).unwrap();
+            let lead = if n == 0 { GUARD } else { 0 };
+            assert!(cut(&piece, lead).unwrap() == page(n), "page {n}");
+        }
+        let long = [0.5; PAGED + 1];
+        let long = crate::canonical(48_000, &[&long]).unwrap();
+        assert!(cut(&long, 0).is_err(), "more than a page");
     }
 
     #[test]

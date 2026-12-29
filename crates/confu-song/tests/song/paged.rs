@@ -104,3 +104,16 @@ fn pl1_media_a_late_page_leaves_the_other_deck_playing() {
     }
     assert_eq!(quiet, 30);
 }
+
+/// Twenty minutes of stereo would be 461 MB whole: no deck asks for that.
+#[test]
+fn pl1_media_a_deck_takes_twenty_minutes() {
+    let project = Project::factory();
+    let (mut patch, mut set) = mixed(compile(&project, Cue::first(&project)), Some(0)).unwrap();
+    let (mut long, _) = take("a1", |_| 0.0);
+    long.bytes = 16 + 8 * 20 * 60 * RATE as usize;
+    set.join(&mut patch, 1, 0, &long).unwrap();
+    assert!(Patch::from_json(&patch.to_json(), &MODULES).is_ok());
+    long.bytes = 16;
+    assert!(set.join(&mut patch, 2, 1, &long).is_err(), "nothing in it");
+}

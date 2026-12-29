@@ -1,8 +1,10 @@
 // The library: the recordings this browser keeps, as the interface lists them,
 // and their way onto a player and into the song. Loaded on demand.
 
-import { KEY_BYTES, keyOf } from './host.js';
-import { decodeTake, drawTake } from './take.js';
+import { KEY_BYTES, ROOM, keyOf } from './host.js';
+import { isLong, wavOf } from './long.js';
+import { sizeOf } from './sounds.js';
+import { decodeTake, drawTake, keepLong } from './take.js';
 import { WORDS, fill } from './words.js';
 
 /** Has the browser keep what it stores: whether it will. It may ask the
@@ -25,7 +27,7 @@ export async function play(from, page) {
   const take = typeof from === 'string' ? await sounds.take(from, drawTake) : await fresh(from, sounds);
   if (!take) throw new Error(WORDS.TAKE_GONE);
   const { name, bytes, wave, loose } = take;
-  await audio.prepareTake(bytes, () => ui.take({ hash: keyOf(bytes), bytes: bytes.length - KEY_BYTES, name, wave }, 0));
+  await audio.prepareTake(bytes, () => ui.take({ hash: keyOf(bytes), bytes: sizeOf(bytes), name, wave }, 0));
   if (!loose) {
     stays();
     await list(page);
@@ -45,13 +47,15 @@ export async function recall(text, { ui, sounds }) {
     if (take === null) continue;
     gone ||= !take;
     const { bytes, name, wave } = take ?? {};
-    ui.take({ hash, bytes: take ? bytes.length - KEY_BYTES : 0, name, wave }, 4 + id);
+    ui.take({ hash, bytes: take ? sizeOf(bytes) : 0, name, wave }, 4 + id);
   }
   return gone;
 }
 
 /** The take in `file`, kept if there is room; `loose` when there is not. */
 async function fresh(file, sounds, decode = decodeTake) {
+  const wav = await wavOf(file);
+  if (wav && isLong(wav)) return paged(wav, sounds);
   let made;
   const once = () => (made ??= decode(file));
   try {
@@ -63,13 +67,29 @@ async function fresh(file, sounds, decode = decodeTake) {
   }
 }
 
+/** The long take `wav`, which a deck plays in pages: `bytes` is its key and
+ * header alone. */
+async function paged(wav, sounds) {
+  const { hash, header, name, wave, loose } = await keepLong(wav.file);
+  if (loose) (await sounds.pages()).met.set(hash, { head: wav.head, wav });
+  const bytes = new Uint8Array(KEY_BYTES + header.length);
+  bytes.set(hash.match(/../g).map((b) => parseInt(b, 16)));
+  bytes.set(header, KEY_BYTES);
+  return { name, bytes, wave, loose };
+}
+
+const tooLong = () => new Error(fill(WORDS.TAKE_SIZE, ROOM.seconds / 60));
+
 /** Gives the song `from`, a file or the digest of a kept recording, `to` as
  * `ui.take` has it; what to say. */
 export async function sample(from, to, page) {
   const { audio, ui, sounds } = page;
   const kept = typeof from === 'string';
+  const wav = !kept && (await wavOf(from));
+  if (wav && isLong(wav)) throw tooLong();
   const sound = kept ? (await sounds.list()).find(({ hash }) => hash === from) : await sounds.import(from, (file) => decodeTake(file));
   if (!sound) throw new Error(WORDS.TAKE_GONE);
+  if (sound.long) throw tooLong();
   audio?.found(sound.hash);
   ui.take(sound, to);
   if (!kept) await list(page);

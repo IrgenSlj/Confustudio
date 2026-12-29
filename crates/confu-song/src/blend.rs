@@ -207,11 +207,10 @@ impl Slots {
         take: &SampleRef,
     ) -> Result<u32, String> {
         let key = confu_assets::parse_key(&take.hash).ok_or("Invalid take digest.")?;
-        if !(confu_assets::HEADER_BYTES + 4
-            ..=confu_assets::HEADER_BYTES + confu_assets::MAX_SAMPLE_BYTES)
-            .contains(&take.bytes)
-        {
-            return Err("The take must fit the resident playback budget.".to_owned());
+        // A long one comes in pages, whatever it would take whole.
+        const MOST: usize = confu_assets::HEADER_BYTES + 8 * confu_assets::pages::MAX_FRAMES;
+        if !(confu_assets::HEADER_BYTES + 4..=MOST).contains(&take.bytes) {
+            return Err("The take is empty or too long.".to_owned());
         }
         if let Some(size) = patch.assets.insert(take.hash.clone(), take.bytes)
             && size != take.bytes

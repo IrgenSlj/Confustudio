@@ -38,6 +38,13 @@ follows; this page holds only what is its own.
   can.
   A place past frame 2^24 (5.8 minutes at 48 kHz) goes to the deck in two
   floats that add up, as one no longer names every frame.
+  A PCM WAV longer than the device takes whole, up to 20 minutes, comes in
+  such pages (`long.js`). The importer's worker reads the file slice by slice
+  for its wave and keeps each page in the browser under the take's name and
+  the page's number, in the file's own format; the page turns one into
+  samples when the deck asks. The name is the digest of the pages' digests.
+  An import that is cut short leaves nothing behind. With no room to keep it,
+  the take plays from its file until the page closes.
 - **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
   stretched for the speed. Faster than twice its own speed, as under a
   throw or SEARCH, a track reads with the 4-point Hermite kernel, as draft

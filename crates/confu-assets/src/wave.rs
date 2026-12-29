@@ -33,46 +33,11 @@ impl Wave {
     /// never in memory twice.
     pub fn of(canonical: &[u8]) -> Result<Self, &'static str> {
         let header = Header::parse(canonical)?;
-        let pcm = &canonical[HEADER_BYTES..];
-        if pcm.len() != header.pcm_bytes() {
-            return Err("Sample length disagrees with its header.");
-        }
-        let (rate, side) = (header.rate, pcm.len() / header.channels as usize);
-        let (left, right) = (&pcm[..side], &pcm[pcm.len() - side..]);
-        let step = (rate / COLUMNS).max(1);
-        let cut = SPLITS.map(|hz| 1.0 - libm::expf(-core::f32::consts::TAU * hz / rate as f32));
-        // Each split falls twice, 12 dB an octave.
-        let mut state = [[0.0_f32; 2]; 2];
-        let mut most = 0.0_f32;
-        let mut columns = Vec::with_capacity(header.frames.div_ceil(step) as usize);
-        let column = 4 * step as usize;
-        for (l, r) in left.chunks(column).zip(right.chunks(column)) {
-            let mut peaks = [0.0_f32; BANDS];
-            for (l, r) in l.as_chunks().0.iter().zip(r.as_chunks().0) {
-                let x = 0.5 * (f32::from_le_bytes(*l) + f32::from_le_bytes(*r));
-                let mut under = [0.0; 2];
-                for ((state, cut), under) in state.iter_mut().zip(cut).zip(&mut under) {
-                    state[0] += cut * (x - state[0]);
-                    state[1] += cut * (state[0] - state[1]);
-                    *under = state[1];
-                }
-                let bands = [under[0], under[1] - under[0], x - under[1]];
-                for (peak, band) in peaks.iter_mut().zip(bands) {
-                    *peak = peak.max(libm::fabsf(band));
-                }
-            }
-            most = peaks.iter().fold(most, |m, &p| m.max(p));
-            columns.push(peaks);
-        }
-        let scale = 255.0 / most.max(1e-6);
-        let small = |peak: f32| libm::roundf(peak * scale) as u8;
-        Ok(Self {
-            rate,
-            frames: header.frames,
-            step,
-            peaks: columns.into_iter().map(|c| c.map(small)).collect(),
-            grid: None,
-        })
+        let mut drawing = Drawing::new(header);
+        drawing.push(canonical)?;
+        drawing
+            .done()
+            .ok_or("Sample length disagrees with its header.")
     }
 
     /// As [`Wave::parse`] reads it.
@@ -122,6 +87,100 @@ impl Wave {
             step,
             peaks: peaks.to_vec(),
             grid: Grid::parse(grid),
+        })
+    }
+}
+
+/// A [`Wave`] being drawn of a recording that comes in pieces.
+#[derive(Debug)]
+pub struct Drawing {
+    header: Header,
+    step: u32,
+    cut: [f32; 2],
+    /// Each split falls twice, 12 dB an octave.
+    state: [[f32; 2]; 2],
+    /// Frames heard.
+    heard: u32,
+    /// The highest of each band in each column begun.
+    columns: Vec<[f32; BANDS]>,
+}
+
+impl Drawing {
+    /// Of the recording `header` tells of, none of it heard yet.
+    #[must_use]
+    pub fn new(header: Header) -> Self {
+        let step = (header.rate / COLUMNS).max(1);
+        let cut = |hz| 1.0 - libm::expf(-core::f32::consts::TAU * hz / header.rate as f32);
+        Self {
+            header,
+            step,
+            cut: SPLITS.map(cut),
+            state: [[0.0; 2]; 2],
+            heard: 0,
+            columns: Vec::with_capacity(header.frames.div_ceil(step) as usize),
+        }
+    }
+
+    /// Listens to its next piece, a `canonical` sound of its own.
+    pub fn push(&mut self, canonical: &[u8]) -> Result<(), &'static str> {
+        let header = Header::parse(canonical)?;
+        let pcm = &canonical[HEADER_BYTES..];
+        let same = (header.rate, header.channels) == (self.header.rate, self.header.channels);
+        if !same || pcm.len() != header.pcm_bytes() {
+            return Err("Sample length disagrees with its header.");
+        }
+        let side = pcm.len() / header.channels as usize;
+        let (mut left, mut right) = (&pcm[..side], &pcm[pcm.len() - side..]);
+        while !left.is_empty() {
+            let within = self.heard % self.step;
+            if within == 0 {
+                self.columns.push([0.0; BANDS]);
+            }
+            let long = left.len().min(4 * (self.step - within) as usize);
+            let (l, r);
+            ((l, left), (r, right)) = (left.split_at(long), right.split_at(long));
+            self.column(l, r);
+            self.heard += long as u32 / 4;
+        }
+        Ok(())
+    }
+
+    /// Hears `left` and `right`, all in the last column.
+    fn column(&mut self, left: &[u8], right: &[u8]) {
+        let Some(peaks) = self.columns.last_mut() else {
+            return;
+        };
+        for (l, r) in left.as_chunks().0.iter().zip(right.as_chunks().0) {
+            let x = 0.5 * (f32::from_le_bytes(*l) + f32::from_le_bytes(*r));
+            let mut under = [0.0; 2];
+            for ((state, cut), under) in self.state.iter_mut().zip(self.cut).zip(&mut under) {
+                state[0] += cut * (x - state[0]);
+                state[1] += cut * (state[0] - state[1]);
+                *under = state[1];
+            }
+            let bands = [under[0], under[1] - under[0], x - under[1]];
+            for (peak, band) in peaks.iter_mut().zip(bands) {
+                *peak = peak.max(libm::fabsf(band));
+            }
+        }
+    }
+
+    /// The wave, once all of the recording was heard and no more.
+    #[must_use]
+    pub fn done(&self) -> Option<Wave> {
+        let most = self
+            .columns
+            .iter()
+            .flatten()
+            .fold(0.0_f32, |m, &p| m.max(p));
+        let scale = 255.0 / most.max(1e-6);
+        let small = |peak: f32| libm::roundf(peak * scale) as u8;
+        (self.heard == self.header.frames).then(|| Wave {
+            rate: self.header.rate,
+            frames: self.header.frames,
+            step: self.step,
+            peaks: self.columns.iter().map(|c| c.map(small)).collect(),
+            grid: None,
         })
     }
 }
@@ -184,6 +243,24 @@ mod tests {
         assert_eq!(wave.small(400), wave);
         let odd = wave.small(7);
         assert_eq!(odd.peaks.len(), 7);
+    }
+
+    /// Pieces that end inside a column draw what the whole does.
+    #[test]
+    fn pl1_media_a_wave_drawn_in_pieces_is_the_whole_ones() {
+        let pcm: Vec<f32> = (0..20_000_u32)
+            .map(|i| (i.wrapping_mul(i) % 2_001) as f32 / 1_000.0 - 1.0)
+            .collect();
+        let of = |pcm: &[f32]| canonical(RATE, &[pcm, pcm]).unwrap();
+        let whole = of(&pcm);
+        let mut drawing = Drawing::new(Header::parse(&whole).unwrap());
+        for piece in pcm.chunks(1_237) {
+            assert_eq!(drawing.done(), None, "more to come");
+            drawing.push(&of(piece)).unwrap();
+        }
+        assert_eq!(drawing.done(), Some(Wave::of(&whole).unwrap()));
+        let mono = canonical(RATE, &[&pcm]).unwrap();
+        assert!(drawing.push(&mono).is_err(), "of another recording");
     }
 
     #[test]

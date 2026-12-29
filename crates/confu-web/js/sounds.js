@@ -7,8 +7,8 @@ import { KEY_BYTES, hex, keyOf } from './host.js';
 const NAME = 'confu.sounds';
 /** Digest of the sound → its canonical bytes; with `PACKED` after it → its
  * key and the bytes a song's file holds it as, and with `WAVE` → what a
- * player's screen draws of it. */
-const PCM = 'pcm';
+ * player's screen draws of it. A long one has its pages apart (long.js). */
+export const PCM = 'pcm';
 const PACKED = '.packed';
 const WAVE = '.wave';
 /** Digest of a file → the digest of its sound, its name and size, the `card`
@@ -21,6 +21,19 @@ function free(name, others) {
   let made = name;
   for (let n = 2; others.some((other) => other.name === made); n++) made = `${stem} ${n}${end ?? ''}`;
   return made;
+}
+
+/** Bytes of a header, and whether `pcm` is no more than one, whose recording
+ * comes in pages. */
+const HEADER_BYTES = 16;
+const inPages = (pcm) => pcm[3] === 80;
+
+/** What the sound in `bytes`, its key and canonical PCM, takes when it is
+ * whole. */
+export function sizeOf(bytes) {
+  if (!inPages(bytes.subarray(KEY_BYTES))) return bytes.length - KEY_BYTES;
+  const view = new DataView(bytes.buffer, bytes.byteOffset + KEY_BYTES);
+  return HEADER_BYTES + 4 * view.getUint32(8, true) * view.getUint32(12, true);
 }
 
 /** The recordings of one browser, over `idb`. */
@@ -62,14 +75,27 @@ export class Sounds {
   }
 
   /** The digest and canonical bytes of the sound `hash`, as the engine takes
-   * them; none when this browser does not have it. */
+   * them; none when this browser does not have it. Of a long one the header
+   * alone: `page` has the rest. */
   async find(hash) {
-    const pcm = await this.get(PCM, (store) => store.get(hash));
+    let pcm = await this.get(PCM, (store) => store.get(hash));
     if (!pcm) return undefined;
+    if (inPages(pcm)) pcm = pcm.subarray(0, HEADER_BYTES);
     const bytes = new Uint8Array(KEY_BYTES + pcm.length);
     bytes.set(hash.match(/../g).map((b) => parseInt(b, 16)));
     bytes.set(pcm, KEY_BYTES);
     return bytes;
+  }
+
+  /** The pages of the long recordings (long.js). */
+  async pages() {
+    const { Pages } = await import('./long.js');
+    return (this.long ??= new Pages(this));
+  }
+
+  /** Page `n` of the long recording `hash`; none when it is not to be had. */
+  async page(hash, n) {
+    return (await this.pages()).page(hash, n);
   }
 
   /** The key of the sound `hash` and the bytes a song's file holds it as,
@@ -135,10 +161,16 @@ export class Sounds {
     const { bytes, wave, card } = await decode(file);
     const hash = keyOf(bytes);
     const pcm = bytes.slice(KEY_BYTES);
-    const all = await this.list();
-    const sound = { hash, name: free(file.name, all.filter((other) => other.hash !== hash)), bytes: pcm.length };
-    await this.put(pcm, { ...sound, card, n: 1 + (all[0]?.n ?? 0) }, digest, wave);
+    const { name, n } = await this.named(file.name, hash);
+    const sound = { hash, name, bytes: pcm.length };
+    await this.put(pcm, { ...sound, card, n }, digest, wave);
     return sound;
+  }
+
+  /** The name the sound `hash` gets for `name`, and its place in the list. */
+  async named(name, hash) {
+    const all = await this.list();
+    return { name: free(name, all.filter((other) => other.hash !== hash)), n: 1 + (all[0]?.n ?? 0) };
   }
 
   /** Keeps a sound that came in a song's file: its digest and canonical
@@ -152,12 +184,19 @@ export class Sounds {
   /** Both entries or neither; the sound alone without a file's `digest`.
    * A sound that finds the disk full takes the room of the packed ones,
    * which can be made again; no recording ever makes room for another. */
-  async put(pcm, sound, digest, wave) {
+  put(pcm, sound, digest, wave) {
+    const write = () => this.write(pcm, sound, digest, wave);
+    return sound.hash.endsWith(PACKED) ? write() : this.roomy(write);
+  }
+
+  /** Does `write`, and again without the packed sounds when it found the disk
+   * full. */
+  async roomy(write) {
     try {
-      await this.write(pcm, sound, digest, wave);
+      await write();
     } catch (error) {
-      if (error?.name !== 'QuotaExceededError' || sound.hash.endsWith(PACKED) || !(await this.shed())) throw error;
-      await this.write(pcm, sound, digest, wave);
+      if (error?.name !== 'QuotaExceededError' || !(await this.shed())) throw error;
+      await write();
     }
   }
 

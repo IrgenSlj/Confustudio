@@ -1,11 +1,12 @@
 // Decodes and studies recordings in a worker of its own, so that a long one
 // holds no frame. Started by take.js for one job, and ended after it.
 //
-// Message from the page: {file, room}, {sound, room} or {hash}, where a sound
-// is {channels, rate}, as the browser decoded it; with a hash, `wave` asks for
-// that in place of the study.
-// Messages to the page: {bytes, wave, card}, nothing when this browser does not
-// have the recording, or {error}.
+// Message from the page: {file, room}, {sound, room}, {long} or {hash}, where a
+// sound is {channels, rate}, as the browser decoded it, and `long` a WAV that a
+// deck plays in pages; with a hash, `wave` asks for that in place of the study.
+// Messages to the page: {bytes, wave, card}, for a long one what `bring` in
+// long.js says, nothing when this browser does not have the recording, or
+// {error}.
 
 import { load } from './files.js';
 import { KEY_BYTES } from './host.js';
@@ -86,10 +87,17 @@ async function kept(hash, wave) {
   return drawn(x);
 }
 
+/** Keeps the long WAV `file`; what `bring` says of it. */
+async function long(file) {
+  const { bring, wavOf } = await import('./long.js');
+  return bring(await wavOf(file));
+}
+
 globalThis.onmessage = async ({ data }) => {
   try {
-    const said = await (data.hash ? kept(data.hash, data.wave) : decode(data.file ?? wavOf(data.sound), data.room));
-    globalThis.postMessage(said, Object.values(said).filter(Boolean).map((b) => b.buffer));
+    const { file, hash, room, sound, wave } = data;
+    const said = await (data.long ? long(data.long) : hash ? kept(hash, wave) : decode(file ?? wavOf(sound), room));
+    globalThis.postMessage(said, Object.values(said).flatMap((b) => b?.buffer ?? []));
   } catch (error) {
     globalThis.postMessage({ error: error.message });
   }

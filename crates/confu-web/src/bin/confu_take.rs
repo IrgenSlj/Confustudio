@@ -13,6 +13,8 @@ mod page {
     use std::sync::Mutex;
 
     use confu_assets::grid::{Grid, Line};
+    use confu_assets::wave::Drawing;
+    use confu_assets::{Header, pages};
     use confu_media::wav::{Cue, Encoder, Encoding, Spec};
     use confu_sdk::PPQ;
 
@@ -24,12 +26,24 @@ mod page {
         output: Vec<u8>,
         /// The bar lines the decoded WAV brought.
         grid: Option<Grid>,
+        /// The wave of a long WAV, as far as its slices came.
+        drawing: Option<Drawing>,
+    }
+
+    impl Buffers {
+        /// Leaves `made`: its length, or that of the reason below 0.
+        fn leave(&mut self, made: Result<Vec<u8>, &str>) -> i32 {
+            let sign = if made.is_ok() { 1 } else { -1 };
+            self.output = made.unwrap_or_else(|why| why.into());
+            sign * self.output.len() as i32
+        }
     }
 
     static BUFFERS: Mutex<Buffers> = Mutex::new(Buffers {
         input: Vec::new(),
         output: Vec::new(),
         grid: None,
+        drawing: None,
     });
 
     /// The page fills these input bytes before decoding.
@@ -93,6 +107,43 @@ mod page {
                 -(buffers.output.len() as i32)
             }
         }
+    }
+
+    /// Draws on with the next slice of a WAV of `frames`, a WAV of its own
+    /// with all chunks but the sound's: the first with `first`. Leaves the wave
+    /// after the last, nothing before it, or the reason as `take_decode` does.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_slice(first: u32, frames: u32) -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let input = core::mem::take(&mut buffers.input);
+        let made = confu_assets::decode_wav(&input).and_then(|canonical| {
+            if first != 0 {
+                buffers.grid = Grid::of_wav(&input);
+                let header = Header::parse(&canonical)?;
+                buffers.drawing = Some(Drawing::new(Header { frames, ..header }));
+            }
+            let drawing = buffers.drawing.as_mut().ok_or("No first slice.")?;
+            drawing.push(&canonical)?;
+            Ok(drawing.done())
+        });
+        let made = made.map(|wave| {
+            wave.map_or_else(Vec::new, |mut wave| {
+                wave.grid = buffers.grid.take();
+                wave.bytes()
+            })
+        });
+        buffers.leave(made)
+    }
+
+    /// The page a deck reads of the slice of a WAV put in, as
+    /// [`confu_assets::pages::cut`] has it, or the reason.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_page(first: u32) -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let lead = if first != 0 { pages::GUARD } else { 0 };
+        let page = confu_assets::decode_wav(&buffers.input)
+            .and_then(|canonical| pages::cut(&canonical, lead));
+        buffers.leave(page)
     }
 
     /// That wave in the few columns a list draws, in its place.

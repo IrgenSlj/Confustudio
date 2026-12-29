@@ -23,7 +23,8 @@ song's `.confu` file carries its recordings ([E1](ARCHITECTURE.md)).
   and shares them by digest. A song may hold 96 MiB per recording (4 minutes of
   48 kHz stereo) and 256 MiB in all. A device takes what it has room for
   (`ROOM` in `host.js`): 4 minutes a recording and 256 MiB on a computer,
-  1 minute and 64 MiB on a phone. The phone still opens the larger song; what
+  1 minute and 64 MiB on a phone; only a deck takes a longer one, [in
+  pages](PL-1.md). The phone still opens the larger song; what
   finds no room is silent there, and it says so. A missing asset is silent and
   has a label in the instrument panel. Overwritten assets remain in the
   browser store for undo and other songs; a full disk drops only the packed
