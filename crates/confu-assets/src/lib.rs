@@ -80,14 +80,23 @@ pub struct Header {
 
 impl Header {
     fn new(rate: u32, channels: u32, frames: usize) -> Result<Self, &'static str> {
+        let header = Self::paged(rate, channels, frames)?;
+        if frames > MAX_FRAMES.min(MAX_SAMPLE_BYTES / (channels as usize * 4)) {
+            return Err("The sound is longer than 96 MiB or 16,777,216 frames.");
+        }
+        Ok(header)
+    }
+
+    /// One whose recording comes in pages, so it may be longer.
+    fn paged(rate: u32, channels: u32, frames: usize) -> Result<Self, &'static str> {
         if !(8000..=192000).contains(&rate) || !matches!(channels, 1 | 2) {
             return Err("Sample must be mono or stereo, 8–192 kHz.");
         }
         if frames == 0 {
             return Err("The sound is empty.");
         }
-        if frames > MAX_FRAMES.min(MAX_SAMPLE_BYTES / (channels as usize * 4)) {
-            return Err("The sound is longer than 96 MiB or 16,777,216 frames.");
+        if frames > pages::MAX_FRAMES {
+            return Err("The sound is longer than 268,435,456 frames.");
         }
         Ok(Self {
             rate,
@@ -101,8 +110,14 @@ impl Header {
         if bytes.len() < HEADER_BYTES || &bytes[..4] != b"CFP1" {
             return Err("Invalid canonical sample header.");
         }
+        let [rate, channels, frames] = Self::words(bytes);
+        Self::new(rate, channels, frames as usize)
+    }
+
+    /// Rate, channels and frames, after the mark.
+    fn words(bytes: &[u8]) -> [u32; 3] {
         let word = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-        Self::new(word(4), word(8), word(12) as usize)
+        [word(4), word(8), word(12)]
     }
 
     /// Total canonical PCM bytes excluding the header.

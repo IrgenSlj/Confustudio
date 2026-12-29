@@ -2,7 +2,7 @@
 //! one takes those away again; a drag changes how they are laid, up and down
 //! what they stand on, sideways how far apart.
 
-use confu_modules::deck::RESTORE;
+use confu_modules::deck::{RESTORE, parts};
 use confu_sdk::track::CUES;
 use egui::Pos2;
 
@@ -153,7 +153,8 @@ impl State {
         let mut found = found.into_iter();
         for (lamp, i, [empty, stored]) in free {
             if let Some(at) = found.next() {
-                face.ask(RESTORE, &[f32::from(i), at as f32, 0.0]);
+                let [at, more] = parts(at);
+                face.ask(RESTORE, &[f32::from(i), at, 0.0, more, 0.0]);
                 face.values[lamp] = stored;
                 face.auto.laid |= 1 << (i - 1);
             } else if own(i) {

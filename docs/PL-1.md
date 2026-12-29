@@ -36,6 +36,8 @@ follows; this page holds only what is its own.
   fades in once the page has come. A jump to a page that is not there waits
   while the deck plays on; a deck that stands goes there and starts when it
   can.
+  A place past frame 2^24 (5.8 minutes at 48 kHz) goes to the deck in two
+  floats that add up, as one no longer names every frame.
 - **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
   stretched for the speed. Faster than twice its own speed, as under a
   throw or SEARCH, a track reads with the 4-point Hermite kernel, as draft

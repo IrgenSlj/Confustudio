@@ -306,7 +306,7 @@ impl State {
         if let Some(Shown { deck, part, rect }) = self.waves.shown(owner)
             && let Part::Whole { frames, .. } = part
         {
-            self.slots[deck].seek((aim.along(rect) * frames as f32).floor());
+            self.slots[deck].seek((aim.along(rect) * frames as f32) as u32);
         }
     }
 }

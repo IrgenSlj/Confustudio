@@ -36,11 +36,16 @@ pub const MAGIC: &[u8; 4] = b"CFPP";
 /// whole.
 #[must_use]
 pub fn parse(header: &[u8]) -> Option<Header> {
-    let rest = header.strip_prefix(MAGIC)?;
-    let mut whole = *b"CFP1            ";
-    whole[4..].copy_from_slice(rest.get(..HEADER_BYTES - 4)?);
-    Header::parse(&whole).ok()
+    let header = header
+        .get(..HEADER_BYTES)
+        .filter(|h| h.starts_with(MAGIC))?;
+    let [rate, channels, frames] = Header::words(header);
+    Header::paged(rate, channels, frames as usize).ok()
 }
+
+/// The longest recording that comes in pages, in each channel: 23 minutes at
+/// 192 kHz. How many minutes a device takes is the host's to say.
+pub const MAX_FRAMES: usize = 1 << 28;
 
 /// Bytes a page of a recording comes as.
 #[must_use]

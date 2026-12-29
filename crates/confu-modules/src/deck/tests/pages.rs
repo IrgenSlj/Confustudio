@@ -2,7 +2,7 @@
 //! while a page is not there.
 
 use confu_assets::Header;
-use confu_assets::pages::{GUARD, PAGE, PAGED, SLOTS};
+use confu_assets::pages::{self, GUARD, PAGE, PAGED, SLOTS};
 
 use super::*;
 
@@ -322,6 +322,43 @@ fn pl1_media_a_deck_asks_for_what_it_needs_before_it_needs_it() {
     assert!(p.frame() < 80.0 * EDGE, "it plays on");
     supply.run(&mut p, 1);
     assert!((p.frame() - FAR).abs() < 2.0 * 128.0, "{}", p.frame());
+}
+
+/// Twenty minutes in, on a frame that one float cannot name.
+#[test]
+fn pl1_media_a_cue_twenty_minutes_in_is_exact() {
+    const AT: u32 = 20 * 60 * 48_000 - 100_001;
+    assert_ne!(AT as f32 as u32, AT, "or one float would do");
+    let mut header = pages::MAGIC.to_vec();
+    header.extend(
+        [48_000, 1, 20 * 60 * 48_000]
+            .into_iter()
+            .flat_map(u32::to_le_bytes),
+    );
+    let header = pages::parse(&header).expect("twenty minutes");
+    let mut p = Player::with(LONG, |deck, _| {
+        let words: Vec<f32> = (0..16).map(|_| f32::from(0xb0b0_u16)).collect();
+        assert!(deck.write_data(0, &words), "its key");
+        deck.bind_pages(&KEY, header);
+    });
+    p.params[PLAY] = 0.0;
+    p.run(FADED);
+    let [at, more] = parts(AT);
+    let [length, longer] = parts(20_000_001);
+    p.press(RESTORE, &[3.0, at, length, more, longer]);
+    let cue = p.track().cues[3].expect("kept");
+    assert_eq!((cue.at, cue.length), (AT, 20_000_001));
+    p.press(SEEK, &[at, more]);
+    assert_eq!(p.wants(&[]), Some(AT / PAGE as u32));
+    let quiet = vec![0; pages::page_bytes(header)];
+    assert!(p.deck.put_page(&KEY, AT / PAGE as u32, &quiet));
+    p.run(FADED);
+    assert_eq!(p.track().head, AT);
+    assert_eq!(
+        parts(1 << 24),
+        [16_777_216.0, 0.0],
+        "one is enough up to there"
+    );
 }
 
 /// The head that a jump left is read until it has faded: its page stays.

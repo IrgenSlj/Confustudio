@@ -26,7 +26,9 @@ pub use beats::GRID;
 pub use platter::HAND;
 use platter::{FAINT, Platter};
 /// What a write does by its offset; one to zero binds the source.
-pub use playhead::{GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK};
+pub use playhead::{
+    GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK, parts,
+};
 use playhead::{Playhead, along, nearest};
 use source::Source;
 

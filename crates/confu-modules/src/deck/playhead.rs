@@ -9,10 +9,11 @@ use confu_sdk::track::{CUES, Point, Track};
 
 use super::beats::Beats;
 
-/// Plays on from `[frame]`.
+/// Plays on from `[frame]`; a frame past 2^24 comes in two [`parts`].
 pub const SEEK: usize = 1;
 /// Puts back a cue a session kept: `[cue, frame, loop length]`, the length 0
-/// for none, the frame -1 to empty it.
+/// for none, the frame -1 to empty it. Past 2^24 the second [`parts`] of the
+/// frame and of the length follow.
 pub const RESTORE: usize = 2;
 /// Sets the cue `[cue]` here, with the loop that plays.
 pub const MARK: usize = 3;
@@ -100,9 +101,17 @@ fn moved(at: u64, frames: f64) -> u64 {
     at.saturating_add_signed((frames * fixed(1) as f64) as i64)
 }
 
+/// `x` as two floats that add up to it, as one is exact only up to 2^24: up to
+/// there the second is 0.
+#[must_use]
+pub fn parts(x: u32) -> [f32; 2] {
+    let low = if x > 1 << 24 { x % (1 << 12) } else { 0 };
+    [(x - low) as f32, low as f32]
+}
+
 /// `x` as a frame of the longest source.
 fn frame(x: f32) -> Option<u32> {
-    let most = confu_assets::MAX_FRAMES as f32;
+    let most = confu_assets::pages::MAX_FRAMES as f32;
     ((0.0..=most).contains(&x) && x == (x as u32) as f32).then_some(x as u32)
 }
 
@@ -185,19 +194,23 @@ impl Playhead {
 
     fn press(&mut self, offset: usize, data: &[f32]) -> Option<()> {
         match (offset, data) {
-            (SEEK, &[at]) => {
+            (SEEK, &[at]) => return self.press(SEEK, &[at, 0.0]),
+            (SEEK, &[at, more]) => {
                 self.shadow = None;
                 self.go(Point {
-                    at: frame(at)?,
+                    at: frame(at)? + frame(more)?,
                     length: 0,
                 });
             }
             (RESTORE, &[i, at, length]) => {
-                let length = frame(length)?;
+                return self.press(RESTORE, &[i, at, length, 0.0, 0.0]);
+            }
+            (RESTORE, &[i, at, length, more, longer]) => {
+                let length = frame(length)? + frame(longer)?;
                 self.points[cue(i)?] = match at {
                     -1.0 => None,
                     at => Some(Point {
-                        at: frame(at)?,
+                        at: frame(at)? + frame(more)?,
                         length,
                     }),
                 };

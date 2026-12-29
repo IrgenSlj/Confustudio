@@ -118,6 +118,12 @@ pub(super) struct Hands {
 /// The keys whose work is still to come: they go down, and stay dark.
 const WAITS: [&str; 2] = ["key_lock", "bfx_util"];
 
+/// The place `frame` as a deck reads it: one float where that is exact.
+fn place(frame: u32) -> Vec<f32> {
+    let [at, more] = deck::parts(frame);
+    if more > 0.0 { vec![at, more] } else { vec![at] }
+}
+
 /// Whether the key `name` still waits for its work, as some of the mixer's
 /// effects do.
 pub(super) fn waits(name: &str) -> bool {
@@ -225,12 +231,19 @@ impl State {
         face.spin.release();
         face.take_cues(cues);
         let hot = (1..CUES).map(|i| {
-            let [at, length] = cues.at[i].map_or([-1.0, 0.0], |c| [c.at as f32, c.length as f32]);
-            (deck::RESTORE, vec![i as f32, at, length])
+            let mut data = vec![i as f32, -1.0, 0.0];
+            if let Some(cue) = cues.at[i] {
+                let ([at, more], [length, longer]) = (deck::parts(cue.at), deck::parts(cue.length));
+                (data[1], data[2]) = (at, length);
+                if more + longer > 0.0 {
+                    data.extend([more, longer]);
+                }
+            }
+            (deck::RESTORE, data)
         });
-        let start = cues.at[0].map_or(0.0, |cue| cue.at as f32);
+        let start = place(cues.at[0].map_or(0, |cue| cue.at));
         face.hands = Hands {
-            presses: [(deck::SEEK, vec![start]), (deck::MARK, vec![0.0])]
+            presses: [(deck::SEEK, start), (deck::MARK, vec![0.0])]
                 .into_iter()
                 .chain(hot)
                 .collect(),
@@ -401,10 +414,10 @@ impl Console {
     }
 
     /// Its deck goes to `frame` of the take.
-    pub(super) fn seek(&mut self, frame: f32) {
+    pub(super) fn seek(&mut self, frame: u32) {
         if self.ready {
             self.hands.at_cue = false;
-            self.ask(deck::SEEK, &[frame]);
+            self.ask(deck::SEEK, &place(frame));
         }
     }
 
@@ -649,6 +662,27 @@ mod tests {
         face.touch(Finger::Down { hold, owner, at });
         face.touch(Finger::Cancel { hold });
         assert!(face.held.is_empty() && face.values == was);
+    }
+
+    /// Twenty minutes in, one float no longer names every frame.
+    #[test]
+    fn pl1_media_a_late_cue_comes_back_on_its_own_frame() {
+        let mut b = Bench::new();
+        let mut cues = Cues::default();
+        let late = |at, length| Some(confu_sdk::track::Point { at, length });
+        (cues.at[0], cues.at[2]) = (late(57_499_999, 0), late(33_333_333, 96_000));
+        b.0.cue_up(1, &cues);
+        let presses = b.0.transport(1, 0.5, 1.0).presses;
+        let of = |offset| presses.iter().filter(move |p| p.0 == offset).map(|p| &p.1);
+        let sum = |parts: &[f32]| parts.iter().map(|&x| x as u32).sum::<u32>();
+        assert_eq!(sum(of(deck::SEEK).next_back().unwrap()), 57_499_999);
+        let [i, at, length, more, longer] = of(deck::RESTORE).nth_back(6).unwrap()[..] else {
+            panic!("a frame and a length in two parts");
+        };
+        assert_eq!(
+            (i, sum(&[at, more]), sum(&[length, longer])),
+            (2.0, 33_333_333, 96_000)
+        );
     }
 
     #[test]
