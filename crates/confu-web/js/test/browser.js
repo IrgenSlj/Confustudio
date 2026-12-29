@@ -20,6 +20,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { HEARD, PLAYING, SILENCE, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
 import { Journeys } from './evidence.js';
 import { blend, faceControls, landscapeDrawer, set } from './faces.js';
+import { heard } from './heard.js';
 import { live } from './live.js';
 import { budgetsFor, judge } from './press.js';
 import { asks, catchSong, choose, library, sampler, sessions, told } from './sampler.js';
@@ -629,6 +630,7 @@ try {
     if (!webkit) {
       await journey('device.press-budgets: a press is drawn and queued in time on the reference load', () => pressBudgets(page, url));
       await journey('instruments.landscape-touch: Release stays touch sized', () => landscapeDrawer(page, url));
+      await journey('studio.wave-sync: the screen takes each report as its sound leaves a late speaker', () => heard(page, url));
     }
     if (process.env.CONFU_CLI) {
       await journey('proto.live-window: a hand and an agent change the playing song in turn', () => live(page, process.env.CONFU_CLI, site, mod));

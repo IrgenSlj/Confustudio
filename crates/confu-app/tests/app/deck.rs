@@ -442,6 +442,100 @@ fn studio_set_two_players_play_a_take_each() {
     assert!((first.head + 4_000..first.head + 6_000).contains(&left.head));
 }
 
+/// What a point of a close wave lasts, in seconds (`SECOND`).
+const POINT: f64 = 1.0 / 96.0;
+
+/// Both decks' waves stand where the speaker is, not where the engine is: a
+/// wireless one plays 83 ms later, and its host hands each report on as it
+/// is heard, every second frame. Each deck runs at its own speed.
+#[test]
+fn studio_wave_sync_every_deck_stands_where_the_speaker_is() {
+    const FRAME: usize = 800;
+    const BEHIND: usize = 5;
+    let mut d = player();
+    load(&mut d);
+    d.tap("Add a deck");
+    d.frame(Vec::new());
+    d.tap("+ PLAYER");
+    d.frame(Vec::new());
+    load(&mut d);
+    d.drag_by("Tempo fader", vec2(0.0, 60.0));
+    let start = |d: &mut Driver| {
+        d.tap("Play or pause deck");
+        d.hear(12_000);
+        d.tap("Hot cue B");
+        d.hear(4_800);
+    };
+    start(&mut d);
+    d.tap("Switch to PLAYER 1");
+    d.frame(Vec::new());
+    start(&mut d);
+    // Both on one screen.
+    d.tap(Text::DeckPage.name());
+    d.frame(Vec::new());
+
+    let mut played = Vec::new();
+    let mut worst = 0.0_f64;
+    for n in 0..60_usize {
+        played.push(d.play(FRAME));
+        let Some(heard) = n.checked_sub(BEHIND) else {
+            continue;
+        };
+        if n % 2 == 0 {
+            // The frame about to run takes it.
+            let now = (d.time + 1.0 / 60.0) * 1000.0;
+            d.app.status(played[heard], now);
+        }
+        d.frame(Vec::new());
+        if heard < 2 {
+            continue;
+        }
+        let tracks: Vec<_> = (0..64).filter_map(|s| played[heard].tracks.of(s)).collect();
+        for (deck, track) in tracks.iter().enumerate() {
+            let cue = track.cues[2].expect("B is set").at;
+            let since = f64::from(track.head - cue) / 48_000.0;
+            worst = worst.max((run(&d, deck) - since).abs());
+        }
+    }
+    let [first, second] = decks(&d)[..] else {
+        panic!("two decks");
+    };
+    let [from, to] = [first, second].map(|t| t.head - t.cues[2].unwrap().at);
+    assert!(from.abs_diff(to) > 2_000, "each at its own speed");
+    // The painter sets each of the two lines on a whole pixel.
+    assert!(worst < POINT, "a wave is {worst} s from its sound");
+}
+
+/// How far the close wave of deck `n` of the two on the screen has run past
+/// hot cue B, in seconds of its take, by what the last frame painted.
+fn run(d: &Driver, n: usize) -> f64 {
+    let of = d.app.tokens();
+    let stands = |ink| {
+        let ink = confu_widgets::style::colour(ink);
+        let (from, to) = (d.painted.iter())
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) if p.clip_rect.height() < 400.0 => {
+                    // Its foot, where the line down ends.
+                    let foot = p.clip_rect.top() + [157.2, 303.9][n];
+                    Some(
+                        mesh.vertices
+                            .iter()
+                            .filter(move |v| (v.pos.y - foot).abs() < 1.0),
+                    )
+                }
+                _ => None,
+            })
+            .flatten()
+            .filter(|v| v.color == ink)
+            .fold((f32::MAX, f32::MIN), |(a, b), v| {
+                (a.min(v.pos.x), b.max(v.pos.x))
+            });
+        assert!(to - from < 2.5, "one line on deck {n}: {from} to {to}");
+        f64::from(from + to) / 2.0
+    };
+    (stands(of.speaker.led) - stands(of.deck.cue_b)) * POINT
+}
+
 /// The ring round the wheel is white off air and red while the mixer lets
 /// the deck through, and blinks while the take nears its end.
 #[test]

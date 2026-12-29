@@ -536,6 +536,15 @@ impl Driver {
     /// status as a host does, and draws a frame. Returns the loudest
     /// sample it played.
     fn hear(&mut self, frames: usize) -> f32 {
+        let status = self.play(frames);
+        self.app.status(status, self.time * 1000.0);
+        self.frame(Vec::new());
+        status.peak[0]
+    }
+
+    /// Plays `frames` of the engine: its status then, which the app has yet
+    /// to be given.
+    fn play(&mut self, frames: usize) -> Status {
         let (mut left, mut right) = (vec![0.0; 128], vec![0.0; 128]);
         let mut peak = 0.0_f32;
         for n in (0..frames).step_by(128) {
@@ -568,9 +577,7 @@ impl Driver {
         self.engine.heard(&mut status.heard);
         status.trip = self.engine.trip();
         status.tracks = self.engine.tracks();
-        self.app.status(status, self.time * 1000.0);
-        self.frame(Vec::new());
-        peak
+        status
     }
 
     /// Whether the engine holds track `n`'s sequencer, from 0, muted.
