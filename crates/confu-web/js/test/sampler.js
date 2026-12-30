@@ -164,6 +164,25 @@ const CLICKS = {
     file: async (packets) => Buffer.from(await m4a(packets, { rate: 32_000, channels: 1, before: 0, runs: [21], last: true }).arrayBuffer()) },
 };
 
+/** Tells the page how many frames the long take `name` has and where its clicks
+ * are, from every page it is kept in. In a worker: on the page itself, each of
+ * 220 pages waits behind some 30 drawings of a slow machine, 5 s a page. */
+async function clicksOf(name) {
+  const { Sounds } = await import(`${BASE}sounds.js`);
+  const sounds = new Sounds();
+  const { hash, bytes } = (await sounds.list()).find((take) => take.long && take.name.startsWith(name));
+  const [frames, found] = [(bytes - 16) / 4, []];
+  for (let n = 0; n * 32768 < frames; n++) {
+    const page = new Float32Array(await sounds.page(hash, n)).subarray(128, 128 + 32768);
+    // The top of each click: another is thousands of frames away.
+    page.forEach((x, i) => {
+      const top = Math.abs(x);
+      if (top > 0.1 && page.subarray(Math.max(i - 1000, 0), i + 1000).every((near) => Math.abs(near) <= top)) found.push(n * 32768 + i);
+    });
+  }
+  postMessage([frames, found]);
+}
+
 /** Five minutes of `kind` go onto a deck in pages, each click on its frame;
  * where the browser cannot decode a page, the deck says how long a take may
  * be. */
@@ -184,21 +203,15 @@ export async function longTake(page, kind) {
     return 'this browser decodes no pages';
   }
   await told(page, `PL-1 loaded ${name}.${kind}.`, 'the deck loads the long one');
-  const [frames, found] = await page.eval(`(async () => {
-    const { Sounds } = await import(new URL('sounds.js', document.baseURI).href);
-    const sounds = new Sounds();
-    const { hash, bytes } = (await sounds.list()).find((take) => take.long && take.name.startsWith('${name}'));
-    const [frames, found] = [(bytes - 16) / 4, []];
-    for (let n = 0; n * 32768 < frames; n++) {
-      const page = new Float32Array(await sounds.page(hash, n)).subarray(128, 128 + 32768);
-      // The top of each click: another is thousands of frames away.
-      for (let i = 0; i < page.length; i++) {
-        const near = page.subarray(Math.max(i - 1000, 0), i + 1000);
-        if (Math.abs(page[i]) > 0.1 && near.every((x) => Math.abs(x) <= Math.abs(page[i]))) found.push(n * 32768 + i);
-      }
-    }
-    return [frames, found];
-  })()`);
+  // A worker tells its page of what is thrown, not of a promise that fails.
+  const code = JSON.stringify(`(${clicksOf})(${JSON.stringify(name)}).catch((error) => setTimeout(() => { throw error; }));`);
+  const [frames, found] = await page.eval(`new Promise((done, fail) => {
+    const base = new URL('.', document.baseURI).href;
+    const from = URL.createObjectURL(new Blob(['const BASE = ' + JSON.stringify(base) + ';' + ${code}], { type: 'text/javascript' }));
+    const worker = new Worker(from, { type: 'module' });
+    worker.onmessage = ({ data }) => done(data);
+    worker.onerror = ({ message }) => fail(new Error('the pages are not read: ' + message));
+  })`);
   const meant = starts.map((n) => n * length + at);
   if (frames !== packets.length * length || found.join() !== meant.join()) throw new Error(`of ${frames} frames, clicks at ${found}, not ${meant}`);
   return `${found.length} clicks in ${(frames / rate / 60).toFixed(1)} minutes, each on its frame`;
