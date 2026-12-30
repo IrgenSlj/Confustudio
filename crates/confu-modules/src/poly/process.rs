@@ -29,6 +29,7 @@ impl Module for Poly {
         self.voices = [Voice::new(); VOICES];
         self.alloc.reset();
         self.stack = Keys::EMPTY;
+        self.bends = Bends::NONE;
         self.noise = WhiteNoise::new(0x706f_6c79);
         self.phases = Rng::new(0x7068_6173);
         self.down.reset();

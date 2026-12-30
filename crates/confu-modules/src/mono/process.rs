@@ -43,6 +43,8 @@ impl Module for Mono {
         self.held_len = 0;
         self.target = 0.0;
         self.pitch = 0.0;
+        self.bends = Bends::NONE;
+        self.bent = None;
         self.sounded = false;
         self.drift_clock = 0;
         self.last = 0.0;

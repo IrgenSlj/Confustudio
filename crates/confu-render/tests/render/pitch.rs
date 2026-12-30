@@ -47,7 +47,7 @@ fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
         .find_map(|ports| {
             let json = format!(
                 r#"{{"modules": [{{"slot": 0, "type": "{id}", "params": {params}{data}}}],
-                    "output": [0, {ports}]}}"#
+                    "output": [0, {ports}], "midi": [{{"track": 1, "slot": 0}}]}}"#
             );
             Patch::from_json(&json, &confu_modules::MODULES).ok()
         })
@@ -196,31 +196,41 @@ fn engine_pitch_audit_every_note_within_a_cent() {
     audit(notes);
 }
 
-#[test]
-fn engine_pitch_audit_sampler_transposes_within_a_cent() {
-    // A 440 Hz sine recorded at 48 kHz, played back at every rate.
-    let source_hz = 440.0;
+/// The recording the sampler plays: a sine at 48 kHz.
+const SINE_HZ: f64 = 440.0;
+
+fn sine() -> &'static [u8] {
     let frames = 48_000 * 4;
     let mut bytes = b"CFP1".to_vec();
     for word in [48_000_u32, 1, frames] {
         bytes.extend(word.to_le_bytes());
     }
     for n in 0..frames {
-        let v = 0.5 * (TAU * source_hz * f64::from(n) / 48_000.0).sin();
+        let v = 0.5 * (TAU * SINE_HZ * f64::from(n) / 48_000.0).sin();
         bytes.extend((v as f32).to_le_bytes());
     }
-    let bytes: &'static [u8] = Vec::leak(bytes);
+    Vec::leak(bytes)
+}
+
+fn sampler(params: &str, recording: &'static [u8], rate: f32) -> Engine {
+    let data = r#", "data": [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]"#;
+    let mut e = engine("confu.sampler", params, data, rate);
+    assert!(e.install_sample([0; 32], Sample::from_canonical(recording).unwrap()));
+    e
+}
+
+#[test]
+fn engine_pitch_audit_sampler_transposes_within_a_cent() {
+    let bytes = sine();
     let mut notes: Vec<Box<dyn Fn() -> Note + Send + Sync>> = Vec::new();
     for rate in RATES {
         for semitone in -24..=12 {
             notes.push(Box::new(move || {
                 let pitch = f64::from(semitone) / 12.0;
-                let data = r#", "data": [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]"#;
-                let mut e = engine("confu.sampler", r#"{"level": 1}"#, data, rate);
-                assert!(e.install_sample([0; 32], Sample::from_canonical(bytes).unwrap()));
+                let mut e = sampler(r#"{"level": 1}"#, bytes, rate);
                 e.note(0, true, pitch as f32, 1.0);
                 let (left, _) = confu_render::render_engine(&mut e, (rate * 1.25) as usize);
-                let target = source_hz * pitch.exp2();
+                let target = SINE_HZ * pitch.exp2();
                 (
                     format!("confu.sampler @ {rate} note {semitone:+}"),
                     left,
@@ -254,4 +264,78 @@ fn engine_pitch_audit_a_long_note_does_not_drift() {
         );
         assert!((late - early).abs() <= 0.01, "{id} drifts {early} → {late}");
     }
+}
+
+/// Every instrument that bends, by name, with what it plays on C4.
+fn bending() -> Vec<(String, Engine, f64)> {
+    let synths = (INSTRUMENTS.iter()).filter(|(id, _)| *id != "confu.piano");
+    let mut all: Vec<_> = synths
+        .map(|&(id, params)| (id.to_owned(), engine(id, params, "", 48_000.0), hz(0.0)))
+        .collect();
+    for mode in [1, 2] {
+        let params = INSTRUMENTS[3]
+            .1
+            .replacen('{', &format!(r#"{{"voice_mode": {mode}, "#), 1);
+        let e = engine("confu.poly", &params, "", 48_000.0);
+        all.push((format!("confu.poly mode {mode}"), e, hz(0.0)));
+    }
+    let recording = sine();
+    for character in 0..3 {
+        let params = format!(r#"{{"level": 1, "gate": 1, "character": {character}}}"#);
+        let e = sampler(&params, recording, 48_000.0);
+        all.push((format!("confu.sampler character {character}"), e, SINE_HZ));
+    }
+    all
+}
+
+/// The pitch wheel of a MIDI keyboard moves the note it holds, on every
+/// instrument that can: two semitones up at the top, and back.
+#[test]
+fn midi_expression_the_wheel_bends_a_held_note_within_a_cent() {
+    for (name, mut e, rest) in bending() {
+        e.select_track(Some(1));
+        e.receive_midi(0, 0, &[0x90, 60, 100]);
+        e.receive_midi(0, 9_600, &[0xE0, 0x7F, 0x7F]);
+        e.receive_midi(0, 72_000, &[0xE0, 0x00, 0x40]);
+        let (left, _) = confu_render::render_engine(&mut e, 144_000);
+        for (at, target) in [(14_400, rest * (2.0_f64 / 12.0).exp2()), (84_000, rest)] {
+            let off = cents(frequency(&left, 48_000.0, target, at), target);
+            assert!(off.abs() <= 1.0, "{name}: {off:.2} cents at {at}");
+        }
+    }
+}
+
+/// A key struck with the wheel already up plays bent, and a second key bends
+/// with the first.
+#[test]
+fn midi_expression_a_new_key_takes_the_wheel_where_it_is() {
+    for (name, mut e, rest) in bending() {
+        e.select_track(Some(1));
+        e.receive_midi(0, 0, &[0xE0, 0x00, 0x00]);
+        e.receive_midi(0, 480, &[0x90, 60, 100]);
+        let (left, _) = confu_render::render_engine(&mut e, 72_000);
+        let target = rest * (-2.0_f64 / 12.0).exp2();
+        let off = cents(frequency(&left, 48_000.0, target, 9_600), target);
+        assert!(off.abs() <= 1.0, "{name}: {off:.2} cents");
+    }
+}
+
+/// Turning the wheel is a slide: no step in the sound is larger than the
+/// bent note's own by more than a little.
+#[test]
+fn midi_expression_a_turn_of_the_wheel_never_clicks() {
+    let steepest = |x: &[f32]| {
+        let turns = x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs());
+        turns.fold(0.0_f32, f32::max)
+    };
+    let recording = sine();
+    let mut e = sampler(r#"{"level": 1}"#, recording, 48_000.0);
+    e.select_track(Some(1));
+    e.receive_midi(0, 0, &[0x90, 60, 127]);
+    for k in 0..64_u8 {
+        e.receive_midi(0, 9_600 + 240 * u64::from(k), &[0xE0, 0, 64 + k]);
+    }
+    let (left, _) = confu_render::render_engine(&mut e, 48_000);
+    let (turning, bent) = (steepest(&left[9_000..30_000]), steepest(&left[32_000..]));
+    assert!(turning <= 1.02 * bent, "{turning} beside {bent}");
 }

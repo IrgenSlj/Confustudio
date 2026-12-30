@@ -16,6 +16,7 @@ impl Poly {
             voices: [Voice::new(); VOICES],
             alloc,
             stack: Keys::EMPTY,
+            bends: Bends::NONE,
             noise: WhiteNoise::new(0x706f_6c79),
             phases: Rng::new(0x7068_6173),
             down: Halfband::new(),
@@ -86,6 +87,7 @@ impl Poly {
             v.sub.reset(0.5 * phase);
             v.up.reset();
             v.filter.reset();
+            v.bent = None;
             v.sounding = if self.params[GLIDE] > 0.0 {
                 self.last_pitch.unwrap_or(pitch)
             } else {
@@ -291,6 +293,7 @@ impl Poly {
     }
 
     pub(super) fn event(&mut self, e: &Event) {
+        self.bends.hear(&e.kind);
         match e.kind {
             EventKind::NoteOn {
                 pitch, velocity, ..
@@ -301,7 +304,7 @@ impl Poly {
                 self.key_off(pitch)
             }
             EventKind::AllNotesOff => self.release_everything(),
-            // Params are applied by the host; per-note ids arrive with M6.
+            // Params are applied by the host.
             _ => {}
         }
     }
@@ -365,6 +368,7 @@ impl Poly {
         let key_track = p[KEY_TRACK];
         let bend_range = BEND_RANGES[index(p[BEND_RANGE], 6)];
         let hpf = index(p[HPF], 3);
+        let follow = bends::follow(sr, CONTROL_RATE);
         let glide = if p[GLIDE] > 0.0 {
             coefficient(p[GLIDE] * 0.001 / 3.0, sr / CONTROL_RATE as f32)
         } else {
@@ -424,7 +428,9 @@ impl Poly {
                     if (v.pitch - v.sounding).abs() < 1.0e-5 {
                         v.sounding = v.pitch;
                     }
-                    let bent = bend * bend_range / 12.0;
+                    let own = self.bends.follow(v.pitch, v.bent, follow);
+                    v.bent = Some(own);
+                    let bent = bend * bend_range / 12.0 + own;
                     let octaves = v.sounding + v.offset + lfo * osc_lfo * OSC_LFO_OCTAVES + bent;
                     v.hz = math::pitch_to_hz(octaves) * range;
                     v.saw.set_frequency(v.hz, sr);

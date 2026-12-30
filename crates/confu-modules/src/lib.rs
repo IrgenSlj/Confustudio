@@ -10,6 +10,7 @@ use confu_sdk::{Module, ModuleDescriptor, ModuleFactory};
 
 pub mod acid;
 pub mod autopan;
+mod bends;
 pub mod clubmixer;
 pub mod compressor;
 pub mod deck;

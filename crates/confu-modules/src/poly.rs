@@ -35,6 +35,7 @@
 //! - **Velocity** takes up to two octaves of cutoff and the whole level
 //!   from soft notes; both off by default.
 
+use crate::bends::{self, Bends};
 use confu_dsp::{
     chorus::{Chorus, Mode as ChorusMode},
     env::Adsr,
@@ -448,8 +449,9 @@ struct Voice {
     /// The note's pitch and where it sounds now (gliding), in octaves.
     pitch: f32,
     sounding: f32,
-    /// Unison offset in octaves.
+    /// Unison offset, and its key's own bend as it follows it, in octaves.
     offset: f32,
+    bent: Option<f32>,
     velocity: f32,
     cutoff_hz: f32,
     hz: f32,
@@ -472,6 +474,7 @@ impl Voice {
             pitch: 0.0,
             sounding: 0.0,
             offset: 0.0,
+            bent: None,
             velocity: 1.0,
             cutoff_hz: 0.0,
             hz: 0.0,
@@ -591,6 +594,8 @@ pub struct Poly {
     alloc: Voices<VOICES>,
     /// Notes reaching the unison and mono modes, last on top.
     stack: Keys,
+    /// The keys' own bends.
+    bends: Bends,
     noise: WhiteNoise,
     phases: Rng,
     /// Brings the doubled voices back to the sample rate.

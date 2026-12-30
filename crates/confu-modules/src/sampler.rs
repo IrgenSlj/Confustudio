@@ -3,6 +3,7 @@
 //! Each data entry is a [`Region`]: the key of a recording as sixteen words,
 //! then, for a piece of it, its pad, first and end frame, tune and gain.
 
+use crate::bends::{self, Bends};
 use confu_assets::{Key, Sample};
 use confu_dsp::{math, sinc, smooth::Smoother};
 use confu_sdk::{
@@ -36,6 +37,8 @@ pub const WHOLE: f32 = 64.0;
 const POLY: usize = 8;
 /// Those, and what a cut one still fades out in.
 const CURSORS: usize = 2 * POLY;
+/// Frames between two looks at how far a note is bent.
+const CONTROL_RATE: u32 = 16;
 /// How long a note that is cut takes to fall silent, in seconds.
 const CUT: f32 = 0.001;
 /// Samples a second that HARD and CRUNCH keep of a recording.
@@ -388,6 +391,18 @@ impl Path {
     }
 }
 
+/// How fast a note plays while its key is not bent.
+#[derive(Debug, Default, Clone, Copy)]
+struct Straight {
+    increment: u64,
+    /// Frames of the recording to one of the output, and the least its
+    /// kernel is stretched for.
+    speed: f32,
+    least: f32,
+    /// A crunchy machine's own speed.
+    crunch: u64,
+}
+
 /// One note.
 #[derive(Debug, Default, Clone, Copy)]
 struct Cursor {
@@ -398,6 +413,11 @@ struct Cursor {
     increment: u64,
     /// Kernel stretch for the playback speed (see `confu_dsp::sinc`).
     stretch: f32,
+    straight: Straight,
+    /// How far its key has bent it, in octaves, and the frames until that
+    /// is looked at again.
+    bent: Option<f32>,
+    control: usize,
     character: Character,
     gain: f32,
     rise: f32,
@@ -425,6 +445,27 @@ impl Cursor {
             let step = self.gain.max(self.rise) / frames.max(1.0);
             // A step that rounds to nothing would let the note sound on for ever.
             self.release = self.release.max(step).max(f32::MIN_POSITIVE);
+        }
+    }
+
+    /// Plays `octaves` away from where its key was struck.
+    #[inline(never)]
+    fn bend(&mut self, octaves: f32) {
+        if self.bent.replace(octaves).unwrap_or(0.0) == octaves {
+            return;
+        }
+        let Straight {
+            increment,
+            speed,
+            least,
+            crunch,
+        } = self.straight;
+        let ratio = math::exp2(octaves);
+        let faster = |x: u64| ((x as f64 * f64::from(ratio)).round() as u64).max(1);
+        self.increment = faster(increment);
+        self.stretch = sinc::stretch_for((speed * ratio).max(least));
+        if let Character::Crunch(machine) = &mut self.character {
+            machine.speed = faster(crunch);
         }
     }
 
@@ -476,6 +517,8 @@ pub struct Sampler {
     regions: [Option<Region>; REGIONS],
     cursors: [Cursor; CURSORS],
     starts: u32,
+    /// The keys' own bends.
+    bends: Bends,
     rate: f32,
     level: Smoother,
     quality: Quality,
@@ -490,6 +533,7 @@ impl Default for Sampler {
             regions: [None; REGIONS],
             cursors: [Cursor::default(); CURSORS],
             starts: 0,
+            bends: Bends::NONE,
             rate: 48000.0,
             level: Smoother::new(
                 DESCRIPTOR.params[LEVEL].smoothing,
@@ -608,12 +652,24 @@ impl Sampler {
         };
         let recorded = header.rate as f32;
         let speed = (increment as f64 / sinc::FRAME as f64) as f32;
-        let (character, stretch) = match params[CHARACTER] as u8 {
-            0 => (Character::Clean, speed),
-            1 => (Character::Hard, speed.max(recorded / HARD_RATE)),
+        let mut straight = Straight {
+            increment,
+            speed,
+            ..Straight::default()
+        };
+        let character = match params[CHARACTER] as u8 {
+            0 => Character::Clean,
+            1 => {
+                straight.least = recorded / HARD_RATE;
+                Character::Hard
+            }
             _ => {
                 let machine = Crunch::new(recorded, self.rate, ratio);
-                (Character::Crunch(machine), recorded / CRUNCH_RATE)
+                // It reads its own samples, as far apart at any speed.
+                straight.speed = 0.0;
+                straight.least = recorded / CRUNCH_RATE;
+                straight.crunch = machine.speed;
+                Character::Crunch(machine)
             }
         };
         let cut = self.rate * CUT;
@@ -646,7 +702,10 @@ impl Sampler {
             },
             phase: 0,
             increment,
-            stretch: sinc::stretch_for(stretch),
+            stretch: sinc::stretch_for(straight.speed.max(straight.least)),
+            straight,
+            bent: None,
+            control: 0,
             character,
             gain: if rise > 0.0 { 0.0 } else { gain },
             rise,
@@ -666,6 +725,7 @@ impl Sampler {
     }
 
     fn hear(&mut self, event: EventKind, params: &[f32]) {
+        self.bends.hear(&event);
         match event {
             EventKind::NoteOn {
                 pitch, velocity, ..
@@ -707,6 +767,7 @@ impl Module for Sampler {
 
     fn reset(&mut self, params: &[f32]) {
         self.cursors = [Cursor::default(); CURSORS];
+        self.bends = Bends::NONE;
         self.level.reset(params[LEVEL]);
     }
 
@@ -788,6 +849,7 @@ impl Module for Sampler {
         right.fill(0.0);
         self.level.set_target(ctx.params[LEVEL]);
         let draft = self.quality == Quality::Draft;
+        let follow = bends::follow(self.rate, CONTROL_RATE);
         let mut events = ctx.events.iter().peekable();
         let mut at = 0;
         while at < ctx.frames {
@@ -802,6 +864,11 @@ impl Module for Sampler {
                 };
                 let channels = [sample.channel(0), sample.channel(1)];
                 for i in at..to {
+                    if cursor.control == 0 {
+                        cursor.control = CONTROL_RATE as usize;
+                        cursor.bend(self.bends.follow(cursor.note, cursor.bent, follow));
+                    }
+                    cursor.control -= 1;
                     let [l, r] = cursor.tick(channels, draft);
                     left[i] += l;
                     right[i] += r;

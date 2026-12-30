@@ -49,6 +49,7 @@
 //! Version 2 appended the modulation sources, LFO, retrigger, velocity and
 //! bend; at their defaults it renders bit-identically to version 1.
 
+use crate::bends::{self, Bends};
 use confu_dsp::{
     env::Adsr,
     filter::{Ladder, OnePole, TransistorLadder},
@@ -538,6 +539,9 @@ pub struct Mono {
     held_len: usize,
     target: f32,
     pitch: f32,
+    /// The keys' own bends, and how far the voice is bent now.
+    bends: Bends,
+    bent: Option<f32>,
     /// A note has sounded since the last reset: glide starts from `pitch`.
     sounded: bool,
     /// Samples until each oscillator draws a new drift target.
@@ -610,6 +614,8 @@ impl Mono {
             held_len: 0,
             target: 0.0,
             pitch: 0.0,
+            bends: Bends::NONE,
+            bent: None,
             sounded: false,
             drift_clock: 0,
             last: 0.0,
@@ -681,6 +687,7 @@ impl Mono {
                 self.pitch = self.target;
             }
             self.sounded = true;
+            self.bent = None;
             // Single trigger: only the first key starts the contours.
             self.filter_env.gate_on();
             self.amp_env.gate_on();
@@ -709,6 +716,7 @@ impl Mono {
     }
 
     fn event(&mut self, e: &Event) {
+        self.bends.hear(&e.kind);
         match e.kind {
             EventKind::NoteOn {
                 pitch, velocity, ..
@@ -723,7 +731,7 @@ impl Mono {
                 self.filter_env.gate_off();
                 self.amp_env.gate_off();
             }
-            // Params are applied by the host; per-note ids arrive with M6.
+            // Params are applied by the host.
             _ => {}
         }
     }
@@ -766,6 +774,7 @@ impl Mono {
         let p = self.params;
         let mod_a_contour = p[MOD_A] >= 0.5;
         let mod_b = libm::roundf(p[MOD_B]).clamp(0.0, 2.0) as u32;
+        let follow = bends::follow(sr, CONTROL_RATE);
         let bend_range = BEND_RANGES[libm::roundf(p[BEND_RANGE]).clamp(0.0, 6.0) as usize];
         let soft = 1.0 - self.velocity;
         let vel_cutoff = -p[VEL_CUTOFF] * VEL_CUTOFF_OCTAVES * soft;
@@ -850,11 +859,14 @@ impl Mono {
                     0.0
                 };
                 let drift = p[DRIFT] * DRIFT_CENTS / 1_200.0;
+                let bent = self.bends.follow(self.target, self.bent, follow);
+                self.bent = Some(bent);
+                let played = bend * bend_range / 12.0 + bent;
                 for (i, v) in self.vcos.iter_mut().enumerate() {
                     let keyed = i < 2 || osc3_keys;
                     let base = if keyed { self.pitch } else { 0.0 };
                     let modded = if i < 2 { wobble } else { 0.0 };
-                    let bent = if keyed { bend * bend_range / 12.0 } else { 0.0 };
+                    let bent = if keyed { played } else { 0.0 };
                     let octaves = base + tunes[i] + modded + v.drift * drift + bent;
                     v.set_frequency(math::pitch_to_hz(octaves) * ranges[i], sr);
                 }

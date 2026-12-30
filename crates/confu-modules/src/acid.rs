@@ -25,6 +25,7 @@
 //!
 //! Velocity is ignored on purpose: accent is the dynamic.
 
+use crate::bends::{self, Bends};
 use confu_dsp::{
     diode::DiodeLadder,
     filter::OnePole,
@@ -324,6 +325,9 @@ pub struct Acid {
     /// Pitch in octaves: where it is heading and where it sounds.
     target: f32,
     pitch: f32,
+    /// The keys' own bends, and how far the voice is bent now.
+    bends: Bends,
+    bent: Option<f32>,
     /// The note in force is accented.
     accented: bool,
     /// Filter envelope, 1 at a note's start, and its per-sample decay factor.
@@ -366,6 +370,8 @@ impl Acid {
             held_len: 0,
             target: 0.0,
             pitch: 0.0,
+            bends: Bends::NONE,
+            bent: None,
             accented: false,
             filter_env: 0.0,
             filter_decay: 0.0,
@@ -412,6 +418,7 @@ impl Acid {
             return;
         }
         self.pitch = pitch;
+        self.bent = None;
         let ms = if self.accented {
             ACCENT_DECAY_MS
         } else {
@@ -495,6 +502,7 @@ impl Acid {
     }
 
     fn event(&mut self, e: &Event) {
+        self.bends.hear(&e.kind);
         match e.kind {
             EventKind::NoteOn {
                 pitch, velocity, ..
@@ -506,7 +514,7 @@ impl Acid {
                 self.held_len = 0;
                 self.gate = false;
             }
-            // Params are applied by the host; per-note ids arrive with M6.
+            // Params are applied by the host.
             _ => {}
         }
     }
@@ -543,6 +551,7 @@ impl Acid {
         };
         let accent = self.params[ACCENT];
         let tuning = self.params[TUNING] / 12.0;
+        let follow = bends::follow(sr, CONTROL_RATE);
         for sample in out {
             let [cutoff, resonance, env_mod, level] = self.smoothers.each_mut().map(Smoother::tick);
             if !self.gate && self.amp == 0.0 && (!circuit || self.accent_circuit.amp == 0.0) {
@@ -581,8 +590,10 @@ impl Acid {
                 self.cutoff_hz = (cutoff * math::exp2(octaves)).clamp(20.0, 20_000.0);
                 self.ladder
                     .set(self.cutoff_hz, resonance, oversample::rate_2x(sr));
-                self.osc
-                    .set_frequency(math::pitch_to_hz(self.pitch + tuning), sr);
+                let bent = self.bends.follow(self.target, self.bent, follow);
+                self.bent = Some(bent);
+                let pitch = self.pitch + tuning + bent;
+                self.osc.set_frequency(math::pitch_to_hz(pitch), sr);
             }
             self.control = (self.control + 1) % CONTROL_RATE;
             let x = self.coupling.highpass(self.osc.tick());
@@ -686,6 +697,8 @@ impl Module for Acid {
         self.held_len = 0;
         self.target = 0.0;
         self.pitch = 0.0;
+        self.bends = Bends::NONE;
+        self.bent = None;
         self.accented = false;
         self.filter_env = 0.0;
         self.sweep = 0.0;
