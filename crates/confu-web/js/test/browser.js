@@ -508,6 +508,11 @@ async function takesABreak(page) {
   await page.until(`${PLAYING} && ${HEARD} > ${SOUND}`, 'the song goes on');
   await holds(page, GO_ON, false, 'the message leaves');
   await page.until(`document.querySelector('#engine').textContent.includes('32000')`, 'at the lower rate of Light');
+  // One stumble as the engine moves: a browser tells it late, as dozens.
+  await page.eval('globalThis.__drops += 40');
+  await page.until(`document.querySelector('#state').textContent.includes('Dropouts 40')`, 'the stumble is told');
+  await new Promise((done) => setTimeout(done, 500));
+  if (!(await page.eval(PLAYING))) throw new Error('a stumble on the way to Light stopped the music again');
   await page.until(`localStorage.getItem('confu.settings')?.includes('light')`, 'Light is kept');
   await page.eval(`(${JSON.stringify(kept)} === null ? localStorage.removeItem('confu.settings') : localStorage.setItem('confu.settings', ${JSON.stringify(kept)})), true`);
 }

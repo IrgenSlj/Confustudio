@@ -18,6 +18,7 @@
 //! a take of what plays: confu_capture(web, bars), then each block
 //!             what it gave at confu_captured(web)
 //! on a dropout the page heard of: confu_underrun(web, frames)
+//! once the page moved it to another context: confu_settle(web)
 //! now and then: status at confu_status(web), status::LEN bytes, and the
 //!             pages of long takes: confu_want(web), confu_page(web, n)
 //! ```
@@ -463,6 +464,9 @@ pub unsafe extern "C" fn confu_mode(web: *mut Web, mode: u32) {
     };
     let rested = web.overload.needs_break();
     web.overload.set_mode(mode);
+    if rested {
+        web.overload.settle();
+    }
     if rested && !web.engine.playing() {
         // The tails went by unheard: the next note starts clean, and whole.
         web.engine.reset();
@@ -516,6 +520,19 @@ pub unsafe extern "C" fn confu_callback(web: *mut Web, frames: u32, seconds: f32
         if let Timed::Window { elapsed, period } = timed {
             web.callback_load.observe(elapsed, period);
         }
+    }
+}
+
+/// The page moved the engine to another context: what the device drops as
+/// it starts there calls for no break.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_settle(web: *mut Web) {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    if let Some(web) = unsafe { web.as_mut() } {
+        web.overload.settle();
     }
 }
 

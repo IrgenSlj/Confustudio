@@ -261,6 +261,7 @@ export class Audio {
       this.house(context);
       await context.audioWorklet.addModule(worklet);
     });
+    this.node.port.postMessage({ type: 'settle' });
     this.behind = true;
     this.caughtUp();
   }

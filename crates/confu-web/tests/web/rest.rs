@@ -137,6 +137,22 @@ fn the_fade_to_a_break_has_no_step() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "plays into a break")]
+fn a_stumble_right_after_the_pick_stops_nothing() {
+    let host = resting();
+    pick(&host, 2);
+    host.play();
+    run(&host, 0.1, 0.5);
+    for _ in 0..40 {
+        // SAFETY: a live engine.
+        unsafe { confu_underrun(host.0, 0) };
+    }
+    run(&host, 0.1, 0.1);
+    assert_eq!(flags(&host) & status::RESTING, 0);
+    assert!(host.transport().0, "it plays on");
+}
+
+#[test]
 fn dropouts_while_stopped_never_call_for_a_break() {
     let host = Host::new();
     assert_eq!(host.load(BEAT), 0);

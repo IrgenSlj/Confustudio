@@ -269,7 +269,9 @@ render never goes lighter.
   is and the screen says "Overload. I need a break!". One key plays on in
   Light; Close or Play goes on in the power picked before. The song, its
   undo steps and what was recorded are kept. One late block never stops a
-  performance.
+  performance. For 4 s after a break or a move to another context, dropouts
+  are counted but call for no break: a browser tells them up to 1 s late, and
+  one stumble as dozens.
 - DSP load = elapsed ÷ period. It rises at once and falls toward the present
   load with τ = 5 s, the same at any block size. A time over four periods is
   a timer error and is ignored. Browser underruns come from `playbackStats`

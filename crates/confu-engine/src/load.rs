@@ -44,6 +44,10 @@ pub const BREAK_SECONDS: f32 = 2.0;
 /// Dropouts within [`BREAK_SECONDS`] that call for one too: a lone click
 /// never stops a performance.
 pub const BREAK_DROPOUTS: usize = 3;
+/// Seconds after a break, or after a host moved the engine, in which
+/// dropouts call for no break: a browser tells them up to a second late,
+/// and one stumble as dozens.
+pub const SETTLE_SECONDS: f32 = 4.0;
 
 /// The DSP load meter.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -223,6 +227,8 @@ pub struct Overload {
     full: f32,
     /// Seconds since each of the last dropouts, newest first.
     dropouts: [f32; BREAK_DROPOUTS - 1],
+    /// Seconds left to settle.
+    settling: f32,
     needs_break: bool,
 }
 
@@ -243,6 +249,7 @@ impl Overload {
             low: 0.0,
             full: 0.0,
             dropouts: [f32::INFINITY; BREAK_DROPOUTS - 1],
+            settling: 0.0,
             needs_break: false,
         }
     }
@@ -271,9 +278,18 @@ impl Overload {
         self.pass(period, true);
     }
 
+    /// The host starts it again, or somewhere new: for [`SETTLE_SECONDS`]
+    /// dropouts only show.
+    pub fn settle(&mut self) {
+        self.settling = SETTLE_SECONDS;
+    }
+
     /// The device dropped out while the instrument played.
     pub fn underrun(&mut self) {
         self.load.underrun();
+        if self.settling > 0.0 {
+            return;
+        }
         self.needs_break |= self.dropouts[BREAK_DROPOUTS - 2] <= BREAK_SECONDS;
         self.dropouts.rotate_right(1);
         self.dropouts[0] = 0.0;
@@ -289,6 +305,7 @@ impl Overload {
         };
         *self = Self {
             load,
+            settling: self.settling,
             ..Self::new(mode)
         };
     }
@@ -296,6 +313,7 @@ impl Overload {
     /// Time passes, with room to spare or `full`.
     fn pass(&mut self, period: f32, full: bool) {
         let period = period.max(0.0);
+        self.settling = (self.settling - period).max(0.0);
         for since in &mut self.dropouts {
             *since += period;
         }
@@ -498,6 +516,31 @@ mod tests {
         assert!(!o.needs_break());
         o.underrun();
         assert!(o.needs_break());
+    }
+
+    #[test]
+    fn while_it_settles_dropouts_are_no_break_but_a_full_load_is() {
+        let late = |o: &mut Overload| (0..40).for_each(|_| o.underrun());
+        let mut o = Overload::default();
+        late(&mut o);
+        assert!(o.needs_break());
+        // What the device tells late is of the time before the pick.
+        o.set_mode(Mode::Light);
+        o.settle();
+        run(&mut o, 0.3, 1.0);
+        late(&mut o);
+        assert!(!o.needs_break() && o.load() >= 1.0, "shown, not acted on");
+        o.set_mode(Mode::Light);
+        run(&mut o, 0.3, SETTLE_SECONDS - 1.1);
+        late(&mut o);
+        assert!(!o.needs_break(), "the same mode again changes nothing");
+        run(&mut o, 0.3, 0.2);
+        late(&mut o);
+        assert!(o.needs_break(), "settled");
+        let mut o = Overload::default();
+        o.settle();
+        run(&mut o, 3.0, SETTLE_SECONDS);
+        assert!(o.needs_break(), "a device past its limit stops at once");
     }
 
     #[test]

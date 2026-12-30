@@ -532,6 +532,28 @@ test('Light: the engine moves to a context of a lower rate, stopped where it was
   assert.ok(Math.abs(beats - 0.5 * second) < 0.1 * second, `on from its place, in time: ${beats} beats`);
 });
 
+test('Light: what the device drops while the engine moves stops nothing, and later dropouts do', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { context, audio } = await start(t);
+  audio.onresync = () => audio.edit(records.play());
+  const light = new FakeAudioContext({ sampleRate: 32_000, devices: context.devices });
+  const moved = audio.move(light, worklet);
+  audio.edit(records.play());
+  await until(light, moved);
+  const drops = async (count, seconds) => {
+    light.playbackStats.underrunEvents += count;
+    t.mock.timers.tick(STALL_MS / 2);
+    await run(light, seconds);
+    return audio.status;
+  };
+  await run(light, 0.3);
+  assert.equal(audio.status.playing, true);
+  const { xruns, playing, resting } = await drops(40, 0.3);
+  assert.deepEqual({ xruns, playing, resting }, { xruns: 40, playing: true, resting: false });
+  await run(light, 4);
+  assert.equal((await drops(3, 0.3)).resting, true);
+});
+
 test('Light: a move with nothing sent meanwhile stays stopped, on the chosen device', async (t) => {
   const { context, audio } = await start(t);
   context.devices.ids.add('desk');

@@ -13,6 +13,8 @@
 //   {type: 'page', name, sound?}          the page `name` that was wanted, or
 //                                         word that there is none to be had
 //   {type: 'underrun', count}             the device played without audio
+//   {type: 'settle'}                      it moved here: dropouts of the next
+//                                         seconds call for no break
 //   {type: 'mode', mode}                  how much of the device to use: 0 auto,
 //                                         1 full, 2 light; ends a break
 //   {type: 'recycle', buffer}             a status buffer back to the pool
@@ -169,6 +171,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
     } else if (m.type === 'underrun') {
       // The page knows how many, not how long.
       for (let i = Math.min(m.count >>> 0, 64); i > 0; i--) this.x.confu_underrun(this.web, 0);
+    } else if (m.type === 'settle') {
+      this.x.confu_settle(this.web);
     } else if (m.type === 'mode') {
       this.x.confu_mode(this.web, m.mode);
     } else if (m.type === 'recycle' && m.buffer.byteLength === STATUS_LEN && this.pool.length < STATUS_BUFFERS) {
