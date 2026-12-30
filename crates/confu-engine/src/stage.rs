@@ -11,6 +11,7 @@
 use super::*;
 use crate::latency::{self, Source};
 use crate::patch::PatchModule;
+use crate::seam::Seam;
 use confu_rt::trash::Trash;
 
 /// Builds graphs for one engine. Get it from [`Engine::stager`] and keep
@@ -61,6 +62,9 @@ pub struct Graph {
     /// each slot's.
     latency: usize,
     arrival: Vec<usize>,
+    /// Per slot: the frames after the install before its output is whole;
+    /// `None` when silence comes first. Filled in at the install.
+    whole: Vec<Option<usize>>,
     /// A cycle runs through a latent module (see `latency::compensate`).
     ambiguous: bool,
     tempo: f64,
@@ -181,14 +185,33 @@ impl Engine {
             };
             core::mem::swap(&mut slot.sources, &mut c.wiring.sources);
             // A cable that stays keeps the audio inside its delay.
-            for (new, old) in slot.sources.iter_mut().zip(&mut c.wiring.sources) {
-                for n in new.iter_mut().filter(|n| n.delay.len() > 0) {
-                    if let Some(o) = old.iter_mut().find(|o| {
+            let lasts = !slot.seam.sums && slot.seam.rests();
+            slot.seam.was.fill(None);
+            let ports = slot.sources.iter_mut().zip(&mut c.wiring.sources);
+            for (port, (new, old)) in ports.enumerate() {
+                slot.seam.due |= new.len() != old.len();
+                if let [only] = &old[..]
+                    && lasts
+                    && only.delay.len() == 0
+                {
+                    let now = graph.new_for_old.get(only.slot).copied().flatten();
+                    slot.seam.was[port] = now.map(|now| (now, only.port));
+                }
+                for n in new {
+                    let stays = old.iter_mut().find(|o| {
                         o.port == n.port
-                            && o.delay.len() == n.delay.len()
                             && graph.new_for_old.get(o.slot).copied().flatten() == Some(n.slot)
-                    }) {
-                        core::mem::swap(&mut o.delay, &mut n.delay);
+                    });
+                    match stays {
+                        Some(o) if o.delay.len() == n.delay.len() => {
+                            core::mem::swap(&mut o.delay, &mut n.delay);
+                            n.empty = 0;
+                        }
+                        Some(o) => {
+                            n.empty = n.delay.take_over(&o.delay);
+                            slot.seam.due = true;
+                        }
+                        None => slot.seam.due = true,
                     }
                 }
             }
@@ -227,6 +250,7 @@ impl Engine {
                 self.midi.take(slot.module.as_mut(), self.frame);
             }
         }
+        self.sew(graph);
         self.output = graph.output;
         core::mem::swap(&mut self.latency, &mut graph.latency);
         core::mem::swap(&mut self.arrival, &mut graph.arrival);
@@ -297,6 +321,47 @@ impl Engine {
         }
     }
 
+    /// Opens the seam of every module that kept running on other cables, for
+    /// as long as the new modules above it take to bring their sound.
+    fn sew(&mut self, graph: &mut Graph) {
+        let Some(last) = self.block.checked_sub(1).filter(|_| graph.live) else {
+            // Another song, or nothing heard yet: no sound to carry over.
+            for slot in self.slots.iter_mut().flatten() {
+                slot.seam.due = false;
+            }
+            return;
+        };
+        for &i in &self.order {
+            let Some(slot) = self.slots[i].as_ref() else {
+                continue;
+            };
+            let late = (slot.sources.iter().flatten())
+                .filter_map(|c| {
+                    let silent = self.slots[c.slot].as_ref()?.silent >> c.port & 1 == 1;
+                    let whole = graph.whole[c.slot]?;
+                    (!silent || !c.delay.holds_silence()).then_some(whole + c.empty)
+                })
+                .max();
+            let fresh = graph.fresh.contains(&i);
+            graph.whole[i] = if fresh {
+                late.map(|late| late + slot.latency())
+            } else {
+                Some(0)
+            };
+            // A new pedal in a running sound begins from silence.
+            let begins = fresh && late.is_some() && !slot.seam.sums;
+            if let Some(slot) = self.slots[i].as_mut()
+                && (core::mem::take(&mut slot.seam.due) || begins)
+            {
+                for was in &mut slot.seam.was {
+                    let ahead = |j| self.order.iter().take_while(|&&k| k != i).any(|&k| k == j);
+                    *was = was.filter(|&(j, _)| ahead(j));
+                }
+                slot.sew(last, late.unwrap_or(0));
+            }
+        }
+    }
+
     /// Stages and switches in one go, dropping the old graph here: the
     /// allocating path behind [`Engine::load`] and [`Engine::replace`].
     pub(crate) fn load_ordered(&mut self, patch: Patch, order: Option<Vec<usize>>) {
@@ -354,6 +419,7 @@ impl Stager {
             .output
             .and_then(|o| arrival.get(o.slot).copied())
             .unwrap_or(0);
+        graph.whole = vec![None; arrival.len()];
         graph.arrival = arrival;
         graph.ambiguous = ambiguous;
         self.latency = latency;
@@ -452,6 +518,7 @@ impl Stager {
                 output: patch.output,
                 latency: 0,
                 arrival: Vec::new(),
+                whole: Vec::new(),
                 ambiguous: false,
                 cue: patch.cue,
                 record: patch.record,
@@ -512,6 +579,7 @@ impl Slot {
             module.write_data(*offset, values);
         }
         let latency = module.latency_frames();
+        let seam = Seam::new(module.as_ref(), prepare.sample_rate);
         let channels = (0..).take_while(|&c| module.channel_meter(c).is_some());
         Slot {
             channels: channels.map(|_| Channel::default()).collect(),
@@ -544,6 +612,7 @@ impl Slot {
                 .flatten(),
             fine: Fine::new(d.kind, m.fine),
             repeat: NoteRepeat::default(),
+            seam,
             heard: m.params.clone(),
             silent: 0,
             zeroed: false,

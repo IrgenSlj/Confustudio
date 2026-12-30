@@ -39,6 +39,7 @@ mod redraw;
 pub mod repeat;
 mod rest;
 mod samples;
+mod seam;
 mod stage;
 pub mod status;
 mod tap;
@@ -144,6 +145,8 @@ struct Slot {
     fine: Fine,
     /// Live notes retriggered on the grid (see [`repeat`]).
     repeat: NoteRepeat,
+    /// Carries the sound over a live edit (see [`seam`]).
+    seam: seam::Seam,
     /// Bad-audio state (see [`guard`]).
     guard: Guard,
     /// The params the module last processed or was reset with, so a host
@@ -212,6 +215,8 @@ pub struct Engine {
     /// What the engine gives up to keep time (B10).
     step: Step,
     frame: u64,
+    /// Frames of the last block.
+    block: usize,
     pending_restart: bool,
     /// Scratch shared by all slots, which render one at a time.
     events_in: Box<EventQueue>,
@@ -275,6 +280,7 @@ impl Engine {
             sleeping: true,
             step: Step::Full,
             frame: 0,
+            block: 0,
             pending_restart: false,
             events_in: Box::default(),
             module_events: Box::default(),
@@ -742,6 +748,7 @@ impl Engine {
             s.host_events.clear();
             s.events_out.clear();
             s.later.clear();
+            s.seam.clear();
         }
     }
 }

@@ -19,6 +19,7 @@ mod routing;
 mod scale;
 mod scenes;
 mod sections;
+mod signal;
 mod signature;
 mod sounds;
 mod struck;

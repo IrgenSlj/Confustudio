@@ -42,6 +42,22 @@ impl Ring {
         self.buf.len()
     }
 
+    /// Goes on from `old`, a ring of another length on the same cable: what
+    /// `old` still held comes out of it in time, its newest last. Returns the
+    /// frames before that, for which it has nothing.
+    pub fn take_over(&mut self, old: &Self) -> usize {
+        let (len, was) = (self.buf.len(), old.buf.len());
+        let kept = len.min(was);
+        self.clear();
+        for (k, x) in self.buf[len - kept..].iter_mut().enumerate() {
+            *x = old.buf[(old.at + was - kept + k) % was];
+        }
+        if !old.holds_silence() {
+            self.quiet = old.quiet.min(len);
+        }
+        len - kept
+    }
+
     /// Whether every sample this ring will put out before its next nonzero
     /// input is zero: what it holds is silence.
     pub fn holds_silence(&self) -> bool {
@@ -88,6 +104,8 @@ pub(crate) struct Source {
     pub slot: usize,
     pub port: usize,
     pub delay: Ring,
+    /// Frames from the edit that made it to its first sound.
+    pub empty: usize,
 }
 
 impl Source {
@@ -96,6 +114,7 @@ impl Source {
             slot,
             port,
             delay: Ring::default(),
+            empty: 0,
         }
     }
 }
@@ -140,6 +159,7 @@ pub(crate) fn compensate(
             if c.delay.len() != len {
                 c.delay = Ring::new(len);
             }
+            c.empty = len;
         }
         target_of[s] = target;
         arrival[s] = target + latency.get(s).copied().unwrap_or(0);
@@ -173,6 +193,25 @@ mod tests {
         let mut out = [0.0; 5];
         r.run(&[1.0, 0.0, 0.0, 0.0, 0.0], &mut out);
         assert_eq!(out, [0.0, 0.0, 0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_ring_of_another_length_goes_on_from_the_old() {
+        let mut old = Ring::new(3);
+        old.run(&[1.0, 2.0, 3.0, 4.0], &mut [0.0; 4]);
+        let mut out = [0.0; 5];
+        let mut longer = Ring::new(4);
+        assert_eq!(longer.take_over(&old), 1);
+        longer.run(&[5.0; 5], &mut out);
+        assert_eq!(out, [0.0, 2.0, 3.0, 4.0, 5.0]);
+        let mut shorter = Ring::new(1);
+        assert_eq!(shorter.take_over(&old), 0);
+        assert!(!shorter.holds_silence());
+        shorter.run(&[5.0; 5], &mut out);
+        assert_eq!(out, [4.0, 5.0, 5.0, 5.0, 5.0]);
+        let mut first = Ring::new(2);
+        assert_eq!(first.take_over(&Ring::new(0)), 2);
+        assert!(first.holds_silence());
     }
 
     #[test]

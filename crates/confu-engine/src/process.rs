@@ -180,6 +180,7 @@ impl Engine {
             self.midi.take(slot.module.as_mut(), self.frame);
 
             let quiet = slot.gather(i, &self.slots, n);
+            let quiet = !slot.mend_inputs(&self.slots, n) && quiet;
 
             // Events: host notes, then every event source, sorted.
             let events_in = &mut self.events_in;
@@ -238,6 +239,7 @@ impl Engine {
                 && self.sleeping
                 && quiet
                 && steady
+                && slot.seam.rests()
                 && slot.pushes.is_empty()
                 && slot.bypass.as_ref().is_none_or(Bypass::transparent)
                 && slot.module.at_rest()
@@ -277,6 +279,7 @@ impl Engine {
                 pushes,
                 stale_modulation,
                 bypass,
+                seam,
                 guard,
                 heard,
                 silent,
@@ -417,6 +420,9 @@ impl Engine {
             if let Some(b) = bypass.as_mut() {
                 b.after(inputs, outputs, n, transport.frame);
             }
+            if seam.sums {
+                seam.mend(outputs, &[], n);
+            }
             if guard.holding() {
                 outputs.iter_mut().for_each(|o| o[..n].fill(0.0));
                 guard.count_hold(n, transport.frame + n as u64);
@@ -483,5 +489,6 @@ impl Engine {
         }
         self.place_heard();
         self.frame += n as u64;
+        self.block = n;
     }
 }

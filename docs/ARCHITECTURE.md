@@ -280,11 +280,14 @@ edit costs what it touched. The same graph gets only what differs: tempo,
 params, footswitches and data writes. A drawn curve goes by itself and is
 swapped in between blocks, whatever else the song holds. A changed graph
 gets a live patch, whose carried modules are bare `{slot, type}` and keep
-their state (B2). Undo, redo, scene recall and song switches take the same
-path, so all of them work while playing.
+their state (B2). A carried module whose cables changed goes on from the
+sound it heard and melts the difference away in 3 ms (`seam.rs`). Undo,
+redo, scene recall and song switches take the same path, so all of them
+work while playing.
 - Check: random command sequences sent live leave the engine in the state
   the final song implies, a graph change keeps the carried modules' state,
-  and a drawn curve sounds as a load of the song.
+  no pedal or track clicks as it comes or goes, and a drawn curve sounds
+  as a load of the song.
 
 ## D. Control and interface
 
