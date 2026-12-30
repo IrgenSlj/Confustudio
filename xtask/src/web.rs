@@ -254,9 +254,9 @@ const BOARDS: [&str; 6] = [
     "mx1-controls",
 ];
 
-/// The app's icon in `assets/app-icon`: for the manifest, one of them with
-/// room round the star for a phone that cuts it round; for an iPhone, 180;
-/// for the browser's tab, 32.
+/// The app's icon in `assets/app-icon`, cut to a key's corners, clear outside
+/// them. Two stay whole, as the phone cuts those itself: one with room round
+/// the star for the manifest, and 180 for an iPhone. 32 is the browser tab's.
 const ICONS: [&str; 5] = [
     "icon-512.png",
     "icon-round-512.png",
