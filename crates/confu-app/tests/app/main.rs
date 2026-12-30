@@ -774,6 +774,7 @@ mod keys;
 mod kit;
 mod knobs;
 mod lanes;
+mod learn;
 mod link;
 mod master;
 mod midi;

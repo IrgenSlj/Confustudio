@@ -24,10 +24,11 @@ const QUIET: [(&str, &str); 7] = [
 ];
 
 /// Commands that leave nothing in a song to show.
-const UNSEEN: [(&str, &str); 32] = [
+const UNSEEN: [(&str, &str); 33] = [
     ("setRecording", "waits for the sampler"),
     ("setSound", "waits for the sampler"),
     ("playSound", "waits for the sampler"),
+    ("mapKnob", "the player's own gear decides"),
     ("setTrackInput", "waits for the sampler"),
     ("setTempo", "the groove it grew from is already in time"),
     (

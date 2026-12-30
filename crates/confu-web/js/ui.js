@@ -181,6 +181,11 @@ export class Module {
     return this.output(this.x.ui_frame(this.ui, records.length, seconds));
   }
 
+  /** A MIDI controller moved; whether the song has that knob. */
+  knob(channel, controller, value, seconds) {
+    return this.x.ui_knob(this.ui, channel, controller, value, seconds) === 1;
+  }
+
   take({ hash, bytes, name = '', wave = [] }, to) {
     const said = new TextEncoder().encode(name);
     const reference = new Uint8Array(40 + said.length + wave.length);
@@ -333,6 +338,16 @@ export class Interface {
         this.request();
       },
     });
+  }
+
+  /** A controller of a MIDI device moved at `timeStamp` (midi.js, `knob`).
+   * A hidden page draws nothing, and its next frame sends the engine all
+   * that was turned. */
+  knob(channel, controller, value, timeStamp) {
+    this.time = Math.max(this.time, timeStamp);
+    const taken = this.module.knob(channel, controller, value, this.time / 1000);
+    if (taken) this.request();
+    return taken;
   }
 
   /** Says `text` in the status card's `slot` (`NOTE`), when it changed. */

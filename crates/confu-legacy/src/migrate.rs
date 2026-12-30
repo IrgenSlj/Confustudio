@@ -39,8 +39,9 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
         return Ok(value.clone());
     }
     // v27 only added what a track rolls in a pattern (absent: nothing), v28
-    // its fine tuning (absent: none).
-    if version == f64::from(V26) || version == f64::from(V27) {
+    // its fine tuning (absent: none), v29 what knobs of MIDI gear turn
+    // (absent: nothing).
+    if version >= f64::from(V26) {
         return Ok(renumbered(value, VERSION));
     }
     // v25 only added what a song's row has of its own (absent: nothing).
@@ -107,8 +108,6 @@ fn v25_to_v26(value: &Value) -> Result<Value, ProjectError> {
     Ok(Value::Object(fields))
 }
 
-/// The last format whose tracks could not be tuned.
-const V27: u32 = 27;
 /// The last format whose tracks rolled nothing.
 const V26: u32 = 26;
 /// The last format that gave each sampler one sample of its own.

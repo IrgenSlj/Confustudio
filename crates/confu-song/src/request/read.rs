@@ -45,6 +45,12 @@ pub(super) fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
                 .map(|v| v.index(SOUNDS))
                 .transpose()?,
         }),
+        "mapKnob" => Ok(Command::MapKnob {
+            knob: r.knob()?,
+            to: (r.field("to")?.non_null())
+                .map(|to| to.turned())
+                .transpose()?,
+        }),
         "setTempo" => Ok(Command::SetTempo {
             song: song()?,
             tempo: r.field("tempo")?.number()?,

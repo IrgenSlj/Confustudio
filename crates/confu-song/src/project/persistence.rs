@@ -83,7 +83,9 @@ impl Project {
             || !self.sounds.is_empty()
             || self.tracks.iter().any(|t| t.kind == TrackKind::Kit);
         let rolled = |p: &Pattern| p.tracks.values().any(|s| !s.dice.is_empty());
-        let min_reader = if self.tracks.iter().any(|t| t.fine != 0.0) {
+        let min_reader = if !self.knobs.is_empty() {
+            LEARNED
+        } else if self.tracks.iter().any(|t| t.fine != 0.0) {
             TUNED
         } else if self.patterns.iter().any(rolled) {
             ROLLED
@@ -149,11 +151,17 @@ impl Project {
                 ("sound", write::int(sound)),
             ])
         });
+        let knobs = self.knobs.iter().map(|(knob, to)| {
+            let mut own = write::knob(*knob);
+            own.extend(write::turned(to));
+            write::object(own)
+        });
         // Written only when the song has any.
         for (name, all) in [
             ("recordings", recordings.collect::<Vec<_>>()),
             ("sounds", sounds.collect()),
             ("samplers", samplers.collect()),
+            ("knobs", knobs.collect()),
         ] {
             if !all.is_empty() {
                 fields.push((name, Value::Array(all)));
@@ -188,6 +196,7 @@ impl Project {
             recordings: BTreeMap::new(),
             sounds: BTreeMap::new(),
             samplers: BTreeMap::new(),
+            knobs: BTreeMap::new(),
             scenes: Vec::new(),
             ends: [0, 1],
             extensions: r
@@ -231,6 +240,12 @@ impl Project {
             let old = project.play_sound(block, Some(sound));
             if old.map_err(|why| entry.error(&why))?.is_some() {
                 return Err(entry.error("the sampler has a sound already"));
+            }
+        }
+        for entry in all("knobs")? {
+            let old = project.map_knob(entry.knob()?, Some(entry.turned()?));
+            if old.map_err(|why| entry.error(&why))?.is_some() {
+                return Err(entry.error("the knob turns something already"));
             }
         }
         project.params = r

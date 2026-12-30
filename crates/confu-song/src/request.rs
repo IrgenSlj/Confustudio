@@ -96,6 +96,12 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             "playSound",
             vec![("block", id(*block)), ("sound", nullable(sound.map(int)))],
         ),
+        Command::MapKnob { knob, to } => {
+            let mut fields = write::knob(*knob);
+            let to = to.as_ref().map(|to| object(write::turned(to)));
+            fields.push(("to", nullable(to)));
+            ("mapKnob", fields)
+        }
         Command::SetTempo { song: s, tempo } => {
             ("setTempo", vec![("song", song(*s)), ("tempo", num(*tempo))])
         }

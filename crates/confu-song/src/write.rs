@@ -14,7 +14,8 @@ use confu_sdk::Signature;
 use crate::automation;
 use crate::key::KeySource;
 use crate::project::{
-    Pattern, Region, Row, SampleRef, Sequence, Song, Sound, Step, SwingGrid, Track, TrackKind,
+    Knob, Pattern, Region, Row, SampleRef, Sequence, Song, Sound, Step, SwingGrid, Track,
+    TrackKind, Turned,
 };
 use crate::topology::{Block, BlockId, Voice};
 
@@ -245,6 +246,21 @@ pub(crate) fn params(map: &BTreeMap<BlockId, BTreeMap<String, f64>>) -> Value {
             })
             .collect(),
     )
+}
+
+/// Which knob of MIDI gear it is.
+pub(crate) fn knob(knob: Knob) -> Vec<(&'static str, Value)> {
+    vec![
+        ("channel", int(u32::from(knob.channel))),
+        ("controller", int(u32::from(knob.controller))),
+    ]
+}
+
+/// What a knob turns.
+pub(crate) fn turned(to: &Turned) -> Vec<(&'static str, Value)> {
+    let block = to.block.map(|block| ("block", id(block)));
+    let param = ("param", Value::from(to.param.as_str()));
+    block.into_iter().chain([param]).collect()
 }
 
 /// A sample reference's own fields.

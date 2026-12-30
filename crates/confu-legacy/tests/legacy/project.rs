@@ -50,9 +50,30 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save without its tracks' fine tuning.
-fn as_v27() -> Project {
+/// The current save without what knobs of MIDI gear turn.
+fn as_v28() -> Project {
     let mut project = current();
+    let knobs: Vec<_> = project.knobs().keys().copied().collect();
+    assert!(!knobs.is_empty());
+    for knob in knobs {
+        let none = Command::MapKnob { knob, to: None };
+        none.apply(&mut project).unwrap();
+    }
+    project
+}
+
+/// v29 keeps what knobs of MIDI gear turn: a v28 save has none, and nothing
+/// else changes.
+#[test]
+fn midi_cc_learn_a_v28_save_has_no_knobs() {
+    let v28 = confu_legacy::open(&read("v28.json")).unwrap();
+    assert_eq!(v28, as_v28());
+    assert_ne!(v28, current());
+}
+
+/// That save without its tracks' fine tuning.
+fn as_v27() -> Project {
+    let mut project = as_v28();
     let tuned: Vec<_> = (project.tracks().iter())
         .filter(|t| t.fine != 0.0)
         .map(|t| t.seq)

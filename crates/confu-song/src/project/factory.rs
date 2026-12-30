@@ -179,6 +179,7 @@ impl Project {
             recordings: BTreeMap::new(),
             sounds: BTreeMap::new(),
             samplers: BTreeMap::new(),
+            knobs: BTreeMap::new(),
             scenes: vec![Scene::default(); SCENES],
             ends: [0, 1],
             extensions: None,

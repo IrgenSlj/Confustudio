@@ -8,8 +8,9 @@
 use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
-    Block, Chain, Command, Deal, Dice, FILL, Input, PatternId, Project, Region, Row, SampleRef,
-    Scene, Slot, SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Vary, Voice,
+    Block, Chain, Command, Deal, Dice, FILL, Input, Knob, PatternId, Project, Region, Row,
+    SampleRef, Scene, Slot, SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Turned,
+    Vary, Voice,
 };
 
 const P1: PatternId = PatternId(0);
@@ -259,6 +260,16 @@ fn rich() -> Project {
         Command::PlaySound {
             block: sampler,
             sound: Some(3),
+        },
+        Command::MapKnob {
+            knob: Knob {
+                channel: 1,
+                controller: 20,
+            },
+            to: Some(Turned {
+                block: None,
+                param: "tempo".into(),
+            }),
         },
         Command::SetStep {
             track: breaks,

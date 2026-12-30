@@ -135,6 +135,10 @@ From top to bottom:
   start, stop and keep time with the song; set to In, the song follows that
   gear, one at a time, and goes back to its own tempo at Off. Each is
   remembered when it comes back.
+- To **turn a control with a knob of your gear**, hold the control on the
+  screen and turn the knob. The song keeps the pair, and **Audio/MIDI**
+  lists it: tap it there to let the control go. The control does not jump:
+  the knob closes in on it as you turn.
 
 <!-- more -->
 

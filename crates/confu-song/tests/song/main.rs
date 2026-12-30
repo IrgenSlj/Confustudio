@@ -10,6 +10,7 @@ mod graft;
 mod hits;
 mod insert;
 mod kit;
+mod knobs;
 mod live;
 mod mixes;
 mod paged;

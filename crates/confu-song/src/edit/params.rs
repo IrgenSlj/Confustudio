@@ -20,6 +20,7 @@ pub(super) fn forget_params(project: &mut Project, id: BlockId) {
 fn forget(project: &mut Project, block: BlockId, gone: &dyn Fn(&str) -> bool) {
     let routes = &mut project.topology.routes;
     routes.retain(|r| r.to != block || !gone(&r.param));
+    (project.knobs).retain(|_, to| to.block != Some(block) || !gone(&to.param));
     for drawn in project.drawn_mut() {
         if let Some(curves) = drawn.get_mut(&block) {
             curves.retain(|id, _| !gone(id));

@@ -630,6 +630,24 @@ pub const STICK_DEF: Def = Def {
     ]),
 };
 
+/// What a knob of MIDI gear turns.
+pub const TURNED_DEF: Def = Def {
+    name: "turned",
+    doc: "A control a knob of MIDI gear turns.",
+    ty: Type::Object(&[
+        optional(
+            "block",
+            ID,
+            "Its block; left out, it is the playing song's `tempo` or `swing`.",
+        ),
+        field(
+            "param",
+            Type::Param,
+            "The param, or the `swing` of a track or a group.",
+        ),
+    ]),
+};
+
 /// A key and a scale.
 pub const SCALE_DEF: Def = Def {
     name: "scale",
@@ -703,7 +721,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 19] = [
+pub const DEFS: [&Def; 20] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -719,6 +737,7 @@ pub const DEFS: [&Def; 19] = [
     &SHAPE_DEF,
     &MODULATOR_DEF,
     &STICK_DEF,
+    &TURNED_DEF,
     &DICE_DEF,
     &SCALE_DEF,
     &PARAMS_DEF,

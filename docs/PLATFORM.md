@@ -276,8 +276,9 @@ DJ mixer on a phone with one pair of earbuds.
   clock (`tick_at`, `frame_of`) to device time with a per-port offset.
 - Clock out (24 PPQN, start, stop, song position) follows the engine
   clock with program latency applied once so gear follows the heard beat.
-  Clock in smooths drift and follows tempo within 0.1 BPM. CC maps
-  through the registry, with MIDI learn on any control.
+  Clock in smooths drift and follows tempo within 0.1 BPM. A song
+  keeps which knob turns which control (`mapKnob`), learned by holding the
+  control and turning the knob; no instrument hears a knob it has.
 - The instrument's audio returns on an input pair, recorded and processed
   like a track, compensated by a measured round trip.
 

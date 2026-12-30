@@ -35,7 +35,7 @@ fn a_tracks_tuning_is_undoable_and_saved_only_when_used() {
     let undo = fine(bass, -12.5).apply(&mut project).unwrap();
     let saved = project.to_json();
     assert!(
-        saved.starts_with(r#"{"version":28,"minReader":28,"#),
+        saved.starts_with(r#"{"version":29,"minReader":28,"#),
         "{}",
         &saved[..40]
     );

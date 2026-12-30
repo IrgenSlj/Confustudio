@@ -29,6 +29,9 @@ export const WHY = {
  * - `frameAt(timeStamp)`: the engine frame an event at `timeStamp` plays on.
  * - `beatAt(port, timeStamp)`: the frame that was heard at `timeStamp`, or
  *   undefined when the song does not follow the clock of `port`.
+ * - `knob(channel, controller, value, timeStamp)`: a controller moved, its
+ *   channel from 1; whether the song has that knob, so that no instrument
+ *   gets it.
  * - `onports(ports)`: the ports that are there, `{ input, port, name }`, at
  *   the start and as they change.
  */
@@ -43,11 +46,12 @@ export class Midi {
     }
   }
 
-  constructor(access, { send, frameAt, beatAt, onports }) {
+  constructor(access, { send, frameAt, beatAt, knob, onports }) {
     this.access = access;
     this.send = send;
     this.frameAt = frameAt;
     this.beatAt = beatAt;
+    this.knob = knob;
     this.onports = onports;
     /** Each port that is there, with its number. */
     this.inputs = new Map();
@@ -88,6 +92,9 @@ export class Midi {
       const len = status === 0xf0 ? data.length : length(status);
       let due = status >= 0x80 && status < 0xf0 ? frame : undefined;
       if (CLOCK.includes(status)) due = this.beatAt?.(port, e.timeStamp);
+      if ((status & 0xf0) === 0xb0 && at + len <= data.length) {
+        if (this.knob?.((status & 15) + 1, data[at + 1], data[at + 2], e.timeStamp)) due = undefined;
+      }
       if (due !== undefined && at + len <= data.length) {
         this.queue(records.midi(port, due, data.subarray(at, at + len)));
       }

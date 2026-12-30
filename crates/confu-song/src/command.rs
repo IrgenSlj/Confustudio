@@ -25,7 +25,7 @@ use crate::project::{
     PatternId, Project, Row, SCENES, SONG_FILLS, SONG_NAME, SONG_ROWS, STEPS, Scene, Sequence,
     Song, SongId, Span, Step, Steps, TEMPO_RANGE, Track, check_name, check_range,
 };
-use crate::project::{Input, SampleRef, Sound, SwingGrid, check_midi_channel};
+use crate::project::{Input, Knob, SampleRef, Sound, SwingGrid, Turned, check_midi_channel};
 use crate::scale::Scale;
 use crate::stick::Stick;
 use crate::{BlockId, TopologyEdit};
@@ -53,6 +53,13 @@ pub enum Command {
         block: BlockId,
         /// The sound's number, or none.
         sound: Option<u32>,
+    },
+    /// Ties a knob of MIDI gear to a control, or lets it go.
+    MapKnob {
+        /// The knob.
+        knob: Knob,
+        /// What it turns, or none.
+        to: Option<Turned>,
     },
     /// A song's tempo in BPM, within [`TEMPO_RANGE`].
     SetTempo {
@@ -514,6 +521,8 @@ pub enum Target {
     SceneEnd(End),
     /// One sound of the bank.
     Sound(u32),
+    /// What a knob of MIDI gear turns.
+    Knob(Knob),
 }
 
 impl Target {
@@ -640,6 +649,7 @@ impl Command {
                     .or_else(|| scene_target(commands));
             }
             Self::SetSound { sound, .. } => Target::Sound(*sound),
+            Self::MapKnob { knob, .. } => Target::Knob(*knob),
             Self::SetRecording { .. }
             | Self::PlaySound { .. }
             | Self::SetBar { .. }

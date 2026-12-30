@@ -66,6 +66,10 @@ impl Command {
                 block,
                 sound: project.play_sound(block, sound).map_err(invalid)?,
             }),
+            Self::MapKnob { knob, to } => Ok(Self::MapKnob {
+                knob,
+                to: project.map_knob(knob, to).map_err(invalid)?,
+            }),
             Self::SetTempo { song, tempo } => {
                 if !(TEMPO_RANGE.0..=TEMPO_RANGE.1).contains(&tempo) {
                     return Err(out_of_range(format!(

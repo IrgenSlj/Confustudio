@@ -136,6 +136,7 @@ impl App {
         if pressed || (self.turning).is_some_and(|(_, _, at)| now_ms - at >= wheel::REST_MS) {
             self.rest();
         }
+        self.settle_knobs(now_ms);
     }
 
     /// Input wakes the screen and starts the screensaver's wait over. A
@@ -460,6 +461,7 @@ impl App {
         let waits = (wait < Duration::MAX).then_some(wait.as_secs_f64() * 1000.0);
         // A turn ends on time, freeing its control.
         let turned = (self.turning).map(|(_, _, at)| (at + wheel::REST_MS - now_ms).max(0.0));
+        let knobs = self.knobs.due(now_ms);
         // The mixer's parts are laid out in the first quiet frame after the
         // app's first picture, so no key waits for them.
         if !acted && !resting && self.ctx.cumulative_frame_nr() > 1 {
@@ -472,7 +474,7 @@ impl App {
             // A latched scene keeps its gesture.
             let latched = self.locking.map(|_| RENEW_MS);
             let kept = self.memory.due().map(|t| (t - now_ms).max(0.0));
-            [waits, due, turned, latched, kept]
+            [waits, due, turned, knobs, latched, kept]
                 .into_iter()
                 .flatten()
                 .reduce(f64::min)

@@ -13,6 +13,9 @@
       "$ref": "#/$defs/playSound"
     },
     {
+      "$ref": "#/$defs/mapKnob"
+    },
+    {
       "$ref": "#/$defs/setTempo"
     },
     {
@@ -286,6 +289,45 @@
         "type",
         "block",
         "sound"
+      ],
+      "additionalProperties": false
+    },
+    "mapKnob": {
+      "description": "Tie a knob, fader or button of MIDI gear to a control of the song, or let it go.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "mapKnob"
+        },
+        "channel": {
+          "description": "The channel it sends on.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "controller": {
+          "description": "Its controller number.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 119
+        },
+        "to": {
+          "description": "What it turns; `null` lets it go.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/turned"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "channel",
+        "controller",
+        "to"
       ],
       "additionalProperties": false
     },
@@ -3556,6 +3598,34 @@
           ]
         }
       },
+      "additionalProperties": false
+    },
+    "turned": {
+      "description": "A control a knob of MIDI gear turns.",
+      "type": "object",
+      "properties": {
+        "block": {
+          "description": "Its block; left out, it is the playing song's `tempo` or `swing`.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "param": {
+          "description": "The param, or the `swing` of a track or a group.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "param"
+      ],
       "additionalProperties": false
     },
     "dice": {

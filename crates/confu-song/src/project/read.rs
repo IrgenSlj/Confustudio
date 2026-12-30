@@ -269,6 +269,26 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// The knob an entry names.
+    pub fn knob(&self) -> Result<Knob, ProjectError> {
+        let own = |key, min, max: u8| {
+            let number = self.field(key)?.integer_in(min, u32::from(max))?;
+            Ok(number as u8)
+        };
+        Ok(Knob {
+            channel: own("channel", 1, MIDI_CHANNELS)?,
+            controller: own("controller", 0, CONTROLLERS - 1)?,
+        })
+    }
+
+    /// What an entry's knob turns.
+    pub fn turned(&self) -> Result<Turned, ProjectError> {
+        Ok(Turned {
+            block: self.optional("block").map(|b| b.block_id()).transpose()?,
+            param: self.field("param")?.string()?.to_owned(),
+        })
+    }
+
     /// A block ID.
     pub fn block_id(&self) -> Result<BlockId, ProjectError> {
         self.integer_in(0, u32::MAX)

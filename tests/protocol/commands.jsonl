@@ -4,6 +4,9 @@
 {"type":"setSound","sound":1,"value":null}
 {"type":"playSound","block":3,"sound":1}
 {"type":"playSound","block":3,"sound":null}
+{"type":"mapKnob","channel":1,"controller":74,"to":{"block":3,"param":"cutoff"}}
+{"type":"mapKnob","channel":16,"controller":0,"to":{"param":"tempo"}}
+{"type":"mapKnob","channel":1,"controller":74,"to":null}
 {"type":"setTempo","song":1,"tempo":128.5}
 {"type":"setSwing","song":0,"swing":0.25}
 {"type":"setSwingGrid","song":0,"grid":8}

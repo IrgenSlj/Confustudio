@@ -42,8 +42,8 @@ use crate::write;
 /// track its own pattern and draw curves over the whole section; v26 keeps
 /// a bank of sounds cut from the song's recordings, and tracks whose notes
 /// are pads; v27 keeps what a track rolls in a pattern; v28 tunes a track;
-/// see `migrate`.
-pub const VERSION: u32 = 28;
+/// v29 keeps what the knobs of MIDI gear turn; see `migrate`.
+pub const VERSION: u32 = 29;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -70,6 +70,8 @@ const BANKED: u32 = 26;
 const ROLLED: u32 = 27;
 /// The format whose readers know a track's fine tuning.
 const TUNED: u32 = 28;
+/// The format whose readers know the knobs of MIDI gear.
+const LEARNED: u32 = 29;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -445,6 +447,8 @@ pub use cut::Place;
 mod hits;
 pub(crate) use hits::hits_in;
 pub use hits::{HIT_LENGTH, HIT_TIME, Hit, MAX_HITS, TRACK_HITS};
+mod knobs;
+pub use knobs::{CONTROLLERS, Knob, Turned};
 mod pads;
 mod pattern;
 pub use pattern::{FILL, Pattern, Sequence};
@@ -481,6 +485,8 @@ pub struct Project {
     pub(crate) sounds: BTreeMap<u32, Sound>,
     /// Sampler → the sound of the bank it plays.
     pub(crate) samplers: BTreeMap<BlockId, u32>,
+    /// What each knob of MIDI gear turns.
+    pub(crate) knobs: BTreeMap<Knob, Turned>,
     /// Exactly [`SCENES`] scenes.
     pub(crate) scenes: Vec<Scene>,
     /// The scenes on A and B, each `< SCENES`.

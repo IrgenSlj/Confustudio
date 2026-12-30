@@ -128,6 +128,8 @@ mod hand;
 mod host;
 mod insert;
 pub(crate) use insert::FIRST as PEDALS;
+mod knobs;
+pub(crate) use knobs::called;
 mod locking;
 mod moves;
 mod perform;
@@ -291,6 +293,8 @@ pub struct App {
     /// The wheel turning a control: its id, its gesture, and when it
     /// last stepped.
     turning: Option<(u64, u64, f64)>,
+    /// The knobs of MIDI gear.
+    knobs: knobs::Knobs,
     /// The track strip's fingers and scroll, and its keys as last drawn.
     strip: Strip,
     strip_zones: Vec<(u64, Rect, strip::Key)>,
@@ -437,6 +441,7 @@ impl App {
             scale: 1.0,
             views: Views::default(),
             turning: None,
+            knobs: knobs::Knobs::default(),
             strip: Strip::default(),
             strip_zones: Vec::new(),
             modes: Modes::default(),

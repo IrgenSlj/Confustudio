@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { Audio, records } from '../host.js';
 import { Midi, PORTS, WHY } from '../midi.js';
 import { FakeAudioContext, FakeAudioWorkletNode, settle } from './fake-audio.js';
+import { open } from './interface.js';
 import { input, served, worklet } from './site.js';
 
 const wasm = new Uint8Array(served('confu_web.wasm')).buffer;
@@ -108,13 +109,14 @@ async function run(context, seconds) {
 }
 
 /** The page's MIDI over `audio`, with every record it sends. */
-function midi(audio, access) {
+function midi(audio, access, knob) {
   const sent = [];
   const told = [];
   const m = new Midi(access, {
     send: (bytes) => (sent.push(new Uint8Array(bytes).slice()), audio.edit(bytes)),
     frameAt: (timeStamp) => audio.frameAt(timeStamp),
     beatAt: (port, timeStamp) => (audio.status?.follows === port ? audio.heardAt(timeStamp) : undefined),
+    knob,
     onports: (ports) => told.push(ports),
   });
   return { m, sent, told };
@@ -349,5 +351,37 @@ const follow = (port) => Uint8Array.of(30, 0, 4, 0, port + 1, 0, 0, 0).buffer;
     await drums.play(0xfc);
     await run(context, 0.1);
     assert.equal(audio.status.playing, false, 'its stop too');
+  });
+}
+
+{
+  const id = 'midi.cc-learn';
+  test(`${id}: a knob the song has turns its control, and no instrument gets it`, async (t) => {
+    const { context, audio } = await start(t);
+    const access = new Access(() => context.currentTime * 1000);
+    const song = JSON.parse(input('song.json').toString('utf8'));
+    song.minReader = song.version;
+    song.knobs = [{ channel: 3, controller: 1, param: 'tempo' }];
+    const ui = open(undefined, JSON.stringify(song));
+    const records = [];
+    ui.onrecords = (bytes) => records.push(...new Uint8Array(bytes));
+    ui.frame(0);
+    const { sent } = midi(audio, access, (...moved) => ui.knob(...moved));
+    const keys = new Input('Keys');
+    access.plug(keys);
+    await run(context, 0.1);
+    const quiet = sent.length;
+    records.length = 0;
+    for (const value of [0, 40, 127]) await keys.play(0xb2, 1, value);
+    ui.frame(100);
+    assert.equal(sent.length, quiet, 'the engine is not told');
+    assert.ok(records.length > 0, 'but for what the knob turned');
+    // The song's name stands before the song.
+    const file = ui.module.file();
+    const from = 8 + new DataView(file.buffer).getUint32(4, true);
+    assert.equal(JSON.parse(new TextDecoder().decode(file.subarray(from))).songs[0].tempo, 240);
+    // On another channel it is another knob, and the wheel it always was.
+    await keys.play(0xb0, 1, 127);
+    assert.equal(sent.length, quiet + 1);
   });
 }

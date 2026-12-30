@@ -47,6 +47,7 @@ impl App {
                         continue;
                     };
                     let control = control.clone();
+                    self.yield_knobs(&control, now_ms);
                     self.follow();
                     let ours = insert::moves(&control);
                     let locking = self.locking.filter(|_| !ours);

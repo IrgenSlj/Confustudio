@@ -22,6 +22,7 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setRecording`](#setrecording) | step | Keep a recording in the song, in place of another, or take one out that no sound uses. |
 | [`setSound`](#setsound) | merge | Put a sound in the song's bank, in place of another, or take one out that no sampler plays. |
 | [`playSound`](#playsound) | step | Give a sampler a sound of the bank to play, or none. |
+| [`mapKnob`](#mapknob) | merge | Tie a knob, fader or button of MIDI gear to a control of the song, or let it go. |
 | [`setTempo`](#settempo) | merge | Set a song's tempo. |
 | [`setSwing`](#setswing) | merge | Set a song's swing. |
 | [`setSwingGrid`](#setswinggrid) | merge | Choose what a song's swing leans on. |
@@ -108,6 +109,16 @@ Give a sampler a sound of the bank to play, or none. Undo: step.
 |---|---|---|
 | `block` | ID | The sampler, by block ID. |
 | `sound` | integer in [0, 127] or `null` | The sound, by number; `null` plays nothing. |
+
+## `mapKnob`
+
+Tie a knob, fader or button of MIDI gear to a control of the song, or let it go. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `channel` | integer in [1, 16] | The channel it sends on. |
+| `controller` | integer in [0, 119] | Its controller number. |
+| `to` | [turned](#turned) or `null` | What it turns; `null` lets it go. |
 
 ## `setTempo`
 
@@ -901,6 +912,15 @@ What each way of the stick moves; one left out moves nothing.
 | `right` | object (optional) | Pushed right. |
 | `right.param` | param ID | A param of the track's instrument. |
 | `right.amount` | number in [-1, 1] | How much of the param's range the whole way moves it. |
+
+### turned
+
+A control a knob of MIDI gear turns.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `block` | ID (optional) | Its block; left out, it is the playing song's `tempo` or `swing`. |
+| `param` | param ID | The param, or the `swing` of a track or a group. |
 
 ### dice
 

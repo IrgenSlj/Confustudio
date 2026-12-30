@@ -1126,6 +1126,10 @@ strings! {
     MidiClock: "Clock", "Out keeps the device in time with the song. In has the song follow the device: its tempo, start and stop.";
     ClockIn: "In";
     ClockOut: "Out";
+    KnobIs: "Knob {}";
+    KnobLearned: "Knob {} learned";
+    LearnKnobs: "To turn a control with a knob of your gear, hold the control and turn the knob";
+    LetKnobGo: "Tap a knob to let its control go";
     DecksView: "Decks", "All the decks and the mixer, side by side.";
     ShowConsole: "Show {}";
     SwitchTo: "Switch to {}";

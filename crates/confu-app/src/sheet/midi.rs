@@ -3,6 +3,7 @@
 
 use super::settings::stepped;
 use super::*;
+use crate::app::called;
 use crate::midi::{BENDS, Clock, Setup};
 
 /// How tall the devices are, or the line that says why there are none.
@@ -13,11 +14,21 @@ pub(super) fn tall(device: &Device<'_>, (row, gap): (f32, f32)) -> f32 {
         count += if d.input.is_some() { 4.0 } else { 2.0 };
         there += 1.0;
     }
-    if there == 0.0 {
+    let devices = if there == 0.0 {
         row
     } else {
         count * (row + gap) + (there - 1.0) * gap - gap
-    }
+    };
+    // What the song's knobs turn, and a line on how.
+    let knobs = device.project.knobs().len();
+    let more = if learns(device) { knobs + 1 } else { 0 };
+    devices + more as f32 * (row + gap)
+}
+
+/// Whether knobs are a matter: the song has some, or a device may bring them.
+fn learns(device: &Device<'_>) -> bool {
+    let comes = device.midi.0.devices().any(|d| d.input.is_some());
+    comes || !device.project.knobs().is_empty()
 }
 
 /// The devices from the top of `body`.
@@ -40,6 +51,13 @@ pub(super) fn midi(
             why
         };
         keys.words(ui, line, why);
+        knobs(
+            ui,
+            body.with_min_y(line.bottom() + gap),
+            device,
+            keys,
+            actions,
+        );
         return;
     }
     let mut top = body.top();
@@ -111,6 +129,36 @@ pub(super) fn midi(
             let mut settings = device.settings.clone();
             settings.midi.set(d.key, next);
             actions.push(Action::Settings(settings));
+        }
+    }
+    knobs(ui, body.with_min_y(line(0.0).top()), device, keys, actions);
+}
+
+/// What each knob the song has learned turns, from the top of `body`: a tap
+/// lets it go. The line before them says how one is learned.
+fn knobs(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: &mut Vec<Action>) {
+    if !learns(device) {
+        return;
+    }
+    let s = &keys.tokens.sizes;
+    let (row, gap) = (s.touch_min * keys.point, s.space_3 * keys.point);
+    let mut line = body.with_max_y(body.top() + row);
+    let learned = device.project.knobs();
+    let how = if learned.is_empty() {
+        Text::LearnKnobs
+    } else {
+        Text::LetKnobGo
+    };
+    keys.words(ui, line, how.name());
+    for (&knob, to) in learned {
+        line = line.translate(vec2(0.0, row + gap));
+        let name = called(device.project, to);
+        let is = Text::KnobIs.with(knob.controller);
+        let id = (knob.channel, knob.controller);
+        let key = |ui: &mut Ui| keys.named(ui, line, (&name, Some(&is)), None);
+        if ui.push_id(id, key).inner.clicked() {
+            let go = confu_song::Command::MapKnob { knob, to: None };
+            actions.push(Action::Edit(go));
         }
     }
 }

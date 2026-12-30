@@ -747,6 +747,7 @@ impl App {
     fn leave(&mut self, gesture: u64, now_ms: f64) -> bool {
         self.grips.retain(|g| g.gesture != gesture);
         self.turning = self.turning.filter(|t| t.1 != gesture);
+        self.knobs.leave(gesture);
         self.finish(gesture, now_ms)
     }
 

@@ -1,7 +1,7 @@
 //! The command table, with its input shapes and undo policies.
 
 use super::*;
-use crate::project::{FINE, RECORDINGS, SOUNDS};
+use crate::project::{CONTROLLERS, FINE, RECORDINGS, SOUNDS};
 
 const TRACK: Field = field("track", ID, "The track, by ID.");
 const BLOCK: Field = field("block", ID, "The block, by ID.");
@@ -92,6 +92,29 @@ pub const COMMANDS: &[Spec] = &[
                 "sound",
                 Type::Nullable(&integer(0, SOUNDS as i64 - 1, "")),
                 "The sound, by number; `null` plays nothing.",
+            ),
+        ],
+    ),
+    spec(
+        "mapKnob",
+        "Tie a knob, fader or button of MIDI gear to a control of the song, \
+         or let it go.",
+        Undo::Merge,
+        &[
+            field(
+                "channel",
+                integer(1, MIDI_CHANNELS as i64, ""),
+                "The channel it sends on.",
+            ),
+            field(
+                "controller",
+                integer(0, CONTROLLERS as i64 - 1, ""),
+                "Its controller number.",
+            ),
+            field(
+                "to",
+                Type::Nullable(&Type::Def(&TURNED_DEF)),
+                "What it turns; `null` lets it go.",
             ),
         ],
     ),

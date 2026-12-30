@@ -614,6 +614,7 @@ const begin = async () => {
       send: (bytes) => audio.edit(bytes),
       frameAt: (timeStamp) => audio.frameAt(timeStamp),
       beatAt: (port, timeStamp) => (audio.status?.follows === port ? audio.heardAt(timeStamp) : undefined),
+      knob: (...moved) => ui.knob(...moved),
       onports: (ports) => ui.ports(ports),
     }).then(({ midi, why }) => {
       if (why) line('midi', NOTE.MIDI)(why);

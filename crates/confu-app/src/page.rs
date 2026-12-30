@@ -22,6 +22,8 @@
 //! each frame: write input records at ui_input(ui, n);
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
 //! the colour round the studio, for the page's own edges: ui_desk(ui)  0xRRGGBB
+//! a controller of a MIDI device moved: ui_knob(ui, channel from 1, its
+//!       number, its value, seconds)                             1: the song's
 //! the engine lost its state: ui_resync(ui), then a frame
 //! a new engine starts: len = ui_patch(ui); read len bytes at ui_output(ui)
 //! another tab took the song: len = ui_song(ui); read len bytes at ui_output(ui)
@@ -536,6 +538,27 @@ pub unsafe extern "C" fn ui_desk(ui: *const Ui) -> u32 {
         let desk = app.tokens().colours.surface;
         u32::from_be_bytes([0, desk.r, desk.g, desk.b])
     })
+}
+
+/// A MIDI controller moved, at `seconds` on the frames' clock. Returns 1 if
+/// the song has that knob: the message is then not for the engine, and a
+/// frame shows what it turned.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_knob(
+    ui: *mut Ui,
+    channel: u32,
+    controller: u32,
+    value: u32,
+    seconds: f64,
+) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let app = unsafe { ui.as_mut() }.and_then(|ui| ui.app.as_mut());
+    let [channel, controller, value] = [channel, controller, value].map(|n| n as u8);
+    app.is_some_and(|app| app.knob(channel, controller, value, seconds * 1000.0))
+        .into()
 }
 
 /// Queues the whole song for the engine as a live load, for the next frame:
