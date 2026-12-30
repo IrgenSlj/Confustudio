@@ -34,6 +34,7 @@ impl App {
         }
         let desk = self.link.set().map(|set| set.mixer);
         (self.views.mixer.meters).hear(self.session.project(), &status, desk, now_ms);
+        self.lead(&status);
         self.engine = Some((status, now_ms));
         self.stats.load(status.load);
         let changed = match (self.recording).heard(&mut self.session, &status, now_ms) {
@@ -48,6 +49,21 @@ impl App {
         if changed || mended {
             self.ctx.request_repaint();
         }
+    }
+
+    /// Gear the song follows started or stopped the engine: the transport
+    /// goes with it. A count that is back at none is a new engine's.
+    fn lead(&mut self, status: &Status) {
+        let turns = |status: &Status| status.led.turns;
+        let before = self.engine.as_ref().map_or(0, |(before, _)| turns(before));
+        if !matches!(turns(status), now if now != before && now != 0) {
+            return;
+        }
+        let playing = status.flags & confu_engine::status::PLAYING != 0;
+        let effects = self.session.transport_step(Input::Led(playing));
+        self.follow_transport(&effects);
+        self.link.effects(&effects, None, &mut self.out);
+        self.ctx.request_repaint();
     }
 
     /// The engine stopped under too much load (B10): the transport pauses

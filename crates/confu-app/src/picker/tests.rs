@@ -327,9 +327,9 @@ fn instruments_midi_out_track_shows_its_port_and_channel() {
         assert!(h.find(knob, Role::Slider).is_some(), "{knob}");
     }
     let value = |knob| (h.find(knob, Role::Slider)).and_then(|n| n.value());
-    assert_eq!(value("Channel").as_deref(), Some("1"));
-    assert_eq!(value("Control A").as_deref(), Some("Off"));
-    assert_eq!(value("A CC").as_deref(), Some("74"));
+    assert_eq!(value("Channel"), Some("1"));
+    assert_eq!(value("Control A"), Some("Off"));
+    assert_eq!(value("A CC"), Some("74"));
 
     let project = Project::factory();
     let mut drum = project.tracks()[0].clone();

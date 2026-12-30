@@ -157,8 +157,16 @@ impl Setups {
             .map_or_else(Setup::default, |d| d.1)
     }
 
-    /// Sets the device `key`.
+    /// Sets the device `key`. The song follows one clock: a device whose
+    /// clock comes in turns off another's that did.
     pub fn set(&mut self, key: &str, setup: Setup) {
+        if setup.clock == Clock::In {
+            for (_, other) in &mut self.devices {
+                if other.clock == Clock::In {
+                    other.clock = Clock::Off;
+                }
+            }
+        }
         self.devices.retain(|d| d.0 != key);
         if setup != Setup::default() {
             self.devices.push((key.to_owned(), setup));
@@ -274,6 +282,13 @@ impl Devices {
         let outs = self.0.iter().filter(|(p, _)| !p.input);
         outs.filter(|(_, key)| setups.of(key).clock == Clock::Out)
             .fold(0, |bits, (p, _)| bits | 1 << (p.port % 16))
+    }
+
+    /// The input port whose clock the song follows.
+    pub fn follows(&self, setups: &Setups) -> Option<u8> {
+        let mut ins = self.0.iter().filter(|(p, _)| p.input);
+        ins.find(|(_, key)| setups.of(key).clock == Clock::In)
+            .map(|(p, _)| p.port)
     }
 }
 

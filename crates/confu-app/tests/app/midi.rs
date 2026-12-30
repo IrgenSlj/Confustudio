@@ -275,3 +275,57 @@ fn midi_expression_the_bend_range_is_kept_with_its_device() {
     let ratio = waves(&mut d);
     assert!((ratio - 2.0).abs() < 0.01, "{ratio}");
 }
+
+/// The clock key of a device that sends MIDI has the song follow it: the
+/// tempo on the screen is the gear's, its start and stop are the studio's
+/// own, and the song's saved tempo stays.
+#[test]
+fn midi_clock_in_the_song_follows_one_device() {
+    let mut d = Driver::sized(vec2(1440.0, 1400.0));
+    open(&mut d);
+    let both = |name| [port(true, 0, name), port(false, 0, name)];
+    let mut list = both("Drums").to_vec();
+    list.push(port(true, 1, "Keys"));
+    d.app.ports(list);
+    let settle = |d: &mut Driver| {
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    settle(&mut d);
+    // One that sends and takes goes round; one that only sends skips Out.
+    for next in ["Out", "In", "Off", "Out", "In"] {
+        let key = ["Off", "Out", "In"].into_iter();
+        let now = key.map(|now| format!("Drums: Clock: {now}"));
+        let now = now.into_iter().find(|key| d.shows(key)).expect("a key");
+        d.tap(&now);
+        settle(&mut d);
+        assert!(d.shows(&format!("Drums: Clock: {next}")), "{next}");
+    }
+    assert_eq!(d.engine.led().port, Some(0));
+    d.tap("Keys: Clock: Off");
+    settle(&mut d);
+    assert!(d.shows("Keys: Clock: In"));
+    assert!(d.shows("Drums: Clock: Off"));
+    assert_eq!(d.engine.led().port, Some(1), "one clock at a time");
+
+    let song = d.app.session().project().clone();
+    let state = |d: &Driver| d.app.session().transport().state();
+    // 150 beats a minute: 800 frames a pulse.
+    let mut at = d.engine.frame();
+    let mut beats = |d: &mut Driver, pulses: usize| {
+        for _ in 0..pulses {
+            d.engine.receive_midi(1, at, &[0xF8]);
+            d.hear(800);
+            at += 800;
+        }
+    };
+    d.engine.receive_midi(1, 0, &[0xFA]);
+    beats(&mut d, 96);
+    assert_eq!(state(&d), State::Playing);
+    d.engine.receive_midi(1, 0, &[0xFC]);
+    beats(&mut d, 2);
+    assert_eq!(state(&d), State::Stopped);
+    let says = d.status().expect("it says that it stopped");
+    assert!(says.contains("150"), "the gear's tempo: {says}");
+    assert_eq!(*d.app.session().project(), song, "nothing of it is saved");
+}

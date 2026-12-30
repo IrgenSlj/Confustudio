@@ -114,6 +114,7 @@ function midi(audio, access) {
   const m = new Midi(access, {
     send: (bytes) => (sent.push(new Uint8Array(bytes).slice()), audio.edit(bytes)),
     frameAt: (timeStamp) => audio.frameAt(timeStamp),
+    beatAt: (port, timeStamp) => (audio.status?.follows === port ? audio.heardAt(timeStamp) : undefined),
     onports: (ports) => told.push(ports),
   });
   return { m, sent, told };
@@ -303,5 +304,50 @@ const clock = (port, on) => Uint8Array.of(29, 0, 4, 0, port, on ? 1 : 0, 0, 0).b
     await run(context, 0.1);
     assert.deepEqual(got.slice(0, 3), [[0xf2, 4, 0], [0xfb], [0xf8]]);
     assert.deepEqual(got.at(-1), [0xfc]);
+  });
+}
+
+/** A `MidiFollow` record: the song follows input `port`. */
+const follow = (port) => Uint8Array.of(30, 0, 4, 0, port + 1, 0, 0, 0).buffer;
+
+{
+  const id = 'midi.clock-in';
+  test(`${id}: the song starts with a device, keeps its beat as heard, and stops with it`, async (t) => {
+    const { context, audio } = await start(t);
+    // Events and the device share a clock; what is rendered is heard 20 ms on.
+    const now = () => 5000 + context.currentTime * 1000;
+    context.getOutputTimestamp = () => ({ contextTime: context.currentTime - 0.02, performanceTime: now() });
+    const access = new Access(now);
+    const { sent } = midi(audio, access);
+    const drums = new Input('Drums');
+    access.plug(drums);
+    await run(context, 0.1);
+    const quiet = sent.length;
+    await drums.play(0xf8);
+    assert.equal(sent.length, quiet, 'nobody follows it yet');
+    audio.edit(follow(0));
+    await run(context, 0.1);
+    assert.equal(audio.status.follows, 0);
+
+    // 96 beats a minute, each pulse told a little after it was made.
+    const from = now();
+    const each = 60000 / 96 / 24;
+    await drums.play(0xfa);
+    for (let pulse = 0; pulse < 16 * 24; pulse++) {
+      const due = from + pulse * each;
+      while (now() < due) await run(context, 0.003);
+      await drums.played(now() - due, 0xf8);
+    }
+    assert.ok(audio.status.playing, 'its start is the song\'s');
+    // Where the song is as heard, by the last report, against the device's.
+    await run(context, 0.05);
+    const { frames, ticks } = audio.status;
+    const heard = 5000 + ((frames + audio.offset) / context.sampleRate + 0.02) * 1000;
+    const gear = ((heard - from) / each) * 40;
+    const off = ((ticks - gear) / 40) * each;
+    assert.ok(Math.abs(off) < 2, `${off} ms off the device's beat`);
+    await drums.play(0xfc);
+    await run(context, 0.1);
+    assert.equal(audio.status.playing, false, 'its stop too');
   });
 }

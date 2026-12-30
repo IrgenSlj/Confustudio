@@ -2,16 +2,19 @@
 // bytes, and the interface decides what each device does. Each input and
 // each output keeps one of the engine's port numbers while it is there. A
 // device that goes ends the notes it holds. Without MIDI, or with it
-// refused, the page says why and what plays instead. System messages that
-// come in, the clock's among them, are not sent on. What the engine plays
-// goes out with the time it is heard, which the browser keeps to better
-// than the page could.
+// refused, the page says why and what plays instead. Of the system messages
+// that come in only the clock's are sent on, from the port the song
+// follows. What the engine plays goes out with the time it is heard, which
+// the browser keeps to better than the page could.
 
 import { records } from './host.js';
 import { WORDS } from './words.js';
 
 /** The engine's ports each way (`receive::MIDI_INPUTS`). */
 export const PORTS = 16;
+
+/** The clock's messages: song position, pulse, start, continue, stop. */
+const CLOCK = [0xf2, 0xf8, 0xfa, 0xfb, 0xfc];
 
 /** Why MIDI is off, and what plays instead. */
 export const WHY = {
@@ -24,6 +27,8 @@ export const WHY = {
  *
  * - `send(bytes)`: control records for the engine.
  * - `frameAt(timeStamp)`: the engine frame an event at `timeStamp` plays on.
+ * - `beatAt(port, timeStamp)`: the frame that was heard at `timeStamp`, or
+ *   undefined when the song does not follow the clock of `port`.
  * - `onports(ports)`: the ports that are there, `{ input, port, name }`, at
  *   the start and as they change.
  */
@@ -38,10 +43,11 @@ export class Midi {
     }
   }
 
-  constructor(access, { send, frameAt, onports }) {
+  constructor(access, { send, frameAt, beatAt, onports }) {
     this.access = access;
     this.send = send;
     this.frameAt = frameAt;
+    this.beatAt = beatAt;
     this.onports = onports;
     /** Each port that is there, with its number. */
     this.inputs = new Map();
@@ -72,16 +78,18 @@ export class Midi {
     return [...each(this.inputs, true), ...each(this.outputs, false)];
   }
 
-  /** Sends on each channel message in `e.data`, on the frame it belongs
-   * to. */
+  /** Sends on each message in `e.data` that is a channel's or the clock's,
+   * on the frame it belongs to. */
   message(port, e) {
     const data = e.data;
     const frame = this.frameAt(e.timeStamp);
     for (let at = 0; at < data.length; ) {
       const status = data[at];
-      const len = status >= 0xf0 ? data.length : length(status);
-      if (status >= 0x80 && status < 0xf0 && at + len <= data.length) {
-        this.queue(records.midi(port, frame, data.subarray(at, at + len)));
+      const len = status === 0xf0 ? data.length : length(status);
+      let due = status >= 0x80 && status < 0xf0 ? frame : undefined;
+      if (CLOCK.includes(status)) due = this.beatAt?.(port, e.timeStamp);
+      if (due !== undefined && at + len <= data.length) {
+        this.queue(records.midi(port, due, data.subarray(at, at + len)));
       }
       at += status >= 0x80 ? len : 1;
     }

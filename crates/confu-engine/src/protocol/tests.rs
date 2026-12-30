@@ -48,9 +48,11 @@ fn records_round_trip() {
         .hand(9, 6, true)
         .hand(9, 6, false)
         .fine(9, -12.5)
-        .midi_clock(2, true);
+        .midi_clock(2, true)
+        .midi_follow(Some(15))
+        .midi_follow(None);
     let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-    assert_eq!(ops.len(), 38);
+    assert_eq!(ops.len(), 40);
     let hold = |value| Op::Hold {
         slot: 9,
         param: 5,
@@ -71,6 +73,8 @@ fn records_round_trip() {
     };
     assert_eq!(ops[36], fine);
     assert_eq!(ops[37], Op::MidiClock { port: 2, on: true });
+    let follow = |port| Op::MidiFollow { port };
+    assert_eq!(ops[38..], [follow(Some(15)), follow(None)]);
     let push = Op::Push {
         slot: 9,
         param: 4,

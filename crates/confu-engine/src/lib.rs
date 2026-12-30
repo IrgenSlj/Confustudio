@@ -21,7 +21,8 @@ pub mod bypass;
 mod clock;
 pub mod counters;
 pub mod fine;
-pub mod guard;
+mod follow;
+mod guard;
 pub mod heap_guard;
 mod heard;
 pub mod hello;
@@ -249,6 +250,8 @@ pub struct Engine {
     midi: midi::MidiQueue,
     /// The MIDI clock host ports hear.
     clock: clock::ClockOut,
+    /// The MIDI clock the song follows.
+    follow: follow::ClockIn,
     /// Live notes waiting for their frame.
     live: live::LiveQueue,
     /// Which tracks MIDI in plays, and where its held notes went.
@@ -301,6 +304,7 @@ impl Engine {
             ear: Box::default(),
             midi: midi::MidiQueue::new(),
             clock: clock::ClockOut::default(),
+            follow: follow::ClockIn::new(Transport::default().tempo),
             live: live::LiveQueue::new(),
             receive: receive::Receive::new(),
         }
@@ -545,9 +549,12 @@ impl Engine {
     /// routes, the selection and the port's settings pick (see
     /// [`receive`]). Its notes play as live notes ([`Engine::live`]), its
     /// modulation wheel pushes a param ([`Engine::push_param`]); other
-    /// controllers, program changes and system messages are left for later.
-    /// Never allocates.
+    /// controllers and program changes are left for later. A system message
+    /// is the clock's ([`Engine::follow_clock`]). Never allocates.
     pub fn receive_midi(&mut self, port: u8, frame: u64, message: &[u8]) {
+        if message.first().is_some_and(|status| *status >= 0xF0) {
+            return self.lead(port, frame, message);
+        }
         let Self {
             slots,
             live,

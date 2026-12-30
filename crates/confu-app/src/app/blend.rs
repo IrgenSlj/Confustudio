@@ -285,6 +285,8 @@ impl App {
         self.link.inputs(inputs, &mut self.out);
         let clocks = self.rig.clocks(&self.settings.midi);
         self.link.clocks(clocks, &mut self.out);
+        let follows = self.rig.follows(&self.settings.midi);
+        self.link.follow(follows, &mut self.out);
         let live = self.settings.live;
         let beat = (60.0 / self.tempo()) as f32;
         let tape = self.settings.tape as f32;

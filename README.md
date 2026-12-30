@@ -61,7 +61,7 @@ sound colour effects, or GB-1's pedals on SEND / RETURN.
 
 ## Planned
 
-- Tracks that play your MIDI gear, and following its clock.
+- Turning any control with a knob of your MIDI gear.
 - PL-1's key lock and the wave to touch, and playing SHARE's takes on it.
 
 [Products](./docs/PRODUCTS.md) and the

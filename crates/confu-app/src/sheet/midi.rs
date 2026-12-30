@@ -99,12 +99,11 @@ pub(super) fn midi(
                 Clock::Out => Text::ClockOut,
             };
             let right = foot.with_min_x(foot.right() - half);
-            if d.output.is_none() {
-                own.later(ui, right, (Text::MidiClock, clock));
-            } else if own.choice(ui, right, Text::MidiClock, clock).clicked() {
+            if own.choice(ui, right, Text::MidiClock, clock).clicked() {
                 next.clock = match now.clock {
-                    Clock::Out => Clock::Off,
-                    _ => Clock::Out,
+                    Clock::Off if d.output.is_some() => Clock::Out,
+                    Clock::Off | Clock::Out if d.input.is_some() => Clock::In,
+                    _ => Clock::Off,
                 };
             }
         });

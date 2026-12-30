@@ -313,7 +313,7 @@ impl Engine {
                 true
             });
             if self.transport.tempo != graph.tempo {
-                self.set_tempo(graph.tempo);
+                self.song_tempo(graph.tempo);
             }
         } else {
             self.scheduled.clear();
@@ -323,6 +323,8 @@ impl Engine {
             self.transport.tempo = graph.tempo;
             self.transport.anchor_frame = self.frame;
             self.transport.anchor_tick = 0.0;
+            self.follow.part();
+            self.song_tempo(graph.tempo);
         }
         self.turn_wheels();
     }

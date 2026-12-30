@@ -6,7 +6,7 @@ import { Output } from './output.js';
 import { WORDS, fill } from './words.js';
 
 /** Records this host sends: `protocol::VERSION` of the engine it ships with. */
-export const PROTOCOL = 29;
+export const PROTOCOL = 30;
 /** Bytes as lowercase hexadecimal. */
 export const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 /** The digest that leads what the importer decodes. */
@@ -36,7 +36,7 @@ export const STALL_MS = 1000;
 const HELLO_LEN = 28;
 /** The status's length in this version: the page reads its counters and
  * timing, the interface the playheads and the levels. */
-const STATUS_LEN = 2576;
+const STATUS_LEN = 2592;
 
 /** The hello's fields (crates/confu-engine/src/hello.rs). */
 export function decodeHello(buffer) {
@@ -85,6 +85,7 @@ export function decodeStatus(buffer) {
     callbackWorst: v.getFloat32(488, true),
     callbackOver: u64(492),
     steady: v.getFloat32(500, true),
+    follows: v.getUint8(2586) - 1,
   };
 }
 
@@ -427,6 +428,17 @@ export class Audio {
     const latency = (this.context.baseLatency ?? 0) + (this.context.outputLatency ?? 0);
     const at = t.contextTime + (timeStamp - t.performanceTime) / 1000 + latency;
     return Math.max(soonest, Math.round(at * rate) + block) - this.offset;
+  }
+
+  /** The engine frame that left the device at `timeStamp`, which another
+   * device's beat is counted by; undefined while nothing plays or the
+   * engine's frame is not known. */
+  heardAt(timeStamp) {
+    if (this.offset === undefined || this.context.state !== 'running') return undefined;
+    const { contextTime, performanceTime } = this.context.getOutputTimestamp?.() ?? {};
+    const latency = (this.context.baseLatency ?? 0) + (this.context.outputLatency ?? 0);
+    const at = performanceTime ? contextTime + (timeStamp - performanceTime) / 1000 : this.context.currentTime - latency;
+    return Math.max(0, Math.round(at * this.context.sampleRate) - this.offset);
   }
 
   /** When context frame `frame` leaves the device, on the clock of events;

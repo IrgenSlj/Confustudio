@@ -34,7 +34,11 @@ per-port offset (A1). Every message waits for the program's latency once,
 so gear plays with what is heard. Clock out (`clock.rs`: 24 PPQN, start,
 stop, song position) goes the same way to each port that is set to hear it;
 a port that joins a playing song is told the next sixteenth and continues on
-it. Clock in, with drift smoothing, comes in M10.
+it. Clock in (`follow.rs`) follows one input: a line through the last four
+beats of pulses, each with the frame heard as it came, gives tempo and
+place, and the engine leans its tempo toward that place by at most a tenth,
+jumping only when a beat apart. The song's saved tempo stays; the status
+says what plays and how often the gear started or stopped it.
 - Check: three sequenced notes leave on their exact frames at block sizes
   1 to 1000; stop, removal and release leave no key held, even past a
   full queue; sending touches no heap.

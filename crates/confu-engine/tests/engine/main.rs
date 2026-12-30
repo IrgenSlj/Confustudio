@@ -2,6 +2,7 @@
 
 mod buses;
 mod clock;
+mod clock_in;
 mod counters;
 mod fine;
 mod graph;

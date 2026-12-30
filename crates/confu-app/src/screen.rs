@@ -145,7 +145,10 @@ pub fn show(
     let grey = colour(c.grey_400).gamma_multiply(0.8);
 
     let on = settings.metronome.on;
-    let tempo = (project.song(session.cue().song)).map(|song| set(&format!("{:.0}", song.tempo)));
+    let tempo = (project.song(session.cue().song)).map(|_| {
+        let tempo = crate::app::tempo(session, engine.map(|status| status.led));
+        set(&format!("{tempo:.0}"))
+    });
     let bpm = unit(Text::Bpm, if on { colour(c.led) } else { grey });
     let load = engine.filter(|_| settings.status).map(|s| {
         let strained = s.strained();

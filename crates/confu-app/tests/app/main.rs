@@ -577,6 +577,7 @@ impl Driver {
         self.engine.heard(&mut status.heard);
         status.trip = self.engine.trip();
         status.tracks = self.engine.tracks();
+        status.led = self.engine.led();
         status
     }
 

@@ -53,6 +53,12 @@ pub(crate) fn pinned() -> Status {
         },
         trip: Trip::new(0x0301, 0x0405, &[0.5, -2.0]),
         tracks: deck(),
+        led: Led {
+            tempo: 120.25,
+            turns: 0x0304,
+            port: Some(2),
+            on: true,
+        },
     }
 }
 

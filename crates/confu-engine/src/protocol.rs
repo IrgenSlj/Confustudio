@@ -37,6 +37,7 @@
 //! | 27   | `Hand`      | `u16 slot, u16 param, u16 on, u16 0`             |
 //! | 28   | `Fine`      | `u16 slot, u16 0, f32 cents`                     |
 //! | 29   | `MidiClock` | `u8 port, u8 on, u16 0`                          |
+//! | 30   | `MidiFollow`| `u8 port + 1 (0 none), u8 × 3 0`                 |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -198,12 +199,12 @@ pub enum Op<'a> {
         /// `true` while the lanes wait.
         on: bool,
     },
-    /// A MIDI 1.0 channel message from an input port
-    /// ([`Engine::receive_midi`]).
+    /// A MIDI 1.0 message from an input port ([`Engine::receive_midi`]):
+    /// a channel's, or the clock's of the port it follows.
     Midi {
         /// Input port, from 0.
         port: u8,
-        /// Engine frame it is due on.
+        /// Engine frame it is due on; the clock's, the frame heard then.
         frame: u64,
         /// Status and data bytes: two for program change and channel
         /// pressure, three otherwise.
@@ -244,6 +245,12 @@ pub enum Op<'a> {
         /// Whether it does.
         on: bool,
     },
+    /// The MIDI input port whose clock the song follows
+    /// ([`Engine::follow_clock`]).
+    MidiFollow {
+        /// Input port, from 0; `None` follows none.
+        port: Option<u8>,
+    },
     /// Write module data.
     WriteData {
         /// Slot.
@@ -267,7 +274,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::MIDI_CLOCK;
+pub const VERSION: u16 = code::MIDI_FOLLOW;
 
 /// Record type codes.
 pub mod code {
@@ -329,6 +336,8 @@ pub mod code {
     pub const FINE: u16 = 28;
     /// `MidiClock`.
     pub const MIDI_CLOCK: u16 = 29;
+    /// `MidiFollow`.
+    pub const MIDI_FOLLOW: u16 = 30;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -488,6 +497,9 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     port: p[0],
                     on: p[1] != 0,
                 },
+                (code::MIDI_FOLLOW, 4) => Op::MidiFollow {
+                    port: p[0].checked_sub(1),
+                },
                 (code::NOTE_EXPR, 12) => match EXPRS.get(usize::from(p[2])) {
                     Some(&expr) => Op::NoteExpr {
                         slot: u16_at(p, 0),
@@ -616,6 +628,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 }
             }
             Op::MidiClock { port, on } => engine.set_midi_clock(port, on),
+            Op::MidiFollow { port } => engine.follow_clock(port),
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
             Op::Silence => engine.reset(),
@@ -762,10 +775,10 @@ impl Encoder {
         self
     }
 
-    /// Appends a `Midi` record: `message` is one MIDI 1.0 channel message,
-    /// two or three bytes.
+    /// Appends a `Midi` record: `message` is one MIDI 1.0 message, up to
+    /// three bytes.
     pub fn midi(&mut self, port: u8, frame: u64, message: &[u8]) -> &mut Self {
-        assert!((2..=3).contains(&message.len()), "a channel message");
+        assert!((1..=3).contains(&message.len()), "one message");
         self.header(code::MIDI, 12);
         let mut bytes = [port, 0, 0, 0];
         bytes[1..=message.len()].copy_from_slice(message);
@@ -804,6 +817,14 @@ impl Encoder {
     pub fn midi_clock(&mut self, port: u8, on: bool) -> &mut Self {
         self.header(code::MIDI_CLOCK, 4);
         self.bytes.extend_from_slice(&[port, u8::from(on), 0, 0]);
+        self
+    }
+
+    /// Appends a `MidiFollow`.
+    pub fn midi_follow(&mut self, port: Option<u8>) -> &mut Self {
+        self.header(code::MIDI_FOLLOW, 4);
+        let port = port.map_or(0, |p| p.saturating_add(1));
+        self.bytes.extend_from_slice(&[port, 0, 0, 0]);
         self
     }
 

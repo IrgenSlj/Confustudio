@@ -7,7 +7,7 @@
 //!
 //! | offset | field                                                |
 //! | ------ | ---------------------------------------------------- |
-//! | 0      | `u16` length of the status in bytes (2576 now)       |
+//! | 0      | `u16` length of the status in bytes (2592 now)       |
 //! | 2      | `u16` flags: bit 0 playing, bit 1 counting in, bits  |
 //! |        | 2–3 the overload step (0 full, 2 draft)              |
 //! | 4      | `u32` guard trips                                    |
@@ -74,6 +74,10 @@
 //! |        | it plays, then 10 × `u32` frame and length: its last |
 //! |        | loop, its cue and its hot cues, the frame all ones   |
 //! |        | for none; the rest 0                                 |
+//! | 2576   | `f64` the tempo it plays at ([`Led`])                |
+//! | 2584   | `u16` starts and stops gear made, wrapping; `u8` the |
+//! |        | MIDI input whose clock it follows, from 1, or 0;     |
+//! |        | `u8` 1 while that clock leads; `u32` zero            |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around
@@ -96,7 +100,7 @@ use crate::tracks::{self, Tracks};
 use crate::trip::{self, Trip};
 
 /// Bytes in this version of the status.
-pub const LEN: usize = TRACKS_AT + tracks::LEN;
+pub const LEN: usize = LED_AT + 16;
 
 /// Sequencers the status reports at most: past them, the rest of a song's
 /// tracks go unreported.
@@ -156,6 +160,9 @@ const TRIP_AT: usize = HEARD_AT + 8 + HEARD * HEARD_LEN;
 
 /// Where the decks are.
 const TRACKS_AT: usize = TRIP_AT + trip::LEN;
+
+/// Where the tempo and the gear it follows are.
+const LED_AT: usize = TRACKS_AT + tracks::LEN;
 
 /// Flag: the transport is playing.
 pub const PLAYING: u16 = 1;
@@ -230,6 +237,21 @@ pub struct HeardNotes {
     pub slot: u16,
     /// The notes, as many as fit; the rest come with the next report.
     pub notes: Few<Heard, HEARD>,
+}
+
+/// The tempo the engine plays at, and what gear has to do with it
+/// ([`crate::Engine::follow_clock`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Led {
+    /// Beats a minute.
+    pub tempo: f64,
+    /// How often gear started or stopped the song, wrapping: a host that
+    /// sees it change takes [`PLAYING`] as what the player did.
+    pub turns: u16,
+    /// The MIDI input port whose clock it follows.
+    pub port: Option<u8>,
+    /// That clock sets the tempo.
+    pub on: bool,
 }
 
 /// Where a sequencer is: the pattern it plays and that pattern's step
@@ -496,6 +518,8 @@ pub struct Status {
     pub trip: Trip,
     /// Where each deck is in its recording.
     pub tracks: Tracks,
+    /// The tempo it plays at, and the gear it follows.
+    pub led: Led,
 }
 
 impl Status {
@@ -620,6 +644,11 @@ impl Status {
         }
         self.trip.encode(|at, bytes| put(TRIP_AT + at, bytes));
         self.tracks.encode(|at, bytes| put(TRACKS_AT + at, bytes));
+        let led = &self.led;
+        put(LED_AT, &led.tempo.to_le_bytes());
+        put(LED_AT + 8, &led.turns.to_le_bytes());
+        let port = led.port.map_or(0, |port| port.saturating_add(1));
+        put(LED_AT + 10, &[port, u8::from(led.on)]);
         b
     }
 
@@ -741,6 +770,12 @@ impl Status {
             heard,
             trip: Trip::decode(&b[TRIP_AT..]),
             tracks: Tracks::decode(&b[TRACKS_AT..]),
+            led: Led {
+                tempo: f64::from_bits(u64_at(LED_AT)),
+                turns: u16::from_le_bytes([b[LED_AT + 8], b[LED_AT + 9]]),
+                port: b[LED_AT + 10].checked_sub(1),
+                on: b[LED_AT + 11] != 0,
+            },
         })
     }
 }

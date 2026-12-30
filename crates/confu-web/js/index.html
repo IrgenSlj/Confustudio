@@ -613,6 +613,7 @@ const begin = async () => {
     Midi.open(navigator, {
       send: (bytes) => audio.edit(bytes),
       frameAt: (timeStamp) => audio.frameAt(timeStamp),
+      beatAt: (port, timeStamp) => (audio.status?.follows === port ? audio.heardAt(timeStamp) : undefined),
       onports: (ports) => ui.ports(ports),
     }).then(({ midi, why }) => {
       if (why) line('midi', NOTE.MIDI)(why);

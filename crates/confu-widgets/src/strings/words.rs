@@ -1123,7 +1123,7 @@ strings! {
     MidiBend: "Pitch bend";
     OneSemitone: "1 semitone";
     MidiOutIs: "MIDI out {}";
-    MidiClock: "Clock", "Out keeps the device in time with the song. Following a clock comes later.";
+    MidiClock: "Clock", "Out keeps the device in time with the song. In has the song follow the device: its tempo, start and stop.";
     ClockIn: "In";
     ClockOut: "Out";
     DecksView: "Decks", "All the decks and the mixer, side by side.";

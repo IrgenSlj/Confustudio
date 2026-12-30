@@ -13,7 +13,7 @@
 
 use core::ops::Range;
 
-use confu_engine::status::{self, Status};
+use confu_engine::status::{self, Led, Status};
 use confu_sdk::PPQ;
 use confu_session::Session;
 use confu_song::{BlockId, PatternId, slot_of};
@@ -120,6 +120,8 @@ pub struct Saver {
     hits: Vec<(BlockId, u16, f64)>,
     /// The beat from the song's start, and when it began.
     beat: (u64, f64),
+    /// The gear the song follows.
+    led: Option<Led>,
     /// The pattern the selected track plays, and a change's banner.
     section: Option<u8>,
     banner: Option<(String, f64)>,
@@ -237,6 +239,7 @@ impl Saver {
             next.push((track.seq, head.hits, at));
         }
         self.hits = next;
+        self.led = Some(status.led);
         let beat = beats(status.ticks);
         if beat != self.beat.0 {
             self.beat = (beat, now);
@@ -528,7 +531,7 @@ fn paint(
     } = *band;
     let party = saver.party;
     let (beat_count, beat_at) = if party {
-        saver.dance(now, playing, crate::app::tempo(session))
+        saver.dance(now, playing, crate::app::tempo(session, saver.led))
     } else {
         saver.beat
     };

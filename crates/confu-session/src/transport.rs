@@ -71,6 +71,8 @@ pub enum Input {
     Restart,
     /// Arm or disarm recording.
     Arm(bool),
+    /// Gear the song follows started or stopped the engine.
+    Led(bool),
     /// The engine's clock. Send it every display frame, stopped or not:
     /// the end of a tape stop and of its hold wait for it.
     Clock(Clock),
@@ -204,6 +206,17 @@ impl Transport {
                 self.start(&mut out);
             }
             (_, Input::Arm(on)) => self.armed = on,
+            (state, Input::Led(playing)) => {
+                // The engine went ahead: only a tape is left to let go.
+                if let State::TapeStopping { block, .. } | State::TapeHeld { block, .. } = state {
+                    out.push(Effect::TapeRelease { block });
+                }
+                self.state = if playing {
+                    State::Playing
+                } else {
+                    State::Stopped
+                };
+            }
             (state, Input::Clock(clock)) => {
                 self.clock = Some(clock);
                 match state {
@@ -437,6 +450,12 @@ mod tests {
             }
         }
 
+        /// Gear starts or stops the engine before the machine hears of it.
+        fn led(&mut self, playing: bool) -> Input {
+            (self.playing, self.counting) = (playing, false);
+            Input::Led(playing)
+        }
+
         fn report(&mut self, frames: u64) -> Input {
             self.frame += frames;
             if self.counting {
@@ -464,7 +483,7 @@ mod tests {
     /// engine in step, and the tape is always let go once time moves on.
     #[test]
     fn pattern_c8_every_path_keeps_the_engine_in_step() {
-        const INPUTS: usize = 7;
+        const INPUTS: usize = 9;
         const DEPTH: u32 = 6;
         for path in 0..INPUTS.pow(DEPTH) {
             let mut t = Transport::new();
@@ -479,6 +498,8 @@ mod tests {
                     3 => Input::Arm(true),
                     4 => Input::Arm(false),
                     5 => e.report(1_000),
+                    6 => e.led(true),
+                    7 => e.led(false),
                     _ => e.report(RUN_DOWN),
                 };
                 code /= INPUTS;

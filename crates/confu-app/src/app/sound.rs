@@ -4,12 +4,16 @@ use super::*;
 use crate::banks::BankId;
 use crate::caps::Drawn;
 use crate::cuts::Cuts;
+use confu_engine::status::Led;
 
 /// The finger that holds a recording tapped to be cut: no real one.
 const TAPS: u64 = u64::MAX;
 
-/// The tempo of the song that is cued.
-pub(crate) fn tempo(session: &Session) -> f64 {
+/// The tempo that plays: that of the gear that leads, or the cued song's.
+pub(crate) fn tempo(session: &Session, led: Option<Led>) -> f64 {
+    if let Some(led) = led.filter(|led| led.on) {
+        return led.tempo;
+    }
     let song = session.project().song(session.cue().song);
     song.map_or(DEFAULT_TEMPO, |s| s.tempo)
 }
@@ -327,7 +331,7 @@ impl App {
 
     /// The song's tempo, as the engine plays it.
     pub(super) fn tempo(&self) -> f64 {
-        tempo(&self.session)
+        tempo(&self.session, self.engine.as_ref().map(|e| e.0.led))
     }
 
     /// Copies into the device's clipboard, not the system's: the key on

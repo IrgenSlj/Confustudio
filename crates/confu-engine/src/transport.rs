@@ -84,15 +84,22 @@ impl Engine {
         self.anchor(tick.max(0.0));
     }
 
-    /// Sets the tempo, clamped to [`patch::TEMPO_RANGE`]. The musical position
-    /// is continuous across the change.
+    /// Sets the song's tempo, clamped to [`patch::TEMPO_RANGE`]; gear whose
+    /// clock leads keeps its own until it no longer does
+    /// ([`Engine::follow_clock`]).
+    pub fn set_tempo(&mut self, bpm: f64) {
+        self.song_tempo(bpm);
+    }
+
+    /// Plays at `bpm`, clamped to [`patch::TEMPO_RANGE`], from here on. The
+    /// musical position is continuous across the change.
     ///
     /// While playing, the new segment starts at the last frame already
     /// rendered, whose tick both segments share. A tick at or before it
     /// maps to a frame before the next block and a later one to a frame
     /// inside it or after, so a change never replays or skips a step. A
     /// segment that has rendered nothing yet just takes the new tempo.
-    pub fn set_tempo(&mut self, bpm: f64) {
+    pub(crate) fn retune(&mut self, bpm: f64) {
         let bpm = bpm.clamp(patch::TEMPO_RANGE.0, patch::TEMPO_RANGE.1);
         let t = &mut self.transport;
         if !t.playing {
