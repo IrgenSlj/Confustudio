@@ -721,7 +721,9 @@ export class Interface {
       this.pump(e);
       // Keys the interface uses stay out of the page's own shortcuts. On a
       // mirrored control every key is the interface's: the element's own
-      // press would act twice.
+      // press would act twice. The paste shortcut alone stays the
+      // browser's, which answers it with the text.
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.code === 'KeyV')) return;
       if (this.keyed || e.key === 'Tab' || e.key === ' ' || e.key.startsWith('Arrow') || (mirror && e.target !== c)) e.preventDefault();
     };
     // The interface keeps the keyboard while the focus moves between the
@@ -732,19 +734,20 @@ export class Interface {
       this.records.push(IN.FOCUS, 4, (v, at) => v.setUint32(at, on ? 1 : 0, true));
       this.request();
     };
+    const paste = (e) => {
+      const text = e.clipboardData?.getData('text/plain');
+      if (!text) return;
+      e.preventDefault();
+      this.records.text(IN.PASTE, text);
+      this.request();
+    };
     for (const target of mirror ? [c, mirror] : [c]) {
+      target.addEventListener('paste', paste);
       target.addEventListener('keydown', key);
       target.addEventListener('keyup', key);
       target.addEventListener('focusin', focus(true));
       target.addEventListener('focusout', focus(false));
     }
-    c.addEventListener('paste', (e) => {
-      const text = e.clipboardData?.getData('text/plain');
-      if (text) {
-        this.records.text(IN.PASTE, text);
-        this.request();
-      }
-    });
     // The canvas's own device pixels where the browser reports them, so
     // nothing is resampled; they change with the window and with the
     // screen's scale, as when the window moves to another display.

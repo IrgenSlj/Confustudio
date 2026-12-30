@@ -958,6 +958,32 @@ test('input.tab-leaves-canvas: Tab walks every control and leaves after the last
   assert.deepEqual(said.filter(Boolean), []);
 });
 
+test('pattern.D6: a name is pasted into the field that has the focus', (t) => {
+  const { ui, root } = page(t);
+  let time = 0;
+  const frame = () => ui.frame((time += 16));
+  frame();
+  for (const name of ['Project', 'Rename song']) {
+    named(root, name).click();
+    for (let i = 0; i < 30; i++) frame();
+  }
+  const field = named(root, 'Song name');
+  field.focus();
+  const press = (code, key) => {
+    const kept = field.dispatch('keydown', { code, key, metaKey: true, ctrlKey: false, repeat: false });
+    field.dispatch('keyup', { code, key, metaKey: true, ctrlKey: false, repeat: false });
+    frame();
+    return kept;
+  };
+  assert.equal(press('KeyA', 'a'), true, 'selecting all is the interface\'s');
+  assert.equal(press('KeyV', 'v'), false, 'the browser answers this one with a paste');
+  const clipboardData = { getData: () => 'Night bus' };
+  assert.equal(field.dispatch('paste', { clipboardData }), true, 'the element itself takes no text');
+  frame();
+  frame();
+  assert.equal(field.value, 'Night bus');
+});
+
 test('a failed face fetch can retry on the open interface', async (t) => {
   let unavailable = true;
   const requested = [];
