@@ -25,6 +25,7 @@ mod face;
 mod faces;
 mod fonts;
 mod functions;
+mod hues;
 pub mod keys;
 mod kit;
 pub mod link;

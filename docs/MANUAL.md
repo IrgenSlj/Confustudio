@@ -121,6 +121,9 @@ From top to bottom:
   its track's colour with a white light, and at the right end the black
   **MST**, the master. Tap it to take the whole mix in hand; tap
   it again to show or hide the returns.
+  Drums light in greens, the kick darkest. **Colour**, in the instrument
+  rack, gives a track one of eighty colours or your own; **Auto** gives its
+  first one back.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
 - **Settings** sit behind the orange gear on the side of the device. Their

@@ -257,7 +257,7 @@ impl Effects {
             + 2.0 * PAD;
         // A track's pedals light in its colour, the others in the LED's.
         let light = match (chain, Focus::of(cx.session)) {
-            (Chain::Voice(_), Some(focus)) => crate::seq::light(focus.track, c)[1],
+            (Chain::Voice(_), Some(focus)) => crate::seq::light(focus.track, cx.tokens)[1],
             _ => c.led,
         };
         let mut top = PAD - self.roll.roll(ui, rect, (tall, u), asks);

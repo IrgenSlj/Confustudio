@@ -124,7 +124,7 @@ pub fn show(
     let Some(bank) = all.get(banks::place(&all, wheel.bank)) else {
         return;
     };
-    let led = light(track, &tokens.colours)[1];
+    let led = light(track, tokens)[1];
     let c = &tokens.colours;
     let edge = 12.0;
     ui.painter().vline(

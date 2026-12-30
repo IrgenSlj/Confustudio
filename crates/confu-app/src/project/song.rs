@@ -431,7 +431,7 @@ impl State {
             let room = (inner.width() / (3.0 * LAMP)) as usize;
             for (n, track) in own.iter().take(room).enumerate() {
                 let at = tile.left_bottom() + vec2(s.space_2 + LAMP, -2.0 * LAMP);
-                let [_, led] = crate::seq::light(track, c);
+                let [_, led] = crate::seq::light(track, tokens);
                 let at = at + vec2(n as f32 * 3.0 * LAMP, 0.0);
                 painter.circle_filled(at, LAMP, colour(led));
             }

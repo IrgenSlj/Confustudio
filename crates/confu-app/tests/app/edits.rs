@@ -24,14 +24,14 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     assert_eq!(d.node(Text::TrackColour.name()).role(), Role::Dialog);
     assert_eq!(d.node(Text::Palette.name()).role(), Role::RadioGroup);
     assert!(d.on("Auto"), "Auto chosen");
-    d.tap("Ember");
+    d.tap("Kiln");
     d.frame(Vec::new());
     assert!(!d.shows(Text::TrackColour.name()), "a choice shuts it");
-    assert_eq!(colour(&d).as_deref(), Some("ember"));
-    assert!(d.shows(&Text::TrackColourOf.with("Ember")));
-    assert_eq!(d.focused(), Some(Text::TrackColourOf.with("Ember")));
+    assert_eq!(colour(&d).as_deref(), Some("#98320a"));
+    assert!(d.shows(&Text::TrackColourOf.with("Kiln")));
+    assert_eq!(d.focused(), Some(Text::TrackColourOf.with("Kiln")));
 
-    d.tap(&Text::TrackColourOf.with("Ember"));
+    d.tap(&Text::TrackColourOf.with("Kiln"));
     d.tap("RGB");
     d.frame(Vec::new());
     let hex = Text::HexColour.name();
@@ -44,7 +44,7 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     d.key("Enter", Modifiers::NONE);
     d.frame(Vec::new());
     assert_eq!(d.node(hex).invalid(), Some(Invalid::True), "a bad hex");
-    assert_eq!(colour(&d).as_deref(), Some("ember"), "and no change");
+    assert_eq!(colour(&d).as_deref(), Some("#98320a"), "and no change");
     for _ in 0..4 {
         d.key("Backspace", Modifiers::NONE);
     }
@@ -93,6 +93,32 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     d.key("KeyZ", Modifiers::COMMAND);
     d.frame(Vec::new());
     assert_eq!(colour(&d).as_deref(), Some("#33cc99"), "one undo step");
+}
+
+/// The window stands whole on every screen, its eighty colours, Auto and RGB
+/// and the entry too, on a phone held either way as on a desk.
+#[test]
+fn the_colour_window_fits_the_screen() {
+    for size in [vec2(1440.0, 900.0), vec2(390.0, 750.0), vec2(844.0, 390.0)] {
+        let mut d = Driver::sized(size);
+        d.focus_track("Bass");
+        d.tap(Text::InstrumentKey.name());
+        d.frame(Vec::new());
+        d.tap(&Text::TrackColourOf.with("Auto"));
+        d.frame(Vec::new());
+        d.tap("RGB");
+        d.frame(Vec::new());
+        let screen = Rect::from_min_size(Pos2::ZERO, size);
+        let whole = |d: &Driver, name: &str| {
+            let b = d.node(name).bounds().expect("a control has bounds");
+            let [min, max] = [(b.x0, b.y0), (b.x1, b.y1)].map(|(x, y)| pos2(x as f32, y as f32));
+            screen.contains(min * d.scale()) && screen.contains(max * d.scale())
+        };
+        let hex = Text::HexColour.name();
+        for name in ["Forest", "Mint", "Graphite", "Milk", "Auto", "RGB", hex] {
+            assert!(whole(&d, name), "{name} at {size:?}");
+        }
+    }
 }
 
 /// A real song edited through the designed controls and saved: a step

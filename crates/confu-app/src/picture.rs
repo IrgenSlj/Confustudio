@@ -193,7 +193,7 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         .id_salt("screen picture")
         .max_rect(rect);
     let ui = &mut ui.new_child(scope);
-    let ink = colour(light(focus.track, &scene.tokens.colours)[1]);
+    let ink = colour(light(focus.track, scene.tokens)[1]);
     let mut left = rect;
     if scene.area == Area::Mixer {
         mixer(ui, left, scene, asks);
@@ -527,7 +527,7 @@ fn lights(ui: &mut Ui, area: Rect, scene: &Scene, focus: &Focus, row: usize) {
             (n / row) as f32 * (LINE + LIGHT_GAP),
         );
         let cell = Rect::from_min_size(area.min + at, vec2(wide, LINE));
-        let ink = colour(light(track, c)[1]);
+        let ink = colour(light(track, scene.tokens)[1]);
         let hit = !scene.calm && (scene.hit)(track.seq) < HIT_MS;
         let edge = if track.seq == focus.track.seq {
             ink

@@ -205,7 +205,7 @@ fn member(ui: &Ui, area: Rect, scene: &Scene, by: Pos2, line: &dyn Fn(f32) -> f3
         ..Pose::default()
     };
     let c = &scene.tokens.colours;
-    let light = crate::seq::light(focus.track, c)[1];
+    let light = crate::seq::light(focus.track, scene.tokens)[1];
     let inks = [c.milk_50, c.grey_400, light];
     let place = (band::member_of(focus.track), x, line(x), CELL);
     band::draw(ui.painter(), place, inks, &pose, scene.calm);

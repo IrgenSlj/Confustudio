@@ -11,15 +11,16 @@ fn a_track_lights_in_its_colour_or_by_what_it_plays() {
     let tokens = Tokens::built_in(STUDIO).expect("tokens");
     let c = &tokens.colours;
     let mut track = session().project().tracks()[0].clone();
+    let kick = track.clone();
     track.colour = Some("marine".into());
-    assert_eq!(light(&track, c), [c.marine, c.marine_led]);
+    assert_eq!(light(&track, &tokens), [c.marine, c.marine_led]);
     track.colour = Some("#102030".into());
-    assert_eq!(light(&track, c), [Rgba::hex(0x10_20_30_ff); 2]);
+    assert_eq!(light(&track, &tokens), [Rgba::hex(0x10_20_30_ff); 2]);
     track.colour = Some("#10203".into());
     track.kind = TrackKind::Drum { note: 0 };
     assert_eq!(
-        light(&track, c),
-        [c.track_drums, c.track_drums_led],
+        light(&track, &tokens),
+        light(&kick, &tokens),
         "a bad colour"
     );
     track.colour = None;
@@ -29,9 +30,43 @@ fn a_track_lights_in_its_colour_or_by_what_it_plays() {
         gate: 1.0,
     };
     track.kind = melodic(-2.0);
-    assert_eq!(light(&track, c), [c.track_bass, c.track_bass_led]);
+    assert_eq!(light(&track, &tokens), [c.track_bass, c.track_bass_led]);
     track.kind = melodic(0.0);
-    assert_eq!(light(&track, c), [c.track_lead, c.track_lead_led]);
+    assert_eq!(light(&track, &tokens), [c.track_lead, c.track_lead_led]);
+}
+
+/// Every drum has its own green, the kick's the darkest, until the player
+/// picks one colour for all drums in Settings.
+#[test]
+fn each_drum_lights_in_its_own_green() {
+    let mut tokens = Tokens::built_in(STUDIO).expect("tokens");
+    let c = tokens.colours.clone();
+    let mut track = session().project().tracks()[0].clone();
+    let caps = |track: &mut Track, tokens: &Tokens| {
+        [0, 1, 2, 3, 4].map(|note| {
+            track.kind = TrackKind::Drum { note };
+            light(track, tokens)[0]
+        })
+    };
+    let own = caps(&mut track, &tokens);
+    for (i, cap) in own.iter().enumerate() {
+        assert!(!own[..i].contains(cap), "drum {i} looks like another");
+        assert!(i == 0 || cap.luminance() > own[0].luminance());
+    }
+    track.kind = TrackKind::Kit;
+    assert_eq!(light(&track, &tokens), [c.track_drums, c.track_drums_led]);
+    let pads = [0, 1, 2, 3, 4].map(|note| pad_light(&track, note, &tokens)[0]);
+    assert_eq!(pads, own, "a kit's pads as the drums' own tracks");
+    tokens.colours.track_drums = c.marine;
+    assert_eq!(
+        caps(&mut track, &tokens),
+        [c.marine; 5],
+        "the player's pick"
+    );
+    track.colour = Some("#002818".into());
+    let [cap, led] = light(&track, &tokens);
+    assert_eq!(cap, own[0]);
+    assert!(led.contrast(c.screen) > 3.5, "a dark colour's light reads");
 }
 
 #[test]

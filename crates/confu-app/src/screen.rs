@@ -364,7 +364,7 @@ fn name(ui: &Ui, wide: f32, session: &Session, tokens: &Tokens) -> Option<Arc<Ga
     if session.mutes().muted(track.seq) {
         text.push_str(" ·M");
     }
-    let ink = colour(light(track, &tokens.colours)[1]);
+    let ink = colour(light(track, tokens)[1]);
     let mut job = LayoutJob::single_section(
         text,
         TextFormat::simple(FontId::new(BIG, FontFamily::Monospace), ink),

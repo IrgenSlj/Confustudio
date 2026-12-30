@@ -26,6 +26,8 @@ pub(crate) const DOUBLE_TAP_MS: f64 = 300.0;
 pub struct Asks {
     /// What they ask of the session.
     pub actions: Vec<Action>,
+    /// Points a pixel of the page takes.
+    pub point: f32,
     /// How far a finger turns a knob through on a phone, in points; none
     /// elsewhere, where each knob has its own.
     pub turn: Option<f32>,

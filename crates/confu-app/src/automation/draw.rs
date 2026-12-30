@@ -71,7 +71,7 @@ pub(super) fn show(
     };
     let look = Look {
         tokens,
-        led: light(track.focus.track, c)[1],
+        led: light(track.focus.track, tokens)[1],
     };
     tabs(ui, bar, track, state, &look, asks);
     let Some(tab) = state.tab else {

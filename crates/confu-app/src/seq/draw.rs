@@ -18,7 +18,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     );
     tray(ui, &grid, c.fn_column);
     let focus = Focus::of(session);
-    let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
+    let lit = focus.as_ref().map(|f| (f, light(f.track, tokens)[1]));
     let kit = Kit::of(session, modes);
     let pages = session.selection().pages(session.project());
     let locks = focus.as_ref().map(|f| Lock::of(session.project(), f.track));
@@ -36,7 +36,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let bar = session.selection().bar();
     let picks = session.selection().picks();
     state.faces.fit(grid.pads[0].size());
-    let light = light(focus.track, c);
+    let light = light(focus.track, tokens);
     let on = (kit.as_ref(), kit::ready(session));
     let look = (tokens, light[1]);
     functions::show(ui, &grid, (&focus, bar), on, modes, look, asks);
@@ -59,7 +59,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
                 root: false,
                 struck: cx.sounding.struck(i),
             };
-            let light = self::light(pad.track, c);
+            let light = pad_light(pad.track, pad.note, tokens);
             play_control(ui, rect, &key, asks);
             draw_key(ui, rect, &key, light, tokens, &mut state.faces);
             asks.pads.push((id(i).value(), rect, i));
@@ -284,7 +284,11 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
     if let Some(ink) = ring {
         outline(&painter, rect, ink);
     }
-    let ink = colour(if lit { c.milk_50 } else { c.pad_ink });
+    let ink = colour(if lit {
+        lit_ink(light[0], tokens)
+    } else {
+        c.pad_ink
+    });
     let font = FontId::new(tokens.styles.value_11.size, FontFamily::Monospace);
     if !pad.paged {
         return;
@@ -467,8 +471,11 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
         let face = egui::epaint::RectShape::filled(rect, CORNERS, Color32::WHITE);
         painter.add(face.with_texture(glow, uv));
     }
-    // Milk reads only on the glow.
-    let ink = colour(if key.struck { c.milk_50 } else { c.pad_ink });
+    let ink = colour(if key.struck {
+        lit_ink(light[0], tokens)
+    } else {
+        c.pad_ink
+    });
     let font = FontId::new(KEY_NAME, FontFamily::Monospace);
     let mut job = LayoutJob::simple_singleline(key.name.clone(), font, ink);
     job.wrap = TextWrapping::truncate_at_width(rect.width() - 2.0 * NAME_INSET.x);

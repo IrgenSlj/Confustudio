@@ -427,7 +427,7 @@ fn walk(ui: &Ui, from: Id, (places, play): (&[Place], bool), asks: &mut Asks) {
 fn draw(painter: &Painter, rect: Rect, face: &Face<'_>, focused: bool, look: (&Tokens, &Icons)) {
     let (tokens, icons) = look;
     let c = &tokens.colours;
-    let [_, led] = light(face.track, c);
+    let [_, led] = light(face.track, tokens);
     let own = led;
     // The pads' own material, raised; the current key is pressed in and
     // turned about: its body in the track's colour, its light white. A

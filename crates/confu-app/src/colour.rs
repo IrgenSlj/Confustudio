@@ -1,31 +1,35 @@
 //! The track's colour key in the instrument panel, as the first version
 //! had it: a chip of the track's colour that opens a small window of the
-//! palette, Auto (the role's colour) and an RGB entry for the owner's own
-//! `#rrggbb`. A choice is one undo step and saves with the song. Escape
+//! palette, a hue a row from dark to light, over Auto (the role's colour) and
+//! an RGB entry for the player's own `#rrggbb`. A choice is one undo step and
+//! saves with the song. Escape
 //! or a tap outside shuts the window with no change, and the focus goes
 //! back to the key.
 
-use confu_song::{Command, TRACK_COLOURS, Track};
+use confu_song::{Command, Track};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::Tokens;
+use confu_widgets::tokens::{Rgba, Tokens};
 use egui::accesskit::{self, Role};
 use egui::epaint::StrokeKind;
 use egui::{
-    Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    vec2,
 };
 
 use crate::action::Action;
 use crate::asks::Asks;
-use crate::seq::tone;
+use crate::hues::{self, HUES, SHADES};
+use crate::seq::{light, lit_ink, tone};
 
-/// A swatch's side and the gap between, the window's padding, its
-/// corners, and swatches a row.
+/// A swatch's side and the gap between, the window's padding, its corners
+/// and the entry's Set key, in the page's pixels: a finger's size however
+/// small the device stands.
 const SWATCH: f32 = 34.0;
 const GAP: f32 = 6.0;
 const PAD: f32 = 10.0;
 const ROUND: f32 = 8.0;
-const ACROSS: usize = 4;
+const SET: f32 = 60.0;
 /// The key's chip, and the gap to its word.
 const CHIP: f32 = 7.0;
 /// The window's gap from the key.
@@ -67,7 +71,7 @@ impl Picker {
     ) {
         let id = Id::unique("colour key");
         let r = ui.interact(key, id, Sense::click());
-        let name = Text::TrackColourOf.with(named(track.colour.as_deref()));
+        let name = Text::TrackColourOf.with(named(track.colour.as_deref(), track, tokens));
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_has_popup(accesskit::HasPopup::Dialog);
@@ -87,13 +91,14 @@ impl Picker {
         if !self.open {
             return;
         }
-        let rows = TRACK_COLOURS.len().div_ceil(ACROSS) + 1;
-        let width = ACROSS as f32 * (SWATCH + GAP) - GAP + 2.0 * PAD;
-        let swatches = rows as f32 * (SWATCH + GAP) - GAP;
-        let entry = if self.typing { SWATCH + GAP } else { 0.0 };
-        let size = vec2(width, swatches + entry + 2.0 * PAD);
-        let left = key.left().min(room.right() - size.x).max(room.left());
-        let window = Rect::from_min_size(pos2(left, key.bottom() + BELOW), size);
+        // The hues, Auto and RGB at the foot, and the entry while typing.
+        let rows = HUES.len() + 1 + usize::from(self.typing);
+        let step = SWATCH + GAP;
+        let size = vec2(SHADES as f32, rows as f32) * step + Vec2::splat(2.0 * PAD - GAP);
+        // A low screen has it smaller, and higher than the key's foot.
+        let fit = (room.size() / size).min_elem().min(asks.point);
+        let least = pos2(key.left(), key.bottom() + BELOW).min(room.max - size * fit);
+        let window = Rect::from_min_size(least.max(room.min), size * fit);
         // A tap outside the window and its key shuts it.
         let outside = ui.input(|i| {
             i.pointer.any_pressed()
@@ -108,7 +113,7 @@ impl Picker {
             .order(egui::Order::Foreground)
             .fixed_pos(window.min)
             .constrain(false)
-            .show(ui.ctx(), |ui| self.window(ui, window, track, tokens))
+            .show(ui.ctx(), |ui| self.window(ui, (window, fit), track, tokens))
             .inner;
         if let Some(colour) = chosen {
             if colour != track.colour {
@@ -121,91 +126,107 @@ impl Picker {
         }
     }
 
-    /// The window over `rect`: the palette, then the entry while typing.
-    /// The colour chosen, if one was.
+    /// The window over `rect`, `fit` points a pixel: the palette, Auto and
+    /// RGB, then the entry while typing. The colour chosen, if one was.
     fn window(
         &mut self,
         ui: &mut Ui,
-        rect: Rect,
+        (rect, fit): (Rect, f32),
         track: &Track,
         tokens: &Tokens,
     ) -> Option<Option<String>> {
         let c = &tokens.colours;
         let ui = &mut node(ui, rect, (Role::Dialog, Text::TrackColour));
         let painter = ui.painter();
-        painter.rect_filled(rect.expand(2.0), ROUND + 2.0, colour(c.shade));
-        painter.rect_filled(rect, ROUND, colour(c.screen));
-        let inner = rect.shrink(PAD);
+        painter.rect_filled(rect.expand(2.0 * fit), (ROUND + 2.0) * fit, colour(c.shade));
+        painter.rect_filled(rect, ROUND * fit, colour(c.screen));
+        let inner = rect.shrink(PAD * fit);
         let mut chosen = None;
         let group = Rect::from_min_size(inner.min, vec2(inner.width(), inner.height()));
         let palette = node(ui, group, (Role::RadioGroup, Text::Palette));
-        let at = |n: usize| {
-            let (row, col) = (n / ACROSS, n % ACROSS);
-            let min = inner.min + vec2(col as f32, row as f32) * (SWATCH + GAP);
-            Rect::from_min_size(min, vec2(SWATCH, SWATCH))
+        // The cells from column `from` to `to` of a row.
+        let at = |row: usize, from: usize, to: usize| {
+            let min = inner.min + vec2(from as f32, row as f32) * (SWATCH + GAP) * fit;
+            let wide = (to - from) as f32 * (SWATCH + GAP) - GAP;
+            Rect::from_min_size(min, vec2(wide, SWATCH) * fit)
         };
         let current = track.colour.as_deref();
-        let names = (core::iter::once(None)).chain(TRACK_COLOURS.iter().map(|&n| Some(n)));
-        for (n, name) in names.enumerate() {
-            let [cap, led] = tone(name, track, c);
-            let on = current == name;
-            let label = named(name);
-            let r = palette.interact(at(n), Id::unique(("swatch", n)), Sense::click());
-            r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, &label));
-            let mark = name.is_none().then_some("A");
-            swatch(
-                &palette,
-                (at(n), &r, on),
-                (colour(cap), colour(led)),
-                mark,
-                tokens,
-            );
+        let worn = current.map(|_| tone(current, track, None, tokens)[0]);
+        for (n, &place) in HUES.iter().flatten().enumerate() {
+            let cap = tokens.palette[usize::from(place)];
+            let on = worn == Some(cap);
+            let rect = at(n / SHADES, n % SHADES, n % SHADES + 1);
+            let r = palette.interact(rect, Id::unique(("swatch", n)), Sense::click());
+            let label = hues::name(cap, tokens);
+            r.widget_info(|| {
+                let label = label.as_deref().unwrap_or_default();
+                WidgetInfo::selected(egui::Role::RadioButton, true, on, label)
+            });
+            let light = hues::light(cap, tokens);
+            swatch(&palette, (rect, &r, on), (cap, light), None, (fit, tokens));
             if r.clicked() {
-                chosen = Some(name.map(str::to_owned));
+                chosen = Some(Some(format!("#{:02x}{:02x}{:02x}", cap.r, cap.g, cap.b)));
             }
         }
-        let rgb = at(TRACK_COLOURS.len() + 1);
+        let foot = HUES.len();
+        let auto = at(foot, 0, SHADES / 2);
+        let r = palette.interact(auto, Id::unique("auto"), Sense::click());
+        let on = current.is_none();
+        let word = Text::Auto.name();
+        r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, word));
+        let [cap, light] = tone(None, track, None, tokens);
+        swatch(
+            &palette,
+            (auto, &r, on),
+            (cap, light),
+            Some(word),
+            (fit, tokens),
+        );
+        if r.clicked() {
+            chosen = Some(None);
+        }
+        let rgb = at(foot, SHADES / 2, SHADES);
         let hex = current.filter(|c| c.starts_with('#'));
+        let own = worn.filter(|&cap| hex.is_some() && hues::name(cap, tokens).is_none());
         let r = palette.interact(rgb, Id::unique("rgb"), Sense::click());
-        let pressed = self.typing || hex.is_some();
+        let pressed = self.typing || own.is_some();
         r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, pressed, "RGB"));
-        let face = hex.map_or(colour(c.ink_700), |_| colour(tone(hex, track, c)[0]));
+        let face = own.unwrap_or(c.ink_700);
         swatch(
             &palette,
             (rgb, &r, pressed),
             (face, face),
             Some("RGB"),
-            tokens,
+            (fit, tokens),
         );
         if r.clicked() && !self.typing {
             self.typing = true;
-            self.draft = hex.unwrap_or_default().to_owned();
+            self.draft = hex.filter(|_| own.is_some()).unwrap_or_default().to_owned();
             self.error = false;
         }
-        if self.typing {
-            let row = Rect::from_min_size(
-                pos2(inner.left(), at(ACROSS * 2).bottom() + GAP),
-                vec2(inner.width(), SWATCH),
-            );
-            if let Some(hex) = self.entry(ui, row, tokens) {
-                chosen = Some(Some(hex));
-            }
+        if self.typing
+            && let Some(hex) = self.entry(ui, (at(foot + 1, 0, SHADES), fit), tokens)
+        {
+            chosen = Some(Some(hex));
         }
         chosen
     }
 
-    /// The RGB entry over `row`: a field and its Set key. The colour set,
+    /// The RGB entry over `row`, `fit` points a pixel: a field and its Set key. The colour set,
     /// if a good one was.
-    fn entry(&mut self, ui: &mut Ui, row: Rect, tokens: &Tokens) -> Option<String> {
+    fn entry(&mut self, ui: &mut Ui, (row, fit): (Rect, f32), tokens: &Tokens) -> Option<String> {
         let c = &tokens.colours;
-        let set = Rect::from_min_max(pos2(row.right() - 48.0, row.top()), row.max);
-        let field = Rect::from_min_max(row.min, pos2(set.left() - GAP, row.bottom()));
+        let set = Rect::from_min_max(pos2(row.right() - SET * fit, row.top()), row.max);
+        let field = Rect::from_min_max(row.min, pos2(set.left() - GAP * fit, row.bottom()));
         let id = Id::unique("hex colour");
+        let font = FontId::monospace(13.0 * fit);
         let edit = TextEdit::singleline(&mut self.draft)
             .id(id)
             .char_limit(7)
-            .hint_text("#rrggbb")
-            .font(FontId::monospace(13.0))
+            .hint_text(egui::RichText::new("#rrggbb").font(font.clone()))
+            .font(font)
+            .align(egui::Align2::LEFT_CENTER)
+            .margin(vec2(8.0, 2.0) * fit)
             .text_color(colour(c.led));
         let r = ui.put(field, edit);
         if r.changed() {
@@ -227,7 +248,8 @@ impl Picker {
                 .rect_stroke(field, 4.0, ring, StrokeKind::Inside);
         }
         let entered = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let r = ui.put(set, egui::Button::new(Text::SetColour.name()));
+        let word = egui::RichText::new(Text::SetColour.name()).size(12.0 * fit);
+        let r = ui.put(set, egui::Button::new(word));
         if !(entered || r.clicked()) {
             return None;
         }
@@ -262,7 +284,7 @@ fn parse(text: &str) -> Option<String> {
 }
 
 /// A colour as the key and the window name it.
-fn named(colour: Option<&str>) -> String {
+fn named(colour: Option<&str>, track: &Track, tokens: &Tokens) -> String {
     let text = match colour {
         None => Text::Auto,
         Some("green") => Text::Green,
@@ -271,7 +293,10 @@ fn named(colour: Option<&str>) -> String {
         Some("ember") => Text::Ember,
         Some("ice") => Text::Ice,
         Some("amber") => Text::Amber,
-        Some(hex) => return hex.to_owned(),
+        Some(hex) => {
+            let cap = tone(colour, track, None, tokens)[0];
+            return hues::name(cap, tokens).unwrap_or_else(|| hex.to_owned());
+        }
     };
     text.name().to_owned()
 }
@@ -302,7 +327,7 @@ fn paint_key(ui: &Ui, (rect, focused): (Rect, bool), track: &Track, tokens: &Tok
         Stroke::new(1.0, colour(c.edge)),
         StrokeKind::Inside,
     );
-    let [cap, led] = tone(track.colour.as_deref(), track, &tokens.colours);
+    let [cap, led] = light(track, tokens);
     let chip = pos2(face.left() + s.space_3 + CHIP, face.center().y);
     painter.circle(chip, CHIP + 2.0, colour(led), Stroke::NONE);
     painter.circle(chip, CHIP, colour(cap), Stroke::new(1.0, colour(c.raised)));
@@ -319,30 +344,30 @@ fn paint_key(ui: &Ui, (rect, focused): (Rect, bool), track: &Track, tokens: &Tok
     }
 }
 
-/// A swatch: its cap with a line of its light at the foot, ringed when
+/// A swatch, `fit` points a pixel: its cap with a line of its light at the foot, ringed when
 /// chosen, and its mark.
 fn swatch(
     ui: &Ui,
     (rect, r, on): (Rect, &egui::Response, bool),
-    (cap, led): (egui::Color32, egui::Color32),
+    (cap, led): (Rgba, Rgba),
     mark: Option<&str>,
-    tokens: &Tokens,
+    (fit, tokens): (f32, &Tokens),
 ) {
     let c = &tokens.colours;
     let painter = ui.painter();
-    painter.rect_filled(rect, 6.0, cap);
+    painter.rect_filled(rect, 6.0 * fit, colour(cap));
     let foot = Rect::from_min_max(
-        pos2(rect.left() + 6.0, rect.bottom() - 6.0),
-        pos2(rect.right() - 6.0, rect.bottom() - 4.0),
+        pos2(rect.left() + 6.0 * fit, rect.bottom() - 6.0 * fit),
+        pos2(rect.right() - 6.0 * fit, rect.bottom() - 4.0 * fit),
     );
-    painter.rect_filled(foot, 1.0, led);
+    painter.rect_filled(foot, fit, colour(led));
     if let Some(mark) = mark {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
             mark,
-            FontId::proportional(10.0),
-            colour(c.milk_50),
+            FontId::proportional(12.0 * fit),
+            colour(lit_ink(cap, tokens)),
         );
     }
     let ring = if r.has_focus() {
@@ -352,9 +377,9 @@ fn swatch(
     };
     if let Some(ring) = ring {
         painter.rect_stroke(
-            rect.expand(2.0),
-            7.0,
-            Stroke::new(2.0, ring),
+            rect.expand(2.0 * fit),
+            7.0 * fit,
+            Stroke::new(2.0 * fit, ring),
             StrokeKind::Outside,
         );
     }

@@ -40,6 +40,7 @@ impl App {
         let sounded = self.sound(now_ms);
         self.let_go(&input.events, now_ms);
         let mut asks = Asks {
+            point: 1.0 / scale,
             turn: stage::phone(self.window).then(|| THUMB_TURN / scale),
             held: self.grips.iter().map(|g| g.control.owner).collect(),
             curves: self.curved(now_ms),

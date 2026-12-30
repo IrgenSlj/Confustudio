@@ -19,7 +19,7 @@ use confu_widgets::paint;
 use confu_widgets::print::Dotted;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
-use confu_widgets::tokens::{Colours, Layer, Rgba, Tokens};
+use confu_widgets::tokens::{Layer, Rgba, Tokens};
 use egui::accesskit;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextWrapping};
@@ -32,13 +32,12 @@ use egui::{
 use crate::action::Action;
 use crate::asks::Asks;
 use crate::banks::{BankId, Page};
-use crate::keys;
 use crate::kit::{self, Kit};
 use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
 use crate::play::{self, Modes};
-use crate::{bar, functions};
+use crate::{bar, functions, hues, keys, look};
 
 /// A pad's corners: round most at the lower right, as the device is.
 pub(crate) const CORNERS: CornerRadius = CornerRadius {
@@ -50,6 +49,9 @@ pub(crate) const CORNERS: CornerRadius = CornerRadius {
 /// The middle's well and the function keys' tray.
 const WELL_CORNER: u8 = 8;
 const TRAY_CORNER: u8 = 7;
+
+/// The contrast below which milk no longer reads on a lit pad.
+const MILK_READS: f32 = 2.5;
 
 /// The pads' faces are drawn at this many points a texel and filtered.
 const TEXEL: f32 = 2.0;
@@ -294,12 +296,19 @@ impl<'a> Focus<'a> {
 }
 
 /// A track's light: the cap its lit pads glow through, and its LED.
-pub fn light(track: &Track, c: &Colours) -> [Rgba; 2] {
-    tone(track.colour.as_deref(), track, c)
+pub fn light(track: &Track, tokens: &Tokens) -> [Rgba; 2] {
+    tone(track.colour.as_deref(), track, None, tokens)
+}
+
+/// The light of the pad that plays `note` on `track`: a kit's drums each
+/// have their own.
+pub fn pad_light(track: &Track, note: i32, tokens: &Tokens) -> [Rgba; 2] {
+    tone(track.colour.as_deref(), track, Some(note), tokens)
 }
 
 /// The cap and light `colour` would give `track`; `None` its role's.
-pub fn tone(colour: Option<&str>, track: &Track, c: &Colours) -> [Rgba; 2] {
+pub fn tone(colour: Option<&str>, track: &Track, note: Option<i32>, tokens: &Tokens) -> [Rgba; 2] {
+    let c = &tokens.colours;
     let hex = |s: &str| {
         let rgb = s.strip_prefix('#').filter(|h| h.len() == 6)?;
         Some(Rgba::hex(u32::from_str_radix(rgb, 16).ok()? << 8 | 0xff))
@@ -311,13 +320,23 @@ pub fn tone(colour: Option<&str>, track: &Track, c: &Colours) -> [Rgba; 2] {
         Some("ember") => [c.orange_deep, c.led_red],
         Some("ice") => [c.grey_600, c.ice_led],
         Some("amber") => [c.grey_800, c.led],
-        Some(other) if let Some(rgba) = hex(other) => [rgba; 2],
+        Some(other) if let Some(rgba) = hex(other) => [rgba, hues::light(rgba, tokens)],
         _ => match track.kind {
-            TrackKind::Drum { .. } | TrackKind::Kit => [c.track_drums, c.track_drums_led],
+            TrackKind::Drum { .. } | TrackKind::Kit => hues::drum(track, note, tokens),
             // A track rooted more than an octave and a half down plays bass.
             TrackKind::Melodic { root, .. } if root < -1.5 => [c.track_bass, c.track_bass_led],
             TrackKind::Melodic { .. } => [c.track_lead, c.track_lead_led],
         },
+    }
+}
+
+/// The ink on a pad lit through `cap`: milk, dark on a cap too pale for it.
+pub fn lit_ink(cap: Rgba, tokens: &Tokens) -> Rgba {
+    let milk = tokens.colours.milk_50;
+    if cap.contrast(milk) >= MILK_READS {
+        milk
+    } else {
+        tokens.palette[look::ink(&tokens.palette, cap)]
     }
 }
 

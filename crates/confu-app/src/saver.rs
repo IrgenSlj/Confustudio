@@ -586,7 +586,7 @@ fn paint(
     for (i, track) in project.tracks()[cast].iter().enumerate() {
         let member = band::member_of(track);
         let muted = mutes.silenced(track.seq);
-        let led = light(track, &tokens.colours)[1];
+        let led = light(track, tokens)[1];
         let mut pose = Pose {
             muted,
             ..Pose::default()

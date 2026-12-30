@@ -123,7 +123,7 @@ const CENT: f32 = 3.0;
 pub(crate) fn fine(ui: &Ui, row: Rect, track: &Track, tokens: &Tokens, asks: &mut Asks) {
     let look = Look {
         tokens,
-        led: light(track, &tokens.colours)[1],
+        led: light(track, tokens)[1],
     };
     let dial = Dial {
         name: Text::TrackFine,

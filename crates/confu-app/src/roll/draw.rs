@@ -109,7 +109,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let c = &tokens.colours;
     paint::rounded_box(ui.painter(), middle, WELL, c.recess, &tokens.shadows.well);
     let focus = Focus::of(session);
-    let lit = focus.as_ref().map(|f| (f, light(f.track, c)[1]));
+    let lit = focus.as_ref().map(|f| (f, light(f.track, tokens)[1]));
     let picks = session.selection().picks();
     let held = (focus.as_ref())
         .filter(|_| state.place.is_some())

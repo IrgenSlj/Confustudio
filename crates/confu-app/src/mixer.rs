@@ -21,7 +21,7 @@ use core::ops::Range;
 
 use confu_modules::mixer::EqSettings;
 use confu_session::{Select, Session};
-use confu_song::{BlockId, Chain, Project, Slot, Track};
+use confu_song::{BlockId, Chain, Project, Slot, Track, TrackKind};
 use confu_surface::Policy;
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -395,8 +395,13 @@ impl Desk<'_> {
                     _ => Text::Kit.name(),
                 };
                 let current = self.current(tracks);
-                let light = (current.or(tracks.first().copied()))
-                    .map(|t| crate::seq::light(t, &self.cx.tokens.colours)[1]);
+                let light = (current.or(tracks.first().copied())).map(|t| match t.kind {
+                    // Drums that share a channel share the drums' own green.
+                    TrackKind::Drum { .. } if t.colour.is_none() && tracks.len() > 1 => {
+                        self.cx.tokens.colours.track_drums_led
+                    }
+                    _ => crate::seq::light(t, self.cx.tokens)[1],
+                });
                 let ring = light.filter(|_| self.held(tracks));
                 if seen {
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
@@ -429,7 +434,7 @@ impl Desk<'_> {
             Kind::Apart(track, number, with) => {
                 if seen {
                     let tracks = core::slice::from_ref(track);
-                    let light = crate::seq::light(track, &self.cx.tokens.colours)[1];
+                    let light = crate::seq::light(track, self.cx.tokens)[1];
                     let ring = self.held(tracks).then_some(light);
                     draw::body(ui.painter(), rect, ring, self.cx.tokens);
                     let with = format!("{} {with:02}", Text::Kit.name());

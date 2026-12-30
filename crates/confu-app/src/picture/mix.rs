@@ -127,7 +127,7 @@ pub fn eq(
         });
     }
     if let Some(gain) = param("gain").filter(|_| level) {
-        let led = colour(crate::seq::light(track, c)[1]);
+        let led = colour(crate::seq::light(track, scene.tokens)[1]);
         let x = rect.right() - 12.0;
         let stands = plot.bottom() - asks.curves.along(&gain, project) as f32 * plot.height();
         painter.vline(
@@ -166,7 +166,7 @@ pub fn sends(
 ) {
     let project = scene.session.project();
     let c = &scene.tokens.colours;
-    let ink = colour(crate::seq::light(track, c)[1]);
+    let ink = colour(crate::seq::light(track, scene.tokens)[1]);
     let (_, mut sends, mut pan) = banks::mix(project, track);
     for slider in sends.iter_mut().chain(&mut pan) {
         slider.target = slider.target.within(scene.locking);
