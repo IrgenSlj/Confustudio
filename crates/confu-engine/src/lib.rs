@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bypass;
+mod clock;
 pub mod counters;
 pub mod fine;
 pub mod guard;
@@ -246,6 +247,8 @@ pub struct Engine {
     ear: Box<heard::Ear>,
     /// MIDI for host ports until the host drains it, in frame order (H2).
     midi: midi::MidiQueue,
+    /// The MIDI clock host ports hear.
+    clock: clock::ClockOut,
     /// Live notes waiting for their frame.
     live: live::LiveQueue,
     /// Which tracks MIDI in plays, and where its held notes went.
@@ -297,6 +300,7 @@ impl Engine {
             arrival: Vec::new(),
             ear: Box::default(),
             midi: midi::MidiQueue::new(),
+            clock: clock::ClockOut::default(),
             live: live::LiveQueue::new(),
             receive: receive::Receive::new(),
         }
@@ -658,7 +662,15 @@ impl Engine {
         self.step = step;
     }
 
-    /// Takes the MIDI for host ports, oldest first (H2). Hosts drain after
+    /// Sets whether host port `port`, from 0, hears the song's MIDI clock:
+    /// off at first, and for a port out of range.
+    pub fn set_midi_clock(&mut self, port: u8, on: bool) {
+        self.clock.set(port, on);
+    }
+
+    /// Takes the MIDI for host ports, oldest first (H2), each message on the
+    /// frame that is heard with it: the program's latency after its place on
+    /// the engine's clock. Hosts drain after
     /// every `process` call and after an install: past [`MIDI_QUEUE`]
     /// undrained messages, starts are lost and releases wait (see
     /// [`midi`]). Dropping the iterator early still empties the queue.

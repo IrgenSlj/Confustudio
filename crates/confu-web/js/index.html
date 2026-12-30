@@ -614,7 +614,10 @@ const begin = async () => {
       send: (bytes) => audio.edit(bytes),
       frameAt: (timeStamp) => audio.frameAt(timeStamp),
       onports: (ports) => ui.ports(ports),
-    }).then(({ why }) => why && line('midi', NOTE.MIDI)(why));
+    }).then(({ midi, why }) => {
+      if (why) line('midi', NOTE.MIDI)(why);
+      else audio.onmidi = (messages, timeOf) => midi.play(messages, timeOf);
+    });
   } catch (error) {
     tell(fill(WORDS.NO_ENGINE, error.message));
     early.length = 0;

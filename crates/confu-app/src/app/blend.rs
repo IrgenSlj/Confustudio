@@ -283,6 +283,8 @@ impl App {
         self.link.prefader(self.settings.prefader, &mut self.out);
         let inputs = self.rig.inputs(&self.settings.midi);
         self.link.inputs(inputs, &mut self.out);
+        let clocks = self.rig.clocks(&self.settings.midi);
+        self.link.clocks(clocks, &mut self.out);
         let live = self.settings.live;
         let beat = (60.0 / self.tempo()) as f32;
         let tape = self.settings.tape as f32;

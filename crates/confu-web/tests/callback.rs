@@ -11,7 +11,7 @@ use std::cell::Cell;
 use confu_engine::protocol::Encoder;
 use confu_web::{
     Web, confu_apply, confu_callback, confu_create, confu_destroy, confu_input, confu_load,
-    confu_output, confu_process, confu_stage, confu_status, confu_timed,
+    confu_midi, confu_output, confu_process, confu_stage, confu_status, confu_timed,
 };
 
 struct Counting;
@@ -94,6 +94,7 @@ unsafe fn callback(web: *mut Web, edits: &[u8], status: bool, seconds: f32) -> f
         }
         assert_eq!(confu_process(web, BLOCK), BLOCK);
         confu_timed(web, seconds);
+        assert!(!confu_midi(web).is_null());
         let peak = (0..2)
             .flat_map(|c| core::slice::from_raw_parts(confu_output(web, c), BLOCK as usize))
             .fold(0.0, |peak: f32, x| peak.max(x.abs()));
@@ -116,7 +117,7 @@ fn the_callback_never_allocates_or_frees() {
     }
 
     // Encoded before the count starts, as the page does.
-    let play = Encoder::default().play().bytes.clone();
+    let play = Encoder::default().midi_clock(0, true).play().bytes.clone();
     let turn = Encoder::default()
         .set_param(8, 0, -6.0)
         .note(6, true, 0.0, 1.0)

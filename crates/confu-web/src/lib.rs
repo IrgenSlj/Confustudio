@@ -13,6 +13,7 @@
 //! each block: confu_stage(web)
 //!             write records at confu_input(web, n); confu_apply(web, n)
 //!             t = clock; confu_process(web, frames); confu_timed(web, clock - t)
+//!             the MIDI that leaves with it: confu_midi(web)
 //!             read channel c of the block at confu_output(web, c)
 //!           confu_callback(web, frames, clock - start of the callback)
 //! a take of what plays: confu_capture(web, bars), then each block
@@ -42,6 +43,7 @@
 #![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
 
 mod capture;
+mod midi;
 mod pages;
 mod recall;
 mod stems;
@@ -49,6 +51,7 @@ mod take;
 
 pub use capture::{Captured, NO_BAR, confu_capture, confu_captured};
 pub use confu_engine::status;
+pub use midi::confu_midi;
 pub use pages::{confu_page, confu_want};
 pub use stems::{confu_tap, confu_tap_late, confu_tapped, confu_untapped};
 pub use take::confu_take;
@@ -75,6 +78,7 @@ pub struct Web {
     asked: pages::Asked,
     capture: capture::Capture,
     captured: Captured,
+    midi: midi::Outgoing,
     recall: recall::Recall,
     /// What [`confu_line`] says.
     line: i32,
@@ -134,6 +138,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         asked: pages::Asked::default(),
         capture: capture::Capture::default(),
         captured: Captured::default(),
+        midi: midi::Outgoing::new(),
         recall: recall::Recall::new(sample_rate),
         line: STOPPED,
         sample_rate,

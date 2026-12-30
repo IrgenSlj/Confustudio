@@ -1,6 +1,7 @@
 //! The engine tests, one binary for a quick link.
 
 mod buses;
+mod clock;
 mod counters;
 mod fine;
 mod graph;

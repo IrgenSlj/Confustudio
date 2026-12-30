@@ -92,10 +92,16 @@ impl Engine {
 
     fn process_block(&mut self, n: usize) {
         let midi_start = self.midi.len();
+        self.midi.late = self.latency as u64;
         self.midi.pay(self.frame);
         self.transport.frame = self.frame;
         self.transport.restarted = core::mem::take(&mut self.pending_restart);
         let transport = self.transport;
+        // Before the modules' own: a start leads the notes on its frame.
+        let Self { clock, midi, .. } = self;
+        clock.render(&transport, n, |at, ports, bytes| {
+            midi.send(at, ports, bytes);
+        });
         let steady = steady(&self.last_transport, &transport);
         self.last_transport = transport;
 

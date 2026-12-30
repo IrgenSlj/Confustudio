@@ -240,3 +240,68 @@ async function sounds(context, audio, input) {
     assert.ok(granted.midi instanceof Midi);
   });
 }
+
+/** A `MidiClock` record, which the interface sends. */
+const clock = (port, on) => Uint8Array.of(29, 0, 4, 0, port, on ? 1 : 0, 0, 0).buffer;
+
+{
+  const id = 'midi.clock-out';
+  test(`${id}: a device hears the song's clock, each pulse at the time its frame is heard`, async (t) => {
+    const { context, audio } = await start(t);
+    const access = new Access();
+    const [synth, drums] = [[], []].map((got, i) => ({
+      id: `out ${i}`, name: 'Out', state: 'connected', got, send: (bytes, time) => got.push([time, ...bytes]),
+    }));
+    for (const output of [synth, drums]) access.outputs.set(output.id, output);
+    const { m } = midi(audio, access);
+    audio.onmidi = (messages, timeOf) => m.play(messages, timeOf);
+    // The device is 20 ms behind what is rendered.
+    const { sampleRate } = context;
+    context.getOutputTimestamp = () => ({ contextTime: context.currentTime - 0.02, performanceTime: 5000 + context.currentTime * 1000 });
+    const timeOf = (frame) => 5000 + (frame / sampleRate + 0.02) * 1000;
+
+    audio.edit(clock(1, true));
+    await run(context, 0.1);
+    assert.deepEqual(drums.got, [], 'silent until the song plays');
+    const before = context.currentTime * sampleRate;
+    audio.edit(records.join(records.seek(0), records.play()));
+    await settle();
+    await run(context, 1);
+    assert.deepEqual(synth.got, [], 'only the one it is on for');
+    const [first, ...pulses] = drums.got;
+    assert.deepEqual(first.slice(1), [0xfa], 'one byte, as each such message has');
+    assert.ok(pulses.length > 40);
+    assert.ok(pulses.every(([, ...bytes]) => bytes.length === 1 && bytes[0] === 0xf8));
+    assert.equal(pulses[0][0], first[0]);
+    const late = first[0] - timeOf(before);
+    const { x, web } = audio.node.processor;
+    const program = (x.confu_latency(web) / sampleRate) * 1000;
+    assert.ok(program > 1, 'the song is late');
+    assert.ok(late >= program && late < program + 6, `${late} ms after the press, ${program} of them the program's`);
+    const beat = pulses[24][0] - pulses[0][0];
+    const spread = pulses.slice(24).map(([time], i) => Math.abs(time - pulses[i][0] - beat));
+    assert.ok(Math.max(...spread) <= 1000 / sampleRate + 1e-6, 'a steady beat, to the frame');
+
+    // Pulled out, it is dropped without a word; the rest goes on.
+    drums.state = 'disconnected';
+    access.onstatechange();
+    const heard = drums.got.length;
+    await run(context, 0.2);
+    assert.equal(drums.got.length, heard);
+  });
+
+  test(`${id}: from the middle a device is told where, and a stop stops it`, async (t) => {
+    const { context, audio } = await start(t);
+    const access = new Access();
+    const got = [];
+    access.outputs.set('Out', { id: 'Out', name: 'Out', state: 'connected', send: (bytes) => got.push([...bytes]) });
+    const { m } = midi(audio, access);
+    audio.onmidi = (messages, timeOf) => m.play(messages, timeOf);
+    audio.edit(records.join(clock(0, true), records.seek(960), records.play()));
+    await run(context, 0.2);
+    audio.edit(records.stop());
+    await run(context, 0.1);
+    assert.deepEqual(got.slice(0, 3), [[0xf2, 4, 0], [0xfb], [0xf8]]);
+    assert.deepEqual(got.at(-1), [0xfc]);
+  });
+}

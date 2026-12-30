@@ -47,6 +47,11 @@ pub(crate) struct MidiQueue {
     owed: Box<[u128; PORTS * CHANNELS]>,
     owing: bool,
     dropped: u64,
+    /// The program's latency, which every message waits for once.
+    pub(crate) late: u64,
+    /// The last frame a message left on: a latency that falls takes none
+    /// back before it.
+    last: u64,
 }
 
 impl MidiQueue {
@@ -58,6 +63,8 @@ impl MidiQueue {
             owed: Box::new([0; PORTS * CHANNELS]),
             owing: false,
             dropped: 0,
+            late: 0,
+            last: 0,
         }
     }
 
@@ -80,12 +87,20 @@ impl MidiQueue {
         self.dropped += out.take_dropped();
         for m in out.messages() {
             self.push(MidiEvent {
-                frame: frame + u64::from(m.offset),
+                frame: frame + self.late + u64::from(m.offset),
                 port: m.port,
                 bytes: m.bytes,
             });
         }
         out.clear();
+    }
+
+    /// Queues `bytes` of `frame` for each port with its bit in `ports`.
+    pub(crate) fn send(&mut self, frame: u64, ports: u16, bytes: [u8; 3]) {
+        let frame = frame + self.late;
+        for port in (0..PORTS as u8).filter(|port| ports >> port & 1 == 1) {
+            self.push(MidiEvent { frame, port, bytes });
+        }
     }
 
     fn room(&self) -> usize {
@@ -129,7 +144,7 @@ impl MidiQueue {
             while self.owed[cell] != 0 && self.room() > 0 {
                 let key = self.owed[cell].trailing_zeros() as u8;
                 self.owed[cell] &= !(1 << key);
-                self.events.push(release(frame, cell, key));
+                self.events.push(release(frame + self.late, cell, key));
             }
             owing |= self.owed[cell] != 0;
         }
@@ -140,6 +155,14 @@ impl MidiQueue {
     /// messages on one frame: a bottom-up merge through the scratch, so
     /// O(n log n) however many modules interleave.
     pub(crate) fn sort_from(&mut self, start: usize) {
+        self.merge_from(start);
+        for e in &mut self.events[start..] {
+            self.last = self.last.max(e.frame);
+            e.frame = self.last;
+        }
+    }
+
+    fn merge_from(&mut self, start: usize) {
         let items = &mut self.events[start..];
         if items.windows(2).all(|w| w[0].frame <= w[1].frame) {
             return;

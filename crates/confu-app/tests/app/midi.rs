@@ -166,3 +166,47 @@ fn settings_audio_picks_the_output_and_keeps_it() {
     tell(&mut d, &now);
     assert!(d.shows("Output: System"));
 }
+
+/// The clock key of a device that takes MIDI has it hear the song's clock,
+/// on whichever port it is; one that only sends has none to hear.
+#[test]
+fn midi_clock_out_is_a_key_of_each_device_that_takes_midi() {
+    let started = |d: &mut Driver| {
+        d.engine.stop();
+        d.hear(1_600);
+        drop(d.engine.drain_midi());
+        d.engine.seek(0.0);
+        d.engine.play();
+        d.hear(1_600);
+        let sent: Vec<_> = d.engine.drain_midi().collect();
+        let starts = sent.iter().filter(|e| e.bytes[0] == 0xFA);
+        starts.map(|e| e.port).collect::<Vec<_>>()
+    };
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    open(&mut d);
+    let list = vec![
+        port(false, 1, "Drums"),
+        port(false, 0, "Synth"),
+        port(true, 0, "Keys"),
+    ];
+    d.app.ports(list);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert_eq!(started(&mut d), []);
+    assert!(d.shows("Keys: Clock: Off"));
+    d.tap("Drums: Clock: Off");
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.shows("Drums: Clock: Out") && d.shows("Synth: Clock: Off"));
+    assert_eq!(started(&mut d), [1]);
+    d.app.ports(vec![port(false, 4, "Drums")]);
+    d.frame(Vec::new());
+    assert_eq!(started(&mut d), [4]);
+    d.app.resync();
+    d.frame(Vec::new());
+    assert_eq!(started(&mut d), [4]);
+    d.tap("Drums: Clock: Out");
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert_eq!(started(&mut d), []);
+}

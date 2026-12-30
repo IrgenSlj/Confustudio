@@ -35,6 +35,8 @@
 //! | 25   | `Hold`      | `u16 slot, u16 param, f32 value` (NaN lets go)   |
 //! | 26   | `Hear`      | `u16 on, u16 slot, u16 sequencer slot, u16 0`    |
 //! | 27   | `Hand`      | `u16 slot, u16 param, u16 on, u16 0`             |
+//! | 28   | `Fine`      | `u16 slot, u16 0, f32 cents`                     |
+//! | 29   | `MidiClock` | `u8 port, u8 on, u16 0`                          |
 //!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
@@ -232,6 +234,14 @@ pub enum Op<'a> {
         /// Auto channel, 0–15; `None` is omni.
         auto: Option<u8>,
     },
+    /// Whether a MIDI output port hears the clock
+    /// ([`Engine::set_midi_clock`]).
+    MidiClock {
+        /// Output port, from 0.
+        port: u8,
+        /// Whether it does.
+        on: bool,
+    },
     /// Write module data.
     WriteData {
         /// Slot.
@@ -255,7 +265,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::FINE;
+pub const VERSION: u16 = code::MIDI_CLOCK;
 
 /// Record type codes.
 pub mod code {
@@ -315,6 +325,8 @@ pub mod code {
     pub const HAND: u16 = 27;
     /// `Fine`.
     pub const FINE: u16 = 28;
+    /// `MidiClock`.
+    pub const MIDI_CLOCK: u16 = 29;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -469,6 +481,10 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     notes: p[1] != 0,
                     auto: p[2].checked_sub(1),
                 },
+                (code::MIDI_CLOCK, 4) => Op::MidiClock {
+                    port: p[0],
+                    on: p[1] != 0,
+                },
                 (code::NOTE_EXPR, 12) => match EXPRS.get(usize::from(p[2])) {
                     Some(&expr) => Op::NoteExpr {
                         slot: u16_at(p, 0),
@@ -589,6 +605,7 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 // Out of range (a newer host's port): ignored.
                 engine.set_midi_input(port, notes, auto);
             }
+            Op::MidiClock { port, on } => engine.set_midi_clock(port, on),
             Op::Play => engine.play(),
             Op::Stop => engine.stop(),
             Op::Silence => engine.reset(),
@@ -764,6 +781,13 @@ impl Encoder {
         let auto = auto.map_or(0, |c| c.saturating_add(1));
         self.bytes
             .extend_from_slice(&[port, u8::from(notes), auto, 0]);
+        self
+    }
+
+    /// Appends a `MidiClock`.
+    pub fn midi_clock(&mut self, port: u8, on: bool) -> &mut Self {
+        self.header(code::MIDI_CLOCK, 4);
+        self.bytes.extend_from_slice(&[port, u8::from(on), 0, 0]);
         self
     }
 

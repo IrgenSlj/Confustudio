@@ -39,6 +39,8 @@
 //   {type: 'overflow'}                    edits were dropped: resync
 //   {type: 'status', buffer, at}          about 30 a second; `at` is the
 //                                         context frame after the block
+//   {type: 'midi', buffer, at}            MIDI for devices (`confu_midi`), its
+//                                         frames counted from context frame `at`
 //   {type: 'warning', text}               at most once a second
 //   {type: 'captured', buffer?, frames, bars, over, whole, short}
 //                                         interleaved stereo of the take, the
@@ -221,6 +223,13 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
+  /** Sends the page the MIDI of the block that ends at context frame `at`. */
+  play(at) {
+    const from = this.x.confu_midi(this.web);
+    const count = this.words[from >> 2];
+    if (count) this.port.postMessage({ type: 'midi', buffer: this.memory.slice(from + 4, from + 4 + 8 * count).buffer, at });
+  }
+
   hand(over, how = 0) {
     const take = this.capture;
     const { buffer } = take.pool.shift();
@@ -369,6 +378,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     song.playing = line !== -2;
     if (line >= 0) song.line = currentFrame + offset + line;
     this.listen();
+    this.play(currentFrame + offset + n);
     for (let c = 0; c < out.length; c++) {
       const from = this.outputs[c];
       const to = out[c];

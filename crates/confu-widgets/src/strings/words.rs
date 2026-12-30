@@ -1116,7 +1116,7 @@ strings! {
     ChannelBefore: "Ch down";
     ChannelAfter: "Ch up";
     MidiOutIs: "MIDI out {}";
-    MidiClock: "Clock", "Sending and following a clock comes later.";
+    MidiClock: "Clock", "Out keeps the device in time with the song. Following a clock comes later.";
     ClockIn: "In";
     ClockOut: "Out";
     DecksView: "Decks", "All the decks and the mixer, side by side.";

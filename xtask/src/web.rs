@@ -116,6 +116,7 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_capture",
     "confu_captured",
     "confu_line",
+    "confu_midi",
     "confu_latency",
     "confu_mode",
     "confu_timed",

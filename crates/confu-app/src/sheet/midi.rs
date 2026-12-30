@@ -1,5 +1,5 @@
 //! The MIDI devices on the settings' audio page: each device that is there by its name, whether
-//! its notes play and on which channel.
+//! its notes play, on which channel, and whether it hears the song's clock.
 
 use super::settings::stepped;
 use super::*;
@@ -93,7 +93,14 @@ pub(super) fn midi(
                 Clock::Out => Text::ClockOut,
             };
             let right = foot.with_min_x(foot.right() - half);
-            own.later(ui, right, (Text::MidiClock, clock));
+            if d.output.is_none() {
+                own.later(ui, right, (Text::MidiClock, clock));
+            } else if own.choice(ui, right, Text::MidiClock, clock).clicked() {
+                next.clock = match now.clock {
+                    Clock::Out => Clock::Off,
+                    _ => Clock::Out,
+                };
+            }
         });
         if next != now {
             let mut settings = device.settings.clone();

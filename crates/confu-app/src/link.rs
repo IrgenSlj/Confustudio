@@ -177,6 +177,8 @@ pub struct Link {
     prefader: Option<bool>,
     /// What each MIDI input does.
     inputs: Inputs,
+    /// Which MIDI outputs hear the clock; `None` when it was not told.
+    clocks: Option<u16>,
     /// The slot it was told to watch; `None` when it was not told.
     watching: Option<Option<u16>>,
     /// The slot the engine looks at for the screen, and whether as a
@@ -203,6 +205,7 @@ impl Default for Link {
             clicking: None,
             prefader: None,
             inputs: Inputs::default(),
+            clocks: None,
             watching: None,
             looking: None,
             loudness: false,
@@ -499,6 +502,18 @@ impl Link {
         }
     }
 
+    /// Tells the engine which MIDI outputs hear the clock, by their bits;
+    /// sends only a change.
+    pub fn clocks(&mut self, next: u16, out: &mut Outbox) {
+        let changed = self.clocks.map_or(u16::MAX, |was| was ^ next);
+        for port in (0..16_u8).filter(|port| changed >> port & 1 == 1) {
+            out.records(|e| {
+                e.midi_clock(port, next >> port & 1 == 1);
+            });
+        }
+        self.clocks = Some(next);
+    }
+
     /// Tells the engine whose spectrum shows; sends only a change.
     pub fn watch(&mut self, block: Option<BlockId>, out: &mut Outbox) {
         let slots = self.held.as_ref().map(|patch| &patch.slots);
@@ -562,6 +577,7 @@ impl Link {
         self.clicking = None;
         self.prefader = None;
         self.inputs = Inputs::default();
+        self.clocks = None;
         self.watching = None;
         self.looking = None;
         self.measuring = false;

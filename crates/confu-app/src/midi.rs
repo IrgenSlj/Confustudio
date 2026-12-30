@@ -254,6 +254,13 @@ impl Devices {
         }
         inputs
     }
+
+    /// The output ports that hear the song's clock, by their bits.
+    pub fn clocks(&self, setups: &Setups) -> u16 {
+        let outs = self.0.iter().filter(|(p, _)| !p.input);
+        outs.filter(|(_, key)| setups.of(key).clock == Clock::Out)
+            .fold(0, |bits, (p, _)| bits | 1 << (p.port % 16))
+    }
 }
 
 /// What the engine is told of its inputs: whether each plays notes, and its

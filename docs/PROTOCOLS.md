@@ -27,8 +27,11 @@ a queue of fixed capacity. A full queue loses and counts starts, but owes
 a release: it goes out at the first block with room, before any newer
 start on its key, so no key stays held. The host drains after
 every block and install and converts frames to device time with a
-per-port offset (A1). M6 adds clock out (24 PPQN, start, stop, song
-position) aligned to program latency, then clock in with drift smoothing.
+per-port offset (A1). Every message waits for the program's latency once,
+so gear plays with what is heard. Clock out (`clock.rs`: 24 PPQN, start,
+stop, song position) goes the same way to each port that is set to hear it;
+a port that joins a playing song is told the next sixteenth and continues on
+it. Clock in, with drift smoothing, comes in M10.
 - Check: three sequenced notes leave on their exact frames at block sizes
   1 to 1000; stop, removal and release leave no key held, even past a
   full queue; sending touches no heap.

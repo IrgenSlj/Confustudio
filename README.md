@@ -61,7 +61,7 @@ sound colour effects, or GB-1's pedals on SEND / RETURN.
 
 ## Planned
 
-- A sampler that plays a recording for each key, and MIDI clock.
+- Tracks that play your MIDI gear, and following its clock.
 - PL-1's key lock and the wave to touch, and playing SHARE's takes on it.
 
 [Products](./docs/PRODUCTS.md) and the

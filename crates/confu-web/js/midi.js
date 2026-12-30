@@ -2,8 +2,10 @@
 // bytes, and the interface decides what each device does. Each input and
 // each output keeps one of the engine's port numbers while it is there. A
 // device that goes ends the notes it holds. Without MIDI, or with it
-// refused, the page says why and what plays instead. System messages, the
-// clock's among them, are not sent on.
+// refused, the page says why and what plays instead. System messages that
+// come in, the clock's among them, are not sent on. What the engine plays
+// goes out with the time it is heard, which the browser keeps to better
+// than the page could.
 
 import { records } from './host.js';
 import { WORDS } from './words.js';
@@ -77,11 +79,22 @@ export class Midi {
     const frame = this.frameAt(e.timeStamp);
     for (let at = 0; at < data.length; ) {
       const status = data[at];
-      const len = status >= 0xf0 ? data.length : (status & 0xe0) === 0xc0 ? 2 : 3;
+      const len = status >= 0xf0 ? data.length : length(status);
       if (status >= 0x80 && status < 0xf0 && at + len <= data.length) {
         this.queue(records.midi(port, frame, data.subarray(at, at + len)));
       }
       at += status >= 0x80 ? len : 1;
+    }
+  }
+
+  /** Sends out the engine's `messages` (`confu_midi`), each at the time
+   * `timeOf` its frame. One for a device that is gone is dropped. */
+  play(messages, timeOf) {
+    const outputs = new Map([...this.outputs].map(([output, port]) => [port, output]));
+    for (let at = 0; at < messages.byteLength; at += 8) {
+      const status = messages.getUint8(at + 5);
+      const bytes = new Uint8Array(messages.buffer, messages.byteOffset + at + 5, length(status));
+      outputs.get(messages.getUint8(at + 4))?.send(bytes, timeOf(messages.getInt32(at, true)));
     }
   }
 
@@ -90,6 +103,12 @@ export class Midi {
     if (!this.pending.length) queueMicrotask(() => this.send(records.join(...this.pending.splice(0))));
     this.pending.push(bytes);
   }
+}
+
+/** How many bytes a message has that begins with `status`. */
+function length(status) {
+  if (status >= 0xf0) return status === 0xf2 ? 3 : 1;
+  return (status & 0xe0) === 0xc0 ? 2 : 3;
 }
 
 /** Lets go of the `held` ports that left `all` and gives each new one the
