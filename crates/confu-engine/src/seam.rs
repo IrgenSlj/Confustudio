@@ -15,7 +15,7 @@
 use std::boxed::Box;
 use std::vec::Vec;
 
-use confu_sdk::{Module, ModuleKind};
+use confu_sdk::{Module, ModuleKind, PortDescriptor, PortKind};
 
 use crate::Slot;
 
@@ -37,6 +37,9 @@ pub(crate) struct Seam {
     melt: usize,
     /// It is on the outputs, not the inputs.
     pub sums: bool,
+    /// What it mends. A control signal is a figure, a tempo or a place in the
+    /// beat: it steps, for what lies between two of them is a third.
+    ports: &'static [PortDescriptor],
     /// The slot has other cables than before the edit under way.
     pub due: bool,
 }
@@ -46,15 +49,16 @@ impl Seam {
     pub fn new(module: &dyn Module, sample_rate: f32) -> Self {
         let d = module.descriptor();
         let sums = d.kind == ModuleKind::Mixer && module.latency_frames() == 0;
-        let ports = if sums { d.outputs } else { d.inputs }.len();
+        let ports = if sums { d.outputs } else { d.inputs };
         let melt = ((MELT_MS * 0.001 * sample_rate) as usize).max(1);
         Self {
-            held: std::vec![0.0; ports].into(),
-            was: std::vec![None; ports].into(),
+            held: std::vec![0.0; ports.len()].into(),
+            was: std::vec![None; ports.len()].into(),
             wait: 0,
             at: melt,
             melt,
             sums,
+            ports,
             due: false,
         }
     }
@@ -87,7 +91,10 @@ impl Seam {
         }
         let melt = self.melt as f32;
         let left = |t: f32| 1.0 - t * t * (3.0 - 2.0 * t);
-        for ((held, was), port) in self.held.iter_mut().zip(&self.was).zip(ports) {
+        let audio = |d: &PortDescriptor| d.kind == PortKind::Audio;
+        let all = self.held.iter_mut().zip(&self.was).zip(ports);
+        let mended = self.ports.iter().zip(all).filter(|(d, _)| audio(d));
+        for (_, ((held, was), port)) in mended {
             let was = was.and_then(|(slot, port)| Some(&slots[slot].as_ref()?.outputs[port]));
             if let Some(was) = was {
                 for (at, (x, was)) in (self.at..).zip(port[..n].iter_mut().zip(was)) {
@@ -148,6 +155,13 @@ impl Slot {
 mod tests {
     use super::*;
 
+    const SIDE: PortDescriptor = PortDescriptor {
+        id: "l",
+        name: "Left",
+        kind: PortKind::Audio,
+        channels: 1,
+    };
+
     /// A seam opened on a sound that stood at 1, over one that stands at
     /// `new` once `wait` frames of silence are past, in blocks of `block`.
     fn mended(new: f32, wait: usize, block: usize) -> Vec<f32> {
@@ -158,6 +172,7 @@ mod tests {
             at: 100,
             melt: 100,
             sums: true,
+            ports: &[SIDE],
             due: false,
         };
         seam.open(&[std::vec![0.5, 1.0]], 1, wait);
@@ -179,6 +194,30 @@ mod tests {
         assert!(heard[..=40].iter().all(|x| *x == 1.0));
         assert!(heard.windows(2).all(|w| (w[1] - w[0]).abs() < 0.04));
         assert!(heard[140..].iter().all(|x| *x == -1.0));
+    }
+
+    /// Half way from no tempo to 120 lies a tempo nobody plays.
+    #[test]
+    fn a_control_steps_beside_a_sound_that_melts() {
+        const TEMPO: PortDescriptor = PortDescriptor {
+            kind: PortKind::Control,
+            ..SIDE
+        };
+        let mut seam = Seam {
+            held: std::vec![0.0; 2].into(),
+            was: std::vec![None; 2].into(),
+            wait: 0,
+            at: 100,
+            melt: 100,
+            sums: false,
+            ports: &[SIDE, TEMPO],
+            due: false,
+        };
+        seam.open(&[std::vec![0.0], std::vec![0.0]], 0, 10);
+        let mut ports = [std::vec![1.0; 128], std::vec![120.0; 128]];
+        seam.mend(&mut ports, &[], 128);
+        assert!(ports[0][60] > 0.0 && ports[0][60] < 1.0);
+        assert!(ports[1].iter().all(|x| *x == 120.0));
     }
 
     #[test]

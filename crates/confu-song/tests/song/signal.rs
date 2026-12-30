@@ -16,6 +16,7 @@ use confu_song::{
 };
 
 const RATE: usize = 48_000;
+const RATES: [usize; 3] = [44_100, RATE, 96_000];
 /// What a test hears, and the recording: four times that.
 const HEARD: usize = 24_000;
 const LENGTH: usize = 4 * HEARD;
@@ -26,10 +27,10 @@ const STRIP: BlockId = 903;
 const OTHER: BlockId = 904;
 const RETURNS: BlockId = 910;
 
-type Stereo = [Vec<f32>; 2];
+pub(super) type Stereo = [Vec<f32>; 2];
 
 /// Another noise on each side, 20 dB below full scale.
-fn noise() -> Stereo {
+pub(super) fn noise() -> Stereo {
     [77_u32, 1_234].map(|seed| {
         let mut x = seed;
         let next = |_| {
@@ -43,7 +44,7 @@ fn noise() -> Stereo {
 }
 
 /// Another low tone on each side: a jump stands out.
-fn tones() -> Stereo {
+pub(super) fn tones() -> Stereo {
     [110.0, 165.0].map(|hz| {
         let at = |i| (0.25 * (TAU * hz * i as f64 / RATE as f64).sin()) as f32;
         (0..LENGTH).map(at).collect()
@@ -178,13 +179,13 @@ fn compiled(song: &Project) -> confu_song::Patch {
     compile(song, Cue::first(song))
 }
 
-/// `patch` playing, its probe's note just struck.
-fn start(patch: &confu_song::Patch, probe: &Stereo) -> Engine {
+/// `patch` playing at `rate`, its probe's note just struck.
+fn start(patch: &confu_song::Patch, probe: &Stereo, rate: usize) -> Engine {
     let parsed = Patch::from_json(&patch.to_json(), &MODULES).unwrap();
-    let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &parsed);
+    let mut engine = Engine::with_patch(&MODULES, rate as f32, 128, &parsed);
     if !patch.assets.is_empty() {
         let mut pcm = b"CFP1".to_vec();
-        for word in [RATE as u32, 2, LENGTH as u32] {
+        for word in [rate as u32, 2, LENGTH as u32] {
             pcm.extend(word.to_le_bytes());
         }
         pcm.extend(probe.iter().flatten().flat_map(|x| x.to_le_bytes()));
@@ -207,7 +208,11 @@ fn run(engine: &mut Engine, frames: usize) -> Stereo {
 
 /// What each of `taps` hears of `probe`, in time with it.
 fn hear(song: &Project, probe: &Stereo, taps: &[Tap]) -> Vec<Stereo> {
-    let mut engine = start(&compiled(song), probe);
+    hear_at(RATE, song, probe, taps)
+}
+
+fn hear_at(rate: usize, song: &Project, probe: &Stereo, taps: &[Tap]) -> Vec<Stereo> {
+    let mut engine = start(&compiled(song), probe, rate);
     let points: Vec<_> = taps.iter().map(|t| t.point(song).unwrap()).collect();
     engine.tap(&points, HEARD);
     run(&mut engine, HEARD);
@@ -234,7 +239,7 @@ fn db(x: &[f32]) -> f64 {
 }
 
 /// The largest step from one sample to the next, on either side.
-fn step(sound: &Stereo, from: usize, frames: usize) -> f32 {
+pub(super) fn step(sound: &Stereo, from: usize, frames: usize) -> f32 {
     let steps = |side: &Vec<f32>| {
         let pairs = side[from..from + frames].windows(2);
         pairs.fold(0.0_f32, |most, w| most.max((w[1] - w[0]).abs()))
@@ -242,13 +247,16 @@ fn step(sound: &Stereo, from: usize, frames: usize) -> f32 {
     steps(&sound[0]).max(steps(&sound[1]))
 }
 
-fn pedals() -> Vec<&'static str> {
+pub(super) fn pedals() -> Vec<&'static str> {
     let effects = REGISTRY.iter().filter(|d| d.block.family == Family::Effect);
     effects.map(|d| d.id).collect()
 }
 
 /// `check` on each of `items`, one thread each; what it found, together.
-fn each<T: Copy + Send>(items: &[T], check: impl Fn(T) -> Vec<String> + Sync) -> Vec<String> {
+pub(super) fn each<T: Copy + Send>(
+    items: &[T],
+    check: impl Fn(T) -> Vec<String> + Sync,
+) -> Vec<String> {
     let check = &check;
     thread::scope(|scope| {
         let work: Vec<_> = (items.iter())
@@ -266,11 +274,13 @@ fn signal_every_channel_group_and_send_is_a_wire() {
         let plain = song("confu.sampler", channel);
         let grouped = grouped(&plain);
         let mut wrong = Vec::new();
-        for (song, joins) in [(&plain, Tap::Post(channel)), (&grouped, Tap::Group(0))] {
-            let taps = [Tap::Pre(channel), joins, Tap::Premaster, Tap::Master];
-            for (tap, heard) in taps.iter().zip(hear(song, &probe, &taps)) {
-                if !is(&heard, &probe, 1.0) {
-                    wrong.push(format!("channel {channel}: {tap:?}"));
+        for rate in RATES {
+            for (song, joins) in [(&plain, Tap::Post(channel)), (&grouped, Tap::Group(0))] {
+                let taps = [Tap::Pre(channel), joins, Tap::Premaster, Tap::Master];
+                for (tap, heard) in taps.iter().zip(hear_at(rate, song, &probe, &taps)) {
+                    if !is(&heard, &probe, 1.0) {
+                        wrong.push(format!("channel {channel} at {rate} Hz: {tap:?}"));
+                    }
                 }
             }
         }
@@ -364,8 +374,7 @@ fn instruments() -> Vec<&'static ModuleDescriptor> {
 #[test]
 fn signal_every_instrument_reaches_the_master_whole_and_ends() {
     let probe = tones();
-    let wrong = each(&instruments(), |d| {
-        let mut wrong = Vec::new();
+    let whole = |d: &ModuleDescriptor, rate: usize| {
         let song = song(d.id, 5);
         let mut alone = compiled(&song);
         let ports: Vec<_> = (d.outputs.iter())
@@ -374,12 +383,12 @@ fn signal_every_instrument_reaches_the_master_whole_and_ends() {
             .collect();
         let slot = alone.slots[&PROBE];
         alone.output = (slot, ports[0], ports[ports.len() - 1]);
-        let mut engine = start(&alone, &probe);
+        let mut engine = start(&alone, &probe, rate);
         let late = engine.latency();
         let raw = run(&mut engine, HEARD).map(|side| side[late..].to_vec());
 
         let taps = [Tap::Pre(5), Tap::Post(5), Tap::Premaster, Tap::Master];
-        let heard = hear(&song, &probe, &taps);
+        let heard = hear_at(rate, &song, &probe, &taps);
         // A mono sound in the centre is 3 dB down on each side.
         let pan = if ports.len() == 1 {
             0.5_f64.sqrt()
@@ -387,24 +396,28 @@ fn signal_every_instrument_reaches_the_master_whole_and_ends() {
             1.0
         };
         let level = db(&heard[1][0]) - db(&heard[0][0]) - 20.0 * pan.log10();
-        for (what, right) in [
+        let checks = [
             ("sounds", raw.iter().all(|side| db(side) > -50.0)),
             ("reaches its channel", is(&heard[0], &raw, 1.0)),
             ("keeps its level", level.abs() < 0.01),
             ("joins the sum", heard[2] == heard[1]),
             ("is the master", is(&heard[3], &heard[2], 1.0)),
-        ] {
-            if !right {
-                wrong.push(format!("not so: {} {what}", d.id));
-            }
-        }
+        ];
+        let wrong = checks.into_iter().filter(|(_, right)| !right);
+        let wrong = wrong.map(|(what, _)| format!("not so: {} {what} at {rate} Hz", d.id));
+        (wrong.collect::<Vec<_>>(), engine, slot as usize)
+    };
+    let wrong = each(&instruments(), |d| {
+        let mut wrong = [whole(d, RATES[0]).0, whole(d, RATES[2]).0].concat();
+        let (more, mut engine, slot) = whole(d, RATE);
+        wrong.extend(more);
         // Let go, it ends without a jump, in silence to the bit.
         let held = step(&run(&mut engine, 4_000), 0, 4_000);
-        engine.note(slot as usize, false, 0.0, 0.0);
+        engine.note(slot, false, 0.0, 0.0);
         let end = step(&run(&mut engine, 4_000), 0, 4_000);
         run(&mut engine, 9 * RATE);
         let left = run(&mut engine, 4_800);
-        if end > held.mul_add(1.5, 0.002) || left.iter().any(|side| peak(side) > 0.0) {
+        if end > 1.5 * held.max(0.004) || left.iter().any(|side| peak(side) > 0.0) {
             wrong.push(format!("{}: its end steps {end}, held {held}", d.id));
         }
         wrong
@@ -446,7 +459,7 @@ fn follow(engine: &mut Engine, from: &Project, to: &Project) {
 
 /// The probe's tones through an edit after `at` frames.
 fn through(from: &Project, to: &Project, at: usize) -> (Stereo, Engine) {
-    let mut engine = start(&compiled(from), &tones());
+    let mut engine = start(&compiled(from), &tones(), RATE);
     let mut heard = run(&mut engine, at);
     follow(&mut engine, from, to);
     for (side, more) in heard.iter_mut().zip(run(&mut engine, 9_000)) {

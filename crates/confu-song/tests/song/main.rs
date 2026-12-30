@@ -20,6 +20,7 @@ mod scale;
 mod scenes;
 mod sections;
 mod signal;
+mod signal_set;
 mod signature;
 mod sounds;
 mod struck;

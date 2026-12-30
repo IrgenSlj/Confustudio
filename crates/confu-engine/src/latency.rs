@@ -106,6 +106,8 @@ pub(crate) struct Source {
     pub delay: Ring,
     /// Frames from the edit that made it to its first sound.
     pub empty: usize,
+    /// It carries sound to a running module that did not hear its source.
+    pub new: bool,
 }
 
 impl Source {
@@ -115,6 +117,7 @@ impl Source {
             port,
             delay: Ring::default(),
             empty: 0,
+            new: false,
         }
     }
 }

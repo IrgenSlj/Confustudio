@@ -13,6 +13,7 @@ use crate::latency::{self, Source};
 use crate::patch::PatchModule;
 use crate::seam::Seam;
 use confu_rt::trash::Trash;
+use confu_sdk::PortKind;
 
 /// Builds graphs for one engine. Get it from [`Engine::stager`] and keep
 /// it on the control side; it remembers the module type in each slot of
@@ -188,8 +189,10 @@ impl Engine {
             let lasts = !slot.seam.sums && slot.seam.rests();
             slot.seam.was.fill(None);
             let ports = slot.sources.iter_mut().zip(&mut c.wiring.sources);
+            let kinds = slot.module.descriptor().inputs;
             for (port, (new, old)) in ports.enumerate() {
-                slot.seam.due |= new.len() != old.len();
+                let audio = kinds[port].kind == PortKind::Audio;
+                let mut kept = 0;
                 if let [only] = &old[..]
                     && lasts
                     && only.delay.len() == 0
@@ -204,16 +207,18 @@ impl Engine {
                     });
                     match stays {
                         Some(o) if o.delay.len() == n.delay.len() => {
+                            kept += 1;
                             core::mem::swap(&mut o.delay, &mut n.delay);
                             n.empty = 0;
                         }
                         Some(o) => {
                             n.empty = n.delay.take_over(&o.delay);
-                            slot.seam.due = true;
                         }
-                        None => slot.seam.due = true,
+                        // It is due if this brings sound: see `sew`.
+                        None => n.new = audio,
                     }
                 }
+                slot.seam.due |= audio && kept < old.len();
             }
             core::mem::swap(&mut slot.event_sources, &mut c.wiring.event_sources);
             core::mem::swap(&mut slot.hears, &mut c.wiring.hears);
@@ -335,13 +340,18 @@ impl Engine {
             let Some(slot) = self.slots[i].as_ref() else {
                 continue;
             };
-            let late = (slot.sources.iter().flatten())
-                .filter_map(|c| {
-                    let silent = self.slots[c.slot].as_ref()?.silent >> c.port & 1 == 1;
-                    let whole = graph.whole[c.slot]?;
-                    (!silent || !c.delay.holds_silence()).then_some(whole + c.empty)
-                })
-                .max();
+            let kinds = slot.module.descriptor().inputs;
+            let audio = kinds.iter().zip(&slot.sources);
+            let audio = audio.filter(|(port, _)| port.kind == PortKind::Audio);
+            let (mut late, mut joined) = (None, false);
+            for c in audio.flat_map(|(_, sources)| sources) {
+                let silent = (self.slots[c.slot].as_ref())
+                    .is_none_or(|from| from.silent >> c.port & 1 == 1 && c.delay.holds_silence());
+                if let (false, Some(whole)) = (silent, graph.whole[c.slot]) {
+                    late = late.max(Some(whole + c.empty));
+                    joined |= c.new;
+                }
+            }
             let fresh = graph.fresh.contains(&i);
             graph.whole[i] = if fresh {
                 late.map(|late| late + slot.latency())
@@ -351,7 +361,7 @@ impl Engine {
             // A new pedal in a running sound begins from silence.
             let begins = fresh && late.is_some() && !slot.seam.sums;
             if let Some(slot) = self.slots[i].as_mut()
-                && (core::mem::take(&mut slot.seam.due) || begins)
+                && (core::mem::take(&mut slot.seam.due) || joined || begins)
             {
                 for was in &mut slot.seam.was {
                     let ahead = |j| self.order.iter().take_while(|&&k| k != i).any(|&k| k == j);
