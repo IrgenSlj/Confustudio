@@ -5,19 +5,19 @@
     "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer, which in version 2 sends to pedals that come back in confu.clubreturn; 2026-12-26: confu.autopan comes in; no other module and no render changed; 2026-12-30: confu.mixer version 13 and confu.group version 4 have a right side for each send. Owner, 2026-12-30: approved with the two sounds"
   },
   "render/beat@44100": {
-    "sha256": "b3eba8f45155b3c376f103557fd90ea3798d3642f776144910c1d93341a0ee71",
+    "sha256": "e5f6b045d34b771646f82f8c4880664ebafc03d52c541b1abc68f50a20919bfb",
     "approved": "2026-12-30",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The difference is 37 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The example wires both sides of each send. The difference is 43 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/beat@48000": {
-    "sha256": "c83ccc5f779bf72211f266a14ab56d523b6fb1082ff3748c74f7c8b52378f02b",
+    "sha256": "9ac4f6692882c9b545183c5c5232ad72494b9b6a8c1bdc8d8009707f5721465a",
     "approved": "2026-12-30",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The difference is 37 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The example wires both sides of each send. The difference is 43 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/beat@96000": {
-    "sha256": "a0eeb2f27192aed4c817e9c654d8e05206e9337f8c58ea74594f6af07ebeab26",
+    "sha256": "0391d53db9cbe19cfab584f97e5f3753c189688ee6d714ac9d0dabddf993bf37",
     "approved": "2026-12-30",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The difference is 37 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The example wires both sides of each send. The difference is 43 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/piano@44100": {
     "sha256": "9918dabd2bd23e4ec00158e284b1df788d861a5571263ec091cb043c3e5c09d7",

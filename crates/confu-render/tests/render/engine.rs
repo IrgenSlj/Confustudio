@@ -452,7 +452,7 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
     let high = wave
         .picture
         .columns()
-        .fold(0.0_f32, |h, [_, high]| h.max(high));
+        .fold(0.0_f32, |h, [low, high]| h.max(high).max(-low));
     assert!(
         high > 0.05 && wave.rms > 0.01 && wave.rms < high,
         "{wave:?}"

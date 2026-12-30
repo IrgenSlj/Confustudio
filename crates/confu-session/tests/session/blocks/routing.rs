@@ -576,10 +576,10 @@ fn any_pedal_opens_a_return_and_closing_it_forgets_its_sends_exactly() {
         compiled.slots[&40],
         compiled.slots[&bus],
     );
-    // A stereo pedal hears its send on both sides and returns on C.
+    // A stereo pedal hears each side of its send and returns on C.
     for cable in [
         ((m, "send_c"), (s, "l")),
-        ((m, "send_c"), (s, "r")),
+        ((m, "send_c_r"), (s, "r")),
         ((s, "l"), (b, "return_c_l")),
         ((s, "r"), (b, "return_c_r")),
     ] {
