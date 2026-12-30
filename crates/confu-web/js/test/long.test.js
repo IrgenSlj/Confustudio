@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { decode } from '../importer.js';
 import { keyOf } from '../host.js';
 import { play, recall, sample } from '../library.js';
-import { Pages, bring, isLong, wavOf } from '../long.js';
+import { Pages, bring, isLong, soundOf } from '../long.js';
 import { Sounds, sizeOf } from '../sounds.js';
 import { Disk } from './disk.js';
 import { run, start, until } from './running.js';
@@ -21,7 +21,7 @@ globalThis.fetch = async () => new Response(module);
 const worker = (disk) => class {
   async postMessage({ long, hash }) {
     assert.ok(long, `nothing else is asked for, not the wave of ${hash}`);
-    this.onmessage({ data: await bring(await wavOf(long), new Sounds(disk)) });
+    this.onmessage({ data: await bring(await soundOf(long), new Sounds(disk)) });
   }
 
   terminate() {}
@@ -59,7 +59,7 @@ test('pl1.media: a kept page, the wave and the bars are those of the whole recor
   const file = wav(frames, noise, 2, bars);
   const whole = await decode(file, { seconds: 60, bytes: 1e8 });
   const disk = new Disk();
-  const { hash, header, wave, loose, name } = await bring(await wavOf(file), new Sounds(disk));
+  const { hash, header, wave, loose, name } = await bring(await soundOf(file), new Sounds(disk));
   assert.deepEqual([loose, name, wave.length], [false, 'set.wav', whole.wave.length]);
   assert.deepEqual(wave, whole.wave);
   assert.deepEqual(entries(disk), ['', '.0', '.1', '.2', '.3', '.wave']);
@@ -91,11 +91,11 @@ test('pl1.media: an import the disk cut short leaves nothing, and its file plays
   const sounds = new Sounds(disk);
   await sounds.list();
   disk.room = 3;
-  const { loose, hash } = await bring(await wavOf(file), sounds);
+  const { loose, hash } = await bring(await soundOf(file), sounds);
   assert.deepEqual([loose, entries(disk)], [true, []]);
   const pages = new Pages(sounds);
-  const known = await wavOf(file);
-  pages.met.set(hash, { head: known.head, wav: known });
+  const known = await soundOf(file);
+  pages.met.set(hash, known);
   const page = await pages.page(hash, 1);
 
   // One that a closed tab left is cleared by the next import.
@@ -108,13 +108,13 @@ test('pl1.media: an import the disk cut short leaves nothing, and its file plays
 
 test('pl1.media: files that are no WAV, cut short or too long are told apart', async () => {
   const whole = wav(100, noise);
-  assert.equal(await wavOf(new File(['ID3 and the rest'], 'a.mp3')), undefined);
-  assert.equal(await wavOf(new File([], 'a.wav')), undefined);
-  assert.equal(await wavOf(whole.slice(0, whole.size - 100)), undefined, 'cut short');
+  assert.equal(await soundOf(new File(['ID3 and the rest'], 'a.mp3')), undefined);
+  assert.equal(await soundOf(new File([], 'a.wav')), undefined);
+  assert.equal(await soundOf(whole.slice(0, whole.size - 100)), undefined, 'cut short');
   let reads = 0;
   const damaged = new File(['RIFF....WAVE', new Uint8Array(1e5)], 'a.wav');
   const counted = { size: damaged.size, slice: (...at) => (reads++, damaged.slice(...at)) };
-  assert.equal(await wavOf(counted), undefined, 'thousands of empty chunks');
+  assert.equal(await soundOf(counted), undefined, 'thousands of empty chunks');
   assert.ok(reads < 300, `${reads} reads`);
   const room = { seconds: 60, bytes: 64 * 1024 * 1024 };
   const lasting = (frames, more) => ({ file: { size: 100 }, channels: 2, rate: 48_000, frames, ...more });

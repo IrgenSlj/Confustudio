@@ -23,7 +23,7 @@ import { blend, faceControls, landscapeDrawer, set } from './faces.js';
 import { heard } from './heard.js';
 import { live } from './live.js';
 import { budgetsFor, judge } from './press.js';
-import { asks, catchSong, choose, library, sampler, sessions, told } from './sampler.js';
+import { asks, catchSong, choose, library, longTake, sampler, sessions, told } from './sampler.js';
 import { fullStorage, lastEdits, legacyLibrary, outlives } from './storage.js';
 import { ownCap } from './swap.js';
 import { through } from './through.js';
@@ -648,6 +648,7 @@ try {
     // These leave a take on the deck.
     await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));
     await journey('studio.sessions: cues survive a reload, and the mixer', () => sessions(page, url));
+    await journey('pl1.media: five minutes of MP3 on a deck, each click on its frame', () => longTake(page));
     // Its hits fall between two beats, by the mouse that only Chromium's
     // protocol has here. By another name the site is a studio nobody has
     // touched: the others leave a take, and the cue alone in the left ear.

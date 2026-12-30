@@ -2,7 +2,7 @@
 // holds no frame. Started by take.js for one job, and ended after it.
 //
 // Message from the page: {file, room}, {sound, room}, {long} or {hash}, where a
-// sound is {channels, rate}, as the browser decoded it, and `long` a WAV that a
+// sound is {channels, rate}, as the browser decoded it, and `long` a file that a
 // deck plays in pages; with a hash, `wave` asks for that in place of the study.
 // Messages to the page: {bytes, wave, card}, for a long one what `bring` in
 // long.js says, nothing when this browser does not have the recording, or
@@ -87,10 +87,10 @@ async function kept(hash, wave) {
   return drawn(x);
 }
 
-/** Keeps the long WAV `file`; what `bring` says of it. */
+/** Keeps the long `file`; what `bring` says of it. */
 async function long(file) {
-  const { bring, wavOf } = await import('./long.js');
-  return bring(await wavOf(file));
+  const { bring, soundOf } = await import('./long.js');
+  return bring(await soundOf(file));
 }
 
 globalThis.onmessage = async ({ data }) => {

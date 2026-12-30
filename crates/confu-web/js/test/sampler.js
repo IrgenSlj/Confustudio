@@ -108,18 +108,20 @@ export async function sampler(page, url) {
   return `${Math.round(file.length * 0.75)} bytes; ${before.toFixed(4)} of the tone before`;
 }
 
+/** PL-1's page that lists the takes. */
+async function browse(page) {
+  await press(page, 'PLAYER');
+  await holds(page, 'Browse page', true, 'PL-1 has a page that lists');
+  await press(page, 'Browse page');
+  await holds(page, 'Open file', true, 'it brings in a file');
+}
+
 /** A take a deck loads stays in the browser: after a reload PL-1 lists it and
  * loads it, and so does the song's sampler. */
 export async function library(page, url) {
   const loaded = 'PL-1 loaded evening.wav.';
-  const browse = async () => {
-    await press(page, 'PLAYER');
-    await holds(page, 'Browse page', true, 'PL-1 has a page that lists');
-    await press(page, 'Browse page');
-    await holds(page, 'Open file', true, 'it brings in a file');
-  };
   await boot(page, url);
-  await browse();
+  await browse(page);
   await holds(page, 'evening', false, 'the take is new');
   await asks(page, 'Open file', 'take');
   await choose(page, 'take', tone('evening.wav', 2000, 2));
@@ -127,7 +129,7 @@ export async function library(page, url) {
   await holds(page, 'evening', true, 'and lists it');
 
   await boot(page, url);
-  await browse();
+  await browse(page);
   await holds(page, 'evening', true, 'the take outlives a reload');
   await press(page, 'evening');
   await page.until(`document.querySelector('#mirror [aria-label="Load"]')?.getAttribute('aria-disabled') !== 'true'`, 'a picked take can be loaded');
@@ -145,6 +147,48 @@ export async function library(page, url) {
   await told(page, 'evening.wav is loaded', 'and loads it');
   await holds(page, 'evening: 0:02', false, 'the list closes');
   await press(page, 'Close panel');
+}
+
+/** Five minutes of MP3 go onto a deck in pages, each click on its frame; where
+ * the browser cannot decode a page, the deck says how long a take may be. */
+export async function longTake(page) {
+  // `CLICK` is seven packets of 24 bytes, 24 kHz: a click where a decoder with
+  // no silence of its own has frame 1776. Between them packets that say nothing.
+  const clicks = [0, 9, 700, 1234, 1784];
+  await page.eval(`(async () => {
+    const { CLICK } = await import(new URL('mp3.js', document.baseURI).href);
+    const click = Uint8Array.from(atob(CLICK), (c) => c.charCodeAt(0));
+    const all = new Uint8Array(1785 * click.length);
+    for (let at = 0; at < all.length; at += 24) all.set(click.subarray(0, 4), at);
+    for (const n of ${JSON.stringify(clicks)}) all.set(click, n * click.length);
+    globalThis.__long = new File([all], 'long mix.mp3');
+  })()`);
+  await browse(page);
+  await asks(page, 'Open file', 'take');
+  await choose(page, 'take', 'globalThis.__long');
+  if (!(await page.eval('!!globalThis.AudioDecoder'))) {
+    await told(page, 'This device takes a sound of up to', 'a browser without a decoder says how long a take may be');
+    return 'this browser decodes no pages';
+  }
+  await told(page, 'PL-1 loaded long mix.mp3.', 'the deck loads the long one');
+  const [frames, found] = await page.eval(`(async () => {
+    const { Sounds } = await import(new URL('sounds.js', document.baseURI).href);
+    const sounds = new Sounds();
+    const { hash, bytes } = (await sounds.list()).find(({ long }) => long);
+    const [frames, found] = [(bytes - 16) / 4, []];
+    for (let n = 0; n * 32768 < frames; n++) {
+      const page = new Float32Array(await sounds.page(hash, n)).subarray(128, 128 + 32768);
+      // The top of each click: another is thousands of frames away.
+      for (let i = 0; i < page.length; i++) {
+        const near = page.subarray(Math.max(i - 1000, 0), i + 1000);
+        if (Math.abs(page[i]) > 0.1 && near.every((x) => Math.abs(x) <= Math.abs(page[i]))) found.push(n * 32768 + i);
+      }
+    }
+    return [frames, found];
+  })()`);
+  const meant = clicks.map((n) => n * 7 * 576 + 1776);
+  if (frames !== 1785 * 7 * 576 || found.join() !== meant.join()) throw new Error(`of ${frames} frames, clicks at ${found}, not ${meant}`);
+  return `${found.length} clicks in ${(frames / 24_000 / 60).toFixed(1)} minutes, each on its frame`;
 }
 
 /** The deck with its take, a cue on it and the mixer stand after a reload as

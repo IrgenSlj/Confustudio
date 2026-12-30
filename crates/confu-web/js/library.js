@@ -2,7 +2,7 @@
 // and their way onto a player and into the song. Loaded on demand.
 
 import { KEY_BYTES, ROOM, keyOf } from './host.js';
-import { isLong, wavOf } from './long.js';
+import { isLong, soundOf } from './long.js';
 import { sizeOf } from './sounds.js';
 import { decodeTake, drawTake, keepLong } from './take.js';
 import { WORDS, fill } from './words.js';
@@ -54,8 +54,8 @@ export async function recall(text, { ui, sounds }) {
 
 /** The take in `file`, kept if there is room; `loose` when there is not. */
 async function fresh(file, sounds, decode = decodeTake) {
-  const wav = await wavOf(file);
-  if (wav && isLong(wav)) return paged(wav, sounds);
+  const sound = await soundOf(file);
+  if (sound && isLong(sound)) return paged(sound, sounds);
   let made;
   const once = () => (made ??= decode(file));
   try {
@@ -67,11 +67,11 @@ async function fresh(file, sounds, decode = decodeTake) {
   }
 }
 
-/** The long take `wav`, which a deck plays in pages: `bytes` is its key and
+/** The long `sound`, which a deck plays in pages: `bytes` is its key and
  * header alone. */
-async function paged(wav, sounds) {
-  const { hash, header, name, wave, loose } = await keepLong(wav.file);
-  if (loose) (await sounds.pages()).met.set(hash, { head: wav.head, wav });
+async function paged(sound, sounds) {
+  const { hash, header, name, wave, loose } = await keepLong(sound.file);
+  if (loose) (await sounds.pages()).met.set(hash, sound);
   const bytes = new Uint8Array(KEY_BYTES + header.length);
   bytes.set(hash.match(/../g).map((b) => parseInt(b, 16)));
   bytes.set(header, KEY_BYTES);
@@ -85,8 +85,8 @@ const tooLong = () => new Error(fill(WORDS.TAKE_SIZE, ROOM.seconds / 60));
 export async function sample(from, to, page) {
   const { audio, ui, sounds } = page;
   const kept = typeof from === 'string';
-  const wav = !kept && (await wavOf(from));
-  if (wav && isLong(wav)) throw tooLong();
+  const found = !kept && (await soundOf(from));
+  if (found && isLong(found)) throw tooLong();
   const sound = kept ? (await sounds.list()).find(({ hash }) => hash === from) : await sounds.import(from, (file) => decodeTake(file));
   if (!sound) throw new Error(WORDS.TAKE_GONE);
   if (sound.long) throw tooLong();

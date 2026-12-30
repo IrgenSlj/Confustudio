@@ -14,7 +14,7 @@ export async function decodeTake(file, worker = start, browser = OWN) {
   return ask({ ...job, room: ROOM }, worker(), moved);
 }
 
-/** Has the browser keep the long WAV `file`; what `bring` in long.js says. */
+/** Has the browser keep the long `file`; what `bring` in long.js says. */
 export const keepLong = (file, worker = start) => ask({ long: file }, worker());
 
 /** The `wave` and `card` of the recording `hash` in this browser. */
