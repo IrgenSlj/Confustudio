@@ -37,9 +37,9 @@ position) aligned to program latency, then clock in with drift smoothing.
 24 bit, 32-bit float; the extensible format for PCM above 16 bits and above
 two channels (float stereo keeps format 3); `fact` with float; `cue `
 markers with labels. 16-bit is TPDF-dithered from counter-based noise, so a
-render is the same file every time. The 24-bit writer rounds. M10 adds
-broadcast `bext` with `TimeReference` on stems and RF64 for takes past
-4 GiB (a reserved `JUNK` chunk becomes `ds64`). Tests read
+render is the same file every time. The 24-bit writer rounds. Stems carry
+a broadcast `bext` with their `TimeReference`, and an export past 4 GiB is
+RF64: one that long keeps a `JUNK` chunk, which becomes `ds64`. Tests read
 every file back with a strict reader. Media in `.confu` is FLAC
 (RFC 9639); a compressed file is decoded by the browser once, on import, at
 the rate it was made in, and stored as FLAC, so renders stay deterministic.

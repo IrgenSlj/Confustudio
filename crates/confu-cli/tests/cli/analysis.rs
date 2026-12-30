@@ -99,6 +99,8 @@ fn capture_analysis_matches_the_arranged_export_and_aligned_return() {
                 .map(|s| text(s, "path"))
                 .find(|path| path.ends_with(&format!("/{name}.wav")));
             stem.is_some_and(|stem| {
+                let file = wav::read(&fs::read(dir.join(&stem)).unwrap()).unwrap();
+                assert_eq!(file.place, Some(0), "it starts with the song");
                 let peak = peak_of_window(&dir.join(stem), 96_000, 24_000);
                 let measured = at(source, "peakDb").as_f64().unwrap();
                 assert!(

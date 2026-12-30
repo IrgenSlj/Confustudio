@@ -9,7 +9,10 @@
 //!   the same file every time. 24-bit output rounds: its error sits near
 //!   −144 dBFS, below any converter's own noise.
 //! - Markers are `cue ` points, labelled in a `LIST`/`adtl` chunk.
-//! - Files stop at 4 GiB; RF64 arrives with long takes.
+//! - A file that may grow long ([`Encoder::long`]) keeps room for 64-bit
+//!   sizes in a `JUNK` chunk. Past 4 GiB that becomes `ds64` and the file
+//!   RF64: only its header changes. Others stop at 4 GiB.
+//! - One with a place on a timeline ([`Encoder::placed`]) says it in `bext`.
 //!
 //! The encoder streams: write [`Encoder::header_len`] placeholder bytes, push
 //! samples, then append the trailer and overwrite the placeholder with the
@@ -24,6 +27,12 @@ use confu_assets::grid::{self, Grid};
 const PCM: u16 = 1;
 const FLOAT: u16 = 3;
 const EXTENSIBLE: u16 = 0xFFFE;
+
+/// Bytes of a `ds64` with no table, and of the `JUNK` that keeps its room.
+const SIZES: usize = 28;
+/// Bytes of a `bext` without a coding history, and where its time reference is.
+const BEXT: usize = 602;
+const TIME: usize = 338;
 
 /// Bytes of one cue point.
 const CUE_POINT: usize = 24;
@@ -49,7 +58,7 @@ impl Encoding {
         }
     }
 
-    const fn bytes(self) -> usize {
+    pub const fn bytes(self) -> usize {
         self.bits() as usize / 8
     }
 }
@@ -158,6 +167,8 @@ pub struct Encoder {
     samples: u64,
     clipped: u64,
     non_finite: u64,
+    long: bool,
+    place: Option<u64>,
 }
 
 impl Encoder {
@@ -174,7 +185,24 @@ impl Encoder {
             samples: 0,
             clipped: 0,
             non_finite: 0,
+            long: false,
+            place: None,
         })
+    }
+
+    /// The same for a file that may pass 4 GiB.
+    #[must_use]
+    pub const fn long(mut self) -> Self {
+        self.long = true;
+        self
+    }
+
+    /// The same for a file whose first frame is the `frame`th of a timeline,
+    /// where an editor that reads `bext` puts it.
+    #[must_use]
+    pub const fn placed(mut self, frame: u64) -> Self {
+        self.place = Some(frame);
+        self
     }
 
     /// The spec being written.
@@ -206,7 +234,10 @@ impl Encoder {
 
     /// Bytes of the header, the same for any length.
     pub const fn header_len(&self) -> usize {
-        12 + 8 + self.spec.fmt_len() + if self.spec.has_fact() { 12 } else { 0 } + 8
+        let long = if self.long { 8 + SIZES } else { 0 };
+        let place = if self.place.is_some() { 8 + BEXT } else { 0 };
+        let fact = if self.spec.has_fact() { 12 } else { 0 };
+        12 + long + 8 + self.spec.fmt_len() + place + fact + 8
     }
 
     /// Appends the data bytes of interleaved samples. A push may end inside
@@ -256,13 +287,10 @@ impl Encoder {
             return Err(Error("the samples end inside a frame"));
         }
         let frames = self.frames();
-        let too_long = Error("past 4 GiB a file needs RF64");
-        let frames32 = u32::try_from(frames).map_err(|_| too_long)?;
         if cues.iter().any(|c| u64::from(c.frame) > frames) {
             return Err(Error("a marker points past the end"));
         }
         let data = self.samples * spec.encoding.bytes() as u64;
-        let data32 = u32::try_from(data).map_err(|_| too_long)?;
 
         let mut trailer = Vec::new();
         if data % 2 == 1 {
@@ -276,12 +304,25 @@ impl Encoder {
         }
 
         let riff = (self.header_len() as u64 - 8) + data + trailer.len() as u64;
-        let riff = u32::try_from(riff).map_err(|_| too_long)?;
+        // All ones stand for a size that `ds64` tells.
+        let wide = u32::try_from(riff).is_err();
+        if wide && !self.long {
+            return Err(Error("past 4 GiB a file needs RF64"));
+        }
+        let word = |x: u64| if wide { u32::MAX } else { x as u32 }.to_le_bytes();
 
         let mut h = Vec::with_capacity(self.header_len());
-        h.extend_from_slice(b"RIFF");
-        h.extend_from_slice(&riff.to_le_bytes());
+        h.extend_from_slice(if wide { b"RF64" } else { b"RIFF" });
+        h.extend_from_slice(&word(riff));
         h.extend_from_slice(b"WAVE");
+        if self.long {
+            h.extend_from_slice(if wide { b"ds64" } else { b"JUNK" });
+            h.extend_from_slice(&(SIZES as u32).to_le_bytes());
+            for size in [riff, data, frames] {
+                h.extend_from_slice(&if wide { size } else { 0 }.to_le_bytes());
+            }
+            h.extend_from_slice(&0u32.to_le_bytes());
+        }
         h.extend_from_slice(b"fmt ");
         h.extend_from_slice(&(spec.fmt_len() as u32).to_le_bytes());
         h.extend_from_slice(&spec.format_tag().to_le_bytes());
@@ -305,13 +346,23 @@ impl Encoder {
             }
             _ => {}
         }
+        if let Some(place) = self.place {
+            h.extend_from_slice(b"bext");
+            h.extend_from_slice(&(BEXT as u32).to_le_bytes());
+            let at = h.len();
+            h.resize(at + BEXT, 0);
+            let maker = b"CONFUstudio";
+            h[at + 256..][..maker.len()].copy_from_slice(maker);
+            h[at + TIME..][..8].copy_from_slice(&place.to_le_bytes());
+            h[at + TIME + 8] = 1; // its version: no loudness in it
+        }
         if spec.has_fact() {
             h.extend_from_slice(b"fact");
             h.extend_from_slice(&4u32.to_le_bytes());
-            h.extend_from_slice(&frames32.to_le_bytes());
+            h.extend_from_slice(&word(frames));
         }
         h.extend_from_slice(b"data");
-        h.extend_from_slice(&data32.to_le_bytes());
+        h.extend_from_slice(&word(data));
         debug_assert_eq!(h.len(), self.header_len());
         Ok((h, trailer))
     }
@@ -384,6 +435,8 @@ pub struct Wav {
     pub samples: Vec<f32>,
     /// Markers in file order.
     pub cues: Vec<Cue>,
+    /// The frame of a timeline it starts at, if it says.
+    pub place: Option<u64>,
 }
 
 /// Reads a file as this writer writes it, rejecting anything else: sizes
@@ -405,8 +458,9 @@ pub fn read(bytes: &[u8]) -> Result<Wav, Error> {
     }
 
     let mut spec: Option<Spec> = None;
-    let mut fact = None;
+    let (mut fact, mut place) = (None, None);
     let mut samples = None;
+    let mut first = 12;
     let mut points: Vec<(u32, u32)> = Vec::new();
     let mut labels: Vec<(u32, String)> = Vec::new();
     let mut pos = 12;
@@ -420,8 +474,16 @@ pub fn read(bytes: &[u8]) -> Result<Wav, Error> {
         }
         let chunk = &bytes[body..end];
         match id {
-            b"fmt " if pos == 12 => spec = Some(read_format(chunk)?),
+            b"JUNK" if pos == 12 && size == SIZES => first += 8 + SIZES,
+            b"fmt " if pos == first => spec = Some(read_format(chunk)?),
             b"fmt " => return Err(Error("fmt is not the first chunk")),
+            b"bext" => {
+                if size != BEXT || place.is_some() || samples.is_some() {
+                    return Err(Error("bad bext chunk"));
+                }
+                let time = chunk[TIME..].first_chunk().ok_or(truncated)?;
+                place = Some(u64::from_le_bytes(*time));
+            }
             b"fact" => {
                 if size != 4 || fact.is_some() {
                     return Err(Error("bad fact chunk"));
@@ -491,6 +553,7 @@ pub fn read(bytes: &[u8]) -> Result<Wav, Error> {
         spec,
         samples,
         cues,
+        place,
     })
 }
 
@@ -673,6 +736,51 @@ mod tests {
             data.extend_from_slice(&trailer);
             assert_eq!(data, write(spec, &input, &[]).unwrap(), "{encoding:?}");
         }
+    }
+
+    /// A long file's header alone changes past 4 GiB, and it stays as long.
+    #[test]
+    fn proto_bwf_rf64_turns_the_spare_chunk_into_sizes() {
+        let spec = Spec::new(96_000, 2, Encoding::Float32);
+        let header = |samples| {
+            let mut encoder = Encoder::new(spec).unwrap().long();
+            encoder.samples = samples;
+            (encoder.header_len(), encoder.finish(&[], None).unwrap().0)
+        };
+        let (room, short) = header(2_000);
+        assert_eq!((&short[..4], &short[12..16]), (&b"RIFF"[..], &b"JUNK"[..]));
+        // Six hours.
+        let frames = 6 * 3_600 * 96_000_u64;
+        let (_, long) = header(2 * frames);
+        assert_eq!((short.len(), long.len()), (room, room));
+        assert_eq!((&long[..4], &long[12..16]), (&b"RF64"[..], &b"ds64"[..]));
+        let wide = |at: usize| u64::from_le_bytes(*long[at..].first_chunk().unwrap());
+        let data = 8 * frames;
+        assert_eq!(long[4..8], [0xff; 4]);
+        assert_eq!(wide(20), room as u64 - 8 + data);
+        assert_eq!((wide(28), wide(36)), (data, frames));
+        assert_eq!(&long[room - 8..room - 4], b"data");
+        assert_eq!(long[room - 4..], [0xff; 4]);
+        let mut plain = Encoder::new(spec).unwrap();
+        plain.samples = 2 * frames;
+        assert!(plain.finish(&[], None).is_err(), "no room was kept");
+    }
+
+    /// The place on a timeline is read back, and the sound is the same.
+    #[test]
+    fn proto_bwf_rf64_says_where_a_stem_starts() {
+        let input = signal(2, 100);
+        let spec = Spec::new(48_000, 2, Encoding::Float32);
+        let mut encoder = Encoder::new(spec).unwrap().long().placed(5_000_000_000);
+        let mut file = vec![0; encoder.header_len()];
+        encoder.push(&input, &mut file);
+        let (header, _) = encoder.finish(&[], None).unwrap();
+        file[..header.len()].copy_from_slice(&header);
+        let back = read(&file).unwrap();
+        assert_eq!(back.place, Some(5_000_000_000));
+        assert_eq!(back.samples, input);
+        let plain = read(&write(spec, &input, &[]).unwrap()).unwrap();
+        assert_eq!(plain.place, None);
     }
 
     #[test]

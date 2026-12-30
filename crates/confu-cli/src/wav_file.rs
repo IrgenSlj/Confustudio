@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use confu_media::wav::{Encoder, Encoding, Spec};
 
+/// Bytes of sound past which a file keeps room for 64-bit sizes: a little
+/// under the 4 GiB where it needs them.
+const LONG: usize = 4_000_000_000;
+
 /// A stereo WAV file being written.
 pub(crate) struct WavFile {
     file: File,
@@ -18,16 +22,28 @@ pub(crate) struct WavFile {
 }
 
 impl WavFile {
-    /// Begins the file `path`, which must not exist, of `bits` a sample: 32
-    /// are float.
-    pub(crate) fn create(path: &Path, sample_rate: u32, bits: u16) -> Result<Self, String> {
+    /// Begins the file `path`, which must not exist, for `frames` of `bits` a
+    /// sample: 32 are float. A stem says where on the song's timeline it starts: `place`.
+    pub(crate) fn create(
+        path: &Path,
+        frames: usize,
+        sample_rate: u32,
+        bits: u16,
+        place: Option<u64>,
+    ) -> Result<Self, String> {
         let encoding = match bits {
             16 => Encoding::Pcm16,
             24 => Encoding::Pcm24,
             _ => Encoding::Float32,
         };
-        let encoder =
-            Encoder::new(Spec::new(sample_rate, 2, encoding)).map_err(|e| e.to_string())?;
+        let spec = Spec::new(sample_rate, 2, encoding);
+        let mut encoder = Encoder::new(spec).map_err(|e| e.to_string())?;
+        if frames.saturating_mul(2 * encoding.bytes()) > LONG {
+            encoder = encoder.long();
+        }
+        if let Some(frame) = place {
+            encoder = encoder.placed(frame);
+        }
         // `create_new` never follows a link someone left at the name.
         let mut file = OpenOptions::new()
             .write(true)
@@ -131,4 +147,22 @@ impl Drop for Output {
 
 fn told(e: io::Error) -> String {
     e.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An ordinary export is as the page writes it; one that may pass 4 GiB
+    /// keeps room for its sizes.
+    #[test]
+    fn only_a_long_file_keeps_room_for_wide_sizes() {
+        let path = std::env::temp_dir().join(format!("confu-long-{}.wav", std::process::id()));
+        let header = |frames| {
+            let file = WavFile::create(&path, frames, 96_000, 32, None).unwrap();
+            fs::remove_file(&path).unwrap();
+            file.encoder.header_len()
+        };
+        assert_eq!(header(96_000 * 7_200), header(96_000) + 36);
+    }
 }

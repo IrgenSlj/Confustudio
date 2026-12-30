@@ -253,7 +253,8 @@ fn write_wavs(
     stems: Option<&Path>,
     go_on: GoOn,
 ) -> Result<Written, String> {
-    let mut whole = WavFile::create(path, sample_rate, bits)?;
+    let frames = mix.frames();
+    let mut whole = WavFile::create(path, frames, sample_rate, bits, None)?;
     let mut meter = Box::new(Meter::new(f64::from(sample_rate)));
     let mut parts = Vec::new();
     if let Some(folder) = stems {
@@ -261,7 +262,8 @@ fn write_wavs(
             let path = folder.join(format!("{}.wav", stem.name));
             fs::create_dir_all(path.parent().unwrap_or(folder)).map_err(|e| e.to_string())?;
             // Float: a channel may be louder than a fixed-point file holds.
-            parts.push((WavFile::create(&path, sample_rate, 32)?, path, stem.name));
+            let file = WavFile::create(&path, frames, sample_rate, 32, Some(0))?;
+            parts.push((file, path, stem.name));
         }
     }
     let (mut left, mut right) = (vec![0.0; CHUNK], vec![0.0; CHUNK]);

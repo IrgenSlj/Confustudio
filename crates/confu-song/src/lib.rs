@@ -72,8 +72,8 @@ pub use project::{
     PADS, PATTERN_NAME, Pattern, PatternId, Place, Project, RECORDINGS, REGION_GAIN, REGION_TUNE,
     RETIRED, Reader, Region, Row, SAMPLE_NAME, SCENES, SECTION_STEPS, SONG_FILLS, SONG_NAME,
     SONG_ROWS, SOUNDS, STEPS, SampleRef, Scene, Sequence, Song, SongId, Sound, Span, Step, Steps,
-    SwingGrid, TEMPO_RANGE, TRACK_COLOURS, TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION,
-    check_midi_channel, check_param_value, condition_is_valid, descriptor, topology_value,
+    SwingGrid, TEMPO_RANGE, TRACK_HITS, TRACK_NAME, Track, TrackKind, VERSION, check_midi_channel,
+    check_param_value, condition_is_valid, descriptor, topology_value,
 };
 pub use scale::{Scale, Shape};
 pub use stems::{Stem, file_name};
