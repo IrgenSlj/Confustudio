@@ -1,5 +1,9 @@
 // PCM WAV files as a deck plays them in pages (long.js), and what the formats
-// share: how long a page is and how bytes are put together. Loaded on demand.
+// share: how long a page is, how bytes are put together and the importer's
+// module. Loaded on demand.
+
+import { load } from './files.js';
+import { WORDS } from './words.js';
 
 /** Frames of a page, and of each neighbour it has with it
  * (crates/confu-assets/src/pages.rs). */
@@ -21,14 +25,37 @@ export const text = (bytes) => String.fromCharCode(...bytes);
 /** The bytes of `file` from `from` to before `to`, those it has. */
 export const read = async (file, from, to) => new Uint8Array(await file.slice(from, to).arrayBuffer());
 
-/** What `call` has the importer's module `x` leave of `data`, as a WAV of its
- * own with the chunks `head`. */
-export function made(x, head, data, call) {
-  const wav = join(letters('RIFF'), words(12 + head.length + data.length), letters('WAVE'), head, letters('data'), words(data.length), data);
-  const at = x.take_input(wav.length);
-  new Uint8Array(x.memory.buffer, at, wav.length).set(wav);
+let module;
+/** The importer's module, once. */
+export const importer = () => (module ??= load('confu_take.wasm', WORDS.NO_IMPORTER).catch((error) => {
+  module = undefined;
+  throw error;
+}));
+
+/** What `call` has the importer's module `x` leave of `bytes`. */
+export function given(x, bytes, call) {
+  const at = x.take_input(bytes.length);
+  new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
   return left(x, call());
 }
+
+/** What `call` has it leave of `data`, as a WAV of its own with the chunks
+ * `head`. */
+export const made = (x, head, data, call) =>
+  given(x, join(letters('RIFF'), words(12 + head.length + data.length), letters('WAVE'), head, letters('data'), words(data.length), data), call);
+
+/** The chunk that tells of a WAV of floats. */
+export function floats(channels, rate) {
+  const fmt = new Uint8Array(16);
+  const view = new DataView(fmt.buffer);
+  [[0, 3], [2, channels], [12, 4 * channels], [14, 32]].forEach(([at, x]) => view.setUint16(at, x, true));
+  [[4, rate], [8, 4 * channels * rate]].forEach(([at, x]) => view.setUint32(at, x, true));
+  return join(letters('fmt '), words(16), fmt);
+}
+
+/** The frames of page `n` with the edges of its neighbours: from which to
+ * before which. */
+export const reach = (n, frames) => [Math.max(n * PAGE - GUARD, 0), Math.min((n + 1) * PAGE + GUARD, frames)];
 
 /** `count` bytes of what `x` left, or the reason when it is negative. */
 export function left(x, count) {
@@ -62,8 +89,7 @@ export async function open(file) {
 }
 
 /** Page `n` as it is kept: its frames and the edges of its neighbours. */
-export const record = ({ file, from, align, frames }, n) =>
-  read(file, from + align * Math.max(n * PAGE - GUARD, 0), from + align * Math.min((n + 1) * PAGE + GUARD, frames));
+export const record = ({ file, from, align, frames }, n) => read(file, ...reach(n, frames).map((frame) => from + align * frame));
 
 /** What the wave is drawn from of a page's `kept` bytes: a WAV's chunks and
  * its data. */
@@ -73,7 +99,7 @@ export const piece = ({ head, align }, kept, n) => {
 };
 
 /** Page `n` as the engine reads it, of its `kept` bytes. */
-export const page = async ({ head }, kept, n, importer) => {
+export const page = async ({ head }, kept, n) => {
   const x = await importer();
   return made(x, head, kept, () => x.take_page(n === 0 ? 1 : 0)).buffer;
 };

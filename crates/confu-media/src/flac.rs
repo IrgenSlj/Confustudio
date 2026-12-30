@@ -21,7 +21,7 @@ mod bits;
 mod read;
 mod write;
 
-pub use read::{Audio, Decoder, Info, read};
+pub use read::{Audio, Decoder, HEADER, Info, START, frames, part, read};
 pub use write::{BLOCK, Encoder, at_24_bits, depth, write};
 
 use core::fmt;

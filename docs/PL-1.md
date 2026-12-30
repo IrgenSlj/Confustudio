@@ -38,14 +38,16 @@ follows; this page holds only what is its own.
   can.
   A place past frame 2^24 (5.8 minutes at 48 kHz) goes to the deck in two
   floats that add up, as one no longer names every frame.
-  A PCM WAV, an MP3 or an M4A longer than the device takes whole, up to 20
-  minutes, comes in such pages (`long.js`). The importer's worker reads the
+  A PCM WAV, a FLAC, an MP3 or an M4A longer than the device takes whole, up
+  to 20 minutes, comes in such pages (`long.js`). The importer's worker reads the
   file page by page for its wave and keeps each in the browser under the
   take's name and the page's number, as the file has it; the page turns one
   into samples when the deck asks. The name is the digest of the pages'
   digests. An import that is cut short leaves nothing behind. With no room to
   keep it, the take plays from its file until the page closes.
-  A compressed page (`packets.js`) is its packets and a few before them, ten
+  A FLAC's page (`flac.js`) is the frames that hold it, read by our own reader,
+  so any browser plays one of 24 bits and two channels at most.
+  An MP3's or M4A's page (`packets.js`) is its packets and a few before them, ten
   of an MP3 and two of an M4A, which the browser's `AudioDecoder` makes the
   same sound of as of the whole file. Some MP3 decoders put 529 frames of
   silence first; a built-in click tells how many. An M4A has plain AAC above

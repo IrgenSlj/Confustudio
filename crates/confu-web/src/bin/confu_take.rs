@@ -15,6 +15,7 @@ mod page {
     use confu_assets::grid::{Grid, Line};
     use confu_assets::wave::Drawing;
     use confu_assets::{Header, pages};
+    use confu_media::flac;
     use confu_media::wav::{Cue, Encoder, Encoding, Spec};
     use confu_sdk::PPQ;
 
@@ -144,6 +145,33 @@ mod page {
         let page = confu_assets::decode_wav(&buffers.input)
             .and_then(|canonical| pages::cut(&canonical, lead));
         buffers.leave(page)
+    }
+
+    /// Where the frames of a FLAC lie in a stretch of it, put in behind the
+    /// start of its stream ([`flac::frames`]): for each its place in bytes and
+    /// its samples, from the one with sample `next` on. Or the reason.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_frames(next: u32) -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let (start, bytes) = buffers.input.split_at(flac::START.min(buffers.input.len()));
+        let made = flac::frames(start, bytes, next.into()).map(|found| {
+            let words = found.iter().flat_map(|&(at, len)| [at, len]);
+            words.flat_map(u32::to_le_bytes).collect()
+        });
+        buffers.leave(made.map_err(|_| "Damaged FLAC."))
+    }
+
+    /// `count` samples of each channel from `from` on, by turns, of the frames
+    /// of a FLAC put in behind the start of its stream, or the reason.
+    #[unsafe(no_mangle)]
+    extern "C" fn take_flac(from: u32, count: u32) -> i32 {
+        let mut buffers = BUFFERS.lock().unwrap();
+        let made = flac::part(&buffers.input, from.into(), count as usize).map(|audio| {
+            let all =
+                (0..count as usize).flat_map(|i| audio.channels.iter().map(move |pcm| pcm[i]));
+            all.flat_map(f32::to_le_bytes).collect()
+        });
+        buffers.leave(made.map_err(|_| "Damaged FLAC."))
     }
 
     /// That wave in the few columns a list draws, in its place.

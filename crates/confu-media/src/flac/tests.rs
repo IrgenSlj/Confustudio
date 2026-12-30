@@ -200,7 +200,7 @@ fn another_programs_file_reads_the_same() {
 type Made<'a> = (u32, u32, &'a dyn Fn(&mut Writer));
 
 /// A 16-bit mono stream of such frames.
-fn made(varies: u32, frames: &[Made<'_>]) -> Result<Vec<i32>, Error> {
+fn stream(varies: u32, frames: &[Made<'_>]) -> Vec<u8> {
     let mut bytes = write(48_000, 16, &[&[0.0]]).unwrap();
     bytes.truncate(42);
     let total: u32 = frames.iter().map(|f| f.1).sum();
@@ -218,7 +218,12 @@ fn made(varies: u32, frames: &[Made<'_>]) -> Result<Vec<i32>, Error> {
         w.bits(u32::from(crc16(&w.bytes)), 16);
         bytes.extend_from_slice(&w.bytes);
     }
-    let audio = read(&bytes, 1 << 20)?;
+    bytes
+}
+
+/// The samples of such a stream.
+fn made(varies: u32, frames: &[Made<'_>]) -> Result<Vec<i32>, Error> {
+    let audio = read(&stream(varies, frames), 1 << 20)?;
     let whole = |x: &f32| (x * 32_768.0) as i32;
     Ok(audio.channels[0].iter().map(whole).collect())
 }
@@ -281,6 +286,11 @@ fn forms_our_writer_never_uses_are_read() {
     let varied = |second| made(1, &[(0, 3, &one), (second, 2, &two)]);
     assert_eq!(varied(3), Ok(vec![7, 7, 7, -7, -7]));
     assert_eq!(varied(1), Err(Error::Damaged));
+    // One longer than the start says any is.
+    let mut long = stream(1, &[(0, 17, &one)]);
+    assert!(read(&long, 100).is_ok());
+    long[8..12].copy_from_slice(&[0, 16, 0, 16]);
+    assert_eq!(read(&long, 100), Err(Error::Damaged));
 }
 
 #[test]
@@ -372,4 +382,106 @@ proptest::proptest! {
         let b: Vec<f32> = a.iter().rev().copied().collect();
         if stereo { back(48_000, 24, &[&a, &b]); } else { back(48_000, 24, &[&a]); }
     }
+}
+
+/// Every frame of `file` as [`frames`] finds it in stretches of `look` bytes
+/// that overlap by [`HEADER`]: where it starts and its first sample.
+fn found(file: &[u8], look: usize) -> Vec<(usize, u64)> {
+    let mut all = Vec::new();
+    let (mut at, mut next) = (START, 0);
+    while at < file.len() {
+        let end = file.len().min(at + look);
+        for (start, len) in frames(&file[..START], &file[at..end], next).unwrap() {
+            // One in the overlap comes again.
+            all.push((at + start as usize, next));
+            next += u64::from(len);
+        }
+        at = if end == file.len() { end } else { end - HEADER };
+    }
+    all
+}
+
+/// The start of `file` and its frames that hold `from..to`, with all that
+/// follows the last frame.
+fn cut(file: &[u8], found: &[(usize, u64)], from: u64, to: u64) -> Vec<u8> {
+    let first = found.iter().rfind(|f| f.1 <= from).unwrap().0;
+    let end = found.iter().find(|f| f.1 >= to);
+    let end = end.map_or(file.len(), |f| f.0);
+    [&file[..START], &file[first..end]].concat()
+}
+
+#[test]
+fn pl1_media_any_part_of_a_stream_is_that_of_the_whole() {
+    let (a, b) = (tone(20_000, 110.0, 24), tone(20_000, 330.0, 24));
+    let mut file = write(44_100, 24, &[&a, &b]).unwrap();
+    // A name behind the sound, as some programs put it.
+    file.extend_from_slice(b"TAG and a name");
+    let starts = found(&file, 5_000);
+    let all = [0, 4_096, 8_192, 12_288, 16_384];
+    assert_eq!(starts.iter().map(|f| f.1).collect::<Vec<_>>(), all);
+    for (from, to) in [
+        (0, 20_000),
+        (0, 1),
+        (4_095, 4_097),
+        (4_096, 8_192),
+        (9_999, 20_000),
+    ] {
+        let bytes = cut(&file, &starts, from, to);
+        let audio = part(&bytes, from, (to - from) as usize).unwrap();
+        assert_eq!((audio.rate, audio.bits), (44_100, 24));
+        let range = from as usize..to as usize;
+        assert_eq!(
+            audio.channels,
+            [&a[range.clone()], &b[range]],
+            "{from} to {to}"
+        );
+    }
+    // What the frames given do not hold.
+    let bytes = cut(&file, &starts, 5_000, 9_000);
+    assert_eq!(part(&bytes, 4_000, 10), Err(Error::Damaged));
+    assert_eq!(part(&bytes, 12_000, 1_000), Err(Error::Truncated));
+    let bytes = &bytes[..bytes.len() - 1];
+    assert_eq!(part(bytes, 9_000, 10), Err(Error::Truncated));
+    // One frame left out.
+    let gap = [&file[..starts[1].0], &file[starts[2].0..]].concat();
+    assert_eq!(part(&gap, 0, 9_000), Err(Error::Damaged));
+}
+
+#[test]
+fn pl1_media_frames_are_found_in_stretches_of_any_length() {
+    let file = include_bytes!("../../tests/other.flac");
+    let from = file.windows(2).position(|b| b == [0xFF, 0xF8]).unwrap();
+    // Its start as we keep it, without comments and padding.
+    let info = [&b"fLaC\x80\0\0\x22"[..], &file[8..START]].concat();
+    let one = frames(&info, &file[from..], 0).unwrap();
+    assert_eq!(one[0].0, 0);
+    let samples: u64 = one.iter().map(|f| u64::from(f.1)).sum();
+    assert_eq!(samples, 1_500);
+    // A sound that holds the headers of the frame before it and of a later
+    // one, and a frame cut off.
+    let quiet = put(&[(0, 8), (7, 16)]);
+    let copy = |w: &mut Writer| {
+        w.bits(2, 8);
+        for (number, len) in [(0, 3), (107, 9)] {
+            let other = stream(1, &[(number, len, &quiet)]);
+            let head = other[START..START + 8].iter();
+            head.for_each(|&b| w.bits(u32::from(b), 8));
+        }
+    };
+    let file = stream(
+        1,
+        &[
+            (0, 3, &quiet),
+            (3, 8, &copy),
+            (11, 96, &quiet),
+            (107, 9, &quiet),
+        ],
+    );
+    let all = found(&file, file.len());
+    assert_eq!(all.iter().map(|f| f.1).collect::<Vec<_>>(), [0, 3, 11, 107]);
+    for look in HEADER + 1..file.len() {
+        assert_eq!(found(&file, look), all, "{look} bytes at once");
+    }
+    let cut = &file[START..all[3].0 + 5];
+    assert_eq!(frames(&file[..START], cut, 0).unwrap().len(), 3);
 }

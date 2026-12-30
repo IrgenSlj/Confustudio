@@ -66,24 +66,24 @@ globalThis.EncodedAudioChunk = class {
   }
 };
 
-/** That each page of `sound` is what the whole file has there, after the
- * `before` frames of silence its encoder put first. */
-export async function whole(format, sound, before) {
+/** That each page of `sound` is what the whole file has there, `sample` by
+ * sample, after the `before` frames of silence its encoder put first. */
+export async function whole(format, sound, before, sample = taken) {
   const { channels, frames } = sound;
   for (let n = 0; n * PAGE < frames; n++) {
     const page = new Float32Array(await format.page(sound, await format.record(sound, n), n));
     assert.equal(page.length, channels * EDGED);
     const wrong = page.findIndex((x, i) => {
       const f = n * PAGE - GUARD + (i % EDGED);
-      return !Object.is(x, f >= 0 && f < frames ? Math.fround(taken(f + before, Math.floor(i / EDGED))) : 0);
+      return !Object.is(x, f >= 0 && f < frames ? Math.fround(sample(f + before, Math.floor(i / EDGED))) : 0);
     });
     assert.equal(wrong, -1, `page ${n}, sample ${wrong}`);
   }
 }
 
 /** The same `frames` of two channels as a WAV of floats. */
-export function wavOf(frames, rate, before) {
-  const samples = Float32Array.from({ length: 2 * frames }, (_, i) => taken((i >> 1) + before, i % 2));
+export function wavOf(frames, rate, before, sample = taken) {
+  const samples = Float32Array.from({ length: 2 * frames }, (_, i) => sample((i >> 1) + before, i % 2));
   const fmt = new DataView(new ArrayBuffer(44));
   [0x52494646, 0, 0x57415645, 0x666d7420].forEach((n, i) => fmt.setUint32(4 * i, n));
   fmt.setUint32(36, 0x64617461);
@@ -94,7 +94,7 @@ export function wavOf(frames, rate, before) {
 
 /** That a deck of the real engine plays `file`, from the disk and, where that
  * has no room, from the file itself. */
-export async function plays(t, file, before) {
+export async function plays(t, file, before, sample = taken) {
   const { context, audio } = await start(t);
   for (const room of [Infinity, 1]) {
     const disk = new Disk();
@@ -116,7 +116,7 @@ export async function plays(t, file, before) {
     const block = context.lastBlock[0];
     // The noise says where in the file it is, and goes on from there.
     let at = before;
-    while (at < before + 2 * sound.rate && !block.slice(0, 16).every((x, i) => x === Math.fround(taken(at + i, 0)))) at++;
+    while (at < before + 2 * sound.rate && !block.slice(0, 16).every((x, i) => x === Math.fround(sample(at + i, 0)))) at++;
     assert.ok(at > before + sound.rate / 4 && at < before + 2 * sound.rate, `the deck plays the sound of the file, found at ${at}`);
   }
 }

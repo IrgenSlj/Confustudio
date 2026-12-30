@@ -1,13 +1,14 @@
 // Long recordings, which a deck plays in pages (docs/PL-1.md): kept as their
 // file has them, a record a page, and made into the engine's page when a deck
-// asks for it. Each format has its own file: pcm.js, mp3.js, m4a.js. Loaded on demand.
+// asks for it. Each format has its own file: pcm.js, flac.js, m4a.js,
+// mp3.js. Loaded on demand.
 
-import { load } from './files.js';
 import { ROOM, hex } from './host.js';
+import * as flac from './flac.js';
 import * as m4a from './m4a.js';
 import * as mp3 from './mp3.js';
 import * as pcm from './pcm.js';
-import { PAGE, join, left, letters, made, text, words } from './pcm.js';
+import { PAGE, importer, join, left, letters, made, text, words } from './pcm.js';
 import { PCM, Sounds } from './sounds.js';
 import { WORDS, fill } from './words.js';
 
@@ -27,7 +28,7 @@ const WHOLE = [128 * 1024 * 1024, 96 * 1024 * 1024];
 /** The sound of `file` with its format, whose pages this browser can make;
  * none for one of another kind. */
 export async function soundOf(file) {
-  for (const format of [pcm, m4a, mp3]) {
+  for (const format of [pcm, flac, m4a, mp3]) {
     const sound = await format.open(file);
     if (sound) return { format, ...sound };
   }
@@ -35,19 +36,13 @@ export async function soundOf(file) {
 }
 
 /** The format of a kept sound, whose first bytes name it. */
-const formatOf = (head) => ({ 'mp3 ': mp3, 'm4a ': m4a })[text(head.subarray(0, 4))] ?? pcm;
+const formatOf = (head) => ({ fLaC: flac, 'm4a ': m4a, 'mp3 ': mp3 })[text(head.subarray(0, 4))] ?? pcm;
 
 /** Whether a deck plays this sound in pages, as the device does not take it
  * whole. */
 export const isLong = ({ file, channels, rate, frames }, room = ROOM) =>
   frames > room.seconds * rate || file.size > Math.min(room.bytes, WHOLE[0]) || 4 * channels * frames > WHOLE[1];
 
-let module;
-/** The importer's module, once. */
-const importer = () => (module ??= load('confu_take.wasm', WORDS.NO_IMPORTER).catch((error) => {
-  module = undefined;
-  throw error;
-}));
 const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
 
 /** Reads all of `sound`, a page at a time, for the digest it is kept under,
@@ -137,7 +132,7 @@ export class Pages {
   async page(hash, n) {
     const sound = this.met.get(hash) ?? (await this.meet(hash));
     const kept = sound && (await (sound.file ? sound.format.record(sound, n) : this.sounds.get(PCM, (store) => store.get(`${hash}.${n}`))));
-    return kept && sound.format.page(sound, kept, n, importer);
+    return kept && sound.format.page(sound, kept, n);
   }
 
   async meet(hash) {

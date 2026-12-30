@@ -61,6 +61,66 @@ pub fn read(bytes: &[u8], limit: usize) -> Result<Audio, Error> {
     })
 }
 
+/// Bytes of the shortest start of a stream: its signature and what it says
+/// about itself.
+pub const START: usize = SIGNATURE.len() + 4 + STREAMINFO;
+/// Bytes of the longest header of a frame.
+pub const HEADER: usize = 16;
+
+/// Where frames start in `bytes`, a stretch of the stream that begins with
+/// `start`, and how many samples each has. The first is the one with sample
+/// `next`, and each goes on from the one before it. One is found by its whole
+/// header, so stretches overlap by [`HEADER`].
+pub fn frames(start: &[u8], bytes: &[u8], mut next: u64) -> Result<Vec<(u32, u32)>, Error> {
+    let info = Decoder::new(start)?.info;
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(ahead) = bytes[at..].iter().position(|&b| b == 0xFF) {
+        at += ahead;
+        let head = &bytes[at..bytes.len().min(at + HEADER)];
+        if let Ok(head) = Head::read(&info, &mut Reader::new(head), head)
+            && head.place(&info) == next
+        {
+            found.push((at as u32, head.len));
+            next += u64::from(head.len);
+        }
+        at += 1;
+    }
+    Ok(found)
+}
+
+/// The `count` samples from `from` on, of a stream's start and those of its
+/// frames that hold them.
+pub fn part(bytes: &[u8], from: u64, count: usize) -> Result<Audio, Error> {
+    let mut decoder = Decoder::new(bytes)?;
+    decoder.begun = false;
+    let mut channels: Vec<Vec<f32>> = (0..decoder.info.channels).map(|_| Vec::new()).collect();
+    let mut skip = 0;
+    loop {
+        let more = decoder.next(&mut channels)?;
+        let len = channels[0].len();
+        if skip == 0 && len > 0 {
+            let first = decoder.done - len as u64;
+            skip = from.checked_sub(first).ok_or(Error::Damaged)? as usize;
+        }
+        if len >= skip.saturating_add(count) {
+            break;
+        }
+        if !more {
+            return Err(Error::Truncated);
+        }
+    }
+    for pcm in &mut channels {
+        pcm.drain(..skip);
+        pcm.truncate(count);
+    }
+    Ok(Audio {
+        rate: decoder.info.rate,
+        bits: decoder.info.bits,
+        channels,
+    })
+}
+
 /// Reads a stream block by block.
 pub struct Decoder<'a> {
     bytes: &'a [u8],
@@ -69,10 +129,11 @@ pub struct Decoder<'a> {
     info: Info,
     /// Samples of one channel read so far.
     done: u64,
-    /// Frames read so far.
-    count: u64,
     /// Whether blocks vary in length, once a frame has said.
     varies: Option<bool>,
+    /// Whether it is known where the recording stands; else the next frame
+    /// says.
+    begun: bool,
     planes: [Vec<i32>; 2],
 }
 
@@ -104,8 +165,8 @@ impl<'a> Decoder<'a> {
             at,
             info: info.ok_or(Error::Damaged)?,
             done: 0,
-            count: 0,
             varies: None,
+            begun: true,
             planes: [Vec::new(), Vec::new()],
         })
     }
@@ -177,19 +238,45 @@ impl<'a> Decoder<'a> {
         }
         self.at += end + 2;
         self.done += len as u64;
-        self.count += 1;
         Ok(len)
     }
 
     /// A frame's header: its length and stereo form.
     fn header(&mut self, r: &mut Reader<'_>, bytes: &[u8]) -> Result<(usize, u32), Error> {
+        let head = Head::read(&self.info, r, bytes)?;
+        if !self.begun {
+            (self.done, self.begun) = (head.place(&self.info), true);
+        }
+        // Blocks of one length count frames, others count samples. Either
+        // way a lost, doubled or swapped frame shows.
+        let same = *self.varies.get_or_insert(head.varies) == head.varies;
+        if !same || head.place(&self.info) != self.done {
+            return Err(Error::Damaged);
+        }
+        Ok((head.len as usize, head.form))
+    }
+}
+
+/// What a frame says of itself.
+struct Head {
+    /// Whether blocks vary in length: `number` is then that of its first
+    /// sample, else its own.
+    varies: bool,
+    number: u64,
+    /// Samples of one channel.
+    len: u32,
+    /// Its stereo form.
+    form: u32,
+}
+
+impl Head {
+    /// Reads the header at the start of `bytes`, where `r` stands; refuses one
+    /// that does not belong to the stream of `info`.
+    fn read(info: &Info, r: &mut Reader<'_>, bytes: &[u8]) -> Result<Self, Error> {
         if r.bits(15)? != 0x7FFC {
             return Err(Error::Damaged);
         }
         let varies = r.bits(1)? == 1;
-        if *self.varies.get_or_insert(varies) != varies {
-            return Err(Error::Damaged);
-        }
         let (len, rate, form, depth) = (r.bits(4)?, r.bits(4)?, r.bits(4)?, r.bits(3)?);
         if r.bits(1)? != 0 {
             return Err(Error::Unsupported);
@@ -204,7 +291,7 @@ impl<'a> Decoder<'a> {
             _ => 1 << len,
         };
         let rate = match rate {
-            0 => self.info.rate,
+            0 => info.rate,
             12 => r.bits(8)? * 1_000,
             13 => r.bits(16)?,
             14 => r.bits(16)? * 10,
@@ -216,7 +303,7 @@ impl<'a> Decoder<'a> {
             return Err(Error::Damaged);
         }
         let depth = match depth {
-            0 => self.info.bits,
+            0 => info.bits,
             _ => DEPTHS[depth as usize],
         };
         let channels = match form {
@@ -224,20 +311,26 @@ impl<'a> Decoder<'a> {
             LEFT_SIDE..=MID_SIDE => 2,
             _ => return Err(Error::Unsupported),
         };
-        // Blocks of one length count frames, others count samples. Either
-        // way a lost, doubled or swapped frame shows.
-        let place = if varies {
-            number == self.done
-        } else {
-            number == self.count && self.done == number * u64::from(self.info.block)
-        };
-        let same = rate == self.info.rate
-            && depth == self.info.bits
-            && channels == u32::from(self.info.channels);
-        if !place || !same || len > self.info.block {
+        let same = rate == info.rate && depth == info.bits && channels == u32::from(info.channels);
+        if !same || len > info.block {
             return Err(Error::Damaged);
         }
-        Ok((len as usize, form))
+        Ok(Self {
+            varies,
+            number,
+            len,
+            form,
+        })
+    }
+
+    /// The first sample's place in the recording.
+    fn place(&self, info: &Info) -> u64 {
+        let each = if self.varies {
+            1
+        } else {
+            u64::from(info.block)
+        };
+        self.number * each
     }
 }
 

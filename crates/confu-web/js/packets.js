@@ -2,7 +2,7 @@
 // few packets, which the browser's own decoder makes sound of. What mp3.js and
 // m4a.js share. Loaded on demand.
 
-import { GUARD, PAGE, join, letters, words } from './pcm.js';
+import { GUARD, PAGE, floats } from './pcm.js';
 import { WORDS } from './words.js';
 
 /** Frames by which a decoder may be late. */
@@ -97,11 +97,7 @@ export function compressed({ configOf, gather, lateness, runUp, split }) {
       const all = await samples(sound, kept, n);
       const data = new Float32Array(channels * Math.min(PAGE, frames - n * PAGE));
       for (let i = 0; i < data.length; i++) data[i] = all[(i % channels) * EDGED + GUARD + Math.floor(i / channels)];
-      const fmt = new Uint8Array(16);
-      const view = new DataView(fmt.buffer);
-      [[0, 3], [2, channels], [12, 4 * channels], [14, 32]].forEach(([at, x]) => view.setUint16(at, x, true));
-      [[4, rate], [8, 4 * channels * rate]].forEach(([at, x]) => view.setUint32(at, x, true));
-      return [join(letters('fmt '), words(16), fmt), new Uint8Array(data.buffer)];
+      return [floats(channels, rate), new Uint8Array(data.buffer)];
     },
   };
 }
