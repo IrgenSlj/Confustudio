@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CAPABILITIES, Life, REQUIRED, activates, capabilities, inTurn, onGesture, unsupported } from '../life.js';
+import { CAPABILITIES, Life, REQUIRED, activates, capabilities, inTurn, onGesture, onLift, unsupported } from '../life.js';
 import { settle } from './fake-audio.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -98,6 +98,31 @@ test('pattern.F6: autoplay waits for a gesture, and an event a script made is no
   assert.deepEqual(seen, ['pointerup', 'keydown']);
   stop();
   assert.equal(listeners.size, 0);
+});
+
+test('pattern.F6: what needs a gesture waits for a finger to lift, and for nothing else', () => {
+  const page = Object.assign(new EventTarget(), { ontouchend: null });
+  const mouseOnly = new EventTarget();
+  let ran = 0;
+  const act = () => ran++;
+  const fire = (on, type) => on.dispatchEvent(new Event(type));
+  for (const event of [undefined, { type: 'click' }, { type: 'keydown', key: 'Enter' }, { type: 'pointerdown', pointerType: 'mouse' }, { type: 'pointerup', pointerType: 'touch' }]) {
+    ran = 0;
+    onLift(act, page, event);
+    assert.equal(ran, 1, JSON.stringify(event));
+  }
+  for (const [on, pointerType, lift, lost] of [[page, 'touch', 'touchend', 'touchcancel'], [page, 'pen', 'pointerup', 'pointercancel'], [mouseOnly, 'touch', 'pointerup', 'pointercancel']]) {
+    ran = 0;
+    onLift(act, on, { type: 'pointerdown', pointerType });
+    assert.equal(ran, 0, 'not as it lands');
+    fire(on, lift);
+    fire(on, lift);
+    assert.equal(ran, 1, `once, at ${lift}`);
+    onLift(act, on, { type: 'pointerdown', pointerType });
+    fire(on, lost);
+    fire(on, lift);
+    assert.equal(ran, 1, 'a finger taken away asks for nothing');
+  }
 });
 
 /** A wake lock the test can take back, as the system does when the page

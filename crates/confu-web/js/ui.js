@@ -2,6 +2,7 @@
 // file is its glue: input forwarded as records, and what it returns handed
 // to the painter, the mirror and the page.
 
+import { onLift } from './life.js';
 import { Mirror } from './mirror.js';
 import { Painter } from './painter.js';
 import { Newer, framed } from './songs.js';
@@ -557,33 +558,45 @@ export class Interface {
         case OUT.MIRROR_NODE:
         case OUT.MIRROR_GONE:
         case OUT.MIRROR_FOCUS: this.mirror?.record(kind, v, at, size); break;
-        // The frame runs in the release's own handler, which lets the page
-        // switch.
-        case OUT.CHOOSE_TAKE: this.ontake?.(); break;
-        case OUT.CHOOSE_SOUND: this.onsound?.(); break;
+        // The frame runs in the press's own handler; what the browser gives
+        // only to a gesture waits for a finger to lift.
+        case OUT.CHOOSE_TAKE: onLift(() => this.ontake?.()); break;
+        case OUT.CHOOSE_SOUND: onLift(() => this.onsound?.()); break;
         case OUT.STUDIO: this.onstudio?.(text()); break;
         case OUT.LIBRARY: this.onlibrary?.(); break;
         case OUT.PICK: this.onpick?.(bytes().slice(0, 32), v.getUint32(at + 32, true)); break;
         case OUT.STUDY: this.onstudy?.(bytes().slice()); break;
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
-        case OUT.LOAD_SETTINGS: this.onchoose?.(); break;
+        case OUT.LOAD_SETTINGS: onLift(() => this.onchoose?.()); break;
         case OUT.EXPORT: this.onexport?.(bytes().slice()); break;
         case OUT.SAMPLE_KIT: this.onkit?.(bytes().slice()); break;
         case OUT.STOP_EXPORT: this.onexport?.('stop'); break;
-        case OUT.SAVE_EXPORT: this.onexport?.('save'); break;
+        case OUT.SAVE_EXPORT: onLift(() => this.onexport?.('save')); break;
         case OUT.SHARE: this.onshare?.(v.getInt32(at, true)); break;
         case OUT.OUTPUTS: this.onoutputs?.(v.getUint32(at, true) === 1); break;
-        case OUT.CAPS: this.oncaps?.(v.getUint32(at, true), v.getUint32(at + 4, true)); break;
+        case OUT.CAPS: {
+          const [what, own] = [v.getUint32(at, true), v.getUint32(at + 4, true)];
+          onLift(() => this.oncaps?.(what, own));
+          break;
+        }
         case OUT.MIC: this.onmic?.(v.getUint32(at, true)); break;
-        case OUT.SEND_TAKE: this.onsend?.(v.getUint32(at, true)); break;
+        case OUT.SEND_TAKE: {
+          const to = v.getUint32(at, true);
+          onLift(() => this.onsend?.(to));
+          break;
+        }
         case OUT.SEGMENT: this.onsegment?.(bytes().slice()); break;
         case OUT.JOURNAL: this.onjournal?.(bytes().slice()); break;
         case OUT.REOPEN: this.onreopen?.(); break;
-        case OUT.SAVE_SONG: this.onsong?.(bytes().slice()); break;
-        case OUT.OPEN_SONG: this.onopen?.(); break;
+        case OUT.SAVE_SONG: {
+          const song = bytes().slice();
+          onLift(() => this.onsong?.(song));
+          break;
+        }
+        case OUT.OPEN_SONG: onLift(() => this.onopen?.()); break;
         case OUT.KEPT: this.onkept?.(); break;
         case OUT.TRAILER: this.ontrailer?.(); break;
-        case OUT.FULL_SCREEN: this.onfull?.(); break;
+        case OUT.FULL_SCREEN: onLift(() => this.onfull?.()); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);
           this.wait = v.getFloat32(at + 4, true);

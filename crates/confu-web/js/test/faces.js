@@ -186,6 +186,29 @@ export async function blend(page) {
   return 'Stereo cue, midpoint and master, independent level, split cue, and a live blend';
 }
 
+/** A finger on Open file opens the browser's file window, which it gives only
+ * as the finger lifts. After `landscapeDrawer`, whose screen takes touches. */
+export async function fingerLoads(page) {
+  await press(page, 'PLAYER');
+  await holds(page, 'Browse page', true, 'the deck has its pages');
+  await press(page, 'Browse page');
+  await holds(page, 'Open file', true, 'BROWSE offers a file');
+  await page.eval(`document.getElementById('take').addEventListener('click', (event) => {
+    event.preventDefault();
+    globalThis.__allowed = navigator.userActivation.isActive;
+  }, { once: true })`);
+  const r = await page.eval(`document.querySelector('#mirror [aria-label="Open file"]').getBoundingClientRect().toJSON()`);
+  await page.until('!navigator.userActivation.isActive', 'no earlier touch still counts', 10_000);
+  const touch = (type, touchPoints) => page.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch('touchStart', [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
+  await new Promise((done) => setTimeout(done, 100));
+  await touch('touchEnd', []);
+  await page.until('globalThis.__allowed !== undefined', 'the key asks for the file window');
+  if (!(await page.eval('__allowed'))) throw new Error('it asked before the finger lifted, so the browser opened nothing');
+  await press(page, 'Deck page');
+  return 'a touch on Open file may open the file window';
+}
+
 /** A tablet-sized primary touch pointer can scroll and close the instrument dialog. */
 export async function landscapeDrawer(page, url) {
   await page.send('Emulation.setDeviceMetricsOverride', {

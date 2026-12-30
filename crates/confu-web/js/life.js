@@ -113,6 +113,22 @@ export function onGesture(target, then) {
   };
 }
 
+/** Runs `act`, which asks for something a browser gives only in a gesture: a
+ * file window, a share sheet, full screen. A key acts as the finger lands, so
+ * for a touch it waits until that lifts; one the system takes away asks for
+ * nothing. */
+export function onLift(act, page = globalThis.document, event = globalThis.event) {
+  if (event?.type !== 'pointerdown' || activates(event)) return act();
+  const [lift, lost] = event.pointerType === 'touch' && 'ontouchend' in page ? ['touchend', 'touchcancel'] : ['pointerup', 'pointercancel'];
+  const over = (e) => {
+    page.removeEventListener(lift, over, true);
+    page.removeEventListener(lost, over, true);
+    if (e.type === lift) act();
+  };
+  page.addEventListener(lift, over, true);
+  page.addEventListener(lost, over, true);
+}
+
 /**
  * Keeps a playing set alive (F6): while it plays, the screen stays on and
  * the device's media keys and lock screen play and stop it.
