@@ -180,6 +180,17 @@ pub struct Patch {
     pub midi: Vec<Route>,
 }
 
+/// The param of `module` a route's `wheel` moves, and by how much.
+fn wheel(wheel: &Value, module: &PatchModule) -> Result<(usize, f32), String> {
+    let id = (wheel.get("param").and_then(Value::as_str)).ok_or("`wheel` must name a param")?;
+    let param = (module.descriptor.param_index(id))
+        .ok_or_else(|| format!("{} has no param `{id}`", module.descriptor.id))?;
+    let amount = (wheel.get("amount").and_then(Value::as_f64))
+        .filter(|a| (-1.0..=1.0).contains(a))
+        .ok_or("`wheel` amount must be in -1..=1")?;
+    Ok((param, amount as f32))
+}
+
 /// A validated runtime graph with routing order computed by its producer.
 pub struct PreparedPatch {
     pub(crate) patch: Patch,
@@ -336,7 +347,7 @@ impl Patch {
                 return Err(format!("`midi` repeats track {track}"));
             }
             let slot = slot_number(r.get("slot"))?;
-            find(slot)?;
+            let module = find(slot)?;
             let channel = match r.get("channel") {
                 None | Some(Value::Null) => None,
                 Some(v) => Some(
@@ -354,12 +365,17 @@ impl Patch {
                     .ok_or_else(|| format!("`midi` {key} must be a number")),
             };
             let (pitch, up) = (octaves("pitch")?, octaves("up")?.unwrap_or(0.0));
+            let wheel = match r.get("wheel") {
+                None | Some(Value::Null) => None,
+                Some(w) => Some(wheel(w, module)?),
+            };
             midi.push(Route {
                 track,
                 slot,
                 channel,
                 pitch,
                 up,
+                wheel,
             });
         }
         check_sequencers(&modules, &cables)?;

@@ -55,9 +55,8 @@
     "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. The difference is 44.9 dB below the music, the level the same. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "patch/gb1-demo": {
-    "sha256": "8faba9ba50cce4ecb42311f71d485409f132f6adea9135b0f592000717fd9003",
-    "approved": "2026-12-30",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
+    "sha256": "a79fb8c932ae610df9d37bdafcb56e1c64bd03f9a8059e0a0a3400b83d87d974",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same."
   },
   "factory-song": {
     "sha256": "636bf4c106a614e3ff5107db257422c9b50ce6a140c76990084762b33eb691e1",
@@ -65,9 +64,8 @@
     "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical. Owner, 2026-12-30: approved"
   },
   "patch/gb1-stress": {
-    "sha256": "3a3c1941e7288426db12430428abf2b9ff41a3afe3154de4dd9aa0b96a1c7915",
-    "approved": "2026-12-30",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
+    "sha256": "976b3f0c61f3c75b73fcc86d664fd4f2fa66067dfa08e0c96e4160cf8b4da5e7",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same."
   },
   "render/mono@48000": {
     "sha256": "8eb0cc37fa2feda815aa1b13f2748fbf1f9845c27af107af6edb07f020172e4f",

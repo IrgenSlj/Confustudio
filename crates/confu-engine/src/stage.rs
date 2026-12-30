@@ -318,12 +318,13 @@ impl Engine {
         } else {
             self.scheduled.clear();
             self.live.clear();
-            self.receive.forget();
+            self.receive.remap(&[]);
             self.transport.playing = false;
             self.transport.tempo = graph.tempo;
             self.transport.anchor_frame = self.frame;
             self.transport.anchor_tick = 0.0;
         }
+        self.turn_wheels();
     }
 
     /// Opens the seam of every module that kept running on other cables, for

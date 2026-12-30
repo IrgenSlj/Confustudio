@@ -52,6 +52,11 @@ pub struct Push {
     pub amount: f64,
 }
 
+/// What an instrument wobbles its pitch by, and how much of it makes about
+/// half a semitone: a vibrato of its own, or its modulation of the
+/// oscillators.
+const VIBRATOS: [(&str, f64); 3] = [("vibrato", 1.0), ("osc_lfo", 0.45), ("mod_amount", 0.45)];
+
 /// What each [`Way`] does, in [`Way::ALL`]'s order; `None` does nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stick(pub [Option<Push>; 4]);
@@ -134,7 +139,10 @@ impl Track {
             Way::Right if drum => Some((self.decay_param()?, 0.5)),
             Way::Up => Some(("bend", 0.5)),
             Way::Down => Some(("bend", -0.5)),
-            Way::Left | Way::Right => Some(("vibrato", 1.0)),
+            Way::Left | Way::Right => {
+                let d = self.target_descriptor();
+                (VIBRATOS.into_iter()).find(|(id, _)| d.param_index(id).is_some())
+            }
         }
     }
 }
@@ -175,6 +183,31 @@ mod tests {
         );
         assert_eq!(ways("Clap")[0], None, "a clap has no tune");
         assert_eq!(ways("Clap")[3], Some(("clap_decay", 0.5)));
+    }
+
+    #[test]
+    fn midi_expression_the_wheel_is_the_stick_to_the_right_whatever_plays() {
+        let mut project = Project::factory();
+        let (lead, block) = {
+            let lead = track(&project, "Lead");
+            (lead.seq, lead.target)
+        };
+        for (module, wheel) in [
+            ("confu.synth", Some("vibrato")),
+            ("confu.strings", Some("vibrato")),
+            ("confu.poly", Some("osc_lfo")),
+            ("confu.mono", Some("mod_amount")),
+            ("confu.piano", None),
+        ] {
+            if module != "confu.synth" {
+                let replace = TopologyEdit::ReplaceInstrument { block, module };
+                Command::Topology(replace).apply(&mut project).unwrap();
+            }
+            let patch = crate::compile(&project, crate::Cue::first(&project));
+            let route = patch.midi.iter().find(|r| r.track == lead).unwrap();
+            assert_eq!(route.wheel.map(|w| w.0), wheel, "{module}");
+            assert_eq!(route.wheel, track(&project, "Lead").pushed(Way::Right));
+        }
     }
 
     #[test]

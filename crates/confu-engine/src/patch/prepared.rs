@@ -200,6 +200,9 @@ impl Patch {
             };
             w.word(kind)?;
             w.float(octaves);
+            let (param, amount) = route.wheel.unwrap_or((NONE, 0.0));
+            w.word(param)?;
+            w.float(amount);
         }
         let mut occupied = [false; MAX_SLOTS];
         let mut sequencers = [false; MAX_SLOTS];
@@ -401,9 +404,9 @@ impl Patch {
             })?)
         };
         let count = r.word()?;
-        let midi = r.list(count, MAX_SLOTS, 20, |r| {
+        let midi = r.list(count, MAX_SLOTS, 28, |r| {
             let (track, slot, channel) = (r.word()? as u32, r.word()?, r.word()?);
-            descriptor(slot)?;
+            let module = descriptor(slot)?;
             let channel = match channel {
                 NONE => None,
                 0..16 => Some(channel as u8),
@@ -416,12 +419,22 @@ impl Patch {
                 2 if octaves.is_finite() => (None, octaves),
                 _ => return Err(BAD),
             };
+            let wheel = match (r.word()?, r.float()?) {
+                (NONE, _) => None,
+                (param, amount)
+                    if param < module.params.len() && (-1.0..=1.0).contains(&amount) =>
+                {
+                    Some((param, amount))
+                }
+                _ => return Err(BAD),
+            };
             Ok(Route {
                 track,
                 slot,
                 channel,
                 pitch,
                 up,
+                wheel,
             })
         })?;
         if (1..midi.len()).any(|i| midi[..i].iter().any(|m| m.track == midi[i].track)) {
@@ -496,7 +509,8 @@ mod tests {
         let json = r#"{"modules":[{"slot":0,"type":"confu.drums"},{"slot":2,"type":"confu.poly"}],
             "meter":[[2,3,4],[1,15,8]],
             "midi":[{"track":4000000000,"slot":0,"channel":10,"pitch":0.25},{"track":3,"slot":2},
-                {"track":4,"slot":0,"up":2}]}"#;
+                {"track":4,"slot":0,"up":2},
+                {"track":6,"slot":2,"wheel":{"param":"osc_lfo","amount":0.5}}]}"#;
         let patch = Patch::from_json(json, &confu_modules::MODULES).unwrap();
         let route = |track, slot, channel, pitch| Route {
             track,
@@ -504,6 +518,12 @@ mod tests {
             channel,
             pitch,
             up: 0.0,
+            wheel: None,
+        };
+        let osc_lfo = confu_modules::poly::DESCRIPTOR.param_index("osc_lfo");
+        let turning = |param, amount| Route {
+            wheel: Some((param, amount)),
+            ..route(6, 2, None, None)
         };
         let kit = |up| Route {
             up,
@@ -515,6 +535,7 @@ mod tests {
                 route(4_000_000_000, 0, Some(9), Some(0.25)),
                 route(3, 2, None, None),
                 kit(2.0),
+                turning(osc_lfo.unwrap(), 0.5),
             ]
         );
         let decoded = Patch::from_prepared(
@@ -533,6 +554,14 @@ mod tests {
             Route {
                 track: 5,
                 ..kit(f32::INFINITY)
+            },
+            Route {
+                track: 5,
+                ..turning(usize::from(u16::MAX), 0.5)
+            },
+            Route {
+                track: 5,
+                ..turning(0, 1.5)
             },
         ] {
             let mut p = patch.clone();

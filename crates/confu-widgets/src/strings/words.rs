@@ -1115,6 +1115,8 @@ strings! {
     EveryChannel: "All";
     ChannelBefore: "Ch down";
     ChannelAfter: "Ch up";
+    MidiBend: "Pitch bend";
+    OneSemitone: "1 semitone";
     MidiOutIs: "MIDI out {}";
     MidiClock: "Clock", "Out keeps the device in time with the song. Following a clock comes later.";
     ClockIn: "In";

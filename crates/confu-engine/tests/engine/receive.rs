@@ -164,3 +164,73 @@ fn the_protocol_records_drive_midi_receive() {
     assert_eq!(apply(&mut e, &ops.bytes), Ok(6));
     assert_eq!(run(&mut e, 1_024), [(1, 700, 0x90, D4), (1, 900, 0x80, D4)]);
 }
+
+/// Two synths, each a track whose wheel moves its vibrato.
+const WHEELS: &str = r#"{"modules":[{"slot":0,"type":"confu.synth"},{"slot":1,"type":"confu.synth"}],
+    "midi":[{"track":10,"slot":0,"wheel":{"param":"vibrato","amount":1}},
+            {"track":11,"slot":1,"wheel":{"param":"vibrato","amount":0.5}}]}"#;
+
+/// How far each synth's vibrato is pushed.
+fn vibratos(e: &mut Engine) -> [f32; 2] {
+    let synth = &confu_modules::synth::DESCRIPTOR;
+    let vibrato = synth.param_index("vibrato").unwrap();
+    let next = e.frame() + 128;
+    run(e, next);
+    [0, 1].map(|slot| e.pushed(slot, vibrato))
+}
+
+/// The modulation wheel moves the vibrato of the track its keys play: with
+/// the selection, on a claimed channel, through an edit, and back to nothing
+/// as it rests, its controllers are reset or its device goes.
+#[test]
+fn midi_expression_the_wheel_moves_the_track_its_keys_play() {
+    let read = |json: &str| Patch::from_json(json, &confu_modules::MODULES).unwrap();
+    let mut e = engine(&read(WHEELS));
+    e.receive_midi(0, 0, &[0xB0, 1, 127]);
+    assert_eq!(vibratos(&mut e), [0.0, 0.0], "nothing is selected");
+    e.select_track(Some(10));
+    assert_eq!(vibratos(&mut e), [1.0, 0.0], "where the wheel is");
+    e.select_track(Some(11));
+    assert_eq!(vibratos(&mut e), [0.0, 0.5], "it goes along");
+    e.receive_midi(0, 0, &[0xB0, 1, 0]);
+    assert_eq!(vibratos(&mut e), [0.0, 0.0], "at rest");
+
+    // Track 10 claims channel 2, and the tracks swap slots.
+    e.receive_midi(0, 0, &[0xB1, 1, 127]);
+    assert_eq!(vibratos(&mut e), [0.0, 0.5]);
+    let swapped = WHEELS
+        .replace(
+            r#""track":10,"slot":0"#,
+            r#""track":10,"channel":2,"slot":1"#,
+        )
+        .replace(r#""track":11,"slot":1"#, r#""track":11,"slot":0"#);
+    e.replace(&read(&swapped), &[(0, 1), (1, 0)]);
+    assert_eq!(vibratos(&mut e), [0.0, 1.0]);
+
+    e.receive_midi(0, 0, &[0xB1, 121, 0]);
+    assert_eq!(vibratos(&mut e), [0.0, 0.0], "reset all controllers");
+    e.receive_midi(0, 0, &[0xB1, 1, 127]);
+    assert_eq!(vibratos(&mut e), [0.0, 1.0]);
+    e.set_midi_input(0, false, None);
+    assert_eq!(vibratos(&mut e), [0.0, 0.0], "its device has gone");
+}
+
+/// A wheel names a param its instrument has.
+#[test]
+fn midi_expression_a_wheel_of_no_param_is_refused() {
+    let json = WHEELS.replacen("vibrato", "sparkle", 1);
+    let refused = Patch::from_json(&json, &confu_modules::MODULES).unwrap_err();
+    assert!(refused.contains("sparkle"), "{refused}");
+}
+
+/// The pedal holds a key let go until it lifts.
+#[test]
+fn midi_expression_the_pedal_holds_a_key_let_go() {
+    let mut e = engine(&patch(&[1], r#"[{"track":10,"slot":0}]"#));
+    e.select_track(Some(10));
+    e.receive_midi(0, 100, &[0xB0, 64, 127]);
+    e.receive_midi(0, 200, &[0x90, C4, 100]);
+    e.receive_midi(0, 300, &[0x80, C4, 0]);
+    e.receive_midi(0, 900, &[0xB0, 64, 0]);
+    assert_eq!(run(&mut e, 1_024), [(0, 200, 0x90, C4), (0, 900, 0x80, C4)]);
+}

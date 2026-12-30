@@ -543,7 +543,8 @@ impl Engine {
     /// Plays one MIDI 1.0 channel message from input `port` (from 0, below
     /// [`MIDI_INPUTS`]) due at engine `frame`, on the tracks the patch's
     /// routes, the selection and the port's settings pick (see
-    /// [`receive`]). Its notes play as live notes ([`Engine::live`]);
+    /// [`receive`]). Its notes play as live notes ([`Engine::live`]), its
+    /// modulation wheel pushes a param ([`Engine::push_param`]); other
     /// controllers, program changes and system messages are left for later.
     /// Never allocates.
     pub fn receive_midi(&mut self, port: u8, frame: u64, message: &[u8]) {
@@ -558,12 +559,24 @@ impl Engine {
         receive.receive(port, frame, message, &mut |slot, at, kind| {
             deliver(slots, live, transport, *now, slot, at, kind)
         });
+        self.turn_wheels();
+    }
+
+    /// Has the keyboards' modulation wheels push what they reach now.
+    fn turn_wheels(&mut self) {
+        let slots = &mut self.slots;
+        self.receive.settle(&mut |slot, param, offset| {
+            if let Some(s) = slots.get_mut(slot).and_then(Option::as_mut) {
+                s.pushes.set(param, offset);
+            }
+        });
     }
 
     /// Names the selected track, a MIDI route's `track`: MIDI on a channel
     /// no track claims plays it. `None` selects nothing.
     pub fn select_track(&mut self, track: Option<u32>) {
         self.receive.select(track);
+        self.turn_wheels();
     }
 
     /// Sets whether MIDI input `port` plays notes and its auto channel
@@ -580,9 +593,27 @@ impl Engine {
             receive,
             ..
         } = self;
-        receive.set_input(port, notes, auto, *now, &mut |slot, at, kind| {
+        let known = receive.set_input(port, notes, auto, *now, &mut |slot, at, kind| {
             deliver(slots, live, transport, *now, slot, at, kind)
-        })
+        });
+        self.turn_wheels();
+        known
+    }
+
+    /// Sets how far the pitch wheel of MIDI input `port` bends its notes, in
+    /// semitones: 2 until set, or until the device says by itself.
+    pub fn set_bend_range(&mut self, port: u8, semitones: u8) {
+        let Self {
+            slots,
+            live,
+            transport,
+            frame: now,
+            receive,
+            ..
+        } = self;
+        receive.set_range(port, semitones, *now, &mut |slot, at, kind| {
+            deliver(slots, live, transport, *now, slot, at, kind)
+        });
     }
 
     /// Retriggers the live notes held on `slot` every `interval` ticks on

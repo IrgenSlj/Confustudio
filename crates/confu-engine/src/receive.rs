@@ -17,6 +17,10 @@
 //! several routes plays one copy on each ([`NoteId::copy`]), so two tracks
 //! on one instrument sound twice and end apart. A route with a fixed pitch
 //! ignores pitch bend.
+//!
+//! A keyboard's modulation wheel pushes what its track's [`Route::wheel`]
+//! names, on the tracks a key of it would play, until it comes to rest. It
+//! goes along where the selection, the claims or the graph take those.
 
 use confu_sdk::midi::{MidiIn, MidiInput};
 use confu_sdk::{EventKind, Expr, NoteId};
@@ -43,7 +47,15 @@ pub struct Route {
     /// How far above its own pitch a key plays, in octaves; nothing where
     /// the pitch is fixed.
     pub up: f32,
+    /// The param the modulation wheel moves, and how much of its range all
+    /// the way up.
+    pub wheel: Option<(usize, f32)>,
 }
+
+/// The controller number of the modulation wheel.
+const WHEEL: u8 = 1;
+/// Params wheels push at once.
+const PUSHED: usize = 64;
 
 /// One input port's settings.
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +77,26 @@ struct Held {
     fixed: bool,
 }
 
+/// Which tracks a key plays.
+#[derive(Clone, Copy)]
+struct From {
+    channel: u8,
+    /// Whether a track claims the channel.
+    claimed: bool,
+    /// The track it plays where none does.
+    selected: Option<u32>,
+}
+
+impl From {
+    fn plays(self, route: &Route) -> bool {
+        if self.claimed {
+            route.channel == Some(self.channel)
+        } else {
+            Some(route.track) == self.selected
+        }
+    }
+}
+
 /// The engine's MIDI receive state, kept beside its graph.
 pub(crate) struct Receive {
     input: MidiIn,
@@ -77,6 +109,12 @@ struct Targets {
     routes: Vec<Route>,
     selected: Option<u32>,
     held: Vec<Held>,
+    /// Where each port's wheel is, and the channel it turned on last.
+    wheels: [(u8, f32); MIDI_INPUTS],
+    /// The slots and params they push now.
+    pushed: Vec<(usize, usize)>,
+    /// Whether that may have to change.
+    turned: bool,
     lost: u64,
 }
 
@@ -93,6 +131,9 @@ impl Receive {
                 routes: Vec::new(),
                 selected: None,
                 held: Vec::with_capacity(MIDI_HELD),
+                wheels: [(0, 0.0); MIDI_INPUTS],
+                pushed: Vec::with_capacity(PUSHED),
+                turned: false,
                 lost: 0,
             },
         }
@@ -133,12 +174,54 @@ impl Receive {
                 .release_port(port, frame, &mut |m| targets.note(m, deliver));
         }
         self.targets.inputs[usize::from(port)] = Input { notes, auto };
+        self.targets.turned = true;
         true
+    }
+
+    /// Sets how far `port`'s pitch wheels bend, in semitones.
+    pub(crate) fn set_range(
+        &mut self,
+        port: u8,
+        semitones: u8,
+        frame: u64,
+        deliver: &mut impl FnMut(usize, u64, EventKind) -> bool,
+    ) {
+        let targets = &mut self.targets;
+        self.input
+            .set_range(port, semitones, frame, &mut |m| targets.note(m, deliver));
+    }
+
+    /// Has the wheels push what they should now, by `push(slot, param,
+    /// offset)`, if that may have changed.
+    pub(crate) fn settle(&mut self, push: &mut impl FnMut(usize, usize, f32)) {
+        let targets = &mut self.targets;
+        if !core::mem::take(&mut targets.turned) {
+            return;
+        }
+        for (slot, param) in targets.pushed.drain(..) {
+            push(slot, param, 0.0);
+        }
+        for port in 0..MIDI_INPUTS {
+            let (channel, value) = targets.wheels[port];
+            let Some(from) = targets.from(port, channel).filter(|_| value > 0.0) else {
+                continue;
+            };
+            for route in targets.routes.iter().filter(|r| from.plays(r)) {
+                let Some((param, amount)) = route.wheel else {
+                    continue;
+                };
+                if targets.pushed.len() < PUSHED {
+                    push(route.slot, param, amount * value);
+                    targets.pushed.push((route.slot, param));
+                }
+            }
+        }
     }
 
     /// Names the selected track.
     pub(crate) fn select(&mut self, track: Option<u32>) {
         self.targets.selected = track;
+        self.targets.turned = true;
     }
 
     /// The routes in use; a graph switch swaps in its own.
@@ -147,7 +230,8 @@ impl Receive {
     }
 
     /// Moves each held note to its module's slot in a new graph, given by
-    /// `new_for_old`; the notes of a module that left go with it.
+    /// `new_for_old`, and what wheels push; those of a module that left go
+    /// with it.
     pub(crate) fn remap(&mut self, new_for_old: &[Option<usize>]) {
         self.targets.held.retain_mut(|h| {
             let Some(slot) = new_for_old.get(h.slot).copied().flatten() else {
@@ -156,10 +240,16 @@ impl Receive {
             h.slot = slot;
             true
         });
+        self.targets.pushed.retain_mut(|p| {
+            let slot = new_for_old.get(p.0).copied().flatten();
+            p.0 = slot.unwrap_or(p.0);
+            slot.is_some()
+        });
+        self.targets.turned = true;
     }
 
-    /// Forgets where held notes went, as their voices are gone (a fresh
-    /// load or a panic). The ports keep what their keys and pedals hold.
+    /// Forgets where held notes went, as their voices are gone (a panic).
+    /// The ports keep what their keys and pedals hold.
     pub(crate) fn forget(&mut self) {
         self.targets.held.clear();
     }
@@ -176,15 +266,28 @@ impl Targets {
         message: MidiInput,
         deliver: &mut impl FnMut(usize, u64, EventKind) -> bool,
     ) {
-        // Controllers wait for learn and modulation.
-        let MidiInput::Note {
-            port,
-            channel,
-            frame,
-            kind,
-        } = message
-        else {
-            return;
+        let (port, channel, frame, kind) = match message {
+            MidiInput::Note {
+                port,
+                channel,
+                frame,
+                kind,
+            } => (port, channel, frame, kind),
+            MidiInput::Control {
+                port,
+                channel,
+                controller: WHEEL,
+                value,
+                ..
+            } => {
+                if let Some(wheel) = self.wheels.get_mut(usize::from(port)) {
+                    *wheel = (channel, value);
+                    self.turned = true;
+                }
+                return;
+            }
+            // Other controllers wait for learn.
+            MidiInput::Control { .. } => return,
         };
         match kind {
             EventKind::NoteOn { .. } => self.start(port, channel, frame, kind, deliver),
@@ -224,6 +327,16 @@ impl Targets {
         }
     }
 
+    /// What a key of `port` plays on `channel`; `None` where it plays none.
+    fn from(&self, port: usize, channel: u8) -> Option<From> {
+        let input = self.inputs.get(port).filter(|i| i.notes)?;
+        Some(From {
+            channel,
+            claimed: self.routes.iter().any(|r| r.channel == Some(channel)),
+            selected: (self.selected).filter(|_| input.auto.is_none_or(|a| a == channel)),
+        })
+    }
+
     fn start(
         &mut self,
         port: u8,
@@ -240,17 +353,10 @@ impl Targets {
         else {
             return;
         };
-        let Some(input) = self.inputs.get(usize::from(port)).filter(|i| i.notes) else {
+        let Some(from) = self.from(usize::from(port), channel) else {
             return;
         };
-        let claimed = self.routes.iter().any(|r| r.channel == Some(channel));
-        let plays = |r: &&Route| {
-            if claimed {
-                r.channel == Some(channel)
-            } else {
-                Some(r.track) == self.selected && input.auto.is_none_or(|a| a == channel)
-            }
-        };
+        let plays = |r: &&Route| from.plays(r);
         let count = self.routes.iter().filter(plays).count();
         if count == 0 {
             return;
@@ -294,6 +400,7 @@ mod tests {
             channel,
             pitch: None,
             up: 0.0,
+            wheel: None,
         }
     }
 

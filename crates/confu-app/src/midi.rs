@@ -44,6 +44,10 @@ impl Clock {
     }
 }
 
+/// How far a device's pitch wheel can bend, in semitones: MIDI's own is the
+/// second.
+pub const BENDS: [u8; 7] = [1, 2, 3, 5, 7, 12, 24];
+
 /// What the player set a device to; one seen first plays every channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setup {
@@ -52,6 +56,8 @@ pub struct Setup {
     /// The channel whose notes play the selected track, 0–15; `None` for
     /// every one.
     pub auto: Option<u8>,
+    /// How far its pitch wheel bends, in semitones.
+    pub bend: u8,
     /// Its clock.
     pub clock: Clock,
 }
@@ -61,6 +67,7 @@ impl Default for Setup {
         Self {
             notes: true,
             auto: None,
+            bend: BENDS[1],
             clock: Clock::Off,
         }
     }
@@ -73,9 +80,13 @@ impl Setup {
         let channel = |n: &f64| (0.0..16.0).contains(n) && n.fract() == 0.0;
         let auto = value.get("auto").and_then(Value::as_f64).filter(channel);
         let clock = value.get("clock").and_then(Value::as_str);
+        let bend = value.get("bend").and_then(Value::as_f64);
         Self {
             notes: !matches!(value.get("notes"), Some(Value::Bool(false))),
             auto: auto.map(|n| n as u8),
+            bend: (BENDS.into_iter())
+                .find(|&b| Some(f64::from(b)) == bend)
+                .unwrap_or(BENDS[1]),
             clock: (Clock::ALL.iter())
                 .find(|c| Some(c.1) == clock)
                 .map_or(Clock::Off, |c| c.0),
@@ -86,6 +97,9 @@ impl Setup {
         let mut fields = vec![("notes".to_owned(), Value::Bool(self.notes))];
         if let Some(auto) = self.auto {
             fields.push(("auto".to_owned(), Value::Number(auto.into())));
+        }
+        if self.bend != BENDS[1] {
+            fields.push(("bend".to_owned(), Value::Number(self.bend.into())));
         }
         if self.clock != Clock::Off {
             fields.push((
@@ -249,7 +263,7 @@ impl Devices {
         for (port, key) in self.0.iter().filter(|(p, _)| p.input) {
             if let Some(input) = inputs.get_mut(usize::from(port.port)) {
                 let setup = setups.of(key);
-                *input = Some((setup.notes, setup.auto));
+                *input = Some((setup.notes, setup.auto, setup.bend));
             }
         }
         inputs
@@ -263,9 +277,9 @@ impl Devices {
     }
 }
 
-/// What the engine is told of its inputs: whether each plays notes, and its
-/// auto channel.
-pub type Inputs = [Option<(bool, Option<u8>)>; MIDI_INPUTS];
+/// What the engine is told of its inputs: whether each plays notes, its
+/// auto channel, and how far it bends.
+pub type Inputs = [Option<(bool, Option<u8>, u8)>; MIDI_INPUTS];
 
 #[cfg(test)]
 mod tests {
@@ -291,11 +305,13 @@ mod tests {
         let keys = Setup {
             notes: true,
             auto: Some(3),
+            bend: 12,
             clock: Clock::Out,
         };
         let pads = Setup {
             notes: false,
             auto: None,
+            bend: 2,
             clock: Clock::In,
         };
         setups.set("Keys #1", keys);
@@ -328,7 +344,7 @@ mod tests {
         let inputs = rig.inputs(&now);
         assert_eq!(
             inputs[..3],
-            [Some((false, None)), Some((true, Some(3))), None]
+            [Some((false, None, 2)), Some((true, Some(3), 12)), None]
         );
         let found: Vec<_> = rig.devices().collect();
         let device = |key, input, output| Device { key, input, output };
@@ -348,12 +364,12 @@ mod tests {
         setups.set("Keys #2", off);
         assert_eq!(rig.name("Keys #2"), "Keys #2");
         rig.list(both[1..].to_vec(), &setups);
-        assert_eq!(rig.inputs(&setups)[..2], [None, Some((false, None))]);
+        assert_eq!(rig.inputs(&setups)[..2], [None, Some((false, None, 2))]);
         assert_eq!(rig.name("Keys #2"), "Keys");
         rig.list(both.to_vec(), &setups);
         assert_eq!(
             rig.inputs(&setups)[..2],
-            [Some((true, None)), Some((false, None))]
+            [Some((true, None, 2)), Some((false, None, 2))]
         );
     }
 
@@ -381,11 +397,12 @@ mod tests {
         ] {
             assert_eq!(read(odd), Setups::default(), "{odd}");
         }
-        let odd = r#"{"devices":{"a":{"notes":"no","auto":16,"clock":"on"},"b":{"auto":1.5},"c":{"auto":15}}}"#;
+        let odd = r#"{"devices":{"a":{"notes":"no","auto":16,"clock":"on"},"b":{"auto":1.5},"c":{"auto":15,"bend":13}}}"#;
         let kept = read(odd);
         assert_eq!(kept.of("a"), Setup::default());
         assert_eq!(kept.of("b"), Setup::default());
         assert_eq!(kept.of("c").auto, Some(15));
+        assert_eq!(kept.of("c").bend, 2);
         assert!(Setups::default().value().is_none());
     }
 }

@@ -3,14 +3,14 @@
 
 use super::settings::stepped;
 use super::*;
-use crate::midi::{Clock, Setup};
+use crate::midi::{BENDS, Clock, Setup};
 
 /// How tall the devices are, or the line that says why there are none.
 pub(super) fn tall(device: &Device<'_>, (row, gap): (f32, f32)) -> f32 {
-    // Its name, its channel, and what goes out to it.
+    // Its name, its channel, its bend, and what goes out to it.
     let (mut count, mut there) = (0.0, 0.0);
     for d in device.midi.0.devices() {
-        count += if d.input.is_some() { 3.0 } else { 2.0 };
+        count += if d.input.is_some() { 4.0 } else { 2.0 };
         there += 1.0;
     }
     if there == 0.0 {
@@ -73,6 +73,12 @@ pub(super) fn midi(
                 if step != 0.0 {
                     next.auto = after(now.auto, step > 0.0);
                 }
+                let bend = bend(now);
+                let ends = [Text::Less, Text::More];
+                let step = stepped(ui, line(0.0), &own, (Text::MidiBend, &bend), ends);
+                if step != 0.0 {
+                    next.bend = beside(now.bend, step > 0.0);
+                }
             } else {
                 label(ui, line(0.0), keys, name);
             }
@@ -128,6 +134,25 @@ fn channel(setup: Setup) -> String {
         Some(auto) => (auto + 1).to_string(),
         None => Text::EveryChannel.name().to_owned(),
     }
+}
+
+/// How far `setup` bends, in words.
+fn bend(setup: Setup) -> String {
+    match setup.bend {
+        1 => Text::OneSemitone.name().to_owned(),
+        n => Text::Semitones.with(n),
+    }
+}
+
+/// The bend `up` or down from `bend`; the widest and the narrowest are ends.
+fn beside(bend: u8, up: bool) -> u8 {
+    let mut steps = BENDS.into_iter();
+    let next = if up {
+        steps.find(|&b| b > bend)
+    } else {
+        steps.rev().find(|&b| b < bend)
+    };
+    next.unwrap_or(bend)
 }
 
 /// The channel `up` or down from `auto`, round by every channel.

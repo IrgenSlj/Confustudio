@@ -210,3 +210,68 @@ fn midi_clock_out_is_a_key_of_each_device_that_takes_midi() {
     d.frame(Vec::new());
     assert_eq!(started(&mut d), []);
 }
+
+/// How far a keyboard's pitch wheel bends is set on the page, kept with the
+/// device and told to the engine.
+#[test]
+fn midi_expression_the_bend_range_is_kept_with_its_device() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.focus_track("Lead");
+    open(&mut d);
+    d.app.ports(vec![port(true, 0, "Keys")]);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.shows("Keys: Pitch bend: 2 semitones"));
+    let step = |d: &mut Driver, key: Text| {
+        d.tap(&format!("Keys: {}", key.name()));
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    step(&mut d, Text::Less);
+    assert!(d.shows("Keys: Pitch bend: 1 semitone"));
+    step(&mut d, Text::Less);
+    assert!(
+        d.shows("Keys: Pitch bend: 1 semitone"),
+        "the least there is"
+    );
+    for _ in 0..5 {
+        step(&mut d, Text::More);
+    }
+    assert!(d.shows("Keys: Pitch bend: 12 semitones"));
+    let kept = d.kept.last().expect("kept").clone();
+    assert!(kept.contains(r#""bend":12"#), "{kept}");
+
+    // The lead an octave up: twice as many waves.
+    let waves = |d: &mut Driver| {
+        d.engine.stop();
+        for _ in 0..30 {
+            d.hear(1_600);
+        }
+        let project = d.app.session().project();
+        let lead = project.tracks().iter().find(|t| t.name == "Lead");
+        let slot = confu_song::slot_of(project, lead.expect("a lead").target);
+        let slot = slot.expect("in the engine") as usize;
+        let at = d.engine.frame();
+        d.engine.receive_midi(0, at, &[0x90, 60, 100]);
+        d.hear(1_600);
+        let straight = d.engine.display_pitch(slot);
+        d.engine.receive_midi(0, at, &[0xE0, 0x7F, 0x7F]);
+        for _ in 0..4 {
+            d.hear(1_600);
+        }
+        let bent = d.engine.display_pitch(slot);
+        d.engine.receive_midi(0, at, &[0x80, 60, 0]);
+        d.engine.receive_midi(0, at, &[0xE0, 0x00, 0x40]);
+        bent / straight
+    };
+    let ratio = waves(&mut d);
+    assert!((ratio - 2.0).abs() < 0.01, "{ratio}");
+    // Back in a new session.
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.app.settings(&kept);
+    d.focus_track("Lead");
+    d.app.ports(vec![port(true, 0, "Keys")]);
+    d.frame(Vec::new());
+    let ratio = waves(&mut d);
+    assert!((ratio - 2.0).abs() < 0.01, "{ratio}");
+}

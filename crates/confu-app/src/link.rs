@@ -489,13 +489,13 @@ impl Link {
     /// the page has it do when the device leaves.
     pub fn inputs(&mut self, next: Inputs, out: &mut Outbox) {
         for (port, (was, next)) in self.inputs.iter_mut().zip(next).enumerate() {
-            if let Some((notes, auto)) = next.filter(|_| next != *was) {
+            if let Some((notes, auto, bend)) = next.filter(|_| next != *was) {
                 let port = port as u8;
                 out.records(|e| {
                     if was.is_none() {
                         e.midi_input(port, false, None);
                     }
-                    e.midi_input(port, notes, auto);
+                    e.midi_bending(port, notes, auto, bend);
                 });
             }
             *was = next;

@@ -19,14 +19,16 @@
 //! - Pitch bend and channel pressure reach every sounding note of the
 //!   channel as per-note expression, and a note that starts while they are
 //!   away from rest gets them right after its start. Poly pressure reaches
-//!   its own key. The bend range is registered parameter 0 (2 semitones
-//!   until a sender sets it).
+//!   its own key. The bend range is the port's ([`MidiIn::set_range`], 2
+//!   semitones until set) until a sender sets registered parameter 0.
 //! - The hold pedal (controller 64, on from 64) keeps released keys
 //!   sounding until it lifts, all-notes-off included (123, and the mode
 //!   messages 124–127 that also act as it). All-sound-off (120) chokes every
 //!   note; reset-all-controllers (121) lifts the pedal and returns bend and
-//!   both pressures to rest, keeping the bend range. Controllers passed on
-//!   keep their values: what they drive is a song's, not the sender's.
+//!   both pressures to rest, keeping the bend range. The modulation wheel
+//!   (controller 1) passes on and goes to rest with them, and as its device
+//!   goes. Other controllers passed on keep their values: what they drive is
+//!   a song's, not the sender's.
 //! - Every message acts on its own port and channel only.
 //! - Other controllers pass on. Program changes and system messages
 //!   (SysEx, clock) are ignored; running status is the transport's to
@@ -72,6 +74,8 @@ pub enum MidiInput {
 pub struct MidiIn {
     /// Sixteen per port.
     channels: Vec<Channel>,
+    /// Each port's bend range in cents, until a sender sets its own.
+    ranges: Vec<u16>,
 }
 
 impl MidiIn {
@@ -80,6 +84,7 @@ impl MidiIn {
     pub fn new(ports: usize) -> Self {
         Self {
             channels: vec![Channel::REST; ports.min(256) * 16],
+            ranges: vec![Channel::REST.range; ports.min(256)],
         }
     }
 
@@ -157,7 +162,38 @@ impl MidiIn {
             for key in state.held.union(state.kept).iter() {
                 state.end(key, false, &mut to);
             }
-            *state = Channel::REST;
+            state.turn_wheel(0, &mut to);
+            *state = Channel {
+                range: self.ranges[usize::from(port)],
+                ..Channel::REST
+            };
+        }
+    }
+
+    /// Sets how far `port`'s pitch wheels bend, in semitones, at `frame`:
+    /// notes they bend now move with it.
+    pub fn set_range(
+        &mut self,
+        port: u8,
+        semitones: u8,
+        frame: u64,
+        out: &mut impl FnMut(MidiInput),
+    ) {
+        let start = usize::from(port) * 16;
+        let Some(channels) = self.channels.get_mut(start..start + 16) else {
+            return;
+        };
+        let range = u16::from(semitones) * 100;
+        self.ranges[usize::from(port)] = range;
+        for (channel, state) in (0..).zip(channels) {
+            let mut to = To {
+                port,
+                channel,
+                frame,
+                out,
+            };
+            state.range = range;
+            state.bend_moved(&mut to);
         }
     }
 
@@ -192,6 +228,16 @@ impl<F: FnMut(MidiInput)> To<'_, F> {
         self.note(self.frame, EventKind::NoteExpr { id, expr, value });
     }
 
+    fn pass(&mut self, controller: u8, value: u8) {
+        (self.out)(MidiInput::Control {
+            port: self.port,
+            channel: self.channel,
+            frame: self.frame,
+            controller,
+            value: unit7(value),
+        });
+    }
+
     fn id(&self, key: u8) -> NoteId {
         NoteId::midi(self.port, self.channel, key)
     }
@@ -215,6 +261,8 @@ struct Channel {
     /// Bend range in cents.
     range: u16,
     pressure: u8,
+    /// The modulation wheel.
+    wheel: u8,
     /// The registered parameter data entry sets, MSB then LSB;
     /// [`NO_RPN`] when none is selected or a non-registered one is.
     rpn: [u8; 2],
@@ -235,6 +283,7 @@ impl Channel {
         bend: BEND_CENTRE,
         range: 200,
         pressure: 0,
+        wheel: 0,
         rpn: NO_RPN,
     };
 
@@ -315,6 +364,7 @@ impl Channel {
 
     fn control<F: FnMut(MidiInput)>(&mut self, controller: u8, value: u8, to: &mut To<'_, F>) {
         match controller {
+            1 => self.turn_wheel(value, to),
             6 if self.rpn == BEND_RANGE => {
                 // A data entry MSB zeroes the LSB.
                 self.range = u16::from(value) * 100;
@@ -338,6 +388,7 @@ impl Channel {
             }
             121 => {
                 self.set_pedal(false, to);
+                self.turn_wheel(0, to);
                 if self.bend != BEND_CENTRE {
                     self.bend = BEND_CENTRE;
                     self.send_bend(to);
@@ -360,13 +411,15 @@ impl Channel {
                     self.note_off(key, to);
                 }
             }
-            _ => (to.out)(MidiInput::Control {
-                port: to.port,
-                channel: to.channel,
-                frame: to.frame,
-                controller,
-                value: unit7(value),
-            }),
+            _ => to.pass(controller, value),
+        }
+    }
+
+    /// Passes the modulation wheel on where it moved.
+    fn turn_wheel<F: FnMut(MidiInput)>(&mut self, value: u8, to: &mut To<'_, F>) {
+        if self.wheel != value {
+            self.wheel = value;
+            to.pass(1, value);
         }
     }
 

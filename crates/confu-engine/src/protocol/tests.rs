@@ -123,12 +123,14 @@ fn records_round_trip() {
             Op::MidiInput {
                 port: 2,
                 notes: true,
-                auto: Some(9)
+                auto: Some(9),
+                bend: 0
             },
             Op::MidiInput {
                 port: 0,
                 notes: false,
-                auto: None
+                auto: None,
+                bend: 0
             },
         ]
     );

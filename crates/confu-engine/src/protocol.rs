@@ -22,7 +22,7 @@
 //! | 12   | `Repeat`    | `u16 slot, u16 pattern, f32 interval ticks` (0 off) |
 //! | 13   | `Midi`      | `u8 port, u8 status, u8 data1, u8 data2, u64 frame` |
 //! | 14   | `Select`    | `u16 some, u16 0, u32 track`                     |
-//! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 0` |
+//! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 bend range in semitones (0 for 2)` |
 //! | 16   | `NoteExpr`  | `u16 slot, u8 expr, u8 0, f32 pitch, f32 value`  |
 //! | 17   | `Silence`   | —                                                |
 //! | 18   | `PreFader`  | `u16 on, u16 0`                                  |
@@ -233,6 +233,8 @@ pub enum Op<'a> {
         notes: bool,
         /// Auto channel, 0–15; `None` is omni.
         auto: Option<u8>,
+        /// How far its pitch wheel bends, in semitones; 0 as MIDI has it, 2.
+        bend: u8,
     },
     /// Whether a MIDI output port hears the clock
     /// ([`Engine::set_midi_clock`]).
@@ -480,6 +482,7 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                     port: p[0],
                     notes: p[1] != 0,
                     auto: p[2].checked_sub(1),
+                    bend: p[3],
                 },
                 (code::MIDI_CLOCK, 4) => Op::MidiClock {
                     port: p[0],
@@ -601,9 +604,16 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             } => {
                 engine.note_expr(slot.into(), pitch, expr, value);
             }
-            Op::MidiInput { port, notes, auto } => {
+            Op::MidiInput {
+                port,
+                notes,
+                auto,
+                bend,
+            } => {
                 // Out of range (a newer host's port): ignored.
-                engine.set_midi_input(port, notes, auto);
+                if engine.set_midi_input(port, notes, auto) {
+                    engine.set_bend_range(port, if bend == 0 { 2 } else { bend });
+                }
             }
             Op::MidiClock { port, on } => engine.set_midi_clock(port, on),
             Op::Play => engine.play(),
@@ -775,12 +785,18 @@ impl Encoder {
         self
     }
 
-    /// Appends a `MidiInput` (`auto` 0–15, `None` omni).
+    /// Appends a `MidiInput` (`auto` 0–15, `None` omni) that bends as MIDI
+    /// has it.
     pub fn midi_input(&mut self, port: u8, notes: bool, auto: Option<u8>) -> &mut Self {
+        self.midi_bending(port, notes, auto, 0)
+    }
+
+    /// Appends a `MidiInput` whose pitch wheel bends `bend` semitones.
+    pub fn midi_bending(&mut self, port: u8, notes: bool, auto: Option<u8>, bend: u8) -> &mut Self {
         self.header(code::MIDI_INPUT, 4);
         let auto = auto.map_or(0, |c| c.saturating_add(1));
         self.bytes
-            .extend_from_slice(&[port, u8::from(notes), auto, 0]);
+            .extend_from_slice(&[port, u8::from(notes), auto, bend]);
         self
     }
 

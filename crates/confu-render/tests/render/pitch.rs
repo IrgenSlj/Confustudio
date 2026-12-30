@@ -339,3 +339,42 @@ fn midi_expression_a_turn_of_the_wheel_never_clicks() {
     let (turning, bent) = (steepest(&left[9_000..30_000]), steepest(&left[32_000..]));
     assert!(turning <= 1.02 * bent, "{turning} beside {bent}");
 }
+
+/// How far the wheel bends is the port's, set by the host or by the device
+/// itself, and a note already bent moves with it.
+#[test]
+fn midi_expression_the_bend_range_is_the_ports() {
+    let (id, params) = INSTRUMENTS[0];
+    let bent = |semitones: f64, turn: &dyn Fn(&mut Engine)| {
+        let mut e = engine(id, params, "", 48_000.0);
+        e.select_track(Some(1));
+        turn(&mut e);
+        let (left, _) = confu_render::render_engine(&mut e, 72_000);
+        let target = hz(semitones / 12.0);
+        let off = cents(frequency(&left, 48_000.0, target, 9_600), target);
+        assert!(off.abs() <= 1.0, "{semitones} semitones: {off:.2} cents");
+    };
+    let up = |e: &mut Engine| {
+        e.receive_midi(0, 0, &[0x90, 60, 100]);
+        e.receive_midi(0, 0, &[0xE0, 0x7F, 0x7F]);
+    };
+    bent(12.0, &|e| {
+        e.set_bend_range(0, 12);
+        up(e);
+    });
+    bent(7.0, &|e| {
+        up(e);
+        e.set_bend_range(0, 7);
+    });
+    bent(2.0, &|e| {
+        e.set_bend_range(1, 12);
+        up(e);
+    });
+    bent(5.0, &|e| {
+        e.set_bend_range(0, 12);
+        for (controller, value) in [(101, 0), (100, 0), (6, 5)] {
+            e.receive_midi(0, 0, &[0xB0, controller, value]);
+        }
+        up(e);
+    });
+}

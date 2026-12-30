@@ -67,6 +67,9 @@ pub struct Route {
     /// How far above its own pitch a key plays, in octaves: a kit's first
     /// pad lies on a low key.
     pub up: f64,
+    /// The instrument's param a keyboard's modulation wheel moves, and how
+    /// much of its range all the way up.
+    pub wheel: Option<(&'static str, f64)>,
 }
 
 /// One module of a [`Patch`].
@@ -315,6 +318,13 @@ impl Patch {
                 }
                 if route.up != 0.0 {
                     fields.push(("up", Value::Number(route.up)));
+                }
+                if let Some((param, amount)) = route.wheel {
+                    let wheel = vec![
+                        ("param", Value::String(param.to_owned())),
+                        ("amount", Value::Number(amount)),
+                    ];
+                    fields.push(("wheel", object(wheel)));
                 }
                 object(fields)
             });

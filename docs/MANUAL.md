@@ -130,7 +130,8 @@ From top to bottom:
   **Audio/MIDI** page picks the output the sound plays on, where your
   browser allows it, and lists the keyboards and gear you plug in by name:
   tap one to have its notes play or not, and pick the one channel it plays,
-  or all. **Clock** out has gear start, stop and keep time with the song.
+  or all, and how far its pitch wheel bends. Its modulation wheel does what
+  pushing the stick to the right does. **Clock** out has gear start, stop and keep time with the song.
   Each is remembered when it comes back.
 
 <!-- more -->

@@ -624,7 +624,8 @@ fn tuning(project: &Project, block: &Block) -> f64 {
 
 /// How MIDI input plays `track`: on its instrument, from the channel it
 /// claims, a drum track as its own voice on every key and a kit from C2 up,
-/// where pad boxes start.
+/// where pad boxes start. A keyboard's modulation wheel is the stick pushed
+/// to the right.
 fn route(track: &Track, slots: &BTreeMap<BlockId, u32>) -> Route {
     Route {
         track: track.seq,
@@ -636,6 +637,7 @@ fn route(track: &Track, slots: &BTreeMap<BlockId, u32>) -> Route {
         } else {
             0.0
         },
+        wheel: track.pushed(crate::stick::Way::Right),
     }
 }
 
