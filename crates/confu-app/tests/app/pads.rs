@@ -499,6 +499,25 @@ fn the_wheel_zoomed_in_turns_a_control_before_it_pans() {
     assert_eq!(d.centre(Text::Play.name()), play, "no pan");
 }
 
+/// A pad past the track's length is one even grey: its see-through face is
+/// laid once, not again where its lower edge is shaded.
+#[test]
+fn a_pad_past_the_length_is_one_even_grey() {
+    let mut d = Driver::new();
+    for _ in 0..8 {
+        d.tap(Text::StepShorter.name());
+    }
+    assert_eq!(d.length(), 8);
+    d.idle(1000.0);
+    // The tenth pad: no beat stands on it. Off its middle, where the
+    // triangles of its face meet.
+    let pad = d.node(&Text::Pad.with(10)).bounds().expect("bounds");
+    let x = (pad.x0 + 0.37 * (pad.x1 - pad.x0)) as f32;
+    let at = |up: f32| -> Vec<_> { d.colours_at(pos2(x, pad.y1 as f32 - up)).collect() };
+    assert!(at(24.3).last().is_some_and(|c| c.a() < 255), "see-through");
+    assert_eq!(at(8.3), at(24.3));
+}
+
 /// S1: the dots show the track's bars; a tap, a slide, the wheel and a
 /// screen reader each show another, and those past the length do not.
 #[test]

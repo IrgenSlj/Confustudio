@@ -181,7 +181,8 @@ fn background(
 }
 
 /// An inset band: the layer's colour at the edge the offset comes from,
-/// the background over the box moved by it.
+/// the background over the box moved by it. A see-through box shows what
+/// is laid twice, so there the band is painted alone.
 fn band(
     painter: &Painter,
     rect: Rect,
@@ -190,6 +191,10 @@ fn band(
     layer: &Layer,
 ) {
     let dy = layer.offset[1];
+    if painter.opacity() < 1.0 || fill.0.a < u8::MAX {
+        painter.add(crescent(rect, radius, layer));
+        return;
+    }
     let reach = dy.abs() - layer.spread + f32::from(radius_max(radius));
     let clip = if dy > 0.0 {
         Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + reach))
@@ -200,6 +205,59 @@ fn band(
     painter.rect_filled(rect, radius, colour(layer.colour));
     let (moved, corners) = grow(rect.translate(vec2(0.0, dy)), radius, layer.spread);
     background(&painter, moved, corners, fill, rect);
+}
+
+/// The steps a band's outline takes round a corner.
+const ROUND: u8 = 8;
+
+/// What an inset band shows of its layer: the part of the box outside the
+/// box moved by its offset, along the bottom edge or the top.
+fn crescent(rect: Rect, radius: CornerRadius, layer: &Layer) -> Mesh {
+    let dy = layer.offset[1];
+    let (moved, corners) = grow(rect.translate(vec2(0.0, dy)), radius, layer.spread);
+    let low = dy < 0.0;
+    // How far the outline of `r` lies in from its low or high edge at `x`.
+    let edge = |r: Rect, c: CornerRadius, x: f32| {
+        let (left, right) = if low { (c.sw, c.se) } else { (c.nw, c.ne) };
+        let inset = |radius: u8, from: f32| {
+            let radius = f32::from(radius);
+            let d = (radius - from).clamp(0.0, radius);
+            radius - (radius * radius - d * d).sqrt()
+        };
+        let inset = inset(left, x - r.left()).max(inset(right, r.right() - x));
+        if low {
+            r.bottom() - inset
+        } else {
+            r.top() + inset
+        }
+    };
+    let (left, right) = if low {
+        (radius.sw, radius.se)
+    } else {
+        (radius.nw, radius.ne)
+    };
+    let step = |i: u8| f32::from(i) / f32::from(ROUND);
+    let xs = (0..=ROUND)
+        .map(|i| rect.left() + f32::from(left) * step(i))
+        .chain((0..=ROUND).map(|i| rect.right() - f32::from(right) * (1.0 - step(i))));
+    let mut mesh = Mesh::default();
+    for (i, x) in (0_u32..).zip(xs) {
+        let outer = edge(rect, radius, x);
+        let inner = edge(moved, corners, x);
+        let inner = if low {
+            inner.min(outer)
+        } else {
+            inner.max(outer)
+        };
+        mesh.colored_vertex(pos2(x, outer), colour(layer.colour));
+        mesh.colored_vertex(pos2(x, inner), colour(layer.colour));
+        if i > 0 {
+            let at = 2 * i;
+            mesh.add_triangle(at - 2, at - 1, at);
+            mesh.add_triangle(at - 1, at + 1, at);
+        }
+    }
+    mesh
 }
 
 /// A soft inset layer's texture at one density: its corners and edges,
