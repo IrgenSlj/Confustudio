@@ -21,6 +21,7 @@
 //!       ui_board(ui, n)                                         1: taken
 //! each frame: write input records at ui_input(ui, n);
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
+//! the colour round the studio, for the page's own edges: ui_desk(ui)  0xRRGGBB
 //! the engine lost its state: ui_resync(ui), then a frame
 //! a new engine starts: len = ui_patch(ui); read len bytes at ui_output(ui)
 //! another tab took the song: len = ui_song(ui); read len bytes at ui_output(ui)
@@ -522,6 +523,21 @@ pub unsafe extern "C" fn ui_output(ui: *mut Ui) -> *const u8 {
     unsafe { ui.as_ref() }.map_or(core::ptr::null(), |ui| ui.output.as_ptr())
 }
 
+/// The colour the desk is painted in, `0xRRGGBB`, for what the page shows
+/// round the studio; 0 with no song open.
+///
+/// # Safety
+/// `ui` comes from [`ui_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ui_desk(ui: *const Ui) -> u32 {
+    // SAFETY: the caller passes a live interface, used by one thread.
+    let app = unsafe { ui.as_ref() }.and_then(|ui| ui.app.as_ref());
+    app.map_or(0, |app| {
+        let desk = app.tokens().colours.surface;
+        u32::from_be_bytes([0, desk.r, desk.g, desk.b])
+    })
+}
+
 /// Queues the whole song for the engine as a live load, for the next frame:
 /// the engine lost what it was sent.
 ///
@@ -642,6 +658,7 @@ mod tests {
             let why = ui_open(ui, give(ui, b"no song"), 0);
             assert!(!taken(ui, why).is_empty(), "nor is this one");
             assert_eq!(ui_theme(ui, give(ui, b"stage")), 0);
+            assert_eq!(ui_desk(ui), 0);
             assert_eq!(ui_settings(ui, give(ui, b"{}")), 0);
             assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
             assert!(ui_take(ui, give(ui, &[0; 36]), 0) > 0);
@@ -656,7 +673,9 @@ mod tests {
             let song = Project::legacy_factory().to_json();
             assert_eq!(ui_open(ui, give(ui, song.as_bytes()), 0), 0);
             assert_eq!(ui_theme(ui, 0), 0, "a theme has a name");
+            assert_eq!(ui_desk(ui), 0x00c0_bdb9);
             assert_eq!(ui_theme(ui, give(ui, b"stage")), 1);
+            assert_eq!(ui_desk(ui), 0x000b_152d, "the desk of the look");
             assert_eq!(ui_settings(ui, give(ui, b"{}")), 1);
             assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
             let why = ui_take(ui, give(ui, &[0; 36]), 0);

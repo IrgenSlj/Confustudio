@@ -95,6 +95,17 @@ test('the page puts on a theme by name', () => {
   assert.ok(ui.painter.log.some(([kind]) => kind === OUT.DRAWS), 'drawn again in it');
 });
 
+test('the page hears the desk\'s colour once for each look', () => {
+  const ui = open();
+  const desks = [];
+  ui.ondesk = (colour) => desks.push(colour);
+  ui.frame(0);
+  ui.frame(16);
+  ui.module.theme('stage');
+  ui.frame(32);
+  assert.deepEqual(desks, ['#c0bdb9', '#0b152d']);
+});
+
 /** A key pressed and let go at `time` ms, a frame each, as the page sends
  * it: its place on the keyboard, then what it types. Returns the time
  * after. */

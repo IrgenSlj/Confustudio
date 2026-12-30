@@ -7,10 +7,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="theme-color" content="#1b1b1b">
+<meta name="theme-color" content="#c0bdb9">
 <meta name="apple-mobile-web-app-title" content="CONFUstudio">
 <style>
-  html, body { margin: 0; height: 100%; background: #1b1b1b; color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; }
+  /* Round the canvas, behind a phone's clock and home bar, is the desk
+     too, in the colour the studio last had. */
+  html, body { margin: 0; height: 100%; background: var(--desk, #c0bdb9); color: #ddd; font: 13px system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; }
   /* Every touch is the interface's: the page never zooms, scrolls, selects
      or opens a menu under a finger, on the canvas or on the mirror. */
   body, body * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -30,7 +32,7 @@
   /* Shown only when the interface cannot start: else its lines show in
      the device's status card. */
   footer, footer * { padding: 0; touch-action: auto; -webkit-user-select: text; user-select: text; }
-  footer { padding: 8px; }
+  footer { padding: 8px; background: #1b1b1b; }
   footer span { display: block; }
   /* The page's own keys, for what the interface cannot do itself: shaped as
      the device's, and a finger high. */
@@ -367,6 +369,12 @@ const unable = unsupported();
 // choice lasts the visit.
 const kept = (key) => { try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; } };
 const keep = (key) => (text) => { try { localStorage.setItem(key, text); } catch { /* the visit keeps it */ } };
+const DESK = 'confu.desk';
+const desk = (colour) => {
+  document.documentElement.style.setProperty('--desk', colour);
+  document.querySelector('[name=theme-color]').content = colour;
+};
+if (kept(DESK)) desk(kept(DESK));
 const query = new URLSearchParams(location.search);
 let ui;
 line('host', NOTE.HOST)(lacking);
@@ -493,6 +501,10 @@ else try {
   ui.onsend = (to) => shared?.send(to);
   ui.onchoose = () => settingsInput.click();
   ui.ontheme = keep(LOOK);
+  ui.ondesk = (colour) => {
+    desk(colour);
+    keep(DESK)(colour);
+  };
   power = powerOf(kept(SETTINGS));
   wanted = outputOf(kept(SETTINGS));
   ui.onsettings = (json) => {
@@ -532,8 +544,9 @@ const engine = () => {
 };
 // Light has a context of its own. The engine moves only while the music is
 // stopped and nothing records.
+const waits = () => context.light !== (power === LIGHT);
 const rehouse = async () => {
-  if (!audio?.node || context.light === (power === LIGHT)) return;
+  if (!audio?.node || !waits()) return;
   if (audio.rebuilding || audio.status?.playing || audio.capturing || listening) return;
   const old = context;
   context = listen(power === LIGHT);
@@ -570,7 +583,7 @@ const begin = async () => {
       if (stopped > QUIET) rehouse();
       ui.clock(s.frames, audio.hello.sampleRate, s.playing);
       life.playing(s.playing);
-      const step = s.step ? WORDS.LIGHT : s.eased ? WORDS.EASED : '';
+      const step = s.playing && waits() ? WORDS.WAITS : s.step ? WORDS.LIGHT : s.eased ? WORDS.EASED : '';
       ui.eased = s.eased;
       const [load, peak] = [s.steady, s.load].map((share) => Math.round(share * 100));
       say(fill(s.playing ? WORDS.PLAYING : WORDS.STOPPED, load, peak, step, s.xruns, s.lateEvents));

@@ -15,6 +15,7 @@ pub const PAGE: &[(&str, &str)] = &[
     ),
     ("EASED", ", easing off"),
     ("LIGHT", ", light sound"),
+    ("WAITS", ", the new engine power waits for a stop"),
     ("ENGINE", "Engine {}, protocol {}, {} Hz, blocks of {}{}."),
     // Starting.
     ("NO_INTERFACE", "The interface did not start: {}"),

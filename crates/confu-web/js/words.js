@@ -9,6 +9,7 @@ export const WORDS = {
   STOPPED: 'Stopped. Load {}%, peak {}%{}. Dropouts {}. Late events {}.',
   EASED: ', easing off',
   LIGHT: ', light sound',
+  WAITS: ', the new engine power waits for a stop',
   ENGINE: 'Engine {}, protocol {}, {} Hz, blocks of {}{}.',
   NO_INTERFACE: 'The interface did not start: {}',
   NO_ENGINE: 'The engine did not start: {}',

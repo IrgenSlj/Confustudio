@@ -40,6 +40,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_studio",
         "ui_board",
         "ui_board_failed",
+        "ui_desk",
         "ui_frame",
         "ui_output",
         "ui_resync",

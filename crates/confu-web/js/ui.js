@@ -126,6 +126,11 @@ export class Module {
     return this.x.ui_theme(this.ui, bytes.length) === 1;
   }
 
+  /** The colour the desk is painted in. */
+  desk() {
+    return `#${this.x.ui_desk(this.ui).toString(16).padStart(6, '0')}`;
+  }
+
   /** Takes the settings the page kept (JSON); what the module cannot read
    * stays as it starts. */
   settings(json) {
@@ -209,7 +214,8 @@ export class Module {
 /** The interface on a canvas. Its engine messages go to `onload(patch)`
  * and `onrecords(bytes)`, which returns whether the engine took them; a
  * press whose frame sent records goes to `onpress(timeStamp)`; a look the
- * device switches to goes to `ontheme(name)`, and its settings as they
+ * device switches to goes to `ontheme(name)`, the desk's colour as it
+ * changes to `ondesk(colour)`, and its settings as they
  * change to `onsettings(json)`, for the page to keep; what the studio keeps
  * besides, to `onstudio(json)`. */
 export class Interface {
@@ -605,6 +611,10 @@ export class Interface {
       }
     });
     this.painter.paint(ppp);
+    if (this.ondesk) {
+      const desk = this.module.desk();
+      if (desk !== this.desk) this.ondesk((this.desk = desk));
+    }
     for (const id of freed) this.painter.freeTexture(id);
     // What the frame cost the page, for the stats.
     this.work = took();
