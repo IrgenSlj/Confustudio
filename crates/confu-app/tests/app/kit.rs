@@ -392,3 +392,25 @@ fn seq_kit_on_one_track_the_roll_writes_moves_and_takes_away_one_sound() {
     touch(&mut d, cell(3, 0), cell(3, 0));
     assert_eq!(step(&d, 3), Some(vec![4]), "the hat stays");
 }
+
+/// A tile's name reads on its card, by day and on stage.
+#[test]
+fn a_new_tracks_tiles_read_in_both_looks() {
+    let rgba = |c: Color32| {
+        let [r, g, b, a] = c.to_array();
+        confu_widgets::tokens::Rgba { r, g, b, a }
+    };
+    for theme in [STUDIO, STAGE] {
+        let mut d = Driver::sized(vec2(1440.0, 900.0));
+        d.app.theme(theme);
+        d.tap(Text::AddTrack.name());
+        d.idle(1000.0);
+        for name in [Text::Kit, Text::Sampler].map(Text::name) {
+            let ink = *d.ink(name).1.last().expect("a name");
+            let b = d.node(name).bounds().expect("bounds");
+            let card = d.colour_at(pos2(b.x0 as f32 + 8.0, b.y0 as f32 + 8.0));
+            let contrast = rgba(ink).contrast(rgba(card));
+            assert!(contrast >= 4.5, "{theme}, {name}: {ink:?} on {card:?}");
+        }
+    }
+}

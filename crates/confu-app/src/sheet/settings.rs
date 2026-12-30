@@ -107,7 +107,7 @@ fn tabs(ui: &Ui, rect: Rect, (keys, page): (&Keys<'_>, Page), actions: &mut Vec<
         (names, words) = laid(share);
     }
     let spare = (rect.width() - words) / names.len() as f32;
-    let mut left = rect.left();
+    let (mut left, mut before) = (rect.left(), true);
     for (to, name) in Page::ALL.into_iter().zip(names) {
         let on = to.text() == page.text();
         let tab = Rect::from_x_y_ranges(left..=left + name.size().x + spare, rect.y_range());
@@ -122,6 +122,13 @@ fn tabs(ui: &Ui, rect: Rect, (keys, page): (&Keys<'_>, Page), actions: &mut Vec<
             sw: 0,
             se: 0,
         };
+        // A hairline parts two names, where neither is the chosen one's.
+        if !on && !before {
+            let tall = tab.shrink2(vec2(0.0, tab.height() * 0.3)).y_range();
+            let line = Stroke::new(px(1.0), colour(c.ink_muted).gamma_multiply(0.5));
+            painter.vline(tab.left(), tall, line);
+        }
+        before = on;
         if on {
             painter.rect_filled(tab, corners, colour(c.well));
             let line = tab.with_max_y(tab.top() + px(TAB_LINE));

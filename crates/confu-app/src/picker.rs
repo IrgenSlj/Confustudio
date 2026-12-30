@@ -494,8 +494,13 @@ impl Picker {
             painter.multiply_opacity(0.45);
         }
         let edge = Stroke::new(u, colour(tokens.pedal.chrome_edge));
-        let card = colour(tokens.pedal.decal);
-        painter.rect(rect, round(8.0 * u), card, edge, StrokeKind::Inside);
+        painter.rect(
+            rect,
+            round(8.0 * u),
+            colour(c.raised),
+            edge,
+            StrokeKind::Inside,
+        );
         let ink = colour(c.ink);
         let art = tile.art(rect.min, u);
         match tile.kit() {
