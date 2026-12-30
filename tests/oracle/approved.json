@@ -1,23 +1,23 @@
 {
   "descriptors": {
-    "sha256": "557ba78c42b5f72ce4f8eb0234c4bb9aecd9023b5031338ea4d3b7c8aab052c5",
-    "approved": null,
-    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer, which in version 2 sends to pedals that come back in confu.clubreturn; 2026-12-26: confu.autopan comes in; no other module and no render changed"
+    "sha256": "03825bca30eb27d5e4116ef7252f67e056934cd5186dec631fe3a3612c6c7142",
+    "approved": "2026-12-30",
+    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer, which in version 2 sends to pedals that come back in confu.clubreturn; 2026-12-26: confu.autopan comes in; no other module and no render changed; 2026-12-30: confu.mixer version 13 and confu.group version 4 have a right side for each send. Owner, 2026-12-30: approved with the two sounds"
   },
   "render/beat@44100": {
-    "sha256": "3cea3002a141da247aaccc3dcffc0f8a83b424c9b5ec80d6afbb66d8a8139201",
-    "approved": "2026-12-25",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+    "sha256": "b3eba8f45155b3c376f103557fd90ea3798d3642f776144910c1d93341a0ee71",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The difference is 37 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/beat@48000": {
-    "sha256": "7ae6ed4b4d0dd8ce2f2f7df001711e9699088a8a384175089edeaa327d187650",
-    "approved": "2026-12-25",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+    "sha256": "c83ccc5f779bf72211f266a14ab56d523b6fb1082ff3748c74f7c8b52378f02b",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The difference is 37 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/beat@96000": {
-    "sha256": "d3222d9bbc67158359267aa69fb914f83577ebef55182a95da46572a3e8606bf",
-    "approved": "2026-12-25",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+    "sha256": "a0eeb2f27192aed4c817e9c654d8e05206e9337f8c58ea74594f6af07ebeab26",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Only the panned lead sends another amount to the echo and the room. The difference is 37 dB below the music, the level the same within 0.01 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/piano@44100": {
     "sha256": "9918dabd2bd23e4ec00158e284b1df788d861a5571263ec091cb043c3e5c09d7",
@@ -40,34 +40,34 @@
     "reason": "piano stretch tuning, octaves beatless from A0 (-15 cents) to C8 (+14), and the bass strings now as inharmonic as their stiffness at every rate"
   },
   "render/gb1-demo.confu-song@48000": {
-    "sha256": "e34bc3b53e7f5c33f4317edb64bd707e55324a6a4b7c3b541cf826011b0efe9c",
-    "approved": "2026-12-29",
-    "reason": "B12 song timeline: both files contain 768000 frames. All 767755 overlapping frames match the previous render after a 245-frame shift. The raw patch still reproduces the previous hash. Compared with continued raw playback, stopping at the requested frame changes 23 frames at the very end, with a residual peak of -32.5 dBFS. Owner, 2026-12-29: approved, the file starts on the beat."
+    "sha256": "d4d52c53ffbb98d0a9c7cc76a442fd5b085a6db10ab45fac1c207562daeb3f6b",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. The difference is 47.5 dB below the music, the level and the length the same. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/gb1-stress.confu-song@48000": {
-    "sha256": "93c41abc01bb6515ee822bdd41fc9850b0b519de7aa7504a08bd5def0b51699a",
-    "approved": "2026-12-29",
-    "reason": "B12 song timeline: both files contain 768000 frames. All 767726 overlapping frames match the previous render after a 274-frame shift. The raw patch still reproduces the previous hash. Compared with continued raw playback, stopping at the requested frame changes 27 frames at the very end, with a residual peak of -82.5 dBFS. Owner, 2026-12-29: approved, the file starts on the beat."
+    "sha256": "938f1931811c9712788997e6523354065c148186704b4a84e7fc424df14fde0c",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. The difference is 37.3 dB below the music, the level the same within 0.02 dB. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/performance-demo@48000": {
-    "sha256": "ee71a49564026305323bfbb30c4bb0ea64131fff7b3395e7f3f68eff307264a6",
-    "approved": "2026-12-25",
-    "reason": "Delay compensation (B5): every summing input lines up to its latest source, so instruments and pedals with different latencies (the drums' 4x saturator, the oscillators' band-limited steps) meet in time at the mixer, and a bypassed pedal keeps its latency. Owner, 2026-12-18: go ahead with delay compensation. Then 2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+    "sha256": "2adf7373052d3f7e8062025cb877c2ecb130e6631c0170f33a30051a77668ef5",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. The difference is 44.9 dB below the music, the level the same. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "patch/gb1-demo": {
-    "sha256": "ddb4d398ad75897b69f7c0a94233252ec6c872ac2425f2bd87fbe9ffe5c3ff29",
-    "approved": "2026-12-23",
-    "reason": "2026-12-22: the compressor is told of its key, so its entry gains data [[0,0]] (no key); without that text the patch is byte-identical to the one before and every render stays bit-identical"
+    "sha256": "8faba9ba50cce4ecb42311f71d485409f132f6adea9135b0f592000717fd9003",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "factory-song": {
     "sha256": "636bf4c106a614e3ff5107db257422c9b50ce6a140c76990084762b33eb691e1",
-    "approved": null,
-    "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical"
+    "approved": "2026-12-30",
+    "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical. Owner, 2026-12-30: approved"
   },
   "patch/gb1-stress": {
-    "sha256": "3d64b675f95f0df6ca7e3ef5dbd270eab943e13a4cfa3a7e732c9575e127139b",
-    "approved": "2026-12-23",
-    "reason": "2026-12-22: as patch/gb1-demo: the compressor's entry gains data [[0,0]]"
+    "sha256": "3a3c1941e7288426db12430428abf2b9ff41a3afe3154de4dd9aa0b96a1c7915",
+    "approved": "2026-12-30",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/mono@48000": {
     "sha256": "8eb0cc37fa2feda815aa1b13f2748fbf1f9845c27af107af6edb07f020172e4f",
@@ -90,13 +90,13 @@
     "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
   },
   "render/poly-arp@48000": {
-    "sha256": "ab72b19891475ac25141e1d58aada4b70be3907eb1c0f508b0aee1c5680265b3",
-    "approved": "2026-12-25",
-    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+    "sha256": "cdaee9f0e1cdaaa6a86d6029eac2d6c7bbf33d2bfa0b46ec7bebefaf69909955",
+    "approved": "2026-12-30",
+    "reason": "The Polypragmon plays eight voices, not six: a note rings on where it was cut for a new one. The difference is 31 dB below the music. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   },
   "render/poly@48000": {
-    "sha256": "974fa9f4bca19f6379b43db4fc2aa3081a55030e45c549c51c63bc0a5f4161f3",
-    "approved": "2026-12-25",
-    "reason": "2026-12-25: tanh, gains and the echo's line come from faster formulas, and the ladder filter's four stages run side by side. The owner compared the Trailer before and after, blind, at 0:45 and 2:02: \"I hear no difference\", both. It differs by -111 dB over the song and -92 dB in the worst second"
+    "sha256": "1944d984e6bc0743a795b3a919d4dbc44b35a0574c667069257bd1fd01985f66",
+    "approved": "2026-12-30",
+    "reason": "The Polypragmon plays eight voices, not six: old notes ring on under the new chord, 0.22 dB louder over the piece. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\"."
   }
 }
