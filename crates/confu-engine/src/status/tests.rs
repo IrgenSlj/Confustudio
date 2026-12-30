@@ -143,6 +143,7 @@ fn deck() -> Tracks {
             }),
             looping: true,
             cues,
+            ..Track::default()
         },
     );
     tracks

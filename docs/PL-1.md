@@ -35,15 +35,18 @@ follows; this page holds only what is its own.
   Before a page that is not there it fades out in 5 ms, keeps its time, and
   fades in once the page has come. A jump to a page that is not there waits
   while the deck plays on; a deck that stands goes there and starts when it
-  can.
+  can. The deck tells which cues are not there yet and whether it waits: such
+  a cue's pad is dark and its chip on CUES grey, with its time, and after 0.3 s
+  the screen says LOADING.
   A place past frame 2^24 (5.8 minutes at 48 kHz) goes to the deck in two
   floats that add up, as one no longer names every frame.
   A PCM WAV, a FLAC, an MP3 or an M4A longer than the device takes whole, up
   to 20 minutes, comes in such pages (`long.js`). The importer's worker reads the
   file page by page for its wave and keeps each in the browser under the
-  take's name and the page's number, as the file has it; the page turns one
-  into samples when the deck asks. The name is the digest of the pages'
-  digests. An import that is cut short leaves nothing behind. With no room to
+  take's name and the page's number, as the file has it. The audio thread asks
+  a worker of its own (`pager.js`) for each, which turns it into samples, so a
+  browser page busy drawing holds no deck up; without that worker the browser
+  page does it. The name is the digest of the pages' digests. An import that is cut short leaves nothing behind. With no room to
   keep it, the take plays from its file until the page closes.
   A FLAC's page (`flac.js`) is the frames that hold it, read by our own reader,
   so any browser plays one of 24 bits and two channels at most.

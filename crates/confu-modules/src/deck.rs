@@ -774,7 +774,15 @@ impl Module for Deck {
     }
 
     fn track(&self) -> Option<Track> {
-        Some(self.at.track())
+        let mut track = self.at.track();
+        if let Some(source) = &self.source {
+            let away = |at: u32| !source.has(u64::from(at) * sinc::FRAME);
+            track.away = track.cues.map(|cue| cue.is_some_and(|cue| away(cue.at)));
+            track.waits = [self.at.here(), self.at.head]
+                .iter()
+                .any(|&at| !source.has(at));
+        }
+        Some(track)
     }
 
     fn at_rest(&self) -> bool {

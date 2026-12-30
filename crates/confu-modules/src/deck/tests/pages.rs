@@ -114,7 +114,11 @@ fn pl1_media_a_late_page_leaves_the_deck_in_time() {
     p.run(FADED);
     assert!(p.run(100).iter().all(|&x| x == 0.0), "nothing to hear");
     plain.run(FADED + 100);
-    assert_eq!(p.track(), plain.track(), "in time");
+    let late = Track {
+        waits: true,
+        ..plain.track()
+    };
+    assert_eq!(p.track(), late, "in time");
     assert!(p.put(&pcm, 1), "it comes");
     p.run(FADED);
     plain.run(FADED);
@@ -138,7 +142,12 @@ fn pl1_media_a_loop_fades_before_a_page_past_its_turn() {
         }
         let turns = 3 * PAGE / BLOCK;
         assert!(p.run(turns) != plain.run(turns), "{back}: it dips");
-        assert_eq!(p.track(), plain.track(), "in time");
+        // On the very end of its loop it looks past it, for a block.
+        let late = Track {
+            waits: p.track().waits,
+            ..plain.track()
+        };
+        assert_eq!(p.track(), late, "in time");
         assert!(p.put(&pcm, past));
         p.run(FADED);
         plain.run(FADED);
@@ -377,4 +386,37 @@ fn pl1_media_no_page_goes_over_the_one_that_fades() {
     assert_eq!(p.wants(&[]), Some(69), "but the pages behind it");
     // Page 10 was not taken before the fade was over: no click.
     p.run(FADED);
+}
+
+/// What a screen is told: which cues are ready, and that the deck waits, for
+/// the page it plays or is to jump to.
+#[test]
+fn pl1_media_a_deck_says_what_is_not_there_yet() {
+    let (mut p, pcm) = paged(|n| n == 0);
+    let away = |p: &Player| {
+        let track = p.track();
+        let away: Vec<_> = (0..track.away.len()).filter(|&i| track.away[i]).collect();
+        (away, track.waits)
+    };
+    p.press(RESTORE, &[1.0, 0.5 * EDGE, 0.0]);
+    p.press(RESTORE, &[4.0, 2.5 * EDGE, 0.0]);
+    p.press(RESTORE, &[8.0, 3.5 * EDGE, 0.0]);
+    p.run(1);
+    assert_eq!(away(&p), (vec![4, 8], false));
+    p.press(GO, &[4.0, 0.0]);
+    p.run(1);
+    assert_eq!(away(&p), (vec![4, 8], true), "a jump waits");
+    assert!(p.put(&pcm, 2));
+    p.run(1);
+    assert_eq!(away(&p), (vec![8], false));
+    // It plays into the next, late again, then on its time.
+    p.run((0.6 * EDGE / 128.0) as usize);
+    assert_eq!(away(&p), (vec![8], true));
+    assert!(p.put(&pcm, 3));
+    assert_eq!(away(&p), (vec![], false));
+
+    let mut whole = Player::new();
+    whole.press(RESTORE, &[4.0, 2.5 * EDGE, 0.0]);
+    whole.run(1);
+    assert_eq!(away(&whole), (vec![], false), "a whole take is all there");
 }

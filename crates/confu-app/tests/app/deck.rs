@@ -120,6 +120,55 @@ fn pl1_screen_shows_the_take_and_the_cues_its_deck_keeps() {
     assert_eq!(d.app.asks(), Some(Ask::Take), "another one");
 }
 
+/// A long take comes in pages: a cue's pad is dark until its sound is there,
+/// and the screen says that the deck waits once that takes a while.
+#[test]
+fn pl1_media_a_pad_lights_when_its_cue_is_ready() {
+    use confu_assets::{Header, pages, sha256};
+    let mut d = player();
+    let pcm: Vec<f32> = (0..8 * 48_000).map(|i| (i as f32 * 0.05).sin()).collect();
+    let sound = confu_assets::canonical(48_000, &[&pcm]).unwrap();
+    let wave = confu_assets::wave::Wave::of(&sound).unwrap();
+    let key = sha256::digest(&sound);
+    let header = Header::parse(&sound).unwrap();
+    assert!(d.engine.install_pages(key, header));
+    let take = confu_song::SampleRef {
+        hash: sha256::letters(&key),
+        bytes: sound.len(),
+        name: "long.wav".to_owned(),
+    };
+    d.app.select_take(take).unwrap();
+    d.app.draw_take(wave);
+    d.frame(Vec::new());
+    let put = |d: &mut Driver, n: usize| {
+        let from = (n * pages::PAGE) as isize - pages::GUARD as isize;
+        let at = |i: isize| usize::try_from(i).map_or(0.0, |i| pcm[i]);
+        let page: Vec<u8> = (from..from + pages::PAGED as isize)
+            .flat_map(|i| at(i).to_le_bytes())
+            .collect();
+        assert!(d.engine.put_page(&key, n as u32, &page), "{n}");
+        d.hear(4_800);
+        d.frame(Vec::new());
+    };
+    let ink = |d: &Driver| {
+        let own = confu_widgets::style::colour(d.app.tokens().deck.cue_b);
+        d.ink("Hot cue B").1.contains(&own)
+    };
+    let says = |d: &Driver| screen(d).contains(Text::Loading.name());
+    d.tap("Hot cue B");
+    for _ in 0..30 {
+        // The host asks what it wants, and has no answer yet.
+        assert!(d.engine.wants_page(|_, _| false).is_some());
+        d.hear(1_600);
+        d.frame(Vec::new());
+    }
+    assert!(says(&d), "nothing is there yet: {}", screen(&d));
+    assert!(d.on("Hot cue B") && !ink(&d), "set, and not ready");
+    put(&mut d, 0);
+    assert!(!says(&d));
+    assert!(d.on("Hot cue B") && ink(&d), "it plays at once now");
+}
+
 /// Each hot cue has a colour of its own, the pad's light the same as the
 /// screen's: the one its token names.
 #[test]

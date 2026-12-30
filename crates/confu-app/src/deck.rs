@@ -46,6 +46,8 @@ const CAPTION: f32 = 11.0;
 /// The playhead close up, and points a second there for a column a point.
 const PLAYHEAD: f32 = 524.0;
 const COLUMNS: f32 = 96.0;
+/// Seconds that a deck waits for its sound before the screen says so.
+const SOON: f32 = 0.3;
 /// The hot cues' letters.
 const LETTERS: [&str; CUES - 1] = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
@@ -153,6 +155,11 @@ pub fn show(
         aims: core::array::from_fn(|deck| faces.aims(slot, deck)),
         now_ms: ui.input(|i| i.time) * 1000.0,
         shown: RefCell::default(),
+        waits: core::array::from_fn(|deck| {
+            let waits = (seen.takes[deck].as_ref()).is_some_and(|(_, place)| place.waits);
+            let id = id.with(("waits", deck));
+            ui.ctx().animate_bool_with_time(id, waits, SOON) == 1.0
+        }),
     };
     let mut said = match own {
         Some((take, _)) => take.sample.name.clone(),
@@ -170,6 +177,9 @@ pub fn show(
             }
         }
         None => {}
+    }
+    if pen.waits[slot] {
+        said.extend([" · ", Text::Loading.name()]);
     }
     crate::screen::label(ui, glass, Text::DeckScreen, &said);
     if page == Page::Browse {
@@ -242,6 +252,8 @@ struct Pen<'a> {
     now_ms: f64,
     /// The waves it drew.
     shown: RefCell<Vec<Shown>>,
+    /// The decks that wait for their sound.
+    waits: [bool; DECKS as usize],
 }
 
 impl Pen<'_> {
@@ -459,13 +471,19 @@ impl Pen<'_> {
         painter.text(self.at(x[0], y), left, &take.sample.name, font, colour(ink));
     }
 
-    /// The time left up to the right edge, and a triangle while it plays;
-    /// where they start.
-    fn left(&self, y: f32, (take, place): (&Take, &Place), size: f32) -> f32 {
+    /// The time left up to the right edge of the player `id`, and a triangle
+    /// while it plays, or that it waits; where they start.
+    fn left(&self, id: usize, y: f32, (take, place): (&Take, &Place), size: f32) -> f32 {
         let ink = self.tokens.colours.screen_ink;
         let left =
             (take.seconds()).map_or_else(String::new, |s| format!("−{}", time(s - place.at)));
         let from = self.say_to(RIGHT, y, &left, size, ink).left() - self.corner.x - 30.0;
+        if self.waits[id] {
+            let words = Text::Loading.name().to_uppercase();
+            let led = self.tokens.colours.led;
+            let said = self.say_to(from + 14.0, y, &words, CAPTION, led);
+            return said.left() - self.corner.x - 10.0;
+        }
         if place.playing {
             self.playing(from, y);
         }
@@ -476,7 +494,7 @@ impl Pen<'_> {
     fn deck(&self, id: usize, take: &Take, place: &Place) {
         let c = &self.tokens.colours;
         let (ink, grey) = (c.screen_ink, c.grey_500);
-        let room = self.left(29.0, (take, place), TITLE);
+        let room = self.left(id, 29.0, (take, place), TITLE);
         self.title([LEFT, room], 29.0, take, TITLE, ink);
         let bpm = tempo(place.beat, place.speed.into(), 2);
         let bpm = self.say(LEFT, 63.0, &bpm, TEMPO, c.led).right() - self.corner.x;
@@ -515,7 +533,7 @@ impl Pen<'_> {
                 self.say(174.0, line, Text::NoTake.name(), LINE, c.grey_500);
                 continue;
             };
-            let room = self.left(line, (take, place), LINE);
+            let room = self.left(id, line, (take, place), LINE);
             let words = change(place.speed);
             let by = self.say_to(room - 12.0, line, &words, LINE, c.screen_ink);
             let by = by.left() - self.corner.x - 20.0;
@@ -534,7 +552,7 @@ impl Pen<'_> {
     fn cues(&self, id: usize, take: &Take, place: &Place) {
         let c = &self.tokens.colours;
         let (ink, grey) = (c.screen_ink, c.grey_500);
-        let room = self.left(29.0, (take, place), TITLE);
+        let room = self.left(id, 29.0, (take, place), TITLE);
         self.title([LEFT, room], 29.0, take, TITLE, ink);
         self.close(id, [58.0, 146.0], take, place);
         for (i, letter) in LETTERS.into_iter().enumerate() {
@@ -546,6 +564,7 @@ impl Pen<'_> {
             let chip = Rect::from_center_size(middle + vec2(22.0, 0.0), [30.0; 2].into());
             let left = Align2::LEFT_CENTER;
             let (face, on, words, size) = match self.hot(place).find(|h| h.0 == letter) {
+                Some((_, at, _)) if place.away[i + 1] => (c.ink_600, grey, time(at), LINE),
                 Some((_, at, own)) => (own, c.screen, time(at), LINE),
                 None => (c.ink_600, grey, Text::NotSet.name().to_owned(), ROW),
             };

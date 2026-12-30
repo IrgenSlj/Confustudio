@@ -168,7 +168,8 @@ impl App {
                 (Arc::clone(&take.name), done as f32)
             });
             let light = self.light(id, place);
-            (self.views.faces).follow(id, beats, lap, own.map(|beat| beat as f32), light);
+            let away = place.map_or_else(Default::default, |p| p.away);
+            (self.views.faces).follow(id, (beats, away), lap, own.map(|beat| beat as f32), light);
             place
         });
         let song = Some(self.tempo());

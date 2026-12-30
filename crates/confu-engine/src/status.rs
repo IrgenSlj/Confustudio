@@ -68,10 +68,12 @@
 //! |        | clean, in the module's order; the rest 0             |
 //! | 2220   | `u16` decks reported, at most [`tracks::TRACKS`];    |
 //! |        | `u16` zero                                           |
-//! | 2224   | [`tracks::TRACKS`] × `u16` slot, `u8` 1 while it     |
-//! |        | loops, `u8` zero, `u32` the frame it plays, then 10  |
-//! |        | × `u32` frame and length: its last loop, its cue and |
-//! |        | its hot cues, the frame all ones for none; the rest 0|
+//! | 2224   | [`tracks::TRACKS`] × `u16` slot, `u16` flags: 1 it   |
+//! |        | loops, 2 its sound is not there yet, 4 nor its       |
+//! |        | cue's, 8 to 1024 nor its hot cues'; `u32` the frame  |
+//! |        | it plays, then 10 × `u32` frame and length: its last |
+//! |        | loop, its cue and its hot cues, the frame all ones   |
+//! |        | for none; the rest 0                                 |
 //!
 //! The load at 64 holds a spike for seconds; the steady load at 500 is
 //! what playing costs. Both time the engine's render alone; the callback's around

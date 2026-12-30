@@ -1,11 +1,7 @@
 {
   "milestone": "M5",
-  "tests": 2258,
+  "tests": 2260,
   "blocked": [
-    {
-      "row": "studio.home-screen",
-      "question": "The icon is in. Added to the test phone's Home Screen, does the studio open from it with no address bar?"
-    },
     {
       "row": "device.floor-calibrates-ci",
       "question": "On battery in Auto, what steady load and compile-to-first-frame time does the floor device record on the stress song? Include device, build, rate and block size for the CI comparison."

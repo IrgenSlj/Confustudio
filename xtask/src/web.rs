@@ -351,6 +351,7 @@ fn build(what: For) -> Result<PathBuf> {
         "sounds.js",
         "library.js",
         "long.js",
+        "pager.js",
         "pcm.js",
         "flac.js",
         "mp3.js",

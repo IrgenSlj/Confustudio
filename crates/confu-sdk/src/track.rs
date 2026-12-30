@@ -24,4 +24,8 @@ pub struct Track {
     pub looping: bool,
     /// The cue, then the hot cues.
     pub cues: [Option<Point>; CUES],
+    /// The cues whose sound is not there yet.
+    pub away: [bool; CUES],
+    /// Nor is the sound of where it is, or is to go.
+    pub waits: bool,
 }

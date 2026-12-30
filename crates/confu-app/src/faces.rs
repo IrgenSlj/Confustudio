@@ -563,6 +563,8 @@ struct Console {
     ready: bool,
     /// The cues its take came with.
     cues: Cues,
+    /// Those whose sound is still to come.
+    away: [bool; confu_sdk::track::CUES],
     /// How the player was left, until its face is drawn.
     hand: Hand,
     hands: deck::Hands,
@@ -658,6 +660,7 @@ pub fn show(
         let held = state.lamp_down(i);
         let (value, down) = match (held, lamp.act) {
             (true, Act::Key { pressed: Some(p) }) => (p, false),
+            (_, Act::Pad { empty, .. }) if state.away(i) => (empty, held),
             _ => (
                 lamp.looped.filter(|_| state.looped(i)).unwrap_or(values[i]),
                 held,

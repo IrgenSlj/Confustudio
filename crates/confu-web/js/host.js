@@ -14,7 +14,8 @@ export const KEY_BYTES = 32;
 export const keyOf = (bytes) => hex(bytes.subarray(0, KEY_BYTES));
 /** What `bytes`, a key and canonical PCM, take of the engine's room: one whose
  * header says that it comes in pages takes that of 32 in each channel. */
-const roomOf = (bytes) => (bytes[KEY_BYTES + 3] === 80 ? bytes[KEY_BYTES + 8] * 4_227_072 : bytes.length);
+const roomOf = (bytes) => (inPages(bytes) ? bytes[KEY_BYTES + 8] * 4_227_072 : bytes.length);
+const inPages = (bytes) => bytes[KEY_BYTES + 3] === 80;
 
 /** Frames a buffer of a take holds. */
 export const CAPTURE_FRAMES = 4096;
@@ -229,6 +230,9 @@ export class Audio {
     /** Finds a sound's digest and canonical PCM (`Sounds.find`), and a page
      * of one by its digest and number. */
     this.sounds = this.pages = undefined;
+    /** Has someone else make the pages asked for on a port (`Sounds.serve`),
+     * so that this page may be busy. */
+    this.pager = undefined;
     /** Statuses whose sound has not left the device yet. */
     this.unheard = [];
     /** The context frame less the engine's, from the last status. */
@@ -521,6 +525,18 @@ export class Audio {
     }
   }
 
+  /** Gives `node` a line to the pager; without one it asks here. */
+  line(node) {
+    if (!this.pager) return;
+    const { port1, port2 } = new MessageChannel();
+    const lost = () => node.port.postMessage({ type: 'pager' });
+    Promise.resolve(this.pager(port2, lost)).catch(() => {
+      port2.close();
+      lost();
+    });
+    node.port.postMessage({ type: 'pager', port: port1 }, [port1]);
+  }
+
   /** Hands `node` the page `name` of a take, a digest and a number, or word
    * that there is none to be had: it asks again while a deck needs it. */
   async fetch(node, name) {
@@ -576,6 +592,7 @@ export class Audio {
     if (!this.node) throw new Error(WORDS.TAKE_BUSY);
     const hash = keyOf(bytes);
     if (this.has(hash)) return;
+    if (inPages(bytes)) this.line(this.node);
     const id = this.nextLoad++;
     const copy = bytes.slice().buffer;
     const sent = new Promise((resolve, reject) => {

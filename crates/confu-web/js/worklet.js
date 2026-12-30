@@ -12,6 +12,8 @@
 //                                         pages
 //   {type: 'page', name, sound?}          the page `name` that was wanted, or
 //                                         word that there is none to be had
+//   {type: 'pager', port?}                who to ask for pages from now on, in
+//                                         the same words; the page without one
 //   {type: 'underrun', count}             the device played without audio
 //   {type: 'settle'}                      it moved here: dropouts of the next
 //                                         seconds call for no break
@@ -98,6 +100,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     this.queuedBytes = 0;
     // Pages of long takes, one a callback.
     this.pages = [];
+    this.pager = this.port;
     // The load being built, a module a block; nothing after it applies yet.
     this.staging = undefined;
     // The highest edit ticket applied, and the highest dropped; a dropped
@@ -166,6 +169,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.views();
     } else if (m.type === 'page') {
       this.pages.push(m);
+    } else if (m.type === 'pager') {
+      this.pager = m.port ?? this.port;
+      this.pager.onmessage = (e) => this.receive(e.data);
     } else if (m.type === 'edit' || m.type === 'load') {
       this.enqueue(m);
     } else if (m.type === 'underrun') {
@@ -384,7 +390,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ type: 'status', buffer, at: this.statusAt }, [buffer]);
       for (let name; (name = this.x.confu_want(this.web)); ) {
         this.views();
-        this.port.postMessage({ type: 'want', name: this.bytes(name, NAME_BYTES) });
+        this.pager.postMessage({ type: 'want', name: this.bytes(name, NAME_BYTES) });
       }
       this.views();
     }

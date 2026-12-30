@@ -150,6 +150,10 @@ pub(crate) struct Place {
     pub round: Option<[f64; 2]>,
     /// The cue and the hot cues that are set.
     pub cues: [Option<f64>; CUES],
+    /// The cues whose sound is still to come, and whether that of where it is
+    /// or is to go is too.
+    pub away: [bool; CUES],
+    pub waits: bool,
     /// How AUTO CUE lays more.
     pub auto: Auto,
 }
@@ -202,6 +206,8 @@ impl Place {
             beat: take.beat(at),
             round,
             cues: track.cues.map(|cue| cue.map(|p| seconds(p.at))),
+            away: track.away,
+            waits: track.waits,
             ..place
         }
     }

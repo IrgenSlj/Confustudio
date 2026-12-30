@@ -182,3 +182,60 @@ test('pl1.media: a ten-minute WAV plays, jumps and loops from the library, in th
   }
   assert.equal(audio.node.processor.x.memory.buffer.byteLength, memory, 'the pages take the room of older ones');
 });
+
+test('pl1.media: the audio thread asks a worker for its pages, and the page only when that is lost', async (t) => {
+  const disk = new Disk();
+  const sounds = new Sounds(disk);
+  await sounds.list();
+  // Its first pages come from the disk, and those of the next from its file.
+  const frames = 40 * RATE;
+  const [first, second] = [wav(frames, seconds), wav(frames, (frame) => 30 * seconds(frame))];
+  const kept = await bring(await soundOf(first), sounds);
+  disk.room = 1;
+  const sound = await soundOf(second);
+  const loose = await bring(sound, sounds);
+  assert.deepEqual([kept.loose, loose.loose], [false, true]);
+  (await sounds.pages()).met.set(loose.hash, sound);
+
+  const { context, audio } = await start(t);
+  const idb = globalThis.indexedDB;
+  globalThis.indexedDB = disk;
+  await import('../pager.js');
+  const { onmessage } = globalThis;
+  t.after(() => {
+    globalThis.indexedDB = idb;
+    delete globalThis.onmessage;
+  });
+  const lines = [];
+  const worker = {
+    postMessage({ port, files }, moved) {
+      const data = structuredClone({ port, files }, { transfer: moved });
+      lines.push(data.port);
+      onmessage({ data });
+    },
+  };
+  t.after(() => lines.forEach((port) => port.close()));
+  const asked = [];
+  audio.pages = async (hash, n) => {
+    asked.push(n);
+    return sounds.page(hash, n);
+  };
+  let starts = () => worker;
+  audio.pager = (port, lost) => sounds.serve(port, lost, () => starts());
+  const deck = async ({ hash, header }) => {
+    const key = Uint8Array.from(hash.match(/../g), (b) => parseInt(b, 16));
+    await until(context, audio.prepareTake(new Uint8Array([...key, ...header]), () => {}));
+    const set = { slot: 0, type: 'confu.deck', params: { play: 1 }, data: [[0, ...new Uint16Array(key.buffer)]] };
+    await until(context, audio.load(JSON.stringify({ tempo: 120, modules: [set], cables: [], output: [0, 'l', 'r'], assets: { [hash]: 16 + 4 * frames } })));
+    await run(context, 1.5);
+    return Math.round(context.lastBlock[0].at(-1) * 1000);
+  };
+  assert.equal(await deck(kept), 2, 'the one that is kept');
+  assert.equal(await deck(loose), 60, 'the one that found no room');
+  assert.deepEqual([asked, lines.length], [[], 2], 'nobody asked the page');
+
+  starts = () => assert.fail('no worker');
+  worker.onerror();
+  assert.equal(await deck(kept), 2, 'the worker is gone, and the page helps out');
+  assert.ok(asked.length > 0);
+});

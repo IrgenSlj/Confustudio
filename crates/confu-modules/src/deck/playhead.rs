@@ -444,6 +444,7 @@ impl Playhead {
             round: self.round,
             looping: self.looping,
             cues: self.points,
+            ..Track::default()
         }
     }
 }

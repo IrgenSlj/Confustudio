@@ -122,15 +122,15 @@ async function sweep(sounds) {
 export class Pages {
   constructor(sounds) {
     this.sounds = sounds;
-    /** Digest → the sound with its format; one that found no room has its
-     * file too. */
+    /** Digest → the sound with its format, or word that it comes; one that
+     * found no room has its file too. */
     this.met = new Map();
   }
 
   /** Page `n` of the recording `hash`, as the engine reads it; none when it is
    * not to be had. */
   async page(hash, n) {
-    const sound = this.met.get(hash) ?? (await this.meet(hash));
+    const sound = await (this.met.get(hash) ?? this.meet(hash));
     const kept = sound && (await (sound.file ? sound.format.record(sound, n) : this.sounds.get(PCM, (store) => store.get(`${hash}.${n}`))));
     return kept && sound.format.page(sound, kept, n);
   }

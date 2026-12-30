@@ -153,19 +153,19 @@ impl State {
     }
 
     /// Follows the player's deck: lights the loop's keys while one plays, so
-    /// many beats long, shows the take's name and how far through it is, and
+    /// many beats long, and not the pads of cues that are `away`, shows the take's name and how far through it is, and
     /// counts in its own beat, so many seconds long. `light` is its ring's.
     pub(crate) fn follow(
         &mut self,
         slot: usize,
-        round: Option<f32>,
+        (round, away): (Option<f32>, [bool; CUES]),
         lap: Option<(Arc<str>, f32)>,
         beat: Option<f32>,
         light: Light,
     ) {
         let face = &mut self.slots[slot];
         (face.round, face.lap, face.beat) = (round, lap, beat);
-        face.light = light;
+        (face.light, face.away) = (light, away);
     }
 
     /// The take on the player knows no beats: the keys that need them go out.
@@ -448,6 +448,11 @@ impl Console {
             Some(Key::Loop(n)) => (n - beats).abs() < 0.02,
             _ => false,
         })
+    }
+
+    /// Whether the sound of the cue on the pad `lamp` is still to come.
+    pub(super) fn away(&self, lamp: usize) -> bool {
+        matches!(self.live.key(lamp), Some(Key::Hot(i)) if self.away[usize::from(i)])
     }
 
     /// So many beats in seconds: the take's own, or the song's.
@@ -754,7 +759,7 @@ mod tests {
             [(deck::JUMP, vec![-0.5])]
         );
         // A take that knows its own beat counts in that.
-        b.0.follow(1, None, None, Some(0.4), Light::Off);
+        b.0.follow(1, Default::default(), None, Some(0.4), Light::Off);
         assert_eq!(
             b.press(Key::Loop(4.0), true).presses,
             [(deck::LOOP, vec![1.6])]
@@ -774,7 +779,7 @@ mod tests {
         assert_eq!(face.speed(), 0.8);
         assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..7], [1.0, 0.0, 0.0]);
         // A take without beats has nothing to keep to.
-        b.0.follow(1, None, None, None, Light::Off);
+        b.0.follow(1, Default::default(), None, None, Light::Off);
         b.0.beatless(1);
         let face = &mut b.0.slots[1];
         drop(face.press(quantize));

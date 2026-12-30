@@ -601,6 +601,7 @@ const begin = async () => {
     audio.onpress = (times) => ui.press(times);
     audio.sounds = async (hash) => (await sounds()).find(hash);
     audio.pages = async (hash, n) => (await sounds()).page(hash, n);
+    audio.pager = async (port, lost) => (await sounds()).serve(port, lost);
     audio.onmissing = (_, crowded) => tell(crowded ? WORDS.SOUND_CROWDED : WORDS.SOUND_GONE);
     ui.onload = (patch) => audio.load(patch).catch((error) => tell(fill(WORDS.SONG_REFUSED, error.message)));
     ui.onrecords = (bytes) => audio.edit(bytes);

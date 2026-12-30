@@ -949,6 +949,7 @@ strings! {
     ShowEffects: "Effects";
     ShowProject: "Project";
     ShowSettings: "Settings";
+    Loading: "Loading";
     FaceLoading: "Loading face";
     FaceUnavailable: "Face unavailable";
     RemoveDeck: "Remove {}";

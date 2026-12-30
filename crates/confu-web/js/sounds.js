@@ -98,6 +98,19 @@ export class Sounds {
     return (await this.pages()).page(hash, n);
   }
 
+  /** Has a worker (pager.js) make the pages the audio thread asks for on
+   * `port`; `lost` when there is no worker. */
+  async serve(port, lost, worker = () => new Worker(new URL('./pager.js', import.meta.url), { type: 'module' })) {
+    const { met } = await this.pages();
+    this.pager ??= worker();
+    this.pager.onerror = () => {
+      this.pager = undefined;
+      lost();
+    };
+    const files = [...met].flatMap(([hash, { file }]) => (file ? [[hash, file]] : []));
+    this.pager.postMessage({ port, files }, [port]);
+  }
+
   /** The key of the sound `hash` and the bytes a song's file holds it as,
    * which `pack` makes of its canonical ones, once; none when this browser
    * does not have it. */
