@@ -7,6 +7,7 @@ mod check;
 mod demangle;
 mod json;
 mod layers;
+mod lean;
 mod ledger;
 mod manual;
 mod mutants;

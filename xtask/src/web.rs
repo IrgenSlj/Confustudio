@@ -3,6 +3,7 @@
 
 use crate::wasm::Module;
 use crate::{Result, output, root, run};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// A module the site serves: import-free, so its caller instantiates it
@@ -188,9 +189,27 @@ fn weigh() -> Result {
     build(For::Site)?;
     let fonts = crate::size::fonts(&root.join("assets/fonts"))?;
     for m in MODULES {
-        crate::size::report(m.file, &read(&built(&root, For::Site, m))?, &fonts)?;
+        let built = read(&built(&root, For::Site, m))?;
+        let idle = idle(&root, For::Site, m, &built, &Module::parse(&built)?)?;
+        crate::size::report(m.file, &built, &idle, &fonts)?;
     }
     Ok(())
+}
+
+/// The functions of `m` that never run: the interface's readers of fonts
+/// it does not have. A draft keeps them: its functions are cut otherwise.
+fn idle(
+    root: &Path,
+    what: For,
+    m: &Wasm,
+    built: &[u8],
+    module: &Module,
+) -> Result<BTreeSet<usize>> {
+    if what == For::Draft || m.file != INTERFACE.file {
+        return Ok(BTreeSet::new());
+    }
+    let fonts = crate::size::fonts(&root.join("assets/fonts"))?;
+    crate::lean::idle(built, module, &fonts)
 }
 
 /// Where the linker leaves `m`, with its function names.
@@ -294,7 +313,9 @@ fn build(what: For) -> Result<PathBuf> {
     std::fs::create_dir_all(&site).map_err(says)?;
     for m in MODULES {
         let built = read(&built(&root, what, m))?;
-        let bytes = Module::parse(&built)?.served(&built);
+        let module = Module::parse(&built)?;
+        let idle = idle(&root, what, m, &built, &module)?;
+        let bytes = module.served(&built, &idle);
         audit(m, &bytes)?;
         if what != For::Draft {
             size(&root, m, bytes.len(), what == For::Record)?;

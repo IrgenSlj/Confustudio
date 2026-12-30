@@ -58,6 +58,7 @@ impl Encoding {
         }
     }
 
+    /// Bytes per sample.
     pub const fn bytes(self) -> usize {
         self.bits() as usize / 8
     }

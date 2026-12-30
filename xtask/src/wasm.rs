@@ -3,11 +3,14 @@
 //! segments, and the addresses the code names).
 
 use crate::Result;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 pub const IMPORT_SECTION: u8 = 2;
 pub const EXPORT_SECTION: u8 = 7;
 const CUSTOM_SECTION: u8 = 0;
+const START_SECTION: u8 = 8;
+const ELEMENT_SECTION: u8 = 9;
 const CODE_SECTION: u8 = 10;
 const DATA_SECTION: u8 = 11;
 /// The `name` section's subsection of function names.
@@ -19,6 +22,9 @@ const FUNCTION_NAMES: u8 = 1;
 pub struct Module {
     pub imports: u32,
     pub exports: Vec<String>,
+    /// The functions reached from outside the code: exported, started or
+    /// named in the table.
+    pub roots: Vec<u32>,
     /// Each section's id and extent, header included.
     pub sections: Vec<(u8, Range<usize>)>,
     /// The function bodies, in index order after the imports.
@@ -56,9 +62,25 @@ impl Module {
                 EXPORT_SECTION => {
                     for _ in 0..s.leb()? {
                         let name = s.name()?;
-                        s.byte()?; // kind
-                        s.leb()?; // index
+                        let kind = s.byte()?;
+                        let index = s.leb()?;
+                        if kind == 0 {
+                            module.roots.push(index);
+                        }
                         module.exports.push(name);
+                    }
+                }
+                START_SECTION => module.roots.push(s.leb()?),
+                ELEMENT_SECTION => {
+                    for _ in 0..s.leb()? {
+                        let flags = s.leb()?;
+                        if flags != 0 {
+                            return Err(format!("unknown element segment kind {flags}"));
+                        }
+                        s.constant()?;
+                        for _ in 0..s.leb()? {
+                            module.roots.push(s.leb()?);
+                        }
                     }
                 }
                 CODE_SECTION => {
@@ -108,12 +130,28 @@ impl Module {
         Ok(module)
     }
 
-    /// The module without its custom sections: names, producers and
-    /// target features, which no browser reads.
-    pub fn served(&self, bytes: &[u8]) -> Vec<u8> {
+    /// The module without its custom sections (names, producers and
+    /// target features, which no browser reads) and with the bodies of the
+    /// `idle` functions emptied.
+    pub fn served(&self, bytes: &[u8], idle: &BTreeSet<usize>) -> Vec<u8> {
         let mut out = bytes[..8].to_vec();
         for (id, range) in &self.sections {
-            if *id != CUSTOM_SECTION {
+            if *id == CODE_SECTION && !idle.is_empty() {
+                let mut code = Vec::new();
+                leb(self.bodies.len(), &mut code);
+                for (i, body) in self.bodies.iter().enumerate() {
+                    let body = if idle.contains(&i) {
+                        &UNREACHABLE[..]
+                    } else {
+                        &bytes[body.clone()]
+                    };
+                    leb(body.len(), &mut code);
+                    code.extend(body);
+                }
+                out.push(CODE_SECTION);
+                leb(code.len(), &mut out);
+                out.extend(code);
+            } else if *id != CUSTOM_SECTION {
                 out.extend(&bytes[range.clone()]);
             }
         }
@@ -121,14 +159,39 @@ impl Module {
     }
 }
 
-/// Every constant a function body could name an address with: each
-/// `i32.const` and each memory access's offset.
-pub fn constants(bytes: &[u8], body: Range<usize>) -> Result<Vec<u32>> {
+/// A body that fits every signature: no locals, `unreachable`, `end`.
+const UNREACHABLE: [u8; 3] = [0, 0x00, 0x0B];
+
+/// Writes `n` as an unsigned LEB128 number.
+fn leb(mut n: usize, out: &mut Vec<u8>) {
+    loop {
+        let byte = (n & 0x7f) as u8;
+        n >>= 7;
+        if n == 0 {
+            out.push(byte);
+            return;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+/// What a function body names.
+#[derive(Debug, Default, PartialEq)]
+pub struct Uses {
+    /// Every constant that could be an address: each `i32.const` and each
+    /// memory access's offset.
+    pub addresses: Vec<u32>,
+    /// The functions it calls or takes a reference to, by index.
+    pub calls: Vec<u32>,
+}
+
+/// Reads the function `body` for what it names.
+pub fn uses(bytes: &[u8], body: Range<usize>) -> Result<Uses> {
     let mut r = Reader {
         bytes: &bytes[..body.end],
         at: body.start,
     };
-    let mut out = Vec::new();
+    let mut out = Uses::default();
     for _ in 0..r.leb()? {
         r.leb()?;
         r.byte()?;
@@ -145,7 +208,8 @@ pub fn constants(bytes: &[u8], body: Range<usize>) -> Result<Vec<u32>> {
                     r.sleb()?;
                 }
             }
-            0x0C | 0x0D | 0x10 | 0x12 | 0x20..=0x26 | 0x3F | 0x40 | 0xD2 => {
+            0x10 | 0x12 | 0xD2 => out.calls.push(r.leb()?),
+            0x0C | 0x0D | 0x20..=0x26 | 0x3F | 0x40 => {
                 r.leb()?;
             }
             0x0E => {
@@ -161,9 +225,9 @@ pub fn constants(bytes: &[u8], body: Range<usize>) -> Result<Vec<u32>> {
                 let n = r.leb()? as usize;
                 r.take(n)?;
             }
-            0x28..=0x3E => out.push(r.memarg()?),
+            0x28..=0x3E => out.addresses.push(r.memarg()?),
             // An i32's bits, as the address it may be.
-            0x41 => out.push(r.sleb()? as u32),
+            0x41 => out.addresses.push(r.sleb()? as u32),
             0x42 | 0xD0 => {
                 r.sleb()?;
             }
@@ -185,7 +249,7 @@ pub fn constants(bytes: &[u8], body: Range<usize>) -> Result<Vec<u32>> {
                 sub => return Err(format!("unknown instruction 0xfc {sub} at {at}")),
             },
             0xFD => match r.leb()? {
-                0..=11 | 92 | 93 => out.push(r.memarg()?),
+                0..=11 | 92 | 93 => out.addresses.push(r.memarg()?),
                 12 | 13 => {
                     r.take(16)?;
                 }
@@ -193,7 +257,7 @@ pub fn constants(bytes: &[u8], body: Range<usize>) -> Result<Vec<u32>> {
                     r.byte()?;
                 }
                 84..=91 => {
-                    out.push(r.memarg()?);
+                    out.addresses.push(r.memarg()?);
                     r.byte()?;
                 }
                 _ => {}
@@ -294,18 +358,6 @@ pub mod tests {
 
     const HEADER: [u8; 8] = [0, b'a', b's', b'm', 1, 0, 0, 0];
 
-    fn leb(mut n: usize, out: &mut Vec<u8>) {
-        loop {
-            let byte = (n & 0x7f) as u8;
-            n >>= 7;
-            if n == 0 {
-                out.push(byte);
-                return;
-            }
-            out.push(byte | 0x80);
-        }
-    }
-
     pub fn section(id: u8, body: &[u8]) -> Vec<u8> {
         let mut out = vec![id];
         leb(body.len(), &mut out);
@@ -377,14 +429,14 @@ pub mod tests {
         let m = Module::parse(&bytes).unwrap();
         assert_eq!(m.bodies.len(), 2);
         assert_eq!(
-            constants(&bytes, m.bodies[0].clone()),
-            Ok(vec![1 << 20, 1_048_600])
+            uses(&bytes, m.bodies[0].clone()).unwrap().addresses,
+            [1 << 20, 1_048_600]
         );
-        assert_eq!(constants(&bytes, m.bodies[1].clone()), Ok(vec![]));
+        assert_eq!(uses(&bytes, m.bodies[1].clone()), Ok(Uses::default()));
         assert_eq!(m.names, [(0, "a".into()), (1, "bcd".into())]);
         let (address, range) = m.data[0].clone();
         assert_eq!((address, &bytes[range]), (1 << 20, &[7, 8, 9][..]));
-        let served = m.served(&bytes);
+        let served = m.served(&bytes, &BTreeSet::new());
         let again = Module::parse(&served).unwrap();
         assert!(again.names.is_empty());
         assert_eq!(served.len(), bytes.len() - names.len() - 2);
@@ -396,7 +448,7 @@ pub mod tests {
         let bytes = module(&[section(CODE_SECTION, &[1, 2, 0, 0xFF])]);
         let m = Module::parse(&bytes).unwrap();
         assert!(
-            constants(&bytes, m.bodies[0].clone())
+            uses(&bytes, m.bodies[0].clone())
                 .unwrap_err()
                 .contains("0xff")
         );

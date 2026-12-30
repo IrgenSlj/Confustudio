@@ -6,8 +6,8 @@
 
 use crate::Result;
 use crate::demangle::demangle;
-use crate::wasm::{Module, constants};
-use std::collections::BTreeMap;
+use crate::wasm::{Module, uses};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -137,12 +137,13 @@ fn label(group: usize) -> &'static str {
 }
 
 /// Prints the report for `built`, the linker's module with its names;
-/// `fonts` are the files the interface embeds. Fails when the
+/// `idle` are the functions served empty and `fonts` the files the
+/// interface embeds. Fails when the
 /// unattributed bytes pass [`UNATTRIBUTED`].
-pub fn report(file: &str, built: &[u8], fonts: &[Vec<u8>]) -> Result {
+pub fn report(file: &str, built: &[u8], idle: &BTreeSet<usize>, fonts: &[Vec<u8>]) -> Result {
     let named = Module::parse(built)?;
     let names: BTreeMap<u32, &str> = named.names.iter().map(|(i, n)| (*i, n.as_str())).collect();
-    let served = named.served(built);
+    let served = named.served(built, idle);
     let module = Module::parse(&served)?;
     if module.imports > 0 {
         return Err(format!("{file}: the size report reads import-free modules"));
@@ -182,7 +183,7 @@ pub fn report(file: &str, built: &[u8], fonts: &[Vec<u8>]) -> Result {
         };
         owner[body.clone()].fill(group as u8);
         largest.push((body.len(), name));
-        for address in constants(&served, body.clone())? {
+        for address in uses(&served, body.clone())?.addresses {
             if in_data(address) {
                 let seen = named_at.entry(address).or_insert(group);
                 if *seen != group {
