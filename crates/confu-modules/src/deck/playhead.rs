@@ -30,7 +30,8 @@ pub const LOOP_IN: usize = 7;
 pub const LOOP_OUT: usize = 8;
 /// Leaves the loop, or plays the last one again.
 pub const LOOP_EXIT: usize = 9;
-/// Jumps `[seconds]` on, or back, with the loop that plays.
+/// Jumps `[seconds]` on, or back, with the loop that plays; `[seconds, beats]`
+/// so many beats of a take that knows its own.
 pub const JUMP: usize = 10;
 
 /// The shortest loop, in frames: longer than the fade at its seam.
@@ -120,6 +121,13 @@ fn cue(x: f32) -> Option<usize> {
 }
 
 impl Playhead {
+    pub fn new() -> Self {
+        Self {
+            beats: Beats::roomy(),
+            ..Self::default()
+        }
+    }
+
     /// At the start of a source, nothing under way; its cues and its beats
     /// stay.
     pub fn rewind(&mut self) {
@@ -257,13 +265,20 @@ impl Playhead {
                 self.hold();
                 self.go(round);
             }
-            (JUMP, &[by]) => {
+            (JUMP, &[by]) => return self.press(JUMP, &[by, 0.0]),
+            (JUMP, &[by, beats]) => {
                 let by = if by < 0.0 {
                     -i64::from(frame(-by)?)
                 } else {
                     i64::from(frame(by)?)
                 } << 32;
-                let shift = |at: u64| at.saturating_add_signed(by);
+                let shift = |at: u64| {
+                    let own = (beats != 0.0).then(|| self.beats.frames(at, beats.into()));
+                    at.saturating_add_signed(
+                        own.flatten()
+                            .map_or(by, |frames| (frames.round() as i64) << 32),
+                    )
+                };
                 if self.looping
                     && let Some(round) = &mut self.round
                 {
@@ -423,11 +438,12 @@ impl Playhead {
     /// The place nearest `at` in the beat that leads.
     fn in_beat(&self, at: u64, lead: impl Fn(f64) -> Option<f64>) -> u64 {
         let own = self.beats.at(at);
-        let led = own.and_then(|(beat, length)| Some((lead(length)? - beat, length)));
-        led.map_or(at, |(miss, length)| {
-            let by = (miss - nearest(miss)) * length;
-            let early = by < 0.0 && moved(at, by) == 0;
-            moved(at, if early { by + length } else { by })
+        let led = own.and_then(|(beat, length)| Some(lead(length)? - beat));
+        let by = |beats| self.beats.frames(at, beats).unwrap_or(0.0);
+        led.map_or(at, |miss| {
+            let miss = miss - nearest(miss);
+            let early = miss < 0.0 && moved(at, by(miss)) == 0;
+            moved(at, by(if early { miss + 1.0 } else { miss }))
         })
     }
 

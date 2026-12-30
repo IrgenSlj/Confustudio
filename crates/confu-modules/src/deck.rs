@@ -277,6 +277,8 @@ pub struct Deck {
     now: f64,
     /// Paused, it goes only where the platter does.
     led: bool,
+    /// PLAY has it begin in the beat it follows, once its sound is there.
+    falls_in: bool,
     direction: f32,
     back: bool,
     /// Frames SLIP REV has left.
@@ -294,7 +296,7 @@ impl Default for Deck {
             unheard: false,
             leads: false,
             says: [0.0; 2],
-            at: Playhead::default(),
+            at: Playhead::new(),
             fade_frames: 240,
             playing: false,
             braked: false,
@@ -305,6 +307,7 @@ impl Default for Deck {
             platter: Platter::default(),
             now: 0.0,
             led: false,
+            falls_in: false,
             direction: 0.0,
             back: false,
             back_for: 0,
@@ -437,12 +440,9 @@ impl Deck {
             self.turn(lead.rate);
         }
         if lead.on && playing && !self.playing && !self.at.loops() && !self.loose() {
-            self.at.fall_in();
-            if self.level.value() == 0.0 {
-                let speed = lead.pace(&mut self.at, lead.song.frame, params[RATE], false);
-                self.speed.reset(speed);
-            }
+            self.falls_in = true;
         }
+        self.falls_in &= lead.on && playing;
         if playing != self.playing {
             // A pause that also jumps, as CUE does, is at once.
             let brake = params[BRAKE];
@@ -579,6 +579,7 @@ impl Module for Deck {
     fn reset(&mut self, params: &[f32]) {
         self.at.reset();
         (self.playing, self.braked, self.led) = (false, false, false);
+        self.falls_in = false;
         (self.platter, self.now) = (Platter::default(), 0.0);
         self.direction = params[DIRECTION];
         (self.back, self.back_for) = (self.direction == 1.0, 0);
@@ -595,15 +596,18 @@ impl Module for Deck {
                 };
                 self.key = Some(key);
             }
-            (LOOP | JUMP, &[seconds]) => {
+            (LOOP | JUMP, &[seconds, ref beats @ ..]) if beats.len() < 2 => {
                 let Some(source) = &self.source else {
                     return false;
                 };
                 let frames = (seconds * source.header().rate as f32).round();
-                return self.at.write(offset, &[frames]);
+                return match *beats {
+                    [beats] => self.at.write(offset, &[frames, beats]),
+                    _ => self.at.write(offset, &[frames]),
+                };
             }
             (HAND, hand) => return self.touch(hand),
-            (GRID, words) => return self.at.beats.write(words),
+            (GRID.., words) => return self.at.beats.write(offset - GRID, words),
             _ => return self.at.write(offset, data),
         }
         true
@@ -690,7 +694,17 @@ impl Module for Deck {
         for i in 0..ctx.frames {
             let frame = ctx.transport.frame + i as u64;
             let loose = self.loose();
-            if lead.on && frame.is_multiple_of(CONTROL_GRID) {
+            // A deck that waits for its sound stays where it is to start.
+            let stands = self.level.value() == 0.0;
+            let there = !stands || source.has(self.at.head);
+            if there && core::mem::take(&mut self.falls_in) && !self.at.loops() {
+                self.at.fall_in();
+                if stands {
+                    let speed = lead.pace(&mut self.at, frame, ctx.params[RATE], false);
+                    self.speed.reset(speed);
+                }
+            }
+            if lead.on && there && frame.is_multiple_of(CONTROL_GRID) {
                 let speed = lead.pace(&mut self.at, frame, ctx.params[RATE], loose);
                 self.speed.set_target(speed);
             }

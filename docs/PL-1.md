@@ -135,10 +135,13 @@ The deck plays only when told to: it starts paused, after a load too.
   stand on, sideways how far apart, and so do the keys on the CUES page.
   A short take has its parts closer together.
 - **Loops:** IN, OUT, EXIT/RELOOP; beat loops 4 and 8; IN or OUT held
-  during a loop adjusts that end. Beat jump moves by the jump size.
-  A beat is the take's own, and the song's for a file without bar lines.
+  during a loop adjusts that end. Beat jump moves by the jump size,
+  counted on the take's own bar lines through every change of tempo; a deck
+  keeps 1,200 of them. A beat is the take's own, and the song's for a file
+  without bar lines.
 - **SYNC** plays at the song's tempo, from half to twice the take's own;
-  the fader waits. PLAY and every jump land in the song's beat, and the
+  the fader waits. PLAY and every jump land in the song's beat (a take whose
+  sound is still to come starts on it once it is there), and the
   deck leans back in, 2 % at most, when it drifts. While a loop plays it
   keeps the loop's own length.
 - **QUANTIZE** puts a cue and a loop's ends on the take's nearest beat;

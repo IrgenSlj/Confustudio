@@ -512,7 +512,7 @@ impl Console {
                 self.hands.at_cue = at_cue;
                 self.ask(deck::LOOP, &[self.beats(beats)]);
             }
-            Key::Jump(beats) => self.ask(deck::JUMP, &[self.beats(beats)]),
+            Key::Jump(beats) => self.ask(deck::JUMP, &[self.beats(beats), beats]),
             Key::Start => self.ask(deck::SEEK, &[0.0]),
         }
     }
@@ -756,7 +756,7 @@ mod tests {
         );
         assert_eq!(
             b.press(Key::Jump(-1.0), true).presses,
-            [(deck::JUMP, vec![-0.5])]
+            [(deck::JUMP, vec![-0.5, -1.0])]
         );
         // A take that knows its own beat counts in that.
         b.0.follow(1, Default::default(), None, Some(0.4), Light::Off);

@@ -3,6 +3,7 @@ use super::*;
 mod beats;
 mod jog;
 mod pages;
+mod shared;
 
 use confu_sdk::track::Point;
 use confu_sdk::{EventQueue, Transport};

@@ -9,10 +9,8 @@ const SONG_BEAT: f64 = 24_000.0;
 impl Player {
     /// One bar line every four beats, as a take shared from the groovebox.
     fn knows_its_bars(&mut self) {
-        let mut words = vec![960.0];
-        for bar in 0..3 {
-            words.extend([bar as f32 * 4.0 * TAKE_BEAT as f32, 3_840.0]);
-        }
+        let bar = 4.0 * TAKE_BEAT as f32;
+        let words = [960.0, 0.0, 3_840.0, bar, 3_840.0, bar, 3_840.0];
         self.press(GRID, &words);
     }
 

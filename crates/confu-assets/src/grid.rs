@@ -61,6 +61,17 @@ impl Grid {
         core::iter::once(self.beat).chain(lines)
     }
 
+    /// The ticks of a beat and the first line's frame, then of each bar its
+    /// ticks and the frames it lasts: small enough for a float to be exact.
+    pub fn steps(&self) -> impl Iterator<Item = u32> + '_ {
+        let lengths = (self.lines.windows(2)).map(|w| Some(w[1].frame - w[0].frame));
+        let bars = self.lines.iter().zip(lengths.chain([None]));
+        let bars = bars.flat_map(|(line, length)| [Some(line.ticks), length]);
+        [self.beat, self.lines[0].frame]
+            .into_iter()
+            .chain(bars.flatten())
+    }
+
     /// What the chunk holds.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
@@ -145,6 +156,8 @@ mod tests {
         let cut = Grid::new(960, lines(&[(0, 3840), (400, 3840)])).unwrap();
         assert_eq!(cut.beat(500.0), 100.0);
         assert_eq!(cut.beats(401.0, 650.0).count(), 2);
+        let steps: Vec<_> = grid.steps().collect();
+        assert_eq!(steps, [960, 0, 3840, 400, 3840, 400, 2880, 150, 0]);
     }
 
     #[test]
