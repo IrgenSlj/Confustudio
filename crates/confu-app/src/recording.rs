@@ -4,7 +4,7 @@
 
 use confu_engine::status::Status;
 use confu_session::{Actor, Heard, Session, SessionError, State};
-use confu_song::{BlockId, PatternId, Project, Track, TrackKind, slot_of};
+use confu_song::{BlockId, PatternId, Project, Track, slot_of};
 
 use crate::link::{Link, Outbox};
 
@@ -90,11 +90,11 @@ impl Recording {
         if slot_of(project, track.target).map(|s| s as u16) != Some(heard.slot) {
             return Ok(false);
         }
-        let kind = track.kind.clone();
+        let track = track.clone();
         let waited = session.can_capture();
         let mut changed = false;
         for h in heard.notes.as_slice() {
-            let Some(note) = note(&kind, h.pitch) else {
+            let Some(note) = note(&track, h.pitch) else {
                 continue;
             };
             let heard = Heard {
@@ -126,21 +126,21 @@ fn find(project: &Project, seq: BlockId) -> Option<&Track> {
 /// Semitones from the track's root to `pitch`; for a drum 0. None for
 /// another drum of the kit, which shares its instrument, and for a pitch no
 /// step of the track can hold, as a key beside a kit's pads.
-fn note(kind: &TrackKind, pitch: f32) -> Option<i32> {
+fn note(track: &Track, pitch: f32) -> Option<i32> {
     let semitones = |root: f64| ((f64::from(pitch) - root) * 12.0).round();
-    match (kind, kind.notes()) {
-        (_, Some((root, (least, most)))) => {
+    match track.kind.notes() {
+        Some((root, (least, most))) => {
             let note = semitones(root);
             (least..=most).contains(&note).then_some(note as i32)
         }
-        (TrackKind::Drum { note }, None) => (semitones(0.0) == f64::from(*note)).then_some(0),
-        (_, None) => None,
+        None => (semitones(track.voice()?) == 0.0).then_some(0),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confu_song::TrackKind;
 
     /// The key that writes a phrase shows with the phrase's first note, not
     /// at the next touch: that note, and no later one, asks for a frame.

@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use super::params::{copy_channel, copy_params, forget_channel, forget_params};
 use super::{TopologyEdit, invalid, not_found};
+use crate::machine::MIDI_OUT;
 use crate::modulators::Modulator;
 use crate::project::{Project, Sequence, Step, Track, TrackKind, registered};
 use crate::{Block, BlockId, ProjectError, Topology, Voice};
@@ -38,14 +39,32 @@ fn rewrite(project: &mut Project, track: BlockId, mut f: impl FnMut(&mut Step)) 
 const PADS: [u8; 5] = [0, 2, 4, 6, 3];
 const VOICES: [u8; 16] = [0, 0, 1, 4, 2, 2, 3, 1, 0, 0, 0, 2, 3, 3, 1, 2];
 
-/// The number of the drum `note` of the machine `from` on the machine `to`.
+/// The MIDI key each pad of `confu.kit` has on most gear, as General MIDI
+/// lays drums out.
+const KEYS: [u8; 16] = [
+    36, 35, 38, 39, 42, 44, 46, 37, 45, 47, 50, 56, 49, 51, 75, 70,
+];
+
+/// The number of the drum `note` of the machine `from` on the machine `to`:
+/// a MIDI out's drum is its key.
 fn same_drum(note: u32, from: &str, to: &str) -> u32 {
-    let numbers = match (from, to) {
-        ("confu.drums", "confu.kit") => &PADS[..],
-        ("confu.kit", "confu.drums") => &VOICES[..],
-        _ => return note,
-    };
-    numbers.get(note as usize).map_or(note, |&n| n.into())
+    let of = |numbers: &[u8], note: u32| numbers.get(note as usize).map_or(note, |&n| n.into());
+    match (from, to) {
+        ("confu.drums", "confu.kit") => of(&PADS, note),
+        ("confu.kit", "confu.drums") => of(&VOICES, note),
+        ("confu.kit", MIDI_OUT) => of(&KEYS, note),
+        ("confu.drums", MIDI_OUT) => of(&KEYS, of(&PADS, note)),
+        (MIDI_OUT, "confu.kit" | "confu.drums") => {
+            let pad = KEYS.iter().position(|&key| u32::from(key) == note);
+            let pad = pad.unwrap_or(0) as u32;
+            if to == "confu.kit" {
+                pad
+            } else {
+                of(&VOICES, pad)
+            }
+        }
+        _ => note,
+    }
 }
 
 pub(super) fn replace_instrument(

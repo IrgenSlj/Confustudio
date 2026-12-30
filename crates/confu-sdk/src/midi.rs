@@ -61,6 +61,9 @@ pub fn velocity(velocity: f32) -> u8 {
     }
 }
 
+/// The controls of its gear one instrument turns.
+pub const CONTROLS: usize = 4;
+
 /// Note events to MIDI 1.0 messages for one port and channel.
 #[derive(Clone, Debug)]
 pub struct MidiOut {
@@ -153,6 +156,11 @@ impl MidiOut {
         }
     }
 
+    /// Sends `value` for the gear's control `number` at `offset`.
+    pub fn control(&mut self, offset: u32, number: u8, value: u8) {
+        self.push(offset, 0xB0, number, value);
+    }
+
     /// Releases every held key at `offset`, lowest first.
     pub fn release_all(&mut self, offset: u32) {
         for k in 0..KEYS {
@@ -197,10 +205,11 @@ impl MidiOut {
 
 /// Messages a block of `max_block` frames can make: three for each event
 /// [`crate::EventQueue::for_block`] holds (a start may release the note's
-/// old key and the key's old note), and a release of every key.
+/// old key and the key's old note), a release of every key, and one of
+/// each control ([`CONTROLS`]).
 fn block_capacity(max_block: usize) -> usize {
     let events = max_block.saturating_mul(2).max(crate::EventQueue::CAPACITY);
-    events.saturating_mul(3).saturating_add(KEYS)
+    events.saturating_mul(3).saturating_add(KEYS + CONTROLS)
 }
 
 #[cfg(test)]

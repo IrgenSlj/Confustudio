@@ -5,6 +5,7 @@ mod chains;
 mod cut;
 mod dice;
 mod fine;
+mod gear;
 mod graft;
 mod hits;
 mod insert;

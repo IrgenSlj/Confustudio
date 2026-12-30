@@ -883,3 +883,24 @@ there and in the piano roll: C4 plays it at its original pitch.
   sample.
 - A song with samples saves as a project file that carries the audio, so
   it opens complete on another device.
+
+### MIDI
+
+Plays other gear. **MIDI**, in the instrument picker, adds a track whose
+steps, chords and pads leave on a MIDI out instead of sounding here.
+
+<!-- more -->
+
+| Control | What it does |
+|---|---|
+| Port | Which MIDI out: **Settings**, **Audio/MIDI** shows the number of each. |
+| Channel | The channel your gear listens on. A new track takes the lowest one free. |
+| Control A to D | Turns a knob on the gear, 0 to 127. **Off** leaves it alone. |
+| A CC to D CC | Which knob, by its number in the gear's manual: 74, 71, 73 and 72 are cutoff, resonance, attack and release on most. |
+
+- Hold a step and turn a control to lock it: the gear gets it just before
+  that step's note.
+- Give a drum track MIDI with **Replace instrument** and it stays a drum:
+  it plays the key most drum machines have that sound on.
+- The track makes no sound here; plug the gear into your mixer or
+  speakers.

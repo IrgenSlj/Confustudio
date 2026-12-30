@@ -16,9 +16,12 @@ member channels become `NoteExpr`. MIDI input at M4 (parity, no SysEx);
 MPE input at M10 (`proto.mpe-in`).
 
 **H2 MIDI out ports.** An external instrument is the `confu.midi_out`
-module (port and channel params, no audio) standing where a track's
+module (port and channel params, silent outputs) standing where a track's
 instrument would, so live notes, note repeat and sequencer cables reach it
-as they reach any instrument. Its encoder writes MIDI 1.0 channel messages
+as they reach any instrument. Its four controls send a control change on the
+frame they change, ahead of its notes, at most one per 5 ms each, so step
+locks and lanes play the gear's own knobs. A drum's number is the key it
+plays there. Its encoder writes MIDI 1.0 channel messages
 and keeps one note per key per channel: a retrigger sends the off first;
 a stop, a target change, leaving the graph or `release_midi` releases
 every held key. The engine stamps each message with its absolute frame,

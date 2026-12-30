@@ -48,6 +48,8 @@ pub enum Unit {
     Semitones,
     /// A fraction `0.0..=1.0`, displayed as a percentage.
     Percent,
+    /// What a MIDI control is sent, `0..=127`; below zero, nothing is.
+    Midi,
 }
 
 impl Unit {
@@ -60,6 +62,7 @@ impl Unit {
             Self::Ms => "ms",
             Self::Semitones => "semitones",
             Self::Percent => "percent",
+            Self::Midi => "midi",
         }
     }
 }

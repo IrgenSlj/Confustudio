@@ -74,8 +74,7 @@ fn instruments_instrument_picker_two_columns_square_tiles() {
         close(f64::from(art.top()) - y, picture[1] - place[1], "art", name);
         close(f64::from(art.width()), picture[2], "art", name);
         close(f64::from(art.height()), picture[3], "art", name);
-        let proposed = tile.pick == Pick::Proposed;
-        assert_eq!(node.is_disabled(), proposed, "{name}: pressable");
+        assert!(!node.is_disabled(), "{name}: pressable");
     }
     // Kick – Clap shows the drum voices; Back the tiles again.
     let events = h.click(Text::KickClap.name());
@@ -293,9 +292,58 @@ fn a_drum_voice_replaces_a_lanes_kit() {
     };
     assert!(keeps(&on_kit, false, note) && !keeps(&on_kit, true, note));
     let choice = Choice::Drum(note + 1);
-    swap(&on_kit, choice).unwrap().apply(&mut project).unwrap();
+    swap(&project, &on_kit, choice)
+        .unwrap()
+        .apply(&mut project)
+        .unwrap();
     let now = &project.tracks()[0];
     assert_eq!(now.target_descriptor().id, DRUMS_ID);
     assert_eq!(now.kind, TrackKind::Drum { note: note + 1 });
     assert!(!keeps(now, false, note + 1) && keeps(now, true, note));
+}
+
+/// The MIDI tile adds a track that plays other gear: its panel shows where
+/// it sends and the controls it turns there. A drum lane given it stays a
+/// drum.
+#[test]
+fn instruments_midi_out_track_shows_its_port_and_channel() {
+    let (mut h, mut panel) = (Harness::new(), Instrument::default());
+    panel.pick();
+    h.frame_in(&mut panel, TALL, Vec::new());
+    let events = h.click(Text::Midi.name());
+    for action in h.frame_in(&mut panel, TALL, events) {
+        match action {
+            Action::Edit(command) => {
+                (h.session.apply(Actor::User, None, command, 0.0)).expect("the track goes in");
+            }
+            Action::Select(change) => {
+                h.session.select(change);
+            }
+            other => panic!("asked {other:?}"),
+        }
+    }
+    h.frame_in(&mut panel, TALL, Vec::new());
+    for knob in ["Port", "Channel", "Control A", "Control D", "A CC"] {
+        assert!(h.find(knob, Role::Slider).is_some(), "{knob}");
+    }
+    let value = |knob| (h.find(knob, Role::Slider)).and_then(|n| n.value());
+    assert_eq!(value("Channel").as_deref(), Some("1"));
+    assert_eq!(value("Control A").as_deref(), Some("Off"));
+    assert_eq!(value("A CC").as_deref(), Some("74"));
+
+    let project = Project::factory();
+    let mut drum = project.tracks()[0].clone();
+    drum.kind = TrackKind::Drum { note: 0 };
+    let midi = TILES.iter().find(|t| t.name() == Text::Midi.name());
+    let choice = Choice::Machine(midi.expect("the tile"));
+    let Some(Command::Batch(edits)) = swap(&project, &drum, choice) else {
+        panic!("one undo step");
+    };
+    let lanes = |c: &&Command| {
+        matches!(
+            c,
+            Command::Topology(TopologyEdit::ReplaceTrackMachine { .. })
+        )
+    };
+    assert_eq!(edits.iter().filter(lanes).count(), 0, "its lane stays");
 }

@@ -62,7 +62,7 @@ pub use error::ProjectError;
 pub use key::{KeySource, takes_key};
 pub use layout::Slot;
 pub use lights::{StepLight, TrigKind, step_lights};
-pub use machine::{add_pedal, add_track, lane, starting};
+pub use machine::{add_pedal, add_track, lane, starting, starting_track};
 pub use morph::morph;
 pub use pages::{PAGE_STEPS, Pages};
 pub use project::{

@@ -274,7 +274,8 @@ pub fn condition_is_valid(code: u32) -> bool {
 pub enum TrackKind {
     /// One drum voice.
     Drum {
-        /// Semitone above C4 that selects the voice (0 kick … 4 clap).
+        /// Semitone above C4 that selects the voice (0 kick … 4 clap); on a
+        /// MIDI out, the key.
         note: u32,
     },
     /// Pitched notes from a scale.

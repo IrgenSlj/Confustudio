@@ -6,7 +6,12 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::{Block, BlockId, Chain, Command, Project, TopologyEdit, Track, TrackKind, Voice};
+use crate::{
+    Block, BlockId, Chain, Command, MIDI_CHANNELS, Project, TopologyEdit, Track, TrackKind, Voice,
+};
+
+/// The module of an external instrument.
+pub(crate) const MIDI_OUT: &str = "confu.midi_out";
 
 /// A melodic lane's rows: two octaves and the top note.
 const ROWS: usize = 25;
@@ -36,19 +41,42 @@ pub fn starting(block: &Block) -> Vec<Command> {
         "confu.eq" => &["b1_on", "b3_on", "b6_on", "b8_on"],
         _ => &[],
     };
-    (on.iter())
-        .map(|id| Command::SetParam {
-            block: block.id,
-            id: (*id).to_owned(),
-            value: Some(1.0),
-        })
-        .collect()
+    on.iter().map(|id| set(block, id, 1.0)).collect()
 }
 
-/// `edit` and what `block`, which it adds, starts with: one undo step.
-fn begun(edit: TopologyEdit, block: &Block) -> Command {
+/// [`starting`] for the instrument of a track of `project`: a MIDI out has
+/// a channel to itself.
+pub fn starting_track(project: &Project, block: &Block) -> Vec<Command> {
+    let mut all = starting(block);
+    if block.module == MIDI_OUT {
+        let channel = free_midi_channel(project);
+        all.push(set(block, "channel", f64::from(channel)));
+    }
+    all
+}
+
+fn set(block: &Block, id: &str, value: f64) -> Command {
+    Command::SetParam {
+        block: block.id,
+        id: id.to_owned(),
+        value: Some(value),
+    }
+}
+
+/// The lowest MIDI channel no MIDI out of the song sends on, whatever its
+/// port, so gear on one cable stays apart too; with all taken, the first.
+fn free_midi_channel(project: &Project) -> u8 {
+    let taken: Vec<f64> = (project.tracks().iter())
+        .filter(|t| t.target_descriptor().id == MIDI_OUT)
+        .map(|t| project.param(t.target, "channel").unwrap_or(1.0))
+        .collect();
+    let free = (1..=MIDI_CHANNELS).find(|&c| !taken.contains(&f64::from(c)));
+    free.unwrap_or(1)
+}
+
+/// `edit` and what the block it adds starts with, `set`: one undo step.
+fn begun(edit: TopologyEdit, mut set: Vec<Command>) -> Command {
     let edit = Command::Topology(edit);
-    let mut set = starting(block);
     if set.is_empty() {
         return edit;
     }
@@ -81,7 +109,7 @@ pub fn add_track(
             group: None,
         }),
     };
-    Some((begun(insert, &instrument), seq))
+    Some((begun(insert, starting_track(project, &instrument)), seq))
 }
 
 /// The edit that puts the pedal `block` on `chain` at `index`.
@@ -92,6 +120,6 @@ pub fn add_pedal(chain: Chain, index: usize, block: Block) -> Command {
             index,
             block,
         },
-        &block,
+        starting(&block),
     )
 }

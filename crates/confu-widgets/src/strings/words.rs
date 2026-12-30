@@ -145,6 +145,7 @@ strings! {
     BankSends: "Sends";
     BankStep: "Step";
     BankNote: "Note & condition";
+    BankControls: "Controls";
     SlTune: "Tune";
     SlDecay: "Decay";
     SlPunch: "Punch";
@@ -204,6 +205,10 @@ strings! {
     SlHpf: "HPF";
     SlArp: "Arp";
     SlVoices: "Voices";
+    SlControlA: "CC A";
+    SlControlB: "CC B";
+    SlControlC: "CC C";
+    SlControlD: "CC D";
     SlWave1: "Wave 1";
     SlWave2: "Wave 2";
     SlTune2: "Tune 2";
@@ -294,7 +299,6 @@ strings! {
     Import: "Import";
     ImportTrack: "Import instrument or track";
     InstrumentOrTrack: "Instrument / track";
-    Proposed: "Proposed";
     Back: "Back";
     Kick: "Kick";
     Snare: "Snare";
@@ -745,6 +749,7 @@ strings! {
     FilterSection: "Filter";
     AmpEnvelope: "Amp envelope";
     Oscillator: "Oscillator";
+    ControlNumbers: "Control numbers";
     DrumVoice: "Drum voice";
     Sample: "Sample";
     MoveSection: "Move the {} section";

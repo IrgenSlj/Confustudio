@@ -3,6 +3,7 @@
 use confu_modules::kit;
 
 use super::*;
+use crate::machine::MIDI_OUT;
 use crate::stick::Stick;
 
 /// A sequencer track.
@@ -147,7 +148,7 @@ impl Track {
     /// Whether [`Self::fine`] is heard: a pitch is a key number for the gear
     /// a MIDI port plays.
     pub fn tunes(&self) -> bool {
-        self.melodic() && self.target_descriptor().id != confu_modules::midi_out::DESCRIPTOR.id
+        self.melodic() && self.target_type != MIDI_OUT
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
@@ -226,10 +227,16 @@ impl Track {
     }
 
     /// The fixed pitch of a drum track's voice, in octaves relative to C4;
-    /// `None` for a track whose steps have notes.
+    /// `None` for a track whose steps have notes. On a MIDI out the drum's
+    /// number is the key it plays, 60 for C4.
     pub fn voice(&self) -> Option<f64> {
+        let zero = if self.target_type == MIDI_OUT {
+            60.0
+        } else {
+            0.0
+        };
         match self.kind {
-            TrackKind::Drum { note } => Some(f64::from(note) / 12.0),
+            TrackKind::Drum { note } => Some((f64::from(note) - zero) / 12.0),
             TrackKind::Melodic { .. } | TrackKind::Kit => None,
         }
     }

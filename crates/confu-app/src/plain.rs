@@ -4,7 +4,7 @@
 //! Glide among the source's knobs and the level closing the envelope.
 
 use confu_modules::kit;
-use confu_song::{Project, Track, TrackKind};
+use confu_song::{BlockId, Project, Track, TrackKind};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
@@ -14,7 +14,7 @@ use egui::{Align2, Id, Rect, Stroke, Ui, pos2, vec2};
 use crate::asks::Asks;
 use crate::banks::{self, Page};
 use crate::caps::Place;
-use crate::control::Param;
+use crate::control::{Param, Target};
 use crate::order;
 use crate::panel::INSIDE;
 use crate::pedal::{self, Cap};
@@ -52,6 +52,8 @@ pub struct Section {
     /// The drum of a kit it is, whose name heads it. Its knobs' legends
     /// then leave that name out.
     pub drum: Option<&'static str>,
+    /// Whether its legends give their values too, as numbers to look up.
+    pub told: bool,
     /// Its knobs.
     pub knobs: Vec<Param>,
 }
@@ -70,6 +72,7 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
             name,
             heading,
             drum: None,
+            told: false,
             knobs,
         })
     };
@@ -77,6 +80,9 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
         .topology()
         .voice(track.target)
         .map(|v| v.instrument.module);
+    if module == Some("confu.midi_out") {
+        return gear(project, track.target);
+    }
     let drum = !matches!(track.kind, TrackKind::Melodic { .. });
     let heading = match module {
         Some("confu.sampler") => Text::Sample,
@@ -119,6 +125,30 @@ pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The sections of a MIDI out: where it sends, the controls of the gear
+/// there and their numbers.
+fn gear(project: &Project, block: BlockId) -> Vec<Section> {
+    let section = |id, name, knobs: &[&str]| Section {
+        id,
+        name,
+        heading: name,
+        drum: None,
+        told: id != "controls",
+        knobs: (knobs.iter())
+            .filter_map(|id| Param::of(project, block, id))
+            .collect(),
+    };
+    vec![
+        section("to", Text::Midi, &["port", "channel"]),
+        section("controls", Text::BankControls, &["a", "b", "c", "d"]),
+        section(
+            "numbers",
+            Text::ControlNumbers,
+            &["a_number", "b_number", "c_number", "d_number"],
+        ),
+    ]
 }
 
 /// A panel's points a unit, a knob's side and a row's height in it, where
@@ -217,7 +247,11 @@ pub fn show(
                     let id = Id::unique(("knob", param.block, param.descriptor.name));
                     let name = param.descriptor.name;
                     let last = section.drum.and_then(|_| name.rsplit(' ').next());
-                    let legend = Some(last.unwrap_or(name));
+                    let told = section.told.then(|| {
+                        let value = Target::Param(param).value(project);
+                        format!("{name} {}", param.reads(value))
+                    });
+                    let legend = Some(told.as_deref().or(last).unwrap_or(name));
                     pedal::turn(
                         ui,
                         (id, body, clip, u),
@@ -236,7 +270,6 @@ pub fn show(
 mod tests {
     use super::*;
     use crate::action::Action;
-    use crate::control::Target;
     use crate::mode::tests::Harness;
     use crate::panel::Instrument;
     use crate::settings::Settings;

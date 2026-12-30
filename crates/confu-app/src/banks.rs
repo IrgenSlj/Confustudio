@@ -123,7 +123,12 @@ pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> 
     let drum = matches!(track.kind, TrackKind::Drum { .. });
     let module = module(project, track);
     let mut perform = list(
-        if drum || matches!(module, "confu.piano" | "confu.sampler" | "confu.strings") {
+        if drum
+            || matches!(
+                module,
+                "confu.piano" | "confu.sampler" | "confu.strings" | "confu.midi_out"
+            )
+        {
             Page::Sound
         } else {
             Page::Filter
@@ -142,6 +147,7 @@ pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> 
         let names: &[Text] = match module {
             "confu.sampler" => &[Text::BankSource, Text::BankPlayback, Text::BankLoop],
             "confu.strings" => &[Text::BankBow, Text::BankPlayers],
+            "confu.midi_out" => &[Text::BankControls],
             _ => &[Text::BankSource],
         };
         let mut banks = split(Page::Sound, names, list(Page::Sound));
@@ -332,6 +338,13 @@ pub(crate) fn sliders(project: &Project, track: &Track, page: Page) -> Vec<Slide
             ("glide", SlSlide),
         ],
         ("confu.strings", _) => &[],
+        ("confu.midi_out", Page::Sound) => &[
+            ("a", SlControlA),
+            ("b", SlControlB),
+            ("c", SlControlC),
+            ("d", SlControlD),
+        ],
+        ("confu.midi_out", _) => &[],
         ("confu.acid", Page::Sound) => &[
             ("waveform", SlWave),
             ("tuning", SlTune),

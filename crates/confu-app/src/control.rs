@@ -695,6 +695,7 @@ impl Param {
             Unit::Ms => format!("{value:.0} ms"),
             Unit::Percent => format!("{:.0}%", value * 100.0),
             Unit::Semitones => format!("{value:.2} st"),
+            Unit::Midi if value < 0.0 => Text::Off.name().to_owned(),
             _ if value.fract() == 0.0 => format!("{value}"),
             _ => format!("{value:.2}"),
         }

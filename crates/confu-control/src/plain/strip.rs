@@ -125,7 +125,8 @@ impl Control {
             Unit::Semitones => format!("{} semitones", short(value)),
             Unit::None if self.is.id == "tempo" => format!("{} bpm", short(value)),
             Unit::None if self.is.id == "fine" => format!("{} cents", short(value)),
-            Unit::None => short(value),
+            Unit::Midi if value < 0.0 => "off".to_string(),
+            Unit::None | Unit::Midi => short(value),
         }
     }
 

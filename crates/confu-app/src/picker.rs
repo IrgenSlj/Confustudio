@@ -8,7 +8,8 @@
 //! off, and a lane sharing its drum kit picks only another drum voice.
 
 use confu_song::{
-    Block, Command, Project, TopologyEdit, Track, TrackKind, add_track, descriptor, lane, starting,
+    Block, Command, Project, TopologyEdit, Track, TrackKind, add_track, descriptor, lane,
+    starting_track,
 };
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -76,8 +77,6 @@ enum Pick {
     Drums,
     /// Opens a return on the mixer, its pedal to choose in the rack.
     Return,
-    /// Not built yet: shown, not pressed.
-    Proposed,
 }
 
 /// A tile: its name (an instrument's own when none), its icon when it
@@ -168,8 +167,12 @@ const TILES: [Tile; 11] = [
     Tile {
         name: Some(Text::Midi),
         icon: |i| &i.midi,
-        note: Some(Text::Proposed),
-        pick: Pick::Proposed,
+        note: None,
+        pick: Pick::Melodic {
+            module: MIDI_OUT,
+            track: "MIDI",
+            kit: None,
+        },
     },
     Tile {
         name: Some(Text::ReturnTrack),
@@ -324,7 +327,7 @@ impl Picker {
                 (true, true),
                 tokens,
             ) {
-                if let Some(command) = swap(track, choice) {
+                if let Some(command) = swap(project, track, choice) {
                     asks.actions.push(Action::Edit(command));
                     asks.actions
                         .push(Action::Say(Text::Replaced.with(&track.name)));
@@ -396,7 +399,7 @@ impl Picker {
                     let x = i as f32 * (TILE[0] + GAP);
                     let rect = Rect::from_min_size(place(x, y), vec2(TILE[0], tall) * u);
                     let enabled = match (tile.pick, target) {
-                        (Pick::Proposed, _) | (Pick::Return | Pick::Import, Some(_)) => false,
+                        (Pick::Return | Pick::Import, Some(_)) => false,
                         (Pick::Return, None) => free.is_some(),
                         (Pick::Melodic { module, .. }, Some(track)) => {
                             let playing = project.topology().voice(track.target);
@@ -418,7 +421,6 @@ impl Picker {
                                 asks.actions.push(Action::Page(Ask::OpenSong));
                                 self.open = false;
                             }
-                            Pick::Proposed => {}
                         }
                     }
                 }
@@ -592,6 +594,8 @@ fn text_key(
 
 /// The module of the drum voices, one drum to a track.
 const DRUMS_ID: &str = "confu.drums";
+/// The module that plays other gear.
+const MIDI_OUT: &str = "confu.midi_out";
 
 /// Whether a replacement may give `track` the drum voice `note`: not the
 /// one it plays, and, sharing its instrument, only while it is a drum.
@@ -605,8 +609,9 @@ fn keeps(track: &Track, shared: bool, note: u32) -> bool {
 
 /// The edit that gives `track` the machine `choice`, as one undo step:
 /// its place, channel and pedals stay. A drum lane turned melodic keeps
-/// the instrument's own lane; a melodic lane keeps its own.
-fn swap(track: &Track, choice: Choice) -> Option<Command> {
+/// the instrument's own lane, but on a MIDI out stays a drum, on its key
+/// there; a melodic lane keeps its own.
+fn swap(project: &Project, track: &Track, choice: Choice) -> Option<Command> {
     let edit = |e| Command::Topology(e);
     match choice {
         Choice::Kit => Some(edit(TopologyEdit::ReplaceTrackMachine {
@@ -636,7 +641,12 @@ fn swap(track: &Track, choice: Choice) -> Option<Command> {
                 return None;
             };
             let mut commands = Vec::new();
-            if !matches!(track.kind, TrackKind::Melodic { .. }) {
+            let stays = match track.kind {
+                TrackKind::Melodic { .. } => true,
+                TrackKind::Drum { .. } => module == MIDI_OUT,
+                TrackKind::Kit => false,
+            };
+            if !stays {
                 commands.push(edit(TopologyEdit::ReplaceTrackMachine {
                     track: track.seq,
                     kind: lane(module),
@@ -646,7 +656,7 @@ fn swap(track: &Track, choice: Choice) -> Option<Command> {
                 block: track.target,
                 module,
             }));
-            commands.extend(starting(&Block::new(track.target, module)));
+            commands.extend(starting_track(project, &Block::new(track.target, module)));
             Some(Command::Batch(commands))
         }
     }
