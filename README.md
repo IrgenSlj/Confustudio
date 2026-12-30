@@ -43,7 +43,7 @@ preview can take its place.
   sound, cuts it and plays the pieces on the pads.
 - **Pedals:** any number on a track, a group, a return or the master, among
   them **Partizan** (compressor), **RonaldDuck** (ducker), **Fabulous EQ**,
-  **BadDog** (overdrive), **BatCat** (distortion), **Marsattacks** (echo) and
+  **BadDog** (overdrive), **BatCat** (distortion), **Marsattack** (echo) and
   **Panama Automatic** (autopan).
 - **Mixer:** faders, equalizers, sends, returns, mutes and solos, with a
   loudness meter and a true-peak limiter, **FireFighter**, at the end.

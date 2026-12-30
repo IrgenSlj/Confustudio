@@ -104,7 +104,7 @@ return, turn **Dry** down.
 | Low Cut | Keeps the tail out of the bass. |
 | Wet, Dry | The room and the original. |
 
-### Marsattacks
+### Marsattack
 
 A tape echo with three playback heads. Pick **Heads** for a rhythm, set
 **Intensity** for how many repeats, and turn **Echo** up.
@@ -619,11 +619,11 @@ inside.
   saturates a little, which is where the warmth comes from.
 - **PolyPragmon**: oscillators clocked by digital counters (rock-steady
   tuning), an **OTA filter** per voice, and a **bucket-brigade chorus**.
-- **Ensemble** and Marsattacks' **BBD** mode use bucket-brigade delays: a
+- **Ensemble** and Marsattack's **BBD** mode use bucket-brigade delays: a
   chain of tiny capacitors that pass the signal along in steps, like people
   passing buckets down a line. The clock that moves the buckets sets the
   delay, and a slower clock sounds darker.
-- **Marsattacks**: a loop of tape, a record head that saturates, and three
+- **Marsattack**: a loop of tape, a record head that saturates, and three
   playback heads.
 - **BadDog**: an op-amp with two diodes in its feedback, a soft clipper
   that adds distortion on top of the clean signal.
@@ -684,7 +684,7 @@ so the harmonics it adds do not fold back down as harsh tones.
   Ensemble Strings on a return and send the pads to it.
 - **Crunchy drums.** Group the kit, put Partizan on the group in Iron with
   Suppress high and Mix at half, then BananaMontana in Tape after it.
-- **Dub delay.** Marsattacks on a return, Heads 1+3, Intensity just under
+- **Dub delay.** Marsattack on a return, Heads 1+3, Intensity just under
   100%. Send one snare hit, then push Intensity past 100% for a moment and
   pull it back.
 - **Fills that write themselves.** Snare rolls on Fill steps, a ratcheted
@@ -711,7 +711,7 @@ so the harmonics it adds do not fold back down as harsh tones.
   than at either of them. A file that never reads above 0 dBFS can still
   clip after conversion, which is why FireFighter measures the true peak.
 - **Dark echoes.** On a tape echo, a longer time means slower tape, and
-  slower tape loses treble. Marsattacks' long echoes darken the same way.
+  slower tape loses treble. Marsattack's long echoes darken the same way.
 - **Pink noise** has the same energy in every octave, which is why it
   sounds even to our ears; white noise has the same energy at every
   frequency, so it sounds hissy.

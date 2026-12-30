@@ -76,7 +76,7 @@ Done: you are jamming. Everything below makes it yours.
 - …everything to pump with the kick: [RonaldDuck](MANUAL-REFERENCE.md#ronaldduck).
 - …dirt: [BadDog](MANUAL-REFERENCE.md#baddog), [BatCat](MANUAL-REFERENCE.md#batcat),
   [Psychotonic](MANUAL-REFERENCE.md#psychotonic), [BananaMontana](MANUAL-REFERENCE.md#bananamontana).
-- …space: [Reverb](MANUAL-REFERENCE.md#reverb), [Delay](MANUAL-REFERENCE.md#delay), [Marsattacks](MANUAL-REFERENCE.md#marsattacks),
+- …space: [Reverb](MANUAL-REFERENCE.md#reverb), [Delay](MANUAL-REFERENCE.md#delay), [Marsattack](MANUAL-REFERENCE.md#marsattack),
   shared on a [return](MANUAL-REFERENCE.md#returns).
 - …fix a muddy mix: [Fabulous EQ](MANUAL-REFERENCE.md#fabulous-eq) and the
   [channel strips](MANUAL-REFERENCE.md#channel-strips).

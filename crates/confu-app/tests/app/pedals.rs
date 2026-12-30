@@ -261,12 +261,12 @@ fn a_pedals_four_knobs_and_its_blend_turn_their_settings() {
     }
 }
 
-/// D1: Marsattacks's keys switch its tape heads, never the last one, and
+/// D1: Marsattack's keys switch its tape heads, never the last one, and
 /// its mode.
 #[test]
-fn marsattacks_switches_its_heads_and_its_mode() {
-    let mut d = with_pedal("Bass", "Marsattacks");
-    let name = "Marsattacks";
+fn marsattack_switches_its_heads_and_its_mode() {
+    let mut d = with_pedal("Bass", "Marsattack");
+    let name = "Marsattack";
     assert_eq!(d.node(&Text::HeadsOf.with(name)).role(), Role::Group);
     assert_eq!(d.node(&Text::ModeOf.with(name)).role(), Role::RadioGroup);
     let heads = |d: &mut Driver| [1, 2, 3].map(|n| d.on(&Text::Head.with(n)));
