@@ -349,6 +349,8 @@ fn build(what: For) -> Result<PathBuf> {
         "long.js",
         "pcm.js",
         "mp3.js",
+        "m4a.js",
+        "packets.js",
         "stems.js",
         "wav.js",
         "zip.js",

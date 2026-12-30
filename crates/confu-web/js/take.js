@@ -100,7 +100,7 @@ export function rateOf(b) {
   }
   return 48_000;
 }
-const MP3 = [44_100, 48_000, 32_000];
-const AAC = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000];
+export const MP3 = [44_100, 48_000, 32_000];
+export const AAC = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000];
 /** A file that names half its rate has the upper half of its sound apart. */
 const full = (rate) => (rate > 24_000 ? rate : 2 * rate || 48_000);

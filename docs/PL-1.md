@@ -38,17 +38,19 @@ follows; this page holds only what is its own.
   can.
   A place past frame 2^24 (5.8 minutes at 48 kHz) goes to the deck in two
   floats that add up, as one no longer names every frame.
-  A PCM WAV or an MP3 longer than the device takes whole, up to 20 minutes,
-  comes in such pages (`long.js`). The importer's worker reads the file page
-  by page for its wave and keeps each in the browser under the take's name
-  and the page's number, as the file has it; the page turns one into samples
-  when the deck asks. The name is the digest of the pages' digests. An import
-  that is cut short leaves nothing behind. With no room to keep it, the take
-  plays from its file until the page closes.
-  An MP3's page (`mp3.js`) is its packets and ten before them, which the
-  browser's `AudioDecoder` makes the same sound of as of the whole file. Some
-  decoders put 529 frames of silence first; a built-in click tells how many.
-  A browser without that decoder keeps the old limit.
+  A PCM WAV, an MP3 or an M4A longer than the device takes whole, up to 20
+  minutes, comes in such pages (`long.js`). The importer's worker reads the
+  file page by page for its wave and keeps each in the browser under the
+  take's name and the page's number, as the file has it; the page turns one
+  into samples when the deck asks. The name is the digest of the pages'
+  digests. An import that is cut short leaves nothing behind. With no room to
+  keep it, the take plays from its file until the page closes.
+  A compressed page (`packets.js`) is its packets and a few before them, ten
+  of an MP3 and two of an M4A, which the browser's `AudioDecoder` makes the
+  same sound of as of the whole file. Some MP3 decoders put 529 frames of
+  silence first; a built-in click tells how many. An M4A has plain AAC above
+  24 kHz: browsers differ on the kinds for few bits. Those, and a browser
+  without the decoder, keep the old limit.
 - **Read** is the sampler's 32.32 phase and its windowed-sinc kernel,
   stretched for the speed. Faster than twice its own speed, as under a
   throw or SEARCH, a track reads with the 4-point Hermite kernel, as draft

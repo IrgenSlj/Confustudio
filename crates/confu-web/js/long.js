@@ -1,9 +1,10 @@
 // Long recordings, which a deck plays in pages (docs/PL-1.md): kept as their
 // file has them, a record a page, and made into the engine's page when a deck
-// asks for it. Each format has its own file: pcm.js, mp3.js. Loaded on demand.
+// asks for it. Each format has its own file: pcm.js, mp3.js, m4a.js. Loaded on demand.
 
 import { load } from './files.js';
 import { ROOM, hex } from './host.js';
+import * as m4a from './m4a.js';
 import * as mp3 from './mp3.js';
 import * as pcm from './pcm.js';
 import { PAGE, join, left, letters, made, text, words } from './pcm.js';
@@ -26,7 +27,7 @@ const WHOLE = [128 * 1024 * 1024, 96 * 1024 * 1024];
 /** The sound of `file` with its format, whose pages this browser can make;
  * none for one of another kind. */
 export async function soundOf(file) {
-  for (const format of [pcm, mp3]) {
+  for (const format of [pcm, m4a, mp3]) {
     const sound = await format.open(file);
     if (sound) return { format, ...sound };
   }
@@ -34,7 +35,7 @@ export async function soundOf(file) {
 }
 
 /** The format of a kept sound, whose first bytes name it. */
-const formatOf = (head) => (text(head.subarray(0, 4)) === 'mp3 ' ? mp3 : pcm);
+const formatOf = (head) => ({ 'mp3 ': mp3, 'm4a ': m4a })[text(head.subarray(0, 4))] ?? pcm;
 
 /** Whether a deck plays this sound in pages, as the device does not take it
  * whole. */

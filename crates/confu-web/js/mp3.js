@@ -1,7 +1,9 @@
 // MP3 files as a deck plays them in pages (long.js), a few packets at a time by
 // the browser's own decoder. Loaded on demand.
 
-import { GUARD, PAGE, join, letters, read, text, words } from './pcm.js';
+import { MOST_LATE, compressed, decode, takes } from './packets.js';
+import { join, letters, read, text, words } from './pcm.js';
+import { MP3 as RATES } from './take.js';
 import { WORDS } from './words.js';
 
 /** Kilobits a second by the header's four bits: MPEG 1, then 2 and 2.5. */
@@ -9,12 +11,6 @@ const KBPS = [
   [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
   [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
 ];
-const RATES = [44_100, 48_000, 32_000];
-/** Packets decoded before the first that is heard: each leans on the ones
- * before it, and after ten the sound is that of the whole file. */
-const RUN_UP = 10;
-/** Frames by which a decoder may be late. */
-const MOST_LATE = 1152;
 /** Bytes of a file looked through at once. */
 const LOOK = 1 << 20;
 /** No packet is longer. */
@@ -72,7 +68,7 @@ async function packets(file) {
   }
   // By chance another kind of file has a few.
   const sound = starts.reduce((n, p) => n + p.end - p.at, 0);
-  return 2 * sound > file.size - begin ? { starts, first, tag } : undefined;
+  return first && 2 * sound > file.size - begin ? { starts, first, tag } : undefined;
 }
 
 /** What the encoder's tag in the first packet `b` says: the frames it put
@@ -88,42 +84,6 @@ function tagOf(b) {
   return z === undefined ? [0, 0] : [(x << 4) | (y >> 4), ((y & 15) << 8) | z];
 }
 
-/** What `config` has the browser's decoder make of `list`: the samples of each
- * channel. */
-async function decode(config, list) {
-  const parts = [];
-  let failed;
-  const decoder = new AudioDecoder({
-    output: (sound) => {
-      parts.push(Array.from({ length: sound.numberOfChannels }, (_, planeIndex) => {
-        const samples = new Float32Array(sound.numberOfFrames);
-        sound.copyTo(samples, { planeIndex, format: 'f32-planar' });
-        return samples;
-      }));
-      sound.close();
-    },
-    error: (error) => (failed = error),
-  });
-  decoder.configure(config);
-  let time = 0;
-  for (const data of list) {
-    decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(time), data }));
-    time += (1e6 * packet(data, 0).frames) / config.sampleRate;
-  }
-  await decoder.flush().catch((error) => (failed ??= error));
-  if (failed) throw new Error(WORDS.SOUND_UNREAD);
-  decoder.close();
-  return Array.from({ length: config.numberOfChannels }, (_, c) => {
-    const all = new Float32Array(parts.reduce((n, part) => n + part[0].length, 0));
-    let at = 0;
-    for (const part of parts) {
-      all.set(part[c] ?? part[0], at);
-      at += part[0].length;
-    }
-    return all;
-  });
-}
-
 const configOf = ({ rate, channels }) => ({ codec: 'mp3', sampleRate: rate, numberOfChannels: channels });
 
 /** Seven packets of 24 bytes with one click, which a decoder that adds no
@@ -135,7 +95,7 @@ export const CLICK_AT = 1776;
  * others. */
 async function lateness() {
   const click = Uint8Array.from(atob(CLICK), (c) => c.charCodeAt(0));
-  const [heard] = await decode(configOf({ rate: 24_000, channels: 1 }), Array.from({ length: 7 }, (_, i) => click.subarray(24 * i, 24 * i + 24)));
+  const [heard] = await decode(configOf({ rate: 24_000, channels: 1 }), split(click), 576);
   const late = heard.reduce((most, x, i) => (Math.abs(x) > Math.abs(heard[most]) ? i : most), 0) - CLICK_AT;
   if (!(late >= 0 && late <= MOST_LATE)) throw new Error(WORDS.SOUND_UNREAD);
   return late;
@@ -148,69 +108,33 @@ export async function open(file) {
   const all = await packets(file);
   if (!all) return undefined;
   const { starts, first, tag: [before, after] } = all;
-  const told = await globalThis.AudioDecoder?.isConfigSupported(configOf(first)).catch(() => undefined);
-  if (!told?.supported) return undefined;
+  if (!(await takes(configOf(first)))) return undefined;
   const { rate, channels } = first;
   const frames = starts.length * first.frames - before - after;
   if (frames <= 0) return undefined;
   return { file, head: join(letters('mp3 '), words(before, first.frames)), channels, rate, frames, starts, size: 2 * file.size };
 }
 
-/** What the `head` of an MP3 says, and which of its packets page `n` starts
- * at. */
-function placed(head, n) {
-  const [before, length] = new Uint32Array(head.slice(4, 12).buffer);
-  return { before, length, from: Math.max(Math.floor((n * PAGE - GUARD + before) / length) - RUN_UP, 0) };
-}
-
-/** Page `n` as it is kept: its packets and those of its run-up, and enough
- * after them for the latest decoder. */
-export function record({ file, head, starts }, n) {
-  const { before, length, from } = placed(head, n);
-  const to = Math.ceil(((n + 1) * PAGE + GUARD + before + MOST_LATE) / length);
-  return read(file, starts[from].at, starts[Math.min(to, starts.length) - 1].end);
-}
-
-/** The samples of page `n` with its neighbours' edges, channel after channel,
- * of its `kept` packets. */
-async function samples({ head, rate, channels, frames }, kept, n) {
-  const { before, length, from } = placed(head, n);
-  late ??= lateness().catch((error) => {
-    late = undefined;
-    throw error;
-  });
+/** The packets in `kept`, a piece of the file. */
+function split(kept) {
   const list = [];
   for (let at = 0; at < kept.length;) {
     const p = packet(kept, at);
     if (p) list.push(kept.subarray(at, at + p.length));
     at += p?.length ?? 1;
   }
-  const heard = await decode(configOf({ rate, channels }), list);
-  // Where the page's first frame, its neighbour's, is in what was decoded.
-  const at = n * PAGE - GUARD + before + (await late) - from * length;
-  const [start, end] = [Math.max(GUARD - n * PAGE, 0), Math.min(PAGE + 2 * GUARD, frames - n * PAGE + GUARD)];
-  const all = new Float32Array(channels * (PAGE + 2 * GUARD));
-  heard.forEach((channel, c) => all.set(channel.subarray(at + start, at + end), c * (PAGE + 2 * GUARD) + start));
-  // The engine takes no minus zero, nothing next to nothing and none above 8.
-  for (let i = 0; i < all.length; i++) {
-    const x = all[i];
-    if (!(Math.abs(x) >= 2 ** -126)) all[i] = 0;
-    else if (Math.abs(x) > 8) all[i] = 8 * Math.sign(x);
-  }
-  return all;
+  return list;
 }
 
-/** Page `n` as the engine reads it, of its `kept` packets. */
-export const page = async (sound, kept, n) => (await samples(sound, kept, n)).buffer;
-
-/** What the wave is drawn from of a page's `kept` packets: a WAV's chunks and
- * its data. */
-export async function piece(sound, kept, n) {
-  const { channels, rate, frames } = sound;
-  const all = await samples(sound, kept, n);
-  const data = new Float32Array(channels * Math.min(PAGE, frames - n * PAGE));
-  for (let i = 0; i < data.length; i++) data[i] = all[(i % channels) * (PAGE + 2 * GUARD) + GUARD + Math.floor(i / channels)];
-  const fmt = new Uint8Array(new Uint16Array([3, channels, rate & 0xffff, rate >> 16, 0, 0, 4 * channels, 32]).buffer);
-  new DataView(fmt.buffer).setUint32(8, 4 * channels * rate, true);
-  return [join(letters('fmt '), words(16), fmt), new Uint8Array(data.buffer)];
-}
+/** Each packet leans on the ones before it: after ten the sound is that of the
+ * whole file. */
+export const { record, page, piece } = compressed({
+  runUp: 10,
+  configOf,
+  split,
+  gather: (file, list) => read(file, list[0].at, list.at(-1).end),
+  lateness: () => (late ??= lateness().catch((error) => {
+    late = undefined;
+    throw error;
+  })),
+});

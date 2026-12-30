@@ -1,5 +1,7 @@
 // The Sampler's and the library's journeys, and the sounds journeys load.
 
+import { CLICK, CLICK_AT } from '../mp3.js';
+import { m4a } from './m4a.js';
 import { SOUND, boot, holds, press } from './page.js';
 
 /** A WAV `file` of `seconds` of a sine at `hz`, for the page to make. */
@@ -149,32 +151,43 @@ export async function library(page, url) {
   await press(page, 'Close panel');
 }
 
-/** Five minutes of MP3 go onto a deck in pages, each click on its frame; where
- * the browser cannot decode a page, the deck says how long a take may be. */
-export async function longTake(page) {
-  // `CLICK` is seven packets of 24 bytes, 24 kHz: a click where a decoder with
-  // no silence of its own has frame 1776. Between them packets that say nothing.
-  const clicks = [0, 9, 700, 1234, 1784];
-  await page.eval(`(async () => {
-    const { CLICK } = await import(new URL('mp3.js', document.baseURI).href);
-    const click = Uint8Array.from(atob(CLICK), (c) => c.charCodeAt(0));
-    const all = new Uint8Array(1785 * click.length);
-    for (let at = 0; at < all.length; at += 24) all.set(click.subarray(0, 4), at);
-    for (const n of ${JSON.stringify(clicks)}) all.set(click, n * click.length);
-    globalThis.__long = new File([all], 'long mix.mp3');
-  })()`);
+const bytes = (text) => Buffer.from(text, 'base64');
+/** Packets of a click, and of nothing: the click is on frame `at` of the first
+ * one. The MP3's is seven packets of 24 bytes, for a decoder with no silence of
+ * its own. */
+const CLICKS = {
+  mp3: { codec: 'mp3', rate: 24_000, length: 576, at: CLICK_AT, click: Array.from({ length: 7 }, (_, i) => bytes(CLICK).subarray(24 * i, 24 * i + 24)),
+    nothing: Buffer.alloc(24, bytes(CLICK).subarray(0, 4)).fill(0, 4), file: async (packets) => Buffer.concat(packets) },
+  m4a: { codec: 'mp4a.40.2', rate: 32_000, length: 1024, at: 1524, nothing: bytes('ARggBw=='),
+    click: ['AQSb2D4Pr+d5qyrrGwTvWidORvvIBCBDkEpIQ3kEgn0BNkUnMnk6E4nJg0WfJiyESWQn0CE6UQcXuEmZ5OLJJ16pOhIwNuCLIR55CrXIT5ZCIv0EmaCTkzidCeThNu80oAIIeQhxSEWEQcfvXJ5yboROLFJw3Y/RyNnQhA6SCUECh2h7eTGcmlPA',
+      'ARib3k35JD5513CUj0PmP/8QCLXEWrAAAAIwUewAAAAYMAkQwAAABJSiSCAAAAfTuhSIjEUqAAAAAAAAIqQRKDNmDBAAAAAAAAJIYSc4kxFnDAAAAAAAA/NIgKRQoipJEwd6gAAAAAAAAAAAfliREElKJJNZwsPAAAAAAAAAAAAIhORW0i5pFRfZbSAAAAAAAAAAAAASMok1xJqiRgYvnUpFTSLmgAAAAAAAAAAAAAAAf/L9R8+/8L//X/7fzXXgAAAc', 'ARjgBw=='].map(bytes),
+    file: async (packets) => Buffer.from(await m4a(packets, { rate: 32_000, channels: 1, before: 0, runs: [21], last: true }).arrayBuffer()) },
+};
+
+/** Five minutes of `kind` go onto a deck in pages, each click on its frame;
+ * where the browser cannot decode a page, the deck says how long a take may
+ * be. */
+export async function longTake(page, kind) {
+  const { codec, rate, length, at, click, nothing, file } = CLICKS[kind];
+  const packets = Array.from({ length: Math.ceil((300 * rate) / length) }, () => nothing);
+  // At the start, near it, in the last page and about an edge between two.
+  const starts = [0, 63, Math.floor((150 * 32_768 - at) / length), packets.length - 20];
+  for (const n of starts) packets.splice(n, click.length, ...click);
+  const name = `long ${kind}`;
+  await page.eval(`globalThis.__long = new File([Uint8Array.from(atob('${(await file(packets)).toString('base64')}'), (c) => c.charCodeAt(0))], '${name}.${kind}')`);
   await browse(page);
   await asks(page, 'Open file', 'take');
   await choose(page, 'take', 'globalThis.__long');
-  if (!(await page.eval('!!globalThis.AudioDecoder'))) {
+  const config = JSON.stringify({ codec, sampleRate: rate, numberOfChannels: 1 });
+  if (!(await page.eval(`globalThis.AudioDecoder?.isConfigSupported(${config}).then((told) => told.supported, () => false) ?? false`))) {
     await told(page, 'This device takes a sound of up to', 'a browser without a decoder says how long a take may be');
     return 'this browser decodes no pages';
   }
-  await told(page, 'PL-1 loaded long mix.mp3.', 'the deck loads the long one');
+  await told(page, `PL-1 loaded ${name}.${kind}.`, 'the deck loads the long one');
   const [frames, found] = await page.eval(`(async () => {
     const { Sounds } = await import(new URL('sounds.js', document.baseURI).href);
     const sounds = new Sounds();
-    const { hash, bytes } = (await sounds.list()).find(({ long }) => long);
+    const { hash, bytes } = (await sounds.list()).find((take) => take.long && take.name.startsWith('${name}'));
     const [frames, found] = [(bytes - 16) / 4, []];
     for (let n = 0; n * 32768 < frames; n++) {
       const page = new Float32Array(await sounds.page(hash, n)).subarray(128, 128 + 32768);
@@ -186,9 +199,9 @@ export async function longTake(page) {
     }
     return [frames, found];
   })()`);
-  const meant = clicks.map((n) => n * 7 * 576 + 1776);
-  if (frames !== 1785 * 7 * 576 || found.join() !== meant.join()) throw new Error(`of ${frames} frames, clicks at ${found}, not ${meant}`);
-  return `${found.length} clicks in ${(frames / 24_000 / 60).toFixed(1)} minutes, each on its frame`;
+  const meant = starts.map((n) => n * length + at);
+  if (frames !== packets.length * length || found.join() !== meant.join()) throw new Error(`of ${frames} frames, clicks at ${found}, not ${meant}`);
+  return `${found.length} clicks in ${(frames / rate / 60).toFixed(1)} minutes, each on its frame`;
 }
 
 /** The deck with its take, a cue on it and the mixer stand after a reload as

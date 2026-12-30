@@ -648,7 +648,7 @@ try {
     // These leave a take on the deck.
     await journey('studio.library: a take survives a reload and loads on a deck and a sampler', () => library(page, url));
     await journey('studio.sessions: cues survive a reload, and the mixer', () => sessions(page, url));
-    await journey('pl1.media: five minutes of MP3 on a deck, each click on its frame', () => longTake(page));
+    for (const kind of ['mp3', 'm4a']) await journey(`pl1.media: five minutes of ${kind.toUpperCase()} on a deck, each click on its frame`, () => longTake(page, kind));
     // Its hits fall between two beats, by the mouse that only Chromium's
     // protocol has here. By another name the site is a studio nobody has
     // touched: the others leave a take, and the cue alone in the left ear.
