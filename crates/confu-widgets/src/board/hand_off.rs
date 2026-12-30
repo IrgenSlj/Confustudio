@@ -57,15 +57,17 @@ fn a_board_names_the_shadows_it_shares() {
             }
         }
     }
-    // A sheet's states paint each look on its own side.
-    for sheet in SHEETS {
-        let sheet = confu_json::parse(sheet).unwrap();
-        let styles = sheet.get("styles").and_then(Value::as_object).unwrap();
-        let states = styles
-            .iter()
-            .filter_map(|(_, s)| s.get("states")?.as_object());
-        for (state, paints) in states.flatten() {
-            for (t, side) in looks.iter().zip(["studio", "stage"]) {
+    // A sheet's states paint each look on its own side; its colours are
+    // read, its named shadows stay names.
+    for json in SHEETS {
+        let json = json.replace("\"var(--shadow-", "\"(--shadow-");
+        for (t, side) in looks.iter().zip(["studio", "stage"]) {
+            let sheet = look::sheet(&json, t).unwrap();
+            let styles = sheet.get("styles").and_then(Value::as_object).unwrap();
+            let states = styles
+                .iter()
+                .filter_map(|(_, s)| s.get("states")?.as_object());
+            for (state, paints) in states.flatten() {
                 let paints = paints.get(side).and_then(Value::as_array);
                 for p in paints.into_iter().flatten() {
                     let Some(own @ Value::Array(_)) = p.get("shadows") else {

@@ -733,6 +733,7 @@ fn the_decks_view_scrolls_along_the_row_and_never_up_and_down() {
 #[test]
 fn two_of_a_kind_side_by_side_wear_two_bodies() {
     let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.app.theme(STAGE);
     d.frame(Vec::new());
     for kind in ["+ GROOVER", "+ PLAYER"] {
         d.tap("Add a deck");
@@ -741,8 +742,9 @@ fn two_of_a_kind_side_by_side_wear_two_bodies() {
         d.frame(Vec::new());
     }
     // Where the second body's colour is painted, across, in pixels: the one
-    // drawn to be repeated may be a few steps of 255 off it.
-    let second = Color32::from_rgb(0xf7, 0xe0, 0xb5);
+    // drawn to be repeated may be a few steps of 255 off it. In the dark
+    // look, for the bright one's orange is on every console's lamps too.
+    let second = Color32::from_rgb(0x00, 0x28, 0x18);
     let body = |c: Color32| {
         let off = |i: usize| c.to_array()[i].abs_diff(second.to_array()[i]);
         (0..4).all(|i| off(i) <= 3)

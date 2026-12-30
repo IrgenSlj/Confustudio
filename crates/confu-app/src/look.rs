@@ -349,6 +349,49 @@ mod tests {
     use crate::product::Product;
     use confu_widgets::tokens::{STAGE, STUDIO};
 
+    /// A skin takes its colours from the palette, by name or with an alpha,
+    /// and leaves alone what is the same on every console.
+    #[test]
+    fn a_skin_wears_the_palette_and_leaves_the_studios_own_alone() {
+        const OWN: [&str; 14] = [
+            "on",
+            "on-led",
+            "accent",
+            "accent-led",
+            "led",
+            "key-bar",
+            "dark-key",
+            "fn-column",
+            "strip-dark",
+            "chip-dark",
+            "screen",
+            "speaker-led",
+            "settings-gear",
+            "track-drums",
+        ];
+        let palette = Tokens::built_in(STUDIO).unwrap().palette;
+        let hexes: Vec<String> = (palette.iter())
+            .map(|c| format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b))
+            .collect();
+        for line in SKINS.iter().flat_map(|sheet| sheet.lines()) {
+            let Some((role, value)) = line
+                .trim()
+                .strip_prefix("--")
+                .and_then(|l| l.split_once(':'))
+            else {
+                continue;
+            };
+            assert!(!OWN.contains(&role), "{role} is the same on every console");
+            for var in value.split("var(--").skip(1) {
+                assert!(var.starts_with("pal-"), "{role}: {var}");
+            }
+            for hex in value.split('#').skip(1) {
+                let known = hexes.iter().any(|h| hex.starts_with(h.as_str()));
+                assert!(known, "{role}: #{hex} is no palette colour");
+            }
+        }
+    }
+
     /// A set of four groovers and the mixer.
     fn four() -> Set {
         let mut set = Set::default();

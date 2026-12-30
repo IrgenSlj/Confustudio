@@ -187,6 +187,8 @@ groups! {
         key_lip: Colour = "key-lip",
         knob_cap: Colour = "knob-cap",
         knob_cap_top: Colour = "knob-cap-top",
+        knob_cap_low: Colour = "knob-cap-low",
+        knob_cap_lip: Colour = "knob-cap-lip",
         knob_cap_side: Colour = "knob-cap-side",
         knob_pointer: Colour = "knob-pointer",
         knob_dot_on: Colour = "knob-dot-on",

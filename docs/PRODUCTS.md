@@ -92,7 +92,9 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 - **Skins.** A second console of a kind takes the next letter or number and
   the next skin, a sheet of colours for the bright look and one for the
   dark (`assets/skins/`), and keeps it while it stays in the set. The
-  second is cream and ochre in the bright look, deep green in the dark.
+  second is Confu orange with cream keys in the bright look, forest green
+  with cream pads in the dark. A skin's colours are palette colours, and it
+  leaves the lit colours, the black keys and the key bar as they are.
   The player recolours all the consoles at once or one alone; one's own
   colours win over those for all, and those over its skin.
 - **Views.** One key beside ZOOM IN and FIT, named for where it goes,
