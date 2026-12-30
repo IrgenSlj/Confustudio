@@ -5,6 +5,7 @@
 
 extern crate alloc;
 
+pub mod beat;
 pub mod cuts;
 pub mod grid;
 pub mod pages;

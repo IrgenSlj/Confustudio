@@ -151,6 +151,11 @@ The deck plays only when told to: it starts paused, after a load too.
   a jump to a cue waits for the next one. Paused, a cue stays where the
   finger put it. SYNC and QUANTIZE need a take that knows its bars, and
   stay dark without them.
+- **The beat of an opened track** that brings no bar lines is found in its
+  wave when it is read: one steady tempo between 70 and 180, in bars of
+  four. A track slower than about 85 may count double. When its parts
+  disagree on the beat (a tempo that moves, no clear beat, under 32 beats),
+  it has none: a wrong beat is worse than no beat.
 - **MASTER** makes the player the one the others' SYNC follows, tempo and
   beat, whether the song plays or not. One player leads at a time; it may
   keep to the song itself. Paused, it holds the others at its tempo. Alone

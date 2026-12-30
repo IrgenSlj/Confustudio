@@ -14,7 +14,7 @@ mod page {
 
     use confu_assets::grid::{Grid, Line};
     use confu_assets::wave::Drawing;
-    use confu_assets::{Header, pages};
+    use confu_assets::{Header, beat, pages};
     use confu_media::flac;
     use confu_media::wav::{Cue, Encoder, Encoding, Spec};
     use confu_sdk::PPQ;
@@ -25,7 +25,8 @@ mod page {
     struct Buffers {
         input: Vec<u8>,
         output: Vec<u8>,
-        /// The bar lines the decoded WAV brought.
+        /// The bar lines the decoded WAV brought; without any, its wave tells
+        /// them ([`beat::find`]).
         grid: Option<Grid>,
         /// The wave of a long WAV, as far as its slices came.
         drawing: Option<Drawing>,
@@ -99,7 +100,7 @@ mod page {
         }
         match confu_assets::wave::Wave::of(sound.get(32..).unwrap_or_default()) {
             Ok(mut wave) => {
-                wave.grid = buffers.grid.take();
+                wave.grid = buffers.grid.take().or_else(|| beat::find(&wave));
                 buffers.output = wave.bytes();
                 buffers.output.len() as i32
             }
@@ -129,7 +130,7 @@ mod page {
         });
         let made = made.map(|wave| {
             wave.map_or_else(Vec::new, |mut wave| {
-                wave.grid = buffers.grid.take();
+                wave.grid = buffers.grid.take().or_else(|| beat::find(&wave));
                 wave.bytes()
             })
         });
