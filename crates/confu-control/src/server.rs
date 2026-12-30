@@ -601,6 +601,11 @@ impl Server {
     fn undo_own(&mut self, actor: Actor) -> Result<Value, Error> {
         let rev = self.session.rev();
         let (whose, count, left) = self.own;
+        let none = !self.session.history().can_undo() || (whose, left) == (actor, rev);
+        if none && count == 0 {
+            let message = "There is nothing of yours to undo. Nothing was changed.";
+            return Err(Error::new(Code::NotFound, message));
+        }
         if whose != actor || left != rev || count == 0 {
             let message = format!(
                 "missing: the newest change is not yours. To undo it all the same, give {rev}"

@@ -102,7 +102,10 @@ impl Caller {
         match self.scopes.missing(needs) {
             None => Ok(()),
             Some(scope) => {
-                let message = format!("`{method}` needs the `{scope}` scope");
+                let message = format!(
+                    "`{method}` needs the `{scope}` scope. Only the person can give it, with \
+                     `--grant` where this was started."
+                );
                 Err(Error::new(Code::Forbidden, message).detail("scope", scope))
             }
         }

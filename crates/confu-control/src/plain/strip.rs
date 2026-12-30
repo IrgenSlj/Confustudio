@@ -6,8 +6,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use confu_modules::kit;
-use confu_sdk::{Curve, FADER_OFF_DB, ParamDescriptor, Smoothing, Unit};
+use confu_modules::{REGISTRY, kit};
+use confu_sdk::{Curve, FADER_OFF_DB, Family, ParamDescriptor, Smoothing, Unit};
 use confu_song::{
     Block, BlockId, Command, FINE, MISSING, Project, SongId, TEMPO_RANGE, TopologyEdit, Track,
     TrackKind, check_param_value,
@@ -139,6 +139,22 @@ impl Control {
     }
 
     /// What it may be set to, and what up does.
+    /// Why `to` is no value of it.
+    pub fn refuses(&self, to: &str) -> String {
+        let is = match self.switches() || !self.is.labels.is_empty() {
+            true => format!("is {}", self.range()),
+            false => format!("goes from {}", self.ends()),
+        };
+        format!("{} cannot be {to}: it {is}.", self.name)
+    }
+
+    /// The values it goes between.
+    fn ends(&self) -> String {
+        let [min, max] = [self.is.min, self.is.max].map(|end| self.say(end.into()));
+        format!("{min} to {max}")
+    }
+
+    /// The values it takes, and what turning it up does.
     pub fn range(&self) -> String {
         if self.switches() {
             return "on or off".to_string();
@@ -151,7 +167,7 @@ impl Control {
             return format!("{} to {}", self.say(min), self.say(max));
         }
         let up = (self.turned).map_or(String::new(), |(up, _)| format!("; up: {up}"));
-        format!("{} to {}{up}", self.say(min), self.say(max))
+        format!("{}{up}", self.ends())
     }
 }
 
@@ -234,6 +250,25 @@ pub(super) fn kind(module: &str) -> String {
         first.make_ascii_uppercase();
     }
     letters
+}
+
+/// The effects whose name on screen is another than their kind: both, the
+/// kind first.
+pub(super) fn faces() -> impl Iterator<Item = (String, &'static str)> {
+    let effects = (REGISTRY.iter()).filter(|d| d.block.family == Family::Effect);
+    let both = effects.map(|d| (kind(d.id), d.name));
+    both.filter(|(kind, face)| !face.starts_with(kind.as_str()))
+}
+
+/// `asked` with an effect's name on screen as its kind: `Marsattack Tone` is
+/// `Echo Tone`.
+pub(super) fn by_kind(asked: &str) -> String {
+    let low = asked.to_lowercase();
+    let face = faces().find(|(_, face)| low.contains(&face.to_lowercase()));
+    face.map_or_else(
+        || asked.to_string(),
+        |(kind, face)| low.replace(&face.to_lowercase(), &kind),
+    )
 }
 
 /// The kinds of `blocks`, the second of two alike as `Echo (2)`.

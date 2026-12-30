@@ -116,7 +116,14 @@ impl<'a> Params<'a> {
     /// The params, refusing any key not in `keys`.
     pub fn new(fields: &'a [(String, Value)], keys: &[&str]) -> Result<Self, Error> {
         match fields.iter().find(|(key, _)| !keys.contains(&key.as_str())) {
-            Some((key, _)) => Err(Error::params(key, "not a field of this method")),
+            Some((key, _)) => {
+                let there = match keys {
+                    [] => "none".to_string(),
+                    keys => format!("`{}`", keys.join("`, `")),
+                };
+                let message = format!("not a field of this method. Its fields: {there}");
+                Err(Error::params(key, message))
+            }
             None => Ok(Self { fields }),
         }
     }

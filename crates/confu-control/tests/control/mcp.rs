@@ -223,6 +223,9 @@ fn plain_tools_answer_in_words_once() {
     );
     let (text, bad) = said(&mut s, "hits", r#"{"pattern":"P1"}"#);
     assert!(text == "Give a list of `changes`." && bad, "{text}");
+    let (text, _) = said(&mut s, "look", "{}");
+    let kept = "Changes are kept in memory only: the person saves by starting this with `--write`.";
+    assert!(text.trim_end().ends_with(kept), "{text}");
 }
 
 #[test]

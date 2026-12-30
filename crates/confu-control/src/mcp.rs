@@ -322,6 +322,17 @@ fn call(
         }
         fields.push(("access".into(), adapter.access(server, caller)));
     }
+    // The whole song's page also says whether anything is kept.
+    if name == "look"
+        && arguments.is_empty()
+        && matches!(adapter.persistence, Persistence::Memory)
+        && let Ok(Value::Object(fields)) = &mut outcome
+        && let Some((_, Value::String(page))) = fields.iter_mut().find(|(key, _)| key == "text")
+    {
+        page.push_str(
+            "\nChanges are kept in memory only: the person saves by starting this with `--write`.",
+        );
+    }
     let job = match (tool.method, &outcome) {
         ("render" | "export" | "analyze" | "import", Ok(job)) => job
             .get("job")

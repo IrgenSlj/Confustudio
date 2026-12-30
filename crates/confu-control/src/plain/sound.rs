@@ -9,7 +9,7 @@ use confu_sdk::{Curve, Unit};
 use confu_song::{Command, Project};
 
 use super::dress::Sounds;
-use super::strip::{Control, Place, Strip, strips};
+use super::strip::{Control, Place, Strip, by_kind, strips};
 use super::{Edit, REVISION, each, page, pick, text, words};
 use crate::envelope::Params;
 use crate::error::{Code, Error};
@@ -95,6 +95,7 @@ pub(super) fn strip<'a>(strips: &'a [Strip], asked: &str) -> Result<&'a Strip, E
 /// people call it, by its ID, or by the words only its name holds.
 fn control<'a>(strip: &'a Strip, asked: &str) -> Result<&'a Control, Error> {
     let word = asked.trim().trim_matches(['"', '`', '\'']).to_lowercase();
+    let word = by_kind(word.trim_start_matches("the ")).to_lowercase();
     let named = |name: &str| (strip.controls.iter()).find(|c| c.name.eq_ignore_ascii_case(name));
     let by_id = || (strip.controls.iter()).find(|c| words::bare(c.is.id) == word);
     let holds = |c: &&Control| {
@@ -201,13 +202,7 @@ fn number(control: &Control, text: &str) -> Result<(f64, bool), String> {
 fn set(control: &Control, to: &str) -> Result<f64, String> {
     let word = to.trim().to_lowercase();
     let (min, max) = (f64::from(control.is.min), f64::from(control.is.max));
-    let out = || {
-        format!(
-            "{} cannot be {to}: it is {}.",
-            control.name,
-            control.range()
-        )
-    };
+    let out = || control.refuses(to);
     if control.switches() {
         return match word.as_str() {
             "on" | "true" | "yes" | "1" | "muted" => Ok(1.0),

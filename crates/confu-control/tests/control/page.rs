@@ -199,10 +199,14 @@ fn play_and_stop_are_there_with_a_window_and_the_right_to_edit() {
     assert_eq!(ask(Scopes::ALL, "play").0, "It was playing already.");
     assert_eq!(ask(Scopes::ALL, "stop").0, "It has stopped.");
     assert_eq!(ask(Scopes::ALL, "stop").0, "It was not playing.");
-    assert!(ask(Scopes::ALL, "louder").1);
+    assert_eq!(ask(Scopes::ALL, "louder").0, "`do`: `play` or `stop`.");
     let (said, refused) = ask(Scopes::READ, "play");
     assert!(refused && said.contains("edit"), "{said}");
     assert!(!window.plays.get());
+    let nothing = window.called(&mut server, Scopes::ALL, "play", "{}");
+    assert_eq!(nothing, ("`do`: `play` or `stop`.".into(), true));
+    let (said, _) = window.called(&mut server, Scopes::ALL, "play", r#"{"on":true}"#);
+    assert!(said.ends_with("Its fields: `do`."), "{said}");
 }
 
 #[test]

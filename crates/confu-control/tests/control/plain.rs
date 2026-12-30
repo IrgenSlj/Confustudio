@@ -71,7 +71,7 @@ fn the_song_reads_as_one_page() {
     for line in [
         "Trailer: 122 bpm, A minor, 4/4, swing 20%, 85 bars (2:46), 13 sections, 12 tracks",
         "3 Groove: bars 9-16 (8), plays ",
-        "10 Stop: bars 61-61 (1 of 2/4), plays ",
+        "10 Stop: bar 61 (1 of 2/4), plays ",
     ] {
         assert!(page.contains(line), "{line}\n{page}");
     }
@@ -685,4 +685,49 @@ fn an_edit_at_an_old_revision_is_refused() {
         .and_then(Value::as_array)
         .unwrap();
     assert!(text(&rows[0], &["label"]).contains("Mute: was off, now on"));
+}
+
+#[test]
+fn a_pedal_answers_to_the_name_on_its_face() {
+    let mut t = Talk::new(Project::factory());
+    let said = t.say("doc.add", r#"{"what":"marsattack","track":"Lead"}"#);
+    assert!(said.contains("Echo Time"), "{said}");
+    let turned = r#"{"changes":[{"track":"Lead","control":"Marsattack Tone","turn":"up"}]}"#;
+    let said = t.say("doc.sound", turned);
+    assert!(said.contains("Lead Echo Tone: was"), "{said}");
+    let off = r#"{"changes":[{"track":"Lead","control":"the Marsattack","to":"off"}]}"#;
+    let said = t.say("doc.sound", off);
+    assert!(said.contains("Lead Echo: was on, now off"), "{said}");
+    let page = t.say("doc.look", "{}");
+    assert!(page.contains("Echo is Marsattack"), "{page}");
+    let told = t.refused("doc.add", r#"{"what":"Banjo"}"#);
+    assert!(told.contains("Echo (Marsattack)"), "{told}");
+}
+
+#[test]
+fn undo_with_nothing_left_says_so() {
+    let mut t = Talk::new(Project::factory());
+    let nothing = "There is nothing of yours to undo. Nothing was changed.";
+    assert_eq!(t.refused("doc.undo", "{}"), nothing);
+    t.say("doc.add", r#"{"what":"Kick"}"#);
+    t.say("doc.undo", "{}");
+    assert_eq!(t.refused("doc.undo", "{}"), nothing);
+}
+
+#[test]
+fn a_long_name_is_cut_and_the_answer_says_so() {
+    let mut t = Talk::new(Project::factory());
+    let said = t.say("doc.add", r#"{"what":"Hat","name":"Very long name"}"#);
+    assert!(said.contains("a name has 8 letters at most"), "{said}");
+    let said = t.say("doc.add", r#"{"what":"Hat","name":"Shaker"}"#);
+    assert!(!said.contains("letters"), "{said}");
+}
+
+#[test]
+fn a_value_out_of_range_reads_as_a_sentence() {
+    let mut t = Talk::new(Project::factory());
+    let loud = r#"{"changes":[{"track":"Bass","control":"Volume","to":"90 dB"}]}"#;
+    let told = t.refused("doc.sound", loud);
+    let right = "Volume cannot be 90 dB: it goes from off to 12 dB. Nothing was changed.";
+    assert_eq!(told, right);
 }

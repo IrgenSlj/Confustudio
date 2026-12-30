@@ -57,7 +57,7 @@ pub(super) fn play(
 ) -> Result<Value, Error> {
     caller.may(PLAY.name, Scopes::EDIT)?;
     let p = Params::new(arguments, &["do"])?;
-    let on = match Params::need("do", p.string("do")?)? {
+    let on = match p.string("do")?.unwrap_or_default() {
         "play" => true,
         "stop" => false,
         _ => return Err(Error::params("do", "`play` or `stop`")),

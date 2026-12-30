@@ -262,7 +262,8 @@ the Rust side finds the IDs and does the sums. Each answer has a `text`.
   the pattern a track has its steps from where it is another. With `track`,
   each control with its value, its range and what turning it up does, and the
   IDs the other methods take. Of two things with one name the second is
-  `Groove (2)`.
+  `Groove (2)`. An effect goes by its kind, `Echo`; the page tells the name
+  it has on screen, and every method takes that name too.
 - **`doc.hits`.** `changes`, each a `track` and what to `do`: `set`, `add` or
   `remove` `steps`, `clear`, `thin`, make them `soft`, `hard` or `normal`, or
   move all `by` steps `later` or `earlier` or semitones `higher` or `lower`.

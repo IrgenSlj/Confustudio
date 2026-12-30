@@ -7,7 +7,9 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_modules::{REGISTRY, kit};
 use confu_sdk::Family;
-use confu_song::{Block, Chain, Command, Project, TrackKind, add_pedal, add_track, lane};
+use confu_song::{
+    Block, Chain, Command, Project, TRACK_NAME, TrackKind, add_pedal, add_track, lane,
+};
 
 use super::sound::strip;
 use super::strip::{self as strips, Strip, kinds};
@@ -56,6 +58,16 @@ pub(crate) fn names() -> Vec<String> {
     all().into_iter().map(|(name, _)| name).collect()
 }
 
+/// `names` with what the screen calls each: `Echo (Marsattack)`.
+fn with_faces(names: Vec<String>) -> Vec<String> {
+    let face = |name: &str| strips::faces().find(|(kind, _)| kind == name);
+    let both = |name: String| match face(&name) {
+        Some((_, face)) => format!("{name} ({face})"),
+        None => name,
+    };
+    names.into_iter().map(both).collect()
+}
+
 /// The edit `doc.add` asks for.
 pub(crate) fn add(project: &Project, params: &[(String, Value)]) -> Result<Edit, Error> {
     let p = Params::new(params, &["what", "name", "track", REVISION])?;
@@ -66,10 +78,14 @@ fn made(project: &Project, p: &Params) -> Result<Edit, Error> {
     // Some callers fill in every field.
     let given = |key| Ok::<_, Error>(text(p, key)?.filter(|name| !name.trim().is_empty()));
     let asked = Params::need("what", given("what")?)?;
-    let at = pick("instrument or effect", &names(), &asked).map_err(|e| Error {
-        path: "what".to_string(),
-        ..e
-    })?;
+    let names = names();
+    let of = "instrument or effect";
+    let at = pick(of, &names, &strips::by_kind(&asked))
+        .or_else(|_| pick(of, &with_faces(names), &asked))
+        .map_err(|e| Error {
+            path: "what".to_string(),
+            ..e
+        })?;
     let (called, new) = all().swap_remove(at);
     let (command, name) = match new {
         New::Track(module, kind) => {
@@ -93,10 +109,16 @@ fn made(project: &Project, p: &Params) -> Result<Edit, Error> {
     };
     let mut after = project.clone();
     (command.clone().admit(&mut after)).map_err(|e| Error::project(e, ""))?;
-    let said = match name {
+    let track = name.is_none();
+    let mut said = match name {
         Some(name) => with_effect(&after, &name),
         None => with_track(&after, &called),
     };
+    let long = |name: &String| name.trim().chars().count() > TRACK_NAME;
+    let cut = track && given("name")?.is_some_and(|name| long(&name));
+    if cut {
+        said += &format!(" The name was cut: a name has {TRACK_NAME} letters at most.");
+    }
     Ok(Edit {
         commands: [command].into(),
         said,

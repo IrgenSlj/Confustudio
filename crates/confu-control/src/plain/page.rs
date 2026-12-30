@@ -68,6 +68,12 @@ fn named(project: &Project, strips: &[Strip], block: BlockId, param: &str) -> St
         .unwrap_or_else(|| param.to_string())
 }
 
+/// `count` of a `thing`, as `1 section` or `2 sections`.
+fn many(count: usize, thing: &str) -> String {
+    let more = if count == 1 { "" } else { "s" };
+    format!("{count} {thing}{more}")
+}
+
 fn song(project: &Project) -> String {
     let Some(song) = project.songs().first() else {
         return "The project has no song.".to_string();
@@ -86,14 +92,14 @@ fn song(project: &Project) -> String {
         page += &format!(", {} {shape}", steps::LETTERS[usize::from(scale.key) % 12]);
     }
     page += &format!(
-        ", {}/{}, swing {}%, {bars} bars ({}:{:02}), {} sections, {} tracks\n",
+        ", {}/{}, swing {}%, {bars} bars ({}:{:02}), {}, {}\n",
         song.signature.beats(),
         song.signature.unit(),
         short(song.swing * 100.0),
         seconds / 60,
         seconds % 60,
-        sections.len(),
-        names.len()
+        many(sections.len(), "section"),
+        many(names.len(), "track")
     );
 
     page += "\nTracks (volume, instrument, effects in order, group)\n";
@@ -111,6 +117,11 @@ fn song(project: &Project) -> String {
         page += &format!("Returns every track can send to: {}\n", returns.join(", "));
     }
     page += &format!("Master: {}\n", chain(&topology.master, "no effects"));
+    // What the person reads on the pedals.
+    let called: Vec<String> = strip::faces()
+        .map(|(kind, face)| format!("{kind} is {face}"))
+        .collect();
+    page += &format!("Names on screen: {}\n", called.join(", "));
     let mut moved: Vec<String> = Vec::new();
     for route in &topology.routes {
         let to = named(project, &strips, route.to, &route.param);
@@ -183,9 +194,12 @@ fn section_lines(
         let mut at = 1;
         for (i, (row, name)) in song.rows.iter().zip(sections).enumerate() {
             page += &format!(
-                "{} {name}: bars {at}-{} ({}",
+                "{} {name}: {} ({}",
                 i + 1,
-                at + row.bars - 1,
+                match row.bars {
+                    1 => format!("bar {at}"),
+                    bars => format!("bars {at}-{}", at + bars - 1),
+                },
                 row.bars
             );
             if let Some(own) = row.signature.filter(|&own| own != song.signature) {

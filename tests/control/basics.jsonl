@@ -26,9 +26,9 @@
 {"send":{"id":25,"method":"doc.look","params":{"track":"Flute"}},"expect":{"id":25,"ok":false,"error":{"code":"not_found","path":"track"}}}
 {"send":{"id":26,"method":"doc.sound","params":{"changes":[{"track":"Song","control":"Tempo","to":"104"},{"track":"Song","control":"Tempo","by":"-4"}]}},"expect":{"id":26,"ok":true,"result":{"revision":4,"changed":true,"text":"Done, as one undo step.\nSong Tempo: was 99 bpm, now 104 bpm (faster).\nSong Tempo: was 104 bpm, now 100 bpm (slower)."}}}
 {"send":{"id":27,"method":"doc.sound","params":{"expectedRevision":3,"changes":[{"track":"Song","control":"Tempo","to":"90"}]}},"expect":{"id":27,"ok":false,"error":{"code":"stale_revision","path":"expectedRevision"}}}
-{"send":{"id":28,"method":"doc.sound","params":{"changes":[{"track":"Song","control":"Tempo","to":"104"},{"track":"Song","control":"Tempo","to":"9000"}]}},"expect":{"id":28,"ok":false,"error":{"code":"out_of_range","path":"changes.1.control","message":"Change 2: Tempo cannot be 9000: it is 20 bpm to 400 bpm; up: faster. Nothing was changed."}}}
+{"send":{"id":28,"method":"doc.sound","params":{"changes":[{"track":"Song","control":"Tempo","to":"104"},{"track":"Song","control":"Tempo","to":"9000"}]}},"expect":{"id":28,"ok":false,"error":{"code":"out_of_range","path":"changes.1.control","message":"Change 2: Tempo cannot be 9000: it goes from 20 bpm to 400 bpm. Nothing was changed."}}}
 {"send":{"id":29,"method":"doc.undo","params":{}},"expect":{"id":29,"ok":true,"result":{"revision":5,"changed":true}}}
-{"send":{"id":30,"method":"doc.undo","params":{}},"expect":{"id":30,"ok":false,"error":{"code":"invalid_params","path":"expectedRevision"}}}
+{"send":{"id":30,"method":"doc.undo","params":{}},"expect":{"id":30,"ok":false,"error":{"code":"not_found","message":"There is nothing of yours to undo. Nothing was changed."}}}
 {"send":{"id":31,"method":"doc.hits","params":{"pattern":"Nowhere","changes":[{"track":"Kick","do":"clear"}]}},"expect":{"id":31,"ok":false,"error":{"code":"not_found","path":"pattern"}}}
 {"send":{"id":32,"method":"doc.arrange","params":{"section":"Nowhere","do":"remove"}},"expect":{"id":32,"ok":false,"error":{"code":"not_found","path":"section"}}}
 {"send":{"id":33,"method":"doc.hits","params":{"changes":[{"track":"Kick","do":"clear"}]}},"expect":{"id":33,"ok":false,"error":{"code":"invalid_params","path":"pattern"}}}
