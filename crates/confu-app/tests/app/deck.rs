@@ -197,6 +197,45 @@ fn pl1_pads_light_in_eight_colours_as_the_screen_does() {
     }
 }
 
+/// A saved pad is heard at once on a paused deck, from its own place, and the
+/// deck plays on.
+#[test]
+fn pl1_core_a_saved_pad_plays_a_paused_deck() {
+    let mut d = player();
+    load(&mut d);
+    d.tap("MIXER");
+    d.frame(Vec::new());
+    d.drag_by("Channel 2 fader", vec2(0.0, -300.0));
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    d.tap("Hot cue B");
+    assert_eq!(d.hear(4_800), 0.0, "it stores, and stays paused");
+    d.tap("Hot cue B");
+    for _ in 0..3 {
+        assert!(d.hear(4_800) > 0.05, "it plays");
+    }
+    assert_eq!(decks(&d)[0].head, 3 * 4_800);
+    assert!(d.on("Play or pause deck"));
+}
+
+/// AUTO CUE pressed before the page has drawn the take lays its cues as soon
+/// as it has.
+#[test]
+fn pl1_auto_cue_waits_for_the_takes_wave() {
+    let mut d = player();
+    let (take, wave) = tone(&mut d.engine);
+    d.app.select_take(take).unwrap();
+    d.frame(Vec::new());
+    d.tap("Auto cue");
+    d.hear(4_800);
+    assert!(!d.on("Hot cue A"), "nothing to go by yet");
+    d.app.draw_take(wave);
+    d.frame(Vec::new());
+    d.hear(4_800);
+    d.frame(Vec::new());
+    assert!(d.on("Auto cue") && d.on("Hot cue A"));
+}
+
 /// AUTO CUE fills the pads the hand left empty, a drag changes how, a second
 /// tap takes only its own away, and a page that opens again knows which they
 /// are.

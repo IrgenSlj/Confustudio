@@ -370,7 +370,9 @@ impl Playhead {
     /// Makes the jump that waits, or the loop's, once the last one has faded:
     /// before each frame of a source `end` long; whether it did. `heard`: with
     /// a fade of `frames`, and only to where `there` says it can be heard at
-    /// once: until then the deck plays on where it is. `lead` tells the beat
+    /// once: until then the deck plays on where it is. A cue so near the start
+    /// that the beat is before it waits for that beat, and is heard whole; so
+    /// does a deck that stands. `lead` tells the beat
     /// to fall in with, if one leads a deck whose beat lasts so many frames.
     pub fn turn_over(
         &mut self,
@@ -382,12 +384,12 @@ impl Playhead {
         if self.fade.is_some() {
             return false;
         }
-        let due = !self.quantize || self.back || self.head >= self.due;
+        let due = !self.quantize || self.back || !heard || self.head >= self.due;
         let jump = self.pending.filter(|_| due).and_then(|to| {
             let at = match to {
                 To::Shadow => self.shadow.unwrap_or(self.head),
-                To::Place(at) => self.in_beat(at, lead),
-                To::Cue(point) => self.in_beat(fixed(point.at), lead),
+                To::Place(at) => self.in_beat(at, !heard, lead)?,
+                To::Cue(point) => self.in_beat(fixed(point.at), true, lead)?,
             };
             let at = at.min(end);
             (!heard || there(at)).then_some((to, at))
@@ -435,16 +437,17 @@ impl Playhead {
         }
     }
 
-    /// The place nearest `at` in the beat that leads.
-    fn in_beat(&self, at: u64, lead: impl Fn(f64) -> Option<f64>) -> u64 {
+    /// The place nearest `at` in the beat that leads; none yet if that is
+    /// before the start and the deck `may_wait` for it.
+    fn in_beat(&self, at: u64, may_wait: bool, lead: impl Fn(f64) -> Option<f64>) -> Option<u64> {
         let own = self.beats.at(at);
         let led = own.and_then(|(beat, length)| Some(lead(length)? - beat));
         let by = |beats| self.beats.frames(at, beats).unwrap_or(0.0);
-        led.map_or(at, |miss| {
-            let miss = miss - nearest(miss);
-            let early = miss < 0.0 && moved(at, by(miss)) == 0;
-            moved(at, by(if early { miss + 1.0 } else { miss }))
-        })
+        let Some(miss) = led.map(|miss| miss - nearest(miss)) else {
+            return Some(at);
+        };
+        let early = miss < 0.0 && moved(at, by(miss)) == 0;
+        (!early || !may_wait).then(|| moved(at, by(if early { miss + 1.0 } else { miss })))
     }
 
     /// The track moves on under a hold.

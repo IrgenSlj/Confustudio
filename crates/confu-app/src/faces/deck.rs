@@ -109,6 +109,8 @@ pub(super) struct Hands {
     at_cue: bool,
     /// CUE plays it for as long as it is held there.
     preview: bool,
+    /// The pad that made a paused deck play.
+    started: Option<usize>,
     /// SHARE was tapped.
     share: bool,
     /// So was TRACK forward.
@@ -172,7 +174,7 @@ impl State {
     pub(crate) fn beatless(&mut self, slot: usize) {
         let face = &mut self.slots[slot];
         for i in face.live.beats() {
-            face.dim(i);
+            face.shine(i, false);
         }
     }
 
@@ -205,7 +207,7 @@ impl State {
             let face = &mut self.slots[slot];
             face.song = led;
             if let Some(i) = face.live.master {
-                face.dim(i);
+                face.shine(i, false);
             }
         }
         self.leader
@@ -249,6 +251,7 @@ impl State {
                 .collect(),
             at_cue: true,
             preview: false,
+            started: None,
             share: false,
             next: false,
         };
@@ -301,11 +304,11 @@ impl Live {
 
 impl Console {
     /// The light of `lamp` goes out.
-    fn dim(&mut self, lamp: usize) {
-        if let Act::Light { off, .. } = self.live.lamps[lamp].act
+    fn shine(&mut self, lamp: usize, lit: bool) {
+        if let Act::Light { off, on, .. } = self.live.lamps[lamp].act
             && let Some(value) = self.values.get_mut(lamp)
         {
-            *value = off;
+            *value = if lit { on } else { off };
         }
     }
 
@@ -500,7 +503,13 @@ impl Console {
                     self.hands.at_cue = at_cue;
                     self.ask(deck::MARK, &[f32::from(i)]);
                 }
-                _ => self.ask(deck::GO, &[f32::from(i), 1.0]),
+                _ => {
+                    self.ask(deck::GO, &[f32::from(i), 1.0]);
+                    self.hands.started = (!playing).then_some(lamp);
+                    if let Some(play) = self.live.play {
+                        self.shine(play, true);
+                    }
+                }
             },
             Key::LoopIn => {
                 self.hands.at_cue = at_cue;
@@ -546,6 +555,9 @@ impl Console {
     pub(super) fn take_back(&mut self, lamp: usize, before: u8) {
         self.let_go(lamp);
         self.auto_cancel(lamp);
+        if self.hands.started.take_if(|pad| *pad == lamp).is_some() {
+            self.park();
+        }
         if self.live.key(lamp) == Some(Key::Range) {
             self.range += RANGES.len() - 1;
         }
@@ -559,7 +571,7 @@ impl Console {
     /// Stops it: PLAY goes out.
     pub(super) fn park(&mut self) {
         if let Some(i) = self.live.play {
-            self.dim(i);
+            self.shine(i, false);
         }
     }
 }
@@ -741,6 +753,25 @@ mod tests {
         );
     }
 
+    /// A finger the system takes away started nothing; a deck that played
+    /// already goes on.
+    #[test]
+    fn pl1_keys_a_pad_taken_back_leaves_a_paused_deck_paused() {
+        let mut b = Bench::new();
+        b.press(Key::Hot(3), true);
+        for plays in [0.0, 1.0] {
+            let t = b.press(Key::Hot(3), false);
+            assert_eq!(t.settings[0], 1.0);
+            let face = &mut b.0.slots[1];
+            let pad = face.live.keys.iter().find(|(_, k)| *k == Key::Hot(3));
+            let pad = pad.unwrap().0;
+            let stored = face.values[pad];
+            face.take_back(pad, stored);
+            assert_eq!(b.0.transport(1, 0.5, 1.0).settings[0], plays);
+            b.press(Key::Play, true);
+        }
+    }
+
     #[test]
     fn pl1_keys_a_pad_stores_then_jumps_and_loops_count_in_beats() {
         let mut b = Bench::new();
@@ -748,8 +779,10 @@ mod tests {
         let release = (deck::RELEASE, vec![0.0]);
         let t = b.press(Key::Hot(3), true);
         assert_eq!(t.presses, [(deck::MARK, vec![3.0]), release.clone()]);
+        assert_eq!(t.settings[0], 0.0, "it stores, and stays paused");
         let t = b.press(Key::Hot(3), true);
         assert_eq!(t.presses, [(deck::GO, vec![3.0, 1.0]), release]);
+        assert_eq!(t.settings[0], 1.0, "stored, it plays from there on");
         assert_eq!(
             b.press(Key::Loop(4.0), true).presses,
             [(deck::LOOP, vec![2.0])]
@@ -770,7 +803,7 @@ mod tests {
         drop(face.press(slip));
         assert_eq!(
             b.0.transport(1, 0.5, 1.0).settings[..7],
-            [0.0, 0.9, 1.0, 500.0, 0.0, 0.0, 0.0]
+            [1.0, 0.9, 1.0, 500.0, 0.0, 0.0, 0.0]
         );
         // SYNC takes the song's tempo, a beat of 0.5 s, whatever the fader.
         let face = &mut b.0.slots[1];

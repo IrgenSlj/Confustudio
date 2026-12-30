@@ -47,7 +47,7 @@ fn pl1_sync_a_deck_falls_into_the_songs_beat_and_stays() {
         p.beside_a_song(beat);
         p.params[SYNC] = 1.0;
         p.params[PLAY] = 1.0;
-        p.run(8);
+        p.run(BLOCKS_HALF);
         let from = p.frame();
         p.run(BLOCKS_HALF);
         let run = f64::from(p.frame() - from) / (BLOCKS_HALF * BLOCK) as f64;
@@ -62,6 +62,38 @@ fn pl1_sync_a_deck_falls_into_the_songs_beat_and_stays() {
         p.song.tempo = 90.0;
         p.run(200);
         assert!(p.ahead().abs() < 0.002, "{} at 90", p.ahead());
+    }
+}
+
+/// The beat before the start is waited for, so the first kick is heard
+/// whole: from a deck that stands, and from one that plays.
+#[test]
+fn pl1_sync_a_cue_at_the_start_is_heard_from_its_first_frame() {
+    for (plays, quantize) in [(false, 0.0), (false, 1.0), (true, 0.0)] {
+        for (beat, wait) in [(0.6, 0.4), (0.9, 0.1)] {
+            let mut p = Player::new();
+            p.knows_its_bars();
+            p.press(SEEK, &[100_000.0]);
+            p.params[PLAY] = f32::from(u8::from(plays));
+            p.run(8);
+            p.press(RESTORE, &[1.0, 0.0, 0.0]);
+            p.beside_a_song(beat);
+            (p.params[SYNC], p.params[QUANTIZE]) = (1.0, quantize);
+            p.params[PLAY] = 1.0;
+            p.press(GO, &[1.0, 1.0]);
+            let mut waited = 0;
+            while waited == 0 || p.frame() == 0.0 || p.frame() > 90_000.0 {
+                let heard = p.run(1);
+                assert!(plays || p.frame() > 0.0 || heard.iter().all(|&x| x == 0.0));
+                waited += 1;
+                assert!(waited < 100, "{plays} {beat}: it never starts");
+            }
+            let late = f64::from(waited) * BLOCK as f64 - wait * SONG_BEAT;
+            assert!((-1.0..129.0).contains(&late), "{plays} {beat}: {late} late");
+            assert!(p.frame() <= 1.2 * BLOCK as f32 + 2.0, "{}", p.frame());
+            p.run(8);
+            assert!(p.ahead().abs() < TIGHT, "{} in the beat", p.ahead());
+        }
     }
 }
 

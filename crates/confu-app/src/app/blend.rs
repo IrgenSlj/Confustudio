@@ -193,6 +193,10 @@ impl App {
         }
         let cues = place.map(|p| p.cues).unwrap_or_default();
         let take = self.takes[id].as_ref();
+        // A press before the take's wave is here waits for it.
+        if take.is_some_and(|take| take.frames() == 0) {
+            return;
+        }
         faces.auto_cue(id, &cues, |how, kept, n| {
             take.map_or_else(Vec::new, |take| take.parts(how, beat, kept, n))
         });

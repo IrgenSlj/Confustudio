@@ -733,8 +733,10 @@ impl Module for Deck {
                 });
             }
             [tempo[i], beat[i]] = self.says;
-            // From standing it starts where there is something to hear.
-            let starts = self.level.value() > 0.0 || source.has(self.at.head);
+            // From standing it starts where there is something to hear, and
+            // not before a jump that waits.
+            let ready = source.has(self.at.head) && !self.at.waits();
+            let starts = self.level.value() > 0.0 || ready;
             let runs = playing && starts || self.moved();
             self.level.set_target(if runs { 1.0 } else { 0.0 });
             let level = self.level.tick();

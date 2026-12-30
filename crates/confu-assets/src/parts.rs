@@ -125,7 +125,27 @@ impl Wave {
             apart /= 2;
             strongest(&strength, least, apart, &mut taken, from + n);
         }
-        let mut cues: Vec<u32> = taken[from..].iter().map(|&i| lines[i] as u32).collect();
+        // The song's beat is only near that of a take without its own: a cue
+        // goes to the strongest hit by its line. The first sound stays.
+        let hits = match &self.grid {
+            None if auto.way != Way::Hits => rises(&self.peaks),
+            _ => Vec::new(),
+        };
+        let near = (beat * rate / step / 2.0) as usize;
+        let cue = |&i: &usize| {
+            let line = lines[i];
+            let column = (line / step) as usize;
+            let to = (column + near + 1).min(hits.len());
+            let from = column.saturating_sub(near).min(to);
+            let mut best = (0.0, line);
+            for (at, &rise) in (from..to).zip(&hits[from..to]) {
+                if i > 0 && rise > best.0 {
+                    best = (rise, at as f64 * step);
+                }
+            }
+            best.1 as u32
+        };
+        let mut cues: Vec<u32> = taken[from..].iter().map(cue).collect();
         sort_few(&mut cues);
         cues
     }
@@ -150,6 +170,10 @@ impl Wave {
             while from < f64::from(self.frames) {
                 lines.push(from);
                 from += bar;
+            }
+            // Less than a bar before the end is no place to begin.
+            if lines.len() > 1 && from > f64::from(self.frames) {
+                lines.pop();
             }
         }
         lines
@@ -321,6 +345,19 @@ mod tests {
         );
         let silent = self::take(&[[0; BANDS]; 8], false);
         assert!(silent.parts(hits, 0.5, &[], 8).is_empty());
+    }
+
+    /// The song at 118, the take at 120: every cue is on a kick all the same.
+    #[test]
+    fn pl1_auto_cue_lands_on_a_hit_when_the_songs_beat_is_not_the_takes() {
+        let take = take(&song(), false);
+        for way in [Way::Parts, Way::Bars] {
+            let cues = take.parts(Auto { way, apart: 1 }, 60.0 / 118.0, &[], 7);
+            assert_eq!((cues.len(), cues[0]), (7, 0), "{way:?}");
+            for at in cues {
+                assert_eq!(at % (RATE / 2), 0, "{way:?}, a kick at {at}");
+            }
+        }
     }
 
     #[test]

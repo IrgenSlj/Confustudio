@@ -125,15 +125,18 @@ The deck plays only when told to: it starts paused, after a load too.
   (back cue). Held at the cue: plays while held; PLAY while holding
   latches playback. CUE lit at the cue, PLAY flashing when paused.
 - **Hot cues A–H:** an empty pad stores the position (and the loop, if
-  one plays) in its colour; a stored pad jumps there. Held in slip mode,
-  the deck returns to the shadow on release.
+  one plays) in its colour; a stored pad plays from there, a paused deck
+  too, and it plays on. Held in slip mode, the deck returns to the shadow
+  on release.
 - **AUTO CUE** fills the empty hot cues from the take and never moves one
   set by hand; pressed again, it takes its own away. The cues stand on the
   take's parts (the bar lines where its low, middle and high change most),
   every so many bars from the first sound, or on its strongest hits, 4, 8
   or 16 bars apart (beats for hits). A drag up or down changes what they
   stand on, sideways how far apart, and so do the keys on the CUES page.
-  A short take has its parts closer together.
+  A short take has its parts closer together. One without bar lines is
+  counted in the song's beat, each cue on the strongest hit nearby; a press
+  before its wave is read waits for that.
 - **Loops:** IN, OUT, EXIT/RELOOP; beat loops 4 and 8; IN or OUT held
   during a loop adjusts that end. Beat jump moves by the jump size,
   counted on the take's own bar lines through every change of tempo; a deck
