@@ -671,6 +671,9 @@ export class Interface {
     }
     const pointer = (e) => {
       const phase = PHASE[e.type];
+      // As the canvas takes a press on the mirror, the browser has it leave
+      // the mirror: it goes on.
+      if (phase === PHASE.pointerleave && c.hasPointerCapture?.(e.pointerId)) return;
       // The canvas holds the pointer from its press, so it hears the end.
       if (phase !== PHASE.pointermove) this.mirror?.press(phase === PHASE.pointerdown && e.target !== c);
       if (e.type === 'pointerdown') {
