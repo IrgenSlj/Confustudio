@@ -40,6 +40,7 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
         Some(hex),
         "the entry takes the keys"
     );
+    assert_eq!(d.node(hex).value(), Some("#98320a"));
     d.type_text("#zz0");
     d.key("Enter", Modifiers::NONE);
     d.frame(Vec::new());
@@ -95,8 +96,53 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     assert_eq!(colour(&d).as_deref(), Some("#33cc99"), "one undo step");
 }
 
-/// The window stands whole on every screen, its 128 colours, Auto and RGB
-/// and the entry too, on a phone held either way as on a desk.
+/// RGB shows an own colour in the palette's place: a drag through the
+/// shades and the hues writes its three numbers and its hex, a number typed
+/// moves it, and SET takes it as one step.
+#[test]
+fn an_own_colour_is_dragged_or_typed() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let bass = d.track("Bass");
+    d.focus_track("Bass");
+    d.tap(Text::InstrumentKey.name());
+    d.frame(Vec::new());
+    d.tap(&Text::TrackColourOf.with("Auto"));
+    d.frame(Vec::new());
+    d.tap("RGB");
+    d.frame(Vec::new());
+    assert!(!d.shows("Maroon"), "the palette makes way");
+    let reads = |d: &Driver| {
+        [Text::Red, Text::Green, Text::Blue, Text::HexColour]
+            .map(|t| d.node(t.name()).value().unwrap_or_default().to_owned())
+    };
+    // To the far end of the hues, then to the shades' top right corner.
+    for (name, by) in [
+        (Text::Hues, vec2(-900.0, 0.0)),
+        (Text::Shades, vec2(900.0, -900.0)),
+    ] {
+        let at = d.centre(name.name());
+        d.down(at);
+        d.moved(at + by);
+        d.up(at + by);
+        d.frame(Vec::new());
+    }
+    assert_eq!(reads(&d), ["255", "0", "0", "#ff0000"]);
+    d.tap(Text::Green.name());
+    d.key("End", Modifiers::NONE);
+    d.key("Backspace", Modifiers::NONE);
+    d.type_text("128");
+    d.frame(Vec::new());
+    assert_eq!(reads(&d), ["255", "128", "0", "#ff8000"]);
+    assert!(!d.can_undo(), "nothing is taken yet");
+    d.tap(Text::SetColour.name());
+    d.frame(Vec::new());
+    let colour = d.app.session().project().tracks()[bass].colour.clone();
+    assert_eq!(colour.as_deref(), Some("#ff8000"));
+    assert!(d.can_undo() && d.sent().is_empty());
+}
+
+/// The window stands whole on every screen, its palette, Auto and RGB, and
+/// an own colour's fields too, on a phone held either way as on a desk.
 #[test]
 fn the_colour_window_fits_the_screen() {
     for size in [vec2(1440.0, 900.0), vec2(390.0, 750.0), vec2(844.0, 390.0)] {
@@ -106,8 +152,6 @@ fn the_colour_window_fits_the_screen() {
         d.frame(Vec::new());
         d.tap(&Text::TrackColourOf.with("Auto"));
         d.frame(Vec::new());
-        d.tap("RGB");
-        d.frame(Vec::new());
         let screen = Rect::from_min_size(Pos2::ZERO, size);
         let whole = |d: &Driver, name: &str| {
             let b = d.node(name).bounds().expect("a control has bounds");
@@ -115,7 +159,13 @@ fn the_colour_window_fits_the_screen() {
             screen.contains(min * d.scale()) && screen.contains(max * d.scale())
         };
         let hex = Text::HexColour.name();
-        for name in ["Maroon", "Petal", "Mulberry", "Rose", "Auto", "RGB", hex] {
+        for name in ["Maroon", "Petal", "Mulberry", "Rose", "Auto", "RGB"] {
+            assert!(whole(&d, name), "{name} at {size:?}");
+        }
+        d.tap("RGB");
+        d.frame(Vec::new());
+        let (shades, red, set) = (Text::Shades, Text::Red, Text::SetColour);
+        for name in [shades.name(), red.name(), hex, set.name(), "Auto", "RGB"] {
             assert!(whole(&d, name), "{name} at {size:?}");
         }
     }

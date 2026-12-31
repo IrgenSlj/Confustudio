@@ -792,6 +792,10 @@ strings! {
     Ice: "Ice";
     Amber: "Amber";
     HexColour: "Hex colour";
+    Shades: "Shades of the hue";
+    Hues: "Hues";
+    Red: "Red";
+    Blue: "Blue";
     SetColour: "Set";
     Semitones: "{} semitones";
     Percent: "{}%";

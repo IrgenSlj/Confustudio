@@ -1,7 +1,8 @@
 //! The track's colour key in the instrument panel, as the first version
 //! had it: a chip of the track's colour that opens a small window of the
 //! palette, a hue a row from dark to light, over Auto (the role's colour) and
-//! an RGB entry for the player's own `#rrggbb`. A choice is one undo step and
+//! RGB, which shows the player's own colour ([`rgb`]) in the palette's
+//! place. A choice is one undo step and
 //! saves with the song. Escape
 //! or a tap outside shuts the window with no change, and the focus goes
 //! back to the key.
@@ -13,35 +14,33 @@ use confu_widgets::tokens::{Rgba, Tokens};
 use egui::accesskit::{self, Role};
 use egui::epaint::StrokeKind;
 use egui::{
-    Align2, FontId, Id, Key, Rect, Response, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2,
-    WidgetInfo, pos2, vec2,
+    Align2, FontId, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
+
+mod rgb;
 
 use crate::action::Action;
 use crate::asks::Asks;
 use crate::hues::{self, HUES, SHADES};
 use crate::seq::{light, lit_ink, tone};
 
-/// A swatch's side and the gap between, the window's padding, its corners
-/// and the entry's Set key, in the page's pixels: a finger's size however
+/// A swatch's side and the gap between, the window's padding and its
+/// corners, in the page's pixels: a finger's size however
 /// small the device stands.
 const SWATCH: f32 = 34.0;
 const GAP: f32 = 6.0;
 const PAD: f32 = 10.0;
 const ROUND: f32 = 8.0;
-const SET: f32 = 60.0;
 /// The key's chip, and the gap to its word.
 const CHIP: f32 = 7.0;
 /// The window's gap from the key.
 const BELOW: f32 = 8.0;
 
-/// The colour key's window: shut, open, or open with the RGB entry.
+/// The colour key's window: shut, open, or open with a colour in the making.
 #[derive(Default)]
 pub struct Picker {
     open: bool,
-    typing: bool,
-    draft: String,
-    error: bool,
+    own: Option<rgb::Mix>,
     refocus: bool,
 }
 
@@ -104,8 +103,8 @@ impl Picker {
         if !self.open {
             return;
         }
-        // The hues, Auto and RGB at the foot, and the entry while typing.
-        let rows = HUES.len() + 1 + usize::from(self.typing);
+        // The hues, Auto and RGB at the foot, and an own colour's fields.
+        let rows = HUES.len() + 1 + usize::from(self.own.is_some());
         let step = SWATCH + GAP;
         let size = vec2(SHADES as f32, rows as f32) * step + Vec2::splat(2.0 * PAD - GAP);
         // A low screen has it smaller, and higher than the key's foot.
@@ -139,8 +138,8 @@ impl Picker {
         }
     }
 
-    /// The window over `rect`, `fit` points a pixel: the palette, Auto and
-    /// RGB, then the entry while typing. The colour chosen, if one was.
+    /// The window over `rect`, `fit` points a pixel: the palette or an own
+    /// colour, over Auto and RGB. The colour chosen, if one was.
     fn window(
         &mut self,
         ui: &mut Ui,
@@ -165,7 +164,8 @@ impl Picker {
         };
         let current = track.colour.as_deref();
         let worn = current.map(|_| tone(current, track, None, tokens)[0]);
-        for (n, &place) in HUES.iter().flatten().enumerate() {
+        let swatches = HUES.iter().flatten().enumerate();
+        for (n, &place) in swatches.filter(|_| self.own.is_none()) {
             let cap = tokens.palette[usize::from(place)];
             let on = worn == Some(cap);
             let rect = at(n / SHADES, n % SHADES, n % SHADES + 1);
@@ -184,7 +184,7 @@ impl Picker {
         let foot = HUES.len();
         let auto = at(foot, 0, SHADES / 2);
         let r = palette.interact(auto, Id::unique("auto"), Sense::click());
-        let on = current.is_none();
+        let on = current.is_none() && self.own.is_none();
         let word = Text::Auto.name();
         r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, word));
         let [cap, light] = tone(None, track, None, tokens);
@@ -202,9 +202,10 @@ impl Picker {
         let hex = current.filter(|c| c.starts_with('#'));
         let own = worn.filter(|&cap| hex.is_some() && hues::name(cap, tokens).is_none());
         let r = palette.interact(rgb, Id::unique("rgb"), Sense::click());
-        let pressed = self.typing || own.is_some();
+        let pressed = self.own.is_some() || own.is_some();
         r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, pressed, "RGB"));
-        let face = own.unwrap_or(c.ink_700);
+        let making = self.own.as_ref().map(rgb::Mix::colour);
+        let face = making.or(own).unwrap_or(c.ink_700);
         swatch(
             &palette,
             (rgb, &r, pressed),
@@ -212,66 +213,21 @@ impl Picker {
             Some("RGB"),
             (fit, tokens),
         );
-        if r.clicked() && !self.typing {
-            self.typing = true;
-            self.draft = hex.filter(|_| own.is_some()).unwrap_or_default().to_owned();
-            self.error = false;
+        if r.clicked() {
+            let from = || rgb::Mix::new(tone(current, track, None, tokens)[0]);
+            self.own = self.own.is_none().then(from);
         }
-        if self.typing
-            && let Some(hex) = self.entry(ui, (at(foot + 1, 0, SHADES), fit), tokens)
+        let places = [
+            at(0, 0, SHADES).union(at(foot - 2, 0, SHADES)),
+            at(foot - 1, 0, SHADES),
+            at(foot + 1, 0, SHADES),
+        ];
+        if let Some(own) = &mut self.own
+            && let Some(hex) = own.show(ui, places, fit, tokens)
         {
             chosen = Some(Some(hex));
         }
         chosen
-    }
-
-    /// The RGB entry over `row`, `fit` points a pixel: a field and its Set key. The colour set,
-    /// if a good one was.
-    fn entry(&mut self, ui: &mut Ui, (row, fit): (Rect, f32), tokens: &Tokens) -> Option<String> {
-        let c = &tokens.colours;
-        let set = Rect::from_min_max(pos2(row.right() - SET * fit, row.top()), row.max);
-        let field = Rect::from_min_max(row.min, pos2(set.left() - GAP * fit, row.bottom()));
-        let id = Id::unique("hex colour");
-        let font = FontId::monospace(13.0 * fit);
-        let edit = TextEdit::singleline(&mut self.draft)
-            .id(id)
-            .char_limit(7)
-            .hint_text(egui::RichText::new("#rrggbb").font(font.clone()))
-            .font(font)
-            .align(egui::Align2::LEFT_CENTER)
-            .margin(vec2(8.0, 2.0) * fit)
-            .text_color(colour(c.led));
-        let r = ui.put(field, edit);
-        if r.changed() {
-            self.error = false;
-        }
-        if !r.has_focus() && !r.lost_focus() && ui.memory(|m| m.focused().is_none()) {
-            ui.memory_mut(|m| m.request_focus(id));
-        }
-        let error = self.error;
-        ui.ctx().accesskit_node_builder(r.id, |node| {
-            node.set_label(Text::HexColour.name());
-            if error {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-        });
-        if error {
-            let ring = Stroke::new(2.0, colour(c.led_red));
-            ui.painter()
-                .rect_stroke(field, 4.0, ring, StrokeKind::Inside);
-        }
-        let entered = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let word = egui::RichText::new(Text::SetColour.name()).size(12.0 * fit);
-        let r = ui.put(set, egui::Button::new(word));
-        if !(entered || r.clicked()) {
-            return None;
-        }
-        let hex = parse(&self.draft);
-        if hex.is_none() {
-            self.error = true;
-            ui.memory_mut(|m| m.request_focus(id));
-        }
-        hex
     }
 }
 
