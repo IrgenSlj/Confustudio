@@ -216,7 +216,7 @@ impl State {
                 }
             }
         }
-        let [undo, redo] = column::history(cx, ui, look, asks);
+        let [undo, redo] = column::history(cx, ui, column::ENDS, look, asks);
         vec![column::part(look.ribbon, TABS[1]), undo, redo]
     }
 

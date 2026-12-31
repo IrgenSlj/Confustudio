@@ -1,56 +1,132 @@
-//! What the automation view draws: what it is over, a tab a curve and the
-//! keys that add one, and the glass with the curve on its grid.
+//! What the page draws: its parts, and the glass with the picked curve on
+//! the piano roll's rows, its points and their rings.
 
+use confu_song::Pages;
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
+use confu_widgets::tokens::Tokens;
 use egui::accesskit;
-use egui::epaint::{CornerRadius, Mesh, StrokeKind};
-use egui::{Align2, EventFilter, FontFamily, FontId, Key, Modifiers, Sense, Stroke, WidgetInfo};
+use egui::epaint::{CornerRadius, StrokeKind};
+use egui::{
+    Align2, Color32, EventFilter, FontFamily, FontId, Key, Modifiers, Painter, Sense, Shape,
+    Stroke, WidgetInfo,
+};
 
-use super::line::{Line, rests};
+use super::curve::Style;
+use super::line::rests;
 use super::*;
 use crate::bar::Look;
-use crate::black;
+use crate::black::page as shared;
 use crate::chassis::SPACE;
-use crate::keys;
+use crate::curved::Curved;
 use crate::seq::light;
+use crate::{black, control, hues, keys, pads};
+use confu_sdk::curve::HOLD;
 
 const WELL: CornerRadius = CornerRadius::same(8);
-const GLASS: CornerRadius = CornerRadius::same(4);
-/// The heights of the bar of tabs, of a row of tools, and the ruler's.
-const BAR: f32 = 50.0;
-const ROW: f32 = 50.0;
-const RULER: f32 = 18.0;
-/// The widths of the values' names, of a tab at the most and the least, of
-/// the keys that add a curve and of those that turn to the next, and of the
-/// dial that says what the curves are over.
-const NAMES: f32 = 60.0;
-const TAB: f32 = 112.0;
-const NARROW: f32 = 84.0;
-const ADD: f32 = 68.0;
-const TURN: f32 = 32.0;
-const OVER: f32 = 96.0;
-/// The curve keeps this far from the glass's edges.
-const INSET: f32 = 12.0;
-/// How much of the ink the grid's lines take: a step, a beat and a level.
-const STEP_LINE: f32 = 0.07;
-const BEAT_LINE: f32 = 0.3;
-const LEVEL_LINE: f32 = 0.12;
-const HEAD: f32 = 0.16;
-/// Lines of steps and of beats nearer each other than these are left out.
-const STEPS_APART: f32 = 6.0;
+const GLASS: CornerRadius = CornerRadius::same(3);
+/// The ribbon's width on the design's device, which every length here is of.
+const WIDE: f32 = 916.1;
+/// Between the glass and the column, and between it and the lanes.
+const GAP: f32 = 3.4;
+const OVER_LANES: f32 = 2.6;
+/// The height of the LFO's dials.
+const DIALS: f32 = 55.6;
+/// What the glass keeps free at its sides.
+pub(super) const INNER: f32 = 10.5;
+/// The ruler: its height, its numbers, how far they stand from their line,
+/// its dots, and the least two numbers are apart.
+const RULER: f32 = 24.9;
+const NUMBER: f32 = 12.4;
+const NUMBER_IN: f32 = 4.6;
+const RULER_DOT: f32 = 1.45;
+const RULER_DOT_INK: f32 = 0.6;
+const APART: f32 = 60.0;
+/// A section's block on the ruler: its height, from the top, between two,
+/// its corners, its name, and the least width that has one.
+const BLOCK: (f32, f32, f32) = (17.0, 4.0, 2.0);
+const BLOCK_CORNERS: CornerRadius = CornerRadius {
+    nw: 2,
+    ne: 2,
+    sw: 2,
+    se: 6,
+};
+const BLOCK_NAME: f32 = 11.1;
+const BLOCK_NAMED: f32 = 29.0;
+/// The rows, and how much of the track's light every other one takes, and
+/// the one where the control itself stands.
+const ROWS: usize = 11;
+const ROW: f32 = 0.085;
+const OWN_ROW: f32 = 0.24;
+const ROW_LINE: u8 = 0x0d;
+/// The lines of a bar and of a beat, and the least two of them are apart.
+const BAR_LINE: f32 = 0.53;
+const BEAT_LINE: u8 = 0x17;
+const BEATS_APART: f32 = 8.0;
 const BARS_APART: f32 = 5.0;
-/// How much of the light the control's own way takes where nothing is drawn.
-const BENEATH: f32 = 0.45;
-/// The curve's line, what fills it, and its points.
-const LINE: f32 = 2.0;
-const FILL: f32 = 0.12;
-const DOT: f32 = 6.0;
-const BENDER: f32 = 4.0;
-/// Points of the window between two of the curve's.
-const FINENESS: f32 = 3.0;
-const CAPTION: f32 = 10.0;
+/// The curve, its points, and its rings.
+const LINE: f32 = 4.6;
+const FILL: f32 = 0.36;
+const FILL_WAITS: f32 = 0.16;
+const DOT: f32 = 8.2;
+const HELD: f32 = 13.9;
+const HOLLOW: f32 = 0.45;
+const PICKED: f32 = 11.1;
+const RING: (f32, f32) = (4.6, 2.3);
+/// The tag with a value: its height, its type, how far over its point.
+const TAG: (f32, f32, f32) = (30.0, 17.0, 32.0);
+const TAG_CORNERS: CornerRadius = CornerRadius {
+    nw: 3,
+    ne: 3,
+    sw: 3,
+    se: 10,
+};
+const TAG_IN: f32 = 9.0;
+/// The dotted line where the control stands, and what is said there.
+const DOTTED: (f32, f32) = (2.0, 7.9);
+const DOTTED_LINE: f32 = 2.0;
+const SAYS: f32 = 19.6;
+/// The step that plays, and the line on it.
+const HEAD: f32 = 0.2;
+const HEAD_LINE: f32 = 2.0;
+
+/// Points to one of the design's.
+pub(super) fn unit(ribbon: Rect) -> f32 {
+    ribbon.width() / WIDE
+}
+
+/// The page's parts in the middle.
+pub(super) struct Layout {
+    pub(super) ribbon: Rect,
+    pub(super) glass: Rect,
+    /// The lanes, or the LFO's dials.
+    under: Option<Rect>,
+    pub(super) tray: Rect,
+}
+
+impl Layout {
+    fn of(middle: Rect, under: f32) -> Self {
+        let ribbon = pads::Grid::of(middle).bar;
+        let u = unit(ribbon);
+        let room = middle.shrink(SPACE).with_min_y(ribbon.bottom() + SPACE);
+        let tray = shared::part(ribbon, ribbon::ENDS[1]);
+        let tray = Rect::from_x_y_ranges(tray.x_range(), room.y_range());
+        let glass = room.with_max_x(tray.left() - GAP * u);
+        let foot = glass.bottom() - under * u;
+        Self {
+            ribbon,
+            glass: glass.with_max_y(if under > 0.0 {
+                foot - OVER_LANES * u
+            } else {
+                foot
+            }),
+            under: (under > 0.0).then(|| glass.with_min_y(foot)),
+            tray,
+        }
+    }
+}
+
 pub(super) fn show(
     ui: &mut Ui,
     middle: Rect,
@@ -61,343 +137,444 @@ pub(super) fn show(
     let tokens = cx.tokens;
     let c = &tokens.colours;
     paint::rounded_box(ui.painter(), middle, WELL, c.recess, &tokens.shadows.well);
-    let inner = middle.shrink(SPACE);
-    let bar = inner.with_max_y(inner.top() + BAR);
-    let mut glass = inner.with_min_y(bar.bottom() + SPACE);
-    black::ribbon(ui.painter(), bar, tokens);
-    let Some(track) = track else {
-        ui.painter().rect_filled(glass, GLASS, colour(c.screen));
-        says(ui, glass, Text::AutomationNeedsTrack, 0.0, cx);
+    let tabs = track.map_or(Vec::new(), Track::tabs);
+    let under = match state.tab {
+        Some(Tab::Lfo(_)) => DIALS,
+        _ if tabs.len() > 1 => lanes::LANE * tabs.len().min(lanes::MOST) as f32,
+        _ => 0.0,
+    };
+    let parts = Layout::of(middle, under);
+    black::ribbon(ui.painter(), parts.ribbon, tokens);
+    let Some((track, tab)) = track.zip(state.tab) else {
+        ui.painter()
+            .rect_filled(parts.glass, GLASS, colour(c.screen));
+        says(ui, parts.glass, Text::AutomationNeedsTrack.name(), cx);
         return;
     };
     let look = Look {
         tokens,
         led: light(track.focus.track, tokens)[1],
-        ribbon: bar,
+        ribbon: parts.ribbon,
     };
-    tabs(ui, bar, track, state, &look, asks);
-    let Some(tab) = state.tab else {
-        ui.painter().rect_filled(glass, GLASS, colour(c.screen));
-        says(ui, glass, Text::AutomationHint, -10.0, cx);
-        says(ui, glass, Text::AutomationHintMore, 10.0, cx);
-        return;
-    };
-    let mut row = || {
-        let row = glass.with_min_y(glass.bottom() - ROW);
-        glass = glass.with_max_y(row.top() - SPACE);
-        row
-    };
-    let (foot, lines) = (row(), row());
-    let on = |ribbon| Look { ribbon, ..look };
-    if let Tab::Lfo(id) = tab {
-        let row = row();
-        tools::clock(ui, row, track, id, &on(row), asks);
+    ribbon::show(ui, (cx, track), &tabs, state, &look, asks);
+    if state.sheet.is_some() {
+        let room = parts
+            .under
+            .map_or(parts.glass, |under| parts.glass.union(under));
+        sheet::show(ui, room, (cx, track), tab, state, asks);
+    } else {
+        glass(ui, parts.glass, (cx, track), tab, state, &look, asks);
+        if let Some(under) = parts.under {
+            match tab {
+                Tab::Lfo(id) => dials::show(ui, under, track, id, &look, asks),
+                Tab::Lane(..) => lanes::show(ui, under, (track, &tabs), state, &look),
+            }
+        }
     }
-    let room = glass
-        .with_min_x(glass.left() + NAMES)
-        .with_min_y(glass.top() + RULER);
-    let place = Place {
-        tab,
-        glass: room.shrink(INSET),
-        kind: track.kind(tab),
-        snap: match tab {
-            Tab::Lane(_) => tools::grid(track, state.grid).0,
-            Tab::Lfo(_) => PART,
-        },
-    };
-    state.place = Some(place);
-    let points = track.points(tab);
-    grid(ui, (glass, room), track, place, cx);
-    curve(ui, room, (track, &points), place, state, &look, asks);
-    tools::line(ui, lines, (track, &points), place, state, &on(lines), asks);
-    tools::tools(ui, foot, (track, &points), place, state, &on(foot), asks);
+    column::show(ui, parts.tray, (cx, track), tab, state, asks);
 }
 
-/// A line of words in the middle of `glass`, `down` from it.
-fn says(ui: &Ui, glass: Rect, text: Text, down: f32, cx: &Cx) {
-    let at = glass.center() + vec2(0.0, down);
-    let font = FontId::new(cx.tokens.styles.ui_13.size, FontFamily::Proportional);
+/// A line of words in the middle of `glass`.
+fn says(ui: &Ui, glass: Rect, text: &str, cx: &Cx) {
+    let u = glass.width() / WIDE;
     let ink = colour(cx.tokens.colours.screen_ink);
-    let painter = ui.painter();
-    let rect = painter.text(at, Align2::CENTER_CENTER, text.name(), font, ink);
-    let r = ui.interact(rect, Id::unique(("automation says", text)), Sense::hover());
-    r.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text.name()));
+    let sentence = format!("{text}.");
+    let job = crate::bar::word(&sentence, FontFamily::Proportional, SAYS * u, 0.0, ink);
+    let galley = ui.painter().layout_job(job);
+    let rect = Align2::CENTER_CENTER.anchor_size(glass.center(), galley.size());
+    ui.painter().galley(rect.min, galley, ink);
+    let r = ui.interact(rect, Id::unique("automation says"), Sense::hover());
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, text));
 }
 
-/// What the curves are over, a tab a curve, then the keys that add a lane
-/// and an LFO. Where the tabs find no room, two keys turn to the curves
-/// before and after.
-fn tabs(ui: &Ui, bar: Rect, track: &Track, state: &mut State, look: &Look, asks: &mut Asks) {
-    tools::over(
-        ui,
-        black::inset(bar.with_max_x(bar.left() + OVER)),
-        track,
-        state,
-        look,
-        asks,
-    );
-    let mut room = bar
-        .with_min_x(bar.left() + OVER)
-        .with_max_x(bar.right() - 2.0 * ADD);
-    let all = track.tabs();
-    let now = (all.iter()).position(|tab| state.tab == Some(*tab));
-    let now = now.unwrap_or(0);
-    let mut lined = Vec::new();
-    let mut shown = all.len().max(1);
-    if shown as f32 * NARROW > room.width() {
-        let turns = [
-            (Text::CurveBefore, "‹", now.checked_sub(1)),
-            (Text::CurveAfter, "›", Some(now + 1)),
-        ];
-        for (i, (text, face, to)) in turns.into_iter().enumerate() {
-            let left = bar.left() + OVER + i as f32 * TURN;
-            let rect = Rect::from_x_y_ranges(left..=left + TURN, bar.y_range());
-            let to = to.and_then(|i| all.get(i));
-            let at = (rect, Id::unique(("automation turn", i)));
-            lined.push(rect);
-            if black::key(ui, at, (text, face), to.is_some(), look).clicked() {
-                state.show_tab(to.copied());
-            }
-        }
-        room = room.with_min_x(room.left() + 2.0 * TURN);
-        shown = ((room.width() / NARROW) as usize).max(1);
-    }
-    let wide = (room.width() / shown as f32).min(TAB);
-    let first = now / shown * shown;
-    for (i, tab) in all.iter().copied().skip(first).take(shown).enumerate() {
-        let left = room.left() + i as f32 * wide;
-        let rect = Rect::from_x_y_ranges(left..=left + wide, bar.y_range());
-        let (text, face) = match tab {
-            Tab::Lane(_) => {
-                let name = track.target(tab).map(|p| Track::control_name(&p));
-                (Text::LaneOf, name.unwrap_or("--").to_uppercase())
-            }
-            Tab::Lfo(_) => {
-                let n = first + i + 1 - track.lanes.len();
-                (Text::LfoOf, format!("LFO {n}"))
-            }
-        };
-        let on = state.tab == Some(tab);
-        let at = (rect, Id::unique(("automation tab", tab)));
-        lined.push(rect);
-        let r = black::switch(ui, at, (text, &face), (true, on), look);
-        let label = text.with(track.said(tab));
-        r.widget_info(|| WidgetInfo::selected(egui::Role::Tab, true, on, &label));
-        if r.clicked() {
-            state.show_tab(Some(tab));
-        }
-    }
-    let adds = [
-        (Text::AddLane, "+ LANE", track.add_lane(state.touched)),
-        (Text::AddLfo, "+ LFO", track.add_lfo()),
-    ];
-    for (i, (text, face, add)) in adds.into_iter().enumerate() {
-        let right = bar.right() - (1 - i) as f32 * ADD;
-        let rect = Rect::from_x_y_ranges(right - ADD..=right, bar.y_range());
-        let at = (rect, Id::unique(("automation add", i)));
-        lined.push(rect);
-        let r = black::key(ui, at, (text, face), add.is_some(), look);
-        if let Some((tab, command)) = add.filter(|_| r.clicked()) {
-            asks.actions.push(Action::Edit(command));
-            state.show_tab(Some(tab));
-        }
-    }
-    black::parted(ui.painter(), &lined, look.tokens);
-}
-
-/// The glass: a line a step and a beat or a quarter of the wave, the
-/// values at the side, and the playhead.
-fn grid(ui: &Ui, (glass, room): (Rect, Rect), track: &Track, place: Place, cx: &Cx) {
-    let c = &cx.tokens.colours;
-    let painter = ui.painter();
-    painter.rect_filled(glass, GLASS, colour(c.screen));
-    let ink = |share: f32| colour(c.screen_ink).gamma_multiply(share);
-    let amber = colour(c.led);
-    let font = FontId::new(CAPTION, FontFamily::Monospace);
-    let ruler = glass.top() + RULER / 2.0;
-    let upright = |at: f64, name: Option<String>| {
-        let x = place.spot(at, 0.0).x;
-        let line = match name {
-            Some(_) => amber.gamma_multiply(BEAT_LINE),
-            None => ink(STEP_LINE),
-        };
-        painter.vline(x, room.y_range(), Stroke::new(1.0, line));
-        if let Some(name) = name {
-            painter.text(
-                pos2(x, ruler),
-                Align2::CENTER_CENTER,
-                name,
-                font.clone(),
-                amber,
-            );
-        }
+/// Whether what lies under the glass's empty curve goes anywhere but where
+/// the control stands.
+fn moves(ways: &[impl Fn(f64) -> f64], place: &Place, stands: Option<f64>) -> bool {
+    let away = |v: f64| stands.is_some_and(|s| (v - s).abs() > 1e-3);
+    let spots = |s: &super::page::Stretch| {
+        (0..16)
+            .map(|i| f64::from(i) / 16.0 * s.kind.end)
+            .collect::<Vec<_>>()
     };
-    match place.tab {
-        Tab::Lane(_) => {
-            let wide = place.glass.width() / place.kind.end as f32;
-            if let Some(step) = cx.engine.and_then(|s| track.playing(place.tab, s)) {
-                let left = place.spot(step, 0.0).x;
-                let head = Rect::from_x_y_ranges(left..=left + wide, room.y_range());
-                let light = amber.gamma_multiply(HEAD);
-                painter.rect_filled(head, 0.0, light);
-            }
-            // Beats too near each other to be named keep every other's, or
-            // every fourth's.
-            let mut last = f32::NEG_INFINITY;
-            let pages = track.pages();
-            let bars = 1 + (BARS_APART / (wide * pages.bar() as f32)) as usize;
-            for step in 0..place.kind.end.ceil() as usize {
-                let x = place.spot(step as f64, 0.0).x;
-                let beat = pages.beat(step);
-                let first = beat.is_some_and(|(bar, beat)| beat == 1 && (bar - 1) % bars == 0);
-                let apart = if beat.is_some() {
-                    STEPS_APART / 4.0
-                } else {
-                    STEPS_APART
-                };
-                if !first && wide < apart {
-                    continue;
-                }
-                let named = beat.filter(|_| x - last >= 3.5 * CAPTION);
-                if named.is_some() {
-                    last = x;
-                }
-                upright(
-                    step as f64,
-                    named.map(|(bar, beat)| format!("{bar}.{beat}")),
-                );
-            }
-        }
-        Tab::Lfo(_) => {
-            for (i, name) in ["0", "1/4", "1/2", "3/4", "1"].into_iter().enumerate() {
-                upright(i as f64 / 4.0, Some(name.to_owned()));
-            }
-        }
-    }
-    let param = track.target(place.tab);
-    for (i, value) in [1.0, (1.0 + place.kind.low) / 2.0, place.kind.low]
-        .into_iter()
-        .enumerate()
-    {
-        let y = place.spot(0.0, value).y;
-        painter.hline(
-            room.x_range(),
-            y.round() + 0.5,
-            Stroke::new(1.0, ink(LEVEL_LINE)),
-        );
-        let name = match (place.tab, param) {
-            (Tab::Lane(_), Some(p)) => {
-                p.reads(f64::from(p.descriptor.from_normalized(value as f32)))
-            }
-            _ => ["+", "0", "−"][i].to_owned(),
-        };
-        let at = pos2(room.left() - 2.0, y);
-        painter.text(at, Align2::RIGHT_CENTER, name, font.clone(), ink(0.8));
+    let mut each = ways.iter().zip(&place.stretches);
+    each.any(|(way, s)| spots(s).into_iter().any(|at| away(way(at))))
+}
+
+/// The steps between the places a point falls on, and what the key says of
+/// them: finest first.
+pub(super) const GRIDS: [&str; 5] = ["FREE", "1/32", "1/16", "1/8", "1/4"];
+pub(super) const SONG_GRIDS: [&str; 5] = ["FREE", "\u{bd} BAR", "1 BAR", "2 BARS", "4 BARS"];
+
+fn snap(track: &Track, tab: Tab, grid: usize) -> f64 {
+    let bar = track.pages(Over::Song).bar() as f64;
+    let grid = grid.min(GRIDS.len() - 1);
+    match tab {
+        Tab::Lfo(_) => 1.0 / 64.0,
+        Tab::Lane(_, Over::Pattern) => [1.0 / 16.0, 0.5, 1.0, 2.0, 4.0][grid],
+        Tab::Lane(_, Over::Song) => [0.25, bar / 2.0, bar, 2.0 * bar, 4.0 * bar][grid],
     }
 }
 
-/// The curve, its points and its lines' dots; the glass's zone for fingers,
-/// and each point a key of its own for the keyboard.
-fn curve(
+/// The picked curve on its rows: the glass, and the zone for fingers.
+fn glass(
     ui: &Ui,
-    room: Rect,
-    (track, points): (&Track, &[Breakpoint]),
-    place: Place,
+    glass: Rect,
+    (cx, track): (&Cx, &Track),
+    tab: Tab,
     state: &mut State,
-    look: &Look,
+    look: &Look<'_>,
     asks: &mut Asks,
 ) {
     let c = &look.tokens.colours;
-    asks.zones.push((zone().value(), room));
-    let r = ui.interact(room, zone(), Sense::hover());
-    let name = Text::AutomationCurve.name();
-    r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, name));
-    if points.is_empty() {
+    let u = unit(look.ribbon);
+    let rows = glass.with_min_y(glass.top() + RULER * u);
+    let row = rows.height() / ROWS as f32;
+    let place = Place {
+        tab,
+        glass: rows.shrink2(vec2(INNER * u, row / 2.0)),
+        stretches: track.stretches(tab),
+        snap: snap(track, tab, state.grid),
+    };
+    if place.stretches.is_empty() {
         return;
     }
-    let painter = &ui.painter().with_clip_rect(room);
+    let target = track.target(tab);
+    let project = cx.session.project();
+    let stands = target
+        .map(|p| p.travel(project))
+        .filter(|_| !place.kind().cycle);
     let led = colour(look.led);
-    // A lane fills down to its foot, a wave to its middle.
-    let zero = place.spot(0.0, 0.0).y;
-    let end = place.kind.end;
-    // A wave's end is its start again; the line stops before it.
-    let hair = end * 1e-6;
-    let n = (place.glass.width() / FINENESS) as usize;
-    let mut spots: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64 * end).collect();
-    // A steep edge falls where its points stand, not between two spots.
-    let edges = points.iter().map(|p| p.at).filter(|at| *at < end);
-    spots.extend(edges.flat_map(|at| [at, (at - hair).max(0.0)]));
-    confu_json::few::sort_by(&mut spots, f64::total_cmp);
-    let line = Line::of(points, place.kind);
-    let read = |at: f64| Some(place.spot(at, line.read(at.min(end - hair))?));
-    let runs: Vec<_> = spots.iter().map(|&at| (at, read(at))).collect();
-    // Where nothing is drawn the control goes its own way, faintly shown.
-    let own = match place.tab {
-        Tab::Lane(control) if points.iter().any(rests) => Some(track.beneath(control)),
-        _ => None,
-    };
-    let faint = Stroke::new(1.5, led.gamma_multiply(BENEATH));
-    // One mesh a run, so that no seam shows between its strips.
-    for run in runs.chunk_by(|a, b| a.1.is_some() == b.1.is_some()) {
-        let line: Vec<Pos2> = run.iter().filter_map(|r| r.1).collect();
-        if line.is_empty() {
-            if let Some(own) = &own {
-                let way = run.iter().map(|&(at, _)| place.spot(at, own(at)));
-                painter.line(way.collect(), faint);
-            }
-            continue;
-        }
-        let mut body = Mesh::default();
-        for (i, p) in (0..).zip(&line) {
-            body.colored_vertex(*p, led.gamma_multiply(FILL));
-            body.colored_vertex(pos2(p.x, zero), led.gamma_multiply(FILL));
-            if i > 0 {
-                body.add_triangle(2 * i - 2, 2 * i - 1, 2 * i);
-                body.add_triangle(2 * i - 1, 2 * i, 2 * i + 1);
-            }
-        }
-        painter.add(body);
-        painter.line(line, Stroke::new(LINE, led));
-    }
-    let focused = colour(c.focus);
-    for (i, &p) in points.iter().enumerate().filter(|(_, p)| p.at < end) {
-        if let Some(at) = place.bender(points, i) {
-            painter.circle(at, BENDER, colour(c.screen), Stroke::new(1.5, led));
-        }
-        let at = place.at(p);
-        let picked = state.picked == Some(i);
-        let fill = match picked {
-            true => colour(c.milk_50),
-            false if rests(&p) => colour(c.screen),
-            false => led,
+    let painter = &ui.painter().with_clip_rect(glass);
+    painter.rect_filled(glass, GLASS, colour(c.screen));
+    let own = stands.map(|v| ROWS - 1 - (v * (ROWS - 1) as f64).round() as usize);
+    for i in 0..ROWS {
+        let top = rows.top() + i as f32 * row;
+        let rect = Rect::from_x_y_ranges(rows.x_range(), top..=top + row);
+        let share = match own == Some(i) {
+            true => OWN_ROW,
+            false if i % 2 == 0 => ROW,
+            false => 0.0,
         };
-        // One that lets go is a ring.
-        let rim = if rests(&p) { led } else { colour(c.screen) };
-        painter.circle(at, DOT, fill, Stroke::new(1.5, rim));
-        if picked {
-            painter.circle_stroke(at, DOT + 3.0, Stroke::new(1.5, led));
+        painter.rect_filled(rect, 0.0, led.gamma_multiply(share));
+        let line = Stroke::new(0.7, Color32::from_white_alpha(ROW_LINE));
+        painter.hline(rows.x_range(), top, line);
+    }
+    let head = cx.engine.and_then(|s| track.playing(tab, s));
+    if let Some(step) = head {
+        let [from, to] = [step, step + 1.0].map(|at| place.spot(at, 0.0).x);
+        let rect = Rect::from_x_y_ranges(from..=to, rows.y_range());
+        painter.rect_filled(rect, 0.0, led.gamma_multiply(HEAD));
+    }
+    ruler(painter, glass, track, &place, (look.tokens, u));
+    uprights(painter, glass, track, &place, look.tokens);
+
+    let points = track.all(tab);
+    asks.zones.push((zone().value(), glass));
+    let waits =
+        target.is_some_and(|p| asks.curves.on(&control::Target::Param(p)) == Some(Curved::Waits));
+    let ink = if waits { colour(c.grey_400) } else { led };
+    let middle = place.kind().cycle || target.is_some_and(|p| p.bipolar());
+    let style = Style {
+        ink,
+        line: LINE * u,
+        fill: if waits { FILL_WAITS } else { FILL },
+        foot: if middle {
+            place.glass.center().y
+        } else {
+            rows.bottom()
+        },
+    };
+    let ways: Vec<_> = (place.stretches.iter())
+        .map(|s| track.beneath(tab, s))
+        .collect();
+    let faint = Stroke::new(1.5 * u, led.gamma_multiply(0.45));
+    let none = points.iter().all(Vec::is_empty);
+    let under = |n: usize, at| ways[n](at);
+    let song = matches!(tab, Tab::Lane(_, Over::Song));
+    let own = (!none || song).then_some((faint, &under as curve::Way));
+    curve::paint(painter, &place, &points, style, own);
+    // The patterns' own curves may move it where the song has none.
+    let moved = song && none && moves(&ways, &place, stands);
+    if let Some(v) = stands.filter(|_| waits || none && !moved) {
+        let ends = [0.0, place.kind().end].map(|at| place.spot(at, v));
+        let line = Stroke::new(DOTTED_LINE * u, colour(c.screen_ink));
+        painter.extend(Shape::dashed_line(&ends, line, DOTTED.0 * u, DOTTED.1 * u));
+    }
+    let name = target.map_or("--", |p| Track::control_name(&p));
+    if none {
+        let text = match moved {
+            true => Text::DrawHere.name().to_owned(),
+            false => Text::StandsStill.with(name),
+        };
+        // Clear of the line it stands on.
+        let line = stands.map_or(rows.top(), |v| place.spot(0.0, v).y);
+        let near = (line - glass.center().y).abs() < row;
+        let up = if near { 1.5 * row } else { 0.0 };
+        says(ui, glass.translate(vec2(0.0, -up)), &text, cx);
+    }
+    let r = ui.interact(glass, zone(), Sense::hover());
+    let label = Text::AutomationCurve.name();
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, label));
+    let count: usize = points.iter().map(Vec::len).sum();
+    let round = match tab {
+        Tab::Lfo(_) => Text::LfoRate,
+        Tab::Lane(_, Over::Pattern) => Text::LengthPattern,
+        Tab::Lane(_, Over::Song) => Text::LengthSong,
+    };
+    let said = format!("{}, {count} points, {}", track.said(tab), round.name());
+    ui.ctx()
+        .accesskit_node_builder(r.id, |node| node.set_value(said));
+
+    let brush = Brush {
+        painter,
+        look,
+        u,
+        ink,
+    };
+    dots(ui, &brush, track, (&place, &points), state, asks);
+    if let Some(step) = head {
+        let x = place.spot(step, 0.0).x;
+        let line = Stroke::new(HEAD_LINE * u, colour(c.milk_50));
+        painter.vline(x, glass.y_range(), line);
+    }
+    tag(&brush, glass, track, (&place, &points), state);
+    drop(ways);
+    state.place = Some(place);
+}
+
+/// What the points are painted with.
+struct Brush<'a> {
+    painter: &'a Painter,
+    look: &'a Look<'a>,
+    u: f32,
+    ink: Color32,
+}
+
+/// Where the bars begin on `place`, and its beats: every bar, or as many as
+/// keep `apart`.
+fn bars(pages: Pages, place: &Place, apart: f32) -> impl Iterator<Item = (f64, usize, usize)> {
+    let end = place.kind().end;
+    let step = place.glass.width() / end as f32;
+    let every = (apart / (step * pages.bar() as f32)).ceil().max(1.0) as usize;
+    (0..end.ceil() as usize).filter_map(move |at| {
+        let (bar, beat) = pages.beat(at)?;
+        ((bar - 1) % every == 0).then_some((at as f64, bar, beat))
+    })
+}
+
+/// The lines of the bars, the beats, the sections or the quarters of a wave
+/// over `rect`.
+pub(super) fn uprights(
+    painter: &Painter,
+    rect: Rect,
+    track: &Track,
+    place: &Place,
+    tokens: &Tokens,
+) {
+    let amber = Stroke::new(
+        1.0,
+        colour(tokens.colours.strip_lit).gamma_multiply(BAR_LINE),
+    );
+    let faint = Stroke::new(1.0, Color32::from_white_alpha(BEAT_LINE));
+    let line = |at: f64, stroke| painter.vline(place.spot(at, 0.0).x, rect.y_range(), stroke);
+    match place.tab {
+        Tab::Lfo(_) => {
+            line(0.0, amber);
+            for quarter in 1..4 {
+                line(f64::from(quarter) / 4.0, faint);
+            }
         }
-        if reach(ui, (i, at, picked), (track, points), place, state, asks) {
-            let ring = Rect::from_center_size(at, vec2(4.0 * DOT, 4.0 * DOT));
-            painter.rect_stroke(ring, GLASS, Stroke::new(2.0, focused), StrokeKind::Inside);
+        Tab::Lane(_, Over::Song) => {
+            for stretch in &place.stretches {
+                line(stretch.from, amber);
+            }
+        }
+        Tab::Lane(_, Over::Pattern) => {
+            let pages = track.pages(Over::Pattern);
+            let step = place.glass.width() / place.kind().end as f32;
+            // A lane has no beats, and a glass none too near each other.
+            let glass = rect.height() > 2.0 * lanes::LANE;
+            let beat = (1..=pages.bar()).find(|&at| pages.beat(at).is_some());
+            let beats = glass && step * beat.unwrap_or(1) as f32 >= BEATS_APART;
+            for (at, _, beat) in bars(pages, place, BARS_APART) {
+                if beat == 1 {
+                    line(at, amber);
+                } else if beats {
+                    line(at, faint);
+                }
+            }
         }
     }
 }
 
-/// The point `i` for the keyboard: Enter picks it, the arrows move it,
-/// Shift with them ten times as far. Returns whether it has the focus.
+/// The bar numbers and the beats' dots over the glass, or the sections.
+fn ruler(
+    painter: &Painter,
+    glass: Rect,
+    track: &Track,
+    place: &Place,
+    (tokens, u): (&Tokens, f32),
+) {
+    let c = &tokens.colours;
+    let amber = colour(c.led);
+    let y = glass.top() + RULER * u / 2.0;
+    let font = FontId::new(NUMBER * u, FontFamily::Monospace);
+    let number = |at: f64, name: String| {
+        let at = pos2(place.spot(at, 0.0).x + NUMBER_IN * u, y);
+        painter.text(at, Align2::LEFT_CENTER, name, font.clone(), amber);
+    };
+    let dot = |at: f64| {
+        let at = pos2(place.spot(at, 0.0).x, y);
+        painter.circle_filled(at, RULER_DOT * u, amber.gamma_multiply(RULER_DOT_INK));
+    };
+    match place.tab {
+        Tab::Lfo(_) => {
+            for (i, name) in ["0", "1/4", "1/2", "3/4"].into_iter().enumerate() {
+                number(i as f64 / 4.0, name.to_owned());
+            }
+        }
+        Tab::Lane(_, Over::Pattern) => {
+            for (at, bar, beat) in bars(track.pages(Over::Pattern), place, APART * u) {
+                if beat == 1 {
+                    number(at, format!("{bar}.1"));
+                } else {
+                    dot(at);
+                }
+            }
+        }
+        Tab::Lane(_, Over::Song) => {
+            let project = track.session.project();
+            let rows = track.song().map_or(&[][..], |song| &song.rows);
+            for (stretch, row) in place.stretches.iter().zip(rows) {
+                let ends = [stretch.from, stretch.from + stretch.kind.end];
+                let [left, right] = ends.map(|at| place.spot(at, 0.0).x);
+                let top = glass.top() + BLOCK.1 * u;
+                let right = (right - BLOCK.2 * u).max(left + 1.0);
+                let rect = Rect::from_x_y_ranges(left..=right, top..=top + BLOCK.0 * u);
+                let index = project.patterns().iter().position(|p| p.id == row.pattern);
+                let hue = hues::pattern(index.unwrap_or(0), tokens);
+                painter.rect_filled(rect, BLOCK_CORNERS, colour(hue));
+                if rect.width() >= BLOCK_NAMED * u {
+                    let name = index.map_or("", |i| &project.patterns()[i].name);
+                    let at = pos2(rect.left() + NUMBER_IN * u, rect.center().y);
+                    let font = FontId::new(BLOCK_NAME * u, FontFamily::Monospace);
+                    let inside = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+                    inside.text(at, Align2::LEFT_CENTER, name, font, colour(c.pad_ink));
+                }
+            }
+        }
+    }
+}
+
+/// The points and the rings of the lines between them, each point a key of
+/// its own for the keyboard.
+fn dots(
+    ui: &Ui,
+    brush: &Brush<'_>,
+    track: &Track,
+    (place, points): (&Place, &Points),
+    state: &mut State,
+    asks: &mut Asks,
+) {
+    let c = &brush.look.tokens.colours;
+    let (painter, u) = (brush.painter, brush.u);
+    let screen = colour(c.screen);
+    for spot in spots(points) {
+        let (n, i) = spot;
+        if let Some(at) = place.bender(n, &points[n], i) {
+            painter.circle(at, RING.0 * u, screen, Stroke::new(RING.1 * u, brush.ink));
+        }
+    }
+    let on = spots(points).filter(|&(n, i)| points[n][i].at < place.stretches[n].kind.end);
+    for (k, spot) in on.enumerate() {
+        let (n, i) = spot;
+        let p = points[n][i];
+        let at = place.at(n, p);
+        let picked = state.picked == Some(spot);
+        let (fill, r) = match picked {
+            true => (colour(c.strip_lit), PICKED * u),
+            false => (colour(c.milk_50), DOT * u),
+        };
+        if p.tension as f32 == HOLD {
+            let side = HELD * u * r / (DOT * u);
+            painter.rect_filled(Rect::from_center_size(at, Vec2::splat(side)), 0.0, fill);
+        } else {
+            painter.circle_filled(at, r, fill);
+        }
+        if rests(&p) {
+            painter.circle_filled(at, r * HOLLOW, screen);
+        }
+        if reach(ui, (k, spot, at), track, (place, points), state, asks) {
+            let ring = Rect::from_center_size(at, Vec2::splat(3.0 * PICKED * u));
+            let line = Stroke::new(brush.look.tokens.sizes.stroke_bold, colour(c.focus));
+            painter.rect_stroke(ring, GLASS, line, StrokeKind::Inside);
+        }
+    }
+}
+
+/// The value of the picked point, or of the place under the finger that
+/// draws, on a tag over it.
+fn tag(
+    brush: &Brush<'_>,
+    glass: Rect,
+    track: &Track,
+    (place, points): (&Place, &Points),
+    state: &State,
+) {
+    let drawn = state.drags.last().and_then(|d| match &d.grab {
+        Grab::Line(path, now) if path.len() > 1 => {
+            let p = place.through(*now);
+            Some((place.spot(p.at, p.value), p.value))
+        }
+        _ => None,
+    });
+    let picked = state.picked.filter(|&spot| has(points, spot));
+    let picked = picked.map(|(n, i)| (place.at(n, points[n][i]), points[n][i].value));
+    let Some((at, value)) = drawn.or(picked) else {
+        return;
+    };
+    let param = track.target(place.tab).filter(|_| !place.kind().cycle);
+    let text = param.map_or_else(
+        || format!("{:.0}%", value * 100.0),
+        |p| p.reads(f64::from(p.descriptor.from_normalized(value as f32))),
+    );
+    let (tokens, u) = (brush.look.tokens, brush.u);
+    let ink = colour(tokens.colours.pad_ink);
+    let font = FontId::new(TAG.1 * u, FontFamily::Monospace);
+    let galley = brush.painter.layout_no_wrap(text, font, ink);
+    let size = vec2(galley.size().x + 2.0 * TAG_IN * u, TAG.0 * u);
+    let over = at.y - TAG.2 * u;
+    let under = over - size.y / 2.0 < glass.top();
+    let y = if under { at.y + TAG.2 * u } else { over };
+    let half = size.x / 2.0;
+    let x = at.x.clamp(
+        glass.left() + half,
+        (glass.right() - half).max(glass.left() + half),
+    );
+    let rect = Rect::from_center_size(pos2(x, y), size);
+    brush
+        .painter
+        .rect_filled(rect, TAG_CORNERS, colour(tokens.colours.strip_lit));
+    let place = rect.center() - galley.size() / 2.0;
+    brush.painter.galley(place, galley, ink);
+}
+
+/// The point `spot`, the `k`th of all, for the keyboard: Enter picks it, the
+/// arrows move it, Shift with them ten times as far. Returns whether it has
+/// the focus.
 fn reach(
     ui: &Ui,
-    (i, at, picked): (usize, Pos2, bool),
-    (track, points): (&Track, &[Breakpoint]),
-    place: Place,
+    (k, spot, at): (usize, Spot, Pos2),
+    track: &Track,
+    (place, points): (&Place, &Points),
     state: &mut State,
     asks: &mut Asks,
 ) -> bool {
-    let rect = Rect::from_center_size(at, vec2(2.0 * DOT, 2.0 * DOT));
-    let id = Id::unique(("automation point", i));
+    let picked = state.picked == Some(spot);
+    let rect = Rect::from_center_size(at, Vec2::splat(2.0 * DOT));
+    let id = Id::unique(("automation point", k));
     let r = ui.interact(rect, id, Sense::focusable_noninteractive());
-    let label = Text::AutomationPoint.with(i + 1);
+    let label = Text::AutomationPoint.with(k + 1);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, picked, &label));
     let click = accesskit::Action::Click;
     ui.ctx()
@@ -420,18 +597,19 @@ fn reach(
         let up = taken(Key::ArrowUp, Key::ArrowDown);
         let on = taken(Key::ArrowRight, Key::ArrowLeft);
         if up != 0.0 || on != 0.0 {
-            let mut points = points.to_vec();
-            let mut to = points[i];
+            let (n, i) = spot;
+            let mut points = points.clone();
+            let mut to = points[n][i];
             to.at += on * place.snap;
-            to.value = (to.value + up * FINE).clamp(place.kind.low, 1.0);
-            moved(&mut points, i, to, &place);
-            state.picked = Some(i);
-            let command = track.set(place.tab, points);
-            asks.actions.push(Action::Edit(command));
+            to.value = (to.value + up * FINE).clamp(place.kind().low, 1.0);
+            place.moved(&mut points, spot, to);
+            state.picked = Some(spot);
+            let edit = track.set(place.tab, vec![(n, points.swap_remove(n))]);
+            asks.actions.extend(edit.map(Action::Edit));
         }
     }
     if presses > 0 {
-        state.picked = (!picked).then_some(i);
+        state.picked = (!picked).then_some(spot);
     }
     r.has_focus()
 }

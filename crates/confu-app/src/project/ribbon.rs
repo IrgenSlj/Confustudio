@@ -119,7 +119,7 @@ impl State {
             }
             lined.extend((i > 0).then_some(rect));
         }
-        let [undo, redo] = column::history(cx, ui, &look, asks);
+        let [undo, redo] = column::history(cx, ui, column::ENDS, &look, asks);
         lined.extend(any.then_some(undo));
         lined.push(redo);
         black::parted(ui.painter(), &lined, tokens);

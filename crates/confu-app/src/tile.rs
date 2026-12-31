@@ -30,6 +30,9 @@ const PLUS: f32 = 34.0;
 const TRACKING: f32 = 0.02;
 /// What is written on a pad that does nothing.
 const FAINT: f32 = 0.4;
+/// How far under the middle a word with a sign over it stands, of a pad's
+/// height.
+const LOW: f32 = 0.24;
 /// The ring round the picked one.
 const PICKED: f32 = 2.6;
 /// The lamp of a track that goes its own way, and from one to the next.
@@ -48,6 +51,8 @@ pub(crate) enum Says<'a> {
     Name(&'a str),
     /// What a press does, and what that is now.
     Word(&'a str, Option<&'a str>),
+    /// The same under a sign, which its page draws.
+    Low(&'a str),
     /// A name printed on a label, at the lower left.
     Label(&'a str),
     /// A press puts something here.
@@ -163,6 +168,10 @@ fn write(ui: &Ui, rect: Rect, tile: &Tile<'_>, ink: Color32, tokens: &Tokens) {
                 let under = rect.translate(vec2(0.0, BELOW));
                 centred(&painter, under, set(second, UNDER), ink);
             }
+        }
+        Says::Low(name) => {
+            let low = rect.translate(vec2(0.0, LOW * rect.height()));
+            centred(&painter, low, set(name, WORD), ink);
         }
         Says::Label(name) => {
             let at = pos2(rect.left() + TOP, rect.bottom() - TOP - LABEL);

@@ -1,15 +1,29 @@
-//! Lines: the waves a curve can start from, and what the page's keys and a
-//! finger that draws make of a line.
+//! Lines: the shapes a curve can start from, and what the pads and a finger
+//! that draws make of a line.
 
 use confu_sdk::curve::{self, HOLD, Point, REST};
-use confu_song::automation::{
-    Breakpoint, CURVE_POINTS, MAX_POINTS, overdub, overdub_held, simplify,
-};
+use confu_song::automation::{Breakpoint, CURVE_POINTS, MAX_POINTS, overdub, simplify};
 
 /// How far a tidied line may be off, as a share of its height.
 const NEAR: f64 = 0.015;
 /// The end of a line that runs on to its start stands this far before it.
 const LAST: f64 = 0.999;
+/// What follows a point that holds.
+const HOLDS: f64 = HOLD as f64;
+/// The bend that has a line start softly; the other way it ends softly.
+const SOFT: f64 = 0.6;
+/// The parts a line is read in where it is cut or its mean is taken.
+const PARTS: u32 = 16;
+/// The steps of a shape that is random, and of one for a switch.
+const STEPS: usize = 8;
+
+/// An LFO's wave.
+pub(super) const WAVE: Kind = Kind {
+    cycle: true,
+    stepped: false,
+    end: 1.0,
+    low: -1.0,
+};
 
 pub(super) fn point(at: f64, value: f64) -> Breakpoint {
     Breakpoint {
@@ -31,73 +45,66 @@ pub(super) fn rests(p: &Breakpoint) -> bool {
     p.tension as f32 == REST
 }
 
-/// The waves a curve can start from.
+/// The shapes a curve can start from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Wave {
-    Sine,
-    Triangle,
-    Saw,
-    Square,
+pub(super) enum Shape {
+    Rise,
+    Fall,
+    Hill,
+    Dip,
+    Wave,
+    Pulse,
     Steps,
+    Random,
 }
 
-impl Wave {
-    pub(super) const ALL: [Self; 5] = [
-        Self::Sine,
-        Self::Triangle,
-        Self::Saw,
-        Self::Square,
+impl Shape {
+    #[cfg(test)]
+    const ALL: [Self; 8] = [
+        Self::Rise,
+        Self::Fall,
+        Self::Hill,
+        Self::Dip,
+        Self::Wave,
+        Self::Pulse,
         Self::Steps,
+        Self::Random,
     ];
 
-    /// One cycle: phase, value and bend.
-    fn points(self) -> Vec<[f64; 3]> {
+    /// Once over a length of 1: place, height and what follows. `seed`
+    /// gives a random one its heights.
+    fn points(self, seed: u64) -> Vec<[f64; 3]> {
+        let held = |heights: &[f64]| {
+            let wide = 1.0 / heights.len() as f64;
+            let place = |(i, h): (usize, &f64)| [i as f64 * wide, *h, HOLDS];
+            heights.iter().enumerate().map(place).collect()
+        };
         match self {
-            Self::Sine => vec![
-                [0.0, 0.0, -0.6],
-                [0.25, 1.0, 0.6],
-                [0.5, 0.0, -0.6],
-                [0.75, -1.0, 0.6],
+            Self::Rise => vec![[0.0, 0.0, 0.0], [LAST, 1.0, 0.0]],
+            Self::Fall => vec![[0.0, 1.0, 0.0], [LAST, 0.0, 0.0]],
+            Self::Hill => vec![[0.0, 0.0, -SOFT], [0.5, 1.0, SOFT], [LAST, 0.0, 0.0]],
+            Self::Dip => vec![[0.0, 1.0, -SOFT], [0.5, 0.0, SOFT], [LAST, 1.0, 0.0]],
+            Self::Wave => vec![
+                [0.0, 0.5, -SOFT],
+                [0.25, 1.0, SOFT],
+                [0.5, 0.5, -SOFT],
+                [0.75, 0.0, SOFT],
+                [LAST, 0.5, 0.0],
             ],
-            Self::Triangle => vec![[0.0, -1.0, 0.0], [0.5, 1.0, 0.0]],
-            Self::Saw => vec![[0.0, 1.0, 0.0], [0.999, -1.0, 0.0]],
-            Self::Square => vec![
-                [0.0, 1.0, 0.0],
-                [0.499, 1.0, 0.0],
-                [0.5, -1.0, 0.0],
-                [0.999, -1.0, 0.0],
-            ],
-            Self::Steps => [0.6, -0.2, 1.0, -0.8, 0.2, -1.0, 0.8, -0.4]
-                .into_iter()
-                .enumerate()
-                .flat_map(|(i, v)| {
-                    let from = i as f64 / 8.0;
-                    [[from, v, 0.0], [from + 0.124, v, 0.0]]
-                })
-                .collect(),
+            Self::Pulse => held(&[1.0, 0.0]),
+            Self::Steps => held(&[0.1, 0.65, 0.35, 0.95]),
+            Self::Random => {
+                let mut dice = seed | 1;
+                let heights: [f64; STEPS] = std::array::from_fn(|_| {
+                    // Marsaglia's xorshift.
+                    dice ^= dice << 13;
+                    dice ^= dice >> 7;
+                    dice ^= dice << 17;
+                    (dice % 101) as f64 / 100.0
+                });
+                held(&heights)
+            }
         }
-    }
-
-    /// The wave as an LFO's shape.
-    pub(super) fn shape(self) -> Vec<Breakpoint> {
-        let points = self.points().into_iter();
-        let shape = points.map(|[at, value, tension]| Breakpoint { at, value, tension });
-        shape.collect()
-    }
-
-    /// The wave once over a lane `length` steps long. A lane holds its last
-    /// value where a wave runs on to its first, so those that would show it
-    /// come back at the end.
-    pub(super) fn lane(self, length: f64) -> Vec<Breakpoint> {
-        let mut points = self.shape();
-        if matches!(self, Self::Sine | Self::Triangle) {
-            points.push(point(LAST, points[0].value));
-        }
-        for p in &mut points {
-            p.at *= length;
-            p.value = (p.value + 1.0) / 2.0;
-        }
-        points
     }
 }
 
@@ -141,6 +148,36 @@ impl Kind {
     /// Most points such a line has.
     pub(super) fn most(self) -> usize {
         if self.cycle { MAX_POINTS } else { CURVE_POINTS }
+    }
+
+    /// `shape` once over the length.
+    pub(super) fn shape(self, shape: Shape, seed: u64) -> Vec<Breakpoint> {
+        let point = |[at, height, tension]: [f64; 3]| Breakpoint {
+            at: at * self.end,
+            value: self.low + height * (1.0 - self.low),
+            tension,
+        };
+        let mut points: Vec<_> = shape.points(seed).into_iter().map(point).collect();
+        if self.stepped {
+            return self.steps(&points, self.end / STEPS as f64);
+        }
+        // What goes round runs on to its start by itself.
+        let same = points.last().is_some_and(|p| p.value == points[0].value);
+        if self.cycle && same && !rests(&points[0]) && points[0].tension != HOLDS {
+            points.pop();
+        }
+        self.fitted(points)
+    }
+
+    /// The line `points` in steps `wide`, each as high as it is there.
+    fn steps(self, points: &[Breakpoint], wide: f64) -> Vec<Breakpoint> {
+        let line = Line::of(points, self);
+        let count = (self.end / wide).ceil() as u32;
+        let step = |i| {
+            let at = f64::from(i) * wide;
+            Some(holds(at, line.read(at + wide / 2.0)?))
+        };
+        (0..count).filter_map(step).collect()
     }
 
     /// The same line with a point where it starts, and one that says how it
@@ -250,6 +287,124 @@ impl Kind {
         (all.len() <= self.most()).then_some(all)
     }
 
+    /// Its first half over the whole length.
+    pub(super) fn half(self, points: &[Breakpoint]) -> Vec<Breakpoint> {
+        let mut all = self.part(points, 0.0, self.end / 2.0);
+        for p in &mut all {
+            p.at *= 2.0;
+        }
+        self.fitted(all)
+    }
+
+    /// The points that read from 0 as the line does from `a` to `b`.
+    pub(super) fn part(self, points: &[Breakpoint], a: f64, b: f64) -> Vec<Breakpoint> {
+        let points = if self.cycle {
+            &self.whole(points)
+        } else {
+            points
+        };
+        let line = Line::of(points, self);
+        let last = b - (1.0 - LAST) * (b - a);
+        let mut all: Vec<Breakpoint> = Vec::new();
+        let mut put = |at: f64, value: f64, tension: f64| {
+            let at = at - a;
+            if all.last().is_none_or(|p| p.at < at) {
+                all.push(Breakpoint { at, value, tension });
+            }
+        };
+        if let Some(first) = points.first().filter(|p| p.at > a) {
+            let tension = if rests(first) { first.tension } else { HOLDS };
+            // A line that comes from nowhere is level up to its start.
+            put(a, first.value, tension);
+        }
+        for (i, p) in points.iter().enumerate().filter(|(_, p)| p.at < b) {
+            let next = points.get(i + 1);
+            if next.is_some_and(|n| n.at <= a) {
+                continue;
+            }
+            let from = p.at.max(a);
+            let bends = p.tension.abs() <= 1.0;
+            let Some(next) = next.filter(|n| bends && !rests(n)) else {
+                // Level, or let go, up to what comes.
+                put(from, p.value, if bends { HOLDS } else { p.tension });
+                continue;
+            };
+            let read = |at| line.read(at).unwrap_or(p.value);
+            let inside = p.at >= a && next.at < b;
+            let whole = p.at >= a && next.at - b < 1e-9;
+            if inside {
+                put(from, p.value, p.tension);
+            } else if whole || p.tension == 0.0 {
+                let bend = if whole { p.tension } else { 0.0 };
+                put(from, read(from), bend);
+                put(last.min(next.at), read(last.min(next.at)), 0.0);
+            } else {
+                // A bent line cut short is a few straight ones.
+                let to = last.min(next.at);
+                let spot = |n| from + (to - from) * f64::from(n) / f64::from(PARTS);
+                let part: Vec<_> = (0..=PARTS).map(|n| point(spot(n), read(spot(n)))).collect();
+                for p in simplify(&part, NEAR / 2.0, STEPS) {
+                    put(p.at, p.value, 0.0);
+                }
+            }
+        }
+        all
+    }
+
+    /// `by` times as far from its mean as it was.
+    pub(super) fn spread(self, points: &[Breakpoint], by: f64) -> Vec<Breakpoint> {
+        let line = Line::of(points, self);
+        let spots = 4 * PARTS;
+        let at = |i| (f64::from(i) + 0.5) / f64::from(spots) * self.end;
+        let read: Vec<f64> = (0..spots).filter_map(|i| line.read(at(i))).collect();
+        let mean = read.iter().sum::<f64>() / read.len().max(1) as f64;
+        let far = |p: &Breakpoint| Breakpoint {
+            value: (mean + (p.value - mean) * by).clamp(self.low, 1.0),
+            ..*p
+        };
+        points.iter().map(far).collect()
+    }
+
+    /// Its lines start and end softly where it turns, and run through where
+    /// it goes on.
+    pub(super) fn smoothed(self, points: &[Breakpoint]) -> Vec<Breakpoint> {
+        let turns = |i: usize| {
+            let (Some(before), Some(after)) = (
+                i.checked_sub(1).map(|i| points[i].value),
+                points.get(i + 1).map(|p| p.value),
+            ) else {
+                return true;
+            };
+            (points[i].value - before) * (after - points[i].value) <= 0.0
+        };
+        let mut all = Vec::new();
+        for (i, p) in points.iter().enumerate() {
+            let next = points.get(i + 1).filter(|n| n.value != p.value);
+            let Some(next) = next.filter(|n| p.tension.abs() <= 1.0 && !rests(n)) else {
+                all.push(*p);
+                continue;
+            };
+            let bend = |tension| Breakpoint { tension, ..*p };
+            match (turns(i), turns(i + 1)) {
+                (true, true) => {
+                    all.push(bend(SOFT));
+                    let half = point((p.at + next.at) / 2.0, (p.value + next.value) / 2.0);
+                    all.push(Breakpoint {
+                        tension: -SOFT,
+                        ..half
+                    });
+                }
+                (true, false) => all.push(bend(SOFT)),
+                (false, true) => all.push(bend(-SOFT)),
+                (false, false) => all.push(bend(0.0)),
+            }
+        }
+        if all.len() > self.most() {
+            return points.to_vec();
+        }
+        all
+    }
+
     /// Without the points that a straight line does without.
     pub(super) fn tidied(self, points: &[Breakpoint]) -> Vec<Breakpoint> {
         let height = 1.0 - self.low;
@@ -279,31 +434,13 @@ impl Kind {
             if whole.len() * rounds <= self.most() {
                 all = from.rounds(points, rounds);
             }
-            self.cut(&mut all);
+            all = self.part(&all, 0.0, self.end);
         }
         for p in &mut all {
             let share = (p.value - from.low) / (1.0 - from.low);
             p.value = self.low + share * (1.0 - self.low);
         }
         self.fitted(all)
-    }
-
-    /// Ends a line that runs on past the end where it crosses it: a bent one
-    /// as a few straight ones.
-    fn cut(self, points: &mut Vec<Breakpoint>) {
-        let next = points.partition_point(|p| p.at < self.end);
-        if next == 0 || next == points.len() || points[next - 1].tension.abs() > 1.0 {
-            return;
-        }
-        let from = points[next - 1].at;
-        let line = Line::of(points, self);
-        let part = (0..=16).filter_map(|i| {
-            let at = from + (LAST * self.end - from) * f64::from(i) / 16.0;
-            Some(point(at, line.read(at)?))
-        });
-        let part = simplify(&part.collect::<Vec<_>>(), NEAR / 2.0, 8);
-        points.truncate(next - 1);
-        points.extend(part.into_iter().filter(|p| p.at >= from));
     }
 
     /// `points` as this kind may have them: inside its length, and an LFO's
@@ -334,11 +471,43 @@ impl Kind {
     }
 
     /// `points` with the line a finger drew along `path` over them: where it
-    /// was, it alone; the rest as it was.
-    pub(super) fn laid(self, points: &[Breakpoint], path: &[Breakpoint]) -> Vec<Breakpoint> {
-        let level = path.first().map_or(self.low, |p| p.value);
-        if self.stepped {
-            return overdub_held(points, path, self.end, level);
+    /// was, it alone; the rest as it was. In steps `wide` if it has them.
+    pub(super) fn laid(
+        self,
+        points: &[Breakpoint],
+        path: &[Breakpoint],
+        steps: Option<f64>,
+    ) -> Vec<Breakpoint> {
+        let (Some(first), Some(last)) = (path.first(), path.last()) else {
+            return points.to_vec();
+        };
+        if let Some(wide) = steps {
+            let from = (first.at / wide).floor() * wide;
+            let to = (((last.at / wide).floor() + 1.0) * wide).min(self.end);
+            let line = Line::of(
+                path,
+                Self {
+                    cycle: false,
+                    ..self
+                },
+            );
+            let count = ((to - from) / wide).ceil() as u32;
+            let step = |i| {
+                let at = from + f64::from(i) * wide;
+                // Where the finger was within it, at its middle if it was.
+                let was = (at + wide / 2.0).clamp(first.at, last.at);
+                Some(holds(at, line.read(was)?))
+            };
+            let mut all = Vec::new();
+            if from > 0.0 && !points.is_empty() {
+                all = self.part(points, 0.0, from);
+            }
+            all.extend((0..count).filter_map(step));
+            if to < self.end {
+                let on = |p: Breakpoint| Breakpoint { at: p.at + to, ..p };
+                all.extend(self.part(points, to, self.end).into_iter().map(on));
+            }
+            return self.fitted(all);
         }
         let height = 1.0 - self.low;
         let path = simplify(path, NEAR * height, self.most() / 2);
@@ -347,8 +516,29 @@ impl Kind {
         } else {
             points.to_vec()
         };
-        self.fitted(overdub(&old, &path, self.end, level))
+        self.fitted(overdub(&old, &path, self.end, first.value))
     }
+}
+
+/// The part of the line `path` over `from` and `end` steps on, from 0: with
+/// points where it crosses their edges.
+pub(super) fn within(path: &[Breakpoint], from: f64, end: f64) -> Vec<Breakpoint> {
+    let to = from + LAST * end;
+    let mut part = Vec::new();
+    for (i, p) in path.iter().enumerate() {
+        if let Some(q) = i.checked_sub(1).map(|i| path[i]) {
+            for edge in [from, to] {
+                if q.at < edge && edge < p.at {
+                    let share = (edge - q.at) / (p.at - q.at);
+                    part.push(point(edge - from, q.value + share * (p.value - q.value)));
+                }
+            }
+        }
+        if (from..=to).contains(&p.at) {
+            part.push(point(p.at - from, p.value));
+        }
+    }
+    part
 }
 
 /// Has the line `path` go on to `to`: over what it drew before, where the
@@ -370,13 +560,6 @@ mod tests {
         end: 16.0,
         low: 0.0,
     };
-    const WAVE: Kind = Kind {
-        cycle: true,
-        stepped: false,
-        end: 1.0,
-        low: -1.0,
-    };
-
     fn bent(at: f64, value: f64, tension: f64) -> Breakpoint {
         Breakpoint { at, value, tension }
     }
@@ -424,9 +607,10 @@ mod tests {
             let back = Line::of(&LANE.reversed(&points), LANE);
             same(&back, &line, 16.0, |at| 16.0 - at);
         }
-        for wave in Wave::ALL {
-            let line = Line::of(&wave.shape(), WAVE);
-            let back = Line::of(&WAVE.reversed(&wave.shape()), WAVE);
+        for shape in Shape::ALL {
+            let points = WAVE.shape(shape, 7);
+            let line = Line::of(&points, WAVE);
+            let back = Line::of(&WAVE.reversed(&points), WAVE);
             same(&back, &line, 1.0, |at| 1.0 - at);
         }
     }
@@ -451,13 +635,9 @@ mod tests {
             assert!(round.iter().all(|p| p.at < 40.0));
             same(&Line::of(&round, long), &line, 40.0, |at| at % 16.0);
         }
-        let wave = WAVE.taking(&Wave::Sine.lane(16.0), LANE);
-        same(
-            &Line::of(&wave, WAVE),
-            &Line::of(&Wave::Sine.shape(), WAVE),
-            1.0,
-            |at| at,
-        );
+        let wave = WAVE.taking(&LANE.shape(Shape::Wave, 0), LANE);
+        let own = WAVE.shape(Shape::Wave, 0);
+        same(&Line::of(&wave, WAVE), &Line::of(&own, WAVE), 1.0, |at| at);
     }
 
     #[test]
@@ -470,7 +650,7 @@ mod tests {
             drawn_on(&mut path, last, point(to, value));
         }
         assert_eq!(path.len(), 4, "it came back to 7: {path:?}");
-        let new = Line::of(&LANE.laid(&old, &path), LANE);
+        let new = Line::of(&LANE.laid(&old, &path, None), LANE);
         let was = Line::of(&old, LANE);
         for at in [1.0, 3.5, 9.0, 14.0] {
             let (new, was) = (new.read(at).expect("a line"), was.read(at).expect("one"));
@@ -478,5 +658,69 @@ mod tests {
         }
         assert!((new.read(5.0).expect("a line") - 0.9).abs() < 0.02);
         assert!((new.read(7.0).expect("a line") - 0.1).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_part_of_a_line_reads_as_the_line_does_there() {
+        for points in lines() {
+            let line = Line::of(&points, LANE);
+            for (a, b) in [
+                (0.0, 16.0),
+                (0.0, 5.0),
+                (3.5, 10.0),
+                (8.0, 9.0),
+                (13.0, 16.0),
+            ] {
+                let part = Line::of(&LANE.part(&points, a, b), LANE);
+                same(&part, &line, b - a, |at| at + a);
+            }
+            let half = Line::of(&LANE.half(&points), LANE);
+            same(&half, &line, 16.0, |at| at / 2.0);
+        }
+    }
+
+    #[test]
+    fn a_line_drawn_in_steps_holds_one_value_a_place() {
+        let old = vec![point(0.0, 0.0), point(15.0, 1.0)];
+        let path = [point(4.2, 0.8), point(5.5, 0.8), point(6.9, 0.2)];
+        let points = LANE.laid(&old, &path, Some(1.0));
+        let (new, was) = (Line::of(&points, LANE), Line::of(&old, LANE));
+        let held = points.iter().filter(|p| p.tension == HOLDS);
+        let at: Vec<f64> = held.map(|p| p.at).collect();
+        assert_eq!(at, [4.0, 5.0, 6.0], "{points:?}");
+        assert_eq!(new.read(4.1), new.read(4.9));
+        for at in [1.0, 3.9, 7.1, 12.0] {
+            let (new, was) = (new.read(at).expect("a line"), was.read(at).expect("one"));
+            assert!((new - was).abs() < 0.01, "at {at}: {new}, not {was}");
+        }
+        let switch = Kind {
+            stepped: true,
+            ..LANE
+        };
+        for shape in Shape::ALL {
+            let held = |p: &Breakpoint| p.tension == HOLDS;
+            assert!(switch.shape(shape, 3).iter().all(held), "{shape:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_spreads_round_its_mean_and_smooths_once() {
+        let points = vec![point(0.0, 0.4), point(8.0, 0.6), point(15.9, 0.4)];
+        let more = LANE.spread(&points, 1.25);
+        assert!((more[1].value - 0.625).abs() < 0.005, "{more:?}");
+        assert!((more[0].value - 0.375).abs() < 0.005, "{more:?}");
+        let soft = LANE.smoothed(&points);
+        assert_eq!(soft.len(), 5);
+        assert_eq!(LANE.smoothed(&soft), soft, "once is enough");
+    }
+
+    #[test]
+    fn a_path_over_a_border_is_cut_there() {
+        let path = [point(14.0, 0.2), point(18.0, 0.6)];
+        let (left, right) = (within(&path, 0.0, 16.0), within(&path, 16.0, 16.0));
+        assert!((left[1].value - 0.4).abs() < 0.01 && left.len() == 2);
+        assert_eq!(right[0], point(0.0, 0.4));
+        assert_eq!(right[1], point(2.0, 0.6));
+        assert_eq!(within(&path, 32.0, 16.0), []);
     }
 }

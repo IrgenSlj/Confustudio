@@ -518,40 +518,44 @@ Each step holds one note in the roll; for more, give it a
 ### Automation and LFOs
 
 Automation (key R) draws how a control moves over the pattern's loop, or
-over a section of the song. Any control can have a lane, and each track two
-LFOs. Drag over the glass to draw a line, or tap to add a point; drag a
-point to move it, double tap to remove it.
+over the whole song. Any control can have a curve, and each track two LFOs.
+Drag over the glass to draw a line, or tap to add a point; drag a point to
+move it, double tap to remove it. The number over a point is the control's
+value there.
 
 <!-- more -->
 
-- **Lanes** set a control's value along the loop. **LFOs** add a cycle
-  you draw yourself on top of it.
-- The **dot** in the middle of a segment bends it into a curve.
-- A line you draw is tidied into a few points, and the rest of the curve
-  stays as it was.
-- **OVER** is what you draw over: the pattern, or a section of the song.
-- Turn a control, then tap **+ LANE**: the new lane moves that one. ON and
-  MOVES take a curve to another part (the sound, a pedal, the mixer, a
-  mix) and control. The five waves are shapes to start from.
-- VALUE, PLACE, BEND and AFTER are the picked point's. AFTER says what
-  comes next: a line, a hold, or **let go**, where the knob rules until the
-  next point. GRID is what points fall on.
-- **− POINT** takes the picked point away, **− LANE** or **− LFO** the
-  whole curve.
-- **COPY** and **PASTE** take a line to another control or section, where a
-  loop goes round to the end. **FLIP** turns it upside down, **REVERSE**
-  plays it backwards, **TWICE** twice as fast, and **TIDY** takes away
-  points it can do without.
+- **+** shows the controls on the pads: tap one to draw its curve. A swipe
+  turns the page, and the last pad of the first page adds an **LFO**, a wave
+  that repeats on top of the curve. While nothing is drawn, the glass takes the control you
+  turned last.
+- All curves of the track lie under the glass, three at a time. Tap one to
+  work on it; drag up or down for the others.
+- The **ring** in the middle of a line bends it.
+- **DRAW** chooses what a finger leaves: a **LINE**, tidied into a few
+  points, or a **STEP** for each place of the **GRID**. The rest of the curve
+  stays as it was. GRID is also what points fall on.
+- **PATTERN** and **SONG** are how long the curve lasts. Over the song it
+  crosses all sections, and each keeps its part. It wins over the pattern's
+  curve, which shows faintly and goes on where the song's has none.
+- **SHAPES** has eight to start from, and eight that change the curve: turn
+  it upside down, play it backwards, faster or slower, further from the
+  middle or nearer, smooth its lines, or tidy away points it can do without.
+- **COPY TO** puts the curve on another control. For an LFO the key is
+  **MOVES**: the control that it moves.
+- Tap a point to pick it. **AFTER** then says what comes next: a line, a
+  hold, or **let go**, where the knob rules until the next point.
+  **− POINT** takes it away.
+- **REMOVE**, tapped twice, takes the whole curve or the LFO away.
 - A control goes with its curve on the screen, and has a **dot**. Turn it
   and your hand takes over, from where the curve had it: you hear what you
   turn, the curve waits, and the dot becomes a **ring**.
-- **BACK**, at the foot of the screen while a curve waits, lets the curves
-  go on. So do the next PLAY, undoing the turn and editing the curve.
+- **BACK**, at the foot of the screen and on this page while a curve waits,
+  lets the curves go on. So do the next PLAY, undoing the turn and editing
+  the curve.
 - An LFO can run freely from the start of the song, restart on every bar,
   or restart on every note.
 - A drag is stored once, when you let go, so one gesture is one undo step.
-- In song mode a section can have curves of its own, over the whole of it.
-  They win over the pattern's, which go on where they stop.
 - A [sound lock](#sound-locks) wins over a lane while it holds, and LFOs
   add on top of both.
 

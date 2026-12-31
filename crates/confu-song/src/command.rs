@@ -467,6 +467,25 @@ fn params_target(commands: &[Command]) -> Option<Target> {
     Some(Target::Params(at?, ids))
 }
 
+/// The target of a batch that only draws one control's curve, over several
+/// sections.
+fn curves_target(commands: &[Command]) -> Option<Target> {
+    let mut of = None;
+    let mut spans = Vec::with_capacity(commands.len());
+    for command in commands {
+        let Some(Target::Curve(block, param, over)) = command.target() else {
+            return None;
+        };
+        let control = (block, param);
+        if *of.get_or_insert_with(|| control.clone()) != control {
+            return None;
+        }
+        spans.push(over);
+    }
+    let (block, param) = of?;
+    Some(Target::Curves(block, param, spans))
+}
+
 /// The target of a batch that only edits one scene.
 fn scene_target(commands: &[Command]) -> Option<Target> {
     let first = commands.first()?.target()?;
@@ -525,6 +544,8 @@ pub enum Target {
     Length(BlockId, PatternId),
     /// A control's curve in a pattern or a section.
     Curve(BlockId, String, Span),
+    /// A control's curves in several sections, drawn together.
+    Curves(BlockId, String, Vec<Span>),
     /// A modulator's shape.
     Shape(BlockId),
     /// A route: a modulator's output, and the param of a block it moves.
@@ -552,7 +573,7 @@ impl Target {
     /// and a sequence's length reaches every step, so the parts of
     /// one sequence overlap by step.
     pub fn overlaps(&self, other: &Target) -> bool {
-        use Target::{Length, Param, Params, Sequence, Step, Steps};
+        use Target::{Curve, Curves, Length, Param, Params, Sequence, Step, Steps};
         fn params(t: &Target) -> Option<(BlockId, &[String])> {
             match t {
                 Param(block, id) => Some((*block, core::slice::from_ref(id))),
@@ -572,6 +593,16 @@ impl Target {
         }
         if let (Some((block, a)), Some((of, b))) = (params(self), params(other)) {
             return block == of && a.iter().any(|id| b.contains(id));
+        }
+        fn curves(t: &Target) -> Option<(BlockId, &str, &[Span])> {
+            match t {
+                Curve(block, param, over) => Some((*block, param, core::slice::from_ref(over))),
+                Curves(block, param, spans) => Some((*block, param, spans)),
+                _ => None,
+            }
+        }
+        if let (Some((block, param, a)), Some((of, other, b))) = (curves(self), curves(other)) {
+            return (block, param) == (of, other) && a.iter().any(|over| b.contains(over));
         }
         match (steps(self), steps(other)) {
             (Some((t, p, a)), Some((u, q, b))) => {
@@ -662,13 +693,15 @@ impl Command {
             Self::RenameSong { song, .. } => Target::SongName(*song),
             Self::SetScene { index, .. } | Self::LockScene { index, .. } => Target::Scene(*index),
             Self::AssignScene { end, .. } => Target::SceneEnd(*end),
-            // A lock dragged across picked steps, or a handle that moves two
-            // params, in the song or a scene: one batch per move, all one
-            // gesture while they touch the same places.
+            // A lock dragged across picked steps, a handle that moves two
+            // params, in the song or a scene, or a line over several
+            // sections: one batch per move, all one gesture while they touch
+            // the same places.
             Self::Batch(commands) => {
                 return steps_target(commands)
                     .or_else(|| params_target(commands))
-                    .or_else(|| scene_target(commands));
+                    .or_else(|| scene_target(commands))
+                    .or_else(|| curves_target(commands));
             }
             Self::SetSound { sound, .. } => Target::Sound(*sound),
             Self::MapKnob { knob, .. } => Target::Knob(*knob),

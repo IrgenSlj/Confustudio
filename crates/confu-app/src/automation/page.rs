@@ -1,18 +1,19 @@
-//! What the page draws on: the pattern's loop or a section of the song, the
-//! curves there of the focused track and of the mixes, and the edits that
-//! make, move and take them.
+//! What the page draws on: the pattern's loop or the sections of the song,
+//! the curves there of the focused track and of the mixes, and the edits
+//! that make, change and take them.
 
 use confu_engine::status::{PLAYING, Status};
 use confu_modules::seq::step_ticks;
 use confu_sdk::{Curve, ParamDescriptor};
 use confu_session::Session;
-use confu_song::automation::{Breakpoint, kept, traced};
+use confu_song::automation::{Breakpoint, Curves, kept, traced};
 use confu_song::modulators::{Modulator, Route};
 use confu_song::{Block, BlockId, Chain, Command, PatternId, Project, Row, Song, Span};
 use confu_song::{Pages, TopologyEdit, slot_of};
 use confu_widgets::strings::Text;
 
-use super::line::{Kind, Line, Wave, point, rests};
+use super::line::{Kind, Line, Shape, WAVE, rests};
+use crate::banks::{self, Page};
 use crate::chains;
 use crate::control::Param;
 use crate::pedal;
@@ -24,21 +25,42 @@ const LFO: &str = "confu.lfo";
 const OUT: &str = "out";
 /// The control a new curve moves, where the instrument has it.
 const FIRST: &str = "cutoff";
-/// How far a new lane rises, and how deep a new LFO goes.
-const RISE: f64 = 0.3;
+/// How deep a new LFO goes.
 const DEPTH: f64 = 0.25;
 
 /// A block's control.
 pub(super) type Control = (BlockId, &'static str);
 
+/// What a curve goes over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Over {
+    /// The loop of the pattern in focus.
+    Pattern,
+    /// The song: a curve in each of its sections, side by side.
+    Song,
+}
+
 /// A curve of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Tab {
     /// The curve of this control.
-    Lane(Control),
+    Lane(Control, Over),
     /// The LFO with this block.
     Lfo(BlockId),
 }
+
+/// A piece of what a curve goes over, with points of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Stretch {
+    /// What the song keeps them under; none for an LFO.
+    pub(super) span: Option<Span>,
+    /// Where it begins on the glass, in steps.
+    pub(super) from: f64,
+    pub(super) kind: Kind,
+}
+
+/// The points of each stretch of a curve.
+pub(super) type Points = Vec<Vec<Breakpoint>>;
 
 /// A part of the song whose controls a curve can move: a block, or one
 /// channel of the mixer.
@@ -52,9 +74,8 @@ pub(super) struct Part {
 pub(super) struct Track<'a> {
     pub(super) session: &'a Session,
     pub(super) focus: Focus<'a>,
-    pub(super) over: Span,
-    /// The controls that have a curve there.
-    pub(super) lanes: Vec<Param>,
+    /// The controls that have a curve, and the one picked to get one.
+    lanes: Vec<(Param, Over)>,
     pub(super) lfos: Vec<&'a Modulator>,
 }
 
@@ -69,15 +90,19 @@ fn rate(project: &Project, clock: BlockId) -> f64 {
     step_ticks(1.0) / step_ticks(rate as f32)
 }
 
+/// `edits` as one; none if there are none.
+fn batch(edits: impl Iterator<Item = Command>) -> Option<Command> {
+    let mut edits: Vec<Command> = edits.collect();
+    match edits.len() {
+        0 | 1 => edits.pop(),
+        _ => Some(Command::Batch(edits)),
+    }
+}
+
 impl<'a> Track<'a> {
-    /// The page over the pattern in focus, or over the song's section `row`.
-    pub(super) fn of(session: &'a Session, row: Option<usize>) -> Option<Self> {
+    /// The page of the focused track, with the curve `picked`, drawn or not.
+    pub(super) fn of(session: &'a Session, picked: Option<Tab>) -> Option<Self> {
         let focus = Focus::of(session)?;
-        let song = session.selection().song();
-        let over = match row {
-            Some(row) => Span::Section { song, row },
-            None => focus.pattern.into(),
-        };
         let lfos = session.project().topology().modulators.iter();
         let mut track = Self {
             session,
@@ -86,9 +111,8 @@ impl<'a> Track<'a> {
                 .filter(|m| m.track == focus.track.seq && m.block.module == LFO)
                 .collect(),
             focus,
-            over,
         };
-        track.lanes = track.drawn();
+        track.lanes = track.drawn(picked);
         Some(track)
     }
 
@@ -96,60 +120,100 @@ impl<'a> Track<'a> {
         self.session.project()
     }
 
-    /// The controls with a curve here: the track's, then the mixes', each
-    /// part's in the order of its keys.
-    fn drawn(&self) -> Vec<Param> {
-        let curves = self.project().curves(self.over);
-        let drawn = |part: Part| {
-            let of = curves.and_then(|c| c.get(&part.block));
-            let has = move |p: &Param| of.is_some_and(|of| of.contains_key(p.descriptor.id));
-            self.controls(part).filter(has)
+    /// The controls with a curve: the track's, then the mixes', each part's
+    /// in the order of its keys.
+    fn drawn(&self, picked: Option<Tab>) -> Vec<(Param, Over)> {
+        let (project, song) = (self.project(), self.song());
+        let pattern = project.curves(self.focus.pattern.into());
+        let has = |over: Over, p: &Param| {
+            let on =
+                |c: &Curves| (c.get(&p.block)).is_some_and(|of| of.contains_key(p.descriptor.id));
+            match over {
+                Over::Pattern => pattern.is_some_and(on),
+                Over::Song => song.is_some_and(|s| s.rows.iter().any(|r| on(&r.curves))),
+            }
         };
-        self.parts().into_iter().flat_map(drawn).collect()
+        let overs = |p: Param| {
+            [Over::Pattern, Over::Song]
+                .into_iter()
+                .filter_map(move |over| {
+                    let tab = Tab::Lane((p.block, p.descriptor.id), over);
+                    (picked == Some(tab) || has(over, &p)).then_some((p, over))
+                })
+        };
+        let of = |part: Part| self.controls(part).flat_map(overs);
+        self.parts().into_iter().flat_map(of).collect()
     }
 
-    /// The song's row the page is over.
-    pub(super) fn row(&self) -> Option<(&'a Song, &'a Row)> {
-        let Span::Section { song, row } = self.over else {
-            return None;
-        };
-        let song = self.project().song(song)?;
-        Some((song, song.rows.get(row)?))
+    /// The song, if it has sections.
+    pub(super) fn song(&self) -> Option<&'a Song> {
+        let song = self.project().song(self.session.selection().song())?;
+        (!song.rows.is_empty()).then_some(song)
     }
 
-    /// The bars the page's ruler shows.
-    pub(super) fn pages(&self) -> Pages {
-        self.row().map_or(self.focus.pages, |(song, row)| {
-            Pages::of(row.signature.unwrap_or(song.signature))
-        })
+    /// The bars of the pattern, or of the song's sections.
+    pub(super) fn pages(&self, over: Over) -> Pages {
+        match self.song().filter(|_| over == Over::Song) {
+            Some(song) => Pages::of(song.signature),
+            None => self.focus.pages,
+        }
     }
 
     pub(super) fn tabs(&self) -> Vec<Tab> {
-        let lanes = (self.lanes.iter()).map(|p| Tab::Lane((p.block, p.descriptor.id)));
+        let lanes =
+            (self.lanes.iter()).map(|(p, over)| Tab::Lane((p.block, p.descriptor.id), *over));
         lanes
             .chain(self.lfos.iter().map(|m| Tab::Lfo(m.block.id)))
             .collect()
     }
 
-    /// How the curve is played.
-    pub(super) fn kind(&self, tab: Tab) -> Kind {
-        let Tab::Lane(control) = tab else {
-            return Kind {
-                cycle: true,
-                stepped: false,
-                end: 1.0,
-                low: -1.0,
-            };
-        };
-        let end = match self.row() {
-            Some((song, row)) => row.ticks(song) / step_ticks(1.0),
-            None => self.loops(control, self.focus.pattern).1,
-        };
-        Kind {
+    /// Whether the curve has a point.
+    pub(super) fn has(&self, tab: Tab) -> bool {
+        self.stretches(tab)
+            .iter()
+            .any(|s| !self.points(tab, s).is_empty())
+    }
+
+    /// The pieces the curve goes over, side by side, and how each is played.
+    pub(super) fn stretches(&self, tab: Tab) -> Vec<Stretch> {
+        let lane = |control: Control, end| Kind {
             cycle: false,
             stepped: self.param(control).is_some_and(|p| stepped(p.descriptor)),
             end,
             low: 0.0,
+        };
+        match tab {
+            Tab::Lfo(_) => vec![Stretch {
+                span: None,
+                from: 0.0,
+                kind: WAVE,
+            }],
+            Tab::Lane(control, Over::Pattern) => {
+                let pattern = self.focus.pattern;
+                vec![Stretch {
+                    span: Some(pattern.into()),
+                    from: 0.0,
+                    kind: lane(control, self.loops(control, pattern).1),
+                }]
+            }
+            Tab::Lane(control, Over::Song) => {
+                let Some(song) = self.song() else {
+                    return Vec::new();
+                };
+                let mut from = 0.0;
+                let mut stretch = |(row, r): (usize, &Row)| {
+                    let kind = lane(control, r.ticks(song) / step_ticks(1.0));
+                    let span = Some(Span::Section { song: song.id, row });
+                    let at = from;
+                    from += kind.end;
+                    Stretch {
+                        span,
+                        from: at,
+                        kind,
+                    }
+                };
+                song.rows.iter().enumerate().map(&mut stretch).collect()
+            }
         }
     }
 
@@ -163,23 +227,30 @@ impl<'a> Track<'a> {
         (clock, steps.unwrap_or(self.focus.length()) as f64)
     }
 
-    /// The curve's points. One that lets go stands where the control does
-    /// then.
-    pub(super) fn points(&self, tab: Tab) -> Vec<Breakpoint> {
-        let control = match tab {
-            Tab::Lane(control) => control,
-            Tab::Lfo(id) => {
+    /// The points of all its stretches.
+    pub(super) fn all(&self, tab: Tab) -> Points {
+        let stretches = self.stretches(tab);
+        stretches.iter().map(|s| self.points(tab, s)).collect()
+    }
+
+    /// The curve's points on `stretch`. One that lets go stands where the
+    /// control does then.
+    fn points(&self, tab: Tab, stretch: &Stretch) -> Vec<Breakpoint> {
+        let (control, span) = match (tab, stretch.span) {
+            (Tab::Lane(control, _), Some(span)) => (control, span),
+            (Tab::Lfo(id), _) => {
                 let lfo = self.lfos.iter().find(|m| m.block.id == id);
                 return lfo.map_or(Vec::new(), |m| m.shape.clone());
             }
+            _ => return Vec::new(),
         };
-        let knots = self.project().curve(self.over, control.0, control.1);
+        let knots = self.project().curve(span, control.0, control.1);
         let Some((p, knots)) = self.param(control).zip(knots) else {
             return Vec::new();
         };
         let mut points = traced(p.descriptor, knots);
         if points.iter().any(rests) {
-            let under = self.beneath(control);
+            let under = self.beneath(tab, stretch);
             for p in points.iter_mut().filter(|p| rests(p)) {
                 p.value = under(p.at);
             }
@@ -187,14 +258,19 @@ impl<'a> Track<'a> {
         points
     }
 
-    /// Where `control` stands at each place when nothing is drawn there: in
-    /// a section on the pattern's curve, else where its knob does.
-    pub(super) fn beneath(&self, control: Control) -> impl Fn(f64) -> f64 {
+    /// Where the control stands at each place of `stretch` when nothing is
+    /// drawn there: in a section on the pattern's curve, else where its knob
+    /// does.
+    pub(super) fn beneath(&self, tab: Tab, stretch: &Stretch) -> impl Fn(f64) -> f64 {
         let project = self.project();
-        let param = self.param(control);
+        let param = self.target(tab);
         let knob = param.map_or(0.0, |p| p.travel(project));
-        let under = self.row().zip(param).and_then(|((_, row), p)| {
-            let track = self.focus.track;
+        let row = match stretch.span {
+            Some(Span::Section { row, .. }) => self.song().and_then(|s| s.rows.get(row)),
+            _ => None,
+        };
+        let under = row.zip(param).and_then(|(row, p)| {
+            let (track, control) = (self.focus.track, (p.block, p.descriptor.id));
             let pattern = if project.owns(track, control.0, control.1) {
                 row.plays(track.seq)
             } else {
@@ -205,10 +281,8 @@ impl<'a> Track<'a> {
             let mut points = traced(p.descriptor, knots);
             points.retain(|p| p.at < end);
             let kind = Kind {
-                cycle: false,
-                stepped: false,
                 end,
-                low: 0.0,
+                ..stretch.kind
             };
             Some((Line::of(&points, kind), end, rate(project, clock)))
         });
@@ -222,17 +296,18 @@ impl<'a> Track<'a> {
     /// Where the song is on the curve, as the engine's `status` says; none
     /// while it is elsewhere.
     pub(super) fn playing(&self, tab: Tab, status: &Status) -> Option<f64> {
-        let Tab::Lane(control) = tab else {
+        let Tab::Lane(control, over) = tab else {
             return None;
         };
         if status.flags & PLAYING == 0 {
             return None;
         }
         let project = self.project();
-        if let Span::Section { song, row } = self.over {
+        if over == Over::Song {
             let cue = self.session.cue();
-            let (plays, at) = cue.section(project, status.ticks)?;
-            return (cue.song == song && plays == row).then_some(at.floor());
+            let (row, at) = cue.section(project, status.ticks)?;
+            let stretch = self.stretches(tab).get(row).copied()?;
+            return (cue.song == self.song()?.id).then_some(stretch.from + at.floor());
         }
         let (clock, end) = self.loops(control, self.focus.pattern);
         let slot = u16::try_from(slot_of(project, clock)?).ok()?;
@@ -259,7 +334,7 @@ impl<'a> Track<'a> {
     /// The control the curve moves.
     pub(super) fn target(&self, tab: Tab) -> Option<Param> {
         match tab {
-            Tab::Lane(control) => self.param(control),
+            Tab::Lane(control, _) => self.param(control),
             Tab::Lfo(id) => {
                 let route = self.route(id)?;
                 Param::of(self.project(), route.to, &route.param)
@@ -368,6 +443,22 @@ impl<'a> Track<'a> {
         own.map_or(name, |(_, name)| name)
     }
 
+    /// The short name of the control a curve moves, as the screen has it.
+    pub(super) fn short(&self, tab: Tab) -> String {
+        let Some(param) = self.target(tab) else {
+            return "--".to_owned();
+        };
+        let pages = [Page::Sound, Page::Filter, Page::Amp, Page::Mix];
+        let mut own = (pages.into_iter())
+            .flat_map(|page| banks::sliders(self.project(), self.focus.track, page));
+        let own = own.find(|s| {
+            (s.target.param())
+                .is_some_and(|p| p.block == param.block && p.descriptor.id == param.descriptor.id)
+        });
+        let name = own.map_or_else(|| Self::control_name(&param).to_owned(), |s| s.label);
+        name.to_uppercase()
+    }
+
     /// What the curve moves, in words: its part too, but for the
     /// instrument's own.
     pub(super) fn said(&self, tab: Tab) -> String {
@@ -382,61 +473,65 @@ impl<'a> Track<'a> {
         format!("{}, {name}", self.named(part))
     }
 
-    /// The controls of `part` that the curve `tab`, or a new lane, can move:
-    /// an LFO those that turn smoothly, a lane any that no other has.
-    pub(super) fn targets(&self, tab: Option<Tab>, part: Part) -> Vec<Param> {
-        let free = |p: &Param| {
-            let control = (p.block, p.descriptor.id);
-            match tab {
-                Some(Tab::Lfo(_)) => !stepped(p.descriptor),
-                Some(Tab::Lane(own)) if own == control => true,
-                _ => !(self.lanes.iter()).any(|l| (l.block, l.descriptor.id) == control),
+    /// The controls a curve can move, with their parts: a lane any of them,
+    /// an LFO those that sound and turn smoothly.
+    pub(super) fn targets(&self, lfo: bool) -> Vec<(Part, Param)> {
+        let mixer = self.project().topology().mixer;
+        let fits = |part: &Part| {
+            let own = self.lfos.iter().any(|m| m.block.id == part.block);
+            !lfo || (!own && (part.channel.is_some() || part.block != mixer))
+        };
+        let of = |part: Part| self.controls(part).map(move |p| (part, p));
+        let all = self.parts().into_iter().filter(fits).flat_map(of);
+        all.filter(|(_, p)| !lfo || !stepped(p.descriptor))
+            .collect()
+    }
+
+    /// The control a curve starts on if none is picked.
+    pub(super) fn first(&self) -> Option<Param> {
+        let all = self.targets(true);
+        let own = all
+            .iter()
+            .find(|(_, p)| p.block == self.focus.track.target && p.descriptor.id == FIRST);
+        own.or(all.first()).map(|(_, p)| *p)
+    }
+
+    /// The edit that gives the curve these points on its stretch `n`, or
+    /// takes them away.
+    fn put(&self, tab: Tab, n: usize, points: Vec<Breakpoint>) -> Option<Command> {
+        let (block, id) = match tab {
+            Tab::Lane(control, _) => control,
+            Tab::Lfo(block) => {
+                return Some(Command::SetShape {
+                    block,
+                    shape: points,
+                });
             }
         };
-        self.controls(part).filter(free).collect()
-    }
-
-    /// The parts with a control for the curve, and its own.
-    pub(super) fn homes(&self, tab: Tab) -> Vec<Part> {
-        let mut all = self.parts();
-        all.retain(|&part| {
-            // An LFO moves what sounds; only a lane moves an LFO.
-            let lfo = self.lfos.iter().any(|m| m.block.id == part.block);
-            let plain = part.channel.is_some() || part.block != self.project().topology().mixer;
-            let fits = matches!(tab, Tab::Lane(_)) || (!lfo && plain);
-            fits && !self.targets(Some(tab), part).is_empty()
-        });
-        all
-    }
-
-    /// The control a new curve moves in `part`.
-    pub(super) fn first(&self, tab: Option<Tab>, part: Part) -> Option<Param> {
-        let all = self.targets(tab, part);
-        let known = all.iter().find(|p| p.descriptor.id == FIRST);
-        let smooth = || all.iter().find(|p| !stepped(p.descriptor));
-        known.or_else(smooth).or(all.first()).copied()
-    }
-
-    /// The edit that draws `control` as `points`, or not at all.
-    fn draw(&self, (block, id): Control, points: Option<&[Breakpoint]>) -> Command {
-        let p = self.project().drawable(block, id);
-        Command::SetCurve {
+        let descriptor = self.target(tab)?.descriptor;
+        Some(Command::SetCurve {
             block,
             param: id.to_owned(),
-            over: self.over,
-            points: points.zip(p).map(|(points, p)| kept(p, points)),
-        }
+            over: self.stretches(tab).get(n)?.span?,
+            points: (!points.is_empty()).then(|| kept(descriptor, &points)),
+        })
     }
 
-    /// The edit that gives the curve these points.
-    pub(super) fn set(&self, tab: Tab, points: Vec<Breakpoint>) -> Command {
-        match tab {
-            Tab::Lane(control) => self.draw(control, Some(&points)),
-            Tab::Lfo(block) => Command::SetShape {
-                block,
-                shape: points,
-            },
-        }
+    /// The edit that gives the curve these points on the stretches named, or
+    /// takes them away; none if there is none to make.
+    pub(super) fn set(&self, tab: Tab, all: Vec<(usize, Vec<Breakpoint>)>) -> Option<Command> {
+        let now = self.all(tab);
+        let changes = all
+            .into_iter()
+            .filter(|(n, points)| now.get(*n) != Some(points));
+        batch(changes.filter_map(|(n, points)| self.put(tab, n, points)))
+    }
+
+    /// The same as a finger's move: over every stretch, as each of a
+    /// gesture's moves takes the place of the one before.
+    pub(super) fn stroke(&self, tab: Tab, all: Points) -> Option<Command> {
+        let all = all.into_iter().enumerate();
+        batch(all.filter_map(|(n, points)| self.put(tab, n, points)))
     }
 
     /// The edit that joins the LFO to `param` by `amount`, in its old
@@ -456,66 +551,42 @@ impl<'a> Track<'a> {
         }
     }
 
-    /// The edit that makes the curve move `param`.
-    pub(super) fn aim(&self, tab: Tab, param: &Param) -> Command {
-        match tab {
-            // The same line, over the other control's range.
-            Tab::Lane(control) => Command::Batch(vec![
-                self.draw(control, None),
-                self.draw((param.block, param.descriptor.id), Some(&self.points(tab))),
-            ]),
-            Tab::Lfo(id) => self.join(id, param, self.route(id).map_or(DEPTH, |r| r.amount)),
-        }
+    /// The edit that has the LFO move `param`.
+    pub(super) fn aim(&self, lfo: BlockId, param: &Param) -> Command {
+        let depth = self.route(lfo).map_or(DEPTH, |r| r.amount);
+        self.join(lfo, param, depth)
     }
 
     /// Whether the page shows a curve of `control` if it has one.
-    fn shows(&self, (block, id): Control) -> bool {
+    pub(super) fn shows(&self, (block, id): Control) -> bool {
         let project = self.project();
         let own = project.owns(self.focus.track, block, id);
-        own || !(project.tracks().iter()).any(|t| project.owns(t, block, id))
-    }
-
-    /// A new lane from where its control stands, and its tab: the control
-    /// `touched` last, or the instrument's first.
-    pub(super) fn add_lane(&self, touched: Option<Control>) -> Option<(Tab, Command)> {
-        let has = |&c: &Control| (self.lanes.iter()).any(|l| (l.block, l.descriptor.id) == c);
-        let touched = touched.filter(|c| self.shows(*c) && !has(c));
-        let next = || (self.parts().into_iter()).find_map(|part| self.first(None, part));
-        let param = touched.and_then(|c| self.param(c)).or_else(next)?;
-        let control = (param.block, param.descriptor.id);
-        let from = param.travel(self.project());
-        let to = match stepped(param.descriptor) {
-            true if from > 0.5 => 0.0,
-            true => 1.0,
-            false if from + RISE > 1.0 => from - RISE,
-            false => from + RISE,
-        };
-        let half = (self.kind(Tab::Lane(control)).end / 2.0).max(super::STEP);
-        let points = [point(0.0, from), point(half, to)];
-        Some((Tab::Lane(control), self.draw(control, Some(&points))))
+        let mixes = || !(project.tracks().iter()).any(|t| project.owns(t, block, id));
+        project.drawable(block, id).is_some() && (own || mixes())
     }
 
     /// A new LFO on the track, joined to a control, and its tab.
     pub(super) fn add_lfo(&self) -> Option<(Tab, Command)> {
         let id = self.project().fresh_ids().next();
         let id = id.filter(|_| self.lfos.len() < LFOS)?;
-        let tab = Tab::Lfo(id);
-        let mut parts = self.homes(tab).into_iter();
-        let param = parts.find_map(|part| self.first(Some(tab), part))?;
+        let param = self.first()?;
         let add = TopologyEdit::AddModulator(Modulator {
             block: Block::new(id, LFO),
             track: self.focus.track.seq,
-            shape: Wave::Sine.shape(),
+            shape: WAVE.shape(Shape::Wave, 0),
         });
         let batch = vec![Command::Topology(add), self.join(id, &param, DEPTH)];
-        Some((tab, Command::Batch(batch)))
+        Some((Tab::Lfo(id), Command::Batch(batch)))
     }
 
     /// The edit that takes the curve away.
-    pub(super) fn remove(&self, tab: Tab) -> Command {
+    pub(super) fn remove(&self, tab: Tab) -> Option<Command> {
         match tab {
-            Tab::Lane(control) => self.draw(control, None),
-            Tab::Lfo(id) => Command::Topology(TopologyEdit::RemoveBlock(id)),
+            Tab::Lane(..) => {
+                let none = (0..self.stretches(tab).len()).map(|n| (n, Vec::new()));
+                self.set(tab, none.collect())
+            }
+            Tab::Lfo(id) => Some(Command::Topology(TopologyEdit::RemoveBlock(id))),
         }
     }
 }

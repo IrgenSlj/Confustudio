@@ -13,7 +13,7 @@ use crate::{black, dial, fonts};
 
 /// A ribbon's width that its parts' places are measured on.
 const WIDE: f32 = 916.1;
-const ENDS: [(f32, f32); 2] = [(735.5, 90.3), (825.8, 90.3)];
+pub(crate) const ENDS: [(f32, f32); 2] = [(735.5, 90.3), (825.8, 90.3)];
 /// The caption over a name, both from the left; and their sizes.
 const IN: f32 = 10.0;
 const CAPTION: (f32, f32) = (12.0, 10.0);
@@ -93,10 +93,16 @@ pub(crate) fn inlay(ribbon: Rect, at: (f32, f32)) -> Rect {
     part(ribbon, at).shrink2(vec2(0.0, 3.0))
 }
 
-/// Undo and Redo at the ribbon's right: their places.
-pub(crate) fn history(cx: &Cx, ui: &Ui, look: &Look<'_>, asks: &mut Asks) -> [Rect; 2] {
+/// Undo and Redo at `ends` of the ribbon: their places.
+pub(crate) fn history(
+    cx: &Cx,
+    ui: &Ui,
+    ends: [(f32, f32); 2],
+    look: &Look<'_>,
+    asks: &mut Asks,
+) -> [Rect; 2] {
     let history = cx.session.history();
-    let ends = ENDS.map(|end| part(look.ribbon, end));
+    let ends = ends.map(|end| part(look.ribbon, end));
     // The dot display has an Undo and a Redo of its own for assistive
     // tools, so these are named apart.
     for (rect, (text, says, enabled, action)) in ends.into_iter().zip([
