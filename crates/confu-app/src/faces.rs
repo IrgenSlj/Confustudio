@@ -582,6 +582,8 @@ struct Console {
     light: deck::Light,
     /// The beats of the loop that plays.
     round: Option<f32>,
+    /// Nothing flashes, by the person's wish.
+    still: bool,
     /// The take's name, and how far through it the deck is, from 0 to 1.
     lap: Option<(Arc<str>, f32)>,
     /// The name of the wheel's weight, and how strongly it shows.
@@ -673,6 +675,9 @@ pub fn show(
             painter.extend(base.iter().cloned());
             painter.extend(moved(cap, vec2(0.0, if down { PRESS } else { 0.0 })));
         }
+    }
+    if state.flashes() {
+        ui.ctx().request_repaint();
     }
     let c = &tokens.colours;
     let scale = [c.marine_led, mix(c.marine_led, c.milk_100, LIGHTER)];

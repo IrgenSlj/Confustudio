@@ -207,17 +207,17 @@ fn pl1_keys_a_pad_stores_then_jumps_and_loops_count_in_beats() {
     assert_eq!(t.settings[0], 1.0, "stored, it plays from there on");
     assert_eq!(
         b.press(Key::Loop(4.0), true).presses,
-        [(deck::LOOP, vec![2.0])]
+        [(deck::LOOP, vec![2.0, 0.5])]
     );
     assert_eq!(
         b.press(Key::Jump(-1.0), true).presses,
         [(deck::JUMP, vec![-0.5, -1.0])]
     );
     // A take that knows its own beat counts in that.
-    b.0.follow(1, Default::default(), None, Some(0.4), Light::Off);
+    b.0.follow(1, Default::default(), None, Some(0.4), (Light::Off, false));
     assert_eq!(
         b.press(Key::Loop(4.0), true).presses,
-        [(deck::LOOP, vec![1.6])]
+        [(deck::LOOP, vec![1.6, 0.5])]
     );
     let face = &mut b.0.slots[1];
     let (tempo, slip) = (face.live.tempo.unwrap(), face.live.slip.unwrap());
@@ -234,12 +234,88 @@ fn pl1_keys_a_pad_stores_then_jumps_and_loops_count_in_beats() {
     assert_eq!(face.speed(), 0.8);
     assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..7], [1.0, 0.0, 0.0]);
     // A take without beats has nothing to keep to.
-    b.0.follow(1, Default::default(), None, None, Light::Off);
+    b.0.follow(1, Default::default(), None, None, (Light::Off, false));
     b.0.beatless(1);
     let face = &mut b.0.slots[1];
     drop(face.press(quantize));
     assert_eq!(face.speed(), 0.9);
     assert_eq!(b.0.transport(1, 0.5, 1.0).settings[4..7], [0.0, 0.0, 0.0]);
+}
+
+/// In a loop the 4 key halves and the 8 key doubles; IN and OUT trim their
+/// own end by the wheel and SEARCH, until pressed again, the loop is left
+/// or ten seconds go by.
+#[test]
+fn pl1_keys_in_a_loop_cut_double_and_trim_it() {
+    let mut b = Bench::new();
+    b.press(Key::Play, true);
+    drop(b.0.transport(1, 0.5, 1.0));
+    let turning = |b: &mut Bench, beats| {
+        (b.0).follow(
+            1,
+            (beats, Default::default()),
+            None,
+            None,
+            (Light::Off, false),
+        );
+    };
+    let lit = |b: &Bench, key: Key| {
+        let face = &b.0.slots[1];
+        face.looped(face.live.keys.iter().find(|(_, k)| *k == key).unwrap().0)
+    };
+    let quarter = std::f32::consts::TAU / 4.0;
+    let wheel = |b: &mut Bench| {
+        let face = &mut b.0.slots[1];
+        let touch = face.grip(true);
+        face.grab(1, touch, 0.0);
+        face.spin.drag(1, quarter);
+        face.feel();
+        face.spin.release();
+        face.feel();
+        b.0.transport(1, 0.5, 1.0).presses
+    };
+    // No loop plays: IN and OUT mark one, and stay dark.
+    assert_eq!(
+        b.press(Key::LoopIn, true).presses,
+        [(deck::LOOP_IN, vec![0.0])]
+    );
+    assert_eq!(
+        b.press(Key::LoopOut, true).presses,
+        [(deck::LOOP_OUT, vec![0.0])]
+    );
+    assert!(!lit(&b, Key::LoopIn));
+    turning(&mut b, Some(8.0));
+    assert!(lit(&b, Key::LoopIn) && lit(&b, Key::LoopOut));
+    let cut = |beats: f32, times| [(deck::LOOP, vec![beats, times])];
+    assert_eq!(b.press(Key::Loop(4.0), true).presses, cut(2.0, 0.5));
+    assert_eq!(b.press(Key::Loop(8.0), true).presses, cut(4.0, 2.0));
+    for (key, other, end) in [
+        (Key::LoopIn, Key::LoopOut, 0.0),
+        (Key::LoopOut, Key::LoopIn, 1.0),
+    ] {
+        b.0.slots[1].now = 0.0;
+        // The deck feels no hand while the wheel trims.
+        assert_eq!(b.press(key, true).presses, [(deck::HAND, vec![0.0, 0.0])]);
+        assert!(lit(&b, key) && !lit(&b, other));
+        b.0.slots[1].now = 1.5 * trim::FLASH;
+        assert!(!lit(&b, key), "it flashes");
+        assert_eq!(wheel(&mut b), [(deck::TRIM, vec![0.45, end])]);
+        let step = b.press(Key::Search(-1.0), false);
+        assert_eq!(step.presses, [(deck::TRIM, vec![-STEP, end])]);
+        assert_eq!(step.settings[9], 0.0, "it scans nothing");
+        // The key again gives the wheel back to the record.
+        b.press(key, true);
+        assert!(lit(&b, key) && lit(&b, other));
+        assert!(wheel(&mut b).contains(&(deck::HAND, vec![1.0, 0.45])));
+        for (round, later) in [(None, 0.0), (Some(8.0), trim::IDLE + 1.0)] {
+            turning(&mut b, Some(8.0));
+            b.0.slots[1].now = 0.0;
+            b.press(key, true);
+            b.0.slots[1].now = later;
+            turning(&mut b, round);
+            assert!(b.0.slots[1].hands.trims.is_none());
+        }
+    }
 }
 
 #[test]

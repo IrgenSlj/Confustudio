@@ -499,7 +499,13 @@ fn pl1_screen_the_loop_keys_light_with_the_loop_that_plays() {
     let lit = looks(&d);
     let changed: Vec<_> = dark.iter().zip(&lit).map(|(a, b)| a != b).collect();
     assert_eq!(changed, [true, true, true, false]);
+    // Pressed again it halves the loop, and lights over four beats alone.
     d.tap("Loop four beats");
+    d.hear(4_800);
+    let halved = looks(&d);
+    assert_eq!(halved[..2], lit[..2]);
+    assert_eq!(halved[2..], dark[2..]);
+    d.tap("Exit or reloop");
     d.hear(4_800);
     assert_eq!(looks(&d), dark);
 }

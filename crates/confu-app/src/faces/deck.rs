@@ -7,6 +7,9 @@ use super::wheel::Touch;
 use super::{Act, Console, Cues, Live, State};
 use confu_modules::deck;
 use confu_sdk::track::CUES;
+use trim::{End, Trim};
+
+mod trim;
 
 /// The tempo fader's ends, either way, and how the screen over it says them:
 /// the first until the screen is tapped.
@@ -34,7 +37,7 @@ pub(super) enum Key {
     LoopIn,
     LoopOut,
     LoopExit,
-    /// Loops so many beats.
+    /// Loops so many beats; the loop that plays, half or twice as long.
     Loop(f32),
     /// Jumps so many beats.
     Jump(f32),
@@ -111,6 +114,8 @@ pub(super) struct Hands {
     preview: bool,
     /// The pad that made a paused deck play.
     started: Option<usize>,
+    /// The end of the loop the wheel trims.
+    trims: Option<Trim>,
     /// SHARE was tapped.
     share: bool,
     /// So was TRACK forward.
@@ -156,18 +161,24 @@ impl State {
 
     /// Follows the player's deck: lights the loop's keys while one plays, so
     /// many beats long, and not the pads of cues that are `away`, shows the take's name and how far through it is, and
-    /// counts in its own beat, so many seconds long. `light` is its ring's.
+    /// counts in its own beat, so many seconds long. `light` is its ring's;
+    /// with `still`, no key flashes.
     pub(crate) fn follow(
         &mut self,
         slot: usize,
         (round, away): (Option<f32>, [bool; CUES]),
         lap: Option<(Arc<str>, f32)>,
         beat: Option<f32>,
-        light: Light,
+        (light, still): (Light, bool),
     ) {
         let face = &mut self.slots[slot];
+        face.still = still;
         (face.round, face.lap, face.beat) = (round, lap, beat);
         (face.light, face.away) = (light, away);
+        let over = |trim: &mut Trim| round.is_none() || trim.idle(face.now);
+        if face.hands.trims.take_if(over).is_some() {
+            face.spin.release();
+        }
     }
 
     /// The take on the player knows no beats: the keys that need them go out.
@@ -364,7 +375,7 @@ impl Console {
             Key::Search(way) if self.lamp_down(lamp) => Some(way),
             _ => None,
         });
-        held.filter(|_| self.ready && self.plays())
+        held.filter(|_| self.ready && self.plays() && self.hands.trims.is_none())
     }
 
     /// How fast the wheel turns by itself, 1 at the take's own speed. In
@@ -383,7 +394,7 @@ impl Console {
     /// both move it by steps.
     pub(super) fn grip(&self, on_top: bool) -> Touch {
         let vinyl = self.live.on(self.live.vinyl, &self.values);
-        if on_top && vinyl && self.plays() {
+        if on_top && vinyl && self.plays() && self.hands.trims.is_none() {
             Touch::Hold
         } else {
             Touch::Nudge
@@ -421,6 +432,11 @@ impl Console {
         if !self.ready {
             return;
         }
+        if let Some(trim) = &mut self.hands.trims {
+            let seconds = trim.turn(self.spin.hand().map(|(_, way)| way));
+            trim.move_by(seconds, self.now, &mut self.hands.presses);
+            return;
+        }
         let says = match self.spin.hand() {
             None => vec![0.0, 0.0],
             Some((touch, way)) => {
@@ -438,11 +454,20 @@ impl Console {
 
     /// Whether the loop that plays lights `lamp`.
     pub(super) fn looped(&self, lamp: usize) -> bool {
-        self.round.is_some_and(|beats| match self.live.key(lamp) {
+        let key = self.live.key(lamp);
+        if let (Some(trim), Some(end)) = (self.hands.trims, key.and_then(End::of)) {
+            return trim.lights(end, self.now, self.still);
+        }
+        self.round.is_some_and(|beats| match key {
             Some(Key::LoopIn | Key::LoopOut | Key::LoopExit) => true,
             Some(Key::Loop(n)) => (n - beats).abs() < 0.02,
             _ => false,
         })
+    }
+
+    /// Whether one of its keys flashes.
+    pub(super) fn flashes(&self) -> bool {
+        self.hands.trims.is_some() && !self.still
     }
 
     /// Whether the sound of the cue on the pad `lamp` is still to come.
@@ -453,6 +478,28 @@ impl Console {
     /// So many beats in seconds: the take's own, or the song's.
     fn beats(&self, n: f32) -> f32 {
         n * self.beat.unwrap_or(self.song)
+    }
+
+    /// Whether `key` is for the loop's trimming: IN and OUT while a loop
+    /// plays, and SEARCH, a step at a time, while an end is trimmed.
+    fn trims(&mut self, key: Key) -> bool {
+        match (key, End::of(key), &mut self.hands.trims) {
+            (Key::Search(way), _, Some(trim)) => {
+                trim.move_by(way * STEP, self.now, &mut self.hands.presses);
+            }
+            (_, Some(end), _) if self.round.is_some() => self.trim(end),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The wheel trims the `end` of the loop that plays, or no longer does.
+    /// A hand that was on it lands again.
+    fn trim(&mut self, end: End) {
+        self.spin.release();
+        let same = (self.hands.trims.take()).is_some_and(|trim| trim.is(end));
+        self.feel();
+        self.hands.trims = (!same).then(|| Trim::new(end, self.now));
     }
 
     pub(super) fn ask(&mut self, offset: usize, data: &[f32]) {
@@ -470,6 +517,9 @@ impl Console {
         let Some(key) = self.live.key(lamp).filter(|_| self.ready) else {
             return;
         };
+        if self.trims(key) {
+            return;
+        }
         let playing = self.live.on(self.live.play, &self.values);
         let at_cue = core::mem::take(&mut self.hands.at_cue);
         match key {
@@ -511,7 +561,8 @@ impl Console {
             Key::LoopExit => self.ask(deck::LOOP_EXIT, &[0.0]),
             Key::Loop(beats) => {
                 self.hands.at_cue = at_cue;
-                self.ask(deck::LOOP, &[self.beats(beats)]);
+                let times = if beats < 8.0 { 0.5 } else { 2.0 };
+                self.ask(deck::LOOP, &[self.beats(beats), times]);
             }
             Key::Jump(beats) => self.ask(deck::JUMP, &[self.beats(beats), beats]),
             Key::Start => self.ask(deck::SEEK, &[0.0]),

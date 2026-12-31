@@ -27,7 +27,7 @@ pub use platter::HAND;
 use platter::{FAINT, Platter};
 /// What a write does by its offset; one to zero binds the source.
 pub use playhead::{
-    GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK, parts,
+    GO, JUMP, LOOP, LOOP_EXIT, LOOP_IN, LOOP_OUT, MARK, RELEASE, RESTORE, SEEK, TRIM, parts,
 };
 use playhead::{Playhead, along, nearest};
 use source::Source;
@@ -596,7 +596,7 @@ impl Module for Deck {
                 };
                 self.key = Some(key);
             }
-            (LOOP | JUMP, &[seconds, ref beats @ ..]) if beats.len() < 2 => {
+            (LOOP | JUMP | TRIM, &[seconds, ref beats @ ..]) if beats.len() < 2 => {
                 let Some(source) = &self.source else {
                     return false;
                 };

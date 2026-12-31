@@ -176,6 +176,7 @@ impl App {
             });
             let light = self.light(id, place);
             let away = place.map_or_else(Default::default, |p| p.away);
+            let light = (light, self.still);
             (self.views.faces).follow(id, (beats, away), lap, own.map(|beat| beat as f32), light);
             place
         });

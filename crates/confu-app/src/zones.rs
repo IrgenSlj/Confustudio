@@ -124,7 +124,7 @@ pub fn of(product: Product, grown: f32) -> Vec<Zone> {
 
 #[cfg(test)]
 mod tests {
-    use confu_widgets::board::{Board, Look};
+    use confu_widgets::board::{Board, Look, Placed};
     use confu_widgets::stretch::Stretch;
     use confu_widgets::tokens::{STUDIO, Tokens};
     use egui::{Rect, vec2};
@@ -210,7 +210,7 @@ mod tests {
     }
 
     /// The bounds of the looks `keep` picks, together.
-    fn bounds(board: &Board, keep: impl Fn(&confu_widgets::board::Placed) -> bool) -> Rect {
+    fn bounds(board: &Board, keep: impl Fn(&Placed) -> bool) -> Rect {
         (board.looks.iter().filter(|p| keep(p)))
             .map(|p| p.bounds)
             .reduce(Rect::union)
@@ -222,9 +222,21 @@ mod tests {
         bounds(board, |p| p.control == Some(at as u16))
     }
 
+    /// The item of the panel the control `name` stands on: the smallest box
+    /// round it that is no control's.
+    fn panel_of(board: &Board, name: &str) -> u16 {
+        let on = named(board, name);
+        let round = |p: &&Placed| p.control.is_none() && p.bounds.contains_rect(on);
+        (board.looks.iter().filter(round))
+            .min_by(|a, b| a.bounds.area().total_cmp(&b.bounds.area()))
+            .unwrap()
+            .item
+    }
+
     #[test]
     fn the_player_keeps_the_grooveboxs_frame_and_centres_its_wheel() {
         let board = board(Product::Pl1).unwrap();
+        let tempo = panel_of(&board, "sync");
         for quarter in 0..=4 {
             let grown = REACH / 4.0 * quarter as f32;
             let tall = board.grown(&Stretch::new(&of(Product::Pl1, grown)));
@@ -262,7 +274,7 @@ mod tests {
             }
             if quarter > 1 {
                 near(
-                    bounds(&tall, |p| p.item == 134).center().y,
+                    bounds(&tall, |p| p.item == tempo).center().y,
                     middle,
                     "the tempo",
                 );
@@ -286,6 +298,7 @@ mod tests {
     #[test]
     fn the_players_wheel_and_tempo_glide_as_the_window_grows() {
         let board = board(Product::Pl1).unwrap();
+        let panel = panel_of(&board, "sync");
         let steps = 200;
         let step = REACH / steps as f32;
         let mut last: Option<[f32; 3]> = None;
@@ -297,7 +310,7 @@ mod tests {
                 named(&tall, "hot_cue_a").top(),
             ];
             let wheel = named(&tall, "jog");
-            let tempo = bounds(&tall, |p| p.item == 134).center().y;
+            let tempo = bounds(&tall, |p| p.item == panel).center().y;
             let middle = f32::midpoint(foot, top);
             let off = (wheel.center().y - middle).abs();
             assert!(off < 0.6, "the wheel is {off} off at {grown}");

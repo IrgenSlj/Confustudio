@@ -139,8 +139,11 @@ The deck plays only when told to: it starts paused, after a load too.
   A short take has its parts closer together. One without bar lines is
   counted in the song's beat, each cue on the strongest hit nearby; a press
   before its wave is read waits for that.
-- **Loops:** IN, OUT, EXIT/RELOOP; beat loops 4 and 8; IN or OUT held
-  during a loop adjusts that end. Beat jump moves by the jump size,
+- **Loops:** IN marks the start, OUT closes the loop; with no start marked
+  it plays the last loop, as EXIT/RELOOP does. 4 and 8 loop so many beats;
+  in a loop 4 halves it and 8 doubles it. IN and OUT are lit in a loop: a
+  press trims that end by the wheel or SEARCH, its key flashing and the
+  other dark, until pressed again or left alone for ten seconds. Beat jump moves by the jump size,
   counted on the take's own bar lines through every change of tempo; a deck
   keeps 1,200 of them. A beat is the take's own, and the song's for a file
   without bar lines.

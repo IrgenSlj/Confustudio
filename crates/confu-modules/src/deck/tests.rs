@@ -157,7 +157,7 @@ fn pl1_core_a_loop_turns_on_its_length_exactly() {
     p.run(141);
     assert_eq!(p.frame(), from + (141.0 * 128.0) % 6_000.0);
     // Twice as long keeps its start; leaving it plays on.
-    p.press(LOOP, &[12_000.0 / HZ]);
+    p.press(LOOP, &[1.0, 2.0]);
     assert_eq!(p.looped().1, Some((from as u32, 12_000)));
     p.run(100);
     p.press(LOOP_EXIT, &[0.0]);
@@ -167,10 +167,61 @@ fn pl1_core_a_loop_turns_on_its_length_exactly() {
     p.press(LOOP_EXIT, &[0.0]);
     p.run(4);
     assert_eq!(p.frame(), from + 4.0 * 128.0);
-    // The same length once more leaves the loop too.
-    p.press(LOOP, &[12_000.0 / HZ]);
-    assert_eq!(p.looped().1, None);
+    // Half as long, a head past its new end keeps its place in the beat.
+    p.run(60);
+    let at = p.looped().0;
+    p.press(LOOP, &[1.0, 0.5]);
+    p.run(1);
+    assert_eq!(p.looped(), (at - 6_000 + 128, Some((from as u32, 6_000))));
+    p.press(LOOP, &[1.0, 0.25]);
+    assert!(!p.deck.write_data(LOOP, &[1.0, 0.5]), "too short to fade");
+    assert_eq!(p.looped().1, Some((from as u32, 1_500)));
+    p.press(LOOP_EXIT, &[0.0]);
     assert!(!p.deck.write_data(LOOP, &[100.0 / HZ]), "too short to fade");
+}
+
+#[test]
+fn pl1_core_an_end_of_a_loop_moves_and_never_passes_the_other() {
+    let mut p = Player::new();
+    assert!(!p.deck.write_data(TRIM, &[0.1, 1.0]), "no loop plays");
+    p.press(LOOP, &[6_000.0 / HZ]);
+    p.press(TRIM, &[240.0 / HZ, 1.0]);
+    p.press(TRIM, &[-120.0 / HZ, 0.0]);
+    assert_eq!(p.looped().1, Some((512 - 120, 6_360)));
+    p.run(200);
+    let (at, _) = p.looped();
+    assert!((392..392 + 6_360).contains(&at), "{at}");
+    p.press(TRIM, &[-1.0, 0.0]);
+    assert_eq!(p.looped().1, Some((0, 6_752)));
+    p.press(TRIM, &[-1.0, 1.0]);
+    assert_eq!(p.looped().1, Some((0, 1_024)));
+    p.press(TRIM, &[1.0, 0.0]);
+    assert_eq!(p.looped().1, Some((0, 1_024)));
+}
+
+#[test]
+fn pl1_core_out_with_no_start_plays_the_last_loop() {
+    let mut p = Player::new();
+    p.press(LOOP_IN, &[0.0]);
+    p.run(50);
+    p.press(LOOP_OUT, &[0.0]);
+    // In a loop IN marks nothing and OUT closes nothing.
+    assert!(!p.deck.write_data(LOOP_IN, &[0.0]));
+    assert!(!p.deck.write_data(LOOP_OUT, &[0.0]));
+    p.press(LOOP_EXIT, &[0.0]);
+    p.run(100);
+    // The start was that loop's: OUT does not loop from it to here.
+    p.press(LOOP_OUT, &[0.0]);
+    p.run(2);
+    assert_eq!(p.looped(), (512 + 2 * 128, Some((512, 6_400))));
+    // A new start is a new loop's.
+    p.press(LOOP_EXIT, &[0.0]);
+    p.run(100);
+    let from = p.track().head;
+    p.press(LOOP_IN, &[0.0]);
+    p.run(10);
+    p.press(LOOP_OUT, &[0.0]);
+    assert_eq!(p.looped().1, Some((from, 1_280)));
 }
 
 #[test]

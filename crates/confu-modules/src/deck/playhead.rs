@@ -21,21 +21,28 @@ pub const MARK: usize = 3;
 pub const GO: usize = 4;
 /// Lets go of a held cue: under slip, back to where the track would be.
 pub const RELEASE: usize = 5;
-/// Loops `[seconds]` from here, or from the start of the loop that plays;
-/// leaves that one if it is as long.
+/// Loops `[seconds]` from here; `[seconds, times]` makes a loop that plays
+/// so many times as long instead.
 pub const LOOP: usize = 6;
-/// Marks a loop's start here.
+/// Marks a loop's start here, while none plays.
 pub const LOOP_IN: usize = 7;
-/// Loops from the marked start to here.
+/// Loops from the marked start to here; with none marked, plays the last
+/// loop again.
 pub const LOOP_OUT: usize = 8;
 /// Leaves the loop, or plays the last one again.
 pub const LOOP_EXIT: usize = 9;
 /// Jumps `[seconds]` on, or back, with the loop that plays; `[seconds, beats]`
 /// so many beats of a take that knows its own.
 pub const JUMP: usize = 10;
+/// Moves an end of the loop that plays by `[seconds, end]`, its start for 0
+/// and its end for 1. Neither passes the other.
+pub const TRIM: usize = 11;
 
 /// The shortest loop, in frames: longer than the fade at its seam.
 const SHORTEST: u32 = 1024;
+
+/// The longest source, in frames.
+const MOST: u32 = confu_assets::pages::MAX_FRAMES as u32;
 
 /// Where a jump goes: slip's place moves until the jump is made.
 #[derive(Clone, Copy)]
@@ -112,8 +119,7 @@ pub fn parts(x: u32) -> [f32; 2] {
 
 /// `x` as a frame of the longest source.
 fn frame(x: f32) -> Option<u32> {
-    let most = confu_assets::pages::MAX_FRAMES as f32;
-    ((0.0..=most).contains(&x) && x == (x as u32) as f32).then_some(x as u32)
+    ((0.0..=MOST as f32).contains(&x) && x == (x as u32) as f32).then_some(x as u32)
 }
 
 fn cue(x: f32) -> Option<usize> {
@@ -246,25 +252,7 @@ impl Playhead {
                     self.go_back();
                 }
             }
-            (LOOP, &[length]) => {
-                let length = frame(length)?;
-                match self.turning() {
-                    Some(round) if round.length == length => self.leave(),
-                    Some(round) => self.turn(round.at, length)?,
-                    None => self.turn(self.mark(), length)?,
-                }
-            }
-            (LOOP_IN, &[_]) => self.start = Some(self.mark()),
-            (LOOP_OUT, &[_]) => {
-                let at = self.start?;
-                self.turn(at, self.mark().checked_sub(at)?)?;
-            }
-            (LOOP_EXIT, &[_]) if self.looping => self.leave(),
-            (LOOP_EXIT, &[_]) => {
-                let round = self.round?;
-                self.hold();
-                self.go(round);
-            }
+            (LOOP..=LOOP_EXIT | TRIM, _) => return self.turns(offset, data),
             (JUMP, &[by]) => return self.press(JUMP, &[by, 0.0]),
             (JUMP, &[by, beats]) => {
                 let by = if by < 0.0 {
@@ -298,6 +286,46 @@ impl Playhead {
         Some(())
     }
 
+    /// A press of a loop's keys: whether it was taken.
+    fn turns(&mut self, offset: usize, data: &[f32]) -> Option<()> {
+        match (offset, data) {
+            (LOOP, &[length]) => return self.turns(offset, &[length, 1.0]),
+            (LOOP, &[length, times]) => match self.turning() {
+                Some(Point { at, length }) => {
+                    let length = nearest(f64::from(length) * f64::from(times));
+                    self.turn(at, (length as u32).min(MOST))?;
+                }
+                None => self.turn(self.mark(), frame(length)?)?,
+            },
+            // Those of a loop that plays trim it.
+            (LOOP_IN | LOOP_OUT, &[_]) if self.looping => return None,
+            (LOOP_IN, &[_]) => self.start = Some(self.mark()),
+            (LOOP_OUT, &[_]) => match self.start {
+                Some(at) => self.turn(at, self.mark().checked_sub(at)?)?,
+                None => return self.turns(LOOP_EXIT, data),
+            },
+            (TRIM, &[by, end]) => {
+                let Point { at, length } = self.turning()?;
+                let (by, out) = (by as i64, at + length);
+                let moved = |from: u32, low, high| (i64::from(from) + by).clamp(low, high) as u32;
+                let (at, out) = if end < 0.5 {
+                    (moved(at, 0, i64::from(out - SHORTEST)), out)
+                } else {
+                    (at, moved(out, i64::from(at + SHORTEST), MOST.into()))
+                };
+                self.turn(at, out - at)?;
+            }
+            (LOOP_EXIT, &[_]) if self.looping => self.leave(),
+            (LOOP_EXIT, &[_]) => {
+                let round = self.round?;
+                self.hold();
+                self.go(round);
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
     /// Jumps to `cue`: at once, or on the next beat under quantize.
     fn go(&mut self, cue: Point) {
         self.pending = Some(To::Cue(cue));
@@ -316,7 +344,7 @@ impl Playhead {
                 (self.pending, self.due) = (Some(To::Place(fixed(cue.at))), 0);
             }
             self.round = Some(Point { at, length });
-            self.looping = true;
+            (self.looping, self.start) = (true, None);
         })
     }
 
