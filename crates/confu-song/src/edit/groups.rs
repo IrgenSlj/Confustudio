@@ -66,13 +66,20 @@ pub(super) fn set_of(project: &mut Project, track: BlockId, group: Option<BlockI
 /// Moves a group's tracks past their neighbour: one track, or a whole group.
 pub(super) fn shift(project: &mut Project, group: BlockId, step: i32) -> Done {
     let (start, end) = run(project, group)?;
-    let unit = |at: usize| match group_of(project, at) {
-        Some(g) => run(project, g),
-        None => Ok((at, at + 1)),
+    // The neighbour's group as far as it lies together here: another part of
+    // it may lie elsewhere.
+    let same = |at: &usize, near: usize| {
+        *at == near || group_of(project, near).is_some_and(|g| group_of(project, *at) == Some(g))
     };
     let at = match step {
-        -1 if start > 0 => unit(start - 1)?.0,
-        1 if end < project.tracks.len() => unit(end)?.1 - (end - start),
+        -1 if start > 0 => {
+            let part = (0..start).rev().take_while(|at| same(at, start - 1));
+            start - part.count()
+        }
+        1 if end < project.tracks.len() => {
+            let part = (end..project.tracks.len()).take_while(|at| same(at, end));
+            start + part.count()
+        }
         -1 | 1 => return Err(invalid(format!("group {group} is at the edge"))),
         _ => return Err(invalid(format!("group step {step} is not -1 or 1"))),
     };
