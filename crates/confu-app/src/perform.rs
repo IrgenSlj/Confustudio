@@ -36,6 +36,7 @@ use crate::parts::{List, Parts};
 use crate::pedal;
 
 mod draw;
+mod names;
 pub(crate) use draw::LIST;
 mod scenes;
 mod share;
@@ -43,6 +44,7 @@ pub(crate) mod taps;
 mod throw;
 
 use draw::{Sheet, Side};
+use names::Name;
 use scenes::{Lifted, Scenes};
 use share::Bars;
 use taps::Taps;
@@ -224,6 +226,8 @@ pub struct State {
     bars: Bars,
     /// The tempo tapped on its knob.
     pub taps: Taps,
+    /// The names of the stick, the tempo and the swing.
+    names: [Name; 3],
     sheet: Sheet,
     parts: Option<Parts>,
 }
@@ -243,6 +247,7 @@ impl Default for State {
             scenes: Scenes::default(),
             bars: Bars::default(),
             taps: Taps::default(),
+            names: [Name::default(); 3],
             sheet: Sheet(Pos2::ZERO),
             parts: None,
         }
@@ -615,7 +620,7 @@ impl Mode for State {
             (Part::Tempo, Dial::Tempo(song)),
             (Part::Swing, Dial::Swing(Swing::in_hand(cx.session))),
         ] {
-            self.knob(cx, &mut group, (part, dial), &parts, asks);
+            self.knob(cx, &mut group, (part, dial), &mut parts, asks);
         }
         for key in [Key::Fill, Key::Repeat, Key::Arp] {
             self.key(cx, &mut group, key, &parts, asks);
@@ -738,7 +743,7 @@ impl Mode for State {
 
 impl State {
     /// The stick, what it moves read out, and named while it is pushed.
-    fn stick(&self, cx: &Cx, ui: &mut Ui, parts: &mut Parts, asks: &mut Asks) {
+    fn stick(&mut self, cx: &Cx, ui: &mut Ui, parts: &mut Parts, asks: &mut Asks) {
         let at = (self.sheet, Part::Stick);
         let moves = Stick::of(cx.session);
         let enabled = moves.is_some();
@@ -776,12 +781,13 @@ impl State {
             asks.actions.extend(self.opens(cx.session));
         }
         draw::stick(ui, self.sheet, push, enabled, parts);
-        let active = self.push.is_some() || push != Vec2::ZERO || r.has_focus();
+        let touched = self.push.is_some() || push != Vec2::ZERO || r.has_focus();
+        let shows = self.names[0].show(ui, touched);
         let sides = [("PITCH", Side::Left), ("VIBRATO", Side::Under)];
         for ((part, side), name) in sides.into_iter().zip(names) {
             if let Some(name) = name {
                 parts.reword(ui.ctx(), part, &draw::one_word(name).to_uppercase());
-                draw::legend(ui, at, side, (part, active), parts);
+                draw::legend(ui, at, side, (part, shows), parts);
             }
         }
         if r.has_focus() {
@@ -791,11 +797,11 @@ impl State {
 
     /// A knob on the song or what is in hand, up and down; a tap on the tempo's counts.
     fn knob(
-        &self,
+        &mut self,
         cx: &Cx,
         ui: &mut Ui,
         (part, dial): (Part, Dial),
-        parts: &Parts,
+        parts: &mut Parts,
         asks: &mut Asks,
     ) {
         let project = cx.session.project();
@@ -832,14 +838,19 @@ impl State {
             layer: r.layer_id,
         });
         let held = r.is_pointer_button_down_on();
-        draw::knob(ui, at, (travel as f32, held), (cx.tokens, parts));
-        let name = if part == Part::Tempo {
-            "BPM · TAP"
+        draw::knob(ui, at, (travel as f32, held), parts);
+        let (part, name, says) = if part == Part::Tempo {
+            ("BPM · TAP", 1, format!("BPM {value:.0}"))
         } else {
-            "SWING"
+            ("SWING", 2, format!("SWING {:.0}%", value * 100.0))
         };
-        let active = held || r.has_focus();
-        draw::legend(ui, at, Side::Under, (name, active), parts);
+        let name = &mut self.names[name];
+        let turned = name.turned(ui, travel as f32);
+        let shows = name.show(ui, held || turned || r.has_focus());
+        if shows > 0.0 {
+            parts.reword(ui.ctx(), part, &says);
+            draw::legend(ui, at, Side::Under, (part, shows), parts);
+        }
         if r.has_focus() {
             draw::focus(ui, at, cx.tokens);
         }
@@ -869,14 +880,12 @@ impl State {
         }
         let down = self.down(key);
         draw::key(ui, at, (down, enabled), (cx.tokens, parts));
-        let touched = self.presses.iter().any(|p| p.key == key);
         if key != Key::Fill {
-            let active = down || touched || r.has_focus();
             let arp = key == Key::Arp;
             let rate = RATES[self.rates[usize::from(arp)]].0;
-            draw::legend(ui, at, Side::Under, (rate, active), parts);
+            draw::small(ui, at, Side::Under, (rate, down), parts);
             if arp {
-                draw::legend(ui, at, Side::Over, (STYLES[self.style], active), parts);
+                draw::small(ui, at, Side::Over, (STYLES[self.style], down), parts);
             }
         }
         if r.has_focus() {
@@ -903,9 +912,10 @@ impl State {
         }
         draw::key(ui, at, (on, true), (cx.tokens, parts));
         let legend = self.bars.legend(cx.share).to_uppercase();
-        parts.reword(ui.ctx(), "4 BARS", &legend);
-        let active = cx.share != Share::Idle || self.bars.has(None) || r.has_focus();
-        draw::legend(ui, at, Side::Under, ("4 BARS", active), parts);
+        for part in ["4 BARS", "4 BARS on"] {
+            parts.reword(ui.ctx(), part, &legend);
+        }
+        draw::small(ui, at, Side::Under, ("4 BARS", on), parts);
         if r.has_focus() {
             draw::focus(ui, at, cx.tokens);
         }

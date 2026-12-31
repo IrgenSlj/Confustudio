@@ -110,7 +110,6 @@ fn pattern_d5_a_skin_retints_through_the_palette() {
     let skin = ":root {\n  --pal-green: #123456;\n  --halo: #fff;\n}\n";
     let (tokens, notes) = skinned(skin, STUDIO).expect("skin");
     assert_eq!(tokens.colours.on, rgb(0x123456));
-    assert_eq!(tokens.colours.track_drums, rgb(0x123456));
     assert_eq!(tokens.colours.green, rgb(0x123456), "the scale too");
     let at = Place { sheet: 3, line: 3 };
     assert_eq!(notes, [Note::Unread("halo".into(), at)]);

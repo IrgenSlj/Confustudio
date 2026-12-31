@@ -19,10 +19,11 @@ const stress = input('stress.json').toString('utf8');
 
 /** Gzip, as a static host serves it, by CI's figure. The sound engine has 16
  * drums of 60,000 bytes; nearly half of the interface is egui and its text
- * shaping, without the readers of fonts it does not have (xtask/src/lean.rs). PL-1's and MX-1's faces are fetched at idle, outside this. The
+ * shaping, without the readers of fonts it does not have (xtask/src/lean.rs).
+ * PL-1's and MX-1's faces are fetched at idle, outside this. The
  * limit sits just above today's figure, so the next growth shows: raise it
  * knowingly, and say in the commit what grew. */
-const FIRST_LOAD_BYTES = 2_543_000;
+const FIRST_LOAD_BYTES = 2_561_000;
 /** A Mac packs the same page about this much smaller than CI does, so a run
  * there adds it, and fails before a push instead of after. */
 const MAC_PACKS_SMALLER = process.platform === 'darwin' ? 20_000 : 0;

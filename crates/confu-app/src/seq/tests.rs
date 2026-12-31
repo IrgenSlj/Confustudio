@@ -38,7 +38,7 @@ fn a_track_lights_in_its_colour_or_by_what_it_plays() {
 /// Every drum has its own green, the kick's the darkest, until the player
 /// picks one colour for all drums in Settings.
 #[test]
-fn each_drum_lights_in_its_own_green() {
+fn each_drum_lights_in_its_own_colour() {
     let mut tokens = Tokens::built_in(STUDIO).expect("tokens");
     let c = tokens.colours.clone();
     let mut track = session().project().tracks()[0].clone();
@@ -51,7 +51,6 @@ fn each_drum_lights_in_its_own_green() {
     let own = caps(&mut track, &tokens);
     for (i, cap) in own.iter().enumerate() {
         assert!(!own[..i].contains(cap), "drum {i} looks like another");
-        assert!(i == 0 || cap.luminance() > own[0].luminance());
     }
     track.kind = TrackKind::Kit;
     assert_eq!(light(&track, &tokens), [c.track_drums, c.track_drums_led]);
@@ -65,7 +64,7 @@ fn each_drum_lights_in_its_own_green() {
     );
     track.colour = Some("#002818".into());
     let [cap, led] = light(&track, &tokens);
-    assert_eq!(cap, own[0]);
+    assert_eq!(cap, Rgba::hex(0x00_28_18_ff));
     assert!(led.contrast(c.screen) > 3.5, "a dark colour's light reads");
 }
 
@@ -216,27 +215,57 @@ fn colours_mix_and_grey_as_the_sheets_do() {
 }
 
 #[test]
-fn a_glow_is_hot_at_its_centre_and_leans_to_the_led_at_its_rim() {
-    let size = vec2(80.0, 60.0);
-    let (cap, led) = (Rgba::hex(0x20_40_20_ff), Rgba::hex(0x40_ff_40_ff));
-    let image = glow_image(size, [cap, led], false);
-    assert_eq!(image.resolution(), [40, 30], "a texel each two points");
-    let at = |image: &ColorImage, x: usize, y: usize| image.pixels()[y * image.resolution()[0] + x];
-    let centre = at(&image, 20, 17);
-    let hot = mix(led, Rgba::hex(0xff_ff_ff_ff), GLOW_WHITE);
-    assert!(centre.g().abs_diff(hot.g) <= 8, "{centre:?}");
-    assert!(image.pixels().iter().all(|p| p.a() == 255), "opaque");
-    // An accent's rim burns fuller.
-    let accent = glow_image(size, [cap, led], true);
-    let edge = (at(&image, 0, 15), at(&accent, 0, 15));
-    assert!(edge.0.g() > cap.g && edge.1.g() > edge.0.g(), "{edge:?}");
+fn a_glow_is_hot_where_its_form_is_and_wears_the_track_at_its_rim() {
+    let size = vec2(180.0, 117.0);
+    let track = Rgba::hex(0x40_c0_40_ff);
+    let hot = mix(track, Rgba::hex(0xff_ff_ff_ff), light::HOT);
+    let at = |image: &egui::ColorImage, x: usize, y: usize| image.pixels()[y * 90 + x];
+    for form in FORMS {
+        let image = light::glow_image(size, track, form);
+        assert_eq!(image.resolution(), [90, 59], "a texel each two points");
+        assert!(image.pixels().iter().all(|p| p.a() == 255), "opaque");
+        let (corner, edge) = (at(&image, 8, 8), at(&image, 0, 29));
+        assert!(corner.g() < edge.g() && edge.g() < track.g, "{form:?}");
+    }
+    let dot = light::glow_image(size, track, Form::Dot);
+    assert!(at(&dot, 45, 29).g().abs_diff(hot.g) <= 4);
+}
+
+const FORMS: [Form; 4] = [Form::Dot, Form::Cross, Form::Square, Form::Circle];
+
+/// Two pads of one velocity look equally bright whatever their form, and
+/// each form stands in the middle, at every size of a pad.
+#[test]
+fn every_form_gives_the_same_light_from_the_middle_of_the_pad() {
+    for size in [vec2(180.0, 117.25), vec2(180.0, 240.0), vec2(62.0, 41.0)] {
+        let [w, h] = [size.x, size.y].map(|side| (side / 2.0).ceil() as usize);
+        let sum = |form| light::light(size, form).iter().sum::<f32>();
+        let dot = sum(Form::Dot);
+        for form in FORMS {
+            assert!((sum(form) / dot - 1.0).abs() < 0.001, "{form:?} at {size}");
+            let f = light::light(size, form);
+            for (i, v) in f.iter().enumerate() {
+                let turned = f[w * h - 1 - i];
+                assert!((v - turned).abs() < 1e-3, "{form:?} leans at {size}");
+            }
+        }
+        // The circle is dark inside, the square is not.
+        let middle = h / 2 * w + w / 2;
+        assert!(
+            light::light(size, Form::Circle)[middle]
+                < 0.8 * light::light(size, Form::Square)[middle]
+        );
+    }
 }
 
 #[test]
 fn the_sheen_fades_to_nothing() {
-    let image = sheen_image(vec2(80.0, 60.0), Rgba::hex(0xff_ff_ff_60));
+    let image = light::sheen_image(vec2(80.0, 60.0), Rgba::hex(0xff_ff_ff_60));
     let alpha = |x: usize, y: usize| image.pixels()[y * image.resolution()[0] + x].a();
-    let centre = ((SHEEN_AT[0] * 40.0) as usize, (SHEEN_AT[1] * 30.0) as usize);
+    let centre = (
+        (light::SHEEN_AT[0] * 40.0) as usize,
+        (light::SHEEN_AT[1] * 30.0) as usize,
+    );
     assert!(alpha(centre.0, centre.1) > 0x50);
     assert_eq!(alpha(39, 29), 0, "the far corner");
 }

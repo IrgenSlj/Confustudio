@@ -28,10 +28,7 @@
   --accent-ink: var(--pal-ink);
   --accent-led: var(--pal-orange-led);
   --accent-text: var(--pal-kiln);
-  --track-drums: var(--pal-green);
-  --track-bass: var(--pal-marine);
   --track-lead: var(--pal-confu-orange);
-  --track-drums-led: var(--pal-green-led);
   --track-bass-led: var(--pal-marine-led);
   --track-lead-led: var(--pal-orange-led);
   --track-ink: var(--pal-milk);
@@ -86,20 +83,16 @@
   --ink-950: var(--pal-glass);
   --ink-900: var(--pal-ink);
   --ink-800: var(--pal-ink-800);
-  --ink-700: var(--pal-ink-700);
-  --ink-600: var(--pal-ink-600);
   --red: var(--pal-red);
   --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
   --kit-piano: var(--pal-red);
-  --kit-polypragmon: var(--pal-poly-gold);
   --kit-monoceros: var(--pal-orange-led);
   --kit-acidlove: var(--pal-acid-pink);
   --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
   --fn-column: var(--pal-key-bar);
   --fn-ink-off: var(--pal-socket);
-  --fn-marker-off: var(--pal-ink-600);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
@@ -146,16 +139,12 @@
   --pal-room: #c0bdb9;
   --pal-recess: #bab8b5;
   --pal-ice: #e4edf6;
-  --pal-chrome: #c8ccd0;
   --pal-socket: #a7a4a0;
   --pal-pebble: #8c8985;
   --pal-edge: #6d6a67;
-  --pal-confu-soft: #5e5e63;
   --pal-graphite: #504e4c;
   --pal-shade: #393736;
-  --pal-ink-600: #38383c;
   --pal-function-key: #303037;
-  --pal-ink-700: #28282b;
   --pal-key-bar: #242323;
   --pal-ink-800: #1c1c1e;
   --pal-ink: #131314;
@@ -177,13 +166,9 @@
   --pal-night: #0b152d;
   --pal-deep-night: #081023;
   --pal-abyss: #060c1d;
-  --pal-pale-blue: #a9c5d8;
-  --pal-sage: #93ab8e;
   --pal-green-led: #2fd884;
   --pal-green: #006039;
-  --pal-green-deep: #003a22;
   --pal-acid-pink: #ff4fa3;
-  --pal-sand: #cab894;
   --pal-umber: #4b3325;
   --pal-salmon: #e58a72;
   --pal-led-red: #ff684f;
@@ -198,73 +183,14 @@
   --pal-amber-led: #ffcd85;
   --pal-glow: #ffbc63;
   --pal-acid-yellow: #ffd60a;
-  --pal-poly-gold: #deb260;
   --pal-ochre: #d8a23e;
-  --pal-print-gold: #be9f4a;
   --pal-petal: #ffd2cc;
-  --pal-rose: #f3a3bf;
-  --pal-candy: #f08db0;
-  --pal-raspberry: #ec4f7c;
-  --pal-mauve: #c95f84;
-  --pal-wine: #b8405e;
-  --pal-mulberry: #7a3550;
-  --pal-aubergine: #3f0b3a;
-  --pal-coral: #fe8f76;
-  --pal-blossom: #ee7f82;
-  --pal-tomato: #f04d3f;
-  --pal-signal: #e3191f;
-  --pal-brick: #b65a3c;
-  --pal-crimson: #a3262c;
-  --pal-garnet: #721f26;
   --pal-maroon: #250f0f;
-  --pal-lilac: #cbbbef;
-  --pal-wisteria: #b5a1e2;
-  --pal-lavender: #a28bd2;
   --pal-violet-led: #a55cff;
-  --pal-iris: #7d68b4;
-  --pal-orchid: #8a3fd1;
-  --pal-grape: #6a4fa3;
-  --pal-plum: #4a1458;
   --pal-frost: #c9f6ff;
   --pal-cyan-led: #34d6f0;
-  --pal-sky: #79c7ec;
-  --pal-azure: #56b4e3;
-  --pal-lagoon: #3db3cf;
-  --pal-cobalt: #2e98d4;
-  --pal-harbour: #1d8fae;
-  --pal-denim: #2f6db5;
-  --pal-mint: #a8efd9;
-  --pal-aqua: #62dcc6;
-  --pal-turquoise: #36c2b4;
-  --pal-teal: #168073;
-  --pal-petrol: #0e6f8a;
-  --pal-spruce: #2f6f73;
-  --pal-deep-sea: #0b4a52;
-  --pal-tide: #06282e;
-  --pal-pistachio: #b9d3b4;
-  --pal-celadon: #a3c0a0;
-  --pal-clover: #3fae6a;
-  --pal-grass: #4fae3a;
-  --pal-moss: #4f8a37;
-  --pal-fern: #3f7a5c;
-  --pal-pine: #0b6b45;
   --pal-forest: #002818;
-  --pal-lemon: #fff3a8;
-  --pal-chartreuse: #cbe637;
-  --pal-lime: #a9e637;
-  --pal-neon: #71e637;
-  --pal-wasabi: #a3c20c;
-  --pal-khaki: #7a7b4b;
-  --pal-olive: #4f502c;
-  --pal-thyme: #3c3d22;
-  --pal-honey: #f7b316;
-  --pal-apricot: #ffa477;
-  --pal-tangerine: #f28a3c;
-  --pal-copper: #cf8e4d;
   --pal-mango: #f2690a;
-  --pal-caramel: #b8621a;
-  --pal-bronze: #8d6a26;
-  --pal-walnut: #6b4327;
   --shadow-raise: inset 0 2px 0 #ffffffb3, inset 0 -2px 0 #3937360f, 0 4px 0 #d4d1ce, 0 5px 0 #39373629, 0 14px 20px -9px #39373673;
   --shadow-press: inset 0 2px 0 #ffffff80, 0 1px 0 #d4d1ce, 0 2px 5px -1px #39373647;
   --shadow-well: inset 0 3px 5px -1px #3937364d, inset 0 0 6px 1px #39373640, inset 0 -2px 0 #ffffffa6;
@@ -299,10 +225,7 @@
   --accent-ink: var(--pal-ink);
   --accent-led: var(--pal-orange-led);
   --accent-text: var(--pal-orange-led);
-  --track-drums: var(--pal-green);
-  --track-bass: var(--pal-marine);
   --track-lead: var(--pal-confu-orange);
-  --track-drums-led: var(--pal-green-led);
   --track-bass-led: var(--pal-marine-led);
   --track-lead-led: var(--pal-orange-led);
   --track-ink: var(--pal-milk);
@@ -357,20 +280,16 @@
   --ink-950: var(--pal-glass);
   --ink-900: var(--pal-ink);
   --ink-800: var(--pal-ink-800);
-  --ink-700: var(--pal-ink-700);
-  --ink-600: var(--pal-ink-600);
   --red: var(--pal-red);
   --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
   --kit-piano: var(--pal-red);
-  --kit-polypragmon: var(--pal-poly-gold);
   --kit-monoceros: var(--pal-orange-led);
   --kit-acidlove: var(--pal-acid-pink);
   --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
   --fn-column: var(--pal-key-bar);
   --fn-ink-off: var(--pal-socket);
-  --fn-marker-off: var(--pal-ink-600);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
@@ -412,6 +331,110 @@
   --shadow-device: inset 0 2px 0 #ffffff1a, inset 0 -6px 0 #00000073, 0 3px 0 #000000, 0 12px 18px -8px #000000b3, 0 44px 70px -30px #000000;
   --shadow-screen: inset 0 0 0 3px #000000, inset 0 6px 14px #000000e6, 0 2px 0 #ffffff14;
   --shadow-screw: inset 0 1px 2px #000000b3, 0 1px 0 #ffffff14;
+}
+:root, [data-theme="studio"] {
+  /* new */
+  --strip-cut: #13131452; /* the thin line round a key that lies flush, 1.3 pt */
+  --strip-lip: #ffffffb8; /* the light edge right under that line, 1.3 pt */
+  --knob-flat: var(--pal-chalk); /* the stick, the flat knobs beside it and the fader's cap */
+  --strip-well: var(--pal-room); /* the A to B cavity */
+  --strip-lit: var(--pal-glow); /* a key that is on, at its edge */
+  --strip-lit-core: var(--pal-cream); /* a key that is on, in its middle */
+  --track-drums-ink: var(--pal-ink); /* words on a drum colour */
+  /* changed */
+  --track-drums: var(--pal-laser-green);
+  --track-drums-led: var(--pal-laser-green);
+  --track-bass: var(--pal-electric);
+  /* the same roles, their old palette names are gone */
+  --ink-700: var(--pal-key-bar);
+  --ink-600: var(--pal-shade);
+  --fn-marker-off: var(--pal-shade);
+  --kit-polypragmon: var(--pal-ochre);
+
+  /* the palette: new and changed values */
+  --pal-coral: #ff9185;
+  --pal-signal: #d80f2a;
+  --pal-garnet: #7d0c18;
+  --pal-apricot: #ffbd96;
+  --pal-honey: #ffae00;
+  --pal-caramel: #c27400;
+  --pal-bronze: #875000;
+  --pal-walnut: #4f2c00;
+  --pal-lemon: #fff59a;
+  --pal-laser-yellow: #fff000; /* new */
+  --pal-mustard: #d4b800; /* new */
+  --pal-brass: #a08a00; /* new */
+  --pal-khaki: #6e5f00;
+  --pal-dark-khaki: #393100; /* new */
+  --pal-pistachio: #e4ffb5;
+  --pal-chartreuse: #d9ff3d;
+  --pal-lime: #a8f500;
+  --pal-neon: #6fe000;
+  --pal-wasabi: #8ebd00;
+  --pal-moss: #527800;
+  --pal-olive: #3c5900;
+  --pal-thyme: #1f3000;
+  --pal-celadon: #c6ffc9;
+  --pal-spring-green: #6bff7c; /* new */
+  --pal-laser-green: #00e845; /* new */
+  --pal-clover: #10a840;
+  --pal-grass: #007a2b;
+  --pal-green-deep: #004d24;
+  --pal-mint: #c4ffec;
+  --pal-peppermint: #7dffd2; /* new */
+  --pal-aqua: #00f0b0;
+  --pal-jade: #00c896; /* new */
+  --pal-viridian: #009e78; /* new */
+  --pal-fern: #007d60;
+  --pal-pine: #004536;
+  --pal-ice-cyan: #85f5ff; /* new */
+  --pal-laser-cyan: #00eaff; /* new */
+  --pal-lagoon: #00aec4;
+  --pal-teal: #00808f;
+  --pal-petrol: #005a66;
+  --pal-tide: #002f38;
+  --pal-pale-blue: #bfe4ff;
+  --pal-sky: #7fcbff;
+  --pal-azure: #2fb4ff;
+  --pal-cobalt: #0090f0;
+  --pal-denim: #006cc4;
+  --pal-harbour: #00508f;
+  --pal-deep-sea: #003763;
+  --pal-ocean: #002647; /* new */
+  --pal-periwinkle: #cdd6ff; /* new */
+  --pal-hyacinth: #9fb5ff; /* new */
+  --pal-electric: #3565ff; /* new */
+  --pal-indigo: #0a1a5c; /* new */
+  --pal-lilac: #dccbff;
+  --pal-wisteria: #bf9dff;
+  --pal-ultraviolet: #8b2cff; /* new */
+  --pal-orchid: #7414d6;
+  --pal-grape: #5810a3;
+  --pal-plum: #3c0b72;
+  --pal-aubergine: #220545;
+  --pal-rose: #ffc2e2;
+  --pal-candy: #ff8fd8;
+  --pal-orchid-pink: #ff5cf0; /* new */
+  --pal-raspberry: #f81c80;
+  --pal-magenta: #c400a4; /* new */
+  --pal-wine: #8f0052;
+  --pal-mulberry: #4f0036;
+}
+[data-theme="stage"] {
+  --strip-cut: #000000b3;
+  --strip-lip: #ffffff17;
+  --knob-flat: var(--pal-stage-key-side);
+  --strip-well: var(--pal-deep-night);
+  --strip-lit: var(--pal-glow);
+  --strip-lit-core: var(--pal-cream);
+  --track-drums-ink: var(--pal-ink);
+  --track-drums: var(--pal-laser-green);
+  --track-drums-led: var(--pal-laser-green);
+  --track-bass: var(--pal-electric);
+  --ink-700: var(--pal-key-bar);
+  --ink-600: var(--pal-shade);
+  --fn-marker-off: var(--pal-shade);
+  --kit-polypragmon: var(--pal-ochre);
 }
 :root {
   --text-11: 11px;

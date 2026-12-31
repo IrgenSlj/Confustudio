@@ -586,6 +586,12 @@ strings! {
     Pad: "Step {}", "Tap to switch a step on or off, double tap to reset it. Slide across pads to paint, hold one to pick steps. [More](#pads-and-steps)";
     PadVelocity: "Velocity {} %";
     PadBeat: "Beat {}";
+    PlaysOnLoop: "Plays on loop {}";
+    OnlyFirstLoop: "Only on the first loop";
+    NotFirstLoop: "Not on the first loop";
+    OnlyOnFill: "Only on Fill";
+    NotOnFill: "Not on Fill";
+    PitchLocked: "Pitch locked";
     PastLength: "Past the track's length";
 
     // The bar over the pads.

@@ -90,6 +90,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let within = focus.length().min(shown.end).saturating_sub(shown.start);
     for (i, &rect) in grid.pads.iter().enumerate() {
         let step = shown.start + i;
+        let on = focus.lit(step, modes);
         let paged = shown.contains(&step);
         let pad = Pad {
             index: i,
@@ -97,7 +98,10 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
             paged,
             within: paged && step < focus.length(),
             beat: pages.beat(step).filter(|_| paged),
-            on: focus.lit(step, modes),
+            on,
+            rule: on.map_or((Form::Dot, None), |on| {
+                rule(session.project(), focus.track, on)
+            }),
             picked: picks.contains(step),
             pressed: state.pads.pressed(step),
             now: playing == Some(step),
@@ -137,6 +141,7 @@ fn scenes(
             within: true,
             beat: None,
             on: (!scene.params.is_empty()).then_some(&full),
+            rule: (Form::Dot, None),
             picked: false,
             pressed: None,
             now: i == held,
@@ -176,6 +181,8 @@ struct Pad<'a> {
     /// The bar and the beat that start on it, from 1.
     beat: Option<(usize, usize)>,
     on: Option<&'a Step>,
+    /// What its light looks like, and its step's rule in words.
+    rule: (Form, Option<String>),
     picked: bool,
     /// A finger is on it, and whether it holds it.
     pressed: Option<bool>,
@@ -193,6 +200,7 @@ impl Pad<'_> {
             within: false,
             beat: None,
             on: None,
+            rule: (Form::Dot, None),
             picked: false,
             pressed: None,
             now: false,
@@ -244,11 +252,14 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         paint::faced_box(&painter, rect, CORNERS, (c.pad, Some(sheen)), &shadow);
     }
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    // What the number is printed on.
+    let mut ground = c.pad;
     if let Some(step) = pad.on.filter(|_| pad.within) {
-        let glow = faces.glow(ui.ctx(), light, step.accent);
+        let glow = faces.glow(ui.ctx(), light[0], pad.rule.0);
         let shown = GLOW_LEAST + GLOW_VELOCITY * step.velocity as f32;
         let tint = Color32::WHITE.gamma_multiply(shown);
         painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+        ground = mix(ground, light::cap(light[0]), shown);
         if step.accent {
             let ring = Stroke::new(ACCENT_RING, colour(light[1]).gamma_multiply(shown));
             painter.rect_stroke(rect, CORNERS, ring, StrokeKind::Inside);
@@ -256,7 +267,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
     }
     if pad.now && pad.within {
         if pad.on.is_none() {
-            let glow = faces.glow(ui.ctx(), light, false);
+            let glow = faces.glow(ui.ctx(), light[0], Form::Dot);
             let tint = Color32::WHITE.gamma_multiply(NOW_GLOW);
             painter
                 .add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
@@ -285,7 +296,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         outline(&painter, rect, ink);
     }
     let ink = colour(if lit {
-        lit_ink(light[0], tokens)
+        lit_ink(ground, tokens)
     } else {
         c.pad_ink
     });
@@ -347,7 +358,8 @@ fn control(
         }
         let beat = beat(pad).map(|beat| Text::PadBeat.with(beat));
         let velocity = (pad.on).map(|step| Text::PadVelocity.with((step.velocity * 100.0).round()));
-        let said: Vec<String> = beat.into_iter().chain(velocity).collect();
+        let rule = pad.rule.1.clone();
+        let said: Vec<String> = beat.into_iter().chain(velocity).chain(rule).collect();
         if !said.is_empty() {
             node.set_description(said.join(", "));
         }
@@ -466,13 +478,13 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
     let sheen = faces.sheen(ui.ctx(), c.sheen);
     paint::faced_box(painter, rect, CORNERS, (cap, Some(sheen)), &PAD_SHADOW);
     if key.struck {
-        let glow = faces.glow(ui.ctx(), light, false);
+        let glow = faces.glow(ui.ctx(), light[0], Form::Dot);
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         let face = egui::epaint::RectShape::filled(rect, CORNERS, Color32::WHITE);
         painter.add(face.with_texture(glow, uv));
     }
     let ink = colour(if key.struck {
-        lit_ink(light[0], tokens)
+        lit_ink(light::cap(light[0]), tokens)
     } else {
         c.pad_ink
     });

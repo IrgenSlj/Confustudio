@@ -121,9 +121,9 @@ From top to bottom:
   its track's colour with a white light, and at the right end the black
   **MST**, the master. Tap it to take the whole mix in hand; tap
   it again to show or hide the returns.
-  Drums light in greens, the kick darkest. **Colour**, in the instrument
-  rack, gives a track one of eighty colours or your own; **Auto** gives its
-  first one back.
+  Each drum lights in a bright colour of its own. **Colour**, in the
+  instrument rack, gives a track one of 128 colours or your own; **Auto**
+  gives its first one back.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX.
 - **Settings** sit behind the orange gear on the side of the device. Their
@@ -253,8 +253,9 @@ here or on a lock box is fine at first and quickens the further it goes.
 
 <!-- more -->
 
-A pad's brightness is its velocity. Steps with a condition flash in their
-own rhythm and go solid on the loops where they play. While a pad is held,
+A pad's brightness is its velocity. Its light also says what the
+step does: a dot plays every time, a cross on some loops only, a square
+follows Fill, and a circle has its pitch locked. While a pad is held,
 the knobs under the screen edit its step:
 
 | Knob | What it does |
@@ -558,7 +559,9 @@ The row under the screen is for playing, not editing:
 - **The stick** plays the selected track: up and down bend the pitch,
   sideways adds vibrato, diagonally does both. A drum's stick moves its
   tune and decay. Tap its middle to choose what each way moves and how
-  far; the song keeps it. It springs back to the centre.
+  far; the song keeps it. It springs back to the centre. What it moves
+  shows beside it while you touch it, and then fades; so do the values of
+  **BPM** and **SWING**.
 - **The stick on a mix**, with the master or a group selected, throws the
   whole mix into an effect. Tap its middle to pick one: **Filter**,
   **Echo throw**, **Reverb wash**, **Crush** or **Gate**.

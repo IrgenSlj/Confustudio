@@ -107,7 +107,7 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
         for label in keys {
             let key = at(label);
             assert!(near(key.left(), right), "{label} follows the one before");
-            assert!(near(key.center().y, fill.center().y) && near(key.height(), 56.0));
+            assert!(near(key.center().y, fill.center().y) && near(key.height(), 60.0));
             right = key.right();
         }
         assert!(fill.width() >= 44.0 && near(fill.width(), at("Share 4 bars").width()));

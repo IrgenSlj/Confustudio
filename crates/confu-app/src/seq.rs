@@ -24,9 +24,8 @@ use egui::accesskit;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Color32, ColorImage, Context, EventFilter, FontFamily, FontId, Id, Key, Modifiers, Rect,
-    Response, Sense, Stroke, TextureHandle, TextureId, TextureOptions, Ui, Vec2, WidgetInfo, pos2,
-    vec2,
+    Color32, EventFilter, FontFamily, FontId, Id, Key, Modifiers, Rect, Response, Sense, Stroke,
+    Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::action::Action;
@@ -53,25 +52,6 @@ const TRAY_CORNER: u8 = 7;
 /// The contrast below which milk no longer reads on a lit pad.
 const MILK_READS: f32 = 2.5;
 
-/// The pads' faces are drawn at this many points a texel and filtered.
-const TEXEL: f32 = 2.0;
-/// Faces kept before the cache starts over: a few tracks' worth.
-const FACES: usize = 32;
-
-/// The sheen: a soft highlight from the upper left, to transparent at
-/// [`SHEEN_END`] of its reach.
-const SHEEN_AT: [f32; 2] = [0.3, 0.14];
-const SHEEN_REACH: [f32; 2] = [0.9, 0.7];
-const SHEEN_END: f32 = 0.7;
-/// The light behind a lit pad: from the LED's colour whitened by
-/// [`GLOW_WHITE`] at [`GLOW_AT`] to the cap at [`GLOW_END`] of the way to
-/// the farthest corner, rimmed inside by the LED's colour at
-/// [`GLOW_RIM`] (full on an accent) blurred over [`GLOW_BLUR`].
-const GLOW_AT: [f32; 2] = [0.5, 0.58];
-const GLOW_WHITE: f32 = 0.15;
-const GLOW_END: f32 = 0.78;
-const GLOW_RIM: f32 = 0.7;
-const GLOW_BLUR: f32 = 18.0;
 /// A lit pad's light shows at `GLOW_LEAST + GLOW_VELOCITY · velocity`.
 const GLOW_LEAST: f32 = 0.22;
 const GLOW_VELOCITY: f32 = 0.78;
@@ -377,106 +357,6 @@ impl Kicks {
     }
 }
 
-/// The pads' painted faces at their size: the sheen every pad wears, and
-/// each light's glow.
-#[derive(Default)]
-pub struct Faces {
-    size: Vec2,
-    sheen: Option<(Rgba, TextureHandle)>,
-    glows: Vec<(([Rgba; 2], bool), TextureHandle)>,
-}
-
-impl Faces {
-    /// Starts over when the pads change size.
-    fn fit(&mut self, size: Vec2) {
-        if size != self.size {
-            *self = Self {
-                size,
-                ..Self::default()
-            };
-        }
-    }
-
-    fn sheen(&mut self, ctx: &Context, sheen: Rgba) -> TextureId {
-        if self.sheen.as_ref().is_none_or(|s| s.0 != sheen) {
-            let image = sheen_image(self.size, sheen);
-            self.sheen = Some((
-                sheen,
-                ctx.load_texture("pad sheen", image, TextureOptions::LINEAR),
-            ));
-        }
-        self.sheen
-            .as_ref()
-            .map_or(TextureId::default(), |s| s.1.id())
-    }
-
-    fn glow(&mut self, ctx: &Context, light: [Rgba; 2], accent: bool) -> TextureId {
-        let key = (light, accent);
-        if let Some((_, handle)) = self.glows.iter().find(|g| g.0 == key) {
-            return handle.id();
-        }
-        if self.glows.len() >= FACES {
-            self.glows.clear();
-        }
-        let image = glow_image(self.size, light, accent);
-        let handle = ctx.load_texture("pad glow", image, TextureOptions::LINEAR);
-        let id = handle.id();
-        self.glows.push((key, handle));
-        id
-    }
-}
-
-/// A face of `size` points, `texel` giving each texel's colour from its
-/// centre in points.
-fn face(size: Vec2, texel: impl Fn(Vec2) -> Color32) -> ColorImage {
-    let w = (size.x / TEXEL).ceil().max(1.0) as usize;
-    let h = (size.y / TEXEL).ceil().max(1.0) as usize;
-    let mut pixels = Vec::with_capacity(w * h);
-    for y in 0..h {
-        for x in 0..w {
-            let at = vec2(
-                (x as f32 + 0.5) * size.x / w as f32,
-                (y as f32 + 0.5) * size.y / h as f32,
-            );
-            pixels.push(texel(at));
-        }
-    }
-    ColorImage::new([w, h], pixels)
-}
-
-/// The sheen: `sheen` at its centre fading to nothing.
-fn sheen_image(size: Vec2, sheen: Rgba) -> ColorImage {
-    let centre = vec2(SHEEN_AT[0] * size.x, SHEEN_AT[1] * size.y);
-    let reach = vec2(SHEEN_REACH[0] * size.x, SHEEN_REACH[1] * size.y);
-    face(size, |at| {
-        let d = (at - centre) / reach;
-        let left = (1.0 - d.length() / SHEEN_END).max(0.0);
-        let alpha = (f32::from(sheen.a) * left).round() as u8;
-        Color32::from_rgba_unmultiplied(sheen.r, sheen.g, sheen.b, alpha)
-    })
-}
-
-/// A lit pad's glow in `light`, its rim full on an accent. Opaque: the
-/// pad's opacity says how hard it plays.
-fn glow_image(size: Vec2, [cap, led]: [Rgba; 2], accent: bool) -> ColorImage {
-    let centre = vec2(GLOW_AT[0] * size.x, GLOW_AT[1] * size.y);
-    let far = vec2(
-        centre.x.max(size.x - centre.x),
-        centre.y.max(size.y - centre.y),
-    )
-    .length();
-    let hot = mix(led, Rgba::hex(0xff_ff_ff_ff), GLOW_WHITE);
-    let rim = if accent { 1.0 } else { GLOW_RIM };
-    let pad = Rect::from_min_size(pos2(0.0, 0.0), size);
-    face(size, |at| {
-        let t = ((at - centre).length() / far / GLOW_END).min(1.0);
-        let ground = mix(hot, cap, t);
-        let edge = paint::inset_cover(paint::depth(pad, CORNERS, at.to_pos2()), GLOW_BLUR);
-        let c = mix(ground, led, rim * edge);
-        Color32::from_rgb(c.r, c.g, c.b)
-    })
-}
-
 /// `a` mixed toward `b` by `t`, in the sheets' colour space.
 pub(crate) fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
     let channel = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
@@ -759,8 +639,11 @@ fn drag_key(hold: u64) -> u64 {
 }
 
 mod draw;
+mod light;
 pub(crate) use draw::id;
 use draw::show;
+pub(crate) use light::rule;
+use light::{Faces, Form};
 
 #[cfg(test)]
 mod tests;

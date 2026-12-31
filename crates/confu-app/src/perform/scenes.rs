@@ -17,7 +17,7 @@ use crate::wheel;
 const DOUBLE_MS: f64 = 400.0;
 /// How far the fader's cap goes from A to B, and half of what a finger
 /// takes it by, in points.
-pub const THROW: f32 = 100.0;
+pub const THROW: f32 = 102.6;
 const GRAB: f32 = 22.0;
 /// How far an arrow key moves the fader.
 const KEY_STEP: f32 = 0.01;
@@ -224,8 +224,8 @@ impl Scenes {
 }
 
 impl State {
-    /// A or B, sunk while it is held and lit while its scene holds a lock
-    /// that plays; or the fader between them.
+    /// A or B, lit as strongly as the fader is near it, whole while it is
+    /// held; or the fader between them.
     pub(super) fn scene_part(
         &mut self,
         cx: &Cx,
@@ -250,10 +250,15 @@ impl State {
             for _ in 0..clicks(ui, &r) {
                 self.scenes.latch(end);
             }
-            let lit = !muted && !project.scenes()[scene].params.is_empty();
-            draw::end(ui, at, (held, lit), (cx.tokens, parts));
-            let active = held || r.has_focus();
-            draw::number(ui, at, (scene + 1, active), cx.tokens);
+            let x = self.scenes.x();
+            let near = match end {
+                _ if held => 1.0,
+                _ if muted => 0.0,
+                End::A => 1.0 - x,
+                End::B => x,
+            };
+            draw::end(ui, at, near, (cx.tokens, parts));
+            draw::number(ui, at, (scene + 1, near >= draw::DARK), cx.tokens);
             if r.has_focus() {
                 draw::focus(ui, at, cx.tokens);
             }

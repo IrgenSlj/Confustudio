@@ -3,5 +3,5 @@
   --body: var(--pal-milk);
 }
 [data-theme="stage"] {
-  --body: var(--pal-ink-700);
+  --body: var(--pal-key-bar);
 }

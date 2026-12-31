@@ -373,7 +373,9 @@ fn step(
             }
             facts.push(Text::LengthIs.with(read(Lock::Length)));
         }
-        facts.push(read(Lock::Condition));
+        // Its rule in words, or that it always plays.
+        let rule = crate::seq::rule(project, track, step).1;
+        facts.push(rule.unwrap_or_else(|| read(Lock::Condition)));
         if step.chance < 1.0 {
             facts.push(format!("{}%", read(Lock::Chance)));
         }

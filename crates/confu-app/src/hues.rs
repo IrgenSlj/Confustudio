@@ -10,97 +10,131 @@ pub const SHADES: usize = 8;
 
 /// The hues a track can wear, one a row and each from dark to light, as
 /// places in [`PALETTE`].
-pub const HUES: [[u8; SHADES]; 10] = [
+pub const HUES: [[u8; SHADES]; 12] = [
     row([
-        "forest",
-        "green-deep",
-        "green",
-        "pine",
-        "fern",
-        "clover",
-        "green-led",
-        "mint",
+        "maroon",
+        "garnet",
+        "red",
+        "signal",
+        "speaker-led",
+        "led-red",
+        "coral",
+        "petal",
+    ]),
+    row([
+        "umber",
+        "kiln",
+        "oxide-red",
+        "confu-orange",
+        "mango",
+        "orange-led",
+        "salmon",
+        "apricot",
+    ]),
+    row([
+        "walnut",
+        "bronze",
+        "caramel",
+        "ochre",
+        "honey",
+        "glow",
+        "amber-led",
+        "cream",
+    ]),
+    row([
+        "dark-khaki",
+        "khaki",
+        "brass",
+        "mustard",
+        "acid-yellow",
+        "laser-yellow",
+        "lemon",
+        "screen-ink",
     ]),
     row([
         "thyme",
         "olive",
         "moss",
-        "grass",
         "wasabi",
+        "neon",
         "lime",
         "chartreuse",
         "pistachio",
     ]),
     row([
+        "forest",
+        "green-deep",
+        "grass",
+        "clover",
+        "green-led",
+        "laser-green",
+        "spring-green",
+        "celadon",
+    ]),
+    row([
+        "pine",
+        "green",
+        "fern",
+        "viridian",
+        "jade",
+        "aqua",
+        "peppermint",
+        "mint",
+    ]),
+    row([
         "tide",
-        "deep-sea",
         "petrol",
         "teal",
         "lagoon",
-        "turquoise",
-        "aqua",
+        "cyan-led",
+        "laser-cyan",
+        "ice-cyan",
         "frost",
     ]),
     row([
-        "night",
-        "marine-deep",
-        "marine",
+        "ocean",
+        "deep-sea",
+        "harbour",
         "denim",
         "cobalt",
-        "marine-led",
+        "azure",
         "sky",
         "pale-blue",
+    ]),
+    row([
+        "indigo",
+        "marine-deep",
+        "ultramarine",
+        "marine",
+        "electric",
+        "marine-led",
+        "hyacinth",
+        "periwinkle",
     ]),
     row([
         "aubergine",
         "plum",
         "grape",
         "orchid",
+        "ultraviolet",
         "violet-led",
-        "lavender",
         "wisteria",
         "lilac",
     ]),
     row([
         "mulberry",
         "wine",
-        "mauve",
+        "magenta",
         "raspberry",
         "acid-pink",
+        "orchid-pink",
         "candy",
         "rose",
-        "petal",
-    ]),
-    row([
-        "maroon", "garnet", "crimson", "signal", "tomato", "coral", "salmon", "apricot",
-    ]),
-    row([
-        "umber",
-        "walnut",
-        "kiln",
-        "confu-orange",
-        "mango",
-        "orange-led",
-        "tangerine",
-        "glow",
-    ]),
-    row([
-        "bronze",
-        "ochre",
-        "print-gold",
-        "honey",
-        "acid-yellow",
-        "poly-gold",
-        "cream",
-        "lemon",
-    ]),
-    row([
-        "graphite", "edge", "pebble", "slate", "mist", "chrome", "ice", "milk",
     ]),
 ];
 
 /// The first shade of each hue that reads as a light on the black screen.
-const LIT: [usize; HUES.len()] = [4, 2, 3, 3, 4, 1, 3, 3, 0, 1];
+const LIT: [usize; HUES.len()] = [3, 3, 2, 2, 2, 2, 2, 2, 3, 4, 4, 2];
 
 /// The least a light stands out from the screen.
 #[cfg(test)]
@@ -109,22 +143,22 @@ const READS: f32 = 3.5;
 /// The cap and the light of each drum, in the order of [`kit::PADS`]: the
 /// lower the drum, the darker its green.
 const DRUMS: [[u8; 2]; kit::PADS.len()] = [
-    pair("forest", "fern"),
-    pair("green-deep", "fern"),
-    pair("fern", "clover"),
-    pair("clover", "green-led"),
-    pair("green-led", "green-led"),
-    pair("green-led", "green-led"),
+    pair("laser-green", "laser-green"),
+    pair("neon", "neon"),
+    pair("lime", "lime"),
+    pair("peppermint", "peppermint"),
+    pair("chartreuse", "chartreuse"),
+    pair("pistachio", "pistachio"),
     pair("aqua", "aqua"),
-    pair("clover", "green-led"),
-    pair("green", "clover"),
-    pair("pine", "clover"),
-    pair("pine", "clover"),
-    pair("sage", "sage"),
-    pair("mint", "mint"),
-    pair("mint", "mint"),
-    pair("sage", "sage"),
+    pair("laser-cyan", "laser-cyan"),
+    pair("jade", "jade"),
+    pair("spring-green", "spring-green"),
     pair("celadon", "celadon"),
+    pair("ice-cyan", "ice-cyan"),
+    pair("mint", "mint"),
+    pair("frost", "frost"),
+    pair("cyan-led", "cyan-led"),
+    pair("wasabi", "wasabi"),
 ];
 
 /// The [`DRUMS`] of the five voices of `confu.drums`, by note.
@@ -132,7 +166,7 @@ const VOICES: [usize; 5] = [0, 2, 4, 6, 3];
 
 /// The green the theme gives drums: another one is the player's own pick,
 /// and every drum wears it.
-const GREEN: u8 = place("green");
+const GREEN: u8 = place("laser-green");
 
 /// The place of the colour `name` in [`PALETTE`].
 const fn place(name: &str) -> u8 {
@@ -233,10 +267,12 @@ mod tests {
     }
 
     #[test]
-    fn the_kick_is_the_darkest_drum() {
+    fn a_drum_has_one_bright_colour_and_no_two_the_same() {
         let tokens = Tokens::built_in(STUDIO).unwrap();
-        let deep = |[cap, _]: [u8; 2]| tokens.palette[usize::from(cap)].luminance();
-        let kick = deep(DRUMS[0]);
-        assert!(DRUMS[1..].iter().all(|&drum| deep(drum) > kick));
+        for (i, &[cap, light]) in DRUMS.iter().enumerate() {
+            assert_eq!(cap, light);
+            assert!(tokens.palette[usize::from(cap)].contrast(tokens.colours.screen) >= READS);
+            assert!(DRUMS[..i].iter().all(|other| other[0] != cap), "drum {i}");
+        }
     }
 }

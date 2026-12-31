@@ -356,7 +356,7 @@ fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     // one finger above the other: a wide window holds the device still
     // across for the first zooms. Each step zooms half the fit again, past
     // the few where it keeps its side keys in view.
-    let (a, b) = (pos2(512.0, 238.0), pos2(512.0, 318.0));
+    let (a, b) = (pos2(512.0, 236.0), pos2(512.0, 316.0));
     let pin = d.centre(Text::Play.name());
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
     for k in 1..=4 {
@@ -373,7 +373,7 @@ fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     d.frame(Vec::new());
     let zoom = d.scale() / fitted;
     assert!((zoom - 240.0 / 80.0).abs() < 1e-3, "{zoom}");
-    let about = pos2(512.0, 278.0);
+    let about = pos2(512.0, 276.0);
     let moved = d.centre(Text::Play.name()) - about;
     assert!(
         (moved - (pin - about) * zoom).length() < 1.0,

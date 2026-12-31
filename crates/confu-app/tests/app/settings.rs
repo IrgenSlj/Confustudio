@@ -4,6 +4,7 @@ use super::*;
 use confu_app::Ask;
 use confu_app::Timing;
 use confu_engine::status::{PLAYING, RESTING};
+use confu_widgets::tokens::PALETTE;
 
 /// The engine's load shows small on the screen, in whole percent, while
 /// its host reports it, and goes once the reports stop.
@@ -182,28 +183,29 @@ fn settings_recolour_the_device_over_both_themes() {
     open(&mut d, Text::Colours.name());
     d.tap(Text::ColourPads.name());
     d.frame(Vec::new());
-    d.tap("abyss");
+    d.tap("thyme");
     let pads = d.app.tokens().colours.pad;
-    let abyss = d.app.tokens().palette[39];
-    assert_eq!(pads, abyss, "the pads wear the pick");
+    let place = (PALETTE.iter().position(|&p| p == "pal-thyme")).expect("in the palette");
+    let dark = d.app.tokens().palette[place];
+    assert_eq!(pads, dark, "the pads wear the pick");
     assert_ne!(pads, studio.pad);
     let ink = d.app.tokens().colours.pad_ink;
     assert!(pads.contrast(ink) >= 4.5, "the ink stands out on it");
     assert_eq!(
         d.kept.last().map(String::as_str),
         Some(
-            r#"{"version":2,"status":true,"metronome":{"on":false},"colours":{"pads":"pal-abyss"}}"#
+            r#"{"version":2,"status":true,"metronome":{"on":false},"colours":{"pads":"pal-thyme"}}"#
         )
     );
 
     d.app.theme("stage");
-    assert_eq!(d.app.tokens().colours.pad, abyss, "over Stage too");
+    assert_eq!(d.app.tokens().colours.pad, dark, "over Stage too");
     assert_ne!(d.app.tokens().colours.surface, studio.surface);
     d.app.theme("studio");
 
     let mut again = Driver::new();
     again.app.settings(d.kept.last().expect("kept"));
-    assert_eq!(again.app.tokens().colours.pad, abyss, "read back");
+    assert_eq!(again.app.tokens().colours.pad, dark, "read back");
 
     d.tap(Text::ResetColours.name());
     assert_eq!(d.app.tokens().colours, studio, "the theme's own");
@@ -458,8 +460,8 @@ fn settings_colour_all_the_consoles_or_one() {
     );
     d.tap(Text::ColourPads.name());
     d.frame(Vec::new());
-    d.tap("abyss");
-    assert_eq!(kept(&d), r#","consoles":{"pl1":{"pads":"pal-abyss"}}}"#);
+    d.tap("thyme");
+    assert_eq!(kept(&d), r#","consoles":{"pl1":{"pads":"pal-thyme"}}}"#);
     assert_eq!(d.app.tokens().colours, studio, "the others stay");
 
     let mut again = Driver::new();
@@ -467,14 +469,14 @@ fn settings_colour_all_the_consoles_or_one() {
     assert_eq!(again.app.tokens().colours, studio);
 
     whose(&mut d, Text::AllConsoles.name());
-    d.tap("linen");
-    assert_eq!(kept(&d), r#","colours":{"pads":"pal-linen"}}"#);
+    d.tap("petal");
+    assert_eq!(kept(&d), r#","colours":{"pads":"pal-petal"}}"#);
     whose(&mut d, "PLAYER");
-    d.tap("abyss");
+    d.tap("thyme");
     d.tap(Text::ResetColours.name());
     assert_eq!(
         kept(&d),
-        r#","colours":{"pads":"pal-linen"}}"#,
+        r#","colours":{"pads":"pal-petal"}}"#,
         "one's own go"
     );
     whose(&mut d, Text::AllConsoles.name());

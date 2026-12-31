@@ -445,14 +445,14 @@ mod tests {
         };
         let picks = [
             pick(Some("gb1-2"), "pads", "pal-abyss"),
-            pick(None, "console", "pal-sage"),
+            pick(None, "console", "pal-celadon"),
         ];
         let looks = Looks::new(STUDIO, &picks).expect("a theme");
         let palette = looks.all.tokens.palette;
         let named = |name| palette[PALETTE.iter().position(|&p| p == name).expect("a colour")];
         for tab in 0..5 {
             let look = looks.of(&set, tab);
-            assert_eq!(look.tokens.colours.body, named("pal-sage"), "tab {tab}");
+            assert_eq!(look.tokens.colours.body, named("pal-celadon"), "tab {tab}");
             let own = look.tokens.colours.pad == named("pal-abyss");
             assert_eq!(own, set.key_at(tab) == "gb1-2", "tab {tab}");
         }

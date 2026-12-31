@@ -95,7 +95,7 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     assert_eq!(colour(&d).as_deref(), Some("#33cc99"), "one undo step");
 }
 
-/// The window stands whole on every screen, its eighty colours, Auto and RGB
+/// The window stands whole on every screen, its 128 colours, Auto and RGB
 /// and the entry too, on a phone held either way as on a desk.
 #[test]
 fn the_colour_window_fits_the_screen() {
@@ -115,7 +115,7 @@ fn the_colour_window_fits_the_screen() {
             screen.contains(min * d.scale()) && screen.contains(max * d.scale())
         };
         let hex = Text::HexColour.name();
-        for name in ["Forest", "Mint", "Graphite", "Milk", "Auto", "RGB", hex] {
+        for name in ["Maroon", "Petal", "Mulberry", "Rose", "Auto", "RGB", hex] {
             assert!(whole(&d, name), "{name} at {size:?}");
         }
     }
