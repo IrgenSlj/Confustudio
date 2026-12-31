@@ -681,7 +681,8 @@ export class Audio {
     const every = STALL_MS / 2;
     this.watch = setInterval(() => {
       const underruns = context.playbackStats?.underrunEvents ?? this.underruns;
-      if (underruns > this.underruns) this.node?.port.postMessage({ type: 'underrun', count: underruns - this.underruns });
+      // One stumble is told as dozens: all since the last look are one.
+      if (underruns > this.underruns) this.node?.port.postMessage({ type: 'underrun' });
       this.underruns = underruns;
       if (context.state !== 'running') {
         seen = this.reports;

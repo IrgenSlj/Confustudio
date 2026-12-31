@@ -496,14 +496,18 @@ async function stop(page) {
   await page.until(`${HEARD} < ${SILENCE}`, 'the speakers fall silent', 10_000);
 }
 
-/** Three dropouts at once stop the music and say so; the player goes on in
+/** Three stumbles close together stop the music and say so; the player goes on in
  * Light, and the choice is put back for the journeys after this one. */
 async function takesABreak(page) {
   const GO_ON = 'Go on in Light';
   const kept = await page.eval(`localStorage.getItem('confu.settings')`);
   await page.key('Space', ' ');
   await page.until(`${PLAYING} && ${HEARD} > ${SOUND}`, 'the song plays');
-  await page.eval('globalThis.__drops += 3');
+  // The page looks twice a second, and all it finds then are one.
+  for (let i = 0; i < 3; i++) {
+    await page.eval('globalThis.__drops += 14');
+    await new Promise((done) => setTimeout(done, 550));
+  }
   await holds(page, GO_ON, true, 'the overload is told');
   await page.until(`${STOPPED} && ${HEARD} < ${SILENCE}`, 'the music stops');
   await press(page, GO_ON);
@@ -512,7 +516,7 @@ async function takesABreak(page) {
   await page.until(`document.querySelector('#engine').textContent.includes('32000')`, 'at the lower rate of Light');
   // One stumble as the engine moves: a browser tells it late, as dozens.
   await page.eval('globalThis.__drops += 40');
-  await page.until(`document.querySelector('#state').textContent.includes('Dropouts 40')`, 'the stumble is told');
+  await page.until(`document.querySelector('#state').textContent.includes('Dropouts 1.')`, 'the stumble is told');
   await new Promise((done) => setTimeout(done, 500));
   if (!(await page.eval(PLAYING))) throw new Error('a stumble on the way to Light stopped the music again');
   await page.until(`localStorage.getItem('confu.settings')?.includes('light')`, 'Light is kept');

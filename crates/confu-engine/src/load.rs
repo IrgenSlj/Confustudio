@@ -45,8 +45,7 @@ pub const BREAK_SECONDS: f32 = 2.0;
 /// never stops a performance.
 pub const BREAK_DROPOUTS: usize = 3;
 /// Seconds after a break, or after a host moved the engine, in which
-/// dropouts call for no break: a browser tells them up to a second late,
-/// and one stumble as dozens.
+/// dropouts call for no break: a browser tells them up to a second late.
 pub const SETTLE_SECONDS: f32 = 4.0;
 
 /// The DSP load meter.

@@ -549,10 +549,14 @@ test('Light: what the device drops while the engine moves stops nothing, and lat
   };
   await run(light, 0.3);
   assert.equal(audio.status.playing, true);
-  const { xruns, playing, resting } = await drops(40, 0.3);
-  assert.deepEqual({ xruns, playing, resting }, { xruns: 40, playing: true, resting: false });
+  for (const told of [1, 2, 3]) {
+    const { xruns, playing, resting } = await drops(40, 0.3);
+    assert.deepEqual({ xruns, playing, resting }, { xruns: told, playing: true, resting: false });
+  }
   await run(light, 4);
-  assert.equal((await drops(3, 0.3)).resting, true);
+  await drops(1, 0.3);
+  assert.equal((await drops(1, 0.3)).resting, false);
+  assert.equal((await drops(1, 0.3)).resting, true);
 });
 
 test('Light: a move with nothing sent meanwhile stays stopped, on the chosen device', async (t) => {
@@ -788,18 +792,21 @@ test('audio-host.shows-interrupted-audio-resumes-next-gesture: without restartin
   assert.equal(context.nodes.length, 1);
 });
 
-test('pattern.G3: device underruns count as xruns, and three close together call for a break', async (t) => {
+test('pattern.G3: a stumble of the device counts as one xrun, and three close together call for a break', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { context, audio } = await start(t);
   await play(context, audio);
   await run(context, 0.1);
   assert.equal(audio.status.step, 0);
-  context.playbackStats.underrunEvents = 1;
-  t.mock.timers.tick(STALL_MS / 2);
-  await run(context, 0.1);
-  assert.equal(audio.status.resting, false, 'one click never stops a performance');
-  assert.equal(audio.status.playing, true);
-  context.playbackStats.underrunEvents = 3;
+  // A browser tells one stumble as dozens.
+  for (const told of [30, 31]) {
+    context.playbackStats.underrunEvents = told;
+    t.mock.timers.tick(STALL_MS / 2);
+    await run(context, 0.1);
+    assert.equal(audio.status.resting, false, 'neither one stumble nor two stop a performance');
+    assert.equal(audio.status.playing, true);
+  }
+  context.playbackStats.underrunEvents = 70;
   t.mock.timers.tick(STALL_MS / 2);
   await run(context, 0.2);
   assert.equal(audio.status.xruns, 3);

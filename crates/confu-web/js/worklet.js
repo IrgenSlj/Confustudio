@@ -14,7 +14,7 @@
 //                                         word that there is none to be had
 //   {type: 'pager', port?}                who to ask for pages from now on, in
 //                                         the same words; the page without one
-//   {type: 'underrun', count}             the device played without audio
+//   {type: 'underrun'}                    the device played without audio
 //   {type: 'settle'}                      it moved here: dropouts of the next
 //                                         seconds call for no break
 //   {type: 'mode', mode}                  how much of the device to use: 0 auto,
@@ -177,8 +177,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
     } else if (m.type === 'edit' || m.type === 'load') {
       this.enqueue(m);
     } else if (m.type === 'underrun') {
-      // The page knows how many, not how long.
-      for (let i = Math.min(m.count >>> 0, 64); i > 0; i--) this.x.confu_underrun(this.web, 0);
+      // The page does not know how long.
+      this.x.confu_underrun(this.web, 0);
     } else if (m.type === 'settle') {
       this.x.confu_settle(this.web);
     } else if (m.type === 'mode') {
