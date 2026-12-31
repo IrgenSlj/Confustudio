@@ -69,6 +69,7 @@ mod room;
 mod saver;
 mod screen;
 mod seq;
+pub mod set;
 pub mod settings;
 mod setup;
 mod sheet;

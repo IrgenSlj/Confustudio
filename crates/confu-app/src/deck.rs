@@ -21,7 +21,7 @@ use crate::action::{Action, Ask};
 use crate::asks::{Asks, pressed};
 use crate::chassis::Chassis;
 use crate::faces::{Aim, Part, Shown, State};
-use crate::product::DECKS;
+use crate::set::DECKS;
 use crate::transport::{Button, Tone, tile, transport_key};
 
 mod browse;

@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::parts::List;
-use crate::product::Set;
+use crate::set::Set;
 
 use confu_widgets::board::Board;
 use confu_widgets::strings::Text;
@@ -345,8 +345,8 @@ impl Power {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::Change;
-    use crate::product::Product;
+    use crate::set::Change;
+    use crate::set::Product;
     use confu_widgets::tokens::{STAGE, STUDIO};
 
     /// A skin takes its colours from the palette, by name or with an alpha,

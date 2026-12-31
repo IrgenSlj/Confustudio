@@ -83,7 +83,7 @@ type Selected = (Option<BlockId>, Option<BlockId>);
 
 impl State {
     /// What Delete is asking about, if it is.
-    pub fn asked(&self, session: &Session) -> Option<clear::Target> {
+    pub fn asked(&self, session: &Session) -> Option<crate::action::Target> {
         self.asking.filter(|&was| was == selected(session))?;
         clear::target(session)
     }
@@ -353,7 +353,7 @@ struct Desk<'a> {
     now: bool,
     page: Page,
     /// What Delete asks about.
-    asked: Option<clear::Target>,
+    asked: Option<crate::action::Target>,
     zones: Vec<(u64, Vec<Action>)>,
 }
 

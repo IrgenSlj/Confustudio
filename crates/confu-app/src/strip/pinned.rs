@@ -13,8 +13,8 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{Color32, Id, Painter, Rect, Sense, Stroke, Ui, WidgetInfo, accesskit, vec2};
 
 use super::draw::{self, INSET, INSET_BOTTOM, KEY, STRIPE, STRIPE_IN};
-use super::{Key, Rail, SPACE, Strip, VISIBLE, places};
-use crate::action::Action;
+use super::{Rail, SPACE, Strip, VISIBLE, places};
+use crate::action::{Action, StripKey};
 use crate::asks;
 use crate::asks::Asks;
 use crate::trips::{self, Lamp};
@@ -102,18 +102,18 @@ pub(super) fn show(
         let (key, id, name, tip) = match pin {
             Pin::Gather => {
                 let (id, text) = (Id::unique("group key"), Text::GroupTracks);
-                (Key::Gather, id, text.name().to_owned(), Some(text))
+                (StripKey::Gather, id, text.name().to_owned(), Some(text))
             }
             Pin::Return(send) => {
                 let pedal = (project.topology().return_on(send)).and_then(|r| r.effects.first());
                 let name = format!("{}, {}", chains::letter(send), chains::name(send, pedal));
                 let id = Id::unique(("return key", send));
-                (Key::Return(send), id, Text::SlReturn.with(name), None)
+                (StripKey::Return(send), id, Text::SlReturn.with(name), None)
             }
             Pin::Master => {
                 let name = Text::MasterKey.name().to_owned();
                 (
-                    Key::Master,
+                    StripKey::Master,
                     Id::unique("master key"),
                     name,
                     Some(Text::MasterKey),
@@ -157,7 +157,7 @@ pub(super) fn show(
 pub(super) fn control(
     ui: &Ui,
     (rect, id): (Rect, Id),
-    (key, name, tip): (Key, &str, Option<Text>),
+    (key, name, tip): (StripKey, &str, Option<Text>),
     (on, open, lamp): (bool, Option<bool>, Option<Lamp>),
     asks: &mut Asks,
 ) -> bool {

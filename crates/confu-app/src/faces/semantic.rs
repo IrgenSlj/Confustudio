@@ -503,7 +503,8 @@ mod tests {
     use super::*;
     use crate::asks::Asks;
     use crate::mirror::Mirror;
-    use crate::product::{self, Product};
+    use crate::product;
+    use crate::set::Product;
     use confu_widgets::tokens::{STAGE, STUDIO};
     use egui::{Context, RawInput, vec2};
 

@@ -21,11 +21,11 @@ use egui::{
 
 use crate::action::Action;
 use crate::action::Area;
-use crate::action::Change;
 use crate::action::Panels;
 use crate::asks::{pressed, tip};
 use crate::chassis::{Chassis, SIDE};
-use crate::product::Set;
+use crate::set::Change;
+use crate::set::Set;
 use crate::stage::Shows;
 use crate::trips::{self, Lamp};
 

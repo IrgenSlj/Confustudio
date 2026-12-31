@@ -30,10 +30,10 @@ impl App {
                     if let Some(&(.., key)) = self.strip_zones.iter().find(|k| k.0 == owner) {
                         let at = pos2(at.x, at.y) / self.scale;
                         match key {
-                            strip::Key::Track(track, _) if self.strip.playing() => {
+                            StripKey::Track(track, _) if self.strip.playing() => {
                                 changed |= self.play_track(track, 0, Some(hold.0), now_ms);
                             }
-                            strip::Key::Track(key, from) | strip::Key::Group(key, from)
+                            StripKey::Track(key, from) | StripKey::Group(key, from)
                                 if !self.strip.playing() =>
                             {
                                 self.strip.down(hold.0, key, from, at, now_ms);

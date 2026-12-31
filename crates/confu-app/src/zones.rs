@@ -8,7 +8,7 @@ use confu_widgets::stretch::Zone;
 use egui::pos2;
 
 use crate::chassis;
-use crate::product::Product;
+use crate::set::Product;
 
 /// PL-1's wheel, its rim's centre and radius, and how far it grows across
 /// and down: as far as the columns beside it leave it room.

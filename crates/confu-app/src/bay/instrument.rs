@@ -2,8 +2,8 @@
 //! the keys that replace, tune, colour, name and delete it.
 
 use super::*;
+use crate::action::Target;
 use crate::action::{Ask, Sheet};
-use crate::clear::Target;
 use crate::control::{Locks, Param};
 use crate::cuts::Cuts;
 use crate::face::page;

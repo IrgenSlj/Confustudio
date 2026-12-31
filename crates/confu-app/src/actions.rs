@@ -16,10 +16,9 @@ use egui::text_selection::CCursorRange;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
 use crate::action::Action;
+use crate::action::Target;
 use crate::action::{Ask, Press, Sheet};
 use crate::asks::Asks;
-use crate::chooser;
-use crate::clear::Target;
 use crate::colour::Picker;
 use crate::node::node;
 use crate::plain;
@@ -160,7 +159,7 @@ impl Actions {
             asks.actions.extend(of.reset.map(Action::Load));
         }
 
-        chooser::share(ui, row(3.0), of.presets, tokens, asks);
+        share_presets(ui, row(3.0), of.presets, tokens, asks);
 
         let place = (row(4.0), pressed == Some(Press::Delete));
         self.delete(ui, place, (project, track), tokens, asks);
@@ -242,6 +241,21 @@ pub(crate) fn halves(row: Rect) -> (Rect, Rect) {
         left.with_max_x(left.right() - gap / 2.0),
         right.with_min_x(right.left() + gap / 2.0),
     )
+}
+
+/// The keys in `row` that save the player's presets, if there are `any`, as
+/// one file and add those of such a file.
+pub(crate) fn share_presets(ui: &Ui, row: Rect, any: bool, tokens: &Tokens, asks: &mut Asks) {
+    let (left, right) = halves(row);
+    for (rect, text, on, ask) in [
+        (left, Text::ExportPresets, any, Ask::SavePresets),
+        (right, Text::ImportPresets, true, Ask::LoadPresets),
+    ] {
+        let words = (ui.scope_id().with(text.name()), text.name(), text.name());
+        if sign(ui, rect, words, (on, false), tokens).clicked() {
+            asks.actions.push(Action::Page(ask));
+        }
+    }
 }
 
 /// Puts the text field `edit` in `rect` less its margins, as high as the

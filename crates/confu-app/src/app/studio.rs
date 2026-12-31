@@ -12,7 +12,7 @@ use super::App;
 use crate::deck::Take;
 use crate::faces::{Cues, Hand};
 use crate::link::Data;
-use crate::product::{DECKS, Set};
+use crate::set::{DECKS, Set};
 
 /// The most recordings whose cues are kept: the last ones a deck had.
 const TRACKS: usize = 256;

@@ -244,7 +244,7 @@ pub fn rect(plan: &Plan) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::product::Product;
+    use crate::set::Product;
 
     const FRAME: f32 = 1.0 / 60.0;
 

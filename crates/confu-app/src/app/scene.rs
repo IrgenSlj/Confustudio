@@ -102,7 +102,7 @@ impl App {
             Change::Remove(at) => self
                 .set
                 .slot_at(at)
-                .filter(|&s| s < usize::from(crate::product::DECKS)),
+                .filter(|&s| s < usize::from(crate::set::DECKS)),
             _ => None,
         };
         let before = self.set;

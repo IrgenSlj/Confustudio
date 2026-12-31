@@ -14,13 +14,13 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 
-use super::{Change, DECKS, Kind, Product, Set};
 use crate::action::Action;
 use crate::asks::DOUBLE_TAP_MS;
 use crate::asks::{Asks, pressed, tip};
 use crate::chassis::PAD;
 use crate::order;
 use crate::pull::{self, Pull, State};
+use crate::set::{Change, DECKS, Kind, Product, Set};
 use crate::setup::{Console, Setup};
 use crate::side;
 use crate::stage::{DEVICE, TAPE as TALL, larger};

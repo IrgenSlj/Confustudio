@@ -2,7 +2,7 @@
 
 use super::super::prints::Print;
 use super::*;
-use crate::product::{DECKS, Product};
+use crate::set::{DECKS, Product};
 use confu_widgets::board::{Label, Look};
 use confu_widgets::tokens::Rgba;
 use egui::Pos2;

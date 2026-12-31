@@ -324,7 +324,7 @@ impl App {
         escaped &= self.sheet.is_none() && !typing && !picking;
         let deleting = self.views.mixer.asked(&self.session).is_some();
         if escaped && deleting {
-            asked.push(Action::Delete(Step::Cancel));
+            asked.push(Action::Delete(Delete::Cancel));
         } else if escaped && !self.strip.picked.is_empty() {
             asked.push(Action::Unpick);
         } else if escaped && self.views.panels.any() {

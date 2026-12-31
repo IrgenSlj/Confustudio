@@ -15,7 +15,7 @@ use super::App;
 use super::saving::titled;
 use crate::deck::{Place, Take};
 use crate::faces::{Light, Transport};
-use crate::product::DECKS;
+use crate::set::DECKS;
 use confu_widgets::strings::Text;
 
 /// The longest a deck's screen runs on past the engine's last word, in

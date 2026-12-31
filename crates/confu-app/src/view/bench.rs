@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui::epaint::shape_transform::adjust_colors;
 use egui::{Color32, Id, Sense, Shape, TextureId, UiBuilder};
 
-use crate::action::Change;
+use crate::set::Change;
 use crate::setup::Console;
 use crate::stage::OUTBOARD;
 
@@ -217,7 +217,7 @@ impl Dye {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::product::{Product, Set};
+    use crate::set::{Product, Set};
     use confu_widgets::tokens::STUDIO;
 
     /// A second groovebox drawn from the first wears its own look: its

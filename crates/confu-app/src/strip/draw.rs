@@ -18,8 +18,8 @@ use egui::{
     Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 
-use super::{Key as Zone, Place, Rail, SPACE, Strip, pinned, places};
-use crate::action::Action;
+use super::{Place, Rail, SPACE, Strip, pinned, places};
+use crate::action::{Action, StripKey};
 use crate::asks;
 use crate::asks::Asks;
 use crate::chains;
@@ -211,7 +211,7 @@ pub fn show(
                     let zone = (
                         id(group).value(),
                         rect.intersect(view),
-                        Zone::Group(group, at),
+                        StripKey::Group(group, at),
                     );
                     asks.strip.push(zone);
                 }
@@ -234,7 +234,7 @@ pub fn show(
             draw(&painter, rect, &face, focused, (tokens, icons));
         }
         if shows && !up(at) {
-            let zone = Zone::Track(track.seq, at);
+            let zone = StripKey::Track(track.seq, at);
             asks.strip
                 .push((id(track.seq).value(), rect.intersect(view), zone));
         }
@@ -291,7 +291,7 @@ fn group_key(
         }
         chain => chain == Chain::Group(group),
     });
-    let key = (Zone::Group(group, 0), &*name, Some(Text::GroupOf));
+    let key = (StripKey::Group(group, 0), &*name, Some(Text::GroupOf));
     let focused = pinned::control(ui, (rect, id(group)), key, (on, Some(open), lamp), asks);
     if focused {
         walk(ui, id(group), (&strip.places, strip.play), asks);

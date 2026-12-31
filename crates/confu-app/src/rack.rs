@@ -20,18 +20,18 @@ mod group;
 use group::Row;
 pub(crate) use group::ungroup;
 
-use crate::action::Action;
+use crate::action::{Action, StripKey};
 use crate::actions;
 use crate::asks::{Asks, pressed};
 use crate::board::Board;
 use crate::chains;
-use crate::chooser::{self, Chooser};
+use crate::chooser::Chooser;
 use crate::mode::{Cx, Mode};
 use crate::pedal::{self, Form, Pedals};
 use crate::plain;
 use crate::room::{INSET, INSIDE, Roll};
 use crate::seq::Focus;
-use crate::strip::{self, places};
+use crate::strip::places;
 use crate::stripe::{self, Stands};
 
 /// A pedal's left in the inside, and the board above the first, between
@@ -149,7 +149,7 @@ impl Effects {
             // One finger's way to a group: the track in hand, then others
             // dragged in.
             let words = Text::AddGroup.name().to_owned();
-            tabs.push((words, false, Some(Action::MixKey(strip::Key::Gather))));
+            tabs.push((words, false, Some(Action::MixKey(StripKey::Gather))));
         }
         let words = Text::Master.name().to_owned();
         let to = Some(Action::Select(Select::Block(topology.bus)));
@@ -201,7 +201,7 @@ fn shares(ui: &mut Ui, (foot, clip): (Rect, Rect), cx: &Cx<'_>, asks: &mut Asks)
     let ink = colour(cx.tokens.colours.ink);
     plain::heading(ui.painter(), title, place, ink);
     let any = !cx.settings.presets.is_empty();
-    chooser::share(ui, row, any, cx.tokens, asks);
+    actions::share_presets(ui, row, any, cx.tokens, asks);
 }
 
 /// Closes the return on `send`, turns to the master and says so.

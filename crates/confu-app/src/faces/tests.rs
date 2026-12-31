@@ -1,7 +1,7 @@
 use super::plan::{Dial, act};
 use super::*;
 use crate::mode::Finger;
-use crate::product::Product;
+use crate::set::Product;
 use confu_widgets::board::Look;
 
 /// A fader 100 points long, at the top.
@@ -203,7 +203,7 @@ fn every_light_of_the_mixer_lies_in_its_row() {
 /// the effects' own keys, their legends as dark.
 #[test]
 fn an_effects_switch_off_is_as_white_as_the_keys_beside_it() {
-    let board = crate::product::board(crate::product::Product::Mx1(2), false).unwrap();
+    let board = crate::product::board(crate::set::Product::Mx1(2), false).unwrap();
     let off = |name: &str| {
         let control = board.control(name).unwrap();
         let states = &board.kind(control).unwrap().states;
@@ -231,7 +231,7 @@ fn an_effects_switch_off_is_as_white_as_the_keys_beside_it() {
 /// does, and a finger going up its well raises it as far.
 #[test]
 fn a_digital_slider_rises_with_a_finger() {
-    let board = crate::product::board(crate::product::Product::Mx1(2), false).unwrap();
+    let board = crate::product::board(crate::set::Product::Mx1(2), false).unwrap();
     let kind = (board.kinds.iter())
         .find(|k| &*k.kind == "digital")
         .unwrap();
@@ -266,7 +266,7 @@ fn a_digital_slider_rises_with_a_finger() {
 
 mod knobs {
     use super::*;
-    use crate::product::Product;
+    use crate::set::Product;
 
     /// The knob `name` of `product` as drawn.
     fn find(product: Product, name: &str) -> Dial {

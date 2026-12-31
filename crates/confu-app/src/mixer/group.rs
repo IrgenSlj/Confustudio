@@ -10,10 +10,10 @@ use super::draw::{self, Sheet, Under};
 use super::meters::Source;
 use super::pages::Page;
 use super::{Desk, Key, Knob, Lane, NAME, PAN, Strip};
-use crate::action::Action;
+use crate::action::{Action, StripKey};
 use crate::asks::Asks;
 use crate::chains;
-use crate::strip::{self, places};
+use crate::strip::places;
 
 impl Desk<'_> {
     pub(super) fn group(
@@ -40,7 +40,7 @@ impl Desk<'_> {
             tip: Some(Text::GroupOf),
             on: Some(on),
         };
-        let does = vec![Action::MixKey(strip::Key::Group(group, 0))];
+        let does = vec![Action::MixKey(StripKey::Group(group, 0))];
         let (_, focused) = self.key(ui, at, (0.0, NAME), key, does, asks);
         if focused {
             draw::ring(ui.painter(), sheet.screen(), draw::SCREEN, tokens);

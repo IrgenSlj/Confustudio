@@ -11,9 +11,10 @@ use super::draw::{self, Face, Sheet, Under};
 use super::meters::Source;
 use super::{Desk, Key, Knob, NAME, PAN, Page, SOLO, Strip, level_id, param};
 use crate::action::Action;
+use crate::action::{Delete, Target};
 use crate::asks::Asks;
 use crate::chains;
-use crate::clear::{self, Step, Target};
+use crate::clear;
 
 /// Where a finger takes the master's three keys, in points from the
 /// strip's top.
@@ -134,7 +135,7 @@ impl Desk<'_> {
             tip: Some(tip),
             on: None,
         };
-        let does = target.map(|_| Action::Delete(Step::Ask));
+        let does = target.map(|_| Action::Delete(Delete::Ask));
         self.plain(ui, at, CLEAR, key, Face::new(0, word, look), does, asks);
 
         let free = chains::free(project);
@@ -186,7 +187,7 @@ impl Desk<'_> {
         };
         let mut face = Face::new(0, word, look);
         face.under = Some(Text::ConfirmKey);
-        let does = Some(Action::Delete(Step::Confirm));
+        let does = Some(Action::Delete(Delete::Confirm));
         self.plain(ui, at, (CLEAR.0, ADD.1), key, face, does, asks);
         let key = Key {
             id: Id::unique("mixer shift"),
@@ -195,7 +196,7 @@ impl Desk<'_> {
             on: None,
         };
         let face = Face::new(2, Text::Cancel, (c.raised, c.ink));
-        let does = Some(Action::Delete(Step::Cancel));
+        let does = Some(Action::Delete(Delete::Cancel));
         self.plain(ui, at, SHIFT, key, face, does, asks);
     }
 

@@ -22,10 +22,10 @@ use egui::{
 use std::sync::Arc;
 
 use crate::action::Action;
+use crate::action::Target;
 use crate::action::{Page, Sheet};
 use crate::asks::near;
 use crate::asks::{Press, tip};
-use crate::clear::Target;
 use crate::seq::light;
 use crate::settings::Settings;
 use crate::sliders;

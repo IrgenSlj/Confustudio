@@ -18,12 +18,12 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Layer, PALETTE, Rgba, STAGE, Tokens};
 
+use crate::action::Target;
 use crate::action::{Action, Ask};
 use crate::action::{Page, Sheet};
 use crate::action::{Throw, To};
 use crate::asks::tip;
 use crate::caps::Caps;
-use crate::clear::Target;
 use crate::deck::Take;
 use crate::keys::Command;
 use crate::look::Looks;
@@ -31,7 +31,7 @@ use crate::midi::Devices;
 use crate::node::node;
 use crate::outputs::Outputs;
 use crate::presets::{Answer, Preset};
-use crate::product::Set;
+use crate::set::Set;
 use crate::settings::Settings;
 use crate::stats::Stats;
 

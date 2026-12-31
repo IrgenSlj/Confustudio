@@ -33,6 +33,7 @@ use core::ops::Range;
 use confu_song::{BlockId, Chain, Project};
 use egui::{Pos2, Rect, pos2, vec2};
 
+use crate::action::StripKey;
 use crate::trips::Lamp;
 
 /// Keys the rail shows at once: the mixer's strips line up with them.
@@ -53,21 +54,6 @@ const FAST: f32 = 0.84;
 /// The longest step the rail scrolls by alone: a late frame does not
 /// throw it.
 const LATE_MS: f64 = 50.0;
-
-/// A key of the strip, as a finger lands on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    /// A track's, by its sequencer, and its place on the rail.
-    Track(BlockId, usize),
-    /// A group's, by its strip, and its place on the rail.
-    Group(BlockId, usize),
-    /// The one that groups the picked tracks.
-    Gather,
-    /// A return's, by its send.
-    Return(usize),
-    /// The master's.
-    Master,
-}
 
 /// Where the strip's parts lie.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,7 +173,7 @@ pub enum Ask {
     Pick(BlockId, Option<BlockId>),
     /// A tap on a mix's key: the master's, a return's or a group's; or on
     /// the one that groups.
-    Mix(Key),
+    Mix(StripKey),
 }
 
 /// What a press is doing.
@@ -237,7 +223,7 @@ pub struct Lifted {
 pub struct Strip {
     presses: Vec<Press>,
     /// The fingers on the pinned keys, where each landed, across, and when.
-    taps: Vec<(u64, Key, f32, f64)>,
+    taps: Vec<(u64, StripKey, f32, f64)>,
     /// Whether the returns show before the master.
     pub open: bool,
     /// The groups that show only their key.
@@ -307,7 +293,7 @@ impl Strip {
     }
 
     /// The kernel's `hold` landed on the pinned `key` at `at`, at `now_ms`.
-    pub fn pin(&mut self, hold: u64, key: Key, at: Pos2, now_ms: f64) {
+    pub fn pin(&mut self, hold: u64, key: StripKey, at: Pos2, now_ms: f64) {
         self.taps.push((hold, key, at.x, now_ms));
     }
 
@@ -315,7 +301,7 @@ impl Strip {
     /// once a hold, which then is no tap.
     pub fn parties(&mut self, now_ms: f64) -> bool {
         let before = self.taps.len();
-        (self.taps).retain(|t| t.1 != Key::Master || now_ms - t.3 < PARTY_MS);
+        (self.taps).retain(|t| t.1 != StripKey::Master || now_ms - t.3 < PARTY_MS);
         self.taps.len() != before
     }
 
@@ -399,7 +385,7 @@ impl Strip {
                 from: l.from.start,
                 to: l.to,
             }),
-            State::Tap if self.is_group(p.key) => Some(Ask::Mix(Key::Group(p.key, p.from))),
+            State::Tap if self.is_group(p.key) => Some(Ask::Mix(StripKey::Group(p.key, p.from))),
             State::Tap => {
                 if let Some(ask) = self.pick(p.key) {
                     return Some(ask);
@@ -812,14 +798,14 @@ mod tests {
     #[test]
     fn a_pinned_key_asks_on_a_tap_and_not_after_a_slide() {
         let mut s = strip(4);
-        s.pin(1, Key::Master, at(800.0), 0.0);
+        s.pin(1, StripKey::Master, at(800.0), 0.0);
         assert!(s.has(1) && !s.idle());
         s.moved(1, at(800.0 + SLOP), SLOP);
-        assert_eq!(s.up(1, 0.0, false), Some(Ask::Mix(Key::Master)));
-        s.pin(2, Key::Return(0), at(700.0), 0.0);
+        assert_eq!(s.up(1, 0.0, false), Some(Ask::Mix(StripKey::Master)));
+        s.pin(2, StripKey::Return(0), at(700.0), 0.0);
         s.moved(2, at(701.0 + SLOP), SLOP);
         assert_eq!(s.up(2, 0.0, false), None);
-        s.pin(3, Key::Master, at(800.0), 0.0);
+        s.pin(3, StripKey::Master, at(800.0), 0.0);
         assert!(s.cancel(3) && s.idle());
     }
 
@@ -870,7 +856,7 @@ mod tests {
         s.groups = vec![(20, 1..4), (21, 4..6)];
         let pitch = rail().pitch();
         s.down(1, 20, 1, at(200.0), 0.0);
-        assert_eq!(s.up(1, 50.0, false), Some(Ask::Mix(Key::Group(20, 1))));
+        assert_eq!(s.up(1, 50.0, false), Some(Ask::Mix(StripKey::Group(20, 1))));
         s.down(1, 20, 1, at(200.0), 1000.0);
         s.tick(1000.0 + HOLD_MS);
         for (by, to) in [(-0.6, 0), (0.9, 1), (1.1, 3), (2.4, 3), (2.6, 4), (9.0, 5)] {

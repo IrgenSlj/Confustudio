@@ -10,7 +10,7 @@ use confu_song::SampleRef;
 
 use crate::action::{Action, Ask};
 use crate::faces::Cues;
-use crate::product::DECKS;
+use crate::set::DECKS;
 
 /// Points of a whole track: about one a point of the screen.
 const WHOLE: usize = 776;

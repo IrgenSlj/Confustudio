@@ -14,7 +14,7 @@ use egui::{
     vec2,
 };
 
-use crate::action::{Action, Ask};
+use crate::action::Action;
 use crate::actions::{self, key};
 use crate::asks::Asks;
 use crate::menu::{self, Came, Menu, Row};
@@ -43,21 +43,6 @@ pub(crate) fn keep(
     let mut settings = settings.clone();
     settings.presets = presets::with(&settings.presets, preset);
     Some(Action::Settings(settings))
-}
-
-/// The keys in `row` that save the player's presets, if there are `any`, as
-/// one file and add those of such a file.
-pub(crate) fn share(ui: &Ui, row: Rect, any: bool, tokens: &Tokens, asks: &mut Asks) {
-    let (left, right) = actions::halves(row);
-    for (rect, text, on, ask) in [
-        (left, Text::ExportPresets, any, Ask::SavePresets),
-        (right, Text::ImportPresets, true, Ask::LoadPresets),
-    ] {
-        let words = (ui.scope_id().with(text.name()), text.name(), text.name());
-        if actions::sign(ui, rect, words, (on, false), tokens).clicked() {
-            asks.actions.push(Action::Page(ask));
-        }
-    }
 }
 
 /// Gives `module`'s preset called `name` the name `to`.

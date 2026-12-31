@@ -600,7 +600,7 @@ struct Console {
     turn: Option<f32>,
 }
 
-const SLOTS: usize = 2 * crate::product::DECKS as usize;
+const SLOTS: usize = 2 * crate::set::DECKS as usize;
 
 /// Draws the controls in `slot` over their face as they stand, its corner
 /// at `corner`, and asks for a zone each. None for a device whose controls

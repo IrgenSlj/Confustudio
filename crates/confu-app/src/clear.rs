@@ -8,36 +8,13 @@ use confu_session::Session;
 use confu_song::{BlockId, Chain, Command, Project, TopologyEdit, Track};
 use confu_widgets::strings::Text;
 
+use crate::action::Target;
 use crate::chains;
 use crate::seq::Focus;
 
 /// The tracks' faders after a reset, in decibels: room for many tracks to
 /// add up. Groups, returns and the master go back to their defaults.
 const RESET_DB: f64 = -3.0;
-
-/// A press on the key's way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// Ask whether what is selected should go.
-    Ask,
-    /// Take the question back.
-    Cancel,
-    /// Do what was asked.
-    Confirm,
-}
-
-/// What the key acts on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
-    /// The whole mix, back to neutral.
-    Mix,
-    /// A track, by its sequencer.
-    Track(BlockId),
-    /// A group and its tracks, by its strip.
-    Group(BlockId),
-    /// The return on a send.
-    Return(usize),
-}
 
 /// What the key would act on now, or `None` where no track would be left:
 /// a song keeps at least one.

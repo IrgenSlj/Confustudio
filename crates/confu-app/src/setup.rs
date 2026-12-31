@@ -3,7 +3,7 @@
 use egui::{Rect, Vec2, vec2};
 
 use crate::chassis::{REACH, SIDE_WIDTH};
-use crate::product::{DECKS, Product, Set};
+use crate::set::{DECKS, Product, Set};
 use crate::stage::{DEVICE, OUTBOARD, Shows, Stage};
 
 /// Space for a console's side controls, and those out past the next one's
@@ -166,7 +166,7 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::Change;
+    use crate::set::Change;
 
     #[test]
     fn studio_views_zoom_to_a_console_as_large_as_alone() {

@@ -48,7 +48,7 @@ pub struct Asks {
     pub keys: bool,
     /// The track keys fingers can land on: each one's owner, where it
     /// shows in points, its track and its place.
-    pub strip: Vec<(u64, Rect, crate::strip::Key)>,
+    pub strip: Vec<(u64, Rect, crate::action::StripKey)>,
     /// Other zones where every finger is its own: each one's owner, and
     /// where it lies in points.
     pub zones: Vec<(u64, Rect)>,

@@ -25,12 +25,12 @@ use egui::{
     TexturesDelta, TouchPhase, Vec2, ViewportId, pos2, vec2,
 };
 
-use crate::action::Area;
-use crate::action::Change;
 use crate::action::Panels;
 use crate::action::Press;
 use crate::action::Share;
 use crate::action::{Action, Ask, Export};
+use crate::action::{Area, StripKey};
+use crate::action::{Delete, Target};
 use crate::action::{Page, Roll, Sheet};
 use crate::asks::Asks;
 use crate::banks::{self};
@@ -39,7 +39,6 @@ use crate::caps::Caps;
 use crate::card::{self, Notes};
 use crate::chains;
 use crate::chassis::Chassis;
-use crate::clear::{Step, Target};
 use crate::control::{Control, Held, Sideways};
 use crate::deck::Take;
 use crate::fonts::{dress, fonts};
@@ -54,11 +53,12 @@ use crate::mode::{Cx, Finger, Mode, Outcome};
 use crate::outputs::Outputs;
 use crate::pads::{COLUMNS, PAGE};
 use crate::play::{self, Function, Guide, Modes, Sound, Sounding};
-use crate::product::{Product, Set};
 use crate::pull::{self, Pulls};
 use crate::recording::Recording;
 use crate::saver::{self, Saver};
 use crate::seq::{self, Focus, Kicks};
+use crate::set::Change;
+use crate::set::{Product, Set};
 use crate::settings::Settings;
 use crate::sheet::{self, dice};
 use crate::speaker::{self, Deck, Speaker};
@@ -307,7 +307,7 @@ pub struct App {
     knobs: knobs::Knobs,
     /// The track strip's fingers and scroll, and its keys as last drawn.
     strip: Strip,
-    strip_zones: Vec<(u64, Rect, strip::Key)>,
+    strip_zones: Vec<(u64, Rect, StripKey)>,
     /// The function keys' modes; the keys sounding; and the track the
     /// modes last saw, as another turns Hold off.
     modes: Modes,

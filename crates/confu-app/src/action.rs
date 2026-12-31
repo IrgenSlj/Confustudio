@@ -7,15 +7,13 @@ use egui::Pos2;
 
 use crate::banks::BankId;
 use crate::caps::Place;
-use crate::clear::Target;
 use crate::cuts::Before;
 use crate::keys;
 use crate::play::Function;
 use crate::presets::Answer;
-use crate::product::{Kind, Product};
+use crate::set::Change;
 use crate::settings::Settings;
 use crate::stage::Shows;
-use crate::strip;
 use confu_assets::parts::Auto;
 
 /// What the device asks of the page around it.
@@ -238,7 +236,7 @@ pub enum Action {
     /// A tap on the strip's key of the master, a return or a group: it
     /// takes that mix in hand, and the master's again shows or hides the
     /// returns, a group's its tracks. Or on the key that groups tracks.
-    MixKey(strip::Key),
+    MixKey(StripKey),
     /// Fold this group's tracks away on the strip, or show them.
     Fold(BlockId),
     /// Let go of the tracks picked for a group.
@@ -247,7 +245,7 @@ pub enum Action {
     /// on it.
     Master,
     /// The mixer's Delete key, a press on its way.
-    Delete(crate::clear::Step),
+    Delete(Delete),
     /// Delete what the sheet asked about.
     Remove {
         /// What goes.
@@ -488,25 +486,6 @@ pub enum Throw {
     Gate,
 }
 
-/// A change to the set, from its bar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-    /// Put the deck at this place, or the mixer past the last, on the bench.
-    Show(u8),
-    /// Add a deck of this product on a new last channel at the end of the
-    /// row, and show it.
-    Add(Product),
-    /// The same, right of the console in this tab.
-    Beside(Product, u8),
-    /// Take away the deck at this place, while another stays.
-    Remove(u8),
-    /// Move this kind's tape, and its consoles with it, to this place among
-    /// the tapes on the bar.
-    Tape(Kind, u8),
-    /// Move the console in this tab to this place in the row.
-    Move(u8, u8),
-}
-
 /// An action of the track that a key command presses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -532,4 +511,43 @@ impl Panels {
     pub fn any(self) -> bool {
         self.instrument || self.effects || self.pedals
     }
+}
+
+/// A key of the track strip, as a finger lands on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StripKey {
+    /// A track's, by its sequencer, and its place on the rail.
+    Track(BlockId, usize),
+    /// A group's, by its strip, and its place on the rail.
+    Group(BlockId, usize),
+    /// The one that groups the picked tracks.
+    Gather,
+    /// A return's, by its send.
+    Return(usize),
+    /// The master's.
+    Master,
+}
+
+/// A press on the way of the mixer's Delete key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delete {
+    /// Ask whether what is selected should go.
+    Ask,
+    /// Take the question back.
+    Cancel,
+    /// Do what was asked.
+    Confirm,
+}
+
+/// What the mixer's Delete key acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The whole mix, back to neutral.
+    Mix,
+    /// A track, by its sequencer.
+    Track(BlockId),
+    /// A group and its tracks, by its strip.
+    Group(BlockId),
+    /// The return on a send.
+    Return(usize),
 }

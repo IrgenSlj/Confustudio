@@ -119,15 +119,15 @@ impl App {
                     }
                     None if self.views.area == Area::Mixer => {
                         let asked = self.views.mixer.asked(&self.session);
-                        Action::Delete(asked.map_or(Step::Ask, |_| Step::Confirm))
+                        Action::Delete(asked.map_or(Delete::Ask, |_| Delete::Confirm))
                     }
                     None => Action::Press(Press::Delete),
                 },
                 Area::Automation => Action::Edit(self.views.automation.removal(&self.session)?),
                 _ => return None,
             },
-            K::Master => Action::MixKey(strip::Key::Master),
-            K::Group => Action::MixKey(strip::Key::Gather),
+            K::Master => Action::MixKey(StripKey::Master),
+            K::Group => Action::MixKey(StripKey::Gather),
             K::Export => Action::Page(Ask::SaveSong(None)),
             // The song keeps itself, and the page knows whether it could.
             K::Save => match &self.locked {
@@ -514,14 +514,14 @@ impl App {
     /// The strip's key of the master, a return or a group: the first tap
     /// takes that mix in hand, and another on the master's shows the
     /// returns before it or hides them, on a group's its tracks.
-    pub(super) fn mix_key(&mut self, key: strip::Key, now_ms: f64) -> bool {
+    pub(super) fn mix_key(&mut self, key: StripKey, now_ms: f64) -> bool {
         match key {
-            strip::Key::Gather => return self.gather(now_ms),
-            strip::Key::Group(strip, _) => return self.group_key(strip, now_ms),
+            StripKey::Gather => return self.gather(now_ms),
+            StripKey::Group(strip, _) => return self.group_key(strip, now_ms),
             _ => {}
         }
         let topology = self.session.project().topology();
-        if let strip::Key::Return(send) = key {
+        if let StripKey::Return(send) = key {
             let pedal = (topology.return_on(send)).and_then(|back| back.effects.first());
             let Some(pedal) = pedal.map(|pedal| pedal.id) else {
                 return false;
@@ -575,9 +575,9 @@ impl App {
 
     /// The mixer's Delete key: it asks first, then takes away what was
     /// asked about, or resets the mix, in one undo step.
-    fn delete(&mut self, step: Step, now_ms: f64) -> bool {
+    fn delete(&mut self, step: Delete, now_ms: f64) -> bool {
         let target = match step {
-            Step::Ask => {
+            Delete::Ask => {
                 let project = self.session.project();
                 let target = crate::clear::target(&self.session);
                 if let Some(target) = target.filter(|t| !t.recordings(project).is_empty()) {
@@ -590,8 +590,8 @@ impl App {
                 }
                 return asks;
             }
-            Step::Cancel => return self.views.mixer.unask(),
-            Step::Confirm => self.views.mixer.asked(&self.session),
+            Delete::Cancel => return self.views.mixer.unask(),
+            Delete::Confirm => self.views.mixer.asked(&self.session),
         };
         let Some(target) = target else {
             return false;

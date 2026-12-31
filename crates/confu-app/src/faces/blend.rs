@@ -254,7 +254,8 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::product::{Product, board};
+    use crate::product::board;
+    use crate::set::Product;
 
     /// Every control of the widest mixer that has a setting moves it from end
     /// to end, and rests where the setting does.
@@ -318,7 +319,7 @@ mod tests {
         crate::fonts::dress(&ctx, &look.tokens, true);
         let mut state = State::default();
         let draw = |state: &mut State, width: u8| {
-            let slot = usize::from(crate::product::DECKS + width - 1);
+            let slot = usize::from(crate::set::DECKS + width - 1);
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 let live = crate::product::face(ui, &look, (1.0, 0.0), (Product::Mx1(width), 0));
                 let place = (Some(slot), egui::Vec2::ZERO);
