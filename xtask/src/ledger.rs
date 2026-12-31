@@ -179,7 +179,17 @@ fn load() -> Result<Vec<Row>> {
         .collect()
 }
 
+/// Where a row stands in the file: a finished one with its milestone, and
+/// after them all the open ones, in the order they are worked.
+fn place(row: &Row) -> Result<u8> {
+    let milestone = milestone_number(&row.milestone)?;
+    Ok(if row.passes { milestone } else { u8::MAX })
+}
+
+/// Writes the rows, each in its [`place`].
 fn save(rows: &[Row]) -> Result {
+    let mut rows: Vec<&Row> = rows.iter().collect();
+    rows.sort_by_key(|row| place(row).unwrap_or(u8::MAX));
     let mut text = String::from("{\"rows\": [\n");
     for (i, row) in rows.iter().enumerate() {
         text.push_str(&row.to_json().to_string());
@@ -272,13 +282,12 @@ pub fn validate() -> Result {
             problems.push(format!("{}: passes without a runnable check", row.id));
         }
     }
-    // The file is the plan: milestones in order, and within one, the order
-    // the rows are worked in.
     for pair in rows.windows(2) {
-        if milestone_number(&pair[1].milestone).ok() < milestone_number(&pair[0].milestone).ok() {
+        if place(&pair[1]).ok() < place(&pair[0]).ok() {
             problems.push(format!(
-                "{}: {} after {}, the ledger goes in milestone order",
-                pair[1].id, pair[1].milestone, pair[0].milestone
+                "{}: after {}, but finished rows go by milestone and open ones after \
+                 them: run `cargo xtask ledger fmt`",
+                pair[1].id, pair[0].id
             ));
         }
     }
@@ -350,45 +359,25 @@ fn need_problems(rows: &[Row]) -> Vec<String> {
     problems
 }
 
-/// The failing rows that can be worked on now, in ledger order, and for
-/// each failing need, how many rows wait behind it
-/// (most first).
-fn ready<'a>(
-    rows: &'a [Row],
-    blocked: &BTreeSet<&str>,
-    milestone: Option<&str>,
-) -> (Vec<&'a Row>, Vec<(&'a str, usize)>) {
-    let passing: BTreeSet<&str> = rows
+/// The plan: each open row in the order they are worked, with the needs it
+/// still waits for.
+fn plan<'a>(rows: &'a [Row], milestone: Option<&str>) -> Vec<(&'a Row, Vec<&'a str>)> {
+    let open: BTreeSet<&str> = rows
         .iter()
-        .filter(|r| r.passes)
+        .filter(|r| !r.passes)
         .map(|r| r.id.as_str())
         .collect();
-    let mut next = Vec::new();
-    let mut held: BTreeMap<&str, usize> = BTreeMap::new();
-    for row in rows
-        .iter()
-        .filter(|r| !r.passes && !blocked.contains(r.id.as_str()))
-        .filter(|r| milestone.is_none_or(|m| r.milestone == m))
-    {
-        let waiting: Vec<&str> = row
-            .needs
-            .iter()
-            .map(String::as_str)
-            .filter(|n| !passing.contains(n))
-            .collect();
-        if waiting.is_empty() {
-            next.push(row);
-        }
-        for need in waiting {
-            *held.entry(need).or_default() += 1;
-        }
-    }
-    let mut held: Vec<_> = held.into_iter().collect();
-    held.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
-    (next, held)
+    rows.iter()
+        .filter(|r| !r.passes && milestone.is_none_or(|m| r.milestone == m))
+        .map(|row| {
+            let needs = row.needs.iter().map(String::as_str);
+            (row, needs.filter(|need| open.contains(need)).collect())
+        })
+        .collect()
 }
 
-/// Prints the milestone, progress per milestone, the next rows and blocked questions.
+/// Prints the milestone, progress per milestone and the plan: every open row
+/// in order, with what it waits for and what the owner is asked about it.
 pub fn status(milestone: Option<&str>) -> Result {
     if let Some(milestone) = milestone {
         milestone_number(milestone)?;
@@ -408,30 +397,14 @@ pub fn status(milestone: Option<&str>) -> Result {
         .map(|(m, (p, t))| format!("M{m} {p}/{t}"))
         .collect();
     println!("ledger    {}", line.join("  "));
-    let blocked: BTreeSet<&str> = state.blocked.iter().map(|b| b.row.as_str()).collect();
-    let (next, held) = ready(&rows, &blocked, milestone);
-    println!("next");
-    for row in next.iter().take(5) {
-        println!("  {} {}  {}", row.milestone, row.id, row.behaviour);
-    }
-    if !held.is_empty() {
-        println!("held");
-        for (need, n) in held.iter().take(5) {
-            println!("  {n} behind {need}");
+    println!("plan");
+    for (i, (row, waits)) in plan(&rows, milestone).into_iter().enumerate() {
+        println!("{:>4} {}  {}", i + 1, row.id, row.behaviour);
+        if !waits.is_empty() {
+            println!("       behind {}", waits.join(", "));
         }
-    }
-    let mut relevant = state
-        .blocked
-        .iter()
-        .filter(|b| {
-            milestone.is_none_or(|m| rows.iter().any(|r| r.id == b.row && r.milestone == m))
-                || held.iter().any(|&(need, _)| need == b.row)
-        })
-        .peekable();
-    if relevant.peek().is_some() {
-        println!("blocked");
-        for b in relevant {
-            println!("  {}: {}", b.row, b.question);
+        for b in state.blocked.iter().filter(|b| b.row == row.id) {
+            println!("       owner: {}", b.question);
         }
     }
     Ok(())

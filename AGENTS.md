@@ -20,7 +20,7 @@ intentional differences and retirement of the legacy baseline.
 ## Commands
 
 ```bash
-cargo xtask status                # milestone, rows ready next, parked questions
+cargo xtask status                # the plan: open rows in order, what each waits for
 cargo xtask check [--fast]        # the gate; --fast skips clippy and tests
 cargo xtask check --strict        # lints, mutants and loom fail (nightly)
 cargo xtask check --part render   # one of CI's parts: tests, app, render, lints

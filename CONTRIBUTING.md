@@ -9,7 +9,7 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
    `cargo xtask check --fast`. Resolve a failing baseline first. The
    [engineering handoff](docs/ENGINEERING-REVIEW.md#next-session) explains
    where to look. The ledger sets the order.
-2. Take the first ready row. Include nearby ready rows in the same milestone
+2. Take the first row of the plan that waits for nothing. Include nearby ones
    when one change and test setup cover them and one revert makes sense.
    Read each row's `needs`, spec and check. Leave independent risks separate.
    A prerequisite must pass before you start its dependent row.

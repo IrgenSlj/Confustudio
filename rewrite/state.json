@@ -7,8 +7,20 @@
       "question": "On battery in Auto, what steady load and compile-to-first-frame time does the floor device record on the stress song? Include device, build, rate and block size for the CI comparison."
     },
     {
-      "row": "cutover.screen-readers",
-      "question": "On the phone, tablet and desktop, can each screen reader reach and adjust the controls, toggle a pad once per double tap, stay quiet during playback and let Tab leave?"
+      "row": "studio.tuner",
+      "question": "Shall it be built, once you have seen its design?"
+    },
+    {
+      "row": "cutover.root-switch",
+      "question": "Shall the new app take the site's root now?"
+    },
+    {
+      "row": "mixer.master-dynamics",
+      "question": "What is the compressor called?"
+    },
+    {
+      "row": "studio.screen-spike",
+      "question": "Shall this test screen be built?"
     }
   ]
 }

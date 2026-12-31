@@ -98,10 +98,30 @@ fn core_ledger_needs_order() {
         row("core.mode", "M6", &["core.panel"], false),
     ];
     assert!(need_problems(&rows).is_empty());
-    let (next, held) = ready(&rows, &BTreeSet::new(), None);
-    let ids: Vec<&str> = next.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["core.panel", "core.knob"]);
-    assert_eq!(held, [("core.panel", 2), ("core.drawer", 1)]);
+    let planned = |rows: &[Row], milestone| -> Vec<String> {
+        let plan = plan(rows, milestone).into_iter();
+        plan.map(|(row, waits)| format!("{}<{}", row.id, waits.join("+")))
+            .collect()
+    };
+    assert_eq!(
+        planned(&rows, None),
+        [
+            "core.panel<",
+            "core.drawer<core.panel",
+            "core.tabs<core.drawer",
+            "core.knob<",
+            "core.mode<core.panel"
+        ]
+    );
+    assert_eq!(planned(&rows, Some("M6")), ["core.mode<core.panel"]);
+    // A finished row leaves the plan for its milestone, and holds nothing.
+    let done = [
+        row("core.panel", "M6", &[], true),
+        row("core.drawer", "M5", &["core.panel"], false),
+    ];
+    assert_eq!(planned(&done, None), ["core.drawer<"]);
+    let places: Vec<_> = done.iter().map(place).collect();
+    assert_eq!(places, [Ok(6), Ok(u8::MAX)]);
 
     let broken = [
         row("core.a", "M5", &["core.b"], true),

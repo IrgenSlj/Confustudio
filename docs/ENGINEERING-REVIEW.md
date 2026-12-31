@@ -104,8 +104,8 @@ What each milestone ships and its gate, then how to prove it.
 | M0–M4, M7, M8 | Done: the frozen baseline, the core, engine, song, web host, renders and files | Every oracle render is exact, every legacy song loads, offline and live renders give the same bits, and the first version's library stays untouched |
 | M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
 | M6 Modes | Playable slices in ledger order. Studio accessibility and views, MX-1 core and first blend, instruments, B5 and FX, B4 taps, mixer with R 128 and sidechains, settings (E4), time signatures, automation and scenes with A5, recording with A3, MIDI, Roll and press budgets | Each area's ledger rows |
-| M9 Parity | GB-1 does what the first version does; PL-1 and MX-1 may be unfinished. Meet floor-device budgets, check screen readers, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
-| M10 Studio upgrades | Ready rows can proceed during development. Stems, PL-1's deck, media, jog, waves and key lock; MX-1's rack; the set on one clock, its takes, library and messages; MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, pattern generators, stem separation after its research, final face art and the measured first-load pass | Each area's ledger rows |
+| M9 Parity | GB-1 does what the first version does; PL-1 and MX-1 may be unfinished. Meet floor-device budgets, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
+| M10 Studio upgrades | Ready rows can proceed during development. Stems, PL-1's deck, media, jog, waves and key lock; MX-1's rack; the set on one clock, its takes, library and messages; MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, a tuner, pattern generators, final face art and the measured first-load pass | Each area's ledger rows |
 
 ### M6 · Controls, mixing and performance
 
@@ -208,8 +208,7 @@ with matched latency and limiter settings.
 **Then.** Follow ledger order for export formats and reports, input and cue
 routing, MIDI out, clock, learn, per-note expression, extended WAV files,
 pedals, master processing, tuning and pattern generators. Check for dropped
-frames on long recordings. Keep new processors transparent at rest. Research separation quality,
-licensing and phone cost before committing to a model. Finish face art,
+frames on long recordings. Keep new processors transparent at rest. Finish face art,
 caps and the first-load pass with measured size, start time and first
 note. Project, Automation, group styling, fault light and the SHARE sheet
 still need the owner's design review.

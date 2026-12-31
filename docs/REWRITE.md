@@ -12,9 +12,10 @@ risks behind that order.
   passes}`. Only `cargo xtask ledger pass <id>...` sets `passes` after
   a successful check. Several rows can share a step and retain separate
   proofs. CI reruns the checks.
-- The ledger is the plan: rows go in milestone order and, within one, in
-  the order they are worked. `needs` lists the rows that must pass
-  first; `status` shows the rows ready now and what the rest wait on.
+- The ledger is the plan: finished rows go in milestone order, and after
+  them the open ones, in the order they are worked. `needs` lists the rows
+  that must pass first; `status` prints the open rows in that order, with
+  what each waits for and what the owner is asked.
   Every product's rows sit in these milestones: a row only one product
   has is in the area named by its code (`pl1`, `mx1`), a row across
   products in `studio` ([Products](PRODUCTS.md#the-recipe)).
