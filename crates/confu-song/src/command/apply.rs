@@ -144,6 +144,25 @@ impl Command {
                     cents: core::mem::replace(&mut lane.fine, cents),
                 })
             }
+            Self::SetTuning { song, tuning } => {
+                crate::tuning::check(tuning.as_deref()).map_err(invalid)?;
+                let s = song_mut(project, song)?;
+                Ok(Self::SetTuning {
+                    song,
+                    tuning: core::mem::replace(&mut s.tuning, tuning),
+                })
+            }
+            Self::SetTrackTuning { track, tuning } => {
+                crate::tuning::check(tuning.as_deref()).map_err(invalid)?;
+                let lane = track_mut(project, track)?;
+                if !lane.melodic() {
+                    return Err(invalid(format!("track {track} has no notes to tune")));
+                }
+                Ok(Self::SetTrackTuning {
+                    track,
+                    tuning: core::mem::replace(&mut lane.tuning, tuning),
+                })
+            }
             Self::SetTrackName { track, name } => {
                 let lane = project
                     .tracks

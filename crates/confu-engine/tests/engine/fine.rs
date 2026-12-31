@@ -112,3 +112,67 @@ fn only_an_instrument_takes_a_tuning_and_only_within_a_quarter_tone() {
     assert!(!e.set_fine(1, 5.0), "an empty slot");
     assert!(!e.set_fine(0, f32::NAN));
 }
+
+/// Every key a little further off, but for one that plays nothing.
+fn keys() -> [f32; 128] {
+    let mut keys = core::array::from_fn(|key| (key as f32 - 60.0) / 1200.0);
+    keys[62] = 1000.0;
+    keys
+}
+
+#[test]
+fn song_microtuning_moves_every_instruments_keys() {
+    let at = |key: f32| (key - 60.0) / 12.0;
+    for module in MELODIC {
+        let mut tuned = engine(module, 0.0);
+        assert!(tuned.write_data(0, confu_sdk::TUNING as usize, &keys()));
+        let mut by_hand = engine(module, 0.0);
+        assert!(tuned.note(0, true, at(67.0), 0.8));
+        assert!(by_hand.note(0, true, at(67.0) + 7.0 / 1200.0, 0.8));
+        let (a, b) = (play(&mut tuned, 100), play(&mut by_hand, 100));
+        assert!(loud(&a) > 0.001, "{module} plays");
+        assert!(a == b, "{module}: key 67 is 7 cents up");
+        // Its release finds it, though the tuning is gone by then.
+        assert!(tuned.write_data(0, confu_sdk::TUNING as usize, &[0.0, 0.0]));
+        assert!(tuned.note(0, false, at(67.0), 0.0));
+        assert!(by_hand.note(0, false, at(67.0) + 7.0 / 1200.0, 0.0));
+        assert!(play(&mut tuned, 60) == play(&mut by_hand, 60), "{module}");
+    }
+}
+
+#[test]
+fn song_microtuning_leaves_a_key_without_a_note_silent() {
+    for module in MELODIC {
+        let mut e = engine(module, 0.0);
+        assert!(e.write_data(0, confu_sdk::TUNING as usize, &keys()));
+        e.note(0, true, 2.0 / 12.0, 0.8);
+        assert_eq!(loud(&play(&mut e, 40)), 0.0, "{module}");
+        e.note(0, false, 2.0 / 12.0, 0.0);
+        e.note(0, true, 0.0, 0.8);
+        assert!(loud(&play(&mut e, 40)) > 0.001, "{module}");
+    }
+}
+
+#[test]
+fn song_microtuning_comes_with_a_patch_and_only_for_an_instrument() {
+    let keys: Vec<String> = keys().iter().map(f32::to_string).collect();
+    let json = format!(
+        r#"{{"tempo":120,"modules":[{{"slot":0,"type":"confu.poly","data":[[{},{}]]}}],"output":[0,"{}"]}}"#,
+        confu_sdk::TUNING,
+        keys.join(","),
+        port("confu.poly")
+    );
+    let patch = Patch::from_json(&json, &confu_modules::MODULES).unwrap();
+    let mut loaded = Engine::with_patch(&confu_modules::MODULES, 48_000.0, 128, &patch);
+    let mut written = engine("confu.poly", 0.0);
+    let keys: Vec<f32> = keys.iter().map(|k| k.parse().unwrap()).collect();
+    assert!(written.write_data(0, confu_sdk::TUNING as usize, &keys));
+    for e in [&mut loaded, &mut written] {
+        assert!(e.note(0, true, -1.0, 0.8));
+    }
+    assert!(play(&mut loaded, 40) == play(&mut written, 40));
+
+    assert!(!written.write_data(0, confu_sdk::TUNING as usize, &[0.0; 129]));
+    assert!(!written.write_data(0, confu_sdk::TUNING as usize, &[f32::NAN; 128]));
+    assert!(!written.write_data(1, confu_sdk::TUNING as usize, &keys));
+}

@@ -39,6 +39,9 @@
 //! | 29   | `MidiClock` | `u8 port, u8 on, u16 0`                          |
 //! | 30   | `MidiFollow`| `u8 port + 1 (0 none), u8 × 3 0`                 |
 //!
+//! A `WriteData` at offset [`confu_sdk::TUNING`] tunes an instrument's keys
+//! ([`crate::fine`]): 128 values, or fewer to end it.
+//!
 //! [`Encoder`] is the encoder: every host and the page's Rust use it. The
 //! browser host's JavaScript writes only the transport records it needs to
 //! restore a rebuilt engine, pinned to the same fixture.

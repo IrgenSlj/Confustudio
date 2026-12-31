@@ -48,6 +48,7 @@ mod tap;
 mod topology;
 mod trailer;
 mod travel;
+pub mod tuning;
 mod write;
 
 pub use command::{Command, StepEdit, Target};
@@ -84,3 +85,4 @@ pub use topology::{
     Block, BlockId, Chain, GROUP_NAME, Group, MAX_BLOCKS, MAX_GROUPS, MAX_RETURNS, MISSING, Return,
     Topology, Voice,
 };
+pub use tuning::Tuning;

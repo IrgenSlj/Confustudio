@@ -8,6 +8,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -28,6 +29,7 @@ use crate::project::{
 use crate::project::{Input, Knob, SampleRef, Sound, SwingGrid, Turned, check_midi_channel};
 use crate::scale::Scale;
 use crate::stick::Stick;
+use crate::tuning::Tuning;
 use crate::{BlockId, TopologyEdit};
 
 /// A change to a project.
@@ -109,6 +111,20 @@ pub enum Command {
         track: BlockId,
         /// Cents, `-50..=50`.
         cents: f64,
+    },
+    /// Which pitch each key plays in a song; `None` is equal temperament.
+    SetTuning {
+        /// The song.
+        song: SongId,
+        /// The tuning.
+        tuning: Option<Arc<Tuning>>,
+    },
+    /// Which pitch each key plays on a melodic track; `None` follows the song.
+    SetTrackTuning {
+        /// Stable track ID.
+        track: BlockId,
+        /// The tuning.
+        tuning: Option<Arc<Tuning>>,
     },
     /// Change the display name of a track without replacing its audio graph.
     SetTrackName {
@@ -479,6 +495,10 @@ pub enum Target {
     TrackSwing(BlockId),
     /// A track's fine tuning.
     TrackFine(BlockId),
+    /// A song's tuning.
+    Tuning(SongId),
+    /// A track's own tuning.
+    TrackTuning(BlockId),
     /// The display name of a track.
     TrackName(BlockId),
     /// The colour of a track.
@@ -599,6 +619,8 @@ impl Command {
             Self::SetGroupSwing { group, .. } => Target::GroupSwing(*group),
             Self::SetTrackSwing { track, .. } => Target::TrackSwing(*track),
             Self::SetTrackFine { track, .. } => Target::TrackFine(*track),
+            Self::SetTuning { song, .. } => Target::Tuning(*song),
+            Self::SetTrackTuning { track, .. } => Target::TrackTuning(*track),
             Self::SetTrackName { track, .. } => Target::TrackName(*track),
             Self::SetTrackColour { track, .. } => Target::TrackColour(*track),
             Self::SetTrackMidiChannel { track, .. } => Target::TrackMidiChannel(*track),

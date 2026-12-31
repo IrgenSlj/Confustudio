@@ -40,6 +40,12 @@
       "$ref": "#/$defs/setTrackFine"
     },
     {
+      "$ref": "#/$defs/setTuning"
+    },
+    {
+      "$ref": "#/$defs/setTrackTuning"
+    },
+    {
       "$ref": "#/$defs/setTrackName"
     },
     {
@@ -567,6 +573,70 @@
         "type",
         "track",
         "cents"
+      ],
+      "additionalProperties": false
+    },
+    "setTuning": {
+      "description": "Tune a song's keys: which pitch each plays on every melodic track without its own tuning. Notes that sound keep theirs.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTuning"
+        },
+        "song": {
+          "description": "The song, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "tuning": {
+          "description": "The tuning; `null` is equal temperament.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/tuning"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "song",
+        "tuning"
+      ],
+      "additionalProperties": false
+    },
+    "setTrackTuning": {
+      "description": "Tune the keys of one melodic track.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "setTrackTuning"
+        },
+        "track": {
+          "description": "The track, by ID.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "tuning": {
+          "description": "The tuning; `null` follows the song's.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/tuning"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "track",
+        "tuning"
       ],
       "additionalProperties": false
     },
@@ -3773,6 +3843,116 @@
       "required": [
         "key",
         "shape"
+      ],
+      "additionalProperties": false
+    },
+    "tuning": {
+      "description": "A scale and the keys that play it, as `.scl` and `.kbm` files tell them.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What it is called.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+        },
+        "cents": {
+          "description": "Its notes above the first; the last is the period, 1200 for an octave.",
+          "type": "array",
+          "items": {
+            "description": "In cents.",
+            "type": "number",
+            "minimum": -12000,
+            "maximum": 12000
+          },
+          "minItems": 1,
+          "maxItems": 1024
+        },
+        "keys": {
+          "description": "Which key plays which note; left out, each plays the next from middle C up.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/keymap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "cents"
+      ],
+      "additionalProperties": false
+    },
+    "keymap": {
+      "description": "Which key plays which note of a tuning.",
+      "type": "object",
+      "properties": {
+        "first": {
+          "description": "The first key it tunes; those below stay.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "last": {
+          "description": "The last key it tunes; those above stay.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "middle": {
+          "description": "The key of the scale's first note.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "reference": {
+          "description": "The key whose pitch is known.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 127
+        },
+        "turn": {
+          "description": "The notes from one turn of `notes` to the next: an octave's.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1024
+        },
+        "hertz": {
+          "description": "The known pitch. In Hz.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20000
+        },
+        "notes": {
+          "description": "The note each key plays from the middle up, over and over; `null` plays nothing. Empty: every key plays the next note.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1024
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 128
+        }
+      },
+      "required": [
+        "first",
+        "last",
+        "middle",
+        "reference",
+        "turn",
+        "hertz",
+        "notes"
       ],
       "additionalProperties": false
     },

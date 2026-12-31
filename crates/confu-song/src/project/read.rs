@@ -438,6 +438,7 @@ impl<'a> Reader<'a> {
         if let Some(cents) = r.optional("fine") {
             track.fine = cents.number_in(-FINE, FINE)?;
         }
+        track.tuning = r.tuning()?;
         if let Some(stick) = r.optional("stick") {
             let read = stick.stick()?;
             track.check_stick(&read).map_err(|m| stick.error(&m))?;
@@ -684,6 +685,8 @@ impl<'a> Reader<'a> {
             let mut rows = of.rows(Some(patterns))?;
             section::check_sections(&mut rows, patterns, tracks, topology)
                 .map_err(|m| of.error(&m))?;
+            let tuning = s.tuning()?;
+            crate::tuning::check(tuning.as_deref()).map_err(|m| s.error(&m))?;
             songs.push(Song {
                 id: song_id,
                 name: s.field("name")?.name(SONG_NAME)?,
@@ -696,6 +699,7 @@ impl<'a> Reader<'a> {
                     .optional("signature")
                     .map_or(Ok(Signature::COMMON), |s| s.signature())?,
                 scale: s.optional("scale").map(|s| s.scale()).transpose()?,
+                tuning,
                 rows,
             });
         }

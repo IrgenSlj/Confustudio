@@ -65,6 +65,7 @@ impl Project {
                 input: None,
                 swing: 0.0,
                 fine: 0.0,
+                tuning: None,
                 stick: None,
             };
             (track, steps)
@@ -95,6 +96,7 @@ impl Project {
                 input: None,
                 swing: 0.0,
                 fine: 0.0,
+                tuning: None,
                 stick: None,
             };
             (track, steps)
@@ -170,6 +172,7 @@ impl Project {
                 grid: SwingGrid::default(),
                 signature: Signature::COMMON,
                 scale: None,
+                tuning: None,
                 rows: Vec::new(),
             }],
             patterns: vec![pattern],

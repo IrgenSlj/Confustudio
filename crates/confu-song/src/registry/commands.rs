@@ -6,6 +6,7 @@ use crate::project::{CONTROLLERS, FINE, RECORDINGS, SOUNDS};
 const TRACK: Field = field("track", ID, "The track, by ID.");
 const BLOCK: Field = field("block", ID, "The block, by ID.");
 const AT_PATTERN: Field = field("pattern", PATTERN, "The pattern, by ID.");
+const TUNING: Type = Type::Nullable(&Type::Def(&TUNING_DEF));
 const AT_SONG: Field = field("song", SONG, "The song, by ID.");
 const PATTERN_NAME_FIELD: Field = field(
     "name",
@@ -202,6 +203,25 @@ pub const COMMANDS: &[Spec] = &[
                 number(-FINE, FINE, "cents"),
                 "How far up, or down below 0.",
             ),
+        ],
+    ),
+    spec(
+        "setTuning",
+        "Tune a song's keys: which pitch each plays on every melodic track without its own \
+         tuning. Notes that sound keep theirs.",
+        Undo::Merge,
+        &[
+            AT_SONG,
+            field("tuning", TUNING, "The tuning; `null` is equal temperament."),
+        ],
+    ),
+    spec(
+        "setTrackTuning",
+        "Tune the keys of one melodic track.",
+        Undo::Merge,
+        &[
+            TRACK,
+            field("tuning", TUNING, "The tuning; `null` follows the song's."),
         ],
     ),
     spec(

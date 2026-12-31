@@ -588,8 +588,13 @@ impl Slot {
             .expect("the patch was parsed with this engine's factory");
         module.prepare(prepare);
         module.reset(&m.params);
+        let mut fine = Fine::new(d.kind, m.fine);
         for (offset, values) in &m.data {
-            module.write_data(*offset, values);
+            if *offset == TUNING as usize {
+                fine.tune(values);
+            } else {
+                module.write_data(*offset, values);
+            }
         }
         let latency = module.latency_frames();
         let seam = Seam::new(module.as_ref(), prepare.sample_rate);
@@ -623,7 +628,7 @@ impl Slot {
             bypass: (d.kind == ModuleKind::Effect || m.bypass == BypassMode::Held)
                 .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block, latency))
                 .flatten(),
-            fine: Fine::new(d.kind, m.fine),
+            fine,
             repeat: NoteRepeat::default(),
             seam,
             heard: m.params.clone(),

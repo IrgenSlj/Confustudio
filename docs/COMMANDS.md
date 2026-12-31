@@ -31,6 +31,8 @@ A client changes a song by sending commands: JSON objects whose `type` names the
 | [`setGroupSwing`](#setgroupswing) | merge | Set the swing a group's tracks add to the song's. |
 | [`setTrackSwing`](#settrackswing) | merge | Set the swing a track adds to its group's and the song's. |
 | [`setTrackFine`](#settrackfine) | merge | Tune a melodic track's notes, on whatever instrument plays them. |
+| [`setTuning`](#settuning) | merge | Tune a song's keys: which pitch each plays on every melodic track without its own tuning. Notes that sound keep theirs. |
+| [`setTrackTuning`](#settracktuning) | merge | Tune the keys of one melodic track. |
 | [`setTrackName`](#settrackname) | merge | Rename a track. |
 | [`setTrackColour`](#settrackcolour) | merge | Colour a track. |
 | [`setTrackMidiChannel`](#settrackmidichannel) | merge | Claim a MIDI channel for a track: a note on it plays the track whatever is selected, and every track claiming it plays together. |
@@ -191,6 +193,24 @@ Tune a melodic track's notes, on whatever instrument plays them. Undo: merge.
 |---|---|---|
 | `track` | ID | The track, by ID. |
 | `cents` | number in [-50, 50] cents | How far up, or down below 0. |
+
+## `setTuning`
+
+Tune a song's keys: which pitch each plays on every melodic track without its own tuning. Notes that sound keep theirs. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `song` | integer in [0, 63] | The song, by ID. |
+| `tuning` | [tuning](#tuning) or `null` | The tuning; `null` is equal temperament. |
+
+## `setTrackTuning`
+
+Tune the keys of one melodic track. Undo: merge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `track` | ID | The track, by ID. |
+| `tuning` | [tuning](#tuning) or `null` | The tuning; `null` follows the song's. |
 
 ## `setTrackName`
 
@@ -948,6 +968,30 @@ A key and the scale on it, for every melodic track.
 |---|---|---|
 | `key` | integer in [0, 11] semitones | The key's note, from C. |
 | `shape` | `"chromatic"`, `"major"`, `"minor"`, `"dorian"`, `"phrygian"`, `"lydian"`, `"mixolydian"`, `"locrian"`, `"harmonicMinor"`, `"melodicMinor"`, `"majorPentatonic"`, `"minorPentatonic"`, `"blues"`, `"harmonicMajor"`, `"phrygianDominant"`, `"lydianDominant"`, `"altered"`, `"hungarianMinor"`, `"ukrainianDorian"`, `"doubleHarmonic"`, `"wholeTone"`, `"diminishedWhole"`, `"diminishedHalf"`, `"hirajoshi"`, `"inSen"`, `"iwato"`, `"kumoi"` or `"pelog"` | The scale. |
+
+### tuning
+
+A scale and the keys that play it, as `.scl` and `.kbm` files tell them.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text of 1 to 120 characters | What it is called. |
+| `cents` | list: 1 to 1024 × number in [-12000, 12000] cents | Its notes above the first; the last is the period, 1200 for an octave. |
+| `keys` | [keymap](#keymap) (optional) | Which key plays which note; left out, each plays the next from middle C up. |
+
+### keymap
+
+Which key plays which note of a tuning.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `first` | integer in [0, 127] | The first key it tunes; those below stay. |
+| `last` | integer in [0, 127] | The last key it tunes; those above stay. |
+| `middle` | integer in [0, 127] | The key of the scale's first note. |
+| `reference` | integer in [0, 127] | The key whose pitch is known. |
+| `turn` | integer in [0, 1024] | The notes from one turn of `notes` to the next: an octave's. |
+| `hertz` | number in [1, 20000] Hz | The known pitch. |
+| `notes` | list: at most 128 × integer in [0, 1024] or `null` | The note each key plays from the middle up, over and over; `null` plays nothing. Empty: every key plays the next note. |
 
 ### params
 

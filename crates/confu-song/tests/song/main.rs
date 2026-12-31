@@ -27,3 +27,4 @@ mod signature;
 mod sounds;
 mod struck;
 mod swing;
+mod tuning;

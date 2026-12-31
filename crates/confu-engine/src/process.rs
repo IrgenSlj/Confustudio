@@ -227,10 +227,7 @@ impl Engine {
             }
             self.dropped_events += u64::from(slot.later.due(n, events_in));
             events_in.sort();
-            events_in.retain(|e| {
-                slot.fine.hear(&mut e.kind);
-                true
-            });
+            events_in.retain(|e| slot.fine.hear(&mut e.kind));
             slot.events_out.clear();
             if let Some(b) = slot.bypass.as_mut() {
                 b.before(&mut slot.inputs, n);

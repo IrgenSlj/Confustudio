@@ -52,6 +52,9 @@ impl Project {
             if t.fine != 0.0 {
                 f.push(("fine", Value::Number(t.fine)));
             }
+            if let Some(tuning) = &t.tuning {
+                f.push(("tuning", tuning.to_value()));
+            }
             if let Some(stick) = &t.stick {
                 f.push(("stick", stick.to_value()));
             }
@@ -83,7 +86,11 @@ impl Project {
             || !self.sounds.is_empty()
             || self.tracks.iter().any(|t| t.kind == TrackKind::Kit);
         let rolled = |p: &Pattern| p.tracks.values().any(|s| !s.dice.is_empty());
-        let min_reader = if !self.knobs.is_empty() {
+        let scaled = self.tracks.iter().any(|t| t.tuning.is_some())
+            || self.songs.iter().any(|s| s.tuning.is_some());
+        let min_reader = if scaled {
+            SCALED
+        } else if !self.knobs.is_empty() {
             LEARNED
         } else if self.tracks.iter().any(|t| t.fine != 0.0) {
             TUNED

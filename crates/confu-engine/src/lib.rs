@@ -56,7 +56,7 @@ use confu_assets::Key;
 
 use confu_sdk::{
     Event, EventKind, EventQueue, Expr, Flags, Meter, Module, ModuleDescriptor, ModuleFactory,
-    ModuleKind, NoteId, PrepareContext, ProcessContext, Quality, Transport,
+    ModuleKind, NoteId, PrepareContext, ProcessContext, Quality, TUNING, Transport,
 };
 
 use bypass::Bypass;
@@ -682,10 +682,16 @@ impl Engine {
         hand.map(|hand| *hand = on).is_some()
     }
 
-    /// Writes module data (see [`Module::write_data`]).
+    /// Writes module data (see [`Module::write_data`]), or at
+    /// [`TUNING`] how an instrument's keys are tuned (see [`fine`]).
     pub fn write_data(&mut self, slot: usize, offset: usize, data: &[f32]) -> bool {
-        self.slot_mut(slot)
-            .is_some_and(|s| s.module.write_data(offset, data))
+        self.slot_mut(slot).is_some_and(|s| {
+            if offset == TUNING as usize {
+                s.fine.tune(data)
+            } else {
+                s.module.write_data(offset, data)
+            }
+        })
     }
 
     /// Lets idle slots sleep, the default. Off, every slot runs every

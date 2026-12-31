@@ -26,6 +26,7 @@ use crate::modulators::{modulator_value, route_value};
 use crate::pages::PAGE_STEPS;
 use crate::scale::Scale;
 use crate::topology::{Block, BlockId, Group, MISSING, Return, Topology, Voice};
+use crate::tuning::Tuning;
 use crate::write;
 
 /// Current document version. v16 leaves the eight-band EQ's inner bands
@@ -42,8 +43,9 @@ use crate::write;
 /// track its own pattern and draw curves over the whole section; v26 keeps
 /// a bank of sounds cut from the song's recordings, and tracks whose notes
 /// are pads; v27 keeps what a track rolls in a pattern; v28 tunes a track;
-/// v29 keeps what the knobs of MIDI gear turn; see `migrate`.
-pub const VERSION: u32 = 29;
+/// v29 keeps what the knobs of MIDI gear turn; v30 tunes the keys of a song
+/// or a track to a scale file; see `migrate`.
+pub const VERSION: u32 = 30;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -72,6 +74,8 @@ const ROLLED: u32 = 27;
 const TUNED: u32 = 28;
 /// The format whose readers know the knobs of MIDI gear.
 const LEARNED: u32 = 29;
+/// The format whose readers know a tuning from a scale file.
+const SCALED: u32 = 30;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.
@@ -424,6 +428,9 @@ pub struct Song {
     pub signature: Signature,
     /// Its key and scale; `None` is chromatic on C ([`Project::scale`]).
     pub scale: Option<Scale>,
+    /// Which pitch each key plays on every track without its own; `None` is
+    /// equal temperament ([`Project::tuning`]).
+    pub tuning: Option<Arc<Tuning>>,
     /// At most [`SONG_ROWS`]. Empty: the song loops the cued pattern.
     pub rows: Vec<Row>,
 }

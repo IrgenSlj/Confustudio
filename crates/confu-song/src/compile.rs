@@ -448,9 +448,14 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
             slot: slots[&block.id],
             kind: block.module,
             params,
-            data: match project.sound_of(block.id) {
-                Some(sound) => sound_data(project, &project.sounds[&sound]),
-                None => own_data(project, &block),
+            data: {
+                let mut data = match project.sound_of(block.id) {
+                    Some(sound) => sound_data(project, &project.sounds[&sound]),
+                    None => own_data(project, &block),
+                };
+                let keys = plays(project, &block).and_then(|t| project.tuning(song.id, t));
+                data.extend(keys.map(|tuning| (confu_sdk::TUNING, tuning.table())));
+                data
             },
             modulation: modulated.remove(&slots[&block.id]).unwrap_or_default(),
             // A return's pedal is bypassed in its wiring (see below): its
@@ -618,8 +623,13 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
 
 /// The cents its track tunes `block`, an instrument, by.
 fn tuning(project: &Project, block: &Block) -> f64 {
-    let plays = |t: &&Track| t.target == block.id && t.tunes();
-    (project.tracks.iter().find(plays)).map_or(0.0, |track| track.fine)
+    plays(project, block).map_or(0.0, |track| track.fine)
+}
+
+/// The track whose notes `block`, an instrument, plays, if they can be tuned.
+fn plays<'a>(project: &'a Project, block: &Block) -> Option<&'a Track> {
+    let mut tracks = project.tracks.iter();
+    tracks.find(|t| t.target == block.id && t.tunes())
 }
 
 /// How MIDI input plays `track`: on its instrument, from the channel it
