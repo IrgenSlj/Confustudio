@@ -3,7 +3,7 @@
 ## What is built
 
 **Load sound** opens a sound file on a sampler track, **Mic** records one, and
-SHARE sends it a take. The [manual](MANUAL.md#sampler) says how to play it; the
+SHARE sends it a take. The [manual](MANUAL-INSTRUMENTS.md#sampler) says how to play it; the
 song's `.confu` file carries its recordings ([E1](ARCHITECTURE.md)).
 
 - Mono and stereo WAV from 8 to 192 kHz: 8-, 16-, 24- and 32-bit integer and

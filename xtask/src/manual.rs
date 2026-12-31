@@ -1,4 +1,4 @@
-//! The manual's format (docs/ARCHITECTURE.md, D7): two Markdown files, two
+//! The manual's format (docs/ARCHITECTURE.md, D7): three Markdown files, two
 //! readings. In a section the text before `<!-- more -->` is in Short and
 //! Full; the rest is Full only. The interface's strings table links into it
 //! as short text does.
@@ -7,31 +7,59 @@ use crate::{Result, root};
 use std::collections::BTreeMap;
 
 const MORE: &str = "<!-- more -->";
-const MANUAL: &str = "docs/MANUAL.md";
-const REFERENCE: &str = "docs/MANUAL-REFERENCE.md";
+/// The manual's files in reading order.
+const FILES: [&str; 3] = [
+    "docs/MANUAL.md",
+    "docs/MANUAL-INSTRUMENTS.md",
+    "docs/MANUAL-REFERENCE.md",
+];
 const STRINGS: &str = "crates/confu-widgets/src/strings/words.rs";
 
 pub fn check() -> Result {
-    let read = |path: &str| {
-        let path = root().join(path);
-        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let manual = load()?;
-    let mut problems = problems(&manual);
-    if problems.is_empty() {
-        problems = table_problems(&manual, &read(STRINGS)?);
-        if problems.is_empty() {
-            return Ok(());
+    let files = load()?;
+    let manual = files.concat();
+    for (name, problems) in [
+        (FILES[0], problems(&manual)),
+        ("docs", astray(&files)),
+        (STRINGS, table_problems(&manual, &text(STRINGS)?)),
+    ] {
+        if !problems.is_empty() {
+            return Err(format!("{name}:\n{}", problems.join("\n")));
         }
-        return Err(format!("{STRINGS}:\n{}", problems.join("\n")));
     }
-    Err(format!("{MANUAL}:\n{}", problems.join("\n")))
+    Ok(())
 }
 
-fn load() -> Result<String> {
-    let read =
-        |file| std::fs::read_to_string(root().join(file)).map_err(|e| format!("{file}: {e}"));
-    Ok(read(MANUAL)? + &read(REFERENCE)?)
+fn text(file: &str) -> Result<String> {
+    std::fs::read_to_string(root().join(file)).map_err(|e| format!("{file}: {e}"))
+}
+
+fn load() -> Result<Vec<String>> {
+    FILES.iter().map(|file| text(file)).collect()
+}
+
+/// Links in `files`, one text for each of FILES, that name another file
+/// than the one with the section: they would open nothing on GitHub.
+fn astray(files: &[String]) -> Vec<String> {
+    let slugs = files.iter().map(|text| read(text).1).collect::<Vec<_>>();
+    let mut out = Vec::new();
+    for (i, text) in files.iter().enumerate() {
+        for (n, line) in text.lines().enumerate() {
+            for target in links(line) {
+                let (file, slug) = target.split_once('#').unwrap_or((target, ""));
+                let here = match file {
+                    "" => Some(i),
+                    _ => FILES
+                        .iter()
+                        .position(|f| f.strip_prefix("docs/") == Some(file)),
+                };
+                if !here.is_some_and(|at| slugs[at].contains_key(slug)) {
+                    out.push(format!("{}:{}: {target} is not there", FILES[i], n + 1));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Everything wrong with the links in the strings table, whose rows run
@@ -138,9 +166,9 @@ fn read(text: &str) -> (Vec<String>, BTreeMap<String, bool>) {
             s.short = true;
         }
         for target in links(raw) {
-            let section = target
-                .strip_prefix("MANUAL.md")
-                .or_else(|| target.strip_prefix("MANUAL-REFERENCE.md"))
+            let section = FILES
+                .iter()
+                .find_map(|file| target.strip_prefix(file.strip_prefix("docs/")?))
                 .unwrap_or(target);
             match section.strip_prefix('#') {
                 Some(t) => s.links.push((n, t.to_owned(), in_short)),
@@ -218,12 +246,30 @@ mod tests {
 
     #[test]
     fn the_manual_is_sound() {
-        assert_eq!(problems(&load().unwrap()), Vec::<String>::new());
+        let files = load().unwrap();
+        assert_eq!(problems(&files.concat()), Vec::<String>::new());
+        assert_eq!(astray(&files), Vec::<String>::new());
+        for (name, text) in FILES.iter().zip(&files) {
+            assert!(text.len() < 40 * 1024, "{name}: {} bytes", text.len());
+        }
+    }
+
+    #[test]
+    fn a_link_names_the_file_with_its_section() {
+        let files =
+            |a: &str| [a, "## B\nx\n", "## C\n[b](MANUAL-INSTRUMENTS.md#b)\n"].map(String::from);
+        let found = |a| astray(&files(a));
+        assert!(found("# T\n## A\n[a](#a) [c](MANUAL-REFERENCE.md#c)\n").is_empty());
+        assert_eq!(
+            found("# T\n[b](#b)\n"),
+            ["docs/MANUAL.md:2: #b is not there"]
+        );
+        assert_eq!(found("# T\n[b](MANUAL-REFERENCE.md#b)\n").len(), 1);
     }
 
     #[test]
     fn pattern_d7_the_strings_link_to_short_sections() {
-        let manual = load().unwrap();
+        let manual = load().unwrap().concat();
         let table = include_str!("../../crates/confu-widgets/src/strings/words.rs");
         assert_eq!(table_problems(&manual, table), Vec::<String>::new());
         let manual = "# T\n## A\nshort\n## B\n<!-- more -->\nfull\n";
