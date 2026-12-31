@@ -32,16 +32,26 @@ pub fn lane(module: &str) -> TrackKind {
     }
 }
 
-/// The params a new `block` starts with past its defaults, as the first
-/// version's did: the acid line has its own voicing, the EQ its low and
-/// high cuts and two bells on.
+/// The params a new `block` starts with past its defaults: the acid line
+/// has its own voicing, the EQ its low and high cuts and two bells on, and
+/// a pedal that distorts plays about as loud as the sound without it. A
+/// default cannot move: a saved song keeps only what differs from it.
 pub fn starting(block: &Block) -> Vec<Command> {
-    let on: &[&str] = match block.module {
-        "confu.acid" => &["voicing"],
-        "confu.eq" => &["b1_on", "b3_on", "b6_on", "b8_on"],
+    let on: &[(&str, f64)] = match block.module {
+        "confu.acid" => &[("voicing", 1.0)],
+        "confu.eq" => &[
+            ("b1_on", 1.0),
+            ("b3_on", 1.0),
+            ("b6_on", 1.0),
+            ("b8_on", 1.0),
+        ],
+        "confu.overdrive" => &[("level", -12.0)],
+        "confu.distortion" => &[("level", -14.0)],
         _ => &[],
     };
-    on.iter().map(|id| set(block, id, 1.0)).collect()
+    on.iter()
+        .map(|&(id, value)| set(block, id, value))
+        .collect()
 }
 
 /// [`starting`] for the instrument of a track of `project`: a MIDI out has
