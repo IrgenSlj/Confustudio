@@ -16,7 +16,8 @@
 //! module; a module that leaves, or a fresh load, takes them). A note on
 //! several routes plays one copy on each ([`NoteId::copy`]), so two tracks
 //! on one instrument sound twice and end apart. A route with a fixed pitch
-//! ignores pitch bend.
+//! ignores pitch bend. An MPE keyboard's fingers are its zone's master
+//! channel here, whichever channels they come on.
 //!
 //! A keyboard's modulation wheel pushes what its track's [`Route::wheel`]
 //! names, on the tracks a key of it would play, until it comes to rest. It
@@ -52,6 +53,10 @@ pub struct Route {
     pub wheel: Option<(usize, f32)>,
 }
 
+/// The auto channel, past the sixteen, of a port whose keyboard gives each
+/// finger a channel (MPE).
+pub const MPE: u8 = 16;
+
 /// The controller number of the modulation wheel.
 const WHEEL: u8 = 1;
 /// Params wheels push at once.
@@ -63,6 +68,8 @@ struct Input {
     notes: bool,
     /// `None` is omni.
     auto: Option<u8>,
+    /// Whether the host made it one zone.
+    mpe: bool,
 }
 
 /// Where one start went.
@@ -127,6 +134,7 @@ impl Receive {
                 inputs: [Input {
                     notes: true,
                     auto: None,
+                    mpe: false,
                 }; MIDI_INPUTS],
                 routes: Vec::new(),
                 selected: None,
@@ -173,9 +181,32 @@ impl Receive {
             self.input
                 .release_port(port, frame, &mut |m| targets.note(m, deliver));
         }
-        self.targets.inputs[usize::from(port)] = Input { notes, auto };
+        let input = &mut self.targets.inputs[usize::from(port)];
+        let mpe = input.mpe && notes;
+        *input = Input { notes, auto, mpe };
         self.targets.turned = true;
         true
+    }
+
+    /// Makes all of `port` one MPE zone, or undoes that; a zone its device
+    /// made by itself stays.
+    pub(crate) fn set_mpe(
+        &mut self,
+        port: u8,
+        on: bool,
+        frame: u64,
+        deliver: &mut impl FnMut(usize, u64, EventKind) -> bool,
+    ) {
+        let targets = &mut self.targets;
+        let Some(input) = targets.inputs.get_mut(usize::from(port)) else {
+            return;
+        };
+        if core::mem::replace(&mut input.mpe, on) != on {
+            let members = if on { 15 } else { 0 };
+            self.input.set_zone(port, false, members, frame, &mut |m| {
+                targets.note(m, deliver);
+            });
+        }
     }
 
     /// Sets how far `port`'s pitch wheels bend, in semitones.

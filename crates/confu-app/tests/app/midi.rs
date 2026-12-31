@@ -276,6 +276,53 @@ fn midi_expression_the_bend_range_is_kept_with_its_device() {
     assert!((ratio - 2.0).abs() < 0.01, "{ratio}");
 }
 
+/// A keyboard with a channel a finger: one below every channel, kept with
+/// its device, and each finger bends its own note, as far as such a keyboard
+/// bends.
+#[test]
+fn proto_mpe_in_is_a_channel_setting_kept_with_its_device() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.focus_track("Lead");
+    open(&mut d);
+    d.app.ports(vec![port(true, 0, "Keys")]);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.shows("Keys: Channel: All"));
+    d.tap(&format!("Keys: {}", Text::ChannelBefore.name()));
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(d.shows("Keys: Channel: MPE"));
+    let kept = d.kept.last().expect("kept").clone();
+    assert!(kept.contains(r#""mpe":true"#), "{kept}");
+
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.app.settings(&kept);
+    d.focus_track("Lead");
+    d.app.ports(vec![port(true, 0, "Keys")]);
+    d.frame(Vec::new());
+    let project = d.app.session().project();
+    let lead = project.tracks().iter().find(|t| t.name == "Lead");
+    let slot = confu_song::slot_of(project, lead.expect("a lead").target);
+    let slot = slot.expect("in the engine") as usize;
+    let at = d.engine.frame();
+    d.engine.receive_midi(0, at, &[0x93, 60, 100]);
+    d.hear(1_600);
+    let straight = d.engine.display_pitch(slot);
+    // Another finger's channel leaves it; its own bends it an octave, a
+    // quarter of the way.
+    d.engine.receive_midi(0, at, &[0xE4, 0x7F, 0x7F]);
+    for _ in 0..4 {
+        d.hear(1_600);
+    }
+    assert!((d.engine.display_pitch(slot) / straight - 1.0).abs() < 0.01);
+    d.engine.receive_midi(0, at, &[0xE3, 0x00, 0x50]);
+    for _ in 0..4 {
+        d.hear(1_600);
+    }
+    let ratio = d.engine.display_pitch(slot) / straight;
+    assert!((ratio - 2.0).abs() < 0.01, "{ratio}");
+}
+
 /// The clock key of a device that sends MIDI has the song follow it: the
 /// tempo on the screen is the gear's, its start and stop are the studio's
 /// own, and the song's saved tempo stays.

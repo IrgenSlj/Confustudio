@@ -1136,6 +1136,7 @@ strings! {
     NoNotes: "Notes off";
     MidiChannel: "Channel";
     EveryChannel: "All";
+    FingerChannels: "MPE";
     ChannelBefore: "Ch down";
     ChannelAfter: "Ch up";
     MidiBend: "Pitch bend";

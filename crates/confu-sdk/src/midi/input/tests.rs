@@ -1,4 +1,6 @@
 use super::*;
+
+mod mpe;
 use crate::midi::{key, velocity};
 use std::vec::Vec;
 

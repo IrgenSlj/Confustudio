@@ -22,7 +22,7 @@
 //! | 12   | `Repeat`    | `u16 slot, u16 pattern, f32 interval ticks` (0 off) |
 //! | 13   | `Midi`      | `u8 port, u8 status, u8 data1, u8 data2, u64 frame` |
 //! | 14   | `Select`    | `u16 some, u16 0, u32 track`                     |
-//! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16), u8 bend range in semitones (0 for 2)` |
+//! | 15   | `MidiInput` | `u8 port, u8 notes, u8 auto channel (0 omni, 1–16, 17 MPE), u8 bend range in semitones (0 for 2)` |
 //! | 16   | `NoteExpr`  | `u16 slot, u8 expr, u8 0, f32 pitch, f32 value`  |
 //! | 17   | `Silence`   | —                                                |
 //! | 18   | `PreFader`  | `u16 on, u16 0`                                  |
@@ -48,6 +48,7 @@
 
 use crate::Engine;
 use crate::metronome::{Click, Sound};
+use crate::receive::MPE;
 use confu_sdk::{Expr, MAX_RUNS, Meter, Signature};
 
 /// A decoded record.
@@ -235,7 +236,7 @@ pub enum Op<'a> {
         port: u8,
         /// Whether it plays notes.
         notes: bool,
-        /// Auto channel, 0–15; `None` is omni.
+        /// Auto channel, 0–15; `None` is omni, [`MPE`] a channel a finger.
         auto: Option<u8>,
         /// How far its pitch wheel bends, in semitones; 0 as MIDI has it, 2.
         bend: u8,
@@ -626,7 +627,9 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
                 bend,
             } => {
                 // Out of range (a newer host's port): ignored.
-                if engine.set_midi_input(port, notes, auto) {
+                let mpe = auto == Some(MPE);
+                if engine.set_midi_input(port, notes, auto.filter(|_| !mpe)) {
+                    engine.set_mpe(port, mpe);
                     engine.set_bend_range(port, if bend == 0 { 2 } else { bend });
                 }
             }
@@ -801,7 +804,7 @@ impl Encoder {
         self
     }
 
-    /// Appends a `MidiInput` (`auto` 0–15, `None` omni) that bends as MIDI
+    /// Appends a `MidiInput` (`auto` 0–15, `None` omni, [`MPE`]) that bends as MIDI
     /// has it.
     pub fn midi_input(&mut self, port: u8, notes: bool, auto: Option<u8>) -> &mut Self {
         self.midi_bending(port, notes, auto, 0)

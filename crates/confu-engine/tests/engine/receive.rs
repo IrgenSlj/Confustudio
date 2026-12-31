@@ -234,3 +234,33 @@ fn midi_expression_the_pedal_holds_a_key_let_go() {
     e.receive_midi(0, 900, &[0xB0, 64, 0]);
     assert_eq!(run(&mut e, 1_024), [(0, 200, 0x90, C4), (0, 900, 0x80, C4)]);
 }
+
+/// A keyboard with a channel a finger plays the selected track alone, on
+/// whichever channels its fingers come, also where another track claims one.
+#[test]
+fn proto_mpe_in_a_keyboard_plays_one_track() {
+    let midi = r#"[{"track":1,"slot":0},{"track":2,"slot":1,"channel":3}]"#;
+    let mut e = engine(&patch(&[1, 2], midi));
+    let mut ops = confu_engine::protocol::Encoder::default();
+    ops.select(Some(1))
+        .midi_input(0, true, Some(confu_engine::MPE));
+    assert_eq!(confu_engine::protocol::apply(&mut e, &ops.bytes), Ok(2));
+    let played = |e: &mut Engine| {
+        let at = e.frame();
+        e.receive_midi(0, at, &[0x91, C4, 100]);
+        e.receive_midi(0, at, &[0x92, D4, 100]);
+        let on = run(e, at + 512);
+        e.receive_midi(0, at, &[0x81, C4, 0]);
+        e.receive_midi(0, at, &[0x82, D4, 0]);
+        run(e, at + 1_024);
+        on.iter().map(|m| (m.0, m.3)).collect::<Vec<_>>()
+    };
+    assert_eq!(played(&mut e), [(0, C4), (0, D4)]);
+    // Off and on again keeps it; every channel undoes it.
+    e.set_midi_input(0, false, None);
+    e.set_mpe(0, true);
+    e.set_midi_input(0, true, None);
+    assert_eq!(played(&mut e), [(0, C4), (0, D4)]);
+    e.set_mpe(0, false);
+    assert_eq!(played(&mut e), [(0, C4), (1, D4)]);
+}

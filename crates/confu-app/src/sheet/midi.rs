@@ -5,6 +5,7 @@ use super::settings::stepped;
 use super::*;
 use crate::app::called;
 use crate::midi::{BENDS, Clock, Setup};
+use confu_engine::MPE;
 
 /// How tall the devices are, or the line that says why there are none.
 pub(super) fn tall(device: &Device<'_>, (row, gap): (f32, f32)) -> f32 {
@@ -178,6 +179,7 @@ fn label(ui: &Ui, rect: Rect, keys: &Keys<'_>, text: &str) {
 /// The channel `setup` plays, as the player counts them.
 fn channel(setup: Setup) -> String {
     match setup.auto {
+        Some(MPE) => Text::FingerChannels.name().to_owned(),
         Some(auto) => (auto + 1).to_string(),
         None => Text::EveryChannel.name().to_owned(),
     }
@@ -202,9 +204,10 @@ fn beside(bend: u8, up: bool) -> u8 {
     next.unwrap_or(bend)
 }
 
-/// The channel `up` or down from `auto`, round by every channel.
+/// The channel `up` or down from `auto`, round by a channel a finger and
+/// every channel.
 fn after(auto: Option<u8>, up: bool) -> Option<u8> {
     let at = auto.map_or(0, |a| a + 1);
-    let next = if up { at + 1 } else { at + 16 };
-    (next % 17).checked_sub(1)
+    let next = if up { at + 1 } else { at + 17 };
+    (next % 18).checked_sub(1)
 }

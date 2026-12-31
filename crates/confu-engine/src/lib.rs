@@ -75,7 +75,7 @@ use samples::Asset;
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
 pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
-pub use receive::{MIDI_HELD, MIDI_INPUTS, Route};
+pub use receive::{MIDI_HELD, MIDI_INPUTS, MPE, Route};
 pub use redraw::{MISFIT, Redraw};
 pub use stage::{Graph, Refused, Stager, Staging};
 pub use tap::Tapped;
@@ -605,6 +605,22 @@ impl Engine {
         });
         self.turn_wheels();
         known
+    }
+
+    /// Whether the keyboard on MIDI input `port` gives each finger a channel
+    /// (MPE), for one that does not say so by itself.
+    pub fn set_mpe(&mut self, port: u8, on: bool) {
+        let Self {
+            slots,
+            live,
+            transport,
+            frame: now,
+            receive,
+            ..
+        } = self;
+        receive.set_mpe(port, on, *now, &mut |slot, at, kind| {
+            deliver(slots, live, transport, *now, slot, at, kind)
+        });
     }
 
     /// Sets how far the pitch wheel of MIDI input `port` bends its notes, in

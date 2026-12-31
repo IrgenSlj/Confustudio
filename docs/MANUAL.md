@@ -135,7 +135,9 @@ From top to bottom:
   **Audio/MIDI** page picks the output the sound plays on, where your
   browser allows it, and lists the keyboards and gear you plug in by name:
   tap one to have its notes play or not, and pick the one channel it plays,
-  or all, and how far its pitch wheel bends. Its modulation wheel does what
+  or all, and how far its pitch wheel bends. A keyboard that feels each
+  finger apart (MPE) bends every note on its own; most say so themselves,
+  and for one that does not, set its channel to **MPE**, one below **All**. Its modulation wheel does what
   pushing the stick to the right does. **Clock** set to Out has that gear
   start, stop and keep time with the song; set to In, the song follows that
   gear, one at a time, and goes back to its own tempo at Off. Each is

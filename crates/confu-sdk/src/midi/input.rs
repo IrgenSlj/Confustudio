@@ -29,7 +29,16 @@
 //!   (controller 1) passes on and goes to rest with them, and as its device
 //!   goes. Other controllers passed on keep their values: what they drive is
 //!   a song's, not the sender's.
-//! - Every message acts on its own port and channel only.
+//! - Every message acts on its own port and channel only, but in a zone.
+//! - MPE: registered parameter 6 on channel 1 or 16 makes a zone
+//!   ([`MidiIn::set_zone`]). Its member channels carry a finger each and
+//!   bend 48 semitones until told; what they play is reported as the
+//!   master channel's, so a zone plays a track as one keyboard does. The
+//!   master's bend adds to a member's, the greater pressure counts, and
+//!   controller 74, there the notes' timbre, adds from its middle. The
+//!   master's pedal, resets and ends reach the whole zone. A key let go
+//!   under the pedal keeps what its finger left it, as the channel may
+//!   carry another finger now; only the master's bend still moves it.
 //! - Other controllers pass on. Program changes and system messages
 //!   (SysEx, clock) are ignored; running status is the transport's to
 //!   expand.
@@ -39,6 +48,10 @@ use alloc::vec::Vec;
 
 use crate::{EventKind, Expr, NoteId};
 
+use zones::{LOWER, Over, TIMBRE_REST, UPPER, Zones};
+
+mod zones;
+
 /// What one message asks of whatever the port and channel play.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MidiInput {
@@ -46,7 +59,7 @@ pub enum MidiInput {
     Note {
         /// Host port, from 0.
         port: u8,
-        /// 0–15.
+        /// 0–15, a zone's master for its members.
         channel: u8,
         /// Engine frame: the message's, or one later for an end that would
         /// share its note's first frame.
@@ -58,7 +71,7 @@ pub enum MidiInput {
     Control {
         /// Host port, from 0.
         port: u8,
-        /// 0–15.
+        /// 0–15, a zone's master for its members.
         channel: u8,
         /// Engine frame.
         frame: u64,
@@ -76,6 +89,8 @@ pub struct MidiIn {
     channels: Vec<Channel>,
     /// Each port's bend range in cents, until a sender sets its own.
     ranges: Vec<u16>,
+    /// Each port's MPE zones.
+    zones: Vec<Zones>,
 }
 
 impl MidiIn {
@@ -85,6 +100,7 @@ impl MidiIn {
         Self {
             channels: vec![Channel::REST; ports.min(256) * 16],
             ranges: vec![Channel::REST.range; ports.min(256)],
+            zones: vec![Zones::default(); ports.min(256)],
         }
     }
 
@@ -110,68 +126,70 @@ impl MidiIn {
             return;
         }
         let channel = status & 0x0F;
-        let Some(state) = self
-            .channels
-            .get_mut(usize::from(port) * 16 + usize::from(channel))
-        else {
+        let Some(mut at) = self.port(port, frame, out) else {
             return;
         };
-        let mut to = To {
-            port,
-            channel,
-            frame,
-            out,
-        };
-        match (status & 0xF0, data[0], data.get(1).copied().unwrap_or(0)) {
-            (0x80, key, _) | (0x90, key, 0) => state.note_off(key, &mut to),
-            (0x90, key, velocity) => state.note_on(key, velocity, &mut to),
-            (0xA0, key, value) if state.sounding(key) => {
-                state.pressed.set(key, value != 0);
-                to.expr(key, Expr::Pressure, unit7(value));
+        let second = data.get(1).copied().unwrap_or(0);
+        if (status & 0xF0, data[0]) == (0xB0, 6)
+            && at.channels[usize::from(channel)].rpn == ZONE
+            && [LOWER, UPPER].contains(&channel)
+        {
+            at.set_zone(channel, second);
+            return;
+        }
+        let was = at.channels[usize::from(channel)].range;
+        at.on(channel, |state, to| {
+            state.message(status, data[0], second, to)
+        });
+        let range = at.channels[usize::from(channel)].range;
+        let master = at.zones.master(channel);
+        if let Some(master) = master.filter(|&m| m != channel && range != was) {
+            // The members bend alike.
+            for member in at.zones.members(master).filter(|&m| m != channel) {
+                at.on(member, |state, to| state.set_range(range, to));
             }
-            (0xB0, controller, value) => state.control(controller, value, &mut to),
-            (0xD0, value, _) => {
-                state.pressure = value;
-                state.pressed = Keys::NONE;
-                state.each_sounding(&mut to, |to, key| {
-                    to.expr(key, Expr::Pressure, unit7(value));
-                });
+        }
+        if master == Some(channel) && status & 0xF0 == 0xB0 && matches!(data[0], 120 | 121 | 123..)
+        {
+            for member in at.zones.members(channel) {
+                at.on(member, |state, to| state.control(data[0], second, to));
             }
-            (0xE0, lsb, msb) => {
-                state.bend = u16::from(msb) << 7 | u16::from(lsb);
-                state.send_bend(&mut to);
-            }
-            _ => {}
+        }
+    }
+
+    /// Makes `port`'s zone of `members` channels under the first channel, or
+    /// under the last where `upper`, as registered parameter 6 does; none is
+    /// no zone. The notes of the channels it takes or lets go end at `frame`.
+    pub fn set_zone(
+        &mut self,
+        port: u8,
+        upper: bool,
+        members: u8,
+        frame: u64,
+        out: &mut impl FnMut(MidiInput),
+    ) {
+        if let Some(mut at) = self.port(port, frame, out) {
+            at.set_zone(if upper { UPPER } else { LOWER }, members);
         }
     }
 
     /// Ends every note `port` holds at `frame`, as its device has gone, and
-    /// forgets the port's pedal, bend, pressure and bend range.
+    /// forgets the port's pedal, bend, pressure, bend range and zones.
     pub fn release_port(&mut self, port: u8, frame: u64, out: &mut impl FnMut(MidiInput)) {
-        let start = usize::from(port) * 16;
-        let Some(channels) = self.channels.get_mut(start..start + 16) else {
+        let Some(mut at) = self.port(port, frame, out) else {
             return;
         };
-        for (channel, state) in (0..).zip(channels) {
-            let mut to = To {
-                port,
-                channel,
-                frame,
-                out,
-            };
-            for key in state.held.union(state.kept).iter() {
-                state.end(key, false, &mut to);
-            }
-            state.turn_wheel(0, &mut to);
-            *state = Channel {
-                range: self.ranges[usize::from(port)],
-                ..Channel::REST
-            };
+        for channel in 0..16 {
+            at.rest(channel);
+        }
+        *at.zones = Zones::default();
+        for state in at.channels {
+            state.range = at.range;
         }
     }
 
     /// Sets how far `port`'s pitch wheels bend, in semitones, at `frame`:
-    /// notes they bend now move with it.
+    /// notes they bend now move with it. A zone's members keep their own.
     pub fn set_range(
         &mut self,
         port: u8,
@@ -179,22 +197,31 @@ impl MidiIn {
         frame: u64,
         out: &mut impl FnMut(MidiInput),
     ) {
-        let start = usize::from(port) * 16;
-        let Some(channels) = self.channels.get_mut(start..start + 16) else {
+        let range = u16::from(semitones) * 100;
+        if let Some(own) = self.ranges.get_mut(usize::from(port)) {
+            *own = range;
+        }
+        let Some(mut at) = self.port(port, frame, out) else {
             return;
         };
-        let range = u16::from(semitones) * 100;
-        self.ranges[usize::from(port)] = range;
-        for (channel, state) in (0..).zip(channels) {
-            let mut to = To {
-                port,
-                channel,
-                frame,
-                out,
-            };
-            state.range = range;
-            state.bend_moved(&mut to);
+        for channel in 0..16 {
+            if at.zones.master(channel).is_none_or(|m| m == channel) {
+                at.on(channel, |state, to| state.set_range(range, to));
+            }
         }
+    }
+
+    /// `port` for a message at `frame`.
+    fn port<'a, F>(&'a mut self, port: u8, frame: u64, out: &'a mut F) -> Option<At<'a, F>> {
+        let first = usize::from(port) * 16;
+        Some(At {
+            channels: self.channels.get_mut(first..first + 16)?,
+            zones: self.zones.get_mut(usize::from(port))?,
+            range: *self.ranges.get(usize::from(port))?,
+            port,
+            frame,
+            out,
+        })
     }
 
     /// Notes sounding on `port` and `channel`, held or kept by the pedal.
@@ -205,10 +232,90 @@ impl MidiIn {
     }
 }
 
+/// One port as a message finds it.
+struct At<'a, F> {
+    channels: &'a mut [Channel],
+    zones: &'a mut Zones,
+    /// The port's own bend range.
+    range: u16,
+    port: u8,
+    frame: u64,
+    out: &'a mut F,
+}
+
+impl<F: FnMut(MidiInput)> At<'_, F> {
+    /// Has `channel` do `f`. What that changes on a zone's master goes on to
+    /// the members.
+    fn on(&mut self, channel: u8, f: impl FnOnce(&mut Channel, &mut To<'_, F>)) {
+        let was = self.channels[usize::from(channel)].over();
+        self.only(channel, f);
+        if self.zones.master(channel) == Some(channel)
+            && was != self.channels[usize::from(channel)].over()
+        {
+            for member in self.zones.members(channel) {
+                self.only(member, |state, to| state.led(was, to));
+            }
+        }
+    }
+
+    fn only(&mut self, channel: u8, f: impl FnOnce(&mut Channel, &mut To<'_, F>)) {
+        let master = self.zones.master(channel);
+        let lead = master.filter(|&m| m != channel);
+        let mut to = To {
+            port: self.port,
+            channel,
+            heard: master.unwrap_or(channel),
+            zone: master.is_some(),
+            member: lead.is_some(),
+            over: lead.map_or(Over::NONE, |m| self.channels[usize::from(m)].over()),
+            frame: self.frame,
+            out: self.out,
+        };
+        f(&mut self.channels[usize::from(channel)], &mut to);
+    }
+
+    /// Ends what `channel` plays and puts it at rest.
+    fn rest(&mut self, channel: u8) {
+        self.on(channel, |state, to| {
+            for key in state.held.union(state.kept).iter() {
+                state.end(key, false, to);
+            }
+            state.turn_wheel(0, to);
+            (state.held, state.kept) = (Keys::NONE, Keys::NONE);
+        });
+        self.channels[usize::from(channel)] = Channel::REST;
+    }
+
+    fn set_zone(&mut self, master: u8, members: u8) {
+        let was = *self.zones;
+        let now = was.with(master, members);
+        let moves = |&c: &u8| {
+            let (was, now) = (was.master(c), now.master(c));
+            was != now || now == Some(master)
+        };
+        for channel in (0..16).filter(moves) {
+            self.rest(channel);
+        }
+        *self.zones = now;
+        for channel in (0..16).filter(moves) {
+            let member = now.master(channel).is_some_and(|m| m != channel);
+            self.channels[usize::from(channel)].range =
+                if member { MEMBER_RANGE } else { self.range };
+        }
+    }
+}
+
 /// Where a message's results go.
 struct To<'a, F> {
     port: u8,
     channel: u8,
+    /// The channel they are reported on.
+    heard: u8,
+    /// Whether the channel is in a zone, and one of its members.
+    zone: bool,
+    member: bool,
+    /// What the member's master adds.
+    over: Over,
     frame: u64,
     out: &'a mut F,
 }
@@ -217,7 +324,7 @@ impl<F: FnMut(MidiInput)> To<'_, F> {
     fn note(&mut self, frame: u64, kind: EventKind) {
         (self.out)(MidiInput::Note {
             port: self.port,
-            channel: self.channel,
+            channel: self.heard,
             frame,
             kind,
         });
@@ -231,7 +338,7 @@ impl<F: FnMut(MidiInput)> To<'_, F> {
     fn pass(&mut self, controller: u8, value: u8) {
         (self.out)(MidiInput::Control {
             port: self.port,
-            channel: self.channel,
+            channel: self.heard,
             frame: self.frame,
             controller,
             value: unit7(value),
@@ -261,6 +368,10 @@ struct Channel {
     /// Bend range in cents.
     range: u16,
     pressure: u8,
+    /// Controller 74, in a zone.
+    timbre: u8,
+    /// The bend each key a member keeps was let go at.
+    left: [u16; 128],
     /// The modulation wheel.
     wheel: u8,
     /// The registered parameter data entry sets, MSB then LSB;
@@ -271,6 +382,9 @@ struct Channel {
 const BEND_CENTRE: u16 = 0x2000;
 const NO_RPN: [u8; 2] = [0x7F, 0x7F];
 const BEND_RANGE: [u8; 2] = [0, 0];
+const ZONE: [u8; 2] = [0, 6];
+/// How far a zone's members bend until told, in cents.
+const MEMBER_RANGE: u16 = 4_800;
 
 impl Channel {
     const REST: Self = Self {
@@ -283,6 +397,8 @@ impl Channel {
         bend: BEND_CENTRE,
         range: 200,
         pressure: 0,
+        timbre: TIMBRE_REST,
+        left: [BEND_CENTRE; 128],
         wheel: 0,
         rpn: NO_RPN,
     };
@@ -291,9 +407,67 @@ impl Channel {
         self.held.has(key) || self.kept.has(key)
     }
 
-    fn each_sounding<F>(&self, to: &mut To<'_, F>, mut f: impl FnMut(&mut To<'_, F>, u8)) {
-        for key in self.held.union(self.kept).iter() {
-            f(to, key);
+    /// What the channel adds to its members, as a master.
+    fn over(&self) -> Over {
+        Over {
+            bend: self.octaves(self.bend),
+            pressure: self.pressure,
+            timbre: self.timbre,
+            pedal: self.pedal,
+        }
+    }
+
+    /// The keys that follow what the channel is sent.
+    fn follow<F>(&self, to: &To<'_, F>) -> Keys {
+        if to.member {
+            self.held
+        } else {
+            self.held.union(self.kept)
+        }
+    }
+
+    /// Acts on one message of its own.
+    fn message<F: FnMut(MidiInput)>(
+        &mut self,
+        status: u8,
+        first: u8,
+        second: u8,
+        to: &mut To<'_, F>,
+    ) {
+        match (status & 0xF0, first, second) {
+            (0x80, key, _) | (0x90, key, 0) => self.note_off(key, to),
+            (0x90, key, velocity) => self.note_on(key, velocity, to),
+            (0xA0, key, value) if self.sounding(key) => {
+                self.pressed.set(key, value != 0);
+                to.expr(key, Expr::Pressure, unit7(value));
+            }
+            (0xB0, controller, value) => self.control(controller, value, to),
+            (0xD0, value, _) => {
+                self.pressure = value;
+                self.pressed = Keys::NONE;
+                self.send_pressure(to);
+            }
+            (0xE0, lsb, msb) => {
+                self.bend = u16::from(msb) << 7 | u16::from(lsb);
+                self.send_bend(self.follow(to), to);
+            }
+            _ => {}
+        }
+    }
+
+    /// A member's master, at `was` before, has moved.
+    fn led<F: FnMut(MidiInput)>(&mut self, was: Over, to: &mut To<'_, F>) {
+        if was.bend != to.over.bend {
+            self.send_bend(self.held.union(self.kept), to);
+        }
+        if was.pressure != to.over.pressure {
+            self.send_pressure(to);
+        }
+        if was.timbre != to.over.timbre {
+            self.send_timbre(to);
+        }
+        if was.pedal && !to.over.pedal && !self.pedal {
+            self.let_go(to);
         }
     }
 
@@ -342,11 +516,16 @@ impl Channel {
                 velocity: unit7(velocity),
             },
         );
-        if self.bend != BEND_CENTRE {
-            to.expr(key, Expr::Pitch, self.bend_octaves());
+        let bend = self.bend_of(key, to);
+        if bend != 0.0 {
+            to.expr(key, Expr::Pitch, bend);
         }
-        if self.pressure != 0 {
-            to.expr(key, Expr::Pressure, unit7(self.pressure));
+        let (pressure, timbre) = (self.pressure_in(to), self.timbre_in(to));
+        if pressure != 0 {
+            to.expr(key, Expr::Pressure, unit7(pressure));
+        }
+        if timbre != TIMBRE_REST {
+            to.expr(key, Expr::Timbre, unit7(timbre));
         }
     }
 
@@ -355,8 +534,9 @@ impl Channel {
             return;
         }
         self.held.remove(key);
-        if self.pedal {
+        if self.pedal || to.over.pedal {
             self.kept.insert(key);
+            self.left[usize::from(key & 0x7F)] = self.bend;
         } else {
             self.end(key, false, to);
         }
@@ -367,15 +547,17 @@ impl Channel {
             1 => self.turn_wheel(value, to),
             6 if self.rpn == BEND_RANGE => {
                 // A data entry MSB zeroes the LSB.
-                self.range = u16::from(value) * 100;
-                self.bend_moved(to);
+                self.set_range(u16::from(value) * 100, to);
             }
             38 if self.rpn == BEND_RANGE => {
-                self.range = self.range / 100 * 100 + u16::from(value);
-                self.bend_moved(to);
+                self.set_range(self.range / 100 * 100 + u16::from(value), to);
             }
             6 | 38 => {}
             64 => self.set_pedal(value >= 64, to),
+            74 if to.zone => {
+                self.timbre = value;
+                self.send_timbre(to);
+            }
             98 | 99 => self.rpn = NO_RPN,
             100 => self.rpn[1] = value,
             101 => self.rpn[0] = value,
@@ -391,18 +573,18 @@ impl Channel {
                 self.turn_wheel(0, to);
                 if self.bend != BEND_CENTRE {
                     self.bend = BEND_CENTRE;
-                    self.send_bend(to);
+                    self.send_bend(self.follow(to), to);
                 }
-                let sounding = self.held.union(self.kept);
+                let sounding = self.follow(to);
                 let pressed = if self.pressure != 0 {
                     sounding
                 } else {
                     sounding.intersect(self.pressed)
                 };
-                for key in pressed.iter() {
-                    to.expr(key, Expr::Pressure, 0.0);
-                }
                 self.pressure = 0;
+                for key in pressed.iter() {
+                    to.expr(key, Expr::Pressure, unit7(self.pressure_in(to)));
+                }
                 self.pressed = Keys::NONE;
                 self.rpn = NO_RPN;
             }
@@ -425,27 +607,74 @@ impl Channel {
 
     fn set_pedal<F: FnMut(MidiInput)>(&mut self, down: bool, to: &mut To<'_, F>) {
         self.pedal = down;
-        if !down {
-            for key in self.kept.iter() {
-                self.end(key, false, to);
-            }
-            self.kept = Keys::NONE;
+        if !down && !to.over.pedal {
+            self.let_go(to);
         }
+    }
+
+    /// Ends the keys the pedal kept.
+    fn let_go<F: FnMut(MidiInput)>(&mut self, to: &mut To<'_, F>) {
+        for key in self.kept.iter() {
+            self.end(key, false, to);
+        }
+        self.kept = Keys::NONE;
+    }
+
+    fn set_range<F: FnMut(MidiInput)>(&mut self, cents: u16, to: &mut To<'_, F>) {
+        self.range = cents;
+        self.bend_moved(to);
     }
 
     fn bend_moved<F: FnMut(MidiInput)>(&self, to: &mut To<'_, F>) {
         if self.bend != BEND_CENTRE {
-            self.send_bend(to);
+            self.send_bend(self.follow(to), to);
         }
     }
 
-    fn send_bend<F: FnMut(MidiInput)>(&self, to: &mut To<'_, F>) {
-        let octaves = self.bend_octaves();
-        self.each_sounding(to, |to, key| to.expr(key, Expr::Pitch, octaves));
+    fn send_bend<F: FnMut(MidiInput)>(&self, keys: Keys, to: &mut To<'_, F>) {
+        for key in keys.iter() {
+            to.expr(key, Expr::Pitch, self.bend_of(key, to));
+        }
     }
 
-    fn bend_octaves(&self) -> f32 {
-        bipolar14(self.bend) * f32::from(self.range) / 1200.0
+    fn send_pressure<F: FnMut(MidiInput)>(&self, to: &mut To<'_, F>) {
+        let value = unit7(self.pressure_in(to));
+        for key in self.follow(to).iter() {
+            to.expr(key, Expr::Pressure, value);
+        }
+    }
+
+    fn send_timbre<F: FnMut(MidiInput)>(&self, to: &mut To<'_, F>) {
+        let value = unit7(self.timbre_in(to));
+        for key in self.follow(to).iter() {
+            to.expr(key, Expr::Timbre, value);
+        }
+    }
+
+    /// Octaves `key` is bent: its own, or what its finger left it, and its
+    /// master's.
+    fn bend_of<F>(&self, key: u8, to: &To<'_, F>) -> f32 {
+        let left = to.member && !self.held.has(key);
+        let own = if left {
+            self.left[usize::from(key & 0x7F)]
+        } else {
+            self.bend
+        };
+        self.octaves(own) + to.over.bend
+    }
+
+    fn pressure_in<F>(&self, to: &To<'_, F>) -> u8 {
+        self.pressure.max(to.over.pressure)
+    }
+
+    fn timbre_in<F>(&self, to: &To<'_, F>) -> u8 {
+        (self.timbre + to.over.timbre)
+            .saturating_sub(TIMBRE_REST)
+            .min(127)
+    }
+
+    fn octaves(&self, bend: u16) -> f32 {
+        bipolar14(bend) * f32::from(self.range) / 1200.0
     }
 }
 

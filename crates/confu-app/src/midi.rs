@@ -6,7 +6,7 @@
 //! one setup. It comes back whichever port it is given and in whatever
 //! order the devices return.
 
-use confu_engine::MIDI_INPUTS;
+use confu_engine::{MIDI_INPUTS, MPE};
 use confu_json::Value;
 
 /// The MIDI outs a song can name.
@@ -54,7 +54,7 @@ pub struct Setup {
     /// Whether its notes play.
     pub notes: bool,
     /// The channel whose notes play the selected track, 0–15; `None` for
-    /// every one.
+    /// every one, [`MPE`] for a keyboard with a channel a finger.
     pub auto: Option<u8>,
     /// How far its pitch wheel bends, in semitones.
     pub bend: u8,
@@ -83,7 +83,11 @@ impl Setup {
         let bend = value.get("bend").and_then(Value::as_f64);
         Self {
             notes: !matches!(value.get("notes"), Some(Value::Bool(false))),
-            auto: auto.map(|n| n as u8),
+            auto: if value.get("mpe") == Some(&Value::Bool(true)) {
+                Some(MPE)
+            } else {
+                auto.map(|n| n as u8)
+            },
             bend: (BENDS.into_iter())
                 .find(|&b| Some(f64::from(b)) == bend)
                 .unwrap_or(BENDS[1]),
@@ -95,7 +99,9 @@ impl Setup {
 
     fn value(self) -> Value {
         let mut fields = vec![("notes".to_owned(), Value::Bool(self.notes))];
-        if let Some(auto) = self.auto {
+        if self.auto == Some(MPE) {
+            fields.push(("mpe".to_owned(), Value::Bool(true)));
+        } else if let Some(auto) = self.auto {
             fields.push(("auto".to_owned(), Value::Number(auto.into())));
         }
         if self.bend != BENDS[1] {
