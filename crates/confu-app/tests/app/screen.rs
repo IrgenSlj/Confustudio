@@ -12,7 +12,7 @@ fn tip(d: &Driver) -> Option<String> {
 /// Every vertex the last frame painted, summed: it moves when anything
 /// drawn moves.
 fn drawn(d: &Driver) -> f64 {
-    (d.painted.iter())
+    (d.painted().iter())
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
             _ => None,
@@ -134,7 +134,7 @@ fn tapping_a_band_member_wakes_the_screen_on_its_track() {
         (band.y0 + 0.6 * (band.y1 - band.y0)) as f32,
     ) * d.scale();
     let embers = |d: &Driver| {
-        (d.painted.iter())
+        (d.painted().iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
                 _ => None,

@@ -77,7 +77,7 @@ fn the_tapes_come_out_from_behind_the_console_over_its_keys() {
         let console = confu_app::stage::Stage::FIT.device(window);
         let one = d.scale();
         let (mut top, mut foot, mut key) = (Vec::new(), f32::MIN, Rect::NOTHING);
-        for shape in &d.painted {
+        for shape in d.painted() {
             let egui::epaint::Primitive::Mesh(mesh) = &shape.primitive else {
                 continue;
             };

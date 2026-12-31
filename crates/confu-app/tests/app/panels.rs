@@ -429,7 +429,7 @@ fn panels_a_drums_knobs_grow_with_a_phones_drawer() {
         };
         let delete = of(Text::DeleteTrack.name());
         // Letters are what is drawn from the font's picture.
-        let letters = (d.painted.iter())
+        let letters = (d.painted().iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
                 _ => None,

@@ -57,7 +57,7 @@ fn mark(d: &Driver, at: Pos2) -> Option<f32> {
     let half = 33.5 / 202.0 * d.node(Text::WavesNear.name()).bounds()?.height() as f32;
     let at = at / d.scale();
     let near = |p: &Pos2| (p.x - at.x).abs() < 2.0 && (p.y - at.y).abs() < half + 1.0;
-    (d.painted.iter())
+    (d.painted().iter())
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
             _ => None,

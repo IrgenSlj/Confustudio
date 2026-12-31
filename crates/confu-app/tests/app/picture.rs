@@ -478,7 +478,7 @@ fn points_take_a_finger_each_and_lock_a_held_step() {
 /// What the last frame painted within `area`, as one figure that moves
 /// with anything drawn there.
 fn inked(d: &Driver, area: Rect) -> f64 {
-    (d.painted.iter())
+    (d.painted().iter())
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
             _ => None,

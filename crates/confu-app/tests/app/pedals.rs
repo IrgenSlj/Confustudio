@@ -335,7 +335,7 @@ fn on_glass(d: &Driver) -> Vec<Pos2> {
     );
     let rack = d.node(Text::EffectsRack.name()).bounds().expect("bounds");
     let over = |p: &&egui::ClippedPrimitive| p.clip_rect.left() >= rack.x0 as f32;
-    (d.painted.iter().filter(over))
+    (d.painted().iter().filter(over))
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
             _ => None,
@@ -420,7 +420,7 @@ fn dot(d: &Driver) -> Option<f32> {
         pos2(left, screen.y0 as f32),
         pos2(left + width, screen.y1 as f32),
     );
-    let dot = (d.painted.iter().rev())
+    let dot = (d.painted().iter().rev())
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter().rev()),
             _ => None,
@@ -450,7 +450,7 @@ fn ronaldduck_names_its_knobs() {
         let name = params.find(|p| p.id == id).expect("a param").name;
         let knob = of(name);
         let under = Rect::from_min_max(knob.left_center(), pos2(knob.right(), foot.top()));
-        let letters = (d.painted.iter())
+        let letters = (d.painted().iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
                 _ => None,
@@ -612,7 +612,7 @@ fn fabulous_eq_adds_a_bell_where_you_tap_and_its_knobs_follow_the_band() {
     };
     let crest = |d: &Driver| {
         let column = Rect::from_min_max(at(0.45, 0.02), at(0.55, 0.98));
-        (d.painted.iter())
+        (d.painted().iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter()),
                 _ => None,
@@ -683,7 +683,7 @@ fn mixer_master_dynamics_a_key_on_the_eq_turns_a_band_to_mid_and_side() {
     d.key("ArrowUp", Modifiers::SHIFT);
     d.frame(Vec::new());
     let lines = |d: &Driver| {
-        let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
+        let meshes = d.painted().iter().filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.len()),
             _ => None,
         });

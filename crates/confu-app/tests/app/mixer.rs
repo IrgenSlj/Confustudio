@@ -320,7 +320,7 @@ fn lights(d: &Driver, label: &str) -> Vec<Color32> {
         egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.clone(),
         _ => Vec::new(),
     };
-    let painted: Vec<_> = d.painted.iter().flat_map(vertices).collect();
+    let painted: Vec<_> = d.painted().iter().flat_map(vertices).collect();
     (0..13)
         .map(|i| {
             let light = pos2(x, top + long * i as f32 / 12.0);

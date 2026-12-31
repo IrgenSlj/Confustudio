@@ -750,7 +750,7 @@ fn two_of_a_kind_side_by_side_wear_two_bodies() {
         (0..4).all(|i| off(i) <= 3)
     };
     let across = |d: &Driver| {
-        let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
+        let meshes = d.painted().iter().filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
             _ => None,
         });

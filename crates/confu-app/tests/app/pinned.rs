@@ -151,7 +151,7 @@ fn the_open_returns_and_the_master_stand_in_one_bezel() {
     // How far down the gap, over the fader and beside the key, the edge is.
     let edge = |d: &Driver| {
         let mut found = [false; 2];
-        for p in &d.painted {
+        for p in d.painted() {
             if let egui::epaint::Primitive::Mesh(mesh) = &p.primitive {
                 for v in &mesh.vertices {
                     let near = (key.left() - 6.0..key.left()).contains(&v.pos.x);

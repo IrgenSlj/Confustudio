@@ -702,7 +702,7 @@ fn run(d: &Driver, n: usize) -> f64 {
     let of = d.app.tokens();
     let stands = |ink| {
         let ink = confu_widgets::style::colour(ink);
-        let (from, to) = (d.painted.iter())
+        let (from, to) = (d.painted().iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) if p.clip_rect.height() < 400.0 => {
                     // Its foot, where the line down ends.

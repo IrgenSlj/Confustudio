@@ -441,7 +441,7 @@ fn picture(d: &Driver, label: &str) -> Vec<[u32; 2]> {
     let b = d.node(label).bounds().expect("bounds");
     let from = pos2(b.x0 as f32, b.y0 as f32);
     let at = Rect::from_min_max(from, pos2(b.x1 as f32, b.y1 as f32));
-    let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
+    let meshes = d.painted().iter().filter_map(|p| match &p.primitive {
         egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter()),
         _ => None,
     });
@@ -459,7 +459,7 @@ fn lit(d: &Driver) -> usize {
         pos2(b.x1 as f32, b.y1 as f32),
     );
     let bright = |c: egui::Color32| c.a() == 255 && c.r().max(c.g()).max(c.b()) > 130;
-    (d.painted.iter())
+    (d.painted().iter())
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.iter()),
             _ => None,

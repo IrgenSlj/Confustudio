@@ -28,7 +28,7 @@ fn cap(id: &str, name: &str, turns: bool) -> Drawn {
 fn pictures(d: &Driver, label: &str) -> Vec<[(Pos2, Pos2); 4]> {
     // Painted in points, not in the page's pixels.
     let at = d.centre(label) / d.scale();
-    (d.painted.iter())
+    (d.painted().iter())
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(m) if m.texture_id != egui::TextureId::default() => {
                 Some(m)

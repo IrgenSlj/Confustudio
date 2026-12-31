@@ -77,7 +77,7 @@ fn safety_fault_light_closed_board() {
                 .any(|v| v.color == ink && v.pos.distance(led) < 20.0 * u as f32),
             _ => false,
         };
-        d.painted.iter().any(near)
+        d.painted().iter().any(near)
     };
     let to = clean(&d, pedal.id, ("drive", 0.125));
     trip(&mut d, 1, pedal.id, &to);

@@ -1,7 +1,8 @@
 //! One frame from its input to its picture: what the input ends, whose each
 //! key is, what follows the engine, the drawing, and when the next is due.
 
-use egui::FullOutput;
+use egui::epaint::ClippedShape;
+use egui::{ClippedPrimitive, FullOutput};
 
 use super::*;
 use crate::deck::Seen;
@@ -16,7 +17,20 @@ impl App {
     /// stands, then applies what they asked for and brings the engine to the
     /// result. `input.time` is the host's display clock in seconds; sizes
     /// and positions are the page's pixels.
-    pub fn frame(&mut self, mut input: RawInput) -> Frame {
+    pub fn frame(&mut self, input: RawInput) -> Frame {
+        let (mut frame, shapes) = self.drawn(input);
+        frame.primitives = self.triangles(shapes, frame.pixels_per_point);
+        frame
+    }
+
+    /// The triangles of a frame's `shapes`. They take a third of its time,
+    /// so a test asks for them only where it looks at the picture.
+    pub fn triangles(&self, shapes: Vec<ClippedShape>, per_point: f32) -> Vec<ClippedPrimitive> {
+        self.ctx.tessellate(shapes, per_point)
+    }
+
+    /// [`Self::frame`] with its shapes not yet cut into triangles.
+    pub fn drawn(&mut self, mut input: RawInput) -> (Frame, Vec<ClippedShape>) {
         let now_ms = input.time.unwrap_or(0.0) * 1000.0;
         self.hold(now_ms);
         if let Some(screen) = input.screen_rect {
@@ -107,8 +121,8 @@ impl App {
         let again = self.again(&output, acted, now_ms);
         let (prints, gone) = prints::turn(&self.ctx);
         output.textures_delta.free.extend(gone);
-        Frame {
-            primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
+        let frame = Frame {
+            primitives: Vec::new(),
             textures: output.textures_delta,
             prints,
             platform: output.platform_output,
@@ -119,7 +133,8 @@ impl App {
             studio,
             keyed,
             full: core::mem::take(&mut self.full),
-        }
+        };
+        (frame, output.shapes)
     }
 
     /// Moves the view as the joystick on the bench is pushed. Returns

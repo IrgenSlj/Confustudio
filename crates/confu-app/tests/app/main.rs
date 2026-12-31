@@ -22,6 +22,7 @@ use egui::{
     Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
     RawInput, Rect, TouchPhase, Vec2, pos2, vec2,
 };
+use std::cell::OnceCell;
 
 /// The mouse's contact, as the page names it.
 const MOUSE: u64 = 1;
@@ -63,8 +64,10 @@ struct Driver {
     meter: Option<Box<Meter>>,
     /// The left speaker's samples, once a test starts it.
     tape: Option<Vec<f32>>,
-    /// The last frame's meshes, in paint order.
-    painted: Vec<egui::ClippedPrimitive>,
+    /// The last frame's shapes, in paint order, and the pixels in a point.
+    drawn: (Vec<egui::epaint::ClippedShape>, f32),
+    /// Their meshes, once a test asks for them ([`Self::painted`]).
+    meshes: OnceCell<Vec<egui::ClippedPrimitive>>,
 }
 
 /// `project` with its first song in A minor.
@@ -119,7 +122,8 @@ impl Driver {
             selected: Vec::new(),
             meter: None,
             tape: None,
-            painted: Vec::new(),
+            drawn: (Vec::new(), 1.0),
+            meshes: OnceCell::new(),
         };
         d.engine.prepare_watch();
         // The first frame lays out; presses hit what it laid out.
@@ -139,7 +143,7 @@ impl Driver {
         for touch in touches {
             self.app.touch(touch, self.time * 1000.0);
         }
-        let mut frame = self.app.frame(RawInput {
+        let (mut frame, shapes) = self.app.drawn(RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.window)),
             time: Some(self.time),
             events,
@@ -152,7 +156,8 @@ impl Driver {
             self.focus = Some(update.focus);
         }
         self.again = frame.again;
-        self.painted = frame.primitives;
+        self.drawn = (shapes, frame.pixels_per_point);
+        self.meshes.take();
         self.themes.extend(frame.theme);
         self.fulls += u32::from(frame.full);
         self.kept.extend(frame.settings);
@@ -203,6 +208,13 @@ impl Driver {
         }
     }
 
+    /// The last frame's meshes, in paint order: made when a test looks at
+    /// them, as they take a third of a frame.
+    fn painted(&self) -> &[egui::ClippedPrimitive] {
+        let (shapes, per_point) = &self.drawn;
+        (self.meshes).get_or_init(|| self.app.triangles(shapes.clone(), *per_point))
+    }
+
     /// The glyph on the control named `label`: the last colour painted
     /// opaque inside its edge, the box of the points in that colour, and
     /// every opaque colour there.
@@ -213,7 +225,7 @@ impl Driver {
             pos2(b.x1 as f32, b.y1 as f32),
         )
         .shrink(3.0);
-        let opaque: Vec<_> = (self.painted.iter())
+        let opaque: Vec<_> = (self.painted().iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
                 _ => None,
@@ -234,7 +246,7 @@ impl Driver {
     /// words and pictures, which come from a texture, do not count.
     fn colours_at(&self, p: Pos2) -> impl DoubleEndedIterator<Item = Color32> {
         let side = move |a: Pos2, b: Pos2| (b - a).rot90().dot(p - a);
-        (self.painted.iter())
+        (self.painted().iter())
             .filter_map(move |c| match &c.primitive {
                 egui::epaint::Primitive::Mesh(m) if c.clip_rect.contains(p) => Some(m),
                 _ => None,

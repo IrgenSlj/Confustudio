@@ -613,7 +613,7 @@ fn sampler_drums_recorded_our_kits_fill_an_empty_sampler() {
             let b = d.node(&Text::OurKitTip.with(kit.name)).bounds();
             let b = b.expect("bounds");
             let [x0, x1, y0, y1] = [b.x0, b.x1, b.y0, b.y1].map(|v| v as f32);
-            let letters: Vec<f32> = (d.painted.iter())
+            let letters: Vec<f32> = (d.painted().iter())
                 .filter_map(|p| match &p.primitive {
                     egui::epaint::Primitive::Mesh(mesh) => Some(mesh),
                     _ => None,
