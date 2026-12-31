@@ -68,7 +68,7 @@ pub(super) fn show(
         .map(|param| value(param.id).map_or(0.0, |v| v.1 as f32))
         .collect();
     let label = Text::FilterCurve.name();
-    let figure = crate::sliders::node(ui, screen.intersect(clip), label, (Role::Figure, label));
+    let figure = crate::node::node(ui, screen.intersect(clip), label, (Role::Figure, label));
     let painter = figure.painter_at(clip.intersect(screen));
     let pen = Pen {
         painter: &painter,
@@ -123,7 +123,7 @@ pub(super) fn chorus(
     const POINTS: usize = 33;
     const DELAY_MS: f32 = 6.0;
     let label = "Chorus delay preview";
-    let figure = crate::sliders::node(ui, screen.intersect(clip), label, (Role::Figure, label));
+    let figure = crate::node::node(ui, screen.intersect(clip), label, (Role::Figure, label));
     let painter = figure.painter_at(clip);
     let pen = Pen {
         painter: &painter,

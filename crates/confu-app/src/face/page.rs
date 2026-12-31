@@ -169,7 +169,7 @@ pub fn show(
 ) -> [Rect; 2] {
     let face = face(block.module);
     let name = descriptor(block.module).map_or(block.module, |d| d.name);
-    let ui = &mut crate::sliders::node(ui, plate, name, (Role::Group, name));
+    let ui = &mut crate::node::node(ui, plate, name, (Role::Group, name));
     if let Some((face, coat)) = face.and_then(|face| Some((face, face.coat?))) {
         let words = [name, face.kind.name()];
         let look = (colour(light), tokens);
@@ -276,7 +276,7 @@ fn printed(
             under: coat.under,
             tokens,
         };
-        let ui = &mut crate::sliders::node(ui, frame, group.name, (Role::Region, group.name));
+        let ui = &mut crate::node::node(ui, frame, group.name, (Role::Region, group.name));
         for item in group.items {
             let Some(param) = Param::of(project, block.id, item.param) else {
                 continue;
@@ -459,7 +459,7 @@ fn lay(
     let kept = fit(&painter, &words, (size, frame.width() - 14.0 * u));
     let type_ = font(size * kept);
     painter.text(at, Align2::LEFT_CENTER, words, type_, inks.set.ink);
-    let ui = &mut crate::sliders::node(ui, frame, &group.head, (Role::Region, &group.head));
+    let ui = &mut crate::node::node(ui, frame, &group.head, (Role::Region, &group.head));
     let wide = frame.width() / group.cells.len() as f32;
     for (n, stands) in group.cells.iter().enumerate() {
         let left = frame.left() + n as f32 * wide;

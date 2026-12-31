@@ -150,18 +150,44 @@ impl Sounds {
             .map_or(Text::CustomSound.name(), |i| self.all[i].name.as_str())
     }
 
-    /// Loads the one `by` places on, round the list, on `block`.
-    pub fn step(&self, project: &Project, block: &Block, by: isize) -> Option<Command> {
+    /// Their names in order, and which of them it plays.
+    pub fn names(&self) -> impl Iterator<Item = (&str, bool)> {
+        let on = |i| Some(i) == self.at;
+        (self.all.iter().enumerate()).map(move |(i, p)| (p.name.as_str(), on(i)))
+    }
+
+    /// The name of the one at `at`.
+    pub fn called(&self, at: usize) -> &str {
+        &self.all[at].name
+    }
+
+    /// The place `by` on from the one it plays, round the list.
+    pub fn round(&self, by: isize) -> Option<usize> {
         let count = self.all.len().cast_signed();
-        if count == 0 {
-            return None;
-        }
         let to = match self.at {
+            _ if count == 0 => return None,
             Some(i) => (i.cast_signed() + by).rem_euclid(count),
             None if by < 0 => count - 1,
             None => 0,
         };
-        self.all[to.cast_unsigned()].load(project, block)
+        Some(to.cast_unsigned())
+    }
+
+    /// The place `by` on from the one it plays, no further than the ends.
+    pub fn along(&self, by: isize) -> Option<usize> {
+        let last = self.all.len().checked_sub(1)?;
+        let from = match self.at {
+            Some(i) => i.cast_signed(),
+            None if by == 0 => return None,
+            None if by > 0 => -1,
+            None => last.cast_signed() + 1,
+        };
+        Some((from + by).clamp(0, last.cast_signed()).cast_unsigned())
+    }
+
+    /// Gives `block` the sound at `at`.
+    pub fn load(&self, at: usize, project: &Project, block: &Block) -> Option<Command> {
+        self.all.get(at)?.load(project, block)
     }
 }
 

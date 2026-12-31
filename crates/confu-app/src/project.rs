@@ -28,9 +28,9 @@ use crate::bar::Look;
 use crate::black::{self, page as column};
 use crate::hues;
 use crate::mode::{Cx, Mode};
+use crate::node::node;
 use crate::pads::{Grid, PAGE};
 use crate::seq::Faces;
-use crate::sliders::node;
 use crate::tile as pads;
 
 mod file;

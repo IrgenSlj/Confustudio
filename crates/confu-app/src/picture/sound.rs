@@ -23,8 +23,8 @@ use crate::asks::{Asks, pressed};
 use crate::banks::{self, Page};
 use crate::control::{Locks, Param, Target};
 use crate::curved::Curves as Curved;
+use crate::node::node;
 use crate::seq::Focus;
-use crate::sliders::node;
 
 /// The filter's loudest and quietest, in decibels, how far under the
 /// picture's top it passes sound whole, and how far under it a peak ends.

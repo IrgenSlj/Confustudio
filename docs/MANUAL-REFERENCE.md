@@ -2,7 +2,8 @@
 
 Every track, group and the master has a chain of pedals. Add one from the
 list, and the footswitch turns it on and off. Pedals run in order, from the
-first to the last. Each has a sound menu for presets.
+first to the last. The stripe over a pedal moves it by its dotted grip, has
+its presets, says its place and takes it off with **×**.
 
 <!-- more -->
 
@@ -519,8 +520,9 @@ for another studio.
 
 ### Presets and knob caps
 
-Every instrument and pedal has a sound menu: pick a preset, or save your
-own. How the knobs look is yours too: Swap knobs, under Settings.
+Every instrument and pedal has a sound menu. Tap the name for the list of
+presets, or to save your own; drag up or down on the name to roll through
+them, and the one you let go at loads. How the knobs look is yours too: Swap knobs, under Settings.
 
 <!-- more -->
 

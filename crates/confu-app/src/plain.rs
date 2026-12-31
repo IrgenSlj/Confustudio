@@ -215,7 +215,7 @@ pub fn show(
     let head_tall = HEAD * u;
     let column = width / ROW as f32;
     let all = Rect::from_min_size(at, vec2(width, height(sections, width)));
-    crate::sliders::node(ui, all.intersect(clip), machine, (Role::Group, machine));
+    crate::node::node(ui, all.intersect(clip), machine, (Role::Group, machine));
     let font = fittings::words(tokens.styles.ui_13.size);
     let title = pos2(at.x, at.y + TITLE / 2.0 * u);
     painter.text(title, Align2::LEFT_CENTER, machine, font, ink);
@@ -263,7 +263,7 @@ pub fn show(
                     moved = Some(order::moved(&ids, index, to));
                 }
             }
-            crate::sliders::node(ui, frame.intersect(clip), name, (Role::Group, name));
+            crate::node::node(ui, frame.intersect(clip), name, (Role::Group, name));
             for (i, &param) in section.knobs.iter().enumerate() {
                 let x = at.x + (i % ROW) as f32 * column + (column - side) / 2.0;
                 let y = top + head_tall + (i / ROW) as f32 * (row + ROW_GAP * u);

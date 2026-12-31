@@ -286,6 +286,11 @@ strings! {
     SoundPresets: "{} sound presets";
     SoundPreset: "{} sound preset";
     CustomSound: "Custom sound";
+    PresetList: "Presets";
+    MovePedal: "Move the {} pedal";
+    PedalPlace: "Place {}";
+    LastPedal: "Last";
+    SaveAsPreset: "Save as preset…";
     PreviousPreset: "Previous {} sound preset";
     NextPreset: "Next {} sound preset";
     SavePreset: "Save the {} sound as a preset";

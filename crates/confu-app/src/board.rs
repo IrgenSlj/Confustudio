@@ -1,6 +1,6 @@
 //! The pedalboard's keys, as the first version had them in the effects
-//! rack: a Remove key over each pedal, and under the last one the Add
-//! effect key, which opens the effect picker above it. The picker is two
+//! rack: under the last pedal the Add effect key, which opens the effect
+//! picker above it. The picker is two
 //! columns of pedal cards at the first version's sizes, each with its
 //! print's plate, its name and what it does. It offers every effect, one
 //! already on the board too: only the computer's load limits a chain. A
@@ -12,8 +12,7 @@ use std::sync::Arc;
 use confu_sdk::Family;
 use confu_session::Select;
 use confu_song::{
-    Block, BlockId, Chain, Command, Project, Topology, TopologyEdit, add_pedal, descriptor,
-    starting,
+    Block, BlockId, Chain, Command, Project, TopologyEdit, add_pedal, descriptor, starting,
 };
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
@@ -32,7 +31,6 @@ use crate::action::Action;
 use crate::asks::{Asks, pressed};
 use crate::chains;
 use crate::fittings::knob::ring;
-use crate::fittings::plain::print_ink;
 use crate::fittings::words as font;
 use crate::pedal::{self, Face};
 use crate::prints;
@@ -58,11 +56,6 @@ const PLUS: f32 = 40.0;
 const PLUS_GAP: f32 = 8.0;
 /// The picker's gap above the Add effect key.
 const ABOVE_ADD: f32 = 12.0;
-/// A Remove key's size, its row over a pedal, and the area a finger hits.
-pub const HEAD: f32 = 36.0;
-const REMOVE: f32 = 28.0;
-const HIT: f32 = 44.0;
-
 /// The pedalboard's keys, and whether its picker is open.
 #[derive(Default)]
 pub struct Board {
@@ -98,45 +91,6 @@ impl Board {
         picker + ADD
     }
 
-    /// The Remove key over `block`'s pedal, whose top left is `at`, `u`
-    /// points a unit, clipped to `clip`.
-    pub fn remove(
-        &self,
-        ui: &Ui,
-        (at, u, clip): (Pos2, f32, Rect),
-        (topology, block): (&Topology, &Block),
-        tokens: &Tokens,
-        asks: &mut Asks,
-    ) {
-        let p = &tokens.pedal;
-        let name = pedal::called(topology, block);
-        let key = Rect::from_min_size(
-            at + vec2(pedal::WIDTH - REMOVE, -(HEAD + REMOVE) / 2.0) * u,
-            vec2(REMOVE, REMOVE) * u,
-        );
-        let painter = ui.painter_at(clip);
-        let shade = key.translate(vec2(0.0, 2.0 * u));
-        painter.circle_filled(shade.center(), REMOVE / 2.0 * u, colour(p.decal_shade));
-        painter.circle_filled(key.center(), REMOVE / 2.0 * u, colour(p.decal));
-        let ink = Stroke::new(2.0 * u, colour(print_ink(tokens)));
-        let arm = 4.0 * u;
-        let c = key.center();
-        painter.line_segment([c + vec2(-arm, -arm), c + vec2(arm, arm)], ink);
-        painter.line_segment([c + vec2(arm, -arm), c + vec2(-arm, arm)], ink);
-        let hit = Rect::from_center_size(key.center(), vec2(HIT, HIT) * u).intersect(clip);
-        if !hit.is_positive() {
-            return;
-        }
-        let r = ui.interact(hit, Id::unique(("remove pedal", block.id)), Sense::click());
-        let label = Text::RemoveSaid.with(&name);
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-        ring(ui, &r, tokens);
-        if pressed(ui, &r) {
-            let edit = TopologyEdit::RemoveBlock(block.id);
-            asks.actions.push(Action::Edit(Command::Topology(edit)));
-        }
-    }
-
     /// The picker, if open, then the Add effect key, from `at`, `u`
     /// points a unit, clipped to `clip`, for `chain` (its pedals `on`).
     pub fn show(
@@ -165,7 +119,7 @@ impl Board {
             }
             top += ABOVE_ADD - ROW_GAP;
             let group = Rect::from_min_max(at, place(pedal::WIDTH, top));
-            crate::sliders::node(
+            crate::node::node(
                 ui,
                 group.intersect(clip),
                 "available pedals",

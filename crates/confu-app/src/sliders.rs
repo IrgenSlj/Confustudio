@@ -17,8 +17,7 @@ use confu_widgets::tokens::{Colours, Rgba, Tokens};
 use egui::accesskit::{self, Role};
 use egui::epaint::CornerRadius;
 use egui::{
-    Color32, FontFamily, FontId, Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo,
-    pos2, vec2,
+    Color32, FontFamily, FontId, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::action::Action;
@@ -26,6 +25,7 @@ use crate::asks::near;
 use crate::asks::{Asks, pressed, steer};
 use crate::banks::{self, Bank, BankId, Shape};
 use crate::control::{Control, Held, Locks, Param, Sideways, Target};
+use crate::node::node;
 use crate::play::Modes;
 use crate::pull;
 use crate::seq::light;
@@ -473,29 +473,6 @@ fn arrow(
     };
     draw::chevron(ui.painter(), pos2(end, rect.center().y), by as f32, ink);
     turns * by
-}
-
-/// A child of `ui` over `rect` that a screen reader reads as `role`.
-pub(crate) fn node(ui: &mut Ui, rect: Rect, salt: &str, (role, label): (Role, &str)) -> Ui {
-    let child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .id_salt(salt)
-            .sense(Sense::hover())
-            .accessibility_role(role)
-            .accessibility_label(label),
-    );
-    child
-        .ctx()
-        .accesskit_node_builder(child.unique_id(), |node| {
-            node.set_bounds(accesskit::Rect {
-                x0: rect.min.x.into(),
-                y0: rect.min.y.into(),
-                x1: rect.max.x.into(),
-                y1: rect.max.y.into(),
-            });
-        });
-    child
 }
 
 #[cfg(test)]

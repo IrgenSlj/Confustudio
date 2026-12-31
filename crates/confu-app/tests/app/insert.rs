@@ -38,6 +38,16 @@ fn add(d: &mut Driver, pedal: &str) {
     shown(d);
 }
 
+/// The key under the light: the panel it opens has its name, too.
+fn tap_words(d: &mut Driver) {
+    let key = (d.nodes.iter())
+        .find(|(_, n)| n.role() == Role::Button && d.name(n).as_deref() == Some(WORDS))
+        .and_then(|(_, n)| n.bounds())
+        .expect("the key");
+    let middle = pos2((key.x0 + key.x1) as f32, (key.y0 + key.y1) as f32) / 2.0;
+    d.tap_at(middle * d.scale());
+}
+
 /// ON without a pedal opens the panel and stays dark; the first pedal is
 /// heard at once, the last one gone puts it out; and the song knows nothing
 /// of it all.
@@ -78,9 +88,12 @@ fn mx1_insert_a_pedal_its_level_and_its_light_are_heard() {
         d.tap(WORDS);
         shown(&mut d);
         add(&mut d, ECHO);
-        d.tap(WORDS);
+        tap_words(&mut d);
         shown(&mut d);
-        assert!(!there(&d, "Add effect"), "the words shut it too");
+        assert!(
+            !there(&d, &format!("Remove {ECHO}")),
+            "the words shut it too"
+        );
         listen(&mut d, 100);
         act(&mut d);
         listen(&mut d, 600).0
@@ -218,4 +231,25 @@ fn mx1_insert_a_kept_pedal_nobody_knows_is_left_out() {
             assert_eq!(d.node("Intensity").value(), was.as_deref());
         }
     }
+}
+
+/// A preset chosen on a pedal here is that pedal's: the song knows nothing
+/// of it.
+#[test]
+fn mx1_insert_a_preset_lands_on_the_mixers_own_pedal() {
+    let mut d = mixing();
+    d.tap(ON);
+    shown(&mut d);
+    add(&mut d, ECHO);
+    let song = d.app.session().project().to_json();
+    let sound = r#"{"name":"Far","module":"confu.echo","params":{"intensity":0.7}}"#;
+    d.app.settings(&format!(r#"{{"presets":[{sound}]}}"#));
+    shown(&mut d);
+    let bar = Text::SoundPreset.with(ECHO);
+    d.tap(&bar);
+    shown(&mut d);
+    d.tap("Far");
+    shown(&mut d);
+    assert_eq!(d.node(&bar).value(), Some("Far"));
+    assert_eq!(d.app.session().project().to_json(), song);
 }

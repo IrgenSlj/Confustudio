@@ -28,10 +28,10 @@ use crate::deck::Take;
 use crate::keys::Command;
 use crate::look::Looks;
 use crate::midi::Devices;
+use crate::node::node;
 use crate::outputs::Outputs;
 use crate::product::Set;
 use crate::settings::Settings;
-use crate::sliders::node;
 use crate::stats::Stats;
 
 mod audio;

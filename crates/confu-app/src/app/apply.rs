@@ -209,7 +209,10 @@ impl App {
                 }
                 done
             }
-            Action::Load(command) => self.session.apply(Actor::User, None, command, now_ms),
+            Action::Load(command) => {
+                let session = self.document(insert::owns(&command));
+                session.apply(Actor::User, None, command, now_ms)
+            }
             Action::FitSound(command, before) => {
                 self.studies.keep(before);
                 self.session.apply(Actor::User, None, command, now_ms)

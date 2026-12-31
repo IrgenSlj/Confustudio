@@ -50,7 +50,7 @@ pub fn show(
     pen.title((title, None, 1.0), [name, ""], None);
     let shown = rect.intersect(clip);
     let id = block.id;
-    crate::sliders::node(ui, shown, &format!("missing {id}"), (Role::Group, name));
+    crate::node::node(ui, shown, &format!("missing {id}"), (Role::Group, name));
     let (salt, said) = (format!("missing note {id}"), (Role::Label, &*note));
-    crate::sliders::node(ui, under.intersect(clip), &salt, said);
+    crate::node::node(ui, under.intersect(clip), &salt, said);
 }

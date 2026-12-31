@@ -250,7 +250,7 @@ pub fn show(
         tokens,
     };
     drawn.shell(rect, [module.name, face.kind.name()]);
-    let ui = &mut crate::sliders::node(
+    let ui = &mut crate::node::node(
         ui,
         rect.intersect(clip),
         module.name,
@@ -285,7 +285,7 @@ pub fn show(
             continue;
         }
         let section = &face.sections[index];
-        let ui = &mut crate::sliders::node(ui, frame.intersect(clip), name, (Role::Region, name));
+        let ui = &mut crate::node::node(ui, frame.intersect(clip), name, (Role::Region, name));
         let (grip, ink) = drawn.head(
             frame,
             (index, name),

@@ -84,7 +84,7 @@ pub fn show(
         .collect();
     let label = Text::CurveOf.with(name);
     let salt = format!("duck {}", block.id);
-    let mut group = crate::sliders::node(ui, graph.intersect(clip), &salt, (Role::Group, &label));
+    let mut group = crate::node::node(ui, graph.intersect(clip), &salt, (Role::Group, &label));
     // Off, it is dim.
     let shone = light.gamma_multiply(if block.bypass { 0.4 } else { 1.0 });
     screen::curve(&painter, points, (plot.bottom(), plot.top()), shone, u);

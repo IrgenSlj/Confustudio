@@ -13,15 +13,14 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 use egui::accesskit::{self, Role};
 use egui::epaint::StrokeKind;
-use egui::{
-    Align2, FontId, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
-};
+use egui::{Align2, FontId, Id, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 mod rgb;
 
 use crate::action::Action;
 use crate::asks::Asks;
 use crate::hues::{self, HUES, SHADES};
+use crate::node::node;
 use crate::seq::{light, lit_ink, tone};
 
 /// A swatch's side and the gap between, the window's padding and its
@@ -148,14 +147,16 @@ impl Picker {
         tokens: &Tokens,
     ) -> Option<Option<String>> {
         let c = &tokens.colours;
-        let ui = &mut node(ui, rect, (Role::Dialog, Text::TrackColour));
+        let name = Text::TrackColour.name();
+        let ui = &mut node(ui, rect, name, (Role::Dialog, name));
         let painter = ui.painter();
         painter.rect_filled(rect.expand(2.0 * fit), (ROUND + 2.0) * fit, colour(c.shade));
         painter.rect_filled(rect, ROUND * fit, colour(c.screen));
         let inner = rect.shrink(PAD * fit);
         let mut chosen = None;
         let group = Rect::from_min_size(inner.min, vec2(inner.width(), inner.height()));
-        let palette = node(ui, group, (Role::RadioGroup, Text::Palette));
+        let name = Text::Palette.name();
+        let palette = node(ui, group, name, (Role::RadioGroup, name));
         // The cells from column `from` to `to` of a row.
         let at = |row: usize, from: usize, to: usize| {
             let min = inner.min + vec2(from as f32, row as f32) * (SWATCH + GAP) * fit;
@@ -272,17 +273,6 @@ fn named(colour: Option<&str>, track: &Track, tokens: &Tokens) -> String {
         }
     };
     text.name().to_owned()
-}
-
-/// A child of `ui` over `rect` that a screen reader reads as `role`.
-fn node(ui: &mut Ui, rect: Rect, (role, label): (Role, Text)) -> Ui {
-    ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .id_salt(label)
-            .accessibility_role(role)
-            .accessibility_label(label.name()),
-    )
 }
 
 /// The key: a text key with a chip of the track's colour before its word.

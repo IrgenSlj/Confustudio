@@ -47,7 +47,7 @@ pub fn show(
         let words = pos2(label.left(), label.center().y);
         let font = font(tokens.styles.ui_13.size);
         painter.text(words, Align2::LEFT_CENTER, name, font, colour(ink));
-        crate::sliders::node(ui, label, "sound name", (Role::Label, name));
+        crate::node::node(ui, label, "sound name", (Role::Label, name));
     }
     mic.key(ui, row.with_min_x(row.right() - wide), block, tokens, asks);
     let key = Rect::from_x_y_ranges(load, row.y_range());
@@ -201,7 +201,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
     let centre = count.center();
     ui.painter()
         .text(centre, Align2::CENTER_CENTER, &words, small, ink);
-    crate::sliders::node(ui, count, "pieces", (Role::Label, &words));
+    crate::node::node(ui, count, "pieces", (Role::Label, &words));
 
     let (project, focus) = (cx.session.project(), cx.session.selection());
     let bar = focus.pages(project).bar();
@@ -265,7 +265,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         ink,
     );
     let label = last.with_max_x(place.left() - gap);
-    crate::sliders::node(ui, label, "steps the pieces take", (Role::Label, &long));
+    crate::node::node(ui, label, "steps the pieces take", (Role::Label, &long));
     if pressed.clicked() {
         let edit = cuts.lay(study, (focus.song(), focus.pattern()), steps);
         asks.actions.extend(edit.map(Action::Load));

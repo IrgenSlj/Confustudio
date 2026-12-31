@@ -92,7 +92,7 @@ pub fn show(
         if !shown.is_positive() {
             continue;
         }
-        crate::sliders::node(ui, shown, &label, (group, &label));
+        crate::node::node(ui, shown, &label, (group, &label));
         let title = (title, words(NAMES[1] * u));
         pen.say(spot(from, NAMES[0]), Align::Min, title, INK);
         key::bed(pen, row);

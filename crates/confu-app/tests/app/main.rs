@@ -820,6 +820,7 @@ mod slides;
 mod sounds;
 mod spoken;
 mod strings;
+mod stripe;
 mod studio;
 mod synth_faces;
 mod tape;

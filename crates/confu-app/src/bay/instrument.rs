@@ -73,7 +73,9 @@ impl State {
             let label = text.with(&track.name);
             r.widget_info(|| WidgetInfo::labeled(Role::Button, any, &label));
             if any && r.clicked() {
-                let load = sounds.step(project, block, by);
+                let load = sounds
+                    .round(by)
+                    .and_then(|at| sounds.load(at, project, block));
                 asks.actions.extend(load.map(Action::Load));
             }
         }

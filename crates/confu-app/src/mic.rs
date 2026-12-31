@@ -84,7 +84,7 @@ impl Mic {
         painter.rect_filled(bar, 0.0, colour(c.led_socket));
         let lit = bar.with_max_x(egui::lerp(bar.x_range(), full));
         painter.rect_filled(lit, 0.0, colour(c.led_red));
-        crate::sliders::node(ui, place, "recording", (Role::Label, &words));
+        crate::node::node(ui, place, "recording", (Role::Label, &words));
         true
     }
 }

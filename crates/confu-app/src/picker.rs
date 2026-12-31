@@ -370,7 +370,7 @@ impl Picker {
             Stroke::new(u, colour(c.edge)),
         );
         let all = Rect::from_min_size(at, vec2(WIDTH, height) * u);
-        let mut node = crate::sliders::node(
+        let mut node = crate::node::node(
             ui,
             all.intersect(clip),
             "machine picker",

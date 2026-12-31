@@ -258,7 +258,7 @@ pub fn show(
     });
     let label = Text::CurveOf.with(name);
     let shown = graph.intersect(clip);
-    let group = crate::sliders::node(
+    let group = crate::node::node(
         ui,
         shown,
         &format!("eq {}", block.id),
@@ -382,7 +382,7 @@ pub fn show(
     }
     let salt = format!("eq bands {}", block.id);
     let label = Text::BandSwitches.name();
-    let row = crate::sliders::node(ui, shown, &salt, (Role::Group, label));
+    let row = crate::node::node(ui, shown, &salt, (Role::Group, label));
     let width = (foot.width() + GAP * u) / BANDS as f32;
     let held = *picked;
     for (n, band) in bands.iter().enumerate() {

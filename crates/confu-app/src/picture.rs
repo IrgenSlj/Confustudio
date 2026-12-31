@@ -27,9 +27,9 @@ use crate::control::{Control, Field, Held, Locks, Param};
 use crate::cuts::Cuts;
 use crate::locks::Lock;
 use crate::mixer::meters::{Meters, Source};
+use crate::node::node;
 use crate::play::Modes;
 use crate::seq::{Focus, light};
-use crate::sliders::node;
 use crate::studies::Studies;
 use crate::taps::Taps;
 

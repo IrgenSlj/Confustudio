@@ -15,7 +15,7 @@ use crate::action::Action;
 use crate::asks::Asks;
 use crate::banks::{self, Slider};
 use crate::control::{Param, Target};
-use crate::sliders::node;
+use crate::node::node;
 use confu_song::Slot;
 
 /// The level's own line stands in this much at the right.

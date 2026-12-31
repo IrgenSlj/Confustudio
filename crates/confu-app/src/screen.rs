@@ -338,7 +338,7 @@ pub fn warn(ui: &mut Ui, display: Rect, (target, project): (Target, &Project), t
     };
     let warning = target.warning(project);
     let label = format!("{heading} {warning}");
-    let ui = crate::sliders::node(ui, display, "clearing", (Role::Alert, &label));
+    let ui = crate::node::node(ui, display, "clearing", (Role::Alert, &label));
     let painter = ui
         .painter()
         .with_clip_rect(display.intersect(ui.clip_rect()));

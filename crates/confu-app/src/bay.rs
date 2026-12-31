@@ -290,7 +290,7 @@ impl State {
         tokens: &Tokens,
     ) -> Option<usize> {
         let name = text.name();
-        let ui = &mut crate::sliders::node(ui, room(grid), name, (Role::Group, name));
+        let ui = &mut crate::node::node(ui, room(grid), name, (Role::Group, name));
         let mut tiles = tiles.into_iter();
         let mut pressed = None;
         for at in 0..PAGE {

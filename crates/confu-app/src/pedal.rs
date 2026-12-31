@@ -188,7 +188,7 @@ fn show(
     };
     let titled = (place(TITLE_X, top), under, scale);
     pen.title(titled, [title, face.kind.name()], worn.then_some(face.coat));
-    let group = crate::sliders::node(ui, rect.intersect(clip), name, (Role::Group, name));
+    let group = crate::node::node(ui, rect.intersect(clip), name, (Role::Group, name));
     if laid.footswitch.is_none() {
         let always = Text::LimiterLast.name();
         (ui.ctx()).accesskit_node_builder(group.unique_id(), |node| node.set_description(always));

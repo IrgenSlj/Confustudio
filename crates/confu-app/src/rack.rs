@@ -1,8 +1,8 @@
 //! The effects rack in the right side panel: the pedals of the chain in
-//! hand, in the order the sound goes through them, one under the other.
+//! hand, in the order the sound goes through them, one under the other,
+//! each under its stripe ([`crate::stripe`]).
 //! The keys along its top turn it from the track to its group, a return
-//! or the master. A track's pedals each have a Remove key over them, and
-//! the Add effect key and its picker follow the last. A return holds one
+//! or the master. The Add effect key and its picker follow the last. A return holds one
 //! pedal, which is swapped, never removed: it goes when the return does.
 
 use confu_session::{Select, Session};
@@ -10,6 +10,7 @@ use confu_song::blend::PEDALS;
 use confu_song::{Block, BlockId, Chain, Command, Topology, TopologyEdit};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
+use confu_widgets::tokens::Rgba;
 use egui::accesskit::Role;
 use egui::{Align2, FontId, Id, Rect, Ui, pos2, vec2};
 
@@ -21,19 +22,21 @@ pub(crate) use group::ungroup;
 use crate::action::Action;
 use crate::actions;
 use crate::asks::{Asks, pressed};
-use crate::board::{self, Board};
+use crate::board::Board;
 use crate::chains;
+use crate::chooser::Chooser;
 use crate::mode::{Cx, Mode};
 use crate::pedal::{self, Form, Pedals};
 use crate::room::{INSET, INSIDE, Roll};
 use crate::seq::Focus;
 use crate::strip::{self, places};
+use crate::stripe::{self, Stands};
 
 /// A pedal's left in the inside, and the board above the first, between
 /// two and below the last, in rack units.
 const LEFT: f32 = 35.5 - INSET;
 const PAD: f32 = 16.0;
-const GAP: f32 = 40.0;
+const GAP: f32 = 32.0;
 /// The Close return key's width, in touch targets.
 const CLOSE: f32 = 2.5;
 
@@ -43,8 +46,10 @@ const CLOSE: f32 = 2.5;
 pub struct Effects {
     /// How far the rack is scrolled.
     roll: Roll,
-    /// The Remove keys, the Add effect key and the picker.
+    /// The Add effect key and the picker.
     board: Board,
+    /// The pedals' presets.
+    presets: Chooser,
     /// The send whose return is being opened, until something else is
     /// selected: a return with no pedal has nothing to select.
     opening: Option<usize>,
@@ -68,7 +73,7 @@ impl Effects {
 
     /// Whether Escape is the rack's own: it shuts the picker.
     pub fn hold_escape(&self) -> bool {
-        self.board.is_open() || self.group.asks()
+        self.board.is_open() || self.group.asks() || self.presets.hold_escape()
     }
 
     /// Turns the rack to the return on `send`: to its pedal, once that is
@@ -148,7 +153,7 @@ impl Effects {
         let to = Some(Action::Select(Select::Block(topology.bus)));
         tabs.push((words, chain == Chain::Master, to));
         let target = Text::RackTarget.name();
-        crate::sliders::node(ui, row, "rack target", (Role::RadioGroup, target));
+        crate::node::node(ui, row, "rack target", (Role::RadioGroup, target));
         let gap = cx.tokens.sizes.space_2;
         let width = (row.width() + gap) / tabs.len() as f32 - gap;
         for (n, (words, on, to)) in tabs.into_iter().enumerate() {
@@ -207,6 +212,7 @@ impl Effects {
         if self.hold_escape() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.board.close();
             self.group.unask();
+            self.presets.escape();
         }
         let project = cx.session.project();
         let topology = project.topology();
@@ -235,11 +241,6 @@ impl Effects {
         let rect = Rect::from_min_max(pos2(rect.left(), under + s.space_2), rect.max);
         let u = rect.width() / INSIDE;
         let effects = topology.chain(chain).unwrap_or_default();
-        // A return's pedal has no Remove key over it.
-        let head = match chain {
-            Chain::Return(_) => 0.0,
-            _ => board::HEAD,
-        };
         let painter = ui.painter_at(rect);
         let font = FontId::proportional(cx.tokens.styles.ui_13.size);
         // A bare board says so, on as many lines as it takes.
@@ -260,11 +261,11 @@ impl Effects {
         let full = self.insert.is_some() && effects.len() >= PEDALS;
         let more = if full { 0.0 } else { self.board.height() };
         let tall: f32 = (effects.iter())
-            .map(|b| head + pedal::height(b.module) + GAP)
+            .map(|b| stripe::TALL + pedal::height(b.module) + GAP)
             .sum::<f32>()
             + empty
             + more
-            + last.map_or(0.0, |module| GAP + pedal::height(module))
+            + last.map_or(0.0, |module| GAP + stripe::TALL + pedal::height(module))
             + 2.0 * PAD;
         // A track's pedals light in its colour, the others in the LED's.
         let light = match (chain, Focus::of(cx.session)) {
@@ -278,16 +279,28 @@ impl Effects {
             painter.galley(pos2(left, rect.top() + top * u), words, ink);
             top += empty;
         }
+        // Where one with its stripe lies: a grip has to know them all.
+        let slot = |top: f32, module: &str| {
+            let size = vec2(pedal::WIDTH, stripe::TALL + pedal::height(module)) * u;
+            Rect::from_min_size(pos2(left, rect.top() + top * u), size)
+        };
+        let mut slots = Vec::new();
         for block in effects {
-            top += head;
-            let at = pos2(left, rect.top() + top * u);
-            if !matches!(chain, Chain::Return(_)) {
-                (self.board).remove(ui, (at, u, rect), (topology, block), cx.tokens, asks);
-            }
-            let place = (at, u, rect);
-            self.pedals
-                .pedal(ui, place, (cx, block, Form::Short), light, asks);
-            top += pedal::height(block.module) + GAP;
+            slots.push(slot(top, block.module));
+            top += stripe::TALL + pedal::height(block.module) + GAP;
+        }
+        let ids: Vec<BlockId> = (effects.iter().map(|b| b.id))
+            .chain([topology.limiter])
+            .collect();
+        self.presets.only(&ids);
+        for (at, block) in effects.iter().enumerate() {
+            let slots = &slots[..];
+            let stands = match chain {
+                Chain::Return(_) => Stands::Fixed(None),
+                _ => Stands::In { chain, at, slots },
+            };
+            let place = (slots[at], rect, u);
+            self.stand(ui, place, (cx, block, stands), light, asks);
         }
         let at = pos2(left, rect.top() + top * u);
         let look = (cx.tokens, cx.icons);
@@ -297,10 +310,28 @@ impl Effects {
             (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
         }
         if let Some(module) = last {
-            let place = (pos2(left, rect.top() + top * u), u, rect);
             let limiter = Block::new(topology.limiter, module);
-            self.pedals
-                .pedal(ui, place, (cx, &limiter, Form::Short), light, asks);
+            let stands = Stands::Fixed(Some(Text::LastPedal));
+            let place = (slot(top, module), rect, u);
+            self.stand(ui, place, (cx, &limiter, stands), light, asks);
         }
+    }
+
+    /// `block`'s pedal under its stripe in `slot`, `u` points a unit, clipped
+    /// to `clip`.
+    fn stand(
+        &mut self,
+        ui: &mut Ui,
+        (slot, clip, u): (Rect, Rect, f32),
+        (cx, block, stands): (&Cx<'_>, &Block, Stands<'_>),
+        light: Rgba,
+        asks: &mut Asks,
+    ) {
+        let (over, under) = slot.split_top_bottom_at_y(slot.top() + stripe::TALL * u);
+        let place = (under.min, u, clip);
+        self.pedals
+            .pedal(ui, place, (cx, block, Form::Short), light, asks);
+        let of = (cx, block, stands);
+        stripe::show(ui, (over, clip, u), of, &mut self.presets, asks);
     }
 }

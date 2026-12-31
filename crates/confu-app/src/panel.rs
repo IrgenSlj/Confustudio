@@ -28,7 +28,7 @@ use crate::actions::{self, Actions};
 use crate::asks::{Asks, tip};
 use crate::bar::word;
 use crate::chains;
-use crate::chooser::Chooser;
+use crate::chooser::{Chooser, Form};
 use crate::control::{Held, Locks, Param};
 use crate::cuts::Cuts;
 use crate::face;
@@ -441,6 +441,12 @@ impl Instrument {
         self.actions.hold_escape() || self.picker.is_open() || self.presets.hold_escape()
     }
 
+    /// The bar of the sound presets.
+    #[cfg(test)]
+    pub(crate) fn presets(&self) -> &Chooser {
+        &self.presets
+    }
+
     /// Shows the machine picker, scrolled to its top.
     pub fn pick(&mut self) {
         self.picker.open();
@@ -533,7 +539,9 @@ impl Instrument {
         let block = &voice.instrument;
         let bar = row.translate(vec2(0.0, s.touch_min));
         let look = (project, block, focus.track.name.as_str());
-        (self.presets).show(ui, bar, look, (cx.settings, cx.tokens), asks);
+        self.presets.only(&[block.id]);
+        let place = (bar, room, Form::Whole);
+        (self.presets).show(ui, place, look, (cx.settings, cx.tokens), asks);
         let mut top = bar.bottom();
         if sound::plays(block.module) {
             let row = bar.translate(vec2(0.0, s.touch_min));
