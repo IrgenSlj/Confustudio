@@ -640,6 +640,25 @@ fn octave(ui: &Ui, place: Place, state: &mut State, look: &Look) {
     });
 }
 
+/// The feet of the piano's keys.
+const ROUND: CornerRadius = CornerRadius {
+    nw: 0,
+    ne: 0,
+    sw: 3,
+    se: 3,
+};
+
+/// A key's cap in `face`, faint when it sounds nothing: a black one lies on
+/// the faint white of `under` then, and the line between the keys it covers
+/// never shows through.
+fn cap(painter: &Painter, rect: Rect, (dark, within): (bool, bool), (face, under): (Rgba, Rgba)) {
+    if dark && !within {
+        painter.rect_filled(rect, ROUND, colour(under));
+    }
+    let shadow: &[Layer] = if dark { &BLACK_SHADOW } else { &KEY_SHADOW };
+    paint::rounded_box(&faded(painter, within), rect, ROUND, face, shadow);
+}
+
 /// The piano: two octaves from a C near the lowest row, a finger a note.
 fn piano(
     ui: &Ui,
@@ -649,6 +668,8 @@ fn piano(
     asks: &mut Asks,
 ) {
     let c = &look.tokens.colours;
+    // A faint white key, on the plate.
+    let under = mix(c.recess, c.milk_100, 1.0 - PAST);
     let (whites, blacks): (Vec<i32>, Vec<i32>) = (0..ROWS).partition(|&n| !black(n));
     for n in whites.into_iter().chain(blacks) {
         let (rect, note, dark) = (key_at(place.layout.piano, n), place.piano + n, black(n));
@@ -660,15 +681,8 @@ fn piano(
             (_, Some(key)) => mix(face, look.led, light[usize::from(key)]),
             (_, None) => face,
         };
-        let shadow: &[Layer] = if dark { &BLACK_SHADOW } else { &KEY_SHADOW };
-        let round = CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: 3,
-            se: 3,
-        };
         let painter = &faded(ui.painter(), within);
-        paint::rounded_box(painter, rect, round, face, shadow);
+        cap(ui.painter(), rect, (dark, within), (face, under));
         let name = keys.called(cx, note);
         // The right octave's names, clear of the black keys' feet.
         if n >= 12 {
@@ -698,7 +712,7 @@ fn piano(
         let (r, pressed) = pressable(ui, (rect, id), &info);
         if r.has_focus() {
             let line = Stroke::new(2.0, colour(c.focus));
-            (ui.painter()).rect_stroke(rect, round, line, StrokeKind::Inside);
+            (ui.painter()).rect_stroke(rect, ROUND, line, StrokeKind::Inside);
         }
         if pressed {
             asks.actions.push(match keys {
@@ -735,5 +749,23 @@ mod tests {
             assert!(small.size().x <= wide("Cowbell") * 0.92);
         });
         out.textures_delta.clear();
+    }
+
+    #[test]
+    fn a_faint_black_key_hides_the_line_between_the_white_ones() {
+        let rect = Rect::from_min_size(egui::pos2(10.0, 0.0), vec2(20.0, 40.0));
+        for within in [false, true] {
+            let ctx = egui::Context::default();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let inks = (Rgba::hex(0x1313_14ff), Rgba::hex(0xfcfb_f9ff));
+                cap(ui.painter(), rect, (true, within), inks);
+            });
+            output.textures_delta.clear();
+            let solid = output.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Rect(r) => r.rect == rect && r.fill.is_opaque(),
+                _ => false,
+            });
+            assert!(solid, "within: {within}");
+        }
     }
 }
