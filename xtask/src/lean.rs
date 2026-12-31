@@ -15,8 +15,16 @@ use std::ops::Range;
 /// by a part of their readable name. A function that only asks whether
 /// the table is there is no door: it runs for every font.
 const DOORS: &[(&[&str], &[&str])] = &[
-    // PostScript Type 1: a file without tables ([`SFNT`] refuses it).
-    (&[], &["<read_fonts::ps::type1::Type1Font>::new"]),
+    // PostScript outlines, in tables or in a file without any, which
+    // [`refuse`] knows by how it begins.
+    (
+        &["CFF ", "CFF2"],
+        &[
+            "<read_fonts::ps::type1::Type1Font>::",
+            "<read_fonts::ps::cff::font::CffFontRef>::",
+            "<skrifa::outline::cff::Outlines>::",
+        ],
+    ),
     (
         &["morx"],
         &[
@@ -81,8 +89,8 @@ const DOORS: &[(&[&str], &[&str])] = &[
     (&["cvar"], &["<read_fonts::tables::cvar::Cvar>::deltas"]),
 ];
 
-/// How a file that holds tables begins: TrueType or CFF outlines.
-const SFNT: [&[u8]; 2] = [&[0, 1, 0, 0], b"OTTO"];
+/// How a file with TrueType outlines begins.
+const TRUETYPE: &[u8] = &[0, 1, 0, 0];
 
 /// The functions of `built` that only a font unlike `fonts` would run.
 /// Fails when a font holds a door's table, or a door is no longer there.
@@ -148,8 +156,8 @@ fn table(font: &[u8], tag: &[u8; 4]) -> Option<Range<usize>> {
 
 /// Fails when `font` would open a door.
 fn refuse(font: &[u8]) -> Result {
-    if !SFNT.iter().any(|s| font.starts_with(s)) {
-        return Err("a font of the interface is neither TrueType nor OpenType".into());
+    if !font.starts_with(TRUETYPE) {
+        return Err("a font of the interface has no TrueType outlines: convert it".into());
     }
     let count = usize::from(font[4]) << 8 | usize::from(font[5]);
     for record in font[12..].chunks_exact(16).take(count) {
@@ -238,11 +246,11 @@ mod tests {
             }
         }
         assert!(refuse(b"%!PS-AdobeFont-1.0").is_err());
+        assert!(refuse(b"OTTO").is_err());
 
         // A glyph's own instructions are named in no table's tag, but in
         // the table of the font's largest numbers.
-        let is_truetype = |font: &&Vec<u8>| font.starts_with(SFNT[0]);
-        let mut font = fonts.iter().find(is_truetype).unwrap().clone();
+        let mut font = fonts[0].clone();
         let at = table(&font, b"maxp").unwrap().start + MOST_INSTRUCTIONS;
         font[at + 1] = 1;
         assert!(refuse(&font).unwrap_err().contains("instructions"));

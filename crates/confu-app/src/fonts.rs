@@ -143,12 +143,12 @@ fn first() -> FontDefinitions {
         (
             "Confu Wordmark Bold Italic",
             FontFamily::Name(WORDMARK[0].into()),
-            include_bytes!("../../../assets/fonts/Confu-Wordmark-BoldItalic.otf"),
+            include_bytes!("../../../assets/fonts/Confu-Wordmark-BoldItalic.ttf"),
         ),
         (
             "Confu Wordmark Italic",
             FontFamily::Name(WORDMARK[1].into()),
-            include_bytes!("../../../assets/fonts/Confu-Wordmark-Italic.otf"),
+            include_bytes!("../../../assets/fonts/Confu-Wordmark-Italic.ttf"),
         ),
     ];
     let mut fonts = FontDefinitions::empty();
