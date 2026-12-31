@@ -214,266 +214,29 @@ pub fn show(
     looks: &Looks,
     icons: &Icons,
     bench: Bench,
-    (mut voice, glass, middle, keys): (Voice<'_>, Glass<'_>, Middle<'_>, &mut Strip),
+    (voice, glass, middle, keys): (Voice<'_>, Glass<'_>, Middle<'_>, &mut Strip),
     asks: &mut Asks,
 ) {
     let tokens = &looks.all.tokens;
-    let c = &tokens.colours;
     let bench = product::carried(ui, bench);
+    let mut consoles = Consoles {
+        session,
+        icons,
+        voice,
+        glass,
+        middle,
+        keys,
+        asks,
+    };
     egui::CentralPanel::default()
-        .frame(egui::Frame::NONE.fill(colour(c.surface)))
-        .show(ui, |ui| {
-            // The room's printed grid, placed from the device's corner.
-            let room = Dotted {
-                pitch: tokens.sizes.room_dot_pitch,
-                size: tokens.sizes.room_dot_size,
-            };
-            let all = (ui.max_rect(), CornerRadius::ZERO);
-            room.paint(ui.painter(), all, c.room_dot, bench.room.min);
-            middle.views.faces.begin();
-            let selected = bench.set.slot();
-            let mut draw = |ui: &mut Ui, bench: Bench, slot, look: &Look| {
-                let tokens = &look.tokens;
-                let cx = Cx {
-                    tokens,
-                    look: look.id,
-                    ..middle.cx
-                };
-                let chassis = bench.chassis(bench.device);
-                let row = egui::Layout::left_to_right(egui::Align::Center);
-                let head = chassis.head;
-                let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
-                if bench.product != Product::Gb1 {
-                    shell(ui.painter(), &chassis, tokens.colours.body, tokens);
-                    // Reuse the board at its layout and zoom, and move it here.
-                    let corner = bench.device.min.to_vec2();
-                    let faces = &mut middle.views.faces;
-                    paint::moved(ui, TSTransform::from_translation(corner), |ui| {
-                        let at = (bench.zoom, bench.grown);
-                        let live = product::face(
-                            ui,
-                            look,
-                            at,
-                            (bench.product, bench.set.skin_at(bench.tab)),
-                        );
-                        crate::faces::show(ui, tokens, (slot, corner), live, faces, asks);
-                    });
-                    if let (Product::Pl1, Some(slot)) = (bench.product, slot) {
-                        rule(ui.painter(), &chassis);
-                        let number = bench.set.number_of(slot);
-                        let at = (slot, number, larger(bench.scale));
-                        let (seen, faces) = (&middle.seen, &mut middle.views.faces);
-                        let look = (tokens, icons);
-                        crate::deck::show(ui, &chassis, look, at, seen, faces, asks);
-                    }
-                } else {
-                    body(ui, &chassis, tokens.colours.body, tokens);
-                }
-                band(ui, head, row, |ui| {
-                    wordmark(ui, tokens, &mut asks.actions);
-                });
-                speaker(ui, &chassis, tokens, bench, &mut voice, &mut asks.actions);
-                if let (Product::Mx1(_), Some(slot)) = (bench.product, slot) {
-                    let views = &mut *middle.views;
-                    let pedals = !views.panels.pedals;
-                    if views.faces.opens(!pedals) {
-                        let open = Panels {
-                            pedals,
-                            ..views.panels
-                        };
-                        asks.actions.push(Action::Panels(open));
-                    }
-                    if let Some((session, on)) = middle.pedals {
-                        views.pedals.insert(on);
-                        let cx = Cx {
-                            session,
-                            scene: None,
-                            ..cx
-                        };
-                        let keys = (&icons.close, [crate::faces::pedals_key(slot); 2]);
-                        crate::panel::show(ui, (views, &cx), bench, keys, asks);
-                    }
-                }
-                if bench.product != Product::Gb1 {
-                    return;
-                }
-                let open = middle.views.panels;
-                let over = bay::Shows::of(open, middle.cx.settings);
-                // The keys stay under the screensaver for assistive tools.
-                let tiles = (session, open);
-                let instrument = transport(ui, &chassis, tiles, tokens, icons, &mut asks.actions);
-                let (saver, now, still) = (&mut *glass.saver.0, glass.saver.1, glass.saver.2);
-                if saver.shows() {
-                    let playing = (glass.engine).is_some_and(|s| s.flags & status::PLAYING != 0);
-                    let at = (saver, now, still);
-                    let band = (session, tokens);
-                    let stage = (chassis.screen, keys.first());
-                    saver::show(ui, stage, band, at, playing, &mut asks.actions);
-                } else {
-                    let mixer = over.is_none() && middle.views.area == Area::Mixer;
-                    let asked = middle.views.mixer.asked(session);
-                    // PROJECT has the glass to itself.
-                    let song = over.is_none() && middle.views.area == Area::Project;
-                    // So has the way of the sound through the effects.
-                    let chain = (over == Some(bay::Shows::Effects))
-                        .then(|| middle.views.effects.chain(session))
-                        .flatten();
-                    let wide = song || chain.is_some();
-                    let display = screen::display(chassis.glass(), wide);
-                    let hit = |seq| now - saver.hit(seq);
-                    let scene = crate::picture::Scene {
-                        session,
-                        engine: glass.engine.as_ref(),
-                        sound: over == Some(bay::Shows::Instrument),
-                        area: middle.views.area,
-                        studies: middle.cx.studies,
-                        taps: middle.cx.taps,
-                        modes: middle.cx.modes,
-                        held: middle.views.seq.held.filter(|_| !mixer),
-                        locking: middle.cx.scene,
-                        bank: middle.views.wheel.bank,
-                        touched: glass.touched,
-                        hit: &hit,
-                        meters: &middle.views.mixer.meters,
-                        calm: still,
-                        tokens,
-                    };
-                    let foot = crate::card::Foot {
-                        session,
-                        engine: glass.engine.as_ref(),
-                        notes: glass.notes,
-                        on: glass.settings.status,
-                        touched: match glass.touched {
-                            Some(t) => {
-                                let project = session.project();
-                                let value = asks.curves.shown(&t.target, project).0;
-                                Some(t.target.says(project, value))
-                            }
-                            None => reach::says(ui.ctx(), session, middle.cx.scene)
-                                .or_else(|| middle.views.project.hint(session).filter(|_| song)),
-                        },
-                        hint: if song {
-                            Some(Text::HintSong)
-                        } else if chain.is_some() {
-                            None
-                        } else {
-                            crate::picture::hint(&scene)
-                        },
-                        waits: asks.curves.wait(),
-                        song,
-                    };
-                    // What is on show, where that is not the track.
-                    let instead = match chain {
-                        None => song.then(|| Text::SongTab.name().to_owned()),
-                        Some(confu_song::Chain::Voice(_)) => None,
-                        Some(chain) => crate::chains::title(session, chain),
-                    };
-                    if let Some(target) = asked {
-                        screen::warn(ui, display, (target, session.project()), tokens);
-                    } else {
-                        let place = (glass.engine.as_ref(), glass.settings);
-                        let actions = &mut asks.actions;
-                        let at = (chassis.glass(), display, instead);
-                        screen::show(ui, at, session, place, tokens, actions);
-                        crate::card::lines(ui, display, &foot, tokens, actions);
-                        let body = screen::body(chassis.glass(), display);
-                        if song {
-                            let from = (session, glass.engine.as_ref());
-                            middle.views.project.screen(ui, body, from, tokens);
-                        } else if let Some(chain) = chain {
-                            bay::way::show(ui, body, (&middle.cx, chain), asks);
-                        } else {
-                            crate::picture::show(ui, body, &scene, asks);
-                        }
-                    }
-                    let held = middle.views.seq.held.filter(|_| !mixer);
-                    let scene = middle.cx.scene;
-                    let modes = middle.cx.modes;
-                    let state = (middle.views.wheel, modes, mixer, held, scene, glass.touched);
-                    if !wide {
-                        let wheel = screen::wheel(chassis.glass());
-                        crate::sliders::show(ui, wheel, session, state, tokens, asks);
-                    }
-                    if asked.is_none() {
-                        crate::card::show(ui, display, &foot, tokens, &mut asks.actions);
-                    }
-                    saver.ripple(ui, now, still);
-                }
-                (middle.views.perform).show(&cx, ui, chassis.under, asks);
-                let loops = crate::project::loops(session);
-                if crate::side::looping(ui, &chassis, loops, tokens) {
-                    crate::project::turn_loop(session, cx.engine, asks);
-                }
-                // The mixer's strips and the track keys move as one.
-                let above =
-                    (over.is_none() && middle.views.area == Area::Mixer).then_some(chassis.middle);
-                crate::strip::lay(ui, (chassis.strip, bench.scale), session, keys, above);
-                middle.views.mixer.scroll = keys.scroll();
-                middle.views.mixer.open = keys.open;
-                middle.views.mixer.picked = !keys.picked.is_empty();
-                middle.views.mixer.folded.clone_from(&keys.folded);
-                middle.views.effects.folded.clone_from(&keys.folded);
-                middle.views.middle(&cx, ui, (chassis.middle, over), asks);
-                let shown = open.effects.then(|| middle.views.effects.chain(session));
-                keys.faults = cx.trips.chains(session.project(), shown.flatten());
-                crate::strip::show(ui, (session, tokens, icons), keys, asks);
-                crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
-                let mut side = |ui: &mut Ui| {
-                    let area = over.is_none().then_some(middle.views.area);
-                    let state = (area, open, cx.trips.rack());
-                    crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
-                };
-                // Above a drawer's veil, so the tabs stay in reach.
-                let fx = if bench.drawer_layout && open.any() {
-                    egui::Area::new(egui::Id::unique("side keys"))
-                        .order(egui::Order::Foreground)
-                        .fixed_pos(chassis.device.right_top())
-                        .constrain(false)
-                        .show(ui.ctx(), side)
-                        .inner
-                } else {
-                    side(ui)
-                };
-                let keys = (&icons.close, [instrument, fx]);
-                crate::panel::show(ui, (&mut *middle.views, &cx), bench, keys, asks);
-            };
-            if let Some(setup) = bench.setup {
-                let picked = bench::draw_setup(ui, bench, setup, looks, draw);
-                asks.actions.extend(picked);
-            } else {
-                draw(ui, bench, selected, &looks.of(&bench.set, bench.tab));
-            }
-            // One voice and one gear, however many consoles show.
-            let [speaks, turns] = bench.fronts(ui.clip_rect());
-            say(ui, &Chassis::of(speaks), &voice);
-            gear(ui, turns, tokens, &mut asks.actions);
-            // A whole setup shows them all already.
-            let place = match bench.setup {
-                None => Some(bench.device),
-                Some(setup) if setup.is_pair() => Some(setup.consoles()[0].rect(bench.room)),
-                Some(_) => None,
-            };
-            if let Some(device) = place {
-                let chassis = bench.chassis(device);
-                let (set, pair) = (&bench.set, bench.setup.is_some());
-                let actions = &mut asks.actions;
-                crate::side::switch(ui, &chassis, (set, pair), tokens, actions);
-            }
-            middle.views.faces.end();
-            if middle.views.faces.shares() {
-                let share = middle.views.perform.tap_share(middle.cx.share);
-                asks.actions.push(share);
-            }
-            let (faces, seen) = (&mut middle.views.faces, &middle.seen);
-            let next = |&id: &usize| if faces.nexts(id) { seen.next(id) } else { None };
-            (asks.actions).extend(seen.order.iter().flatten().filter_map(next));
-        });
+        .frame(egui::Frame::NONE.fill(colour(tokens.colours.surface)))
+        .show(ui, |ui| consoles.stand(ui, bench, looks));
     // After the device, so the keyboard reaches the set's bar last. A drawer
     // lies where it stands.
-    if !(bench.drawer_layout && middle.views.panels.any()) {
-        product::bar(ui, tokens, bench, asks);
+    if !(bench.drawer_layout && consoles.middle.views.panels.any()) {
+        product::bar(ui, tokens, bench, consoles.asks);
     }
-    crate::foot::show(ui, tokens, bench, asks);
+    crate::foot::show(ui, tokens, bench, consoles.asks);
 }
 
 /// The chassis: the shell, the screen, the rule beside the transport.
@@ -690,6 +453,10 @@ fn speaker(
 }
 
 mod bench;
+mod console;
+mod glass;
+
+use console::Consoles;
 
 /// The settings gear, a third out from under the device's right edge: a
 /// tap opens Settings, and a hold the stats. Under a pointer it slides
