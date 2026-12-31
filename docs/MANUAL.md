@@ -527,8 +527,8 @@ value there.
 
 - **+** shows the controls on the pads: tap one to draw its curve. A swipe
   turns the page, and the last pad of the first page adds an **LFO**, a wave
-  that repeats on top of the curve. While nothing is drawn, the glass takes the control you
-  turned last.
+  that repeats on top of the curve. While nothing is drawn, the glass takes
+  the control you turned last.
 - All curves of the track lie under the glass, three at a time. Tap one to
   work on it; drag up or down for the others.
 - The **ring** in the middle of a line bends it.
@@ -541,6 +541,14 @@ value there.
 - **SHAPES** has eight to start from, and eight that change the curve: turn
   it upside down, play it backwards, faster or slower, further from the
   middle or nearer, smooth its lines, or tidy away points it can do without.
+- Drag along the **bar numbers** to pick a range. Its handles tilt the
+  start or the end, spread the curve or flatten it, and move it up or down.
+  SHAPES then works on the range alone, **REPEAT** plays it again and again
+  up to the end, and **REMOVE** takes its points. What lies outside never
+  changes. A tap on the numbers, or beside the curve, lets the range go.
+- While you record, hold a finger on the glass: the control follows its
+  height, and is written where the song is, until you let go. The rest of
+  the curve stays.
 - **COPY TO** puts the curve on another control. For an LFO the key is
   **MOVES**: the control that it moves.
 - Tap a point to pick it. **AFTER** then says what comes next: a line, a

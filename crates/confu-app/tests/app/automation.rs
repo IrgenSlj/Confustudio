@@ -473,6 +473,107 @@ fn automation_ask_says_there_is_no_agent() {
     assert!(!d.enabled(Text::CurveAsk.name()));
 }
 
+/// Where the ruler over the glass has the share `along` of the length.
+fn ruler(d: &Driver, along: f32) -> Pos2 {
+    let glass = curve(d);
+    let y = glass.top() + 12.0 * glass.width() / 814.8;
+    pos2(place(d, vec2(along, 0.0)).x, y)
+}
+
+/// Picks the range between two shares of the length.
+fn range(d: &mut Driver, from: f32, to: f32) {
+    let ends = [from, to].map(|at| ruler(d, at));
+    d.down(ends[0]);
+    d.moved(ends[1]);
+    d.up(ends[1]);
+    d.frame(Vec::new());
+}
+
+/// A drag along the ruler picks a range; its handles, the shapes and the
+/// keys work on it alone, each one undo step, and a tap lets it go.
+#[test]
+fn automation_a_range_tilts_repeats_and_goes_alone() {
+    let mut d = open();
+    taps(&mut d, &[vec2(0.0, 0.5), vec2(0.25, 0.5), vec2(0.9, 0.5)]);
+    let level = lanes(&d);
+    range(&mut d, 0.25, 0.5);
+    assert!(d.on(Text::CurveRange.name()));
+    assert_eq!(lanes(&d), level, "a pick is no edit");
+
+    // The end goes up; what is outside stays.
+    let at = d.centre(Text::TiltEnd.name());
+    let up = vec2(
+        0.0,
+        0.25 * place(&d, vec2(0.0, 1.0)).y - 0.25 * place(&d, vec2(0.0, 0.0)).y,
+    );
+    d.down(at);
+    d.moved(at - up);
+    d.up(at - up);
+    let tilted = lanes(&d)[0].clone();
+    for (step, value) in [(3.0, 0.5), (4.0, 0.5), (6.0, 0.62), (7.9, 0.74), (8.1, 0.5)] {
+        let is = reads(&tilted, step);
+        assert!((is - value).abs() < 0.02, "at {step}: {is}, not {value}");
+    }
+    undo(&mut d);
+    assert_eq!(lanes(&d), level, "the same points again");
+
+    // A shape fills it, and REPEAT plays it up to the end.
+    press(&mut d, Text::CurveShapes);
+    press(&mut d, Text::ShapeRise);
+    press(&mut d, Text::RepeatRange);
+    let again = lanes(&d)[0].clone();
+    for (step, value) in [
+        (2.0, 0.5),
+        (6.0, 0.5),
+        (7.0, 0.75),
+        (10.0, 0.5),
+        (15.0, 0.75),
+    ] {
+        let is = reads(&again, step);
+        assert!((is - value).abs() < 0.02, "at {step}: {is}, not {value}");
+    }
+    undo(&mut d);
+    undo(&mut d);
+    assert_eq!(lanes(&d), level);
+
+    // REMOVE takes its point, no more.
+    press(&mut d, Text::RemoveRange);
+    let less = lanes(&d)[0].points.clone();
+    assert!(!less.iter().any(|p| p.at > 4.0 && p.at < 8.0), "{less:?}");
+    undo(&mut d);
+
+    // A tap on an empty place lets it go and writes nothing.
+    taps(&mut d, &[vec2(0.7, 0.9)]);
+    assert!(!d.on(Text::CurveRange.name()));
+    assert_eq!(lanes(&d), level);
+    range(&mut d, 0.5, 1.0);
+    assert!(d.on(Text::CurveRange.name()));
+    let at = ruler(&d, 0.6);
+    d.tap_at(at);
+    assert!(!d.on(Text::CurveRange.name()));
+    assert!(!d.shows(Text::TiltEnd.name()));
+}
+
+/// The keyboard picks a range on the ruler, moves it and pulls a handle.
+#[test]
+fn automation_keys_pick_and_pull_a_range() {
+    let mut d = open();
+    two(&mut d);
+    let before = lanes(&d);
+    let press = |d: &mut Driver, name: &str, key: &str| {
+        d.focus_on(name);
+        d.key(key, Modifiers::NONE);
+        d.frame(Vec::new());
+    };
+    press(&mut d, Text::CurveRange.name(), "Enter");
+    assert!(d.on(Text::CurveRange.name()));
+    press(&mut d, Text::MoveRange.name(), "ArrowUp");
+    let moved = lanes(&d);
+    assert!((reads(&moved[0], 1.0) - reads(&before[0], 1.0) - 0.01).abs() < 1e-3);
+    press(&mut d, Text::CurveRange.name(), "Enter");
+    assert!(!d.on(Text::CurveRange.name()));
+}
+
 /// Over the song one line crosses its sections: each keeps its own part, in
 /// one undo step, and the pattern's curve stays.
 #[test]

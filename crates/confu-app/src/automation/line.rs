@@ -12,8 +12,10 @@ const LAST: f64 = 0.999;
 const HOLDS: f64 = HOLD as f64;
 /// The bend that has a line start softly; the other way it ends softly.
 const SOFT: f64 = 0.6;
-/// The parts a line is read in where it is cut or its mean is taken.
+/// The parts a line is read in, four times over, where its mean is taken.
 const PARTS: u32 = 16;
+/// How far a bend of 1 moves the middle of a line.
+pub(super) const BENT: f64 = 0.48;
 /// The steps of a shape that is random, and of one for a switch.
 const STEPS: usize = 8;
 
@@ -43,6 +45,39 @@ fn holds(at: f64, value: f64) -> Breakpoint {
 
 pub(super) fn rests(p: &Breakpoint) -> bool {
     p.tension as f32 == REST
+}
+
+/// From here on the control goes its own way.
+pub(super) const LETS_GO: Breakpoint = Breakpoint {
+    at: 0.0,
+    value: 0.5,
+    tension: REST as f64,
+};
+
+/// The bend of the piece of a line bent by `tension` between the shares
+/// `ends` of its way: a piece of such a line is one again.
+fn cut(tension: f64, [from, to]: [f64; 2]) -> f64 {
+    if tension == 0.0 {
+        return 0.0;
+    }
+    // As `confu_sdk::curve` bends: u / (k (1 - u) + 1).
+    let k = 1.0 / (0.5 - BENT * tension).clamp(0.02, 0.98) - 2.0;
+    let k = k * (to - from) / (k * (1.0 - to) + 1.0);
+    ((0.5 - 1.0 / (k + 2.0)) / BENT).clamp(-1.0, 1.0)
+}
+
+/// A place later on.
+pub(super) trait Later {
+    fn later(&self, by: f64) -> Self;
+}
+
+impl Later for Breakpoint {
+    fn later(&self, by: f64) -> Self {
+        Self {
+            at: self.at + by,
+            ..*self
+        }
+    }
 }
 
 /// The shapes a curve can start from.
@@ -268,12 +303,8 @@ impl Kind {
     fn rounds(self, points: &[Breakpoint], rounds: usize) -> Vec<Breakpoint> {
         let whole = self.whole(points);
         let round = |n| {
-            let on = n as f64 * self.end;
-            let shifted = move |p: &Breakpoint| Breakpoint {
-                at: p.at + on,
-                ..*p
-            };
-            whole.iter().map(shifted).collect::<Vec<_>>()
+            let by = n as f64 * self.end;
+            whole.iter().map(|p| p.later(by)).collect::<Vec<_>>()
         };
         (0..rounds).flat_map(round).collect()
     }
@@ -323,6 +354,11 @@ impl Kind {
                 continue;
             }
             let from = p.at.max(a);
+            if next.is_none() && b >= self.end {
+                // The line's own last point: nothing comes after it.
+                put(from, p.value, p.tension);
+                continue;
+            }
             let bends = p.tension.abs() <= 1.0;
             let Some(next) = next.filter(|n| bends && !rests(n)) else {
                 // Level, or let go, up to what comes.
@@ -330,25 +366,68 @@ impl Kind {
                 continue;
             };
             let read = |at| line.read(at).unwrap_or(p.value);
-            let inside = p.at >= a && next.at < b;
-            let whole = p.at >= a && next.at - b < 1e-9;
-            if inside {
-                put(from, p.value, p.tension);
-            } else if whole || p.tension == 0.0 {
-                let bend = if whole { p.tension } else { 0.0 };
-                put(from, read(from), bend);
-                put(last.min(next.at), read(last.min(next.at)), 0.0);
-            } else {
-                // A bent line cut short is a few straight ones.
-                let to = last.min(next.at);
-                let spot = |n| from + (to - from) * f64::from(n) / f64::from(PARTS);
-                let part: Vec<_> = (0..=PARTS).map(|n| point(spot(n), read(spot(n)))).collect();
-                for p in simplify(&part, NEAR / 2.0, STEPS) {
-                    put(p.at, p.value, 0.0);
-                }
+            let to = last.min(next.at);
+            let ends = [from, to].map(|at| (at - p.at) / (next.at - p.at));
+            put(from, read(from), cut(p.tension, ends));
+            if next.at >= b {
+                put(to, read(to), 0.0);
             }
         }
         all
+    }
+
+    /// The line with a point at each end where it is level there, so that
+    /// it can be tilted.
+    pub(super) fn level(self, points: &[Breakpoint]) -> Vec<Breakpoint> {
+        let on = points.iter().filter(|p| p.at < self.end);
+        let mut all: Vec<_> = on.copied().collect();
+        if self.stepped {
+            return all;
+        }
+        if let Some(&first) = all.first().filter(|p| p.at > 0.0 && !rests(p)) {
+            all.insert(0, point(0.0, first.value));
+        }
+        let last = all.last().filter(|p| p.tension.abs() <= 1.0);
+        if let Some(&last) = last.filter(|p| p.at < LAST * self.end) {
+            all.push(point(LAST * self.end, last.value));
+        }
+        all
+    }
+
+    /// `points` with `inside` from `a` to `b`, whose first place is 0. What
+    /// lies outside sounds as it did: the line has a point at an edge if it
+    /// needs one there.
+    pub(super) fn with(
+        self,
+        points: &[Breakpoint],
+        (a, b): (f64, f64),
+        inside: &[Breakpoint],
+    ) -> Vec<Breakpoint> {
+        let points = if points.is_empty() {
+            &[LETS_GO]
+        } else {
+            points
+        };
+        let mut all = Vec::new();
+        if a > 0.0 {
+            all = self.part(points, 0.0, a);
+        }
+        let mut join = |next: &[Breakpoint], from: f64, before: f64| {
+            let near = 1.5 * (1.0 - LAST) * before;
+            if let (Some(p), Some(n)) = (all.last(), next.first())
+                && from + n.at - p.at <= near
+                && (n.value - p.value).abs() <= NEAR / 8.0
+                && !(rests(p) || rests(n))
+            {
+                all.pop();
+            }
+            all.extend(next.iter().map(|p| p.later(from)));
+        };
+        join(inside, a, a);
+        if b < self.end {
+            join(&self.part(points, b, self.end), b, b - a);
+        }
+        self.fitted(all)
     }
 
     /// `by` times as far from its mean as it was.
@@ -504,8 +583,8 @@ impl Kind {
             }
             all.extend((0..count).filter_map(step));
             if to < self.end {
-                let on = |p: Breakpoint| Breakpoint { at: p.at + to, ..p };
-                all.extend(self.part(points, to, self.end).into_iter().map(on));
+                let after = self.part(points, to, self.end);
+                all.extend(after.iter().map(|p| p.later(to)));
             }
             return self.fitted(all);
         }
@@ -677,6 +756,54 @@ mod tests {
             let half = Line::of(&LANE.half(&points), LANE);
             same(&half, &line, 16.0, |at| at / 2.0);
         }
+    }
+
+    #[test]
+    fn a_bent_line_cut_anywhere_stays_the_same_line() {
+        for tension in [-1.0, -0.6, 0.3, 1.0] {
+            let points = [bent(0.0, 0.1, tension), bent(15.0, 0.9, 0.0)];
+            let line = Line::of(&points, LANE);
+            for (a, b) in [(0.0, 7.0), (3.0, 8.0), (12.0, 16.0)] {
+                let part = LANE.part(&points, a, b);
+                assert!(part.len() <= 3, "{part:?}");
+                let part = Line::of(&part, LANE);
+                for i in 0..90 {
+                    let at = f64::from(i) / 100.0 * (b - a);
+                    let (p, l) = (part.read(at), line.read(a + at));
+                    let far = p.expect("a line") - l.expect("one");
+                    assert!(far.abs() < 1e-4, "{tension} from {a} at {at}: {far}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_with_a_new_middle_is_the_old_one_round_it() {
+        let new = [point(0.0, 0.5), point(1.0, 1.0), bent(2.0, 0.0, HOLDS)];
+        for points in lines() {
+            let line = Line::of(&points, LANE);
+            for (a, b) in [(0.0, 3.0), (5.0, 8.0), (10.5, 16.0)] {
+                let with = LANE.with(&points, (a, b), &new);
+                assert!(with.windows(2).all(|w| w[0].at < w[1].at), "{with:?}");
+                let read = Line::of(&with, LANE);
+                assert!((read.read(a + 0.5).expect("new") - 0.75).abs() < 1e-3);
+                // But for the hair before an edge.
+                let near = |at: f64| (at > a - 0.02 && at < b) || at > 15.98;
+                for at in (0..320)
+                    .map(|i| f64::from(i) / 20.0)
+                    .filter(|at| !near(*at))
+                {
+                    let same = match (read.read(at), line.read(at)) {
+                        (Some(a), Some(b)) => (a - b).abs() < 2e-3,
+                        (a, b) => a == b,
+                    };
+                    assert!(same, "at {at} round {a} to {b}: {with:?}");
+                }
+            }
+        }
+        let alone = LANE.with(&[], (4.0, 8.0), &new);
+        let read = Line::of(&alone, LANE);
+        assert_eq!([1.0, 9.0].map(|at| read.read(at)), [None, None]);
     }
 
     #[test]

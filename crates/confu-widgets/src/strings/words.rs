@@ -934,6 +934,13 @@ strings! {
     LessLine: "Nearer the middle";
     SmoothLine: "Smooth";
     TidyLine: "Tidy", "Takes away the points a straight line does without.";
+    CurveRange: "Range";
+    TiltStart: "Tilt the start";
+    SpreadRange: "Spread the range";
+    TiltEnd: "Tilt the end";
+    MoveRange: "Move the range";
+    RepeatRange: "Repeat to the end", "Plays what is in the range again and again, up to the end of the curve.";
+    RemoveRange: "Remove the range";
     RemovePoint: "Remove point";
     RemoveCurve: "Remove curve";
     RemoveLfo: "Remove LFO";

@@ -254,6 +254,54 @@ fn perform_record_knob_moves_only_in_a_take() {
     assert_eq!(d.app.session().project().to_json(), before);
 }
 
+/// On the Automation page a finger on the glass is the hand: the control
+/// stands as high as it is, and the take keeps that, in few points, and
+/// what was drawn before and after.
+#[test]
+fn automation_a_finger_on_the_glass_writes_in_a_take() {
+    let point = |at, value, tension| Breakpoint { at, value, tension };
+    let old = Lane {
+        param: "cutoff".to_owned(),
+        points: vec![point(0.0, 0.3, 0.0), point(15.0, 0.3, 0.0)],
+    };
+    let mut d = Driver::with(song(vec![old]), vec2(1440.0, 900.0));
+    d.focus_track("Bass");
+    d.tap(Text::ShowAutomation.name());
+    roll(&mut d);
+    let (before, own) = (d.app.session().project().to_json(), base(&d));
+    let bounds = d.node(Text::AutomationCurve.name()).bounds().expect("one");
+    let (left, top, foot) = (bounds.x0 as f32, bounds.y0 as f32, bounds.y1 as f32);
+    let k = d.scale();
+    let place = |down: f32| pos2(left + 60.0, top + (foot - top) * down) * k;
+
+    until(&mut d, 4.0);
+    beat(&mut d, Some((Phase::Down, place(0.6))));
+    let begun = step(&d);
+    let mut stood = Vec::new();
+    while step(&d) < begun + 6.0 {
+        let gone = ((step(&d) - begun) / 6.0) as f32;
+        beat(&mut d, Some((Phase::Move, place(0.6 - 0.4 * gone))));
+        stood.push(plays(&d).expect("a value"));
+    }
+    let end = step(&d);
+    beat(&mut d, Some((Phase::Up, place(0.2))));
+    assert!(stood[stood.len() - 1] - stood[0] > 0.3, "{stood:?}");
+    assert_eq!(base(&d), own, "the control's own value stays");
+
+    let points = lanes(&d)[0].points.clone();
+    let reads = |at| lane_at(&points, at).expect("a line");
+    for at in [0.5, 3.0, end + 1.0, 15.5] {
+        assert!((reads(at) - 0.3).abs() < 0.01, "at {at}: {points:?}");
+    }
+    let rise = reads(end - 0.5) - reads(begun + 0.5);
+    assert!(rise > 0.3, "{rise}: {points:?}");
+    assert!(points.len() <= 2 + 8, "an even move: {points:?}");
+    until(&mut d, 16.0);
+    d.tap(Text::Record.name());
+    d.key("KeyZ", Modifiers::COMMAND);
+    assert_eq!(d.app.session().project().to_json(), before);
+}
+
 /// A hand still turning as the pattern it cued begins leaves a curve in
 /// each, each an undo step of its own, as notes do.
 #[test]

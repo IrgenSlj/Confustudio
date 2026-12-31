@@ -12,6 +12,7 @@ use super::page::{Tab, Track};
 use super::place::Place;
 use super::{State, zone};
 use crate::bar::{Look, word};
+use crate::curved::Curves;
 use crate::{fonts, pull, wheel};
 
 /// A lane's height, on the design's device, and the most that show.
@@ -64,6 +65,7 @@ pub(super) fn show(
     (track, tabs): (&Track, &[Tab]),
     state: &mut State,
     look: &Look<'_>,
+    curves: &Curves,
 ) {
     let c = &look.tokens.colours;
     let u = draw::unit(look.ribbon);
@@ -95,7 +97,8 @@ pub(super) fn show(
         if r.clicked() {
             state.show_tab(Some(tab));
         }
-        draw_lane(&painter, lane, (track, tab), on, (look, u));
+        let waits = draw::waits(track, tab, curves);
+        draw_lane(&painter, lane, (track, tab), (on, waits), (look, u));
         if i > 0 {
             let line = Stroke::new(1.0, Color32::from_white_alpha(PARTED));
             painter.hline(lane.x_range(), lane.top(), line);
@@ -149,7 +152,7 @@ fn draw_lane(
     painter: &Painter,
     lane: Rect,
     (track, tab): (&Track, Tab),
-    on: bool,
+    (on, waits): (bool, bool),
     (look, u): (&Look<'_>, f32),
 ) {
     let c = &look.tokens.colours;
@@ -165,12 +168,14 @@ fn draw_lane(
         glass: lane.shrink2(vec2(INNER * u, FREE * lane.height())),
         stretches: track.stretches(tab),
         snap: 1.0,
+        rows: lane,
+        u,
     };
     draw::uprights(painter, lane, track, &place, look.tokens);
     let (line, strong, fill) = CURVE[usize::from(on)];
     let middle = place.kind().cycle || track.target(tab).is_some_and(|p| p.bipolar());
     let style = Style {
-        ink: led.gamma_multiply(strong),
+        ink: if waits { colour(c.grey_400) } else { led }.gamma_multiply(strong),
         line: line * u,
         fill,
         foot: if middle {

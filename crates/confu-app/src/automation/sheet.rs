@@ -9,8 +9,9 @@ use confu_widgets::tokens::Tokens;
 use egui::epaint::PathStroke;
 use egui::{Id, Rect, Response, Sense, Ui, pos2, vec2};
 
-use super::line::{Kind, Line, Shape};
+use super::line::{Kind, LETS_GO, Later, Line, Shape};
 use super::page::{Points, Tab, Track};
+use super::range::Range;
 use super::{Over, State};
 use crate::action::Action;
 use crate::asks::Asks;
@@ -303,6 +304,12 @@ fn shapes(
         if r.clicked() {
             // Once over the whole length: each section has its part.
             let seed = ui.input(|i| i.time.to_bits());
+            state.sheet = None;
+            if let Some(range) = state.range {
+                let line = range.kind(&stretches).shape(shape, seed);
+                set(range.laid(&stretches, &points, &line));
+                continue;
+            }
             let whole = whole(track, tab);
             let line = whole.shape(shape, seed);
             let part = stretches.iter().map(|s| match stretches.len() {
@@ -310,7 +317,6 @@ fn shapes(
                 _ => whole.part(&line, s.from, s.from + s.kind.end),
             });
             set(part.collect());
-            state.sheet = None;
         }
     }
     for (at, (change, text, word)) in CHANGES.into_iter().enumerate() {
@@ -323,7 +329,7 @@ fn shapes(
         let at = (grid, SHAPES.len() + at);
         let r = tile::show(ui, at, tile, &mut state.faces, cx.tokens);
         if r.clicked() {
-            set(changed(change, track, tab, &points));
+            set(changed(change, track, (tab, state.range), &points));
         }
     }
 }
@@ -336,10 +342,21 @@ fn whole(track: &Track, tab: Tab) -> Kind {
     Kind { end, ..kind }
 }
 
-/// The curve with `change`: what goes along the time goes over all of a
-/// song's sections, the rest over each.
-fn changed(change: Change, track: &Track, tab: Tab, points: &Points) -> Points {
+/// The curve with `change` in the range or, without one, everywhere: what
+/// goes along the time goes over all of a song's sections, the rest over
+/// each.
+fn changed(
+    change: Change,
+    track: &Track,
+    (tab, range): (Tab, Option<Range>),
+    points: &Points,
+) -> Points {
     let stretches = track.stretches(tab);
+    if let Some(range) = range {
+        let line = range.cut(&stretches, points);
+        let line = change.on(range.kind(&stretches), &line);
+        return range.laid(&stretches, points, &line);
+    }
     let along = matches!(change, Change::Reverse | Change::Faster | Change::Slower);
     if stretches.len() == 1 || !along {
         let each = stretches
@@ -354,20 +371,12 @@ fn changed(change: Change, track: &Track, tab: Tab, points: &Points) -> Points {
     // A section with none lets the pattern go its own way.
     let mut joined = Vec::new();
     for (s, points) in stretches.iter().zip(points) {
-        let rest = Breakpoint {
-            at: 0.0,
-            value: 0.5,
-            tension: confu_sdk::curve::REST.into(),
-        };
         let own = if points.is_empty() {
-            &vec![rest]
+            &[LETS_GO][..]
         } else {
             points
         };
-        joined.extend(own.iter().map(|p| Breakpoint {
-            at: p.at + s.from,
-            ..*p
-        }));
+        joined.extend(own.iter().map(|p| p.later(s.from)));
     }
     let whole = whole(track, tab);
     let line = change.on(whole, &joined);

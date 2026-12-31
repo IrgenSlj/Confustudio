@@ -6,8 +6,13 @@
 //! A tap on an empty place writes a point, and a drag from there draws a
 //! line, tidied into a few points, or a step for each place of the grid. A
 //! touch on a point picks and moves it, and a second tap at once takes it
-//! away. The ring in the middle of a line bends it. Every finger is its own,
-//! and the edits of fingers down together are one undo step.
+//! away. The ring in the middle of a line bends it. A drag along the ruler
+//! picks a range, with four handles; a tap there or on an empty place lets
+//! it go. Every finger is its own, and the edits of fingers down together
+//! are one undo step.
+//!
+//! In a take a finger on the glass is a hand on the control: it stands as
+//! high as the finger, and the take writes it where the song is.
 
 use confu_session::Session;
 use confu_song::automation::Breakpoint;
@@ -20,9 +25,10 @@ use crate::black::page::Sure;
 use crate::mode::{Cx, Finger, Mode};
 use crate::pads::DOUBLE_MS;
 use crate::seq::Faces;
-use line::{drawn_on, within};
+use line::{BENT, drawn_on, within};
 use page::{Over, Points, Tab, Track};
 use place::{FINE, Place, Spot};
+use range::{Handle, Range};
 use sheet::Sheet;
 
 mod column;
@@ -33,6 +39,7 @@ mod lanes;
 mod line;
 mod page;
 mod place;
+mod range;
 mod ribbon;
 mod sheet;
 
@@ -44,8 +51,6 @@ const PART: f64 = 1.0 / 16.0;
 const REACH: f32 = 20.0;
 /// A finger that went less far across than this writes a point, no line.
 const ACROSS: f32 = 10.0;
-/// Where a bend of 1 puts the middle of a line, from its half.
-const BENDS: f64 = 0.48;
 /// The grid the page opens with.
 const GRID: usize = 2;
 
@@ -57,6 +62,15 @@ enum Grab {
     Bend(Spot),
     /// A line of its own: the way it went, and its newest place.
     Line(Vec<Breakpoint>, Pos2),
+    /// A handle of this range, and how far it is pulled up.
+    Handle(Range, Handle, f64),
+    /// The ruler, from this step on.
+    Ruler(f64),
+    /// An empty place while a range is picked.
+    Off,
+    /// The control itself, in a take: where of its range it stands, and
+    /// where it stood since.
+    Hand(f64, Vec<Breakpoint>),
 }
 
 /// A finger on the glass.
@@ -78,7 +92,8 @@ pub struct State {
     tab: Option<Tab>,
     /// The picked point.
     picked: Option<Spot>,
-    /// The track and pattern the pick is for.
+    range: Option<Range>,
+    /// The track and pattern the picks are for.
     seen: Option<(BlockId, PatternId)>,
     /// Which of the grids points fall on, and whether a finger draws steps.
     grid: usize,
@@ -104,6 +119,7 @@ impl Default for State {
         Self {
             tab: None,
             picked: None,
+            range: None,
             seen: None,
             grid: GRID,
             steps: false,
@@ -120,13 +136,16 @@ impl Default for State {
 }
 
 impl State {
-    /// The edit that takes the picked point away; none with no pick, and
-    /// none on a curve's last point.
+    /// The edit that takes the picked point away, or what is in the range;
+    /// none with no pick, and none on a curve's last point.
     pub fn removal(&self, session: &Session) -> Option<Command> {
         let track = Track::of(session, self.tab)?;
         let tab = self.tab?;
         let mut points = track.all(tab);
-        let (n, i) = self.picked.filter(|&spot| has(&points, spot))?;
+        let Some((n, i)) = self.picked.filter(|&spot| has(&points, spot)) else {
+            let less = self.range?.removed(&track.stretches(tab), &points);
+            return track.set(tab, less.into_iter().enumerate().collect());
+        };
         (points.iter().map(Vec::len).sum::<usize>() > 1).then_some(())?;
         points[n].remove(i);
         track.set(tab, vec![(n, points.swap_remove(n))])
@@ -167,6 +186,7 @@ impl State {
         if self.seen != seen {
             self.seen = seen;
             self.picked = None;
+            self.range = None;
         }
         let tabs = track.tabs();
         if self.tab.is_none_or(|tab| !tabs.contains(&tab)) {
@@ -177,6 +197,11 @@ impl State {
         }
         let points = self.tab.map_or(Points::new(), |tab| track.all(tab));
         self.picked = self.picked.filter(|&spot| has(&points, spot));
+        if self.range.is_some() {
+            let stretches = self.tab.map_or(Vec::new(), |tab| track.stretches(tab));
+            let end: f64 = stretches.iter().map(|s| s.kind.end).sum();
+            self.range = self.range.filter(|r| r.to <= end);
+        }
         Some(track)
     }
 
@@ -190,6 +215,7 @@ impl State {
     fn show_tab(&mut self, tab: Option<Tab>) {
         self.tab = tab;
         self.picked = None;
+        self.range = None;
         self.tapped = None;
     }
 
@@ -200,11 +226,30 @@ impl State {
         (self.steps || place.kind().stepped).then(|| place.snap.max(least))
     }
 
-    /// A finger landed on the glass: on a point, on a line's ring, or on
-    /// none, where it writes a point or draws a line.
+    /// A finger landed on the glass: on the ruler, a point, a line's ring, a
+    /// handle, or on none, where it writes a point or draws a line, or lets
+    /// the range go.
     fn land(&mut self, track: &Track, place: &Place, hold: u64, at: Pos2, now_ms: f64) -> bool {
         if self.drags.is_empty() {
             self.points = track.all(place.tab);
+        }
+        if range::ruled(place, at) {
+            let ruler = Grab::Ruler(place.across(at));
+            // The range stands while a finger works on the curve.
+            if self.drags.is_empty() {
+                self.picked = None;
+                self.hold((hold, at, Vec2::ZERO), ruler);
+            }
+            return false;
+        }
+        let recording = track.session.transport().recording();
+        if recording && matches!(place.tab, Tab::Lane(..)) {
+            if self.writes().is_none() {
+                self.picked = None;
+                let hand = Grab::Hand(place.value(at.y), Vec::new());
+                self.hold((hold, at, Vec2::ZERO), hand);
+            }
+            return false;
         }
         let near = |spot: Pos2| (at - spot).length();
         let nearer = |a: &(f32, Spot), b: &(f32, Spot)| a.0.total_cmp(&b.0);
@@ -217,11 +262,24 @@ impl State {
             .filter_map(|(n, i)| Some((near(place.bender(n, &self.points[n], i)?), (n, i))))
             .min_by(nearer)
             .filter(|n| n.0 <= REACH);
+        let handle = self.handle(place, at);
+        let other = [nearest, bender].into_iter().flatten().map(|n| n.0);
+        if let Some((far, range, handle)) = handle
+            && other.fold(f32::INFINITY, f32::min) > far
+        {
+            let same = |d: &Drag| matches!(d.grab, Grab::Handle(_, h, _) if h == handle);
+            if !self.drags.iter().any(same) {
+                self.picked = None;
+                self.hold((hold, at, Vec2::ZERO), Grab::Handle(range, handle, 0.0));
+            }
+            return false;
+        }
         let (grab, spot) = match (nearest, bender) {
             (Some((far, (n, i))), b) if b.is_none_or(|b| far <= b.0) => {
                 (Grab::Point((n, i)), place.at(n, self.points[n][i]))
             }
             (_, Some((_, spot))) => (Grab::Bend(spot), at),
+            _ if self.range.is_some() => (Grab::Off, at),
             _ => (Grab::Line(vec![place.through(at)], at), at),
         };
         // Two fingers never share a point.
@@ -230,8 +288,9 @@ impl State {
         }
         let on = match &grab {
             Grab::Point(spot) | Grab::Bend(spot) => Some(*spot),
-            Grab::Line(..) => None,
+            _ => None,
         };
+        let line = matches!(grab, Grab::Line(..));
         let twice = matches!(grab, Grab::Point(_))
             && (self.tapped).is_some_and(|(i, when)| on == Some(i) && now_ms - when <= DOUBLE_MS);
         self.tapped = None;
@@ -242,14 +301,65 @@ impl State {
             from: at,
             grip: spot - at,
             grab,
-            slid: on.is_none(),
+            slid: line,
             picked,
             twice,
         });
-        if on.is_none() {
+        if line {
             self.pick_written(place);
         }
-        on.is_none()
+        line
+    }
+
+    /// The finger `hold` has `grab`, `grip` away from where it landed.
+    fn hold(&mut self, (hold, from, grip): (u64, Pos2, Vec2), grab: Grab) {
+        self.tapped = None;
+        self.drags.push(Drag {
+            hold,
+            from,
+            grip,
+            grab,
+            slid: false,
+            picked: false,
+            twice: false,
+        });
+    }
+
+    /// The finger that writes in a take: where it is, and where it was.
+    fn writes(&self) -> Option<(f64, &[Breakpoint])> {
+        self.drags.iter().find_map(|d| match &d.grab {
+            Grab::Hand(value, path) => Some((*value, &path[..])),
+            _ => None,
+        })
+    }
+
+    /// Notes for that finger that the song is at `at` now: one time round.
+    fn follows(&mut self, at: f64) {
+        for drag in &mut self.drags {
+            if let Grab::Hand(value, path) = &mut drag.grab {
+                if path.last().is_some_and(|p| p.at > at) {
+                    path.clear();
+                }
+                path.push(line::point(at, *value));
+                path.dedup_by(|b, a| {
+                    let same = a.at == b.at;
+                    a.value = if same { b.value } else { a.value };
+                    same
+                });
+            }
+        }
+    }
+
+    /// The range's handle under a finger at `at`, and how far its middle is.
+    fn handle(&self, place: &Place, at: Pos2) -> Option<(f32, Range, Handle)> {
+        let range = self.range?;
+        if self.points.iter().all(Vec::is_empty) {
+            return None;
+        }
+        let handles = range.handles(place);
+        let all = handles.map(|(h, _, rect)| ((at - rect.center()).length(), range, h));
+        let nearest = all.min_by(|a, b| a.0.total_cmp(&b.0));
+        nearest.filter(|n| n.0 <= (range::TOUCH * place.u).max(REACH))
     }
 
     /// The curve with the lines the fingers are drawing.
@@ -263,8 +373,13 @@ impl State {
 
     /// Puts what `drag` drew over `points`: over each stretch its part.
     fn lay(&self, points: &mut Points, drag: &Drag, place: &Place) {
-        let Grab::Line(path, now) = &drag.grab else {
-            return;
+        let (path, now) = match &drag.grab {
+            Grab::Line(path, now) => (path, now),
+            Grab::Handle(range, handle, by) if *by != 0.0 => {
+                *points = range.pulled(&place.stretches, points, (*handle, *by));
+                return;
+            }
+            _ => return,
         };
         if path.len() > 1 {
             for (stretch, points) in place.stretches.iter().zip(points) {
@@ -303,11 +418,17 @@ impl State {
             return false;
         };
         let drag = &mut self.drags[n];
-        drag.slid |= (at - drag.from).length() >= slop;
+        // The hand in a take is followed at once.
+        let hand = matches!(drag.grab, Grab::Hand(..));
+        drag.slid |= hand || (at - drag.from).length() >= slop;
         if !drag.slid {
             return false;
         }
         let (from, grip) = (drag.from, drag.grip);
+        if drag.grab == Grab::Off {
+            drag.grab = Grab::Line(vec![place.through(from)], from);
+            self.range = None;
+        }
         match &mut drag.grab {
             Grab::Point((n, i)) => {
                 let (n, i) = (*n, *i);
@@ -322,7 +443,7 @@ impl State {
                 // The line's middle follows the finger.
                 let share = (place.value(at.y) - from) / (to - from);
                 if share.is_finite() {
-                    let bend = ((0.5 - share) / BENDS).clamp(-1.0, 1.0);
+                    let bend = ((0.5 - share) / BENT).clamp(-1.0, 1.0);
                     points[i].tension = (bend / FINE).round() * FINE;
                 }
                 points[i].tension != was
@@ -338,6 +459,21 @@ impl State {
                 self.pick_written(place);
                 changed
             }
+            Grab::Handle(.., by) => {
+                let was = *by;
+                let up = f64::from((from.y - at.y) / place.glass.height());
+                *by = (up / FINE).round() * FINE;
+                *by != was
+            }
+            Grab::Ruler(start) => {
+                self.range = Some(Range::between(place, *start, place.across(at)));
+                false
+            }
+            Grab::Hand(value, _) => {
+                *value = place.value(at.y);
+                false
+            }
+            Grab::Off => false,
         }
     }
 
@@ -345,7 +481,7 @@ impl State {
     /// fingers keep their points where those are still there.
     fn lift(&mut self, n: usize, place: &Place) -> Drag {
         let drag = self.drags.remove(n);
-        if matches!(drag.grab, Grab::Line(..)) {
+        if matches!(drag.grab, Grab::Line(..) | Grab::Handle(..)) {
             let mut points = self.points.clone();
             self.lay(&mut points, &drag, place);
             let before = core::mem::replace(&mut self.points, points);
@@ -398,6 +534,10 @@ impl Mode for State {
         let Some((track, place)) = Track::of(cx.session, self.tab).zip(self.place.clone()) else {
             return;
         };
+        let newest = match finger {
+            Finger::Down { hold, .. } | Finger::Move { hold, .. } => Some(hold),
+            _ => None,
+        };
         let changed = match finger {
             Finger::Down { hold, at, .. } => self.land(&track, &place, hold, at, now_ms),
             Finger::Move { hold, at } => self.drag(&place, hold, at, cx.slop),
@@ -406,8 +546,14 @@ impl Mode for State {
                     return;
                 };
                 let drag = self.lift(at, &place);
+                if matches!(drag.grab, Grab::Hand(..)) {
+                    out.push(Action::StrokeEnd(hand()));
+                }
                 if self.drags.is_empty() {
                     out.push(Action::StrokeEnd(stroke()));
+                }
+                if !drag.slid && matches!(drag.grab, Grab::Ruler(_) | Grab::Off) {
+                    self.range = None;
                 }
                 if let Grab::Point(i) = drag.grab
                     && !drag.slid
@@ -426,6 +572,9 @@ impl Mode for State {
             // Calling one off calls off what the others did with it.
             Finger::Cancel { hold } => {
                 if self.has(hold) {
+                    if self.writes().is_some() {
+                        out.push(Action::StrokeCancel(hand()));
+                    }
                     self.drags.clear();
                     self.tapped = None;
                     out.push(Action::StrokeCancel(stroke()));
@@ -433,6 +582,21 @@ impl Mode for State {
                 false
             }
         };
+        let writes = self.drags.iter().find(|d| Some(d.hold) == newest);
+        if let Some(Grab::Hand(value, _)) = writes.map(|d| &d.grab)
+            && cx.session.transport().recording()
+            && let Some(param) = track.target(place.tab)
+        {
+            let value = param.descriptor.from_normalized(*value as f32);
+            out.push(Action::Write {
+                key: hand(),
+                command: Command::SetParam {
+                    block: param.block,
+                    id: param.descriptor.id.to_owned(),
+                    value: Some(value.into()),
+                },
+            });
+        }
         if changed {
             let command = track.stroke(place.tab, self.written(&place));
             out.extend(command.map(|command| Action::Stroke {
@@ -450,4 +614,9 @@ fn zone() -> Id {
 
 fn stroke() -> u64 {
     Id::unique("automation stroke").value()
+}
+
+/// The stroke of the finger that writes in a take.
+fn hand() -> u64 {
+    Id::unique("automation hand").value()
 }

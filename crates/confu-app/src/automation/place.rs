@@ -29,6 +29,9 @@ pub(super) struct Place {
     pub(super) stretches: Vec<Stretch>,
     /// What a point's place falls on.
     pub(super) snap: f64,
+    /// The rows the glass lies on, and the points to one of the design's.
+    pub(super) rows: Rect,
+    pub(super) u: f32,
 }
 
 impl Place {
@@ -83,7 +86,7 @@ impl Place {
         point(at, self.value(p.y))
     }
 
-    fn across(&self, p: Pos2) -> f64 {
+    pub(super) fn across(&self, p: Pos2) -> f64 {
         f64::from((p.x - self.glass.left()) / self.glass.width()) * self.kind().end
     }
 

@@ -127,6 +127,14 @@ pub enum Action {
         /// Its edit this step.
         command: Command,
     },
+    /// The same for a finger that writes in a take: what `command` sets is
+    /// where the control stands now, and a take keeps its moves.
+    Write {
+        /// The stroke.
+        key: u64,
+        /// Where the control stands.
+        command: Command,
+    },
     /// The stroke `key` ended: what it changed is one undo step.
     StrokeEnd(u64),
     /// The stroke `key` was called off: what it changed comes back.

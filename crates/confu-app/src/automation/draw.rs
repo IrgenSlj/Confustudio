@@ -9,8 +9,8 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::{
-    Align2, Color32, EventFilter, FontFamily, FontId, Key, Modifiers, Painter, Sense, Shape,
-    Stroke, WidgetInfo,
+    Align2, Color32, EventFilter, FontFamily, FontId, Key, Modifiers, Painter, Response, Sense,
+    Shape, Stroke, WidgetInfo,
 };
 
 use super::curve::Style;
@@ -19,7 +19,7 @@ use super::*;
 use crate::bar::Look;
 use crate::black::page as shared;
 use crate::chassis::SPACE;
-use crate::curved::Curved;
+use crate::curved::{Curved, Curves};
 use crate::seq::light;
 use crate::{black, control, hues, keys, pads};
 use confu_sdk::curve::HOLD;
@@ -37,7 +37,7 @@ const DIALS: f32 = 55.6;
 pub(super) const INNER: f32 = 10.5;
 /// The ruler: its height, its numbers, how far they stand from their line,
 /// its dots, and the least two numbers are apart.
-const RULER: f32 = 24.9;
+pub(super) const RULER: f32 = 24.9;
 const NUMBER: f32 = 12.4;
 const NUMBER_IN: f32 = 4.6;
 const RULER_DOT: f32 = 1.45;
@@ -167,11 +167,17 @@ pub(super) fn show(
         if let Some(under) = parts.under {
             match tab {
                 Tab::Lfo(id) => dials::show(ui, under, track, id, &look, asks),
-                Tab::Lane(..) => lanes::show(ui, under, (track, &tabs), state, &look),
+                Tab::Lane(..) => lanes::show(ui, under, (track, &tabs), state, &look, &asks.curves),
             }
         }
     }
     column::show(ui, parts.tray, (cx, track), tab, state, asks);
+}
+
+/// Whether the curve `tab` waits while the hand has its control.
+pub(super) fn waits(track: &Track, tab: Tab, curves: &Curves) -> bool {
+    let target = track.target(tab).filter(|_| matches!(tab, Tab::Lane(..)));
+    target.is_some_and(|p| curves.on(&control::Target::Param(p)) == Some(Curved::Waits))
 }
 
 /// A line of words in the middle of `glass`.
@@ -234,6 +240,8 @@ fn glass(
         glass: rows.shrink2(vec2(INNER * u, row / 2.0)),
         stretches: track.stretches(tab),
         snap: snap(track, tab, state.grid),
+        rows,
+        u,
     };
     if place.stretches.is_empty() {
         return;
@@ -270,8 +278,7 @@ fn glass(
 
     let points = track.all(tab);
     asks.zones.push((zone().value(), glass));
-    let waits =
-        target.is_some_and(|p| asks.curves.on(&control::Target::Param(p)) == Some(Curved::Waits));
+    let waits = waits(track, tab, &asks.curves);
     let ink = if waits { colour(c.grey_400) } else { led };
     let middle = place.kind().cycle || target.is_some_and(|p| p.bipolar());
     let style = Style {
@@ -331,6 +338,14 @@ fn glass(
         u,
         ink,
     };
+    if let Some(at) = head {
+        state.follows(at);
+    }
+    if let Some((_, path)) = state.writes() {
+        let line = path.iter().map(|p| place.spot(p.at, p.value)).collect();
+        painter.line(line, Stroke::new(LINE * u, colour(c.strip_lit)));
+    }
+    range::show(ui, painter, track, (&place, &points), state, look, asks);
     dots(ui, &brush, track, (&place, &points), state, asks);
     if let Some(step) = head {
         let x = place.spot(step, 0.0).x;
@@ -526,6 +541,10 @@ fn tag(
             let p = place.through(*now);
             Some((place.spot(p.at, p.value), p.value))
         }
+        Grab::Hand(value, path) => {
+            let at = path.last().map_or(0.0, |p| p.at);
+            Some((place.spot(at, *value), *value))
+        }
         _ => None,
     });
     let picked = state.picked.filter(|&spot| has(points, spot));
@@ -559,9 +578,35 @@ fn tag(
     brush.painter.galley(place, galley, ink);
 }
 
+/// How often the keyboard pressed `r`, and how far its arrows went up and to
+/// the right: Shift with them ten times as far.
+pub(super) fn pressed(ui: &Ui, r: &Response) -> (usize, f64, f64) {
+    let click = accesskit::Action::Click;
+    ui.ctx()
+        .accesskit_node_builder(r.id, |node| node.add_action(click));
+    let presses = ui.input(|i| i.num_accesskit_action_requests(r.id, click));
+    if !r.has_focus() {
+        return (presses, 0.0, 0.0);
+    }
+    let filter = EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        ..EventFilter::default()
+    };
+    ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
+    ui.input_mut(|i| {
+        let presses = presses + keys::presses(i);
+        let mut taken = |up: Key, down: Key| {
+            let mut by = |m| keys::take(i, m, up) as i32 - keys::take(i, m, down) as i32;
+            f64::from(by(Modifiers::SHIFT) * 10 + by(Modifiers::NONE))
+        };
+        let up = taken(Key::ArrowUp, Key::ArrowDown);
+        (presses, up, taken(Key::ArrowRight, Key::ArrowLeft))
+    })
+}
+
 /// The point `spot`, the `k`th of all, for the keyboard: Enter picks it, the
-/// arrows move it, Shift with them ten times as far. Returns whether it has
-/// the focus.
+/// arrows move it. Returns whether it has the focus.
 fn reach(
     ui: &Ui,
     (k, spot, at): (usize, Spot, Pos2),
@@ -576,37 +621,17 @@ fn reach(
     let r = ui.interact(rect, id, Sense::focusable_noninteractive());
     let label = Text::AutomationPoint.with(k + 1);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, picked, &label));
-    let click = accesskit::Action::Click;
-    ui.ctx()
-        .accesskit_node_builder(id, |node| node.add_action(click));
-    let mut presses = ui.input(|i| i.num_accesskit_action_requests(id, click));
-    if r.has_focus() {
-        presses += ui.input_mut(keys::presses);
-        let filter = EventFilter {
-            horizontal_arrows: true,
-            vertical_arrows: true,
-            ..EventFilter::default()
-        };
-        ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
-        let taken = |up: Key, down: Key| {
-            ui.input_mut(|i| {
-                let mut by = |m| keys::take(i, m, up) as i32 - keys::take(i, m, down) as i32;
-                f64::from(by(Modifiers::SHIFT) * 10 + by(Modifiers::NONE))
-            })
-        };
-        let up = taken(Key::ArrowUp, Key::ArrowDown);
-        let on = taken(Key::ArrowRight, Key::ArrowLeft);
-        if up != 0.0 || on != 0.0 {
-            let (n, i) = spot;
-            let mut points = points.clone();
-            let mut to = points[n][i];
-            to.at += on * place.snap;
-            to.value = (to.value + up * FINE).clamp(place.kind().low, 1.0);
-            place.moved(&mut points, spot, to);
-            state.picked = Some(spot);
-            let edit = track.set(place.tab, vec![(n, points.swap_remove(n))]);
-            asks.actions.extend(edit.map(Action::Edit));
-        }
+    let (presses, up, on) = pressed(ui, &r);
+    if up != 0.0 || on != 0.0 {
+        let (n, i) = spot;
+        let mut points = points.clone();
+        let mut to = points[n][i];
+        to.at += on * place.snap;
+        to.value = (to.value + up * FINE).clamp(place.kind().low, 1.0);
+        place.moved(&mut points, spot, to);
+        state.picked = Some(spot);
+        let edit = track.set(place.tab, vec![(n, points.swap_remove(n))]);
+        asks.actions.extend(edit.map(Action::Edit));
     }
     if presses > 0 {
         state.picked = (!picked).then_some(spot);

@@ -1,14 +1,12 @@
 //! The black column beside the glass, eight keys tall: how a finger draws
 //! and on which grid, the shapes, the curve itself, and what the last two
-//! do to the whole curve or, while one is picked, to a point.
+//! do to the whole curve or, while one is picked, to a range or a point.
 
 use confu_sdk::curve::{HOLD, REST};
 use confu_widgets::strings::Text;
 
 use super::*;
 use crate::black::page::{self, Key};
-use crate::control::Target;
-use crate::curved::Curved;
 
 /// What a point can do till the next.
 const AFTER: [(f64, Text, &str); 3] = [
@@ -71,7 +69,11 @@ pub(super) fn show(
     let open = state.sheet.map(|(sheet, _)| sheet);
     let key = Key {
         on: Some(open == Some(Sheet::Shapes)),
-        ..plain((2, 1), Text::CurveShapes, ("SHAPES", None))
+        ..plain(
+            (2, 1),
+            Text::CurveShapes,
+            ("SHAPES", state.range.map(|_| "IN THE RANGE")),
+        )
     };
     if press(key) {
         state.open(Sheet::Shapes);
@@ -84,9 +86,7 @@ pub(super) fn show(
     };
     press(key);
 
-    let waits = track
-        .target(tab)
-        .is_some_and(|p| asks.curves.on(&Target::Param(p)) == Some(Curved::Waits));
+    let waits = draw::waits(track, tab, &asks.curves);
     let key = if waits {
         plain((4, 2), Text::BackToCurves, ("BACK", Some("TO THE CURVE")))
     } else {
@@ -112,6 +112,19 @@ pub(super) fn show(
             stepped,
             (cx, asks),
         );
+    } else if let Some(range) = state.range {
+        let stretches = track.stretches(tab);
+        let end: f64 = stretches.iter().map(|s| s.kind.end).sum();
+        let key = Key {
+            enabled: !none && range.to < end,
+            ..plain((6, 1), Text::RepeatRange, ("REPEAT", Some("TO THE END")))
+        };
+        if press(key) {
+            let all = range.repeated(&stretches, &points);
+            let edit = track.set(tab, all.into_iter().enumerate().collect());
+            asks.actions.extend(edit.map(Action::Edit));
+            state.sheet = None;
+        }
     } else {
         // An LFO has one control: the pads turn it to another.
         let (text, word, sheet) = match tab {
@@ -128,11 +141,15 @@ pub(super) fn show(
         }
     }
 
-    if picked.is_some() && open.is_none() {
+    if (picked.is_some() || state.range.is_some()) && open.is_none() {
         let removal = state.removal(cx.session);
+        let (text, words) = match picked {
+            Some(_) => (Text::RemovePoint, ("\u{2212} POINT", None)),
+            None => (Text::RemoveRange, ("REMOVE", Some("THE RANGE"))),
+        };
         let key = Key {
             enabled: removal.is_some(),
-            ..plain((7, 1), Text::RemovePoint, ("\u{2212} POINT", None))
+            ..plain((7, 1), text, words)
         };
         if press(key) {
             state.picked = None;

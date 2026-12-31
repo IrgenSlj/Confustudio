@@ -223,12 +223,7 @@ impl App {
                 if self.refusing.contains(&key) {
                     return Outcome::Same;
                 }
-                let open = self.strokes.iter().find(|s| s.0 == key).map(|s| s.1);
-                let gesture = open.unwrap_or_else(|| {
-                    let gesture = self.next_gesture();
-                    self.strokes.push((key, gesture));
-                    gesture
-                });
+                let gesture = self.open_stroke(key);
                 let session = self.document(insert::owns(&command));
                 let done = session.update(Actor::User, gesture, command, now_ms);
                 if done.is_err() {
@@ -236,12 +231,18 @@ impl App {
                 }
                 done
             }
-            Action::StrokeEnd(key) => {
-                if let Some(gesture) = self.stroke(key) {
-                    self.session.end(Actor::User, gesture);
-                    self.insert.end(gesture);
+            Action::Write { key, command } => {
+                let gesture = self.open_stroke(key);
+                let (done, picked) = self.drive(gesture, command.clone(), now_ms);
+                // It stands under the finger, not where the curve had it.
+                match picked {
+                    true => self.drive(gesture, command, now_ms).0,
+                    false => done,
                 }
-                Ok(false)
+            }
+            Action::StrokeEnd(key) => {
+                let gesture = self.stroke(key);
+                Ok(gesture.is_some_and(|gesture| self.finish(gesture, now_ms)))
             }
             Action::StrokeCancel(key) => match self.stroke(key) {
                 Some(gesture) => self.call_off(gesture),
@@ -545,6 +546,7 @@ impl App {
             | Action::FitSound(..)
             | Action::Afresh
             | Action::Stroke { .. }
+            | Action::Write { .. }
             | Action::StrokeEnd(_)
             | Action::StrokeCancel(_)
             | Action::Undo
@@ -554,6 +556,16 @@ impl App {
             | Action::Clear
             | Action::Assign(_) => unreachable!("applied by the session"),
         }
+    }
+
+    /// The gesture of the stroke `key`, or a new one for it.
+    fn open_stroke(&mut self, key: u64) -> u64 {
+        if let Some(open) = self.strokes.iter().find(|s| s.0 == key) {
+            return open.1;
+        }
+        let gesture = self.next_gesture();
+        self.strokes.push((key, gesture));
+        gesture
     }
 
     /// Takes the stroke `key` off the table: its gesture, if it was under
