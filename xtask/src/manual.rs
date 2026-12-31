@@ -13,7 +13,11 @@ const FILES: [&str; 3] = [
     "docs/MANUAL-INSTRUMENTS.md",
     "docs/MANUAL-REFERENCE.md",
 ];
-const STRINGS: &str = "crates/confu-widgets/src/strings/words.rs";
+/// The table's files.
+const STRINGS: [&str; 2] = [
+    "crates/confu-widgets/src/strings/words/device.rs",
+    "crates/confu-widgets/src/strings/words.rs",
+];
 
 pub fn check() -> Result {
     let files = load()?;
@@ -21,7 +25,8 @@ pub fn check() -> Result {
     for (name, problems) in [
         (FILES[0], problems(&manual)),
         ("docs", astray(&files)),
-        (STRINGS, table_problems(&manual, &text(STRINGS)?)),
+        (STRINGS[0], table_problems(&manual, &text(STRINGS[0])?)),
+        (STRINGS[1], table_problems(&manual, &text(STRINGS[1])?)),
     ] {
         if !problems.is_empty() {
             return Err(format!("{name}:\n{}", problems.join("\n")));
@@ -270,8 +275,10 @@ mod tests {
     #[test]
     fn pattern_d7_the_strings_link_to_short_sections() {
         let manual = load().unwrap().concat();
-        let table = include_str!("../../crates/confu-widgets/src/strings/words.rs");
-        assert_eq!(table_problems(&manual, table), Vec::<String>::new());
+        for file in STRINGS {
+            let table = text(file).unwrap();
+            assert_eq!(table_problems(&manual, &table), Vec::<String>::new());
+        }
         let manual = "# T\n## A\nshort\n## B\n<!-- more -->\nfull\n";
         let table = |row: &str| format!("x\nstrings! {{\n{row}\n}}\n[c](#none)\n");
         assert!(table_problems(manual, &table("X: \"[a](#a)\";")).is_empty());

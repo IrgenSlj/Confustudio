@@ -32,6 +32,14 @@ macro_rules! strings {
             }
         }
     };
+    // A part of the table in a file of its own: `$name` puts its rows before
+    // those of the file that goes on `@after` it. `$d` is a dollar sign.
+    (@part $name:ident $d:tt $($rows:tt)*) => {
+        macro_rules! $name {
+            ($d($d more:tt)*) => { strings! { $($rows)* $d($d more)* } };
+        }
+    };
+    (@after $name:ident $($rows:tt)*) => { $name! { $($rows)* } };
     (@tip) => { None };
     (@tip $tip:literal) => { Some($tip) };
 }
