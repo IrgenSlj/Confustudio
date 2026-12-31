@@ -39,7 +39,7 @@ const INTERFACE: Wasm = Wasm {
         "ui_theme",
         "ui_settings",
         "ui_studio",
-        "ui_board",
+        "ui_file",
         "ui_board_failed",
         "ui_desk",
         "ui_knob",
@@ -255,6 +255,10 @@ const BOARDS: [&str; 6] = [
     "mx1-controls",
 ];
 
+/// The letters past western Europe's in `assets/fonts`, as the interface
+/// names them.
+const FONTS: [&str; 2] = ["Saira-Label-latin-ext", "MartianMono-500-latin-ext"];
+
 /// The app's icon in `assets/app-icon`, cut to a key's corners, clear outside
 /// them. Two stay whole, as the phone cuts those itself: one with room round
 /// the star for the manifest, and 180 for an iPhone. 32 is the browser tab's.
@@ -329,12 +333,18 @@ fn build(what: For) -> Result<PathBuf> {
         write(&site.join(m.file), &bytes)?;
         println!("web: {} is {} bytes", m.file, bytes.len());
     }
-    // The board-drawn faces, which the page hands the interface once it runs.
-    let boards = site.join("boards");
-    std::fs::create_dir_all(&boards).map_err(|e| format!("{}: {e}", boards.display()))?;
-    for name in BOARDS {
-        let file = format!("{name}.json");
-        copy(&root.join("assets/boards").join(&file), &boards.join(&file))?;
+    // What the page hands the interface once it runs: the board-drawn faces
+    // and the letters few names have.
+    for (dir, names, ending) in [
+        ("boards", &BOARDS[..], "json"),
+        ("fonts", &FONTS[..], "ttf"),
+    ] {
+        let to = site.join(dir);
+        std::fs::create_dir_all(&to).map_err(|e| format!("{}: {e}", to.display()))?;
+        for name in names {
+            let file = format!("{name}.{ending}");
+            copy(&root.join("assets").join(dir).join(&file), &to.join(&file))?;
+        }
     }
     // The knobs' caps, which the page draws when one is worn or chosen.
     let caps = root.join("assets/caps");

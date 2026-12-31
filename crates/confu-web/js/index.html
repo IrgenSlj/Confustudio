@@ -531,7 +531,7 @@ else try {
     retryFaces.hidden = !failed;
     if (failed) speech.say(WORDS.NO_FACE);
   };
-  retryFaces.addEventListener('click', () => ui.loadFaces());
+  retryFaces.addEventListener('click', () => ui.loadLater());
   $('ui').focus({ preventScroll: true });
 } catch (error) {
   tell(fill(WORDS.NO_INTERFACE, error.message));

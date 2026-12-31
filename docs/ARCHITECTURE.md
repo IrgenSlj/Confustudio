@@ -392,7 +392,9 @@ drawn from the design hand-off by the board painter in
   four.
 - The faces cost nothing until shown: the web build serves their files
   under `boards/`, the page fetches them when idle and hands each in
-  through `ui_board`; native builds include them.
+  through `ui_file`; native builds include them. The letters past western
+  Europe's come the same way, from `fonts/`, checked against the length and
+  sum the build knows.
 - The set's bar above the device (`product::bar`) is a row of paper
   tapes, one a kind, that stands on the device's top edge at every zoom:
   it chooses what the bench shows (view state, never song data), adds

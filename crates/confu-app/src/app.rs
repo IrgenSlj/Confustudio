@@ -478,6 +478,12 @@ impl App {
         true
     }
 
+    /// Takes a font the page fetched once the device ran; false when it is
+    /// none it waits for.
+    pub(crate) fn font(&self, name: &str, file: &[u8]) -> bool {
+        crate::fonts::give(&self.ctx, name, file)
+    }
+
     /// Takes the device's settings from the text the page kept of them.
     pub fn settings(&mut self, text: &str) {
         let mut settings = Settings::read(text);

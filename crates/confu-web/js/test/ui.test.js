@@ -640,22 +640,41 @@ test('a buffer smaller than the canvas still takes every point', () => {
   assert.deepEqual(calls('scissor').at(-1), [10, 1500 - 70, 100, 50], 'the clip in buffer pixels');
 });
 
-test('a failed face fetch can retry on the open interface', async (t) => {
-  let unavailable = true;
-  const requested = [];
+test('the interface takes each later file as the site serves it, and no other', async (t) => {
+  const ui = open();
+  ui.base = new URL('https://example.test/confu_app.wasm');
+  let cut = 1;
   t.mock.method(globalThis, 'fetch', async (url) => {
-    requested.push(url.pathname);
-    if (unavailable && url.pathname.endsWith('/pl1.json')) return { ok: false };
-    return { ok: true, text: async () => '{}' };
+    const file = new Uint8Array(served(url.pathname.slice(1)));
+    return { ok: true, arrayBuffer: async () => file.slice(url.pathname.endsWith('.ttf') ? cut : 0).buffer };
   });
-  const ui = new Interface({}, { board: () => true, boardFailed: () => false }, new Painter());
-  ui.faceBase = new URL('https://example.test/boards/');
+  await ui.loadLater();
+  assert.deepEqual(ui.missing, ['Saira-Label-latin-ext', 'MartianMono-500-latin-ext'], 'a broken font is refused');
+  cut = 0;
+  await ui.loadLater();
+  assert.deepEqual(ui.missing, []);
+});
+
+test('a failed face or font can be fetched again on the open interface', async (t) => {
+  let unavailable = ['pl1.json', 'Saira-Label-latin-ext.ttf'];
+  let requested = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const file = url.pathname.split('/').at(-1);
+    requested.push(url.pathname);
+    return { ok: !unavailable.includes(file), arrayBuffer: async () => new TextEncoder().encode(file).buffer };
+  });
+  const taken = new Map();
+  const later = (name, bytes) => Boolean(taken.set(name, new TextDecoder().decode(bytes)));
+  const ui = new Interface({}, { later, boardFailed: () => false }, new Painter());
+  ui.base = new URL('https://example.test/confu_app.wasm');
   const errors = [];
   ui.onFacesError = (failed) => errors.push(failed);
-  await ui.loadFaces();
-  unavailable = false;
-  requested.length = 0;
-  await ui.loadFaces();
-  assert.deepEqual(requested, ['/boards/pl1.json']);
-  assert.deepEqual(errors, [true, false]);
+  await ui.loadLater();
+  assert.equal(requested.length, 8, 'six faces and two fonts');
+  assert.equal(taken.get('MartianMono-500-latin-ext'), 'MartianMono-500-latin-ext.ttf');
+  unavailable = ['Saira-Label-latin-ext.ttf'];
+  requested = [];
+  await ui.loadLater();
+  assert.deepEqual(requested, ['/boards/pl1.json', '/fonts/Saira-Label-latin-ext.ttf']);
+  assert.deepEqual(errors, [true, false], 'a font alone is no error');
 });

@@ -17,8 +17,8 @@
 //! write a theme's name at ui_input(ui, n); ui_theme(ui, n)     1: worn
 //! write the kept settings at ui_input(ui, n); ui_settings(ui, n) 1: taken
 //! write the kept studio at ui_input(ui, n); ui_studio(ui, n)   1: taken
-//! write a face file's name, a line feed and the file at ui_input(ui, n);
-//!       ui_board(ui, n)                                         1: taken
+//! write a later file's name, a line feed and the file at ui_input(ui, n);
+//!       ui_file(ui, n)                                          1: taken
 //! each frame: write input records at ui_input(ui, n);
 //!             len = ui_frame(ui, n, seconds); read len bytes at ui_output(ui)
 //! the colour round the studio, for the page's own edges: ui_desk(ui)  0xRRGGBB
@@ -218,21 +218,29 @@ pub unsafe extern "C" fn ui_theme(ui: *mut Ui, len: u32) -> u32 {
     }
 }
 
-/// Takes a board-drawn face's file, its name from [`crate::product::FILES`],
-/// a line feed and its text in the first `len` input bytes. 1 when it is
-/// taken; 0 when it is no such file or is not text.
+/// Takes a file the page fetched once the interface ran: its name, a line
+/// feed and its bytes in the first `len` input bytes. It is a board-drawn
+/// face's, from [`crate::product::FILES`], or a font's ([`App::font`]). 1
+/// when it is taken; 0 when it is no such file.
 ///
 /// # Safety
 /// `ui` comes from [`ui_create`] and is live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ui_board(ui: *mut Ui, len: u32) -> u32 {
+pub unsafe extern "C" fn ui_file(ui: *mut Ui, len: u32) -> u32 {
     // SAFETY: the caller passes a live interface, used by one thread.
     let Some(ui) = (unsafe { ui.as_ref() }) else {
         return 0;
     };
-    let text = (ui.input.get(..len as usize)).and_then(|b| core::str::from_utf8(b).ok());
-    let file = text.and_then(|t| t.split_once('\n'));
-    u32::from(file.is_some_and(|(name, text)| crate::product::give(name, text)))
+    let mut parts = (ui.input.get(..len as usize).unwrap_or_default()).splitn(2, |&b| b == b'\n');
+    let name = parts
+        .next()
+        .and_then(|name| core::str::from_utf8(name).ok());
+    let (Some(name), Some(file)) = (name, parts.next()) else {
+        return 0;
+    };
+    let font = ui.app.as_ref().is_some_and(|app| app.font(name, file));
+    let board = || core::str::from_utf8(file).is_ok_and(|text| crate::product::give(name, text));
+    u32::from(font || board())
 }
 
 /// Whether a requested preview face failed to parse.
@@ -654,7 +662,7 @@ mod tests {
             assert!(ui_input(none, 8).is_null());
             assert!(ui_output(none).is_null());
             ui_resync(none);
-            let calls = [ui_theme, ui_board, ui_settings];
+            let calls = [ui_theme, ui_file, ui_settings];
             assert_eq!(calls.map(|call| call(none, 0)), [0; 3]);
             assert_eq!(ui_take(none, 0, 0), 0);
             assert_eq!(ui_open(none, 0, 0), 0);
@@ -676,7 +684,7 @@ mod tests {
         unsafe {
             ui_resync(ui);
             assert_eq!((ui_frame(ui, 0, 0.0), ui_patch(ui)), (0, 0));
-            assert_eq!((ui_theme(ui, 0), ui_board(ui, 0)), (0, 0));
+            assert_eq!((ui_theme(ui, 0), ui_file(ui, 0)), (0, 0));
             assert_eq!(ui_settings(ui, 0), 0, "no song is open");
             let why = ui_take(ui, 0, 0);
             assert_eq!(taken(ui, why), b"Missing take key.");
@@ -690,7 +698,7 @@ mod tests {
             assert_eq!(ui_theme(ui, give(ui, b"stage")), 0);
             assert_eq!(ui_desk(ui), 0);
             assert_eq!(ui_settings(ui, give(ui, b"{}")), 0);
-            assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
+            assert_eq!(ui_file(ui, give(ui, b"no such face\n{}")), 0);
             assert!(ui_take(ui, give(ui, &[0; 36]), 0) > 0);
             assert_eq!(ui_frame(ui, give(ui, &records), 0.0), 0);
             // Miri takes over nine minutes for the rest, which reads and
@@ -707,7 +715,7 @@ mod tests {
             assert_eq!(ui_theme(ui, give(ui, b"stage")), 1);
             assert_eq!(ui_desk(ui), 0x000b_152d, "the desk of the look");
             assert_eq!(ui_settings(ui, give(ui, b"{}")), 1);
-            assert_eq!(ui_board(ui, give(ui, b"no such face\n{}")), 0);
+            assert_eq!(ui_file(ui, give(ui, b"no such face\n{}")), 0);
             let why = ui_take(ui, give(ui, &[0; 36]), 0);
             assert!(why > 0, "a take that no engine holds");
             assert!(taken(ui, ui_patch(ui)).starts_with(b"{"));

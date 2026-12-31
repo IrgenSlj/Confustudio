@@ -20,6 +20,13 @@ const KEPT = 60;
 export const TRANSPORT = { PLAY_PAUSE: 0, STOP: 1, RESTART: 2 };
 /** The board-drawn faces' files, as product.rs names them. */
 export const FACES = ['pl1', 'pl1-controls', 'mx1-1ch', 'mx1-2ch', 'mx1-4ch', 'mx1-controls'];
+/** The letters past western Europe's, as fonts.rs names them. */
+const FONTS = ['Saira-Label-latin-ext', 'MartianMono-500-latin-ext'];
+/** What is fetched once the interface runs: each file's name and place. */
+const LATER = new Map([
+  ...FACES.map((name) => [name, `boards/${name}.json`]),
+  ...FONTS.map((name) => [name, `fonts/${name}.ttf`]),
+]);
 /** Whether kept settings switch the screen reader on. */
 function reading(settings) {
   try {
@@ -147,12 +154,15 @@ export class Module {
     return this.x.ui_studio(this.ui, bytes.length) === 1;
   }
 
-  /** Hands over the board-drawn face file `name`; false when it is no such
-   * file or came before. */
-  board(name, text) {
-    const bytes = new TextEncoder().encode(`${name}\n${text}`);
+  /** Hands over `file`, the bytes of the later file `name`; false when it
+   * is no such file. */
+  later(name, file) {
+    const head = new TextEncoder().encode(`${name}\n`);
+    const bytes = new Uint8Array(head.length + file.length);
+    bytes.set(head);
+    bytes.set(file, head.length);
     this.input(bytes);
-    return this.x.ui_board(this.ui, bytes.length) === 1;
+    return this.x.ui_file(this.ui, bytes.length) === 1;
   }
 
   boardFailed() {
@@ -249,8 +259,8 @@ export class Interface {
     if (mirror) ui.mirrorTo(mirror, speech);
     if (settings) ui.mirror?.reader(reading(settings));
     ui.listen();
-    ui.faceBase = new URL('boards/', new URL(wasm, document.baseURI));
-    const load = () => ui.loadFaces();
+    ui.base = new URL(wasm, document.baseURI);
+    const load = () => ui.loadLater();
     if (globalThis.requestIdleCallback) requestIdleCallback(load, { timeout: 1_500 });
     else setTimeout(load, 0);
     return ui;
@@ -272,31 +282,33 @@ export class Interface {
     this.request();
   }
 
-  /** Re-fetches preview assets without replacing the open project. */
-  async loadFaces() {
-    if (this.loadingFaces) return;
-    this.loadingFaces = true;
+  /** Fetches the later files, or those still missing, without replacing the
+   * open project. */
+  async loadLater() {
+    if (this.loading) return;
+    this.loading = true;
     // A parse error can involve both a board and its control sheet.
     // Retry those together. A failed transfer needs only its own file.
-    const names = this.missingFaces?.length && !this.module.boardFailed() ? this.missingFaces : FACES;
+    const names = this.missing?.length && !this.module.boardFailed() ? this.missing : [...LATER.keys()];
     const failures = await Promise.all(names.map(async (name) => {
       try {
-        const response = await fetch(new URL(`${name}.json`, this.faceBase), { cache: 'no-cache' });
-        if (response.ok && this.module.board(name, await response.text())) return null;
+        const response = await fetch(new URL(LATER.get(name), this.base), { cache: 'no-cache' });
+        if (response.ok && this.module.later(name, new Uint8Array(await response.arrayBuffer()))) return null;
       } catch {
         // Report the missing file together with any other failed downloads.
       }
       return name;
     }));
-    this.loadingFaces = false;
-    this.missingFaces = failures.filter((name) => name !== null);
+    this.loading = false;
+    this.missing = failures.filter((name) => name !== null);
     this.request();
     this.faceErrors();
   }
 
   faceErrors() {
-    if (!this.onFacesError || this.loadingFaces) return;
-    const failed = Boolean(this.missingFaces?.length) || this.module.boardFailed();
+    if (!this.onFacesError || this.loading) return;
+    // Without a font a few letters show as boxes: nothing to stop for.
+    const failed = Boolean(this.missing?.some((name) => FACES.includes(name))) || this.module.boardFailed();
     if (failed === this.facesFailed) return;
     this.facesFailed = failed;
     this.onFacesError(failed);
