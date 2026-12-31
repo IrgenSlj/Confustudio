@@ -141,6 +141,8 @@ struct Slot {
     pushes: Pushes,
     /// Modulation changed: evaluate at the next piece, on the grid or not.
     stale_modulation: bool,
+    /// No block has passed since the module was made or reset.
+    fresh: bool,
     /// Footswitch state of an insert (effects only).
     bypass: Option<Bypass>,
     /// The track's fine tuning (instruments only).
@@ -810,6 +812,7 @@ impl Engine {
             s.repeat.forget();
             s.fine.forget();
             s.module.reset(&s.params);
+            s.fresh = true;
             s.heard.copy_from_slice(&s.params);
             if let Some(b) = s.bypass.as_mut() {
                 b.settle();

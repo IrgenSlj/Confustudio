@@ -433,6 +433,8 @@ impl Slot {
             modulation,
             pushes,
             stale_modulation,
+            fresh,
+            heard,
             ..
         } = self;
         let descriptor = module.descriptor();
@@ -446,9 +448,6 @@ impl Slot {
                 *e = still(k);
             }
             pushes.apply(descriptor, modulation, effective);
-        }
-        if modulation.is_empty() {
-            return piece.end;
         }
         // Evaluate on the absolute 32-sample grid only, never at
         // a block's edge, so any block size renders the same.
@@ -465,6 +464,14 @@ impl Slot {
             let waits = hands[k] || locks[k].is_some() || beneath[k].is_some();
             effective[k] = live.apply(descriptor, still(k), waits, pushes.of(k));
             live.shown = effective[k];
+        }
+        // It starts where its curves are, with no way to go there.
+        let moved = |live: &Live| effective[live.spec.param] != heard[live.spec.param];
+        if core::mem::take(fresh) && modulation.iter().any(moved) {
+            module.reset(effective);
+        }
+        if modulation.is_empty() {
+            return piece.end;
         }
         let to_grid = (CONTROL_GRID - frame % CONTROL_GRID) as usize;
         piece.end.min(piece.start + to_grid)

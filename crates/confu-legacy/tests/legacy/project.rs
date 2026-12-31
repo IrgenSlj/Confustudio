@@ -510,18 +510,19 @@ fn digest(project: &Project, cue: Cue, blocks: usize) -> u64 {
 }
 
 /// v22 made a track's LFOs modulators with routes. The same save plays the
-/// same samples as the build that made the sends stereo, which the owner heard
-/// no difference in on 2026-12-30; before it, those of the last build that ran
-/// them inside the instrument, but for the faster maths of 2026-12-25.
+/// same samples as the build of 2027-01-01, whose echoes keep to the beat and
+/// whose curves and LFOs hold from the first sample on; before it, those of
+/// the last build that ran them inside the instrument, but for stereo sends
+/// and the faster maths of 2026-12-25.
 #[test]
 fn pattern_a5_a_v21_songs_lfo_sounds_as_it_did() {
     let project = confu_legacy::open(&read("v21.json")).unwrap();
     // Four bars at 97.5 BPM and a little more.
     let sounds = digest(&project, Cue::first(&project), 3_750);
-    assert_eq!(sounds, 0xb68c_fbad_3cb2_e660);
+    assert_eq!(sounds, 0xf8b9_f8d9_178a_27c9);
 }
 
-/// The same samples as the build with stereo sends (above), and before it
+/// The same samples as the build of 2027-01-01 (above), and before it
 /// as the last build with lanes: the pattern of the frozen save that automates
 /// its bass and two mixes, and a kit five tracks share, where a loop of 8 steps
 /// has a lane two tracks draw on, beside lanes on a choice and past the loop's
@@ -535,10 +536,10 @@ fn pattern_a5_a_v23_songs_curves_sound_as_they_did() {
         pattern: PatternId(1),
         ..Cue::first(&rich)
     };
-    assert_eq!(digest(&rich, second, 3_750), 0xd3df_8b28_13d0_5fef);
+    assert_eq!(digest(&rich, second, 3_750), 0x2a54_15e9_bd2f_f86c);
     let shared = open("v23-shared.json");
     let sounds = digest(&shared, Cue::first(&shared), 3_750);
-    assert_eq!(sounds, 0xb3f8_d8f4_00a6_faac);
+    assert_eq!(sounds, 0x25df_46fc_ce7e_12f3);
 }
 
 /// What a browser keeps of a v23 song after a crash: its journal's old

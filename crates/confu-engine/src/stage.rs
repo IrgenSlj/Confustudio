@@ -625,6 +625,7 @@ impl Slot {
             modulation: Slot::modulated(m.descriptor, &m.modulation),
             pushes: Pushes::default(),
             stale_modulation: true,
+            fresh: true,
             bypass: (d.kind == ModuleKind::Effect || m.bypass == BypassMode::Held)
                 .then(|| Bypass::new(d, m.bypass, prepare.sample_rate, prepare.max_block, latency))
                 .flatten(),

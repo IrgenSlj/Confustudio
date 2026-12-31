@@ -226,3 +226,30 @@ fn perform_record_held_effects_a_named_sequencer_runs_first() {
         assert!(whole(block) == reference, "blocks of {block}");
     }
 }
+
+/// A module new to the engine starts where its curve is, not where its own
+/// setting is.
+#[test]
+fn pattern_c11_a_song_starts_on_its_curve() {
+    let from = |first: f32| {
+        let json = format!(
+            r#"{{"tempo": 120, "modules": [
+                {{"slot": 0, "type": "confu.seq"}},
+                {{"slot": 1, "type": "confu.osc", "params": {{"level": 0.8}},
+                  "modulation": [{{"param": "level", "seq": 0,
+                      "lanes": [{{"pattern": 0, "points": [[0, {first}, 0]]}}]}}]}}],
+            "cables": [{{"from": [0, "events"], "to": [1, "events"]}}],
+            "output": [1, "out"]}}"#
+        );
+        let patch = Patch::from_json(&json, &confu_modules::MODULES).unwrap();
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
+        e.play();
+        let started = render(&mut e, 2_000, 128);
+        e.reset();
+        (started, render(&mut e, 2_000, 128))
+    };
+    let (started, again) = from(0.0);
+    assert!(started.iter().all(|x| *x == 0.0), "a song that starts");
+    assert!(again.iter().all(|x| *x == 0.0), "after a reset");
+    assert!(from(1.0).0.iter().any(|x| x.abs() > 0.5), "it does sound");
+}

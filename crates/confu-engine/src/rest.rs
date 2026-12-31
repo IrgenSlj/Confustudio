@@ -67,6 +67,7 @@ impl Slot {
     /// in force are those it last heard ([`Slot::hears_its_params`]).
     pub(crate) fn sleep(&mut self, transport: &Transport, n: usize) {
         self.module.skip(transport, n);
+        self.fresh = false;
         if !core::mem::replace(&mut self.zeroed, true) {
             self.outputs.iter_mut().for_each(|o| o.fill(0.0));
         }

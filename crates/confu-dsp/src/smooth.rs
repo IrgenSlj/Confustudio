@@ -204,6 +204,13 @@ pub struct Multiplicative {
     decay: f32,
 }
 
+impl Default for Multiplicative {
+    /// At rest at one, jumping immediately until `set_time` is called.
+    fn default() -> Self {
+        Self::new(1.0)
+    }
+}
+
 impl Multiplicative {
     /// A smoother resting at `initial`, jumping until
     /// [`set_time`](Self::set_time) is called.

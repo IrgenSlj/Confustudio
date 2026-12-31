@@ -37,14 +37,14 @@ use confu_dsp::{
     noise::Rng,
     rest::Stillness,
     saturate::{Adaa, Tanh},
-    smooth::{self, Smoother},
+    smooth::{Multiplicative, Smoother},
 };
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
 };
 
-use crate::delay::DIVISIONS;
+use crate::delay;
 
 const TIME: usize = 0;
 const HEADS: usize = 1;
@@ -283,7 +283,7 @@ pub struct Echo {
     write: usize,
     still: Stillness,
     /// Head-1 travel time in samples; glides like a tape changing speed.
-    travel: smooth::OnePole,
+    travel: Multiplicative,
     intensity: Smoother,
     tone: Smoother,
     wear: Smoother,
@@ -326,7 +326,7 @@ impl Echo {
             tape: Vec::new(),
             write: 0,
             still: Stillness::default(),
-            travel: smooth::OnePole::default(),
+            travel: Multiplicative::default(),
             intensity: smoother(INTENSITY),
             tone: smoother(TONE),
             wear: smoother(WEAR),
@@ -357,11 +357,9 @@ impl Echo {
     }
 
     fn travel_samples(&self, params: &[f32], tempo: f64) -> f32 {
-        let index = (libm::roundf(params[TIME]).max(0.0) as usize).min(DIVISIONS.len() - 1);
-        let seconds = (DIVISIONS[index] * 60.0 / tempo) as f32;
         // Head 3 at its deepest wow must stay on the tape.
         let longest = (self.tape.len() as f32 - 8.0) / (3.0 * (1.0 + WOW + FLUTTER));
-        (seconds * self.sample_rate).clamp(4.0, longest)
+        delay::frames(params[TIME], tempo, self.sample_rate).clamp(4.0, longest)
     }
 
     fn tune(&mut self, travel: f32, tone: f32, wear: f32, bbd: bool) {
@@ -443,7 +441,7 @@ impl Module for Echo {
         self.loop_hp.reset();
         (self.wow, self.flutter, self.drift, self.drift_target) = (0.0, 0.25, 0.0, 0.0);
         self.rng = Rng::new(SEED);
-        // No transport yet: start at 120 BPM; the first block glides to tempo.
+        // Any time will do: the first block finds the tape empty.
         let travel = self.travel_samples(params, 120.0);
         self.travel.reset(travel);
         self.intensity.reset(params[INTENSITY]);
@@ -461,7 +459,8 @@ impl Module for Echo {
         }
         let p = ctx.params;
         let target = self.travel_samples(p, ctx.transport.tempo);
-        self.travel.set_target(target);
+        let empty = self.still.fills(self.tape.len());
+        delay::follow(&mut self.travel, target, empty);
         self.intensity.set_target(p[INTENSITY]);
         self.tone.set_target(p[TONE]);
         self.wear.set_target(p[WEAR]);
@@ -565,7 +564,10 @@ impl Module for Echo {
             out_l[i] = dry * l + echo * pan_gain * wet[0];
             out_r[i] = dry * r + echo * pan_gain * wet[1];
         }
-        if !bbd {
+        if bbd {
+            // The bucket line keeps its own sound: never called empty.
+            self.still = Stillness::default();
+        } else {
             self.still.hear(&self.tape, self.write, ctx.frames);
         }
     }

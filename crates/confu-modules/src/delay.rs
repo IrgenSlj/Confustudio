@@ -4,7 +4,11 @@
 //! right, the right feeds back into the left through a damping low-pass.
 //! Time changes glide (like tape) instead of clicking.
 
-use confu_dsp::{math, rest::Stillness, smooth::OnePole};
+use confu_dsp::{
+    math,
+    rest::Stillness,
+    smooth::{Multiplicative, OnePole},
+};
 use confu_sdk::{
     Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
     PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Transport, Unit,
@@ -135,13 +139,30 @@ pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
     },
 };
 
+/// Frames of the [`DIVISIONS`] step that `time` picks at `tempo`.
+pub(crate) fn frames(time: f32, tempo: f64, sample_rate: f32) -> f32 {
+    let index = (libm::roundf(time).max(0.0) as usize).min(DIVISIONS.len() - 1);
+    (DIVISIONS[index] * 60.0 / tempo) as f32 * sample_rate
+}
+
+/// Moves a repeat's `time` to `target`. While sound is on the line it glides
+/// there, as a tape changes speed; an `empty` one, as at the start of a song,
+/// has nothing to bend and is there at once.
+pub(crate) fn follow(time: &mut Multiplicative, target: f32, empty: bool) {
+    if empty {
+        time.reset(target);
+    } else {
+        time.set_target(target);
+    }
+}
+
 /// The delay.
 #[derive(Debug, Default)]
 pub struct Delay {
     lines: [Vec<f32>; 2],
     write: usize,
     still: [Stillness; 2],
-    time: OnePole,
+    time: Multiplicative,
     feedback: OnePole,
     mix: OnePole,
     dry: OnePole,
@@ -157,13 +178,16 @@ impl Delay {
     }
 
     fn target_samples(&self, params: &[f32], tempo: f64) -> f32 {
-        let index = (libm::roundf(params[TIME]) as usize).min(DIVISIONS.len() - 1);
-        let seconds = DIVISIONS[index] * 60.0 / tempo;
-        (seconds as f32 * self.sample_rate).clamp(1.0, self.capacity() as f32 - 2.0)
+        frames(params[TIME], tempo, self.sample_rate).clamp(1.0, self.capacity() as f32 - 2.0)
     }
 
     fn capacity(&self) -> usize {
         self.lines[0].len()
+    }
+
+    /// Nothing is on the lines.
+    fn is_empty(&self) -> bool {
+        self.still.iter().all(|s| s.fills(self.capacity()))
     }
 
     /// Reads `delay` samples behind the write head, interpolating linearly.
@@ -202,7 +226,7 @@ impl Module for Delay {
         self.write = 0;
         self.still.iter_mut().for_each(Stillness::clear);
         self.damp_state = 0.0;
-        // No transport yet: start at 120 BPM; the first block glides to tempo.
+        // Any time will do: the first block finds the lines empty.
         let t = self.target_samples(params, 120.0);
         self.time.reset(t);
         self.feedback.reset(params[FEEDBACK]);
@@ -215,7 +239,8 @@ impl Module for Delay {
             return;
         }
         let target = self.target_samples(ctx.params, ctx.transport.tempo);
-        self.time.set_target(target);
+        let empty = self.is_empty();
+        follow(&mut self.time, target, empty);
         self.feedback.set_target(ctx.params[FEEDBACK]);
         self.mix.set_target(ctx.params[MIX]);
         self.damp = 1.0 - math::exp(-math::TAU * ctx.params[TONE] / self.sample_rate);
@@ -262,13 +287,120 @@ impl Module for Delay {
 
     fn at_rest(&self) -> bool {
         self.damp_state == 0.0
-            && [&self.time, &self.feedback, &self.mix, &self.dry]
+            && self.time.settled()
+            && [&self.feedback, &self.mix, &self.dry]
                 .iter()
                 .all(|s| s.settled())
-            && self.still.iter().all(|s| s.fills(self.capacity()))
+            && self.is_empty()
     }
 
     fn skip(&mut self, _: &Transport, frames: usize) {
         self.write = (self.write + frames) % self.capacity().max(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::echo::Echo;
+    use confu_sdk::EventQueue;
+
+    const SR: f32 = 48_000.0;
+    const BLOCK: usize = 128;
+
+    /// One head an eighth behind, without wobble, and only the repeats.
+    fn params(pedal: &dyn Module) -> Vec<f32> {
+        let d = pedal.descriptor();
+        let mut params: Vec<f32> = d.params.iter().map(|p| p.default).collect();
+        for (id, value) in [("time", 1.0), ("dry", 0.0), ("heads", 0.0), ("wear", 0.0)] {
+            if let Some(k) = d.param_index(id) {
+                params[k] = value;
+            }
+        }
+        params
+    }
+
+    /// `blocks` more of `pedal` at `tempo`, a click on their first frame if
+    /// `click`: both sides added.
+    fn run(pedal: &mut dyn Module, tempo: f64, blocks: usize, click: bool) -> Vec<f32> {
+        let params = params(pedal);
+        let transport = Transport {
+            tempo,
+            ..Transport::default()
+        };
+        let mut out = Vec::new();
+        for block in 0..blocks {
+            let mut input = [0.0; BLOCK];
+            input[0] = f32::from(u8::from(click && block == 0));
+            let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+            let inputs: &[&[f32]] = &[&input, &input, &input];
+            pedal.process(&mut ProcessContext {
+                frames: BLOCK,
+                params: &params,
+                events: &[],
+                events_out: &mut EventQueue::new(),
+                transport: &transport,
+                connected_inputs: 0b11,
+                inputs: &inputs[..pedal.descriptor().inputs.len()],
+                outputs: &mut [&mut l, &mut r],
+            });
+            out.extend(l.iter().zip(&r).map(|(l, r)| l + r));
+        }
+        out
+    }
+
+    fn pedals() -> [Box<dyn Module>; 2] {
+        let mut pedals: [Box<dyn Module>; 2] = [Box::new(Delay::new()), Box::<Echo>::default()];
+        for pedal in &mut pedals {
+            pedal.prepare(&PrepareContext {
+                sample_rate: SR,
+                max_block: BLOCK,
+            });
+            let params = params(&**pedal);
+            pedal.reset(&params);
+        }
+        pedals
+    }
+
+    /// Where the loudest sample is, and an eighth at `tempo`, in frames.
+    fn first(sound: &[f32], tempo: f64) -> (f64, f64) {
+        let loudest = |a: &usize, b: &usize| sound[*a].abs().total_cmp(&sound[*b].abs());
+        let at = (0..sound.len()).max_by(loudest).unwrap();
+        (at as f64, 30.0 * f64::from(SR) / tempo)
+    }
+
+    #[test]
+    fn the_first_repeat_of_a_song_is_on_its_beat() {
+        for mut pedal in pedals() {
+            let sound = run(&mut *pedal, 174.0, 100, true);
+            let (at, eighth) = first(&sound, 174.0);
+            let id = pedal.descriptor().id;
+            assert!((at - eighth).abs() < 6.0, "{id}: {at} for {eighth}");
+        }
+    }
+
+    #[test]
+    fn a_tempo_turned_in_silence_holds_from_the_next_sound_on() {
+        for mut pedal in pedals() {
+            run(&mut *pedal, 90.0, 20, false);
+            let sound = run(&mut *pedal, 174.0, 100, true);
+            let (at, eighth) = first(&sound, 174.0);
+            let id = pedal.descriptor().id;
+            assert!((at - eighth).abs() < 6.0, "{id}: {at} for {eighth}");
+        }
+    }
+
+    #[test]
+    fn a_tempo_turned_while_it_repeats_glides_and_arrives() {
+        for mut pedal in pedals() {
+            run(&mut *pedal, 120.0, 10, true);
+            run(&mut *pedal, 133.3, 1_500, true);
+            let sound = run(&mut *pedal, 133.3, 120, true);
+            let mut other = pedals().into_iter();
+            let id = pedal.descriptor().id;
+            let mut fresh = other.find(|p| p.descriptor().id == id).unwrap();
+            let asked = run(&mut *fresh, 133.3, 120, true);
+            assert_eq!(first(&sound, 133.3), first(&asked, 133.3), "{id}");
+        }
     }
 }
