@@ -1,7 +1,7 @@
 //! The track's actions at the foot of the instrument panel, under their
 //! heading as the first version had them: its name to type and its colour
 //! key ([`Picker`]), another instrument, export, the sound's reset and the
-//! fine tuning, and last, a row to itself, Delete track, which asks once
+//! fine tuning, the player's presets as a file, and last, a row to itself, Delete track, which asks once
 //! more before it goes. Each is one undo step, and undo gives a deleted
 //! track back as it was: its place, its steps in every pattern, its voice.
 
@@ -28,7 +28,17 @@ use crate::room::INSIDE;
 const GAP: f32 = 8.0;
 /// The heading's height, in rows, and the rows of keys under it.
 const HEAD: f32 = 0.65;
-const ROWS: f32 = 4.0;
+const ROWS: f32 = 5.0;
+
+/// What the actions are for.
+pub struct Of<'a> {
+    pub project: &'a Project,
+    pub track: &'a Track,
+    /// What takes its sound back, where it is not as it started.
+    pub reset: Option<Command>,
+    /// Whether the player has presets of their own.
+    pub presets: bool,
+}
 
 /// What the panel has to do for a frame of the actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,16 +101,16 @@ impl Actions {
         (HEAD + ROWS) * tokens.sizes.touch_min
     }
 
-    /// The block for `track`, whose sound `reset` takes back, in `under`,
-    /// seen through `well`.
+    /// The block for a track in `under`, seen through `well`.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         (under, well): (Rect, Rect),
-        (project, track, reset): (&Project, &Track, Option<Command>),
+        of: Of<'_>,
         tokens: &Tokens,
         asks: &mut Asks,
     ) -> Option<Came> {
+        let Of { project, track, .. } = of;
         // The pass that only measures a panel as it opens is hidden, and
         // nothing hidden keeps the keyboard: the press waits for the next.
         let pressed = (self.pressed.take_if(|_| !ui.is_sizing_pass()))
@@ -151,12 +161,34 @@ impl Actions {
             left = row(2.0);
         }
         let words = ("reset sound", Text::ResetSound.name());
-        let sounds = key(ui, left, words, (reset.is_some(), false), tokens);
+        let sounds = key(ui, left, words, (of.reset.is_some(), false), tokens);
         if sounds.clicked() {
-            asks.actions.extend(reset.map(Action::Load));
+            asks.actions.extend(of.reset.map(Action::Load));
         }
 
-        let place = (row(3.0), pressed == Some(Press::Delete));
+        let (left, right) = halves(3.0);
+        for (rect, id, text, on, ask) in [
+            (
+                left,
+                "export presets",
+                Text::ExportPresets,
+                of.presets,
+                Ask::SavePresets,
+            ),
+            (
+                right,
+                "import presets",
+                Text::ImportPresets,
+                true,
+                Ask::LoadPresets,
+            ),
+        ] {
+            if key(ui, rect, (id, text.name()), (on, false), tokens).clicked() {
+                asks.actions.push(Action::Page(ask));
+            }
+        }
+
+        let place = (row(4.0), pressed == Some(Press::Delete));
         self.delete(ui, place, (project, track), tokens, asks);
         self.in_sight = well.expand(1.0).contains_rect(under);
         if replace {

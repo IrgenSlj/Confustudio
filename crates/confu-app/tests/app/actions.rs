@@ -1,6 +1,7 @@
 //! Tests of the track's actions at the foot of the instrument panel.
 
 use super::*;
+use confu_app::Ask;
 use confu_song::Command;
 
 /// The instrument panel of the track `name`, open in `window`.
@@ -87,4 +88,92 @@ fn tab_brings_the_actions_in_sight() {
     d.bring(name);
     assert_eq!(d.focused().as_deref(), Some(name));
     assert!(below(&d) <= 0.0, "{}", below(&d));
+}
+
+/// The sounds the echo has kept, by name, with their intensity.
+fn kept(d: &Driver) -> Vec<(String, f64)> {
+    let file = confu_json::parse(&d.app.presets_file()).expect("JSON");
+    let all = file
+        .get("presets")
+        .and_then(|p| p.as_array())
+        .expect("presets");
+    let one = |p: &confu_json::Value| {
+        let name = p.get("name")?.as_str()?.to_owned();
+        Some((name, p.get("params")?.get("intensity")?.as_f64()?))
+    };
+    all.iter().filter_map(one).collect()
+}
+
+fn file(sounds: &[(&str, f64)]) -> String {
+    let one = |(name, intensity): &(&str, f64)| {
+        format!(
+            r#"{{"name":"{name}","module":"confu.echo","version":1,"params":{{"intensity":{intensity}}}}}"#
+        )
+    };
+    let all: Vec<_> = sounds.iter().map(one).collect();
+    format!(
+        r#"{{"format":"confustudio-presets","version":1,"presets":[{}]}}"#,
+        all.join(",")
+    )
+}
+
+/// The player's presets go out as a file and come in from one. Each name
+/// another sound has asks, one after the other, what becomes of it.
+#[test]
+fn presets_go_out_and_come_in_and_ask_about_a_name_twice() {
+    let mut d = open("Kick", vec2(1440.0, 900.0));
+    let export = Text::ExportPresets.name();
+    assert!(d.node(export).is_disabled(), "none to save yet");
+    d.tap(Text::ImportPresets.name());
+    assert_eq!(d.app.asks(), Some(Ask::LoadPresets));
+    let mine = file(&[("Dub", 0.25), ("Tail", 0.5), ("Wide", 0.75)]);
+    d.app.import_presets(&mine).expect("a file of presets");
+    d.idle(50.0);
+    assert!(!d.shows(Text::PresetBoth.name()), "nothing to ask");
+    assert!(!d.node(export).is_disabled());
+    d.tap(export);
+    assert_eq!(d.app.asks(), Some(Ask::SavePresets));
+
+    let theirs = file(&[("Dub", 1.0), ("Tail", 0.9), ("Wide", 0.8), ("New", 0.1)]);
+    d.app.import_presets(&theirs).expect("a file of presets");
+    d.idle(50.0);
+    for (name, answer) in [
+        ("Dub", Text::PresetReplace),
+        ("Tail", Text::PresetBoth),
+        ("Wide", Text::PresetSkip),
+    ] {
+        assert!(d.shows(&Text::PresetTwice.with(name)), "{name}");
+        d.tap(answer.name());
+        d.frame(Vec::new());
+    }
+    assert!(!d.shows(Text::PresetBoth.name()), "all are answered");
+    let all = [
+        ("Dub", 1.0),
+        ("Tail", 0.5),
+        ("Wide", 0.75),
+        ("New", 0.1),
+        ("Tail 2", 0.9),
+    ];
+    let all = all.map(|(name, intensity)| (name.to_owned(), intensity));
+    assert_eq!(kept(&d), all);
+}
+
+/// Closing the sheet leaves out what still waits; a file without presets
+/// says so and changes nothing.
+#[test]
+fn closing_the_question_leaves_the_rest_out() {
+    let mut d = open("Kick", vec2(1440.0, 900.0));
+    d.app.import_presets(&file(&[("Dub", 0.25)])).expect("one");
+    d.app
+        .import_presets(&file(&[("Dub", 1.0), ("New", 0.5)]))
+        .expect("two");
+    d.idle(50.0);
+    assert!(d.shows(Text::PresetBoth.name()), "asks about Dub");
+    d.key("Escape", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(Text::PresetBoth.name()));
+    let all = [("Dub", 0.25), ("New", 0.5)];
+    assert_eq!(kept(&d), all.map(|(name, i)| (name.to_owned(), i)));
+    assert!(d.app.import_presets("{}").is_err());
+    assert_eq!(kept(&d).len(), 2);
 }

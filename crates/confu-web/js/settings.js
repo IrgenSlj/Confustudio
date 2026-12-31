@@ -1,6 +1,7 @@
-// The device's settings as one file. Loaded on demand.
+// The device's settings as one file, and the player's presets as another.
+// Loaded on demand.
 
-import { download } from './files.js';
+import { download, hand } from './files.js';
 import { WORDS } from './words.js';
 
 const MAX_BYTES = 1024 * 1024;
@@ -31,7 +32,22 @@ export async function open(file) {
   return unpack(await file.text());
 }
 
+const named = (text, name) => new File([text], name, { type: 'application/json' });
+
 /** Hands `text` to the browser to save as a file. */
 export function save(text) {
-  download(new File([text], 'confustudio-settings.json', { type: 'application/json' }));
+  download(named(text, 'confustudio-settings.json'));
+}
+
+/** Saves or shares the presets the interface wrote; the file's name, or
+ * nothing when the person chose no place for it. */
+export async function savePresets(text) {
+  const file = named(pack(text), 'confustudio-presets.json');
+  return (await hand(file)) ? file.name : undefined;
+}
+
+/** The bytes of a file of presets, for the interface, which says when it is
+ * none: one cut at the most there can be is none. */
+export async function presets(file) {
+  return new Uint8Array(await file.slice(0, MAX_BYTES).arrayBuffer());
 }

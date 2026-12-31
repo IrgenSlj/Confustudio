@@ -529,7 +529,10 @@ them, and the one you let go at loads. How the knobs look is yours too: Swap kno
 **Reset sound**, among the track's actions at the instrument panel's foot,
 takes the knobs on show back to where they started; on a kit that is the one
 drum. Loading a preset is a single undo step. Presets are a library of yours,
-not part of a song, and you can export and import them to share.
+not part of a song. **Export presets**, at the same place, saves them all to
+one file to keep or share, and **Import presets** adds those of such a file.
+Where one has the name of another sound you have, you choose each time: take
+the one in the file, keep both, or keep yours.
 
 ## Settings
 

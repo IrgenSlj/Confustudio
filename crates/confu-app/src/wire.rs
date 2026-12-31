@@ -218,6 +218,10 @@ pub mod output {
     pub const SAVE_SETTINGS: u16 = 18;
     /// Open the chooser of such a file.
     pub const LOAD_SETTINGS: u16 = 19;
+    /// The player's presets as JSON, for the page to save in a file.
+    pub const SAVE_PRESETS: u16 = 43;
+    /// Open the chooser of such a file, for `ui_import`.
+    pub const LOAD_PRESETS: u16 = 44;
     /// Render the song as sound (see [`crate::App::export_job`]).
     pub const EXPORT: u16 = 20;
     /// Stop rendering it.

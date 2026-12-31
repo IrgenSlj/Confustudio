@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { open, pack, unpack } from '../settings.js';
+import { open, pack, presets, unpack } from '../settings.js';
 
 const own = '{"confustudio":"settings","look":"stage","settings":{"version":2,"live":true}}';
 
@@ -17,4 +17,10 @@ test('any other file is refused in a plain sentence', async () => {
   }
   await assert.rejects(open({ size: 2 ** 21, text: async () => own }), /not a CONFUstudio settings file/);
   assert.equal((await open({ size: own.length, text: async () => own })).look, 'stage');
+});
+
+test('a file of presets reaches the interface whole, and cut where it is too long to be one', async () => {
+  const text = '{"format":"confustudio-presets","version":1,"presets":[]}';
+  assert.equal(new TextDecoder().decode(await presets(new Blob([text]))), text);
+  assert.equal((await presets(new Blob([new Uint8Array(2 ** 21)]))).length, 2 ** 20);
 });

@@ -482,6 +482,7 @@ impl App {
                     caps: &self.caps,
                     stats: &self.stats,
                     library: self.library.as_deref().unwrap_or_default(),
+                    arrives: self.arrivals.asks(),
                     engine,
                     project: self.session.project(),
                     set: &self.set,

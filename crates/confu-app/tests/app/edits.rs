@@ -168,7 +168,9 @@ fn the_colour_window_fits_the_screen() {
         let edge = |name: &str| d.node(name).bounds().expect("bounds");
         let (window, key) = (edge(Text::TrackColour.name()), edge(&key));
         let clear = window.y1 <= key.y0 || window.y0 >= key.y1;
-        assert!(clear || size.y < 700.0, "{window:?} over {key:?}");
+        let low = f64::from(size.y / d.scale());
+        let fits = window.height() + 40.0 < key.y0.max(low - key.y1);
+        assert!(clear || !fits, "{window:?} over {key:?} at {size:?}");
         d.tap("RGB");
         d.frame(Vec::new());
         let (shades, red, set) = (Text::Shades, Text::Red, Text::SetColour);

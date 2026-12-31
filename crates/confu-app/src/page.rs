@@ -155,8 +155,9 @@ pub unsafe extern "C" fn ui_reopen(ui: *mut Ui, len: u32) -> u32 {
 /// format, in the open one's place, in one undo step: for reading only when
 /// `what` is 1, a newer build's. When it is 2, a track's file, the song's
 /// one track joins the open song instead. When it is 3, it is one
-/// the studio brings along, cued from its start to its end. 0 when it is there, otherwise the length of the
-/// reason at [`ui_output`].
+/// the studio brings along, cued from its start to its end. When it is 4,
+/// the bytes are a file of presets instead, and join the player's. 0 when it
+/// is there, otherwise the length of the reason at [`ui_output`].
 ///
 /// # Safety
 /// `ui` comes from [`ui_create`] and is live.
@@ -167,13 +168,18 @@ pub unsafe extern "C" fn ui_import(ui: *mut Ui, len: u32, what: u32) -> u32 {
         return 0;
     };
     let bytes = ui.input.get(..len as usize).unwrap_or_default();
-    let project = Project::from_json(&String::from_utf8_lossy(bytes)).map_err(|e| e.to_string());
-    let put = project.and_then(|project| match &mut ui.app {
-        Some(app) if what == 2 => app.import_track(&project),
-        Some(app) if what == 3 => app.open_ours(project),
-        Some(app) => app.import(project, what == 1),
-        None => Ok(()),
-    });
+    let text = String::from_utf8_lossy(bytes);
+    let put = match &mut ui.app {
+        Some(app) if what == 4 => app.import_presets(&text),
+        app => {
+            (Project::from_json(&text).map_err(|e| e.to_string())).and_then(|project| match app {
+                Some(app) if what == 2 => app.import_track(&project),
+                Some(app) if what == 3 => app.open_ours(project),
+                Some(app) => app.import(project, what == 1),
+                None => Ok(()),
+            })
+        }
+    };
     match put {
         Ok(()) => 0,
         Err(why) => {
@@ -396,6 +402,15 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         }
         Some(Ask::LoadSettings) => {
             wire::record(&mut ui.page_records, wire::output::LOAD_SETTINGS, |_| {});
+        }
+        Some(Ask::SavePresets) => {
+            let file = app.presets_file();
+            wire::record(&mut ui.page_records, wire::output::SAVE_PRESETS, |b| {
+                b.extend_from_slice(file.as_bytes());
+            });
+        }
+        Some(Ask::LoadPresets) => {
+            wire::record(&mut ui.page_records, wire::output::LOAD_PRESETS, |_| {});
         }
         Some(Ask::ExportSound | Ask::ExportStems) => {
             let job = app.export_job();

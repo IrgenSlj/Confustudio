@@ -227,6 +227,17 @@ strings! {
     ReplaceInstrument: "Replace instrument";
     ExportTrack: "Export track";
     TrackActions: "Track actions";
+    ExportPresets: "Export presets";
+    ImportPresets: "Import presets";
+    PresetTwice: "{} is here already";
+    PresetOther: "The file has another sound of that name for {}";
+    PresetsLeft: "{} more to ask after this";
+    PresetReplace: "Take the one in the file";
+    PresetBoth: "Keep both";
+    PresetSkip: "Keep mine";
+    PresetsCame: "Presets imported: {}";
+    PresetsKnown: "No new presets";
+    NoPresets: "It has no presets";
     ResetSound: "Reset sound";
     LoadSound: "Load sound";
     Mic: "Mic";

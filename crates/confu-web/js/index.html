@@ -52,6 +52,7 @@
 <input id="take" type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac" hidden>
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <input id="song" type="file" hidden>
+<input id="presets" type="file" accept=".json,application/json" hidden>
 <input id="cap" type="file" accept=".png,.json,image/png,application/json" hidden>
 <footer hidden>
   <span id="state"></span>
@@ -283,19 +284,40 @@ const saveSettings = async (text) => {
     tell(fill(WORDS.UNSAVED, error.message));
   }
 };
-settingsInput.addEventListener('change', async () => {
-  const file = settingsInput.files[0];
-  settingsInput.value = '';
+/** Has `open` take each file the person chooses in `input`. */
+const taking = (input, open) => input.addEventListener('change', async () => {
+  const file = input.files[0];
+  input.value = '';
   if (!file) return;
   try {
-    const { open } = await import('./settings.js');
-    const held = await open(file);
-    ui.wear(held.look, held.settings);
-    tell(fill(WORDS.LOADED, file.name));
+    await open(file);
   } catch (error) {
     tell(fill(WORDS.UNLOADED, file.name, error.message));
   }
 });
+taking(settingsInput, async (file) => {
+  const { open } = await import('./settings.js');
+  const held = await open(file);
+  ui.wear(held.look, held.settings);
+  tell(fill(WORDS.LOADED, file.name));
+});
+
+// The player's presets as a file: `text` goes out, and without one a file is
+// chosen, whose presets the interface takes in and asks about.
+const presetsInput = $('presets');
+const onpresets = async (text) => {
+  if (text === undefined) {
+    presetsInput.click();
+    return;
+  }
+  try {
+    const name = await (await import('./settings.js')).savePresets(text);
+    if (name) tell(fill(WORDS.SONG_SAVED, name));
+  } catch (error) {
+    tell(fill(WORDS.SONG_UNSAVED, error.message));
+  }
+};
+taking(presetsInput, async (file) => ui.import(await (await import('./settings.js')).presets(file), 4));
 
 // The song as a file. A phone would grey out a file of ours in a chooser
 // that lists types, so this one takes any, and the module says what it is.
@@ -311,20 +333,13 @@ const onsong = async (record) => {
     tell(fill(WORDS.SONG_UNSAVED, error.message));
   }
 };
-songInput.addEventListener('change', async () => {
-  const file = songInput.files[0];
-  songInput.value = '';
-  if (!file) return;
-  try {
-    const { read, WHAT } = await import('./song.js');
-    const { what, song, sounds } = await read(file);
-    for (const hash of sounds) audio?.found(hash);
-    ui.import(song, what);
-    const words = { [WHAT.NEWER]: WORDS.SONG_NEWER, [WHAT.TRACK]: WORDS.TRACK_ADDED };
-    tell(fill(words[what] ?? WORDS.SONG_OPENED, file.name));
-  } catch (error) {
-    tell(fill(WORDS.UNLOADED, file.name, error.message));
-  }
+taking(songInput, async (file) => {
+  const { read, WHAT } = await import('./song.js');
+  const { what, song, sounds } = await read(file);
+  for (const hash of sounds) audio?.found(hash);
+  ui.import(song, what);
+  const words = { [WHAT.NEWER]: WORDS.SONG_NEWER, [WHAT.TRACK]: WORDS.TRACK_ADDED };
+  tell(fill(words[what] ?? WORDS.SONG_OPENED, file.name));
 });
 
 // The song as sound: a render under way or a file to save.
@@ -501,6 +516,7 @@ else try {
     }
   };
   ui.onsave = saveSettings;
+  ui.onpresets = onpresets;
   ui.onexport = onexport;
   ui.onkit = onkit;
   ui.onshare = onshare;

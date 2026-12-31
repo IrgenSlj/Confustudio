@@ -11,6 +11,7 @@ use crate::clear::Target;
 use crate::cuts::Before;
 use crate::keys;
 use crate::play::Function;
+use crate::presets::Answer;
 use crate::product::{Kind, Product};
 use crate::settings::Settings;
 use crate::stage::Shows;
@@ -36,6 +37,10 @@ pub enum Ask {
     SaveSettings,
     /// Choose such a file, and take its settings.
     LoadSettings,
+    /// Save the player's presets to a file.
+    SavePresets,
+    /// Choose such a file, and take its presets.
+    LoadPresets,
     /// Render the song as sound.
     ExportSound,
     /// Render its stems, each to a file.
@@ -136,6 +141,8 @@ pub enum Action {
     Load(Command),
     /// The same, of a fit whose key gives back what was before.
     FitSound(Command, Before),
+    /// What becomes of the preset the sheet asks about.
+    Preset(Answer),
     /// Let the curves go on that wait for the hand.
     Back,
     /// A step of a view's stroke `key`: the steps of one stroke are one
@@ -394,6 +401,8 @@ pub enum Sheet {
     Take { apps: bool },
     /// Whether the recordings only this plays go with it.
     Delete(Target),
+    /// What becomes of a preset from a file whose name another sound has.
+    Presets,
     /// The song is open in another tab, and can go on here.
     Elsewhere,
     /// The song is a newer build's, for reading only.

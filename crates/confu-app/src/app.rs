@@ -117,6 +117,7 @@ macro_rules! cx {
 }
 
 mod apply;
+mod arrivals;
 mod aside;
 mod blend;
 pub(crate) mod drums;
@@ -197,6 +198,8 @@ pub struct App {
     /// The recordings the page keeps, the newest first; none before it was
     /// asked for them.
     library: Option<Vec<Take>>,
+    /// The presets of a file on their way in.
+    arrivals: crate::presets::Arrivals,
     /// What is kept between visits.
     memory: studio::Memory,
     /// The player that asked for a take, until it is drawn there.
@@ -396,6 +399,7 @@ impl App {
             takes: Default::default(),
             insert: insert::Insert::default(),
             library: None,
+            arrivals: Default::default(),
             memory: studio::Memory::default(),
             asked: None,
             ask: None,

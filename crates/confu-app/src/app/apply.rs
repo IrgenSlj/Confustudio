@@ -468,6 +468,9 @@ impl App {
                 }
                 let was = core::mem::replace(&mut self.sheet, open);
                 let changed = was != open;
+                if changed && was == Some(Sheet::Presets) {
+                    self.arrived();
+                }
                 if changed && open == Some(Sheet::Stats) {
                     self.stats.restart();
                 }
@@ -494,6 +497,10 @@ impl App {
                 true
             }
             Action::Settings(settings) => self.set(settings),
+            Action::Preset(answer) => {
+                self.answer(answer);
+                true
+            }
             Action::Preview => {
                 let transport = self.session.transport();
                 if transport.armed() || transport.recording() {

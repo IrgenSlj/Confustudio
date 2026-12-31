@@ -30,6 +30,7 @@ use crate::look::Looks;
 use crate::midi::Devices;
 use crate::node::node;
 use crate::outputs::Outputs;
+use crate::presets::{Answer, Preset};
 use crate::product::Set;
 use crate::settings::Settings;
 use crate::stats::Stats;
@@ -106,6 +107,8 @@ pub struct Device<'a> {
     pub stats: &'a Stats,
     /// The recordings to load.
     pub library: &'a [Take],
+    /// The preset from a file to ask about, and how many more wait.
+    pub arrives: Option<(&'a Preset, usize)>,
     /// The engine's last report, while it is fresh.
     pub engine: Option<Status>,
     pub project: &'a Project,
@@ -153,6 +156,7 @@ pub fn show(
         Sheet::Throw { .. } => (Text::StickMix, list(Throw::ALL.len())),
         Sheet::Take { apps } => (Text::ShareTheTake, list(To::all(apps).count())),
         Sheet::Delete(_) => (Text::DeleteAsked, list(3)),
+        Sheet::Presets => (Text::PresetTwice, list(4)),
         Sheet::Elsewhere => (Text::OpenElsewhere, list(1)),
         Sheet::Newer => (Text::FromNewer, list(1)),
         Sheet::Stats => (Text::Stats, px(glass::GLASS)),
@@ -160,6 +164,7 @@ pub fn show(
     };
     let title = match sheet {
         Sheet::Delete(target) => title.with(target.name(device.project)),
+        Sheet::Presets => title.with(device.arrives.map_or("", |(p, _)| &p.name)),
         _ => title.name().to_owned(),
     };
     let size = if let Sheet::Settings(_) | Sheet::Knobs(..) = sheet {
@@ -237,6 +242,7 @@ pub fn show(
                     });
                 }
                 Sheet::Delete(target) => delete(ui, body, (device.project, target), &keys, actions),
+                Sheet::Presets => arrives(ui, body, device.arrives, &keys, actions),
                 Sheet::Elsewhere | Sheet::Newer => {
                     let back = if sheet == Sheet::Newer {
                         Text::BackToMine
@@ -310,6 +316,36 @@ fn delete(
         };
         if keys.key(ui, rect, text, None).clicked() {
             actions.push(Action::Remove { target, recordings });
+        }
+    });
+}
+
+/// Asks what becomes of a preset whose name another sound has, with how many
+/// more wait.
+fn arrives(
+    ui: &mut Ui,
+    body: Rect,
+    asked: Option<(&Preset, usize)>,
+    keys: &Keys<'_>,
+    actions: &mut Vec<Action>,
+) {
+    let Some((preset, left)) = asked else {
+        return;
+    };
+    let whose = confu_song::descriptor(&preset.module).map_or("", |d| d.name);
+    let mut says = Text::PresetOther.with(whose);
+    if left > 0 {
+        says = format!("{says}\n{}", Text::PresetsLeft.with(left));
+    }
+    settings::rows(ui, body, keys, 4, &mut |ui, i, rect| {
+        let (text, answer) = match i {
+            0 => return keys.words(ui, rect, &says),
+            1 => (Text::PresetReplace, Answer::Replace),
+            2 => (Text::PresetBoth, Answer::Both),
+            _ => (Text::PresetSkip, Answer::Skip),
+        };
+        if keys.key(ui, rect, text, None).clicked() {
+            actions.push(Action::Preset(answer));
         }
     });
 }

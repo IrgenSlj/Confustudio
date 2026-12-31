@@ -610,6 +610,12 @@ export class Interface {
         case OUT.STUDY: this.onstudy?.(bytes().slice()); break;
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
         case OUT.LOAD_SETTINGS: onLift(() => this.onchoose?.()); break;
+        case OUT.SAVE_PRESETS: {
+          const file = text();
+          onLift(() => this.onpresets?.(file));
+          break;
+        }
+        case OUT.LOAD_PRESETS: onLift(() => this.onpresets?.()); break;
         case OUT.EXPORT: this.onexport?.(bytes().slice()); break;
         case OUT.SAMPLE_KIT: this.onkit?.(bytes().slice()); break;
         case OUT.STOP_EXPORT: this.onexport?.('stop'); break;

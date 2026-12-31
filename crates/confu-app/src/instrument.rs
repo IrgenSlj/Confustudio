@@ -9,7 +9,7 @@ use confu_widgets::strings::Text;
 use egui::{Rect, Ui, WidgetInfo, pos2, vec2};
 
 use crate::action::{Action, Press};
-use crate::actions::{self, Actions, Came};
+use crate::actions::{self, Actions, Came, Of};
 use crate::asks::Asks;
 use crate::chooser::{Chooser, Form};
 use crate::control::{Held, Locks, Param};
@@ -245,10 +245,16 @@ impl Instrument {
         &mut self,
         ui: &mut Ui,
         (well, under): (Rect, Rect),
-        of: (&Project, &Track, Option<Command>),
+        (project, track, reset): (&Project, &Track, Option<Command>),
         cx: &Cx,
         asks: &mut Asks,
     ) {
+        let of = Of {
+            project,
+            track,
+            reset,
+            presets: !cx.settings.presets.is_empty(),
+        };
         match self.actions.show(ui, (under, well), of, cx.tokens, asks) {
             Some(Came::Replace) => {
                 self.picker.replace();
