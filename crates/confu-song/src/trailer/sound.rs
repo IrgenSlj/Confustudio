@@ -223,7 +223,7 @@ impl Making {
     }
 
     /// A ducker at the end of a chain that follows the kick's notes.
-    fn pump(&mut self, chain: Chain, depth: f64) {
+    pub(super) fn pump(&mut self, chain: Chain, depth: f64) {
         let duck = self.pedal(
             chain,
             0,
@@ -323,7 +323,7 @@ impl Making {
         self.modulate("Hat", 6.0, wave, (Slot::MIXER, &pan, 0.12));
     }
 
-    fn modulate(
+    pub(super) fn modulate(
         &mut self,
         track: &str,
         rate: f64,

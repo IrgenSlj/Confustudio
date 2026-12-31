@@ -4,6 +4,7 @@
 use super::*;
 use confu_app::Ask;
 use confu_session::Session;
+use confu_song::Cue;
 
 /// Room for the drawer beside the device.
 const WIDE: egui::Vec2 = vec2(1440.0, 900.0);
@@ -127,7 +128,8 @@ fn pattern_c10_the_save_key_asks_whether_the_song_is_kept() {
     d.node(Text::GoOnHere.name());
 }
 
-/// New puts the first song in this one's place, in one undo step.
+/// Start over puts the start track in this one's place, in one undo step,
+/// and Play plays all of it.
 #[test]
 fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {
     let mut d = Driver::new();
@@ -135,7 +137,8 @@ fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {
     d.tap(Text::ShowProject.name());
     d.tap(Text::FileTab.name());
     d.tap(Text::StartAfresh.name());
-    assert!(d.app.session().project() == &Project::factory());
+    assert!(d.app.session().project() == &Project::start());
+    assert_eq!(d.app.session().cue(), Cue::arrangement(&Project::start()));
     // Undo's key wakes in the next frame.
     d.frame(Vec::new());
     d.tap(Text::UndoEdit.name());

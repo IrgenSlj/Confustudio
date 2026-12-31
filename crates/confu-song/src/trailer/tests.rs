@@ -41,3 +41,21 @@ fn the_trailer_reads_back_and_plays_every_section() {
         beat += beats(i);
     }
 }
+
+/// The start track is small, and all its tracks sound within its eight bars.
+#[test]
+fn the_start_track_reads_back_and_every_track_sounds() {
+    let project = Project::start();
+    project.validate().expect("it holds");
+    assert_eq!(Project::from_json(&project.to_json()).unwrap(), project);
+    assert_eq!(project.songs[0].tempo, 118.0);
+    assert_eq!(project.tracks.len(), 7);
+    let bars: u32 = project.songs[0].rows.iter().map(|row| row.bars).sum();
+    assert_eq!(bars, 8);
+    for track in &project.tracks {
+        let plays = (project.patterns.iter())
+            .filter_map(|p| project.sequence(track.seq, p.id))
+            .any(|s| s.steps.iter().any(Option::is_some));
+        assert!(plays, "{}", track.name);
+    }
+}

@@ -106,18 +106,37 @@ impl App {
     /// The song here cannot be changed, which the screen says too.
     pub fn import(&mut self, project: Project, newer: bool) -> Result<(), String> {
         let now_ms = self.ctx.input(|i| i.time) * 1000.0;
-        let song = Command::RestoreProject(Box::new(project));
-        self.studies.retry();
-        self.ctx.request_repaint();
-        if let Err(why) = self.session.apply(Actor::User, None, song, now_ms) {
+        if let Err(why) = self.replace_song(project, now_ms) {
             self.refused(&why, now_ms);
             return Err(format!("{}.", Text::NotHere.name()));
         }
-        self.hands = hand::Hands::default();
         if newer {
             self.lock(Sheet::Newer);
         }
         Ok(())
+    }
+
+    /// Puts `project` in this song's place, in one undo step.
+    fn replace_song(&mut self, project: Project, now_ms: f64) -> Result<bool, SessionError> {
+        let song = Command::RestoreProject(Box::new(project));
+        self.studies.retry();
+        self.ctx.request_repaint();
+        let changed = self.session.apply(Actor::User, None, song, now_ms)?;
+        self.hands = hand::Hands::default();
+        Ok(changed)
+    }
+
+    /// Puts the start track in this song's place, in one undo step, and
+    /// cues it as [`Self::open_trailer`] does.
+    pub(super) fn start_over(&mut self, now_ms: f64) -> Result<bool, SessionError> {
+        let changed = self.replace_song(Project::start(), now_ms)?;
+        Ok(changed | self.cue_song())
+    }
+
+    /// Cues the song from its first section to its last.
+    fn cue_song(&mut self) -> bool {
+        let cue = Cue::arrangement(self.session.project());
+        self.session.cue_to(cue)
     }
 
     /// Puts the trailer in this song's place, in one undo step, and cues it
@@ -127,8 +146,7 @@ impl App {
     /// The song here cannot be changed, which the screen says too.
     pub fn open_trailer(&mut self, project: Project) -> Result<(), String> {
         self.import(project, false)?;
-        let cue = Cue::arrangement(self.session.project());
-        self.session.cue_to(cue);
+        self.cue_song();
         Ok(())
     }
 

@@ -64,9 +64,10 @@ USAGE:
         others cut it into pads: at its hits (0.5 suits a drum loop), in
         equal parts, or at these frames. Saves into SONG unless --out.
 
-    confu song [trailer]
+    confu song [trailer | start]
         Print the factory project as JSON, e.g. to edit by hand and render;
-        with trailer, the song the studio brings along.
+        with trailer, the song the studio brings along; with start,
+        the small one START OVER opens.
 
     confu open SONG [--out SONG.confu]
         Open a saved song, a .confu file or JSON of any version, and print
@@ -130,7 +131,11 @@ fn main() -> ExitCode {
                 println!("{}", confu_song::Project::trailer().to_json());
                 Ok(())
             }
-            Some(other) => Err(format!("no song {other:?}: confu song [trailer]")),
+            Some("start") => {
+                println!("{}", confu_song::Project::start().to_json());
+                Ok(())
+            }
+            Some(other) => Err(format!("no song {other:?}: confu song [trailer | start]")),
         },
         Some("open") => open_project(&args[1..]),
         Some("compile") => compile_song(&args[1..]),

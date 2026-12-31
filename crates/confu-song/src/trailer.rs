@@ -32,6 +32,7 @@ use crate::topology::{Block, BlockId, Chain, Voice};
 mod notes;
 mod sections;
 mod sound;
+mod start;
 
 /// The song's place in its project.
 const SONG: SongId = SongId(0);

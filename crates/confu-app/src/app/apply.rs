@@ -214,11 +214,7 @@ impl App {
                 self.studies.keep(before);
                 self.session.apply(Actor::User, None, command, now_ms)
             }
-            Action::Afresh => {
-                self.hands = hand::Hands::default();
-                let first = Command::RestoreProject(Box::new(Project::factory()));
-                self.session.apply(Actor::User, None, first, now_ms)
-            }
+            Action::Afresh => self.start_over(now_ms),
             Action::Stroke { key, command } => {
                 if self.refusing.contains(&key) {
                     return Outcome::Same;

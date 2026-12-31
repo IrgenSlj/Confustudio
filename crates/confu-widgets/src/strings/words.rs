@@ -381,7 +381,7 @@ strings! {
     BarCount: "{} bars";
     LastBars: "last {}";
     SongEmpty: "A song is a chain of patterns, each for a number of bars";
-    StartAfresh: "Start over", "Put the first song in this one's place. Undo brings yours back.";
+    StartAfresh: "Start over", "Put a small track to play with in this one's place. Undo brings yours back.";
     OpenTrailer: "Trailer", "Put the studio's own song in this one's place, to hear all it can do. Undo brings yours back.";
     ImportSong: "Import", "Open a song file in this one's place, or add a track file. Undo takes it back.";
     ExportSong: "Export", "Save the song to a file, to keep, move or send.";
