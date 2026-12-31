@@ -113,6 +113,26 @@ export function onGesture(target, then) {
   };
 }
 
+const HOLDS = ['Meta', 'Shift', 'Alt', 'Control'];
+
+/** Gives every press of a key its end. A Mac tells of no key let go while Cmd
+ * is down, so as Cmd is let go, those still down are told to be too: a note
+ * ends, and nobody who listens takes a hand for busy. */
+export function everyKeyUp(page = globalThis) {
+  const down = new Map();
+  page.addEventListener('keydown', ({ code, key }) => HOLDS.includes(key) || down.set(code, key), true);
+  page.addEventListener('keyup', (e) => {
+    down.delete(e.code);
+    if (e.key !== 'Meta') return;
+    const { shiftKey, altKey, ctrlKey } = e;
+    for (const [code, key] of down) {
+      down.delete(code);
+      e.target.dispatchEvent(new KeyboardEvent('keyup', { code, key, shiftKey, altKey, ctrlKey, bubbles: true }));
+    }
+  }, true);
+  page.addEventListener('blur', () => down.clear());
+}
+
 /** Runs `act`, which asks for something a browser gives only in a gesture: a
  * file window, a share sheet, full screen. A key acts as the finger lands, so
  * for a touch it waits until that lifts; one the system takes away asks for

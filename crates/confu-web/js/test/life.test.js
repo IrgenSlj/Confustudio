@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CAPABILITIES, Life, REQUIRED, activates, capabilities, inTurn, onGesture, onLift, unsupported } from '../life.js';
+import { CAPABILITIES, Life, REQUIRED, activates, capabilities, everyKeyUp, inTurn, onGesture, onLift, unsupported } from '../life.js';
 import { settle } from './fake-audio.js';
 
 const repo = new URL('../../../../', import.meta.url);
@@ -264,4 +264,41 @@ test('project.sampler: a file that comes while another loads waits for its turn'
   await assert.rejects(broken, /no WAV/);
   assert.equal(await recording, 'kept');
   assert.deepEqual(heard, ['take', 'broken', 'recording']);
+});
+
+/** A page with one key pressed after another; what a listener on it hears. */
+function keyed(t) {
+  const was = globalThis.KeyboardEvent;
+  globalThis.KeyboardEvent = class extends Event {
+    constructor(type, { code = '', key = '', shiftKey = false } = {}) {
+      super(type);
+      Object.assign(this, { code, key, shiftKey });
+    }
+  };
+  t.after(() => (globalThis.KeyboardEvent = was));
+  const page = new EventTarget();
+  everyKeyUp(page);
+  const heard = [];
+  for (const type of ['keydown', 'keyup']) page.addEventListener(type, (e) => heard.push(`${type === 'keyup' ? '-' : '+'}${e.code}${e.shiftKey ? '^' : ''}`));
+  const tell = (said) => {
+    for (const [, up, code, shiftKey] of said.matchAll(/([+-])(\w+)(\^?)/g)) {
+      const key = code.replace(/(Left|Right)$/, '').replace(/^Key/, '');
+      page.dispatchEvent(new KeyboardEvent(up === '-' ? 'keyup' : 'keydown', { code, key, shiftKey: !!shiftKey }));
+    }
+    return heard.splice(0).join(' ');
+  };
+  return { page, tell };
+}
+
+test('every press of a key ends, also one a Mac let go under Cmd', (t) => {
+  const { page, tell } = keyed(t);
+  assert.equal(tell('+KeyA -KeyA'), '+KeyA -KeyA', 'a key alone is told once');
+  assert.equal(tell('+MetaLeft +KeyZ -MetaLeft'), '+MetaLeft +KeyZ -KeyZ -MetaLeft', 'undo');
+  assert.equal(tell('+KeyC +MetaLeft -MetaLeft'), '+KeyC +MetaLeft -KeyC -MetaLeft', 'a note, then Cmd');
+  assert.equal(tell('+MetaLeft +ShiftLeft^ +KeyZ^ -MetaLeft^ -ShiftLeft'),
+    '+MetaLeft +ShiftLeft^ +KeyZ^ -KeyZ^ -MetaLeft^ -ShiftLeft', 'Shift tells its own end');
+  assert.equal(tell('+MetaLeft +MetaRight +KeyZ -MetaLeft -MetaRight'), '+MetaLeft +MetaRight +KeyZ -KeyZ -MetaLeft -MetaRight', 'told once');
+  tell('+KeyC');
+  page.dispatchEvent(new Event('blur'));
+  assert.equal(tell('+MetaLeft -MetaLeft'), '+MetaLeft -MetaLeft', 'whoever leaves the window has let go of all');
 });
