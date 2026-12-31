@@ -88,8 +88,13 @@ if (globalThis.AudioNode) {
   };
   const post = MessagePort.prototype.postMessage;
   globalThis.__asked = { load: 0, edit: 0 };
+  // The last of them with their times, for a failure to tell.
+  globalThis.__sent = [];
   MessagePort.prototype.postMessage = function (message, ...rest) {
-    if (message?.type in globalThis.__asked) globalThis.__asked[message.type]++;
+    if (message?.type in globalThis.__asked) {
+      globalThis.__asked[message.type]++;
+      globalThis.__sent = [...globalThis.__sent.slice(-11), [Math.round(performance.now()), message.type, message.ticket ?? message.id, message.bytes?.byteLength]];
+    }
     if (message?.type === 'edit' && globalThis.__press) globalThis.__press.queued ??= performance.now();
     return post.call(this, message, ...rest);
   };
@@ -169,7 +174,7 @@ class Page {
       return {
         says: ['engine', 'state', 'told'].map((id) => document.getElementById(id)?.textContent),
         context: context?.state, clock: context?.currentTime, rate: context?.sampleRate,
-        peak: ${HEARD}, asked: globalThis.__asked, dropouts: globalThis.__machine, threw: globalThis.__thrown,
+        peak: ${HEARD}, asked: globalThis.__asked, sent: globalThis.__sent, now: Math.round(performance.now()), dropouts: globalThis.__machine, threw: globalThis.__thrown,
       };
     })()`);
   }
