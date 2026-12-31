@@ -17,6 +17,7 @@ mod mx1_rack;
 mod overload;
 mod piano;
 mod pitch;
+mod precision;
 mod quality;
 mod quality_dynamic;
 mod readings;

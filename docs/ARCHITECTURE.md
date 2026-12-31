@@ -599,6 +599,9 @@ get tests in the current system. Use the first version to resolve a
 - unit tests;
 - property and state-machine tests;
 - golden audio and the block-size matrix;
+- the precision record, `tests/precision/record.tsv`: cents off the key and
+  frames off the beat, the worst at each rate; one that gets worse fails, a
+  closer one is recorded on purpose with `CONFU_BLESS=1`;
 - scenario replay;
 - fuzzing of the song reader, protocol decoder and command parser;
 - mutation testing of the engine core (`cargo xtask mutants`): each

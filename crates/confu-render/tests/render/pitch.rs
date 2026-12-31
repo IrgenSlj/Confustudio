@@ -21,7 +21,7 @@ use std::f64::consts::TAU;
 const RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
 
 /// Instruments and their neutral params.
-const INSTRUMENTS: &[(&str, &str)] = &[
+pub const INSTRUMENTS: &[(&str, &str)] = &[
     (
         "confu.synth",
         r#"{"detune": 0, "vibrato": 0, "glide": 0, "env_amount": 0, "sustain": 1, "cutoff": 4000}"#,
@@ -61,7 +61,7 @@ fn solo(id: &str, params: &str, data: &str) -> Patch {
         .unwrap()
 }
 
-fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
+pub fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
     let patch = solo(id, params, data);
     Engine::with_patch(&confu_modules::MODULES, rate, 128, &patch)
 }
@@ -71,7 +71,7 @@ fn hz(pitch: f64) -> f64 {
 }
 
 /// Where an instrument tunes a note.
-fn tuned_hz(id: &str, pitch: f64) -> f64 {
+pub fn tuned_hz(id: &str, pitch: f64) -> f64 {
     let stretch = match id {
         "confu.piano" => f64::from(piano::stretch_cents((pitch * 12.0 + 60.0) as f32)),
         _ => 0.0,
@@ -108,7 +108,7 @@ fn frequency(x: &[f32], rate: f64, guess: f64, at: usize) -> f64 {
 
 /// Frequency of the spectral peak within `around` cents of `guess`, over one
 /// second from frame `at`.
-fn peak(x: &[f32], rate: f64, guess: f64, at: usize, around: f64) -> f64 {
+pub fn peak(x: &[f32], rate: f64, guess: f64, at: usize, around: f64) -> f64 {
     let len = rate as usize;
     let x = &x[at..at + len];
     let energy = x.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / len as f64;
@@ -144,7 +144,7 @@ fn peak(x: &[f32], rate: f64, guess: f64, at: usize, around: f64) -> f64 {
     0.5 * (lo + hi)
 }
 
-fn cents(hz: f64, target: f64) -> f64 {
+pub fn cents(hz: f64, target: f64) -> f64 {
     1200.0 * (hz / target).log2()
 }
 
@@ -220,7 +220,7 @@ const BOUNDS: [Bound; 6] = [
 
 /// Instruments with no key of their own: drums, recordings (the sampler has
 /// its audit below), a tone at a set frequency and gear on a MIDI port.
-const KEYLESS: [&str; 6] = [
+pub const KEYLESS: [&str; 6] = [
     "confu.deck",
     "confu.drums",
     "confu.kit",
@@ -298,22 +298,27 @@ fn instruments_tuning_bounds_each_sound_stays_by_its_key_as_it_is_played() {
 }
 
 /// The recording the sampler plays: a sine at 48 kHz.
-const SINE_HZ: f64 = 440.0;
+pub const SINE_HZ: f64 = 440.0;
 
-fn sine() -> &'static [u8] {
-    let frames = 48_000 * 4;
+pub fn sine() -> &'static [u8] {
+    recording(48_000 * 4, |n| {
+        0.5 * (TAU * SINE_HZ * f64::from(n) / 48_000.0).sin()
+    })
+}
+
+/// `frames` of `wave` at 48 kHz, as a recording is kept.
+pub fn recording(frames: u32, wave: impl Fn(u32) -> f64) -> &'static [u8] {
     let mut bytes = b"CFP1".to_vec();
     for word in [48_000_u32, 1, frames] {
         bytes.extend(word.to_le_bytes());
     }
     for n in 0..frames {
-        let v = 0.5 * (TAU * SINE_HZ * f64::from(n) / 48_000.0).sin();
-        bytes.extend((v as f32).to_le_bytes());
+        bytes.extend((wave(n) as f32).to_le_bytes());
     }
     Vec::leak(bytes)
 }
 
-fn sampler(params: &str, recording: &'static [u8], rate: f32) -> Engine {
+pub fn sampler(params: &str, recording: &'static [u8], rate: f32) -> Engine {
     let data = r#", "data": [[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]]"#;
     let mut e = engine("confu.sampler", params, data, rate);
     assert!(e.install_sample([0; 32], Sample::from_canonical(recording).unwrap()));

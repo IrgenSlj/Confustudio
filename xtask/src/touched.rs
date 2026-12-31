@@ -24,6 +24,8 @@ const READ_BY: &[(&str, &str)] = &[
     ("docs/MANUAL.md", "confu-widgets"),
     ("docs/MANUAL-INSTRUMENTS.md", "confu-widgets"),
     ("docs/MANUAL-REFERENCE.md", "confu-widgets"),
+    // What the renders are measured against.
+    ("tests/precision/record.tsv", "confu-render"),
 ];
 
 /// Which rows a change reaches.
