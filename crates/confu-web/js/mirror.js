@@ -140,8 +140,16 @@ export class Mirror {
     for (const { el, n } of this.nodes.values()) if (el) this.dress(el, n);
   }
 
-  /** Applies one record of the frame. */
+  /** Applies one record of the frame. The page drops its focus with an
+   * element that goes or moves: the interface's own focus takes the keys
+   * then, or the canvas. */
   record(kind, v, at, size) {
+    const held = this.root.contains(this.doc.activeElement);
+    this.apply(kind, v, at, size);
+    if (held && !this.root.contains(this.doc.activeElement) && this.doc.activeElement !== this.canvas) this.give(this.nodes.get(this.focus)?.el);
+  }
+
+  apply(kind, v, at, size) {
     if (kind === MIRROR.NODE) this.node(readNode(v, at));
     else if (kind === MIRROR.GONE) {
       for (let i = 0; i < size; i += 4) this.gone(v.getUint32(at + i, true));
@@ -244,8 +252,12 @@ export class Mirror {
     this.focus = id;
     const active = this.doc.activeElement;
     if (active !== this.canvas && !this.root.contains(active)) return;
-    const el = this.nodes.get(id)?.el ?? this.canvas;
-    if (el === active) return;
+    this.give(this.nodes.get(id)?.el);
+  }
+
+  /** Gives the page's focus to `el`, or without one to the canvas. */
+  give(el = this.canvas) {
+    if (el === this.doc.activeElement) return;
     this.moving = true;
     el.focus({ preventScroll: true });
     this.moving = false;

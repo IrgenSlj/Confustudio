@@ -53,6 +53,10 @@ class Element {
     if (!this.parentNode) return;
     const siblings = this.parentNode.children;
     siblings.splice(siblings.indexOf(this), 1);
+    // As in a browser: the focus goes with what held it, and no control
+    // gets it.
+    const doc = this.ownerDocument;
+    if (this.contains(doc.activeElement)) doc.activeElement = doc.body;
     this.parentNode = null;
     this.ownerDocument.changes++;
   }

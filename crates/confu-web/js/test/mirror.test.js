@@ -337,3 +337,25 @@ test('pattern.D6: a name is pasted into the field that has the focus', (t) => {
   frame();
   assert.equal(field.value, 'Night bus');
 });
+
+test('pattern.D6: a panel that shuts with the focus in it leaves the keys to the interface', (t) => {
+  const { ui, doc, canvas, root } = page(t);
+  let time = 0;
+  const frames = () => { for (let i = 0; i < 40; i++) ui.frame((time += 16)); };
+  const press = (code, key) => {
+    const event = { code, key, repeat: false };
+    doc.activeElement.dispatch('keydown', event);
+    doc.activeElement.dispatch('keyup', event);
+    frames();
+  };
+  frames();
+  canvas.focus();
+  press('KeyT', 't');
+  named(root, 'Add effect').focus();
+  frames();
+  press('KeyT', 't');
+  assert.equal(named(root, 'Add effect'), undefined, 'the rack is shut');
+  assert.equal(doc.activeElement, canvas, 'the canvas has the keys');
+  press('KeyT', 't');
+  assert.ok(named(root, 'Add effect'), 'the next key opens it again');
+});
