@@ -1,7 +1,8 @@
 {
   "descriptors": {
     "sha256": "6c7c218fa4466c0760c2e58936569c0f081a22008cd3d67319178f45de8d152e",
-    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer, which in version 2 sends to pedals that come back in confu.clubreturn; 2026-12-26: confu.autopan comes in; no other module and no render changed; 2026-12-30: confu.mixer version 13 and confu.group version 4 have a right side for each send. confu.echo is called Marsattack, a name alone. Owner, 2026-12-30: approved with the two sounds, and asked for the name; proposed, 2026-12-30: confu.midi_out version 2 has silent outputs, four controls of the gear and their numbers."
+    "approved": "2026-12-31",
+    "reason": "2026-12-25: each send of a mixer channel can leave before the fader (ch1_send_a_pre and on), and confu.strings comes in; confu.deck version 5 gains slip, brake, sync, quantize, master, jog weight, direction and search, plays down to a standstill, and says its tempo and beat to the decks that follow it; confu.clubmixer version 3 gains the beat effects, the sound colour effects and a tempo input for each channel and the master, and version 4 a third headphones mode, the split with the cue on the right, and in version 5 each channel's trim, isolator, filter and sound colour are in confu.clubstrip, a module of their own before the mixer, which in version 2 sends to pedals that come back in confu.clubreturn; 2026-12-26: confu.autopan comes in; no other module and no render changed; 2026-12-30: confu.mixer version 13 and confu.group version 4 have a right side for each send. confu.echo is called Marsattack, a name alone. Owner, 2026-12-30: approved with the two sounds, and asked for the name; proposed, 2026-12-30: confu.midi_out version 2 has silent outputs, four controls of the gear and their numbers. Owner, 2026-12-31: approved."
   },
   "render/beat@44100": {
     "sha256": "e5f6b045d34b771646f82f8c4880664ebafc03d52c541b1abc68f50a20919bfb",
@@ -55,15 +56,18 @@
   },
   "patch/gb1-demo": {
     "sha256": "a79fb8c932ae610df9d37bdafcb56e1c64bd03f9a8059e0a0a3400b83d87d974",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same."
+    "approved": "2026-12-31",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same. Owner, 2026-12-31: approved."
   },
   "factory-song": {
     "sha256": "b5b21c3293ae1f57345475e7b3445fe2cf686e4327f64950e01bcdd44aebed35",
-    "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical. Owner, 2026-12-30: approved. Then 2026-12-31, proposed: version 29, which keeps which knob of MIDI gear turns which control (midi.cc-learn); this song has none, and only the number in the header changed. Then 2026-12-31, proposed: version 30, which keeps a tuning (song.microtuning); this song has none, and only the number changed."
+    "approved": "2026-12-31",
+    "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical. Owner, 2026-12-30: approved. Then 2026-12-31, proposed: version 29, which keeps which knob of MIDI gear turns which control (midi.cc-learn); this song has none, and only the number in the header changed. Then 2026-12-31, proposed: version 30, which keeps a tuning (song.microtuning); this song has none, and only the number changed. Owner, 2026-12-31: approved."
   },
   "patch/gb1-stress": {
     "sha256": "976b3f0c61f3c75b73fcc86d664fd4f2fa66067dfa08e0c96e4160cf8b4da5e7",
-    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same."
+    "approved": "2026-12-31",
+    "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same. Owner, 2026-12-31: approved."
   },
   "render/mono@48000": {
     "sha256": "8eb0cc37fa2feda815aa1b13f2748fbf1f9845c27af107af6edb07f020172e4f",
