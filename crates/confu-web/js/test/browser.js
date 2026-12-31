@@ -87,13 +87,30 @@ if (globalThis.AudioNode) {
     return made;
   };
   const post = MessagePort.prototype.postMessage;
+  // Which records an edit holds (protocol.rs, code): 3 plays, 4 stops.
+  const kinds = (bytes) => {
+    if (!bytes) return undefined;
+    const [v, all] = [new DataView(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, bytes.byteLength), []];
+    for (let at = 0; at + 4 <= v.byteLength; at += 4 + v.getUint16(at + 2, true)) all.push(v.getUint16(at, true));
+    return all.join(' ');
+  };
+  // The computer's media keys play and pause the page too: they are told
+  // among what the engine was sent.
+  const media = globalThis.navigator?.mediaSession;
+  const handle = media?.setActionHandler;
+  if (handle) {
+    media.setActionHandler = (action, run) => handle.call(media, action, run && ((...all) => {
+      globalThis.__sent.push([Math.round(performance.now()), 'media key', action]);
+      return run(...all);
+    }));
+  }
   globalThis.__asked = { load: 0, edit: 0 };
   // The last of them with their times, for a failure to tell.
   globalThis.__sent = [];
   MessagePort.prototype.postMessage = function (message, ...rest) {
     if (message?.type in globalThis.__asked) {
       globalThis.__asked[message.type]++;
-      globalThis.__sent = [...globalThis.__sent.slice(-11), [Math.round(performance.now()), message.type, message.ticket ?? message.id, message.bytes?.byteLength]];
+      globalThis.__sent = [...globalThis.__sent.slice(-11), [Math.round(performance.now()), message.type, message.ticket ?? message.id, kinds(message.bytes)]];
     }
     if (message?.type === 'edit' && globalThis.__press) globalThis.__press.queued ??= performance.now();
     return post.call(this, message, ...rest);
@@ -129,6 +146,8 @@ function launch(profile) {
     // The journeys hear the page's own output; the person at the computer
     // need not.
     '--mute-audio',
+    // Nor may their play key, or another program's sound, stop the song.
+    '--disable-features=HardwareMediaKeyHandling',
     '--remote-debugging-port=0',
     `--user-data-dir=${profile}`,
     '--no-first-run',
