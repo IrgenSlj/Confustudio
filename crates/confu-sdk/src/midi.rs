@@ -11,12 +11,12 @@
 //! 1–127, since a note-on of 0 is a note-off. One key sounds once per
 //! channel: a note on a key already held releases the older note first,
 //! and that note's own release then sends nothing. A note holds one key:
-//! a second start on the same id releases the first. Expression waits for
-//! MPE and MIDI 2.0.
+//! a second start on the same id releases the first. A bend goes out as the
+//! channel's pitch wheel; other expression waits for MIDI 2.0.
 
 use alloc::vec::Vec;
 
-use crate::{EventKind, NoteId};
+use crate::{EventKind, Expr, NoteId};
 
 mod input;
 
@@ -61,6 +61,23 @@ pub fn velocity(velocity: f32) -> u8 {
     }
 }
 
+/// How far gear bends at the ends of its wheel, in semitones, as MIDI has it
+/// until told.
+pub const BEND_RANGE: f32 = 2.0;
+/// A pitch wheel at rest.
+const BEND_CENTRE: u16 = 0x2000;
+
+/// A bend from -1 to 1 as a pitch wheel's 14 bits: [`bipolar14`] undone.
+fn bend14(bend: f32) -> u16 {
+    let bend = if bend.is_nan() {
+        0.0
+    } else {
+        bend.clamp(-1.0, 1.0)
+    };
+    let half = if bend < 0.0 { 8_192.0 } else { 8_191.0 };
+    (libm::roundf(bend * half) + 8_192.0) as u16
+}
+
 /// The controls of its gear one instrument turns.
 pub const CONTROLS: usize = 4;
 
@@ -71,6 +88,10 @@ pub struct MidiOut {
     channel: u8,
     /// The note each key holds, if any.
     held: [Option<NoteId>; KEYS],
+    /// The newest note, while it is held: the channel's one bend is its.
+    newest: Option<NoteId>,
+    /// The bend the gear was last sent.
+    bend: u16,
     queue: Vec<MidiMessage>,
     dropped: u64,
 }
@@ -83,6 +104,8 @@ impl MidiOut {
             port: 0,
             channel: 0,
             held: [None; KEYS],
+            newest: None,
+            bend: BEND_CENTRE,
             queue: Vec::with_capacity(capacity.max(KEYS)),
             dropped: 0,
         }
@@ -126,7 +149,9 @@ impl MidiOut {
 
     /// Plays one event at `offset`: notes start and end; a choke ends its
     /// note (MIDI cannot skip a release); all-notes-off releases every key.
-    /// Everything else stays inside.
+    /// A channel has one bend, so the newest note's is sent, or any's once
+    /// that has ended, as far as [`BEND_RANGE`]; a note that starts alone
+    /// starts straight. Everything else stays inside.
     pub fn send(&mut self, offset: u32, event: &EventKind) {
         match *event {
             EventKind::NoteOn {
@@ -134,6 +159,10 @@ impl MidiOut {
                 pitch,
                 velocity: v,
             } => {
+                if self.held() == 0 {
+                    self.bend(offset, 0.0);
+                }
+                self.newest = Some(id);
                 if let Some(old) = self.held.iter().position(|&h| h == Some(id)) {
                     self.held[old] = None;
                     self.push(offset, 0x80, old as u8, RELEASE_VELOCITY);
@@ -146,10 +175,18 @@ impl MidiOut {
                 self.push(offset, 0x90, k, velocity(v));
             }
             EventKind::NoteOff { id, .. } | EventKind::NoteChoke { id } => {
+                self.newest = self.newest.filter(|&n| n != id);
                 if let Some(k) = self.held.iter().position(|&h| h == Some(id)) {
                     self.held[k] = None;
                     self.push(offset, 0x80, k as u8, RELEASE_VELOCITY);
                 }
+            }
+            EventKind::NoteExpr {
+                id,
+                expr: Expr::Pitch,
+                value,
+            } if self.newest.is_none_or(|n| n == id) && self.held.contains(&Some(id)) => {
+                self.bend(offset, value);
             }
             EventKind::AllNotesOff => self.release_all(offset),
             _ => {}
@@ -161,13 +198,25 @@ impl MidiOut {
         self.push(offset, 0xB0, number, value);
     }
 
-    /// Releases every held key at `offset`, lowest first.
+    /// Bends the gear `octaves` from its keys, where it is not already.
+    fn bend(&mut self, offset: u32, octaves: f32) {
+        let bend = bend14(octaves * 12.0 / BEND_RANGE);
+        if self.bend != bend {
+            self.bend = bend;
+            self.push(offset, 0xE0, (bend & 0x7F) as u8, (bend >> 7) as u8);
+        }
+    }
+
+    /// Releases every held key at `offset`, lowest first, and lets the bend
+    /// go.
     pub fn release_all(&mut self, offset: u32) {
         for k in 0..KEYS {
             if self.held[k].take().is_some() {
                 self.push(offset, 0x80, k as u8, RELEASE_VELOCITY);
             }
         }
+        self.newest = None;
+        self.bend(offset, 0.0);
     }
 
     /// Keys held now.
@@ -205,11 +254,11 @@ impl MidiOut {
 
 /// Messages a block of `max_block` frames can make: three for each event
 /// [`crate::EventQueue::for_block`] holds (a start may release the note's
-/// old key and the key's old note), a release of every key, and one of
-/// each control ([`CONTROLS`]).
+/// old key and the key's old note), a release of every key, the bend let go,
+/// and one of each control ([`CONTROLS`]).
 fn block_capacity(max_block: usize) -> usize {
     let events = max_block.saturating_mul(2).max(crate::EventQueue::CAPACITY);
-    events.saturating_mul(3).saturating_add(KEYS + CONTROLS)
+    events.saturating_mul(3).saturating_add(KEYS + 1 + CONTROLS)
 }
 
 #[cfg(test)]
@@ -276,6 +325,48 @@ mod tests {
                 [0x80, 60, 64],
                 [0x90, 60, 64],
                 [0x80, 60, 64]
+            ]
+        );
+    }
+
+    /// A channel has one bend: the newest note's, as far as gear bends.
+    #[test]
+    fn midi_expression_the_newest_note_bends_the_gear() {
+        let bent = |id, octaves| EventKind::NoteExpr {
+            id: NoteId(id),
+            expr: Expr::Pitch,
+            value: octaves,
+        };
+        let mut m = MidiOut::new(16);
+        m.send(0, &on(1, 0.0, 1.0));
+        m.send(1, &on(2, 0.25, 1.0));
+        m.send(2, &bent(1, 1.0 / 12.0)); // the older note's: not heard
+        m.send(3, &bent(2, 1.0 / 12.0));
+        m.send(4, &bent(2, 1.0 / 12.0)); // once
+        m.send(5, &bent(2, -1.0)); // past the gear's two semitones
+        assert_eq!(&bytes(&m)[2..], [[0xE0, 0, 96], [0xE0, 0, 0]]);
+        m.clear();
+        // The newest gone, the other's is; it ends bent, as it was played.
+        m.send(6, &off(2));
+        m.send(7, &bent(1, 2.0 / 12.0));
+        m.send(8, &off(1));
+        assert_eq!(
+            bytes(&m),
+            [[0x80, 63, 64], [0xE0, 127, 127], [0x80, 60, 64]]
+        );
+        m.clear();
+        // The next note is straight, and so is gear that is left.
+        m.send(9, &on(3, 0.0, 1.0));
+        m.send(9, &bent(3, 1.0 / 12.0));
+        m.set_target(10, 0, 3);
+        assert_eq!(
+            bytes(&m),
+            [
+                [0xE0, 0, 64],
+                [0x90, 60, 127],
+                [0xE0, 0, 96],
+                [0x80, 60, 64],
+                [0xE0, 0, 64]
             ]
         );
     }
