@@ -26,6 +26,8 @@ for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 
     if (type === 'pointerdown' || type === 'keydown') down.add(held);
     else if (type !== 'pointermove') down.delete(held);
     else if (!down.has(held)) return;
+    // A Mac tells no key let go while Cmd is down: with Cmd they all are.
+    if (type === 'keyup' && e.key === 'Meta') for (const key of down) if (typeof key === 'string') down.delete(key);
     moved = performance.now();
   }, { capture: true, passive: true });
 }

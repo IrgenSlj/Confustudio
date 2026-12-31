@@ -80,10 +80,12 @@ export async function live(page, confu, site, mod) {
     await reads(before, 'the next undo is the hand\'s own');
 
     // A key held down: the change waits, and says so when it lasts.
-    const held = (type) => page.eval(`dispatchEvent(new KeyboardEvent('${type}', { code: 'F13' }))`);
+    const held = (type, code = 'F13', key = '') => page.eval(`dispatchEvent(new KeyboardEvent('${type}', { code: '${code}', key: '${key}' }))`);
     await held('keydown');
     says(await call('sound', { changes: [{ track: 'Song', control: 'Tempo', to: '102' }] }), '!Nothing changed: the person is playing', 'a held key');
     await held('keyup');
+    // Undo as a Mac tells it: never that the Z was let go, only the Cmd.
+    for (const [type, code, key] of [['keydown', 'MetaLeft', 'Meta'], ['keydown', 'KeyZ', 'z'], ['keyup', 'MetaLeft', 'Meta']]) await held(type, code, key);
 
     // Out of sight the browser gives the page no frames.
     await page.eval(`(() => {
