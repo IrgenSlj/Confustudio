@@ -1,6 +1,6 @@
 [package]
 name = "confu-render"
-description = "Offline rendering, WAV I/O, measurement and the module quality suite."
+description = "Offline rendering, measurement and the module quality suite."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,6 @@ confu-assets.workspace = true
 confu-dsp.workspace = true
 confu-sdk.workspace = true
 confu-engine.workspace = true
-confu-media.workspace = true
 confu-modules.workspace = true
 
 [dev-dependencies]

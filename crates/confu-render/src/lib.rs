@@ -10,7 +10,6 @@ mod mixdown;
 pub mod quality;
 pub mod report;
 pub mod spectrum;
-pub mod wav;
 
 pub use mixdown::Mixdown;
 

@@ -5,14 +5,11 @@
 //! Butterworth sections an edge, so neighbouring bands meet at −6 dB), and
 //! each column keeps each band's absolute peak, and the unsplit one, as a
 //! byte linear in amplitude. Coarser levels halve the columns, keeping the
-//! larger of each pair, until one fits a screen tile. Only level 0 is
-//! stored; the rest rebuild in one pass.
+//! larger of each pair, until one fits a screen tile.
 
 use alloc::vec::Vec;
 use confu_dsp::filter::Svf;
 use core::f32::consts::FRAC_1_SQRT_2;
-
-use crate::wav::Error;
 
 /// Columns a second at level 0.
 pub const COLUMNS_PER_SECOND: u32 = 441;
@@ -25,10 +22,6 @@ pub const TILE: usize = 2048;
 /// Frames one [`Analyser::slice`] takes: a part of a frame on the slowest
 /// device, however long the track.
 pub const SLICE: usize = 8_192;
-
-const MAGIC: &[u8; 4] = b"CFWV";
-const VERSION: u8 = 1;
-const HEADER: usize = 9;
 
 /// One column's peaks, 0 for silence to 255 for full scale.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -190,41 +183,6 @@ impl Wave {
     pub fn levels(&self) -> &[Vec<Column>] {
         &self.levels
     }
-
-    /// Level 0 as bytes for the cache, keyed by the source's digest.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let base = &self.levels[0];
-        let mut out = Vec::with_capacity(HEADER + base.len() * 4);
-        out.extend_from_slice(MAGIC);
-        out.push(VERSION);
-        out.extend_from_slice(&(base.len() as u32).to_le_bytes());
-        for c in base {
-            out.extend_from_slice(&[c.low, c.mid, c.high, c.all]);
-        }
-        out
-    }
-
-    /// Reads [`Wave::to_bytes`] back, rebuilding the coarser levels.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let (head, body) = bytes.split_at_checked(HEADER).ok_or(Error("truncated"))?;
-        if &head[..4] != MAGIC || head[4] != VERSION {
-            return Err(Error("not a wave of this version"));
-        }
-        let len = u32::from_le_bytes([head[5], head[6], head[7], head[8]]) as usize;
-        if body.len() != len * 4 {
-            return Err(Error("the column count is not the size"));
-        }
-        let base = body
-            .chunks_exact(4)
-            .map(|c| Column {
-                low: c[0],
-                mid: c[1],
-                high: c[2],
-                all: c[3],
-            })
-            .collect();
-        Ok(Self::new(base))
-    }
 }
 
 #[cfg(test)]
@@ -330,18 +288,5 @@ mod tests {
         // The click shows at every level; the non-finite sample reads as silence.
         assert_eq!(levels[2][3087 / 4].all, 255);
         assert_eq!(levels[0][0].all, 0);
-    }
-
-    #[test]
-    fn wave_bytes_round_trip_and_reject_damage() {
-        let w = wave(&tone(150.0, 44_100, 7.0, 2), 44_100, 2);
-        let bytes = w.to_bytes();
-        assert_eq!(bytes.len(), HEADER + 3087 * 4);
-        assert_eq!(Wave::from_bytes(&bytes), Ok(w));
-        assert!(Wave::from_bytes(&bytes[..bytes.len() - 1]).is_err());
-        assert!(Wave::from_bytes(&bytes[..5]).is_err());
-        let mut other = bytes.clone();
-        other[4] = VERSION + 1;
-        assert!(Wave::from_bytes(&other).is_err());
     }
 }
