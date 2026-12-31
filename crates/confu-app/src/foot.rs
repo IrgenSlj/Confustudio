@@ -13,7 +13,7 @@ use crate::action::Action;
 use crate::app::glide;
 use crate::asks::{Asks, pressed, tip};
 use crate::product;
-use crate::stage::{KEY, Shows, Stage, TAPE};
+use crate::stage::{Shows, Stage, TAPE};
 use crate::view::{Bench, ZOOM_IN};
 
 /// Between two of them; on both sides of a word, as a part of the key's
@@ -22,14 +22,14 @@ use crate::view::{Bench, ZOOM_IN};
 const GAP: f32 = 8.0;
 const SIDES: f32 = 1.1 * 0.8;
 const LEAST: f32 = 7.0;
-/// How much of a key's height over a tape's its word takes on, and the
-/// smallest and the largest word.
-const GROWS: f32 = 0.22;
+/// The smallest and the largest word.
 const WORD: [f32; 2] = [9.0, 20.0];
-/// The joystick's ball in its base, a key wide, and the lip on its lower
-/// edge.
-const BALL: f32 = 27.0;
-const LIP: f32 = 2.0;
+/// The joystick's base, its ball and the lip on the ball's lower edge; how
+/// much of the lean the ball shows in it.
+const BASE: f32 = 36.0;
+const BALL: f32 = 19.0;
+const LIP: f32 = 1.5;
+const LEANS: f32 = 0.7;
 /// How far an arrow key moves the view.
 const ARROW: f32 = 80.0;
 
@@ -42,20 +42,19 @@ pub(crate) fn show(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
     let point = 1.0 / bench.scale;
     let screen = ui.ctx().content_rect();
     let window = screen.size() * bench.scale;
-    let (row, tape) = Stage::keys(window);
+    let row = Stage::keys(window);
     // All as wide as the longest word any of them ever shows.
     let word = |text: Text, size: f32, ink| {
         let word = text.name().to_uppercase();
         let job = crate::side::name(word, size * point, colour(ink));
         ui.painter().layout_job(job)
     };
-    let grown = 1.0 + GROWS * (row.height() / tape - 1.0);
-    let size = (product::NAME / TAPE * tape * grown).clamp(WORD[0], WORD[1]);
+    let size = (product::NAME / TAPE * row.height()).clamp(WORD[0], WORD[1]);
     let longest = [Text::DecksView, Text::ConsoleView, Text::Fit, Text::ZoomIn]
         .map(|text| word(text, size, c.milk_50).size().x * bench.scale)
         .into_iter()
         .fold(0.0, f32::max);
-    let most = (row.width() - KEY - GAP) / 3.0 - GAP;
+    let most = (row.width() - BASE - GAP) / 3.0 - GAP;
     let wide = (longest + SIDES * row.height()).min(most);
     let size = size * ((wide - 2.0 * LEAST) / longest).min(1.0);
 
@@ -88,7 +87,7 @@ pub(crate) fn show(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
         let right = row.right() - back as f32 * (wide + GAP);
         Rect::from_x_y_ranges(right - wide..=right, row.y_range())
     };
-    let base = Rect::from_min_size(row.min, Vec2::splat(KEY));
+    let base = Rect::from_min_size(row.min, Vec2::splat(BASE));
     let mut taken = Rect::NOTHING;
     for back in 0..keys.len() {
         taken |= takes(face(back));
@@ -168,7 +167,7 @@ fn joystick(
     let painter = ui.painter();
     let round_base = CornerRadius::same(round(1000.0));
     painter.circle_filled(base.center(), base.width() / 2.0, colour(c.ink_900));
-    let (at, ball) = (base.center() + lean * point, BALL / 2.0 * point);
+    let (at, ball) = (base.center() + lean * LEANS * point, BALL / 2.0 * point);
     let lip = LIP / 2.0 * point;
     let top = pos2(at.x, at.y - lip);
     painter.circle_filled(at, ball, colour(c.grey_200));

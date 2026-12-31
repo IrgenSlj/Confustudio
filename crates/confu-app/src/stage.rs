@@ -20,12 +20,10 @@ pub const OUTBOARD: f32 = 46.0;
 /// How far its tabs stand out, the same on the three sides that have
 /// them: the set's bar on top, the track pad tab and the side keys.
 pub const TABS: f32 = crate::chassis::SIDE_WIDTH;
-/// The bench keys' height, in window pixels at every zoom.
-pub(crate) const KEY: f32 = 52.0;
-/// The bench kept under the device at rest for them, in window pixels.
-const FOOT: f32 = KEY + 4.0;
-/// The same for a phone on its side, in the device's points: its keys are
-/// as tall as its tapes.
+/// The bench kept under the device at rest for its keys, as tall as its
+/// tapes, and the room round them, in window pixels.
+const FOOT: f32 = 56.0;
+/// The same for a phone on its side, in the device's points.
 const FOOT_ASIDE: f32 = TABS + 8.0;
 /// A tape's height on the console's top edge, in its points. It is no
 /// lower than [`LEAST`] window pixels, up to [`MOST`] times that size: so
@@ -252,22 +250,21 @@ impl Stage {
         (corner + Vec2::splat(TABS) * scale).to_pos2()
     }
 
-    /// The tapes' height on a console at rest, the bench keys', and the
-    /// bench over the tapes, all in window pixels. As much lies between the
+    /// The height of the tapes on a console at rest and of the bench keys,
+    /// and the bench over the tapes, in window pixels. As much lies between the
     /// console and the keys, and twice that under the keys: a phone's
     /// browser takes the taps along the page's foot for its own bar.
-    fn bands(window: Vec2) -> (f32, f32, f32) {
+    fn bands(window: Vec2) -> (f32, f32) {
         let scale = Self::FIT.scale(window);
         let tall = TAPE * larger(scale) * scale;
         let bench = window.y - Self::FIT.height(window) * scale;
-        let key = if sideways(window) { tall } else { KEY };
-        (tall, key, (bench - tall - key) / 4.0)
+        (tall, (bench - 2.0 * tall) / 4.0)
     }
 
     /// How far over the middle a console rests, at every zoom, for the
     /// [`bands`](Self::bands) over it and under it.
     fn lift(window: Vec2) -> f32 {
-        let (tall, _, gap) = Self::bands(window);
+        let (tall, gap) = Self::bands(window);
         Self::FIT.centred(Self::FIT.scale(window), window).y - gap - tall
     }
 
@@ -367,16 +364,13 @@ impl Stage {
         (least, most)
     }
 
-    /// The bench keys' row and the tapes' height, in window pixels: under
-    /// one console at rest and as wide, however close what shows is.
-    pub(crate) fn keys(window: Vec2) -> (Rect, f32) {
+    /// The bench keys' row, in window pixels: under one console at rest, as
+    /// wide and as tall as its tapes, however close what shows is.
+    pub(crate) fn keys(window: Vec2) -> Rect {
         let device = Self::FIT.device(window);
-        let (tall, key, gap) = Self::bands(window);
+        let (tall, gap) = Self::bands(window);
         let top = device.bottom() + gap;
-        (
-            Rect::from_x_y_ranges(device.x_range(), top..=top + key),
-            tall,
-        )
+        Rect::from_x_y_ranges(device.x_range(), top..=top + tall)
     }
 }
 
@@ -463,11 +457,14 @@ mod tests {
             assert!(off.abs() < 0.01, "centred");
             let spare = room.size() - outer.size();
             assert!(spare.min_elem().abs() < 0.01, "as big as fits");
-            let (keys, tall) = Stage::keys(window);
+            let keys = Stage::keys(window);
             let one = Stage::FIT.scale(window);
-            assert_eq!(tall, TAPE * larger(one) * one);
-            let key = if sideways(window) { tall } else { KEY };
-            assert!((keys.height() - key).abs() < 1e-3);
+            let tall = TAPE * larger(one) * one;
+            assert!((keys.height() - tall).abs() < 1e-3, "as tall as a tape");
+            let finger = window.y - keys.top();
+            if !sideways(window) {
+                assert!(finger > 40.0, "a finger has {finger} in {window:?}");
+            }
             assert_eq!(keys.x_range(), device.x_range(), "as wide as the console");
             let [over, between, under] = [
                 device.top() - tall,

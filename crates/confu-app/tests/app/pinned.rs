@@ -157,7 +157,7 @@ fn the_open_returns_and_the_master_stand_in_one_bezel() {
                     let near = (key.left() - 6.0..key.left()).contains(&v.pos.x);
                     if near && v.color == black {
                         found[0] |= v.pos.y < fader.top();
-                        found[1] |= v.pos.y > key.center().y;
+                        found[1] |= (key.center().y..key.bottom() + 6.0).contains(&v.pos.y);
                     }
                 }
             }

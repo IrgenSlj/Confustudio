@@ -63,7 +63,7 @@ fn the_side_tabs_reach_almost_to_the_windows_edges() {
 
 /// The tapes are stuck on the bench behind the console: their paper goes on
 /// under its top edge and none of it, nor its shadow, lies over the console.
-/// The keys under the console are 52 pixels tall in every window.
+/// The keys under the console are as tall as the tapes.
 #[test]
 fn the_tapes_come_out_from_behind_the_console_over_its_keys() {
     let colours = confu_widgets::tokens::Tokens::built_in(STUDIO);
@@ -103,9 +103,9 @@ fn the_tapes_come_out_from_behind_the_console_over_its_keys() {
         }
         assert!(!top.is_empty() && key.is_positive(), "nothing drawn");
         assert!(foot > console.top() + 2.0, "none of it is behind: {foot}");
-        // Its solid part ends half a pixel inside each soft edge.
-        assert!((key.height() + 1.0 - 52.0).abs() < 0.5, "{key:?}");
         let tall = if window == PHONE { 52.2 * one } else { 24.0 };
+        // Its solid part ends half a pixel inside each soft edge.
+        assert!((key.height() + 1.0 - tall).abs() < 0.5, "{key:?}");
         top.retain(|y| *y < console.top() - 0.7 * tall);
         let shows = console.top() - top.iter().sum::<f32>() / top.len() as f32;
         assert!((shows - tall).abs() < 0.5, "tapes {shows}, not {tall}");

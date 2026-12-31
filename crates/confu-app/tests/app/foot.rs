@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// Under the console: DECKS, FIT and ZOOM IN, equally wide and 52 pixels
-/// tall, and ZOOM IN stays where it is as FIT comes and goes. At the closest
+/// Under the console: DECKS, FIT and ZOOM IN, equally wide, and ZOOM IN stays where it is as FIT comes and goes. At the closest
 /// zoom it rests.
 #[test]
 fn zoom_in_stays_where_it_is() {
