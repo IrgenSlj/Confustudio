@@ -23,11 +23,16 @@ pub(super) fn play_key(cx: &Cx, ui: &Ui, tray: Rect, half: Option<usize>, asks: 
         asks: false,
     };
     if column::key(ui, tray, &key, cx.tokens) {
-        asks.actions.push(Action::Cue(Cue {
-            song,
-            song_mode: !on,
-            ..cue
-        }));
+        if on {
+            leave_song(cx.session, cx.engine, asks);
+        } else {
+            let song_mode = true;
+            asks.actions.push(Action::Cue(Cue {
+                song,
+                song_mode,
+                ..cue
+            }));
+        }
     }
     if half.is_none() {
         column::blank(ui, tray, &[0, 1, 2, 3, 6, 7], cx.tokens);

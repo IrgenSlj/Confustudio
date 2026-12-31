@@ -567,6 +567,20 @@ pub enum Target {
 }
 
 impl Target {
+    /// The pattern it is in, if in one.
+    pub fn pattern(&self) -> Option<PatternId> {
+        match self {
+            Self::Dice(_, of)
+            | Self::Step(_, of, _)
+            | Self::Steps(_, of, _)
+            | Self::Sequence(_, of)
+            | Self::Length(_, of)
+            | Self::Curve(_, _, Span::Pattern(of))
+            | Self::PatternName(of) => Some(*of),
+            _ => None,
+        }
+    }
+
     /// Whether an edit to `self` can change what an edit to `other` reads
     /// or writes. Two commands whose targets do not overlap commute, so
     /// their undo steps may interleave. Step edits restore the whole step,
@@ -618,6 +632,16 @@ impl Target {
 }
 
 impl Command {
+    /// Whether it changes something of the pattern `of`: its name, or what
+    /// a track or a curve plays in it.
+    pub fn edits(&self, of: PatternId) -> bool {
+        match self {
+            Self::Batch(commands) => commands.iter().any(|c| c.edits(of)),
+            Self::MoveNote { pattern, .. } | Self::EditStep { pattern, .. } => *pattern == of,
+            _ => self.target().is_some_and(|t| t.pattern() == Some(of)),
+        }
+    }
+
     /// Every place this command assigns to, a batch's included; `None`
     /// when it changes the song's structure, which no target names.
     pub fn places(&self) -> Option<Vec<Target>> {

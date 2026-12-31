@@ -6,11 +6,12 @@ use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use confu_song::{BlockId, Command, Cue, Project, ProjectError, Target};
+use confu_song::{BlockId, Command, Cue, PatternId, Project, ProjectError, Target};
 
 use crate::State;
 use crate::capture::Capture;
 use crate::cue::Cued;
+use crate::follow::Follow;
 use crate::history::Mark;
 use crate::journal::Journal;
 use crate::recorder::{Heard, Recorder};
@@ -129,6 +130,7 @@ pub struct Session {
     capture: Capture,
     selection: Selection,
     cued: Cued,
+    follow: Follow,
     /// The last copy. It outlives a load, since pasting checks it against
     /// whatever song it lands in.
     clipboard: Option<Clip>,
@@ -145,6 +147,7 @@ impl Session {
         Self {
             selection: Selection::new(&project),
             cued: Cued::new(&project),
+            follow: Follow::default(),
             clipboard: None,
             mutes: Mutes::default(),
             project,
@@ -353,7 +356,21 @@ impl Session {
 
     /// Changes the selection (see [`Selection::apply`]).
     pub fn select(&mut self, change: Select) -> bool {
+        if matches!(change, Select::Pattern(_)) {
+            self.follow = Follow::Stays;
+        }
         self.selection.apply(&self.project, change)
+    }
+
+    /// Takes the pattern in hand along with the song (see the `follow`
+    /// module): `plays` is what the song's section plays now, none unless
+    /// one does. Picked steps hold it. Returns whether the selection changed.
+    pub fn follow(&mut self, plays: Option<PatternId>) -> bool {
+        if !self.selection.picks().is_empty() {
+            return false;
+        }
+        let next = self.follow.next(self.selection.pattern(), plays);
+        next.is_some_and(|id| (self.selection).apply(&self.project, Select::Pattern(id)))
     }
 
     /// The song and the pattern the engine plays, apart from the ones the
@@ -771,6 +788,7 @@ impl Session {
         self.project = project.clone();
         self.selection = Selection::new(&self.project);
         self.cued = Cued::new(&self.project);
+        self.follow = Follow::default();
         self.mutes.clear();
         self.journal = None;
         let whole = Command::RestoreProject(Box::new(project));
@@ -793,6 +811,11 @@ impl Session {
     fn append(&mut self, actor: Actor, command: Command, step: Option<u64>, mark: Mark) {
         if let (Some(journal), Some(step)) = (&mut self.journal, step) {
             journal.change(step, mark, &command);
+        }
+        // What a take records is the song's own way, not work on a pattern.
+        let taken = matches!(mark, Mark::Step(Some(_)) | Mark::More(Some(_)));
+        if actor == Actor::User && !taken && command.edits(self.selection.pattern()) {
+            self.follow.edited();
         }
         self.selection.fit(&self.project);
         self.cued.fit(&self.project);

@@ -488,6 +488,7 @@ fn perform_record_pattern_gestures_in_song_mode() {
         roll(&mut d);
         // Through the first row, to the third beat of the second.
         play(&mut d, 16 + 8);
+        d.tap(Text::PreviousPattern.name());
         assert_eq!(d.app.session().selection().pattern(), first);
         d.fingers(&all(Phase::Down));
         play(&mut d, 3);

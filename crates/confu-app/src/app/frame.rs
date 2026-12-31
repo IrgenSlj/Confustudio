@@ -55,7 +55,7 @@ impl App {
         let keyed = self.type_keys(events, (typing, focused), &mut asks.actions, now_ms);
         self.escape(events, typing, &mut asks.actions);
         let (engine, wake) = self.hear(now_ms);
-        self.follow_bar(now_ms);
+        self.follow_song(now_ms);
         self.pulls.show(&self.ctx, scale);
         self.caps.dress(&self.ctx, &self.settings.caps);
         prints::hang(&self.ctx, self.settings.artwork);
@@ -352,8 +352,19 @@ impl App {
         (fresh.map(|(status, _)| status), next)
     }
 
-    /// Keeps the pads on the bar that plays, and the held step on one that is lit.
-    fn follow_bar(&mut self, now_ms: f64) {
+    /// Keeps the console on the pattern the song plays, the pads on its bar
+    /// that plays, and the held step on one that is lit.
+    fn follow_song(&mut self, now_ms: f64) {
+        // Nothing turns under a finger, nor while a name is typed.
+        if let Some(engine) = cx!(self, now_ms).engine
+            && !self.held()
+            && !self.views.works()
+        {
+            let plays = crate::project::section_plays(&self.session, engine);
+            if self.session.follow(plays) {
+                self.views.seq.pinned = false;
+            }
+        }
         let playing = cx!(self, now_ms).playing();
         let pages = self.session.selection().pages(self.session.project());
         // The pads follow the playhead from bar to bar, but never turn

@@ -92,6 +92,64 @@ fn open() -> Driver {
     d
 }
 
+/// While the song plays, the name at the top, the pads and the pattern go
+/// from section to section with it, as the track in focus plays them. They
+/// never turn under a finger, and what the player edits or picks stays until
+/// the song is back there.
+#[test]
+fn song_follow_the_console_goes_along_with_the_song() {
+    let hand = |d: &Driver| d.app.session().selection().pattern();
+    let mut d = open();
+    for (at, want) in [(4.0, P2), (20.0, P2), (36.0, P1), (52.0, P2)] {
+        until(&mut d, at);
+        assert_eq!(hand(&d), want, "{at}");
+        assert!(d.playing_pad().is_some(), "{at}: the pads show what plays");
+        assert!(d.app.session().cue().song_mode);
+    }
+
+    // The bass plays the first pattern from step 80 to 96.
+    until(&mut d, 78.0);
+    let fader = d.centre("Cutoff");
+    beat(&mut d, Some((Phase::Down, fader)));
+    until(&mut d, 84.0);
+    assert_eq!(hand(&d), P2, "never under a finger");
+    beat(&mut d, Some((Phase::Up, fader)));
+    beat(&mut d, None);
+    assert_eq!(hand(&d), P1, "it caught up");
+
+    until(&mut d, 116.0);
+    assert_eq!(hand(&d), P2);
+    d.tap(&Text::Pad.with(3));
+    until(&mut d, 132.0);
+    assert_eq!(hand(&d), P2, "edited, it stays");
+    assert!(d.playing_pad().is_none(), "the song is elsewhere");
+    until(&mut d, 180.0);
+    assert_eq!(hand(&d), P1, "the song was back, and went on with it");
+
+    until(&mut d, 196.0);
+    assert_eq!(hand(&d), P2);
+    d.tap(Text::PreviousPattern.name());
+    until(&mut d, 212.0);
+    assert_eq!(hand(&d), P1, "picked, it stays");
+    assert!(d.app.session().cue().song_mode, "the song plays on");
+    until(&mut d, 244.0);
+    assert_eq!(hand(&d), P2, "and goes along again");
+}
+
+/// Leaving the song from PROJECT repeats what is heard, as LOOP does.
+#[test]
+fn song_follow_play_song_let_go_repeats_what_is_heard() {
+    let mut d = open();
+    until(&mut d, 20.0);
+    d.tap(Text::ShowProject.name());
+    d.frame(Vec::new());
+    d.tap(Text::SongModeOf.name());
+    d.frame(Vec::new());
+    let cue = d.app.session().cue();
+    assert_eq!((cue.song_mode, cue.pattern), (false, P2));
+    assert_eq!(d.app.session().selection().pattern(), P2);
+}
+
 /// The key at the left edge loops the section that is heard, not the one
 /// that was in hand, and then lets the song go on.
 #[test]
@@ -100,7 +158,7 @@ fn song_loop_repeats_what_is_heard_and_song_goes_on() {
     let on = |d: &Driver| d.node(Text::LoopPattern.name()).toggled() == Some(Toggled::True);
     assert!(!on(&d), "the song plays");
     until(&mut d, 20.0);
-    assert_eq!(d.app.session().selection().pattern(), P1, "in hand");
+    assert_eq!(d.app.session().selection().pattern(), P2, "in hand");
     d.tap(Text::LoopPattern.name());
     d.frame(Vec::new());
     assert!(on(&d));

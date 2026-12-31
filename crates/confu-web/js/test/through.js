@@ -148,6 +148,13 @@ export async function through(page, url, confu, mod) {
     await stop();
     same(name, heard, want, 10, rate);
   };
+  /** Takes the last pattern, the copy, in hand: the pads stand where the
+   * song was stopped. */
+  const copy = async () => {
+    const last = `document.querySelector('#mirror [aria-label="Next pattern"]')?.getAttribute('aria-disabled') === 'true'`;
+    if (!await page.eval(last)) await tap('Next pattern');
+    await page.until(last, 'the copy is in hand');
+  };
   /** The next file the page saves, as bytes. */
   const saved = async (name, ending) => {
     await catchSong(page);
@@ -211,9 +218,11 @@ export async function through(page, url, confu, mod) {
   await tap('Project');
   for (const name of ['Patterns', 'Add A01 to the song', 'Add A01 to the song', 'Copy: A01 P1', 'Song', 'Row 2 A01, 1 bar', 'Tracks', 'Kick A01 in this row', 'Play song', 'Sequencer']) await tap(name);
   await listen('the take', shared.twice);
+  await copy();
   await tap('Step 12');
   await reads(3, 'a hit more in the copy');
   await listen('a hit in the second bar alone', shared.changed);
+  await copy();
   await page.key('KeyZ', 'z', mod);
   await reads(2, 'undo takes it back');
   await page.key('KeyZ', 'z', mod | 8);
@@ -221,6 +230,7 @@ export async function through(page, url, confu, mod) {
   await tap('Clear');
   await reads(0, 'Clear empties the pattern in view');
   await listen('Clear leaves the first bar', shared.cleared);
+  await copy();
   await page.key('KeyZ', 'z', mod);
   await reads(3, 'undo brings it back');
 

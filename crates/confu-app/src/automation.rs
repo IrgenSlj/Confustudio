@@ -136,6 +136,11 @@ impl Default for State {
 }
 
 impl State {
+    /// Whether a point or a range is picked.
+    pub fn works(&self) -> bool {
+        self.picked.is_some() || self.range.is_some()
+    }
+
     /// The edit that takes the picked point away, or what is in the range;
     /// none with no pick, and none on a curve's last point.
     pub fn removal(&self, session: &Session) -> Option<Command> {

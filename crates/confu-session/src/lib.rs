@@ -14,6 +14,7 @@ extern crate alloc;
 mod capture;
 mod clipboard;
 mod cue;
+mod follow;
 mod history;
 mod journal;
 mod mutes;

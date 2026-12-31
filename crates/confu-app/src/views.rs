@@ -144,6 +144,16 @@ impl Views {
         }
     }
 
+    /// Whether the mode the middle shows is halfway through something with
+    /// the pattern in hand.
+    pub fn works(&self) -> bool {
+        match self.area {
+            Area::Automation => self.automation.works(),
+            Area::Project => self.project.works(),
+            _ => false,
+        }
+    }
+
     /// Whether no finger is on any mode.
     pub fn idle(&self) -> bool {
         self.each().iter().all(|m| m.idle())

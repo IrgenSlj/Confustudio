@@ -244,6 +244,11 @@ impl State {
         (self.row, self.turn) = (row, row / PAGE);
     }
 
+    /// Whether a name is being typed, or a delete waits for its second press.
+    pub fn works(&self) -> bool {
+        self.naming.is_some() || self.asking.of().is_some()
+    }
+
     /// Shows `shows` on the pads.
     fn turn_to(&mut self, shows: Shows) {
         (self.shows, self.open) = (shows, None);
@@ -358,6 +363,15 @@ fn copy(project: &Project, from: PatternId, cued: Cue, asks: &mut Asks) {
     cue(id, cued, asks);
 }
 
+/// The pattern the track in focus plays for the section of the song that
+/// plays; none unless one does.
+pub(crate) fn section_plays(session: &Session, engine: &Status) -> Option<PatternId> {
+    let (row, _) = Now::of(session, Some(engine)).section?;
+    let row = session.project().song(session.cue().song)?.rows.get(row)?;
+    let track = session.selection().track();
+    Some(track.map_or(row.pattern, |track| row.plays(track)))
+}
+
 /// Whether the pattern in hand loops, not the song.
 pub(crate) fn loops(session: &Session) -> bool {
     session.cue().section(session.project(), 0.0).is_none()
@@ -368,9 +382,7 @@ pub(crate) fn loops(session: &Session) -> bool {
 pub(crate) fn turn_loop(session: &Session, engine: Option<&Status>, asks: &mut Asks) {
     let (project, cued) = (session.project(), session.cue());
     if !loops(session) {
-        let pattern = Now::of(session, engine).pattern;
-        asks.actions.push(Action::Select(Select::Pattern(pattern)));
-        cue(pattern, cued, asks);
+        leave_song(session, engine, asks);
     } else if project.song(cued.song).is_some_and(|s| s.rows.is_empty()) {
         asks.actions
             .push(Action::Say(Text::SongRows.with(0).to_uppercase()));
@@ -380,6 +392,17 @@ pub(crate) fn turn_loop(session: &Session, engine: Option<&Status>, asks: &mut A
             ..cued
         }));
     }
+}
+
+/// Leaves the song: the pattern that is heard, now in hand, repeats; the one
+/// in hand if none is.
+fn leave_song(session: &Session, engine: Option<&Status>, asks: &mut Asks) {
+    let playing = engine.filter(|s| s.flags & status::PLAYING != 0);
+    let pattern = playing.map_or(session.selection().pattern(), |engine| {
+        Now::of(session, Some(engine)).pattern
+    });
+    asks.actions.push(Action::Select(Select::Pattern(pattern)));
+    cue(pattern, session.cue(), asks);
 }
 
 /// Cues `pattern` on its own: song mode ends at the loop's end.

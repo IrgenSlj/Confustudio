@@ -209,6 +209,14 @@ fn shared(begins: &Project, ends: &Project, hits: [(&str, &[usize]); 3]) {
     assert!(kept == text, "the browser's journey has another song");
 }
 
+/// Takes the copy in hand: the pads stand where the song was stopped.
+fn copy(d: &mut Driver) {
+    if d.app.session().selection().pattern() != A02 {
+        tap(d, Text::NextPattern.name());
+    }
+    assert_eq!(d.app.session().selection().pattern(), A02);
+}
+
 #[test]
 fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
     let mut d = Driver::with(quiet(), vec2(1440.0, 900.0));
@@ -262,6 +270,7 @@ fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
     sounds(&mut d, &twice);
 
     // One hit more, in the copy: only the second bar has it.
+    copy(&mut d);
     let before = now(&d);
     d.tap_at(d.pad(ADDED));
     assert_eq!(
@@ -283,6 +292,7 @@ fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
     shared(&quiet(), &after, heard);
 
     // Clear empties the pattern in view, of every track, and no other.
+    copy(&mut d);
     tap(&mut d, Text::Clear.name());
     assert_eq!((steps(&d, A01), steps(&d, A02)), (vec![0, 4], vec![]));
     sounds(&mut d, &twice[..2]);

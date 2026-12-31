@@ -517,17 +517,21 @@ impl App {
         &self.looks.all.tokens
     }
 
-    /// Starts the screensaver once the device has rested long enough,
-    /// `rolling` or not, unless something is open, held or recording.
-    /// Returns how long until it would start.
-    fn rests(&mut self, now_ms: f64, rolling: bool) -> Option<f64> {
-        let held = !self.pulls.idle()
+    /// Whether a finger is on the device.
+    fn held(&self) -> bool {
+        !self.pulls.idle()
             || !self.grips.is_empty()
             || !self.strokes.is_empty()
             || self.locking.is_some()
             || !self.views.idle()
-            || !self.strip.idle();
-        if held {
+            || !self.strip.idle()
+    }
+
+    /// Starts the screensaver once the device has rested long enough,
+    /// `rolling` or not, unless something is open, held or recording.
+    /// Returns how long until it would start.
+    fn rests(&mut self, now_ms: f64, rolling: bool) -> Option<f64> {
+        if self.held() {
             self.saver.stir(now_ms);
         }
         let transport = self.session.transport();
