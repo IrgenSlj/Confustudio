@@ -123,7 +123,7 @@ From top to bottom:
   **MST**, the master. Tap it to take the whole mix in hand; tap
   it again to show or hide the returns.
   Each drum lights in a bright colour of its own. **Colour**, in the
-  instrument rack, gives a track one of 128 colours or your own; **Auto**
+  instrument rack, gives a track one of 96 colours or your own; **Auto**
   gives its first one back.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX. With **Panels on the pads** on,
