@@ -394,6 +394,7 @@ fn lock_box(
         caption,
         value: step.map(|s| lock.value(project, track, s)),
         range: lock.range(track),
+        rest: None,
         unit: drag_unit(lock),
         stride: lock.stride(),
         shown: &|v| lock.shown(track, v),

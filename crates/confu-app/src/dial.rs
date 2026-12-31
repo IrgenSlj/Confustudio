@@ -42,6 +42,8 @@ pub(crate) struct Dial<'a> {
     /// Where it stands; none is faded and shows dashes.
     pub value: Option<i32>,
     pub range: RangeInclusive<i32>,
+    /// Where two quick taps put it back to.
+    pub rest: Option<i32>,
     /// Points of drag that turn it one, and how far Shift with an arrow
     /// does.
     pub unit: f32,
@@ -109,6 +111,8 @@ pub(crate) fn turn(
                 State::Dropped => Some(Action::StrokeEnd(key)),
                 State::Cancelled => Some(Action::StrokeCancel(key)),
             });
+            let back = dial.rest.filter(|&to| pull.twice && to != value);
+            (asks.actions).extend(back.and_then(turn).map(Action::Edit));
         }
         let turned = wheel::steps(ui, &r);
         if turned != 0

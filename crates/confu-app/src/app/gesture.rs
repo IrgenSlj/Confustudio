@@ -157,6 +157,9 @@ impl App {
                         _ => pull::State::Cancelled,
                     };
                     self.pulls.end(hold, state);
+                    if twice.is_some() {
+                        self.pulls.again(hold);
+                    }
                     changed = true;
                 }
                 Out::Cancel { hold } if self.strip.has(hold.0) => {

@@ -76,6 +76,7 @@ pub(crate) fn dials(
         caption: Text::KeyBox,
         value: Some(i32::from(now.key)),
         range: 0..=11,
+        rest: None,
         unit: UNIT,
         stride: 1,
         shown: &|key| (play::letter(key).to_owned(), play::letter(key).to_owned()),
@@ -94,6 +95,7 @@ pub(crate) fn dials(
         caption: Text::ScaleBox,
         value: shape.map(|at| at as i32),
         range: 0..=SCALES.len() as i32 - 1,
+        rest: None,
         unit: UNIT,
         stride: 1,
         shown: &|at| {
@@ -160,6 +162,7 @@ fn finely(track: &Track) -> Dial<'static> {
         caption: Text::TrackFine,
         value: Some(track.fine.round() as i32),
         range: -(FINE as i32)..=FINE as i32,
+        rest: Some(0),
         unit: CENT,
         stride: 10,
         shown: &cents,

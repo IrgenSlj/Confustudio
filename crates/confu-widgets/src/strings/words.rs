@@ -85,7 +85,7 @@ strings! {
     Swing: "Swing", "How late every second step plays, in the whole song. Drag it up or down.";
     GroupSwing: "Group Swing", "Swing for this group's tracks, on top of the song's. Drag it up or down.";
     TrackSwing: "Track Swing", "Swing for this track, on top of its group's and the song's. Drag it up or down.";
-    TrackFine: "Fine", "Tunes the track up to half a key up or down, in cents. Drag it up or down. A new instrument keeps it.";
+    TrackFine: "Fine", "Tunes the track up to half a key up or down, in cents. Drag it up or down; tap it twice for 0. A new instrument keeps it.";
     CentsUp: "+{}";
     Cents: "{} cents";
     RepeatAt: "Repeat {}", "On a track, tap it to repeat the notes you hold. On a mix, hold it to repeat that mix. Drag it for the rate.";

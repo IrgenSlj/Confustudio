@@ -52,6 +52,28 @@ fn a_drag_tunes_the_track_in_one_undo_and_a_new_instrument_keeps_it() {
     assert_eq!(cents(&d, "Lead"), 0.0, "the instrument, then the drag");
 }
 
+/// As two taps on a knob do, by mouse and by finger, in one undo.
+#[test]
+fn two_taps_put_it_back_to_nought() {
+    for window in [vec2(1440.0, 1100.0), vec2(390.0, 844.0)] {
+        let mut d = open_in("Bass", window);
+        let fine = Text::TrackFine.name();
+        let to = Some(ActionData::NumericValue(20.0));
+        d.assist(fine, Action::SetValue, to);
+        d.frame(Vec::new());
+        let at = d.centre(fine);
+        for tap in 1..=2 {
+            assert_eq!(cents(&d, "Bass"), 20.0, "before tap {tap}");
+            d.fingers(&[(tap, Phase::Down, at)]);
+            d.fingers(&[(tap, Phase::Up, at)]);
+        }
+        d.frame(Vec::new());
+        assert_eq!(cents(&d, "Bass"), 0.0);
+        d.key("KeyZ", Modifiers::COMMAND);
+        assert_eq!(cents(&d, "Bass"), 20.0, "one undo");
+    }
+}
+
 #[test]
 fn fine_tuning_stops_at_half_a_key_and_drums_have_none() {
     let mut d = open("Bass");

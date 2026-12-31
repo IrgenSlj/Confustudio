@@ -28,6 +28,8 @@ pub(crate) struct Pull {
     pub at: Pos2,
     /// How far it has gone since it landed.
     pub gone: Vec2,
+    /// Whether it ended as the second of two quick taps.
+    pub twice: bool,
     /// Whether it has gone further than a tap: what scrolls waits for
     /// that, then stays under the finger.
     pub slides: bool,
@@ -63,6 +65,7 @@ struct Track {
     at: Point,
     /// Where it landed, moved along when another finger takes over.
     from: Point,
+    twice: bool,
     slides: bool,
 }
 
@@ -90,6 +93,7 @@ impl Pulls {
             state: State::Held,
             at,
             from: at,
+            twice: false,
             slides: false,
         });
     }
@@ -117,6 +121,13 @@ impl Pulls {
         }
     }
 
+    /// It is the second of two quick taps.
+    pub fn again(&mut self, hold: Hold) {
+        for p in self.0.iter_mut().filter(|p| p.hold == hold) {
+            p.twice = true;
+        }
+    }
+
     /// Hands the frame about to draw, at `scale` pixels a point, the first
     /// pull on each place.
     pub fn show(&self, ctx: &Context, scale: f32) {
@@ -130,6 +141,7 @@ impl Pulls {
                 state: p.state,
                 at: Pos2::new(p.at.x, p.at.y) / scale,
                 gone: vec2(p.at.x - p.from.x, p.at.y - p.from.y) / scale,
+                twice: p.twice,
                 slides: p.slides,
             };
             all.push((p.owner, pull));

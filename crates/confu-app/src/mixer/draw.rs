@@ -575,6 +575,14 @@ pub fn row(rect: Rect, top: f32, high: f32) -> Dial {
     }
 }
 
+/// Where a fader's ticks stand for its cap, but for the one at `unity`,
+/// where the red mark is.
+fn ticks(unity: f32) -> impl Iterator<Item = f32> {
+    (0..TICKS)
+        .map(|i| i as f32 / (TICKS - 1) as f32)
+        .filter(move |at| (at - unity).abs() * (TICKS - 1) as f32 >= 0.5)
+}
+
 /// The fader's slot, its ticks and the red one at `unity`.
 pub fn slot(painter: &Painter, sheet: &Sheet, (unity, dark): (f32, bool), tokens: &Tokens) {
     let c = &tokens.colours;
@@ -590,9 +598,8 @@ pub fn slot(painter: &Painter, sheet: &Sheet, (unity, dark): (f32, bool), tokens
     } else {
         colour(c.ink_muted).gamma_multiply(0.6)
     };
-    let (top, long) = sheet.scale();
-    for i in 0..TICKS {
-        let y = top + 8.0 + long * i as f32 / (TICKS - 1) as f32;
+    for at in ticks(unity) {
+        let y = sheet.stop(at) - sheet.at.y - 0.7;
         painter.rect_filled(sheet.part(9.0, y, 6.0, 1.39), 0.0, tick);
     }
     let zero = sheet.stop(unity) - sheet.at.y;
@@ -815,6 +822,16 @@ mod tests {
         );
         assert_eq!(find(master, "gain"), 0.75);
         assert_eq!(find(master, "return_a"), 1.0);
+    }
+
+    /// Nor does a grey tick stand beside the red mark: it takes its place.
+    #[test]
+    fn the_red_mark_stands_in_place_of_a_tick() {
+        for unity in [0.75, 1.0] {
+            let left: Vec<f32> = ticks(unity).collect();
+            assert_eq!(left.len(), TICKS - 1);
+            assert!(left.iter().all(|at| (at - unity).abs() > 0.12), "{left:?}");
+        }
     }
 
     /// A return's two knobs are the size and stand on the middle of a
