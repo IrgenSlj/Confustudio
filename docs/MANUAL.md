@@ -477,7 +477,17 @@ from it to draw how long it plays. Drag a note to move it, drag its end to
 change its length, and tap it twice to remove it. The stems underneath set
 how hard each note plays.
 
+With a drum in hand each row is a drum of its group. With a group or the
+master in hand each row is one of its tracks. Tap an empty step to add a hit,
+or drag from it to add more along the row; tap a hit to remove it, drag it to
+move it.
+
 <!-- more -->
+
+The names on the left and the piano's keys play those tracks, from Z up on a
+computer's keyboard. The stems are the track's that you touched last, and a
+row is dark where its track has looped. On a melodic track's row a new hit
+takes the note the pads would give it.
 
 The roll shows two octaves and opens centred on the pattern's notes. The
 wheel scrolls it; over a note, the wheel moves that note instead. The piano

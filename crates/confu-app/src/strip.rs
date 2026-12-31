@@ -26,7 +26,7 @@ pub(crate) use draw::{frame, id};
 pub use draw::{lay, show};
 pub(crate) use pinned::bezel;
 pub use pinned::{Pin, pinned};
-pub use places::Place;
+pub use places::{Place, group_of, members};
 
 use core::ops::Range;
 

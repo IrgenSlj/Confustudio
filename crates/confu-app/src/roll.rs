@@ -15,8 +15,11 @@
 //! what is there. On a kit a row is a sound, by its name: a touch adds one to
 //! its step, and moves and takes away the one it is on. Every finger is its own, and the edits of fingers down
 //! together are one undo step.
+//!
+//! A drum, a group and the master have no notes: their rows are
+//! [tracks].
 
-use confu_session::{Select, Session};
+use confu_session::{Picks, Select, Session};
 use confu_song::{BlockId, Command, PatternId, Scale, Shape, Step, Steps, Track, TrackKind};
 use egui::{Id, Pos2, Rect, Ui, pos2, vec2};
 
@@ -31,6 +34,7 @@ use crate::play::{self, Modes};
 use crate::seq::Focus;
 
 mod draw;
+mod tracks;
 mod typing;
 
 /// The notes the rows span, two octaves; the last note they can start on
@@ -351,6 +355,8 @@ pub struct State {
     base: Steps,
     /// The step whose note was last tapped, the pad on a kit, and when.
     tapped: Option<(usize, Option<i32>, f64)>,
+    /// The rows where a row is a track.
+    tracks: tracks::Tracks,
 }
 
 /// The parts that take fingers.
@@ -381,21 +387,33 @@ impl Mode for State {
     }
 
     fn has(&self, hold: u64) -> bool {
-        self.drags.iter().any(|d| d.hold == Some(hold))
+        self.drags.iter().any(|d| d.hold == Some(hold)) || self.tracks.has(hold)
     }
 
     fn idle(&self) -> bool {
-        self.drags.is_empty()
+        self.drags.is_empty() && self.tracks.idle()
     }
 
     fn finger(&mut self, cx: &Cx, (finger, now_ms): (Finger, f64), out: &mut Vec<Action>) {
         let Some((focus, place)) = Focus::of(cx.session).zip(self.place) else {
             return;
         };
+        if self.tracks.has(finger.hold()) {
+            match finger {
+                Finger::Move { hold, at } => self.tracks.moved((cx, place), (hold, at), out),
+                Finger::Up { hold } => self.tracks.up(cx, hold, out),
+                Finger::Cancel { hold } => self.tracks.cancel(hold, out),
+                Finger::Down { .. } => {}
+            }
+            return;
+        }
         match finger {
             Finger::Down { hold, owner, at } => {
                 let part = PARTS.into_iter().find(|p| p.id().value() == owner);
                 match part {
+                    Some(part @ (Part::Rows | Part::Lane)) if self.by_track() => {
+                        self.tracks.down((cx, place), (part, hold, at), out);
+                    }
                     Some(Part::Rows) => self.land(cx, (&focus, place), (hold, at), now_ms, out),
                     Some(Part::Lane) => {
                         let grab = Grab::Velocity { set: Vec::new() };
@@ -409,10 +427,10 @@ impl Mode for State {
                         }
                         self.write(cx, &focus, out);
                     }
-                    Some(Part::Names) => strike(cx, hold, at, place.note(at.y), out),
+                    Some(Part::Names) => self.strike(cx, hold, at, place.note(at.y), out),
                     Some(Part::Piano) => {
                         if let Some(key) = draw::struck(place.layout.piano, at) {
-                            strike(cx, hold, at, place.piano + key, out);
+                            self.strike(cx, hold, at, place.piano + key, out);
                         }
                     }
                     None => {}
@@ -438,14 +456,19 @@ impl State {
     fn follow(&mut self, cx: &Cx, layout: Layout) {
         let session = cx.session;
         let last = self.place.take();
+        self.tracks.follow(cx);
         let Some(focus) = Focus::of(session) else {
             return;
         };
+        let shown = focus.pages.steps(session.selection().bar());
+        if self.by_track() {
+            self.place = Some(self.tracks.place(layout, shown));
+            return;
+        }
         let Some(root) = play::midi(focus.track, 0) else {
             return;
         };
         let picks = session.selection().picks();
-        let shown = focus.pages.steps(session.selection().bar());
         let lit = |step: usize| focus.step(step).map(|s| s.note.unwrap_or(0));
         let picked = picks.iter().find_map(lit);
         let seen = ((focus.track.seq, focus.pattern), picked);
@@ -498,8 +521,38 @@ impl State {
         ((self.low + 6) / 12).clamp(0, LAST_OCTAVE)
     }
 
-    /// Scrolls the rows up by `semitones`.
+    /// Whether a row is a track.
+    fn by_track(&self) -> bool {
+        !self.tracks.rows.is_empty()
+    }
+
+    /// Whether the rows can move `by`.
+    fn scrolls(&self, by: i32) -> bool {
+        if self.by_track() {
+            return self.tracks.scrolls(by);
+        }
+        (self.low + by).clamp(0, LAST) != self.low
+    }
+
+    /// Plays the key of row `note` while `hold` is on it: a note, with its
+    /// chord if the Chords key is on, or a track.
+    fn strike(&self, cx: &Cx, hold: u64, at: Pos2, note: i32, out: &mut Vec<Action>) {
+        if self.by_track() {
+            let track = self.tracks.at(cx, note);
+            out.extend(track.map(|f| Action::TapTrack(f.track.seq, Some(hold))));
+        } else if let Some(focus) = Focus::of(cx.session) {
+            out.push(Action::Key {
+                finger: Some((hold, at)),
+                notes: cx.modes.notes(focus.track, focus.scale, note),
+            });
+        }
+    }
+
+    /// Scrolls the rows up by `semitones`, or as many tracks.
     fn scroll(&mut self, semitones: i32) {
+        if self.by_track() {
+            return self.tracks.scroll(semitones);
+        }
         self.low = (self.low + semitones).clamp(0, LAST);
     }
 
@@ -516,6 +569,9 @@ impl State {
         let Some(place) = self.place else {
             return;
         };
+        if self.by_track() {
+            return self.scroll(by);
+        }
         let same = self.wheel.filter(|(from, _)| (at - *from).length() < STILL);
         let on = same.map_or_else(|| hit(focus, &place, at, 0.0).map(|h| h.step), |(_, on)| on);
         self.wheel = Some((same.map_or(at, |s| s.0), on));
@@ -698,9 +754,7 @@ impl State {
         let Grab::Velocity { set } = &mut drag.grab else {
             return;
         };
-        let lane = draw::stems(place.layout.lane);
-        let share = f64::from((lane.bottom() - at.y) / lane.height());
-        let velocity = (share.clamp(SOFTEST, 1.0) * 100.0).round() / 100.0;
+        let velocity = hardness(place.layout.lane, at.y);
         match set.iter_mut().find(|s| s.0 == step) {
             Some(at) => at.1 = velocity,
             None => set.push((step, velocity)),
@@ -863,15 +917,11 @@ fn hear(focus: &Focus, steps: &Steps, step: usize, pad: Option<i32>, out: &mut V
     }
 }
 
-/// Plays the key of `note` while `hold` is on it, with its chord if the
-/// Chords key is on.
-fn strike(cx: &Cx, hold: u64, at: Pos2, note: i32, out: &mut Vec<Action>) {
-    if let Some(focus) = Focus::of(cx.session) {
-        out.push(Action::Key {
-            finger: Some((hold, at)),
-            notes: cx.modes.notes(focus.track, focus.scale, note),
-        });
-    }
+/// How hard a step plays that is set at `y` on the `lane`.
+fn hardness(lane: Rect, y: f32) -> f64 {
+    let lane = draw::stems(lane);
+    let share = f64::from((lane.bottom() - y) / lane.height());
+    (share.clamp(SOFTEST, 1.0) * 100.0).round() / 100.0
 }
 
 /// The fingers' one stroke.

@@ -577,6 +577,11 @@ impl Sounding {
         self.presses.iter().any(|p| p.pad == Some(pad))
     }
 
+    /// Whether a press plays the track on `slot`.
+    pub fn plays(&self, slot: u16) -> bool {
+        self.presses.iter().any(|p| p.sound.slot == slot)
+    }
+
     /// When the first keyboard press or audition ends, if one sounds.
     pub fn due(&self) -> Option<f64> {
         (self.presses.iter())

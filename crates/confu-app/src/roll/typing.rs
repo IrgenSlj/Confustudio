@@ -64,7 +64,7 @@ impl State {
             };
             if !repeat && !self.letters.contains(&key) {
                 self.letters.push(key);
-                strike(cx, hold(key), Pos2::ZERO, place.piano + n as i32, out);
+                self.strike(cx, hold(key), Pos2::ZERO, place.piano + n as i32, out);
             }
             false
         });

@@ -885,7 +885,6 @@ strings! {
     Metronome: "Metronome", "How the click sounds, and the count-in. [More](#settings)";
     // The piano roll.
     RollNotes: "Notes";
-    RollNeedsNotes: "Pick a melodic track";
 
     // Automation.
     AutomationHint: "Draw how a sound moves over the loop";

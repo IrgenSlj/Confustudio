@@ -103,7 +103,10 @@ fn roll_slot_stays_put_and_shows_the_picked_ends_of_midi() {
     d.frame(Vec::new());
     assert_eq!(rect(&d, tab), at, "the tab stays in its place");
     assert!(d.on(tab));
-    assert!(d.shows(Text::RollNeedsNotes.name()));
+    assert!(
+        d.shows(&Text::PianoKey.with(&drum)),
+        "its keys are the drums"
+    );
     d.focus_track(&melodic.name);
     d.frame(Vec::new());
     assert_eq!(rect(&d, tab), at);

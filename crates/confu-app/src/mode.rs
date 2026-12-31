@@ -157,6 +157,17 @@ pub enum Finger {
     },
 }
 
+impl Finger {
+    /// The finger.
+    pub fn hold(self) -> u64 {
+        let (Self::Down { hold, .. }
+        | Self::Move { hold, .. }
+        | Self::Up { hold }
+        | Self::Cancel { hold }) = self;
+        hold
+    }
+}
+
 /// One mode run alone on a fixed song, with no engine: what it asks for and
 /// the accessibility tree it draws (D4). D6's tree tests start from here.
 #[cfg(test)]

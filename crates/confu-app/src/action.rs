@@ -266,8 +266,9 @@ pub enum Action {
     Audition,
     /// Switch the track strip between selection and performance.
     TrackPadMode,
-    /// Play this track's default note for a tap's length.
-    TapTrack(BlockId),
+    /// Play this track's default note while the kernel's finger holds it, or
+    /// for a tap's length.
+    TapTrack(BlockId, Option<u64>),
     /// Open a sheet over the device, or close the one open.
     Sheet(Option<Sheet>),
     /// Throw this mix into that effect with the stick from now on, and

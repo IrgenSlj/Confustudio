@@ -53,7 +53,7 @@ pub fn pick(d: &mut Driver, held: &str, others: &[&str]) {
 }
 
 /// The bass and the lead in a group, which is in hand; its key's name.
-fn grouped(d: &mut Driver) -> String {
+pub(super) fn grouped(d: &mut Driver) -> String {
     pick(d, "Bass", &["Lead"]);
     press(d, Text::GroupTracks.name());
     Text::GroupOf.with("Group 1")

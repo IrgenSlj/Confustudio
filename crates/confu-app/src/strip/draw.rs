@@ -388,7 +388,7 @@ fn control(
     };
     if clicks + presses > 0 {
         asks.actions.push(if play {
-            Action::TapTrack(seq)
+            Action::TapTrack(seq, None)
         } else {
             Action::Select(Select::Track(seq))
         });

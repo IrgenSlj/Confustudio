@@ -458,7 +458,7 @@ impl App {
                 self.strip.toggle_play();
                 true
             }
-            Action::TapTrack(track) => self.play_track(track, 0, None, now_ms),
+            Action::TapTrack(track, finger) => self.play_track(track, 0, finger, now_ms),
             Action::Sheet(open) => {
                 if self.sheet == Some(Sheet::Break) {
                     self.wake_engine();

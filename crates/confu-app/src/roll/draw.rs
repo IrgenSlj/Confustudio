@@ -15,6 +15,9 @@ use egui::{
     Sense, Stroke, Vec2, WidgetInfo,
 };
 
+use confu_song::slot_of;
+
+use super::tracks::{self, Tracks};
 use super::*;
 use crate::bar::{self, Look};
 use crate::black;
@@ -24,7 +27,7 @@ use crate::{dial, keys, kit, wheel};
 /// The corners of the middle's well, of a glass on it and of a note.
 const WELL: CornerRadius = CornerRadius::same(8);
 const GLASS: CornerRadius = CornerRadius::same(4);
-const NOTE: CornerRadius = CornerRadius::same(2);
+pub(super) const NOTE: CornerRadius = CornerRadius::same(2);
 /// How much of the ink the rows' lines take: between rows, at a step and
 /// at a beat; and how light a white key's row is over a black one's.
 const ROW_LINE: f32 = 0.05;
@@ -37,12 +40,12 @@ const ROW_LIGHT: [f32; 2] = [0.1, 0.24];
 const BLACK_LIGHT: [f32; 2] = [0.36, 0.62];
 /// The playhead's column, and the steps past the track's end.
 const HEAD: f32 = 0.16;
-const PAST: f32 = 0.6;
+pub(super) const PAST: f32 = 0.6;
 /// How strong a note's light is: softest, and what its velocity adds.
 const LEAST: f32 = 0.45;
 const HARDER: f32 = 0.55;
 /// Between a note and its row's edges.
-const INSET: f32 = 1.0;
+pub(super) const INSET: f32 = 1.0;
 /// A stem of the velocity lane, its head, and the lane's edges.
 const STEM: f32 = 4.0;
 const HEAD_DOT: f32 = 5.0;
@@ -69,6 +72,69 @@ const BLACK_SHADOW: [Layer; 2] = [
     layer(false, [0.0, 2.0], 3.0, 0.0, 0x00_00_00_66),
     layer(true, [0.0, -4.0], 0.0, 0.0, 0xff_ff_ff_1f),
 ];
+
+/// How strong the light of a note that plays at `velocity` is.
+pub(super) fn brightness(velocity: f64) -> f32 {
+    LEAST + HARDER * velocity as f32
+}
+
+/// What the rows and the piano's keys are: the notes of the focused track,
+/// or tracks.
+#[derive(Clone, Copy)]
+enum Keys<'a> {
+    Notes(&'a Focus<'a>),
+    Tracks(&'a Tracks),
+}
+
+impl Keys<'_> {
+    /// What row `n` is called: a note, or on a kit the sound it plays, if it
+    /// has one.
+    fn called(self, cx: &Cx, n: i32) -> String {
+        match self {
+            Self::Notes(focus) => called(focus, cx, n),
+            Self::Tracks(tracks) => {
+                (tracks.at(cx, n)).map_or_else(String::new, |f| f.track.name.clone())
+            }
+        }
+    }
+
+    /// Whether `n` can sound, within MIDI's reach or a track, and the light
+    /// of its key while it does.
+    fn sounds(self, cx: &Cx, n: i32, led: Rgba) -> (bool, Option<Rgba>) {
+        match self {
+            Self::Notes(focus) => {
+                let (within, struck) = sounds(focus, cx, n);
+                (within, struck.then_some(led))
+            }
+            Self::Tracks(tracks) => {
+                let Some(track) = tracks.at(cx, n).map(|f| f.track) else {
+                    return (false, None);
+                };
+                let slot = slot_of(cx.session.project(), track.seq);
+                let slot = slot.and_then(|slot| u16::try_from(slot).ok());
+                let struck = slot.is_some_and(|slot| cx.sounding.plays(slot));
+                (true, struck.then(|| light(track, cx.tokens)[1]))
+            }
+        }
+    }
+
+    /// Whether the scale lights `n`, and whether as its key note.
+    fn scaled(self, place: Place, n: i32) -> Option<bool> {
+        match self {
+            Self::Notes(focus) => scaled((focus, place), n),
+            Self::Tracks(..) => None,
+        }
+    }
+
+    /// The face of the row in hand among tracks.
+    fn hand(self, cx: &Cx, n: i32) -> Option<Rgba> {
+        let Self::Tracks(tracks) = self else {
+            return None;
+        };
+        let (hand, row) = tracks.hand(cx).zip(tracks.at(cx, n))?;
+        (hand.track.seq == row.track.seq).then(|| light(row.track, cx.tokens)[1])
+    }
+}
 
 /// Whether the `n`th key from a C is black.
 fn black(n: i32) -> bool {
@@ -112,6 +178,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, tokens)[1]));
     let picks = session.selection().picks();
+    let by_track = state.by_track();
     let held = (focus.as_ref())
         .filter(|_| state.place.is_some())
         .and_then(|f| picks.iter().find(|&s| f.step(s).is_some()));
@@ -120,29 +187,13 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     let kit = (focus.as_ref()).is_some_and(|f| f.track.kind == TrackKind::Kit);
     let shown = bar::Shown {
         focus: lit,
-        held: held.map(|step| (step, if kit { KIT_BOXES } else { BOXES })),
+        held: held.map(|step| (step, if kit || by_track { KIT_BOXES } else { BOXES })),
         playing: page,
-        notes: state.place.is_some() && !kit,
+        notes: state.place.is_some() && !kit && !by_track,
     };
     bar::show(ui, &Grid::of(middle), cx, shown, asks);
     let layout = Layout::of(middle, state.tall);
-    let Some((focus, led)) = lit else {
-        return;
-    };
-    let Some(place) = state.place else {
-        let glass = layout.names.union(layout.ruler).union(layout.piano);
-        let glass = glass.with_max_x(layout.octave.right());
-        let glass = glass.with_min_x(layout.names.left());
-        ui.painter().rect_filled(glass, GLASS, colour(c.screen));
-        ui.painter().text(
-            glass.center(),
-            Align2::CENTER_CENTER,
-            Text::RollNeedsNotes.name(),
-            FontId::new(tokens.styles.label_11.size, FontFamily::Proportional),
-            colour(c.screen_ink),
-        );
-        let r = ui.interact(glass, Part::Rows.id(), Sense::hover());
-        r.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, Text::RollNeedsNotes.name()));
+    let Some(((focus, led), place)) = lit.zip(state.place) else {
         return;
     };
     for (part, rect) in [
@@ -158,12 +209,31 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         led,
         ribbon: layout.lane_name,
     };
-    let steps = focus.steps();
-    rows(ui, (focus, place), playing, &look);
-    names(ui, (focus, place), cx, &look);
-    each(ui, (focus, place, &steps), playing, cx, &look, asks);
-    lane(ui, (focus, place, &steps), playing, cx, &look);
-    piano(ui, (focus, place), cx, &look, asks);
+    if by_track {
+        let keys = Keys::Tracks(&state.tracks);
+        rows(ui, (focus, keys, place), playing, &look);
+        names(ui, (keys, place), cx, &look);
+        tracks::each(ui, (&state.tracks, place), (cx, &look), asks);
+        if let Some(hand) = state.tracks.hand(cx) {
+            let status = cx.engine;
+            let playing = status.and_then(|e| hand.playing(session.project(), e));
+            let own = hand.track.seq == focus.track.seq;
+            let picks = if own { picks } else { Picks::default() };
+            let look = Look {
+                led: light(hand.track, tokens)[1],
+                ..look
+            };
+            lane(ui, (&hand, place, &hand.steps()), playing, picks, &look);
+        }
+        piano(ui, (focus, keys, place), cx, &look, asks);
+    } else {
+        let (keys, steps) = (Keys::Notes(focus), focus.steps());
+        rows(ui, (focus, keys, place), playing, &look);
+        names(ui, (keys, place), cx, &look);
+        each(ui, (focus, place, &steps), playing, cx, &look, asks);
+        lane(ui, (focus, place, &steps), playing, picks, &look);
+        piano(ui, (focus, keys, place), cx, &look, asks);
+    }
     lane_key(ui, layout.lane_name, state, &look);
     octave(ui, place, state, &look);
     let r = ui.interact(layout.rows, Part::Rows.id(), Sense::hover());
@@ -180,9 +250,10 @@ fn mono(size: f32) -> FontId {
 
 /// The rows' glass: a line a step and a beat, the ruler with each beat's
 /// number, and the playhead.
-fn rows(ui: &Ui, (focus, place): (&Focus, Place), playing: Option<usize>, look: &Look) {
+fn rows(ui: &Ui, (focus, keys, place): (&Focus, Keys, Place), playing: Option<usize>, look: &Look) {
     let c = &look.tokens.colours;
     let (layout, painter) = (&place.layout, ui.painter());
+    let by_track = matches!(keys, Keys::Tracks(_));
     let glass = layout.ruler.union(layout.rows);
     painter.rect_filled(glass, GLASS, colour(c.screen));
     let painter = &painter.with_clip_rect(glass);
@@ -194,7 +265,7 @@ fn rows(ui: &Ui, (focus, place): (&Focus, Place), playing: Option<usize>, look: 
             vec2(layout.rows.width(), place.row()),
         );
         // The scale's rows light in the place of the white keys'.
-        if let Some(key) = scaled((focus, place), note) {
+        if let Some(key) = keys.scaled(place, note) {
             let light = colour(look.led).gamma_multiply(ROW_LIGHT[usize::from(key)]);
             painter.rect_filled(rect, 0.0, light);
         } else if !place.lit && !black(note + place.root) {
@@ -210,7 +281,8 @@ fn rows(ui: &Ui, (focus, place): (&Focus, Place), playing: Option<usize>, look: 
             let head = column.with_min_y(glass.top());
             painter.rect_filled(head, 0.0, colour(look.led).gamma_multiply(HEAD));
         }
-        let past = step >= focus.length();
+        // Among tracks each row says where its own loop ends.
+        let past = !by_track && step >= focus.length();
         match focus.pages.beat(step) {
             Some((bar, beat)) => {
                 let line = Stroke::new(1.0, amber.gamma_multiply(BEAT_LINE));
@@ -236,14 +308,14 @@ fn rows(ui: &Ui, (focus, place): (&Focus, Place), playing: Option<usize>, look: 
     }
     // Where the track loops.
     let end = focus.length();
-    if (place.first + 1..=place.first + place.steps).contains(&end) {
+    if !by_track && (place.first + 1..=place.first + place.steps).contains(&end) {
         let x = place.x(end as f64) - 1.0;
         painter.vline(x, glass.y_range(), Stroke::new(2.0, amber));
     }
 }
 
 /// The notes' names beside their rows, as a piano's keys end on.
-fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
+fn names(ui: &Ui, (keys, place): (Keys, Place), cx: &Cx, look: &Look) {
     let c = &look.tokens.colours;
     let painter = ui.painter();
     let side = place.layout.names;
@@ -256,13 +328,15 @@ fn names(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look) {
         let gap = 1.0 / dense;
         let rect = Rect::from_x_y_ranges(side.x_range(), edge(note)..=edge(note - 1) - gap);
         let (face, ink) = caps(c, black(note + place.root));
-        let (within, struck) = sounds(focus, cx, note);
-        let face = if struck { look.led } else { face };
+        let (within, struck) = keys.sounds(cx, note, look.led);
+        let hand = keys.hand(cx, note);
+        let ink = if hand.is_some() { c.ink_950 } else { ink };
+        let face = struck.or(hand).unwrap_or(face);
         let painter = &faded(painter, within);
         painter.rect_filled(rect, 0.0, colour(face));
         let at = rect.left_center() + vec2(NAME_IN, 0.0);
         let room = rect.right() - at.x - 1.0;
-        let name = fitted(painter, &called(focus, cx, note), size, room);
+        let name = fitted(painter, &keys.called(cx, note), size, room);
         let at = at - vec2(0.0, name.size().y / 2.0);
         painter.galley_with_override_text_color(at, name, colour(ink));
     }
@@ -350,7 +424,7 @@ fn each(
             };
             let rect = rect.shrink2(vec2(0.0, INSET));
             let picked = picks.contains(step);
-            let share = LEAST + HARDER * value.velocity as f32;
+            let share = brightness(value.velocity);
             let sounds = playing.is_some_and(|at| {
                 let at = at as f64;
                 (step as f64..step as f64 + long.max(1.0)).contains(&at)
@@ -376,7 +450,11 @@ fn each(
 
 /// A part that fingers reach through the kernel, as a key for the keyboard
 /// and assistive tools; and whether they pressed it.
-fn pressable(ui: &Ui, (rect, id): (Rect, Id), info: &dyn Fn() -> WidgetInfo) -> (Response, bool) {
+pub(super) fn pressable(
+    ui: &Ui,
+    (rect, id): (Rect, Id),
+    info: &dyn Fn() -> WidgetInfo,
+) -> (Response, bool) {
     let r = ui.interact(rect, id, Sense::focusable_noninteractive());
     r.widget_info(info);
     let click = accesskit::Action::Click;
@@ -470,13 +548,12 @@ fn lane(
     ui: &Ui,
     (focus, place, steps): (&Focus, Place, &Steps),
     playing: Option<usize>,
-    cx: &Cx,
+    picks: Picks,
     look: &Look,
 ) {
     let c = &look.tokens.colours;
     let (layout, painter) = (&place.layout, ui.painter());
     painter.rect_filled(layout.lane, GLASS, colour(c.screen));
-    let picks = cx.session.selection().picks();
     let room = stems(layout.lane);
     for step in place.first..place.first + place.steps {
         let x = place.x(step as f64);
@@ -533,7 +610,7 @@ fn octave(ui: &Ui, place: Place, state: &mut State, look: &Look) {
         (0.0, Text::RollUp, "+", 12),
         (2.0, Text::RollDown, "−", -12),
     ] {
-        let on = (state.low + by).clamp(0, LAST) != state.low;
+        let on = state.scrolls(by);
         let look = Look {
             ribbon: part(n),
             ..*look
@@ -542,8 +619,9 @@ fn octave(ui: &Ui, place: Place, state: &mut State, look: &Look) {
             state.scroll(by);
         }
     }
-    // MIDI's lowest C is C-1.
-    let shown = ((place.piano + place.root) / 12 - 1).to_string();
+    // MIDI's lowest C is C-1; tracks count from one.
+    let first = if state.by_track() { 1 } else { -1 };
+    let shown = ((place.piano + place.root) / 12 + first).to_string();
     let shadow = &look.tokens.shadows.screen;
     let (at, corners) = (part(1.0), dial::corners(look));
     paint::rounded_box(
@@ -563,18 +641,24 @@ fn octave(ui: &Ui, place: Place, state: &mut State, look: &Look) {
 }
 
 /// The piano: two octaves from a C near the lowest row, a finger a note.
-fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &mut Asks) {
+fn piano(
+    ui: &Ui,
+    (focus, keys, place): (&Focus, Keys, Place),
+    cx: &Cx,
+    look: &Look,
+    asks: &mut Asks,
+) {
     let c = &look.tokens.colours;
     let (whites, blacks): (Vec<i32>, Vec<i32>) = (0..ROWS).partition(|&n| !black(n));
     for n in whites.into_iter().chain(blacks) {
         let (rect, note, dark) = (key_at(place.layout.piano, n), place.piano + n, black(n));
-        let (within, struck) = sounds(focus, cx, note);
+        let (within, struck) = keys.sounds(cx, note, look.led);
         let (face, ink) = caps(c, dark);
         let light = if dark { BLACK_LIGHT } else { SCALE_LIGHT };
-        let face = match scaled((focus, place), note) {
-            _ if struck => look.led,
-            Some(key) => mix(face, look.led, light[usize::from(key)]),
-            None => face,
+        let face = match (struck, keys.scaled(place, note)) {
+            (Some(led), _) => led,
+            (_, Some(key)) => mix(face, look.led, light[usize::from(key)]),
+            (_, None) => face,
         };
         let shadow: &[Layer] = if dark { &BLACK_SHADOW } else { &KEY_SHADOW };
         let round = CornerRadius {
@@ -585,7 +669,7 @@ fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &
         };
         let painter = &faded(ui.painter(), within);
         paint::rounded_box(painter, rect, round, face, shadow);
-        let name = called(focus, cx, note);
+        let name = keys.called(cx, note);
         // The right octave's names, clear of the black keys' feet.
         if n >= 12 {
             let foot = if dark { 0.0 } else { rect.height() * BLACK[1] };
@@ -617,9 +701,15 @@ fn piano(ui: &Ui, (focus, place): (&Focus, Place), cx: &Cx, look: &Look, asks: &
             (ui.painter()).rect_stroke(rect, round, line, StrokeKind::Inside);
         }
         if pressed {
-            asks.actions.push(Action::Key {
-                finger: None,
-                notes: cx.modes.notes(focus.track, focus.scale, note),
+            asks.actions.push(match keys {
+                Keys::Notes(_) => Action::Key {
+                    finger: None,
+                    notes: cx.modes.notes(focus.track, focus.scale, note),
+                },
+                Keys::Tracks(tracks) => match tracks.at(cx, note) {
+                    Some(row) => Action::TapTrack(row.track.seq, None),
+                    None => continue,
+                },
             });
         }
     }

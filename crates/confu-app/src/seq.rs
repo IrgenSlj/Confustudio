@@ -130,8 +130,12 @@ pub struct Focus<'a> {
 impl<'a> Focus<'a> {
     /// What the pads show in `session`, if a track is focused.
     pub fn of(session: &'a Session) -> Option<Self> {
+        Self::on(session, session.selection().track()?)
+    }
+
+    /// The track `id` in the pattern in focus, whether it is focused or not.
+    pub fn on(session: &'a Session, id: BlockId) -> Option<Self> {
         let selection = session.selection();
-        let id = selection.track()?;
         let project = session.project();
         let track = project.tracks().iter().find(|t| t.seq == id)?;
         let pattern = selection.pattern();
@@ -196,6 +200,11 @@ impl<'a> Focus<'a> {
                 modes,
             ),
         }
+    }
+
+    /// `old` switched `on` or off; on a kit, for the pad in hand alone.
+    pub fn put(&self, old: Option<&Step>, on: bool, modes: &Modes) -> Option<Step> {
+        self.set(old, on, None, modes)
     }
 
     /// `old` switched `on` or off, new steps at `velocity` if a gesture gave
