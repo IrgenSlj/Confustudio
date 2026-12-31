@@ -645,7 +645,10 @@ try {
         // The program serves this page, not the server above. The phone engine
         // tells no dropouts.
         if (webkit) return live(page, process.env.CONFU_CLI, site, mod);
-        const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: INSTRUMENT });
+        // It also takes a program's hold on the page for a person's touch, and
+        // still starts no sound: so does this one.
+        const touched = "Object.defineProperty(UserActivation.prototype, 'hasBeenActive', { get: () => true });";
+        const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `${INSTRUMENT}\n${touched}` });
         try {
           return await live(page, process.env.CONFU_CLI, site, mod);
         } finally {

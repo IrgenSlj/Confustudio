@@ -15,8 +15,13 @@ const TAKES = 3_000;
 
 const down = new Set();
 let moved = -REST;
+/** Whether a hand was on this page: before that a browser starts no sound.
+ * `navigator.userActivation` does not tell: Safari's says so at once in a
+ * page that a program holds, and it still starts none. */
+let touched = false;
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'keydown', 'keyup', 'wheel']) {
   addEventListener(type, (e) => {
+    touched ||= e.isTrusted && (type === 'pointerup' || type === 'keydown');
     const held = e.pointerId === undefined ? e.code : e.pointerId;
     if (type === 'pointerdown' || type === 'keydown') down.add(held);
     else if (type !== 'pointermove') down.delete(held);
@@ -74,7 +79,7 @@ const does = {
   },
   async play({ on }) {
     if (playing() === on) return { was: '1' };
-    if (on && navigator.userActivation && !navigator.userActivation.hasBeenActive) return { no: 'silent' };
+    if (on && !touched) return { no: 'silent' };
     // While the song runs down after a stop the key has another name.
     const key = await within(async () => {
       await frame();
