@@ -23,6 +23,7 @@ use crate::colour::Picker;
 use crate::control::Held;
 use crate::mode::Cx;
 use crate::pads::{Grid, PAGE};
+use crate::panel::Roll;
 use crate::pedal::{self, Pedals};
 use crate::presets;
 use crate::rack::Effects;
@@ -104,12 +105,12 @@ pub struct State {
     colour: Picker,
     /// An action of a track that a key command pressed.
     pressed: Option<(BlockId, action::Press)>,
-    /// The three of the pedals that show, and the picked one it was turned
-    /// to.
-    leaf: usize,
+    /// How far the row of pedals is scrolled, and the picked one it was
+    /// last scrolled to.
+    row: Roll,
     turned: Option<BlockId>,
-    /// The band each EQ's knobs turn.
-    bands: Pedals,
+    /// What it keeps of the pedals it shows.
+    shown: Pedals,
     faces: Faces,
 }
 
@@ -172,7 +173,7 @@ impl State {
         let tokens = cx.tokens;
         let shadow = &tokens.shadows.well;
         paint::rounded_box(ui.painter(), rect, WELL, tokens.colours.recess, shadow);
-        let grid = Grid::of(rect);
+        let grid = Grid::page(rect);
         self.faces.fit(grid.pads[0].size());
         black::ribbon(ui.painter(), grid.bar, tokens);
         black::column(ui.painter(), grid.tray, tokens);

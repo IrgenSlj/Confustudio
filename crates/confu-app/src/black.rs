@@ -70,6 +70,9 @@ const OFF_INK: f32 = 0.4;
 /// fit is no smaller than this; and a lone sign's size.
 pub(crate) const BESIDE_WORD: f32 = 6.0;
 const SMALLEST: f32 = 7.0;
+/// From one line of a long word to the next, on a key higher than this.
+const NEXT_LINE: f32 = 16.0;
+const TWO_LINES: f32 = 60.0;
 const SIGN: f32 = 24.0;
 /// A key that does its work at once shows it as on for this long.
 const DONE_S: f64 = 0.26;
@@ -246,8 +249,8 @@ fn body(
     painter.rect_filled(top, 0.0, Color32::from_white_alpha(face.edge()));
 }
 
-/// The words on a key: `first` in its exact middle, smaller where it would
-/// not fit, and `second` small under it.
+/// The words on a key: `first` in its exact middle, over two lines or
+/// smaller where it would not fit, and `second` small under it.
 fn words(
     painter: &Painter,
     rect: Rect,
@@ -256,24 +259,39 @@ fn words(
     tokens: &Tokens,
 ) {
     let ink = face.ink(tokens);
-    let family = FontFamily::Proportional;
-    let label = if first.chars().count() == 1 {
-        word(first, family, SIGN, 0.0, ink)
+    let sized = |says: &str, size| {
+        let spaced = if size == SIGN { 0.0 } else { TRACKING };
+        word(says, FontFamily::Proportional, size, spaced, ink)
+    };
+    if first.chars().count() == 1 {
+        centred(painter, rect, sized(first, SIGN), ink);
     } else {
-        let set = |size| word(first, FontFamily::Proportional, size, TRACKING, ink);
         // Each letter's width is rounded, so it is measured, not worked out.
         let room = rect.width() - 2.0 * BESIDE_WORD;
-        let mut size = WORD;
-        while size > SMALLEST && painter.layout_job(set(size)).size().x > room {
-            size -= 0.5;
+        let wide = |says: &str, size| painter.layout_job(sized(says, size)).size().x;
+        let fit = |says: &str| {
+            let mut size = WORD;
+            while size > SMALLEST && wide(says, size) > room {
+                size -= 0.5;
+            }
+            size
+        };
+        let size = fit(first);
+        let high = second.is_none() && rect.height() > TWO_LINES;
+        let parts = (first.rsplit_once(' ')).filter(|_| high && size < WORD);
+        if let Some((above, below)) = parts {
+            let size = fit(above).min(fit(below));
+            for (line, by) in [(above, -NEXT_LINE / 2.0), (below, NEXT_LINE / 2.0)] {
+                let at = rect.translate(vec2(0.0, by));
+                centred(painter, at, sized(line, size), ink);
+            }
+        } else {
+            centred(painter, rect, sized(first, size), ink);
         }
-        set(size)
-    };
-    centred(painter, rect, label, ink);
+    }
     if let Some(second) = second {
         let at = rect.translate(vec2(0.0, UNDER));
-        let job = word(second, FontFamily::Proportional, SECOND, TRACKING, ink);
-        centred(painter, at, job, ink);
+        centred(painter, at, sized(second, SECOND), ink);
     }
 }
 

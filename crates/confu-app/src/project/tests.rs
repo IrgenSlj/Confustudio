@@ -88,7 +88,8 @@ fn project_words_leave_room_beside_them() {
     };
     for (name, says) in [
         ("Patterns", "PATTERNS"),
-        ("Add A01 to the song", "ADD TO SONG"),
+        ("Add A01 to the song", "ADD TO"),
+        ("Add A01 to the song", "SONG"),
     ] {
         let room = room(&h, name, says);
         assert!(room >= black::BESIDE_WORD, "{says}: {room}");

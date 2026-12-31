@@ -12,6 +12,7 @@ use crate::bar::{centred, word};
 use crate::fittings::plain;
 use crate::hues;
 use crate::pads::Grid;
+use crate::prints;
 use crate::seq::{self, Cap, Faces};
 
 /// The light of a pad that is there but does not play.
@@ -76,6 +77,8 @@ pub(crate) struct Tile<'a> {
     pub cap: Cap,
     pub picked: bool,
     pub lamps: Vec<Rgba>,
+    /// The face whose picture lies on it, and its coat.
+    pub print: Option<(&'static str, Color32)>,
 }
 
 /// The `at`th pad's id: by place, so the keyboard stays put as they turn.
@@ -114,6 +117,9 @@ pub(crate) fn show(
     tile.cap.live = tile.enabled;
     tile.cap.pressed = tile.enabled && r.is_pointer_button_down_on();
     let (rect, ink) = seq::cap(ui, grid.pads[at], tile.cap, faces, tokens);
+    if let Some((print, coat)) = tile.print {
+        prints::list(ui.painter(), (rect, seq::CORNERS), print, coat);
+    }
     if tile.picked {
         seq::ring(ui.painter(), rect, 0.0, PICKED, c.ink);
     }
@@ -135,7 +141,19 @@ fn write(ui: &Ui, rect: Rect, tile: &Tile<'_>, ink: Color32, tokens: &Tokens) {
     let painter = ui.painter_at(rect.shrink2(vec2(IN, 0.0)));
     let font = FontId::monospace(tokens.styles.value_11.size);
     let small = |at, align, words: &str| painter.text(at, align, words, font.clone(), ink);
-    let corner = small(rect.min + vec2(IN, TOP), Align2::LEFT_TOP, &tile.corner);
+    let at = rect.min + vec2(IN, TOP);
+    let corner = if tile.print.is_some() {
+        // On a picture the words stand on a ground of their own.
+        let c = &tokens.colours;
+        let (ink, ground) = (colour(c.screen_ink), colour(c.screen));
+        let galley = painter.layout_no_wrap(tile.corner.clone(), font.clone(), ink);
+        let on = Rect::from_min_size(at, galley.size());
+        painter.rect_filled(on.expand2(vec2(3.0, 1.0)), 2.0, ground);
+        painter.galley(at, galley, ink);
+        on
+    } else {
+        small(at, Align2::LEFT_TOP, &tile.corner)
+    };
     small(
         rect.right_top() + vec2(-IN, TOP),
         Align2::RIGHT_TOP,

@@ -231,17 +231,25 @@ fn pattern_d5_the_keys_beside_the_pedals_act_on_the_picked_one() {
     assert_eq!(chain(&d, "Bass"), now);
 }
 
-/// Pedals show three at a time: a page's key turns to the next three, and
-/// so does a pick on the screen, where all of them stand in order.
+/// Three pedals show whole and a fourth looks in: a key of the ribbon
+/// scrolls three on, and a pick on the screen, where all of them stand in
+/// order, as far as it takes.
 #[test]
 fn pattern_d5_the_screen_shows_the_way_of_the_sound() {
     let mut d = effects("Bass");
-    for pedal in ["BadDog", "Ensemble", "Partizan", "Marsattack"] {
+    for pedal in [
+        "BadDog",
+        "Ensemble",
+        "Partizan",
+        "Marsattack",
+        "Delay",
+        "BatCat",
+    ] {
         press(&mut d, Text::AddEffect.name());
         press(&mut d, pedal);
     }
     let all = chain(&d, "Bass");
-    assert!(all.len() > 3);
+    assert!(all.len() > 5);
     let left = |d: &Driver, name: &str| d.centre(&Text::PickSaid.with(name)).x;
     for pair in all.windows(2) {
         assert!(left(&d, pair[0]) < left(&d, pair[1]), "{pair:?}");
@@ -253,6 +261,52 @@ fn pattern_d5_the_screen_shows_the_way_of_the_sound() {
     assert!(shows(&d, first) && !shows(&d, last));
     press(&mut d, &Text::ShowPads.with("4\u{2013}6"));
     assert!(shows(&d, all[3]) && !shows(&d, all[2]));
+}
+
+/// The row of pedals scrolls sideways under a finger on a pedal's face and
+/// by the wheel, either way, and picks nothing; a tap there picks.
+#[test]
+fn pattern_d5_the_row_of_pedals_scrolls_by_finger_and_wheel() {
+    let mut d = effects("Bass");
+    for pedal in ["BadDog", "BatCat", "Partizan", "Psychotonic"] {
+        press(&mut d, Text::AddEffect.name());
+        press(&mut d, pedal);
+    }
+    let all = chain(&d, "Bass");
+    press(&mut d, &Text::PickSaid.with(all[0]));
+    // The face of the third, between its knobs and its switch.
+    let face = |d: &Driver, name: &str| {
+        let bounds = d.node(name).bounds().expect("bounds");
+        let left = bounds.x0 + bounds.width() * 0.06;
+        pos2(left as f32, (bounds.y0 + bounds.height() * 0.5) as f32) * d.scale()
+    };
+    let left = |d: &Driver, name: &str| face(d, name).x;
+    let (at, was) = (face(&d, all[2]), left(&d, all[1]));
+    let to = at - vec2(120.0, 0.0);
+    d.fingers(&[(1, Phase::Down, at)]);
+    d.fingers(&[(1, Phase::Move, at - vec2(60.0, 0.0))]);
+    d.fingers(&[(1, Phase::Move, to)]);
+    d.fingers(&[(1, Phase::Up, to)]);
+    d.frame(Vec::new());
+    assert!(
+        (was - left(&d, all[1]) - 120.0).abs() < 1.5,
+        "with the finger"
+    );
+    assert_eq!(picked(&d).as_deref(), Some(all[0]), "a slide picks nothing");
+
+    let (at, was) = (face(&d, all[2]), left(&d, all[2]));
+    for by in [vec2(40.0, 0.0), vec2(0.0, 40.0)] {
+        d.wheel(at, by);
+        d.frame(Vec::new());
+    }
+    assert!(left(&d, all[2]) > was + 60.0, "back by the wheel");
+
+    let (at, was) = (face(&d, all[2]), left(&d, all[2]));
+    d.down(at);
+    d.up(at);
+    d.frame(Vec::new());
+    assert_eq!(picked(&d).as_deref(), Some(all[2]));
+    assert_eq!(left(&d, all[2]), was, "it stays under the finger");
 }
 
 /// The master's chain ends on the limiter, which no key here changes; a

@@ -1,7 +1,8 @@
-//! The pedals of a chain, three beside each other in the order the sound
-//! goes through them, and after the last a place to add one. The ribbon
-//! turns to the track's chain, its group's or the master's, and to the next
-//! three; the keys beside them act on the picked one.
+//! The pedals of a chain in a row, in the order the sound goes through
+//! them, and after the last a place to add one. A finger or the wheel
+//! scrolls the row. The ribbon turns to the track's chain, its group's or
+//! the master's, and scrolls three pedals on; the keys beside them act on
+//! the picked one.
 
 use super::*;
 use crate::board;
@@ -15,7 +16,7 @@ use egui::{Align2, Color32, Painter, Pos2, Sense, Shape, Stroke, StrokeKind};
 /// what the group or the return in hand is called.
 const CHAINS: [(f32, f32); 3] = [(214.6, 70.7), (285.3, 70.7), (356.0, 79.8)];
 const OWN: (f32, f32) = (435.8, 98.1);
-/// Pedals a page, and the least pages there are keys for.
+/// Pedals a key of the ribbon scrolls on, and the least such keys.
 const THREE: usize = 3;
 const LEAVES: usize = 3;
 /// Between two pedals; the line round the picked one, and the dashes round
@@ -36,6 +37,46 @@ const OFF: u8 = 105;
 enum Place<'a> {
     Pedal(&'a Block),
     Add,
+}
+
+/// The row the pedals stand in: its place, points a unit of theirs, and
+/// from one to the next.
+struct Row {
+    room: Rect,
+    u: f32,
+    step: f32,
+}
+
+impl Row {
+    /// As tall as `room` is, and never wider than it.
+    fn of(room: Rect) -> Self {
+        let u = (room.height() / pedal::TALL).min(room.width() / pedal::WIDTH);
+        let step = pedal::WIDTH * u + GAP;
+        Self { room, u, step }
+    }
+
+    /// How far to scroll from `scroll` so that all of the `at`th shows.
+    fn brings(&self, at: usize, scroll: f32) -> f32 {
+        let left = at as f32 * self.step;
+        let least = left + self.step - GAP - self.room.width();
+        scroll.max(least).min(left)
+    }
+
+    /// How long it is with `count` in it.
+    fn long(&self, count: usize) -> f32 {
+        count as f32 * self.step - GAP
+    }
+
+    /// The key of the ribbon, of `leaves`, for the row at `scroll`: that of
+    /// the first pedal in sight, or the last where the row ends.
+    fn leaf(&self, scroll: f32, (count, leaves): (usize, usize)) -> usize {
+        let last = leaves.max(1) - 1;
+        let most = self.long(count) - self.room.width();
+        if most > 0.0 && scroll >= most - 1.0 {
+            return last;
+        }
+        ((scroll / self.step + 0.5) as usize / THREE).min(last)
+    }
 }
 
 /// A chain as the page shows it.
@@ -103,6 +144,7 @@ impl State {
         asks: &mut Asks,
     ) {
         let board = Board::of(cx.session, chain);
+        let row = Row::of(room(grid));
         let mut places: Vec<Place<'_>> = board.pedals.iter().map(Place::Pedal).collect();
         places.extend(board.room.then_some(Place::Add));
         places.extend(board.limiter.as_ref().map(Place::Pedal));
@@ -110,19 +152,25 @@ impl State {
         if self.turned != picked {
             self.turned = picked;
             let of = |place: &Place<'_>| matches!(place, Place::Pedal(p) if Some(p.id) == picked);
-            self.leaf = places.iter().position(of).unwrap_or(0) / THREE;
+            let at = places.iter().position(of).unwrap_or(0);
+            self.row.to(row.brings(at, self.row.scrolled()));
         }
         let leaves = places.len().div_ceil(THREE);
-        self.leaf = self.leaf.min(leaves.max(1) - 1);
         if !self.named(cx, ui, grid.bar, asks) {
-            self.chains(cx, ui, grid.bar, (&board, leaves), asks);
+            self.chains(
+                cx,
+                ui,
+                grid.bar,
+                (&board, (places.len(), leaves), &row),
+                asks,
+            );
         }
         match self.list {
             Some(List::Pedals | List::Swap(_)) => self.shelf(cx, ui, grid, &board, asks),
             Some(List::Chain) => self.whole(cx, ui, grid, (&board, rack), asks),
             _ => {
                 self.list = None;
-                self.pedals(cx, ui, room(grid), (&board, &places), asks);
+                self.pedals(cx, ui, &row, (&board, &places), asks);
             }
         }
         self.pedal_keys(cx, ui, grid.tray, &board, asks);
@@ -134,7 +182,7 @@ impl State {
         cx: &Cx,
         ui: &Ui,
         ribbon: Rect,
-        (board, leaves): (&Board<'_>, usize),
+        (board, (count, leaves), row): (&Board<'_>, (usize, usize), &Row),
         asks: &mut Asks,
     ) {
         let tokens = cx.tokens;
@@ -191,44 +239,47 @@ impl State {
             }
             lined.push(rect);
         }
-        let count = leaves.max(LEAVES);
-        let wide = ROOM.1 / count as f32;
-        for leaf in 0..count {
+        let keys = leaves.max(LEAVES);
+        let shown = row.leaf(self.row.scrolled(), (count, leaves));
+        let wide = ROOM.1 / keys as f32;
+        for leaf in 0..keys {
             let rect = column::part(ribbon, (ROOM.0 + leaf as f32 * wide, wide));
             let words = format!("{}\u{2013}{}", leaf * THREE + 1, (leaf + 1) * THREE);
-            let (enabled, on) = (leaf < leaves, leaf == self.leaf && self.list.is_none());
+            let (enabled, on) = (leaf < leaves, leaf == shown && self.list.is_none());
             let at = (rect, Id::unique(("bay leaf", leaf)));
             let r = black::switch(ui, at, (Text::ShowPads, &words), (enabled, on), &look);
             let label = Text::ShowPads.with(&words);
             r.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &label));
             if enabled && r.clicked() {
-                (self.leaf, self.list) = (leaf, None);
+                self.row.to((leaf * THREE) as f32 * row.step);
+                self.list = None;
             }
             lined.push(rect);
         }
         black::parted(ui.painter(), &lined, tokens);
     }
 
-    /// The three pedals that show, over `rect`.
+    /// The pedals of `row`, as far as it is scrolled.
     fn pedals(
         &mut self,
         cx: &Cx,
         ui: &mut Ui,
-        rect: Rect,
+        row: &Row,
         (board, places): (&Board<'_>, &[Place<'_>]),
         asks: &mut Asks,
     ) {
         let light = light(cx, board.chain);
-        let wide = (rect.width() - (THREE - 1) as f32 * GAP) / THREE as f32;
-        let u = (wide / pedal::WIDTH).min(rect.height() / pedal::TALL);
-        let size = vec2(pedal::WIDTH, pedal::TALL) * u;
-        let shown = places.iter().skip(self.leaf * THREE).take(THREE);
-        for (n, place) in shown.enumerate() {
-            let slot = Rect::from_min_size(
-                rect.min + vec2(n as f32 * (wide + GAP), 0.0),
-                vec2(wide, rect.height()),
-            );
-            let at = Align2::CENTER_CENTER.align_size_within_rect(size, slot);
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(row.room));
+        ui.shrink_clip_rect(row.room.expand(PICKED));
+        let long = row.long(places.len());
+        let scrolled = self.row.sideways(ui, row.room, (long, 1.0), asks);
+        let size = vec2(pedal::WIDTH, pedal::TALL) * row.u;
+        for (n, place) in places.iter().enumerate() {
+            let left = n as f32 * row.step - scrolled;
+            let at = Rect::from_min_size(row.room.min + vec2(left, 0.0), size);
+            if !at.intersects(row.room) {
+                continue;
+            }
             match place {
                 Place::Add => {
                     let text = match board.chain {
@@ -241,10 +292,11 @@ impl State {
                 }
                 Place::Pedal(block) => {
                     let picked = board.picked.is_some_and(|pedal| pedal.id == block.id);
-                    self.pedal(cx, ui, (at, u), (block, light, picked), asks);
+                    self.pedal(cx, ui, (at, row.u), (block, light, picked), asks);
                 }
             }
         }
+        self.row.settle(ui);
     }
 
     /// `block`'s pedal over `rect`: a press on it picks it.
@@ -258,10 +310,10 @@ impl State {
     ) {
         let id = Id::unique(("bay pedal", block.id));
         // The keyboard picks it on the screen.
-        let r = ui.interact(rect, id, Sense::CLICK);
-        let clip = rect.expand(PICKED);
+        let clip = rect.expand(PICKED).intersect(ui.clip_rect());
+        let r = ui.interact(rect.intersect(clip), id, Sense::CLICK);
         let place = (rect.min, u, clip);
-        (self.bands).pedal(ui, place, (cx, block, Form::Tall), light, asks);
+        (self.shown).pedal(ui, place, (cx, block, Form::Tall), light, asks);
         let (painter, corners) = (ui.painter(), pedal::corners(u));
         if block.bypass {
             painter.rect_filled(rect, corners, Color32::from_black_alpha(OFF));
@@ -270,9 +322,14 @@ impl State {
             let line = Stroke::new(PICKED, colour(light));
             painter.rect_stroke(rect, corners, line, StrokeKind::Middle);
         }
-        // A knob of it that is taken picks it as well.
-        let taken = ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect);
+        // A knob of it that is taken picks it as well; a finger that may
+        // yet scroll the row does not.
+        let taken = ui.input(|i| i.pointer.any_pressed())
+            && ui.rect_contains_pointer(rect.intersect(clip))
+            && !self.row.held(ui);
         if !picked && (taken || r.clicked()) {
+            // It stays where the finger is.
+            self.turned = Some(block.id);
             asks.actions.push(Action::Select(Select::Block(block.id)));
         }
     }
@@ -283,7 +340,10 @@ impl State {
         let faces = board::available();
         let tiles = (faces.iter()).map(|face| {
             let name = descriptor(face.module).map_or(face.module, |d| d.name);
-            choice(name, face.kind.name(), true)
+            Tile {
+                print: Some((face.print, face.coat)),
+                ..choice(name, face.kind.name(), true)
+            }
         });
         let pressed = self.lay(ui, grid, Text::AvailablePedals, tiles, cx.tokens);
         let Some(module) = pressed.map(|at| faces[at].module) else {

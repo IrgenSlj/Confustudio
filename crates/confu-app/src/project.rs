@@ -177,7 +177,7 @@ impl Mode for State {
         let c = &cx.tokens.colours;
         self.fit(cx.session);
         paint::rounded_box(ui.painter(), rect, WELL, c.recess, &cx.tokens.shadows.well);
-        let grid = Grid::of(rect);
+        let grid = Grid::page(rect);
         self.faces.fit(grid.pads[0].size());
         black::ribbon(ui.painter(), grid.bar, cx.tokens);
         black::column(ui.painter(), grid.tray, cx.tokens);

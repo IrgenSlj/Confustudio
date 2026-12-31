@@ -21,6 +21,7 @@ pub const PAGE: usize = confu_song::PAGE_STEPS;
 pub const COLUMNS: usize = 4;
 const ROWS: usize = 4;
 
+use crate::black::page;
 use crate::chassis::SPACE;
 use crate::seq::PAD_SHADOW;
 use confu_widgets::paint::hang;
@@ -65,8 +66,23 @@ impl Grid {
         let bar = Rect::from_min_size(inner.min, vec2(inner.width(), BAR));
         let room = Rect::from_min_max(pos2(inner.left(), bar.bottom() + SPACE), inner.max);
         let n = (COLUMNS + 1) as f32;
+        Self::with(bar, room, (room.width() - (n - 1.0) * SPACE) / n)
+    }
+
+    /// The same on a page whose bar ends in Undo and Redo: the keys at the
+    /// right are as wide as Redo, and the pads take the rest.
+    pub fn page(middle: Rect) -> Self {
+        let Self { bar, tray, .. } = Self::of(middle);
+        let left = page::part(bar, page::ENDS[1]).left();
+        let room = tray.with_min_x(bar.left());
+        let n = COLUMNS as f32;
+        Self::with(bar, room, (left - room.left()) / n - SPACE)
+    }
+
+    /// The pads, `wide` each, and at their right the tray, in `room`.
+    fn with(bar: Rect, room: Rect, wide: f32) -> Self {
         let size = vec2(
-            (room.width() - (n - 1.0) * SPACE) / n,
+            wide,
             (room.height() - (ROWS as f32 - 1.0) * SPACE) / ROWS as f32,
         );
         // A pad's side hangs in the space under its face, so the faces

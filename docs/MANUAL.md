@@ -128,10 +128,13 @@ From top to bottom:
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX. With **Panels on the pads** on,
   in the settings, both open in the pads' place instead: the instrument on
-  one page, or three tall pedals at a time, with the way of the sound on
-  the screen and the keys for the picked one in the right column. The same
-  key brings the pads back. With **Artwork on pedals and instruments** off,
-  they wear a plain coat of their colour, and the artwork is not loaded.
+  one page, or the tall pedals in a row, which you swipe sideways, with the
+  way of the sound on the screen and the keys for the picked one in the
+  right column. The same key brings the pads back. While the song plays,
+  the pictures of the Delay, the Reverb and the Ensemble move with the
+  notes that go into them, unless your device asks for less motion. With
+  **Artwork on pedals and instruments** off, they wear a plain coat of
+  their colour, and the artwork is not loaded.
 - **Settings** sit behind the orange gear on the side of the device. Their
   **Audio/MIDI** page picks the output the sound plays on, where your
   browser allows it, and lists the keyboards and gear you plug in by name:

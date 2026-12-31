@@ -18,7 +18,9 @@ use confu_widgets::tokens::{Rgba, Tokens};
 use confu_widgets::vector::Icon;
 use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
-use egui::{FontFamily, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{
+    FontFamily, Id, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+};
 
 use crate::action::Area;
 use crate::action::Panels;
@@ -710,15 +712,39 @@ impl Roll {
         (tall, u): (f32, f32),
         asks: &mut Asks,
     ) -> f32 {
+        let along = |way: Vec2| way.y;
+        self.along(ui, rect, (tall, u), along, asks)
+    }
+
+    /// The same for content `wide` units wide that scrolls sideways.
+    pub(crate) fn sideways(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        (wide, u): (f32, f32),
+        asks: &mut Asks,
+    ) -> f32 {
+        let along = |way: Vec2| way.x;
+        self.along(ui, rect, (wide, u), along, asks)
+    }
+
+    fn along(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        (long, u): (f32, f32),
+        along: impl Fn(Vec2) -> f32,
+        asks: &mut Asks,
+    ) -> f32 {
         let board = ui.interact(rect, ui.scope_id().with("roll"), Sense::DRAG);
         (asks.over).push((board.layer_id, board.interact_rect, Some(board.id)));
-        let most = (tall - rect.height() / u).max(0.0);
+        let most = (long - along(rect.size()) / u).max(0.0);
         if let Some(pull) = pull::of(ui, &board) {
             if pull.began {
                 self.held = self.scroll;
             }
             if pull.slides {
-                self.scroll = self.held - pull.gone.y / u;
+                self.scroll = self.held - along(pull.gone) / u;
             }
         }
         self.scroll = self.scroll.clamp(0.0, most);
@@ -729,6 +755,21 @@ impl Roll {
             self.settle(ui);
         }
         self.scroll
+    }
+
+    /// How far it is scrolled.
+    pub(crate) fn scrolled(&self) -> f32 {
+        self.scroll
+    }
+
+    /// Scrolls to `scroll`, as far as that goes.
+    pub(crate) fn to(&mut self, scroll: f32) {
+        self.scroll = scroll;
+    }
+
+    /// Whether a finger is on it rather than on a control.
+    pub(crate) fn held(&self, ui: &Ui) -> bool {
+        (self.over.as_ref()).is_some_and(|(board, ..)| pull::of(ui, board).is_some())
     }
 
     /// Scrolls by the wheel that no control on it took, once they are
