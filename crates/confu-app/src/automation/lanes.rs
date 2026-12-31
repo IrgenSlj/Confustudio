@@ -125,10 +125,7 @@ fn slide(ui: &Ui, board: &egui::Response, (tall, reach): (f32, f32), state: &mut
     if let Some(pull) = pull.filter(|p| p.slides) {
         lanes.at = lanes.held - pull.gone.y / tall;
     } else {
-        lanes.at = lanes
-            .at
-            .round()
-            .mul_add(SETTLES, lanes.at * (1.0 - SETTLES));
+        lanes.at += (lanes.at.round() - lanes.at) * SETTLES;
         if (lanes.at - lanes.at.round()).abs() < 0.01 {
             lanes.at = lanes.at.round();
         } else {
