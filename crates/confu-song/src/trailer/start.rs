@@ -46,6 +46,7 @@ impl Project {
     pub fn start() -> Self {
         let mut making = Making(Self::factory());
         making.start_sound();
+        making.start_room();
         making.start_notes();
         making.0
     }
@@ -120,7 +121,11 @@ impl Making {
             ],
         );
         self.set(Slot::MASTER, &[("gain", 7.0)]);
-        // The tape's repeats, three sixteenths apart, into a dark room.
+    }
+
+    /// The tape's repeats, three sixteenths apart, into a dark room, and the
+    /// levels.
+    fn start_room(&mut self) {
         let chain = Chain::Voice(self.voice("Chords"));
         let echo = self.pedal(
             chain,
