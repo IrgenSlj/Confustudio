@@ -36,6 +36,24 @@
     "reason": "This line runs only while the dry signal is held. Not fading there means settled on, where every input gain is exactly 1, or stopped, where the module does not run and the output comes from the held dry copy. More work, the same samples."
   },
   {
+    "file": "crates/confu-engine/src/lib.rs",
+    "line": "if message.first().is_some_and(|status| *status >= 0xF0) {",
+    "change": ">= → >",
+    "reason": "Only 0xF0, the start of a SysEx message, would go the other way, and both ignore it: the clock knows no such message and the keyboards' input takes channel messages alone."
+  },
+  {
+    "file": "crates/confu-engine/src/midi.rs",
+    "line": "if items.windows(2).all(|w| w[0].frame <= w[1].frame) {",
+    "change": "<= → <",
+    "reason": "Only a way out early: messages already in order, some on one frame, are merged instead, and the merge keeps them as they stand."
+  },
+  {
+    "file": "crates/confu-engine/src/midi.rs",
+    "line": "while width < n {",
+    "change": "< → <=",
+    "reason": "One more pass over a single sorted run copies it as it is, and the copy back follows whichever buffer holds the result."
+  },
+  {
     "file": "crates/confu-sdk/src/curve.rs",
     "line": "if r >= m || r < 0.0 { 0.0 } else { r }",
     "change": "< → <=",

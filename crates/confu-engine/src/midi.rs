@@ -293,6 +293,20 @@ mod tests {
     }
 
     #[test]
+    fn an_owed_release_is_as_late_as_the_sound() {
+        let mut q = MidiQueue::new();
+        while q.room() > 0 {
+            q.push(ev(0, 0xB0, 1));
+        }
+        q.push(ev(1, 0x80, 60));
+        q.drain().for_each(drop);
+        q.late = 10;
+        q.pay(5);
+        let frames: Vec<u64> = q.drain().map(|e| e.frame).collect();
+        assert_eq!(frames, [15]);
+    }
+
+    #[test]
     fn each_key_owes_its_own_release() {
         // Port 5, channel 3: a release is rebuilt from where it was owed.
         let note = |frame, status: u8, key, velocity| MidiEvent {
