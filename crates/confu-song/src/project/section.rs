@@ -93,8 +93,8 @@ impl Project {
     }
 
     /// The curve of `block`'s `param` over `span`, if one is drawn.
-    pub fn curve(&self, span: Span, block: BlockId, param: &str) -> Option<&[Knot]> {
-        Some(self.curves(span)?.get(&block)?.get(param)?)
+    pub fn curve(&self, span: Span, block: BlockId, param: &str) -> Option<&Drawing> {
+        self.curves(span)?.get(&block)?.get(param)
     }
 
     /// Those over `span`, to draw in.
@@ -140,12 +140,12 @@ pub(super) fn check_sections(
             }
         }
         for (&block, curves) in &mut row.curves {
-            for (id, knots) in curves {
-                automation::admit(topology, block, id, knots, SECTION_STEPS)?;
+            for (id, drawing) in curves {
+                automation::admit(topology, block, id, drawing, SECTION_STEPS)?;
             }
         }
     }
-    let fill = |row: &Row| Some(row.curves.get(&topology.mixer)?.get(FILL)?.len());
+    let fill = |row: &Row| Some(row.curves.get(&topology.mixer)?.get(FILL)?.points.len());
     if rows.iter().filter_map(fill).sum::<usize>() > SONG_FILLS {
         return Err(format!(
             "a song's sections draw at most {SONG_FILLS} points of `{FILL}`"

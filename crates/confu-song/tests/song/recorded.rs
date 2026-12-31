@@ -59,7 +59,7 @@ fn pattern_a5_a_recorded_path_plays_back_within_its_tolerance() {
         block: target,
         param: "cutoff".into(),
         over: project.patterns()[0].id.into(),
-        points: Some(kept(cutoff, &points)),
+        points: Some(kept(cutoff, &points).into()),
     }
     .apply(&mut project)
     .unwrap();

@@ -305,7 +305,7 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             let points = points.as_ref();
             fields.push((
                 "points",
-                points.map_or(Value::Null, |c| automation::curve_value(c)),
+                points.map_or(Value::Null, automation::curve_value),
             ));
             ("setCurve", fields)
         }

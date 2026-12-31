@@ -14,7 +14,7 @@ pub use confu_graph::{
     Endpoint, HELD, Lane, Modulation, Module, Patch, Route, adds_latency, bypass_code, has_trails,
 };
 
-use crate::automation::{Curves, Knot, Then, traced};
+use crate::automation::{Curves, Drawing, Knot, Then, traced};
 use crate::key::KeySource;
 use crate::project::{
     FILL, MAX_LOCKS, Pattern, PatternId, Project, Region, Row, SONG_ROWS, Song, SongId, Sound,
@@ -139,7 +139,7 @@ fn modulation(
     slots: &BTreeMap<BlockId, u32>,
 ) -> BTreeMap<u32, Vec<Modulation>> {
     let mut out: BTreeMap<u32, Vec<Modulation>> = BTreeMap::new();
-    let mut draw = |curves: &Curves, place: &Placed| {
+    let mut draw = |curves: &Curves, pattern: Option<PatternId>, place: &Placed| {
         for (&block, curves) in curves {
             // A missing pedal has no slot.
             let Some(&slot) = slots.get(&block) else {
@@ -148,16 +148,25 @@ fn modulation(
             let entries = out.entry(slot).or_default();
             // The sequencers play FILL.
             let fill = |param: &str| block == project.topology.mixer && param == FILL;
-            for (param, knots) in curves.iter().filter(|(param, _)| !fill(param)) {
+            let played = |(param, drawing): &(&alloc::string::String, &Drawing)| {
+                !drawing.off && !fill(param)
+            };
+            for (param, drawing) in curves.iter().filter(played) {
                 let Some((lane, length)) = place(block, param) else {
                     continue;
                 };
+                let every = pattern.and_then(|p| song.round(p, drawing.every));
+                let length = every.map_or(length, |steps| length.min(steps.into()));
                 let points = (project.drawable(block, param))
-                    .map_or(Vec::new(), |p| followed(p, knots, length));
+                    .map_or(Vec::new(), |p| followed(p, &drawing.points, length));
                 if points.is_empty() {
                     continue;
                 }
-                let lane = Lane { points, ..lane };
+                let lane = Lane {
+                    every,
+                    points,
+                    ..lane
+                };
                 match entries.iter_mut().find(|m| m.param == *param) {
                     Some(entry) => entry.lanes.push(lane),
                     None => entries.push(Modulation {
@@ -174,19 +183,20 @@ fn modulation(
         pattern,
         over,
         seq: Some(slots[&clock]),
+        every: None,
         points: Vec::new(),
     };
     // The sections first, then the patterns, each in order, as the engine
     // wants them.
     for (r, row) in song.rows.iter().take(SONG_ROWS).enumerate() {
         let length = row.ticks(song) / seq::step_ticks(1.0);
-        draw(&row.curves, &|block, param| {
+        draw(&row.curves, None, &|block, param| {
             let clock = project.clock(block, param, row.pattern)?;
             Some((lane(r as u8, Over::Section, clock), length))
         });
     }
     for pattern in bank {
-        draw(&pattern.curves, &|block, param| {
+        draw(&pattern.curves, Some(pattern.id), &|block, param| {
             let clock = project.clock(block, param, pattern.id)?;
             let track = project.tracks.iter().find(|t| t.seq == clock)?;
             // Where a section gives the clock another pattern, a mix's curve
@@ -226,12 +236,16 @@ fn pattern_index(pattern: &Pattern) -> u8 {
 
 /// The fills `pattern` plays by itself, as every sequencer takes them: the
 /// steps of its longest loop on which its curve holds FILL.
-fn fills(project: &Project, pattern: &Pattern) -> Option<(u32, Vec<f64>)> {
-    let curve = pattern.curve(project.topology.mixer, FILL)?;
+fn fills(project: &Project, song: &Song, pattern: &Pattern) -> Option<(u32, Vec<f64>)> {
+    let fill = (project.topology.mixer, FILL);
+    let drawing = pattern.curve(fill.0, fill.1).filter(|d| !d.off)?;
+    let every = song.round(pattern.id, drawing.every);
+    let curve = &drawing.points;
     let length = pattern.tracks[&pattern.clock()?].length;
     let held = |step: &u32| {
         // What it is before its first point it is from there on.
-        let next = curve.partition_point(|k| k.at <= f64::from(*step));
+        let at = every.map_or(*step, |steps| step % u32::from(steps));
+        let next = curve.partition_point(|k| k.at <= f64::from(at));
         matches!(curve[next.max(1) - 1].then, Then::Hold(v) if v >= 0.5)
     };
     let steps: Vec<f64> = (0..length).filter(held).map(f64::from).collect();
@@ -245,7 +259,8 @@ fn song_fills(project: &Project, song: &Song) -> Option<(u32, Vec<f64>)> {
     let rows = song.rows.iter().enumerate();
     let data: Vec<f64> = rows
         .filter_map(|(r, row)| Some((r, row.curves.get(&project.topology.mixer)?.get(FILL)?)))
-        .flat_map(|(r, knots)| knots.iter().map(move |k| (r, k)))
+        .filter(|(_, drawing)| !drawing.off)
+        .flat_map(|(r, drawing)| drawing.points.iter().map(move |k| (r, k)))
         .flat_map(|(r, k)| {
             let state = match k.then {
                 Then::Hold(v) => f64::from(u8::from(v >= 0.5)),
@@ -415,7 +430,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
                 kind: "confu.seq",
                 params,
                 data: (steps.chain([lengths]).chain(rows).chain(hits))
-                    .chain(bank.iter().filter_map(|p| fills(project, p)))
+                    .chain(bank.iter().filter_map(|p| fills(project, song, p)))
                     .chain(song_fills(project, song))
                     .collect(),
                 modulation: Vec::new(),

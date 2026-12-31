@@ -251,7 +251,7 @@ fn pattern_c11_a_v17_song_becomes_a_project() {
     }
     let bass = project.tracks().iter().find(|t| t.name == "Bass").unwrap();
     for pattern in project.patterns() {
-        let drawn = pattern.curve(bass.target, "cutoff").map(<[_]>::len);
+        let drawn = pattern.curve(bass.target, "cutoff").map(|d| d.points.len());
         assert_eq!(drawn, Some(1), "{}", pattern.name);
     }
     let [wave] = &project.topology().modulators[..] else {

@@ -88,7 +88,13 @@ impl Project {
         let rolled = |p: &Pattern| p.tracks.values().any(|s| !s.dice.is_empty());
         let scaled = self.tracks.iter().any(|t| t.tuning.is_some())
             || self.songs.iter().any(|s| s.tuning.is_some());
-        let min_reader = if scaled {
+        let plain = |c: &Drawing| c.every == Every::Loop && !c.off;
+        let songs = self.songs.iter().flat_map(|s| &s.rows).map(|r| &r.curves);
+        let mut drawn = songs.chain(self.patterns.iter().map(|p| &p.curves));
+        let round = drawn.any(|of| !of.values().flat_map(|of| of.values()).all(plain));
+        let min_reader = if round {
+            ROUND
+        } else if scaled {
             SCALED
         } else if !self.knobs.is_empty() {
             LEARNED

@@ -29,7 +29,7 @@ fn draw(over: Span, block: BlockId, param: &str, points: Vec<Knot>) -> Command {
         block,
         param: param.into(),
         over,
-        points: Some(points),
+        points: Some(points.into()),
     }
 }
 
@@ -276,7 +276,7 @@ fn song_section_refuses_what_it_cannot_play() {
     refuses(&mut project, with(&|r| r.tracks.extend([(kick, gone)])));
     let nothing = |r: &mut Row| {
         let of = r.curves.entry(Slot::MIXER).or_default();
-        of.insert("nope".into(), vec![line(0.0, 0.0)]);
+        of.insert("nope".into(), vec![line(0.0, 0.0)].into());
     };
     refuses(&mut project, with(&nothing));
     // Both places at once, and more FILL than the sequencers hold.
@@ -286,7 +286,7 @@ fn song_section_refuses_what_it_cannot_play() {
         at: f64::from(i),
         then: Then::Hold(f64::from(i % 2)),
     };
-    let fills = |n| (0..n as i32).map(hold).collect();
+    let fills = |n| (0..n as i32).map(hold).collect::<Vec<_>>();
     let mixer = project.topology().mixer;
     let all = draw(section(0), mixer, FILL, fills(SONG_FILLS));
     all.admit(&mut project).unwrap();

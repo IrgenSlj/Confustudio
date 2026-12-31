@@ -73,20 +73,20 @@ impl Pattern {
     }
 
     /// The curve of `block`'s `param`, if one is drawn.
-    pub fn curve(&self, block: BlockId, param: &str) -> Option<&[Knot]> {
-        Some(self.curves.get(&block)?.get(param)?)
+    pub fn curve(&self, block: BlockId, param: &str) -> Option<&Drawing> {
+        self.curves.get(&block)?.get(param)
     }
 }
 
-/// Puts `knots` in the place of the curve of `block`'s `param` in `curves`,
+/// Puts `drawing` in the place of the curve of `block`'s `param` in `curves`,
 /// and returns what was there.
 pub(crate) fn draw(
     curves: &mut Curves,
     block: BlockId,
     param: &str,
-    knots: Option<Vec<Knot>>,
-) -> Option<Vec<Knot>> {
-    let Some(knots) = knots else {
+    drawing: Option<Drawing>,
+) -> Option<Drawing> {
+    let Some(drawing) = drawing else {
         let of = curves.get_mut(&block)?;
         let old = of.remove(param);
         if of.is_empty() {
@@ -95,7 +95,7 @@ pub(crate) fn draw(
         return old;
     };
     let of = curves.entry(block).or_default();
-    of.insert(param.to_owned(), knots)
+    of.insert(param.to_owned(), drawing)
 }
 
 /// The control `param` of `block`: a curve can be drawn for any, and

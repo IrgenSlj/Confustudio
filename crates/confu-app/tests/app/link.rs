@@ -510,7 +510,7 @@ fn a_drawn_curve_travels_alone_and_sounds_as_a_load_of_the_song() {
             block: voice,
             param: "cutoff".to_owned(),
             over: pattern.into(),
-            points: points.map(|points| kept(control, &points)),
+            points: points.map(|points| kept(control, &points).into()),
         };
         assert!(session.apply(Actor::User, None, set, 0.0).unwrap());
         link.sync(compile(session.project()), &mut out);

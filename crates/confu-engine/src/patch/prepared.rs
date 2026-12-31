@@ -152,6 +152,7 @@ impl Patch {
                     let seq = lane.seq.map_or(0, |seq| seq + 1);
                     let over = lane.over as usize;
                     w.word(usize::from(lane.pattern) | seq << 8 | over << 30)?;
+                    w.word(lane.every.unwrap_or(0).into())?;
                     w.points(&lane.points)?;
                 }
                 w.word(modulation.sources.len())?;
@@ -308,7 +309,7 @@ impl Patch {
                     seq => Some(seq),
                 };
                 let len = r.word()?;
-                let lanes = r.list(len, MAX_LANES, 8, |r| {
+                let lanes = r.list(len, MAX_LANES, 12, |r| {
                     let word = r.word()?;
                     let over = match word >> 30 {
                         0 => Over::Pattern,
@@ -320,6 +321,10 @@ impl Patch {
                         pattern: (word & 0xff) as u8,
                         over,
                         seq: (word >> 8 & 0x3f_ffff).checked_sub(1),
+                        every: match u8::try_from(r.word()?).map_err(|_| BAD)? {
+                            0 => None,
+                            steps => Some(steps),
+                        },
                         points: r.points()?,
                     })
                 })?;
@@ -587,7 +592,7 @@ mod tests {
         };
         let cable = r#"{"from":[0,"events"],"to":[1,"events"]}"#;
         let lanes = r#","lanes":[{"pattern":0,"points":[[0,0.1,0],[8,0.9,0.5]]},
-            {"pattern":200,"points":[[3.5,0.4,0]]}]"#;
+            {"pattern":200,"every":4,"points":[[3.5,0.4,0]]}]"#;
         let patch = Patch::from_json(&json(r#","seq":0"#, lanes, cable), &MODULES).unwrap();
         let spec = &patch.modules[1].modulation[0];
         assert_eq!(spec.seq, Some(0));
@@ -596,6 +601,7 @@ mod tests {
             [0, 200]
         );
         assert_eq!(spec.lanes[1].points[0].at, 3.5);
+        assert_eq!([0, 1].map(|n| spec.lanes[n].every), [None, Some(4)]);
         let decoded = Patch::from_prepared(&patch.to_prepared(&MODULES).unwrap(), &MODULES)
             .unwrap()
             .patch;

@@ -7,13 +7,13 @@
 use super::*;
 use crate::curved::{Curved, Curves};
 use confu_sdk::ParamDescriptor;
-use confu_song::Span;
-use confu_song::automation::{Knot, lane_at, traced};
+use confu_song::automation::{Drawing, Every, lane_at, traced};
+use confu_song::{PatternId, Span};
 
 /// A block's param.
 type Place = (BlockId, &'static str);
 /// A curve's points in one pattern or section.
-type Drawn<'a> = (Span, &'a [Knot]);
+type Drawn<'a> = (Span, &'a Drawing);
 
 /// A control that has a curve, and was turned.
 #[derive(Debug)]
@@ -22,7 +22,7 @@ pub(super) struct Over {
     /// Its own value before, none for the default.
     before: Option<f64>,
     /// Its curves then.
-    curves: Vec<(Span, Vec<Knot>)>,
+    curves: Vec<(Span, Drawing)>,
     /// The gesture that turns it now, and whether its curve waited before
     /// that.
     turning: Option<(u64, bool)>,
@@ -119,15 +119,37 @@ fn curves(project: &Project, (block, id): Place) -> Vec<Drawn<'_>> {
         .collect()
 }
 
-/// Where of `param`'s range the curve through `knots` has it `at` steps into
-/// the `length` it plays for.
-fn reaches(param: &ParamDescriptor, knots: &[Knot], (at, length): (f64, f64)) -> Option<f64> {
+/// Where of `param`'s range the curve `drawing` has it `at` steps into the
+/// `length` it plays for, or starts over after.
+fn reaches(param: &ParamDescriptor, drawing: &Drawing, (at, length): (f64, f64)) -> Option<f64> {
+    if drawing.off {
+        return None;
+    }
     // What is drawn past the end never plays.
+    let knots = &drawing.points;
+    let at = at.rem_euclid(length);
     let knots = &knots[..knots.partition_point(|k| k.at < length)];
     lane_at(&traced(param, knots), at)
 }
 
 impl App {
+    /// Where a pattern's curve that goes round `every` so often is, and how
+    /// long it is, of what is at `at` in a loop of `length` steps.
+    pub(super) fn goes(
+        &self,
+        pattern: PatternId,
+        every: Every,
+        (at, length): (f64, f64),
+    ) -> (f64, f64) {
+        let project = self.session.project();
+        let song = project.song(self.session.cue().song);
+        let round = song.and_then(|song| song.round(pattern, every));
+        round.map_or((at, length), |steps| {
+            let steps = f64::from(steps).min(length);
+            (at.rem_euclid(steps), steps)
+        })
+    }
+
     /// Where of its range a curve has `param` of `block` now; none where
     /// nothing is drawn, or while the hand has it.
     fn curve(&self, block: BlockId, param: &ParamDescriptor, now_ms: f64) -> Option<f64> {
@@ -144,7 +166,12 @@ impl App {
             let row = s.row;
             reaches(param, on(Span::Section { song, row })?, (s.at, s.length))
         });
-        let pattern = || reaches(param, on(place.pattern.into())?, (place.at, place.length));
+        let pattern = || {
+            let (pattern, drawing) = (place.pattern, on(place.pattern.into())?);
+            let place = (place.at, place.length);
+            let place = self.goes(pattern, drawing.every, place);
+            reaches(param, drawing, place)
+        };
         section.or_else(pattern)
     }
 
@@ -202,7 +229,7 @@ impl App {
                 all.push(Over {
                     control,
                     before: project.param(block, id),
-                    curves: on.iter().map(|&(p, c)| (p, c.to_vec())).collect(),
+                    curves: on.iter().map(|&(p, c)| (p, c.clone())).collect(),
                     turning: gesture.map(|gesture| (gesture, false)),
                     waits,
                 });
@@ -255,7 +282,8 @@ impl App {
         hands.0.retain_mut(|over| {
             let on = curves(project, over.control);
             let mut both = on.iter().zip(&over.curves);
-            let same = on.len() == over.curves.len() && both.all(|(a, b)| a.0 == b.0 && a.1 == b.1);
+            let same =
+                on.len() == over.curves.len() && both.all(|(a, b)| a.0 == b.0 && *a.1 == b.1);
             if over.turning.is_some() && !over.waits {
                 let param = param(project, over.control.0, over.control.1);
                 over.waits = param.is_some_and(|p| self.curve(over.control.0, p, now_ms).is_some());
@@ -282,10 +310,10 @@ impl App {
         }
         // Where each track is, asked once: a song may have hundreds of curves.
         let places = self.places(now_ms);
-        let mut add = |block, id: &str, knots: &[Knot], place| {
+        let mut add = |block, id: &str, drawing: &Drawing, place| {
             if let Some(param) = param(project, block, id)
                 && !self.hands.waits((block, param.id))
-                && let Some(at) = reaches(param, knots, place)
+                && let Some(at) = reaches(param, drawing, place)
             {
                 all.add(block, param.id, Curved::Moves(at));
             }
@@ -296,16 +324,18 @@ impl App {
             && let Some(on) = project.curves(Span::Section { song, row: s.row })
         {
             for (&block, on) in on {
-                for (id, knots) in on {
-                    add(block, id, knots, (s.at, s.length));
+                for (id, drawing) in on {
+                    add(block, id, drawing, (s.at, s.length));
                 }
             }
         }
         for pattern in project.patterns().iter().filter(|p| places.play(p.id)) {
             for (&block, on) in &pattern.curves {
-                for (id, knots) in on {
+                for (id, drawing) in on {
                     if let Some(place) = places.within(project, block, id, pattern.id) {
-                        add(block, id, knots, (place.at, place.length));
+                        let place = (place.at, place.length);
+                        let place = self.goes(pattern.id, drawing.every, place);
+                        add(block, id, drawing, place);
                     }
                 }
             }

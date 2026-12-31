@@ -504,3 +504,58 @@ fn automation_control_takes_its_picture_along() {
     assert!(high.0 > low.0 + 40.0, "{low:?}, then {high:?}");
     assert_ne!(low.1, high.1);
 }
+
+/// A curve that goes round each beat is heard and shown so; one that is
+/// off leaves the control to its knob.
+#[test]
+fn automation_a_beats_curve_pumps_and_one_that_is_off_is_not_heard() {
+    use confu_song::automation::{Drawing, Every, kept};
+    let point = |at, value| Breakpoint {
+        at,
+        value,
+        tension: 0.0,
+    };
+    let points = [point(0.0, 0.2), point(3.5, 0.9)];
+    let mut project = song(climb());
+    let bass = project.tracks().iter().find(|t| t.name == "Bass");
+    let block = bass.expect("a bass").target;
+    let cutoff = project.drawable(block, "cutoff").expect("a control");
+    let set = |project: &mut Project, off| {
+        let command = Command::SetCurve {
+            block,
+            param: "cutoff".into(),
+            over: PatternId(0).into(),
+            points: Some(Drawing {
+                points: kept(cutoff, &points),
+                every: Every::Beat,
+                off,
+            }),
+        };
+        command.apply(project).expect("a curve");
+    };
+    set(&mut project, false);
+    let mut d = Driver::with(project.clone(), vec2(1440.0, 900.0));
+    d.focus_track("Bass");
+    d.tap(Text::Play.name());
+    beat(&mut d, None);
+    let (mut least, mut most) = (1.0_f64, 0.0_f64);
+    for _ in 0..60 {
+        beat(&mut d, None);
+        let at = step(&d).rem_euclid(4.0);
+        // Next to where it starts over, the block may be on either side.
+        if (0.2..3.8).contains(&at) {
+            let drawn = lane_at(&points, at).expect("a curve");
+            assert!(close(heard(&d), drawn), "{at}: {} {drawn}", heard(&d));
+        }
+        least = least.min(heard(&d));
+        most = most.max(heard(&d));
+    }
+    assert!(least < 0.3 && most > 0.8, "{least} {most}");
+
+    set(&mut project, true);
+    let mut d = Driver::with(project, vec2(1440.0, 900.0));
+    d.focus_track("Bass");
+    d.tap(Text::Play.name());
+    beat(&mut d, None);
+    assert_eq!(plays(&d), None);
+}

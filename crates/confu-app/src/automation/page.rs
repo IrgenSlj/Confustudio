@@ -6,7 +6,7 @@ use confu_engine::status::{PLAYING, Status};
 use confu_modules::seq::step_ticks;
 use confu_sdk::{Curve, ParamDescriptor};
 use confu_session::Session;
-use confu_song::automation::{Breakpoint, Curves, kept, traced};
+use confu_song::automation::{Breakpoint, Curves, Drawing, Every, kept, traced};
 use confu_song::modulators::{Modulator, Route};
 use confu_song::{Block, BlockId, Chain, Command, PatternId, Project, Row, Song, Span};
 use confu_song::{Pages, TopologyEdit, slot_of};
@@ -193,7 +193,7 @@ impl<'a> Track<'a> {
                 vec![Stretch {
                     span: Some(pattern.into()),
                     from: 0.0,
-                    kind: lane(control, self.loops(control, pattern).1),
+                    kind: lane(control, self.round(control, pattern, self.every(tab))),
                 }]
             }
             Tab::Lane(control, Over::Song) => {
@@ -227,6 +227,72 @@ impl<'a> Track<'a> {
         (clock, steps.unwrap_or(self.focus.length()) as f64)
     }
 
+    /// The steps after which its curve in `pattern` starts over.
+    fn round(&self, control: Control, pattern: PatternId, every: Every) -> f64 {
+        let end = self.loops(control, pattern).1;
+        let song = self.project().song(self.session.selection().song());
+        let round = song.and_then(|s| s.round(pattern, every));
+        round.map_or(end, |steps| f64::from(steps).min(end))
+    }
+
+    /// What is drawn on the curve's stretch over `span`.
+    fn drawing(&self, tab: Tab, span: Option<Span>) -> Option<&'a Drawing> {
+        let Tab::Lane((block, id), _) = tab else {
+            return None;
+        };
+        self.project().curve(span?, block, id)
+    }
+
+    /// How often the curve goes round.
+    pub(super) fn every(&self, tab: Tab) -> Every {
+        let Tab::Lane(_, Over::Pattern) = tab else {
+            return Every::Loop;
+        };
+        let drawing = self.drawing(tab, Some(self.focus.pattern.into()));
+        drawing.map_or(Every::Loop, |d| d.every)
+    }
+
+    /// Whether all that is drawn of the curve is off.
+    pub(super) fn off(&self, tab: Tab) -> bool {
+        let stretches = self.stretches(tab);
+        let mut drawn = stretches.iter().filter_map(|s| self.drawing(tab, s.span));
+        let first = drawn.next();
+        first.is_some_and(|d| d.off) && drawn.all(|d| d.off)
+    }
+
+    /// The edit that turns the curve off, or on again.
+    pub(super) fn switch(&self, tab: Tab) -> Option<Command> {
+        let off = !self.off(tab);
+        let stretches = self.stretches(tab);
+        batch(stretches.iter().filter_map(|s| {
+            let drawing = self.drawing(tab, s.span)?.clone();
+            self.draw(tab, s.span?, Some(Drawing { off, ..drawing }))
+        }))
+    }
+
+    /// The edit that has the pattern's curve go round `every` so often: the
+    /// same shape, as long as that.
+    pub(super) fn go_round(&self, tab: Tab, every: Every) -> Option<Command> {
+        let Tab::Lane(control, Over::Pattern) = tab else {
+            return None;
+        };
+        let stretch = self.stretches(tab).pop()?;
+        let old = self.drawing(tab, stretch.span)?;
+        let end = self.round(control, self.focus.pattern, every);
+        let kind = Kind {
+            end,
+            ..stretch.kind
+        };
+        let descriptor = self.target(tab)?.descriptor;
+        let points = kind.stretching(&traced(descriptor, &old.points), stretch.kind);
+        let drawing = Drawing {
+            points: kept(descriptor, &points),
+            every,
+            off: old.off,
+        };
+        self.draw(tab, stretch.span?, Some(drawing))
+    }
+
     /// The points of all its stretches.
     pub(super) fn all(&self, tab: Tab) -> Points {
         let stretches = self.stretches(tab);
@@ -236,19 +302,18 @@ impl<'a> Track<'a> {
     /// The curve's points on `stretch`. One that lets go stands where the
     /// control does then.
     fn points(&self, tab: Tab, stretch: &Stretch) -> Vec<Breakpoint> {
-        let (control, span) = match (tab, stretch.span) {
-            (Tab::Lane(control, _), Some(span)) => (control, span),
-            (Tab::Lfo(id), _) => {
+        let control = match tab {
+            Tab::Lane(control, _) => control,
+            Tab::Lfo(id) => {
                 let lfo = self.lfos.iter().find(|m| m.block.id == id);
                 return lfo.map_or(Vec::new(), |m| m.shape.clone());
             }
-            _ => return Vec::new(),
         };
-        let knots = self.project().curve(span, control.0, control.1);
-        let Some((p, knots)) = self.param(control).zip(knots) else {
+        let drawing = self.drawing(tab, stretch.span);
+        let Some((p, drawing)) = self.param(control).zip(drawing) else {
             return Vec::new();
         };
-        let mut points = traced(p.descriptor, knots);
+        let mut points = traced(p.descriptor, &drawing.points);
         if points.iter().any(rests) {
             let under = self.beneath(tab, stretch);
             for p in points.iter_mut().filter(|p| rests(p)) {
@@ -276,20 +341,26 @@ impl<'a> Track<'a> {
             } else {
                 row.pattern
             };
-            let knots = project.curve(pattern.into(), control.0, control.1)?;
-            let (clock, end) = self.loops(control, pattern);
-            let mut points = traced(p.descriptor, knots);
+            let drawing = project.curve(pattern.into(), control.0, control.1)?;
+            if drawing.off {
+                return None;
+            }
+            let (clock, whole) = self.loops(control, pattern);
+            let end = self.round(control, pattern, drawing.every);
+            let mut points = traced(p.descriptor, &drawing.points);
             points.retain(|p| p.at < end);
             let kind = Kind {
                 end,
                 ..stretch.kind
             };
-            Some((Line::of(&points, kind), end, rate(project, clock)))
+            Some((Line::of(&points, kind), (whole, end), rate(project, clock)))
         });
         move |at| {
             let line = under.as_ref();
-            line.and_then(|(line, end, rate)| line.read((at * rate).rem_euclid(*end)))
-                .unwrap_or(knob)
+            line.and_then(|(line, (whole, end), rate)| {
+                line.read((at * rate).rem_euclid(*whole).rem_euclid(*end))
+            })
+            .unwrap_or(knob)
         }
     }
 
@@ -313,7 +384,9 @@ impl<'a> Track<'a> {
         let slot = u16::try_from(slot_of(project, clock)?).ok()?;
         let head = status.playheads.of(slot)?;
         let here = u32::from(head.pattern) == self.focus.pattern.0;
-        Some(f64::from(head.step)).filter(|&at| here && at < end)
+        let round = self.stretches(tab).first()?.kind.end;
+        let at = Some(f64::from(head.step)).filter(|&at| here && at < end);
+        at.map(|at| at.rem_euclid(round))
     }
 
     fn param(&self, (block, id): Control) -> Option<Param> {
@@ -499,21 +572,32 @@ impl<'a> Track<'a> {
     /// The edit that gives the curve these points on its stretch `n`, or
     /// takes them away.
     fn put(&self, tab: Tab, n: usize, points: Vec<Breakpoint>) -> Option<Command> {
-        let (block, id) = match tab {
-            Tab::Lane(control, _) => control,
-            Tab::Lfo(block) => {
-                return Some(Command::SetShape {
-                    block,
-                    shape: points,
-                });
-            }
-        };
+        if let Tab::Lfo(block) = tab {
+            return Some(Command::SetShape {
+                block,
+                shape: points,
+            });
+        }
         let descriptor = self.target(tab)?.descriptor;
+        let span = self.stretches(tab).get(n)?.span;
+        let old = self.drawing(tab, span);
+        let drawing = (!points.is_empty()).then(|| Drawing {
+            points: kept(descriptor, &points),
+            every: old.map_or(Every::Loop, |d| d.every),
+            off: old.is_some_and(|d| d.off),
+        });
+        self.draw(tab, span?, drawing)
+    }
+
+    fn draw(&self, tab: Tab, over: Span, points: Option<Drawing>) -> Option<Command> {
+        let Tab::Lane((block, id), _) = tab else {
+            return None;
+        };
         Some(Command::SetCurve {
             block,
             param: id.to_owned(),
-            over: self.stretches(tab).get(n)?.span?,
-            points: (!points.is_empty()).then(|| kept(descriptor, &points)),
+            over,
+            points,
         })
     }
 

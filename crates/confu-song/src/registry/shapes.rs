@@ -13,6 +13,28 @@ const PLACE: Type = below(0.0, SECTION_STEPS as f64, "steps");
 pub const CURVE_DEF: Def = Def {
     name: "curve",
     doc: kept(
+        "Its points alone, or an object with `points`, and `every`, \"bar\" or \"beat\", where \
+         a pattern's curve goes round that often from the pattern's start, and `off`, \
+         true where it is kept but not played.",
+    ),
+    ty: Type::Any(&[
+        Type::Def(&POINTS_DEF),
+        Type::Object(&[
+            field("points", Type::Def(&POINTS_DEF), "Its points."),
+            optional(
+                "every",
+                Type::Choice(&["bar", "beat"]),
+                "How often it goes round.",
+            ),
+            optional("off", Type::Bool, "Whether it is kept but not played."),
+        ]),
+    ]),
+};
+
+/// What a curve goes through.
+pub const POINTS_DEF: Def = Def {
+    name: "points",
+    doc: kept(
         "Points ascending in steps, below 64 in a pattern, or in sixteenths of a whole \
          section, with values in the control's own unit, as `setParam` takes \
          them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends \

@@ -97,7 +97,7 @@ pub(super) fn show(
         if r.clicked() {
             state.show_tab(Some(tab));
         }
-        let waits = draw::waits(track, tab, curves);
+        let waits = draw::waits(track, tab, curves) || track.off(tab);
         draw_lane(&painter, lane, (track, tab), (on, waits), (look, u));
         if i > 0 {
             let line = Stroke::new(1.0, Color32::from_white_alpha(PARTED));

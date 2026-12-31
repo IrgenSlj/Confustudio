@@ -139,6 +139,8 @@ pub struct Lane {
     pub over: Over,
     /// Slot of the sequencer that places it, if not the modulation's.
     pub seq: Option<u32>,
+    /// The steps it goes round in, if not its whole loop.
+    pub every: Option<u8>,
     /// `at` in steps from the pattern's loop start.
     pub points: Vec<[f64; 3]>,
 }
@@ -390,6 +392,7 @@ impl Modulation {
                     fields.push(("shared", Value::Bool(true)));
                 }
                 fields.extend(lane.seq.map(|seq| ("seq", n(seq))));
+                fields.extend(lane.every.map(|steps| ("every", n(steps.into()))));
                 fields.push(("points", points(&lane.points)));
                 object(fields)
             });

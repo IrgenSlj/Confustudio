@@ -554,12 +554,12 @@ impl<'a> Reader<'a> {
     fn curves(&self, topology: Option<&Topology>, steps: usize) -> Result<Curves, ProjectError> {
         let mut out = Curves::new();
         self.each(|r, block, id| {
-            let mut knots = automation::read_curve(r)?;
+            let mut drawing = automation::read_curve(r)?;
             if let Some(topology) = topology {
-                automation::admit(topology, block, id, &mut knots, steps)
+                automation::admit(topology, block, id, &mut drawing, steps)
                     .map_err(|m| r.error(&m))?;
             }
-            out.entry(block).or_default().insert(id.to_owned(), knots);
+            out.entry(block).or_default().insert(id.to_owned(), drawing);
             Ok(())
         })?;
         Ok(out)

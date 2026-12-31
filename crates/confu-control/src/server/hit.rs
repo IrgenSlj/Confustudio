@@ -228,7 +228,7 @@ impl<'a> Target<'a> {
         }
         for (by, curves) in [("section", &row.curves), ("pattern", &played.curves)] {
             for (&block, params) in curves {
-                for param in params.keys() {
+                for (param, _) in params.iter().filter(|(_, d)| !d.off) {
                     add(by, block, param, None);
                 }
             }

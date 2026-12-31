@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 use confu_json::few::sort_few;
 use confu_sdk::Signature;
 
-use crate::automation::{Breakpoint, Knot, check_curve, fitted};
+use crate::automation::{Breakpoint, Drawing, check_curve, fitted};
 use crate::compile::{ACCENT_PARAM, accent_lock_index};
 use crate::dice::Dice;
 use crate::error::ProjectError;
@@ -269,7 +269,7 @@ pub enum Command {
         /// What it is drawn over.
         over: Span,
         /// The curve; `None` takes it away.
-        points: Option<Vec<Knot>>,
+        points: Option<Drawing>,
     },
     /// A modulator's shape, whole.
     SetShape {

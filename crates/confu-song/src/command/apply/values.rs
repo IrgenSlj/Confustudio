@@ -50,13 +50,13 @@ pub(super) fn set_curve(
     block: BlockId,
     param: String,
     over: Span,
-    points: Option<Vec<Knot>>,
+    points: Option<Drawing>,
 ) -> Result<Command, ProjectError> {
     let p = (project.drawable(block, &param)).ok_or_else(|| not_found(no_curve(block, &param)))?;
     let points = points.map(|points| fitted(p, points));
     if let Some(points) = &points {
         check_curve(p, points, over.steps()).map_err(invalid)?;
-        check_fills(project, block, &param, over, points.len())?;
+        check_fills(project, block, &param, over, points.points.len())?;
     }
     let curves = project.curves_mut(over).ok_or_else(|| match over {
         Span::Pattern(id) => not_found(format!("no pattern {id}")),
@@ -198,7 +198,7 @@ fn check_fills(
     let rows = project.song(song).map_or(&[][..], |s| &s.rows);
     let others = (rows.iter().enumerate())
         .filter(|&(at, _)| at != row)
-        .filter_map(|(_, r)| Some(r.curves.get(&block)?.get(param)?.len()));
+        .filter_map(|(_, r)| Some(r.curves.get(&block)?.get(param)?.points.len()));
     if others.sum::<usize>() + new > SONG_FILLS {
         return Err(invalid(format!(
             "a song's sections draw at most {SONG_FILLS} points of `{param}`"

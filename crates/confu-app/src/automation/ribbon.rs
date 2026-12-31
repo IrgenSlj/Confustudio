@@ -2,12 +2,14 @@
 //! the picked control's value now, how long the curve goes round, and Undo
 //! and Redo.
 
+use confu_song::automation::Every;
 use confu_widgets::strings::Text;
 use egui::{Id, Ui, WidgetInfo};
 
 use super::State;
 use super::page::{Over, Tab, Track};
 use super::sheet::Sheet;
+use crate::action::Action;
 use crate::asks::Asks;
 use crate::bar::Look;
 use crate::black::{self, page};
@@ -84,29 +86,39 @@ pub(super) fn show(
         Some(Tab::Lane(control, over)) => Some((control, over)),
         _ => None,
     };
-    // A song keeps no curve shorter than its pattern yet.
-    for (at, text, face) in [
-        (BEAT, Text::LengthBeat, "BEAT"),
-        (BAR, Text::LengthBar, "BAR"),
+    for (at, text, face, to, every) in [
+        (BEAT, Text::LengthBeat, "BEAT", Over::Pattern, Every::Beat),
+        (BAR, Text::LengthBar, "BAR", Over::Pattern, Every::Bar),
+        (
+            PATTERN,
+            Text::LengthPattern,
+            "PATTERN",
+            Over::Pattern,
+            Every::Loop,
+        ),
+        (SONG, Text::LengthSong, "SONG", Over::Song, Every::Loop),
     ] {
         let rect = page::part(ribbon, at);
-        let at = (rect, Id::unique(("automation length", text)));
-        black::switch(ui, at, (text, face), (false, false), look);
-        lined.push(rect);
-    }
-    for (at, text, face, to) in [
-        (PATTERN, Text::LengthPattern, "PATTERN", Over::Pattern),
-        (SONG, Text::LengthSong, "SONG", Over::Song),
-    ] {
-        let rect = page::part(ribbon, at);
-        let there = over.is_some() && (to == Over::Pattern || track.song().is_some());
-        let on = over.is_some_and(|(_, over)| over == to);
+        let tab = over.map(|(control, _)| Tab::Lane(control, to));
+        let there = tab.is_some_and(|tab| match (to, every) {
+            (Over::Song, _) => track.song().is_some(),
+            (Over::Pattern, Every::Loop) => true,
+            // A song keeps the length with what is drawn.
+            (Over::Pattern, _) => track.has(tab),
+        });
+        let now = over.is_some_and(|(_, over)| over == to);
+        let on = now && tab.is_some_and(|tab| track.every(tab) == every);
         let at = (rect, Id::unique(("automation length", text)));
         let r = black::switch(ui, at, (text, face), (there, on), look);
         r.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, there, on, text.name()));
         lined.push(rect);
-        if let Some((control, _)) = over.filter(|_| r.clicked() && !on) {
-            state.show_tab(Some(Tab::Lane(control, to)));
+        if let Some(tab) = tab.filter(|_| r.clicked() && !on) {
+            // PATTERN alone shows the pattern's curve as it is.
+            if now || every != Every::Loop {
+                let edit = track.go_round(tab, every);
+                asks.actions.extend(edit.map(Action::Edit));
+            }
+            state.show_tab(Some(tab));
         }
     }
     let ends = page::history(cx, ui, ENDS, look, asks);

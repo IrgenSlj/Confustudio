@@ -43,6 +43,8 @@ pub struct Lane {
     /// The slot of the sequencer that picks and places it, if not the
     /// modulation's own: a mix has none, and follows a track of each pattern.
     pub seq: Option<usize>,
+    /// The steps it goes round in, from the loop's start, if not the whole.
+    pub every: Option<u8>,
     /// Sorted by `at`, at or after the loop's or the section's start.
     pub points: Vec<Point>,
 }
@@ -92,7 +94,7 @@ impl Modulation {
         }
         for lane in &self.lanes {
             let some = (1..=MAX_POINTS).contains(&lane.points.len());
-            if !some || !drawn(&lane.points) {
+            if !some || lane.every == Some(0) || !drawn(&lane.points) {
                 return Err(format!("lane on `{name}` is malformed"));
             }
         }
@@ -112,6 +114,7 @@ impl Lane {
     /// before the first point and the last value after the last one, and none
     /// where a point has let go.
     pub fn at(&self, x: f64) -> Option<f32> {
+        let x = self.every.map_or(x, |steps| x % f64::from(steps));
         held_at(&self.points, x)
     }
 }
@@ -291,6 +294,7 @@ mod tests {
             pattern,
             over: Over::Pattern,
             seq: None,
+            every: None,
             points: points(64.0, 0.0),
         };
         let edge = Modulation {
@@ -346,6 +350,7 @@ mod tests {
             pattern: 0,
             over: Over::Pattern,
             seq: None,
+            every: None,
             points: vec![point(4.0, 0.2, 0.0), point(8.0, 0.8, 0.0)],
         };
         assert_eq!(lane.at(0.0), Some(0.2), "holds the first value before it");
@@ -357,6 +362,7 @@ mod tests {
             pattern: 0,
             over: Over::Pattern,
             seq: None,
+            every: None,
             points: vec![
                 point(0.0, 0.15, 0.0),
                 point(4.0, 0.7, 0.0),
@@ -364,6 +370,16 @@ mod tests {
             ],
         };
         assert_eq!(lane.at(4.0), Some(0.7));
+        // Round every six steps, it starts over.
+        let round = Lane {
+            every: Some(6),
+            ..lane
+        };
+        for x in [0.0, 1.5, 4.0, 5.75] {
+            assert_eq!(round.at(x + 6.0), round.at(x));
+            assert_eq!(round.at(x + 60.0), round.at(x));
+        }
+        assert_ne!(round.at(8.0), Some(0.15), "past its end never plays");
     }
 
     #[test]
@@ -380,6 +396,7 @@ mod tests {
             pattern,
             over: Over::Pattern,
             seq: None,
+            every: None,
             points: vec![point(0.0, value, 0.0)],
         };
         let mut live = Live::new(Modulation {
@@ -415,6 +432,7 @@ mod tests {
             pattern,
             over,
             seq: None,
+            every: None,
             points,
         };
         let flat = |value| vec![point(0.0, value, 0.0)];
@@ -520,6 +538,7 @@ mod tests {
             pattern,
             over,
             seq: None,
+            every: None,
             points: vec![point(0.0, 0.5, 0.0)],
         };
         let asked = |over| {

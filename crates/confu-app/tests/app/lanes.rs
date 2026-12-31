@@ -1,7 +1,7 @@
 //! A pattern's curves as the Automation page shows them: each control's
 //! points as shares of its travel.
 
-use confu_song::automation::{Breakpoint, kept, traced};
+use confu_song::automation::{Breakpoint, Drawing, kept, traced};
 use confu_song::{BlockId, Command, PatternId, Project};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -14,9 +14,9 @@ pub(super) struct Lane {
 /// millionth, for the way through the control's own unit and back.
 pub(super) fn drawn(project: &Project, block: BlockId, pattern: PatternId) -> Vec<Lane> {
     let of = &project.pattern(pattern).expect("a pattern").curves;
-    let lane = |(param, knots): (&String, &Vec<_>)| {
+    let lane = |(param, drawing): (&String, &Drawing)| {
         let p = project.drawable(block, param).expect("a control");
-        let mut points = traced(p, knots);
+        let mut points = traced(p, &drawing.points);
         for point in &mut points {
             point.value = (point.value * 1e6).round() / 1e6;
         }
@@ -34,7 +34,7 @@ pub(super) fn draw(project: &mut Project, block: BlockId, pattern: PatternId, la
             block,
             param: param.clone(),
             over: pattern.into(),
-            points: Some(kept(p, points)),
+            points: Some(kept(p, points).into()),
         };
         set.apply(project).expect("a curve");
     }

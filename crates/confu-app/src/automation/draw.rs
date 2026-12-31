@@ -278,7 +278,7 @@ fn glass(
 
     let points = track.all(tab);
     asks.zones.push((zone().value(), glass));
-    let waits = waits(track, tab, &asks.curves);
+    let waits = waits(track, tab, &asks.curves) || track.off(tab);
     let ink = if waits { colour(c.grey_400) } else { led };
     let middle = place.kind().cycle || target.is_some_and(|p| p.bipolar());
     let style = Style {
@@ -416,6 +416,13 @@ pub(super) fn uprights(
                     line(at, amber);
                 } else if beats {
                     line(at, faint);
+                }
+            }
+            // Over a single beat its steps have the lines.
+            let end = place.kind().end as usize;
+            if glass && beat.is_some_and(|beat| end <= beat) {
+                for at in 1..end {
+                    line(at as f64, faint);
                 }
             }
         }

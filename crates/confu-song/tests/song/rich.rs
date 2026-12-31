@@ -5,7 +5,7 @@
 //! After a deliberate format change, rewrite it with
 //! `CONFU_BLESS=1 cargo test -p confu-song --test song rich::`.
 
-use confu_song::automation::{Breakpoint, Knot, Then};
+use confu_song::automation::{Breakpoint, Drawing, Every, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
     Block, Chain, Command, Deal, Dice, FILL, Input, Knob, PatternId, Project, Region, Row,
@@ -49,9 +49,27 @@ fn rich() -> Project {
         block,
         param: param.into(),
         over: P2.into(),
-        points: Some(points.iter().map(|&(at, then)| Knot { at, then }).collect()),
+        points: Some(
+            (points.iter().map(|&(at, then)| Knot { at, then }))
+                .collect::<Vec<_>>()
+                .into(),
+        ),
     };
     let line = |value, bend| Then::Line { value, bend };
+    // Curves that go round by themselves, one of them off.
+    let round = |param: &str, value, every, off| Command::SetCurve {
+        block: Slot::BASS,
+        param: param.into(),
+        over: P1.into(),
+        points: Some(Drawing {
+            points: vec![Knot {
+                at: 1.0,
+                then: line(value, 0.0),
+            }],
+            every,
+            off,
+        }),
+    };
     let mixer = project.topology().mixer;
     let mut scene = Scene::default();
     for (slot, id, value) in [(Slot::BASS, "cutoff", 2_400.0), (Slot::REVERB, "size", 1.0)] {
@@ -177,17 +195,22 @@ fn rich() -> Project {
             block: Slot::REVERB,
             param: "size".into(),
             over: Span::Section { song: SONG, row: 1 },
-            points: Some(vec![
-                Knot {
-                    at: 0.0,
-                    then: line(0.4, 0.5),
-                },
-                Knot {
-                    at: 30.0,
-                    then: line(0.9, 0.0),
-                },
-            ]),
+            points: Some(
+                vec![
+                    Knot {
+                        at: 0.0,
+                        then: line(0.4, 0.5),
+                    },
+                    Knot {
+                        at: 30.0,
+                        then: line(0.9, 0.0),
+                    },
+                ]
+                .into(),
+            ),
         },
+        round("cutoff", 900.0, Every::Beat, false),
+        round("resonance", 0.5, Every::Bar, true),
         Command::AddSong {
             song: SongId(1),
             name: "Encore".into(),

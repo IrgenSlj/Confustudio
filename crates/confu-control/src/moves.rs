@@ -43,7 +43,7 @@ pub(crate) fn drawn(project: &Project, block: BlockId, param: &str) -> Vec<Value
             if row
                 .curves
                 .get(&block)
-                .is_some_and(|c| c.contains_key(param))
+                .is_some_and(|c| c.get(param).is_some_and(|d| !d.off))
             {
                 set.push(object(vec![
                     ("by", Value::from("section")),
@@ -59,7 +59,7 @@ pub(crate) fn drawn(project: &Project, block: BlockId, param: &str) -> Vec<Value
         }
     }
     for pattern in project.patterns() {
-        if pattern.curve(block, param).is_some() {
+        if pattern.curve(block, param).is_some_and(|d| !d.off) {
             set.push(object(vec![
                 ("by", Value::from("pattern")),
                 ("over", object(vec![("pattern", id(pattern.id.0))])),

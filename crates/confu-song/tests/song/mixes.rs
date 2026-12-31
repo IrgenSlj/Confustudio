@@ -41,7 +41,7 @@ fn set(block: BlockId, (param, points): Drawn) -> Command {
         block,
         param: param.into(),
         over: P1.into(),
-        points: Some(points),
+        points: Some(points.into()),
     }
 }
 
@@ -53,7 +53,7 @@ fn perform_record_held_effects_a_mix_keeps_its_curves() {
     let (master, mixer) = (punch(&project), project.topology().mixer);
     let drawn = |project: &Project, block, id, pattern| {
         let curve = project.pattern(pattern).unwrap().curve(block, id);
-        curve.map(<[Knot]>::to_vec)
+        curve.map(|drawing| drawing.points.clone())
     };
     assert_eq!(drawn(&project, master, "repeat", P1), None);
 

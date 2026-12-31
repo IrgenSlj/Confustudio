@@ -756,7 +756,7 @@ pub(crate) fn parse_modulation(
             known(
                 lane,
                 "a lane",
-                &["pattern", "shared", "section", "seq", "points"],
+                &["pattern", "shared", "section", "seq", "every", "points"],
             )?;
             let over = match (lane.get("section"), lane.get("shared")) {
                 (None, None) => Over::Pattern,
@@ -778,6 +778,13 @@ pub(crate) fn parse_modulation(
                 pattern: pattern as u8,
                 over,
                 seq: lane.get("seq").map(|s| slot_number(Some(s))).transpose()?,
+                every: (lane.get("every"))
+                    .map(|n| {
+                        let whole = |n: &f64| (1.0..=255.0).contains(n) && n.fract() == 0.0;
+                        n.as_f64().filter(whole).map(|n| n as u8)
+                    })
+                    .map(|n| n.ok_or("a lane's `every` must be 1..=255 steps"))
+                    .transpose()?,
                 points: points(lane.get("points"))?,
             });
         }

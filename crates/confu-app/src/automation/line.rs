@@ -522,6 +522,16 @@ impl Kind {
         self.fitted(all)
     }
 
+    /// The line `points` of the lane `from`, as long as this one.
+    pub(super) fn stretching(self, points: &[Breakpoint], from: Kind) -> Vec<Breakpoint> {
+        let mut all = points.to_vec();
+        all.retain(|p| p.at < from.end);
+        for p in &mut all {
+            p.at *= self.end / from.end;
+        }
+        self.fitted(all)
+    }
+
     /// `points` as this kind may have them: inside its length, and an LFO's
     /// all joined by lines.
     fn fitted(self, mut points: Vec<Breakpoint>) -> Vec<Breakpoint> {

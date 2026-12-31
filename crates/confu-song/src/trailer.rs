@@ -210,7 +210,7 @@ impl Making {
                 block,
                 param: param.to_owned(),
                 over: PatternId(section as u32).into(),
-                points: Some(curve(text)),
+                points: Some(curve(text).into()),
             });
         }
     }

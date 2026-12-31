@@ -90,16 +90,22 @@ pub(super) fn show(
     let key = if waits {
         plain((4, 2), Text::BackToCurves, ("BACK", Some("TO THE CURVE")))
     } else {
-        let word = if none { "NONE YET" } else { "ON" };
+        let on = !none && !track.off(tab);
+        let word = match (none, on) {
+            (true, _) => "NONE YET",
+            (false, true) => "ON",
+            (false, false) => "OFF",
+        };
         Key {
             label: format!("{}: {word}", Text::CurveSwitch.name()),
-            enabled: !none,
-            on: Some(!none),
+            enabled: !none && lane,
+            on: Some(on),
             ..plain((4, 2), Text::CurveSwitch, ("CURVE", Some(word)))
         }
     };
-    if press(key) && waits {
-        asks.actions.push(Action::Back);
+    if press(key) {
+        let switch = || track.switch(tab).map(Action::Edit);
+        (asks.actions).extend(if waits { Some(Action::Back) } else { switch() });
     }
 
     let picked = state.picked.filter(|&spot| has(&points, spot));

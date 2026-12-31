@@ -21,7 +21,9 @@ use confu_engine::status::PLAYING;
 use confu_modules::seq::step_ticks;
 use confu_sdk::curve::REST as LET_GO;
 use confu_sdk::{Curve, PPQ, ParamDescriptor};
-use confu_song::automation::{self, Breakpoint, lane_at, overdub, overdub_held, traced};
+use confu_song::automation::{
+    self, Breakpoint, Drawing, Every, lane_at, overdub, overdub_held, traced,
+};
 use confu_song::{PatternId, Span, slot_of};
 
 /// The longest a report of where the song is still says it, in
@@ -171,18 +173,30 @@ struct On {
     /// Where on it the control is, and how long it is, in its steps.
     at: f64,
     length: f64,
-    /// The pattern's curve under a section's: its points, its loop, and its
-    /// steps in a sixteenth.
-    under: Option<(Vec<Breakpoint>, f64, f64)>,
+    /// The pattern's curve under a section's.
+    under: Option<Under>,
+}
+
+/// A pattern's curve under a section's: its points, its loop, the steps
+/// after which it starts over in that, and its steps in a sixteenth.
+#[derive(Clone, Debug)]
+struct Under {
+    points: Vec<Breakpoint>,
+    length: f64,
+    round: f64,
+    rate: f64,
 }
 
 impl On {
     /// What plays at `at`, `old` being drawn there; none where nothing is.
     fn plays(&self, old: &[Breakpoint], at: f64) -> Option<f64> {
         lane_at(old, at.rem_euclid(self.length)).or_else(|| {
-            let (under, length, rate) = self.under.as_ref()?;
-            let at = at.rem_euclid(self.length) * rate;
-            lane_at(under, at.rem_euclid(*length))
+            let under = self.under.as_ref()?;
+            let at = at.rem_euclid(self.length) * under.rate;
+            lane_at(
+                &under.points,
+                at.rem_euclid(under.length).rem_euclid(under.round),
+            )
         })
     }
 }
@@ -366,20 +380,29 @@ impl App {
         let project = self.session.project();
         let id = param.id;
         let place = self.place(block, id, now_ms)?;
+        let drawing = project.curve(place.pattern.into(), block, id);
+        let every = drawing.map_or(Every::Loop, |d| d.every);
+        let here = (place.at, place.length);
+        let (at, round) = self.goes(place.pattern, every, here);
         let Some(section) = place.section else {
             return Some(On {
                 over: place.pattern.into(),
-                at: place.at,
-                length: place.length,
+                at,
+                length: round,
                 under: None,
             });
         };
-        let under = project.curve(place.pattern.into(), block, id).map(|knots| {
+        let under = drawing.filter(|d| !d.off).map(|drawing| {
             let clock = project.clock(block, id, place.pattern);
             let rate = clock.and_then(|c| project.param(c, "rate")).unwrap_or(1.0);
-            let knots = &knots[..knots.partition_point(|k| k.at < place.length)];
-            let rate = step_ticks(1.0) / step_ticks(rate as f32);
-            (traced(param, knots), place.length, rate)
+            let knots = &drawing.points;
+            let knots = &knots[..knots.partition_point(|k| k.at < round)];
+            Under {
+                points: traced(param, knots),
+                length: place.length,
+                round,
+                rate: step_ticks(1.0) / step_ticks(rate as f32),
+            }
         });
         let song = self.session.cue().song;
         Some(On {
@@ -389,7 +412,7 @@ impl App {
             },
             at: section.at,
             length: section.length,
-            under: under.filter(|u| !u.0.is_empty()),
+            under: under.filter(|u| !u.points.is_empty()),
         })
     }
 
@@ -552,8 +575,8 @@ impl App {
     /// The curve that `turn` is written over.
     fn lane(&self, turn: &Turn) -> Vec<Breakpoint> {
         let project = self.session.project();
-        let knots = project.curve(turn.on.over, turn.block, turn.param.id);
-        traced(turn.param, knots.unwrap_or_default())
+        let drawing = project.curve(turn.on.over, turn.block, turn.param.id);
+        drawing.map_or(Vec::new(), |d| traced(turn.param, &d.points))
     }
 
     /// Ends `gesture`: its one undo step, or the take's.
@@ -612,11 +635,18 @@ impl App {
         if points.is_empty() {
             return;
         }
+        // One that was off plays again.
+        let project = self.session.project();
+        let was = project.curve(turn.on.over, turn.block, turn.param.id);
         let command = Command::SetCurve {
             block: turn.block,
             param: turn.param.id.into(),
             over: turn.on.over,
-            points: Some(automation::kept(turn.param, &points)),
+            points: Some(Drawing {
+                points: automation::kept(turn.param, &points),
+                every: was.map_or(Every::Loop, |d| d.every),
+                off: false,
+            }),
         };
         if let Err(e) = self.session.trace(Actor::User, command, now_ms) {
             self.refused(&e, now_ms);

@@ -18,6 +18,7 @@ mod paged;
 mod reach;
 mod recorded;
 mod rich;
+mod round;
 mod routing;
 mod scale;
 mod scenes;

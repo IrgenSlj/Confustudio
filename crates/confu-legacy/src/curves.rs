@@ -10,7 +10,9 @@ use alloc::vec::Vec;
 use confu_json::Value;
 use confu_sdk::curve::{Point, held_at};
 use confu_sdk::{Curve, ParamDescriptor};
-use confu_song::automation::{Breakpoint, CURVE_POINTS, Curves, Knot, Then, curves_value, kept};
+use confu_song::automation::{
+    Breakpoint, CURVE_POINTS, Curves, Drawing, Knot, Then, curves_value, kept,
+};
 use confu_song::{BlockId, Command, PatternId, Project, ProjectError, Reader, descriptor};
 
 use crate::migrate;
@@ -205,7 +207,7 @@ pub(crate) fn v23_to_v24(value: &Value) -> Result<Value, ProjectError> {
             let knots = knots(p);
             if !knots.is_empty() {
                 let of = curves.entry(block as BlockId).or_default();
-                of.insert(id.to_owned(), knots);
+                of.insert(id.to_owned(), knots.into());
             }
             Ok::<_, ProjectError>(())
         };
@@ -312,13 +314,13 @@ fn set_lanes(r: &Reader<'_>, project: &Project) -> Result<Value, ProjectError> {
         let sequence = project.sequence(id, pattern);
         sequence.map_or(LENGTH, |s| f64::from(s.length))
     };
-    let mut curves: Vec<(String, Option<Vec<Knot>>)> = Vec::new();
+    let mut curves: Vec<(String, Option<Drawing>)> = Vec::new();
     for (id, points) in lanes(Some(r.field("lanes")?))? {
         let p = (project.drawable(block, &id)).ok_or_else(|| r.error("an unknown param"))?;
         let knots = curve(p, &points, track.is_none());
         let whole = || project.clock(block, &id, pattern).map_or(LENGTH, length);
         let knots = track.map_or(knots.clone(), |t| repeated(knots, length(t.seq), whole()));
-        curves.push((id, Some(knots).filter(|k| !k.is_empty())));
+        curves.push((id, Some(knots).filter(|k| !k.is_empty()).map(Drawing::from)));
     }
     let drawn = project.pattern(pattern).and_then(|p| p.curves.get(&block));
     // Another track of a shared kit may have drawn those it does not name.

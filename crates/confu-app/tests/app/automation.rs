@@ -609,7 +609,7 @@ fn automation_draws_over_the_sections_of_the_song() {
         [0, 1].map(|row| {
             let span = confu_song::Span::Section { song: song.id, row };
             let knots = project.curve(span, bass, "cutoff");
-            knots.map(|knots| confu_song::automation::traced(p, knots))
+            knots.map(|d| confu_song::automation::traced(p, &d.points))
         })
     };
     assert_eq!(sections(&d), [None, None]);
@@ -636,4 +636,55 @@ fn automation_draws_over_the_sections_of_the_song() {
     let [first, second] = sections(&d).map(|points| points.expect("its part"));
     assert!(at(&first, 0.0) < 0.02 && (at(&first, 15.9) - 0.25).abs() < 0.02);
     assert!((at(&second, 0.0) - 0.25).abs() < 0.02 && at(&second, 47.0) > 0.95);
+}
+
+/// How the bass's one curve is kept in the pattern in focus.
+fn kept(d: &Driver) -> confu_song::automation::Drawing {
+    let project = d.app.session().project();
+    let bass = project.tracks()[d.track("Bass")].target;
+    let curves = &project.patterns()[0].curves[&bass];
+    curves.values().next().expect("one").clone()
+}
+
+/// BEAT and BAR have the curve go round that often, as the same shape; the
+/// key of the curve turns it off and on again.
+#[test]
+fn automation_a_curve_goes_round_each_beat_and_goes_off() {
+    use confu_song::automation::Every;
+    let mut d = open();
+    two(&mut d);
+    let (looped, whole) = (lanes(&d), kept(&d));
+    let shape = |d: &Driver, by: f64| -> Vec<_> {
+        let points = lanes(d)[0].points.clone().into_iter();
+        points.map(|p| (p.at * by, p.value)).collect()
+    };
+    let first = shape(&d, 1.0);
+
+    for (key, every, by) in [
+        (Text::LengthBeat, Every::Beat, 4.0),
+        (Text::LengthBar, Every::Bar, 1.0),
+    ] {
+        press(&mut d, key);
+        assert!(d.on(key.name()) && !d.on(Text::LengthPattern.name()));
+        assert_eq!((kept(&d).every, shape(&d, by)), (every, first.clone()));
+        // What is drawn now is drawn on that length.
+        taps(&mut d, &[vec2(0.75, 0.2)]);
+        let last = *lanes(&d)[0].points.last().expect("a point");
+        assert!((last.at * by - 12.0).abs() < 0.6, "{last:?}");
+        assert_eq!(kept(&d).every, every);
+        undo(&mut d);
+    }
+    press(&mut d, Text::LengthPattern);
+    assert_eq!((kept(&d), lanes(&d)), (whole.clone(), looped));
+
+    let switch = |d: &mut Driver, word: &str| {
+        let key = format!("{}: {word}", Text::CurveSwitch.name());
+        d.tap(&key);
+        d.frame(Vec::new());
+    };
+    switch(&mut d, "ON");
+    assert!(kept(&d).off);
+    assert_eq!(kept(&d).points, whole.points);
+    switch(&mut d, "OFF");
+    assert_eq!(kept(&d), whole, "on, off, on changes nothing");
 }

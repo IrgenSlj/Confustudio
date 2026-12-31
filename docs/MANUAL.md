@@ -535,9 +535,13 @@ value there.
 - **DRAW** chooses what a finger leaves: a **LINE**, tidied into a few
   points, or a **STEP** for each place of the **GRID**. The rest of the curve
   stays as it was. GRID is also what points fall on.
-- **PATTERN** and **SONG** are how long the curve lasts. Over the song it
-  crosses all sections, and each keeps its part. It wins over the pattern's
-  curve, which shows faintly and goes on where the song's has none.
+- **BEAT**, **BAR**, **PATTERN** and **SONG** are how long the curve lasts.
+  A curve over a beat or a bar starts again each time: a dip over a beat
+  makes the sound pump. The shape stays and gets that long. Over the song
+  the curve crosses all sections, and each keeps its part. It wins over the
+  pattern's curve, which shows faintly and goes on where the song's has none.
+- **CURVE** turns the curve off and on again. Off, it stays as you drew it,
+  in grey, and the knob rules.
 - **SHAPES** has eight to start from, and eight that change the curve: turn
   it upside down, play it backwards, faster or slower, further from the
   middle or nearer, smooth its lines, or tidy away points it can do without.

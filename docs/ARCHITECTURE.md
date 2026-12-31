@@ -205,7 +205,8 @@ played on it: songs are made of patterns, patterns of track sequences.
   any pattern follow any other.
 - The pattern bank holds 1 to 64 patterns in display order.
   Each has a stable ID (smallest free first), a name of up to 8
-  characters, a sequence per track (length and steps) and its curves. A
+  characters, a sequence per track (length and steps) and its curves, each
+  round the loop, a bar or a beat; one that is off is kept, not played. A
   track a pattern does not hold rests there; that default (16 empty
   steps) is never stored. Patterns never share
   sequences: a duplicate is a copy, whose steps are shared only until

@@ -213,7 +213,7 @@ fn section_lines(
             ];
             let mut drawn: Vec<String> = Vec::new();
             for (&block, params) in curves.into_iter().flatten().flatten() {
-                for param in params.keys() {
+                for (param, _) in params.iter().filter(|(_, d)| !d.off) {
                     let name = named(project, strips, block, param);
                     if !drawn.contains(&name) {
                         drawn.push(name);

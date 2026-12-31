@@ -60,9 +60,9 @@
     "reason": "Stereo sends (mixer version 13, group version 4): what goes to a pedal keeps its place left and right, where it was the sum of both sides. Each send has a cable for each side. Owner, 2026-12-30, after hearing the Trailer with and without it: \"I am not sure I can hear the difference\", then \"take both\". Then 2026-12-30, proposed: each track that plays notes names the param a keyboard's modulation wheel moves; every rendered sound is the same. Owner, 2026-12-31: approved."
   },
   "factory-song": {
-    "sha256": "b5b21c3293ae1f57345475e7b3445fe2cf686e4327f64950e01bcdd44aebed35",
+    "sha256": "2e2e7a86e031a32c8c3012fe307a428cdd61485c46c6c5114fcd06455d8e9d38",
     "approved": "2026-12-31",
-    "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical. Owner, 2026-12-30: approved. Then 2026-12-31, proposed: version 29, which keeps which knob of MIDI gear turns which control (midi.cc-learn); this song has none, and only the number in the header changed. Then 2026-12-31, proposed: version 30, which keeps a tuning (song.microtuning); this song has none, and only the number changed. Owner, 2026-12-31: approved."
+    "reason": "2026-12-29: saved as a version 28 project, which keeps how far a track is tuned (seq.fine-tuning): the header reads \"version\":28; the rest is byte-identical. Owner, 2026-12-30: approved. Then 2026-12-31, proposed: version 29, which keeps which knob of MIDI gear turns which control (midi.cc-learn); this song has none, and only the number in the header changed. Then 2026-12-31, proposed: version 30, which keeps a tuning (song.microtuning); this song has none, and only the number changed. Owner, 2026-12-31: approved. Then 2026-12-31, proposed: version 31, which keeps how often a curve goes round and whether it is off (Automation); this song uses neither, and only the number changed."
   },
   "patch/gb1-stress": {
     "sha256": "976b3f0c61f3c75b73fcc86d664fd4f2fa66067dfa08e0c96e4160cf8b4da5e7",

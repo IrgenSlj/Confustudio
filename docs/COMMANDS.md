@@ -893,6 +893,12 @@ What a sampler plays: a loop in pieces, a kit, or a recording over the keys.
 
 ### curve
 
+Its points alone, or an object with `points`, and `every`, "bar" or "beat", where a pattern's curve goes round that often from the pattern's start, and `off`, true where it is kept but not played.
+
+Type: [points](#points) or object.
+
+### points
+
 Points ascending in steps, below 64 in a pattern, or in sixteenths of a whole section, with values in the control's own unit, as `setParam` takes them. `[at, value]` draws a line to the next point, a third item from -1 to 1 bends it, `[at, value, "hold"]` stays, and `[at, null]` lets go: the control's own value rules until the next point. The first value counts from the loop's start and the last to its end. Switches and choices always hold.
 
 Type: list: 1 to 256 × tuple (number in [0, 1920) steps; number or `null`), tuple (number in [0, 1920) steps; number; number in [-1, 1]) or tuple (number in [0, 1920) steps; number; `"hold"`).

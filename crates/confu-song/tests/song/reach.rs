@@ -20,7 +20,7 @@ fn draw(block: BlockId, param: &str, points: &[(f64, f64)]) -> Command {
         block,
         param: param.into(),
         over: P1.into(),
-        points: Some(points.iter().map(knot).collect()),
+        points: Some(points.iter().map(knot).collect::<Vec<_>>().into()),
     }
 }
 
@@ -196,7 +196,7 @@ fn automation_reaches_along_with_a_track_that_splits_off_or_goes() {
     let before = project.clone();
     let of = |project: &Project, block, param: &str| {
         let curve = project.pattern(P1).unwrap().curve(block, param);
-        curve.map(<[Knot]>::to_vec)
+        curve.map(|drawing| drawing.points.clone())
     };
     let split = Command::Topology(TopologyEdit::SplitTrack {
         track: shared.seq,

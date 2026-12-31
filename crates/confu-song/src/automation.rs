@@ -7,6 +7,7 @@
 //! What draws and records them works on the control's travel, `0..=1`:
 //! [`traced`] and [`kept`] go there and back.
 
+use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -14,11 +15,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
+use confu_modules::seq;
 use confu_sdk::curve::{self, HOLD, Point, REST};
-use confu_sdk::{Curve, ParamDescriptor};
+use confu_sdk::{Curve, ParamDescriptor, Signature};
 
 use crate::error::ProjectError;
-use crate::project::{Reader, drawable, no_curve};
+use crate::project::{PatternId, Reader, STEPS, Song, drawable, no_curve};
 use crate::topology::{Block, BlockId, Topology};
 use crate::travel::{plain, travel};
 
@@ -70,25 +72,86 @@ pub enum Then {
     Rest,
 }
 
-/// Curves by block and param, as a song keeps its settings.
-pub type Curves = BTreeMap<BlockId, BTreeMap<String, Vec<Knot>>>;
+/// How often a pattern's curve goes round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Every {
+    /// Once in the pattern, or the section.
+    #[default]
+    Loop,
+    /// Each bar from the pattern's start.
+    Bar,
+    /// Each beat.
+    Beat,
+}
 
-/// `knots` as `p` can play them: what moves in steps, a switch or a choice,
+impl Every {
+    /// How a song spells it; nothing for the loop.
+    const NAMES: [(Self, &'static str); 2] = [(Self::Bar, "bar"), (Self::Beat, "beat")];
+
+    /// The steps it takes in `signature`, if not the whole loop.
+    fn steps(self, signature: Signature) -> Option<u8> {
+        let ticks = match self {
+            Self::Loop => return None,
+            Self::Bar => signature.bar_ticks(),
+            Self::Beat => signature.beat_ticks(),
+        };
+        Some((ticks / seq::step_ticks(1.0)) as u8)
+    }
+}
+
+/// A control's curve in a pattern or a section.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawing {
+    /// Its points, 1 to [`CURVE_POINTS`]; those past where it goes round
+    /// never play.
+    pub points: Vec<Knot>,
+    /// How often it goes round.
+    pub every: Every,
+    /// Kept, but not played: the control's own value rules.
+    pub off: bool,
+}
+
+impl From<Vec<Knot>> for Drawing {
+    fn from(points: Vec<Knot>) -> Self {
+        Self {
+            points,
+            every: Every::Loop,
+            off: false,
+        }
+    }
+}
+
+impl Song {
+    /// The steps after which a curve in `pattern` that goes round `every` so
+    /// often starts over in this song; none for the pattern's loop.
+    pub fn round(&self, pattern: PatternId, every: Every) -> Option<u8> {
+        every.steps(self.signature_of(pattern))
+    }
+}
+
+/// Curves by block and param, as a song keeps its settings.
+pub type Curves = BTreeMap<BlockId, BTreeMap<String, Drawing>>;
+
+/// `drawing` as `p` can play it: what moves in steps, a switch or a choice,
 /// holds each value.
-pub(crate) fn fitted(p: &ParamDescriptor, mut knots: Vec<Knot>) -> Vec<Knot> {
+pub(crate) fn fitted(p: &ParamDescriptor, mut drawing: Drawing) -> Drawing {
     if matches!(p.curve, Curve::Stepped(_)) {
-        for knot in &mut knots {
+        for knot in &mut drawing.points {
             if let Then::Line { value, .. } = knot.then {
                 knot.then = Then::Hold(value);
             }
         }
     }
-    knots
+    drawing
 }
 
 /// Checks the places of a curve of `id`: 1 to [`CURVE_POINTS`] in order,
-/// within `steps`.
-pub(crate) fn check_places(id: &str, knots: &[Knot], steps: usize) -> Result<(), String> {
+/// within `steps`; and that only a pattern's goes round by itself.
+fn check_places(id: &str, drawing: &Drawing, steps: usize) -> Result<(), String> {
+    let knots = &drawing.points;
+    if drawing.every != Every::Loop && steps != STEPS {
+        return Err(format!("a section's curve of `{id}` runs over all of it"));
+    }
     if knots.is_empty() || knots.len() > CURVE_POINTS {
         return Err(format!("a curve of `{id}` has 1 to {CURVE_POINTS} points"));
     }
@@ -106,31 +169,36 @@ pub(crate) fn admit(
     topology: &Topology,
     block: BlockId,
     id: &str,
-    knots: &mut Vec<Knot>,
+    drawing: &mut Drawing,
     steps: usize,
 ) -> Result<(), String> {
     let missing = |b: Block| b.id == block && b.is_missing();
     match drawable(topology, block, id) {
         Some(p) => {
-            *knots = fitted(p, core::mem::take(knots));
-            check_curve(p, knots, steps)
+            let taken = core::mem::replace(drawing, Vec::new().into());
+            *drawing = fitted(p, taken);
+            check_curve(p, drawing, steps)
         }
         // A pedal this build doesn't know keeps what it came with.
-        None if topology.blocks().any(missing) => check_places(id, knots, steps),
+        None if topology.blocks().any(missing) => check_places(id, drawing, steps),
         None => Err(no_curve(block, id)),
     }
 }
 
 /// Checks a curve of `p`: its places, and its values in range.
-pub(crate) fn check_curve(p: &ParamDescriptor, knots: &[Knot], steps: usize) -> Result<(), String> {
+pub(crate) fn check_curve(
+    p: &ParamDescriptor,
+    drawing: &Drawing,
+    steps: usize,
+) -> Result<(), String> {
     let id = p.id;
-    check_places(id, knots, steps)?;
+    check_places(id, drawing, steps)?;
     let within = |k: &Knot| match k.then {
         Then::Line { value, bend } => fits(p, value) && (-1.0..=1.0).contains(&bend),
         Then::Hold(value) => fits(p, value),
         Then::Rest => true,
     };
-    match knots.iter().find(|k| !within(k)) {
+    match drawing.points.iter().find(|k| !within(k)) {
         Some(k) => Err(format!(
             "the point of `{id}` at {} is outside {}..={} or its bend outside -1..=1",
             k.at, p.min, p.max
@@ -176,7 +244,7 @@ pub fn kept(p: &ParamDescriptor, points: &[Breakpoint]) -> Vec<Knot> {
         };
         Knot { at: b.at, then }
     };
-    fitted(p, points.iter().map(knot).collect())
+    fitted(p, points.iter().map(knot).collect::<Vec<_>>().into()).points
 }
 
 /// 1 to [`MAX_POINTS`] points, strictly ascending in `0..end`, values in
@@ -449,8 +517,9 @@ pub(crate) fn points_value(points: &[Breakpoint]) -> Value {
 }
 
 /// A curve as saved: `[at, value]` for a straight line to the next point,
-/// `[at, value, bend]`, `[at, value, "hold"]`, and `[at, null]` to let go.
-pub(crate) fn curve_value(knots: &[Knot]) -> Value {
+/// `[at, value, bend]`, `[at, value, "hold"]`, and `[at, null]` to let go;
+/// one that goes round by itself or is off holds them as its `points`.
+pub(crate) fn curve_value(drawing: &Drawing) -> Value {
     let knot = |k: &Knot| {
         let mut all = vec![Value::Number(k.at)];
         match k.then {
@@ -463,7 +532,15 @@ pub(crate) fn curve_value(knots: &[Knot]) -> Value {
         }
         Value::Array(all)
     };
-    Value::Array(knots.iter().map(knot).collect())
+    let points = Value::Array(drawing.points.iter().map(knot).collect());
+    let mut fields = vec![("points".to_owned(), points)];
+    let every = Every::NAMES.iter().find(|(e, _)| *e == drawing.every);
+    fields.extend(every.map(|&(_, name)| ("every".to_owned(), Value::from(name))));
+    fields.extend((drawing.off).then(|| ("off".to_owned(), Value::Bool(true))));
+    match fields.len() {
+        1 => fields.remove(0).1,
+        _ => Value::Object(fields),
+    }
 }
 
 /// A pattern's curves as saved, block → param → curve.
@@ -477,7 +554,23 @@ pub fn curves_value(curves: &Curves) -> Value {
 }
 
 /// Reads a curve (its shape only; [`check_curve`] checks it).
-pub(crate) fn read_curve(r: &Reader<'_>) -> Result<Vec<Knot>, ProjectError> {
+pub(crate) fn read_curve(r: &Reader<'_>) -> Result<Drawing, ProjectError> {
+    if r.value.as_array().is_some() {
+        return Ok(read_knots(r)?.into());
+    }
+    let every = r.optional("every").map(|every| {
+        let name = every.string()?;
+        let named = Every::NAMES.iter().find(|(_, n)| *n == name);
+        named.map_or_else(|| Err(every.error("expected bar or beat")), |e| Ok(e.0))
+    });
+    Ok(Drawing {
+        points: read_knots(&r.field("points")?)?,
+        every: every.transpose()?.unwrap_or_default(),
+        off: r.optional("off").map_or(Ok(false), |off| off.boolean())?,
+    })
+}
+
+fn read_knots(r: &Reader<'_>) -> Result<Vec<Knot>, ProjectError> {
     let knot = |p: &Reader<'_>| {
         let items = p.items()?;
         let (at, value, next) = match items.as_slice() {

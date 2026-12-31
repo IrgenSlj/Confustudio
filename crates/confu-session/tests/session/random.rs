@@ -1,7 +1,7 @@
 //! Random edits, seeded so a failure replays.
 
 use confu_sdk::Signature;
-use confu_song::automation::{Breakpoint, Knot, Then};
+use confu_song::automation::{Breakpoint, Drawing, Every, Knot, Then};
 use confu_song::modulators::{Modulator, ROUTES};
 use confu_song::*;
 
@@ -209,11 +209,19 @@ pub fn random_curve(r: &mut Rng, project: &Project) -> Command {
     } else {
         any_pattern(r, project).into()
     };
+    let every = match over {
+        Span::Pattern(_) if r.chance(0.3) => [Every::Bar, Every::Beat][r.below(2)],
+        _ => Every::Loop,
+    };
     Command::SetCurve {
         block,
         param: param.id.to_owned(),
         over,
-        points: r.chance(0.8).then_some(knots),
+        points: r.chance(0.8).then_some(Drawing {
+            points: knots,
+            every,
+            off: r.chance(0.2),
+        }),
     }
 }
 

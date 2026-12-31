@@ -718,11 +718,14 @@ fn automation_round_trips_undoes_exactly_and_reaches_the_engine() {
         block: Slot::BASS,
         param: param.into(),
         over: PatternId(0).into(),
-        points: Some(vec![
-            knot(0.0, Then::Hold(0.1)),
-            knot(8.0, Then::Line { value, bend }),
-            knot(12.0, Then::Rest),
-        ]),
+        points: Some(
+            vec![
+                knot(0.0, Then::Hold(0.1)),
+                knot(8.0, Then::Line { value, bend }),
+                knot(12.0, Then::Rest),
+            ]
+            .into(),
+        ),
     };
     let before = project.clone();
     let undo = Command::Batch(vec![

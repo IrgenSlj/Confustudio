@@ -640,10 +640,13 @@ fn pattern_c11_bank_and_song_edits_undo_exactly() {
             block: project.tracks[5].target,
             param: "cutoff".into(),
             over: p1.into(),
-            points: Some(vec![crate::automation::Knot {
-                at: 0.0,
-                then: crate::automation::Then::Hold(500.0),
-            }]),
+            points: Some(
+                vec![crate::automation::Knot {
+                    at: 0.0,
+                    then: crate::automation::Then::Hold(500.0),
+                }]
+                .into(),
+            ),
         },
     ];
     for c in edits {

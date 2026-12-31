@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use confu_engine::{Engine, Patch};
 use confu_json::Value;
 use confu_session::{Actor, Session, upgraded};
-use confu_song::automation::{Breakpoint, kept};
+use confu_song::automation::{Breakpoint, Every, kept};
 use confu_song::{
     Block, Chain, Command, Cue, Dice, KeySource, MIN_READER, PatternId, Project, ProjectError,
     RETIRED, Region, Row, SampleRef, Slot, SongId, Sound, Span, TopologyEdit, TrackKind, VERSION,
@@ -50,9 +50,41 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save with every key at its pitch in equal temperament.
-fn as_v29() -> Project {
+/// The current save without the curves that go round by themselves or are
+/// off.
+fn as_v30() -> Project {
     let mut project = current();
+    let mut none = Vec::new();
+    for pattern in project.patterns() {
+        for (&block, curves) in &pattern.curves {
+            let new = curves
+                .iter()
+                .filter(|(_, d)| d.off || d.every != Every::Loop);
+            none.extend(new.map(|(param, _)| Command::SetCurve {
+                block,
+                param: param.clone(),
+                over: pattern.id.into(),
+                points: None,
+            }));
+        }
+    }
+    assert_eq!(none.len(), 2);
+    Command::Batch(none).apply(&mut project).unwrap();
+    project
+}
+
+/// v31 lets a curve go round each bar or beat, or be off: a v30 save has
+/// none that do, and nothing else changes.
+#[test]
+fn automation_a_v30_saves_curves_all_run_over_the_loop() {
+    let v30 = confu_legacy::open(&read("v30.json")).unwrap();
+    assert_eq!(v30, as_v30());
+    assert_ne!(v30, current());
+}
+
+/// That save with every key at its pitch in equal temperament.
+fn as_v29() -> Project {
+    let mut project = as_v30();
     let songs = project.songs().iter().filter(|s| s.tuning.is_some());
     let tracks = project.tracks().iter().filter(|t| t.tuning.is_some());
     let songs = songs.map(|s| Command::SetTuning {
@@ -264,7 +296,7 @@ fn as_v23() -> Project {
         block: Slot::BASS,
         param: "cutoff".into(),
         over: PatternId(1).into(),
-        points: Some(kept(cutoff, &lane)),
+        points: Some(kept(cutoff, &lane).into()),
     };
     draw.apply(&mut project).unwrap();
     project

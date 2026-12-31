@@ -610,7 +610,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 22] = [
+pub const DEFS: [&Def; 23] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -623,6 +623,7 @@ pub const DEFS: [&Def; 22] = [
     &REGION_DEF,
     &SOUND_DEF,
     &CURVE_DEF,
+    &POINTS_DEF,
     &SHAPE_DEF,
     &MODULATOR_DEF,
     &STICK_DEF,
@@ -641,8 +642,8 @@ mod dice;
 pub use dice::DICE_DEF;
 mod shapes;
 pub use shapes::{
-    CURVE_DEF, MODULATOR_DEF, SCALE_DEF, SHAPE_DEF, STICK_DEF, TUNING_DEF, TUNING_KEYS_DEF,
-    TURNED_DEF,
+    CURVE_DEF, MODULATOR_DEF, POINTS_DEF, SCALE_DEF, SHAPE_DEF, STICK_DEF, TUNING_DEF,
+    TUNING_KEYS_DEF, TURNED_DEF,
 };
 mod sounds;
 pub use sounds::{REGION_DEF, SAMPLE_DEF, SOUND_DEF};

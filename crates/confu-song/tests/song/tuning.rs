@@ -157,7 +157,7 @@ fn song_microtuning_is_undoable_and_saved_only_when_used() {
     assert_eq!(project.tuning(id, track(&project, "Bass")), Some(&seven));
     assert_eq!(project.tuning(id, track(&project, "Lead")), Some(&just));
     let saved = project.to_json();
-    assert!(saved.starts_with(r#"{"version":30,"minReader":30,"#));
+    assert!(saved.starts_with(r#"{"version":31,"minReader":30,"#));
     assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project));
     let wild = saved.replace(r#""middle":60"#, r#""middle":160"#);
     assert!(matches!(

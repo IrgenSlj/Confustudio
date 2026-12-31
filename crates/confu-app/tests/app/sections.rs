@@ -24,7 +24,7 @@ fn draw(project: &mut Project, block: BlockId, param: &str, over: Span, points: 
         block,
         param: param.into(),
         over,
-        points: Some(points.iter().map(knot).collect()),
+        points: Some(points.iter().map(knot).collect::<Vec<_>>().into()),
     };
     set.apply(project).expect("a curve");
 }
@@ -325,7 +325,7 @@ fn perform_record_from_one_section_into_the_next() {
         };
         project
             .curve(over, bass.target, "resonance")
-            .map(<[Knot]>::to_vec)
+            .map(|drawing| drawing.points.clone())
     };
     let [Some(first), Some(second), None] = [of(0), of(1), of(2)] else {
         panic!("a curve in the two sections: {:?}", [of(0), of(1), of(2)]);
@@ -403,7 +403,10 @@ fn perform_record_any_control() {
         beat(&mut d, None);
         let now = d.app.session().project();
         let curve = now.curve(P1.into(), block, param);
-        assert!(curve.is_some_and(|c| c.len() > 1), "{param}: {curve:?}");
+        assert!(
+            curve.is_some_and(|c| c.points.len() > 1),
+            "{param}: {curve:?}"
+        );
         assert_eq!(now.param(block, param), own, "{param}: the knob stays");
         let curves = &now.pattern(P1).expect("it").curves;
         assert_eq!(

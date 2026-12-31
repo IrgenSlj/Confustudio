@@ -182,7 +182,7 @@ fn seq_variation_varies_what_plays_from_a_kept_seed() {
     assert_eq!(play(&varied([0.0; 3], 7)), written, "no amount, no change");
 
     let saved = all.to_json();
-    assert!(saved.starts_with(r#"{"version":30,"minReader":27,"#));
+    assert!(saved.starts_with(r#"{"version":31,"minReader":27,"#));
     assert_eq!(Project::from_json(&saved).unwrap(), all);
     assert!(!plain.to_json().contains("\"dice\""), "none, not saved");
 }

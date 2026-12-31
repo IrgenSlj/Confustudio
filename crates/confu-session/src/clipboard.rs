@@ -526,7 +526,7 @@ mod tests {
                 block,
                 param: param.into(),
                 over: P1.into(),
-                points: Some(vec![confu_song::automation::Knot { at: 0.0, then }]),
+                points: Some(vec![confu_song::automation::Knot { at: 0.0, then }].into()),
             };
             session.apply(Actor::User, None, curve, 1e6).unwrap();
         }
