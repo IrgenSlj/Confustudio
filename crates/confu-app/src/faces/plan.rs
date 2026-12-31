@@ -173,17 +173,19 @@ pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Opt
         Act::Pad { empty, .. } => (empty, true),
         _ => (start, false),
     };
-    // The keys over a loop: dark, and lit while it plays.
+    // The strip's keys lie flush: plain, and lit under a finger. Those over
+    // a loop are lit while it plays too.
     let named = |names: &[&str]| {
         let at = kind.states.iter().position(|s| names.contains(&&**s))?;
         u8::try_from(at + 1).ok()
     };
-    let looped = match name {
-        "loop_exit" => named(&["exit"]),
-        "loop_in" | "loop_out" | "beat_loop_4" | "beat_loop_8" => named(&["lit"]),
-        _ => None,
-    };
-    let start = looped.and_then(|_| named(&["plain"])).unwrap_or(start);
+    let plain = named(&["plain"]);
+    let lit = plain.and_then(|_| named(&["lit"]));
+    if lit.is_some() {
+        act = Act::Key { pressed: lit };
+    }
+    let looped = lit.filter(|_| name.contains("loop"));
+    let start = plain.unwrap_or(start);
     let mut states = vec![start];
     states.extend(looped);
     match act {

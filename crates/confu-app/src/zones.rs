@@ -12,13 +12,13 @@ use crate::product::Product;
 
 /// PL-1's wheel, its rim's centre and radius, and how far it grows across
 /// and down: as far as the columns beside it leave it room.
-const WHEEL: (f32, f32, f32) = (486.0, 935.0, 311.0);
+const WHEEL: (f32, f32, f32) = (486.0, 936.5, 311.0);
 const WHEEL_GROWS: f32 = 40.0;
 /// The middle of the tempo panel, and its fader's travel.
 const TEMPO: f32 = 941.75;
-const TEMPO_TRAVEL: [f32; 2] = [767.0, 1185.0];
-/// The foot of the performance strip's keys, over the words printed there.
-const KEYS_FOOT: f32 = 605.0;
+const TEMPO_TRAVEL: [f32; 2] = [797.0, 1185.0];
+/// The foot of the performance strip's keys.
+const KEYS_FOOT: f32 = 607.7;
 /// The hot cues' tops, what stretches in one under its light, and how much
 /// taller makes one square.
 const CUES: f32 = 1265.5;
@@ -26,7 +26,7 @@ const CUE: [f32; 2] = [1277.0, 1310.0];
 const CUE_SQUARES: f32 = 34.44;
 /// Between the left column's square keys, which stay under the performance
 /// strip, and its round ones, which stay over the cue and play keys.
-const LEFT: f32 = 812.0;
+const LEFT: f32 = 849.0;
 /// The left column's edge, clear of the first hot cue.
 const LEFT_EDGE: f32 = 152.5;
 

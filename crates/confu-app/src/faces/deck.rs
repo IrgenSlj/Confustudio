@@ -581,7 +581,7 @@ mod tests {
     use super::super::prints::Print;
     use super::*;
     use crate::product::{DECKS, Product};
-    use confu_widgets::board::Look;
+    use confu_widgets::board::{Label, Look};
     use confu_widgets::tokens::Rgba;
     use egui::Pos2;
 
@@ -898,6 +898,24 @@ mod tests {
     }
 
     #[test]
+    fn pl1_weight_says_its_name_and_value_only_while_it_shows() {
+        let mut b = Bench::new();
+        let board = crate::product::board(Product::Pl1, false).unwrap();
+        let is = |look: &&Look| Print::of("", look) == Some(Print::Weight);
+        let name = board.looks.iter().map(|p| &p.look).find(is).unwrap();
+        let face = &mut b.0.slots[1];
+        let weight = face.live.weight.unwrap();
+        face.turns[weight] = 0.333;
+        let said = |face: &Console| match Print::Weight.says(name, face, [Rgba::default(); 2]) {
+            Some(Look::Text(label)) => Some((label.text, label.ink.a)),
+            _ => None,
+        };
+        assert_eq!(said(face), None, "nothing at rest");
+        face.weigh.1 = 1.0;
+        assert_eq!(said(face), Some(("JOG WEIGHT 33%".to_owned(), 255)));
+    }
+
+    #[test]
     fn pl1_direction_springs_back_from_slip_rev_and_the_range_goes_round() {
         let mut b = Bench::new();
         let face = &mut b.0.slots[1];
@@ -917,6 +935,9 @@ mod tests {
         let is = |look: &&Look| Print::of("", look) == Some(Print::Range);
         let ten = board.looks.iter().map(|p| &p.look).find(is);
         let ten = ten.expect("±10% on the board").clone();
+        let Look::Text(Label { rect: ten_at, .. }) = ten else {
+            panic!("±10% is written")
+        };
         let mut ends = Vec::new();
         for _ in 0..5 {
             ends.push((b.0.slots[1].range().1, b.0.slots[1].speed()));
@@ -925,7 +946,10 @@ mod tests {
                 panic!("nothing over the fader")
             };
             assert_eq!(said.text, b.0.slots[1].range().1);
-            assert!((said.rect.right() - 929.0).abs() < 0.1, "ends where it did");
+            assert!(
+                said.centred && said.rect == ten_at,
+                "in the middle, whatever it says"
+            );
             b.press(Key::Range, true);
         }
         let all = [("±10%", 1.1), ("±16%", 1.16), ("100%", 2.0), ("±6%", 1.06)];

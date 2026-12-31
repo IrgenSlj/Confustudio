@@ -36,7 +36,7 @@ use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
 
 mod draw;
-mod names;
+pub(crate) mod names;
 pub(crate) use draw::LIST;
 mod scenes;
 mod share;

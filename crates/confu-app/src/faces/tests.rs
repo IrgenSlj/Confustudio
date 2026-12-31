@@ -321,7 +321,7 @@ mod knobs {
         // The cap stands in the middle of its ring of dots.
         let board = crate::product::board(Product::Pl1, false).unwrap();
         let ring: Vec<f32> = (board.looks.iter())
-            .filter(|p| (31..=51).contains(&p.item))
+            .filter(|p| (29..=49).contains(&p.item))
             .map(|p| p.bounds.center().distance(d.centre))
             .collect();
         let (lo, hi) = (ring.iter()).fold((f32::MAX, 0f32), |(l, h), &r| (l.min(r), h.max(r)));
@@ -338,6 +338,47 @@ mod knobs {
         let k = knob(&d);
         assert_eq!(k.settle(0.52), 0.52);
         assert_eq!(k.lit(0.5), 0..=10);
+    }
+
+    #[test]
+    fn the_players_strip_is_drawn_as_the_grooveboxs() {
+        use confu_widgets::board::{Boxed, Fill};
+        use confu_widgets::tokens::{STAGE, STUDIO, Tokens};
+        let bench = Rect::from_min_size(egui::Pos2::ZERO, crate::stage::DEVICE);
+        let under = crate::chassis::Chassis::of(bench).under;
+        for theme in [STUDIO, STAGE] {
+            let tokens = Tokens::built_in(theme).unwrap();
+            let theirs = Board::parse(crate::perform::LIST, &tokens).unwrap();
+            let board = crate::product::board(Product::Pl1, theme == STAGE).unwrap();
+            let boxes = |board: &Board| -> Vec<_> {
+                let looks = board.looks.iter().filter(|p| p.state == 0);
+                looks
+                    .filter_map(|p| match &p.look {
+                        Look::Box(b) if b.rect.width() == 563.0 => Some(b.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            let (ours, theirs) = (boxes(&board), boxes(&theirs));
+            let ([ours], [theirs]) = (&ours[..], &theirs[..]) else {
+                panic!("one block each: {ours:?} {theirs:?}");
+            };
+            let at = theirs.rect.translate(under.min.to_vec2());
+            assert_eq!((ours.rect, ours.radii), (at, theirs.radii));
+            let paint = |b: &Boxed| format!("{:?} {:?}", b.fills, b.shadows);
+            assert_eq!(paint(ours), paint(theirs), "{theme:?}");
+            // EXIT alone is a cap of its own, black in both looks.
+            let exit = board.control("loop_exit").unwrap();
+            let cap = board.looks.iter().find(|p| p.control == Some(exit));
+            let Some(Look::Box(cap)) = cap.map(|p| &p.look) else {
+                panic!("EXIT has a cap");
+            };
+            let Some(Fill::Linear { ramp, .. }) = cap.fills.first() else {
+                panic!("{cap:?}");
+            };
+            let ramp = &board.ramps[usize::from(*ramp)];
+            assert!(ramp.stops.iter().all(|(_, c)| c.r < 0x40), "{ramp:?}");
+        }
     }
 
     #[test]

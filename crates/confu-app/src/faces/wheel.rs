@@ -259,7 +259,7 @@ mod tests {
         let board = crate::product::board(Product::Pl1, false).unwrap();
         let kind = board.kind(board.control("jog").unwrap()).unwrap();
         let plan = plan(&board, kind).unwrap();
-        assert!((plan.centre - Pos2::new(485.95, 934.95)).length() < 0.5);
+        assert!((plan.centre - Pos2::new(485.95, 936.45)).length() < 0.5);
         assert!((plan.edge - 310.75).abs() < 0.5, "{}", plan.edge);
         assert!(plan.top > 240.0 && plan.top < 260.0, "{}", plan.top);
         assert_eq!(plan.ring.len(), 320);

@@ -18,6 +18,7 @@ use confu_widgets::sort_few;
 use confu_widgets::tokens::Tokens;
 
 use crate::asks::Asks;
+use crate::perform::names::Name;
 use crate::seq::mix;
 use crate::sliders;
 pub(crate) use deck::{Light, Transport};
@@ -583,6 +584,8 @@ struct Console {
     round: Option<f32>,
     /// The take's name, and how far through it the deck is, from 0 to 1.
     lap: Option<(Arc<str>, f32)>,
+    /// The name of the wheel's weight, and how strongly it shows.
+    weigh: (Name, f32),
     /// Seconds a beat of its deck's take lasts, if the take knows.
     beat: Option<f32>,
     /// Seconds a beat of the song lasts, which SYNC follows.
@@ -700,6 +703,11 @@ pub fn show(
             }
             s
         }));
+    }
+    if let Some(k) = live.weight {
+        let held = |h: &Held| matches!(h.grip, Grip::Knob { knob, .. } if knob == k);
+        let touched = state.held.iter().any(held);
+        state.weigh.1 = state.weigh.0.show(ui, touched);
     }
     if let Some(prints) = &live.prints {
         painter.extend(prints.show(ui.ctx(), state, [c.led_red, c.screen]));

@@ -25,6 +25,8 @@ pub(super) enum Print {
     Name,
     /// The ring under it: how much of the take has played.
     Lap,
+    /// What the wheel weighs, under its knob while it is in use.
+    Weight,
     /// What the mixer's beat effect goes by.
     Effect(effects::Print),
 }
@@ -46,6 +48,7 @@ impl Print {
                 "124.0" => Some(Self::Tempo),
                 "+1.92%" => Some(Self::Change),
                 "±10%" => Some(Self::Range),
+                "JOG WEIGHT" => Some(Self::Weight),
                 _ => None,
             },
             Look::Curved(name) if name.text == "TRACK NAME · ARTIST" => Some(Self::Name),
@@ -80,13 +83,13 @@ impl Print {
                 label.text = crate::deck::change(face.speed());
             }
             (Self::Range, Look::Text(label), _) => {
-                // Set to the right: it grows towards the left.
-                let letters = |text: &str| text.chars().count() as f32;
-                let was = letters(&label.text);
                 label.text = face.range().1.to_owned();
-                let by = label.rect.width() * (letters(&label.text) / was - 1.0);
-                label.rect.min.x -= by;
-                label.room += by;
+            }
+            (Self::Weight, Look::Text(label), _) => {
+                let turn = face.live.weight.map(|k| face.turns[k])?;
+                (face.weigh.1 > 0.0).then_some(())?;
+                label.text = format!("{} {:.0}%", label.text, turn * 100.0);
+                label.ink.a = (f32::from(label.ink.a) * face.weigh.1) as u8;
             }
             (Self::Step(k), Look::Box(_), _) => {
                 let k = f32::from(k);
