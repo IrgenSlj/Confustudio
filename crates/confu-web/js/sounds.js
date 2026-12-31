@@ -12,7 +12,8 @@ export const PCM = 'pcm';
 const PACKED = '.packed';
 const WAVE = '.wave';
 /** Digest of a file → the digest of its sound, its name and size, the `card`
- * a list draws of it and its place `n`, from the first kept. */
+ * a list draws of it and its place `n`, from the first kept; `gone` once it
+ * was taken from the list while something played it. */
 const FILES = 'files';
 
 /** `name`, with a number before its ending where one of `others` has it. */
@@ -132,6 +133,11 @@ export class Sounds {
   /** The library: every recording that came as a file, once, the newest
    * first. */
   async list() {
+    return (await this.files()).filter(({ gone }) => !gone);
+  }
+
+  /** The same with those taken from the list. */
+  async files() {
     const all = await this.get(FILES, (store) => store.getAll());
     const once = new Map();
     for (const sound of all.sort((a, b) => (a.n ?? 0) - (b.n ?? 0))) if (!once.has(sound.hash)) once.set(sound.hash, sound);
@@ -142,7 +148,7 @@ export class Sounds {
    * bytes and its wave, which `draw` makes where none is kept; none when this
    * browser does not have it. */
   async take(hash, draw) {
-    const [bytes, listed] = [await this.find(hash), await this.list()];
+    const [bytes, listed] = [await this.find(hash), await this.files()];
     if (!bytes) return undefined;
     let wave = await this.get(PCM, (store) => store.get(hash + WAVE));
     if (!wave) {
@@ -156,11 +162,38 @@ export class Sounds {
 
   /** Keeps what is drawn of the recording `hash`. */
   async drawn(hash, { wave, card }) {
+    await this.told(hash, (sound) => ({ ...sound, card }), (pcm) => pcm.put(wave, hash + WAVE));
+  }
+
+  /** Has `make` change what is told of the recording `hash`, away with none,
+   * and `more` its sounds. */
+  async told(hash, make, more) {
     const [keys, all] = [await this.get(FILES, (store) => store.getAllKeys()), await this.get(FILES, (store) => store.getAll())];
     await this.change([PCM, FILES], (tx) => {
-      tx.objectStore(PCM).put(wave, hash + WAVE);
-      all.forEach((sound, i) => sound.hash === hash && tx.objectStore(FILES).put({ ...sound, card }, keys[i]));
+      more?.(tx.objectStore(PCM));
+      const files = tx.objectStore(FILES);
+      all.forEach((sound, i) => {
+        if (sound.hash !== hash) return;
+        const made = make(sound);
+        if (made) files.put(made, keys[i]);
+        else files.delete(keys[i]);
+      });
     });
+  }
+
+  /** Takes the recording `hash` from the list, and off the disk unless it is
+   * `used`. The file it came in stays where it is. */
+  async forget(hash, used) {
+    if (used) return this.told(hash, (sound) => ({ ...sound, gone: true }));
+    const keys = await this.get(PCM, (store) => store.getAllKeys());
+    const own = keys.filter((key) => key.split('.')[0] === hash);
+    await this.told(hash, () => undefined, (pcm) => own.forEach((key) => pcm.delete(key)));
+    this.long?.met.delete(hash);
+  }
+
+  /** Lists the recording `hash` again, which its file brought back. */
+  back(hash) {
+    return this.told(hash, ({ gone, ...sound }) => sound);
   }
 
   /** Keeps the sound of `file`, on the disk before it resolves: its digest,
@@ -170,7 +203,10 @@ export class Sounds {
   async import(file, decode) {
     const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
     const met = await this.get(FILES, (store) => store.get(digest));
-    if (met && (await this.get(PCM, (store) => store.count(met.hash)))) return { hash: met.hash, name: file.name, bytes: met.bytes };
+    if (met && (await this.get(PCM, (store) => store.count(met.hash)))) {
+      if (met.gone) await this.back(met.hash);
+      return { hash: met.hash, name: file.name, bytes: met.bytes };
+    }
     const { bytes, wave, card } = await decode(file);
     const hash = keyOf(bytes);
     const pcm = bytes.slice(KEY_BYTES);
@@ -182,7 +218,7 @@ export class Sounds {
 
   /** The name the sound `hash` gets for `name`, and its place in the list. */
   async named(name, hash) {
-    const all = await this.list();
+    const all = await this.files();
     return { name: free(name, all.filter((other) => other.hash !== hash)), n: 1 + (all[0]?.n ?? 0) };
   }
 

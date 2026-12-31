@@ -89,7 +89,10 @@ const alone = (job) => (navigator.locks ? navigator.locks.request('confu.long', 
 async function keep(sound, { hash, wave, card, header }, sounds) {
   const { channels, file, format, frames, head, size } = sound;
   const name = await sounds.named(file.name, hash);
-  if (await sounds.get(PCM, (store) => store.count(hash))) return { name: file.name };
+  if (await sounds.get(PCM, (store) => store.count(hash))) {
+    await sounds.back(hash);
+    return { name: file.name };
+  }
   await sweep(sounds);
   const { quota, usage } = (await navigator.storage?.estimate?.()) ?? {};
   if (quota - usage < size) return undefined;

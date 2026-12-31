@@ -268,6 +268,9 @@ pub mod output {
     pub const PICK: u16 = 39;
     /// What the studio keeps between visits: JSON, for `ui_studio`.
     pub const STUDIO: u16 = 40;
+    /// Take a recording from the library: its 32-byte digest and whether a
+    /// deck or the song plays it: `u32`.
+    pub const FORGET: u16 = 41;
 }
 
 /// A cap's largest side, and most frames.

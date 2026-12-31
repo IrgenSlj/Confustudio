@@ -89,6 +89,11 @@ pub const PAGE: &[(&str, &str)] = &[
         "PL-1 loaded {}, but there is no room to keep it here.",
     ),
     ("TAKE_GONE", "This browser no longer has it."),
+    (
+        "TAKE_FORGOTTEN",
+        "{} is off the list. Its file is where it was.",
+    ),
+    ("TAKE_KEPT", "The recording stays. {}"),
     ("TAKE_REFUSED", "PL-1 could not load the take. {}"),
     ("TAKE_EARLY", "Wait for the audio engine to start."),
     (

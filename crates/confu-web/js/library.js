@@ -78,6 +78,17 @@ async function paged(sound, sounds) {
   return { name, bytes, wave, loose };
 }
 
+/** Takes the recording `hash` from the library; what to say. What is
+ * `played`, on a deck or in the open song, or named by a song this browser
+ * keeps in `shelf` stays on the disk. */
+export async function forget({ hash, played }, page, shelf) {
+  const { sounds } = page;
+  const name = (await sounds.list()).find((sound) => sound.hash === hash)?.name ?? '';
+  await sounds.forget(hash, played || (await shelf.names(hash)));
+  await list(page);
+  return fill(WORDS.TAKE_FORGOTTEN, name);
+}
+
 const tooLong = () => new Error(fill(WORDS.TAKE_SIZE, ROOM.seconds / 60));
 
 /** Gives the song `from`, a file or the digest of a kept recording, `to` as

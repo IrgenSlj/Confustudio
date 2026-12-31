@@ -107,7 +107,9 @@ The deck plays only when told to: it starts paused, after a load too.
   slips. Heavier means the platter keeps turning after a throw and takes
   longer to stop under the finger. Browsing tracks moves to the screen:
   BROWSE lists the library, newest first, with each take's wave, tempo and
-  length. A tap picks one, LOAD loads it, OPEN FILE brings in a new one.
+  length. A tap picks one, LOAD loads it, OPEN FILE brings in a new
+  one. The cross on the picked take asks, and DELETE takes it from the list:
+  its file stays, and so does the recording while a deck or a song plays it.
 - **Position mark:** a mark on the centre screen turns with the platter,
   so a still wheel shows where it stands.
 - **Touch strength:** where a screen reports touch pressure or area, a

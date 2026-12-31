@@ -370,6 +370,13 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
                 b.extend(to.to_le_bytes());
             });
         }
+        Some(Ask::Forget(key)) => {
+            let played = u32::from(app.holds(&key));
+            wire::record(&mut ui.page_records, wire::output::FORGET, |b| {
+                b.extend(key);
+                b.extend(played.to_le_bytes());
+            });
+        }
         Some(Ask::Sound(_)) => {
             wire::record(&mut ui.page_records, wire::output::CHOOSE_SOUND, |_| {});
         }

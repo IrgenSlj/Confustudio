@@ -357,6 +357,50 @@ fn studio_library_browse_lists_the_takes_and_loads_the_one_picked() {
     assert_eq!(d.app.asks(), picked, "a drag picks nothing");
 }
 
+/// The picked take's cross asks: CANCEL leaves the take, DELETE has the page
+/// take it from the list, and the take on the deck plays on.
+#[test]
+fn studio_library_the_cross_of_a_take_asks_before_it_goes() {
+    let mut d = Driver::sized(vec2(1400.0, 900.0));
+    d.frame(Vec::new());
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    d.app.asks();
+    d.app.library(library(&["one", "two"]));
+    d.tap(Text::BrowsePage.name());
+    d.frame(Vec::new());
+    let cross = Text::RemoveDeck.with("one");
+    assert!(!d.shows(&cross), "only the picked take has one");
+    d.tap("one");
+    d.frame(Vec::new());
+    assert!(!d.shows(&Text::RemoveDeck.with("two")));
+    let delete = format!("{}: one", Text::ConfirmDelete.name());
+    d.tap(&cross);
+    d.frame(Vec::new());
+    assert!(d.shows(&delete) && d.shows("two"));
+    d.tap(Text::Cancel.name());
+    d.frame(Vec::new());
+    assert_eq!(d.app.asks(), None);
+    assert!(d.on("one"), "still there, and picked");
+
+    d.tap(&cross);
+    d.frame(Vec::new());
+    d.tap("two");
+    d.frame(Vec::new());
+    assert!(!d.shows(&delete), "another pick takes the question back");
+    d.tap("one");
+    d.frame(Vec::new());
+    d.tap(&cross);
+    d.frame(Vec::new());
+    d.tap(&delete);
+    assert_eq!(d.app.asks(), Some(Ask::Forget([0; 32])));
+    assert!(!d.app.holds(&[0; 32]));
+    d.app.library(library(&["one", "two"]).split_off(1));
+    d.frame(Vec::new());
+    assert!(!d.shows("one") && d.shows("two"));
+    assert!(d.node(Text::LoadPicked.name()).is_disabled());
+}
+
 /// TRACK forward loads the library's next take, and the first on a deck
 /// without one; past the last it does nothing.
 #[test]

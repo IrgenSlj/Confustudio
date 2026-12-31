@@ -1,11 +1,12 @@
 //! BROWSE: the library's takes, the newest first. A tap picks one and LOAD
 //! puts it on the deck, so a stray finger never takes away a take that
-//! plays; OPEN FILE brings in another.
+//! plays; OPEN FILE brings in another. The picked one's cross asks, and then
+//! DELETE takes it from the list.
 
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::containers::scroll_area::ScrollSource;
-use egui::{Align2, Id, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{Align2, Id, Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 
 use super::{CAPTION, FOOT, LEFT, LINE, Pen, RIGHT, ROW, Stands, TITLE, Take, corner, tempo, wave};
 use crate::action::{Action, Ask};
@@ -20,11 +21,14 @@ const TOP: f32 = 80.0;
 const TALL: f32 = 32.0;
 const PITCH: f32 = 38.0;
 const WORDS: f32 = 1.35;
-/// The columns: a take's wave, its name, tempo and length.
+/// The columns: a take's wave, its name, tempo and length, and the cross of
+/// the picked one: how wide its place is, and its lines.
 const WAVE: f32 = 10.0;
 const NAME: f32 = 110.0;
 const BPM: f32 = 364.0;
-const TIME: f32 = 504.0;
+const TIME: f32 = 452.0;
+const CROSS: f32 = 44.0;
+const CROSS_LINES: (f32, f32) = (9.0, 2.0);
 
 impl Pen<'_> {
     /// Draws the page of the player `slot`, whose deck has `own`, its rows and
@@ -47,6 +51,10 @@ impl Pen<'_> {
         let id = id.with("picked");
         let picked: Option<String> = ui.data(|d| d.get_temp(id));
         let mut picked = picked.or_else(|| own.map(|take| take.sample.hash.clone()));
+        // The take whose cross asked.
+        let question = id.with("remove");
+        let asks: Option<String> = ui.data(|d| d.get_temp(question));
+        let asks = asks.filter(|hash| picked.as_ref() == Some(hash));
         let list = self.rect([LEFT, LIST], [TOP, FOOT]);
         if takes.is_empty() {
             let (at, ink) = (list.left_top() + vec2(0.0, tall / 2.0), c.screen_ink);
@@ -64,14 +72,28 @@ impl Pen<'_> {
                     let size = vec2(list.width(), tall);
                     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
                     let hash = &take.sample.hash;
+                    if asks.as_ref() == Some(hash) {
+                        if let Some(yes) = self.question(ui, rect, take) {
+                            ui.data_mut(|d| d.remove_temp::<String>(question));
+                            let forget = confu_assets::parse_key(hash).map(Ask::Forget);
+                            actions.extend(forget.filter(|_| yes).map(Action::Page));
+                        }
+                        continue;
+                    }
                     if r.clicked() {
                         picked = Some(hash.clone());
-                        ui.data_mut(|d| d.insert_temp(id, hash.clone()));
+                        ui.data_mut(|d| {
+                            d.insert_temp(id, hash.clone());
+                            d.remove_temp::<String>(question);
+                        });
                     }
                     let on = picked.as_ref() == Some(hash);
                     let name = &take.sample.name;
                     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
                     self.row(ui, (rect, larger.min(WORDS)), take, on);
+                    if on && self.cross(ui, rect, name) {
+                        ui.data_mut(|d| d.insert_temp(question, hash.clone()));
+                    }
                 }
             });
         });
@@ -96,6 +118,65 @@ impl Pen<'_> {
                 });
             }
         }
+    }
+
+    /// The cross of the picked take called `name`, at the end of its row:
+    /// whether it was pressed.
+    fn cross(&self, ui: &Ui, row: Rect, name: &str) -> bool {
+        let place = row.with_min_x(row.right() - CROSS);
+        let r = ui.interact(place, Id::unique("remove a take"), Sense::click());
+        let says = Text::RemoveDeck.with(name);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &says));
+        let (size, wide) = CROSS_LINES;
+        let at = Rect::from_center_size(place.center(), vec2(size, size));
+        let line = Stroke::new(wide, colour(self.tokens.colours.screen_key_on_ink));
+        for ends in [
+            [at.left_top(), at.right_bottom()],
+            [at.right_top(), at.left_bottom()],
+        ] {
+            ui.painter().line_segment(ends, line);
+        }
+        r.clicked()
+    }
+
+    /// The row of `take` while it asks whether to go: DELETE and CANCEL, a
+    /// half each. The one pressed.
+    fn question(&self, ui: &Ui, row: Rect, take: &Take) -> Option<bool> {
+        let c = &self.tokens.colours;
+        let (left, right) = row.split_left_right_at_fraction(0.5);
+        let delete = format!("{}: {}", Text::ConfirmDelete.name(), take.sample.name);
+        // The keyboard stands on the cross that asked: CANCEL takes its place.
+        let answers = [
+            (
+                "delete a take",
+                left.with_max_x(left.right() - 3.0),
+                Text::DeleteDeck,
+                c.red,
+                true,
+            ),
+            (
+                "remove a take",
+                right.with_min_x(right.left() + 3.0),
+                Text::Cancel,
+                c.ink_800,
+                false,
+            ),
+        ];
+        let mut answer = None;
+        for (id, rect, text, face, yes) in answers {
+            let r = ui.interact(rect, Id::unique(id), Sense::click());
+            let says = if yes { &delete } else { text.name() };
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, says));
+            let words = text.name().to_uppercase();
+            let (painter, ink) = (ui.painter(), colour(c.screen_ink));
+            painter.rect_filled(rect, corner(8), colour(face));
+            let middle = rect.center();
+            painter.text(middle, Align2::CENTER_CENTER, words, super::mono(LINE), ink);
+            if r.clicked() {
+                answer = Some(yes);
+            }
+        }
+        answer
     }
 
     /// A take in the list, its words so much `larger`, light while it is

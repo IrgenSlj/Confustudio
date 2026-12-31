@@ -463,6 +463,14 @@ else try {
     else if (audio) loadTake(hex(key));
     else tell(WORDS.TAKE_EARLY);
   };
+  ui.onforget = (key, played) => {
+    const from = { hash: hex(key), played };
+    loader(async (from, { forget }, page) => {
+      // An edit of a moment ago may still be on its way.
+      await songs?.kept();
+      return forget(from, page, songs?.shelf ?? { names: () => true });
+    }, WORDS.TAKE_KEPT)(from);
+  };
   ui.onstudy = async (key) => {
     const study = import('./take.js').then(({ studyTake }) => studyTake(hex(key)));
     ui.studied(key, await study.catch(() => undefined));

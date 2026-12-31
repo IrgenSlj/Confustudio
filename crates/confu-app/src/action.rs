@@ -24,6 +24,8 @@ pub enum Ask {
     Take,
     /// Load the recording of this digest from the library on it.
     LoadTake([u8; 32]),
+    /// Take the recording of this digest from the library.
+    Forget([u8; 32]),
     /// Tell what the library has ([`crate::App::library`]).
     Library,
     /// Choose a sound for this sampler ([`crate::App::load_sound`]).

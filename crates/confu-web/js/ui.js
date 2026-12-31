@@ -586,6 +586,7 @@ export class Interface {
         case OUT.STUDIO: this.onstudio?.(text()); break;
         case OUT.LIBRARY: this.onlibrary?.(); break;
         case OUT.PICK: this.onpick?.(bytes().slice(0, 32), v.getUint32(at + 32, true)); break;
+        case OUT.FORGET: this.onforget?.(bytes().slice(0, 32), Boolean(v.getUint32(at + 32, true))); break;
         case OUT.STUDY: this.onstudy?.(bytes().slice()); break;
         case OUT.SAVE_SETTINGS: this.onsave?.(text()); break;
         case OUT.LOAD_SETTINGS: onLift(() => this.onchoose?.()); break;

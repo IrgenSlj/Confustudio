@@ -95,6 +95,14 @@ export class Shelf {
     }
   }
 
+  /** Whether a song kept here, or a copy, names `word`. */
+  async names(word) {
+    const all = await this.run('readonly', 'default', (store, done) => {
+      store.getAll().onsuccess = ({ target }) => done(target.result);
+    });
+    return all.some((bytes) => new TextDecoder().decode(bytes).includes(word));
+  }
+
   /** Drops every segment before `n`. */
   trim(n) {
     return this.run('readwrite', 'strict', (store) => store.delete(IDBKeyRange.bound([0], [n])));

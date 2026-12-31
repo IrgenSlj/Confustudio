@@ -115,6 +115,13 @@ impl App {
         self.ctx.request_repaint();
     }
 
+    /// Whether a deck or the song plays the recording of the digest `key`.
+    pub fn holds(&self, key: &[u8; 32]) -> bool {
+        let same = |of: &SampleRef| confu_assets::parse_key(&of.hash) == Some(*key);
+        let recordings = self.session.project().recordings();
+        self.takes.iter().flatten().any(|take| same(&take.sample)) || recordings.values().any(same)
+    }
+
     /// Takes in what the page drew of the take just chosen.
     pub fn draw_take(&mut self, wave: Wave) {
         let Some(id) = self.asked.take() else {

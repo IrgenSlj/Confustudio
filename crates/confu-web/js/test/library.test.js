@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { hex, keyOf } from '../host.js';
-import { play, recall, sample } from '../library.js';
+import { forget, play, recall, sample } from '../library.js';
 import { Sounds } from '../sounds.js';
 import { Disk } from './disk.js';
 
@@ -90,4 +90,28 @@ test('studio.library: a take plays where there is no room to keep it, and a file
   shut.sounds.db = async () => { throw new Error('refused'); };
   assert.match(await play(file('set.wav', 1), shut), /no room to keep it/);
   await assert.rejects(play(file('text.wav'), page()), { message: 'Not a sound.' });
+});
+
+test('studio.library: a take leaves the list, and the disk only when nothing plays it', async () => {
+  const one = page();
+  for (const n of [1, 2, 3]) await play(file(`${n}.wav`, n), one);
+  const [three, two, first] = (await one.sounds.list()).map(({ hash }) => hash);
+  const free = { names: () => false };
+  const kept = () => [...one.disk.stores.get('pcm').keys()].filter((key) => !key.includes('.')).length;
+
+  assert.equal(await forget({ hash: first, played: false }, one, free), '1.wav is off the list. Its file is where it was.');
+  assert.deepEqual(one.heard.lists.at(-1), ['3.wav', '2.wav']);
+  assert.equal(await one.sounds.take(first), undefined);
+  assert.deepEqual([kept(), one.disk.stores.get('files').size], [2, 2]);
+
+  // On a deck, or in a song this browser keeps.
+  await forget({ hash: two, played: true }, one, free);
+  await forget({ hash: three, played: false }, one, { names: (hash) => hash === three });
+  assert.deepEqual([one.heard.lists.at(-1), kept()], [[], 2]);
+  assert.equal((await one.sounds.take(two)).name, '2.wav', 'the deck has it at the next visit');
+
+  // Their files bring them back.
+  await play(file('2.wav', 2), one);
+  await play(file('1.wav', 1), one);
+  assert.deepEqual(one.heard.lists.at(-1), ['1.wav', '2.wav']);
 });
