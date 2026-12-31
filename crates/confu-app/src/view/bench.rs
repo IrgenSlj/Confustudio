@@ -160,17 +160,12 @@ impl Dye {
             len: 0,
         };
         let named = Tokens::colour_names().filter_map(|n| Some((worn.colour(n)?, own.colour(n)?)));
-        let caps = |look: &Tokens| crate::functions::caps(&look.colours);
         let cast = |look: &Tokens| {
             let shadows = Tokens::shadow_names().iter();
             let layers = shadows.flat_map(|name| look.shadow(name).unwrap_or(&[]).to_vec());
             layers.map(|layer| layer.colour).collect::<Vec<_>>()
         };
-        let mixed = caps(worn).into_iter().zip(caps(own));
-        for (from, to) in named
-            .chain(mixed)
-            .chain(cast(worn).into_iter().zip(cast(own)))
-        {
+        for (from, to) in named.chain(cast(worn).into_iter().zip(cast(own))) {
             let (from, to) = (colour(from), colour(to));
             let known = dye.from[..dye.len].contains(&from);
             if from != to && !known {
@@ -242,8 +237,6 @@ mod tests {
             };
             let (from, to) = (&worn.tokens.colours, &own.tokens.colours);
             assert_eq!(turned(colour(from.body)), colour(to.body));
-            let caps = |c| colour(crate::functions::caps(c)[0]);
-            assert_eq!(turned(caps(from)), caps(to), "a key at rest");
             let faint = |c| colour(c).gamma_multiply(0.4);
             assert_eq!(turned(faint(from.body)), faint(to.body), "drawn faint");
             assert_eq!(

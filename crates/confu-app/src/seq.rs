@@ -34,9 +34,9 @@ use crate::banks::{BankId, Page};
 use crate::kit::{self, Kit};
 use crate::locks::{self, Axis, Lock};
 use crate::mode::{Cx, Finger, Mode};
-use crate::pads::{Ask, COLUMNS, Grid, KEY_SPACE, PAGE, Pads};
+use crate::pads::{Ask, COLUMNS, Grid, PAGE, Pads};
 use crate::play::{self, Modes};
-use crate::{bar, functions, hues, keys, look};
+use crate::{bar, black, functions, hues, keys, look};
 
 /// A pad's corners: round most at the lower right, as the device is.
 pub(crate) const CORNERS: CornerRadius = CornerRadius {
@@ -45,9 +45,8 @@ pub(crate) const CORNERS: CornerRadius = CornerRadius {
     sw: 8,
     se: 20,
 };
-/// The middle's well and the function keys' tray.
+/// The middle's well.
 const WELL_CORNER: u8 = 8;
-const TRAY_CORNER: u8 = 7;
 
 /// The contrast below which milk no longer reads on a lit pad.
 const MILK_READS: f32 = 2.5;
@@ -90,10 +89,6 @@ pub(crate) const PAD_SHADOW: [Layer; 3] = [
 ];
 const BEAT_LINE: f32 = 0.3;
 const OUT_SHADOW: [Layer; 1] = [layer(true, [0.0, -2.0], 0.0, 0.0, 0x00_00_00_14)];
-/// The function keys' tray: ribbed, sunk.
-const TRAY_SHADOW: [Layer; 1] = [layer(true, [0.0, 1.0], 3.0, 0.0, 0x00_00_00_4d)];
-const RIB: Rgba = Rgba::hex(0xff_ff_ff_08);
-const RIB_EVERY: f32 = 3.0;
 
 /// How much of the LED a white key takes on the scale, and at its key
 /// note: a pad that plays notes, or the roll's piano.

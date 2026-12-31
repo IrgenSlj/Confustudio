@@ -24,8 +24,6 @@ const ROWS: usize = 4;
 use crate::chassis::SPACE;
 use crate::seq::PAD_SHADOW;
 use confu_widgets::paint::hang;
-/// Around and between the keys in the bar and in the tray.
-pub const KEY_SPACE: f32 = 4.0;
 /// The bar of keys over the pads.
 const BAR: f32 = 56.0;
 
@@ -49,9 +47,8 @@ pub struct Grid {
     /// The pads, row by row from the top left.
     pub pads: [Rect; PAGE],
     /// The function keys' tray at the pads' right, a column as wide as
-    /// theirs, and the keys' place in it.
+    /// theirs.
     pub tray: Rect,
-    pub functions: Rect,
 }
 
 /// How tall a middle `width` points wide is once its pads are square.
@@ -81,12 +78,7 @@ impl Grid {
         let pads =
             core::array::from_fn(|i| Rect::from_min_size(at(i % COLUMNS, i / COLUMNS), slot));
         let tray = Rect::from_min_max(at(COLUMNS, 0), room.max);
-        Self {
-            bar,
-            pads,
-            tray,
-            functions: tray.shrink(KEY_SPACE),
-        }
+        Self { bar, pads, tray }
     }
 }
 
@@ -487,7 +479,6 @@ mod tests {
         assert_eq!(g.tray.right(), m.right() - SPACE);
         assert_eq!(g.tray.y_range(), face[0].top()..=face[PAGE - 1].bottom());
         assert!((g.tray.width() - g.pads[0].width()).abs() < 1e-3);
-        assert_eq!(g.functions, g.tray.shrink(KEY_SPACE));
     }
 
     const AT: Pos2 = pos2(0.0, 0.0);

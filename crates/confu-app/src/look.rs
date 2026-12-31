@@ -353,7 +353,7 @@ mod tests {
     /// and leaves alone what is the same on every console.
     #[test]
     fn a_skin_wears_the_palette_and_leaves_the_studios_own_alone() {
-        const OWN: [&str; 14] = [
+        const OWN: [&str; 13] = [
             "on",
             "on-led",
             "accent",
@@ -361,7 +361,6 @@ mod tests {
             "led",
             "key-bar",
             "dark-key",
-            "fn-column",
             "strip-dark",
             "chip-dark",
             "screen",

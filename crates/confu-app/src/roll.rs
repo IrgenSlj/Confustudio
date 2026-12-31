@@ -39,12 +39,12 @@ pub const ROWS: i32 = 24;
 const LAST: i32 = 127 - (ROWS - 1);
 const LAST_OCTAVE: i32 = 9;
 /// The heights of the bar's ruler, the velocity lane and the piano; the
-/// widths of the notes' names, as wide as the ribbon's first key ends, and
+/// widths of the notes' names, up to the ribbon's first screen, and
 /// of the octave keys.
 const RULER: f32 = 18.0;
 const LANE: f32 = 48.0;
 const PIANO: f32 = 112.0;
-const NAMES: f32 = 56.0;
+const NAMES: f32 = 61.4;
 const OCTAVE: f32 = 56.0;
 /// A drawn length falls on quarters of a step, up to the longest.
 const SNAP: f64 = 0.25;

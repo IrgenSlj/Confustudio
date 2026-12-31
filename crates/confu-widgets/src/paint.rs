@@ -18,7 +18,8 @@
 use std::sync::Arc;
 
 use egui::emath::TSTransform;
-use egui::epaint::{CornerRadius, Mesh, RectShape, Shape, Stroke, StrokeKind, Vertex};
+use egui::epaint::tessellator::path::rounded_rectangle;
+use egui::epaint::{CornerRadius, Mesh, RectShape, RoundedRect, Shape, Stroke, StrokeKind, Vertex};
 use egui::layers::ShapeIdx;
 use egui::{
     Color32, ColorImage, FontId, Galley, Id, Painter, Pos2, Rect, TextureHandle, TextureId,
@@ -162,6 +163,22 @@ pub fn faced_box(
             Some(Inset::Band) | None => {}
         }
     }
+}
+
+/// `tint` over a rounded box, read at its middle and round its edge and
+/// even between them: a light that falls from one side, or out from the
+/// middle. The box under it keeps its smooth edge.
+pub fn shaded(painter: &Painter, rect: Rect, radius: CornerRadius, tint: impl Fn(Pos2) -> Color32) {
+    let mut edge = Vec::new();
+    rounded_rectangle(&mut edge, RoundedRect::new(rect.shrink(0.5), radius));
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.center(), tint(rect.center()));
+    let n = edge.len() as u32;
+    for (i, &at) in (0_u32..).zip(&edge) {
+        mesh.colored_vertex(at, tint(at));
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    painter.add(mesh);
 }
 
 /// `fill` and `face` over `at`, the face laid as it lies over the box `of`.

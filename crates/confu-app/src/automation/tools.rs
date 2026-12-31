@@ -11,8 +11,8 @@ use std::cell::Cell;
 
 use super::line::{Line, Wave};
 use super::*;
-use crate::bar::{self, Look};
-use crate::chassis::SPACE;
+use crate::bar::Look;
+use crate::black;
 use crate::control::Param;
 use crate::dial::{self, Dial};
 
@@ -49,6 +49,58 @@ pub(super) fn grid(track: &Track, grid: usize) -> (f64, &'static str) {
         _ => pages.bar() as f64,
     };
     (steps, GRIDS[grid.min(GRIDS.len() - 1)])
+}
+
+/// A ribbon cut into cells of one width, taken from the left: keys, which
+/// touch, and screens.
+struct Cells<'a> {
+    painter: &'a Painter,
+    look: &'a Look<'a>,
+    wide: f32,
+    left: f32,
+    /// The cell before was a key; and the keys after one.
+    key: bool,
+    lined: Vec<Rect>,
+}
+
+impl<'a> Cells<'a> {
+    fn of(ui: &'a Ui, row: Rect, many: usize, look: &'a Look<'a>) -> Self {
+        black::ribbon(ui.painter(), row, look.tokens);
+        Self {
+            painter: ui.painter(),
+            look,
+            wide: row.width() / many as f32,
+            left: row.left(),
+            key: false,
+            lined: Vec::new(),
+        }
+    }
+
+    fn next(&mut self, many: usize) -> Rect {
+        let left = self.left;
+        self.left += many as f32 * self.wide;
+        Rect::from_x_y_ranges(left..=self.left, self.look.ribbon.y_range())
+    }
+
+    /// The next key's place.
+    fn key(&mut self) -> Rect {
+        let rect = self.next(1);
+        if std::mem::replace(&mut self.key, true) {
+            self.lined.push(rect);
+        }
+        rect
+    }
+
+    /// Draws the lines between the keys, once they lie there.
+    fn part(self) {
+        black::parted(self.painter, &self.lined, self.look.tokens);
+    }
+
+    /// The next screen's, over `many` cells.
+    fn glass(&mut self, many: usize) -> Rect {
+        self.key = false;
+        black::inset(self.next(many))
+    }
 }
 
 /// Turns the page's own `dial`, no edit of the song: where to, if it was.
@@ -112,15 +164,9 @@ pub(super) fn line(
     asks: &mut Asks,
 ) {
     // The two dials of what it moves are twice as wide as the rest.
-    let wide = (row.width() - 9.0 * SPACE - 2.0 * SPACE) / 12.0;
-    let mut left = row.left();
-    let mut next = |wide: f32| {
-        let rect = Rect::from_x_y_ranges(left..=left + wide, row.y_range());
-        left += wide + SPACE;
-        rect
-    };
-    let cells = [next(2.0 * wide + SPACE), next(2.0 * wide + SPACE)];
-    aim(ui, cells, track, place.tab, look, asks);
+    let mut cells = Cells::of(ui, row, 12, look);
+    let aims = [cells.glass(2), cells.glass(2)];
+    aim(ui, aims, track, place.tab, look, asks);
 
     let lane = matches!(place.tab, Tab::Lane(_));
     let steps = |v: i32| {
@@ -137,7 +183,7 @@ pub(super) fn line(
         shown: &steps,
         dim: false,
     };
-    let at = (next(wide), Id::unique("automation grid"));
+    let at = (cells.glass(1), Id::unique("automation grid"));
     if let Some(to) = turned(ui, at, &dial, look, asks) {
         state.grid = to.max(0) as usize;
     }
@@ -165,12 +211,12 @@ pub(super) fn line(
         points[on?].tension = kinds[v.clamp(0, 2) as usize];
         Some(track.set(place.tab, points))
     };
-    let at = (next(wide), Id::unique("automation after"));
+    let at = (cells.glass(1), Id::unique("automation after"));
     dial::show(ui, at, &dial, &turn, look, asks);
 
     let kind = place.kind;
-    let at = (next(wide), Id::unique("automation copy"));
-    if bar::key(ui, at, (Text::CopyLine, "COPY"), true, look).clicked() {
+    let at = (cells.key(), Id::unique("automation copy"));
+    if black::key(ui, at, (Text::CopyLine, "COPY"), true, look).clicked() {
         state.copied = Some((points.to_vec(), kind));
     }
     let pasted = (state.copied.as_ref()).map(|(points, from)| kind.taking(points, *from));
@@ -183,14 +229,15 @@ pub(super) fn line(
         (Text::TidyLine, "TIDY", changed(kind.tidied(points))),
     ];
     for (text, face, new) in made {
-        let at = (next(wide), Id::unique(("automation line", text)));
-        let r = bar::key(ui, at, (text, face), new.is_some(), look);
+        let at = (cells.key(), Id::unique(("automation line", text)));
+        let r = black::key(ui, at, (text, face), new.is_some(), look);
         if let Some(new) = new.filter(|_| r.clicked()) {
             state.picked = None;
             let command = track.set(place.tab, new);
             asks.actions.push(Action::Edit(command));
         }
     }
+    cells.part();
 }
 
 /// The lowest row: the waves the curve can start from, the picked point's
@@ -205,13 +252,7 @@ pub(super) fn tools(
     asks: &mut Asks,
 ) {
     // Five waves, three dials, two keys.
-    let wide = (row.width() - 9.0 * SPACE) / 10.0;
-    let mut left = row.left();
-    let mut next = |wide: f32| {
-        let rect = Rect::from_x_y_ranges(left..=left + wide, row.y_range());
-        left += wide + SPACE;
-        rect
-    };
+    let mut cells = Cells::of(ui, row, 10, look);
     for wave in Wave::ALL {
         let text = match wave {
             Wave::Sine => Text::WaveSine,
@@ -224,9 +265,9 @@ pub(super) fn tools(
             Tab::Lane(_) => wave.lane(place.kind.end),
             Tab::Lfo(_) => wave.shape(),
         };
-        let rect = next(wide);
+        let rect = cells.key();
         let at = (rect, Id::unique(("automation wave", text)));
-        let r = bar::key(ui, at, (text, ""), true, look);
+        let r = black::key(ui, at, (text, ""), true, look);
         glyph(ui.painter(), rect, wave, look);
         if r.clicked() {
             state.picked = None;
@@ -234,25 +275,26 @@ pub(super) fn tools(
             asks.actions.push(Action::Edit(command));
         }
     }
-    let cells = [next(wide), next(wide), next(wide)];
-    picked(ui, cells, (track, points), place, state, look, asks);
+    let dials = [cells.glass(1), cells.glass(1), cells.glass(1)];
+    picked(ui, dials, (track, points), place, state, look, asks);
     let (text, face) = match place.tab {
         Tab::Lane(_) => (Text::RemoveLane, "− LANE"),
         Tab::Lfo(_) => (Text::RemoveLfo, "− LFO"),
     };
     let removal = state.removal(track.session);
-    let at = (next(wide), Id::unique("automation remove point"));
+    let at = (cells.key(), Id::unique("automation remove point"));
     let label = (Text::RemovePoint, "− POINT");
-    let r = bar::key(ui, at, label, removal.is_some(), look);
+    let r = black::key(ui, at, label, removal.is_some(), look);
     if let Some(command) = removal.filter(|_| r.clicked()) {
         state.picked = None;
         asks.actions.push(Action::Edit(command));
     }
-    let at = (next(wide), Id::unique("automation remove"));
-    if bar::key(ui, at, (text, face), true, look).clicked() {
+    let at = (cells.key(), Id::unique("automation remove"));
+    if black::key(ui, at, (text, face), true, look).clicked() {
         let command = track.remove(place.tab);
         asks.actions.push(Action::Edit(command));
     }
+    cells.part();
 }
 
 /// A wave's picture on its key.
@@ -438,12 +480,9 @@ pub(super) fn clock(ui: &Ui, row: Rect, track: &Track, lfo: BlockId, look: &Look
         (Text::LfoFade, Text::FadeBox, "fade"),
         (Text::LfoSlew, Text::SlewBox, "slew"),
     ];
-    let n = cells.len() as f32;
-    let wide = (row.width() - (n - 1.0) * SPACE) / n;
-    for (i, (name, caption, id)) in cells.into_iter().enumerate() {
-        let left = row.left() + i as f32 * (wide + SPACE);
-        let rect = Rect::from_x_y_ranges(left..=left + wide, row.y_range());
-        let at = (rect, Id::unique(("automation lfo", name)));
+    let mut places = Cells::of(ui, row, cells.len(), look);
+    for (name, caption, id) in cells {
+        let at = (places.glass(1), Id::unique(("automation lfo", name)));
         let Some(param) = param(id) else {
             depth(ui, at, track, lfo, look, asks);
             continue;

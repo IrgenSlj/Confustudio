@@ -10,7 +10,8 @@ use egui::{Align2, EventFilter, FontFamily, FontId, Key, Modifiers, Sense, Strok
 
 use super::line::{Line, rests};
 use super::*;
-use crate::bar::{self, Lamp, Look};
+use crate::bar::Look;
+use crate::black;
 use crate::chassis::SPACE;
 use crate::keys;
 use crate::seq::light;
@@ -18,7 +19,7 @@ use crate::seq::light;
 const WELL: CornerRadius = CornerRadius::same(8);
 const GLASS: CornerRadius = CornerRadius::same(4);
 /// The heights of the bar of tabs, of a row of tools, and the ruler's.
-const BAR: f32 = 48.0;
+const BAR: f32 = 50.0;
 const ROW: f32 = 50.0;
 const RULER: f32 = 18.0;
 /// The widths of the values' names, of a tab at the most and the least, of
@@ -63,7 +64,7 @@ pub(super) fn show(
     let inner = middle.shrink(SPACE);
     let bar = inner.with_max_y(inner.top() + BAR);
     let mut glass = inner.with_min_y(bar.bottom() + SPACE);
-    ui.painter().rect_filled(bar, WELL, colour(c.key_bar));
+    black::ribbon(ui.painter(), bar, tokens);
     let Some(track) = track else {
         ui.painter().rect_filled(glass, GLASS, colour(c.screen));
         says(ui, glass, Text::AutomationNeedsTrack, 0.0, cx);
@@ -72,6 +73,7 @@ pub(super) fn show(
     let look = Look {
         tokens,
         led: light(track.focus.track, tokens)[1],
+        ribbon: bar,
     };
     tabs(ui, bar, track, state, &look, asks);
     let Some(tab) = state.tab else {
@@ -86,8 +88,10 @@ pub(super) fn show(
         row
     };
     let (foot, lines) = (row(), row());
+    let on = |ribbon| Look { ribbon, ..look };
     if let Tab::Lfo(id) = tab {
-        tools::clock(ui, row(), track, id, &look, asks);
+        let row = row();
+        tools::clock(ui, row, track, id, &on(row), asks);
     }
     let room = glass
         .with_min_x(glass.left() + NAMES)
@@ -105,8 +109,8 @@ pub(super) fn show(
     let points = track.points(tab);
     grid(ui, (glass, room), track, place, cx);
     curve(ui, room, (track, &points), place, state, &look, asks);
-    tools::line(ui, lines, (track, &points), place, state, &look, asks);
-    tools::tools(ui, foot, (track, &points), place, state, &look, asks);
+    tools::line(ui, lines, (track, &points), place, state, &on(lines), asks);
+    tools::tools(ui, foot, (track, &points), place, state, &on(foot), asks);
 }
 
 /// A line of words in the middle of `glass`, `down` from it.
@@ -126,40 +130,42 @@ fn says(ui: &Ui, glass: Rect, text: Text, down: f32, cx: &Cx) {
 fn tabs(ui: &Ui, bar: Rect, track: &Track, state: &mut State, look: &Look, asks: &mut Asks) {
     tools::over(
         ui,
-        bar.with_max_x(bar.left() + OVER),
+        black::inset(bar.with_max_x(bar.left() + OVER)),
         track,
         state,
         look,
         asks,
     );
     let mut room = bar
-        .with_min_x(bar.left() + OVER + SPACE)
-        .with_max_x(bar.right() - 2.0 * (ADD + SPACE));
+        .with_min_x(bar.left() + OVER)
+        .with_max_x(bar.right() - 2.0 * ADD);
     let all = track.tabs();
     let now = (all.iter()).position(|tab| state.tab == Some(*tab));
     let now = now.unwrap_or(0);
+    let mut lined = Vec::new();
     let mut shown = all.len().max(1);
-    if shown as f32 * (NARROW + SPACE) > room.width() {
+    if shown as f32 * NARROW > room.width() {
         let turns = [
             (Text::CurveBefore, "‹", now.checked_sub(1)),
             (Text::CurveAfter, "›", Some(now + 1)),
         ];
         for (i, (text, face, to)) in turns.into_iter().enumerate() {
-            let left = bar.left() + OVER + SPACE + i as f32 * (TURN + SPACE);
+            let left = bar.left() + OVER + i as f32 * TURN;
             let rect = Rect::from_x_y_ranges(left..=left + TURN, bar.y_range());
             let to = to.and_then(|i| all.get(i));
             let at = (rect, Id::unique(("automation turn", i)));
-            if bar::key(ui, at, (text, face), to.is_some(), look).clicked() {
+            lined.push(rect);
+            if black::key(ui, at, (text, face), to.is_some(), look).clicked() {
                 state.show_tab(to.copied());
             }
         }
-        room = room.with_min_x(room.left() + 2.0 * (TURN + SPACE));
-        shown = ((room.width() / (NARROW + SPACE)) as usize).max(1);
+        room = room.with_min_x(room.left() + 2.0 * TURN);
+        shown = ((room.width() / NARROW) as usize).max(1);
     }
-    let wide = (room.width() / shown as f32 - SPACE).min(TAB);
+    let wide = (room.width() / shown as f32).min(TAB);
     let first = now / shown * shown;
     for (i, tab) in all.iter().copied().skip(first).take(shown).enumerate() {
-        let left = room.left() + i as f32 * (wide + SPACE);
+        let left = room.left() + i as f32 * wide;
         let rect = Rect::from_x_y_ranges(left..=left + wide, bar.y_range());
         let (text, face) = match tab {
             Tab::Lane(_) => {
@@ -172,12 +178,9 @@ fn tabs(ui: &Ui, bar: Rect, track: &Track, state: &mut State, look: &Look, asks:
             }
         };
         let on = state.tab == Some(tab);
-        let lamp = Some(Lamp {
-            lit: on,
-            latched: on,
-        });
         let at = (rect, Id::unique(("automation tab", tab)));
-        let r = bar::lamp_key(ui, at, (text, &face), true, lamp, look);
+        lined.push(rect);
+        let r = black::switch(ui, at, (text, &face), (true, on), look);
         let label = text.with(track.said(tab));
         r.widget_info(|| WidgetInfo::selected(egui::Role::Tab, true, on, &label));
         if r.clicked() {
@@ -189,15 +192,17 @@ fn tabs(ui: &Ui, bar: Rect, track: &Track, state: &mut State, look: &Look, asks:
         (Text::AddLfo, "+ LFO", track.add_lfo()),
     ];
     for (i, (text, face, add)) in adds.into_iter().enumerate() {
-        let right = bar.right() - (1 - i) as f32 * (ADD + SPACE);
+        let right = bar.right() - (1 - i) as f32 * ADD;
         let rect = Rect::from_x_y_ranges(right - ADD..=right, bar.y_range());
         let at = (rect, Id::unique(("automation add", i)));
-        let r = bar::key(ui, at, (text, face), add.is_some(), look);
+        lined.push(rect);
+        let r = black::key(ui, at, (text, face), add.is_some(), look);
         if let Some((tab, command)) = add.filter(|_| r.clicked()) {
             asks.actions.push(Action::Edit(command));
             state.show_tab(Some(tab));
         }
     }
+    black::parted(ui.painter(), &lined, look.tokens);
 }
 
 /// The glass: a line a step and a beat or a quarter of the wave, the

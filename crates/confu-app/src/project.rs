@@ -25,7 +25,8 @@ use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInf
 use crate::action::{Action, Ask, Export};
 use crate::action::{Page, Sheet};
 use crate::asks::{Asks, tip};
-use crate::bar::{self, Lamp, Look};
+use crate::bar::Look;
+use crate::black::{self, Face};
 use crate::chassis::SPACE;
 use crate::mode::{Cx, Mode};
 use crate::sliders::node;
@@ -484,11 +485,11 @@ fn key(
     (enabled, asking): (bool, bool),
     tokens: &Tokens,
 ) -> egui::Response {
-    lamp_key(ui, rect, (id, words), (enabled, asking), None, tokens)
+    switch(ui, rect, (id, words), (enabled, asking), None, tokens)
 }
 
-/// [`key`] with a lamp, lit while what it switches is on.
-fn lamp_key(
+/// [`key`], on while what it switches is.
+fn switch(
     ui: &Ui,
     rect: Rect,
     (id, words): (&str, &str),
@@ -503,15 +504,17 @@ fn lamp_key(
     };
     let r = ui.interact(rect, Id::unique(id), sense);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, words));
-    let c = &tokens.colours;
     let look = Look {
         tokens,
-        led: if asking { c.led_red } else { c.led },
+        led: tokens.colours.led,
+        ribbon: rect,
     };
-    let lamp = on
-        .or(asking.then_some(true))
-        .map(|lit| Lamp { lit, latched: lit });
-    bar::cap(ui, &r, (rect, &words.to_uppercase()), enabled, lamp, &look);
+    let face = if asking {
+        Face::Ask
+    } else {
+        Face::of(&r, enabled, on == Some(true))
+    };
+    black::flat(ui, &r, (rect, &words.to_uppercase()), face, &look);
     r
 }
 
@@ -718,7 +721,7 @@ mod tests {
             let says = text.name().to_uppercase();
             let at = h.words.iter().position(|w| *w == says).expect("its words");
             let room = (key - h.widths[at]) / 2.0;
-            assert!(room >= bar::BESIDE_LABEL, "{says}: {room} in {key}");
+            assert!(room >= black::BESIDE_WORD, "{says}: {room} in {key}");
         }
     }
 

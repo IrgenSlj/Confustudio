@@ -16,7 +16,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         c.recess,
         &tokens.shadows.well,
     );
-    tray(ui, &grid, c.fn_column);
+    black::column(painter, grid.tray, tokens);
     let focus = Focus::of(session);
     let lit = focus.as_ref().map(|f| (f, light(f.track, tokens)[1]));
     let kit = Kit::of(session, modes);
@@ -38,8 +38,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, tokens);
     let on = (kit.as_ref(), kit::ready(session));
-    let look = (tokens, light[1]);
-    functions::show(ui, &grid, (&focus, bar), on, modes, look, asks);
+    functions::show(ui, &grid, (&focus, bar), on, modes, tokens, asks);
     if let Some(held) = cx.scene {
         scenes(ui, &grid, (cx, held), light, state, asks);
         return;
@@ -148,23 +147,6 @@ fn scenes(
         };
         draw(ui, rect, &pad, light, cx.tokens, &mut state.faces);
         asks.pads.push((r.id.value(), rect, i));
-    }
-}
-
-/// The function keys' tray: a ribbed recess in the column's colour with a
-/// rim around it.
-fn tray(ui: &Ui, grid: &Grid, fill: Rgba) {
-    let (painter, rect) = (ui.painter(), grid.functions);
-    let rim = CornerRadius::same(TRAY_CORNER + KEY_SPACE as u8);
-    painter.rect_filled(grid.tray, rim, colour(fill));
-    let corners = CornerRadius::same(TRAY_CORNER);
-    paint::rounded_box(painter, rect, corners, fill, &TRAY_SHADOW);
-    let ribs = painter.with_clip_rect(rect.shrink(f32::from(TRAY_CORNER) / 2.0));
-    let mut y = rect.bottom();
-    while y > rect.top() {
-        let line = Rect::from_min_max(pos2(rect.left(), y - 1.0), pos2(rect.right(), y));
-        ribs.rect_filled(line, 0.0, colour(RIB));
-        y -= RIB_EVERY;
     }
 }
 

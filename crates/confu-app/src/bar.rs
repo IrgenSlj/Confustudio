@@ -29,7 +29,7 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Color32, EventFilter, FontFamily, FontId, Id, InputState, Key, Modifiers, Painter, Rect,
-    Response, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Response, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 use std::time::Duration;
 
@@ -38,13 +38,13 @@ use crate::asks;
 use crate::asks::Asks;
 use crate::asks::HOLD_S;
 use crate::asks::near;
+use crate::black;
 use crate::dial::{self, Dial, arrows};
 use crate::fonts;
-use crate::functions;
 use crate::keys;
 use crate::locks::{self, Lock};
 use crate::mode::Cx;
-use crate::pads::{COLUMNS, Grid, KEY_SPACE};
+use crate::pads::Grid;
 use crate::pull::{self, State};
 use crate::reach;
 use crate::seq::{Focus, layer, mix};
@@ -56,35 +56,25 @@ const LONGEST: u32 = STEPS as u32;
 /// Points of drag a step on the steps screen.
 const DRAG_STEP: f32 = 8.0;
 
-/// Around and between the bar's parts, as in the tray beside the pads.
-const GAP: f32 = KEY_SPACE;
-/// Widths: the fold key, the key's and the scale's screens, a preset key,
-/// the steps screen, the capture key.
-const FOLD: f32 = 56.0;
-const KEY: f32 = 52.0;
-const SCALE: f32 = 68.0;
-const PRESET: f32 = 64.0;
-const SCREEN: f32 = 72.0;
-const CAPTURE: f32 = 76.0;
-/// The bar's corners and a key's.
-const BAR_CORNER: u8 = 8;
-const KEY_CORNER: u8 = 5;
-/// The least a label leaves free at each side of its key.
-pub(crate) const BESIDE_LABEL: f32 = 6.0;
-/// A label that has to fit its key is no smaller than this.
-const SMALLEST: f32 = 7.0;
-/// Between a key's LED and its label, at the most.
-const LAMP_GAP: f32 = 6.0;
-/// A step key's sign, larger than a label.
-const SIGN: f32 = 24.0;
+/// Where the ribbon's parts lie from its left, and how wide each is: the
+/// fold key, the key's and the scale's screens, and the length's keys round
+/// the steps screen; the capture key's width. Between the last of them and
+/// the tools stand the bars' lights.
+const FOLD: [f32; 2] = [0.0, 62.8];
+const KEY: [f32; 2] = [65.4, 52.3];
+const SCALE: [f32; 2] = [121.7, 69.4];
+const LESS: [f32; 2] = [192.4, 65.4];
+const SHORTER: [f32; 2] = [257.8, 52.3];
+const SCREEN: [f32; 2] = [312.8, 72.0];
+const LONGER: [f32; 2] = [387.4, 52.3];
+const MORE: [f32; 2] = [439.7, 67.4];
+const CAPTURE: f32 = 80.0;
+/// A screen on the ribbon: its top and its height; and the space between
+/// two of them.
+const GLASS: [f32; 2] = [3.3, 49.0];
+const GAP: f32 = 4.0;
 
-/// A key's lit edge on top and its shadow under it; a pressed key takes
-/// this much of the LED, one that does nothing fades to this.
-const KEY_SHADOW: [Layer; 2] = [
-    layer(false, [0.0, 1.0], 0.0, 0.0, 0x00_00_00_88),
-    layer(true, [0.0, 1.0], 0.0, 0.0, 0xff_ff_ff_14),
-];
-const PRESSED: f32 = 0.26;
+/// How strong a screen that shows nothing is.
 pub(crate) const IDLE: f32 = 0.35;
 
 /// The steps screen's figures glow: their LED copies this far around
@@ -107,9 +97,9 @@ const DOT_PLAYING: f32 = 0.7;
 const DOT_GLOW: f32 = 10.0;
 const DOT_SHEEN: Layer = layer(true, [0.0, 1.0], 1.0, 0.0, 0xff_ff_ff_80);
 
-/// Where the bar's parts lie: in a row from the left, the fold key, the key
-/// and the scale, and the length's keys round the steps screen; the dots at
-/// the pads' right edge; the tools over the function column.
+/// Where the ribbon's parts lie: from the left the fold key, the key and
+/// the scale, and the length's keys round the steps screen; the bars'
+/// lights; the tools over the function column.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     pub bar: Rect,
@@ -122,66 +112,59 @@ pub struct Layout {
     longer: Rect,
     more: Rect,
     dots: Rect,
-    /// A dot's width in them.
+    /// A light's room in them.
     dot: f32,
-    /// Between the dots and the tools, while a phrase waits.
+    /// Between the lights and the tools, while a phrase waits.
     capture: Option<Rect>,
     tools: Rect,
 }
 
 impl Layout {
-    /// The parts in `grid`'s bar, with a dot for each of `bars`, four at the
-    /// least, and room for the capture key if a phrase `waits`. Every key is as tall as the bar's
-    /// inside, a finger's width at the least.
+    /// The parts in `grid`'s bar, with a light for each of `bars`, four at
+    /// the least, and room for the capture key if a phrase `waits`.
     pub fn of(grid: &Grid, bars: usize, waits: bool) -> Self {
-        let row = grid.bar.shrink(GAP);
-        let key = row.height();
-        let mut x = row.left();
-        let mut next = |width: f32| {
-            let r = Rect::from_x_y_ranges(x..=x + width, row.y_range());
-            x += width + GAP;
-            r
+        let bar = grid.bar;
+        let key = |[x, wide]: [f32; 2]| {
+            // Neighbours share an edge, so its place is worked out one way.
+            let edge = |x: f32| bar.left() + x;
+            Rect::from_x_y_ranges(edge(x)..=edge(x + wide), bar.y_range())
         };
-        let (fold, tonic, scale) = (next(FOLD), next(KEY), next(SCALE));
-        let (less, shorter) = (next(PRESET), next(key));
-        let (screen, longer, more) = (next(SCREEN), next(key), next(PRESET));
-        let right = grid.pads[COLUMNS - 1].right();
-        let capture = waits.then(|| Rect::from_x_y_ranges(right - CAPTURE..=right, row.y_range()));
-        let end = capture.map_or(right, |r| r.left() - GAP);
-        let bars = bars.max(4) as f32;
-        let dot = key.min((end - more.right() - GAP) / bars);
-        let dots = Rect::from_x_y_ranges(end - bars * dot..=end, row.y_range());
-        let tools = Rect::from_x_y_ranges(grid.functions.x_range(), row.y_range());
+        let glass = |place| {
+            let top = bar.top() + GLASS[0];
+            key(place).with_min_y(top).with_max_y(top + GLASS[1])
+        };
+        let more = key(MORE);
+        let right = grid.tray.left();
+        let capture = waits.then(|| Rect::from_x_y_ranges(right - CAPTURE..=right, bar.y_range()));
+        let end = capture.map_or(right, |r| r.left());
+        let dots = Rect::from_x_y_ranges(more.right()..=end, bar.y_range());
         Self {
-            bar: grid.bar,
-            fold,
-            key: tonic,
-            scale,
-            less,
-            shorter,
-            screen,
-            longer,
+            bar,
+            fold: key(FOLD),
+            key: glass(KEY),
+            scale: glass(SCALE),
+            less: key(LESS),
+            shorter: key(SHORTER),
+            screen: glass(SCREEN),
+            longer: key(LONGER),
             more,
             dots,
-            dot,
+            dot: dots.width() / bars.max(4) as f32,
             capture,
-            tools,
+            tools: Rect::from_x_y_ranges(grid.tray.x_range(), bar.y_range()),
         }
     }
 
     /// The `i`th of `n` tools, which share their place.
     fn tool(&self, i: usize, n: usize) -> Rect {
-        let width = (self.tools.width() - (n - 1) as f32 * GAP) / n as f32;
-        let left = self.tools.left() + i as f32 * (width + GAP);
-        Rect::from_x_y_ranges(left..=left + width, self.tools.y_range())
+        let edge = |i: usize| self.tools.left() + self.tools.width() * i as f32 / n as f32;
+        Rect::from_x_y_ranges(edge(i)..=edge(i + 1), self.tools.y_range())
     }
 
-    /// The `i`th bar's dot, where it takes a finger.
+    /// The `i`th bar's light, where it takes a finger.
     fn dot(&self, i: usize) -> Rect {
-        Rect::from_min_size(
-            self.dots.min + vec2(i as f32 * self.dot, 0.0),
-            vec2(self.dot, self.dots.height()),
-        )
+        let edge = |i: usize| self.dots.left() + i as f32 * self.dot;
+        Rect::from_x_y_ranges(edge(i)..=edge(i + 1), self.dots.y_range())
     }
 }
 
@@ -223,10 +206,13 @@ fn moved(length: u32, by: i32) -> u32 {
     u32::try_from(to.clamp(1, i64::from(LONGEST))).unwrap_or(1)
 }
 
-/// What the bar draws with: its tokens and the track's LED.
+/// What a ribbon draws with: its tokens, the track's LED and the ribbon its
+/// keys lie on.
+#[derive(Clone, Copy)]
 pub(crate) struct Look<'a> {
     pub(crate) tokens: &'a Tokens,
     pub(crate) led: Rgba,
+    pub(crate) ribbon: Rect,
 }
 
 /// What the bar shows.
@@ -248,13 +234,15 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
     let (session, tokens) = (cx.session, cx.tokens);
     let pages = session.selection().pages(session.project());
     let layout = Layout::of(grid, pages.count(STEPS), session.can_capture());
-    let corners = CornerRadius::same(BAR_CORNER);
-    let fill = tokens.colours.key_bar;
-    paint::rounded_box(ui.painter(), layout.bar, corners, fill, &[]);
+    black::ribbon(ui.painter(), layout.bar, tokens);
     let Some((focus, led)) = shown.focus else {
         return;
     };
-    let look = Look { tokens, led };
+    let look = Look {
+        tokens,
+        led,
+        ribbon: layout.bar,
+    };
     let picks = session.selection().picks();
     let at = (focus.scale, shown.notes);
     tune::fold(ui, layout.fold, at, cx.modes, &look, asks);
@@ -271,7 +259,7 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
     if let Some(rect) = layout.capture {
         let face = Text::Capture.name().to_uppercase();
         let at = (rect, Id::unique("capture"));
-        if key(ui, at, (Text::Capture, &face), true, &look).clicked() {
+        if black::key(ui, at, (Text::Capture, &face), true, &look).clicked() {
             asks.actions.push(Action::Capture);
         }
     }
@@ -285,18 +273,24 @@ pub(crate) fn show(ui: &Ui, grid: &Grid, cx: &Cx, shown: Shown<'_>, asks: &mut A
         Some((Text::Clear, Action::Clear)),
     ];
     let n = tools.iter().flatten().count();
+    let mut lined = vec![layout.dots];
+    lined.extend(layout.capture);
     for (i, (text, action)) in tools.into_iter().flatten().enumerate() {
         let face = text.name().to_uppercase();
-        let at = (layout.tool(i, n), reach::key(text));
-        let r = key(ui, at, (text, &face), true, &look);
+        let (rect, id) = (layout.tool(i, n), reach::key(text));
+        lined.push(rect);
+        let done = black::done(ui, id);
+        let r = black::switch(ui, (rect, id), (text, &face), (true, done), &look);
         // The others write over steps.
         if text == Text::Copy {
             near(ui, &r);
         }
         if r.clicked() {
+            black::does(ui, id);
             asks.actions.push(action);
         }
     }
+    black::parted(ui.painter(), &lined, tokens);
 }
 
 /// The length's keys round the steps screen.
@@ -310,7 +304,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
         (layout.more, Text::LengthLonger, "BAR ›", more),
     ];
     for (rect, text, face, to) in presets {
-        let r = key(ui, (rect, id.with(text)), (text, face), to.is_some(), look);
+        let r = black::key(ui, (rect, id.with(text)), (text, face), to.is_some(), look);
         near(ui, &r);
         if let Some(every) = pressed(ui, &r)
             && let Some(to) = to
@@ -328,7 +322,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
     ];
     for (rect, text, face, by) in steps {
         let to = moved(length, by);
-        let r = key(ui, (rect, id.with(text)), (text, face), to != length, look);
+        let r = black::key(ui, (rect, id.with(text)), (text, face), to != length, look);
         near(ui, &r);
         if r.clicked() {
             asks.actions.push(Action::Length {
@@ -338,6 +332,7 @@ fn length(ui: &Ui, layout: &Layout, focus: &Focus<'_>, look: &Look<'_>, asks: &m
             });
         }
     }
+    black::parted(ui.painter(), &[layout.shorter, layout.more], look.tokens);
     screen(
         ui,
         (layout.screen, id.with(Text::Steps)),
@@ -357,7 +352,8 @@ fn boxes(
     look: &Look<'_>,
     asks: &mut Asks,
 ) {
-    let (left, right) = (layout.less.left(), layout.more.right());
+    let left = layout.scale.right() + GAP;
+    let right = layout.more.right() - GAP;
     let n = locks.len() as f32;
     let width = (right - left - GAP * (n - 1.0)) / n;
     let id = Id::unique("locks");
@@ -440,97 +436,6 @@ pub(crate) fn centred(painter: &Painter, rect: Rect, job: LayoutJob, ink: Color3
     let galley = painter.layout_job(job);
     let at = rect.center() - (galley.size() - vec2(trail, 0.0)) / 2.0;
     painter.galley(at, galley, ink);
-}
-
-/// A dark key on the bar named `text`, showing `face`: lit by the LED
-/// while pressed, faded while it does nothing.
-pub(crate) fn key(
-    ui: &Ui,
-    at: (Rect, Id),
-    label: (Text, &str),
-    on: bool,
-    look: &Look<'_>,
-) -> Response {
-    lamp_key(ui, at, label, on, None, look)
-}
-
-/// The LED on a key that is a switch: whether it is lit, and whether the
-/// key is latched, all of it in the light.
-pub(crate) struct Lamp {
-    pub lit: bool,
-    pub latched: bool,
-}
-
-/// [`key`] with a `lamp` left of its label.
-pub(crate) fn lamp_key(
-    ui: &Ui,
-    (rect, id): (Rect, Id),
-    (text, face): (Text, &str),
-    on: bool,
-    lamp: Option<Lamp>,
-    look: &Look<'_>,
-) -> Response {
-    let sense = if on { Sense::click() } else { Sense::hover() };
-    let r = asks::tip(ui.interact(rect, id, sense), text);
-    r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, on, text.name()));
-    cap(ui, &r, (rect, face), on, lamp, look);
-    r
-}
-
-/// A dark key's cap for the press `r`, `face` on it, with a `lamp` left of
-/// that: faded unless it is `on`.
-pub(crate) fn cap(
-    ui: &Ui,
-    r: &Response,
-    (rect, face): (Rect, &str),
-    on: bool,
-    lamp: Option<Lamp>,
-    look: &Look<'_>,
-) {
-    let (c, s) = (&look.tokens.colours, &look.tokens.styles);
-    let mut painter = ui.painter().clone();
-    if !on {
-        painter.multiply_opacity(IDLE);
-    }
-    let corners = CornerRadius::same(KEY_CORNER);
-    let latched = lamp.as_ref().is_some_and(|l| l.latched);
-    let fill = if latched || r.is_pointer_button_down_on() {
-        mix(c.dark_key, look.led, PRESSED)
-    } else {
-        c.dark_key
-    };
-    if latched {
-        paint::rounded_box(&painter, rect, corners, fill, &functions::latched(look.led));
-    } else {
-        paint::rounded_box(&painter, rect, corners, fill, &KEY_SHADOW);
-    }
-    let ink = colour(c.dark_key_ink);
-    let family = FontFamily::Proportional;
-    let label = if face.chars().count() == 1 {
-        word(face, family, SIGN, 0.0, ink)
-    } else {
-        let set = |size| word(face, family.clone(), size, s.label_11.tracking, ink);
-        // Words too wide for their key are set smaller, by half points: each
-        // letter's width is rounded, so it is measured and not worked out.
-        let room = rect.width() - 2.0 * BESIDE_LABEL;
-        let mut size = s.label_11.size;
-        while size > SMALLEST && painter.layout_job(set(size)).size().x > room {
-            size -= 0.5;
-        }
-        set(size)
-    };
-    let mut at = rect;
-    if let Some(l) = lamp {
-        let led = functions::HALF_LED;
-        let wide = painter.layout_job(label.clone()).size().x;
-        let gap = ((rect.width() - led.x - wide) / 3.0).min(LAMP_GAP);
-        let left = rect.center().x - (led.x + gap + wide) / 2.0;
-        let lit = Rect::from_min_size(pos2(left, rect.center().y - led.y / 2.0), led);
-        functions::lamp(&painter, lit, l.lit, look.led, look.tokens);
-        at = Rect::from_x_y_ranges(lit.right() + gap..=lit.right() + gap + wide, rect.y_range());
-    }
-    centred(&painter, at, label, ink);
-    ring(ui, r, corners, look);
 }
 
 /// The focus ring round `r` while the keys move it.
@@ -770,8 +675,9 @@ fn dots(
         if asked > 0 {
             to = Some(i);
         }
-        let dot = Rect::from_center_size(rect.center(), Vec2::splat(DOT));
-        let round = CornerRadius::same((DOT / 2.0) as u8);
+        let wide = DOT.min(layout.dot - 2.0);
+        let dot = Rect::from_center_size(rect.center(), Vec2::splat(wide));
+        let round = CornerRadius::same((wide / 2.0) as u8);
         let glow = Layer {
             inset: false,
             offset: [0.0, 0.0],
@@ -795,7 +701,7 @@ fn dots(
         }
         if r.has_focus() {
             let stroke = Stroke::new(s.stroke_bold, colour(c.focus));
-            painter.circle_stroke(dot.center(), DOT / 2.0 + s.stroke_bold * 2.0, stroke);
+            painter.circle_stroke(dot.center(), wide / 2.0 + s.stroke_bold * 2.0, stroke);
         }
     }
     if let Some(bar) = to.filter(|&bar| bar != shown) {
@@ -807,13 +713,14 @@ fn dots(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::pos2;
 
     fn grid() -> Grid {
         Grid::of(Rect::from_min_size(pos2(26.0, 612.0), vec2(928.0, 602.0)))
     }
 
     #[test]
-    fn the_bar_keeps_every_key_a_finger_wide_and_its_parts_apart() {
+    fn the_ribbon_keeps_every_key_a_finger_wide_and_ends_with_the_pads() {
         let (g, l) = (grid(), Layout::of(&grid(), 4, false));
         let keys = [
             l.fold,
@@ -829,19 +736,19 @@ mod tests {
         ];
         for key in keys {
             assert!(key.height() >= 48.0 && key.width() >= 48.0, "{key:?}");
-            assert!(g.bar.contains_rect(key), "{key:?}");
+            assert!(g.bar.expand(0.01).contains_rect(key), "{key:?}");
         }
-        assert!(l.more.right() < l.dots.left(), "the dots stand clear");
-        assert_eq!(l.dots.right(), g.pads[COLUMNS - 1].right());
+        // Keys touch; a screen lies between its neighbours.
+        assert!((l.less.right() - l.shorter.left()).abs() < 0.01);
+        assert!((l.longer.right() - l.more.left()).abs() < 0.01);
+        assert!(l.shorter.right() < l.screen.left() && l.screen.right() < l.longer.left());
+        assert_eq!(l.more.right(), l.dots.left());
+        assert_eq!(l.dots.right(), g.tray.left());
         for n in [2, 3] {
-            assert_eq!(l.tool(0, n).left(), g.functions.left());
-            assert!((l.tool(n - 1, n).right() - g.functions.right()).abs() < 0.01);
+            assert_eq!(l.tool(0, n).left(), g.tray.left());
+            assert!((l.tool(n - 1, n).right() - g.bar.right()).abs() < 0.01);
         }
-        // The bar stands in line with the pads, its keys inside it as the
-        // function keys are inside their tray.
-        assert_eq!(g.bar.left(), g.pads[0].left());
-        assert_eq!(l.fold.left(), g.bar.left() + GAP);
-        assert_eq!(l.fold.top(), g.bar.top() + GAP);
+        assert_eq!(l.fold.left(), g.pads[0].left());
     }
 
     #[test]

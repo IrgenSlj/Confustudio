@@ -9,6 +9,7 @@ mod automation;
 mod band;
 mod banks;
 mod bar;
+mod black;
 mod board;
 pub mod caps;
 mod card;

@@ -16,7 +16,8 @@ use egui::{
 };
 
 use super::*;
-use crate::bar::{self, Lamp, Look};
+use crate::bar::{self, Look};
+use crate::black;
 use crate::seq::{SCALE_LIGHT, layer, light, mix};
 use crate::{dial, keys, kit, wheel};
 
@@ -152,7 +153,11 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     ] {
         asks.zones.push((part.id().value(), rect));
     }
-    let look = Look { tokens, led };
+    let look = Look {
+        tokens,
+        led,
+        ribbon: layout.lane_name,
+    };
     let steps = focus.steps();
     rows(ui, (focus, place), playing, &look);
     names(ui, (focus, place), cx, &look);
@@ -500,16 +505,13 @@ fn lane(
     }
 }
 
-/// The lane's name is a key, lit while the lane is tall: it makes it so
+/// The lane's name is a key, on while the lane is tall: it makes it so
 /// and small again.
 fn lane_key(ui: &Ui, rect: Rect, state: &mut State, look: &Look) {
     let at = (rect, Id::unique("roll lane"));
     let face = Text::VelocityBox.name().to_uppercase();
-    let lamp = Lamp {
-        lit: state.tall,
-        latched: false,
-    };
-    let r = bar::lamp_key(ui, at, (Text::VelocityLane, &face), true, Some(lamp), look);
+    let says = (Text::VelocityLane, face.as_str());
+    let r = black::switch(ui, at, says, (true, state.tall), look);
     let name = Text::VelocityLane.name();
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, state.tall, name));
     if r.clicked() {
@@ -532,7 +534,11 @@ fn octave(ui: &Ui, place: Place, state: &mut State, look: &Look) {
         (2.0, Text::RollDown, "−", -12),
     ] {
         let on = (state.low + by).clamp(0, LAST) != state.low;
-        if bar::key(ui, (part(n), id.with(text)), (text, face), on, look).clicked() {
+        let look = Look {
+            ribbon: part(n),
+            ..*look
+        };
+        if black::key(ui, (part(n), id.with(text)), (text, face), on, &look).clicked() {
             state.scroll(by);
         }
     }

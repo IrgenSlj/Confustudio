@@ -91,8 +91,6 @@
   --kit-acidlove: var(--pal-acid-pink);
   --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
-  --fn-column: var(--pal-key-bar);
-  --fn-ink-off: var(--pal-socket);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
@@ -288,8 +286,6 @@
   --kit-acidlove: var(--pal-acid-pink);
   --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
-  --fn-column: var(--pal-key-bar);
-  --fn-ink-off: var(--pal-socket);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
   --screen-tile-shade: var(--pal-ink-800);
@@ -340,6 +336,8 @@
   --strip-well: var(--pal-room); /* the A to B cavity */
   --strip-lit: var(--pal-glow); /* a key that is on, at its edge */
   --strip-lit-core: var(--pal-cream); /* a key that is on, in its middle */
+  --key-on-side: var(--pal-bronze); /* the side a key that is on stands on */
+  --key-ask-side: var(--pal-garnet); /* and one that asks */
   --track-drums-ink: var(--pal-ink); /* words on a drum colour */
   /* changed */
   --track-drums: var(--pal-laser-green);
@@ -348,7 +346,6 @@
   /* the same roles, their old palette names are gone */
   --ink-700: var(--pal-key-bar);
   --ink-600: var(--pal-shade);
-  --fn-marker-off: var(--pal-shade);
   --kit-polypragmon: var(--pal-ochre);
 
   /* the palette: new and changed values */
@@ -427,13 +424,14 @@
   --strip-well: var(--pal-deep-night);
   --strip-lit: var(--pal-glow);
   --strip-lit-core: var(--pal-cream);
+  --key-on-side: var(--pal-bronze);
+  --key-ask-side: var(--pal-garnet);
   --track-drums-ink: var(--pal-ink);
   --track-drums: var(--pal-laser-green);
   --track-drums-led: var(--pal-laser-green);
   --track-bass: var(--pal-electric);
   --ink-700: var(--pal-key-bar);
   --ink-600: var(--pal-shade);
-  --fn-marker-off: var(--pal-shade);
   --kit-polypragmon: var(--pal-ochre);
 }
 :root {

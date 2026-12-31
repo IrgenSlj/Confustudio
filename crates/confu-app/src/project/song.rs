@@ -43,7 +43,7 @@ fn tracks(cx: &Cx, ui: &Ui, rect: Rect, (song, row): (&Song, usize), asks: &mut 
         let words = plays(project, &song.rows[row], track);
         let own = song.rows[row].tracks.get(&track.seq).copied();
         let id = format!("row track {}", track.seq);
-        let r = lamp_key(
+        let r = switch(
             ui,
             tile,
             (&id, &words),
@@ -173,7 +173,7 @@ impl State {
         let mode = left(head.left(), WORD);
         let on = cue.song_mode && cue.song == song.id;
         let words = ("song mode", Text::SongMode.name());
-        let r = lamp_key(ui, mode, words, (true, false), Some(on), tokens);
+        let r = switch(ui, mode, words, (true, false), Some(on), tokens);
         r.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Button, true, Text::SongModeOf.name());
             info.selected = Some(on);
@@ -242,7 +242,7 @@ impl State {
             };
             let words = ("row tracks", Text::RowTracks.name());
             let r = tip(
-                lamp_key(ui, k(3), words, (true, false), Some(self.tracks), tokens),
+                switch(ui, k(3), words, (true, false), Some(self.tracks), tokens),
                 Text::RowTracks,
             );
             r.widget_info(|| WidgetInfo::selected(Role::Button, true, self.tracks, words.1));
@@ -281,7 +281,7 @@ impl State {
         let eighths = song.grid == SwingGrid::Eighth;
         let words = ("swing grid", Text::SwingOnEighths.name());
         let r = tip(
-            lamp_key(ui, k(3), words, (true, false), Some(eighths), tokens),
+            switch(ui, k(3), words, (true, false), Some(eighths), tokens),
             Text::SwingOnEighths,
         );
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, eighths, words.1));

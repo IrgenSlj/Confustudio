@@ -10,7 +10,8 @@ use egui::{Id, Rect, Ui, WidgetInfo};
 use crate::action::Action;
 use crate::asks::Asks;
 use crate::asks::near;
-use crate::bar::{self, Lamp, Look};
+use crate::bar::{self, Look};
+use crate::black;
 use crate::dial::{self, Dial};
 use crate::play::{self, Function, Guide, Modes};
 use crate::seq::light;
@@ -124,6 +125,7 @@ pub(crate) fn fine(ui: &Ui, row: Rect, track: &Track, tokens: &Tokens, asks: &mu
     let look = Look {
         tokens,
         led: light(track, tokens)[1],
+        ribbon: row,
     };
     let dial = Dial {
         name: Text::TrackFine,
@@ -153,8 +155,7 @@ pub(crate) fn fine(ui: &Ui, row: Rect, track: &Track, tokens: &Tokens, asks: &mu
     dial::show(ui, at, &dial, &to, &look, asks);
 }
 
-/// The fold key, lit while the scale's lights are on and latched while
-/// folded: a tap folds the `notes` on show to `scale` and unfolds them, a
+/// The fold key, on while folded: a tap folds the `notes` on show to `scale` and unfolds them, a
 /// hold or Shift puts the lights out.
 pub(crate) fn fold(
     ui: &Ui,
@@ -168,11 +169,7 @@ pub(crate) fn fold(
     let word = Text::FoldKey.name().to_uppercase();
     let at = (rect, Id::unique("fold"));
     let folded = any && modes.folded(scale);
-    let lamp = Lamp {
-        lit: any && modes.guide != Guide::Off,
-        latched: folded,
-    };
-    let r = bar::lamp_key(ui, at, (Text::FoldRows, &word), any, Some(lamp), look);
+    let r = black::switch(ui, at, (Text::FoldRows, &word), (any, folded), look);
     near(ui, &r);
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, any, folded, Text::FoldRows.name()));
     if let Some(held) = bar::pressed(ui, &r) {

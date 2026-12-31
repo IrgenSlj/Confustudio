@@ -489,8 +489,8 @@ fn ribbon_keeps_its_parts_in_place_in_both_views_and_paste_shows_once_it_can() {
     let mut d = common(&[(0, Step::on_note(0.8, 0))]);
     let roll = ribbon(&d);
     assert!(
-        roll.windows(2).all(|p| p[0].right() < p[1].left()),
-        "in order"
+        roll.windows(2).all(|p| p[0].right() <= p[1].left()),
+        "in order, and none over the next"
     );
     d.tap(Text::ShowSequencer.name());
     d.frame(Vec::new());
@@ -503,8 +503,8 @@ fn ribbon_keeps_its_parts_in_place_in_both_views_and_paste_shows_once_it_can() {
     d.tap(Text::Copy.name());
     d.frame(Vec::new());
     let paste = rect(&d, Text::Paste.name());
-    assert!(rect(&d, Text::Copy.name()).right() < paste.left());
-    assert!(paste.right() < rect(&d, Text::Clear.name()).left());
+    assert!(rect(&d, Text::Copy.name()).right() <= paste.left());
+    assert!(paste.right() <= rect(&d, Text::Clear.name()).left());
     assert!(rect(&d, Text::Copy.name()).width() < copy.width());
     assert_eq!(rect(&d, Text::Clear.name()).right(), clear.right());
 
