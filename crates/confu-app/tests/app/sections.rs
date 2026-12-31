@@ -92,6 +92,26 @@ fn open() -> Driver {
     d
 }
 
+/// The key at the left edge loops the section that is heard, not the one
+/// that was in hand, and then lets the song go on.
+#[test]
+fn song_loop_repeats_what_is_heard_and_song_goes_on() {
+    let mut d = open();
+    let on = |d: &Driver| d.node(Text::LoopPattern.name()).toggled() == Some(Toggled::True);
+    assert!(!on(&d), "the song plays");
+    until(&mut d, 20.0);
+    assert_eq!(d.app.session().selection().pattern(), P1, "in hand");
+    d.tap(Text::LoopPattern.name());
+    d.frame(Vec::new());
+    assert!(on(&d));
+    let cue = d.app.session().cue();
+    assert_eq!((cue.song_mode, cue.pattern), (false, P2));
+    assert_eq!(d.app.session().selection().pattern(), P2, "on the pads");
+    d.tap(Text::LoopPattern.name());
+    d.frame(Vec::new());
+    assert!(!on(&d) && d.app.session().cue().song_mode);
+}
+
 /// A finger turns the control called `label` up; `heard` never jumps on the
 /// way. Returns where it ends.
 fn turn(d: &mut Driver, label: &str, heard: &dyn Fn(&Driver) -> f64) -> f64 {

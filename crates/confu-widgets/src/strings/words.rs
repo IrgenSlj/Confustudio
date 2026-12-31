@@ -840,6 +840,7 @@ strings! {
     SongMap: "Map of the song";
     HintSong: "Tap a section to open it on the pads";
     SongModeOf: "Play song", "Play the song's sections in place of the pattern. The change waits for the loop's end.";
+    LoopPattern: "Loop the pattern", "On, the pattern you hear repeats. Off, the song plays its sections. The change waits for the loop's end.";
     TheSong: "The song";
     NextIs: "next {}";
     PreviousSong: "Previous song";

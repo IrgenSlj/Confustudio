@@ -581,6 +581,10 @@ The PROJECT tab (key Y) holds the arrangement. In song mode GB-1 plays a
 chain of sections, each telling every track which pattern to play. Out of
 song mode, patterns loop while you jam.
 
+The **LOOP / SONG** key on the left edge, beside the performance strip,
+goes between the two. LOOP repeats the pattern you hear and puts it on the
+pads. SONG plays the sections on. Either waits for the loop to end.
+
 - **PATTERNS** has 64 of them on the pads, in the banks A to D. A tap picks
   one, and it starts when the loop ends. **+** makes a new one.
 - **SONG** has the sections, up to 64, sixteen at a time. The black keys

@@ -4,8 +4,8 @@
 //! red, which opens the effects rack. Each tab is hatched in relief lines; the one
 //! whose view shows is dark with an accent line down its inner edge. Past
 //! the left edge two dark plates, lower than the device, carry black keys: the next deck of
-//! the same kind beside the screen, and select or play beside the track
-//! keys.
+//! the same kind beside the screen, loop or song beside the performance
+//! strip, and select or play beside the track keys.
 
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
@@ -122,6 +122,22 @@ pub fn track_pads(
     if pressed(ui, &r) {
         actions.push(Action::TrackPadMode);
     }
+}
+
+/// The key left of the performance strip: whether the pattern loops or the
+/// song plays on, the one of the two that is on lit. True once pressed.
+pub fn looping(ui: &Ui, chassis: &Chassis, on: bool, tokens: &Tokens) -> bool {
+    let c = &tokens.colours;
+    let name = Text::LoopPattern;
+    let well = plate(ui.painter(), chassis, chassis.under, tokens);
+    let r = key(ui, ("loop", well), well, (chassis, tokens));
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, name.name()));
+    let words = [
+        ("LOOP", on.then_some(c.accent)),
+        ("SONG", (!on).then_some(c.milk_50)),
+    ];
+    upward(ui.painter(), inner(well), &words, tokens);
+    pressed(ui, &tip(r, name))
 }
 
 /// The keys left of the screen, as tall, for the decks of the kind on the

@@ -399,6 +399,10 @@ pub fn show(
                     saver.ripple(ui, now, still);
                 }
                 (middle.views.perform).show(&cx, ui, chassis.under, asks);
+                let loops = crate::project::loops(session);
+                if crate::side::looping(ui, &chassis, loops, tokens) {
+                    crate::project::turn_loop(session, cx.engine, asks);
+                }
                 // The mixer's strips and the track keys move as one.
                 let above =
                     (over.is_none() && middle.views.area == Area::Mixer).then_some(chassis.middle);
