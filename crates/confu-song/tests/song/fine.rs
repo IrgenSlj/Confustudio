@@ -35,25 +35,34 @@ fn a_tracks_tuning_is_undoable_and_saved_only_when_used() {
     let undo = fine(bass, -12.5).apply(&mut project).unwrap();
     let saved = project.to_json();
     assert!(
-        saved.starts_with(r#"{"version":31,"minReader":28,"#),
+        saved.starts_with(r#"{"version":32,"minReader":28,"#),
         "{}",
         &saved[..40]
     );
     assert!(saved.contains(r#""fine":-12.5"#));
     assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project));
     undo.apply(&mut project).unwrap();
+    // Only a song tuned past a quarter tone asks for a reader that knows it.
+    for (cents, reader) in [(50.0, 28), (-50.5, 32), (100.0, 32)] {
+        let undo = fine(bass, cents).apply(&mut project).unwrap();
+        let saved = project.to_json();
+        let start = format!(r#"{{"version":32,"minReader":{reader},"#);
+        assert!(saved.starts_with(&start), "{cents}: {}", &saved[..40]);
+        assert_eq!(Project::from_json(&saved).as_ref(), Ok(&project));
+        undo.apply(&mut project).unwrap();
+    }
     assert_eq!(project, plain);
     let reader = format!("\"minReader\":{MIN_READER},");
     assert!(project.to_json().contains(&reader), "older readers read it");
 
-    for cents in [50.5, -51.0, f64::NAN] {
+    for cents in [100.5, -101.0, f64::NAN] {
         let refused = fine(bass, cents).apply(&mut project);
         assert!(
             matches!(refused, Err(ProjectError::OutOfRange { .. })),
             "{cents}"
         );
     }
-    let wild = saved.replace(r#""fine":-12.5"#, r#""fine":60"#);
+    let wild = saved.replace(r#""fine":-12.5"#, r#""fine":160"#);
     assert!(matches!(
         Project::from_json(&wild),
         Err(ProjectError::Schema { path, .. }) if path.ends_with(".fine")

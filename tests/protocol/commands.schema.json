@@ -565,8 +565,8 @@
         "cents": {
           "description": "How far up, or down below 0. In cents.",
           "type": "number",
-          "minimum": -50,
-          "maximum": 50
+          "minimum": -100,
+          "maximum": 100
         }
       },
       "required": [

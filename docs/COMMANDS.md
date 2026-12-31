@@ -192,7 +192,7 @@ Tune a melodic track's notes, on whatever instrument plays them. Undo: merge.
 | Field | Type | Meaning |
 |---|---|---|
 | `track` | ID | The track, by ID. |
-| `cents` | number in [-50, 50] cents | How far up, or down below 0. |
+| `cents` | number in [-100, 100] cents | How far up, or down below 0. |
 
 ## `setTuning`
 

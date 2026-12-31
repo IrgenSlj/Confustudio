@@ -7,10 +7,8 @@
 //! remembered here is moved at all: a tuning turns the notes that start
 //! after it.
 
-use confu_sdk::{EventKind, ModuleKind, NoteId};
+use confu_sdk::{EventKind, FINE, ModuleKind, NoteId};
 
-/// The furthest a track is tuned either way, in cents: a quarter tone.
-pub const FINE: f32 = 50.0;
 /// Notes remembered at once. One past them plays untuned.
 const HELD: usize = 64;
 /// Keys tuned one by one.

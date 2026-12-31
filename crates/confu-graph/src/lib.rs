@@ -89,7 +89,8 @@ pub struct Module {
     /// 2 bypassed with trails, 3 [`HELD`]. A bypassed insert stays wired;
     /// the engine crossfades it.
     pub bypass: u16,
-    /// Cents an instrument's notes are tuned by, `-50..=50`: its track's.
+    /// Cents an instrument's notes are tuned by, up to [`confu_sdk::FINE`]
+    /// either way: its track's.
     pub fine: f64,
 }
 

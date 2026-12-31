@@ -87,8 +87,8 @@ pub fn check_midi_channel(channel: u8) -> Result<(), String> {
     }
 }
 
-/// The furthest a track is tuned either way, in cents: a quarter tone.
-pub const FINE: f64 = 50.0;
+/// The furthest a track is tuned either way, in cents.
+pub const FINE: f64 = confu_sdk::FINE as f64;
 
 /// Checks a track's fine tuning.
 pub(crate) fn check_fine(cents: f64) -> Result<(), String> {

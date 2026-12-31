@@ -59,7 +59,7 @@ fn midi_cc_learn_a_knob_is_undoable_saved_when_there_and_no_sound() {
     assert_eq!(changes(&compiled(&plain), &compiled(&project)), []);
     let saved = project.to_json();
     assert!(
-        saved.starts_with(r#"{"version":31,"minReader":29,"#),
+        saved.starts_with(r#"{"version":32,"minReader":29,"#),
         "{}",
         &saved[..40]
     );

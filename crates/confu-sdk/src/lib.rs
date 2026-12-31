@@ -33,6 +33,9 @@ pub use descriptor::{
 /// it, so an instrument's own data stays below.
 pub const TUNING: u32 = 1 << 31;
 
+/// The furthest a track is tuned either way, in cents: to the next key.
+pub const FINE: f32 = 100.0;
+
 /// How a module trades quality for time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {

@@ -10,8 +10,8 @@ const MELODIC: [&str; 6] = [
     "confu.piano",
     "confu.strings",
 ];
-/// 50 cents, in octaves.
-const HALF: f32 = 50.0 / 1200.0;
+/// 100 cents, in octaves.
+const KEY: f32 = 100.0 / 1200.0;
 
 /// The name of its first output.
 fn port(module: &str) -> &'static str {
@@ -49,13 +49,13 @@ fn loud(sound: &[f32]) -> f32 {
 #[test]
 fn fine_tuning_moves_every_instruments_notes() {
     for module in MELODIC {
-        let mut tuned = engine(module, 50.0);
+        let mut tuned = engine(module, 100.0);
         let mut by_hand = engine(module, 0.0);
         assert!(tuned.note(0, true, 0.0, 0.8));
-        assert!(by_hand.note(0, true, HALF, 0.8));
+        assert!(by_hand.note(0, true, KEY, 0.8));
         let (tuned, by_hand) = (play(&mut tuned, 100), play(&mut by_hand, 100));
         assert!(loud(&tuned) > 0.001, "{module} plays");
-        assert!(tuned == by_hand, "{module}: 50 cents up");
+        assert!(tuned == by_hand, "{module}: 100 cents up");
     }
 }
 
@@ -97,7 +97,7 @@ fn a_key_struck_again_after_a_turn_leaves_nothing_sounding() {
 }
 
 #[test]
-fn only_an_instrument_takes_a_tuning_and_only_within_a_quarter_tone() {
+fn only_an_instrument_takes_a_tuning_and_only_within_a_key() {
     let parse = |json: &str| Patch::from_json(json, &confu_modules::MODULES).map(|_| ());
     let refused = |module: &str, fine: &str| {
         parse(&format!(
@@ -106,7 +106,8 @@ fn only_an_instrument_takes_a_tuning_and_only_within_a_quarter_tone() {
         .is_err()
     };
     assert!(refused("confu.eq", "5"));
-    assert!(refused("confu.poly", "50.5"));
+    assert!(!refused("confu.poly", "-100"));
+    assert!(refused("confu.poly", "100.5"));
     assert!(refused("confu.poly", "\"5\""));
     let mut e = engine("confu.poly", 0.0);
     assert!(!e.set_fine(1, 5.0), "an empty slot");

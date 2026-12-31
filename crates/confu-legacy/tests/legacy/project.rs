@@ -50,10 +50,32 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save without the curves that go round by themselves or are
-/// off.
-fn as_v30() -> Project {
+/// The current save with its one tuned track no further off than v31 knew.
+fn as_v31() -> Project {
     let mut project = current();
+    let wide = project.tracks().iter().filter(|t| t.fine.abs() > 50.0);
+    let nearer = wide.map(|t| Command::SetTrackFine {
+        track: t.seq,
+        cents: t.fine / 10.0,
+    });
+    let nearer: Vec<_> = nearer.collect();
+    assert_eq!(nearer.len(), 1);
+    Command::Batch(nearer).apply(&mut project).unwrap();
+    project
+}
+
+/// v32 tunes a track up to 100 cents either way: a v31 save goes no further
+/// than 50, and nothing else changes.
+#[test]
+fn a_v31_saves_tracks_are_tuned_a_quarter_tone_at_most() {
+    let v31 = confu_legacy::open(&read("v31.json")).unwrap();
+    assert_eq!(v31, as_v31());
+    assert_ne!(v31, current());
+}
+
+/// That save without the curves that go round by themselves or are off.
+fn as_v30() -> Project {
+    let mut project = as_v31();
     let mut none = Vec::new();
     for pattern in project.patterns() {
         for (&block, curves) in &pattern.curves {

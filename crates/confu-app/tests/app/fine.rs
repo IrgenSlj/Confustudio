@@ -75,13 +75,13 @@ fn two_taps_put_it_back_to_nought() {
 }
 
 #[test]
-fn fine_tuning_stops_at_half_a_key_and_drums_have_none() {
+fn fine_tuning_stops_a_whole_key_off_and_drums_have_none() {
     let mut d = open("Bass");
     let fine = Text::TrackFine.name();
-    let far = Some(ActionData::NumericValue(80.0));
+    let far = Some(ActionData::NumericValue(180.0));
     d.assist(fine, Action::SetValue, far);
     d.frame(Vec::new());
-    assert_eq!(cents(&d, "Bass"), 50.0);
+    assert_eq!(cents(&d, "Bass"), 100.0);
     assert!(!open("Kick").shows(fine));
 }
 

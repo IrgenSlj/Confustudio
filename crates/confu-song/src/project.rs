@@ -45,8 +45,9 @@ use crate::write;
 /// are pads; v27 keeps what a track rolls in a pattern; v28 tunes a track;
 /// v29 keeps what the knobs of MIDI gear turn; v30 tunes the keys of a song
 /// or a track to a scale file; v31 lets a pattern's curve go round each bar
-/// or beat, and keeps one that is off; see `migrate`.
-pub const VERSION: u32 = 31;
+/// or beat, and keeps one that is off; v32 tunes a track up to a whole key
+/// off; see `migrate`.
+pub const VERSION: u32 = 32;
 /// The oldest format whose reader reads every save this build writes,
 /// saved as `minReader` (C5). Older readers refuse a newer save unless its
 /// `minReader` is theirs or older, so a change older readers would refuse
@@ -71,14 +72,18 @@ const SECTIONED: u32 = 25;
 const BANKED: u32 = 26;
 /// The format whose readers know what a track rolls.
 const ROLLED: u32 = 27;
-/// The format whose readers know a track's fine tuning.
+/// The format whose readers know a track's fine tuning, up to [`NEAR`].
 const TUNED: u32 = 28;
+/// The furthest its readers tune a track either way, in cents.
+const NEAR: f64 = 50.0;
 /// The format whose readers know the knobs of MIDI gear.
 const LEARNED: u32 = 29;
 /// The format whose readers know a tuning from a scale file.
 const SCALED: u32 = 30;
 /// The format whose readers know curves that go round and are off.
 const ROUND: u32 = 31;
+/// The format whose readers tune a track further than [`NEAR`].
+const WIDE: u32 = 32;
 /// Keys the format once used, by object: a later format never takes one
 /// again, so no reader can mistake an old meaning for a new one. Only
 /// ever added to.

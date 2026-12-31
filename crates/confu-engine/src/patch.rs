@@ -54,12 +54,11 @@
 //!   own pitch a key plays) are optional.
 
 use confu_sdk::{
-    MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, ModuleKind, Over, PortKind, Signature,
+    FINE, MAX_RUNS, Meter, ModuleDescriptor, ModuleFactory, ModuleKind, Over, PortKind, Signature,
 };
 
 use crate::BypassMode;
 use crate::bypass::Bypass;
-use crate::fine::FINE;
 use crate::json::{self, Value};
 use crate::modulation::{Lane, MAX_LANES, MAX_POINTS, MAX_SOURCES, Modulation, Point, Source};
 use crate::receive::Route;

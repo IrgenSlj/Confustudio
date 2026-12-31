@@ -421,7 +421,7 @@ impl Engine {
     }
 
     /// Tunes the notes `slot` plays from now on by `cents`, up to
-    /// [`fine::FINE`] either way (see [`fine`]). Returns false if `slot`
+    /// [`confu_sdk::FINE`] either way (see [`fine`]). Returns false if `slot`
     /// holds no instrument or `cents` is not a number.
     pub fn set_fine(&mut self, slot: usize, cents: f32) -> bool {
         self.slot_mut(slot).is_some_and(|s| s.fine.set(cents))

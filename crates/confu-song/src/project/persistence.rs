@@ -92,7 +92,10 @@ impl Project {
         let songs = self.songs.iter().flat_map(|s| &s.rows).map(|r| &r.curves);
         let mut drawn = songs.chain(self.patterns.iter().map(|p| &p.curves));
         let round = drawn.any(|of| !of.values().flat_map(|of| of.values()).all(plain));
-        let min_reader = if round {
+        let wide = self.tracks.iter().any(|t| t.fine.abs() > NEAR);
+        let min_reader = if wide {
+            WIDE
+        } else if round {
             ROUND
         } else if scaled {
             SCALED

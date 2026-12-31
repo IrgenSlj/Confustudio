@@ -227,7 +227,7 @@ fn rich() -> Project {
         },
         Command::SetTrackFine {
             track: lead,
-            cents: -7.0,
+            cents: -70.0,
         },
         Command::SetTrackMidiChannel {
             track: lead,
