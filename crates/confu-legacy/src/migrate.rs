@@ -40,7 +40,7 @@ pub fn migrate(value: &Value) -> Result<Value, ProjectError> {
     }
     // v27 only added what a track rolls in a pattern (absent: nothing), v28
     // its fine tuning (absent: none), v29 what knobs of MIDI gear turn
-    // (absent: nothing).
+    // (absent: nothing), v30 which pitch each key plays (absent: its own).
     if version >= f64::from(V26) {
         return Ok(renumbered(value, VERSION));
     }

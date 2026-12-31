@@ -36,6 +36,9 @@ pub struct Track {
     /// Fine tuning of a melodic track's notes in cents, `-50..=50`, on
     /// whatever instrument plays them.
     pub fine: f64,
+    /// Which pitch each key plays on it; `None` follows the song
+    /// ([`Project::tuning`]).
+    pub tuning: Option<alloc::sync::Arc<Tuning>>,
     /// What the stick moves on it; `None` starts as its kind does
     /// ([`Track::pushed`]).
     pub stick: Option<Stick>,
@@ -136,6 +139,7 @@ impl Track {
             input: None,
             swing: 0.0,
             fine: 0.0,
+            tuning: None,
             stick: None,
         }
     }
@@ -172,6 +176,9 @@ impl Track {
             input.check()?;
         }
         check_fine(self.fine)?;
+        if let Some(tuning) = &self.tuning {
+            tuning.check()?;
+        }
         if let Some(stick) = &self.stick {
             self.check_stick(stick)?;
         }

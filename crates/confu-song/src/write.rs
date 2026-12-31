@@ -190,6 +190,7 @@ pub(crate) fn song(song: &Song) -> Value {
         fields.push(("signature", signature(song.signature)));
     }
     fields.extend(song.scale.map(|scale| ("scale", scale.to_value())));
+    fields.extend(song.tuning.as_ref().map(|t| ("tuning", t.to_value())));
     fields.push(("rows", rows(&song.rows)));
     object(fields)
 }

@@ -1,6 +1,6 @@
-//! A track's fine tuning: what its instrument adds to the pitch of the
-//! notes that reach it, from the sequencer, the player and MIDI alike. What
-//! is recorded or sent on keeps the note as it was played.
+//! A track's tuning, by one amount and by key: what its instrument adds to
+//! the pitch of the notes that reach it, from the sequencer, the player and
+//! MIDI alike. What is recorded or sent on keeps the note as it was played.
 //!
 //! Most instruments know a note to end by its pitch. So a note ends at the
 //! pitch it started at, wherever the tuning has moved since, and only a note
@@ -13,11 +13,20 @@ use confu_sdk::{EventKind, ModuleKind, NoteId};
 pub const FINE: f32 = 50.0;
 /// Notes remembered at once. One past them plays untuned.
 const HELD: usize = 64;
+/// Keys tuned one by one.
+const KEYS: usize = 128;
+/// The key at pitch 0.
+const MIDDLE: f32 = 60.0;
+/// A key further off its pitch than this, in octaves, plays nothing.
+const SILENT: f32 = 16.0;
 
 /// An instrument's tuning and the notes it holds.
 #[derive(Default)]
 pub(crate) struct Fine {
     octaves: f32,
+    /// How far each key is off its pitch, in octaves; empty but for an
+    /// instrument.
+    keys: Vec<f32>,
     held: Vec<Held>,
 }
 
@@ -40,6 +49,7 @@ impl Fine {
         };
         let mut fine = Self {
             octaves: 0.0,
+            keys: vec![0.0; if room > 0 { KEYS } else { 0 }],
             held: Vec::with_capacity(room),
         };
         fine.set(cents);
@@ -56,13 +66,38 @@ impl Fine {
         true
     }
 
+    /// Tunes each key, for the notes to come: `keys` holds an amount for
+    /// all, in octaves, or is shorter, which ends the tuning. False for one
+    /// that is not an instrument's or holds no number. Never allocates.
+    pub(crate) fn tune(&mut self, keys: &[f32]) -> bool {
+        if self.keys.is_empty() || keys.len() > KEYS || keys.iter().any(|k| !k.is_finite()) {
+            return false;
+        }
+        if keys.len() == KEYS {
+            self.keys.copy_from_slice(keys);
+        } else {
+            self.keys.fill(0.0);
+        }
+        true
+    }
+
+    /// How far the key nearest to `pitch` is off. A note between two keys
+    /// stays as far from the nearest as it was.
+    fn off(&self, pitch: f32) -> f32 {
+        let key = (pitch * 12.0 + MIDDLE).round();
+        if key < 0.0 {
+            return 0.0;
+        }
+        self.keys.get(key as usize).copied().unwrap_or(0.0)
+    }
+
     /// Forgets the notes held.
     pub(crate) fn forget(&mut self) {
         self.held.clear();
     }
 
-    /// Tunes one event on its way in.
-    pub(crate) fn hear(&mut self, kind: &mut EventKind) {
+    /// Tunes one event on its way in; false for a note on a silent key.
+    pub(crate) fn hear(&mut self, kind: &mut EventKind) -> bool {
         let at = |held: &[Held], id, pitch| {
             let mut notes = held.iter();
             notes.position(|note| note.id == id && note.played == pitch)
@@ -78,7 +113,11 @@ impl Fine {
                     *pitch = self.held[i].sounds;
                 } else if self.held.len() < self.held.capacity().min(HELD) {
                     let played = *pitch;
-                    *pitch += self.octaves;
+                    let off = self.off(played);
+                    if off.abs() > SILENT {
+                        return false;
+                    }
+                    *pitch += self.octaves + off;
                     self.held.push(Held {
                         id: *id,
                         played,
@@ -95,6 +134,7 @@ impl Fine {
             EventKind::AllNotesOff => self.held.clear(),
             _ => {}
         }
+        true
     }
 }
 

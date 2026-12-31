@@ -27,6 +27,7 @@ use crate::project::{
 use crate::project::{INPUTS, MIDI_CHANNELS};
 use crate::scale::Shape;
 use crate::topology::{GROUP_NAME, MAX_BLOCKS, MAX_RETURNS};
+use crate::tuning::{CENTS, KEYS, TUNING_NAME, TUNING_NOTES};
 
 mod reference;
 mod schema;
@@ -662,6 +663,66 @@ pub const SCALE_DEF: Def = Def {
     ]),
 };
 
+/// Which pitch each key plays.
+pub const TUNING_DEF: Def = Def {
+    name: "tuning",
+    doc: "A scale and the keys that play it, as `.scl` and `.kbm` files tell them.",
+    ty: Type::Object(&[
+        field(
+            "name",
+            Type::Text {
+                min: 1,
+                max: TUNING_NAME,
+            },
+            "What it is called.",
+        ),
+        field(
+            "cents",
+            Type::List {
+                item: &number(-CENTS, CENTS, "cents"),
+                min: 1,
+                max: Some(TUNING_NOTES),
+            },
+            "Its notes above the first; the last is the period, 1200 for an octave.",
+        ),
+        optional(
+            "keys",
+            Type::Def(&TUNING_KEYS_DEF),
+            "Which key plays which note; left out, each plays the next from middle C up.",
+        ),
+    ]),
+};
+
+/// Which key plays which note of a tuning.
+pub const TUNING_KEYS_DEF: Def = Def {
+    name: "keymap",
+    doc: "Which key plays which note of a tuning.",
+    ty: Type::Object(&[
+        field("first", KEY, "The first key it tunes; those below stay."),
+        field("last", KEY, "The last key it tunes; those above stay."),
+        field("middle", KEY, "The key of the scale's first note."),
+        field("reference", KEY, "The key whose pitch is known."),
+        field(
+            "turn",
+            NOTE,
+            "The notes from one turn of `notes` to the next: an octave's.",
+        ),
+        field("hertz", number(1.0, 20_000.0, "Hz"), "The known pitch."),
+        field(
+            "notes",
+            Type::List {
+                item: &Type::Nullable(&NOTE),
+                min: 0,
+                max: Some(KEYS),
+            },
+            "The note each key plays from the middle up, over and over; `null` plays \
+             nothing. Empty: every key plays the next note.",
+        ),
+    ]),
+};
+const KEY: Type = integer(0, KEYS as i64 - 1, "");
+const NOTE: Type = integer(0, TUNING_NOTES as i64, "");
+
 /// Param values by block.
 pub const PARAMS_DEF: Def = Def {
     name: "params",
@@ -721,7 +782,7 @@ const SIGNATURE: Type = Type::Choice(&[
 ]);
 
 /// Every shared shape, in reference order.
-pub const DEFS: [&Def; 20] = [
+pub const DEFS: [&Def; 22] = [
     &STEP_DEF,
     &MACHINE_DEF,
     &TRACK_DEF,
@@ -740,6 +801,8 @@ pub const DEFS: [&Def; 20] = [
     &TURNED_DEF,
     &DICE_DEF,
     &SCALE_DEF,
+    &TUNING_DEF,
+    &TUNING_KEYS_DEF,
     &PARAMS_DEF,
     &ROW_DEF,
 ];

@@ -9,13 +9,17 @@ use confu_song::automation::{Breakpoint, Knot, Then};
 use confu_song::modulators::Modulator;
 use confu_song::{
     Block, Chain, Command, Deal, Dice, FILL, Input, Knob, PatternId, Project, Region, Row,
-    SampleRef, Scene, Slot, SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Turned,
-    Vary, Voice,
+    SampleRef, Scene, Slot, SongId, Sound, Span, Step, TopologyEdit, Track, TrackKind, Tuning,
+    Turned, Vary, Voice,
 };
 
 const P1: PatternId = PatternId(0);
 const P2: PatternId = PatternId(1);
 const SONG: SongId = SongId(0);
+
+/// A scale of quarter tones, and a keyboard that plays every other one.
+const QUARTERS: &str = "Quarter tones\n2\n50.0\n100.0\n";
+const EVERY_OTHER: &str = "2\n0\n127\n60\n70\n442.0\n2\n0\nx\n";
 
 fn rich() -> Project {
     let mut project = Project::factory();
@@ -270,6 +274,18 @@ fn rich() -> Project {
                 block: None,
                 param: "tempo".into(),
             }),
+        },
+        Command::SetTuning {
+            song: SongId(0),
+            tuning: Some(Tuning::read("", QUARTERS, None).unwrap().into()),
+        },
+        Command::SetTrackTuning {
+            track: lead,
+            tuning: Some(
+                Tuning::read("", QUARTERS, Some(EVERY_OTHER))
+                    .unwrap()
+                    .into(),
+            ),
         },
         Command::SetStep {
             track: breaks,

@@ -107,6 +107,7 @@ impl Draw {
             0 => self.scene(song),
             1 => self.shape(song),
             2 => self.note(song),
+            3 => self.sound(song),
             _ => {
                 let mut value = confu_json::parse(&self.of(commands())?).unwrap();
                 let odd = self.below(6);
@@ -130,6 +131,21 @@ impl Draw {
             param.id
         );
         Command::from_value(&confu_json::parse(&text).ok()?).ok()
+    }
+
+    /// A sampler that plays another of the song's sounds, or none. Only a
+    /// sampler takes one, and a song has few.
+    fn sound(&mut self, song: &Project) -> Option<Command> {
+        let voices = &song.topology().voices;
+        let ids = voices.iter().map(|v| v.instrument.id);
+        let is = |id: &BlockId| {
+            song.block_descriptor(*id)
+                .is_some_and(|d| d.id == confu_modules::sampler::DESCRIPTOR.id)
+        };
+        let block = self.of(&ids.filter(is).collect::<Vec<_>>())?;
+        let sounds: Vec<u32> = song.sounds().keys().copied().collect();
+        let sound = (self.below(3) > 0).then(|| self.of(&sounds)).flatten();
+        Some(Command::PlaySound { block, sound })
     }
 
     /// A note of the song's, moved to any step.

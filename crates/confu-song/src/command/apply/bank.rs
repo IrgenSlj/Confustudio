@@ -104,6 +104,7 @@ pub(super) fn add_song(
             grid: SwingGrid::default(),
             signature: Signature::COMMON,
             scale: None,
+            tuning: None,
             rows: Vec::new(),
         },
     };
@@ -124,6 +125,7 @@ pub(super) fn remove_song(project: &mut Project, song: SongId) -> Result<Command
         grid,
         signature,
         scale,
+        tuning,
         rows,
         ..
     } = project.songs.remove(index);
@@ -139,6 +141,7 @@ pub(super) fn remove_song(project: &mut Project, song: SongId) -> Result<Command
         Command::SetSwingGrid { song, grid },
         Command::SetSignature { song, signature },
         Command::SetScale { song, scale },
+        Command::SetTuning { song, tuning },
         Command::SetRows { song, rows },
     ]))
 }

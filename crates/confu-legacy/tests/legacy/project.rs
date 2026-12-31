@@ -50,9 +50,37 @@ fn pattern_c5_every_project_format_has_a_frozen_save_that_opens() {
     }
 }
 
-/// The current save without what knobs of MIDI gear turn.
-fn as_v28() -> Project {
+/// The current save with every key at its pitch in equal temperament.
+fn as_v29() -> Project {
     let mut project = current();
+    let songs = project.songs().iter().filter(|s| s.tuning.is_some());
+    let tracks = project.tracks().iter().filter(|t| t.tuning.is_some());
+    let songs = songs.map(|s| Command::SetTuning {
+        song: s.id,
+        tuning: None,
+    });
+    let tracks = tracks.map(|t| Command::SetTrackTuning {
+        track: t.seq,
+        tuning: None,
+    });
+    let none: Vec<_> = songs.chain(tracks).collect();
+    assert_eq!(none.len(), 2);
+    Command::Batch(none).apply(&mut project).unwrap();
+    project
+}
+
+/// v30 tunes the keys of a song or a track: a v29 save has no such tuning,
+/// and nothing else changes.
+#[test]
+fn song_microtuning_a_v29_save_has_none() {
+    let v29 = confu_legacy::open(&read("v29.json")).unwrap();
+    assert_eq!(v29, as_v29());
+    assert_ne!(v29, current());
+}
+
+/// That save without what knobs of MIDI gear turn.
+fn as_v28() -> Project {
+    let mut project = as_v29();
     let knobs: Vec<_> = project.knobs().keys().copied().collect();
     assert!(!knobs.is_empty());
     for knob in knobs {

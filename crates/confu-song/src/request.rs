@@ -130,6 +130,20 @@ fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
             "setGroupSwing",
             vec![("group", id(*group)), ("swing", num(*swing))],
         ),
+        Command::SetTuning { song: s, tuning } => (
+            "setTuning",
+            vec![
+                ("song", song(*s)),
+                ("tuning", nullable(tuning.as_ref().map(|t| t.to_value()))),
+            ],
+        ),
+        Command::SetTrackTuning { track, tuning } => (
+            "setTrackTuning",
+            vec![
+                ("track", id(*track)),
+                ("tuning", nullable(tuning.as_ref().map(|t| t.to_value()))),
+            ],
+        ),
         Command::SetTrackFine { track, cents } => (
             "setTrackFine",
             vec![("track", id(*track)), ("cents", num(*cents))],

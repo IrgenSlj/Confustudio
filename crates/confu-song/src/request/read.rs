@@ -87,6 +87,14 @@ pub(super) fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
             track: track()?,
             cents: r.field("cents")?.number()?,
         }),
+        "setTuning" => Ok(Command::SetTuning {
+            song: song()?,
+            tuning: r.field("tuning").and_then(|_| r.tuning())?,
+        }),
+        "setTrackTuning" => Ok(Command::SetTrackTuning {
+            track: track()?,
+            tuning: r.field("tuning").and_then(|_| r.tuning())?,
+        }),
         "setTrackName" => Ok(Command::SetTrackName {
             track: track()?,
             name: r.field("name")?.string()?.to_owned(),

@@ -28,6 +28,11 @@ pub use descriptor::{
     ParamDescriptor, PortDescriptor, PortKind, Unit, fader_db, fader_gain, fader_travel, fits,
 };
 
+/// Where the data of an instrument begins that the engine keeps itself: how
+/// far each of the 128 MIDI keys is off its pitch, in octaves. No module sees
+/// it, so an instrument's own data stays below.
+pub const TUNING: u32 = 1 << 31;
+
 /// How a module trades quality for time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {

@@ -16,6 +16,9 @@
 {"type":"setGroupSwing","group":9,"swing":0.1}
 {"type":"setTrackSwing","track":0,"swing":0.15}
 {"type":"setTrackFine","track":3,"cents":-7.5}
+{"type":"setTuning","song":0,"tuning":{"name":"Quarter tones","cents":[50,100]}}
+{"type":"setTuning","song":0,"tuning":null}
+{"type":"setTrackTuning","track":3,"tuning":{"name":"Seven","cents":[200,1200],"keys":{"first":0,"last":127,"middle":60,"reference":69,"turn":2,"hertz":440,"notes":[0,null,1]}}}
 {"type":"setTrackName","track":0,"name":"Kick"}
 {"type":"setTrackColour","track":0,"colour":"#a1b2c3"}
 {"type":"setTrackColour","track":0,"colour":null}
