@@ -1158,6 +1158,7 @@ strings! {
     ZoomIn: "Zoom in", "Move in on the device. Drag a plain area to look around.";
     ZoomOut: "Zoom out";
     Fit: "Fit", "Show the whole device.";
+    MoveView: "Move the view", "Push it the way you want to look. Your other fingers play on.";
     SelectMaster: "Select the master";
     SelectTrack: "Select track {}";
     PreviousTrack: "Previous track";

@@ -24,7 +24,7 @@ use crate::action::{Page, Sheet};
 use crate::asks::{Asks, Press, band, press, pressed, tip};
 use crate::bay;
 use crate::card::Notes;
-use crate::chassis::{Chassis, PAD};
+use crate::chassis::Chassis;
 use crate::fonts::WORDMARK;
 use crate::look::{Look, Looks};
 use crate::mode::{Cx, Mode as _};
@@ -36,7 +36,7 @@ use crate::screen;
 use crate::settings::Settings;
 use crate::setup::{Console, Setup};
 use crate::speaker::Slide;
-use crate::stage::{Shows, Stage, larger};
+use crate::stage::larger;
 use crate::strip::Strip;
 use crate::transport::transport;
 use crate::views::Views;
@@ -109,7 +109,8 @@ pub struct Bench {
     pub(crate) room: Rect,
     pub(crate) setup: Option<Setup>,
     pub(crate) drawer_layout: bool,
-    pub(crate) switch: bool,
+    /// The bench keys show.
+    pub(crate) keys: bool,
     /// Pixels a point: the bench keys keep their size in pixels.
     pub scale: f32,
     /// Explicit zoom, independent of the window's fit scale.
@@ -117,10 +118,12 @@ pub struct Bench {
     /// How far the device stands taller than its design, in points: from
     /// the stage, so a pan's rounding never reads as a new height.
     pub grown: f32,
-    /// Fit shows: the device is zoomed in.
+    /// The device is zoomed in, and Fit shows with the other bench keys.
     pub fit: bool,
-    /// Zoom in shows: a narrow window, short of the closest zoom.
-    pub zoom_in: bool,
+    /// It is short of the closest zoom.
+    pub nears: bool,
+    /// The joystick shows, leaning this many pixels, and held or not.
+    pub(crate) stick: Option<(Vec2, bool)>,
     /// The product on the bench.
     pub product: Product,
     /// The set it is one of.
@@ -465,7 +468,7 @@ pub fn show(
     if !(bench.drawer_layout && middle.views.panels.any()) {
         product::bar(ui, tokens, bench, asks);
     }
-    bench_keys(ui, tokens, bench, asks);
+    crate::foot::show(ui, tokens, bench, asks);
 }
 
 /// The chassis: the shell, the screen, the rule beside the transport.
@@ -513,88 +516,6 @@ fn shell(painter: &egui::Painter, chassis: &Chassis, fill: Rgba, tokens: &Tokens
     for (at, turn) in chassis.screws() {
         paint::screw(painter, at, turn, fill, tokens);
     }
-}
-
-/// Fit and Zoom in, on the bench under the consoles, at their own size in
-/// pixels whatever the zoom; they scale whole with the stripe of bench there.
-fn bench_keys(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
-    let whole = bench.setup.is_some_and(|s| !s.is_pair());
-    // It names where it goes.
-    let view = if whole {
-        Text::ConsoleView
-    } else {
-        Text::DecksView
-    };
-    let keys = [
-        (bench.switch, view, Action::SwitchBench(Shows::All)),
-        (bench.zoom_in, Text::ZoomIn, Action::Zoom(ZOOM_IN)),
-        (bench.fit, Text::Fit, Action::Fit),
-    ];
-    if !keys.iter().any(|k| k.0) {
-        return;
-    }
-    let (c, s) = (&tokens.colours, &tokens.sizes);
-    let point = 1.0 / bench.scale;
-    let screen = ui.ctx().content_rect();
-    let window = screen.size() * bench.scale;
-    let (corner, tall) = Stage::keys(window);
-    // Their words are as large as the tapes' names.
-    let size = tall * product::NAME / crate::stage::TAPE;
-    let word = |text: Text| {
-        let word = text.name().to_uppercase();
-        let job = crate::side::name(word, size * point, colour(c.milk_50));
-        ui.painter().layout_job(job)
-    };
-    // From the right edge of a console in the middle; a finger takes each
-    // from the console's padding, clear of its keys, down to the window's
-    // edge, and halfway to its neighbours.
-    let mut right = screen.left() + corner.x * point;
-    let device = Stage::FIT.device(window);
-    let from = device.bottom() - 0.9 * PAD[2] * Stage::FIT.scale(window);
-    let gap = s.space_2;
-    let placed: Vec<_> = (keys.into_iter().rev().filter(|k| k.0))
-        .map(|(_, text, action)| {
-            let word = word(text);
-            let wide = (word.size().x + 1.2 * tall * point).max(s.touch_min * point);
-            let top = screen.top() + corner.y * point;
-            let face = Rect::from_min_size(egui::pos2(right - wide, top), vec2(wide, tall * point));
-            right = face.left() - gap * point;
-            let takes = Rect::from_x_y_ranges(
-                face.x_range().expand(gap / 2.0 * point),
-                screen.top() + from * point..=screen.bottom(),
-            );
-            (face, takes, word, text, action)
-        })
-        .collect();
-    let taken = placed.iter().fold(Rect::NOTHING, |all, k| all.union(k.1));
-    egui::Area::new(egui::Id::unique("bench keys"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(taken.min)
-        .default_size(taken.size())
-        .constrain(false)
-        .show(ui.ctx(), |ui| {
-            ui.expand_to_include_rect(taken);
-            // Read from the left.
-            for (face, takes, word, text, action) in placed.into_iter().rev() {
-                let r = ui.interact(
-                    takes,
-                    egui::Id::unique(("bench key", text.name())),
-                    Sense::click(),
-                );
-                r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, text.name()));
-                let r = tip(r, text);
-                let corner = CornerRadius::same(round(s.radius_round));
-                // Not cut to whole pixels: as tall as the tapes to a hair.
-                let shape = egui::epaint::RectShape::filled(face, corner, colour(c.ink_900));
-                ui.painter().add(shape.with_round_to_pixels(false));
-                let at = face.center() - word.size() / 2.0;
-                ui.painter().galley(at, word, colour(c.milk_50));
-                crate::side::ring(ui, &r, (face, corner), tokens);
-                if pressed(ui, &r) {
-                    asks.actions.push(action);
-                }
-            }
-        });
 }
 
 /// How long CONFU is held, in seconds, to switch full screen on its

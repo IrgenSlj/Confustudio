@@ -9,6 +9,10 @@ impl App {
     pub(super) fn grip(&mut self, out: Vec<Out>, now_ms: f64) -> bool {
         let mut changed = false;
         for record in out {
+            if self.glide.follow(&record) {
+                changed = true;
+                continue;
+            }
             let twice = self.twice.follow(&record, now_ms);
             match record {
                 Out::Begin { hold, owner, at } if self.views.owns(owner) => {

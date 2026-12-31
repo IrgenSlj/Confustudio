@@ -311,11 +311,11 @@ fn perf_resize_keeps_face() {
     let compact_builds = painted() - built;
     assert!(d.centre("Channel 1 fader").distance(before) > 2.0);
 
-    d.window = vec2(414.0, 660.0);
+    d.window = vec2(414.0, 671.0);
     d.frame(Vec::new());
     let stretched = painted();
     let stretched_builds = stretched - built - compact_builds;
-    for height in 661..=670 {
+    for height in 672..=676 {
         d.window.y = height as f32;
         d.frame(Vec::new());
     }
@@ -356,7 +356,7 @@ fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     // one finger above the other: a wide window holds the device still
     // across for the first zooms. Each step zooms half the fit again, past
     // the few where it keeps its side keys in view.
-    let (a, b) = (pos2(512.0, 236.0), pos2(512.0, 316.0));
+    let (a, b) = (pos2(512.0, 216.0), pos2(512.0, 296.0));
     let pin = d.centre(Text::Play.name());
     d.fingers(&[(10, Phase::Down, a), (11, Phase::Down, b)]);
     for k in 1..=4 {
@@ -373,7 +373,7 @@ fn pattern_d4_a_pinch_and_the_wheel_zoom_about_the_fingers() {
     d.frame(Vec::new());
     let zoom = d.scale() / fitted;
     assert!((zoom - 240.0 / 80.0).abs() < 1e-3, "{zoom}");
-    let about = pos2(512.0, 276.0);
+    let about = pos2(512.0, 256.0);
     let moved = d.centre(Text::Play.name()) - about;
     assert!(
         (moved - (pin - about) * zoom).length() < 1.0,
@@ -414,22 +414,22 @@ fn pattern_d4_a_narrow_window_has_a_zoom_key() {
     let fitted = d.scale();
     let zoom_in = Text::ZoomIn.name();
     let key = d.centre(zoom_in);
-    assert!(key.y > d.window.y - 52.0, "{key:?} in the band");
+    assert!(key.y > d.window.y - 60.0, "{key:?} in the band");
     let device = d.centre(Text::Confu.name());
     assert!(device.y < key.y);
     d.tap(zoom_in);
     d.frame(Vec::new());
     assert!((d.scale() / fitted - 1.5).abs() < 1e-4);
-    while d.shows(zoom_in) {
+    for _ in 0..4 {
         d.tap(zoom_in);
         d.frame(Vec::new());
     }
+    assert!(!d.enabled(zoom_in), "the closest");
     assert!(
         (d.scale() / fitted - 4.0).abs() < 1e-4,
         "{}",
         d.scale() / fitted
     );
-    assert!(!Driver::new().shows(zoom_in), "a wide window has the room");
 }
 
 /// D4: the transport keys stand down the screen's left, Play over Stop,
@@ -703,8 +703,8 @@ fn the_decks_view_scrolls_along_the_row_and_never_up_and_down() {
     assert!(near(play(&d), rest - vec2(31.0, 0.0)), "{:?}", play(&d));
     assert_eq!(*d.app.session().project(), sound, "no knob turned");
 
-    // Two fingers on the bench under the console, never quite level.
-    let (a, b) = (pos2(60.0, 880.0), pos2(200.0, 880.0));
+    // Two fingers on the bench over the tapes, never quite level.
+    let (a, b) = (pos2(60.0, 5.0), pos2(200.0, 5.0));
     d.fingers(&[(1, Phase::Down, a), (2, Phase::Down, b)]);
     for (x, stray) in [(8.0, 3.0), (20.0, -4.0), (31.0, 5.0)] {
         d.fingers(&[

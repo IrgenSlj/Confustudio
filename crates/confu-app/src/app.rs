@@ -123,6 +123,7 @@ pub(crate) mod drums;
 mod export;
 mod frame;
 mod gesture;
+pub(crate) mod glide;
 mod groups;
 mod hand;
 mod host;
@@ -280,6 +281,8 @@ pub struct App {
     twice: Twice,
     /// The fingers on the pads, which the bench's keys make way for.
     aside: aside::Aside,
+    /// The joystick on the bench, which moves the view while zoomed in.
+    glide: glide::Glide,
     /// How far off egui sees a finger beside its control.
     nudge: touch::Nudge,
     /// The small keys a finger may land beside, in the page's pixels.
@@ -435,6 +438,7 @@ impl App {
             tapped: None,
             twice: Twice::default(),
             aside: aside::Aside::default(),
+            glide: glide::Glide::default(),
             nudge: touch::Nudge::default(),
             near: Vec::new(),
             scroll: wheel::Scroll::default(),

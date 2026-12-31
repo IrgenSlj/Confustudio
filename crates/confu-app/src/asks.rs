@@ -52,6 +52,8 @@ pub struct Asks {
     /// Other zones where every finger is its own: each one's owner, and
     /// where it lies in points.
     pub zones: Vec<(u64, Rect)>,
+    /// Where a finger takes the bench's joystick, over all else.
+    pub glide: Option<Rect>,
     /// The wheel no view took, in the page's pixels.
     pub wheel: Vec2,
     /// The block whose spectrum shows: the engine measures only that one.

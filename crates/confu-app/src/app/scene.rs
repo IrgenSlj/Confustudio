@@ -32,6 +32,10 @@ impl App {
         // on the pads. At fit they have the bench to themselves.
         let aside = !self.stage.fitted() && self.aside.left(now_ms).is_some();
         let bare = !(aside || drawer_layout && self.views.panels.any());
+        // A phone on its side has no height for the joystick. One that is
+        // held stays while the others play.
+        let stick = !self.stage.fitted() && !stage::sideways(self.window);
+        let held = self.glide.held();
         Bench {
             device: setup.map_or(room, |s| s.picked(self.set.on()).rect(room)),
             room,
@@ -41,10 +45,9 @@ impl App {
             zoom: self.stage.zoom(),
             grown: self.stage.height(self.window) - product.size().y,
             fit: bare && !self.stage.fitted(),
-            zoom_in: bare
-                && (setup.is_some() || stage::narrow(self.window))
-                && self.stage.zoom() < self.stage.closest(),
-            switch: bare,
+            nears: self.stage.zoom() < self.stage.closest(),
+            stick: (stick && (bare || held)).then(|| self.glide.lean()),
+            keys: bare,
             product,
             set: self.set,
             tab: self.set.on(),

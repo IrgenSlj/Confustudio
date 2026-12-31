@@ -168,9 +168,10 @@ do: idle, it suggests a first move, and playing, a next one.
   its faders and knobs too, to see more tracks. No sound changes.
 - **Side controls on touch screens** open in a full-size drawer in portrait
   and landscape. Swipe a blank part of the face to scroll it.
-- **Zoom** with two fingers, or Ctrl and the mouse wheel. Double tap to
-  fit the device on the screen.
-- **Pan**, zoomed in, by dragging a plain area of the device, or with the
+- **Zoom** with ZOOM IN under the device, two fingers, or Ctrl and the
+  mouse wheel. FIT, or a double tap, fits the device on the screen.
+- **Pan**, zoomed in, with the joystick under the device: push it the way
+  you want to look and play on with your other fingers. Or by dragging a plain area of the device, or with the
   wheel over it. The faces keep some blank space on purpose, so there is
   always somewhere to grab.
 

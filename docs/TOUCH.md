@@ -85,12 +85,14 @@ On a deck's screen, wherever a wave shows:
   the bench shows around it. Every product shows at the scale the
   widest fits, so a narrower mixer is narrower on screen, never closer.
   At rest the device is centred across; its side keys reach almost to the
-  window's edges. The zoom keys are as tall as the tapes and end at the
-  right edge of the widest device in the middle, whatever shows. As much
-  bench lies between them and the device as over the tapes, and twice that
-  under them: a phone's browser keeps the taps along the page's foot for
-  its own bar. A finger takes them from the device down to that foot. The
-  tapes slide past the **+**, which stays at the device's right end. A narrower product centres where the widest would, so the bar
+  window's edges. The keys under it, DECKS, FIT and ZOOM IN, are 52 pixels
+  tall and equally wide at every zoom and end at the right edge of the
+  widest device in the middle; FIT shows while zoomed in, and ZOOM IN, the
+  last, never moves. As much bench lies between them and the device as over
+  the tapes, and twice that under them: a phone's browser keeps the taps
+  along the page's foot for its own bar. A finger takes them down to that
+  foot. A phone on its side has no height to spare: there they are as tall
+  as the tapes. The tapes slide past the **+**, which stays at the device's right end. A narrower product centres where the widest would, so the bar
   stays put between products.
 - A tape over one device acts on the press. A deck's **×** asks first; the second
   tap of a double tap never confirms, a keyboard or assistive press does.
@@ -104,6 +106,11 @@ On a deck's screen, wherever a wave shows:
   settings) work whichever is in hand; the groovebox's note, step and track
   keys rest while another is.
 - One finger on the bench pans while zoomed in.
+- The joystick at the left of the keys under the device, there while
+  zoomed in, glides the view the way it is pushed, faster the further, and
+  stops soon after it is let go. Its first finger owns it and the others
+  play on; the keys step aside for them, a held joystick does not. It
+  changes no sound. In focus, the arrow keys move the view.
 - Two fingers on the bench pinch.
 - A double tap on bare space, the bench or the face's skin but never a
   control, zooms in there; zoomed in, it fits the view. Its two taps land

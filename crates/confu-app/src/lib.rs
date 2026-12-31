@@ -26,6 +26,7 @@ mod dial;
 mod face;
 mod faces;
 mod fonts;
+mod foot;
 mod functions;
 mod hues;
 pub mod keys;

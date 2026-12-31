@@ -765,6 +765,7 @@ mod edits;
 mod exports;
 mod faders;
 mod fine;
+mod foot;
 mod groups;
 mod hand;
 mod held;

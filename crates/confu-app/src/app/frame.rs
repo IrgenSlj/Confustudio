@@ -30,6 +30,7 @@ impl App {
         self.land(&mut input.events, input.time.unwrap_or_default());
         self.end_turn(&input.events, now_ms);
         self.stir(&input.events, now_ms);
+        let glides = self.glides(now_ms);
         let bench = self.bench(now_ms);
         let scale = bench.scale;
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
@@ -68,6 +69,7 @@ impl App {
             asks.pads.clear();
             asks.strip.clear();
             asks.zones.clear();
+            asks.glide = None;
             asks.over.clear();
             asks.wheel = Vec2::ZERO;
         }
@@ -79,7 +81,7 @@ impl App {
             panned = self.view(stage);
         }
         self.map(&mut asks, scale);
-        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned;
+        let acted = self.act(asks.actions, now_ms) || picked || sounded || panned || glides;
         let acted = self.trace(now_ms) || acted;
         let acted = self.yield_to(now_ms) || acted;
         if acted {
@@ -113,6 +115,22 @@ impl App {
             keyed,
             full: core::mem::take(&mut self.full),
         }
+    }
+
+    /// Moves the view as the joystick on the bench is pushed. Returns
+    /// whether it goes on.
+    fn glides(&mut self, now_ms: f64) -> bool {
+        if self.stage.zoom() <= 1.0 {
+            self.glide.stop();
+            return false;
+        }
+        let Some(by) = self.glide.step(now_ms, self.still) else {
+            return false;
+        };
+        let mut stage = self.stage;
+        stage.pan_by(by, self.window);
+        self.view(stage);
+        true
     }
 
     /// Ends the wheel's turn once something else begins.

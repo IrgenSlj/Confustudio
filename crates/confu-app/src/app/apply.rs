@@ -316,6 +316,11 @@ impl App {
                 self.switched = Some(next);
                 self.theme(next)
             }
+            Action::Pan(by) => {
+                let mut stage = self.stage;
+                stage.pan_by(by, self.window);
+                self.view(stage)
+            }
             Action::Zoom(by) => {
                 let mut stage = self.stage;
                 self.zoom_bench(&mut stage, by, (self.window / 2.0).to_pos2());

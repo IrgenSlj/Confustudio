@@ -147,11 +147,13 @@ impl App {
         self.zones.iter().any(on)
     }
 
-    /// Whether a finger landing `at`, in the page's pixels, holds a key while
-    /// others play: it then leaves egui's pointer to them.
+    /// Whether a finger landing `at`, in the page's pixels, holds a key or the
+    /// bench's joystick while others play: it then leaves egui's pointer to
+    /// them.
     pub(crate) fn rests_on(&self, at: Point) -> bool {
-        landing(&self.zones, at, self.reach(FINGER))
-            .is_some_and(|zone| crate::perform::holds(zone.owner))
+        landing(&self.zones, at, self.reach(FINGER)).is_some_and(|zone| {
+            crate::perform::holds(zone.owner) || zone.owner == super::glide::id().value()
+        })
     }
 
     /// Whether `touch` lands the second of two quick taps on bare space. A
@@ -273,6 +275,9 @@ impl App {
                         .map(|(owner, rect)| zone(owner, rect, Policy::EachFinger)),
                 );
             }
+        }
+        if let Some(rect) = asks.glide {
+            (self.zones).push(zone(super::glide::id().value(), rect, Policy::First));
         }
         // What is out of the window takes no finger.
         self.zones

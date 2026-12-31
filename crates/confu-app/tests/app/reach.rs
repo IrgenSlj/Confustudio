@@ -223,7 +223,8 @@ fn moved_beside(window: Vec2, view: &str) -> Vec<String> {
     let keys: Vec<Rect> = (d.nodes.iter())
         .filter(|(_, n)| {
             let name = d.name(n);
-            (["Decks", "Zoom in", "Fit"].iter()).any(|k| name.as_deref() == Some(*k))
+            (["Decks", "Zoom in", "Fit", "Move the view"].iter())
+                .any(|k| name.as_deref() == Some(*k))
         })
         .filter_map(|(_, n)| shows(&d, n))
         .collect();

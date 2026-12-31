@@ -171,7 +171,8 @@ fn settings_switch_the_screen_reader() {
 /// back. Theme and Motion are keys of their own.
 #[test]
 fn settings_recolour_the_device_over_both_themes() {
-    let mut d = Driver::new();
+    // Tall enough for the sheet's last row.
+    let mut d = Driver::sized(vec2(1024.0, 900.0));
     let studio = d.app.tokens().colours.clone();
     // A sheet sizes itself unseen in its first frame.
     let open = |d: &mut Driver, label: &str| {
@@ -304,7 +305,8 @@ fn settings_gear_held_opens_the_stats() {
 /// opens and closes it, and Escape closes it.
 #[test]
 fn settings_sheet_keeps_the_device_under_it_waiting() {
-    let mut d = Driver::new();
+    // Large enough for Play to stand clear of the sheet.
+    let mut d = Driver::sized(vec2(1024.0, 900.0));
     let play = d.centre(Text::Play.name());
     d.key("KeyU", Modifiers::NONE);
     // A sheet sizes itself unseen in its first frame.
@@ -428,7 +430,8 @@ fn settings_decks_order_add_and_delete_the_consoles() {
 /// back the chosen console's or everyone's.
 #[test]
 fn settings_colour_all_the_consoles_or_one() {
-    let mut d = Driver::new();
+    // Tall enough for the sheet's last row.
+    let mut d = Driver::sized(vec2(1024.0, 900.0));
     let open = |d: &mut Driver, label: &str| {
         d.tap(label);
         d.frame(Vec::new());

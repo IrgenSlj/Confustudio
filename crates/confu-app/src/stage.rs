@@ -20,9 +20,13 @@ pub const OUTBOARD: f32 = 46.0;
 /// How far its tabs stand out, the same on the three sides that have
 /// them: the set's bar on top, the track pad tab and the side keys.
 pub const TABS: f32 = crate::chassis::SIDE_WIDTH;
-/// The bench kept under the device for the bench keys, in its points: a
-/// little more than the tapes take over it.
-const FOOT: f32 = TABS + 8.0;
+/// The bench keys' height, in window pixels at every zoom.
+pub(crate) const KEY: f32 = 52.0;
+/// The bench kept under the device at rest for them, in window pixels.
+const FOOT: f32 = KEY + 4.0;
+/// The same for a phone on its side, in the device's points: its keys are
+/// as tall as its tapes.
+const FOOT_ASIDE: f32 = TABS + 8.0;
 /// A tape's height on the console's top edge, in its points. It is no
 /// lower than [`LEAST`] window pixels, up to [`MOST`] times that size: so
 /// it holds one size against the console over every zoom but those where
@@ -72,6 +76,11 @@ pub(crate) fn wider(scale: f32) -> f32 {
 /// Whether `window` is a phone's, standing or on its side.
 pub fn phone(window: Vec2) -> bool {
     window.min_elem() < PHONE
+}
+
+/// Whether `window` is a phone's on its side, with no height to spare.
+pub(crate) fn sideways(window: Vec2) -> bool {
+    phone(window) && window.x > window.y
 }
 
 /// Whether `window` is narrow: too tall or too small to set the side gear
@@ -165,7 +174,7 @@ impl Stage {
             return Self::FIT.height(window);
         }
         let room = room(window);
-        let tall = room.y / room.x * self.across() - TABS - FOOT;
+        let tall = room.y / room.x * self.across() - TABS - Self::foot(window);
         layout_height(self.size.y, self.reach, tall)
     }
 
@@ -178,7 +187,22 @@ impl Stage {
     /// The device with its tabs and the bench keys' room: what fits,
     /// centres and pans.
     fn frame(&self, window: Vec2) -> Vec2 {
-        vec2(self.size.x + 2.0 * TABS, TABS + self.height(window) + FOOT)
+        vec2(
+            self.size.x + 2.0 * TABS,
+            TABS + self.height(window) + Self::foot(window),
+        )
+    }
+
+    /// The bench under a console at rest for the keys there, in its points.
+    fn foot(window: Vec2) -> f32 {
+        if sideways(window) {
+            return FOOT_ASIDE;
+        }
+        let room = room(window);
+        let left = (room.y - FOOT).max(1.0);
+        let across = room.x / Self::FIT.across();
+        let tall = layout_height(Self::FIT.size.y, Self::FIT.reach, left / across - TABS);
+        FOOT / across.min(left / (TABS + tall))
     }
 
     /// Whether the whole device is in view at rest.
@@ -228,21 +252,22 @@ impl Stage {
         (corner + Vec2::splat(TABS) * scale).to_pos2()
     }
 
-    /// The tapes' height on a console at rest, which the bench keys share,
-    /// and the bench over them, both in window pixels. As much lies between
-    /// the console and the keys, and twice that under the keys: a phone's
+    /// The tapes' height on a console at rest, the bench keys', and the
+    /// bench over the tapes, all in window pixels. As much lies between the
+    /// console and the keys, and twice that under the keys: a phone's
     /// browser takes the taps along the page's foot for its own bar.
-    fn bands(window: Vec2) -> (f32, f32) {
+    fn bands(window: Vec2) -> (f32, f32, f32) {
         let scale = Self::FIT.scale(window);
         let tall = TAPE * larger(scale) * scale;
         let bench = window.y - Self::FIT.height(window) * scale;
-        (tall, (bench - 2.0 * tall) / 4.0)
+        let key = if sideways(window) { tall } else { KEY };
+        (tall, key, (bench - tall - key) / 4.0)
     }
 
     /// How far over the middle a console rests, at every zoom, for the
     /// [`bands`](Self::bands) over it and under it.
     fn lift(window: Vec2) -> f32 {
-        let (tall, gap) = Self::bands(window);
+        let (tall, _, gap) = Self::bands(window);
         Self::FIT.centred(Self::FIT.scale(window), window).y - gap - tall
     }
 
@@ -342,13 +367,16 @@ impl Stage {
         (least, most)
     }
 
-    /// The bench keys' top right corner and their height, in window pixels:
-    /// under one console at rest, however close what shows is, ending at its
-    /// right edge and as tall as its tapes.
-    pub(crate) fn keys(window: Vec2) -> (Pos2, f32) {
-        let foot = Self::FIT.device(window).right_bottom();
-        let (tall, gap) = Self::bands(window);
-        (foot + vec2(0.0, gap), tall)
+    /// The bench keys' row and the tapes' height, in window pixels: under
+    /// one console at rest and as wide, however close what shows is.
+    pub(crate) fn keys(window: Vec2) -> (Rect, f32) {
+        let device = Self::FIT.device(window);
+        let (tall, key, gap) = Self::bands(window);
+        let top = device.bottom() + gap;
+        (
+            Rect::from_x_y_ranges(device.x_range(), top..=top + key),
+            tall,
+        )
     }
 }
 
@@ -407,25 +435,24 @@ mod tests {
 
     /// The device, its tabs past both sides and on its top edge, and the
     /// bench keys' room under it.
-    fn frame(device: Rect) -> Rect {
+    fn frame(device: Rect, window: Vec2) -> Rect {
         let one = device.width() / DEVICE.x;
         Rect::from_min_max(
             device.min - Vec2::splat(TABS * one),
-            device.max + vec2(TABS, FOOT) * one,
+            device.max + vec2(TABS, Stage::foot(window)) * one,
         )
     }
 
     /// At rest the device with its tabs is as big as fits inside one small
-    /// edge, centred across. Its tapes and the keys under it are as tall,
-    /// with as much bench over the tapes as over the keys, and twice that
-    /// under the keys.
+    /// edge, centred across. As much bench lies over its tapes as over the
+    /// keys under it, and twice that under the keys.
     #[test]
     fn at_rest_the_device_and_its_tabs_fit_centred() {
         let mut rng = Rng(0x5eed);
         for _ in 0..500 {
             let window = rng.window();
             let device = Stage::FIT.device(window);
-            let outer = frame(device);
+            let outer = frame(device, window);
             let room = Rect::from_min_size(Pos2::ZERO, window).shrink(EDGE);
             assert!(
                 room.x_range().expand(0.01).contains(outer.left())
@@ -436,14 +463,16 @@ mod tests {
             assert!(off.abs() < 0.01, "centred");
             let spare = room.size() - outer.size();
             assert!(spare.min_elem().abs() < 0.01, "as big as fits");
-            let (Pos2 { x: right, y: top }, tall) = Stage::keys(window);
+            let (keys, tall) = Stage::keys(window);
             let one = Stage::FIT.scale(window);
-            assert_eq!(tall, TAPE * larger(one) * one, "as tall as a tape");
-            assert_eq!(right, device.right(), "to the console's edge");
+            assert_eq!(tall, TAPE * larger(one) * one);
+            let key = if sideways(window) { tall } else { KEY };
+            assert!((keys.height() - key).abs() < 1e-3);
+            assert_eq!(keys.x_range(), device.x_range(), "as wide as the console");
             let [over, between, under] = [
                 device.top() - tall,
-                top - device.bottom(),
-                window.y - top - tall,
+                keys.top() - device.bottom(),
+                window.y - keys.bottom(),
             ];
             assert!(over > 1.0, "{over} over the tapes in {window:?}");
             assert!((over - between).abs() < 0.01, "{over} and {between}");
@@ -451,9 +480,10 @@ mod tests {
             let tall = Stage::FIT.height(window);
             assert!((DEVICE.y..=DEVICE.y + REACH).contains(&tall));
             let wide = DEVICE.x + 2.0 * TABS;
-            let ratio = wide / (TABS + tall + FOOT);
+            let foot = Stage::foot(window);
+            let ratio = wide / (TABS + tall + foot);
             assert!((outer.width() / outer.height() - ratio).abs() < 1e-4);
-            let available = room.height() / room.width() * wide - TABS - FOOT;
+            let available = room.height() / room.width() * wide - TABS - foot;
             if (DEVICE.y..DEVICE.y + REACH).contains(&available) {
                 assert!(tall <= available + 0.01, "tallest full-width layout");
                 assert!(available - tall <= REACH / GROWTH_STEPS + 0.01);
@@ -468,7 +498,7 @@ mod tests {
         let window = vec2(493.0, 907.0);
         assert_eq!(Stage::FIT.height(window), DEVICE.y + REACH);
         let bench = window.y - Stage::FIT.device(window).bottom();
-        assert!(bench < 90.0, "{bench}");
+        assert!(bench < 95.0, "{bench}");
     }
 
     /// A window taller than the device grows it, up to its reach; a wide
@@ -478,7 +508,7 @@ mod tests {
         let phone = vec2(414.0, 660.0);
         let grown = Stage::FIT.height(phone);
         assert!(
-            grown > DEVICE.y + 0.5 * REACH && grown < DEVICE.y + REACH,
+            grown > DEVICE.y + 0.25 * REACH && grown < DEVICE.y + REACH,
             "{grown}"
         );
         assert_eq!(Stage::FIT.height(vec2(414.0, 2000.0)), DEVICE.y + REACH);
@@ -636,7 +666,7 @@ mod tests {
                 stage.zoom_at(MAX_ZOOM * 1.5 * rng.next(), at, window);
                 let by = vec2(rng.next() - 0.5, rng.next() - 0.5) * 6000.0;
                 stage.pan_by(by, window);
-                let device = frame(stage.device(window));
+                let device = frame(stage.device(window), window);
                 let screen = Rect::from_min_size(Pos2::ZERO, window);
                 assert!(device.intersects(screen));
                 if device.width() > window.x {

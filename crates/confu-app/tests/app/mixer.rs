@@ -296,7 +296,8 @@ fn the_mixer_and_the_pads_fit_a_phone_and_a_tablet() {
         let mut d = heavy(window);
         let page = Rect::from_min_size(Pos2::ZERO, window);
         let fader = place(&d, &d.level(0));
-        assert!(page.contains_rect(fader) && fader.height() > 150.0);
+        assert!(page.contains_rect(fader), "{fader:?}");
+        assert!(fader.height() > 145.0, "{fader:?}");
         assert!(page.contains_rect(place(&d, Text::Play.name())), "the top");
         assert!(page.contains_rect(place(&d, "Synth 3")), "the track keys");
         d.key("KeyQ", Modifiers::NONE);

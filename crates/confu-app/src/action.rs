@@ -184,6 +184,8 @@ pub enum Action {
     Dismiss,
     /// Zoom the device by this much about the window's centre.
     Zoom(f32),
+    /// Move the zoomed-in device by this many of the window's pixels.
+    Pan(egui::Vec2),
     /// Show the whole device.
     Fit,
     /// Switch between the chosen console alone and these.

@@ -97,11 +97,13 @@ fn automation_hand_takes_over_from_where_the_curve_is_until_back() {
             assert!((heard(&d) - base(&d)).abs() < 1e-4, "the hand's value");
         }
         assert_eq!(lanes(&d), climb(), "the curve is as it was");
+        let left = base(&d);
+        assert!((left - last).abs() < 0.03, "{left} after {last}");
         d.tap(Text::BackToCurves.name());
         beat(&mut d, None);
         assert!(close(heard(&d), drawn(&d)));
         assert!(!waits(&d));
-        assert!(close(base(&d), last), "the knob stays where it was left");
+        assert_eq!(base(&d), left, "the knob stays where it was left");
     }
 }
 
