@@ -124,12 +124,10 @@ impl Places {
             return None;
         }
         let clock = project.clock(block, param, pattern)?;
-        let rate = project.param(clock, "rate").unwrap_or(1.0);
         let length = f64::from(project.sequence(clock, pattern)?.length);
-        let steps = section.at * step_ticks(1.0) / step_ticks(rate as f32);
         Some(Place {
             pattern,
-            at: steps.rem_euclid(length),
+            at: section.at.rem_euclid(length),
             length,
             section: Some(section),
         })
@@ -177,14 +175,13 @@ struct On {
     under: Option<Under>,
 }
 
-/// A pattern's curve under a section's: its points, its loop, the steps
-/// after which it starts over in that, and its steps in a sixteenth.
+/// A pattern's curve under a section's: its points, its loop, and the
+/// steps after which it starts over in that.
 #[derive(Clone, Debug)]
 struct Under {
     points: Vec<Breakpoint>,
     length: f64,
     round: f64,
-    rate: f64,
 }
 
 impl On {
@@ -192,7 +189,7 @@ impl On {
     fn plays(&self, old: &[Breakpoint], at: f64) -> Option<f64> {
         lane_at(old, at.rem_euclid(self.length)).or_else(|| {
             let under = self.under.as_ref()?;
-            let at = at.rem_euclid(self.length) * under.rate;
+            let at = at.rem_euclid(self.length);
             lane_at(
                 &under.points,
                 at.rem_euclid(under.length).rem_euclid(under.round),
@@ -393,15 +390,12 @@ impl App {
             });
         };
         let under = drawing.filter(|d| !d.off).map(|drawing| {
-            let clock = project.clock(block, id, place.pattern);
-            let rate = clock.and_then(|c| project.param(c, "rate")).unwrap_or(1.0);
             let knots = &drawing.points;
             let knots = &knots[..knots.partition_point(|k| k.at < round)];
             Under {
                 points: traced(param, knots),
                 length: place.length,
                 round,
-                rate: step_ticks(1.0) / step_ticks(rate as f32),
             }
         });
         let song = self.session.cue().song;
@@ -448,8 +442,7 @@ impl App {
         });
         let (pattern, at) = match report {
             Some((status, head, since)) => {
-                let rate = project.param(track, "rate").unwrap_or(1.0);
-                let step = step_ticks(rate as f32);
+                let step = step_ticks(1.0);
                 let within = if status.flags & PLAYING != 0 {
                     // The report names the step the last frame was on; the
                     // position is the next frame's, so a hair before it.

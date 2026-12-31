@@ -109,7 +109,14 @@ pub fn bind_test_sample(module: &mut dyn Module) {
     confu_render::quality::bind_test_sample(module).unwrap();
 }
 
-/// Runs `f` on every item, spread over the cores, and returns the answers in
+/// The cores a test may use: as many as `RUST_TEST_THREADS` allows, or all.
+fn cores() -> usize {
+    let told = std::env::var("RUST_TEST_THREADS").ok();
+    let told = told.and_then(|n| n.parse().ok());
+    told.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, usize::from))
+}
+
+/// Runs `f` on every item, spread over the [`cores`], and returns the answers in
 /// the items' order. A test over a long list ends sooner for it.
 pub fn on_every_core<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
@@ -123,9 +130,8 @@ pub fn on_every_core<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) 
         }
         done
     };
-    let cores = std::thread::available_parallelism().map_or(4, usize::from);
     let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..cores.min(items.len()))
+        let workers: Vec<_> = (0..cores().min(items.len()))
             .map(|_| scope.spawn(work))
             .collect();
         workers

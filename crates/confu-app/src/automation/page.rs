@@ -84,12 +84,6 @@ fn stepped(p: &ParamDescriptor) -> bool {
     matches!(p.curve, Curve::Stepped(_))
 }
 
-/// The steps of `block`'s own sequencer in a sixteenth.
-fn rate(project: &Project, clock: BlockId) -> f64 {
-    let rate = project.param(clock, "rate").unwrap_or(1.0);
-    step_ticks(1.0) / step_ticks(rate as f32)
-}
-
 /// `edits` as one; none if there are none.
 fn batch(edits: impl Iterator<Item = Command>) -> Option<Command> {
     let mut edits: Vec<Command> = edits.collect();
@@ -345,7 +339,7 @@ impl<'a> Track<'a> {
             if drawing.off {
                 return None;
             }
-            let (clock, whole) = self.loops(control, pattern);
+            let (_, whole) = self.loops(control, pattern);
             let end = self.round(control, pattern, drawing.every);
             let mut points = traced(p.descriptor, &drawing.points);
             points.retain(|p| p.at < end);
@@ -353,14 +347,12 @@ impl<'a> Track<'a> {
                 end,
                 ..stretch.kind
             };
-            Some((Line::of(&points, kind), (whole, end), rate(project, clock)))
+            Some((Line::of(&points, kind), whole, end))
         });
         move |at| {
             let line = under.as_ref();
-            line.and_then(|(line, (whole, end), rate)| {
-                line.read((at * rate).rem_euclid(*whole).rem_euclid(*end))
-            })
-            .unwrap_or(knob)
+            line.and_then(|(line, whole, end)| line.read(at.rem_euclid(*whole).rem_euclid(*end)))
+                .unwrap_or(knob)
         }
     }
 

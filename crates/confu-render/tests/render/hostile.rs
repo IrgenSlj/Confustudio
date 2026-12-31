@@ -168,18 +168,13 @@ fn sample() -> Arc<Sample> {
     Arc::new(Sample::from_canonical(&bytes).unwrap())
 }
 
-/// Runs `f` on a fresh instance of every module, one thread each.
+/// Runs `f` on a fresh instance of every module.
 fn each_module(f: impl Fn(&'static ModuleDescriptor, &mut dyn Module) + Sync) {
     let sample = sample();
-    std::thread::scope(|scope| {
-        for &d in confu_modules::REGISTRY {
-            let (f, sample) = (&f, sample.clone());
-            scope.spawn(move || {
-                let mut module = confu_modules::create(d.id).unwrap();
-                bind(module.as_mut(), sample);
-                f(d, module.as_mut());
-            });
-        }
+    on_every_core(confu_modules::REGISTRY, |&d| {
+        let mut module = confu_modules::create(d.id).unwrap();
+        bind(module.as_mut(), sample.clone());
+        f(d, module.as_mut());
     });
 }
 

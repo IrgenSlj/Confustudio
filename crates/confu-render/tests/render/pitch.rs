@@ -7,6 +7,7 @@
 //! (detune, drift, vibrato, glide, chorus, filter sweeps) are set neutral:
 //! a moving filter shifts phase and would read as a pitch error.
 
+use crate::support::on_every_core;
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch};
 use confu_modules::piano;
@@ -138,27 +139,10 @@ type Note = (String, Vec<f32>, f64, f64);
 
 /// Measures every note on all cores and asserts each is within a cent.
 fn audit(notes: Vec<Box<dyn Fn() -> Note + Send + Sync>>) {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    let errors: Vec<(f64, String)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut out = Vec::new();
-                    loop {
-                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some(note) = notes.get(k) else { return out };
-                        let (name, left, rate, target) = note();
-                        let at = (rate * 0.2) as usize;
-                        out.push((cents(frequency(&left, rate, target, at), target), name));
-                    }
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().unwrap())
-            .collect()
+    let errors = on_every_core(&notes, |note| {
+        let (name, left, rate, target) = note();
+        let at = (rate * 0.2) as usize;
+        (cents(frequency(&left, rate, target, at), target), name)
     });
     let mut worst: Vec<(f64, String)> = Vec::new();
     for (error, name) in errors {
