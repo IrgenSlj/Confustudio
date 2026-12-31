@@ -236,3 +236,27 @@ fn the_dot_display_says_play_and_stop() {
     d.frame(Vec::new());
     assert_eq!(d.status(), Some(stop));
 }
+
+/// The gear at the console's edge stands level with the speaker beside it,
+/// and clear of the side tabs under it.
+#[test]
+fn the_gear_stands_level_with_the_speaker() {
+    for window in [vec2(1440.0, 900.0), vec2(390.0, 700.0)] {
+        for tab in ["GROOVER", "PLAYER", "MIXER"] {
+            let mut d = Driver::sized(window);
+            d.frame(Vec::new());
+            d.tap(tab);
+            d.idle(500.0);
+            // The narrowest mixers have no speaker.
+            if !d.shows(Text::DotDisplay.name()) {
+                assert_eq!(tab, "MIXER");
+                continue;
+            }
+            let [gear, speaker] = [Text::ShowSettings, Text::DotDisplay].map(|text| {
+                let b = d.node(text.name()).bounds().expect("drawn");
+                (b.y0 + b.y1) / 2.0
+            });
+            assert!((gear - speaker).abs() < 1.0, "{tab}: {gear} by {speaker}");
+        }
+    }
+}

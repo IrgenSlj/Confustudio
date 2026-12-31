@@ -16,7 +16,7 @@ use confu_widgets::vector::Icons;
 use egui::accesskit::{self};
 use egui::emath::TSTransform;
 use egui::epaint::CornerRadius;
-use egui::{Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2};
+use egui::{Rect, Response, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use crate::action::Action;
 use crate::action::{Area, Panels};
@@ -71,15 +71,15 @@ const KEY_RULE: Rgba = Rgba::hex(0xff_ff_ff_24);
 pub(crate) const ZOOM_IN: f32 = 1.5;
 
 /// The settings gear: a ring of small teeth and a hole, its centre this far
-/// in from the right edge and down from the top; a third of it shows, the
-/// rest under the edge.
+/// in from the right edge, level with the speaker's; a third of it shows,
+/// the rest under the edge.
 const GEAR: paint::Gear = paint::Gear {
     teeth: 24,
     tip: 42.0,
     root: 35.0,
     hole: 12.0,
 };
-const GEAR_AT: Vec2 = vec2(14.28, 60.0);
+const GEAR_AT: f32 = 14.28;
 /// Its key: how far a press reaches past what shows, outwards and along
 /// the edge.
 const GEAR_REACH: Vec2 = vec2(20.5, 6.0);
@@ -691,7 +691,8 @@ mod bench;
 /// out, and pressed it slides under.
 fn gear(ui: &Ui, device: Rect, tokens: &Tokens, actions: &mut Vec<Action>) {
     let (c, s) = (&tokens.colours, &tokens.sizes);
-    let centre = device.right_top() + vec2(-GEAR_AT.x, GEAR_AT.y);
+    let level = Chassis::of(device).head.center().y;
+    let centre = pos2(device.right() - GEAR_AT, level);
     let whole = Rect::from_center_size(centre, Vec2::splat(2.0 * GEAR.tip));
     let shows = whole.with_min_x(device.right());
     let reach = Rect::from_min_max(shows.min - vec2(0.0, GEAR_REACH.y), shows.max + GEAR_REACH);
