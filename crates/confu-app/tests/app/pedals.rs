@@ -668,6 +668,41 @@ fn fabulous_eq_adds_a_bell_where_you_tap_and_its_knobs_follow_the_band() {
     assert_eq!(points(&d), 3);
 }
 
+/// The key in the EQ screen's corner turns the band in hand from the whole
+/// sound to its middle and its side, and the side's curve parts from the
+/// middle's.
+#[test]
+fn mixer_master_dynamics_a_key_on_the_eq_turns_a_band_to_mid_and_side() {
+    let name = "Fabulous EQ";
+    let mut d = with_pedal("Bass", name);
+    let on = |n: usize, part: &str| format!("{}: {part}", Text::BandPart.with(n));
+    d.focus_on(&format!("{} 1", Text::BellOf.with(name)));
+    d.key("ArrowUp", Modifiers::SHIFT);
+    d.frame(Vec::new());
+    let lines = |d: &Driver| {
+        let meshes = d.painted.iter().filter_map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(mesh) => Some(mesh.vertices.len()),
+            _ => None,
+        });
+        meshes.sum::<usize>()
+    };
+    let whole = lines(&d);
+    press(&mut d, &on(3, "Stereo"));
+    assert_eq!(last(&d, "b3_part"), 1.0);
+    press(&mut d, &on(3, "Mid"));
+    assert_eq!(last(&d, "b3_part"), 2.0);
+    assert!(lines(&d) > whole + 100, "a second curve");
+    press(&mut d, &on(3, "Side"));
+    assert_eq!(last(&d, "b3_part"), 0.0);
+    // It follows the band in hand, and goes with it.
+    d.focus_on(&Text::HighCutOf.with(name));
+    d.frame(Vec::new());
+    assert!(d.shows(&on(8, "Stereo")) && !d.shows(&on(3, "Stereo")));
+    d.key("Enter", Modifiers::NONE);
+    d.frame(Vec::new());
+    assert!(!d.shows(&on(8, "Stereo")));
+}
+
 /// A board takes any pedal as often as asked, each copy with keys of its
 /// own, and a chain longer than a song once held loads and sounds.
 #[test]

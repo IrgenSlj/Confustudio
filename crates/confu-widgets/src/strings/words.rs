@@ -277,6 +277,7 @@ strings! {
     LevelOf: "{} level";
     BandSwitches: "EQ band switches";
     BandOn: "Band {} enabled";
+    BandPart: "Band {} works on";
     LowCutOf: "{} low cut";
     LowShelfOf: "{} low shelf";
     BellOf: "{} bell";

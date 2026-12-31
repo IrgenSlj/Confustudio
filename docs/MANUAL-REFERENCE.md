@@ -44,6 +44,11 @@ bell there. Cut what clashes before you boost what you like.
 - **Dynamic bands.** Bands 2 to 7 each have **Dyn** and **Thresh**. A
   negative Dyn cuts a band only while it is too loud: a harsh note, a
   boomy hit. A positive Dyn lifts a band only while it is there.
+- **Mid and side.** The key in the screen's corner says what the band in
+  your hand works on: **Stereo**, the **Mid** (what both sides share) or
+  the **Side** (what differs). A low cut on the Side keeps the bass in the
+  middle; a high shelf on the Side opens the sound up. The faint second
+  curve is the Side's.
 - Bells and shelves keep their true shape right up to the top of the
   range, where many digital EQs squash them.
 - **A ceiling.** However hard you stack the bands, the EQ lifts no

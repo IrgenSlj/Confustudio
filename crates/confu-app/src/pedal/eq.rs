@@ -38,6 +38,9 @@ const RATE: f32 = 48_000.0;
 /// a bar fills.
 const QUIET: f32 = -72.0;
 const BAR: f32 = 0.85;
+/// The key in the screen's corner that turns the band in hand to the
+/// middle or the side of the sound.
+const PART: [f32; 2] = [54.0, 26.0];
 /// Decibels and octaves an arrow key moves a point, plain and with Shift,
 /// and how far one turns its Q.
 const DB: [f64; 2] = [0.5, 3.0];
@@ -93,6 +96,8 @@ struct Band {
     on: Param,
     freq: Param,
     q: Param,
+    /// Stereo, the middle or the side.
+    part: Param,
     /// Not a cut's.
     gain: Option<Param>,
 }
@@ -109,6 +114,7 @@ impl Band {
             on: of("on")?,
             freq: of("freq")?,
             q: of("q")?,
+            part: of("part")?,
             gain: of("gain"),
         })
     }
@@ -199,12 +205,13 @@ pub fn show(
     // The sound now, behind the curve.
     spectrum(&painter, plot, (cx, block), ink);
     let response = Response::new(&settings, RATE);
-    let points = (0..=COLUMNS)
-        .map(|n| {
+    let [middle, side]: [Vec<Pos2>; 2] = [0, 1].map(|part| {
+        let point = |n| {
             let hz = HZ[0] * (octaves * n as f64 / COLUMNS as f64).exp2();
-            pos2(x(hz), y(response.db(hz as f32)))
-        })
-        .collect();
+            pos2(x(hz), y(response.parts_db(hz as f32)[part]))
+        };
+        (0..=COLUMNS).map(point).collect()
+    });
     let label = Text::CurveOf.with(name);
     let shown = graph.intersect(clip);
     let group = crate::sliders::node(
@@ -213,7 +220,11 @@ pub fn show(
         &format!("eq {}", block.id),
         (Role::Group, &label),
     );
-    screen::curve(&painter, points, (y(0.0), y(0.0)), light, u);
+    if side != middle {
+        let faint = Stroke::new(u, ink.gamma_multiply(0.5));
+        painter.line(side, faint);
+    }
+    screen::curve(&painter, middle, (y(0.0), y(0.0)), light, u);
 
     // The bare screen, under its points.
     if shown.is_positive() {
@@ -242,6 +253,30 @@ pub fn show(
         }
     }
 
+    let held = &bands[*picked];
+    if held.is_on(cx, &asks.curves) {
+        let part = asks.curves.value(&held.part, project).round();
+        let next = if part >= 2.0 { 0.0 } else { part + 1.0 };
+        let words = held.part.reads(part);
+        let key = Key {
+            label: format!("{}: {words}", Text::BandPart.with(*picked + 1)),
+            words,
+            on: part > 0.0,
+            edit: Some(held.part.press(project, next)),
+        };
+        let rect = Rect::from_min_size(graph.min, vec2(PART[0], PART[1]) * u);
+        let id = Id::unique(("eq part", block.id));
+        let look = (light, ink, tokens);
+        key.show(
+            &group,
+            (rect, u, clip),
+            (id, egui::Role::Button),
+            look,
+            asks,
+        );
+    }
+
+    // Its points lie over the key.
     for (n, band) in bands.iter().enumerate() {
         if !band.is_on(cx, &asks.curves) {
             continue;

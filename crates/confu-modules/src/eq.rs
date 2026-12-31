@@ -17,6 +17,12 @@
 //! gain on the same coefficient grid, so a band below its threshold sounds
 //! exactly as a static one, and Dyn 0 is bit-exact with the static EQ.
 //!
+//! **Part.** A band works on both sides alike, or on the middle or the side
+//! of the sound alone: then it filters `(l + r) / 2` or `(l − r) / 2` and
+//! adds only the difference it made, so a flat band still passes bit-exact.
+//! Its detector hears the same part. Turned while it plays, the band fades
+//! out, changes over and fades in.
+//!
 //! **Ceiling.** However the bands stack, Dyn included, the EQ lifts no
 //! frequency more than +48 dB, as far as a band and Output at full boost
 //! go together. Past it, Output turns down just enough, so the curve keeps
@@ -29,10 +35,12 @@
 //! passes bit-exact.
 
 use confu_dsp::{filter::Svf, matched, math, smooth::Smoother, twins::Twins};
-use confu_sdk::{
-    Block, Curve, Family, Module, ModuleDescriptor, ModuleKind, Notch, Page, ParamDescriptor,
-    PortDescriptor, PortKind, PrepareContext, ProcessContext, Smoothing, Unit,
-};
+use confu_sdk::{Module, ModuleDescriptor, PrepareContext, ProcessContext};
+
+mod params;
+
+pub use params::DESCRIPTOR;
+use params::PARAMS;
 
 /// Bands, low to high.
 pub const BANDS: usize = 8;
@@ -58,6 +66,10 @@ const GLIDE_S: f32 = 0.02;
 /// index of the first of their params, after Output: Dyn, then Threshold.
 const DYNAMIC: core::ops::RangeInclusive<usize> = 1..=6;
 const DYN_BASE: usize = OUTPUT + 1;
+/// The first of the bands' Part params, after the dynamics.
+const PART_BASE: usize = DYN_BASE + 12;
+/// The fade under which a band on its way to another part changes over.
+const GONE: f32 = 1.0e-4;
 /// Detector attack and release, in ms.
 const ATTACK_MS: f32 = 3.0;
 const RELEASE_MS: f32 = 100.0;
@@ -96,242 +108,23 @@ pub const KINDS: [Kind; BANDS] = [
 /// Slope labels of the cuts and their section counts.
 const SLOPES: [usize; 3] = [1, 2, 4];
 
-macro_rules! band {
-    ($n:literal, $kind:expr, $freq:expr, $q:expr) => {
-        [
-            ParamDescriptor {
-                id: concat!("b", $n, "_on"),
-                name: concat!("Band ", $n),
-                unit: Unit::None,
-                min: 0.0,
-                max: 1.0,
-                default: 0.0,
-                curve: Curve::Stepped(2),
-                smoothing: Smoothing::None,
-                labels: &["Off", "On"],
-            },
-            ParamDescriptor {
-                id: concat!("b", $n, "_freq"),
-                name: concat!("Band ", $n, " Freq"),
-                unit: Unit::Hz,
-                min: 20.0,
-                max: 20_000.0,
-                default: $freq,
-                curve: Curve::Exponential,
-                smoothing: Smoothing::None,
-                labels: &[],
-            },
-            match $kind {
-                Kind::LowCut | Kind::HighCut => ParamDescriptor {
-                    id: concat!("b", $n, "_slope"),
-                    name: concat!("Band ", $n, " Slope"),
-                    unit: Unit::None,
-                    min: 0.0,
-                    max: 2.0,
-                    default: 1.0,
-                    curve: Curve::Stepped(3),
-                    smoothing: Smoothing::None,
-                    labels: &["12 dB", "24 dB", "48 dB"],
-                },
-                _ => ParamDescriptor {
-                    id: concat!("b", $n, "_gain"),
-                    name: concat!("Band ", $n, " Gain"),
-                    unit: Unit::Db,
-                    min: -RANGE_DB,
-                    max: RANGE_DB,
-                    default: 0.0,
-                    curve: Curve::Linear,
-                    smoothing: Smoothing::None,
-                    labels: &[],
-                },
-            },
-            ParamDescriptor {
-                id: concat!("b", $n, "_q"),
-                name: concat!("Band ", $n, " Q"),
-                unit: Unit::None,
-                min: 0.1,
-                max: 18.0,
-                default: $q,
-                curve: Curve::Exponential,
-                smoothing: Smoothing::None,
-                labels: &[],
-            },
-        ]
-    };
+/// The part of the sound a band works on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Part {
+    #[default]
+    Stereo,
+    Mid,
+    Side,
 }
 
-const fn flatten(
-    bands: [[ParamDescriptor; PER_BAND]; BANDS],
-    output: ParamDescriptor,
-) -> [ParamDescriptor; OUTPUT + 1] {
-    let mut out = [output; OUTPUT + 1];
-    let mut b = 0;
-    while b < BANDS {
-        let mut p = 0;
-        while p < PER_BAND {
-            out[b * PER_BAND + p] = bands[b][p];
-            p += 1;
-        }
-        b += 1;
-    }
-    out
+/// Where a band's knobs put it.
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    setting: Setting,
+    /// The On switch as a fade, 0 or 1.
+    on: f32,
+    part: Part,
 }
-
-const STATIC: [ParamDescriptor; OUTPUT + 1] = flatten(
-    [
-        band!("1", Kind::LowCut, 30.0, core::f32::consts::FRAC_1_SQRT_2),
-        band!("2", Kind::LowShelf, 100.0, core::f32::consts::FRAC_1_SQRT_2),
-        band!("3", Kind::Bell, 250.0, 1.0),
-        band!("4", Kind::Bell, 800.0, 1.0),
-        band!("5", Kind::Bell, 2_500.0, 1.0),
-        band!("6", Kind::Bell, 6_000.0, 1.0),
-        band!(
-            "7",
-            Kind::HighShelf,
-            8_000.0,
-            core::f32::consts::FRAC_1_SQRT_2
-        ),
-        band!(
-            "8",
-            Kind::HighCut,
-            18_000.0,
-            core::f32::consts::FRAC_1_SQRT_2
-        ),
-    ],
-    ParamDescriptor {
-        id: "output",
-        name: "Output",
-        unit: Unit::Db,
-        min: -RANGE_DB,
-        max: RANGE_DB,
-        default: 0.0,
-        curve: Curve::Linear,
-        smoothing: Smoothing::Exponential { ms: 20.0 },
-        labels: &[],
-    },
-);
-
-macro_rules! dynamics {
-    ($n:literal) => {
-        [
-            ParamDescriptor {
-                id: concat!("b", $n, "_dyn"),
-                name: concat!("Band ", $n, " Dyn"),
-                unit: Unit::Db,
-                min: -RANGE_DB,
-                max: RANGE_DB,
-                default: 0.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::None,
-                labels: &[],
-            },
-            ParamDescriptor {
-                id: concat!("b", $n, "_thresh"),
-                name: concat!("Band ", $n, " Thresh"),
-                unit: Unit::Db,
-                min: -60.0,
-                max: 0.0,
-                default: -30.0,
-                curve: Curve::Linear,
-                smoothing: Smoothing::None,
-                labels: &[],
-            },
-        ]
-    };
-}
-
-const DYNAMICS: [[ParamDescriptor; 2]; 6] = [
-    dynamics!("2"),
-    dynamics!("3"),
-    dynamics!("4"),
-    dynamics!("5"),
-    dynamics!("6"),
-    dynamics!("7"),
-];
-
-const fn with_dynamics() -> [ParamDescriptor; DYN_BASE + 12] {
-    let mut out = [STATIC[0]; DYN_BASE + 12];
-    let mut i = 0;
-    while i < DYN_BASE {
-        out[i] = STATIC[i];
-        i += 1;
-    }
-    let mut b = 0;
-    while b < 6 {
-        out[DYN_BASE + 2 * b] = DYNAMICS[b][0];
-        out[DYN_BASE + 2 * b + 1] = DYNAMICS[b][1];
-        b += 1;
-    }
-    out
-}
-
-const PARAMS: [ParamDescriptor; DYN_BASE + 12] = with_dynamics();
-
-const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
-    PortDescriptor {
-        id,
-        name,
-        kind: PortKind::Audio,
-        channels: 1,
-    }
-}
-
-const PORTS: [PortDescriptor; 2] = [port("l", "Left"), port("r", "Right")];
-
-/// Descriptor for `confu.eq`.
-pub static DESCRIPTOR: ModuleDescriptor = ModuleDescriptor {
-    id: "confu.eq",
-    name: "Fabulous EQ",
-    version: 2,
-    kind: ModuleKind::Effect,
-    params: &PARAMS,
-    inputs: &PORTS,
-    outputs: &PORTS,
-    block: Block {
-        family: Family::Effect,
-        input: Some(Notch::Sound),
-        output: Some(Notch::Sound),
-        // The pedal face is the curve; these are its fallback knobs.
-        controls: &["b4_freq", "b4_gain", "b4_q", "output"],
-        pages: &[
-            Page {
-                name: "Low",
-                params: &[
-                    "b1_on", "b1_freq", "b1_slope", "b1_q", "b2_on", "b2_freq", "b2_gain", "b2_q",
-                    "b3_on", "b3_freq", "b3_gain", "b3_q", "b4_on", "b4_freq", "b4_gain", "b4_q",
-                ],
-            },
-            Page {
-                name: "High",
-                params: &[
-                    "b5_on", "b5_freq", "b5_gain", "b5_q", "b6_on", "b6_freq", "b6_gain", "b6_q",
-                    "b7_on", "b7_freq", "b7_gain", "b7_q", "b8_on", "b8_freq", "b8_slope", "b8_q",
-                ],
-            },
-            Page {
-                name: "Dynamics",
-                params: &[
-                    "b2_dyn",
-                    "b2_thresh",
-                    "b3_dyn",
-                    "b3_thresh",
-                    "b4_dyn",
-                    "b4_thresh",
-                    "b5_dyn",
-                    "b5_thresh",
-                    "b6_dyn",
-                    "b6_thresh",
-                    "b7_dyn",
-                    "b7_thresh",
-                ],
-            },
-            Page {
-                name: "Output",
-                params: &["output"],
-            },
-        ],
-    },
-};
 
 /// A band's settings as the filter sees them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -344,8 +137,8 @@ struct Setting {
     sections: usize,
 }
 
-/// Target values of band `b` from params, with the On switch as `fade`.
-fn target(p: &[f32], b: usize) -> (Setting, f32) {
+/// Target values of band `b` from params.
+fn target(p: &[f32], b: usize) -> Target {
     let base = b * PER_BAND;
     let on = if p[base] >= 0.5 { 1.0 } else { 0.0 };
     let sections = SLOPES[(p[base + 2].max(0.0) + 0.5) as usize % SLOPES.len()];
@@ -353,15 +146,20 @@ fn target(p: &[f32], b: usize) -> (Setting, f32) {
         Kind::LowCut | Kind::HighCut => 1.0,
         _ => p[base + 2],
     };
-    (
-        Setting {
+    Target {
+        setting: Setting {
             freq: p[base + 1].clamp(20.0, 20_000.0),
             amount,
             q: p[base + 3].clamp(0.1, 18.0),
             sections,
         },
         on,
-    )
+        part: match p[PART_BASE + b] {
+            v if v >= 1.5 => Part::Side,
+            v if v >= 0.5 => Part::Mid,
+            _ => Part::Stereo,
+        },
+    }
 }
 
 impl Setting {
@@ -432,20 +230,37 @@ impl Response {
         }
     }
 
-    /// Its gain at `freq_hz`, dB.
+    /// Its gain at `freq_hz`, dB, on the middle of the sound.
     pub fn db(&self, freq_hz: f32) -> f32 {
-        let phi = matched::phi(f64::from(freq_hz), self.sample_rate);
-        let power: f64 = self.slots.iter().map(|s| s.power(phi)).product();
-        self.level + math::power_to_db(power.max(1e-30)) as f32
+        self.parts_db(freq_hz)[0]
     }
+
+    /// Its gain at `freq_hz`, dB, on the middle and on the side.
+    pub fn parts_db(&self, freq_hz: f32) -> [f32; 2] {
+        let phi = matched::phi(f64::from(freq_hz), self.sample_rate);
+        together(&self.slots, |s| s.power(phi))
+            .map(|power| self.level + math::power_to_db(power.max(1e-30)) as f32)
+    }
+}
+
+/// The slots' squared `gain`s multiplied up, on the middle and on the side:
+/// what leaves is never louder than the louder of the two.
+fn together(slots: &[Slot; BANDS], gain: impl Fn(&Slot) -> f64) -> [f64; 2] {
+    slots.iter().fold([1.0; 2], |[mid, side], slot| {
+        let gain = gain(slot);
+        match slot.part {
+            Part::Stereo => [mid * gain, side * gain],
+            Part::Mid => [mid * gain, side],
+            Part::Side => [mid, side * gain],
+        }
+    })
 }
 
 /// Every slot at its target, as after a reset.
 fn settled(params: &[f32], sample_rate: f32) -> [Slot; BANDS] {
     core::array::from_fn(|b| {
         let mut slot = Slot::new(KINDS[b]);
-        let (t, on) = target(params, b);
-        slot.step(t, on, None, sample_rate);
+        slot.step(target(params, b), None, sample_rate);
         slot
     })
 }
@@ -465,7 +280,10 @@ fn grid(sample_rate: f32) -> [f64; GRID] {
 /// overlapping narrow bands peak: within a twentieth of a dB of a dense
 /// scan over random stacks.
 fn curve_peak_db(slots: &[Slot; BANDS], grid: &[f64; GRID]) -> f32 {
-    let curve = |phi: f64| slots.iter().map(|s| s.power(phi)).product::<f64>();
+    let curve = |phi: f64| {
+        let [mid, side] = together(slots, |s| s.power(phi));
+        mid.max(side)
+    };
     let own = slots
         .iter()
         .flat_map(|s| s.peaks[..s.sections()].iter().copied());
@@ -509,9 +327,9 @@ struct Ceiling {
 
 impl Ceiling {
     fn new(slots: &[Slot; BANDS]) -> Self {
-        let bound: f64 = slots.iter().map(|s| s.peak).product();
+        let [mid, side] = together(slots, |s| s.peak);
         Self {
-            bound_db: math::power_to_db(bound) as f32,
+            bound_db: math::power_to_db(mid.max(side)) as f32,
             curve_db: None,
         }
     }
@@ -534,11 +352,12 @@ impl Ceiling {
 struct Slot {
     kind: Kind,
     now: Setting,
+    part: Part,
     /// On fade, `0..=1`.
     fade: f32,
     designed: Option<Setting>,
     coefs: [matched::Coefs; 4],
-    /// Per channel.
+    /// Per channel; a band on one part plays the first alone.
     state: [[matched::Section; 4]; 2],
     /// The detector: the band's shape on the input mid, its envelope, and
     /// the dynamic gain it sets, in dB.
@@ -587,6 +406,7 @@ impl Slot {
         Self {
             kind,
             now,
+            part: Part::Stereo,
             fade: 0.0,
             designed: None,
             coefs: [matched::Coefs::FLAT; 4],
@@ -638,10 +458,14 @@ impl Slot {
         self.peak = if n == 0 { 1.0 } else { self.blend(peak) };
     }
 
-    /// Listens to one input sample (the mid) through the band's shape.
+    /// Listens to one input frame, the side of it or the middle, through the
+    /// band's shape.
     #[inline]
-    fn listen(&mut self, mid: f32, attack: f32, release: f32) {
-        let o = self.detector.process(mid);
+    fn listen(&mut self, [mid, side]: [f32; 2], attack: f32, release: f32) {
+        let o = self.detector.process(match self.part {
+            Part::Side => side,
+            _ => mid,
+        });
         let heard = math::abs(match self.kind {
             Kind::LowShelf => o.low,
             Kind::HighShelf => o.high,
@@ -671,7 +495,16 @@ impl Slot {
 
     /// Glides one chunk towards the target (or jumps there), then redesigns
     /// if what it plays changed, and says whether it did.
-    fn step(&mut self, target: Setting, on: f32, k: Option<f32>, sample_rate: f32) -> bool {
+    fn step(&mut self, to: Target, k: Option<f32>, sample_rate: f32) -> bool {
+        let (target, mut on) = (to.setting, to.on);
+        if self.part != to.part {
+            if k.is_none() || self.fade < GONE {
+                self.part = to.part;
+                self.clear();
+            } else {
+                on = 0.0;
+            }
+        }
         let glide = |now: f32, to: f32, log: bool| match k {
             None => to,
             Some(k) => {
@@ -730,6 +563,10 @@ impl Slot {
             return x;
         };
         let n = self.kind.sections(&playing);
+        let fades = matches!(self.kind, Kind::LowCut | Kind::HighCut) && playing.amount < 1.0;
+        if self.part != Part::Stereo {
+            return self.tick_part(x, n, if fades { playing.amount } else { 1.0 });
+        }
         let mut y = x;
         let sides = if twins { 1 } else { 2 };
         for (side, state) in y[..sides].iter_mut().zip(&mut self.state) {
@@ -740,12 +577,26 @@ impl Slot {
         if twins {
             y[1] = y[0];
         }
-        if matches!(self.kind, Kind::LowCut | Kind::HighCut) && playing.amount < 1.0 {
+        if fades {
             // Fading a cut in or out: blend with the dry signal.
             let m = playing.amount;
             y = [x[0] + m * (y[0] - x[0]), x[1] + m * (y[1] - x[1])];
         }
         y
+    }
+
+    /// Filters one part of the frame through `n` sections, and adds `wet` of
+    /// the difference that makes.
+    #[inline]
+    fn tick_part(&mut self, [l, r]: [f32; 2], n: usize, wet: f32) -> [f32; 2] {
+        let to_right = if self.part == Part::Side { -1.0 } else { 1.0 };
+        let x = 0.5 * (l + to_right * r);
+        let mut y = x;
+        for (section, coefs) in self.state[0][..n].iter_mut().zip(&self.coefs[..n]) {
+            y = section.tick(y, coefs);
+        }
+        let made = wet * (y - x);
+        [l + made, r + to_right * made]
     }
 }
 
@@ -830,10 +681,10 @@ impl Module for Eq {
         let p = ctx.params;
         let level = self.ceiling.level(p[OUTPUT], &self.slots, &self.grid);
         self.output.set_target(level);
-        let targets: [(Setting, f32); BANDS] = core::array::from_fn(|b| target(p, b));
+        let targets: [Target; BANDS] = core::array::from_fn(|b| target(p, b));
         // Which bands listen: on, with a Dyn range.
         let dynamics: [Option<(f32, f32)>; BANDS] = core::array::from_fn(|b| {
-            dynamics(p, b).filter(|&(range, _)| range != 0.0 && targets[b].1 > 0.0)
+            dynamics(p, b).filter(|&(range, _)| range != 0.0 && targets[b].on > 0.0)
         });
         let inp = ctx.inputs;
         let [out_l, out_r] = ctx.outputs else {
@@ -848,7 +699,7 @@ impl Module for Eq {
         for i in 0..ctx.frames {
             if (frame + i as u64).is_multiple_of(CHUNK) {
                 let mut moved = false;
-                for ((slot, (t, on)), d) in self.slots.iter_mut().zip(&targets).zip(&dynamics) {
+                for ((slot, to), d) in self.slots.iter_mut().zip(&targets).zip(&dynamics) {
                     slot.dynamic = match d {
                         Some((range, threshold)) => {
                             let level = math::gain_to_db(slot.envelope.max(1.0e-9));
@@ -856,7 +707,7 @@ impl Module for Eq {
                         }
                         None => 0.0,
                     };
-                    moved |= slot.step(*t, *on, Some(self.k), self.sample_rate);
+                    moved |= slot.step(*to, Some(self.k), self.sample_rate);
                     if d.is_some() {
                         let shape = match slot.kind {
                             Kind::Bell => slot.now.q,
@@ -865,8 +716,11 @@ impl Module for Eq {
                         slot.detector.set(slot.now.freq, shape, self.sample_rate);
                     }
                 }
-                let arrived = |(slot, (to, on)): (&Slot, &(Setting, f32))| {
-                    slot.now == *to && slot.fade == *on && slot.dynamic == 0.0
+                let arrived = |(slot, to): (&Slot, &Target)| {
+                    slot.now == to.setting
+                        && slot.fade == to.on
+                        && slot.part == to.part
+                        && slot.dynamic == 0.0
                 };
                 stands = !moved && self.slots.iter().zip(&targets).all(arrived);
                 if moved {
@@ -876,10 +730,10 @@ impl Module for Eq {
                 }
             }
             let mut y = [inp[0][i], inp[1][i]];
-            let mid = 0.5 * (y[0] + y[1]);
+            let heard = [0.5 * (y[0] + y[1]), 0.5 * (y[0] - y[1])];
             for (slot, d) in self.slots.iter_mut().zip(&dynamics) {
                 if d.is_some() {
-                    slot.listen(mid, self.attack, self.release);
+                    slot.listen(heard, self.attack, self.release);
                 } else if slot.envelope != 0.0 {
                     (slot.envelope, slot.dynamic) = (0.0, 0.0);
                     slot.detector.reset();
@@ -897,7 +751,8 @@ impl Module for Eq {
             out_r[i] = y[1];
         }
         if twins {
-            for slot in &mut self.slots {
+            let both = |slot: &&mut Slot| slot.part == Part::Stereo;
+            for slot in self.slots.iter_mut().filter(both) {
                 slot.state[1] = slot.state[0];
             }
         }
@@ -910,5 +765,7 @@ impl Module for Eq {
     }
 }
 
+#[cfg(test)]
+mod parts;
 #[cfg(test)]
 mod tests;
