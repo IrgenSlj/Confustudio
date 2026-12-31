@@ -9,6 +9,7 @@ use egui::emath::TSTransform;
 use egui::epaint::Shape;
 use egui::{Context, FontFamily, Id, Pos2, TextureHandle, TextureId, Ui};
 
+use crate::fonts::Laid;
 use crate::look::Look;
 
 /// The parts of one paint list, by the names of its controls.
@@ -18,11 +19,9 @@ pub struct Parts {
     board: Board,
     /// Held while the shapes are drawn.
     atlas: TextureHandle,
-    /// Pixels a point the shapes are feathered for, and how full the font
-    /// atlas stood once their words were laid out: less now, and it was
-    /// cleared.
+    /// Pixels a point the shapes are feathered for.
     density: f32,
-    fill: f32,
+    laid: Laid,
     shapes: Vec<Vec<Shape>>,
 }
 
@@ -36,9 +35,8 @@ impl Parts {
         (tokens, look): (&Tokens, u64),
     ) -> Self {
         let density = ctx.pixels_per_point();
-        let fill = || ctx.fonts(|f| f.font_atlas_fill_ratio());
         let (board, atlas) = match was.filter(|p| p.look == look) {
-            Some(parts) if parts.density == density && parts.fill <= fill() => return parts,
+            Some(parts) if parts.density == density && parts.laid.stands(ctx) => return parts,
             Some(parts) => (parts.board, parts.atlas),
             None => {
                 let board = Board::parse(list.text(), tokens).expect("the built-in parts read");
@@ -52,7 +50,7 @@ impl Parts {
             look,
             density,
             shapes: (0..board.controls.len() as u16).map(part).collect(),
-            fill: fill(),
+            laid: Laid::now(ctx),
             board,
             atlas,
         }
@@ -150,5 +148,47 @@ mod tests {
         tokens.colours.key_strip = Rgba::hex(0x12_34_56_ff);
         let turned = Parts::kept(Some(same), &ctx, list, (&tokens, 2));
         assert_ne!(format!("{:?}", turned.shapes), before);
+    }
+
+    /// Where in their texture the letters of `parts` stand.
+    fn letters(parts: &Parts) -> Vec<egui::epaint::text::UvRect> {
+        let words = parts.shapes.iter().flatten().filter_map(|s| match s {
+            Shape::Text(words) => Some(&words.galley.rows),
+            _ => None,
+        });
+        let glyphs = words.flatten().flat_map(|row| &row.glyphs);
+        glyphs.map(|glyph| glyph.uv_rect).collect()
+    }
+
+    /// A new font starts the letters' texture again. Kept parts lay their
+    /// words out anew, though others filled it past its old mark first.
+    #[test]
+    fn parts_lay_their_words_out_again_when_the_letters_start_over() {
+        let ctx = Context::default();
+        ctx.set_fonts(crate::fonts::first());
+        let tokens = Tokens::built_in(STUDIO).expect("a theme");
+        let keep = |was| Parts::kept(was, &ctx, List::Strip, (&tokens, 1));
+        let mut kept = None;
+        let mut frame = |words: Option<&str>| {
+            let mut alike = false;
+            let mut drawn = ctx.run_ui(Default::default(), |ui| {
+                for size in 20..40 {
+                    let font = egui::FontId::proportional(size as f32);
+                    if let Some(words) = words {
+                        let ink = egui::Color32::RED;
+                        let _ = ui.painter().layout_no_wrap(words.into(), font, ink);
+                    }
+                }
+                let parts = keep(kept.take());
+                let new = keep(None);
+                alike = letters(&parts) == letters(&new);
+                kept = Some(parts);
+            });
+            drawn.textures_delta.clear();
+            alike
+        };
+        assert!(frame(None));
+        ctx.set_fonts(crate::fonts::fonts());
+        assert!(frame(Some("Every letter of a busy screen, 0123456789")));
     }
 }

@@ -17,6 +17,7 @@ use confu_widgets::style::colour;
 
 use crate::action::Change;
 use crate::faces::{self, Live};
+use crate::fonts::Laid;
 use crate::look::Look;
 use crate::stage::DEVICE;
 
@@ -609,11 +610,8 @@ pub(crate) fn board(product: Product, stage: bool) -> Option<Arc<Board>> {
 struct Painted {
     /// The look, explicit zoom and how far the device grew.
     key: (u64, f32, f32),
-    /// The density at which the labels were rasterized.
-    density: f32,
-    /// How full the font atlas stood once its words were laid out: less
-    /// now, and the atlas was cleared, its words pointing into nothing.
-    fill: f32,
+    /// Its words, laid out for one density.
+    laid: Laid,
     shapes: Arc<Vec<Shape>>,
     live: Arc<Live>,
     board: Arc<Board>,
@@ -665,23 +663,20 @@ pub fn face(
     };
     let key = (look.id, zoom, grown);
     let id = Id::unique(("board face", product, skin));
-    let density = ui.ctx().pixels_per_point();
-    let fill = || ui.ctx().fonts(|f| f.font_atlas_fill_ratio());
     let kept = ui
         .data(|d| d.get_temp::<Painted>(id))
         .filter(|p| p.key == key && Arc::ptr_eq(&p.board, &board));
     let painted = if let Some(mut painted) = kept {
-        // The font atlas may roll over while the board's ramps and meshes
-        // are still valid. Re-lay only its words, even at the same density.
-        if painted.density != density || painted.fill > fill() {
+        // The board's ramps and meshes outlast its words: only those are
+        // laid out again.
+        if !painted.laid.stands(ui.ctx()) {
             ui.ctx().fonts_mut(|fonts| {
                 for shape in Arc::make_mut(&mut painted.shapes) {
                     faces::relabel(shape, fonts);
                 }
                 Arc::make_mut(&mut painted.live).relabel(fonts);
             });
-            painted.density = density;
-            painted.fill = fill();
+            painted.laid = Laid::now(ui.ctx());
             ui.data_mut(|d| d.insert_temp(id, painted.clone()));
         }
         painted
@@ -704,8 +699,7 @@ pub fn face(
         });
         let painted = Painted {
             key,
-            density,
-            fill: fill(),
+            laid: Laid::now(ctx),
             shapes: Arc::new(shapes),
             live: Arc::new(live),
             board,

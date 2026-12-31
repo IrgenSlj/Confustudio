@@ -3,7 +3,7 @@
 use confu_widgets::style;
 use confu_widgets::tokens::Tokens;
 use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
-use egui::{Context, FontData, FontDefinitions, FontFamily, TextStyle};
+use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Galley, TextStyle};
 use std::sync::Arc;
 
 /// The wordmark's faces, CONFU's and studio's: the brand face, cut down to
@@ -60,6 +60,25 @@ static LATER: [Later; 2] = [
         include_bytes!("../../../assets/fonts/MartianMono-500-latin-ext.ttf"),
     ),
 ];
+
+/// Tells whether words laid out earlier and kept still stand in the
+/// letters' texture. egui starts that texture again when it is full or a
+/// font comes, and forgets every word it laid out: a word kept beside them
+/// then comes back as another. One left unused for a frame does too, and
+/// costs its owner only a new layout.
+#[derive(Clone)]
+pub(crate) struct Laid(Arc<Galley>);
+
+impl Laid {
+    pub fn now(ctx: &Context) -> Self {
+        let font = FontId::proportional(12.0);
+        Self(ctx.fonts_mut(|f| f.layout_no_wrap("A".into(), font, Color32::PLACEHOLDER)))
+    }
+
+    pub fn stands(&self, ctx: &Context) -> bool {
+        Arc::ptr_eq(&self.0, &Self::now(ctx).0)
+    }
+}
 
 /// FNV-1a over `file`.
 const fn sum(file: &[u8]) -> u64 {
@@ -125,7 +144,7 @@ fn drawn(mut face: FontData, family: &FontFamily) -> FontData {
 /// ASCII, Martian Mono behind. The Saira and Doto files are static
 /// instances of the variable subsets beside them (assets/fonts/licenses).
 /// Last come the signs those subsets lack, ∞ and →, from Saira at width 100.
-fn first() -> FontDefinitions {
+pub(crate) fn first() -> FontDefinitions {
     let faces: [(&str, FontFamily, &'static [u8]); 6] = [
         (
             "Saira Label",
