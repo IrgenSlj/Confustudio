@@ -1,24 +1,23 @@
 //! JSON commands shared by browser and native document hosts.
 
-use alloc::borrow::ToOwned;
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use confu_json::Value;
 
-use crate::automation;
-use crate::modulators::modulator_value;
-use crate::project::{Reader, registered};
+use self::form::*;
+use crate::project::Reader;
 use crate::registry;
-use crate::scale::Scale;
-use crate::stick::Stick;
-use crate::write::{self, id, int, object};
+use crate::write::object;
 use crate::{
-    Block, Chain, Command, End, MAX_BLOCKS, MAX_PATTERNS, MAX_SONGS, PatternId, Project,
-    ProjectError, RECORDINGS, SCENES, SONG_ROWS, SOUNDS, STEPS, Scene, SongId, Span, StepEdit,
-    TopologyEdit,
+    Command, MAX_BLOCKS, MAX_PATTERNS, MAX_RETURNS, MAX_SONGS, ProjectError, RECORDINGS, SCENES,
+    SOUNDS, STEPS, TopologyEdit,
 };
+
+mod form;
+
+/// A command's keys and values, in written order.
+type Fields = Vec<(&'static str, Value)>;
 
 impl Command {
     /// Decode a JSON command: it must match its [`registry`] entry, and
@@ -27,583 +26,176 @@ impl Command {
     /// numeric block and track IDs throughout.
     pub fn from_value(value: &Value) -> Result<Self, ProjectError> {
         registry::check(value)?;
-        Reader::strict(value, read::read)
+        Reader::strict(value, read)
     }
 
     /// Decodes a command this device wrote down itself, such as one in a
     /// journal: unlike a client's it may restore a whole project, as an
     /// undo does.
     pub fn from_log(value: &Value) -> Result<Self, ProjectError> {
-        Reader::strict(value, read::read)
+        Reader::strict(value, read)
     }
 
     /// The command as JSON, in the form [`Command::from_value`] reads:
     /// decoding it gives this command back. History's internal song
     /// restore is written as `restoreProject`, which no client may send.
     pub fn to_value(&self) -> Value {
-        let (kind, fields) = fields(self);
-        let mut all = vec![("type", Value::from(kind))];
-        all.extend(fields);
-        object(all)
-    }
-
-    /// The command's type name, as [`Command::to_value`] writes it.
-    pub fn name(&self) -> &'static str {
-        match self {
-            // Cheap for the one command whose fields are a whole project.
-            Command::RestoreProject(_) => "restoreProject",
-            other => fields(other).0,
-        }
+        let mut fields = vec![("type", Value::from(self.name()))];
+        self.put(&mut fields);
+        object(fields)
     }
 }
 
-/// A command's type name and its fields, in written order.
-fn fields(command: &Command) -> (&'static str, Vec<(&'static str, Value)>) {
-    let num = Value::Number;
-    let index = |i: usize| int(i as u32);
-    let nullable = |value: Option<Value>| value.unwrap_or(Value::Null);
-    let pattern = |p: PatternId| int(p.0);
-    let song = |s: SongId| int(s.0);
-    let step = |track, p, step| {
-        vec![
-            ("track", id(track)),
-            ("pattern", pattern(p)),
-            ("step", index(step)),
-        ]
+/// The command `r` holds.
+fn read(r: &Reader<'_>) -> Result<Command, ProjectError> {
+    let kind = r.field("type")?;
+    let name = kind.string()?;
+    let command = Command::named(name, r);
+    let command = command.or_else(|| Some(TopologyEdit::named(name, r)?.map(Command::Topology)));
+    command.unwrap_or_else(|| Err(kind.error("unknown command type")))
+}
+
+/// The key a field stands under.
+macro_rules! key {
+    ($field:ident) => {
+        stringify!($field)
     };
-    match command {
-        Command::SetRecording { recording, value } => (
-            "setRecording",
-            vec![
-                ("recording", int(*recording)),
-                (
-                    "value",
-                    nullable(value.as_ref().map(|s| object(write::sample(s)))),
-                ),
-            ],
-        ),
-        Command::SetSound { sound, value } => (
-            "setSound",
-            vec![
-                ("sound", int(*sound)),
-                (
-                    "value",
-                    nullable(value.as_ref().map(|s| object(write::sound(s)))),
-                ),
-            ],
-        ),
-        Command::PlaySound { block, sound } => (
-            "playSound",
-            vec![("block", id(*block)), ("sound", nullable(sound.map(int)))],
-        ),
-        Command::MapKnob { knob, to } => {
-            let mut fields = write::knob(*knob);
-            let to = to.as_ref().map(|to| object(write::turned(to)));
-            fields.push(("to", nullable(to)));
-            ("mapKnob", fields)
-        }
-        Command::SetTempo { song: s, tempo } => {
-            ("setTempo", vec![("song", song(*s)), ("tempo", num(*tempo))])
-        }
-        Command::SetSwing { song: s, swing } => {
-            ("setSwing", vec![("song", song(*s)), ("swing", num(*swing))])
-        }
-        Command::SetSwingGrid { song: s, grid } => (
-            "setSwingGrid",
-            vec![("song", song(*s)), ("grid", int(grid.note()))],
-        ),
-        Command::SetSignature {
-            song: s,
-            signature: to,
-        } => (
-            "setSignature",
-            vec![("song", song(*s)), ("signature", write::signature(*to))],
-        ),
-        Command::SetScale { song: s, scale } => (
-            "setScale",
-            vec![
-                ("song", song(*s)),
-                ("scale", nullable(scale.map(Scale::to_value))),
-            ],
-        ),
-        Command::SetGroupSwing { group, swing } => (
-            "setGroupSwing",
-            vec![("group", id(*group)), ("swing", num(*swing))],
-        ),
-        Command::SetTuning { song: s, tuning } => (
-            "setTuning",
-            vec![
-                ("song", song(*s)),
-                ("tuning", nullable(tuning.as_ref().map(|t| t.to_value()))),
-            ],
-        ),
-        Command::SetTrackTuning { track, tuning } => (
-            "setTrackTuning",
-            vec![
-                ("track", id(*track)),
-                ("tuning", nullable(tuning.as_ref().map(|t| t.to_value()))),
-            ],
-        ),
-        Command::SetTrackFine { track, cents } => (
-            "setTrackFine",
-            vec![("track", id(*track)), ("cents", num(*cents))],
-        ),
-        Command::SetTrackSwing { track, swing } => (
-            "setTrackSwing",
-            vec![("track", id(*track)), ("swing", num(*swing))],
-        ),
-        Command::SetTrackName { track, name } => (
-            "setTrackName",
-            vec![("track", id(*track)), ("name", Value::from(name.as_str()))],
-        ),
-        Command::SetTrackColour { track, colour } => (
-            "setTrackColour",
-            vec![
-                ("track", id(*track)),
-                ("colour", nullable(colour.as_deref().map(Value::from))),
-            ],
-        ),
-        Command::SetTrackMidiChannel { track, channel } => (
-            "setTrackMidiChannel",
-            vec![
-                ("track", id(*track)),
-                ("channel", nullable(channel.map(int))),
-            ],
-        ),
-        Command::SetTrackInput { track, input } => (
-            "setTrackInput",
-            vec![
-                ("track", id(*track)),
-                ("input", nullable(input.map(|i| i.to_value()))),
-            ],
-        ),
-        Command::SetStick { track, stick } => (
-            "setStick",
-            vec![
-                ("track", id(*track)),
-                ("stick", nullable(stick.as_ref().map(Stick::to_value))),
-            ],
-        ),
-        Command::SetParam {
-            block,
-            id: param,
-            value,
-        } => (
-            "setParam",
-            vec![
-                ("block", id(*block)),
-                ("param", Value::from(param.as_str())),
-                ("value", nullable(value.map(num))),
-            ],
-        ),
-        Command::SetStep {
-            track,
-            pattern,
-            step: at,
-            value,
-        } => {
-            let mut fields = step(*track, *pattern, *at);
-            fields.push(("value", nullable(value.as_ref().map(crate::Step::to_value))));
-            ("setStep", fields)
-        }
-        Command::MoveNote {
-            track,
-            pattern: p,
-            from,
-            to,
-            note,
-        } => (
-            "moveNote",
-            vec![
-                ("track", id(*track)),
-                ("pattern", pattern(*p)),
-                ("from", index(*from)),
-                ("to", index(*to)),
-                ("note", int(*note)),
-            ],
-        ),
-        Command::EditStep {
-            track,
-            pattern,
-            step: at,
-            edit,
-        } => {
-            let mut fields = step(*track, *pattern, *at);
-            fields.push(("edit", edit_value(edit)));
-            ("editStep", fields)
-        }
-        Command::SetSteps {
-            track,
-            pattern: p,
-            steps,
-        } => (
-            "setSteps",
-            vec![
-                ("track", id(*track)),
-                ("pattern", pattern(*p)),
-                (
-                    "steps",
-                    write::steps(steps.iter().take(steps.stored_len(1))),
-                ),
-            ],
-        ),
-        Command::SetBar {
-            track,
-            pattern: p,
-            step,
-            steps,
-        } => (
-            "setBar",
-            vec![
-                ("track", id(*track)),
-                ("pattern", pattern(*p)),
-                ("step", index(*step)),
-                ("steps", write::steps(steps.iter())),
-            ],
-        ),
-        Command::SetDice {
-            track,
-            pattern: p,
-            dice,
-        } => (
-            "setDice",
-            vec![
-                ("track", id(*track)),
-                ("pattern", pattern(*p)),
-                ("dice", dice.to_value()),
-            ],
-        ),
-        Command::SetLength {
-            track,
-            pattern: p,
-            length,
-        } => (
-            "setLength",
-            vec![
-                ("track", id(*track)),
-                ("pattern", pattern(*p)),
-                ("length", int(*length)),
-            ],
-        ),
-        Command::SetCurve {
-            block,
-            param,
-            over,
-            points,
-        } => {
-            let mut fields = vec![
-                ("block", id(*block)),
-                ("param", Value::from(param.as_str())),
-            ];
-            let over = match over {
-                Span::Pattern(p) => vec![("pattern", pattern(*p))],
-                Span::Section { song: s, row } => {
-                    vec![("row", Value::from(*row as f64)), ("song", song(*s))]
-                }
-            };
-            fields.push(("over", object(over)));
-            let points = points.as_ref();
-            fields.push((
-                "points",
-                points.map_or(Value::Null, automation::curve_value),
-            ));
-            ("setCurve", fields)
-        }
-        Command::SetShape { block, shape } => (
-            "setShape",
-            vec![
-                ("block", id(*block)),
-                ("shape", automation::points_value(shape)),
-            ],
-        ),
-        Command::SetRoute {
-            from,
-            output,
-            to,
-            param,
-            amount,
-        } => (
-            "setRoute",
-            vec![
-                ("from", id(*from)),
-                ("output", Value::from(*output)),
-                ("to", id(*to)),
-                ("param", Value::from(param.as_str())),
-                ("amount", amount.map_or(Value::Null, Value::Number)),
-            ],
-        ),
-        Command::SetRows { song: s, rows } => (
-            "setRows",
-            vec![("song", song(*s)), ("rows", write::rows(rows))],
-        ),
-        Command::AddPattern {
-            pattern: p,
-            name,
-            copy,
-            at,
-        } => {
-            let mut fields = vec![
-                ("pattern", pattern(*p)),
-                ("name", Value::from(name.as_str())),
-            ];
-            fields.extend(copy.map(|c| ("copy", pattern(c))));
-            fields.push(("at", index(*at)));
-            ("addPattern", fields)
-        }
-        Command::RemovePattern(p) => ("removePattern", vec![("pattern", pattern(*p))]),
-        Command::RenamePattern { pattern: p, name } => (
-            "renamePattern",
-            vec![
-                ("pattern", pattern(*p)),
-                ("name", Value::from(name.as_str())),
-            ],
-        ),
-        Command::MovePattern { pattern: p, at } => (
-            "movePattern",
-            vec![("pattern", pattern(*p)), ("at", index(*at))],
-        ),
-        Command::AddSong {
-            song: s,
-            name,
-            copy,
-            at,
-        } => {
-            let mut fields = vec![("song", song(*s)), ("name", Value::from(name.as_str()))];
-            fields.extend(copy.map(|c| ("copy", song(c))));
-            fields.push(("at", index(*at)));
-            ("addSong", fields)
-        }
-        Command::RemoveSong(s) => ("removeSong", vec![("song", song(*s))]),
-        Command::RenameSong { song: s, name } => (
-            "renameSong",
-            vec![("song", song(*s)), ("name", Value::from(name.as_str()))],
-        ),
-        Command::MoveSong { song: s, at } => {
-            ("moveSong", vec![("song", song(*s)), ("at", index(*at))])
-        }
-        Command::SetScene { index: at, scene } => (
-            "setScene",
-            vec![
-                ("index", index(*at)),
-                ("params", write::params(&scene.params)),
-            ],
-        ),
-        Command::LockScene {
-            index: at,
-            block,
-            id: param,
-            value,
-        } => (
-            "lockScene",
-            vec![
-                ("index", index(*at)),
-                ("block", id(*block)),
-                ("param", Value::from(param.as_str())),
-                ("value", nullable(value.map(num))),
-            ],
-        ),
-        Command::AssignScene { end, index: at } => (
-            "assignScene",
-            vec![
-                ("end", Value::from(End::NAMES[end.index()])),
-                ("index", index(*at)),
-            ],
-        ),
-        Command::Topology(edit) => topology_fields(edit),
-        Command::RestoreProject(project) => {
-            ("restoreProject", vec![("project", project.to_value())])
-        }
-        Command::Batch(commands) => (
-            "batch",
-            vec![(
-                "commands",
-                Value::Array(commands.iter().map(Command::to_value).collect()),
-            )],
-        ),
-    }
-}
-
-/// A step edit: one key names it.
-fn edit_value(edit: &StepEdit) -> Value {
-    let num = Value::Number;
-    let notes = |notes: &[i32]| Value::Array(notes.iter().map(|&n| int(n)).collect());
-    let fields = match edit {
-        StepEdit::Reset => vec![("reset", Value::Bool(true))],
-        StepEdit::Velocity(v) => vec![("velocity", num(*v))],
-        StepEdit::Note(n) => vec![("note", int(*n))],
-        StepEdit::Played {
-            note,
-            chord,
-            velocity,
-        } => vec![(
-            "played",
-            object(vec![
-                ("note", int(*note)),
-                ("chord", notes(chord)),
-                ("velocity", num(*velocity)),
-            ]),
-        )],
-        StepEdit::Micro(v) => vec![("micro", num(*v))],
-        StepEdit::Chance(v) => vec![("chance", num(*v))],
-        StepEdit::Condition(code) => vec![("condition", int(*code))],
-        StepEdit::Ratchet(hits) => vec![("ratchet", int(*hits))],
-        StepEdit::Length(length) => vec![("length", length.map_or(Value::Null, num))],
-        StepEdit::Accent(on) => vec![("accent", Value::Bool(*on))],
-        StepEdit::Chord(chord) => vec![("chord", notes(chord))],
-        StepEdit::Pitch(semitones) => vec![("pitch", num(*semitones))],
-        StepEdit::Lock(param, value) => vec![
-            ("lock", Value::from(param.as_str())),
-            ("value", value.map_or(Value::Null, num)),
-        ],
+    ($field:ident $key:ident) => {
+        stringify!($key)
     };
-    object(fields)
 }
 
-/// A chain address.
-fn chain_value(chain: &Chain) -> Value {
-    object(match *chain {
-        Chain::Voice(instrument) => vec![
-            ("kind", Value::from("voice")),
-            ("instrument", id(instrument)),
-        ],
-        Chain::Master => vec![("kind", Value::from("master"))],
-        Chain::Group(group) => vec![("kind", Value::from("group")), ("group", id(group))],
-        Chain::Return(send) => vec![("kind", Value::from("return")), ("send", int(send as u32))],
-    })
-}
-
-/// A topology edit's type name and its fields.
-fn topology_fields(edit: &TopologyEdit) -> (&'static str, Vec<(&'static str, Value)>) {
-    let block = |block: &Block| write::block(block, block.module);
-    let nullable = |value: Option<u32>| value.map_or(Value::Null, id);
-    let at = |i: usize| int(i as u32);
-    match edit {
-        TopologyEdit::InsertBlock {
-            chain,
-            index,
-            block: b,
-        } => (
-            "insertBlock",
-            vec![
-                ("chain", chain_value(chain)),
-                ("index", at(*index)),
-                ("block", block(b)),
-            ],
-        ),
-        TopologyEdit::RemoveBlock(b) => ("removeBlock", vec![("block", id(*b))]),
-        TopologyEdit::AddModulator(modulator) => (
-            "addModulator",
-            vec![("modulator", modulator_value(modulator))],
-        ),
-        TopologyEdit::AddReturn { send, block: b } => {
-            ("addReturn", vec![("send", at(*send)), ("block", block(b))])
-        }
-        TopologyEdit::RemoveReturn(send) => ("removeReturn", vec![("send", at(*send))]),
-        TopologyEdit::SetBypass { block: b, bypass } => (
-            "setBypass",
-            vec![("block", id(*b)), ("bypass", Value::Bool(*bypass))],
-        ),
-        TopologyEdit::SetTrails { block: b, trails } => (
-            "setTrails",
-            vec![("block", id(*b)), ("trails", Value::Bool(*trails))],
-        ),
-        TopologyEdit::SetKey { block: b, key } => {
-            let key = key.map_or(Value::Null, write::key);
-            ("setKey", vec![("block", id(*b)), ("key", key)])
-        }
-        TopologyEdit::MoveBlock {
-            block: b,
-            chain,
-            index,
-        } => (
-            "moveBlock",
-            vec![
-                ("block", id(*b)),
-                ("chain", chain_value(chain)),
-                ("index", at(*index)),
-            ],
-        ),
-        TopologyEdit::ReplaceInstrument { block: b, module } => (
-            "replaceInstrument",
-            vec![("block", id(*b)), ("module", Value::from(*module))],
-        ),
-        TopologyEdit::ReplaceTrackMachine { track, kind } => (
-            "replaceTrackMachine",
-            vec![
-                ("track", id(*track)),
-                ("machine", object(write::machine(kind))),
-            ],
-        ),
-        TopologyEdit::InsertTrack {
-            index,
-            track,
-            voice,
-        } => {
-            let mut fields = vec![
-                ("index", at(*index)),
-                ("track", object(write::track_head(track))),
-            ];
-            if let Some(voice) = voice {
-                fields.push(("voice", write::voice(voice, block)));
+/// Reads and writes an enum's commands from one line each: its name, its
+/// variant, and its fields in written order with their [`form`]s. A field
+/// stands under its own name, or under the one after `as`. `else` names the
+/// variant that holds the commands of another table.
+macro_rules! commands {
+    ($enum:ident {$(
+        $name:literal $variant:ident
+            $({ $($field:ident $(as $key:ident)?: $form:ty),+ $(,)? })?
+            $(($only:ident: $of:ty))?;
+    )+} $(else $other:ident)?) => {
+        impl $enum {
+            /// The command `name`, if it is one of these.
+            fn named(name: &str, r: &Reader<'_>) -> Option<Result<Self, ProjectError>> {
+                let read = || match name {
+                    $($name => Ok(Some(Self::$variant
+                        $({ $($field: <$form as Field>::get(r, key!($field $($key)?))?),+ })?
+                        $((<$of as Field>::get(r, stringify!($only))?))?
+                    )),)+
+                    _ => Ok(None),
+                };
+                read().transpose()
             }
-            ("insertTrack", fields)
+
+            /// The command's type name, as [`Command::to_value`] writes it.
+            pub fn name(&self) -> &'static str {
+                match self {
+                    $(Self::$variant { .. } => $name,)+
+                    $(Self::$other(command) => command.name(),)?
+                }
+            }
+
+            /// Adds the command's fields.
+            fn put(&self, fields: &mut Fields) {
+                match self {
+                    $(Self::$variant $({ $($field),+ })? $(($only))? => {
+                        $($(<$form as Field>::put($field, key!($field $($key)?), fields);)+)?
+                        $(<$of as Field>::put($only, stringify!($only), fields);)?
+                    })+
+                    $(Self::$other(command) => command.put(fields),)?
+                }
+            }
         }
-        TopologyEdit::RemoveTrack(track) => ("removeTrack", vec![("track", id(*track))]),
-        TopologyEdit::MoveTrack { track, index } => (
-            "moveTrack",
-            vec![("track", id(*track)), ("index", at(*index))],
-        ),
-        TopologyEdit::RemoveVoice(instrument) => {
-            ("removeVoice", vec![("instrument", id(*instrument))])
-        }
-        TopologyEdit::SplitTrack {
-            track,
-            instrument,
-            channel,
-        } => (
-            "splitTrack",
-            vec![
-                ("track", id(*track)),
-                ("instrument", id(*instrument)),
-                ("channel", at(*channel)),
-            ],
-        ),
-        TopologyEdit::GroupTracks {
-            tracks,
-            strip,
-            name,
-        } => (
-            "groupTracks",
-            vec![
-                (
-                    "tracks",
-                    Value::Array(tracks.iter().map(|&t| id(t)).collect()),
-                ),
-                ("strip", id(*strip)),
-                ("name", Value::from(name.as_str())),
-            ],
-        ),
-        TopologyEdit::Ungroup(group) => ("ungroup", vec![("group", id(*group))]),
-        TopologyEdit::SetTrackGroup { track, group } => (
-            "setTrackGroup",
-            vec![("track", id(*track)), ("group", nullable(*group))],
-        ),
-        TopologyEdit::MoveGroup { group, step } => (
-            "moveGroup",
-            vec![("group", id(*group)), ("step", int(*step))],
-        ),
-        TopologyEdit::ResizeGroup { group, grow } => (
-            "resizeGroup",
-            vec![("group", id(*group)), ("grow", Value::Bool(*grow))],
-        ),
-        TopologyEdit::RenameGroup { group, name } => (
-            "renameGroup",
-            vec![("group", id(*group)), ("name", Value::from(name.as_str()))],
-        ),
-    }
+    };
 }
 
-mod read;
+commands! { Command {
+    "setRecording" SetRecording {
+        recording: Whole<0, { RECORDINGS as u32 - 1 }>, value: Null<Recording>,
+    };
+    "setSound" SetSound { sound: BankSlot, value: Null<Sound> };
+    "playSound" PlaySound { block: Id, sound: Null<BankSlot> };
+    "mapKnob" MapKnob { knob: Knob, to: Null<Turned> };
+    "setTempo" SetTempo { song: Song, tempo: Num };
+    "setSwing" SetSwing { song: Song, swing: Num };
+    "setSwingGrid" SetSwingGrid { song: Song, grid: SwingGrid };
+    "setSignature" SetSignature { song: Song, signature: Signature };
+    "setScale" SetScale { song: Song, scale: Null<Scale> };
+    "setGroupSwing" SetGroupSwing { group: Id, swing: Num };
+    "setTuning" SetTuning { song: Song, tuning: Tuned };
+    "setTrackTuning" SetTrackTuning { track: Id, tuning: Tuned };
+    "setTrackFine" SetTrackFine { track: Id, cents: Num };
+    "setTrackSwing" SetTrackSwing { track: Id, swing: Num };
+    "setTrackName" SetTrackName { track: Id, name: Text };
+    "setTrackColour" SetTrackColour { track: Id, colour: Null<Text> };
+    "setTrackMidiChannel" SetTrackMidiChannel { track: Id, channel: Null<MidiChannel> };
+    "setTrackInput" SetTrackInput { track: Id, input: Null<Input> };
+    "setStick" SetStick { track: Id, stick: Null<Stick> };
+    "setParam" SetParam { block: Id, id as param: Text, value: Null<Num> };
+    "setStep" SetStep { track: Id, pattern: Pattern, step: At<STEPS>, value: Null<Step> };
+    "moveNote" MoveNote {
+        track: Id, pattern: Pattern, from: At<STEPS>, to: At<STEPS>, note: Semitones,
+    };
+    "editStep" EditStep { track: Id, pattern: Pattern, step: At<STEPS>, edit: Edit };
+    "setSteps" SetSteps { track: Id, pattern: Pattern, steps: Steps };
+    "setBar" SetBar { track: Id, pattern: Pattern, step: At<STEPS>, steps: Bar };
+    "setDice" SetDice { track: Id, pattern: Pattern, dice: Dice };
+    "setLength" SetLength { track: Id, pattern: Pattern, length: Whole<1, { STEPS as u32 }> };
+    "setCurve" SetCurve { block: Id, param: Text, over: Over, points: Null<Curve> };
+    "setShape" SetShape { block: Id, shape: Wave };
+    "setRoute" SetRoute { from: Id, output: Output, to: Id, param: Text, amount: Null<Num> };
+    "setRows" SetRows { song: Song, rows: Rows };
+    "addPattern" AddPattern {
+        pattern: Pattern, name: Text, copy: Maybe<Pattern>, at: At<MAX_PATTERNS>,
+    };
+    "removePattern" RemovePattern(pattern: Pattern);
+    "renamePattern" RenamePattern { pattern: Pattern, name: Text };
+    "movePattern" MovePattern { pattern: Pattern, at: At<MAX_PATTERNS> };
+    "addSong" AddSong { song: Song, name: Text, copy: Maybe<Song>, at: At<MAX_SONGS> };
+    "removeSong" RemoveSong(song: Song);
+    "renameSong" RenameSong { song: Song, name: Text };
+    "moveSong" MoveSong { song: Song, at: At<MAX_SONGS> };
+    "setScene" SetScene { index: At<SCENES>, scene as params: Params };
+    "lockScene" LockScene { index: At<SCENES>, block: Id, id as param: Text, value: Null<Num> };
+    "assignScene" AssignScene { end: End, index: At<SCENES> };
+    "batch" Batch(commands: List<Any>);
+    // Only a log holds it: the registry, which every client's command
+    // meets first, does not know it.
+    "restoreProject" RestoreProject(project: Saved);
+} else Topology }
+
+commands! { TopologyEdit {
+    "insertBlock" InsertBlock { chain: Chain, index: Slot, block: Block };
+    "removeBlock" RemoveBlock(block: Id);
+    "addModulator" AddModulator(modulator: Modulator);
+    "addReturn" AddReturn { send: At<MAX_RETURNS>, block: Block };
+    "removeReturn" RemoveReturn(send: At<MAX_RETURNS>);
+    "setBypass" SetBypass { block: Id, bypass: Flag };
+    "setTrails" SetTrails { block: Id, trails: Flag };
+    "setKey" SetKey { block: Id, key: Null<Key> };
+    "moveBlock" MoveBlock { block: Id, chain: Chain, index: Slot };
+    "replaceInstrument" ReplaceInstrument { block: Id, module: Instrument };
+    "replaceTrackMachine" ReplaceTrackMachine { track: Id, kind as machine: Machine };
+    "insertTrack" InsertTrack { index: Slot, track: Track, voice: Maybe<Voice> };
+    "moveTrack" MoveTrack { track: Id, index: Slot };
+    "removeTrack" RemoveTrack(track: Id);
+    "removeVoice" RemoveVoice(instrument: Id);
+    "splitTrack" SplitTrack {
+        track: Id, instrument: Id, channel: At<{ confu_modules::mixer::CHANNELS }>,
+    };
+    "groupTracks" GroupTracks { tracks: List<Id>, strip: Id, name: Text };
+    "ungroup" Ungroup(group: Id);
+    "setTrackGroup" SetTrackGroup { track: Id, group: Null<Id> };
+    "moveGroup" MoveGroup { group: Id, step: Way };
+    "resizeGroup" ResizeGroup { group: Id, grow: Flag };
+    "renameGroup" RenameGroup { group: Id, name: Text };
+} }
+
+/// A sound's place in the bank.
+type BankSlot = Whole<0, { SOUNDS as u32 - 1 }>;
+/// A place in a chain or among the tracks, the one past the last too.
+type Slot = At<{ MAX_BLOCKS + 1 }>;
 
 #[cfg(test)]
 pub(crate) mod tests;

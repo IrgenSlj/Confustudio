@@ -2,8 +2,10 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use super::*;
+use confu_json::Value;
+
 use crate::error::ProjectError;
+use crate::{Command, PatternId, StepEdit};
 
 fn decode(text: &str) -> Result<Command, ProjectError> {
     Command::from_value(&confu_json::parse(text).unwrap())
