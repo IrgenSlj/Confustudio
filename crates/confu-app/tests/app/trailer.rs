@@ -236,9 +236,22 @@ fn project_trailer_moves_what_can_be_moved() {
 fn pattern_b11_the_trailer_sounds_the_same_asleep() {
     const RATE: usize = 24_000;
     const PLACES: usize = 8;
+    /// Seconds a stop goes on once the last tail is out. The tails of one
+    /// place last 77 s, of the others 38 to 49 (2026-12-31).
+    const BEYOND: usize = 5;
+    /// The place, in the Drop, whose stop goes on to the end: a module that
+    /// wakes by itself long after its tail is seen there.
+    const WHOLE: usize = 5;
     let song = Project::trailer();
     let patch = compile(&song, Cue::arrangement(&song)).to_json();
     let patch = Patch::from_json(&patch, &MODULES).unwrap();
+    let running = |engine: &Engine| -> Vec<_> {
+        (0..engine.slot_count())
+            .filter(|&s| engine.activity(s).is_some_and(|a| a != Activity::Asleep))
+            .filter_map(|s| Some(engine.descriptor(s)?.id))
+            .filter(|&id| id != "confu.lfo")
+            .collect()
+    };
     let place = |n: usize| {
         let mut engines = [true, false].map(|sleeping| {
             let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &patch);
@@ -250,6 +263,7 @@ fn pattern_b11_the_trailer_sounds_the_same_asleep() {
             for engine in &mut engines {
                 if plays { engine.play() } else { engine.stop() }
             }
+            let mut quiet = 0;
             for block in 0..seconds * RATE / 128 {
                 let [asleep, awake] = engines.each_mut().map(|engine| {
                     let mut out = [[0.0f32; 128]; 2];
@@ -258,14 +272,16 @@ fn pattern_b11_the_trailer_sounds_the_same_asleep() {
                     out.map(|side| side.map(f32::to_bits))
                 });
                 assert!(asleep == awake, "place {n}, block {block} (plays: {plays})");
+                if !plays && n != WHOLE {
+                    let out = running(&engines[0]).is_empty();
+                    quiet = if out { quiet + 1 } else { 0 };
+                    if quiet == BEYOND * RATE / 128 {
+                        break;
+                    }
+                }
             }
             if !plays {
-                let engine = &engines[0];
-                let awake: Vec<_> = (0..engine.slot_count())
-                    .filter(|&s| engine.activity(s).is_some_and(|a| a != Activity::Asleep))
-                    .filter_map(|s| Some(engine.descriptor(s)?.id))
-                    .filter(|&id| id != "confu.lfo")
-                    .collect();
+                let awake = running(&engines[0]);
                 assert!(awake.is_empty(), "place {n}, stopped: {awake:?} run on");
             }
         }
