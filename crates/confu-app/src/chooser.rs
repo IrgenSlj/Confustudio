@@ -1,0 +1,362 @@
+//! The preset bar over an instrument: it shows the preset the sound matches,
+//! or Custom sound; its arrows load the one before or after, and Save keeps
+//! the sound under a name.
+
+use confu_song::{Block, Project};
+use confu_widgets::strings::Text;
+use confu_widgets::style::colour;
+use confu_widgets::tokens::Tokens;
+use egui::accesskit::Role;
+use egui::{Align2, FontId, Id, Key, Rect, Sense, TextEdit, Ui, WidgetInfo, pos2, vec2};
+
+use crate::action::Action;
+use crate::actions::key;
+use crate::asks::Asks;
+use crate::presets::{self, NAME, Preset, Sounds};
+use crate::room::INSIDE;
+use crate::settings::Settings;
+
+/// The arrow keys' and Save's widths, and the gap between keys, in a row
+/// [`INSIDE`] wide.
+const ARROW: f32 = 40.0;
+const SAVE: f32 = 72.0;
+const GAP: f32 = 8.0;
+
+/// Keeps `block`'s sound under `name`, in place of one that has it.
+pub(crate) fn keep(
+    (project, block): (&Project, &Block),
+    name: &str,
+    settings: &Settings,
+) -> Option<Action> {
+    let preset = Preset::capture(project, block, name)?;
+    let mut settings = settings.clone();
+    settings.presets = presets::with(&settings.presets, preset);
+    Some(Action::Settings(settings))
+}
+
+/// The preset bar, and what it holds between frames.
+#[derive(Default)]
+pub struct Chooser {
+    /// The name being typed for a new preset, and the block it is for.
+    naming: Option<(confu_song::BlockId, String)>,
+}
+
+impl Chooser {
+    /// Whether Escape is the bar's own: a name being typed.
+    pub fn hold_escape(&self) -> bool {
+        self.naming.is_some()
+    }
+
+    /// Escape: stops naming. Whether it did.
+    pub fn escape(&mut self) -> bool {
+        self.naming.take().is_some()
+    }
+
+    /// The bar for `block`, which `track` names, in `row`.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        row: Rect,
+        (project, block, track): (&Project, &Block, &str),
+        (settings, tokens): (&Settings, &Tokens),
+        asks: &mut Asks,
+    ) {
+        let group = Text::SoundPresets.with(track);
+        crate::sliders::node(ui, row, "sound presets", (Role::Group, &group));
+        if self.naming.as_ref().is_some_and(|(id, _)| *id != block.id) {
+            self.naming = None;
+        }
+        if self.naming.is_some() {
+            self.name(ui, row, (project, block, track), (settings, tokens), asks);
+            return;
+        }
+        let sounds = Sounds::of(project, block, &settings.presets);
+        let u = row.width() / INSIDE;
+        let left =
+            |x: f32, width: f32| Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
+        let save = left(row.right() - SAVE * u, SAVE * u);
+        let back = left(row.left(), ARROW * u);
+        let next = left(save.left() - (GAP + ARROW) * u, ARROW * u);
+        let screen = Rect::from_min_max(
+            pos2(back.right() + GAP * u, row.top()),
+            pos2(next.left() - GAP * u, row.bottom()),
+        );
+        let any = sounds.any();
+        let mut pick = None;
+        let words = [
+            (
+                back,
+                "previous preset",
+                Text::PreviousPreset.with(track),
+                "‹",
+                -1,
+            ),
+            (next, "next preset", Text::NextPreset.with(track), "›", 1),
+        ];
+        for (rect, id, label, glyph, by) in words {
+            let r = key(ui, rect, (id, glyph), (any, false), tokens);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, any, &label));
+            if any && r.clicked() {
+                pick = Some(by);
+            }
+        }
+        let shown = sounds.name();
+        let r = small_screen(ui, screen, ("preset screen", shown), tokens);
+        r.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, true, Text::SoundPreset.with(track));
+            info.current_text_value = Some(shown.to_owned());
+            info
+        });
+        if r.has_focus() {
+            let (up, down) =
+                ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
+            if up || down {
+                pick = Some(if up { -1 } else { 1 });
+            }
+        }
+        asks.actions.extend(
+            pick.and_then(|by| sounds.step(project, block, by))
+                .map(Action::Load),
+        );
+        let r = key(
+            ui,
+            save,
+            ("save preset", Text::KeepPreset.name()),
+            (true, false),
+            tokens,
+        );
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, Text::SavePreset.with(track)));
+        if r.clicked() {
+            self.naming = Some((block.id, String::new()));
+            ui.memory_mut(|m| m.request_focus(Id::unique("preset name")));
+        }
+    }
+
+    /// The name field and its Save and Cancel: Enter or Save keeps the
+    /// sound under the name, replacing a preset of the same name.
+    fn name(
+        &mut self,
+        ui: &mut Ui,
+        row: Rect,
+        (project, block, track): (&Project, &Block, &str),
+        (settings, tokens): (&Settings, &Tokens),
+        asks: &mut Asks,
+    ) {
+        let Some((_, draft)) = self.naming.as_mut() else {
+            return;
+        };
+        let c = &tokens.colours;
+        let u = row.width() / INSIDE;
+        let left =
+            |x: f32, width: f32| Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
+        let cancel = left(row.right() - SAVE * u, SAVE * u);
+        let save = left(cancel.left() - (GAP + SAVE) * u, SAVE * u);
+        let field = Rect::from_min_max(row.min, pos2(save.left() - GAP * u, row.bottom()));
+        let edit = TextEdit::singleline(draft)
+            .id(Id::unique("preset name"))
+            .char_limit(NAME)
+            .font(FontId::proportional(tokens.styles.ui_13.size))
+            .text_color(colour(c.ink))
+            .align(Align2::LEFT_CENTER);
+        let r = crate::actions::field(ui, field, edit, tokens);
+        let label = Text::PresetName.with(track);
+        ui.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_label(label.as_str()));
+        let entered = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let saved = key(
+            ui,
+            save,
+            ("keep preset", Text::KeepPreset.name()),
+            (true, false),
+            tokens,
+        )
+        .clicked();
+        let cancelled = key(
+            ui,
+            cancel,
+            ("cancel preset", Text::Cancel.name()),
+            (true, false),
+            tokens,
+        )
+        .clicked();
+        if cancelled {
+            self.naming = None;
+        } else if entered || saved {
+            asks.actions.extend(keep((project, block), draft, settings));
+            self.naming = None;
+        }
+    }
+}
+
+/// A name as a small screen shows it: focusable, not a control.
+pub(crate) fn small_screen(
+    ui: &Ui,
+    rect: Rect,
+    (salt, shown): (&str, &str),
+    tokens: &Tokens,
+) -> egui::Response {
+    let c = &tokens.colours;
+    let r = ui.interact(rect, Id::unique(salt), Sense::focusable_noninteractive());
+    let painter = ui.painter();
+    painter.rect_filled(rect, tokens.sizes.radius_sm, colour(c.screen));
+    let font = FontId::monospace(tokens.styles.ui_13.size);
+    let text = painter.layout_no_wrap(shown.to_owned(), font, colour(c.screen_ink));
+    let clip = ui.painter_at(rect.shrink(tokens.sizes.space_2));
+    let at = Align2::LEFT_CENTER
+        .align_size_within_rect(text.size(), rect.shrink2(vec2(tokens.sizes.space_3, 0.0)));
+    clip.galley(at.min, text, colour(c.screen_ink));
+    crate::fittings::knob::ring(ui, &r, tokens);
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mode::tests::Harness;
+    use crate::panel::Instrument;
+    use confu_modules::kit;
+    use confu_session::{Actor, Select};
+    use confu_song::{Command, TopologyEdit, descriptor};
+    use egui::Event;
+
+    /// The panel's inside.
+    const TALL: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(320.0, 2000.0));
+
+    /// The Bass's instrument, with the Bass in focus.
+    fn bass(h: &mut Harness) -> Block {
+        let project = h.session.project();
+        let track = (project.tracks().iter()).find(|t| t.name == "Bass");
+        let track = track.expect("a bass");
+        let block = (project.topology().voice(track.target)).expect("a voice");
+        let block = block.instrument;
+        let seq = track.seq;
+        h.session.select(Select::Track(seq));
+        block
+    }
+
+    /// Sets `block`'s cutoff to `value`.
+    fn cutoff(h: &mut Harness, block: &Block, value: f64) {
+        let edit = Command::SetParam {
+            block: block.id,
+            id: "cutoff".into(),
+            value: Some(value),
+        };
+        (h.session.apply(Actor::User, None, edit, 0.0)).expect("the cutoff moves");
+    }
+
+    /// What the preset screen shows.
+    fn shown(h: &Harness) -> String {
+        let node = h.find(&Text::SoundPreset.with("Bass"), Role::ComboBox);
+        let node = node.expect("the preset screen");
+        node.value().expect("a value").to_owned()
+    }
+
+    /// The 16 drums come with kits: the arrow goes through them, and one
+    /// kept under a kit's name stands in its place.
+    #[test]
+    fn a_kit_track_comes_with_kits() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        let block = bass(&mut h);
+        let track = h.session.selection().track().expect("a track");
+        let kind = confu_song::TrackKind::Kit;
+        let edit = Command::Topology(TopologyEdit::ReplaceTrackMachine { track, kind });
+        (h.session.apply(Actor::User, None, edit, 0.0)).expect("a kit");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let mut seen = vec![shown(&h)];
+        for _ in 0..kit::KITS.len() {
+            h.frame_in(&mut panel, TALL, Vec::new());
+            let next = h.click(&Text::NextPreset.with("Bass"));
+            let actions = h.frame_in(&mut panel, TALL, next);
+            let [Action::Load(load)] = &actions[..] else {
+                panic!("asked {actions:?}");
+            };
+            (h.session.apply(Actor::User, None, load.clone(), 0.0)).expect("a kit loads");
+            h.frame_in(&mut panel, TALL, Vec::new());
+            seen.push(shown(&h));
+        }
+        let names = kit::KITS.map(|k| k.name);
+        assert_eq!(seen[..names.len()], names);
+        assert_eq!(seen[names.len()], names[0], "round again");
+        let project = h.session.project();
+        let voice = project.topology().voice(block.id).expect("a voice");
+        let last = names[names.len() - 1];
+        let mut own = Preset::capture(project, &voice.instrument, last).expect("a sound");
+        own.params = [("deep_tune".to_owned(), 71.0)].into();
+        h.settings.presets.push(own);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        let back = h.click(&Text::PreviousPreset.with("Bass"));
+        let actions = h.frame_in(&mut panel, TALL, back);
+        let [Action::Load(load)] = &actions[..] else {
+            panic!("asked {actions:?}");
+        };
+        (h.session.apply(Actor::User, None, load.clone(), 0.0)).expect("it loads");
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(shown(&h), last);
+        assert_eq!(h.session.project().param(block.id, "deep_tune"), Some(71.0));
+    }
+
+    #[test]
+    fn instruments_saves_sound_preset_loads_back_one() {
+        let mut h = Harness::new();
+        let mut panel = Instrument::default();
+        let block = bass(&mut h);
+        let module = descriptor(block.module).expect("a module");
+        let range = module.params.iter().find(|p| p.id == "cutoff");
+        let range = range.expect("a cutoff");
+        let (low, high) = (f64::from(range.min), f64::from(range.max));
+        cutoff(&mut h, &block, high);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert!(
+            h.find(&Text::SoundPresets.with("Bass"), Role::Group)
+                .is_some()
+        );
+        assert_eq!(shown(&h), Text::CustomSound.name());
+        // Save asks a name; Enter keeps the sound under it.
+        let save = h.click(&Text::SavePreset.with("Bass"));
+        h.frame_in(&mut panel, TALL, save);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert!(
+            h.find(&Text::PresetName.with("Bass"), Role::TextInput)
+                .is_some()
+        );
+        h.frame_in(&mut panel, TALL, vec![Event::Text("Open wide".into())]);
+        let enter = Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let actions = h.frame_in(&mut panel, TALL, vec![enter]);
+        let [Action::Settings(settings)] = &actions[..] else {
+            panic!("asked {actions:?}");
+        };
+        h.settings = settings.clone();
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(shown(&h), "Open wide");
+        // Another sound is a custom one; the arrow loads the preset back in
+        // one undo step.
+        cutoff(&mut h, &block, low);
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(shown(&h), Text::CustomSound.name());
+        let next = h.click(&Text::NextPreset.with("Bass"));
+        let actions = h.frame_in(&mut panel, TALL, next);
+        let [Action::Load(load)] = &actions[..] else {
+            panic!("asked {actions:?}");
+        };
+        (h.session.apply(Actor::User, None, load.clone(), 0.0)).expect("the preset loads");
+        assert_eq!(h.session.project().param(block.id, "cutoff"), Some(high));
+        h.frame_in(&mut panel, TALL, Vec::new());
+        assert_eq!(shown(&h), "Open wide");
+        h.session.undo(Actor::User).expect("one undo");
+        assert_eq!(h.session.project().param(block.id, "cutoff"), Some(low));
+        // The settings keep it through a reload, for any track of its module.
+        let kept = Settings::read(&h.settings.write());
+        assert_eq!(kept, h.settings);
+        assert_eq!(kept.presets.len(), 1);
+        assert_eq!(kept.presets[0].params.get("cutoff"), Some(&high));
+        let renamed = Settings::read(&h.settings.write().replace("Open wide", "Say \\\"hi\\\""));
+        assert_eq!(renamed.presets[0].name, "Say \"hi\"");
+    }
+}

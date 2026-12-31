@@ -18,7 +18,7 @@ use crate::action::{Press, Sheet};
 use crate::asks::Asks;
 use crate::clear::Target;
 use crate::colour::Picker;
-use crate::panel::INSIDE;
+use crate::room::INSIDE;
 
 /// The name field's and the colour key's widths, and the gap between, in a
 /// row [`INSIDE`] wide.

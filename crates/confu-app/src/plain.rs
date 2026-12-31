@@ -18,7 +18,7 @@ use crate::control::{Param, Target};
 use crate::fittings::knob::{self, Cap, Look, Make};
 use crate::fittings::{self, Name};
 use crate::order;
-use crate::panel::INSIDE;
+use crate::room::INSIDE;
 
 /// Knobs to a row.
 const ROW: usize = 4;

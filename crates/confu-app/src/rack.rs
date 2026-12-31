@@ -24,8 +24,8 @@ use crate::asks::{Asks, pressed};
 use crate::board::{self, Board};
 use crate::chains;
 use crate::mode::{Cx, Mode};
-use crate::panel::{INSET, INSIDE, Roll};
 use crate::pedal::{self, Form, Pedals};
+use crate::room::{INSET, INSIDE, Roll};
 use crate::seq::Focus;
 use crate::strip::{self, places};
 

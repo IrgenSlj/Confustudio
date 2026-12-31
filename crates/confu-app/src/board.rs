@@ -376,9 +376,9 @@ pub(crate) fn fit_return(
 mod tests {
     use super::*;
     use crate::mode::tests::Harness;
-    use crate::panel::INSIDE;
     use crate::pedal::tests::{SLACK, drawn, sides};
     use crate::rack::Effects;
+    use crate::room::INSIDE;
     use confu_json::Value;
     use confu_session::Actor;
     use egui::{Event, accesskit};

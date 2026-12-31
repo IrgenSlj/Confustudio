@@ -62,7 +62,7 @@ impl State {
             ribbon,
         };
         let mut lined = self.ends((cx, Shows::Instrument), ui, &look, asks);
-        let sounds = Sounds::of(project, block, cx.settings);
+        let sounds = Sounds::of(project, block, &cx.settings.presets);
         let any = sounds.any();
         for (at, text, says, by) in [
             (BACK, Text::PreviousPreset, "\u{2039}", -1),
@@ -73,7 +73,8 @@ impl State {
             let label = text.with(&track.name);
             r.widget_info(|| WidgetInfo::labeled(Role::Button, any, &label));
             if any && r.clicked() {
-                asks.actions.extend(sounds.step(project, block, by));
+                let load = sounds.step(project, block, by);
+                asks.actions.extend(load.map(Action::Load));
             }
         }
         lined.push(column::part(ribbon, BACK));

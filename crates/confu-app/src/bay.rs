@@ -19,14 +19,15 @@ use crate::asks::Asks;
 use crate::bar::Look;
 use crate::black::{self, page as column};
 use crate::chains;
+use crate::chooser;
 use crate::colour::Picker;
 use crate::control::Held;
 use crate::mode::Cx;
 use crate::pads::{Grid, PAGE};
-use crate::panel::Roll;
 use crate::pedal::{self, Pedals};
 use crate::presets;
 use crate::rack::Effects;
+use crate::room::Roll;
 use crate::seq::{Faces, Focus};
 use crate::settings::Settings;
 use crate::tile::{self, Says, Tile};
@@ -265,7 +266,7 @@ impl State {
             }
             Named::Sound(block) => {
                 let voice = project.topology().voice(block)?;
-                presets::keep(project, &voice.instrument, &name, cx.settings)
+                chooser::keep((project, &voice.instrument), &name, cx.settings)
             }
             Named::Pedal(_) => None,
         };
