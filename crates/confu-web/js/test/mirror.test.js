@@ -320,9 +320,12 @@ test('pattern.D6: a name is pasted into the field that has the focus', (t) => {
   }
   const field = named(root, 'Song name');
   field.focus();
+  // The Command key on a Mac, Ctrl elsewhere.
+  const mac = /Mac/.test(globalThis.navigator?.platform ?? '');
   const press = (code, key) => {
-    const kept = field.dispatch('keydown', { code, key, metaKey: true, ctrlKey: false, repeat: false });
-    field.dispatch('keyup', { code, key, metaKey: true, ctrlKey: false, repeat: false });
+    const event = { code, key, metaKey: mac, ctrlKey: !mac, repeat: false };
+    const kept = field.dispatch('keydown', event);
+    field.dispatch('keyup', event);
     frame();
     return kept;
   };
