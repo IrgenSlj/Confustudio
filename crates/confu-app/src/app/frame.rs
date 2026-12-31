@@ -24,7 +24,7 @@ impl App {
         let one = self.stage.shows() == Shows::One;
         self.views.panels.pedals &= !one || matches!(self.set.product(), Product::Mx1(_));
         // The layout can change while both bench panels are open.
-        if self.views.panels.instrument && self.drawer_layout() {
+        if self.views.panels.instrument && (self.drawer_layout() || self.on_pads()) {
             self.views.panels.effects = false;
         }
         self.land(&mut input.events, input.time.unwrap_or_default());
@@ -280,6 +280,7 @@ impl App {
         };
         let picking = self.views.instrument.hold_escape()
             || self.views.effects.hold_escape()
+            || self.views.bay.hold_escape()
             || self.views.pedals.hold_escape();
         let mut escaped = events.iter().any(escape);
         escaped &= self.sheet.is_none() && !typing && !picking;

@@ -2,10 +2,14 @@
 
 use crate::action::Panels;
 use crate::action::{Action, Area};
+use crate::asks::Asks;
+use crate::bay::Shows;
+use crate::control::Held;
 use crate::mixer;
 use crate::mode::{Cx, Finger, Mode};
 use crate::panel::{self};
 use crate::seq;
+use egui::{Rect, Ui};
 
 /// Every mode's state, kept while hidden and never saved, and which one
 /// the middle shows.
@@ -37,6 +41,8 @@ pub struct Views {
     pub instrument: panel::Instrument,
     /// The effects rack.
     pub effects: crate::rack::Effects,
+    /// The instrument and the pedals on the pads' place.
+    pub bay: crate::bay::State,
     /// The mixer's pedals.
     pub pedals: crate::rack::Effects,
     /// The board-drawn faces' controls.
@@ -55,6 +61,26 @@ impl Views {
             Area::Project => &mut self.project,
             Area::Automation => &mut self.automation,
         }
+    }
+
+    /// Draws the middle over `rect`: what lies `over` its mode, or that.
+    pub(crate) fn middle(
+        &mut self,
+        cx: &Cx,
+        ui: &mut Ui,
+        (rect, over): (Rect, Option<Shows>),
+        asks: &mut Asks,
+    ) {
+        let Some(shows) = over else {
+            self.bay.rest();
+            return self.shown().show(cx, ui, rect, asks);
+        };
+        let held = self.seq.held.filter(|_| self.area == Area::Sequencer);
+        let cx = &Cx {
+            held: held.and_then(|step| Held::of(cx.session, step)),
+            ..*cx
+        };
+        (self.bay).show(ui, rect, (cx, shows, &mut self.effects), asks);
     }
 
     fn each(&self) -> [&dyn Mode; 10] {

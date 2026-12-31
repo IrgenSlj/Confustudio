@@ -58,6 +58,24 @@ pub struct Section {
     pub knobs: Vec<Param>,
 }
 
+impl Section {
+    /// What its heading reads: a drum of a kit by its own name.
+    pub fn head(&self) -> &'static str {
+        self.drum.unwrap_or(self.heading.name())
+    }
+
+    /// The legend of its knob on `param`.
+    pub fn legend(&self, project: &Project, param: &Param) -> String {
+        let name = param.descriptor.name;
+        if self.told {
+            let value = Target::Param(*param).value(project);
+            return format!("{name} {}", param.reads(value));
+        }
+        let last = self.drum.and_then(|_| name.rsplit(' ').next());
+        last.unwrap_or(name).to_owned()
+    }
+}
+
 /// `track`'s sections, in the first version's order.
 pub fn sections(project: &Project, track: &Track) -> Vec<Section> {
     let page = |page| -> Vec<Param> {
@@ -208,10 +226,7 @@ pub fn show(
             let name = section.name.name();
             let head = pos2(at.x, top + head_tall / 2.0);
             let font = pedal::font(HEAD_TYPE * u);
-            let words = section
-                .drum
-                .unwrap_or(section.heading.name())
-                .to_uppercase();
+            let words = section.head().to_uppercase();
             let galley = painter.layout_no_wrap(words, font, ink);
             let rule = head.x + galley.size().x + 8.0 * u;
             painter.galley(pos2(head.x, head.y - galley.size().y / 2.0), galley, ink);
@@ -245,17 +260,11 @@ pub fn show(
                 if clip.intersects(body.expand(LEGEND * u)) {
                     let look = (ink, cap, tokens);
                     let id = Id::unique(("knob", param.block, param.descriptor.name));
-                    let name = param.descriptor.name;
-                    let last = section.drum.and_then(|_| name.rsplit(' ').next());
-                    let told = section.told.then(|| {
-                        let value = Target::Param(param).value(project);
-                        format!("{name} {}", param.reads(value))
-                    });
-                    let legend = Some(told.as_deref().or(last).unwrap_or(name));
+                    let legend = section.legend(project, &param);
                     pedal::turn(
                         ui,
                         (id, body, clip, u),
-                        (project, param, legend),
+                        (project, param, Some(&*legend)),
                         look,
                         asks,
                     );

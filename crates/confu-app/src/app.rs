@@ -543,10 +543,10 @@ impl App {
     }
 
     /// Opens these side panels and shuts the rest; whether that changed.
-    /// A drawer layout shows the most recently opened panel.
+    /// A drawer layout and the pads' place show the last one opened.
     fn open(&mut self, mut open: Panels) -> bool {
         let was = self.views.panels;
-        if open.instrument && open.effects && self.drawer_layout() {
+        if open.instrument && open.effects && (self.drawer_layout() || self.on_pads()) {
             open.instrument = !was.instrument;
             open.effects = was.instrument;
         }

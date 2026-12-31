@@ -19,8 +19,8 @@ use crate::control::{Param, Target};
 use crate::mode::Cx;
 use crate::wheel;
 
-/// The screen: its left, top, width and height.
-const SCREEN: [f32; 4] = [10.5, 245.5, 261.5, 117.0];
+/// The screen: its left, width and height.
+const SCREEN: [f32; 3] = [10.5, 261.5, 117.0];
 /// The trigger's row at its foot, and the gap over it.
 const ROW: f32 = 28.0;
 const GAP: f32 = 4.0;
@@ -31,7 +31,8 @@ const TYPE: f32 = 12.0;
 const DOT: f32 = 3.5;
 const STEP: [f64; 2] = [0.02, 0.1];
 
-/// Draws the screen of `block`, a ducker with its top left at `at`.
+/// Draws the screen of `block`, a ducker, `at` its left at the
+/// screen's top.
 pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
@@ -40,8 +41,8 @@ pub fn show(
     asks: &mut Asks,
 ) {
     let glass = Rect::from_min_size(
-        at + vec2(SCREEN[0], SCREEN[1]) * u,
-        vec2(SCREEN[2], SCREEN[3]) * u,
+        at + vec2(SCREEN[0], 0.0) * u,
+        vec2(SCREEN[1], SCREEN[2]) * u,
     );
     let project = cx.session.project();
     let of = |id| Some(Param::of(project, block.id, id)?.within(cx.scene));

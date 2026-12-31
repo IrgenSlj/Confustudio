@@ -467,7 +467,16 @@ impl Keys<'_> {
             None => (inside.center(), Align2::CENTER_CENTER, 1.0),
         };
         let look = (font.clone(), ink);
-        let words = paint::fitted(painter, name.to_uppercase(), look, inside.width() * wide);
+        // The value's longest word stays whole beside it.
+        let whole = |word: &str| {
+            let word = word.to_uppercase();
+            let galley = painter.layout_no_wrap(word, font.clone(), ink);
+            galley.size().x + px(s.space_3)
+        };
+        let words = value.into_iter().flat_map(|value| value.split(' '));
+        let taken = words.map(whole).fold(0.0, f32::max);
+        let wide = (inside.width() * wide).min(inside.width() - taken);
+        let words = paint::fitted(painter, name.to_uppercase(), look, wide);
         let name = align.anchor_size(at, words.size());
         painter.galley(name.min, words, ink);
         if let Some(state) = value {

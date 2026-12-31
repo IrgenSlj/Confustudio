@@ -56,6 +56,9 @@ pub struct Settings {
     pub tape: f64,
     /// Whether the mixer's lights show each channel before its fader.
     pub prefader: bool,
+    /// The instrument and the pedals open on the pads' place, not beside
+    /// the device.
+    pub on_pads: bool,
     /// Whether pedals that add latency are held back for playing live.
     pub live: bool,
     /// Which key runs which command.
@@ -89,6 +92,7 @@ impl Default for Settings {
             metronome: Metronome::default(),
             tape: 0.5,
             prefader: false,
+            on_pads: false,
             live: false,
             keys: Keymap::defaults(),
             reader: false,
@@ -124,6 +128,9 @@ impl Settings {
         }
         if let Some(&Value::Bool(prefader)) = value.get("prefader") {
             settings.prefader = prefader;
+        }
+        if let Some(&Value::Bool(on_pads)) = value.get("on_pads") {
+            settings.on_pads = on_pads;
         }
         if let Some(&Value::Bool(live)) = value.get("live") {
             settings.live = live;
@@ -194,7 +201,8 @@ impl Settings {
     }
 
     /// The text that keeps them. The keys are kept only where they
-    /// differ from the defaults, the metering before the faders, live
+    /// differ from the defaults, the metering before the faders, the
+    /// panels on the pads' place, live
     /// playing and the screen reader only when on, the tape stop and the
     /// metronome's sound only when they are not the first ones.
     pub fn write(&self) -> String {
@@ -208,6 +216,9 @@ impl Settings {
         }
         if self.prefader {
             text.push_str(",\"prefader\":true");
+        }
+        if self.on_pads {
+            text.push_str(",\"on_pads\":true");
         }
         if self.live {
             text.push_str(",\"live\":true");
@@ -444,6 +455,7 @@ mod tests {
         assert_eq!(Settings::read(&live.write()), live);
         let before = Settings {
             prefader: true,
+            on_pads: true,
             ..Settings::default()
         };
         assert_eq!(Settings::read(&before.write()), before);

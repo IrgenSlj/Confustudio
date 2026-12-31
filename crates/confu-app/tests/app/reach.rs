@@ -202,7 +202,8 @@ fn roll(window: Vec2, view: &str, zooms: usize) -> Vec<String> {
         d.idle(400.0);
         // A key under the thumb may have changed what is there.
         let now = turning(&d);
-        if now.len() != all.len() || !still(&all, &now) {
+        let gone = |a: &Turns| now.iter().all(|n| n.id != a.id);
+        if now.len() != all.len() || all.iter().any(gone) || !still(&all, &now) {
             d = open(window, view, zooms);
         }
     }

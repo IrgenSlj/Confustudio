@@ -277,7 +277,11 @@ const SMALL: [&str; 4] = ["libm", "confu-dsp", "confu-modules", "confu-engine"];
 /// are copied into their callers, and no loop is unrolled into vectors.
 /// Measured 2026-12-26: 24.8 KB less to download; the same knobs turned take
 /// 12.2 to 12.8 ms a frame against 11.1 to 13.0, and the page is up as soon.
-const LEAN: [&str; 3] = [
+/// The limit for every other function, measured 2026-12-31: 56 KB less at
+/// 100, a knob turned while the song plays takes 11.4 ms a frame against
+/// 11.3; at 40 it saves 133 KB and takes 22.
+const LEAN: [&str; 4] = [
+    "llvm-args=-inline-threshold=100",
     "llvm-args=-inlinehint-threshold=100",
     "no-vectorize-loops",
     "no-vectorize-slp",

@@ -11,19 +11,19 @@ use egui::{Align2, FontFamily, FontId, Id, Pos2, Rect, Sense, Ui, pos2, vec2};
 use crate::asks::Asks;
 use crate::mode::Cx;
 
-/// The well's left, top, width and height, and its side margins.
-const WELL: [f32; 4] = [10.5, 122.0, 261.5, 96.0];
+/// The well's left, width and height, and its side margins.
+const WELL: [f32; 3] = [10.5, 261.5, 96.0];
 const MARGIN: f32 = 14.0;
 /// The middles of its rows.
 const ROWS: [f32; 3] = [20.0, 48.0, 76.0];
 const WORDS: f32 = 12.0;
 const NUMBERS: f32 = 16.0;
 
-/// Draws the three readings on the pedal whose top left is at `at`, and
+/// Draws the three readings on the pedal, `at` its left at their top, and
 /// asks the engine to measure them.
 pub fn show(ui: &mut Ui, (at, u, clip): (Pos2, f32, Rect), cx: &Cx, asks: &mut Asks) {
-    let [x, y, width, height] = WELL;
-    let well = Rect::from_min_size(at + vec2(x, y) * u, vec2(width, height) * u);
+    let [x, width, height] = WELL;
+    let well = Rect::from_min_size(at + vec2(x, 0.0) * u, vec2(width, height) * u);
     let shown = well.intersect(clip);
     if !shown.is_positive() {
         return;

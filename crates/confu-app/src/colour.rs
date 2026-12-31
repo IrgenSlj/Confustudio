@@ -13,8 +13,8 @@ use confu_widgets::tokens::{Rgba, Tokens};
 use egui::accesskit::{self, Role};
 use egui::epaint::StrokeKind;
 use egui::{
-    Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Align2, FontId, Id, Key, Rect, Response, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 
 use crate::action::Action;
@@ -71,8 +71,22 @@ impl Picker {
     ) {
         let id = Id::unique("colour key");
         let r = ui.interact(key, id, Sense::click());
-        let name = Text::TrackColourOf.with(named(track.colour.as_deref(), track, tokens));
+        let name = Text::TrackColourOf.with(of(track, tokens));
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, &name));
+        paint_key(ui, (key, r.has_focus()), track, tokens);
+        self.under(ui, (&r, key, room), track, tokens, asks);
+    }
+
+    /// The window of the key `r` over `key`, which opens and shuts it, for
+    /// `track`: under it, within `room`.
+    pub fn under(
+        &mut self,
+        ui: &Ui,
+        (r, key, room): (&Response, Rect, Rect),
+        track: &Track,
+        tokens: &Tokens,
+        asks: &mut Asks,
+    ) {
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_has_popup(accesskit::HasPopup::Dialog);
             node.set_expanded(self.open);
@@ -80,7 +94,6 @@ impl Picker {
         if core::mem::take(&mut self.refocus) {
             ui.memory_mut(|m| m.request_focus(r.id));
         }
-        paint_key(ui, (key, r.has_focus()), track, tokens);
         if r.clicked() {
             if self.open {
                 self.shut();
@@ -284,6 +297,10 @@ fn parse(text: &str) -> Option<String> {
 }
 
 /// A colour as the key and the window name it.
+pub(crate) fn of(track: &Track, tokens: &Tokens) -> String {
+    named(track.colour.as_deref(), track, tokens)
+}
+
 fn named(colour: Option<&str>, track: &Track, tokens: &Tokens) -> String {
     let text = match colour {
         None => Text::Auto,

@@ -137,7 +137,7 @@ pub fn body(glass: Rect, display: Rect) -> Rect {
 /// names the track, or what stands in its place.
 pub fn show(
     ui: &Ui,
-    (glass, display, instead): (Rect, Rect, Option<Text>),
+    (glass, display, instead): (Rect, Rect, Option<String>),
     session: &Session,
     (engine, settings): (Option<&Status>, &Settings),
     tokens: &Tokens,
@@ -187,7 +187,7 @@ pub fn show(
     let rest = display.width() - tempo_wide - load_wide - stands_wide - pattern_wide;
     let room = (rest - gaps * LEAST).max(0.0);
     let name = match instead {
-        Some(words) => Some(text(ui, &words.name().to_uppercase(), BIG, colour(c.led))),
+        Some(words) => Some(text(ui, &words.to_uppercase(), BIG, colour(c.led))),
         None => name(ui, room, session, tokens),
     };
     let gap = (rest - name.as_ref().map_or(0.0, |g| g.size().x)) / gaps;

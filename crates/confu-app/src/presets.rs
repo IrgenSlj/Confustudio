@@ -138,6 +138,69 @@ impl Preset {
     }
 }
 
+/// The sounds there are for an instrument, ours and then the player's, and
+/// the one it plays.
+pub(crate) struct Sounds {
+    all: Vec<Preset>,
+    at: Option<usize>,
+}
+
+impl Sounds {
+    /// Those of `block`.
+    pub fn of(project: &Project, block: &Block, settings: &Settings) -> Self {
+        let mine = || (settings.presets.iter()).filter(|p| p.module == block.module);
+        let mut all = Preset::ours(block.module);
+        // One the player kept under the same name stands in its place.
+        all.retain(|p| !mine().any(|kept| kept.name == p.name));
+        all.extend(mine().cloned());
+        let at = all.iter().position(|p| p.matches(project, block));
+        Self { all, at }
+    }
+
+    /// Whether there are any.
+    pub fn any(&self) -> bool {
+        !self.all.is_empty()
+    }
+
+    /// The name of the one it plays, or that it is the player's own.
+    pub fn name(&self) -> &str {
+        self.at
+            .map_or(Text::CustomSound.name(), |i| self.all[i].name.as_str())
+    }
+
+    /// Loads the one `by` places on, round the list, on `block`.
+    pub fn step(&self, project: &Project, block: &Block, by: isize) -> Option<Action> {
+        let count = self.all.len().cast_signed();
+        if count == 0 {
+            return None;
+        }
+        let to = match self.at {
+            Some(i) => (i.cast_signed() + by).rem_euclid(count),
+            None if by < 0 => count - 1,
+            None => 0,
+        };
+        let load = self.all[to.cast_unsigned()].load(project, block)?;
+        Some(Action::Load(load))
+    }
+}
+
+/// Keeps `block`'s sound under `name`, in place of one that has it.
+pub(crate) fn keep(
+    project: &Project,
+    block: &Block,
+    name: &str,
+    settings: &Settings,
+) -> Option<Action> {
+    let preset = Preset::capture(project, block, name)?;
+    let mut settings = settings.clone();
+    let same = |p: &Preset| p.module == preset.module && p.name == preset.name;
+    match settings.presets.iter_mut().find(|p| same(p)) {
+        Some(kept) => *kept = preset,
+        None => settings.presets.push(preset),
+    }
+    Some(Action::Settings(settings))
+}
+
 /// The preset bar, and what it holds between frames.
 #[derive(Default)]
 pub struct Bar {
@@ -174,12 +237,7 @@ impl Bar {
             self.name(ui, row, (project, block, track), (settings, tokens), asks);
             return;
         }
-        let mine = || (settings.presets.iter()).filter(|p| p.module == block.module);
-        let mut ours = Preset::ours(block.module);
-        // One the player kept under the same name stands in its place.
-        ours.retain(|p| !mine().any(|kept| kept.name == p.name));
-        let all: Vec<&Preset> = ours.iter().chain(mine()).collect();
-        let at = all.iter().position(|p| p.matches(project, block));
+        let sounds = Sounds::of(project, block, settings);
         let u = row.width() / INSIDE;
         let left =
             |x: f32, width: f32| Rect::from_min_size(pos2(x, row.top()), vec2(width, row.height()));
@@ -190,15 +248,7 @@ impl Bar {
             pos2(back.right() + GAP * u, row.top()),
             pos2(next.left() - GAP * u, row.bottom()),
         );
-        let count = all.len();
-        let step = |by: isize| -> Option<usize> {
-            let count = count.cast_signed();
-            (count > 0).then(|| match at {
-                Some(i) => (i.cast_signed() + by).rem_euclid(count).cast_unsigned(),
-                None if by < 0 => (count - 1).cast_unsigned(),
-                None => 0,
-            })
-        };
+        let any = sounds.any();
         let mut pick = None;
         let words = [
             (
@@ -211,13 +261,13 @@ impl Bar {
             (next, "next preset", Text::NextPreset.with(track), "›", 1),
         ];
         for (rect, id, label, glyph, by) in words {
-            let r = key(ui, rect, (id, glyph), (count > 0, false), tokens);
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, count > 0, &label));
-            if count > 0 && r.clicked() {
-                pick = step(by);
+            let r = key(ui, rect, (id, glyph), (any, false), tokens);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, any, &label));
+            if any && r.clicked() {
+                pick = Some(by);
             }
         }
-        let shown = at.map_or(Text::CustomSound.name(), |i| all[i].name.as_str());
+        let shown = sounds.name();
         let r = small_screen(ui, screen, ("preset screen", shown), tokens);
         r.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::ComboBox, true, Text::SoundPreset.with(track));
@@ -228,12 +278,11 @@ impl Bar {
             let (up, down) =
                 ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
             if up || down {
-                pick = step(if up { -1 } else { 1 });
+                pick = Some(if up { -1 } else { 1 });
             }
         }
-        if let Some(command) = pick.and_then(|i| all[i].load(project, block)) {
-            asks.actions.push(Action::Load(command));
-        }
+        asks.actions
+            .extend(pick.and_then(|by| sounds.step(project, block, by)));
         let r = key(
             ui,
             save,
@@ -298,15 +347,7 @@ impl Bar {
         if cancelled {
             self.naming = None;
         } else if entered || saved {
-            if let Some(preset) = Preset::capture(project, block, draft) {
-                let mut settings = settings.clone();
-                let same = |p: &Preset| p.module == preset.module && p.name == preset.name;
-                match settings.presets.iter_mut().find(|p| same(p)) {
-                    Some(kept) => *kept = preset,
-                    None => settings.presets.push(preset),
-                }
-                asks.actions.push(Action::Settings(settings));
-            }
+            asks.actions.extend(keep(project, block, draft, settings));
             self.naming = None;
         }
     }

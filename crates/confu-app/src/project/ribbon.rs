@@ -1,35 +1,15 @@
 //! The ribbon over the pads: what they hold, the song's name and length,
 //! the sixteens there are of it, and undo and redo.
 
-use egui::{FontFamily, pos2, vec2};
-
 use super::*;
-use crate::bar::word;
-use crate::{dial, fonts};
+use crate::black::page::part;
+use crate::dial;
 
-/// The parts' left edges and widths on a ribbon this wide.
-const WIDE: f32 = 916.1;
+/// The parts' left edges and widths.
 const TABS: [(f32, f32); 3] = [(0.0, 102.1), (102.1, 72.0), (174.1, 65.3)];
 const NAME: (f32, f32) = (242.8, 154.4);
 const BARS: (f32, f32) = (400.4, 62.8);
 const LEAVES: (f32, f32) = (466.5, 67.2);
-const ENDS: [(f32, f32); 2] = [(735.5, 90.3), (825.8, 90.3)];
-/// The caption over the song's name, both from the left; and their sizes.
-const IN: f32 = 10.0;
-const CAPTION: (f32, f32) = (12.0, 10.0);
-const VALUE: (f32, f32) = (34.0, 16.0);
-
-/// Where a part lies on `ribbon`.
-fn part(ribbon: Rect, (left, wide): (f32, f32)) -> Rect {
-    let unit = ribbon.width() / WIDE;
-    let left = ribbon.left() + left * unit;
-    Rect::from_x_y_ranges(left..=left + wide * unit, ribbon.y_range())
-}
-
-/// Its two keys at the right.
-pub(super) fn ends(ribbon: Rect) -> [Rect; 2] {
-    ENDS.map(|end| part(ribbon, end))
-}
 
 /// "1–16": the numbers of the `leaf`th sixteen.
 fn sixteen(leaf: usize) -> String {
@@ -113,10 +93,11 @@ impl State {
             }
             lined.extend((i > 0).then_some(rect));
         }
-        let screen = |at| part(ribbon, at).shrink2(vec2(0.0, 3.0));
-        named(ui, screen(NAME), song.map_or("", |s| &s.name), &look);
+        let name = song.map_or("", |s| &s.name);
+        let words = (Text::SongPicked, Text::SongTab.name(), name);
+        column::named(ui, column::inlay(ribbon, NAME), words, &look);
         let length: u32 = rows.iter().map(|r| r.bars).sum();
-        let rect = screen(BARS);
+        let rect = column::inlay(ribbon, BARS);
         dial::face(ui.painter(), rect, (Text::Bars, &length.to_string()), &look);
         crate::screen::label(ui, rect, Text::Bars, &length.to_string());
         let (leaves, shown) = self.leaves(cx, rows.len());
@@ -138,42 +119,9 @@ impl State {
             }
             lined.extend((i > 0).then_some(rect));
         }
-        // The dot display has an Undo and a Redo of its own for assistive
-        // tools, so these are named apart.
-        let history = session.history();
-        for (rect, (text, says, enabled, action)) in ends(ribbon).into_iter().zip([
-            (Text::UndoEdit, "UNDO", history.can_undo(), Action::Undo),
-            (Text::RedoEdit, "REDO", history.can_redo(), Action::Redo),
-        ]) {
-            let at = (rect, Id::unique("project").with(text));
-            if black::key(ui, at, (text, says), enabled, &look).clicked() {
-                asks.actions.push(action);
-            }
-            lined.extend((any || text == Text::RedoEdit).then_some(rect));
-        }
+        let [undo, redo] = column::history(cx, ui, &look, asks);
+        lined.extend(any.then_some(undo));
+        lined.push(redo);
         black::parted(ui.painter(), &lined, tokens);
-    }
-}
-
-/// The small screen with the song's `name`.
-fn named(ui: &Ui, rect: Rect, name: &str, look: &Look<'_>) {
-    let tokens = look.tokens;
-    let c = &tokens.colours;
-    let shadow = &tokens.shadows.screen;
-    paint::rounded_box(ui.painter(), rect, dial::corners(look), c.screen, shadow);
-    crate::screen::label(ui, rect, Text::SongPicked, name);
-    let painter = ui.painter_at(rect.shrink2(vec2(IN, 0.0)));
-    let tall = rect.height() / 50.0;
-    let display = FontFamily::Name(fonts::DISPLAY.into());
-    let caption = Text::SongTab.name().to_uppercase();
-    let ink = colour(c.screen_ink);
-    let lines = [
-        (caption.as_str(), display, CAPTION),
-        (name, FontFamily::Monospace, VALUE),
-    ];
-    for (words, family, (middle, size)) in lines {
-        let galley = painter.layout_job(word(words, family, size, 0.0, ink));
-        let at = pos2(rect.left() + IN, rect.top() + middle * tall);
-        painter.galley(at - vec2(0.0, galley.size().y / 2.0), galley, ink);
     }
 }

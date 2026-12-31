@@ -81,7 +81,7 @@ enum Pick {
 
 /// A tile: its name (an instrument's own when none), its icon when it
 /// has no print, its note, what it is.
-struct Tile {
+pub(crate) struct Tile {
     name: Option<Text>,
     icon: fn(&Icons) -> &Icon,
     note: Option<Text>,
@@ -216,6 +216,23 @@ impl Tile {
         Rect::from_min_size(at + vec2(from[0], from[1]) * u, vec2(side, side) * u)
     }
 
+    /// Whether it can be chosen: for a new track of `project`, or in place
+    /// of what `target` plays.
+    fn fits(&self, project: &Project, target: Option<&Track>) -> bool {
+        let Some(track) = target else {
+            return self.pick != Pick::Return || chains::free(project).is_some();
+        };
+        match self.pick {
+            Pick::Return | Pick::Import => false,
+            Pick::Drums => true,
+            Pick::Kit => !shares(project, track) && track.kind != TrackKind::Kit,
+            Pick::Melodic { module, .. } => {
+                let playing = project.topology().voice(track.target);
+                !shares(project, track) && playing.is_none_or(|v| v.instrument.module != module)
+            }
+        }
+    }
+
     /// The words on it: Import's are shorter than its name.
     fn label(&self) -> &'static str {
         match self.name {
@@ -227,7 +244,7 @@ impl Tile {
 
 /// What a press chose: a melodic tile, a kit, or a drum voice by its note.
 #[derive(Clone, Copy)]
-enum Choice {
+pub(crate) enum Choice {
     Machine(&'static Tile),
     Kit,
     Drum(u32),
@@ -299,9 +316,7 @@ impl Picker {
 
     /// Whether it replaces `track`, which shares its instrument.
     fn shared(&self, project: &Project, track: Option<&Track>) -> bool {
-        let shares =
-            |t: &Track| (project.tracks().iter()).any(|o| o.seq != t.seq && o.target == t.target);
-        self.replacing && track.is_some_and(shares)
+        self.replacing && track.is_some_and(|track| shares(project, track))
     }
 
     /// Draws it from `at`, `u` points a unit, within `clip`, over the
@@ -327,11 +342,7 @@ impl Picker {
                 (true, true),
                 tokens,
             ) {
-                if let Some(command) = swap(project, track, choice) {
-                    asks.actions.push(Action::Edit(command));
-                    asks.actions
-                        .push(Action::Say(Text::Replaced.with(&track.name)));
-                }
+                asks.actions.extend(replace(project, track, choice));
                 self.open = false;
                 return;
             }
@@ -398,16 +409,7 @@ impl Picker {
                 for (i, tile) in row.iter().enumerate() {
                     let x = i as f32 * (TILE[0] + GAP);
                     let rect = Rect::from_min_size(place(x, y), vec2(TILE[0], tall) * u);
-                    let enabled = match (tile.pick, target) {
-                        (Pick::Return | Pick::Import, Some(_)) => false,
-                        (Pick::Return, None) => free.is_some(),
-                        (Pick::Melodic { module, .. }, Some(track)) => {
-                            let playing = project.topology().voice(track.target);
-                            !shared && playing.is_none_or(|v| v.instrument.module != module)
-                        }
-                        (Pick::Kit, Some(track)) => !shared && track.kind != TrackKind::Kit,
-                        _ => true,
-                    };
+                    let enabled = tile.fits(project, target);
                     if self.tile(ui, (rect, clip, u), tile, enabled, (tokens, icons)) {
                         match tile.pick {
                             Pick::Melodic { .. } => chose = Some(Choice::Machine(tile)),
@@ -458,25 +460,7 @@ impl Picker {
             self.pending = Some(choice);
             return;
         }
-        let added = match choice {
-            Choice::Machine(tile) => {
-                let Pick::Melodic { module, track, .. } = tile.pick else {
-                    return;
-                };
-                add_track(project, module, track, lane(module))
-            }
-            Choice::Kit => add_track(project, "confu.kit", Text::Kit.name(), TrackKind::Kit),
-            Choice::Drum(note) => add_track(
-                project,
-                "confu.drums",
-                DRUMS[note as usize].name(),
-                TrackKind::Drum { note },
-            ),
-        };
-        if let Some((command, seq)) = added {
-            asks.actions.push(Action::Edit(command));
-            asks.actions.push(Action::Select(Select::Track(seq)));
-        }
+        asks.actions.extend(add(project, choice));
         self.open = false;
     }
 
@@ -604,6 +588,115 @@ fn keeps(track: &Track, shared: bool, note: u32) -> bool {
         TrackKind::Drum { note: now } if track.target_descriptor().id == DRUMS_ID => now != note,
         TrackKind::Drum { .. } => !shared,
         TrackKind::Melodic { .. } | TrackKind::Kit => !shared,
+    }
+}
+
+/// Whether another track plays `track`'s instrument.
+fn shares(project: &Project, track: &Track) -> bool {
+    (project.tracks().iter()).any(|o| o.seq != track.seq && o.target == track.target)
+}
+
+/// Adds a track that plays `choice`, and selects it.
+fn add(project: &Project, choice: Choice) -> Vec<Action> {
+    let added = match choice {
+        Choice::Machine(tile) => match tile.pick {
+            Pick::Melodic { module, track, .. } => add_track(project, module, track, lane(module)),
+            _ => None,
+        },
+        Choice::Kit => add_track(project, "confu.kit", Text::Kit.name(), TrackKind::Kit),
+        Choice::Drum(note) => add_track(
+            project,
+            "confu.drums",
+            DRUMS[note as usize].name(),
+            TrackKind::Drum { note },
+        ),
+    };
+    let to = |(command, seq)| [Action::Edit(command), Action::Select(Select::Track(seq))];
+    added.map(to).into_iter().flatten().collect()
+}
+
+/// Gives `track` the machine `choice`, and says so.
+fn replace(project: &Project, track: &Track, choice: Choice) -> Vec<Action> {
+    let said = Action::Say(Text::Replaced.with(&track.name));
+    let swap = swap(project, track, choice);
+    (swap
+        .map(|command| [Action::Edit(command), said])
+        .into_iter())
+    .flatten()
+    .collect()
+}
+
+/// One machine of the list on the pads: a tile, or a drum by its note.
+pub(crate) enum Offer {
+    Tile(&'static Tile),
+    Drum(u32),
+}
+
+impl Offer {
+    /// All of them, the drums where their tile stands in the panel.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let drums = || (0..DRUMS.len() as u32).map(Offer::Drum);
+        let of = move |tile: &'static Tile| {
+            let drum = tile.pick == Pick::Drums;
+            let one = (!drum).then_some(Offer::Tile(tile));
+            one.into_iter()
+                .chain(drum.then(drums).into_iter().flatten())
+        };
+        TILES.iter().flat_map(of)
+    }
+
+    /// What it is called.
+    pub fn name(&self) -> &'static str {
+        match *self {
+            Offer::Tile(tile) => tile.name(),
+            Offer::Drum(note) => DRUMS[note as usize].name(),
+        }
+    }
+
+    /// What it is, if its name does not say.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Offer::Tile(tile) => match tile.pick {
+                Pick::Melodic { module, .. } => {
+                    crate::face::face(module).map_or("", |face| face.kind.name())
+                }
+                _ => "",
+            },
+            Offer::Drum(_) => Text::DrumVoice.name(),
+        }
+    }
+
+    /// Whether it is an instrument, which can stand in another's place.
+    pub fn replaces(&self) -> bool {
+        !matches!(self, Offer::Tile(tile) if matches!(tile.pick, Pick::Return | Pick::Import))
+    }
+
+    /// Whether it can be chosen, as [`Tile::fits`].
+    pub fn fits(&self, project: &Project, target: Option<&Track>) -> bool {
+        match *self {
+            Offer::Tile(tile) => tile.fits(project, target),
+            Offer::Drum(note) => target.is_none_or(|t| keeps(t, shares(project, t), note)),
+        }
+    }
+
+    /// Chooses it: for a new track, or in place of what `target` plays.
+    pub fn choose(&self, project: &Project, target: Option<&Track>) -> Vec<Action> {
+        let choice = match *self {
+            Offer::Drum(note) => Choice::Drum(note),
+            Offer::Tile(tile) => match tile.pick {
+                Pick::Kit => Choice::Kit,
+                Pick::Return => {
+                    let free = chains::free(project);
+                    return free.map(Action::Return).into_iter().collect();
+                }
+                Pick::Import => return vec![Action::Page(Ask::OpenSong)],
+                Pick::Melodic { .. } | Pick::Drums => Choice::Machine(tile),
+            },
+        };
+        match target {
+            Some(track) => replace(project, track, choice),
+            None => add(project, choice),
+        }
     }
 }
 

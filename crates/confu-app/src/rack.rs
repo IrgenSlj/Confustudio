@@ -5,11 +5,9 @@
 //! the Add effect key and its picker follow the last. A return holds one
 //! pedal, which is swapped, never removed: it goes when the return does.
 
-use std::collections::BTreeMap;
-
 use confu_session::{Select, Session};
 use confu_song::blend::PEDALS;
-use confu_song::{Block, BlockId, Chain, Command, TopologyEdit};
+use confu_song::{Block, BlockId, Chain, Command, Topology, TopologyEdit};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::Role;
@@ -18,6 +16,7 @@ use egui::{Align2, FontId, Id, Rect, Ui, pos2, vec2};
 mod group;
 
 use group::Row;
+pub(crate) use group::ungroup;
 
 use crate::action::Action;
 use crate::actions;
@@ -26,7 +25,7 @@ use crate::board::{self, Board};
 use crate::chains;
 use crate::mode::{Cx, Mode};
 use crate::panel::{INSET, INSIDE, Roll};
-use crate::pedal::{self, eq, missing};
+use crate::pedal::{self, Bands, Form};
 use crate::seq::Focus;
 use crate::strip::{self, places};
 
@@ -53,8 +52,8 @@ pub struct Effects {
     pub folded: Vec<BlockId>,
     /// The group's name being typed, and its Ungroup key's question.
     group: Row,
-    /// The band each EQ's knobs turn, once one was touched.
-    bands: BTreeMap<BlockId, usize>,
+    /// The band each EQ's knobs turn.
+    bands: Bands,
     /// The channel the mixer's pedals are on, from 1, while it shows them.
     insert: Option<usize>,
 }
@@ -89,6 +88,14 @@ impl Effects {
         if self.opening.take().is_some() {
             self.board.close();
         }
+    }
+
+    /// Whether the list of pedals was opened here, for the pads to lay in
+    /// its place.
+    pub fn lays(&mut self) -> bool {
+        let lays = self.board.is_open();
+        self.board.close();
+        lays
     }
 
     /// The chain whose pedals show.
@@ -170,15 +177,19 @@ impl Effects {
         let key = Rect::from_min_max(pos2(row.right() - width, row.top()), row.max);
         let words = ("close return", Text::CloseReturn.name());
         if pressed(ui, &actions::key(ui, key, words, (true, false), tokens)) {
-            let close = Command::Topology(TopologyEdit::RemoveReturn(send));
-            let said = Text::ReturnClosed.with(chains::letter(send));
-            asks.actions.extend([
-                Action::Edit(close),
-                Action::Select(Select::Block(topology.bus)),
-                Action::Say(said),
-            ]);
+            asks.actions.extend(close(topology, send));
         }
     }
+}
+
+/// Closes the return on `send`, turns to the master and says so.
+pub(crate) fn close(topology: &Topology, send: usize) -> [Action; 3] {
+    let close = Command::Topology(TopologyEdit::RemoveReturn(send));
+    [
+        Action::Edit(close),
+        Action::Select(Select::Block(topology.bus)),
+        Action::Say(Text::ReturnClosed.with(chains::letter(send))),
+    ]
 }
 
 impl Mode for Effects {
@@ -243,17 +254,17 @@ impl Effects {
         let empty = (bare.as_ref()).map_or(0.0, |words| words.size().y / u + PAD);
         // The master ends on its limiter, which nothing takes away.
         let last = match chain {
-            Chain::Master if self.insert.is_none() => pedal::face("confu.limiter"),
+            Chain::Master if self.insert.is_none() => Some("confu.limiter"),
             _ => None,
         };
         let full = self.insert.is_some() && effects.len() >= PEDALS;
         let more = if full { 0.0 } else { self.board.height() };
         let tall: f32 = (effects.iter())
-            .map(|b| head + pedal::face(b.module).map_or(missing::HEIGHT, |f| f.height) + GAP)
+            .map(|b| head + pedal::height(b.module) + GAP)
             .sum::<f32>()
             + empty
             + more
-            + last.map_or(0.0, |f| GAP + f.height)
+            + last.map_or(0.0, |module| GAP + pedal::height(module))
             + 2.0 * PAD;
         // A track's pedals light in its colour, the others in the LED's.
         let light = match (chain, Focus::of(cx.session)) {
@@ -273,24 +284,10 @@ impl Effects {
             if !matches!(chain, Chain::Return(_)) {
                 (self.board).remove(ui, (at, u, rect), (topology, block), cx.tokens, asks);
             }
-            match pedal::face(block.module) {
-                Some(face) if block.module == confu_modules::eq::DESCRIPTOR.id => {
-                    let band = self.bands.entry(block.id).or_insert(eq::FIRST);
-                    let turned = eq::face(face, *band);
-                    pedal::show(ui, (at, u, rect), (cx, block, &turned), light, asks);
-                    let name = pedal::called(topology, block);
-                    eq::show(ui, (at, u, rect), (cx, block, &name), light, band, asks);
-                    top += face.height + GAP;
-                }
-                Some(face) => {
-                    pedal::show(ui, (at, u, rect), (cx, block, face), light, asks);
-                    top += face.height + GAP;
-                }
-                None => {
-                    missing::show(ui, (at, u, rect), (topology, block), cx.tokens);
-                    top += missing::HEIGHT + GAP;
-                }
-            }
+            let place = (at, u, rect);
+            self.bands
+                .pedal(ui, place, (cx, block, Form::Short), light, asks);
+            top += pedal::height(block.module) + GAP;
         }
         let at = pos2(left, rect.top() + top * u);
         let look = (cx.tokens, cx.icons);
@@ -299,10 +296,11 @@ impl Effects {
         if !full {
             (self.board).show(ui, (at, u, rect), (project, chain, effects), look, asks);
         }
-        if let Some(face) = last {
-            let at = pos2(left, rect.top() + top * u);
-            let limiter = Block::new(topology.limiter, face.module);
-            pedal::show(ui, (at, u, rect), (cx, &limiter, face), light, asks);
+        if let Some(module) = last {
+            let place = (pos2(left, rect.top() + top * u), u, rect);
+            let limiter = Block::new(topology.limiter, module);
+            self.bands
+                .pedal(ui, place, (cx, &limiter, Form::Short), light, asks);
         }
     }
 }

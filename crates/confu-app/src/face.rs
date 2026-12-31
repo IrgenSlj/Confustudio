@@ -20,6 +20,7 @@ use crate::control::{Control, Locks, Param, Sideways, Target};
 use crate::order;
 use crate::pedal::{Cap, decal, font, inverted, legend_of, print_ink, ring, screw, turn};
 
+pub mod page;
 mod preview;
 
 /// A face's width, in its units.
@@ -716,20 +717,9 @@ pub fn show(
                 Stroke::new(2.0 * u, colour(c.screen_bezel)),
                 StrokeKind::Outside,
             );
-            if block.module == "confu.poly"
-                && name == "Chorus"
-                && clip.intersects(screen)
-                && let Some(mut param) = Param::of(project, block.id, "chorus")
-            {
-                param.lock = held;
-                preview::chorus(
-                    ui,
-                    screen,
-                    clip,
-                    u,
-                    asks.curves.value(&param, project) as f32,
-                    tokens,
-                );
+            if clip.intersects(screen) {
+                let of = (project, block, held);
+                preview::show(ui, (screen, clip, u), of, name, (tokens, asks));
             }
         }
         for item in section.items {

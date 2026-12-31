@@ -39,7 +39,7 @@ fn press(d: &mut Driver, label: &str) {
 }
 
 /// Holds the key of the track `held` and taps those of `others`.
-fn pick(d: &mut Driver, held: &str, others: &[&str]) {
+pub fn pick(d: &mut Driver, held: &str, others: &[&str]) {
     let at = d.centre(held);
     d.fingers(&[(10, Phase::Down, at)]);
     d.idle(450.0);

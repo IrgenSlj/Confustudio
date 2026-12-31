@@ -73,18 +73,19 @@ const GLOW_WIDE: f32 = 2.0;
 /// The fault light on the effects key: how far down.
 const FAULT: f32 = 12.0;
 
-/// Draws the side tabs; a tab pressed brings up its view, the FX key
+/// Draws the side tabs, the one of `area` lit; a tab pressed brings up its
+/// view, the FX key
 /// opens or shuts the rack. Returns the FX key's id.
 pub fn show(
     ui: &Ui,
     chassis: &Chassis,
-    (area, open, fault): (Area, Panels, Option<Lamp>),
+    (area, open, fault): (Option<Area>, Panels, Option<Lamp>),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) -> egui::Id {
     let keys = chassis.side();
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
-        if tab(ui, rect, (text, view == area), chassis, tokens) {
+        if tab(ui, rect, (text, Some(view) == area), chassis, tokens) {
             actions.push(Action::Area(view));
         }
     }

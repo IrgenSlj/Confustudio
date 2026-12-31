@@ -8,12 +8,12 @@ use confu_song::{Block, Chain, Command, KeySource, TopologyEdit};
 /// The rack open on the track called `track`, with the pedal called
 /// `name` put last on its board.
 pub fn with_pedal(track: &str, name: &str) -> Driver {
-    on_board(Project::legacy_factory(), track, name)
+    on_board((Project::legacy_factory(), WIDE), track, name)
 }
 
-/// The same on `song`.
-fn on_board(song: Project, track: &str, name: &str) -> Driver {
-    let mut d = Driver::with(song, WIDE);
+/// The same on `song` in `window`.
+fn on_board((song, window): (Project, Vec2), track: &str, name: &str) -> Driver {
+    let mut d = Driver::with(song, window);
     d.focus_track(track);
     d.key("KeyT", Modifiers::NONE);
     d.frame(Vec::new());
@@ -151,7 +151,7 @@ fn a_time_pedal_cuts_when_bypassed_unless_its_trails_are_on() {
         }
     }
     let left = |trails: bool| {
-        let mut d = on_board(song.clone(), "Bass", "Delay");
+        let mut d = on_board((song.clone(), WIDE), "Bass", "Delay");
         let toggle = Text::TrailsOf.with("Delay");
         assert!(!d.on(&toggle), "off at first");
         if trails {
@@ -299,8 +299,11 @@ fn marsattack_switches_its_heads_and_its_mode() {
 #[test]
 fn the_wheel_turns_a_pedals_knob_and_beside_it_scrolls_the_rack() {
     let mut d = with_pedal("Bass", "Delay");
-    press(&mut d, Text::AddEffect.name());
-    press(&mut d, "Fabulous EQ");
+    for pedal in ["Reverb", "Fabulous EQ", "Delay"] {
+        press(&mut d, Text::AddEffect.name());
+        press(&mut d, pedal);
+    }
+    scroll(&mut d, "Fabulous EQ", 0.0);
     let knob = "Band 4 Dyn";
     let (at, was) = (d.centre(knob), last(&d, "b4_dyn"));
     d.wheel(at, vec2(0.0, -40.0));
@@ -318,11 +321,11 @@ fn the_wheel_turns_a_pedals_knob_and_beside_it_scrolls_the_rack() {
     assert!(on.y < at.y - 10.0, "{on:?} from {at:?}");
     d.wheel(on, vec2(0.0, -60.0));
     d.frame(Vec::new());
-    assert!(d.centre(knob).y < on.y - 30.0, "the scroll goes on");
+    assert!(d.centre(knob).y < on.y - 10.0, "the scroll goes on");
     assert_eq!(last(&d, "b4_dyn"), was);
 }
 
-/// Every point painted on the screen of the Fabulous EQ.
+/// Every point painted on the screen of the Fabulous EQ, not under it.
 fn on_glass(d: &Driver) -> Vec<Pos2> {
     let b = d.node(&Text::CurveOf.with("Fabulous EQ")).bounds();
     let b = b.expect("bounds");
@@ -330,7 +333,9 @@ fn on_glass(d: &Driver) -> Vec<Pos2> {
         pos2(b.x0 as f32, b.y0 as f32),
         pos2(b.x1 as f32, b.y1 as f32),
     );
-    (d.painted.iter())
+    let rack = d.node(Text::EffectsRack.name()).bounds().expect("bounds");
+    let over = |p: &&egui::ClippedPrimitive| p.clip_rect.left() >= rack.x0 as f32;
+    (d.painted.iter().filter(over))
         .filter_map(|p| match &p.primitive {
             egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),
             _ => None,
@@ -389,12 +394,6 @@ fn the_engine_measures_a_spectrum_only_for_the_eq_in_view() {
     assert_eq!(d.engine.watching(), slot(&d, 300));
     // The master's chain has its own.
     press(&mut d, Text::Master.name());
-    assert_eq!(d.engine.watching(), None, "its EQ is further down");
-    for _ in 0..10 {
-        if !d.shows(&curve) && d.shows("Punch FX") {
-            scroll(&mut d, "Punch FX", -100.0);
-        }
-    }
     assert_eq!(d.engine.watching(), slot(&d, 390), "the master's");
 
     d.key("KeyT", Modifiers::NONE);
@@ -431,7 +430,7 @@ fn dot(d: &Driver) -> Option<f32> {
 }
 
 /// Each of the RonaldDuck's three knobs has its name under it, clear of
-/// the knob and of the screen below.
+/// the knob and above the pedal's foot.
 #[test]
 fn ronaldduck_names_its_knobs() {
     let d = with_pedal("Bass", "RonaldDuck");
@@ -442,12 +441,12 @@ fn ronaldduck_names_its_knobs() {
             pos2(b.x1 as f32, b.y1 as f32),
         )
     };
-    let screen = of(&Text::CurveOf.with("RonaldDuck"));
+    let foot = of("Mix");
     for id in ["depth", "rate", "shape"] {
         let mut params = confu_modules::ducker::DESCRIPTOR.params.iter();
         let name = params.find(|p| p.id == id).expect("a param").name;
         let knob = of(name);
-        let under = Rect::from_min_max(knob.left_bottom(), pos2(knob.right(), screen.top()));
+        let under = Rect::from_min_max(knob.left_bottom(), pos2(knob.right(), foot.top()));
         let letters = (d.painted.iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),

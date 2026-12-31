@@ -2,7 +2,7 @@
 //! tracks on the strip, and Ungroup, which asks once more. The tracks stay,
 //! loose; each is one undo step, but folding, which is the device's.
 
-use confu_song::{BlockId, Command, GROUP_NAME, TopologyEdit};
+use confu_song::{BlockId, Command, GROUP_NAME, Project, TopologyEdit};
 use confu_widgets::strings::Text;
 use egui::{Id, Rect, Ui, vec2};
 
@@ -82,12 +82,21 @@ impl Row {
             return;
         }
         self.asked = None;
-        let first = crate::strip::places::members(cx.session.project(), group).next();
-        let ungroup = Command::Topology(TopologyEdit::Ungroup(group));
-        asks.actions.push(Action::Edit(ungroup));
-        let select = first.map(|t| Action::Select(confu_session::Select::Track(t.seq)));
-        asks.actions.extend(select);
-        let said = Text::Ungrouped.with(&named.name);
-        asks.actions.push(Action::Say(said));
+        asks.actions.extend(ungroup(cx.session.project(), group));
     }
+}
+
+/// Lets go of the tracks of `group`, selects its first and says so.
+pub(crate) fn ungroup(project: &Project, group: BlockId) -> Vec<Action> {
+    let first = crate::strip::places::members(project, group).next();
+    let said = project.topology().group(group).map(|named| &named.name);
+    let ungroup = Command::Topology(TopologyEdit::Ungroup(group));
+    (first
+        .map(|t| Action::Select(confu_session::Select::Track(t.seq)))
+        .into_iter())
+    .chain(said.map(|name| Action::Say(Text::Ungrouped.with(name))))
+    .fold(vec![Action::Edit(ungroup)], |mut all, action| {
+        all.push(action);
+        all
+    })
 }

@@ -22,8 +22,8 @@ use crate::mode::Cx;
 /// The band the knobs turn until another is touched: the second bell.
 pub const FIRST: usize = 3;
 
-/// The screen: its left, top, width and height.
-const SCREEN: [f32; 4] = [10.5, 310.5, 261.5, 129.5];
+/// The screen: its left, width and height.
+const SCREEN: [f32; 3] = [10.5, 261.5, 129.5];
 /// The switches' row at its foot, the gap over it and between two.
 const ROW: f32 = 32.0;
 const GAP: f32 = 2.0;
@@ -65,7 +65,7 @@ macro_rules! cut {
         ]
     };
 }
-const OUTPUT: Knob = Knob::new("output", [209.0, 464.5], 60.0, false);
+const OUTPUT: Knob = Knob::foot("output", 464.5, "Output");
 
 /// The knobs for each band, over the output.
 pub const KNOBS: [&[Knob]; BANDS] = [
@@ -80,7 +80,7 @@ pub const KNOBS: [&[Knob]; BANDS] = [
 ];
 
 /// The EQ's face with its knobs on `band`.
-pub fn face(face: &Face, band: usize) -> Face {
+pub(super) fn turned(face: &Face, band: usize) -> Face {
     Face {
         knobs: KNOBS[band],
         ..*face
@@ -157,8 +157,8 @@ fn spectrum(painter: &Painter, plot: Rect, (cx, block): (&Cx, &Block), ink: Colo
     }
 }
 
-/// Draws the screen of `block`, an EQ with its top left at `at`; the band
-/// touched on it becomes `picked`.
+/// Draws the screen of `block`, an EQ, `at` its left at the screen's top;
+/// the band touched on it becomes `picked`.
 pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
@@ -168,8 +168,8 @@ pub fn show(
     asks: &mut Asks,
 ) {
     let glass = Rect::from_min_size(
-        at + vec2(SCREEN[0], SCREEN[1]) * u,
-        vec2(SCREEN[2], SCREEN[3]) * u,
+        at + vec2(SCREEN[0], 0.0) * u,
+        vec2(SCREEN[1], SCREEN[2]) * u,
     );
     let (project, tokens) = (cx.session.project(), cx.tokens);
     let settings: Option<Vec<f32>> = (DESCRIPTOR.params.iter())

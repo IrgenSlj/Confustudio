@@ -338,8 +338,8 @@ impl App {
             }
             Action::Set(change) => self.change_set(change),
             Action::Area(area) => {
-                // A view picked from a drawer layout shuts the drawer.
-                let shut = self.drawer_layout() && self.views.panels.any();
+                // A view picked shuts what lies over it.
+                let shut = (self.drawer_layout() || self.on_pads()) && self.views.panels.any();
                 if shut {
                     self.views.panels = Panels::default();
                 }
@@ -349,7 +349,11 @@ impl App {
             Action::Bank(bank) => core::mem::replace(&mut self.views.wheel.bank, bank) != bank,
             Action::Panels(open) => self.open(open),
             Action::Pick => {
-                self.views.instrument.pick();
+                if self.on_pads() {
+                    self.views.bay.pick();
+                } else {
+                    self.views.instrument.pick();
+                }
                 let open = Panels {
                     instrument: true,
                     ..self.views.panels
@@ -376,7 +380,11 @@ impl App {
                     return false;
                 };
                 let shown = self.views.panels.instrument;
-                self.views.instrument.press(track, press, shown);
+                if self.on_pads() {
+                    self.views.bay.press(track, press);
+                } else {
+                    self.views.instrument.press(track, press, shown);
+                }
                 self.open(Panels {
                     instrument: true,
                     ..self.views.panels

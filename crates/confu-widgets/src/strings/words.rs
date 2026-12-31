@@ -38,6 +38,7 @@ strings! {
     LufsIs: "{} LUFS";
     LimitIs: "Limit {}";
     FilterPreview: "Filter";
+    FilterCurve: "Filter curve";
     EnvelopePreview: "Envelope {}";
     VoicePreview: "Voice {}";
     WavePreview: "Wave {}";
@@ -239,6 +240,11 @@ strings! {
     ClosePanel: "Close panel";
     CloseEffects: "Close effects";
     NoEffects: "No effects yet";
+    OneEffect: "1 effect";
+    EffectCount: "{} effects";
+    EffectsOff: "{} off";
+    MasterOut: "Out";
+    PickSaid: "Pick {}";
     NewerPedal: "Made with a newer version ({}): the sound passes through, and its settings stay saved with the song";
     AddEffect: "Add effect";
     CloseEffectList: "Close effect list";
@@ -253,6 +259,9 @@ strings! {
     ReturnNow: "Return {} is now";
     ReturnOpened: "Return {} opened with";
     ReturnClosed: "Return {} closed";
+    CopyPedal: "Copy the pedal";
+    StepLocks: "Step locks";
+    SoundPlayed: "Sound";
     AvailablePedals: "Available pedals";
     RemoveSaid: "Remove {}";
     Trails: "Trails";
@@ -340,6 +349,7 @@ strings! {
     StatusLines: "Status lines";
     AllStatus: "All the status", "What plays, and with a tap everything the engine and the browser say.";
     ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
+    OnPads: "Panels on the pads", "The instrument and the effects open on the pads' place. The same key brings the pads back. [More](#settings)";
     PreFader: "Meters before the fader", "The mixer's lights show each channel's level before its fader. [More](#settings)";
     LivePlaying: "Live playing", "Switch off the pedals that add a delay, so a press sounds at once. [More](#settings)";
     On: "On";

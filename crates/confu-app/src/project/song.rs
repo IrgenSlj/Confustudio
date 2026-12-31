@@ -3,9 +3,9 @@
 
 use confu_song::Track;
 
-use super::pads::{Says, Tile, bare, light, lit};
 use super::*;
 use crate::seq::Cap;
+use crate::tile::{Says, Tile, bare, light, lit};
 
 /// The key that plays the song's sections in place of the pattern: whole,
 /// or as `half` the one from there on.
@@ -101,7 +101,7 @@ impl State {
         let row = rows.get(at);
         let signature = row.and_then(|r| r.signature).unwrap_or(song.signature);
         let signature = signature.to_string();
-        let deletes = self.asks(Named::Section(at));
+        let deletes = self.asking.asks(Named::Section(at));
         let has = |fits: &dyn Fn(&Row) -> bool| row.is_some_and(fits);
         let open = |open| Some(self.open == Some(open));
         let keys = [
@@ -163,7 +163,7 @@ impl State {
                     self.pick(at + 1);
                 }
                 _ => {
-                    if !self.sure(ui, Named::Section(at)) {
+                    if !self.asking.press(ui, Named::Section(at)) {
                         continue;
                     }
                     next.remove(at);

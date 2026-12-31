@@ -16,6 +16,8 @@ use crate::asks;
 use crate::bar::{Look, centred, word};
 use crate::seq::{layer, mix};
 
+pub(crate) mod page;
+
 /// The line between two keys.
 pub(crate) const LINE: f32 = 1.3;
 /// The keys down the column if all are half keys.

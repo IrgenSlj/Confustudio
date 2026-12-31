@@ -16,8 +16,8 @@ use crate::asks::Asks;
 use crate::control::Param;
 use crate::mode::Cx;
 
-/// The plate: its left, top, width and height, and its inset.
-const PLATE: [f32; 4] = [14.5, 268.5, 253.5, 94.0];
+/// The plate: its left, width and height, and its inset.
+const PLATE: [f32; 3] = [14.5, 253.5, 94.0];
 const INSET: f32 = 8.0;
 /// A row's height, the gap between two and between its keys.
 const ROW: f32 = 36.0;
@@ -26,7 +26,7 @@ const KEY_GAP: f32 = 4.0;
 /// From the plate's inset to the first key, past the row's name.
 const NAME: f32 = 58.0;
 
-/// Draws the keys of `block`, an echo with its top left at `at`; those
+/// Draws the keys of `block`, an echo, `at` its left at their top; those
 /// that are on are lit in `light`.
 pub fn show(
     ui: &mut Ui,
@@ -40,10 +40,7 @@ pub fn show(
     let (Some(mode), Some(heads)) = (of("mode"), of("heads")) else {
         return;
     };
-    let plate = Rect::from_min_size(
-        at + vec2(PLATE[0], PLATE[1]) * u,
-        vec2(PLATE[2], PLATE[3]) * u,
-    );
+    let plate = Rect::from_min_size(at + vec2(PLATE[0], 0.0) * u, vec2(PLATE[1], PLATE[2]) * u);
     if !plate.intersects(clip) {
         return;
     }

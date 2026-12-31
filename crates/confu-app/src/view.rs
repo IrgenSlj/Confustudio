@@ -22,6 +22,7 @@ use crate::action::Action;
 use crate::action::{Area, Panels};
 use crate::action::{Page, Sheet};
 use crate::asks::{Asks, Press, band, press, pressed, tip};
+use crate::bay;
 use crate::card::Notes;
 use crate::chassis::{Chassis, PAD};
 use crate::fonts::WORDMARK;
@@ -293,6 +294,7 @@ pub fn show(
                     return;
                 }
                 let open = middle.views.panels;
+                let over = bay::Shows::of(open, middle.cx.settings);
                 // The keys stay under the screensaver for assistive tools.
                 let tiles = (session, open);
                 let instrument = transport(ui, &chassis, tiles, tokens, icons, &mut asks.actions);
@@ -304,15 +306,21 @@ pub fn show(
                     let stage = (chassis.screen, keys.first());
                     saver::show(ui, stage, band, at, playing, &mut asks.actions);
                 } else {
-                    let mixer = middle.views.area == Area::Mixer;
+                    let mixer = over.is_none() && middle.views.area == Area::Mixer;
                     let asked = middle.views.mixer.asked(session);
                     // PROJECT has the glass to itself.
-                    let song = middle.views.area == Area::Project;
-                    let display = screen::display(chassis.glass(), song);
+                    let song = over.is_none() && middle.views.area == Area::Project;
+                    // So has the way of the sound through the effects.
+                    let chain = (over == Some(bay::Shows::Effects))
+                        .then(|| middle.views.effects.chain(session))
+                        .flatten();
+                    let wide = song || chain.is_some();
+                    let display = screen::display(chassis.glass(), wide);
                     let hit = |seq| now - saver.hit(seq);
                     let scene = crate::picture::Scene {
                         session,
                         engine: glass.engine.as_ref(),
+                        sound: over == Some(bay::Shows::Instrument),
                         area: middle.views.area,
                         studies: middle.cx.studies,
                         taps: middle.cx.taps,
@@ -342,24 +350,34 @@ pub fn show(
                         },
                         hint: if song {
                             Some(Text::HintSong)
+                        } else if chain.is_some() {
+                            None
                         } else {
                             crate::picture::hint(&scene)
                         },
                         waits: asks.curves.wait(),
                         song,
                     };
+                    // What is on show, where that is not the track.
+                    let instead = match chain {
+                        None => song.then(|| Text::SongTab.name().to_owned()),
+                        Some(confu_song::Chain::Voice(_)) => None,
+                        Some(chain) => crate::chains::title(session, chain),
+                    };
                     if let Some(target) = asked {
                         screen::warn(ui, display, (target, session.project()), tokens);
                     } else {
                         let place = (glass.engine.as_ref(), glass.settings);
                         let actions = &mut asks.actions;
-                        let at = (chassis.glass(), display, song.then_some(Text::SongTab));
+                        let at = (chassis.glass(), display, instead);
                         screen::show(ui, at, session, place, tokens, actions);
                         crate::card::lines(ui, display, &foot, tokens, actions);
                         let body = screen::body(chassis.glass(), display);
                         if song {
                             let from = (session, glass.engine.as_ref());
                             middle.views.project.screen(ui, body, from, tokens);
+                        } else if let Some(chain) = chain {
+                            bay::way::show(ui, body, (&middle.cx, chain), asks);
                         } else {
                             crate::picture::show(ui, body, &scene, asks);
                         }
@@ -368,7 +386,7 @@ pub fn show(
                     let scene = middle.cx.scene;
                     let modes = middle.cx.modes;
                     let state = (middle.views.wheel, modes, mixer, held, scene, glass.touched);
-                    if !song {
+                    if !wide {
                         let wheel = screen::wheel(chassis.glass());
                         crate::sliders::show(ui, wheel, session, state, tokens, asks);
                     }
@@ -379,20 +397,22 @@ pub fn show(
                 }
                 (middle.views.perform).show(&cx, ui, chassis.under, asks);
                 // The mixer's strips and the track keys move as one.
-                let above = (middle.views.area == Area::Mixer).then_some(chassis.middle);
+                let above =
+                    (over.is_none() && middle.views.area == Area::Mixer).then_some(chassis.middle);
                 crate::strip::lay(ui, (chassis.strip, bench.scale), session, keys, above);
                 middle.views.mixer.scroll = keys.scroll();
                 middle.views.mixer.open = keys.open;
                 middle.views.mixer.picked = !keys.picked.is_empty();
                 middle.views.mixer.folded.clone_from(&keys.folded);
                 middle.views.effects.folded.clone_from(&keys.folded);
-                (middle.views.shown()).show(&cx, ui, chassis.middle, asks);
+                middle.views.middle(&cx, ui, (chassis.middle, over), asks);
                 let shown = open.effects.then(|| middle.views.effects.chain(session));
                 keys.faults = cx.trips.chains(session.project(), shown.flatten());
                 crate::strip::show(ui, (session, tokens, icons), keys, asks);
                 crate::side::track_pads(ui, &chassis, keys.playing(), tokens, &mut asks.actions);
                 let mut side = |ui: &mut Ui| {
-                    let state = (middle.views.area, open, cx.trips.rack());
+                    let area = over.is_none().then_some(middle.views.area);
+                    let state = (area, open, cx.trips.rack());
                     crate::side::show(ui, &chassis, state, tokens, &mut asks.actions)
                 };
                 // Above a drawer's veil, so the tabs stay in reach.

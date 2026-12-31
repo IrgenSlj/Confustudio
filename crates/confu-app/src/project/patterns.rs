@@ -1,7 +1,7 @@
 //! The patterns on the pads, a bank at a time, and their keys.
 
-use super::pads::{Says, Tile, bare, light, lit};
 use super::*;
+use crate::tile::{Says, Tile, bare, light, lit};
 
 /// The next pattern flashes this often.
 const FLASHES: f64 = 2.0;
@@ -77,7 +77,7 @@ impl State {
         let (pattern, at) = (&bank[index], place(index));
         let tile = tile_name(index, pattern);
         let song = project.song(cx.session.selection().song());
-        let deletes = self.asks(Named::Pattern(id));
+        let deletes = self.asking.asks(Named::Pattern(id));
         let of = |text: Text| format!("{}: {tile}", text.name());
         let keys = [
             (0, 1, Text::EditPattern, "EDIT", true),
@@ -132,7 +132,7 @@ impl State {
                 }
                 Text::RenamePattern => self.rename(ui, Named::Pattern(id), &pattern.name),
                 _ => {
-                    if self.sure(ui, Named::Pattern(id)) {
+                    if self.asking.press(ui, Named::Pattern(id)) {
                         asks.actions.push(Action::Edit(Command::RemovePattern(id)));
                     }
                 }

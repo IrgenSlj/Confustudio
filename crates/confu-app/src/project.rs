@@ -20,21 +20,20 @@ use confu_widgets::tokens::Tokens;
 use core::time::Duration;
 use egui::accesskit::Role;
 use egui::epaint::CornerRadius;
-use egui::{Align2, FontId, Id, Key, Rect, Sense, TextEdit, Ui, WidgetInfo};
+use egui::{Align2, FontId, Id, Rect, Sense, Ui, WidgetInfo};
 
 use crate::action::{Action, Area, Ask, Export, Page, Sheet};
 use crate::asks::Asks;
 use crate::bar::Look;
-use crate::black::{self, Face};
+use crate::black::{self, page as column};
 use crate::hues;
 use crate::mode::{Cx, Mode};
 use crate::pads::{Grid, PAGE};
 use crate::seq::Faces;
 use crate::sliders::node;
+use crate::tile as pads;
 
-mod column;
 mod file;
-mod pads;
 mod patterns;
 mod ribbon;
 mod screen;
@@ -48,8 +47,6 @@ pub const BANK: usize = PAGE;
 const _: () = assert!(BANKS * BANK == MAX_PATTERNS);
 /// The corners of the middle's well.
 const WELL: CornerRadius = CornerRadius::same(8);
-/// How long a key that deletes asks to be pressed again.
-const ASKS_S: f64 = 2.6;
 
 /// What the pads hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -94,8 +91,8 @@ pub struct State {
     turn: usize,
     /// A name being typed, and what it names.
     naming: Option<(Named, String)>,
-    /// A delete waiting for its second press, and since when.
-    asking: Option<(Named, f64)>,
+    /// A delete waiting for its second press.
+    asking: column::Sure<Named>,
     faces: Faces,
 }
 
@@ -178,9 +175,7 @@ impl Now {
 impl Mode for State {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
         let c = &cx.tokens.colours;
-        let time = ui.input(|i| i.time);
-        self.fit(cx.session, time);
-        let was = self.asking;
+        self.fit(cx.session);
         paint::rounded_box(ui.painter(), rect, WELL, c.recess, &cx.tokens.shadows.well);
         let grid = Grid::of(rect);
         self.faces.fit(grid.pads[0].size());
@@ -203,24 +198,14 @@ impl Mode for State {
             Shows::Song => self.section_keys(cx, ui, grid.tray, asks),
             Shows::File => song::play_key(cx, ui, grid.tray, None, asks),
         }
-        // Any other press ends the question, and time does.
-        if let Some((_, since)) = self.asking {
-            let pressed = ui.input(|i| {
-                i.pointer.any_click() || i.key_pressed(Key::Enter) || i.key_pressed(Key::Space)
-            });
-            if self.asking == was && pressed {
-                self.asking = None;
-            }
-            let left = (since + ASKS_S - time).max(0.0);
-            (ui.ctx()).request_repaint_after(Duration::from_secs_f64(left));
-        }
+        self.asking.settle(ui);
     }
 }
 
 impl State {
-    /// Forgets what the project no longer has at `time`, and shows the pads
-    /// what was picked elsewhere is on.
-    fn fit(&mut self, session: &Session, time: f64) {
+    /// Forgets what the project no longer has, and shows the pads what was
+    /// picked elsewhere is on.
+    fn fit(&mut self, session: &Session) {
         let project = session.project();
         let song = project.song(session.selection().song());
         let rows = song.map_or(0, |s| s.rows.len());
@@ -249,8 +234,8 @@ impl State {
         if self.naming.as_ref().is_some_and(|(n, _)| !has(*n)) {
             self.naming = None;
         }
-        if (self.asking).is_some_and(|(n, since)| !has(n) || time - since >= ASKS_S) {
-            self.asking = None;
+        if self.asking.of().is_some_and(|n| !has(n)) {
+            self.asking.end();
         }
     }
 
@@ -269,22 +254,10 @@ impl State {
         (self.open, self.leaf) = (Some(open), leaf);
     }
 
-    /// Whether the key that deletes `named` asks to be pressed again.
-    fn asks(&self, named: Named) -> bool {
-        self.asking.is_some_and(|(asked, _)| asked == named)
-    }
-
-    /// The first press asks, the second is sure: whether it is.
-    fn sure(&mut self, ui: &Ui, named: Named) -> bool {
-        let sure = self.asks(named);
-        self.asking = (!sure).then(|| (named, ui.input(|i| i.time)));
-        sure
-    }
-
     /// Starts to type a new name in place of `name`.
     fn rename(&mut self, ui: &Ui, named: Named, name: &str) {
         self.naming = Some((named, name.to_owned()));
-        ui.memory_mut(|m| m.request_focus(Id::unique("project name")));
+        column::begin(ui);
     }
 
     /// The name field in the ribbon and its Save and Cancel: Enter or Save
@@ -306,30 +279,10 @@ impl State {
             led: tokens.colours.led,
             ribbon,
         };
-        let [save, cancel] = ribbon::ends(ribbon);
-        let field = ribbon.with_max_x(save.left()).shrink2(egui::vec2(8.0, 0.0));
-        let edit = TextEdit::singleline(draft)
-            .id(Id::unique("project name"))
-            .char_limit(limit)
-            .font(FontId::proportional(tokens.styles.ui_13.size))
-            .text_color(colour(tokens.colours.ink))
-            .align(Align2::LEFT_CENTER);
-        let r = crate::actions::field(ui, field, edit, tokens);
-        ui.ctx()
-            .accesskit_node_builder(r.id, |node| node.set_label(label));
-        let ended = |key| r.lost_focus() && ui.input(|i| i.key_pressed(key));
-        let (entered, escaped) = (ended(Key::Enter), ended(Key::Escape));
-        let keys = [(save, Text::KeepPreset), (cancel, Text::Cancel)];
-        let [saved, cancelled] = keys.map(|(rect, text)| {
-            let at = (rect, Id::unique("project name").with(text));
-            black::key(ui, at, (text, &text.name().to_uppercase()), true, &look).clicked()
-        });
-        black::parted(ui.painter(), &[cancel], tokens);
-        if !(saved || cancelled || entered || escaped) {
+        let Some(name) = column::typed(ui, draft, (limit, label), &look) else {
             return;
-        }
-        let name = draft.trim().to_owned();
-        if (entered || saved) && !name.is_empty() {
+        };
+        if let Some(name) = name {
             match named {
                 Named::Pattern(pattern) => {
                     let rename = Command::RenamePattern { pattern, name };

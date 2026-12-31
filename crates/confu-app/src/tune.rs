@@ -127,32 +127,55 @@ pub(crate) fn fine(ui: &Ui, row: Rect, track: &Track, tokens: &Tokens, asks: &mu
         led: light(track, tokens)[1],
         ribbon: row,
     };
-    let dial = Dial {
+    let at = (row, Id::unique(("fine", track.seq)));
+    dial::show(ui, at, &finely(track), &to_cents(track), &look, asks);
+}
+
+/// The same as a key in the column of a page, its cents under its word.
+pub(crate) fn fine_key(ui: &Ui, slot: Rect, track: &Track, tokens: &Tokens, asks: &mut Asks) {
+    let (at, dial) = ((slot, Id::unique(("fine", track.seq))), finely(track));
+    let r = dial::turn(ui, at, &dial, &to_cents(track), 1.0, asks);
+    let face = black::Face::of(&r, true, false);
+    let words = (
+        &*Text::TrackFine.name().to_uppercase(),
+        Some(&*cents(track.fine.round() as i32).0),
+    );
+    black::standing(ui.painter(), slot, words, (face, r.has_focus()), tokens);
+}
+
+/// `cents` as they are shown and as they are read out.
+fn cents(cents: i32) -> (String, String) {
+    let shown = if cents > 0 {
+        Text::CentsUp.with(cents)
+    } else {
+        cents.to_string()
+    };
+    (shown, Text::Cents.with(cents))
+}
+
+/// How `track`'s dial turns.
+fn finely(track: &Track) -> Dial<'static> {
+    Dial {
         name: Text::TrackFine,
         caption: Text::TrackFine,
         value: Some(track.fine.round() as i32),
         range: -(FINE as i32)..=FINE as i32,
         unit: CENT,
         stride: 10,
-        shown: &|cents| {
-            let spoken = Text::Cents.with(cents);
-            let shown = if cents > 0 {
-                Text::CentsUp.with(cents)
-            } else {
-                cents.to_string()
-            };
-            (shown, spoken)
-        },
+        shown: &cents,
         dim: false,
-    };
-    let to = |cents: i32| {
+    }
+}
+
+/// What tunes it to some cents.
+fn to_cents(track: &Track) -> impl Fn(i32) -> Option<Command> {
+    let track = track.seq;
+    move |cents| {
         Some(Command::SetTrackFine {
-            track: track.seq,
+            track,
             cents: f64::from(cents),
         })
-    };
-    let at = (row, Id::unique(("fine", track.seq)));
-    dial::show(ui, at, &dial, &to, &look, asks);
+    }
 }
 
 /// The fold key, on while folded: a tap folds the `notes` on show to `scale` and unfolds them, a

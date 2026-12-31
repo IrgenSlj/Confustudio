@@ -140,14 +140,14 @@ fn project_saves_what_plays_names_moves_chains_and_deletes() {
     assert!(h.find("Name of pattern A02", Role::TextInput).is_some());
     let mut typed = vec![Event::Text("Drop".into())];
     typed.extend([true, false].map(|pressed| Event::Key {
-        key: Key::Enter,
+        key: egui::Key::Enter,
         physical_key: None,
         pressed,
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     }));
     let clear = vec![Event::Key {
-        key: Key::A,
+        key: egui::Key::A,
         physical_key: None,
         pressed: true,
         repeat: false,
@@ -303,7 +303,7 @@ fn project_asks_before_a_section_goes_and_forgets_to() {
     );
     press(&mut h, &mut view, Text::RemoveRow.name());
     // Each frame of the harness is a sixtieth of a second.
-    for _ in 0..(ASKS_S * 60.0) as usize + 2 {
+    for _ in 0..(column::ASKS_S * 60.0) as usize + 2 {
         h.frame_in(&mut view, MIDDLE, Vec::new());
     }
     assert!(h.find(sure, Role::Button).is_none(), "and so does time");

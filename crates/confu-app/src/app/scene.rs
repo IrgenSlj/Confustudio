@@ -14,7 +14,12 @@ impl App {
     }
 
     pub(super) fn drawer_layout(&self) -> bool {
-        self.coarse_pointer || stage::narrow(self.window)
+        !self.on_pads() && (self.coarse_pointer || stage::narrow(self.window))
+    }
+
+    /// Whether the instrument and the pedals open on the pads' place.
+    pub(super) fn on_pads(&self) -> bool {
+        self.settings.on_pads && self.set.product() == Product::Gb1
     }
 
     pub(super) fn bench(&self, now_ms: f64) -> Bench {

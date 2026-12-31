@@ -291,7 +291,7 @@ impl Board {
 
 /// The effects a chain can take, in the first version's order: the house
 /// space pedals, performance, tone, dynamics, then colour.
-fn available() -> Vec<&'static Face> {
+pub(crate) fn available() -> Vec<&'static Face> {
     (pedal::FACES.iter())
         .filter(|f| descriptor(f.module).is_some_and(|d| d.block.family == Family::Effect))
         .collect()
@@ -339,7 +339,7 @@ fn rows(faces: &[&Face]) -> Vec<f32> {
 
 /// Puts `module` on the return on `send` in place of the pedal it is
 /// `on`, opening the return if it is not open, selects it and says so.
-fn fit_return(
+pub(crate) fn fit_return(
     project: &Project,
     (send, on): (usize, &[Block]),
     module: &'static str,

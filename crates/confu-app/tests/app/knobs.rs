@@ -166,7 +166,17 @@ fn settings_knob_caps_of_your_own_come_in_go_out_and_are_forgotten() {
     assert_eq!(d.app.asks(), Some(Ask::ShareCap(7)));
 
     // Come again from the store, it goes nowhere by itself.
-    press(&mut d, Text::CapMixer.name());
+    let swing = d.node(Text::CapSwing.name()).bounds().expect("shown");
+    let beside = |b: &egui::accesskit::Rect| (b.x0 - swing.x0).hypot(b.y0 - swing.y0);
+    // A tab has the same name: the key is the one near its neighbours.
+    let key = (d.nodes.iter())
+        .filter(|(_, n)| d.name(n).as_deref() == Some(Text::CapMixer.name()))
+        .filter_map(|(_, n)| n.bounds())
+        .min_by(|a, b| beside(a).total_cmp(&beside(b)))
+        .expect("shown");
+    let at = pos2((key.x0 + key.x1) as f32, (key.y0 + key.y1) as f32) / 2.0;
+    d.tap_at(at * d.scale());
+    d.frame(Vec::new());
     d.app.cap(Drawn {
         fresh: false,
         ..mine

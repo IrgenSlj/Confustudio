@@ -1,15 +1,21 @@
-//! What a pad carries on this page: a pattern, a section, a track or what a
-//! press does.
+//! What a pad carries on a page that has the sixteen of them for something
+//! else than steps: a pattern, a section, a track, an instrument or an
+//! effect to choose, or what a press does.
 
-use confu_widgets::tokens::Rgba;
-use egui::{Color32, FontFamily, Response, pos2, vec2};
+use confu_widgets::style::colour;
+use confu_widgets::tokens::{Rgba, Tokens};
+use egui::accesskit::Role;
+use egui::{Align2, Color32, FontFamily, FontId, Id, Rect, Response, Sense, Ui};
+use egui::{WidgetInfo, pos2, vec2};
 
-use super::*;
 use crate::bar::{centred, word};
-use crate::seq::{self, Cap};
+use crate::hues;
+use crate::pads::Grid;
+use crate::pedal;
+use crate::seq::{self, Cap, Faces};
 
 /// The light of a pad that is there but does not play.
-pub(super) const RESTS: f32 = 0.1;
+pub(crate) const RESTS: f32 = 0.1;
 /// A name's size and its inset from the lower left; its corner's words'
 /// from theirs.
 const NAME: f32 = 19.0;
@@ -29,16 +35,21 @@ const PICKED: f32 = 2.6;
 /// The lamp of a track that goes its own way, and from one to the next.
 const LAMP: f32 = 2.5;
 const LAMPS: f32 = 8.0;
+/// A label's height and type.
+const LABEL: f32 = 21.0;
+const LABEL_TYPE: f32 = 14.0;
 
 /// What stands large on a pad.
 #[derive(Clone, Copy, Default)]
-pub(super) enum Says<'a> {
+pub(crate) enum Says<'a> {
     #[default]
     Nothing,
     /// A name, at the lower left.
     Name(&'a str),
     /// What a press does, and what that is now.
     Word(&'a str, Option<&'a str>),
+    /// A name printed on a label, at the lower left.
+    Label(&'a str),
     /// A press puts something here.
     Plus,
 }
@@ -46,7 +57,7 @@ pub(super) enum Says<'a> {
 /// One pad. Its `label` is what a screen reader hears; one without only
 /// lies there.
 #[derive(Default)]
-pub(super) struct Tile<'a> {
+pub(crate) struct Tile<'a> {
     pub label: String,
     /// Whether it is on, if it can be, and whether as one of a choice.
     pub on: Option<bool>,
@@ -68,7 +79,7 @@ fn id(at: usize) -> Id {
 }
 
 /// Draws `tile` on the `at`th of the pads.
-pub(super) fn show(
+pub(crate) fn show(
     ui: &Ui,
     (grid, at): (&Grid, usize),
     mut tile: Tile<'_>,
@@ -153,12 +164,21 @@ fn write(ui: &Ui, rect: Rect, tile: &Tile<'_>, ink: Color32, tokens: &Tokens) {
                 centred(&painter, under, set(second, UNDER), ink);
             }
         }
+        Says::Label(name) => {
+            let at = pos2(rect.left() + TOP, rect.bottom() - TOP - LABEL);
+            pedal::decal(
+                &painter,
+                (at, name.to_owned()),
+                (1.0, LABEL_TYPE, LABEL),
+                tokens,
+            );
+        }
         Says::Plus => centred(&painter, rect, set("+", PLUS), ink.gamma_multiply(0.6)),
     }
 }
 
 /// A place with nothing on it.
-pub(super) fn bare(corner: String) -> Tile<'static> {
+pub(crate) fn bare(corner: String) -> Tile<'static> {
     Tile {
         corner,
         ..Tile::default()
@@ -166,13 +186,13 @@ pub(super) fn bare(corner: String) -> Tile<'static> {
 }
 
 /// The light a pattern at `index` of the bank gives its pad.
-pub(super) fn lit(index: usize, plays: bool, tokens: &Tokens) -> Cap {
+pub(crate) fn lit(index: usize, plays: bool, tokens: &Tokens) -> Cap {
     let strong = if plays { 1.0 } else { RESTS };
     light(hues::pattern(index, tokens), strong)
 }
 
 /// A pad all in the light of `hue`.
-pub(super) fn light(hue: Rgba, strong: f32) -> Cap {
+pub(crate) fn light(hue: Rgba, strong: f32) -> Cap {
     Cap {
         light: Some((hue, strong)),
         across: 1.0,

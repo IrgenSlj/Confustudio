@@ -1,11 +1,14 @@
-//! A pedal's face in the effects rack, laid out as the first version drew
-//! it at the rack's width (`tests/oracle/faces.json` holds its measures):
+//! A pedal's face, laid out as [`faces`] says: short in the effects rack,
+//! tall on the pads' place with its controls where the first version had
+//! them (`tests/oracle/faces.json` holds its measures):
 //! the enclosure, a slot for its art, its name, its knobs, the LED and the
 //! footswitch. A knob turns with a finger drawn up or down, and the arrow
 //! keys; the footswitch switches the pedal off and on. Each art slot shows
 //! a plain plate until the art is drawn.
 
-use confu_song::{Block, Command, Project, Topology, TopologyEdit, descriptor};
+use std::collections::BTreeMap;
+
+use confu_song::{Block, BlockId, Command, Project, Topology, TopologyEdit, descriptor};
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
 use confu_widgets::tokens::{Rgba, Tokens};
@@ -16,13 +19,17 @@ use egui::{
 };
 
 mod duck;
-pub mod eq;
+mod eq;
+mod faces;
 mod heads;
 mod key;
 mod lamps;
 mod loudness;
-pub mod missing;
+mod missing;
 pub(crate) mod screen;
+
+pub use faces::{FACES, Face, Form, TALL, face};
+use faces::{Knob, Laid};
 
 use crate::action::Action;
 use crate::asks::{Asks, pressed, steer};
@@ -48,8 +55,12 @@ const TITLE_TYPE: f32 = 12.0;
 /// The ON or OFF under the LED: its gap below the LED and its height.
 const STATE_GAP: f32 = 4.0;
 const STATE: f32 = 15.0;
-/// The trails toggle's box, on the pedals that ring out.
-const TRAILS: [f32; 4] = [14.0, 424.0, 56.5, 24.5];
+/// The trails toggle's left, width and height.
+const TRAILS: [f32; 3] = [14.0, 56.5, 24.5];
+/// The limiter's own name: its module's says what it does.
+const LIMITER: &str = "FireFighter";
+/// Between the name and the kind where they share a line.
+const NAMES_GAP: f32 = 6.0;
 /// The screws: their size, their inset, and the bottom right's extra.
 const SCREW: f32 = 7.0;
 const SCREW_INSET: f32 = 9.0;
@@ -72,255 +83,6 @@ pub(crate) const TURN: f32 = 240.0;
 /// A knob's sweep either side of straight up, in radians.
 pub(crate) const SWEEP: f32 = 2.356;
 
-/// A pedal's face, in the rack's units from its top left.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Face {
-    /// Its module.
-    pub module: &'static str,
-    /// What it does, printed under its name.
-    pub kind: Text,
-    /// Its height.
-    pub height: f32,
-    /// A dark print, with light ink.
-    pub dark: bool,
-    /// The LED's top left.
-    pub led: [f32; 2],
-    /// The footswitch's top, if it has one: a pedal that guards the
-    /// output stays on.
-    pub footswitch: Option<f32>,
-    /// Its knobs.
-    pub knobs: &'static [Knob],
-}
-
-/// A knob on a face.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Knob {
-    /// The param it turns.
-    pub param: &'static str,
-    /// Its body's top left.
-    pub at: [f32; 2],
-    /// Its body's size across.
-    pub size: f32,
-    /// Its name printed below it.
-    pub legend: bool,
-    /// Or words on a decal to its left, where knobs stand in a column.
-    pub beside: Option<&'static str>,
-}
-
-impl Knob {
-    const fn new(param: &'static str, at: [f32; 2], size: f32, legend: bool) -> Self {
-        Self {
-            param,
-            at,
-            size,
-            legend,
-            beside: None,
-        }
-    }
-
-    /// One in a column, its `words` on a decal to its left.
-    const fn stacked(param: &'static str, at: [f32; 2], size: f32, words: &'static str) -> Self {
-        Self {
-            beside: Some(words),
-            ..Self::new(param, at, size, false)
-        }
-    }
-}
-
-/// Each pedal's face.
-pub const FACES: &[Face] = &[
-    Face {
-        module: "confu.delay",
-        kind: Text::HouseDelay,
-        height: 479.0,
-        dark: false,
-        led: [33.5, 385.0],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("time", [34.0, 252.5], 84.5, true),
-            Knob::new("feedback", [99.0, 142.5], 84.5, true),
-            Knob::new("tone", [164.5, 252.5], 84.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.reverb",
-        kind: Text::HouseReverb,
-        height: 479.0,
-        dark: false,
-        led: [33.5, 385.0],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("size", [34.0, 142.5], 84.5, true),
-            Knob::new("decay", [99.0, 252.5], 84.5, true),
-            Knob::new("damping", [164.5, 142.5], 84.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.punch",
-        kind: Text::PerformanceFx,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("repeat_div", [85.0, 123.5], 113.0, false),
-            Knob::new("tape_time", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.eq",
-        kind: Text::EightBandEq,
-        height: 556.5,
-        dark: true,
-        led: [18.0, 477.0],
-        footswitch: Some(464.5),
-        knobs: eq::KNOBS[eq::FIRST],
-    },
-    Face {
-        module: "confu.compressor",
-        kind: Text::Compressor,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("suppress", [32.0, 212.0], 70.5, true),
-            Knob::new("output", [106.0, 212.0], 70.5, true),
-            Knob::new("regime", [180.5, 212.0], 70.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.echo",
-        kind: Text::TapeEcho,
-        height: 479.0,
-        dark: true,
-        led: [33.5, 385.0],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("intensity", [132.5, 99.5], 81.5, true),
-            Knob::new("time", [214.5, 98.0], 54.5, true),
-            Knob::new("wear", [214.5, 182.5], 54.5, true),
-            Knob::new("echo", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.saturator",
-        kind: Text::Saturator,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("mode", [14.0, 266.0], 70.5, true),
-            Knob::new("drive", [78.5, 266.0], 70.5, true),
-            Knob::new("tone", [143.0, 266.0], 70.5, true),
-            Knob::new("output", [207.5, 266.0], 70.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.overdrive",
-        kind: Text::Overdrive,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 417.0],
-        footswitch: Some(404.5),
-        knobs: &[
-            Knob::new("drive", [32.0, 301.0], 70.5, true),
-            Knob::new("tone", [106.0, 301.0], 70.5, true),
-            Knob::new("level", [180.5, 301.0], 70.5, true),
-        ],
-    },
-    Face {
-        module: "confu.distortion",
-        kind: Text::Distortion,
-        height: 479.0,
-        dark: true,
-        led: [18.0, 417.0],
-        footswitch: Some(404.5),
-        knobs: &[
-            Knob::new("dist", [32.0, 301.0], 70.5, true),
-            Knob::new("tone", [106.0, 301.0], 70.5, true),
-            Knob::new("level", [180.5, 301.0], 70.5, true),
-        ],
-    },
-    Face {
-        module: "confu.fuzz",
-        kind: Text::Fuzz,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("fuzz", [14.0, 266.0], 70.5, true),
-            Knob::new("bias", [78.5, 266.0], 70.5, true),
-            Knob::new("tone", [143.0, 266.0], 70.5, true),
-            Knob::new("octave", [207.5, 266.0], 70.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.ensemble",
-        kind: Text::EnsembleChorus,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("mode", [14.0, 266.0], 70.5, true),
-            Knob::new("rate", [78.5, 266.0], 70.5, true),
-            Knob::new("depth", [143.0, 266.0], 70.5, true),
-            Knob::new("shimmer", [207.5, 266.0], 70.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.ducker",
-        kind: Text::Ducker,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("depth", [19.0, 142.5], 81.5, true),
-            Knob::new("rate", [100.5, 142.5], 81.5, true),
-            Knob::new("shape", [182.5, 142.5], 81.5, true),
-            Knob::new("mix", [209.0, 387.0], 60.0, false),
-        ],
-    },
-    Face {
-        module: "confu.autopan",
-        kind: Text::Autopan,
-        height: 479.0,
-        dark: false,
-        led: [18.0, 399.5],
-        footswitch: Some(387.0),
-        knobs: &[
-            Knob::new("rate", [14.0, 266.0], 70.5, true),
-            Knob::new("depth", [78.5, 266.0], 70.5, true),
-            Knob::new("width", [143.0, 266.0], 70.5, true),
-            Knob::new("wave", [207.5, 266.0], 70.5, true),
-        ],
-    },
-    Face {
-        module: "confu.limiter",
-        kind: Text::Limiter,
-        height: 479.0,
-        dark: false,
-        led: [43.0, 417.0],
-        footswitch: None,
-        knobs: &[Knob::new("ceiling", [106.0, 247.0], 70.5, true)],
-    },
-];
-
-/// `module`'s face, if it is a pedal.
-pub fn face(module: &str) -> Option<&'static Face> {
-    FACES.iter().find(|f| f.module == module)
-}
-
 /// What `block`'s keys call it: its name, and its number from the second of
 /// its kind in the chain on.
 pub fn called(topology: &Topology, block: &Block) -> String {
@@ -336,13 +98,55 @@ pub fn called(topology: &Topology, block: &Block) -> String {
     }
 }
 
+/// How tall `module`'s pedal is in a side panel, in units.
+pub fn height(module: &str) -> f32 {
+    face(module).map_or(missing::HEIGHT, |f| f.laid(Form::Short).height)
+}
+
+/// The band each EQ's knobs turn, once one was touched.
+#[derive(Default)]
+pub struct Bands(BTreeMap<BlockId, usize>);
+
+impl Bands {
+    /// Draws `block`'s pedal in `form` with its top left at `at`, `u` points
+    /// a unit, clipped to `clip`, its lamps in `light`; asks for the edits
+    /// its controls make.
+    pub fn pedal(
+        &mut self,
+        ui: &mut Ui,
+        (at, u, clip): (Pos2, f32, Rect),
+        (cx, block, form): (&Cx, &Block, Form),
+        light: Rgba,
+        asks: &mut Asks,
+    ) {
+        let topology = cx.session.project().topology();
+        let place = (at, u, clip);
+        let Some(face) = face(block.module) else {
+            let tall = match form {
+                Form::Short => missing::HEIGHT,
+                Form::Tall => TALL,
+            };
+            return missing::show(ui, place, tall, (topology, block), cx.tokens);
+        };
+        if block.module != confu_modules::eq::DESCRIPTOR.id {
+            return show(ui, place, (cx, block, &face.laid(form)), light, asks);
+        }
+        let band = self.0.entry(block.id).or_insert(eq::FIRST);
+        let laid = eq::turned(face, *band).laid(form);
+        show(ui, place, (cx, block, &laid), light, asks);
+        let place = (at + vec2(0.0, laid.screen.unwrap_or(0.0)) * u, u, clip);
+        let name = called(topology, block);
+        eq::show(ui, place, (cx, block, &name), light, band, asks);
+    }
+}
+
 /// Draws `block`'s pedal with its top left at `at`, `u` points a unit,
 /// clipped to `clip`, its lamps in `light`; asks for the edits its knobs
 /// and footswitch make.
-pub fn show(
+fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
-    (cx, block, face): (&Cx, &Block, &Face),
+    (cx, block, face): (&Cx, &Block, &Laid),
     light: Rgba,
     asks: &mut Asks,
 ) {
@@ -351,7 +155,10 @@ pub fn show(
     let place = |x: f32, y: f32| at + vec2(x, y) * u;
     let size = vec2(WIDTH, face.height) * u;
     let rect = Rect::from_min_size(at, size);
-    let title = descriptor(block.module).map_or(block.module, |d| d.name);
+    let title = match block.module {
+        "confu.limiter" => LIMITER,
+        module => descriptor(module).map_or(module, |d| d.name),
+    };
     let name = &*called(project.topology(), block);
     let painter = ui.painter_at(clip);
     let (body, print, ink) = if face.dark {
@@ -362,15 +169,15 @@ pub fn show(
     plate(&painter, rect, u, (body, print), tokens);
     let ink = colour(ink);
     let kind = face.kind.name();
-    for (words, top) in [(title, TITLE_Y[0]), (kind, TITLE_Y[1])] {
-        let at = place(TITLE_X, top);
-        decal(
-            &painter,
-            (at, words.to_uppercase()),
-            (u, TITLE_TYPE, DECAL),
-            tokens,
-        );
-    }
+    let type_ = (u, TITLE_TYPE, DECAL);
+    let at = place(TITLE_X, face.names[0]);
+    let named = decal(&painter, (at, title.to_uppercase()), type_, tokens);
+    let at = if face.names[0] == face.names[1] {
+        named.right_top() + vec2(NAMES_GAP * u, 0.0)
+    } else {
+        place(TITLE_X, face.names[1])
+    };
+    decal(&painter, (at, kind.to_uppercase()), type_, tokens);
     if !clip.intersects(rect) {
         return;
     }
@@ -379,7 +186,7 @@ pub fn show(
         let always = Text::LimiterLast.name();
         (ui.ctx()).accesskit_node_builder(group.unique_id(), |node| node.set_description(always));
     }
-    for knob in face.knobs {
+    for knob in &face.knobs {
         let Some(param) = Param::of(project, block.id, knob.param) else {
             continue;
         };
@@ -390,14 +197,15 @@ pub fn show(
         let param = param.within(cx.scene);
         // The knob in one place is one knob, whichever band it turns.
         let id = Id::unique(("pedal knob", block.id, knob.at.map(f32::to_bits)));
+        let words = knob.words.unwrap_or(param.descriptor.name);
         turn(
             ui,
             (id, body, clip, u),
-            (project, param, knob.legend.then_some(param.descriptor.name)),
+            (project, param, (!knob.beside).then_some(words)),
             (ink, Cap(CAP, colour(c.ink_900), Place::Pedals), tokens),
             asks,
         );
-        if let Some(words) = knob.beside {
+        if knob.beside {
             let words = words.to_owned();
             let drawn = painter.layout_no_wrap(words.clone(), font(LEGEND_TYPE * u), ink);
             let width = drawn.size().x + 2.0 * DECAL_PAD * u;
@@ -408,15 +216,18 @@ pub fn show(
             decal(&painter, (at, words), (u, LEGEND_TYPE, LEGEND), tokens);
         }
     }
-    lamps::show(ui, (at, u, clip), (cx, block, name), light);
-    if face.footswitch.is_none() {
-        loudness::show(ui, (at, u, clip), cx, asks);
+    if let Some(top) = face.lamps {
+        lamps::show(ui, (place(0.0, top), u, clip), (cx, block, name), light);
     }
-    if block.module == confu_modules::echo::DESCRIPTOR.id {
-        heads::show(ui, (at, u, clip), (cx, block, name), light, asks);
-    }
-    if block.module == confu_modules::ducker::DESCRIPTOR.id {
-        duck::show(ui, (at, u, clip), (cx, block, name), light, asks);
+    if let Some(top) = face.screen {
+        let at = (place(0.0, top), u, clip);
+        match block.module {
+            "confu.limiter" => loudness::show(ui, at, cx, asks),
+            "confu.echo" => heads::show(ui, at, (cx, block, name), light, asks),
+            "confu.ducker" => duck::show(ui, at, (cx, block, name), light, asks),
+            // The EQ's is shown by whoever keeps its band.
+            _ => {}
+        }
     }
     let lit = !block.bypass;
     let led = Rect::from_min_size(place(face.led[0], face.led[1]), vec2(LED, LED) * u);
@@ -444,10 +255,10 @@ pub fn show(
         led.bottom() + STATE_GAP * u,
     );
     decal(&painter, (under, state), (u, LEGEND_TYPE, STATE), tokens);
-    if confu_song::has_trails(block.module) {
+    if let Some(top) = face.trails {
         trails(
             ui,
-            (place(TRAILS[0], TRAILS[1]), u, clip),
+            (place(TRAILS[0], top), u, clip),
             (block, name),
             (ink, tokens),
             asks,
@@ -484,17 +295,21 @@ pub fn show(
 /// A pedal's enclosure in `body` with its printed face in `print`, screwed
 /// down at the corners.
 fn plate(painter: &Painter, rect: Rect, u: f32, (body, print): (Rgba, Rgba), tokens: &Tokens) {
-    let corners = egui::CornerRadius {
-        se: round(FILLET * u),
-        ..egui::CornerRadius::same(round(RADIUS * u))
-    };
-    painter.rect_filled(rect, corners, colour(body));
+    painter.rect_filled(rect, corners(u), colour(body));
     let inner = egui::CornerRadius {
         se: round((FILLET - RIM) * u),
         ..egui::CornerRadius::same(round((RADIUS - RIM) * u))
     };
     painter.rect_filled(rect.shrink(RIM * u), inner, colour(print));
     screws(painter, rect, u, tokens);
+}
+
+/// A pedal's corners, `u` points a unit.
+pub(crate) fn corners(u: f32) -> egui::CornerRadius {
+    egui::CornerRadius {
+        se: round(FILLET * u),
+        ..egui::CornerRadius::same(round(RADIUS * u))
+    }
 }
 
 /// The face's type.
@@ -515,7 +330,7 @@ pub(crate) fn decal(
     (at, words): (Pos2, String),
     (u, size, tall): (f32, f32, f32),
     tokens: &Tokens,
-) {
+) -> Rect {
     let ink = colour(print_ink(tokens));
     let galley = painter.layout_no_wrap(words, font(size * u), ink);
     let rect = Rect::from_min_size(at, vec2(galley.size().x + 2.0 * DECAL_PAD * u, tall * u));
@@ -531,6 +346,7 @@ pub(crate) fn decal(
         rect.center().y - galley.size().y / 2.0,
     );
     painter.galley(text, galley, ink);
+    rect
 }
 
 /// The four screws at the face's corners, the bottom right's in from the
@@ -575,7 +391,7 @@ fn trails(
     (ink, tokens): (Color32, &Tokens),
     asks: &mut Asks,
 ) {
-    let rect = Rect::from_min_size(at, vec2(TRAILS[2], TRAILS[3]) * u);
+    let rect = Rect::from_min_size(at, vec2(TRAILS[1], TRAILS[2]) * u);
     let on = block.trails;
     let painter = ui.painter_at(clip);
     let pill = round(rect.height() / 2.0);
@@ -787,7 +603,7 @@ pub(crate) mod tests {
     pub(crate) const SLACK: f64 = 1.0;
 
     /// One pedal drawn at the rack's top left, a point a unit.
-    struct One(BlockId);
+    struct One(BlockId, Form, Bands);
 
     impl Mode for One {
         fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
@@ -795,14 +611,9 @@ pub(crate) mod tests {
             let block = (project.topology().blocks())
                 .find(|b| b.id == self.0)
                 .expect("the pedal is in the song");
-            let face = face(block.module).expect("a face");
-            show(
-                ui,
-                (rect.min, 1.0, rect),
-                (cx, &block, face),
-                cx.tokens.colours.led,
-                asks,
-            );
+            let light = cx.tokens.colours.led;
+            let place = (rect.min, 1.0, rect);
+            self.2.pedal(ui, place, (cx, &block, self.1), light, asks);
         }
     }
 
@@ -876,7 +687,7 @@ pub(crate) mod tests {
                 "confu.limiter" => h.session.project().topology().limiter,
                 _ => insert(&mut h, face.module),
             };
-            h.frame_in(&mut One(id), RACK, Vec::new());
+            h.frame_in(&mut One(id, Form::Tall, Bands::default()), RACK, Vec::new());
             let name = descriptor(module).expect("a module").name;
             let find = |label: &str, role: accesskit::Role| {
                 (h.nodes.iter())
@@ -887,8 +698,10 @@ pub(crate) mod tests {
             let pedal = find(name, accesskit::Role::Group);
             let bounds = pedal.bounds().expect("the pedal has bounds");
             let size = (p.get("size").and_then(Value::as_array)).expect("a size");
+            // Its controls are let down by what it grew to fill the pads.
+            let down = f64::from(TALL) - size[1].as_f64().expect("a height");
             assert!(
-                (bounds.height() - size[1].as_f64().expect("a height")).abs() <= SLACK,
+                (bounds.height() - f64::from(TALL)).abs() <= SLACK,
                 "{module}: height {}",
                 bounds.height()
             );
@@ -907,11 +720,72 @@ pub(crate) mod tests {
                 let label = Text::TrailsOf.with(name);
                 measured.push((label, accesskit::Role::CheckBox, sides(box_)));
             }
-            for (label, role, want) in measured {
+            for (label, role, mut want) in measured {
+                want[1] += down;
                 let got = drawn(find(&label, role), origin);
                 let near = (got.iter().zip(want)).all(|(g, w)| (g - w).abs() <= SLACK);
                 assert!(near, "{module} {label}: drawn {got:?}, legacy {want:?}");
             }
+        }
+    }
+
+    /// In a side panel a pedal is only as tall as its controls: every one it
+    /// has on the pads is there, on the face and clear of the others.
+    #[test]
+    fn a_short_pedal_keeps_every_control_of_the_tall() {
+        for face in FACES {
+            let mut h = Harness::new();
+            let id = match face.module {
+                "confu.limiter" => h.session.project().topology().limiter,
+                module => insert(&mut h, module),
+            };
+            let mut drawn = |form| {
+                h.frame_in(&mut One(id, form, Bands::default()), RACK, Vec::new());
+                let has = |n: &accesskit::Node, role| n.role() == role;
+                let pedal = (h.nodes.iter())
+                    .find(|(_, n)| has(n, accesskit::Role::Group))
+                    .and_then(|(_, n)| n.bounds())
+                    .expect("the pedal has bounds");
+                let controls: Vec<(String, accesskit::Rect)> = (h.nodes.iter())
+                    .filter(|(_, n)| {
+                        has(n, accesskit::Role::Slider) || has(n, accesskit::Role::CheckBox)
+                    })
+                    .filter_map(|(_, n)| Some((h.name(n)?, n.bounds()?)))
+                    .collect();
+                (pedal, controls)
+            };
+            let (_, mut tall) = drawn(Form::Tall);
+            let (pedal, mut short) = drawn(Form::Short);
+            let module = face.module;
+            assert!(
+                pedal.height() <= f64::from(face.height) - 85.0,
+                "{module}: {} units",
+                pedal.height()
+            );
+            for (i, (name, a)) in short.iter().enumerate() {
+                assert!(
+                    a.x0 >= pedal.x0 && a.x1 <= pedal.x1 && a.y0 >= pedal.y0 && a.y1 <= pedal.y1,
+                    "{module}: {name} is off the face"
+                );
+                // An EQ's points lie on its curve, and may meet.
+                if module == "confu.eq" {
+                    continue;
+                }
+                for (other, b) in &short[i + 1..] {
+                    let over = a.intersect(*b);
+                    assert!(
+                        over.width() < 1.0 || over.height() < 1.0,
+                        "{module}: {name} lies on {other}"
+                    );
+                }
+            }
+            for list in [&mut tall, &mut short] {
+                list.sort_by(|a, b| a.0.cmp(&b.0));
+            }
+            let names = |list: &[(String, accesskit::Rect)]| {
+                list.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>()
+            };
+            assert_eq!(names(&short), names(&tall), "{module}");
         }
     }
 

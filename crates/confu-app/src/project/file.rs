@@ -3,15 +3,15 @@
 
 use confu_song::SwingGrid;
 
-use super::pads::{Says, Tile, light};
 use super::*;
 use crate::asks::tip;
 use crate::seq::Cap;
+use crate::tile::{Says, Tile, light};
 
 /// What a pad does.
 enum Does {
     Nothing,
-    Ask(Action),
+    Ask(Box<Action>),
     Pick(SongId),
     New,
     Rename,
@@ -32,8 +32,8 @@ impl State {
             1 => Does::Nothing,
             _ => Does::Pick(songs[(at + by) % count].id),
         };
-        let page = |ask| Does::Ask(Action::Page(ask));
-        let sheet = |page| Does::Ask(Action::Sheet(Some(Sheet::Settings(page))));
+        let page = |ask| Does::Ask(Box::new(Action::Page(ask)));
+        let sheet = |page| Does::Ask(Box::new(Action::Sheet(Some(Sheet::Settings(page)))));
         // The pad of the export under way fills, stops and saves it.
         let export = |stems, start, ask, save| match cx.export {
             Export::Running(_) if stems != cx.stems => (start, Does::Nothing),
@@ -47,7 +47,7 @@ impl State {
         } else {
             SwingGrid::Eighth
         };
-        let deletes = self.asks(Named::Song(song.id));
+        let deletes = self.asking.asks(Named::Song(song.id));
         let named = |does: bool, what| if does { what } else { Does::Nothing };
         let all = [
             (Text::PreviousSong, turn(count - 1)),
@@ -60,9 +60,9 @@ impl State {
             export(true, Text::ExportStems, Ask::ExportStems, Text::SaveStems),
             (Text::TimeSignature, Does::Time),
             (Text::SwingOnEighths, Does::Swing(grid_of)),
-            (Text::StartAfresh, Does::Ask(Action::Afresh)),
+            (Text::StartAfresh, Does::Ask(Box::new(Action::Afresh))),
             (Text::OpenTrailer, page(Ask::Trailer)),
-            (Text::SwitchLook, Does::Ask(Action::Look)),
+            (Text::SwitchLook, Does::Ask(Box::new(Action::Look))),
             (Text::KeyCommands, sheet(Page::KEYBOARD)),
             (Text::AllSettings, sheet(Page::General)),
             (Text::DeleteSong, named(count > 1, Does::Delete)),
@@ -117,7 +117,7 @@ impl State {
             }
             match does {
                 Does::Nothing => {}
-                Does::Ask(action) => asks.actions.push(action),
+                Does::Ask(action) => asks.actions.push(*action),
                 Does::Pick(to) => {
                     asks.actions.push(Action::Select(Select::Song(to)));
                     asks.actions.push(Action::Cue(Cue { song: to, ..cue }));
@@ -141,7 +141,7 @@ impl State {
                     grid,
                 })),
                 Does::Delete => {
-                    if self.sure(ui, Named::Song(song.id)) {
+                    if self.asking.press(ui, Named::Song(song.id)) {
                         asks.actions
                             .push(Action::Edit(Command::RemoveSong(song.id)));
                     }

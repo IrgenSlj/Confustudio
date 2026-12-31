@@ -12,11 +12,8 @@ use egui::{Align2, FontFamily, FontId, Id, Pos2, Rect, Sense, Ui, pos2, vec2};
 use crate::mode::Cx;
 use crate::seq::mix;
 
-/// The pedals with lamps: the well's top and the decibels a lamp stands for.
-const WELLS: [(&str, f32, f32); 2] = [
-    ("confu.compressor", 308.5, 2.0),
-    ("confu.limiter", 343.5, 1.0),
-];
+/// The decibels a lamp stands for, and on the limiter.
+const STEPS: [f32; 2] = [2.0, 1.0];
 /// The well's left, width and height, and its side margins.
 const WELL: [f32; 3] = [10.5, 261.5, 54.0];
 const MARGIN: f32 = 10.0;
@@ -31,18 +28,16 @@ const SOCKET: Rgba = Rgba::hex(0x1a12_10ff);
 /// A lit lamp's glow.
 const GLOW: f32 = 6.0;
 
-/// Draws `block`'s lamps in `light` if its pedal, its top left at `at`, has
-/// any. A pedal that is off turns nothing down.
+/// Draws `block`'s lamps in `light`, `at` the left of its pedal at their
+/// top. A pedal that is off turns nothing down.
 pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
     (cx, block, name): (&Cx, &Block, &str),
     light: Rgba,
 ) {
-    let Some(&(_, top, step)) = WELLS.iter().find(|(module, ..)| *module == block.module) else {
-        return;
-    };
-    let well = Rect::from_min_size(at + vec2(WELL[0], top) * u, vec2(WELL[1], WELL[2]) * u);
+    let step = STEPS[usize::from(block.module == "confu.limiter")];
+    let well = Rect::from_min_size(at + vec2(WELL[0], 0.0) * u, vec2(WELL[1], WELL[2]) * u);
     let shown = well.intersect(clip);
     if !shown.is_positive() {
         return;

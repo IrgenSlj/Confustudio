@@ -229,7 +229,8 @@ pub fn show(
         ..*cx
     };
     let mut refocus = None;
-    let song = bench.product == Product::Gb1;
+    // On the pads' place they are the middle's.
+    let song = bench.product == Product::Gb1 && !cx.settings.on_pads;
     let mixer = matches!(bench.product, Product::Mx1(_));
     let sides = [
         (Side::Instrument, open.instrument && song, keys[0]),

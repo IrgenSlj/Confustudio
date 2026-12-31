@@ -198,7 +198,7 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
     let now = device.settings;
     let mut next = now.clone();
     rows(ui, body, keys, ROWS, &mut |ui, i, rect| {
-        let switch = |text, on: &mut bool| {
+        let switch = |rect, text, on: &mut bool| {
             if keys.key(ui, rect, text, Some(*on)).clicked() {
                 *on = !*on;
             }
@@ -216,9 +216,13 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
                     actions.push(Action::Preview);
                 }
             }
-            1 => switch(Text::StatusOnScreen, &mut next.status),
-            2 => switch(Text::ScreenReader, &mut next.reader),
-            3 => switch(Text::PreFader, &mut next.prefader),
+            1 => switch(rect, Text::StatusOnScreen, &mut next.status),
+            2 => {
+                let [reader, pads] = keys.halves(rect);
+                switch(reader, Text::ScreenReader, &mut next.reader);
+                switch(pads, Text::OnPads, &mut next.on_pads);
+            }
+            3 => switch(rect, Text::PreFader, &mut next.prefader),
             4 => {
                 let held = now.live.then(|| held_back(device.project));
                 let state = held.as_deref().unwrap_or(Text::Off.name());

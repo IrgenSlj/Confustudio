@@ -84,6 +84,8 @@ pub struct Scene<'a> {
     pub session: &'a Session,
     /// The engine's status, while fresh.
     pub engine: Option<&'a Status>,
+    /// Whether the instrument lies over it, whose sound shows first.
+    pub sound: bool,
     /// The mode in the middle.
     pub area: Area,
     /// What is known of the song's recordings.
@@ -133,7 +135,7 @@ impl<'a> Scene<'a> {
     fn shows(&self, focus: &Focus<'a>) -> Option<Shows<'a>> {
         let project = self.session.project();
         let track = &*self.modes.sounding(focus.track);
-        if matches!(self.area, Area::Mixer | Area::Project) {
+        if !self.sound && matches!(self.area, Area::Mixer | Area::Project) {
             return None;
         }
         let held = self.held.and_then(|at| Held::of(self.session, at));
@@ -159,14 +161,17 @@ impl<'a> Scene<'a> {
                 _ => Shows::Eq(channel),
             });
         }
-        if page == Page::Main && quiet {
+        if page == Page::Main && quiet && !self.sound {
             return None;
         }
         let locks = (self.locking.map(Locks::Scene)).or(held.map(Locks::Step));
         if let Some(cuts) = recording::of(self, focus.track, page) {
             return Some(Shows::Recording(cuts, locks));
         }
-        View::of(project, track, page).map(|view| Shows::Sound(view, locks))
+        let first = (self.sound && page == Page::Main).then_some(Page::Sound);
+        let view = View::of(project, track, page);
+        let view = view.or_else(|| View::of(project, track, first?));
+        view.map(|view| Shows::Sound(view, locks))
     }
 }
 
@@ -195,7 +200,7 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     let ui = &mut ui.new_child(scope);
     let ink = colour(light(focus.track, scene.tokens)[1]);
     let mut left = rect;
-    if scene.area == Area::Mixer {
+    if scene.area == Area::Mixer && !scene.sound {
         mixer(ui, left, scene, asks);
         return;
     }
@@ -679,7 +684,7 @@ fn minus(figure: String) -> String {
 
 /// The area from a curve down to `base`, or up to it, from the first ink
 /// at the curve to the second there.
-fn under(curve: &[Pos2], base: f32, inks: [Color32; 2]) -> Mesh {
+pub(crate) fn under(curve: &[Pos2], base: f32, inks: [Color32; 2]) -> Mesh {
     let mut mesh = Mesh::default();
     for (n, p) in (0u32..).zip(curve) {
         for (y, color) in [p.y, base].into_iter().zip(inks) {

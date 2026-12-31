@@ -10,20 +10,22 @@ use egui::{Pos2, Rect, Ui, vec2};
 
 use super::{DECAL, TITLE_TYPE, TITLE_X, TITLE_Y, WIDTH, decal, font, plate, print_ink};
 
-/// The plate's height, and where its note starts, in the rack's units.
+/// The plate's height in a side panel, and where its note starts, in the
+/// rack's units.
 pub const HEIGHT: f32 = 160.0;
 const NOTE_Y: f32 = 74.0;
 const NOTE_TYPE: f32 = 13.0;
 
 /// Draws `block`'s plate with its top left at `at`, `u` points a unit,
-/// clipped to `clip`.
+/// clipped to `clip`, `tall` units high.
 pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
+    tall: f32,
     (topology, block): (&Topology, &Block),
     tokens: &Tokens,
 ) {
-    let rect = Rect::from_min_size(at, vec2(WIDTH, HEIGHT) * u);
+    let rect = Rect::from_min_size(at, vec2(WIDTH, tall) * u);
     if !clip.intersects(rect) {
         return;
     }

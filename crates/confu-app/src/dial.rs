@@ -7,8 +7,8 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::accesskit::{self, ActionData};
 use egui::{
-    CornerRadius, EventFilter, FontFamily, Id, InputState, Key, Modifiers, Painter, Rect, Sense,
-    Ui, Vec2, WidgetInfo, vec2,
+    CornerRadius, EventFilter, FontFamily, Id, InputState, Key, Modifiers, Painter, Rect, Response,
+    Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 use std::ops::RangeInclusive;
 
@@ -56,12 +56,32 @@ pub(crate) struct Dial<'a> {
 /// drag is one gesture, the rest an edit at a time.
 pub(crate) fn show(
     ui: &Ui,
-    (rect, id): (Rect, Id),
+    at: (Rect, Id),
     dial: &Dial<'_>,
-    turn: &dyn Fn(i32) -> Option<Command>,
+    to: &dyn Fn(i32) -> Option<Command>,
     look: &Look<'_>,
     asks: &mut Asks,
 ) {
+    let r = turn(ui, at, dial, to, long(look), asks);
+    let mut painter = ui.painter().clone();
+    if dial.value.is_none() || dial.dim {
+        painter.multiply_opacity(bar::IDLE);
+    }
+    let shown = dial.value.map(|v| (dial.shown)(v));
+    let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
+    face(&painter, at.0, (dial.caption, &text), look);
+    bar::ring(ui, &r, corners(look), look);
+}
+
+/// [`show`] without its looks, a point `long`.
+pub(crate) fn turn(
+    ui: &Ui,
+    (rect, id): (Rect, Id),
+    dial: &Dial<'_>,
+    turn: &dyn Fn(i32) -> Option<Command>,
+    long: f32,
+    asks: &mut Asks,
+) -> Response {
     let sense = if dial.value.is_some() {
         Sense::drag()
     } else {
@@ -77,7 +97,7 @@ pub(crate) fn show(
                 ui.data_mut(|d| d.insert_temp(id, value));
             }
             let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
-            let by = locks::quickened(-pull.gone.y / long(look)) / dial.unit;
+            let by = locks::quickened(-pull.gone.y / long) / dial.unit;
             let key = r.id.value();
             let step = turn(within(from + by.round() as i32));
             asks.actions.extend(match pull.state {
@@ -150,14 +170,7 @@ pub(crate) fn show(
             }
         }
     });
-
-    let mut painter = ui.painter().clone();
-    if dial.value.is_none() || dial.dim {
-        painter.multiply_opacity(bar::IDLE);
-    }
-    let text = shown.map_or_else(|| "--".to_owned(), |(text, _)| text);
-    face(&painter, rect, (dial.caption, &text), look);
-    bar::ring(ui, &r, corners(look), look);
+    r
 }
 
 /// A screen's corners.
