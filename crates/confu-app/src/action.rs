@@ -331,7 +331,7 @@ pub enum Area {
     Roll,
     /// A strip a track.
     Mixer,
-    /// The pattern bank and the songs.
+    /// The patterns, the song and its file.
     Project,
     /// The focused track's lanes and LFOs.
     Automation,

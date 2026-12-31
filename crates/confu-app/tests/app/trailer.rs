@@ -335,6 +335,7 @@ fn project_trailer_opens_from_the_project_page() {
     let mut d = Driver::new();
     let before = d.app.session().project().clone();
     d.tap(Text::ShowProject.name());
+    d.tap(Text::FileTab.name());
     d.tap(Text::OpenTrailer.name());
     assert_eq!(d.app.asks(), Some(Ask::Trailer));
     d.app.open_trailer(Project::trailer()).unwrap();

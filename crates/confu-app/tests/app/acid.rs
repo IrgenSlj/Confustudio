@@ -19,11 +19,12 @@ fn seq_initializes_newly_added_sequencer_inside_live() {
     let mut d = Driver::sized(vec2(1440.0, 900.0));
     d.tap(Text::ShowProject.name());
     d.frame(Vec::new());
-    d.tap(Text::CopyPlaying.name());
+    d.tap("Copy: A01 P1");
     d.frame(Vec::new());
     let pattern = d.app.session().cue().pattern;
     assert_ne!(pattern, PatternId(0));
     d.tap(&Text::AddRow.with("A02"));
+    d.tap(Text::SongTab.name());
     d.tap(Text::SongModeOf.name());
     assert!(d.app.session().cue().song_mode);
     d.tap(Text::ShowProject.name());

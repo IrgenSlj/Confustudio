@@ -217,6 +217,7 @@ fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
     // The page stores the song from its first edit.
     d.app.keep(false);
     tap(&mut d, Text::ShowProject.name());
+    tap(&mut d, Text::FileTab.name());
     d.sign("4/4", "7/8");
     tap(&mut d, Text::ShowSequencer.name());
     d.focus_track("Kick");
@@ -246,10 +247,12 @@ fn studio_play_through_a_song_in_seven_eight_from_the_take_to_the_bounce() {
 
     // The song plays the bar twice, and the kick a copy the second time.
     tap(&mut d, Text::ShowProject.name());
+    tap(&mut d, Text::PatternsTab.name());
     for _ in 0..2 {
         tap(&mut d, &Text::AddRow.with("A01"));
     }
-    tap(&mut d, Text::CopyPlaying.name());
+    tap(&mut d, "Copy: A01 P1");
+    tap(&mut d, Text::SongTab.name());
     tap(&mut d, &Text::SongRow.with("2 A01, 1 bar"));
     tap(&mut d, Text::RowTracks.name());
     tap(&mut d, &Text::TrackInRow.with("Kick A01"));

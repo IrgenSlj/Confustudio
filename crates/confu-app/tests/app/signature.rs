@@ -11,6 +11,9 @@ impl Driver {
     pub(super) fn sign(&mut self, from: &str, to: &str) {
         self.tap(&Text::SignatureOf.with(from));
         self.frame(Vec::new());
+        let over = if to.ends_with("/8") { "/8" } else { "/4" };
+        self.tap(&Text::ShowPads.with(format!("\u{2026}{over}")));
+        self.frame(Vec::new());
         self.tap(&Text::SignatureOf.with(to));
         self.frame(Vec::new());
     }
@@ -53,12 +56,16 @@ fn time_signature_keys_set_the_song_and_a_row_in_one_step_each() {
     let mut d = Driver::new();
     d.tap(Text::ShowProject.name());
     d.frame(Vec::new());
+    d.tap(Text::FileTab.name());
+    d.frame(Vec::new());
     d.sign("4/4", "7/8");
     assert_eq!(d.song().signature, Signature::new(7, 8).unwrap());
-    assert!(d.shows(&Text::SignatureOf.with("7/8")), "the keys are back");
+    assert!(d.shows(&Text::SignatureOf.with("7/8")), "the pads are back");
     assert!(!d.shows(&Text::SignatureOf.with("5/4")));
 
     // A new pattern opens one bar long, on every track.
+    d.tap(Text::PatternsTab.name());
+    d.frame(Vec::new());
     d.tap(&Text::NewPatternIn.with("A02"));
     d.frame(Vec::new());
     let project = d.app.session().project();
@@ -74,6 +81,8 @@ fn time_signature_keys_set_the_song_and_a_row_in_one_step_each() {
     d.frame(Vec::new());
     let row = |d: &Driver| -> Row { d.song().rows[rows].clone() };
     assert_eq!(row(&d).signature, None);
+    d.tap(Text::SongTab.name());
+    d.frame(Vec::new());
     d.tap(&Text::SongRow.with(format!("{} A02, 1 bar", rows + 1)));
     d.frame(Vec::new());
     d.sign("7/8", "3/4");

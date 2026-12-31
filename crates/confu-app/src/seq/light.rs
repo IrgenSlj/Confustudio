@@ -82,7 +82,7 @@ pub struct Faces {
 
 impl Faces {
     /// Starts over when the pads change size.
-    pub(super) fn fit(&mut self, size: Vec2) {
+    pub(crate) fn fit(&mut self, size: Vec2) {
         if size != self.size {
             *self = Self {
                 size,

@@ -55,6 +55,7 @@ fn arranged() -> Project {
 fn capture_exports_arrangement_stereo_24_bit_wav_without_starting_playback() {
     let mut d = Driver::with(arranged(), vec2(1440.0, 900.0));
     d.tap(Text::ShowProject.name());
+    d.tap(Text::FileTab.name());
     d.tap(Text::ExportSound.name());
     assert_eq!(d.app.asks(), Some(Ask::ExportSound));
     assert!(!d.engine.playing(), "nothing starts to play");
@@ -108,6 +109,7 @@ fn a_song_over_half_an_hour_says_so_and_is_not_exported() {
     }
     let mut d = Driver::with(project, vec2(1440.0, 900.0));
     d.tap(Text::ShowProject.name());
+    d.tap(Text::FileTab.name());
     d.tap(Text::ExportSound.name());
     assert_eq!(d.app.asks(), None);
     assert_eq!(d.said().as_deref(), Some(Text::SongTooLong.name()));
@@ -119,6 +121,7 @@ fn a_song_over_half_an_hour_says_so_and_is_not_exported() {
 fn capture_stems_are_asked_for_on_the_project_page() {
     let mut d = Driver::with(arranged(), vec2(1440.0, 900.0));
     d.tap(Text::ShowProject.name());
+    d.tap(Text::FileTab.name());
     d.tap(Text::ExportStems.name());
     assert_eq!(d.app.asks(), Some(Ask::ExportStems));
     let bytes = d.app.export_job();

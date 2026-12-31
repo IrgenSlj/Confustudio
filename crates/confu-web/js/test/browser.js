@@ -461,6 +461,8 @@ async function songFile(page, url, mod) {
   const before = await page.eval(steps());
   await catchSong(page);
   await press(page, 'Project');
+  await holds(page, 'File', true, 'the Project screen shows');
+  await press(page, 'File');
   await holds(page, 'Export', true, 'the Project screen can export the song');
   await press(page, 'Export');
   await page.until(`globalThis.__song?.name.endsWith('.confu')`, 'Export saves a .confu file', 10_000);

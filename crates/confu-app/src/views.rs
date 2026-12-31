@@ -19,7 +19,7 @@ pub struct Views {
     pub roll: crate::roll::State,
     /// The mixer.
     pub mixer: mixer::State,
-    /// The pattern bank and the songs.
+    /// The patterns, the song and its file.
     pub project: crate::project::State,
     /// The lanes and LFOs.
     pub automation: crate::automation::State,

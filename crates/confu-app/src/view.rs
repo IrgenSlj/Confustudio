@@ -306,7 +306,9 @@ pub fn show(
                 } else {
                     let mixer = middle.views.area == Area::Mixer;
                     let asked = middle.views.mixer.asked(session);
-                    let display = screen::display(chassis.glass());
+                    // PROJECT has the glass to itself.
+                    let song = middle.views.area == Area::Project;
+                    let display = screen::display(chassis.glass(), song);
                     let hit = |seq| now - saver.hit(seq);
                     let scene = crate::picture::Scene {
                         session,
@@ -335,27 +337,41 @@ pub fn show(
                                 let value = asks.curves.shown(&t.target, project).0;
                                 Some(t.target.says(project, value))
                             }
-                            None => reach::says(ui.ctx(), session, middle.cx.scene),
+                            None => reach::says(ui.ctx(), session, middle.cx.scene)
+                                .or_else(|| middle.views.project.hint(session).filter(|_| song)),
                         },
-                        hint: crate::picture::hint(&scene),
+                        hint: if song {
+                            Some(Text::HintSong)
+                        } else {
+                            crate::picture::hint(&scene)
+                        },
                         waits: asks.curves.wait(),
+                        song,
                     };
                     if let Some(target) = asked {
                         screen::warn(ui, display, (target, session.project()), tokens);
                     } else {
                         let place = (glass.engine.as_ref(), glass.settings);
                         let actions = &mut asks.actions;
-                        screen::show(ui, chassis.glass(), session, place, tokens, actions);
+                        let at = (chassis.glass(), display, song.then_some(Text::SongTab));
+                        screen::show(ui, at, session, place, tokens, actions);
                         crate::card::lines(ui, display, &foot, tokens, actions);
-                        let body = screen::body(chassis.glass());
-                        crate::picture::show(ui, body, &scene, asks);
+                        let body = screen::body(chassis.glass(), display);
+                        if song {
+                            let from = (session, glass.engine.as_ref());
+                            middle.views.project.screen(ui, body, from, tokens);
+                        } else {
+                            crate::picture::show(ui, body, &scene, asks);
+                        }
                     }
                     let held = middle.views.seq.held.filter(|_| !mixer);
                     let scene = middle.cx.scene;
                     let modes = middle.cx.modes;
                     let state = (middle.views.wheel, modes, mixer, held, scene, glass.touched);
-                    let wheel = screen::wheel(chassis.glass());
-                    crate::sliders::show(ui, wheel, session, state, tokens, asks);
+                    if !song {
+                        let wheel = screen::wheel(chassis.glass());
+                        crate::sliders::show(ui, wheel, session, state, tokens, asks);
+                    }
                     if asked.is_none() {
                         crate::card::show(ui, display, &foot, tokens, &mut asks.actions);
                     }

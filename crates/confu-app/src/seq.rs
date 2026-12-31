@@ -25,7 +25,7 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     Color32, EventFilter, FontFamily, FontId, Id, Key, Modifiers, Rect, Response, Sense, Stroke,
-    Ui, Vec2, WidgetInfo, pos2, vec2,
+    TextureId, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::action::Action;
@@ -635,10 +635,10 @@ fn drag_key(hold: u64) -> u64 {
 
 mod draw;
 mod light;
-pub(crate) use draw::id;
 use draw::show;
-pub(crate) use light::rule;
-use light::{Faces, Form};
+pub(crate) use draw::{Cap, cap, id, ring};
+use light::Form;
+pub(crate) use light::{Faces, rule};
 
 #[cfg(test)]
 mod tests;

@@ -129,17 +129,17 @@ impl<'a> Scene<'a> {
 
     /// What the sliders of `focus`'s track shape now, if a picture shows
     /// it: the bank beside, or the page of a knob a finger turns. PERFORM
-    /// leaves the picture to a held step and to PROJECT.
+    /// leaves the picture to a held step, and PROJECT has the song's.
     fn shows(&self, focus: &Focus<'a>) -> Option<Shows<'a>> {
         let project = self.session.project();
         let track = &*self.modes.sounding(focus.track);
-        if self.area == Area::Mixer {
+        if matches!(self.area, Area::Mixer | Area::Project) {
             return None;
         }
         let held = self.held.and_then(|at| Held::of(self.session, at));
         let all = banks::of(project, track, false, held);
         let bank: &Bank = all.get(banks::place(&all, self.bank))?;
-        let quiet = held.is_some() || self.area == Area::Project;
+        let quiet = held.is_some();
         let turned = self
             .touched
             .and_then(|t| banks::page(project, track, &t.target));
@@ -238,10 +238,7 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         }
         return;
     }
-    let facts = match scene.area {
-        Area::Project => song(scene.session),
-        _ => steps(&focus, scene),
-    };
+    let facts = steps(&focus, scene);
     fact(
         ui,
         take(&mut left, LINE),
@@ -271,7 +268,7 @@ fn mono(size: f32) -> FontId {
 }
 
 /// One line of facts, cut at the display's edge, read out as one label.
-fn fact(ui: &mut Ui, row: Rect, salt: &str, facts: &[String], ink: Color32) {
+pub(crate) fn fact(ui: &mut Ui, row: Rect, salt: &str, facts: &[String], ink: Color32) {
     let words = facts.join("  ");
     let ui = node(ui, row, salt, (Role::Label, &words));
     let ink = ink.gamma_multiply(FACT);
@@ -301,24 +298,6 @@ fn steps(focus: &Focus, scene: &Scene) -> Vec<String> {
     let picks = session.selection().picks().iter().count();
     if picks > 0 {
         facts.push(Text::PickedSteps.with(picks));
-    }
-    facts
-}
-
-/// The song: what plays, its rows and its length.
-fn song(session: &Session) -> Vec<String> {
-    let cue = session.cue();
-    let mode = if cue.song_mode {
-        Text::PlaysSong
-    } else {
-        Text::PlaysPattern
-    };
-    let mut facts = vec![mode.name().to_owned()];
-    if let Some(song) = session.project().song(cue.song) {
-        let bars: u32 = song.rows.iter().map(|row| row.bars).sum();
-        facts.push(song.name.clone());
-        facts.push(Text::SongRows.with(song.rows.len()));
-        facts.push(Text::SongBars.with(bars));
     }
     facts
 }

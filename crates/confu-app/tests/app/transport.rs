@@ -232,6 +232,7 @@ fn the_glass_shows_the_playing_pattern_until_the_track_switches() {
 fn the_glass_calls_nothing_queued_while_the_song_plays_its_sections() {
     let mut d = Driver::with(Project::trailer(), vec2(1400.0, 900.0));
     d.tap(Text::ShowProject.name());
+    d.tap(Text::SongTab.name());
     if !d.app.session().cue().song_mode {
         d.tap(Text::SongModeOf.name());
     }

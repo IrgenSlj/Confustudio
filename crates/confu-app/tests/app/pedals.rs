@@ -67,6 +67,7 @@ fn the_board_and_the_song_undo_one_edit_at_a_time() {
     let arranged = rows(&d);
     let n = arranged.len();
     assert_eq!(n, unarranged.len() + 1);
+    press(&mut d, Text::SongTab.name());
     press(&mut d, &Text::SongRow.with(format!("{n} A01, 1 bar")));
     press(&mut d, Text::MoreBars.name());
     assert_eq!(rows(&d)[n - 1].bars, 2);

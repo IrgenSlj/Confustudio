@@ -190,17 +190,29 @@ fn the_screen_turns_the_pattern_edited() {
     assert_eq!(at(&d), 0);
 }
 
-/// PROJECT says what plays, and how long the song is.
+/// PROJECT names the song, says how long it is, and a tap on its map opens
+/// a section on the pads. The sliders leave it the room.
 #[test]
-fn project_says_what_plays() {
-    let mut d = Driver::new();
+fn project_shows_the_song_and_a_tap_opens_a_section() {
+    let mut d = Driver::with(Project::trailer(), vec2(1400.0, 900.0));
     d.tap(Text::ShowProject.name());
     d.frame(Vec::new());
-    let words = said(&d, "Pattern mode");
+    let words = said(&d, "Trailer");
     assert!(
         words.contains(" sections") && words.contains(" bars"),
         "{words}"
     );
+    assert!(!d.shows(Text::SliderBanks.name()), "no sliders");
+    // At the lower left the third line begins, in the middle of Drop 2.
+    let map = d.node(Text::SongMap.name()).bounds().expect("a place");
+    d.tap_at(pos2(map.x0 as f32 + 20.0, map.y1 as f32 - 30.0) * d.scale());
+    d.frame(Vec::new());
+    let picked = (d.nodes.iter().map(|(_, n)| n)).find(|n| {
+        let row = d.name(n).is_some_and(|name| name.starts_with("Row "));
+        row && n.toggled() == Some(Toggled::True)
+    });
+    let picked = picked.and_then(|n| d.name(n)).expect("a section");
+    assert_eq!(picked, "Row 11 A11, 16 bars");
 }
 
 /// While a finger holds a control, the screen says its name and value.

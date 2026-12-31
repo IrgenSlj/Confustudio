@@ -133,6 +133,7 @@ fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {
     let mut d = Driver::new();
     let before = d.app.session().project().clone();
     d.tap(Text::ShowProject.name());
+    d.tap(Text::FileTab.name());
     d.tap(Text::StartAfresh.name());
     assert!(d.app.session().project() == &Project::factory());
     // Undo's key wakes in the next frame.
@@ -148,6 +149,7 @@ fn project_exports_current_song_imports_separate_copy() {
     let mut d = Driver::new();
     d.app.keep(false);
     d.tap(Text::ShowProject.name());
+    d.tap(Text::FileTab.name());
     d.tap(Text::ExportSong.name());
     assert_eq!(d.app.asks(), Some(Ask::SaveSong(None)));
     let (name, song) = d.app.song_file(None).unwrap();

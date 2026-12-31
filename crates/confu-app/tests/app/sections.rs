@@ -81,10 +81,11 @@ fn open() -> Driver {
     let mut d = Driver::with(project, vec2(1440.0, 900.0));
     d.focus_track("Bass");
     d.tap(Text::ShowProject.name());
+    d.tap(Text::SongTab.name());
     d.frame(Vec::new());
     d.tap(Text::SongModeOf.name());
     d.frame(Vec::new());
-    d.tap(Text::ShowProject.name());
+    d.tap(Text::ShowSequencer.name());
     d.frame(Vec::new());
     d.tap(Text::Play.name());
     beat(&mut d, None);
@@ -169,7 +170,9 @@ fn song_section_a_track_takes_its_own_pattern_on_the_project_page() {
     let mut d = Driver::with(project, vec2(1024.0, 768.0));
     d.tap(Text::ShowProject.name());
     d.frame(Vec::new());
-    assert!(!d.shows(Text::RowTracks.name()), "only a row has them");
+    assert!(!d.shows(Text::RowTracks.name()), "only a section has them");
+    d.tap(Text::SongTab.name());
+    d.frame(Vec::new());
     d.tap(&Text::SongRow.with("2 A02, 1 bar"));
     d.frame(Vec::new());
     d.tap(Text::RowTracks.name());
@@ -202,7 +205,7 @@ fn song_section_a_track_takes_its_own_pattern_on_the_project_page() {
     d.tap(&Text::TrackInRow.with("Kick A01"));
     d.frame(Vec::new());
     assert!(own(&d).is_empty(), "the row's again");
-    d.tap(Text::Done.name());
+    d.tap(Text::SongTab.name());
     d.frame(Vec::new());
     assert!(!d.shows(&Text::TrackInRow.with("Kick A02")));
 }
@@ -212,10 +215,11 @@ fn take() -> Driver {
     let (project, ..) = sections();
     let mut d = Driver::with(project, vec2(1440.0, 900.0));
     d.tap(Text::ShowProject.name());
+    d.tap(Text::SongTab.name());
     d.frame(Vec::new());
     d.tap(Text::SongModeOf.name());
     d.frame(Vec::new());
-    d.tap(Text::ShowProject.name());
+    d.tap(Text::ShowSequencer.name());
     d.frame(Vec::new());
     roll(&mut d);
     d

@@ -314,7 +314,7 @@ test('pattern.D6: a name is pasted into the field that has the focus', (t) => {
   let time = 0;
   const frame = () => ui.frame((time += 16));
   frame();
-  for (const name of ['Project', 'Rename song']) {
+  for (const name of ['Project', 'File', 'Rename song']) {
     named(root, name).click();
     for (let i = 0; i < 30; i++) frame();
   }

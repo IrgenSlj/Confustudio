@@ -467,6 +467,7 @@ fn perform_record_pattern_gestures_in_song_mode() {
         let mut d = Driver::with(project.clone(), vec2(1440.0, 900.0));
         d.focus_track("Bass");
         d.tap(Text::ShowProject.name());
+        d.tap(Text::SongTab.name());
         d.frame(Vec::new());
         d.tap(Text::SongModeOf.name());
         d.tap(Text::ShowSequencer.name());

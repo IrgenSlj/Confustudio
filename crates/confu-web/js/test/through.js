@@ -166,11 +166,13 @@ export async function through(page, url, confu, mod) {
   await page.eval(TAPE);
   await stop();
   await tap('Project');
+  await tap('File');
   await holds(page, 'Import', true, 'the Project screen shows');
   await asks(page, 'Import', 'song');
   await choose(page, 'song', `new File([${JSON.stringify(JSON.stringify(shared.begins))}], 'through.confu')`);
   await told(page, 'Undo brings back', 'the song opens');
   await tap('Time signature 4/4');
+  await tap('Show …/8');
   await tap('Time signature 7/8');
   await tap('Sequencer');
   await tap('Kick');
@@ -207,7 +209,7 @@ export async function through(page, url, confu, mod) {
 
   // The bar twice, and the kick a copy the second time.
   await tap('Project');
-  for (const name of ['Add A01 to the song', 'Add A01 to the song', 'Copy what plays', 'Row 2 A01, 1 bar', 'Tracks', 'Kick A01 in this row', 'Song mode', 'Sequencer']) await tap(name);
+  for (const name of ['Patterns', 'Add A01 to the song', 'Add A01 to the song', 'Copy: A01 P1', 'Song', 'Row 2 A01, 1 bar', 'Tracks', 'Kick A01 in this row', 'Play song', 'Sequencer']) await tap(name);
   await listen('the take', shared.twice);
   await tap('Step 12');
   await reads(3, 'a hit more in the copy');
@@ -227,6 +229,7 @@ export async function through(page, url, confu, mod) {
   await boot(page, url);
   await stop();
   await tap('Project');
+  await tap('File');
   const folder = mkdtempSync(join(tmpdir(), 'confu-through-'));
   try {
     const [song, native] = ['through.confu', 'native.wav'].map((name) => join(folder, name));

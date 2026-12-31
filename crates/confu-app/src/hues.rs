@@ -200,6 +200,31 @@ const fn row(names: [&str; SHADES]) -> [u8; SHADES] {
     row
 }
 
+/// The colours of a bank's sixteen patterns, by their place in it.
+const PLACES: [u8; 16] = [
+    place("azure"),
+    place("aqua"),
+    place("chartreuse"),
+    place("honey"),
+    place("orange-led"),
+    place("led-red"),
+    place("acid-pink"),
+    place("violet-led"),
+    place("marine-led"),
+    place("laser-cyan"),
+    place("laser-green"),
+    place("acid-yellow"),
+    place("coral"),
+    place("orchid-pink"),
+    place("peppermint"),
+    place("wisteria"),
+];
+
+/// The colour of the pattern at `index` of the bank.
+pub fn pattern(index: usize, tokens: &Tokens) -> Rgba {
+    tokens.palette[usize::from(PLACES[index % PLACES.len()])]
+}
+
 /// The light of the colour `cap`: itself, or for one of the [`HUES`] too
 /// dark for the screen the first shade of its hue that reads there.
 pub fn light(cap: Rgba, tokens: &Tokens) -> Rgba {

@@ -211,14 +211,7 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
     }
     let sheen = faces.sheen(ui.ctx(), c.sheen);
     if !pad.within {
-        painter.multiply_opacity(OUT_OPACITY);
-        paint::faced_box(
-            &painter,
-            rect,
-            CORNERS,
-            (grey(c.pad), Some(sheen)),
-            &OUT_SHADOW,
-        );
+        out(&mut painter, rect, sheen, tokens);
     } else {
         let mut shadow = PAD_SHADOW.to_vec();
         if pad.beat.is_some() {
@@ -233,14 +226,12 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
         }
         paint::faced_box(&painter, rect, CORNERS, (c.pad, Some(sheen)), &shadow);
     }
-    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     // What the number is printed on.
     let mut ground = c.pad;
     if let Some(step) = pad.on.filter(|_| pad.within) {
         let glow = faces.glow(ui.ctx(), light[0], pad.rule.0);
         let shown = GLOW_LEAST + GLOW_VELOCITY * step.velocity as f32;
-        let tint = Color32::WHITE.gamma_multiply(shown);
-        painter.add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+        shine(&painter, rect, glow, shown);
         ground = mix(ground, light::cap(light[0]), shown);
         if step.accent {
             let ring = Stroke::new(ACCENT_RING, colour(light[1]).gamma_multiply(shown));
@@ -250,25 +241,14 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
     if pad.now && pad.within {
         if pad.on.is_none() {
             let glow = faces.glow(ui.ctx(), light[0], Form::Dot);
-            let tint = Color32::WHITE.gamma_multiply(NOW_GLOW);
-            painter
-                .add(egui::epaint::RectShape::filled(rect, CORNERS, tint).with_texture(glow, uv));
+            shine(&painter, rect, glow, NOW_GLOW);
         }
         ring(&painter, rect, 0.0, NOW_MILK, c.milk_50);
         ring(&painter, rect, NOW_MILK, NOW_LED, light[1]);
     }
     // The printed dots, white over a lit pad.
     let lit = pad.on.is_some() && pad.within;
-    let print = Dotted {
-        pitch: tokens.sizes.pad_dot_pitch,
-        size: tokens.sizes.pad_dot_size,
-    };
-    print.paint(
-        &painter,
-        (rect, CORNERS),
-        if lit { c.pad_dot_lit } else { c.pad_dot },
-        rect.min,
-    );
+    dots(&painter, rect, lit, tokens);
     let ring = if ui.memory(|m| m.has_focus(id(pad.index))) {
         Some(c.focus)
     } else {
@@ -302,6 +282,82 @@ fn draw(ui: &Ui, rect: Rect, pad: &Pad<'_>, light: [Rgba; 2], tokens: &Tokens, f
             ink,
         );
     }
+}
+
+/// The cap of a pad with nothing to play, faded and grey. What `painter`
+/// adds to it is as faint.
+fn out(painter: &mut egui::Painter, rect: Rect, sheen: TextureId, tokens: &Tokens) {
+    painter.multiply_opacity(OUT_OPACITY);
+    let face = (grey(tokens.colours.pad), Some(sheen));
+    paint::faced_box(painter, rect, CORNERS, face, &OUT_SHADOW);
+}
+
+/// Lays the light `glow` over the pad, `shown` strong.
+fn shine(painter: &egui::Painter, rect: Rect, glow: TextureId, shown: f32) {
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let face = egui::epaint::RectShape::filled(rect, CORNERS, Color32::WHITE.gamma_multiply(shown));
+    painter.add(face.with_texture(glow, uv));
+}
+
+/// The dots printed on a pad, white over a `lit` one.
+fn dots(painter: &egui::Painter, rect: Rect, lit: bool, tokens: &Tokens) {
+    let c = &tokens.colours;
+    let print = Dotted {
+        pitch: tokens.sizes.pad_dot_pitch,
+        size: tokens.sizes.pad_dot_size,
+    };
+    let ink = if lit { c.pad_dot_lit } else { c.pad_dot };
+    print.paint(painter, (rect, CORNERS), ink, rect.min);
+}
+
+/// A pad that carries something other than a step.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Cap {
+    /// It does something.
+    pub live: bool,
+    /// The colour of its light and how strong that is, from 0 to 1, and how
+    /// far across the pad it has come.
+    pub light: Option<(Rgba, f32)>,
+    pub across: f32,
+    pub pressed: bool,
+}
+
+/// Paints a pad's `cap` in the slot `rect`: where its face lies, and the ink
+/// that reads on it.
+pub(crate) fn cap(
+    ui: &Ui,
+    rect: Rect,
+    cap: Cap,
+    faces: &mut Faces,
+    tokens: &Tokens,
+) -> (Rect, Rgba) {
+    let c = &tokens.colours;
+    let mut painter = ui.painter().clone();
+    let stands: &[Layer] = if cap.live { &PAD_SHADOW } else { &OUT_SHADOW };
+    let density = ui.ctx().pixels_per_point();
+    let mut rect = crate::pads::on_pixels(paint::face_in(rect, stands, stands), density);
+    if cap.pressed {
+        rect = rect.translate(vec2(0.0, SINK));
+    }
+    let sheen = faces.sheen(ui.ctx(), c.sheen);
+    if !cap.live {
+        out(&mut painter, rect, sheen, tokens);
+        dots(&painter, rect, false, tokens);
+        return (rect, c.ink);
+    }
+    paint::faced_box(&painter, rect, CORNERS, (c.pad, Some(sheen)), &PAD_SHADOW);
+    let mut ground = c.pad;
+    if let Some((light, strong)) = cap.light {
+        let shown = GLOW_LEAST + GLOW_VELOCITY * strong;
+        let lit = rect.with_max_x(rect.left() + cap.across * rect.width());
+        let glow = faces.glow(ui.ctx(), light, Form::Dot);
+        shine(&ui.painter_at(lit), rect, glow, shown);
+        if cap.across > 0.5 {
+            ground = mix(ground, light::cap(light), shown);
+        }
+    }
+    dots(&painter, rect, ground != c.pad, tokens);
+    (rect, lit_ink(ground, tokens))
 }
 
 /// Where a beat starts on `pad`, as its bar and beat from 1: `1.2`.
@@ -461,9 +517,7 @@ fn draw_key(ui: &Ui, rect: Rect, key: &Note, light: [Rgba; 2], tokens: &Tokens, 
     paint::faced_box(painter, rect, CORNERS, (cap, Some(sheen)), &PAD_SHADOW);
     if key.struck {
         let glow = faces.glow(ui.ctx(), light[0], Form::Dot);
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        let face = egui::epaint::RectShape::filled(rect, CORNERS, Color32::WHITE);
-        painter.add(face.with_texture(glow, uv));
+        shine(painter, rect, glow, 1.0);
     }
     let ink = colour(if key.struck {
         lit_ink(light::cap(light[0]), tokens)
@@ -487,7 +541,7 @@ fn outline(painter: &egui::Painter, rect: Rect, ink: Rgba) {
 }
 
 /// A ring `width` wide around a pad, `gap` from it, rounded with it.
-fn ring(painter: &egui::Painter, rect: Rect, gap: f32, width: f32, ink: Rgba) {
+pub(crate) fn ring(painter: &egui::Painter, rect: Rect, gap: f32, width: f32, ink: Rgba) {
     let wider = |r: u8| r + gap as u8;
     let around = CornerRadius {
         nw: wider(CORNERS.nw),

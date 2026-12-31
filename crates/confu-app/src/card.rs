@@ -111,6 +111,8 @@ pub struct Foot<'a> {
     pub hint: Option<Text>,
     /// Whether curves wait for the hand.
     pub waits: bool,
+    /// Whether the song is on show rather than a track.
+    pub song: bool,
 }
 
 impl Foot<'_> {
@@ -169,7 +171,8 @@ pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens, actions: &mut
         let rect = line(upper, hint.name(), colour(c.grey_400));
         hear(rect, "hint", hint.name(), None);
     }
-    let plays = foot.engine.and_then(|engine| playing(foot.session, engine));
+    let song = (foot.song).then(|| crate::project::plays(foot.session, foot.engine));
+    let plays = (song.flatten()).or_else(|| playing(foot.session, foot.engine?));
     let grey = colour(c.grey_400).gamma_multiply(DIM);
     if !foot.notes.told().is_empty() {
         line(lower, foot.notes.told(), colour(c.screen_ink));

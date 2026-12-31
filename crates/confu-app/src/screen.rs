@@ -108,9 +108,15 @@ pub fn bar_beat(meter: &Meter, ticks: f64) -> (u64, u64) {
     (bar.index + 1, bar.beat_at(ticks) + 1)
 }
 
-/// Where the display sits on the glass: left of the slider wheel.
-pub fn display(glass: Rect) -> Rect {
-    glass.shrink(PAD).with_max_x(wheel(glass).left() - PAD)
+/// Where the display sits on the glass: left of the slider wheel, or as
+/// `wide` as the glass where there is none.
+pub fn display(glass: Rect, wide: bool) -> Rect {
+    let whole = glass.shrink(PAD);
+    if wide {
+        whole
+    } else {
+        whole.with_max_x(wheel(glass).left() - PAD)
+    }
 }
 
 /// Where the slider wheel sits on the glass: right of the display.
@@ -118,25 +124,26 @@ pub fn wheel(glass: Rect) -> Rect {
     glass.with_min_x(glass.right() - sliders::WIDE)
 }
 
-/// Where the picture sits: between the head and the lines at the foot.
-pub fn body(glass: Rect) -> Rect {
+/// Where the picture sits on `display`: between the head and the lines at
+/// the foot.
+pub fn body(glass: Rect, display: Rect) -> Rect {
     let [head, foot] = PICTURE;
-    display(glass)
+    display
         .with_min_y(glass.top() + head)
         .with_max_y(glass.bottom() - foot)
 }
 
-/// Draws the head: `engine` is what the engine last said.
+/// Draws the head over `display`: `engine` is what the engine last said. It
+/// names the track, or what stands in its place.
 pub fn show(
     ui: &Ui,
-    glass: Rect,
+    (glass, display, instead): (Rect, Rect, Option<Text>),
     session: &Session,
     (engine, settings): (Option<&Status>, &Settings),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) {
     let c = &tokens.colours;
-    let display = display(glass);
     let project = session.project();
     let phase = Phase::of(session);
     let ink = colour(c.screen_ink);
@@ -178,7 +185,11 @@ pub fn show(
     let pattern_wide = pattern.as_ref().map_or(0.0, |g| g.size().x + turns);
     let gaps = if load.is_some() { 4.0 } else { 3.0 };
     let rest = display.width() - tempo_wide - load_wide - stands_wide - pattern_wide;
-    let name = name(ui, (rest - gaps * LEAST).max(0.0), session, tokens);
+    let room = (rest - gaps * LEAST).max(0.0);
+    let name = match instead {
+        Some(words) => Some(text(ui, &words.name().to_uppercase(), BIG, colour(c.led))),
+        None => name(ui, room, session, tokens),
+    };
     let gap = (rest - name.as_ref().map_or(0.0, |g| g.size().x)) / gaps;
     let y = glass.top() + HEAD;
     let foot = y + figures.size().y / 2.0;

@@ -184,13 +184,13 @@ notes stop. A pen works as a precise finger.
   or use Ctrl Z and Ctrl Shift Z.
 - **Saving is automatic.** Every change is kept as you make it, in this
   browser: close the page or lose power, and your song and its undo are
-  there when you come back. **START OVER**, on the PROJECT tab, puts the
+  there when you come back. **START OVER**, under FILE on the PROJECT tab, puts the
   first song in its place, one undo away.
 - **On a phone's Home Screen** it opens from its own icon, with the whole
   screen to itself: open the browser's share menu and pick "Add to Home
   Screen". On an iPhone it keeps its own songs there, apart from the
   browser's: take yours along with **EXPORT** and **IMPORT**.
-- **A song is also a file.** On the PROJECT tab, **EXPORT** saves it to
+- **A song is also a file.** Under FILE on the PROJECT tab, **EXPORT** saves it to
   keep, move or send, and **IMPORT** opens one in this
   song's place, one undo away. Files of every earlier version open; one
   from a newer version plays, and **BACK TO MY SONG** returns to yours.
@@ -437,13 +437,14 @@ makes a shuffle.
   SWING knob on the perform strip turns the one you have selected: a track,
   a group, or the whole song with the MST key. At zero a track follows its
   group and the song.
-- **1/8 swing**, in the project view's song strip, makes the song swing on
+- **1/8 swing**, under FILE on the PROJECT tab, makes the song swing on
   eighths: every second eighth waits, and the sixteenths around it follow.
-- **Time signature**: the 4/4 key in the project view's song strip opens
-  them all, from 2/4 to 15/8. It sets the song's bars: the click, the
+- **Time signature**: TIME, under FILE on the PROJECT tab, puts them all on
+  the pads, from 2/4 to 15/8: quarters first, eighths with the key in the
+  bar over them. It sets the song's bars: the click, the
   count-in, the beats on the pads and the BAR keys follow it, and no note
-  moves. Tap a song row first to give that row its own; **=** follows the
-  song again. The pads show a bar at a time. A bar of more than 16 steps
+  moves. TIME under SONG gives the picked section its own; **AS THE SONG**
+  follows the song again. The pads show a bar at a time. A bar of more than 16 steps
   takes two pages, such as 1a and 1b.
 - **Length**: 1 to 64 steps per track, and each track has its own. The
   bar over the pads sets it: **‹ BAR** and **BAR ›** jump to 4 steps,
@@ -541,14 +542,24 @@ The PROJECT tab (key Y) holds the arrangement. In song mode GB-1 plays a
 chain of sections, each telling every track which pattern to play. Out of
 song mode, patterns loop while you jam.
 
+- **PATTERNS** has 64 of them on the pads, in the banks A to D. A tap picks
+  one, and it starts when the loop ends. **+** makes a new one.
+- **SONG** has the sections, up to 64, sixteen at a time. The black keys
+  make the picked one longer or shorter, move it, or take it out. **PLAY
+  SONG** plays them in order.
+- **FILE** has the songs, import and export, the look and the settings.
+
+The screen shows the whole song, each section in its pattern's colour and as
+long as it lasts. Tap one there to open it on the pads.
+
 <!-- more -->
 
 Tap a section and then **TRACKS** to give a track a pattern of its own
 there, so one section can pair the drums' fill with the bass's verse: pick
-the pattern in the bank, then tap the track. Tap it again and it plays the
-section's. A section shows a lamp for each track that goes its own way.
-Every track counts the song in the same bars, so a section starts at the
-same moment for all of them.
+the pattern under PATTERNS first, then tap the track. Tap it again and it
+plays the section's. A section shows a lamp for each track that goes its own
+way. Every track counts the song in the same bars, so a section starts at
+the same moment for all of them.
 
 ## Playing live
 
