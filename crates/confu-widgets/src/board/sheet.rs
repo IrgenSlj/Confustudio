@@ -37,7 +37,7 @@ impl Board {
         let root = super::look(json, tokens)?;
         let stage = tokens.theme == STAGE;
         let mut board = Self::read(&root)?;
-        let items = super::items(&root)?;
+        let items = read::items(&root)?;
         let sheet = super::look::sheet(sheet, tokens)?;
         let styles =
             (sheet.get("styles").and_then(Value::as_object)).ok_or(Error::Sheet("styles"))?;
@@ -111,9 +111,9 @@ impl Board {
         item: &Value,
         with: impl Fn(Look) -> Look,
     ) -> Result<(), Error> {
-        let bounds = super::bounds(item);
+        let bounds = read::bounds(item);
         let state = u8::try_from(state).map_err(|_| Error::Sheet("states"))?;
-        for look in read(item, &mut self.ramps).map_err(|what| Error::Item(i, what))? {
+        for look in read::looks(item, &mut self.ramps).map_err(|what| Error::Item(i, what))? {
             self.looks.push(Placed {
                 item: i as u16,
                 control: Some(control),

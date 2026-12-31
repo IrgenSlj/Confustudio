@@ -7,7 +7,8 @@
 use egui::emath::Rot2;
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use super::{Art, Boxed, Curved, Fill, Look, Ramp, Ring, face, row};
+use super::read::{face, row};
+use super::{Art, Boxed, Curved, Fill, Look, Ramp, Ring};
 use crate::tokens::{Layer, Rgba};
 use crate::vector::{self, Icon, Line};
 

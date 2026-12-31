@@ -162,7 +162,7 @@ mod tests {
             let tokens = Tokens::built_in(theme).unwrap();
             let root = look(json, &tokens).unwrap();
             let item = &root.get("items").unwrap().as_array().unwrap()[0];
-            let read = crate::board::layers(item.get("shadows"), 1.0).unwrap();
+            let read = crate::board::read::layers(item.get("shadows"), 1.0).unwrap();
             assert_eq!(read, tokens.shadows.well);
         }
         let among = r##"{"items":[{"shadows":[{"blur":9,"color":"#ffffff"},
@@ -170,7 +170,7 @@ mod tests {
         let tokens = Tokens::built_in(STUDIO).unwrap();
         let root = look(among, &tokens).unwrap();
         let item = &root.get("items").unwrap().as_array().unwrap()[0];
-        let read = crate::board::layers(item.get("shadows"), 1.0).unwrap();
+        let read = crate::board::read::layers(item.get("shadows"), 1.0).unwrap();
         assert_eq!(read[0].blur, 9.0);
         assert_eq!(read[1..], tokens.shadows.press);
         let part = r#"{"items":[{"fill":"var(--shadow-well) 1px"}]}"#;
