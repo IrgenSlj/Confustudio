@@ -2,63 +2,75 @@
 //! 3 s and since Play, as the engine measures it after EBU R 128.
 
 use confu_engine::status::SILENCE_LUFS;
-use confu_widgets::paint;
 use confu_widgets::strings::Text;
-use confu_widgets::style::{colour, round};
 use egui::accesskit::Role;
-use egui::{Align2, FontFamily, FontId, Id, Pos2, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align, Color32, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::asks::Asks;
+use crate::fittings::{CONSOLE, Pen, figures, white, words};
 use crate::mode::Cx;
 
-/// The well's left, width and height, and its side margins.
-const WELL: [f32; 3] = [10.5, 261.5, 96.0];
-const MARGIN: f32 = 14.0;
-/// The middles of its rows.
-const ROWS: [f32; 3] = [20.0, 48.0, 76.0];
-const WORDS: f32 = 12.0;
-const NUMBERS: f32 = 16.0;
+/// The screen's left, width and height.
+const SCREEN: [f32; 3] = [10.5, 261.5, 40.0];
+/// The baselines of its words and its numbers, and their type.
+const ROWS: [f32; 2] = [15.0, 33.0];
+const TYPES: [f32; 2] = [11.8, 16.5];
 
-/// Draws the three readings on the pedal, `at` its left at their top, and
-/// asks the engine to measure them.
-pub fn show(ui: &mut Ui, (at, u, clip): (Pos2, f32, Rect), cx: &Cx, asks: &mut Asks) {
-    let [x, width, height] = WELL;
-    let well = Rect::from_min_size(at + vec2(x, 0.0) * u, vec2(width, height) * u);
-    let shown = well.intersect(clip);
-    if !shown.is_positive() {
+/// Draws the three readings on the pedal, `at` its left at their top, the
+/// numbers in `light`, and asks the engine to measure them.
+pub fn show(
+    ui: &mut Ui,
+    (at, u, clip): (Pos2, f32, Rect),
+    (cx, light): (&Cx, Color32),
+    asks: &mut Asks,
+) {
+    let [x, width, height] = SCREEN;
+    let glass = Rect::from_min_size(at + vec2(x, 0.0) * u, vec2(width, height) * u);
+    if !glass.intersect(clip).is_positive() {
         return;
     }
     asks.loudness = true;
-    let c = &cx.tokens.colours;
-    let (ink, painter) = (colour(c.ink_muted), ui.painter_at(clip));
-    let corner = round(cx.tokens.sizes.radius_sm * u).into();
-    paint::rounded_box(&painter, well, corner, c.well, &cx.tokens.shadows.well);
+    let painter = ui.painter_at(clip);
+    let pen = Pen {
+        painter: &painter,
+        u,
+    };
+    pen.glass(glass);
     let heard = cx.engine.and_then(|status| status.loudness);
     let readings = [
-        (Text::LoudnessMomentary, heard.map(|l| l.momentary)),
-        (Text::LoudnessShortTerm, heard.map(|l| l.short_term)),
-        (Text::LoudnessIntegrated, heard.map(|l| l.integrated)),
+        (
+            Text::LoudnessNow,
+            Text::LoudnessMomentary,
+            heard.map(|l| l.momentary),
+        ),
+        (
+            Text::LoudnessShort,
+            Text::LoudnessShortTerm,
+            heard.map(|l| l.short_term),
+        ),
+        (
+            Text::LoudnessSincePlay,
+            Text::LoudnessIntegrated,
+            heard.map(|l| l.integrated),
+        ),
     ];
-    for ((what, lufs), row) in readings.into_iter().zip(ROWS) {
+    let wide = glass.width() / readings.len() as f32;
+    for (n, (short, what, lufs)) in (0u8..).zip(readings) {
         let lufs = lufs.filter(|&lufs| lufs > SILENCE_LUFS as f32);
+        let left = glass.left() + f32::from(n) * wide;
+        let column = Rect::from_x_y_ranges(left..=left + wide, glass.y_range());
+        let spot = |y: f32| pos2(column.center().x, glass.top() + y * u);
+        if n > 0 {
+            let line = Stroke::new(u, white(0.18));
+            painter.vline(left, glass.shrink(8.0 * u).y_range(), line);
+        }
+        let title = (short.name(), words(TYPES[0] * u));
+        pen.say(spot(ROWS[0]), Align::Center, title, CONSOLE);
+        let number = lufs.map_or_else(|| "–".to_owned(), |lufs| format!("{lufs:.1}"));
+        let number = (number.replace('-', "−"), figures(TYPES[1] * u));
+        pen.say(spot(ROWS[1]), Align::Center, number, light);
         let said = lufs.map(|lufs| format!("{lufs:.1} LUFS"));
-        let middle = well.top() + row * u;
-        painter.text(
-            pos2(well.left() + MARGIN * u, middle),
-            Align2::LEFT_CENTER,
-            what.name(),
-            super::font(WORDS * u),
-            ink,
-        );
-        painter.text(
-            pos2(well.right() - MARGIN * u, middle),
-            Align2::RIGHT_CENTER,
-            said.as_deref().unwrap_or("–"),
-            FontId::new(NUMBERS * u, FontFamily::Monospace),
-            ink,
-        );
-        let line = Rect::from_x_y_ranges(well.x_range(), middle - 14.0 * u..=middle + 14.0 * u);
-        let r = ui.interact(line.intersect(clip), Id::unique(what), Sense::hover());
+        let r = ui.interact(column.intersect(clip), Id::unique(what), Sense::hover());
         ui.ctx().accesskit_node_builder(r.id, |node| {
             node.set_role(Role::Meter);
             node.set_label(Text::LoudnessOf.with(what.name()));

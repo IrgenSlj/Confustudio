@@ -117,7 +117,8 @@ fn safety_fault_light_closed_board() {
     assert!(!told(&d, &foot) && !told(&d, "Bass"));
     assert!(shows(&d, green), "it blinks green");
     d.idle(1200.0);
-    assert!(!shows(&d, green) && shows(&d, red), "and is as before");
+    assert!(!shows(&d, green), "and is as before");
+    assert!(!shows(&d, red), "its light is the track's");
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!((bass(&d).1.bypass, drive(&d)), (true, None), "one undo");
     assert!(!told(&d, &foot), "its fault is over");

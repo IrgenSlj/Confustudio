@@ -40,9 +40,13 @@ The first version, which the egui faces port:
   [InstrumentPanel](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/src/gb1/InstrumentPanel.svelte) wires it to track
   edits, presets and step locks. Shared controls handle drag, wheel and keyboard
   input and expose the descriptor name to assistive technology.
-- [Face CSS](../assets/faces/face-kits.css) defines the material
-  and texture of each face. Use the shared rack and pedal tokens for spacing
-  and typography. Preserve clear labels and reachable controls while scrolling.
+
+Today a face is a table of measures (`crates/confu-app/src/face/`,
+`crates/confu-app/src/pedal/faces.rs`) over a print (`assets/prints/`). The
+page fetches a print when its face is first shown and unpacks it away from
+the interface; until then, and with **Artwork on pedals and instruments**
+off, the face is complete without it. `cargo xtask art PACKAGE` makes the
+prints from the owner's design package, which stays outside the repository.
 
 The [face browser tests](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/e2e/faces.spec.ts) cover desktop and touch
 entry points, edits and reload. Use the

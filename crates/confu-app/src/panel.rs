@@ -594,12 +594,13 @@ impl Instrument {
         let scroll = self.roll.roll(ui, well, (face.height + END, u), asks);
         let at = pos2(well.left(), well.top() - scroll * u);
         let order = cx.settings.order(block.module);
+        let light = crate::seq::light(focus.track, cx.tokens)[1];
         let look = (project, block, face);
         if let Some(order) = face::show(
             ui,
             (at, u, well),
             look,
-            (order, cx.locks()),
+            (order, cx.locks(), light),
             cx.tokens,
             asks,
         ) {

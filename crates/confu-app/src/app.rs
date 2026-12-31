@@ -150,6 +150,8 @@ pub struct Frame {
     pub primitives: Vec<ClippedPrimitive>,
     /// Textures to set or free before painting.
     pub textures: TexturesDelta,
+    /// Pictures of faces for the page to fetch into textures.
+    pub prints: Vec<(egui::TextureId, String)>,
     /// Cursor, clipboard, accessibility tree and other platform requests.
     pub platform: PlatformOutput,
     /// Physical pixels per point.

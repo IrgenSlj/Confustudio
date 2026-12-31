@@ -32,10 +32,11 @@ use crate::asks;
 use crate::asks::Asks;
 use crate::control::{Control, Param, Sideways, Target};
 use crate::curved::Curves;
+use crate::fittings::knob;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
 use crate::strip::{Pin, Place, Rail, SPACE, VISIBLE, bezel, frame, pinned, places};
-use crate::{chains, clear, keys, pedal};
+use crate::{chains, clear, keys};
 use draw::{Dial, Under};
 use meters::{Meters, Source};
 use pages::Page;
@@ -601,7 +602,7 @@ impl Desk<'_> {
     ) {
         let project = self.cx.session.project();
         let param = knob.param.within(self.cx.scene);
-        let per_point = -1.0 / f64::from(asks.turn.unwrap_or(pedal::TURN));
+        let per_point = -1.0 / f64::from(asks.turn.unwrap_or(knob::TURN));
         let r = self.slider(ui, at, span, (param, knob.tip, knob.name), per_point, asks);
         if !ui.clip_rect().intersects(at.1) {
             return;

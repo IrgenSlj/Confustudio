@@ -160,7 +160,8 @@ impl State {
                 *knob = knob.within(cx.scene);
             }
         }
-        let look = (cx.locks(), tokens);
+        let light = crate::seq::light(track, tokens)[1];
+        let look = (cx.locks(), light, tokens);
         let of = (project, block, &sections[..]);
         let [plate, free] = page::show(ui, room(grid), of, look, asks);
         let tall = tokens.sizes.touch_min;

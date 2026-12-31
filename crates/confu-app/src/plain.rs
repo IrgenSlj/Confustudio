@@ -15,9 +15,10 @@ use crate::asks::Asks;
 use crate::banks::{self, Page};
 use crate::caps::Place;
 use crate::control::{Param, Target};
+use crate::fittings::knob::{self, Cap, Look, Make};
+use crate::fittings::{self, Name};
 use crate::order;
 use crate::panel::INSIDE;
-use crate::pedal::{self, Cap};
 
 /// Knobs to a row.
 const ROW: usize = 4;
@@ -199,14 +200,23 @@ pub fn show(
 ) -> Option<Vec<String>> {
     let c = &tokens.colours;
     let ink = colour(c.ink);
-    let cap = Cap(CAP, colour(c.grey_300), Place::Instruments);
+    let look = Look {
+        cap: Cap {
+            make: Make::Plain(CAP),
+            fill: colour(c.grey_300),
+            ink,
+            place: Place::Instruments,
+        },
+        ink,
+        light: ink,
+    };
     let painter = ui.painter_at(clip);
     let (u, side, row) = measure(width);
     let head_tall = HEAD * u;
     let column = width / ROW as f32;
     let all = Rect::from_min_size(at, vec2(width, height(sections, width)));
     crate::sliders::node(ui, all.intersect(clip), machine, (Role::Group, machine));
-    let font = pedal::font(tokens.styles.ui_13.size);
+    let font = fittings::words(tokens.styles.ui_13.size);
     let title = pos2(at.x, at.y + TITLE / 2.0 * u);
     painter.text(title, Align2::LEFT_CENTER, machine, font, ink);
     let mut top = at.y + TITLE * u;
@@ -225,7 +235,7 @@ pub fn show(
         if clip.intersects(frame) {
             let name = section.name.name();
             let head = pos2(at.x, top + head_tall / 2.0);
-            let font = pedal::font(HEAD_TYPE * u);
+            let font = fittings::words(HEAD_TYPE * u);
             let words = section.head().to_uppercase();
             let galley = painter.layout_no_wrap(words, font, ink);
             let rule = head.x + galley.size().x + 8.0 * u;
@@ -247,7 +257,8 @@ pub fn show(
                 let heading = section.heading.name();
                 let label = Text::MoveSection.with(heading);
                 let at = (section.id, index, &frames[..]);
-                if let Some(to) = order::grip(ui, (grip, clip), at, &label, tokens) {
+                if let Some(to) = order::grip(ui, (grip, clip), at, (&label, colour(c.ink)), tokens)
+                {
                     let ids: Vec<&str> = sections.iter().map(|s| s.id).collect();
                     moved = Some(order::moved(&ids, index, to));
                 }
@@ -258,16 +269,11 @@ pub fn show(
                 let y = top + head_tall + (i / ROW) as f32 * (row + ROW_GAP * u);
                 let body = Rect::from_min_size(pos2(x, y), vec2(side, side));
                 if clip.intersects(body.expand(LEGEND * u)) {
-                    let look = (ink, cap, tokens);
                     let id = Id::unique(("knob", param.block, param.descriptor.name));
                     let legend = section.legend(project, &param);
-                    pedal::turn(
-                        ui,
-                        (id, body, clip, u),
-                        (project, param, Some(&*legend)),
-                        look,
-                        asks,
-                    );
+                    let name = Name::new(&legend, None, 1.0);
+                    let what = (project, param, Some(&name));
+                    knob::turn(ui, (id, body, clip, u), what, (&look, tokens), asks);
                 }
             }
         }

@@ -7,6 +7,7 @@ use egui::{WidgetInfo, pos2, vec2};
 
 use super::effects::{Board, light};
 use super::*;
+use crate::prints;
 use confu_session::Select;
 
 /// The line of facts over it.
@@ -106,13 +107,13 @@ pub fn show(ui: &mut Ui, room: Rect, (cx, chain): (&Cx, Chain), asks: &mut Asks)
         let label = Text::PickSaid.with(&name);
         r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &label));
         let face = pedal::face(block.module);
-        let body = match face.is_some_and(|face| face.dark) {
-            _ if block.bypass => c.grey_600,
-            true => c.grey_800,
-            false => tokens.pedal.paper,
-        };
-        painter.rect_filled(rect, corners(4, 11), colour(c.screen));
-        painter.rect_filled(rect, corners(4, 11), colour(body));
+        let place = (rect, corners(4, 11));
+        match face {
+            Some(face) if !block.bypass => prints::list(&painter, place, face.print, face.coat),
+            _ => {
+                painter.rect_filled(place.0, place.1, colour(c.grey_600));
+            }
+        }
         if on {
             let line = Stroke::new(RING, ink);
             let kind = StrokeKind::Outside;

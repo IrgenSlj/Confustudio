@@ -23,8 +23,9 @@ use super::meters::{self, Lights};
 use crate::bar::{centred, word};
 use crate::caps::{self, Place};
 use crate::chassis;
+use crate::fittings::knob::SWEEP;
+use crate::fittings::plain::against;
 use crate::parts::Parts;
-use crate::pedal::{SWEEP, against};
 use crate::seq::mix;
 use crate::strip::{self, SPACE};
 

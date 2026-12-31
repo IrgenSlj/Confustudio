@@ -565,7 +565,13 @@ fn bare(ui: &Ui, rect: Rect, text: Text, tokens: &Tokens) -> Response {
         colour(tokens.pedal.dash),
     );
     let word = |words: &str, size, at: Pos2| {
-        painter.text(at, Align2::CENTER_CENTER, words, pedal::font(size), ink);
+        painter.text(
+            at,
+            Align2::CENTER_CENTER,
+            words,
+            crate::fittings::words(size),
+            ink,
+        );
     };
     let middle = rect.center();
     word("+", PLUS, middle - vec2(0.0, UNDER / 2.0));

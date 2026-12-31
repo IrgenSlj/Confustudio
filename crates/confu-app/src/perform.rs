@@ -30,10 +30,10 @@ use crate::asks;
 use crate::asks::Asks;
 use crate::chains;
 use crate::control::{Control, Dial, Sideways, Swing, Target};
+use crate::fittings::knob;
 use crate::keys;
 use crate::mode::{Cx, Finger, Mode};
 use crate::parts::{List, Parts};
-use crate::pedal;
 
 mod draw;
 mod names;
@@ -829,7 +829,7 @@ impl State {
             owner: r.id.value(),
             rect,
             policy: Policy::Newest,
-            per_point: [0.0, -1.0 / f64::from(asks.turn.unwrap_or(pedal::TURN))],
+            per_point: [0.0, -1.0 / f64::from(asks.turn.unwrap_or(knob::TURN))],
             target,
             also: None,
             sideways: Sideways::Rests,

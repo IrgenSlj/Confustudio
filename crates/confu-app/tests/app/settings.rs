@@ -316,7 +316,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
     let name = sheet.and_then(|(_, n)| d.name(n));
     assert_eq!(name.as_deref(), Some("Settings"), "the page hears of it");
     let mut met = Vec::new();
-    for _ in 0..15 {
+    for _ in 0..16 {
         d.key("Tab", Modifiers::NONE);
         let focused = (d.nodes.iter()).find(|(id, _)| Some(*id) == d.focus);
         met.push(focused.and_then(|(_, n)| d.name(n)).unwrap_or_default());
@@ -336,6 +336,7 @@ fn settings_sheet_keeps_the_device_under_it_waiting() {
             "Status on screen",
             "Screen reader",
             "Panels on the pads",
+            "Artwork on pedals and instruments",
             "Meters before the fader",
             "Live playing",
             "Tape stop on Stop: 0.5 beats"
@@ -492,7 +493,7 @@ fn settings_colour_all_the_consoles_or_one() {
 /// the look with them.
 #[test]
 fn settings_go_to_a_file_and_come_back() {
-    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    let mut d = Driver::sized(vec2(1440.0, 1000.0));
     d.key("U", Modifiers::NONE);
     d.frame(Vec::new());
     d.tap(Text::Keyboard.name());

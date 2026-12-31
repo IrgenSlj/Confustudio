@@ -31,7 +31,11 @@ use egui::{
 use crate::action::Action;
 use crate::asks::{Asks, pressed};
 use crate::chains;
-use crate::pedal::{self, Face, font, print_ink, ring};
+use crate::fittings::knob::ring;
+use crate::fittings::plain::print_ink;
+use crate::fittings::words as font;
+use crate::pedal::{self, Face};
+use crate::prints;
 
 /// A card, the gap between the two columns and between rows.
 const CARD: [f32; 2] = [136.0, 133.5];
@@ -210,13 +214,10 @@ impl Board {
             ..egui::CornerRadius::same(round(6.0 * u))
         };
         painter.rect(rect, corners, colour(c.raised), edge, StrokeKind::Inside);
-        let print = match face.dark {
-            true => c.ink_800,
-            false => tokens.pedal.paper,
-        };
         let art = Rect::from_min_size(rect.min + vec2(INSET, INSET) * u, vec2(ART[0], ART[1]) * u);
         painter.rect_filled(art, round(4.0 * u), colour(c.well));
-        painter.rect_filled(art.shrink(2.0 * u), round(2.0 * u), colour(print));
+        let print = (art.shrink(u), round(3.0 * u).into());
+        prints::list(&painter, print, face.print, face.coat);
         let name = descriptor(face.module).map_or(face.module, |d| d.name);
         let [title, does] = words(&painter, face, u, [c.ink, c.ink_muted].map(colour));
         painter.galley(rect.min + vec2(INSET, NAME_Y) * u, title, colour(c.ink));

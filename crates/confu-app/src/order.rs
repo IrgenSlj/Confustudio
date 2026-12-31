@@ -11,7 +11,7 @@ use egui::{
     WidgetInfo,
 };
 
-use crate::pedal::ring;
+use crate::fittings::knob::ring;
 use crate::pull::{self, State};
 
 /// The grip's dots: two columns of three, in a sixteenth of its side.
@@ -56,12 +56,13 @@ pub(crate) fn dots(painter: &Painter, rect: Rect, ink: Color32) {
 }
 
 /// The grip of the section `index` named `name`, in `rect`, among the
-/// sections drawn in `slots`: where the player moved it, if they did.
+/// sections drawn in `slots`, its dots in `ink`: where the player moved it,
+/// if they did.
 pub fn grip(
     ui: &mut Ui,
     (rect, clip): (Rect, Rect),
     (name, index, slots): (&str, usize, &[Rect]),
-    label: &str,
+    (label, ink): (&str, Color32),
     tokens: &Tokens,
 ) -> Option<usize> {
     let shown = rect.intersect(clip);
@@ -75,7 +76,7 @@ pub fn grip(
     let painter = ui.painter();
     let pull = pull::of(ui, &r);
     let strong = r.hovered() || pull.is_some();
-    let ink = colour(c.ink).gamma_multiply(if strong { 1.0 } else { 0.6 });
+    let ink = ink.gamma_multiply(if strong { 1.0 } else { 0.6 });
     dots(&painter.with_clip_rect(clip), rect, ink);
     ring(ui, &r, tokens);
     let last = slots.len().saturating_sub(1);

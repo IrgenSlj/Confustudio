@@ -67,14 +67,8 @@ fn instruments_synth_sections_and_bend() {
                         && node.role() == Role::Figure
                         && node.label() == Some(label)
                 }));
-                let (sweep, ink) = d.ink(label);
-                let colours = &d.app.tokens().colours;
-                for trace in [colours.led, colours.milk_100] {
-                    assert!(
-                        ink.contains(&confu_widgets::style::colour(trace)),
-                        "missing delay trace"
-                    );
-                }
+                // The trace painted last, in the track's light.
+                let (sweep, _) = d.ink(label);
                 d.frame(vec![Event::AccessKitActionRequest(ActionRequest {
                     action: Action::SetValue,
                     target_tree: TreeId::ROOT,

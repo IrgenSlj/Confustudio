@@ -1,11 +1,10 @@
-//! What the pedals with a screen share: the glass, a curve on it and the
+//! What the pedals with a screen share: a curve on the glass and the
 //! handles that shape it.
 
 use confu_session::Session;
 use confu_song::{Command, Project};
-use confu_widgets::paint;
-use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::{Rgba, Tokens};
+use confu_widgets::style::colour;
+use confu_widgets::tokens::Tokens;
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{
     Align2, Color32, EventFilter, Id, Key, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
@@ -15,36 +14,33 @@ use egui::{
 use crate::action::Action;
 use crate::asks::{Asks, count};
 use crate::control::{Also, Control, Sideways, Target};
+use crate::fittings::{IVORY, white, words};
 use crate::wheel;
 
-/// The glass, its bezel's inset and its columns a curve is drawn in.
-pub const INSET: f32 = 4.0;
+/// The columns a curve is drawn in.
 pub const COLUMNS: usize = 96;
 /// A handle's radius, drawn and for a finger, in rack units.
-pub const DOT: f32 = 6.0;
+pub const DOT: f32 = 6.4;
 const REACH: f32 = 16.0;
-const MARK: f32 = 9.0;
+const MARK: f32 = 11.4;
 /// How much of the light fills a curve.
-const FILL: f32 = 0.18;
-
-/// Draws the glass over `rect` and returns the inside of its bezel.
-pub fn glass(painter: &Painter, rect: Rect, u: f32, tokens: &Tokens) -> Rect {
-    let corner = round(tokens.sizes.radius_sm * u).into();
-    let sunk = &tokens.shadows.well;
-    paint::rounded_box(painter, rect, corner, tokens.colours.screen, sunk);
-    rect.shrink(INSET * u)
-}
+const FILL: f32 = 0.2;
 
 /// Draws the curve through `points`, left to right, filled as far as
 /// `base`, over a dashed line at `rest`.
-pub fn curve(painter: &Painter, points: Vec<Pos2>, (base, rest): (f32, f32), light: Rgba, u: f32) {
+pub fn curve(
+    painter: &Painter,
+    points: Vec<Pos2>,
+    (base, rest): (f32, f32),
+    light: Color32,
+    u: f32,
+) {
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return;
     };
-    let light = colour(light);
     let ends = [Pos2::new(first.x, rest), Pos2::new(last.x, rest)];
-    let faint = Stroke::new(u, light.gamma_multiply(0.4));
-    painter.extend(Shape::dashed_line(&ends, faint, 3.0 * u, 3.0 * u));
+    let faint = Stroke::new(u, white(0.28));
+    painter.extend(Shape::dashed_line(&ends, faint, 3.0 * u, 4.0 * u));
     let fill = light.gamma_multiply(FILL);
     let mut mesh = Mesh::default();
     for (n, p) in (0u32..).zip(&points) {
@@ -62,7 +58,7 @@ pub fn curve(painter: &Painter, points: Vec<Pos2>, (base, rest): (f32, f32), lig
         }
     }
     painter.add(mesh);
-    painter.line(points, Stroke::new(1.5 * u, light));
+    painter.line(points, Stroke::new(2.4 * u, light));
 }
 
 /// The edit that moves `target` by `step` of its travel.
@@ -134,11 +130,15 @@ impl Handle<'_> {
         let project = session.project();
         let painter = ui.painter_at(clip);
         let dark = colour(tokens.colours.screen);
-        let (words, lit) = self.mark;
-        let (fill, edge) = if lit { (light, dark) } else { (dark, light) };
-        painter.circle(self.at, self.dot * u, fill, Stroke::new(1.5 * u, edge));
-        let type_ = super::font(MARK * u);
-        painter.text(self.at, Align2::CENTER_CENTER, words, type_, edge);
+        let (mark, lit) = self.mark;
+        let (fill, edge, ink) = if lit {
+            (light, dark, dark)
+        } else {
+            (dark, light, IVORY)
+        };
+        painter.circle(self.at, self.dot * u, fill, Stroke::new(2.0 * u, edge));
+        let type_ = words(MARK * u);
+        painter.text(self.at, Align2::CENTER_CENTER, mark, type_, ink);
         let corner = Rect::from_center_size(self.at, vec2(2.0, 2.0) * self.dot * u);
         for way in self.ways.iter().flatten() {
             asks.curves.mark(&painter, corner, u, light, &way.target);

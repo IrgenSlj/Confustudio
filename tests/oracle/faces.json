@@ -1,65 +1,20 @@
-{"source":"legacy-final in Chromium: each pedal on the Bass track in the effects rack, each instrument on a new track in its bench; both panels 360 device units wide; boxes are [x, y, width, height] from the pedal or face top left, in device units","pedals":[
-{"name":"Delay","module":"confu.delay","print":"delay","at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,60.5,17.5],"kind":[14,63,114.5,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[33.5,385,17.5,17.5],"trails":[14,424,56.5,24.5],"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Time","body":[34,252.5,84.5,84.5],"legend":[56.5,339.5,39,23],"hero":false,"stack":false,"blend":false},
-{"name":"Feedback","body":[99,142.5,84.5,84.5],"legend":[122,229.5,38.5,23],"hero":false,"stack":false,"blend":false},
-{"name":"Tone","body":[164.5,252.5,84.5,84.5],"legend":[179,339.5,56,23],"hero":false,"stack":false,"blend":false},
-{"name":"Wet","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"Reverb","module":"confu.reverb","print":"reverb","at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,70,17.5],"kind":[14,63,124,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[33.5,385,17.5,17.5],"trails":[14,424,56.5,24.5],"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Size","body":[34,142.5,84.5,84.5],"legend":[58,229.5,36.5,23],"hero":false,"stack":false,"blend":false},
-{"name":"Decay","body":[99,252.5,84.5,84.5],"legend":[118.5,339.5,45.5,23],"hero":false,"stack":false,"blend":false},
-{"name":"Damping","body":[164.5,142.5,84.5,84.5],"legend":[179,229.5,56,23],"hero":false,"stack":false,"blend":false},
-{"name":"Wet","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"Punch FX","module":"confu.punch","print":"punch","at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,86.5,17.5],"kind":[14,63,144.5,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[18,399.5,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Repeat Length","body":[85,123.5,113,113],"legend":null,"hero":true,"stack":false,"blend":false},
-{"name":"Tape Time","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":false}]},
-{"name":"Fabulous EQ","module":"confu.eq","print":"fabulous-eq","at":[35.5,205],"size":[283,556.5],"dark":true,"focus":0.6,"art":[5.5,5.5,272,545.5],"title":[14,42.5,113.5,17.5],"kind":[14,63,128,17.5],"screen":[10.5,310.5,261.5,129.5],"footswitch":[111.5,464.5,60,60],"led":[18,477,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,540.5,7,7],[261.5,535,7,7]],"knobs":[
-{"name":"Band 4 Q","body":[201.5,87.5,67,67],"legend":[170,109.5,26,23],"hero":false,"stack":true,"blend":false},
-{"name":"Band 4 Dyn","body":[201.5,162,67,67],"legend":[152,184,44,23],"hero":false,"stack":true,"blend":false},
-{"name":"Band 4 Thresh","body":[201.5,236,67,67],"legend":[140.5,258,56,23],"hero":false,"stack":true,"blend":false},
-{"name":"Output","body":[209,464.5,60,60],"legend":null,"hero":false,"stack":false,"blend":false}]},
-{"name":"Partizan","module":"confu.compressor","print":"partizan","at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,83,17.5],"kind":[14,63,110.5,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[18,399.5,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Suppress","body":[32,212,70.5,70.5],"legend":[45,285.5,44.5,23],"hero":false,"stack":false,"blend":false},
-{"name":"Output","body":[106,212,70.5,70.5],"legend":[119.5,285.5,44,23],"hero":false,"stack":false,"blend":false},
-{"name":"Regime","body":[180.5,212,70.5,70.5],"legend":[188.5,285.5,54,23],"hero":false,"stack":false,"blend":false},
-{"name":"Mix","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"Marsattack","module":"confu.echo","print":"marsecho","at":[35.5,205],"size":[283,479],"dark":true,"focus":0.5,"art":[5.5,40.5,272,433],"title":[14,42.5,115,17.5],"kind":[14,63,94,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[33.5,385,17.5,17.5],"trails":[14,424,56.5,24.5],"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Intensity","body":[132.5,99.5,81.5,81.5],"legend":[136,184,74,23],"hero":true,"stack":false,"blend":false},
-{"name":"Time","body":[214.5,98,54.5,54.5],"legend":[222,154,39,23],"hero":false,"stack":true,"blend":false},
-{"name":"Wear","body":[214.5,182.5,54.5,54.5],"legend":[220.5,238.5,42.5,23],"hero":false,"stack":true,"blend":false},
-{"name":"Echo","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"BananaMontana","module":"confu.saturator","print":null,"at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,137.5,17.5],"kind":[14,63,96.5,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[18,399.5,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Mode","body":[14,266,70.5,70.5],"legend":[29,339.5,41.5,23],"hero":false,"stack":false,"blend":false},
-{"name":"Drive","body":[78.5,266,70.5,70.5],"legend":[91,339.5,46,23],"hero":false,"stack":false,"blend":false},
-{"name":"Tone","body":[143,266,70.5,70.5],"legend":[159,339.5,39,23],"hero":false,"stack":false,"blend":false},
-{"name":"Output","body":[207.5,266,70.5,70.5],"legend":[221,339.5,44,23],"hero":false,"stack":false,"blend":false},
-{"name":"Mix","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"BadDog","module":"confu.overdrive","print":"baddog","at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,70.5,17.5],"kind":[14,63,91.5,17.5],"screen":null,"footswitch":[111.5,404.5,60,60],"led":[18,417,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Drive","body":[32,301,70.5,70.5],"legend":[44.5,374.5,46,23],"hero":false,"stack":false,"blend":false},
-{"name":"Tone","body":[106,301,70.5,70.5],"legend":[122,374.5,39,23],"hero":false,"stack":false,"blend":false},
-{"name":"Level","body":[180.5,301,70.5,70.5],"legend":[190.5,374.5,50,23],"hero":false,"stack":false,"blend":false}]},
-{"name":"BatCat","module":"confu.distortion","print":"batcat","at":[35.5,205],"size":[283,479],"dark":true,"focus":0.3,"art":[5.5,5.5,272,468.5],"title":[14,42.5,67,17.5],"kind":[14,63,99.5,17.5],"screen":null,"footswitch":[111.5,404.5,60,60],"led":[18,417,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Dist","body":[32,301,70.5,70.5],"legend":[48.5,374.5,37,23],"hero":false,"stack":false,"blend":false},
-{"name":"Tone","body":[106,301,70.5,70.5],"legend":[122,374.5,39,23],"hero":false,"stack":false,"blend":false},
-{"name":"Level","body":[180.5,301,70.5,70.5],"legend":[190.5,374.5,50,23],"hero":false,"stack":false,"blend":false}]},
-{"name":"Psychotonic","module":"confu.fuzz","print":null,"at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,114,17.5],"kind":[14,63,52,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[18,399.5,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Fuzz","body":[14,266,70.5,70.5],"legend":[30.5,339.5,38,23],"hero":false,"stack":false,"blend":false},
-{"name":"Bias","body":[78.5,266,70.5,70.5],"legend":[95,339.5,38,23],"hero":false,"stack":false,"blend":false},
-{"name":"Tone","body":[143,266,70.5,70.5],"legend":[159,339.5,39,23],"hero":false,"stack":false,"blend":false},
-{"name":"Octave","body":[207.5,266,70.5,70.5],"legend":[216.5,339.5,53,23],"hero":false,"stack":false,"blend":false},
-{"name":"Mix","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"Ensemble","module":"confu.ensemble","print":null,"at":[35.5,205],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,92,17.5],"kind":[14,63,156,17.5],"screen":null,"footswitch":[111.5,387,60,60],"led":[18,399.5,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Mode","body":[14,266,70.5,70.5],"legend":[24.5,339.5,50,23],"hero":false,"stack":false,"blend":false},
-{"name":"Rate","body":[78.5,266,70.5,70.5],"legend":[95,339.5,37.5,23],"hero":false,"stack":false,"blend":false},
-{"name":"Depth","body":[143,266,70.5,70.5],"legend":[155.5,339.5,46,23],"hero":false,"stack":false,"blend":false},
-{"name":"Shimmer","body":[207.5,266,70.5,70.5],"legend":[211,339.5,64,23],"hero":false,"stack":false,"blend":false},
-{"name":"Mix","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"RonaldDuck","module":"confu.ducker","print":"ronaldduck","at":[35.5,205],"size":[283,479],"dark":false,"focus":0.85,"art":[5.5,-14,272,487.5],"title":[14,42.5,111,17.5],"kind":[14,63,70,17.5],"screen":[10.5,245.5,261.5,117],"footswitch":[111.5,387,60,60],"led":[18,399.5,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Depth","body":[19,142.5,81.5,81.5],"legend":null,"hero":false,"stack":false,"blend":false},
-{"name":"Rate","body":[100.5,142.5,81.5,81.5],"legend":null,"hero":false,"stack":false,"blend":false},
-{"name":"Curve","body":[182.5,142.5,81.5,81.5],"legend":null,"hero":false,"stack":false,"blend":false},
-{"name":"Mix","body":[209,387,60,60],"legend":null,"hero":false,"stack":false,"blend":true}]},
-{"name":"FireFighter","module":"confu.limiter","print":"firefighter","at":[35.5,853.5],"size":[283,479],"dark":false,"focus":0.5,"art":[5.5,5.5,272,468.5],"title":[14,42.5,109,17.5],"kind":[14,63,71,17.5],"screen":null,"footswitch":null,"led":[43,417,17.5,17.5],"trails":null,"screws":[[9,9,7,7],[267,9,7,7],[9,463,7,7],[261.5,457.5,7,7]],"knobs":[
-{"name":"Ceiling","body":[106,247,70.5,70.5],"legend":[111.5,320.5,59.5,23],"hero":false,"stack":false,"blend":false}]}],"cards":{"picker":[0,0,283,864.5],"cards":[
+{"source":"cards and tiles: legacy-final in Chromium, the effects rack and the instrument list, both panels 360 device units wide; pedals and faces: the owner's approved designs of 2026-12-31; boxes are [x, y, width, height] from the top left, in device units, a stepped control's one for each key",
+"pedals":[
+{"module":"confu.delay","pads":{"size":[283,563.2],"controls":{"time":[[34,336.7,84.5,84.5]],"feedback":[[99,226.7,84.5,84.5]],"tone":[[164.5,336.7,84.5,84.5]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60],"trails":[14,508.2,56.5,24.5]},"side":{"size":[283,253],"controls":{"time":[[19,46,81.5,81.5]],"feedback":[[100.5,46,81.5,81.5]],"tone":[[182.5,46,81.5,81.5]],"mix":[[209,161,60,60]]},"footswitch":[111.5,161.0,60,60],"trails":[14,198,56.5,24.5]}},
+{"module":"confu.reverb","pads":{"size":[283,563.2],"controls":{"size":[[34,226.7,84.5,84.5]],"decay":[[99,336.7,84.5,84.5]],"damping":[[164.5,226.7,84.5,84.5]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60],"trails":[14,508.2,56.5,24.5]},"side":{"size":[283,253],"controls":{"size":[[19,46,81.5,81.5]],"decay":[[100.5,46,81.5,81.5]],"damping":[[182.5,46,81.5,81.5]],"mix":[[209,161,60,60]]},"footswitch":[111.5,161.0,60,60],"trails":[14,198,56.5,24.5]}},
+{"module":"confu.punch","pads":{"size":[283,563.2],"controls":{"repeat_div":[[85,207.7,113,113]],"tape_time":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,253],"controls":{"repeat_div":[[100.8,46,81.5,81.5]],"tape_time":[[209,161,60,60]]},"footswitch":[111.5,161.0,60,60]}},
+{"module":"confu.eq","pads":{"size":[283,563.2],"controls":{"b{n}_q":[[201.5,94.2,67,67]],"b{n}_dyn":[[201.5,168.7,67,67]],"b{n}_thresh":[[201.5,242.7,67,67]],"output":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,390.5],"controls":{"b{n}_q":[[19,183.5,81.5,81.5]],"b{n}_dyn":[[100.5,183.5,81.5,81.5]],"b{n}_thresh":[[182.5,183.5,81.5,81.5]],"output":[[209,298.5,60,60]]},"footswitch":[111.5,298.5,60,60]}},
+{"module":"confu.compressor","pads":{"size":[283,563.2],"controls":{"suppress":[[32,296.2,70.5,70.5]],"output":[[106,296.2,70.5,70.5]],"regime":[[180.5,296.2,70.5,70.5]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,311],"controls":{"suppress":[[19,46,81.5,81.5]],"output":[[100.5,46,81.5,81.5]],"regime":[[182.5,46,81.5,81.5]],"mix":[[209,219,60,60]]},"footswitch":[111.5,219.0,60,60]}},
+{"module":"confu.echo","pads":{"size":[283,563.2],"controls":{"intensity":[[131.6,102.3,81.5,81.5]],"time":[[214.5,208.7,54.5,54.5]],"wear":[[214.5,294.7,54.5,54.5]],"echo":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60],"trails":[14,508.2,56.5,24.5]},"side":{"size":[283,319],"controls":{"intensity":[[19,112,81.5,81.5]],"time":[[100.5,112,81.5,81.5]],"wear":[[182.5,112,81.5,81.5]],"echo":[[209,227,60,60]]},"footswitch":[111.5,227.0,60,60],"trails":[14,264,56.5,24.5]}},
+{"module":"confu.fuzz","pads":{"size":[283,563.2],"controls":{"fuzz":[[17.25,353.45,64,64]],"bias":[[81.75,353.45,64,64]],"tone":[[146.25,353.45,64,64]],"octave":[[210.75,353.45,64,64]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,233.5],"controls":{"fuzz":[[14,46,62,62]],"bias":[[78.5,46,62,62]],"tone":[[143,46,62,62]],"octave":[[207,46,62,62]],"mix":[[209,141.5,60,60]]},"footswitch":[111.5,141.5,60,60]}},
+{"module":"confu.overdrive","pads":{"size":[283,563.2],"controls":{"drive":[[32,385.2,70.5,70.5]],"tone":[[106,385.2,70.5,70.5]],"level":[[180.5,385.2,70.5,70.5]]},"footswitch":[111.5,488.7,60,60]},"side":{"size":[283,235],"controls":{"drive":[[19,46,81.5,81.5]],"tone":[[100.5,46,81.5,81.5]],"level":[[182.5,46,81.5,81.5]]},"footswitch":[111.5,161.0,60,60]}},
+{"module":"confu.distortion","pads":{"size":[283,563.2],"controls":{"dist":[[32,385.2,70.5,70.5]],"tone":[[106,385.2,70.5,70.5]],"level":[[180.5,385.2,70.5,70.5]]},"footswitch":[111.5,488.7,60,60]},"side":{"size":[283,235],"controls":{"dist":[[19,46,81.5,81.5]],"tone":[[100.5,46,81.5,81.5]],"level":[[182.5,46,81.5,81.5]]},"footswitch":[111.5,161.0,60,60]}},
+{"module":"confu.saturator","pads":{"size":[283,563.2],"controls":{"mode":[[17.25,353.45,64,64]],"drive":[[81.75,353.45,64,64]],"tone":[[146.25,353.45,64,64]],"output":[[210.75,353.45,64,64]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,233.5],"controls":{"mode":[[14,46,62,62]],"drive":[[78.5,46,62,62]],"tone":[[143,46,62,62]],"output":[[207,46,62,62]],"mix":[[209,141.5,60,60]]},"footswitch":[111.5,141.5,60,60]}},
+{"module":"confu.ensemble","pads":{"size":[283,563.2],"controls":{"mode":[[17.25,353.45,64,64]],"rate":[[81.75,353.45,64,64]],"depth":[[146.25,353.45,64,64]],"shimmer":[[210.75,353.45,64,64]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,233.5],"controls":{"mode":[[14,46,62,62]],"rate":[[78.5,46,62,62]],"depth":[[143,46,62,62]],"shimmer":[[207,46,62,62]],"mix":[[209,141.5,60,60]]},"footswitch":[111.5,141.5,60,60]}},
+{"module":"confu.ducker","pads":{"size":[283,563.2],"controls":{"depth":[[19,226.7,81.5,81.5]],"rate":[[100.5,226.7,81.5,81.5]],"shape":[[182.5,226.7,81.5,81.5]],"mix":[[209,471.2,60,60]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,393],"controls":{"depth":[[19,186,81.5,81.5]],"rate":[[100.5,186,81.5,81.5]],"shape":[[182.5,186,81.5,81.5]],"mix":[[209,301,60,60]]},"footswitch":[111.5,301.0,60,60]}},
+{"module":"confu.autopan","pads":{"size":[283,563.2],"controls":{"rate":[[17.25,353.45,64,64]],"depth":[[81.75,353.45,64,64]],"width":[[146.25,353.45,64,64]],"wave":[[210.75,353.45,64,64]]},"footswitch":[111.5,471.2,60,60]},"side":{"size":[283,215.5],"controls":{"rate":[[14,46,62,62]],"depth":[[78.5,46,62,62]],"width":[[143,46,62,62]],"wave":[[207,46,62,62]]},"footswitch":[111.5,141.5,60,60]}},
+{"module":"confu.limiter","pads":{"size":[283,563.2],"controls":{"ceiling":[[106,331.2,70.5,70.5]]}},"side":{"size":[283,316],"controls":{"ceiling":[[106.3,150,70.5,70.5]]}}}],
+"cards":{"picker":[0,0,283,864.5],"cards":[
 {"name":"Delay","card":[0,0,136,133.5],"art":[7,7,122,81.5],"title":[7,93.5,52.5,14],"kind":[7,113,91.5,11.5]},
 {"name":"Reverb","card":[146.5,0,136,133.5],"art":[154,7,122,81.5],"title":[154,93.5,65,14],"kind":[154,113,102,11.5]},
 {"name":"Punch FX","card":[0,144,136,133.5],"art":[7,151,122,81.5],"title":[7,237.5,81.5,14],"kind":[7,256.5,122,11.5]},
@@ -71,174 +26,19 @@
 {"name":"BatCat","card":[0,575.5,136,133.5],"art":[7,582.5,122,81.5],"title":[7,669,63,14],"kind":[7,688.5,88,11.5]},
 {"name":"Psychotonic","card":[146.5,575.5,136,133.5],"art":[154,582.5,122,81.5],"title":[154,669,120,14],"kind":[154,688.5,34.5,11.5]},
 {"name":"Ensemble","card":[0,719.5,136,145],"art":[7,726.5,122,81.5],"title":[7,813,85.5,14],"kind":[7,832,122,23.5]},
-{"name":"RonaldDuck","card":[146.5,719.5,136,145],"art":[154,726.5,122,81.5],"title":[154,813,112.5,14],"kind":[154,832,55,11.5]}]},"tiles":[
+{"name":"RonaldDuck","card":[146.5,719.5,136,145],"art":[154,726.5,122,81.5],"title":[154,813,112.5,14],"kind":[154,832,55,11.5]}]},
+"tiles":[
 {"name":"Sampler","cls":"cf-pedal-card cx-machine-tile","box":[17.5,102,162.5,183.5],"art":[68,152,62.5,62.5],"text":[["Sampler",24.5,262.5,76.5,14]]},
 {"name":"Piano","cls":"cf-pedal-card cx-machine-tile","box":[191,102,162.5,183.5],"art":[198,109,148.5,148.5],"text":[["Piano",198,262.5,55.5,14]]},
-{"name":"Kick \u2013 Clap","cls":"cf-pedal-card cx-machine-tile","box":[17.5,296,162.5,200.5],"art":[68,346,62.5,62.5],"text":[["Kick \u2013 Clap",24.5,457,100,14],["Drum voices",24.5,476,94,11.5]]},
+{"name":"Kick – Clap","cls":"cf-pedal-card cx-machine-tile","box":[17.5,296,162.5,200.5],"art":[68,346,62.5,62.5],"text":[["Kick – Clap",24.5,457,100,14],["Drum voices",24.5,476,94,11.5]]},
 {"name":"PolyPragmon","cls":"cf-pedal-card cx-machine-tile","box":[191,296,162.5,200.5],"art":[198,303,148.5,148.5],"text":[["PolyPragmon",198,457,123,14]]},
 {"name":"MonoCeros","cls":"cf-pedal-card cx-machine-tile","box":[17.5,507,162.5,183.5],"art":[24.5,514,148.5,148.5],"text":[["MonoCeros",24.5,668,104,14]]},
 {"name":"AcidLove","cls":"cf-pedal-card cx-machine-tile","box":[191,507,162.5,183.5],"art":[198,514,148.5,148.5],"text":[["AcidLove",198,668,86,14]]},
 {"name":"MIDI","cls":"cf-pedal-card cx-machine-tile","box":[17.5,701,162.5,200.5],"art":[68,751,62.5,62.5],"text":[["MIDI",24.5,862,44,14],["Proposed",24.5,881,72,11.5]]},
 {"name":"Return track","cls":"cf-pedal-card cx-machine-tile","box":[191,701,162.5,200.5],"art":[241,751,62.5,62.5],"text":[["Return track",198,862,124.5,14],["Proposed",198,881,72,11.5]]},
-{"name":"Import instrument or track","cls":"cf-pedal-card cx-machine-tile","box":[17.5,912,162.5,200.5],"art":[68,962.5,62.5,62.5],"text":[["Import",24.5,1073,67,14],["Instrument / track",24.5,1092,147.5,11.5]]}],"faces":[
-{"name":"Piano","kit":"piano","at":[17.5,131],"size":[336,682.5],"dark":true,"art":[5.5,5.5,325.5,192],"title":[17,21,73,22],"kind":[17,47,135.5,17],"presets":[17,164,302.5,24.5],"screws":[[9,9,10.5,10.5],[316.5,9,10.5,10.5]],"sections":[
-{"name":"Tone","box":[5.5,197.5,325.5,315],"head":[16,209,304,23],"screen":null,"controls":[
-{"name":"Felt Hardness","role":"slider","box":[16,255,96.5,96.5],"kind":"is-hero is-encoder"},
-{"name":"Soundboard","role":"slider","box":[122,255,92,92],"kind":"is-knob is-encoder"},
-{"name":"Bridge Coupling","role":"slider","box":[225.5,255,92,92],"kind":"is-knob is-encoder"},
-{"name":"Stereo Width","role":"slider","box":[44,395,92,92],"kind":"is-knob is-encoder"},
-{"name":"Level","role":"slider","box":[200,395,92,92],"kind":"is-knob is-encoder"}]},
-{"name":"Pedal","box":[5.5,512.5,325.5,164.5],"head":[16,524,304,23],"screen":null,"controls":[
-{"name":"Sustain Pedal: Up","role":"button","box":[139.5,570,57,39],"kind":"is-switch is-encoder"},
-{"name":"Sustain Pedal: Down","role":"button","box":[139.5,612.5,57,39],"kind":"is-switch is-encoder"}]}]},
-{"name":"PolyPragmon","kit":"poly","at":[17.5,131],"size":[336,3894.5],"dark":false,"art":[5.5,5.5,325.5,192],"title":[17,21,156.5,22],"kind":[17,47,145.5,17],"presets":[17,164,302.5,24.5],"screws":[[9,9,10.5,10.5],[316.5,9,10.5,10.5]],"sections":[
-{"name":"LFO","box":[5.5,197.5,325.5,284.5],"head":[16,209,304,23],"screen":null,"controls":[
-{"name":"LFO Rate","role":"slider","box":[35,255,58.5,201.5],"kind":"is-fader"},
-{"name":"LFO Delay","role":"slider","box":[139,255,58.5,201.5],"kind":"is-fader"},
-{"name":"LFO Sync","role":"slider","box":[238,255,67,67],"kind":"is-selector"}]},
-{"name":"Oscillator","box":[5.5,482,325.5,576.5],"head":[16,493.5,304,23],"screen":null,"controls":[
-{"name":"Range: 16'","role":"button","box":[67,539.5,46.5,39],"kind":"is-switch"},
-{"name":"Range: 8'","role":"button","box":[67,582,46.5,39],"kind":"is-switch"},
-{"name":"Range: 4'","role":"button","box":[67,624.5,46.5,39],"kind":"is-switch"},
-{"name":"PWM Source: LFO","role":"button","box":[210.5,539.5,71,39],"kind":"is-switch"},
-{"name":"PWM Source: Manual","role":"button","box":[210.5,582,71,39],"kind":"is-switch"},
-{"name":"PWM Source: Env","role":"button","box":[210.5,624.5,71,39],"kind":"is-switch"},
-{"name":"Saw: Off","role":"button","box":[65.5,707,49,39],"kind":"is-switch"},
-{"name":"Saw: On","role":"button","box":[65.5,749,49,39],"kind":"is-switch"},
-{"name":"Pulse: Off","role":"button","box":[221,707,49,39],"kind":"is-switch"},
-{"name":"Pulse: On","role":"button","box":[221,749,49,39],"kind":"is-switch"},
-{"name":"Osc LFO","role":"slider","box":[22,831.5,58.5,201.5],"kind":"is-fader"},
-{"name":"Pulse Width","role":"slider","box":[100,831.5,58.5,201.5],"kind":"is-fader"},
-{"name":"Sub","role":"slider","box":[177.5,831.5,58.5,201.5],"kind":"is-fader"},
-{"name":"Noise","role":"slider","box":[255.5,831.5,58.5,201.5],"kind":"is-fader"}]},
-{"name":"High-pass","box":[5.5,1058.5,325.5,190],"head":[16,1070,304,23],"screen":null,"controls":[
-{"name":"High-pass","role":"slider","box":[134.5,1116,67,67],"kind":"is-selector"}]},
-{"name":"Filter","box":[5.5,1249,325.5,653.5],"head":[16,1260.5,304,23],"screen":[16,1292,304,115],"controls":[
-{"name":"Cutoff","role":"slider","box":[16,1430,96.5,96.5],"kind":"is-hero is-encoder"},
-{"name":"Resonance","role":"slider","box":[139,1430,58.5,201.5],"kind":"is-fader is-encoder"},
-{"name":"Env Polarity: +","role":"button","box":[234,1430,40,39],"kind":"cf-face-stack"},
-{"name":"Env Polarity: -","role":"button","box":[234,1472.5,40,39],"kind":"cf-face-stack"},
-{"name":"Vel Cutoff","role":"slider","box":[223.5,1553,39,39],"kind":"cf-face-stack"},
-{"name":"Env Amount","role":"slider","box":[35,1675,58.5,201.5],"kind":"is-fader is-encoder"},
-{"name":"Filter LFO","role":"slider","box":[139,1675,58.5,201.5],"kind":"is-fader is-encoder"},
-{"name":"Key Track","role":"slider","box":[242.5,1675,58.5,201.5],"kind":"is-fader"}]},
-{"name":"Amp","box":[5.5,1902,325.5,284.5],"head":[16,1913.5,304,23],"screen":null,"controls":[
-{"name":"Amp Mode: Env","role":"button","box":[16,1959.5,58,39],"kind":"cf-face-stack"},
-{"name":"Amp Mode: Gate","role":"button","box":[16,2002,58,39],"kind":"cf-face-stack"},
-{"name":"Vel Level","role":"slider","box":[16,2082.5,39,39],"kind":"cf-face-stack"},
-{"name":"Amp Level","role":"slider","box":[216.5,1959.5,58.5,201.5],"kind":"is-fader"}]},
-{"name":"Envelope","box":[5.5,2187,325.5,350],"head":[16,2198.5,304,23],"screen":null,"controls":[
-{"name":"Attack","role":"slider","box":[22,2244.5,58.5,267],"kind":"is-fader is-encoder"},
-{"name":"Decay","role":"slider","box":[100,2244.5,58.5,267],"kind":"is-fader"},
-{"name":"Sustain","role":"slider","box":[177.5,2244.5,58.5,267],"kind":"is-fader"},
-{"name":"Release","role":"slider","box":[255.5,2244.5,58.5,267],"kind":"is-fader is-encoder"}]},
-{"name":"Voice","box":[5.5,2537,325.5,207],"head":[16,2548.5,304,23],"screen":null,"controls":[
-{"name":"Voices: Poly","role":"button","box":[30,2594.5,68,39],"kind":"is-switch"},
-{"name":"Voices: Unison","role":"button","box":[30,2637,68,39],"kind":"is-switch"},
-{"name":"Voices: Mono","role":"button","box":[30,2679.5,68,39],"kind":"is-switch"},
-{"name":"Detune","role":"slider","box":[122,2594.5,92,92],"kind":"is-knob"},
-{"name":"Glide","role":"slider","box":[225.5,2594.5,92,92],"kind":"is-knob"}]},
-{"name":"Arpeggio","box":[5.5,2744,325.5,288.5],"head":[16,2755.5,304,23],"screen":null,"controls":[
-{"name":"Arpeggio","role":"slider","box":[56.5,2801.5,67,67],"kind":"is-selector"},
-{"name":"Arp Range","role":"slider","box":[212,2801.5,67,67],"kind":"is-selector"},
-{"name":"Arp Rate","role":"slider","box":[56.5,2925.5,67,67],"kind":"is-selector"},
-{"name":"Arp Hold: Off","role":"button","box":[221,2925.5,49,39],"kind":"is-switch"},
-{"name":"Arp Hold: On","role":"button","box":[221,2967.5,49,39],"kind":"is-switch"}]},
-{"name":"Chorus","box":[5.5,3032,325.5,287.5],"head":[16,3043.5,304,23],"screen":[16,3075.5,304,115],"controls":[
-{"name":"Chorus","role":"slider","box":[134.5,3213.5,67,67],"kind":"is-selector is-encoder"}]},
-{"name":"Bender","box":[5.5,3319.5,325.5,284.5],"head":[16,3331,304,23],"screen":null,"controls":[
-{"name":"Bend","role":"slider","box":[18.5,3377,92,92],"kind":"is-knob"},
-{"name":"Bend Range","role":"slider","box":[134.5,3377,67,67],"kind":"is-selector"},
-{"name":"Bend Filter","role":"slider","box":[242.5,3377,58.5,201.5],"kind":"is-fader"}]},
-{"name":"Output","box":[5.5,3604.5,325.5,284.5],"head":[16,3616,304,23],"screen":null,"controls":[
-{"name":"Level","role":"slider","box":[139,3662,58.5,201.5],"kind":"is-fader is-encoder"}]}]},
-{"name":"MonoCeros","kit":"mono","at":[17.5,131],"size":[336,3530],"dark":true,"art":[5.5,5.5,325.5,192],"title":[17,21,134,22],"kind":[17,47,98.5,17],"presets":[17,164,302.5,24.5],"screws":[[9,9,10.5,10.5],[316.5,9,10.5,10.5]],"sections":[
-{"name":"Controllers","box":[5.5,197.5,325.5,175],"head":[16,209,304,23],"screen":null,"controls":[
-{"name":"Glide","role":"slider","box":[18.5,255,92,92],"kind":"is-knob is-encoder"},
-{"name":"Mod Mix","role":"slider","box":[122,255,92,92],"kind":"is-knob"},
-{"name":"Mod Amount","role":"slider","box":[225.5,255,92,92],"kind":"is-knob is-encoder"}]},
-{"name":"Oscillators","box":[5.5,372.5,325.5,556.5],"head":[16,384,304,23],"screen":null,"controls":[
-{"name":"Osc 1 Range","role":"slider","box":[30.5,433.5,67,67],"kind":"is-selector has-printed-detents"},
-{"name":"Drift","role":"slider","box":[134.5,430,67,67],"kind":"is-trim"},
-{"name":"Osc 1 Wave","role":"slider","box":[238,433.5,67,67],"kind":"is-selector has-printed-detents"},
-{"name":"Osc 2 Range","role":"slider","box":[30.5,551,67,67],"kind":"is-selector has-printed-detents"},
-{"name":"Osc 2 Tune","role":"slider","box":[122,547.5,92,92],"kind":"is-knob is-encoder"},
-{"name":"Osc 2 Wave","role":"slider","box":[238,551,67,67],"kind":"is-selector has-printed-detents"},
-{"name":"Osc 3 Range","role":"slider","box":[30.5,686.5,67,67],"kind":"is-selector has-printed-detents"},
-{"name":"Osc 3 Tune","role":"slider","box":[122,683,92,92],"kind":"is-knob"},
-{"name":"Osc 3 Wave","role":"slider","box":[238,686.5,67,67],"kind":"is-selector has-printed-detents"},
-{"name":"Osc 3 Keys: Off","role":"button","box":[146,821,43.5,39],"kind":"is-switch"},
-{"name":"Osc 3 Keys: On","role":"button","box":[146,861.5,43.5,39],"kind":"is-switch"}]},
-{"name":"Mixer","box":[5.5,929,325.5,445.5],"head":[16,940.5,304,23],"screen":null,"controls":[
-{"name":"Osc 1 Level","role":"slider","box":[44,986.5,92,92],"kind":"is-knob"},
-{"name":"Noise","role":"slider","box":[200,986.5,92,92],"kind":"is-knob"},
-{"name":"Osc 2 Level","role":"slider","box":[44,1121.5,92,92],"kind":"is-knob"},
-{"name":"Noise Color: White","role":"button","box":[217,1124.5,57.5,39],"kind":"is-switch"},
-{"name":"Noise Color: Pink","role":"button","box":[217,1165,57.5,39],"kind":"is-switch"},
-{"name":"Osc 3 Level","role":"slider","box":[44,1257,92,92],"kind":"is-knob"},
-{"name":"Loop","role":"slider","box":[200,1257,92,92],"kind":"is-knob is-encoder"}]},
-{"name":"Filter","box":[5.5,1374.5,325.5,574],"head":[16,1386,304,23],"screen":[16,1418,304,115],"controls":[
-{"name":"Cutoff","role":"slider","box":[16,1556,96.5,96.5],"kind":"is-hero is-encoder"},
-{"name":"Emphasis","role":"slider","box":[122,1556,92,92],"kind":"is-knob is-encoder"},
-{"name":"Contour","role":"slider","box":[225.5,1556,92,92],"kind":"is-knob is-encoder"},
-{"name":"Key Track","role":"slider","box":[30.5,1696,67,67],"kind":"is-selector"},
-{"name":"Mod Filter: Off","role":"button","box":[146,1698.5,43.5,39],"kind":"is-switch"},
-{"name":"Mod Filter: On","role":"button","box":[146,1739,43.5,39],"kind":"is-switch"},
-{"name":"Filter Attack","role":"slider","box":[225.5,1696,92,92],"kind":"is-knob"},
-{"name":"Filter Decay","role":"slider","box":[44,1831,92,92],"kind":"is-knob"},
-{"name":"Filter Sustain","role":"slider","box":[200,1831,92,92],"kind":"is-knob"}]},
-{"name":"Loudness","box":[5.5,1949,325.5,310.5],"head":[16,1960.5,304,23],"screen":null,"controls":[
-{"name":"Amp Attack","role":"slider","box":[44,2006.5,92,92],"kind":"is-knob"},
-{"name":"Amp Decay","role":"slider","box":[200,2006.5,92,92],"kind":"is-knob"},
-{"name":"Amp Sustain","role":"slider","box":[44,2141.5,92,92],"kind":"is-knob"},
-{"name":"Decay Release: Off","role":"button","box":[224,2144.5,43.5,39],"kind":"is-switch"},
-{"name":"Decay Release: On","role":"button","box":[224,2185,43.5,39],"kind":"is-switch"}]},
-{"name":"Output","box":[5.5,2259,325.5,175],"head":[16,2270.5,304,23],"screen":null,"controls":[
-{"name":"Level","role":"slider","box":[122,2316.5,92,92],"kind":"is-knob is-encoder"}]},
-{"name":"Strip","box":[5.5,2434.5,325.5,1090.5],"head":[16,2446,304,23],"screen":null,"controls":[
-{"name":"Mod Osc: Off","role":"button","box":[42.5,2521,43.5,39],"kind":"is-switch"},
-{"name":"Mod Osc: On","role":"button","box":[42.5,2561.5,43.5,39],"kind":"is-switch"},
-{"name":"Mod Source A: Osc 3","role":"button","box":[133.5,2521,69,39],"kind":"is-switch"},
-{"name":"Mod Source A: Contour","role":"button","box":[133.5,2561.5,69,39],"kind":"is-switch"},
-{"name":"Mod Source B: Noise","role":"button","box":[243.5,2521,56.5,39],"kind":"is-switch"},
-{"name":"Mod Source B: LFO","role":"button","box":[243.5,2561.5,56.5,39],"kind":"is-switch"},
-{"name":"Mod Source B: S&H","role":"button","box":[243.5,2602.5,56.5,39],"kind":"is-switch"},
-{"name":"LFO Rate","role":"slider","box":[18.5,2714,92,92],"kind":"is-knob"},
-{"name":"LFO Shape: Triangle","role":"button","box":[133.5,2716.5,69,39],"kind":"is-switch"},
-{"name":"LFO Shape: Square","role":"button","box":[133.5,2757,69,39],"kind":"is-switch"},
-{"name":"LFO Sync: Free","role":"button","box":[246,2716.5,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1 bar","role":"button","box":[246,2757,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1/2","role":"button","box":[246,2797.5,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1/4","role":"button","box":[246,2838.5,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1/8","role":"button","box":[246,2879,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1/16","role":"button","box":[246,2919.5,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1/4T","role":"button","box":[246,2960.5,51,39],"kind":"is-switch"},
-{"name":"LFO Sync: 1/8T","role":"button","box":[246,3001,51,39],"kind":"is-switch"},
-{"name":"Priority: Low","role":"button","box":[64.5,3115,51,39],"kind":"is-switch"},
-{"name":"Priority: Last","role":"button","box":[64.5,3156,51,39],"kind":"is-switch"},
-{"name":"Priority: High","role":"button","box":[64.5,3196.5,51,39],"kind":"is-switch"},
-{"name":"Retrigger: Legato","role":"button","box":[214,3115,63,39],"kind":"is-switch"},
-{"name":"Retrigger: Retrig","role":"button","box":[214,3156,63,39],"kind":"is-switch"},
-{"name":"Bend","role":"slider","box":[56.5,3281.5,67,67],"kind":"is-trim"},
-{"name":"Bend Range","role":"slider","box":[212,3281.5,67,67],"kind":"is-selector"},
-{"name":"Vel Cutoff","role":"slider","box":[30.5,3431.5,67,67],"kind":"is-trim"},
-{"name":"Vel Contour","role":"slider","box":[134.5,3431.5,67,67],"kind":"is-trim"},
-{"name":"Vel Loudness","role":"slider","box":[238,3431.5,67,67],"kind":"is-trim"}]}]},
-{"name":"AcidLove","kit":"acid","at":[17.5,131],"size":[336,1320.5],"dark":false,"art":[5.5,5.5,325.5,192],"title":[17,21,110,22],"kind":[17,47,97.5,17],"presets":[17,164,302.5,24.5],"screws":[[9,9,10.5,10.5],[316.5,9,10.5,10.5]],"sections":[
-{"name":"Voice","box":[5.5,197.5,325.5,303.5],"head":[16,209,304,23],"screen":null,"controls":[
-{"name":"Tuning","role":"slider","box":[44,255,92,92],"kind":"is-knob is-encoder"},
-{"name":"Slide","role":"slider","box":[200,255,92,92],"kind":"is-knob"},
-{"name":"Waveform: Saw","role":"button","box":[58,393,64,39],"kind":"is-switch is-encoder"},
-{"name":"Waveform: Square","role":"button","box":[58,433.5,64,39],"kind":"is-switch is-encoder"},
-{"name":"Voicing: Original","role":"button","box":[212.5,393,67,39],"kind":"is-switch"},
-{"name":"Voicing: Circuit","role":"button","box":[212.5,433.5,67,39],"kind":"is-switch"}]},
-{"name":"Filter","box":[5.5,501,325.5,464],"head":[16,512.5,304,23],"screen":[16,544,304,115],"controls":[
-{"name":"Cutoff","role":"slider","box":[29,682,122,122],"kind":"is-hero is-encoder"},
-{"name":"Resonance","role":"slider","box":[200,682,92,92],"kind":"is-knob is-encoder"},
-{"name":"Env Mod","role":"slider","box":[44,847.5,92,92],"kind":"is-knob is-encoder"},
-{"name":"Decay","role":"slider","box":[200,847.5,92,92],"kind":"is-knob is-encoder"}]},
-{"name":"Accent","box":[5.5,965,325.5,175],"head":[16,976.5,304,23],"screen":null,"controls":[
-{"name":"Accent","role":"slider","box":[44,1022.5,92,92],"kind":"is-knob is-encoder"},
-{"name":"Accent Note","role":"switch","box":[226.5,1022.5,39,39],"kind":"is-lamp"}]},
-{"name":"Output","box":[5.5,1140,325.5,175],"head":[16,1151.5,304,23],"screen":null,"controls":[
-{"name":"Level","role":"slider","box":[122,1197.5,92,92],"kind":"is-knob is-encoder"}]}]}]}
+{"name":"Import instrument or track","cls":"cf-pedal-card cx-machine-tile","box":[17.5,912,162.5,200.5],"art":[68,962.5,62.5,62.5],"text":[["Import",24.5,1073,67,14],["Instrument / track",24.5,1092,147.5,11.5]]}],
+"faces":[
+{"module":"confu.piano","side":{"size":[336,682.5],"sections":[{"name":"Tone","box":[5.5,197.5,325,315]},{"name":"Pedal","box":[5.5,512.5,325,164.5]}],"controls":{"hardness":[[16,255,96.5,96.5]],"body":[[122,255,92,92]],"bridge_coupling":[[225.5,255,92,92]],"width":[[44,395,92,92]],"level":[[200,395,92,92]],"sustain":[[139.5,570,57,39],[139.5,612.5,57,39]]}},"pads":{"size":[732.6,477],"controls":{"hardness":[[198,80,112,112]],"body":[[386,80,112,112]],"bridge_coupling":[[574,80,112,112]],"width":[[198,304,112,112]],"level":[[386,304,112,112]],"sustain":[[555,312,150,46.5],[555,361.5,150,46.5]]}}},
+{"module":"confu.acid","side":{"size":[336,1320.5],"sections":[{"name":"Voice","box":[5.5,197.5,325,303.5]},{"name":"Filter","box":[5.5,501,325,464]},{"name":"Accent","box":[5.5,965,325,175]},{"name":"Output","box":[5.5,1140,325,175]}],"controls":{"tuning":[[44,255,92,92]],"slide":[[200,255,92,92]],"waveform":[[58,393,64,39],[58,433.5,64,39]],"voicing":[[212.5,393,67,39],[212.5,433.5,67,39]],"cutoff":[[29,682,122,122]],"resonance":[[200,682,92,92]],"env_mod":[[44,847.5,92,92]],"decay":[[200,847.5,92,92]],"accent":[[44,1022.5,92,92]],"accented":[[226.5,1022.5,39,39]],"level":[[122,1197.5,92,92]]}},"pads":{"size":[732.6,477],"controls":{"tuning":[[190,43,80,80]],"slide":[[331,43,80,80]],"waveform":[[448,42,128,37],[448,82,128,37]],"voicing":[[589,42,128,37],[589,82,128,37]],"cutoff":[[180,189,100,100]],"resonance":[[321,189,100,100]],"env_mod":[[462,189,100,100]],"decay":[[613,199,80,80]],"accent":[[190,354,80,80]],"accented":[[351.5,374,39,39]],"level":[[543.5,354,80,80]]}}},
+{"module":"confu.poly","side":{"size":[336,3894.5],"sections":[{"name":"LFO","box":[5.5,197.5,325,284.5]},{"name":"Oscillator","box":[5.5,482,325,576.5]},{"name":"High-pass","box":[5.5,1058.5,325,190]},{"name":"Filter","box":[5.5,1249,325,653.5]},{"name":"Amp","box":[5.5,1902,325,284.5]},{"name":"Envelope","box":[5.5,2187,325,350]},{"name":"Voice","box":[5.5,2537,325,207]},{"name":"Arpeggio","box":[5.5,2744,325,288.5]},{"name":"Chorus","box":[5.5,3032,325,287.5]},{"name":"Bender","box":[5.5,3319.5,325,284.5]},{"name":"Output","box":[5.5,3604.5,325,284.5]}],"controls":{"lfo_rate":[[35,255,58.5,201.5]],"lfo_delay":[[139,255,58.5,201.5]],"lfo_sync":[[225.5,242.5,92,92]],"range":[[67,539.5,46.5,39],[67,582,46.5,39],[67,624.5,46.5,39]],"pwm_source":[[210.5,539.5,71,39],[210.5,582,71,39],[210.5,624.5,71,39]],"saw":[[65.5,707,49,39],[65.5,749,49,39]],"pulse":[[221,707,49,39],[221,749,49,39]],"osc_lfo":[[22,831.5,58.5,201.5]],"pw":[[100,831.5,58.5,201.5]],"sub":[[177.5,831.5,58.5,201.5]],"noise":[[255.5,831.5,58.5,201.5]],"hpf":[[122,1103.5,92,92]],"cutoff":[[16,1430,96.5,96.5]],"resonance":[[139,1430,58.5,201.5]],"env_polarity":[[234,1430,40,39],[234,1472.5,40,39]],"vel_cutoff":[[197,1526.5,92,92]],"env_amount":[[35,1675,58.5,201.5]],"filter_lfo":[[139,1675,58.5,201.5]],"key_track":[[242.5,1675,58.5,201.5]],"amp_mode":[[16,1959.5,58,39],[16,2002,58,39]],"vel_amp":[[-10.5,2056,92,92]],"amp_level":[[216.5,1959.5,58.5,201.5]],"attack":[[22,2244.5,58.5,267]],"decay":[[100,2244.5,58.5,267]],"sustain":[[177.5,2244.5,58.5,267]],"release":[[255.5,2244.5,58.5,267]],"voice_mode":[[30,2594.5,68,39],[30,2637,68,39],[30,2679.5,68,39]],"detune":[[122,2594.5,92,92]],"glide":[[225.5,2594.5,92,92]],"arp":[[44,2789,92,92]],"arp_range":[[199.5,2789,92,92]],"arp_rate":[[44,2913,92,92]],"arp_hold":[[221,2925.5,49,39],[221,2967.5,49,39]],"chorus":[[122,3201,92,92]],"bend":[[18.5,3377,92,92]],"bend_range":[[122,3364.5,92,92]],"bend_filter":[[242.5,3377,58.5,201.5]],"level":[[139,3662,58.5,201.5]]}},"pads":{"size":[732.6,477],"controls":{"range":[[158.9,28,52,35.3],[158.9,66.3,52,35.3],[158.9,104.6,52,35.3]],"pwm_source":[[217.9,28,62,35.3],[217.9,66.3,62,35.3],[217.9,104.6,62,35.3]],"saw":[[286.9,28,45,42],[333.9,28,45,42]],"pulse":[[286.9,90,45,42],[333.9,90,45,42]],"osc_lfo":[[392.9,28,40,112]],"pw":[[435.9,28,40,112]],"sub":[[478.9,28,40,112]],"noise":[[521.9,28,40,112]],"hpf":[[578.2,53,50,50]],"cutoff":[[157.9,194,76,76]],"resonance":[[236.9,182,40,112]],"env_polarity":[[283.9,182,38,54.5],[283.9,239.5,38,54.5]],"vel_cutoff":[[446.9,209,46,46]],"env_amount":[[328.9,182,40,112]],"filter_lfo":[[369.9,182,40,112]],"key_track":[[410.9,182,40,112]],"attack":[[498.9,182,40,112]],"decay":[[541.9,182,40,112]],"sustain":[[584.9,182,40,112]],"release":[[627.9,182,40,112]],"amp_mode":[[626.9,336,48,20],[626.9,358,48,20]],"vel_amp":[[625.9,398,50,50]],"amp_level":[[682.9,336,40,112]],"level":[[681.9,182,40,112]],"voice_mode":[[284.9,336,50,35.3],[284.9,374.3,50,35.3],[284.9,412.6,50,35.3]],"detune":[[341.9,336,50,50]],"glide":[[341.9,398,50,50]],"arp":[[402.9,336,50,50]],"arp_range":[[402.9,398,50,50]],"arp_rate":[[460.9,336,50,50]],"arp_hold":[[462.9,398,46,20],[462.9,420,46,20]],"lfo_rate":[[159.9,336,40,112]],"lfo_delay":[[199.9,336,40,112]],"lfo_sync":[[231.9,363,46,46]],"bend":[[520.9,336,50,50]],"bend_range":[[520.9,398,50,50]],"bend_filter":[[577.9,336,40,112]],"chorus":[[656.9,28,50,50]]}}},
+{"module":"confu.mono","side":{"size":[336,3530],"sections":[{"name":"Controllers","box":[5.5,197.5,325,175]},{"name":"Oscillators","box":[5.5,372.5,325,556.5]},{"name":"Mixer","box":[5.5,929,325,445.5]},{"name":"Filter","box":[5.5,1374.5,325,574]},{"name":"Loudness","box":[5.5,1949,325,310.5]},{"name":"Output","box":[5.5,2259,325,175]},{"name":"Strip","box":[5.5,2434.5,325,1090.5]}],"controls":{"glide":[[18.5,255,92,92]],"mod_mix":[[122,255,92,92]],"mod_amount":[[225.5,255,92,92]],"osc1_range":[[30.5,433.5,67,67]],"drift":[[134.5,430,67,67]],"osc1_wave":[[238,433.5,67,67]],"osc2_range":[[30.5,551,67,67]],"osc2_tune":[[122,547.5,92,92]],"osc2_wave":[[238,551,67,67]],"osc3_range":[[30.5,686.5,67,67]],"osc3_tune":[[122,683,92,92]],"osc3_wave":[[238,686.5,67,67]],"osc3_keys":[[146,821,43.5,39],[146,861.5,43.5,39]],"osc1_level":[[44,986.5,92,92]],"noise_level":[[200,986.5,92,92]],"osc2_level":[[44,1121.5,92,92]],"noise_color":[[217,1124.5,57.5,39],[217,1165,57.5,39]],"osc3_level":[[44,1257,92,92]],"loop":[[200,1257,92,92]],"cutoff":[[16,1556,96.5,96.5]],"emphasis":[[122,1556,92,92]],"contour":[[225.5,1556,92,92]],"key_track":[[30.5,1696,67,67]],"mod_filter":[[146,1698.5,43.5,39],[146,1739,43.5,39]],"f_attack":[[225.5,1696,92,92]],"f_decay":[[44,1831,92,92]],"f_sustain":[[200,1831,92,92]],"a_attack":[[44,2006.5,92,92]],"a_decay":[[200,2006.5,92,92]],"a_sustain":[[44,2141.5,92,92]],"decay_release":[[224,2144.5,43.5,39],[224,2185,43.5,39]],"level":[[122,2316.5,92,92]],"mod_osc":[[42.5,2521,43.5,39],[42.5,2561.5,43.5,39]],"mod_a":[[133.5,2521,69,39],[133.5,2561.5,69,39]],"mod_b":[[243.5,2521,56.5,39],[243.5,2561.5,56.5,39],[243.5,2602.5,56.5,39]],"lfo_rate":[[18.5,2714,92,92]],"lfo_shape":[[133.5,2716.5,69,39],[133.5,2757,69,39]],"lfo_sync":[[246,2716.5,51,39],[246,2757,51,39],[246,2797.5,51,39],[246,2838.5,51,39],[246,2879,51,39],[246,2919.5,51,39],[246,2960.5,51,39],[246,3001,51,39]],"priority":[[64.5,3115,51,39],[64.5,3156,51,39],[64.5,3196.5,51,39]],"retrigger":[[214,3115,63,39],[214,3156,63,39]],"bend":[[56.5,3281.5,67,67]],"bend_range":[[212,3281.5,67,67]],"vel_cutoff":[[30.5,3431.5,67,67]],"vel_contour":[[134.5,3431.5,67,67]],"vel_loudness":[[238,3431.5,67,67]]}},"pads":{"size":[732.6,477],"controls":{"osc1_range":[[357,22,48,48]],"drift":[[410.5,22,48,48]],"osc1_wave":[[464,22,48,48]],"osc2_range":[[357,100,48,48]],"osc2_tune":[[410.5,100,48,48]],"osc2_wave":[[464,100,48,48]],"osc3_range":[[357,178,48,48]],"osc3_tune":[[410.5,178,48,48]],"osc3_wave":[[464,178,48,48]],"osc3_keys":[[518,183.6,34,15.8],[518,201.8,34,15.8]],"osc1_level":[[354.5,286,48,48]],"noise_level":[[354.5,364,48,48]],"osc2_level":[[403.5,286,48,48]],"noise_color":[[407.5,369.6,40,15.8],[407.5,387.9,40,15.8]],"osc3_level":[[452.5,286,48,48]],"loop":[[452.5,364,48,48]],"a_attack":[[564.5,286,48,48]],"a_decay":[[618.5,286,48,48]],"a_sustain":[[672.5,286,48,48]],"decay_release":[[566.5,369.6,44,15.8],[566.5,387.9,44,15.8]],"glide":[[169.5,22,48,48]],"mod_mix":[[240,22,48,48]],"mod_amount":[[299,22,48,48]],"mod_osc":[[518,27.6,34,15.8],[518,45.9,34,15.8]],"mod_a":[[239,105.6,50,15.8],[239,123.8,50,15.8]],"mod_b":[[298,97.6,50,12.3],[298,112.4,50,12.3],[298,127.3,50,12.3]],"lfo_rate":[[240,178,48,48]],"lfo_shape":[[298,183.6,50,15.8],[298,201.8,50,15.8]],"lfo_sync":[[239,291.6,25.4,15.8],[266.9,291.6,25.4,15.8],[294.8,291.6,25.4,15.8],[322.6,291.6,25.4,15.8],[239,309.9,25.4,15.8],[266.9,309.9,25.4,15.8],[294.8,309.9,25.4,15.8],[322.6,309.9,25.4,15.8]],"cutoff":[[564.5,22,48,48]],"emphasis":[[618.5,22,48,48]],"contour":[[672.5,22,48,48]],"key_track":[[672.5,178,48,48]],"mod_filter":[[566.5,183.6,44,15.8],[566.5,201.8,44,15.8]],"f_attack":[[564.5,100,48,48]],"f_decay":[[618.5,100,48,48]],"f_sustain":[[672.5,100,48,48]],"priority":[[167.5,283.6,52,12.3],[167.5,298.4,52,12.3],[167.5,313.3,52,12.3]],"retrigger":[[167.5,369.6,52,15.8],[167.5,387.9,52,15.8]],"bend":[[169.5,100,48,48]],"bend_range":[[169.5,178,48,48]],"vel_cutoff":[[240,364,48,48]],"vel_contour":[[299,364,48,48]],"vel_loudness":[[672.5,364,48,48]],"level":[[506.5,325,48,48]]}}}]}

@@ -358,6 +358,14 @@ fn build(what: For) -> Result<PathBuf> {
             copy(&from.join("art.svg"), &to)?;
         }
     }
+    // The faces' pictures, which the page fetches as each face is shown.
+    let prints = root.join("assets/prints");
+    let site_prints = site.join("prints");
+    std::fs::create_dir_all(&site_prints).map_err(says)?;
+    for entry in std::fs::read_dir(&prints).map_err(|e| format!("{}: {e}", prints.display()))? {
+        let entry = entry.map_err(says)?;
+        copy(&entry.path(), &site_prints.join(entry.file_name()))?;
+    }
     // What a phone shows when the page is added to its Home Screen.
     for icon in ICONS {
         copy(&root.join("assets/app-icon").join(icon), &site.join(icon))?;
@@ -372,6 +380,7 @@ fn build(what: For) -> Result<PathBuf> {
         "outputs.js",
         "caps.js",
         "own-caps.js",
+        "prints.js",
         "worklet.js",
         "ui.js",
         "painter.js",

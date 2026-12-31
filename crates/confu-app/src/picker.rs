@@ -22,9 +22,10 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2}
 use crate::action::{Action, Ask};
 use crate::asks::{Asks, pressed};
 use crate::chains;
-use crate::face::Kit;
+use crate::face::Face;
+use crate::fittings::knob::ring;
+use crate::fittings::words as font;
 use crate::kit::DRUMS;
-use crate::pedal::{font, ring};
 use confu_session::Select;
 
 /// The picker's width in its units: two tiles and the gap between, as
@@ -64,12 +65,11 @@ const LINE: f32 = 24.0;
 enum Pick {
     /// A track from a file.
     Import,
-    /// An instrument on a melodic track: its module, its name on a new
-    /// track and its print if it has one.
+    /// An instrument on a melodic track: its module, and its name on a
+    /// new track.
     Melodic {
         module: &'static str,
         track: &'static str,
-        kit: Option<Kit>,
     },
     /// The drums, one a pad, on one track.
     Kit,
@@ -105,7 +105,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: "confu.sampler",
             track: "Sampler",
-            kit: None,
         },
     },
     Tile {
@@ -115,7 +114,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: "confu.piano",
             track: "Piano",
-            kit: Some(Kit::Piano),
         },
     },
     Tile {
@@ -125,7 +123,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: "confu.strings",
             track: "Strings",
-            kit: Some(Kit::Strings),
         },
     },
     Tile {
@@ -141,7 +138,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: "confu.poly",
             track: "Poly",
-            kit: Some(Kit::Poly),
         },
     },
     Tile {
@@ -151,7 +147,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: "confu.mono",
             track: "Mono",
-            kit: Some(Kit::Mono),
         },
     },
     Tile {
@@ -161,7 +156,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: "confu.acid",
             track: "Acid",
-            kit: Some(Kit::Acid),
         },
     },
     Tile {
@@ -171,7 +165,6 @@ const TILES: [Tile; 11] = [
         pick: Pick::Melodic {
             module: MIDI_OUT,
             track: "MIDI",
-            kit: None,
         },
     },
     Tile {
@@ -198,10 +191,10 @@ impl Tile {
         }
     }
 
-    /// Its print, if it has one.
-    fn kit(&self) -> Option<Kit> {
+    /// Its face, if it has one.
+    fn face(&self) -> Option<&'static Face> {
         match self.pick {
-            Pick::Melodic { kit, .. } => kit,
+            Pick::Melodic { module, .. } => crate::face::face(module),
             _ => None,
         }
     }
@@ -209,7 +202,7 @@ impl Tile {
     /// Where its print shows, a square almost as wide as the tile, or
     /// else its icon, in the tile from `at`, `u` points a unit.
     fn art(&self, at: egui::Pos2, u: f32) -> Rect {
-        let (from, side) = match self.kit() {
+        let (from, side) = match self.face() {
             Some(_) => ([INSET, INSET], ART),
             None => (ICON_AT, ICON),
         };
@@ -489,10 +482,8 @@ impl Picker {
         );
         let ink = colour(c.ink);
         let art = tile.art(rect.min, u);
-        match tile.kit() {
-            Some(kit) => {
-                painter.rect_filled(art, round(4.0 * u), kit.sky(tokens));
-            }
+        match tile.face() {
+            Some(face) => face.list(&painter, (art, round(4.0 * u).into()), tokens),
             None => (tile.icon)(icons).paint(&painter, art, ink),
         }
         let name = rect.min + vec2(INSET, NAME_Y) * u;

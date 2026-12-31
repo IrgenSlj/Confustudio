@@ -11,7 +11,7 @@ use egui::{Align2, Id, Rect, Ui};
 use crate::action::{Action, Ask};
 use crate::actions;
 use crate::asks::Asks;
-use crate::pedal::font;
+use crate::fittings::words as font;
 
 /// How far it is, as the page says.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

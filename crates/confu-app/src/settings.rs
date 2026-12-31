@@ -59,6 +59,8 @@ pub struct Settings {
     /// The instrument and the pedals open on the pads' place, not beside
     /// the device.
     pub on_pads: bool,
+    /// Whether the pedals and the instruments wear their artwork.
+    pub artwork: bool,
     /// Whether pedals that add latency are held back for playing live.
     pub live: bool,
     /// Which key runs which command.
@@ -93,6 +95,7 @@ impl Default for Settings {
             tape: 0.5,
             prefader: false,
             on_pads: false,
+            artwork: true,
             live: false,
             keys: Keymap::defaults(),
             reader: false,
@@ -131,6 +134,9 @@ impl Settings {
         }
         if let Some(&Value::Bool(on_pads)) = value.get("on_pads") {
             settings.on_pads = on_pads;
+        }
+        if let Some(&Value::Bool(artwork)) = value.get("artwork") {
+            settings.artwork = artwork;
         }
         if let Some(&Value::Bool(live)) = value.get("live") {
             settings.live = live;
@@ -202,8 +208,8 @@ impl Settings {
 
     /// The text that keeps them. The keys are kept only where they
     /// differ from the defaults, the metering before the faders, the
-    /// panels on the pads' place, live
-    /// playing and the screen reader only when on, the tape stop and the
+    /// panels on the pads' place, live playing and the screen reader only
+    /// when on, the artwork only when off, the tape stop and the
     /// metronome's sound only when they are not the first ones.
     pub fn write(&self) -> String {
         let mut text = format!(
@@ -219,6 +225,9 @@ impl Settings {
         }
         if self.on_pads {
             text.push_str(",\"on_pads\":true");
+        }
+        if !self.artwork {
+            text.push_str(",\"artwork\":false");
         }
         if self.live {
             text.push_str(",\"live\":true");

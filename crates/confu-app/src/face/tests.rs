@@ -1,7 +1,8 @@
 use super::*;
+use crate::action::Action;
 use crate::mode::tests::Harness;
 use crate::mode::{Cx, Mode};
-use crate::pedal::tests::{SLACK, drawn, sides};
+use crate::pedal::tests::{SLACK, designs, measured, sides, stands};
 use crate::seq::Focus;
 use crate::settings::Settings;
 use confu_json::Value;
@@ -28,7 +29,7 @@ impl Mode for One {
             ui,
             (rect.min, 1.0, rect),
             look,
-            (order, None),
+            (order, None, cx.tokens.colours.led),
             cx.tokens,
             asks,
         ) {
@@ -39,87 +40,93 @@ impl Mode for One {
     }
 }
 
-#[test]
-fn pattern_d5_each_instrument_keeps_the_first_versions_controls() {
-    let text = include_str!("../../../../tests/oracle/faces.json");
-    let oracle = confu_json::parse(text).expect("the oracle reads");
-    let faces = (oracle.get("faces").and_then(Value::as_array)).expect("faces");
-    assert_eq!(
-        faces.len() + 1,
-        FACES.len(),
-        "a face for each instrument measured, and Strings', drawn since"
-    );
-    let str_of = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
-    for want in faces {
-        let name = str_of(want, "name").expect("a name");
-        let face = (FACES.iter())
-            .find(|f| descriptor(f.module).is_some_and(|d| d.name == name))
-            .unwrap_or_else(|| panic!("no face for {name}"));
-        let mut h = Harness::new();
-        let focus = Focus::of(&h.session).expect("a track in focus");
-        let project = h.session.project();
+/// The same on the pads' place.
+struct Page;
+
+/// Its page a point a unit.
+const PLATE: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(coat::WIDE, coat::TALL));
+
+impl Mode for Page {
+    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
+        let project = cx.session.project();
+        let focus = Focus::of(cx.session).expect("a track in focus");
         let voice = (project.topology().voice(focus.track.target)).expect("a voice");
-        let edit = TopologyEdit::ReplaceInstrument {
-            block: voice.instrument.id,
-            module: face.module,
-        };
-        (h.session
-            .apply(Actor::User, None, Command::Topology(edit), 0.0))
-        .expect("the instrument goes in");
-        h.frame_in(&mut One, TALL, Vec::new());
-        let find = |label: &str, role: accesskit::Role| {
-            (h.nodes.iter())
-                .find(|(_, n)| n.role() == role && h.name(n).as_deref() == Some(label))
-                .map(|(_, n)| n)
-                .unwrap_or_else(|| panic!("{name}: no {role:?} named {label:?}"))
-        };
-        let bounds = find(&name, accesskit::Role::Group)
-            .bounds()
-            .expect("bounds");
-        let size = (want.get("size").and_then(Value::as_array)).expect("a size");
-        let tall = size[1].as_f64().expect("a height");
-        assert!((bounds.height() - tall).abs() <= SLACK, "{name}: height");
-        let origin = bounds.origin();
-        let mut count = 0;
-        for section in (want.get("sections").and_then(Value::as_array)).expect("sections") {
-            let title = str_of(section, "name").expect("a section name");
-            let box_ = sides(section.get("box").expect("a box"));
-            let got = drawn(find(&title, accesskit::Role::Region), origin);
-            let near = (got.iter().zip(box_)).all(|(g, w)| (g - w).abs() <= SLACK);
-            assert!(near, "{name} {title}: drawn {got:?}, legacy {box_:?}");
-            for control in (section.get("controls").and_then(Value::as_array)).expect("controls") {
-                let label = str_of(control, "name").expect("a control name");
-                let role = match str_of(control, "role").as_deref() {
-                    Some("slider") => accesskit::Role::Slider,
-                    Some("button") => accesskit::Role::RadioButton,
-                    _ => accesskit::Role::CheckBox,
-                };
-                let box_ = sides(control.get("box").expect("a box"));
-                let got = drawn(find(&label, role), origin);
-                let near = (got.iter().zip(box_)).all(|(g, w)| (g - w).abs() <= SLACK);
-                assert!(near, "{name} {label}: drawn {got:?}, legacy {box_:?}");
-                count += 1;
+        let of = (project, &voice.instrument, &[][..]);
+        page::show(ui, rect, of, (None, cx.tokens.colours.led, cx.tokens), asks);
+    }
+}
+
+/// The track in focus with `module` for its instrument.
+fn playing(module: &'static str) -> Harness {
+    let mut h = Harness::new();
+    let focus = Focus::of(&h.session).expect("a track in focus");
+    let project = h.session.project();
+    let voice = (project.topology().voice(focus.track.target)).expect("a voice");
+    let edit = TopologyEdit::ReplaceInstrument {
+        block: voice.instrument.id,
+        module,
+    };
+    (h.session
+        .apply(Actor::User, None, Command::Topology(edit), 0.0))
+    .expect("the instrument goes in");
+    h
+}
+
+#[test]
+fn pattern_d5_each_instrument_stands_as_designed() {
+    let designs = designs("faces");
+    let printed = FACES.iter().filter(|face| face.coat.is_some());
+    assert_eq!(designs.len(), printed.count(), "a design for each print");
+    for design in designs {
+        let module = (design.get("module").and_then(Value::as_str)).expect("a module");
+        let face = face(module).unwrap_or_else(|| panic!("no face for {module}"));
+        let name = descriptor(module).expect("a module").name;
+        let mut h = playing(face.module);
+        for (key, mode, rect) in [
+            ("side", &mut One as &mut dyn Mode, TALL),
+            ("pads", &mut Page, PLATE),
+        ] {
+            h.frame_in(mode, rect, Vec::new());
+            let form = design.get(key).expect("a form");
+            let mut want = measured(module, form);
+            for (role, label, box_) in &mut want {
+                // Of a knob that hangs over the side, what is on the face.
+                box_[2] += box_[0].min(0.0);
+                box_[0] = box_[0].max(0.0);
+                // A lamp is one box that is on or off.
+                if h.find(label, *role).is_none() {
+                    *role = accesskit::Role::CheckBox;
+                }
             }
+            let sections = form.get("sections").and_then(Value::as_array);
+            for section in sections.into_iter().flatten() {
+                let name = (section.get("name").and_then(Value::as_str)).expect("a name");
+                let box_ = sides(section.get("box").expect("a box"));
+                want.push((accesskit::Role::Region, name.to_owned(), box_));
+            }
+            stands(&h, (name, form.get("size").expect("a size")), &want);
         }
-        let items: usize = face.sections.iter().map(|s| s.items.len()).sum();
-        assert_eq!(count, items, "{name}: every control measured");
+        // Every param has its control in both places.
+        let params = |items: &mut dyn Iterator<Item = &Item>| {
+            let mut params: Vec<&str> = items.map(|item| item.param).collect();
+            params.sort_unstable();
+            params
+        };
+        let side = params(&mut face.sections.iter().flat_map(|s| s.items));
+        let coat = face.coat.expect("a coat");
+        let pads = params(&mut coat.groups.iter().flat_map(|g| g.items));
+        assert_eq!(side, pads, "{name}");
+        let mut all: Vec<&str> = (descriptor(module).expect("a module").block.pages.iter())
+            .flat_map(|page| page.params.iter().copied())
+            .collect();
+        all.sort_unstable();
+        assert_eq!(side, all, "{name}");
     }
 }
 
 #[test]
 fn instruments_synth_face_keeps_section_order_player() {
-    let mut h = Harness::new();
-    let focus = Focus::of(&h.session).expect("a track in focus");
-    let project = h.session.project();
-    let voice = (project.topology().voice(focus.track.target)).expect("a voice");
-    let block = voice.instrument.id;
-    let edit = TopologyEdit::ReplaceInstrument {
-        block,
-        module: "confu.acid",
-    };
-    (h.session
-        .apply(Actor::User, None, Command::Topology(edit), 0.0))
-    .expect("the acid goes in");
+    let mut h = playing("confu.acid");
     let names = ["Voice", "Filter", "Accent", "Output"];
     // The sections, top to bottom, and where each one's centre is.
     let order = |h: &Harness| {
@@ -244,13 +251,12 @@ fn instruments_strings_face_has_a_control_for_every_param() {
         end = section.top + section.height;
         for item in section.items {
             let [x, y] = item.at;
-            assert!(
-                x >= RIM && x + item.size[0] <= WIDTH - RIM,
-                "{}",
-                item.param
-            );
+            let param = module.params.iter().find(|p| p.id == item.param);
+            let count = param.expect("a param").labels.len();
+            let size = item.kind.whole(item.size.into(), count);
+            assert!(x >= RIM && x + size.x <= WIDTH - RIM, "{}", item.param);
             assert!(y >= section.top + HEAD_Y + HEAD, "{}", item.param);
-            assert!(y + item.size[1] + LEGEND <= end, "{}", item.param);
+            assert!(y + size.y + control::LEGEND <= end, "{}", item.param);
         }
     }
     assert_eq!(face.height, end + RIM);

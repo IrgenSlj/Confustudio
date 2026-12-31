@@ -318,7 +318,10 @@ export class Interface {
     this.module = module;
     this.canvas = canvas;
     this.painter = painter;
-    painter.onrestored = () => this.request();
+    painter.onrestored = () => {
+      this.prints?.then((prints) => prints.again());
+      this.request();
+    };
     this.records = new Records();
     this.onload = this.onrecords = this.onpress = this.ontheme = this.onsettings = undefined;
     this.onfull = fullScreen;
@@ -574,6 +577,11 @@ export class Interface {
         case OUT.TEXTURE_SET: this.painter.setTexture(v, at, size); break;
         // This frame may still draw with it.
         case OUT.TEXTURE_FREE: freed.push(v.getUint32(at, true)); break;
+        case OUT.PRINT: {
+          const [id, name] = [v.getUint32(at, true), new TextDecoder().decode(bytes().subarray(4))];
+          this.print((prints) => prints.ask(id, name));
+          break;
+        }
         case OUT.VERTICES:
         case OUT.INDICES:
         case OUT.DRAWS: this.painter.geometry(kind, v, at, size); break;
@@ -643,10 +651,19 @@ export class Interface {
       const desk = this.module.desk();
       if (desk !== this.desk) this.ondesk((this.desk = desk));
     }
-    for (const id of freed) this.painter.freeTexture(id);
+    for (const id of freed) {
+      this.painter.freeTexture(id);
+      if (this.prints) this.print((prints) => prints.free(id));
+    }
     // What the frame cost the page, for the stats.
     this.work = took();
     return sent;
+  }
+
+  /** Does `what` with the faces' pictures, whose code comes with the first. */
+  print(what) {
+    this.prints ??= import('./prints.js').then(({ Prints }) => new Prints(this.painter, () => this.request()));
+    this.prints.then(what).catch(() => (this.prints = undefined));
   }
 
   /** Paints on the next display frame, and on as the frames ask; at most

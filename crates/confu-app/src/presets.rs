@@ -370,7 +370,7 @@ pub(crate) fn small_screen(
     let at = Align2::LEFT_CENTER
         .align_size_within_rect(text.size(), rect.shrink2(vec2(tokens.sizes.space_3, 0.0)));
     clip.galley(at.min, text, colour(c.screen_ink));
-    crate::pedal::ring(ui, &r, tokens);
+    crate::fittings::knob::ring(ui, &r, tokens);
     r
 }
 

@@ -462,6 +462,7 @@ fn meshes_share_one_buffer_and_draw_in_order() {
             },
         ],
         textures: TexturesDelta::default(),
+        prints: vec![(TextureId::User(3), "delay-pads".to_owned())],
         platform: PlatformOutput::default(),
         pixels_per_point: 2.0,
         again: Some(41.5),
@@ -473,7 +474,15 @@ fn meshes_share_one_buffer_and_draw_in_order() {
     };
     let mut out = Vec::new();
     write(frame, &[Message::Records(vec![1, 2, 3, 4])], &[], &mut out);
-    let list = records(&out);
+    let mut list = records(&out);
+    let (kind, print) = list.remove(0);
+    assert_eq!(
+        kind,
+        output::PRINT,
+        "a picture is asked for before it is drawn"
+    );
+    assert_eq!(u32s(&print[..4]), [texture(TextureId::User(3))]);
+    assert_eq!(&print[4..], b"delay-pads");
     let kinds: Vec<u16> = list.iter().map(|(k, _)| *k).collect();
     assert_eq!(
         kinds,

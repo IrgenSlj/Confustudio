@@ -1,32 +1,27 @@
-//! The gain-reduction lamps on the pedals that turn the sound down: ten in
-//! a sunk well, lit from the left as far as the engine reports.
+//! The gain-reduction lamps on the pedals that turn the sound down: ten on
+//! a raised plate, lit from the left as far as the engine reports.
 
 use confu_song::{Block, slot_of};
-use confu_widgets::paint;
 use confu_widgets::strings::Text;
-use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::{Layer, Rgba};
 use egui::accesskit::Role;
-use egui::{Align2, FontFamily, FontId, Id, Pos2, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align, Color32, Id, Pos2, Rect, Sense, Ui, vec2};
 
+use crate::fittings::{INK, Pen, figures, white, words};
 use crate::mode::Cx;
-use crate::seq::mix;
 
 /// The decibels a lamp stands for, and on the limiter.
 const STEPS: [f32; 2] = [2.0, 1.0];
-/// The well's left, width and height, and its side margins.
-const WELL: [f32; 3] = [10.5, 261.5, 54.0];
+/// The plate's left, width and height, and its side margins.
+const PLATE: [f32; 3] = [10.5, 261.5, 54.0];
 const MARGIN: f32 = 10.0;
-/// The middles of its three rows: the words, the lamps and their scale.
-const ROWS: [f32; 3] = [14.0, 29.0, 42.5];
-const TYPE: f32 = 11.0;
+/// The words' baseline, the lamps' middle and their scale's baseline.
+const ROWS: [f32; 3] = [16.5, 27.5, 45.0];
+const TYPES: [f32; 3] = [12.6, 12.0, 11.5];
 const LAMPS: usize = 10;
-const LAMP: f32 = 8.0;
-/// An unlit lamp: how much of its light shows, over what.
-const UNLIT: f32 = 0.22;
-const SOCKET: Rgba = Rgba::hex(0x1a12_10ff);
-/// A lit lamp's glow.
-const GLOW: f32 = 6.0;
+/// The first lamp's middle, and the room between the first and the last.
+const FIRST: f32 = 21.8;
+/// A lamp's radius and its hole's.
+const LAMP: [f32; 2] = [4.2, 6.0];
 
 /// Draws `block`'s lamps in `light`, `at` the left of its pedal at their
 /// top. A pedal that is off turns nothing down.
@@ -34,11 +29,11 @@ pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
     (cx, block, name): (&Cx, &Block, &str),
-    light: Rgba,
+    light: Color32,
 ) {
     let step = STEPS[usize::from(block.module == "confu.limiter")];
-    let well = Rect::from_min_size(at + vec2(WELL[0], 0.0) * u, vec2(WELL[1], WELL[2]) * u);
-    let shown = well.intersect(clip);
+    let plate = Rect::from_min_size(at + vec2(PLATE[0], 0.0) * u, vec2(PLATE[1], PLATE[2]) * u);
+    let shown = plate.intersect(clip);
     if !shown.is_positive() {
         return;
     }
@@ -50,57 +45,30 @@ pub fn show(
     let down = reduction(gain, step);
     let said = format!("{down:.1} dB");
 
-    let (c, painter) = (&cx.tokens.colours, ui.painter_at(clip));
-    let ink = colour(c.ink_muted);
-    let sunk = &cx.tokens.shadows.well;
-    paint::rounded_box(
-        &painter,
-        well,
-        round(cx.tokens.sizes.radius_sm * u).into(),
-        c.well,
-        sunk,
-    );
-    let row = |n: usize| well.top() + ROWS[n] * u;
-    let (left, right) = (well.left() + MARGIN * u, well.right() - MARGIN * u);
-    let mono = FontId::new(TYPE * u, FontFamily::Monospace);
-    let words = Text::GainReduction.name();
-    let title = super::font(TYPE * u);
-    painter.text(pos2(left, row(0)), Align2::LEFT_CENTER, words, title, ink);
-    painter.text(
-        pos2(right, row(0)),
-        Align2::RIGHT_CENTER,
-        &said,
-        mono.clone(),
-        ink,
-    );
-    let column = (right - left) / LAMPS as f32;
+    let painter = ui.painter_at(clip);
+    let pen = Pen {
+        painter: &painter,
+        u,
+    };
+    pen.raised(plate);
+    let spot = |x: f32, y: f32| plate.min + vec2(x, y) * u;
+    let [title, value, scale] = TYPES.map(|size| size * u);
+    let title = (Text::GainReduction.name(), words(title));
+    pen.say(spot(MARGIN, ROWS[0]), Align::Min, title, INK);
+    let right = spot(PLATE[1] - MARGIN, ROWS[0]);
+    pen.say(right, Align::Max, (&*said, figures(value)), INK);
+    let apart = (PLATE[1] - 2.0 * FIRST) / (LAMPS - 1) as f32;
     let lit = lit(down, step);
     for n in 0..LAMPS {
-        let x = left + (n as f32 + 0.5) * column;
-        let lamp = Rect::from_center_size(pos2(x, row(1)), vec2(LAMP, LAMP) * u);
-        let corner = round(LAMP / 2.0 * u).into();
-        if n < lit {
-            let glow = Layer {
-                inset: false,
-                offset: [0.0, 0.0],
-                blur: GLOW * u,
-                spread: 0.0,
-                colour: light,
-            };
-            paint::rounded_box(&painter, lamp, corner, light, &[glow]);
-        } else {
-            let off = colour(mix(SOCKET, light, UNLIT));
-            painter.rect_filled(lamp, corner, off);
-        }
+        let x = FIRST + n as f32 * apart;
+        let at = spot(x, ROWS[1]);
+        pen.disc(at + vec2(0.0, 0.8 * u), LAMP[1] + 0.2, white(0.7));
+        let on = if n < lit { 1.0 } else { 0.0 };
+        pen.light(at, LAMP, (light, on));
         if n % 2 == 1 {
             let mark = format!("{}", (n + 1) as f32 * step);
-            painter.text(
-                pos2(x, row(2)),
-                Align2::CENTER_CENTER,
-                mark,
-                mono.clone(),
-                ink,
-            );
+            let font = figures(scale);
+            pen.say(spot(x, ROWS[2]), Align::Center, (mark, font), INK);
         }
     }
 

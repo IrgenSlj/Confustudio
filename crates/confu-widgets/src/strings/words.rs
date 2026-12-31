@@ -299,6 +299,9 @@ strings! {
     GainReduction: "Gain reduction";
     GainReductionOf: "{} gain reduction";
     LimiterLast: "The last stage, always on";
+    LoudnessNow: "Now";
+    LoudnessShort: "3 seconds";
+    LoudnessSincePlay: "Since Play";
     LoudnessMomentary: "Momentary";
     LoudnessShortTerm: "Short-term";
     LoudnessIntegrated: "Integrated";
@@ -351,6 +354,7 @@ strings! {
     AllStatus: "All the status", "What plays, and with a tap everything the engine and the browser say.";
     ScreenReader: "Screen reader", "Let a screen reader's touch reach the controls. [More](#settings)";
     OnPads: "Panels on the pads", "The instrument and the effects open on the pads' place. The same key brings the pads back. [More](#settings)";
+    Artwork: "Artwork on pedals and instruments", "Off, they wear a plain coat of their colour, and the artwork is not loaded. [More](#settings)";
     PreFader: "Meters before the fader", "The mixer's lights show each channel's level before its fader. [More](#settings)";
     LivePlaying: "Live playing", "Switch off the pedals that add a delay, so a press sounds at once. [More](#settings)";
     On: "On";

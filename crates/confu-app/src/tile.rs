@@ -9,9 +9,9 @@ use egui::{Align2, Color32, FontFamily, FontId, Id, Rect, Response, Sense, Ui};
 use egui::{WidgetInfo, pos2, vec2};
 
 use crate::bar::{centred, word};
+use crate::fittings::plain;
 use crate::hues;
 use crate::pads::Grid;
-use crate::pedal;
 use crate::seq::{self, Cap, Faces};
 
 /// The light of a pad that is there but does not play.
@@ -175,7 +175,7 @@ fn write(ui: &Ui, rect: Rect, tile: &Tile<'_>, ink: Color32, tokens: &Tokens) {
         }
         Says::Label(name) => {
             let at = pos2(rect.left() + TOP, rect.bottom() - TOP - LABEL);
-            pedal::decal(
+            plain::decal(
                 &painter,
                 (at, name.to_owned()),
                 (1.0, LABEL_TYPE, LABEL),

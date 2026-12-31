@@ -408,7 +408,10 @@ fn number(d: &Driver, label: &str) -> f64 {
     node.numeric_value().expect("a slider's number")
 }
 
-/// Where the white dot is along the RonaldDuck's curve, if it shows one:
+/// The dot's ink.
+const IVORY: Color32 = Color32::from_rgb(0xff, 0xf3, 0xd6);
+
+/// Where the ivory dot is along the RonaldDuck's curve, if it shows one:
 /// it is the last thing painted there.
 fn dot(d: &Driver) -> Option<f32> {
     let screen = d.node(&Text::CurveOf.with("RonaldDuck")).bounds()?;
@@ -424,13 +427,13 @@ fn dot(d: &Driver) -> Option<f32> {
         })
         .flatten()
         .filter(|v| v.color.a() == 255 && inside.contains(v.pos))
-        .take_while(|v| v.color == Color32::WHITE)
+        .take_while(|v| v.color == IVORY)
         .fold(Rect::NOTHING, |r, v| r.union(Rect::from_pos(v.pos)));
     (dot.is_positive() && dot.width() < width / 4.0).then(|| (dot.center().x - left) / width)
 }
 
-/// Each of the RonaldDuck's three knobs has its name under it, clear of
-/// the knob and above the pedal's foot.
+/// Each of the RonaldDuck's three knobs has its name on a plate over the
+/// knob's foot, above the pedal's.
 #[test]
 fn ronaldduck_names_its_knobs() {
     let d = with_pedal("Bass", "RonaldDuck");
@@ -446,7 +449,7 @@ fn ronaldduck_names_its_knobs() {
         let mut params = confu_modules::ducker::DESCRIPTOR.params.iter();
         let name = params.find(|p| p.id == id).expect("a param").name;
         let knob = of(name);
-        let under = Rect::from_min_max(knob.left_bottom(), pos2(knob.right(), foot.top()));
+        let under = Rect::from_min_max(knob.left_center(), pos2(knob.right(), foot.top()));
         let letters = (d.painted.iter())
             .filter_map(|p| match &p.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => Some(&mesh.vertices),

@@ -12,7 +12,7 @@ use egui::{
 
 use confu_widgets::strings::Text;
 
-use crate::pedal::SWEEP;
+use crate::fittings::knob::SWEEP;
 
 /// Where one cap is worn: on every knob of its kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

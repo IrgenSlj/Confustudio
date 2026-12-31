@@ -10,7 +10,7 @@ use confu_engine::metronome::{LEVEL, MAX_CLICKS, Sound};
 use egui::Pos2;
 
 /// How many rows the settings have, and the metronome.
-const ROWS: usize = 9;
+const ROWS: usize = 10;
 const METRONOME_ROWS: usize = 6;
 /// What a press on the level's keys adds, in dB.
 const LEVEL_STEP: f32 = 3.0;
@@ -222,8 +222,9 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
                 switch(reader, Text::ScreenReader, &mut next.reader);
                 switch(pads, Text::OnPads, &mut next.on_pads);
             }
-            3 => switch(rect, Text::PreFader, &mut next.prefader),
-            4 => {
+            3 => switch(rect, Text::Artwork, &mut next.artwork),
+            4 => switch(rect, Text::PreFader, &mut next.prefader),
+            5 => {
                 let held = now.live.then(|| held_back(device.project));
                 let state = held.as_deref().unwrap_or(Text::Off.name());
                 let key = (Text::LivePlaying, Some(state));
@@ -231,19 +232,19 @@ fn list(ui: &mut Ui, body: Rect, device: &Device<'_>, keys: &Keys<'_>, actions: 
                     next.live = !now.live;
                 }
             }
-            5 => {
+            6 => {
                 let key = (Text::TapeOnStop, Some(&*beats(now.tape)));
                 if keys.keyed(ui, rect, key, None).clicked() {
                     next.tape = after(&TAPES, now.tape);
                 }
             }
-            6 => {
+            7 => {
                 let named = now.motion.text();
                 if keys.choice(ui, rect, Text::Motion, named).clicked() {
                     next.motion = after(&Motion::ALL, now.motion);
                 }
             }
-            7 => {
+            8 => {
                 if (keys.choice(ui, rect, Text::Power, now.power.text())).clicked() {
                     next.power = after(&Power::ALL, now.power);
                 }

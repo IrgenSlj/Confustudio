@@ -4,31 +4,32 @@
 use confu_modules::ducker::{self, DESCRIPTOR, Shape};
 use confu_song::{Block, BlockId, Command, KeySource, Project, TopologyEdit, descriptor, slot_of};
 use confu_widgets::strings::Text;
-use confu_widgets::style::{colour, round};
-use confu_widgets::tokens::Rgba;
+use confu_widgets::style::colour;
 use egui::accesskit::Role;
-use egui::{
-    Align2, Color32, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
-};
+use egui::{Align, Color32, Id, Key, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use super::font;
 use super::screen::{self, COLUMNS, Handle, Way};
 use crate::action::Action;
 use crate::asks::Asks;
 use crate::control::{Param, Target};
+use crate::fittings::knob::Make;
+use crate::fittings::{CONSOLE, HONEY, INK, IVORY, Pen, fit, key, words};
 use crate::mode::Cx;
 use crate::wheel;
 
 /// The screen: its left, width and height.
-const SCREEN: [f32; 3] = [10.5, 261.5, 117.0];
-/// The trigger's row at its foot, and the gap over it.
-const ROW: f32 = 28.0;
-const GAP: f32 = 4.0;
-/// Room round the curve, so its handles stay on the glass.
-const PAD: f32 = 7.0;
-const TYPE: f32 = 12.0;
+const SCREEN: [f32; 3] = [10.5, 261.5, 132.0];
+/// The curve's room: its margins at the sides, its top, and all but its
+/// height.
+const PLOT: [f32; 3] = [11.0, 12.0, 47.0];
+/// The trigger's row at the foot: its height with the room under it, its
+/// name's left, the keys' width, height and type.
+const ROW: f32 = 27.5;
+const NAME_X: f32 = 12.0;
+const KEYS: [f32; 2] = [88.0, 24.0];
+const TYPES: [f32; 2] = [13.0, 13.6];
 /// The dot, and how far an arrow key moves a handle, plain and with Shift.
-const DOT: f32 = 3.5;
+const DOT: f32 = 4.4;
 const STEP: [f64; 2] = [0.02, 0.1];
 
 /// Draws the screen of `block`, a ducker, `at` its left at the
@@ -37,7 +38,7 @@ pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
     (cx, block, name): (&Cx, &Block, &str),
-    light: Rgba,
+    light: Color32,
     asks: &mut Asks,
 ) {
     let glass = Rect::from_min_size(
@@ -53,16 +54,21 @@ pub fn show(
         return;
     };
     let painter = ui.painter_at(clip);
-    let inside = screen::glass(&painter, glass, u, cx.tokens);
-    let graph = Rect::from_min_max(
-        inside.min,
-        pos2(inside.right(), inside.bottom() - (ROW + GAP) * u),
-    );
-    let foot = Rect::from_min_max(pos2(inside.left(), inside.bottom() - ROW * u), inside.max);
+    let pen = Pen {
+        painter: &painter,
+        u,
+    };
+    pen.glass(glass);
+    let foot = glass.with_min_y(glass.bottom() - ROW * u);
+    let graph = glass.with_max_y(foot.top() - 2.0 * u);
 
     let song = project.song(cx.session.selection().song());
     let shape = Shape::heard(&settings, song.map_or(120.0, |song| song.tempo));
-    let plot = graph.shrink(PAD * u);
+    let [aside, top, less] = PLOT.map(|length| length * u);
+    let plot = Rect::from_min_size(
+        glass.min + vec2(aside, top),
+        glass.size() - vec2(2.0 * aside, less),
+    );
     let place = |phase: f32, gain: f32| {
         pos2(
             plot.left() + phase * plot.width(),
@@ -79,7 +85,9 @@ pub fn show(
     let label = Text::CurveOf.with(name);
     let salt = format!("duck {}", block.id);
     let mut group = crate::sliders::node(ui, graph.intersect(clip), &salt, (Role::Group, &label));
-    screen::curve(&painter, points, (plot.bottom(), plot.top()), light, u);
+    // Off, it is dim.
+    let shone = light.gamma_multiply(if block.bypass { 0.4 } else { 1.0 });
+    screen::curve(&painter, points, (plot.bottom(), plot.top()), shone, u);
     handles(
         &mut group,
         (u, clip, plot),
@@ -113,13 +121,13 @@ pub fn show(
     if let Some(status) = playing.filter(|_| !block.bypass) {
         if notes {
             let ends = [place(0.0, gain), place(1.0, gain)];
-            painter.line_segment(ends, Stroke::new(1.5 * u, Color32::WHITE));
+            painter.line_segment(ends, Stroke::new(1.5 * u, IVORY));
         } else {
             let phase = (status.ticks / ducker::period(&settings)).rem_euclid(1.0) as f32;
-            painter.circle_filled(place(phase, shape.gain(phase)), DOT * u, Color32::WHITE);
+            painter.circle_filled(place(phase, shape.gain(phase)), DOT * u, IVORY);
         }
     }
-    trigger(ui, (foot, u, clip), (cx, block, name), (notes, light), asks);
+    trigger(ui, (foot, u, clip), (cx, block, name), notes, asks);
 }
 
 /// The three handles: the floor's depth and hold, the release's length and
@@ -128,7 +136,7 @@ fn handles(
     ui: &mut Ui,
     (u, clip, plot): (f32, Rect, Rect),
     (cx, block, name): (&Cx, &Block, &str),
-    (shape, light): (&Shape, Rgba),
+    (shape, light): (&Shape, Color32),
     asks: &mut Asks,
 ) {
     let project = cx.session.project();
@@ -205,10 +213,10 @@ fn handles(
             ways,
             leads,
             turns: None,
-            mark: ("", true),
+            mark: ("", false),
             resets: true,
         };
-        handle.show(ui, (u, clip), (cx.session, cx.tokens, colour(light)), asks);
+        handle.show(ui, (u, clip), (cx.session, cx.tokens, light), asks);
     }
 }
 
@@ -247,7 +255,7 @@ fn trigger(
     ui: &Ui,
     (rect, u, clip): (Rect, f32, Rect),
     (cx, block, name): (&Cx, &Block, &str),
-    (keyed, light): (bool, Rgba),
+    keyed: bool,
     asks: &mut Asks,
 ) {
     let (project, tokens) = (cx.session.project(), cx.tokens);
@@ -256,34 +264,31 @@ fn trigger(
     else {
         return;
     };
-    let words = match block.key.filter(|_| keyed) {
-        Some(key) => reads(project, key),
-        None => source.reads(f64::from(u8::from(keyed))),
-    };
+    let key = block.key.filter(|_| keyed);
+    let named = key.map(|key| reads(project, key));
+    let words_on = [source.reads(0.0), source.reads(1.0)];
+    let said = named.clone().unwrap_or_else(|| words_on[0].clone());
 
     let painter = ui.painter_at(shown);
-    let corner = round(tokens.sizes.radius_sm * u);
-    let edge = Stroke::new(2.0 * u, colour(light).gamma_multiply(0.55));
-    painter.rect_stroke(rect, corner, edge, StrokeKind::Inside);
-    let ink = colour(tokens.colours.screen_ink);
-    let pad = 8.0 * u;
-    let (left, right) = (rect.left() + pad, rect.right() - pad);
-    let said = Text::Trigger.name();
-    let y = rect.center().y;
-    painter.text(
-        pos2(left, y),
-        Align2::LEFT_CENTER,
-        said,
-        font(TYPE * u),
-        ink.gamma_multiply(0.7),
-    );
-    painter.text(
-        pos2(right, y),
-        Align2::RIGHT_CENTER,
-        &words,
-        font(TYPE * u),
-        ink,
-    );
+    let pen = Pen {
+        painter: &painter,
+        u,
+    };
+    let [wide, tall] = KEYS.map(|length| length * u);
+    let from = pos2(rect.right() - 2.0 * wide - 3.0 * u, rect.top());
+    // The key that is on says whose sound it follows.
+    let [beat, other] = words_on;
+    for (n, (words, on)) in (0u8..).zip([(beat, !keyed), (named.unwrap_or(other), keyed)]) {
+        let at = from + vec2(f32::from(n) * wide, 0.0);
+        let body = Rect::from_min_size(at, vec2(wide - u, tall));
+        let most = TYPES[1] * u;
+        let size = most * fit(&painter, &words, (most, wide - 8.0 * u)) / u;
+        let on = on.then_some((HONEY, INK));
+        key::key(pen, (body, Make::Pedal), (&words, size), on);
+    }
+    let title = (Text::Trigger.name(), words(TYPES[0] * u));
+    let at = rect.min + vec2(NAME_X * u, tall * 0.7);
+    pen.say(at, Align::Min, title, CONSOLE);
 
     let r = ui.interact(
         shown,
@@ -292,13 +297,18 @@ fn trigger(
     );
     r.widget_info(|| {
         let mut info = WidgetInfo::labeled(Role::ComboBox, true, Text::TriggerOf.with(name));
-        info.current_text_value = Some(words.clone());
+        info.current_text_value = Some(said.clone());
         info
     });
     let mut by = i32::from(r.clicked()) + wheel::pages(ui, &r);
     if r.has_focus() {
         let stroke = Stroke::new(tokens.sizes.stroke_bold, colour(tokens.colours.focus_led));
-        painter.rect_stroke(rect, corner, stroke, StrokeKind::Inside);
+        painter.rect_stroke(
+            rect.shrink(2.0 * u),
+            pen.corners([4.0, 12.0]),
+            stroke,
+            egui::StrokeKind::Inside,
+        );
         let (up, down) = ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
         by += i32::from(down) - i32::from(up);
         let filter = egui::EventFilter {

@@ -1,69 +1,29 @@
-/* Pedal tokens: the enclosure, board, cords and print inks (the GB-1 tokens they read live in tokens.css). */
+/* Pedal tokens: a face's metal edge, and the plain faces that wear no print (the GB-1 tokens they read live in tokens.css). */
 :root, [data-theme="studio"] {
-  --cf-pedal-shadow: inset 0 2px 0 #ffffff99, inset 0 -4px 0 #3937361f, 0 3px 0 #bab8b5, 0 4px 0 #39373629, 0 10px 14px -7px #39373680;
-  --cf-pedal-shadow-lift: inset 0 2px 0 #ffffff99, inset 0 -4px 0 #3937361f, 0 3px 0 #bab8b5, 0 4px 0 #39373629, 0 34px 44px -14px #393736b3, 0 12px 18px -8px #39373666;
-  --cf-pedal-light-top: #ffffff59;  /* the soft top light on the enclosure rim */
-  --cf-pedal-nut: var(--pal-pebble);  /* jack nut */
-  --cf-pedal-socket: var(--pal-ink);  /* jack hole, cable plug */
-  --cf-pedal-cable: var(--pal-ink);  /* patch cords */
-  --cf-pedal-cable-sheen: #ffffff3d;
-  --cf-pedal-tray: var(--pal-recess);  /* the board the pedals sit on */
+  --cf-pedal-metal: var(--pal-socket);  /* the edge of a printed face, its lit line and its dark one */
+  --cf-pedal-metal-hi: var(--pal-console);
+  --cf-pedal-metal-lo: var(--pal-edge);
+  --cf-pedal-nut: var(--pal-pebble);  /* a screw */
   --cf-pedal-dash: var(--pal-edge);  /* empty-slot outline, drop gap */
 }
 [data-theme="stage"] {
-  --cf-pedal-shadow: inset 0 2px 0 #ffffff1a, inset 0 -4px 0 #00000073, 0 3px 0 #000000, 0 4px 0 #000000, 0 10px 14px -7px #000000;
-  --cf-pedal-shadow-lift: inset 0 2px 0 #ffffff1a, inset 0 -4px 0 #00000073, 0 3px 0 #000000, 0 34px 44px -14px #000000, 0 12px 18px -8px #000000b3;
-  --cf-pedal-light-top: #ffffff14;
+  --cf-pedal-metal: var(--pal-slate);
+  --cf-pedal-metal-hi: var(--pal-mist);
+  --cf-pedal-metal-lo: var(--pal-stage-key-side);
   --cf-pedal-nut: var(--pal-graphite);
-  --cf-pedal-socket: var(--pal-black);
-  --cf-pedal-cable: var(--pal-glass);
-  --cf-pedal-cable-sheen: #ffffff24;
-  --cf-pedal-tray: var(--pal-ink-800);
   --cf-pedal-dash: var(--pal-pebble);
 }
 :root {
-  /* size: desktop rack (320 x 480); .cf-pedal--phone overrides these for the drawer (160 x 288) */
-  --cf-pedal-w: 320px;
+  /* a face without a print */
   --cf-pedal-h: 480px;
-  --cf-pedal-rim: 6px;  /* die-cast edge around the printed face */
-  --cf-pedal-radius: 10px;  /* three die-cast corners */
-  --cf-pedal-fillet: 36px;  /* the one round corner, bottom right, as on the GB-1 */
   --cf-pedal-pad: 10px 14px 14px;  /* face padding: top, sides, bottom */
-  --cf-pedal-gap: 8px;
-  --cf-pedal-head-h: 32px;
-  --cf-pedal-hit: 28px;  /* grip and remove: drawn size; hit area grows to 44 */
-  --cf-pedal-knob: 56px;
-  --cf-pedal-knobs-h: 98px;
-  --cf-pedal-screen-h: 76px;
-  --cf-pedal-foot-h: 68px;
-  --cf-pedal-foot: 68px;  /* footswitch nut, across the corners */
-  --cf-pedal-screw: 8px;
-  --cf-pedal-screw-inset: 4px;
-  --cf-pedal-jack-y: 76px;  /* jack centre from the top (in) and the bottom (out) */
-  --cf-pedal-cable-w: 6px;
-  --cf-pedal-board-gap: 40px;  /* room for a patch cord between pedals */
-  --cf-pedal-bypass-saturation: 0.4;
-  /* the printed face: the same on both racks, because it is printed */
+  /* the same in both looks, because it is printed */
   --paper: var(--pedal-cream);  /* the print's paper, shared by the whole line */
-  --cf-pedal-metal: var(--pal-socket);  /* bare metal under the print, where the print is worn */
   --cf-pedal-decal: var(--pal-paper);  /* printed label blocks for legends, values, LED, slot */
   --cf-pedal-decal-shade: #39373640;
   --cf-pedal-light: var(--led);  /* screen light; a track swaps it for its own */
-  /* the footswitch: a chrome stomp cap on a hex nut */
-  --cf-pedal-chrome-hi: var(--pal-white);
-  --cf-pedal-chrome: var(--pal-console);
-  --cf-pedal-chrome-lo: var(--pal-edge);
   --cf-pedal-chrome-edge: var(--pal-graphite);
-  /* each instrument face: its knob caps, from its print, and its print's
-     sky, the plain plate its art slot shows until the print is drawn */
-  --cf-face-piano-cap: var(--kit-piano);  /* the stage curtain */
-  --cf-face-poly-cap: var(--kit-polypragmon);  /* the archer's gold */
-  --cf-face-mono-cap: var(--kit-monoceros);  /* the rhino's orange */
-  --cf-face-acid-cap: var(--kit-acidlove);  /* the pink heart */
-  --cf-face-strings-cap: var(--kit-strings);  /* the varnish */
-  --cf-face-piano-sky: var(--pal-key-bar);
-  --cf-face-poly-sky: var(--pal-ochre);
-  --cf-face-mono-sky: var(--pal-umber);
-  --cf-face-acid-sky: var(--pal-ochre);
+  /* the Strings' knob caps and the plate where its print will be */
+  --cf-face-strings-cap: var(--pal-kiln);  /* the varnish */
   --cf-face-strings-sky: var(--pal-kiln);
 }

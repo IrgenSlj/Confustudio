@@ -147,7 +147,7 @@ fn one(ui: &Ui, rect: Rect, keys: &Keys<'_>, cap: Option<&Cap>, on: bool) -> boo
     match cap {
         Some(cap) => cap.paint(painter, (at, radius), TRAVEL),
         None => {
-            let angle = crate::pedal::SWEEP * (2.0 * TRAVEL - 1.0);
+            let angle = crate::fittings::knob::SWEEP * (2.0 * TRAVEL - 1.0);
             let way = vec2(angle.sin(), -angle.cos()) * radius;
             let line = Stroke::new(px(s.stroke), colour(c.ink_muted));
             painter.circle(at, radius, colour(c.raised), line);

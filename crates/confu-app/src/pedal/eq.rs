@@ -5,10 +5,8 @@
 use confu_modules::eq::{BANDS, DESCRIPTOR, KINDS, Kind, RANGE_DB, Response};
 use confu_song::{Block, Command, slot_of};
 use confu_widgets::strings::Text;
-use confu_widgets::style::colour;
-use confu_widgets::tokens::Rgba;
 use egui::accesskit::Role;
-use egui::{Color32, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align, Color32, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use super::key::Key;
 use super::screen::{self, COLUMNS, Handle, Way};
@@ -17,6 +15,7 @@ use crate::action::Action;
 use crate::asks::Asks;
 use crate::control::{Param, Target};
 use crate::curved::Curves;
+use crate::fittings::{CREAM, INK, IVORY, Pen, SOCKET, figures, white};
 use crate::mode::Cx;
 
 /// The band the knobs turn until another is touched: the second bell.
@@ -24,11 +23,19 @@ pub const FIRST: usize = 3;
 
 /// The screen: its left, width and height.
 const SCREEN: [f32; 3] = [10.5, 261.5, 129.5];
-/// The switches' row at its foot, the gap over it and between two.
-const ROW: f32 = 32.0;
-const GAP: f32 = 2.0;
-/// Room round the curve, so its points stay on the glass.
-const PAD: f32 = 7.0;
+/// The graph's height is the screen's less this; the room at its sides, and
+/// over and under the curve.
+const LESS: f32 = 36.0;
+const PADS: [f32; 2] = [9.0, 7.0];
+/// The switches' row: up from the screen's foot, its height, its margin,
+/// and the gap between two.
+const ROW: [f32; 3] = [31.0, 27.5, 3.5];
+const GAP: f32 = 1.5;
+const TYPE: f32 = 14.0;
+/// The points' radius.
+const DOT: f32 = 8.6;
+/// The lines' names: their type, and their baseline over the graph's foot.
+const HERTZ: [f32; 2] = [9.5, 13.5];
 /// What the screen spans, and the lines it is ruled in.
 const HZ: [f64; 2] = [20.0, 20_000.0];
 const RULED: [f64; 3] = [100.0, 1_000.0, 10_000.0];
@@ -37,23 +44,43 @@ const RATE: f32 = 48_000.0;
 /// The quietest the spectrum shows, in decibels, and how much of its band
 /// a bar fills.
 const QUIET: f32 = -72.0;
-const BAR: f32 = 0.85;
+const BAR: f32 = 0.62;
 /// The key in the screen's corner that turns the band in hand to the
 /// middle or the side of the sound.
-const PART: [f32; 2] = [54.0, 26.0];
+const PART: [f32; 2] = [58.0, 24.0];
 /// Decibels and octaves an arrow key moves a point, plain and with Shift,
 /// and how far one turns its Q.
 const DB: [f64; 2] = [0.5, 3.0];
 const OCTAVES: [f64; 2] = [1.0 / 12.0, 1.0];
 const Q: f64 = 1.1;
 
+/// The column of a band's knobs: its left, their tops and their size.
+const COLUMN: f32 = 201.5;
+const TOPS: [f32; 3] = [94.2, 168.7, 242.7];
+const SIZE: f32 = 67.0;
+
 /// A band's three knobs in their column, and the pedal's output.
 macro_rules! bell {
     ($n:literal) => {
         &[
-            Knob::stacked(concat!("b", $n, "_q"), [201.5, 87.5], 67.0, "Q"),
-            Knob::stacked(concat!("b", $n, "_dyn"), [201.5, 162.0], 67.0, "Dyn"),
-            Knob::stacked(concat!("b", $n, "_thresh"), [201.5, 236.0], 67.0, "Thresh"),
+            Knob::stacked(
+                concat!("b", $n, "_q"),
+                [COLUMN, TOPS[0]],
+                SIZE,
+                concat!("Q ", $n),
+            ),
+            Knob::stacked(
+                concat!("b", $n, "_dyn"),
+                [COLUMN, TOPS[1]],
+                SIZE,
+                concat!("Dyn ", $n),
+            ),
+            Knob::stacked(
+                concat!("b", $n, "_thresh"),
+                [COLUMN, TOPS[2]],
+                SIZE,
+                concat!("Thresh ", $n),
+            ),
             OUTPUT,
         ]
     };
@@ -62,13 +89,23 @@ macro_rules! bell {
 macro_rules! cut {
     ($n:literal) => {
         &[
-            Knob::stacked(concat!("b", $n, "_slope"), [201.5, 87.5], 67.0, "Slope"),
-            Knob::stacked(concat!("b", $n, "_q"), [201.5, 162.0], 67.0, "Q"),
+            Knob::stacked(
+                concat!("b", $n, "_slope"),
+                [COLUMN, TOPS[0]],
+                SIZE,
+                concat!("Slope ", $n),
+            ),
+            Knob::stacked(
+                concat!("b", $n, "_q"),
+                [COLUMN, TOPS[1]],
+                SIZE,
+                concat!("Q ", $n),
+            ),
             OUTPUT,
         ]
     };
 }
-const OUTPUT: Knob = Knob::foot("output", 464.5, "Output");
+const OUTPUT: Knob = Knob::foot("output", "Output");
 
 /// The knobs for each band, over the output.
 pub const KNOBS: [&[Knob]; BANDS] = [
@@ -159,7 +196,7 @@ fn spectrum(painter: &Painter, plot: Rect, (cx, block): (&Cx, &Block), ink: Colo
             pos2(left, plot.bottom() - up),
             pos2(left + BAR * wide, plot.bottom()),
         );
-        painter.rect_filled(bar, 0.0, ink.gamma_multiply(0.25));
+        painter.rect_filled(bar, 0.0, ink.gamma_multiply(0.2));
     }
 }
 
@@ -169,7 +206,7 @@ pub fn show(
     ui: &mut Ui,
     (at, u, clip): (Pos2, f32, Rect),
     (cx, block, name): (&Cx, &Block, &str),
-    light: Rgba,
+    light: Color32,
     picked: &mut usize,
     asks: &mut Asks,
 ) {
@@ -189,21 +226,28 @@ pub fn show(
         return;
     };
     let painter = ui.painter_at(clip);
-    let inside = screen::glass(&painter, glass, u, tokens);
-    let foot = Rect::from_min_max(pos2(inside.left(), inside.bottom() - ROW * u), inside.max);
-    let graph = Rect::from_min_max(inside.min, pos2(inside.right(), foot.top() - GAP * u));
-
-    let plot = graph.shrink(PAD * u);
+    let pen = Pen {
+        painter: &painter,
+        u,
+    };
+    pen.glass(glass);
+    let foot = Rect::from_min_size(
+        pos2(glass.left() + ROW[2] * u, glass.bottom() - ROW[0] * u),
+        vec2(SCREEN[1] - 2.0 * ROW[2], ROW[1]) * u,
+    );
+    let graph = glass.with_max_y(glass.bottom() - LESS * u);
+    let plot = graph.shrink2(vec2(PADS[0], PADS[1]) * u);
     let octaves = (HZ[1] / HZ[0]).log2();
     let x = |hz: f64| plot.left() + ((hz / HZ[0]).log2() / octaves) as f32 * plot.width();
     let y = |db: f32| plot.center().y - (db / RANGE_DB).clamp(-1.0, 1.0) * plot.height() / 2.0;
-    let ink = colour(tokens.colours.screen_ink);
-    for hz in RULED {
-        let line = Stroke::new(u, ink.gamma_multiply(0.15));
-        painter.vline(x(hz), plot.y_range(), line);
+    for (hz, said) in RULED.into_iter().zip(["100", "1k", "10k"]) {
+        let line = Stroke::new(u, white(0.13));
+        painter.vline(x(hz), graph.shrink(u).y_range(), line);
+        let at = pos2(x(hz) + 3.0 * u, graph.top() + HERTZ[1] * u);
+        pen.say(at, Align::Min, (said, figures(HERTZ[0] * u)), SOCKET);
     }
     // The sound now, behind the curve.
-    spectrum(&painter, plot, (cx, block), ink);
+    spectrum(&painter, plot, (cx, block), light);
     let response = Response::new(&settings, RATE);
     let [middle, side]: [Vec<Pos2>; 2] = [0, 1].map(|part| {
         let point = |n| {
@@ -221,7 +265,7 @@ pub fn show(
         (Role::Group, &label),
     );
     if side != middle {
-        let faint = Stroke::new(u, ink.gamma_multiply(0.5));
+        let faint = Stroke::new(1.5 * u, light.gamma_multiply(0.5));
         painter.line(side, faint);
     }
     screen::curve(&painter, middle, (y(0.0), y(0.0)), light, u);
@@ -264,12 +308,13 @@ pub fn show(
             on: part > 0.0,
             edit: Some(held.part.press(project, next)),
         };
-        let rect = Rect::from_min_size(graph.min, vec2(PART[0], PART[1]) * u);
+        let rect = Rect::from_min_size(graph.min + vec2(3.5, 3.5) * u, vec2(PART[0], PART[1]) * u);
         let id = Id::unique(("eq part", block.id));
-        let look = (light, ink, tokens);
+        let look = ((CREAM, INK), 11.8, tokens);
         key.show(
             &group,
             (rect, u, clip),
+            0.0,
             (id, egui::Role::Button),
             look,
             asks,
@@ -302,7 +347,7 @@ pub fn show(
         let handle = Handle {
             id: Id::unique(("eq point", block.id, n)),
             at,
-            dot: screen::DOT,
+            dot: DOT,
             room: screen::reach(at, u),
             says: (
                 &label,
@@ -317,12 +362,7 @@ pub fn show(
             mark: (&format!("{}", n + 1), *picked == n),
             resets: false,
         };
-        let Some(r) = handle.show(
-            &group,
-            (u, clip),
-            (cx.session, cx.tokens, colour(light)),
-            asks,
-        ) else {
+        let Some(r) = handle.show(&group, (u, clip), (cx.session, cx.tokens, light), asks) else {
             continue;
         };
         if (r.gained_focus() || r.is_pointer_button_down_on() || r.clicked()) && *picked != n {
@@ -344,6 +384,7 @@ pub fn show(
     let label = Text::BandSwitches.name();
     let row = crate::sliders::node(ui, shown, &salt, (Role::Group, label));
     let width = (foot.width() + GAP * u) / BANDS as f32;
+    let held = *picked;
     for (n, band) in bands.iter().enumerate() {
         let on = band.is_on(cx, &asks.curves);
         let left = foot.left() + n as f32 * width;
@@ -358,16 +399,21 @@ pub fn show(
             edit: Some(band.on.press(project, f64::from(u8::from(!on)))),
         };
         let id = Id::unique(("eq band", block.id, n));
-        let look = (light, ink, tokens);
+        let look = ((CREAM, INK), TYPE, tokens);
         if key.show(
             &row,
             (rect, u, clip),
+            0.0,
             (id, egui::Role::CheckBox),
             look,
             asks,
         ) && !on
         {
             *picked = n;
+        }
+        if n == held {
+            let ink = if on { INK } else { IVORY };
+            pen.edge(rect.shrink(1.8 * u), [1.5, 5.5], (1.4, ink));
         }
     }
 }

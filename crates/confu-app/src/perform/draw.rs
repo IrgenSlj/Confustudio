@@ -11,9 +11,9 @@ use super::scenes::THROW;
 use super::{Key, Part};
 use crate::bar::{centred, word};
 use crate::caps::{self, Place};
+use crate::fittings::knob::SWEEP;
 use crate::mixer::draw::{lit, ring, round};
 use crate::parts::Parts;
-use crate::pedal::SWEEP;
 
 /// The strip's paint list.
 pub static LIST: &str = include_str!("../../../../assets/boards/gb1-strip.json");

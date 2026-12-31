@@ -8,11 +8,13 @@ use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
 use egui::{Pos2, Rect, Ui, vec2};
 
-use super::{DECAL, TITLE_TYPE, TITLE_X, TITLE_Y, WIDTH, decal, font, plate, print_ink};
+use super::{TITLE_X, WIDTH, coat, screws};
+use crate::fittings::{INK, Pen, words};
 
 /// The plate's height in a side panel, and where its note starts, in the
 /// rack's units.
 pub const HEIGHT: f32 = 160.0;
+const TITLE_Y: f32 = 42.5;
 const NOTE_Y: f32 = 74.0;
 const NOTE_TYPE: f32 = 13.0;
 
@@ -30,28 +32,25 @@ pub fn show(
         return;
     }
     let painter = ui.painter_at(clip);
-    plate(
-        &painter,
-        rect,
+    let pen = Pen {
+        painter: &painter,
         u,
-        (tokens.colours.grey_400, tokens.pedal.paper),
-        tokens,
-    );
+    };
+    coat(pen, rect, colour(tokens.pedal.paper), tokens);
+    screws(pen, rect);
     let name = descriptor(block.module).map_or(block.module, |d| d.name);
-    let title = at + vec2(TITLE_X, TITLE_Y[0]) * u;
-    let size = (u, TITLE_TYPE, DECAL);
-    decal(&painter, (title, name.to_uppercase()), size, tokens);
+    let title = at + vec2(TITLE_X, TITLE_Y) * u;
     let module = topology.missing.get(&block.id);
     let note = Text::NewerPedal.with(module.map_or("", String::as_str));
-    let ink = colour(print_ink(tokens));
     let wide = (WIDTH - 2.0 * TITLE_X) * u;
-    let words = painter.layout(note.clone(), font(NOTE_TYPE * u), ink, wide);
+    let lines = painter.layout(note.clone(), words(NOTE_TYPE * u), INK, wide);
     let note_at = at + vec2(TITLE_X, NOTE_Y) * u;
-    let lines = Rect::from_min_size(note_at, words.size());
-    painter.galley(note_at, words, ink);
+    let under = Rect::from_min_size(note_at, lines.size());
+    painter.galley(note_at, lines, INK);
+    pen.title((title, None, 1.0), [name, ""], None);
     let shown = rect.intersect(clip);
     let id = block.id;
     crate::sliders::node(ui, shown, &format!("missing {id}"), (Role::Group, name));
     let (salt, said) = (format!("missing note {id}"), (Role::Label, &*note));
-    crate::sliders::node(ui, lines.intersect(clip), &salt, said);
+    crate::sliders::node(ui, under.intersect(clip), &salt, said);
 }

@@ -271,6 +271,9 @@ pub mod output {
     /// Take a recording from the library: its 32-byte digest and whether a
     /// deck or the song plays it: `u32`.
     pub const FORGET: u16 = 41;
+    /// Set a texture to a picture of a face, once it is fetched: `id: u32`,
+    /// then its name.
+    pub const PRINT: u16 = 42;
 }
 
 /// A cap's largest side, and most frames.
@@ -848,6 +851,12 @@ pub fn write(mut frame: Frame, messages: &[Message], page: &[u8], out: &mut Vec<
             Primitive::Clear(rect) => draw(true, clipped.clip_rect.intersect(*rect), 0, 0, 0),
             _ => {}
         }
+    }
+    for (id, name) in &frame.prints {
+        record(out, output::PRINT, |b| {
+            b.extend_from_slice(&texture(*id).to_le_bytes());
+            b.extend_from_slice(name.as_bytes());
+        });
     }
     record(out, output::VERTICES, |b| b.extend_from_slice(&vertices));
     record(out, output::INDICES, |b| b.extend_from_slice(&indices));

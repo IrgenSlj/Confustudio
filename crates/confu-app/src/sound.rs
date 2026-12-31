@@ -13,9 +13,9 @@ use crate::actions;
 use crate::app::drums;
 use crate::asks::Asks;
 use crate::cuts::{Cuts, Fit, Way};
+use crate::fittings::words as font;
 use crate::mic::Mic;
 use crate::mode::Cx;
-use crate::pedal::font;
 use crate::pull;
 
 /// Whether `module` plays sounds of the song's bank.
@@ -261,7 +261,7 @@ pub fn cuts(ui: &mut Ui, rect: Rect, cuts: &Cuts, cx: &Cx, asks: &mut Asks) {
         at,
         Align2::LEFT_CENTER,
         &long,
-        self::font(tokens.styles.ui_13.size),
+        font(tokens.styles.ui_13.size),
         ink,
     );
     let label = last.with_max_x(place.left() - gap);

@@ -5,6 +5,7 @@ use egui::FullOutput;
 
 use super::*;
 use crate::deck::Seen;
+use crate::prints;
 use crate::stage::Shows;
 
 /// Whether the keyboard goes to a field being typed in, and what has it.
@@ -57,7 +58,8 @@ impl App {
         self.follow_bar(now_ms);
         self.pulls.show(&self.ctx, scale);
         self.caps.dress(&self.ctx, &self.settings.caps);
-        let output = self.draw(input, bench, (engine, wake), &mut asks, now_ms);
+        prints::hang(&self.ctx, self.settings.artwork);
+        let mut output = self.draw(input, bench, (engine, wake), &mut asks, now_ms);
         self.pulls.settle();
         // The wheel drew, taking the keyboard if it was asked to.
         if !self.saver.shows() {
@@ -103,9 +105,12 @@ impl App {
         }
         let studio = self.remember(now_ms);
         let again = self.again(&output, acted, now_ms);
+        let (prints, gone) = prints::turn(&self.ctx);
+        output.textures_delta.free.extend(gone);
         Frame {
             primitives: self.ctx.tessellate(output.shapes, output.pixels_per_point),
             textures: output.textures_delta,
+            prints,
             platform: output.platform_output,
             pixels_per_point: output.pixels_per_point,
             again,

@@ -86,10 +86,6 @@
   --red: var(--pal-red);
   --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
-  --kit-piano: var(--pal-red);
-  --kit-monoceros: var(--pal-orange-led);
-  --kit-acidlove: var(--pal-acid-pink);
-  --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
@@ -280,10 +276,6 @@
   --red: var(--pal-red);
   --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
-  --kit-piano: var(--pal-red);
-  --kit-monoceros: var(--pal-orange-led);
-  --kit-acidlove: var(--pal-acid-pink);
-  --kit-strings: var(--pal-kiln);
   --pedal-cream: var(--pal-cream);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
@@ -344,7 +336,6 @@
   /* the same roles, their old palette names are gone */
   --ink-700: var(--pal-key-bar);
   --ink-600: var(--pal-shade);
-  --kit-polypragmon: var(--pal-ochre);
 
   /* the palette: new and changed values */
   --pal-coral: #ff9185;
@@ -430,7 +421,6 @@
   --track-bass: var(--pal-electric);
   --ink-700: var(--pal-key-bar);
   --ink-600: var(--pal-shade);
-  --kit-polypragmon: var(--pal-ochre);
 }
 :root {
   --text-11: 11px;

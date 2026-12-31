@@ -10,6 +10,9 @@ use std::sync::Arc;
 /// their letters.
 pub const WORDMARK: [&str; 2] = ["wordmark-bold", "wordmark"];
 
+/// The brand face's capitals, on the name plates of the faces.
+pub const PLATE: &str = "plate";
+
 /// The dot face the screens' figures light in.
 pub const DISPLAY: &str = "display";
 
@@ -123,7 +126,7 @@ fn drawn(mut face: FontData, family: &FontFamily) -> FontData {
 /// instances of the variable subsets beside them (assets/fonts/licenses).
 /// Last come the signs those subsets lack, ∞ and →, from Saira at width 100.
 fn first() -> FontDefinitions {
-    let faces: [(&str, FontFamily, &'static [u8]); 5] = [
+    let faces: [(&str, FontFamily, &'static [u8]); 6] = [
         (
             "Saira Label",
             FontFamily::Proportional,
@@ -150,6 +153,11 @@ fn first() -> FontDefinitions {
             FontFamily::Name(WORDMARK[1].into()),
             include_bytes!("../../../assets/fonts/Confu-Wordmark-Italic.ttf"),
         ),
+        (
+            "Confu Plate Bold",
+            FontFamily::Name(PLATE.into()),
+            include_bytes!("../../../assets/fonts/Confu-Plate-Bold.ttf"),
+        ),
     ];
     let mut fonts = FontDefinitions::empty();
     for (name, family, bytes) in faces {
@@ -169,6 +177,7 @@ fn first() -> FontDefinitions {
         (FontFamily::Name(DISPLAY.into()), "Saira Signs"),
         (FontFamily::Monospace, "Saira Signs"),
         (FontFamily::Proportional, "Saira Signs"),
+        (FontFamily::Name(PLATE.into()), "Saira Label"),
     ] {
         let faces = fonts.families.entry(family).or_default();
         faces.push(behind.to_owned());
