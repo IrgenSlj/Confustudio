@@ -1,6 +1,6 @@
 {
   "milestone": "M5",
-  "tests": 2436,
+  "tests": 2440,
   "blocked": [
     {
       "row": "device.floor-calibrates-ci",
