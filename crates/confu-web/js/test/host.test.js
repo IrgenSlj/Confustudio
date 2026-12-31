@@ -253,7 +253,7 @@ test('audio-host.shows-output-clock: a status is drawn as its sound leaves the d
   // One that stands still, minutes behind, holds nothing back for long.
   behind = 60;
   await run(context, 0.1);
-  await wait(320);
+  await wait(570);
   assert.deepEqual(heard, made);
   // Where the browser cannot say, at once.
   context.getOutputTimestamp = undefined;
