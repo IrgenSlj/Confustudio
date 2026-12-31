@@ -6,7 +6,6 @@
 
 use std::cell::RefCell;
 
-use confu_assets::parts::{APART, Auto, WAYS, Way};
 use confu_sdk::track::CUES;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -26,6 +25,7 @@ use crate::product::DECKS;
 use crate::transport::{Button, Tone, tile, transport_key};
 
 mod browse;
+mod cues;
 mod take;
 mod wave;
 
@@ -48,6 +48,9 @@ const PLAYHEAD: f32 = 524.0;
 const COLUMNS: f32 = 96.0;
 /// Seconds that a deck waits for its sound before the screen says so.
 const SOON: f32 = 0.3;
+/// A cross's place at the end of a row, and its lines.
+const CROSS: f32 = 44.0;
+const CROSS_LINES: (f32, f32) = (9.0, 2.0);
 /// The hot cues' letters.
 const LETTERS: [&str; CUES - 1] = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
@@ -87,18 +90,9 @@ pub(crate) fn show_cues(ctx: &Context, slot: usize) {
     ctx.request_repaint();
 }
 
-/// Draws the screen of the player `number`, its page kept by its `slot`; what
-/// a finger picks is `larger` where the console is small.
-pub fn show(
-    ui: &mut Ui,
-    chassis: &Chassis,
-    (tokens, icons): (&Tokens, &Icons),
-    (slot, number, larger): (usize, usize, f32),
-    seen: &Seen,
-    faces: &mut State,
-    asks: &mut Asks,
-) {
-    let id = page_of(slot);
+/// Draws the keys down the screen's left. The page they bring up, kept at
+/// `id`.
+fn keys(ui: &mut Ui, chassis: &Chassis, (tokens, icons): (&Tokens, &Icons), id: Id) -> Page {
     let mut page: Page = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let keys = chassis.keys();
     for (i, (icon, text, to)) in [
@@ -123,6 +117,22 @@ pub fn show(
             ui.data_mut(|d| d.insert_temp(id, page));
         }
     }
+    page
+}
+
+/// Draws the screen of the player `number`, its page kept by its `slot`; what
+/// a finger picks is `larger` where the console is small.
+pub fn show(
+    ui: &mut Ui,
+    chassis: &Chassis,
+    (tokens, icons): (&Tokens, &Icons),
+    (slot, number, larger): (usize, usize, f32),
+    seen: &Seen,
+    faces: &mut State,
+    asks: &mut Asks,
+) {
+    let id = page_of(slot);
+    let page = keys(ui, chassis, (tokens, icons), id);
     if !seen.listed {
         asks.actions.push(Action::Page(Ask::Library));
     }
@@ -134,6 +144,7 @@ pub fn show(
     if !ui.is_rect_visible(chassis.screen) {
         return;
     }
+    let keys = chassis.keys();
     let last = keys.len() - 1;
     let ink = tile(
         ui.painter(),
@@ -203,8 +214,14 @@ pub fn show(
             false
         }
         (Page::Cues, Some((take, place))) => {
-            pen.cues(slot, take, place);
-            pen.auto(ui, (id, slot), place.auto, &mut asks.actions);
+            let laid = faces.laid(slot);
+            pen.cues(
+                ui,
+                (id, slot, larger),
+                (take, place),
+                laid,
+                &mut asks.actions,
+            );
             false
         }
         _ => {
@@ -297,6 +314,23 @@ impl Pen<'_> {
         let fillet = (rect.height() / 3.6).min(8.0) as u8;
         self.painter.rect_filled(rect, corner(fillet), colour(face));
         self.text(rect.center(), Align2::CENTER_CENTER, words, size, ink);
+    }
+
+    /// A cross in the middle of `place`, which takes away what it `says`:
+    /// whether it was pressed. A finger that slides off takes nothing.
+    fn cross(&self, ui: &Ui, (place, id): (Rect, Id), says: &str, ink: Rgba) -> bool {
+        let r = ui.interact(place, id, Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, says));
+        let (size, wide) = CROSS_LINES;
+        let at = Rect::from_center_size(place.center(), vec2(size, size));
+        let line = Stroke::new(wide, colour(ink));
+        for ends in [
+            [at.left_top(), at.right_bottom()],
+            [at.right_top(), at.left_bottom()],
+        ] {
+            ui.painter().line_segment(ends, line);
+        }
+        r.clicked()
     }
 
     /// A line down from `y[0]` to `y[1]`, `wide` across.
@@ -551,72 +585,6 @@ impl Pen<'_> {
             self.close(id, [top + 30.0, top + 142.0], take, place);
             let x = [half + 24.0, half + 382.0];
             self.whole(id, x, [324.0, FOOT], Stands::OnFloor, (take, place));
-        }
-    }
-
-    /// The take close up, and where its hot cues stand.
-    fn cues(&self, id: usize, take: &Take, place: &Place) {
-        let c = &self.tokens.colours;
-        let (ink, grey) = (c.screen_ink, c.grey_500);
-        let room = self.left(id, 29.0, (take, place), TITLE);
-        self.title([LEFT, room], 29.0, take, TITLE, ink);
-        self.close(id, [58.0, 146.0], take, place);
-        for (i, letter) in LETTERS.into_iter().enumerate() {
-            let x = LEFT + 196.0 * (i % 4) as f32;
-            let top = 176.0 + 49.75 * (i / 4) as f32;
-            let cell = self.rect([x, x + 188.0], [top, top + 43.75]);
-            (self.painter).rect_filled(cell, corner(8), colour(c.ink_800));
-            let middle = cell.left_center();
-            let chip = Rect::from_center_size(middle + vec2(22.0, 0.0), [30.0; 2].into());
-            let left = Align2::LEFT_CENTER;
-            let (face, on, words, size) = match self.hot(place).find(|h| h.0 == letter) {
-                Some((_, at, _)) if place.away[i + 1] => (c.ink_600, grey, time(at), LINE),
-                Some((_, at, own)) => (own, c.screen, time(at), LINE),
-                None => (c.ink_600, grey, Text::NotSet.name().to_owned(), ROW),
-            };
-            self.plate(chip, face, (letter, LINE, on));
-            let said = if on == grey { grey } else { ink };
-            self.text(middle + vec2(49.0, 0.0), left, &words, size, said);
-        }
-    }
-
-    /// How AUTO CUE lays cues: what they stand on, then how far apart. A tap
-    /// on a choice lays them so.
-    fn auto(&self, ui: &Ui, (id, slot): (Id, usize), now: Auto, actions: &mut Vec<Action>) {
-        let c = &self.tokens.colours;
-        let words = Text::AutoCue.name().to_uppercase();
-        self.say(LEFT, 304.0, &words, CAPTION, c.grey_500);
-        for i in 0..2 * WAYS.len() {
-            let (n, apart) = (i % WAYS.len(), i >= WAYS.len());
-            let (how, name) = if apart {
-                let far = match now.way {
-                    Way::Hits => Text::BeatsIs,
-                    _ => Text::BarsIs,
-                };
-                (Auto { apart: n, ..now }, far.with(APART[n]))
-            } else {
-                let text = [Text::CueParts, Text::Bars, Text::CueHits][n];
-                (
-                    Auto {
-                        way: WAYS[n],
-                        ..now
-                    },
-                    text.name().to_owned(),
-                )
-            };
-            let x = LEFT + 392.0 * f32::from(u8::from(apart)) + 130.67 * n as f32;
-            let rect = self.rect([x, x + 122.67], [325.25, FOOT]);
-            let r = ui.interact(rect, id.with(("auto", i)), Sense::click());
-            let on = how == now;
-            r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, &name));
-            let (face, ink) = match on {
-                true => (c.screen_key_on, c.screen_key_on_ink),
-                false => (c.ink_800, c.screen_ink),
-            };
-            self.plate(rect, face, (&name.to_uppercase(), LINE, ink));
-            if pressed(ui, &r) {
-                actions.push(Action::AutoCue(slot, how));
-            }
         }
     }
 }

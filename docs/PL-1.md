@@ -129,7 +129,7 @@ The deck plays only when told to: it starts paused, after a load too.
 - **Hot cues A–H:** an empty pad stores the position (and the loop, if
   one plays) in its colour; a stored pad plays from there, a paused deck
   too, and it plays on. Held in slip mode, the deck returns to the shadow
-  on release.
+  on release. A cross on the CUES page takes away one set by hand.
 - **AUTO CUE** fills the empty hot cues from the take and never moves one
   set by hand; pressed again, it takes its own away. The cues stand on the
   take's parts (the bar lines where its low, middle and high change most),

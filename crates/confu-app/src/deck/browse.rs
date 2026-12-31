@@ -6,9 +6,11 @@
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use egui::containers::scroll_area::ScrollSource;
-use egui::{Align2, Id, Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{Align2, Id, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
 
-use super::{CAPTION, FOOT, LEFT, LINE, Pen, RIGHT, ROW, Stands, TITLE, Take, corner, tempo, wave};
+use super::{
+    CAPTION, CROSS, FOOT, LEFT, LINE, Pen, RIGHT, ROW, Stands, TITLE, Take, corner, tempo, wave,
+};
 use crate::action::{Action, Ask};
 use crate::asks::pressed;
 
@@ -21,14 +23,11 @@ const TOP: f32 = 80.0;
 const TALL: f32 = 32.0;
 const PITCH: f32 = 38.0;
 const WORDS: f32 = 1.35;
-/// The columns: a take's wave, its name, tempo and length, and the cross of
-/// the picked one: how wide its place is, and its lines.
+/// The columns: a take's wave, its name, tempo and length.
 const WAVE: f32 = 10.0;
 const NAME: f32 = 110.0;
 const BPM: f32 = 364.0;
 const TIME: f32 = 452.0;
-const CROSS: f32 = 44.0;
-const CROSS_LINES: (f32, f32) = (9.0, 2.0);
 
 impl Pen<'_> {
     /// Draws the page of the player `slot`, whose deck has `own`, its rows and
@@ -91,8 +90,13 @@ impl Pen<'_> {
                     let name = &take.sample.name;
                     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
                     self.row(ui, (rect, larger.min(WORDS)), take, on);
-                    if on && self.cross(ui, rect, name) {
-                        ui.data_mut(|d| d.insert_temp(question, hash.clone()));
+                    if on {
+                        let end = rect.with_min_x(rect.right() - CROSS);
+                        let place = (end, Id::unique("remove a take"));
+                        let says = Text::RemoveDeck.with(name);
+                        if self.cross(ui, place, &says, c.screen_key_on_ink) {
+                            ui.data_mut(|d| d.insert_temp(question, hash.clone()));
+                        }
                     }
                 }
             });
@@ -118,25 +122,6 @@ impl Pen<'_> {
                 });
             }
         }
-    }
-
-    /// The cross of the picked take called `name`, at the end of its row:
-    /// whether it was pressed.
-    fn cross(&self, ui: &Ui, row: Rect, name: &str) -> bool {
-        let place = row.with_min_x(row.right() - CROSS);
-        let r = ui.interact(place, Id::unique("remove a take"), Sense::click());
-        let says = Text::RemoveDeck.with(name);
-        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &says));
-        let (size, wide) = CROSS_LINES;
-        let at = Rect::from_center_size(place.center(), vec2(size, size));
-        let line = Stroke::new(wide, colour(self.tokens.colours.screen_key_on_ink));
-        for ends in [
-            [at.left_top(), at.right_bottom()],
-            [at.right_top(), at.left_bottom()],
-        ] {
-            ui.painter().line_segment(ends, line);
-        }
-        r.clicked()
     }
 
     /// The row of `take` while it asks whether to go: DELETE and CANCEL, a

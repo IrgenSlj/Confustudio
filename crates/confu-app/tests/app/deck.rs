@@ -289,6 +289,64 @@ fn pl1_auto_cue_fills_the_empty_pads_and_takes_only_its_own_away() {
     );
 }
 
+/// The CUES page has a cross on each hot cue the hand set, which takes that
+/// one away, for the next visit too. Those of AUTO CUE have none, and the pads
+/// play on from their cues as before.
+#[test]
+fn pl1_cues_a_cross_takes_away_a_cue_the_hand_set() {
+    let mut d = player();
+    let line = |i: u32| Line {
+        frame: i * 48_000,
+        ticks: if i < 8 { 3_840 } else { 0 },
+    };
+    load_with(&mut d, Grid::new(960, (0..=8).map(line).collect()));
+    let cross = |letter: char| Text::RemoveDeck.with(Text::HotCue.with(letter));
+    let crosses = |d: &mut Driver| {
+        d.frame(Vec::new());
+        ('A'..='H')
+            .filter(|&l| d.shows(&cross(l)))
+            .collect::<String>()
+    };
+    d.tap("Play or pause deck");
+    for pad in ["Hot cue B", "Hot cue D"] {
+        d.hear(12_000);
+        d.tap(pad);
+    }
+    d.hear(4_800);
+    assert_eq!(crosses(&mut d), "", "none on the deck's own page");
+    d.tap("Auto cue");
+    d.hear(4_800);
+    assert!(d.on("Hot cue A"), "AUTO CUE laid one, and shows the page");
+    assert_eq!(crosses(&mut d), "BD", "the hand's own");
+
+    d.tap(&cross('B'));
+    d.hear(4_800);
+    let cues = decks(&d)[0].cues;
+    assert!(cues[1].is_some() && cues[2].is_none() && cues[4].is_some());
+    assert!(!d.on("Hot cue B") && d.on("Hot cue D") && d.on("Hot cue A"));
+    assert_eq!(crosses(&mut d), "D");
+    assert!(!screen(&d).contains("B 00:"), "{}", screen(&d));
+    assert!(d.on("Play or pause deck"), "nothing stops");
+
+    let text = super::studio::kept(&mut d);
+    let head = decks(&d)[0].head;
+    d.tap("Hot cue D");
+    d.hear(4_800);
+    assert!(decks(&d)[0].head < head, "a pad plays on from its cue");
+    d.tap("Hot cue B");
+    d.hear(4_800);
+    assert_eq!(crosses(&mut d), "BD", "the pad is free for another");
+
+    let mut d = super::studio::next_visit(&text);
+    d.tap("PLAYER");
+    d.frame(Vec::new());
+    let (take, wave) = tone(&mut d.engine);
+    d.app.recall(1, take, Some(wave));
+    d.frame(Vec::new());
+    d.hear(4_800);
+    assert_eq!(decks(&d)[0].cues, cues, "it stays away");
+}
+
 /// The page's library: `names`, each a second longer than the one before,
 /// the first of them `load`'s take.
 pub fn library(names: &[&str]) -> Vec<(confu_song::SampleRef, Option<confu_assets::wave::Wave>)> {

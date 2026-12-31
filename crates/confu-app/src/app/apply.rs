@@ -338,6 +338,10 @@ impl App {
                 self.views.faces.pick_auto(player, how);
                 true
             }
+            Action::DropCue(player, cue) => {
+                self.views.faces.drop_cue(player, cue);
+                true
+            }
             Action::Page(ask) => {
                 self.ask_page(ask, now_ms);
                 true

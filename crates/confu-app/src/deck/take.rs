@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
+use confu_assets::parts::Auto;
 use confu_assets::wave::{BANDS, Wave};
 use confu_sdk::track::{CUES, Point, Track};
 use confu_song::SampleRef;
 
-use super::Auto;
 use crate::action::{Action, Ask};
 use crate::faces::Cues;
 use crate::product::DECKS;

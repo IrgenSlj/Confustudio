@@ -3,6 +3,7 @@
 
 use confu_json::Value;
 use confu_modules::clubmixer::desk::{self, SETTINGS};
+use confu_modules::deck;
 use confu_sdk::track::{CUES, Point};
 
 use super::deck::Key;
@@ -140,17 +141,38 @@ impl Console {
         self.light_pads();
     }
 
+    /// The hot cue `i` stands at `point`, or its pad is free. Whatever changes
+    /// a cue but a finger on its pad does it here: the deck, the pad's light
+    /// and what the face knows stay one.
+    pub(super) fn put_cue(&mut self, i: usize, point: Option<Point>) {
+        self.cues.at[i] = point;
+        let mut data = vec![i as f32, -1.0, 0.0];
+        if let Some(Point { at, length }) = point {
+            let ([at, more], [length, longer]) = (deck::parts(at), deck::parts(length));
+            (data[1], data[2]) = (at, length);
+            if more + longer > 0.0 {
+                data.extend([more, longer]);
+            }
+        }
+        self.ask(deck::RESTORE, &data);
+        self.light_pad(i);
+    }
+
     /// Lights the pads of the hot cues its take has.
     pub(super) fn light_pads(&mut self) {
+        (1..CUES).for_each(|i| self.light_pad(i));
+        self.light_auto();
+    }
+
+    fn light_pad(&mut self, i: usize) {
         for &(lamp, key) in &self.live.keys {
-            if let Key::Hot(i) = key
+            if key == Key::Hot(i as u8)
                 && let Act::Pad { empty, stored } = self.live.lamps[lamp].act
                 && let Some(value) = self.values.get_mut(lamp)
             {
-                let set = self.cues.at[usize::from(i)].is_some();
+                let set = self.cues.at[i].is_some();
                 *value = if set { stored } else { empty };
             }
         }
-        self.light_auto();
     }
 }

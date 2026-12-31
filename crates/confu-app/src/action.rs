@@ -102,6 +102,8 @@ pub enum Action {
     LoadTake(usize, Ask),
     /// Lay the hot cues of the player with this id so.
     AutoCue(usize, Auto),
+    /// Take away this hot cue of the player with this id.
+    DropCue(usize, usize),
     /// Bring a sound to this sampler: from the library, or from a file while
     /// there is none.
     FindSound(BlockId),

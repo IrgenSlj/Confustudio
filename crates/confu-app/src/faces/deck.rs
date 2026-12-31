@@ -224,6 +224,12 @@ impl State {
         core::mem::take(&mut self.slots[slot].hands.next)
     }
 
+    /// The screen of the player in `slot` takes the hot cue `i` away: its pad
+    /// is free, and whatever plays goes on.
+    pub(crate) fn drop_cue(&mut self, slot: usize, i: usize) {
+        self.slots[slot].put_cue(i, None);
+    }
+
     /// A take came in: its deck waits at its cue, with the hot cues it had, or
     /// at the start.
     pub(crate) fn cue_up(&mut self, slot: usize, cues: &Cues) {
@@ -232,29 +238,15 @@ impl State {
         face.park();
         face.spin.release();
         face.take_cues(cues);
-        let hot = (1..CUES).map(|i| {
-            let mut data = vec![i as f32, -1.0, 0.0];
-            if let Some(cue) = cues.at[i] {
-                let ([at, more], [length, longer]) = (deck::parts(cue.at), deck::parts(cue.length));
-                (data[1], data[2]) = (at, length);
-                if more + longer > 0.0 {
-                    data.extend([more, longer]);
-                }
-            }
-            (deck::RESTORE, data)
-        });
         let start = place(cues.at[0].map_or(0, |cue| cue.at));
         face.hands = Hands {
-            presses: [(deck::SEEK, start), (deck::MARK, vec![0.0])]
-                .into_iter()
-                .chain(hot)
-                .collect(),
+            presses: vec![(deck::SEEK, start), (deck::MARK, vec![0.0])],
             at_cue: true,
-            preview: false,
-            started: None,
-            share: false,
-            next: false,
+            ..Hands::default()
         };
+        for i in 1..CUES {
+            face.put_cue(i, cues.at[i]);
+        }
     }
 
     /// What the player in `slot` asks, `beat` seconds a beat of the song and paused
@@ -564,7 +556,7 @@ impl Console {
         if let Some(Key::Hot(i)) = self.live.key(lamp).filter(|_| self.ready)
             && matches!(self.live.lamps[lamp].act, Act::Pad { empty, .. } if empty == before)
         {
-            self.ask(deck::RESTORE, &[f32::from(i), -1.0, 0.0]);
+            self.put_cue(i.into(), None);
         }
     }
 
